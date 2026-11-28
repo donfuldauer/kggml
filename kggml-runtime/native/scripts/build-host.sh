@@ -45,16 +45,16 @@ done
 case "$(uname -s)" in
   Linux)
     case "$(uname -m)" in
-      aarch64|arm64) preset="linux-arm64" ;;
-      *) preset="linux-x64" ;;
+      aarch64|arm64) preset="linux-arm64"; host_platform="linux-aarch64" ;;
+      *) preset="linux-x64"; host_platform="linux-x86_64" ;;
     esac ;;
-  Darwin) preset="macos-arm64" ;;
-  MINGW*|MSYS*|CYGWIN*) preset="windows-x64" ;;
+  Darwin) preset="macos-arm64"; host_platform="macos-aarch64" ;;
+  MINGW*|MSYS*|CYGWIN*) preset="windows-x64"; host_platform="windows-x86_64" ;;
   *) echo "unsupported host: $(uname -s)" >&2; exit 1 ;;
 esac
 
 case "${target}" in
-  "") ;;
+  ""|"${host_platform}") ;;
   linux-aarch64)
     if [[ "${preset}" == linux-x64 ]]; then
       preset="linux-arm64-cross"
@@ -67,7 +67,7 @@ case "${target}" in
     elif [[ "${preset}" != linux-arm64 ]]; then
       echo "--target linux-aarch64 needs a Linux host" >&2; exit 2
     fi ;;
-  *) echo "unsupported --target: ${target} (supported: linux-aarch64)" >&2; exit 2 ;;
+  *) echo "unsupported --target: ${target} (supported: ${host_platform}, linux-aarch64)" >&2; exit 2 ;;
 esac
 
 if [[ ! -f "${NATIVE_DIR}/third_party/ggml/CMakeLists.txt" ]]; then

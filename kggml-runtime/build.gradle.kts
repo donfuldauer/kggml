@@ -130,26 +130,6 @@ val nativeCtest = tasks.register<Exec>("nativeCtest") {
     commandLine("ctest", "--test-dir", nativeBuildDir.asFile.absolutePath, "--output-on-failure")
 }
 
-val buildNativeHostRelease = tasks.register<Exec>("buildNativeHostRelease") {
-    group = "kggml native"
-    description = "Builds and installs a release (no tests, no test hooks) host runtime into <root>/build/native-release-install."
-    workingDir(rootProject.layout.projectDirectory)
-    commandLine(
-        listOf(
-            "bash", buildHostScript, "--no-tests",
-            "--build-dir", nativeReleaseBuildDir.asFile.absolutePath,
-            "--install", nativeReleaseInstallDir.asFile.absolutePath,
-        ) + listOfNotNull(nativePlatform?.let { "--target" }, nativePlatform),
-    )
-}
-
-val buildNativeAndroid = tasks.register<Exec>("buildNativeAndroid") {
-    group = "kggml native"
-    description = "Cross-compiles the runtime for Android (arm64-v8a, x86_64) into <root>/build/native-android-jniLibs."
-    workingDir(rootProject.layout.projectDirectory)
-    commandLine("bash", buildAndroidScript, "arm64-v8a", "x86_64")
-}
-
 /** Host platform id; must match JvmNativeLibraryLoader.platformId(). */
 fun hostPlatformId(): String {
     val os = System.getProperty("os.name").lowercase()
@@ -164,6 +144,27 @@ fun hostPlatformId(): String {
         else -> System.getProperty("os.arch").lowercase()
     }
     return "$osPart-$archPart"
+}
+
+val buildNativeHostRelease = tasks.register<Exec>("buildNativeHostRelease") {
+    group = "kggml native"
+    description = "Builds and installs a release (no tests, no test hooks) host runtime into <root>/build/native-release-install."
+    workingDir(rootProject.layout.projectDirectory)
+    val crossTarget = nativePlatform?.takeIf { it != hostPlatformId() }
+    commandLine(
+        listOf(
+            "bash", buildHostScript, "--no-tests",
+            "--build-dir", nativeReleaseBuildDir.asFile.absolutePath,
+            "--install", nativeReleaseInstallDir.asFile.absolutePath,
+        ) + listOfNotNull(crossTarget?.let { "--target" }, crossTarget),
+    )
+}
+
+val buildNativeAndroid = tasks.register<Exec>("buildNativeAndroid") {
+    group = "kggml native"
+    description = "Cross-compiles the runtime for Android (arm64-v8a, x86_64) into <root>/build/native-android-jniLibs."
+    workingDir(rootProject.layout.projectDirectory)
+    commandLine("bash", buildAndroidScript, "arm64-v8a", "x86_64")
 }
 
 /** Library base names in load order; must match JvmNativeLibraryLoader.LOAD_ORDER. */
