@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.samples.showcase
 
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertTextContains
@@ -14,7 +15,6 @@ import androidx.compose.ui.semantics.getOrNull
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.llama.LlamaContextConfig
-import com.donfuldauer.kggml.llama.TinyLlamaModel
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionImageGeneratorFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioTags
 import com.donfuldauer.kggml.samples.showcase.llm.LlamaChatModelFactory
@@ -29,7 +29,6 @@ import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioTags
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.wavBytes
-import com.donfuldauer.kggml.whisper.TinyWhisperModel
 import kotlinx.coroutines.Dispatchers
 import kotlin.math.PI
 import kotlin.math.sin
@@ -132,7 +131,7 @@ class RealEngineEndToEndUiTest : UiTestBase() {
     private fun SemanticsNodeInteraction.text(): String = fetchSemanticsNode().config.texts()
 
     @Test
-    fun backendInspectorReportsTheRealRuntime() = runComposeUiTest(testTimeout = 5.minutes) {
+    fun backendInspectorReportsTheRealRuntime() = runComposeUiTest(ComposeUiTestConfig(testTimeout = 5.minutes)) {
         if (!nativeEnginesAvailable("backendInspectorReportsTheRealRuntime")) return@runComposeUiTest
         showRealShowcase(Files(NativeTestEnvironment.newTempDirectory()), ShowcaseDestination.BACKEND_INSPECTOR)
         awaitText("inspector-metadata", "Kggml runtime:")
@@ -143,7 +142,7 @@ class RealEngineEndToEndUiTest : UiTestBase() {
     }
 
     @Test
-    fun whisperStudioTranscribesAWavFileWithTheRealEngine() = runComposeUiTest(testTimeout = 5.minutes) {
+    fun whisperStudioTranscribesAWavFileWithTheRealEngine() = runComposeUiTest(ComposeUiTestConfig(testTimeout = 5.minutes)) {
         if (!nativeEnginesAvailable("whisperStudioTranscribesAWavFileWithTheRealEngine")) return@runComposeUiTest
         val files = Files(NativeTestEnvironment.newTempDirectory())
         showRealShowcase(files, ShowcaseDestination.WHISPER_STUDIO)
@@ -162,7 +161,7 @@ class RealEngineEndToEndUiTest : UiTestBase() {
     }
 
     @Test
-    fun whisperStudioStreamsLiveAudioThroughTheRealEngine() = runComposeUiTest(testTimeout = 5.minutes) {
+    fun whisperStudioStreamsLiveAudioThroughTheRealEngine() = runComposeUiTest(ComposeUiTestConfig(testTimeout = 5.minutes)) {
         if (!nativeEnginesAvailable("whisperStudioStreamsLiveAudioThroughTheRealEngine")) return@runComposeUiTest
         // 48 kHz stereo like a real microphone: the native resampler / downmixer has to convert it to 16 kHz mono.
         val mic = FakeAudioCapture(CaptureFormat(48_000, 2))
@@ -183,7 +182,7 @@ class RealEngineEndToEndUiTest : UiTestBase() {
     }
 
     @Test
-    fun llmChatLoadsTheModelAndStreamsARealReply() = runComposeUiTest(testTimeout = 5.minutes) {
+    fun llmChatLoadsTheModelAndStreamsARealReply() = runComposeUiTest(ComposeUiTestConfig(testTimeout = 5.minutes)) {
         if (!nativeEnginesAvailable("llmChatLoadsTheModelAndStreamsARealReply")) return@runComposeUiTest
         showRealShowcase(Files(NativeTestEnvironment.newTempDirectory()), ShowcaseDestination.LLM_CHAT)
         click("${LlmChatTags.BACKEND}-cpu_only")
@@ -216,7 +215,7 @@ class RealEngineEndToEndUiTest : UiTestBase() {
     }
 
     @Test
-    fun llmStructuredOutputAndEmbeddingsRunOnTheRealEngine() = runComposeUiTest(testTimeout = 5.minutes) {
+    fun llmStructuredOutputAndEmbeddingsRunOnTheRealEngine() = runComposeUiTest(ComposeUiTestConfig(testTimeout = 5.minutes)) {
         if (!nativeEnginesAvailable("llmStructuredOutputAndEmbeddingsRunOnTheRealEngine")) return@runComposeUiTest
         showRealShowcase(Files(NativeTestEnvironment.newTempDirectory()), ShowcaseDestination.LLM_CHAT)
         click("${LlmChatTags.BACKEND}-cpu_only")
@@ -250,7 +249,7 @@ class RealEngineEndToEndUiTest : UiTestBase() {
     }
 
     @Test
-    fun modelManagerInspectsARealGgufHeader() = runComposeUiTest(testTimeout = 5.minutes) {
+    fun modelManagerInspectsARealGgufHeader() = runComposeUiTest(ComposeUiTestConfig(testTimeout = 5.minutes)) {
         // Pure-Kotlin header parsing (no native library): runs on every platform, Robolectric included.
         val files = Files(NativeTestEnvironment.newTempDirectory())
         showRealShowcase(files, ShowcaseDestination.MODEL_MANAGER)
@@ -262,7 +261,7 @@ class RealEngineEndToEndUiTest : UiTestBase() {
     }
 
     @Test
-    fun diffusionStudioSurfacesATypedLoadErrorForAnInvalidModel() = runComposeUiTest(testTimeout = 5.minutes) {
+    fun diffusionStudioSurfacesATypedLoadErrorForAnInvalidModel() = runComposeUiTest(ComposeUiTestConfig(testTimeout = 5.minutes)) {
         if (!nativeEnginesAvailable("diffusionStudioSurfacesATypedLoadErrorForAnInvalidModel")) return@runComposeUiTest
         showRealShowcase(Files(NativeTestEnvironment.newTempDirectory()), ShowcaseDestination.DIFFUSION_STUDIO)
         click("${DiffusionStudioTags.BACKEND}-cpu_only")

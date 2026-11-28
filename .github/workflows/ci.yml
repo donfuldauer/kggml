@@ -12,7 +12,7 @@ name: CI (Phase 1 cross-platform matrix)
 #     (falling back to a minimal build on cache miss) and skip CTest, cross-compiles (`linux-aarch64`, Android NDK +
 #     Vulkan/OpenCL, desktop Vulkan lavapipe, `windows-arm64`), and redundant macOS host/JVM work. Signed Maven Central
 #     release dry-runs (`ci_release_dry_run`) run only on Gradle/BOM/publishing changes, and sample packaging / Xcode
-#     host apps / binary symbol audits (`ci_samples_packaging`) run on native, release, manifest, or sample changes.
+#     host apps (`ci_samples_packaging`) run on native, release, manifest, or sample changes.
 #   - Full matrix (`--all`): runs nightly (`schedule`, keeping Windows + full native CTest + main-branch caches warm),
 #     on manual `workflow_dispatch`, or on any PR carrying the `ci:full` label.
 # Android instrumented suites need an emulator and are run by hand (scripts/ci/run-android-instrumented.sh).
@@ -57,7 +57,7 @@ on:
       - ".github/workflows/ci.yml"
       - "!scripts/tests/**"
       - "!scripts/*.sh"
-      - "scripts/audit-binary-symbols.sh"
+      - "!scripts/ci/audit-minimal-sample.sh"
       - "!scripts/ci/verify-docs.sh"
       - "!scripts/ci/verify_docs.py"
       - "!scripts/ci/verify-licenses.sh"
@@ -159,46 +159,30 @@ jobs:
             build/native-diffusion/lib
           key: kggml-native-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
 
-      - name: Cache prebuilt Android minimal jniLibs (runtime + whisper)
-        id: android-minimal-cache
-        if: ${{ needs.classify.outputs.ci_native == 'true' || needs.classify.outputs.ci_samples_packaging == 'true' }}
-        uses: actions/cache@v6
-        with:
-          path: |
-            build/native-android-jniLibs
-            build/native-android-whisper-jniLibs
-          key: kggml-native-android-minimal-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
-
       - name: Compute Linux native build plan
         id: native-plan
         env:
           CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
-          CI_SAMPLES: ${{ needs.classify.outputs.ci_samples_packaging }}
           HOST_HIT: ${{ steps.host-native-cache.outputs.cache-hit }}
-          ANDROID_MIN_HIT: ${{ steps.android-minimal-cache.outputs.cache-hit }}
         run: |
           build_host=false
           build_android_full=false
-          build_android_minimal=false
           if [[ "${CI_NATIVE}" == "true" || "${HOST_HIT}" != "true" ]]; then
             build_host=true
           fi
           if [[ "${CI_NATIVE}" == "true" ]]; then
             build_android_full=true
-          elif [[ "${CI_SAMPLES}" == "true" && "${ANDROID_MIN_HIT}" != "true" ]]; then
-            build_android_minimal=true
           fi
           need_native_tools=false
-          if [[ "${build_host}" == "true" || "${build_android_full}" == "true" || "${build_android_minimal}" == "true" ]]; then
+          if [[ "${build_host}" == "true" || "${build_android_full}" == "true" ]]; then
             need_native_tools=true
           fi
           {
             echo "build_host=${build_host}"
             echo "build_android_full=${build_android_full}"
-            echo "build_android_minimal=${build_android_minimal}"
             echo "need_native_tools=${need_native_tools}"
           } >> "${GITHUB_OUTPUT}"
-          echo "Linux native plan: ci_native=${CI_NATIVE}, build_host=${build_host} (cache_hit=${HOST_HIT:-false}), build_android_full=${build_android_full}, build_android_minimal=${build_android_minimal} (cache_hit=${ANDROID_MIN_HIT:-false})"
+          echo "Linux native plan: ci_native=${CI_NATIVE}, build_host=${build_host} (cache_hit=${HOST_HIT:-false}), build_android_full=${build_android_full}"
 
       - name: Initialize first-level submodules (native build needed)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
@@ -323,13 +307,6 @@ jobs:
           ./kggml-runtime-opencl/native/scripts/build-android.sh arm64-v8a x86_64
           ./scripts/ci/audit-gpu-addon.sh opencl arm64-v8a x86_64
 
-      - name: Android NDK minimal cross-compile fallback (runtime + whisper, cache miss)
-        if: ${{ steps.native-plan.outputs.build_android_minimal == 'true' }}
-        run: |
-          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
-          ./kggml-runtime/native/scripts/build-android.sh arm64-v8a x86_64
-          ./kggml-whisper/native/scripts/build-android.sh arm64-v8a x86_64
-
       # Issue #92: the JVM desktop Vulkan add-on (kggml-runtime-vulkan's jar module), built against the runtime's ggml and
       # registered by the JVM loader. Mesa's lavapipe is a software Vulkan device, so the runtime must report Vulkan
       # available and AUTO must resolve to it (GGML_VK_VISIBLE_DEVICES=0 lets ggml use a CPU-type device).
@@ -348,22 +325,17 @@ jobs:
           ! grep -A1 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}" | grep -q '<skipped' \
             || { echo "the Vulkan add-on test was skipped" >&2; exit 1; }
 
-      - name: whisper-only-minimal binary symbol audit (release APK + desktop app, zero llama / stable-diffusion symbols)
+      - name: Standalone sample checks (kggml-showcase + whisper-only-minimal via Maven Central kggml-bom)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
-          ./scripts/ci/audit-minimal-sample.sh android \
-            -x :kggml-runtime:buildNativeAndroid -x :kggml-whisper:buildNativeAndroid
-          # Desktop: the app jar + runtime classpath, and the linux-x64 host native libraries it loads (ELF).
-          ./scripts/ci/audit-minimal-sample.sh desktop
+          (cd samples/kggml-showcase && ./gradlew check --warning-mode all --console=plain)
+          (cd samples/whisper-only-minimal && ./gradlew check --warning-mode all --console=plain)
 
-      - name: Assemble samples (Android APKs, desktop jar) via kggml-bom
+      - name: Assemble standalone samples (Android APKs, desktop jar) via Maven Central kggml-bom
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
-        run: >
-          ./gradlew --console=plain
-          :samples:kggml-showcase:androidApp:assembleDebug
-          :samples:kggml-showcase:desktopJar
-          :samples:whisper-only-minimal:androidApp:assembleDebug
+        run: |
+          (cd samples/kggml-showcase && ./gradlew --console=plain :androidApp:assembleDebug desktopJar)
+          (cd samples/whisper-only-minimal && ./gradlew --console=plain :androidApp:assembleDebug)
 
       - name: Print JVM crash reports on failure
         if: failure()
@@ -550,9 +522,14 @@ jobs:
       - name: JVM tests (incl. dual-engine coexistence) against the macOS native runtime
         if: ${{ needs.classify.outputs.ci_macos_jvm == 'true' }}
         timeout-minutes: 20
+        run: ./gradlew jvmTest $NATIVE_GRADLE_ARGS
+
+      - name: Standalone sample desktop tests (macOS)
+        if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
+        timeout-minutes: 20
         run: |
-          ./gradlew jvmTest :samples:kggml-showcase:desktopTest :samples:whisper-only-minimal:desktopTest $NATIVE_GRADLE_ARGS
-          ./scripts/ci/audit-minimal-sample.sh desktop $NATIVE_GRADLE_ARGS
+          (cd samples/kggml-showcase && ./gradlew desktopTest --console=plain)
+          (cd samples/whisper-only-minimal && ./gradlew desktopTest --console=plain)
 
       # A simulator left booted or wedged (e.g. by the image's own setup) can stall the test run, so start
       # from a clean slate.
@@ -582,21 +559,23 @@ jobs:
           -Pkggml.iosSimulatorDevice=${{ steps.sim.outputs.udid }}
           -Pkggml.iosTestTimeoutMinutes=12
 
-      - name: Link iOS frameworks (SDK modules + samples, iosArm64 + iosSimulatorArm64)
-        timeout-minutes: 20
-        run: >
-          ./gradlew --console=plain
-          :kggml-runtime:compileKotlinIosArm64
-          :kggml-whisper:compileKotlinIosArm64
-          :samples:kggml-showcase:linkDebugFrameworkIosArm64
-          :samples:kggml-showcase:linkDebugFrameworkIosSimulatorArm64
-          :samples:whisper-only-minimal:linkDebugFrameworkIosArm64
-          :samples:whisper-only-minimal:linkDebugFrameworkIosSimulatorArm64
-
-      - name: whisper-only-minimal binary symbol audit (iOS framework + xcframework slices)
+      - name: Standalone sample iOS simulator tests (iosSimulatorArm64Test)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
-        timeout-minutes: 10
-        run: ./scripts/ci/audit-minimal-sample.sh ios
+        timeout-minutes: 30
+        run: |
+          (cd samples/kggml-showcase && ./gradlew iosSimulatorArm64Test --console=plain --continue \
+            -Pkggml.iosSimulatorDevice=${{ steps.sim.outputs.udid }} -Pkggml.iosTestTimeoutMinutes=12)
+          (cd samples/whisper-only-minimal && ./gradlew iosSimulatorArm64Test --console=plain --continue \
+            -Pkggml.iosSimulatorDevice=${{ steps.sim.outputs.udid }} -Pkggml.iosTestTimeoutMinutes=12)
+
+      - name: Link iOS frameworks (SDK modules + standalone samples, iosArm64 + iosSimulatorArm64)
+        timeout-minutes: 20
+        run: |
+          ./gradlew --console=plain :kggml-runtime:compileKotlinIosArm64 :kggml-whisper:compileKotlinIosArm64
+          if [[ "${{ needs.classify.outputs.ci_samples_packaging }}" == "true" ]]; then
+            (cd samples/kggml-showcase && ./gradlew --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
+            (cd samples/whisper-only-minimal && ./gradlew --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
+          fi
 
       # The Xcode host apps of both samples (samples/*/iosApp), unsigned: they compile the Kotlin frameworks through
       # their own build phase and embed the xcframeworks built above, as a developer's Xcode build does.
@@ -767,9 +746,13 @@ jobs:
           )
 
       - name: JVM tests (incl. dual-engine coexistence) against the Windows native runtime
+        run: ./gradlew jvmTest $NATIVE_GRADLE_ARGS
+
+      - name: Standalone sample desktop tests (Windows)
+        if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          ./gradlew jvmTest :samples:kggml-showcase:desktopTest :samples:whisper-only-minimal:desktopTest $NATIVE_GRADLE_ARGS
-          ./scripts/ci/audit-minimal-sample.sh desktop $NATIVE_GRADLE_ARGS
+          (cd samples/kggml-showcase && ./gradlew desktopTest --console=plain)
+          (cd samples/whisper-only-minimal && ./gradlew desktopTest --console=plain)
 
       # Issue #91: the JVM jar also ships windows-aarch64 (Windows on ARM). Cross-compiled with LLVM clang for the
       # MSVC ABI (ggml rejects cl.exe for ARM); there is no arm64 Windows runner to run it, so the staged DLLs are

@@ -1,46 +1,114 @@
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.security.MessageDigest
+import java.time.Duration
+import javax.inject.Inject
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// Kggml showcase shared module (KMP library for Android, iOS static framework, JVM Desktop app) consuming the SDK
-// exclusively through the `kggml-bom` platform (no Kggml module versions are repeated here). The Android app entry
-// point lives in `:samples:kggml-showcase:androidApp` (AGP 9 forbids combining `com.android.application` with KMP in
-// one module). Samples are never published.
+// Kggml showcase shared module (KMP library for Android, iOS static framework, JVM Desktop app) consuming the
+// published Kggml SDK from Maven Central via `com.donfuldauer:kggml-bom`. The Android app entry point lives in
+// `:androidApp` (AGP 9 forbids combining `com.android.application` with KMP in one module).
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
+    alias(libs.plugins.android.application) apply false
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
 }
 
 val jvmTargetVersion: String = libs.versions.jvmTarget.get()
-// Built by the kggml-{runtime,whisper,llama,diffusion}/native/scripts/build-ios-xcframework.sh scripts (macOS only).
-val iosXcframeworkDir: File = rootProject.layout.projectDirectory.dir("build/native-ios/GgmlRuntime.xcframework").asFile
-val iosWhisperXcframeworkDir: File =
-    rootProject.layout.projectDirectory.dir("build/native-ios/KggmlWhisper.xcframework").asFile
-val iosLlamaXcframeworkDir: File =
-    rootProject.layout.projectDirectory.dir("build/native-ios/KggmlLlama.xcframework").asFile
-val iosDiffusionXcframeworkDir: File =
-    rootProject.layout.projectDirectory.dir("build/native-ios/KggmlDiffusion.xcframework").asFile
-val iosEngineXcframeworkDirs: List<File> =
-    listOf(iosWhisperXcframeworkDir, iosLlamaXcframeworkDir, iosDiffusionXcframeworkDir, iosXcframeworkDir)
+val kggmlVersion: String = libs.versions.kggml.get()
+val appVersion: String = providers.gradleProperty("APP_VERSION").get()
+val requireNative: Boolean = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
 
-// -Pkggml.requireNative=true: native-backed tests (desktop, iOS, Android device) FAIL instead of skip when the engines'
-// native libraries are missing.
-val requireNative = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
+/**
+ * Downloads and SHA-256-verifies the prebuilt iOS dynamic XCFrameworks attached to the matching Kggml GitHub
+ * release so iOS app links and simulator tests work standalone without a local C/C++ build of Kggml.
+ */
+abstract class FetchKggmlXcframeworksTask : DefaultTask() {
+    @get:Input
+    abstract val artifacts: MapProperty<String, String>
 
-// The engines' synthetic model fixtures (internal test sources of :kggml-whisper / :kggml-llama, MIT, see NOTICE) are
-// compiled into this module's tests verbatim, like :integration-tests does, so the real-engine end-to-end UI tests load
-// the exact models the engines' own native tests use.
-val engineFixtureSources: List<File> = listOf(
-    "kggml-whisper/src/commonTest/kotlin/com/donfuldauer/kggml/whisper/TinyWhisperModel.kt",
-    "kggml-llama/src/commonTest/kotlin/com/donfuldauer/kggml/llama/TinyLlamaModel.kt",
-).map { rootProject.layout.projectDirectory.file(it).asFile }
-val syncEngineFixtures = tasks.register<Sync>("syncEngineFixtures") {
-    description = "Copies the engines' synthetic model fixtures (TinyWhisperModel, TinyLlamaModel) into this module's tests."
-    from(engineFixtureSources)
-    into(layout.buildDirectory.dir("generated/engine-fixtures/kotlin"))
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    protected abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun fetch() {
+        val destRoot = outputDir.get().asFile.apply { mkdirs() }
+        val tmpDir = temporaryDir.apply { mkdirs() }
+        val client = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .connectTimeout(Duration.ofSeconds(30))
+            .build()
+
+        artifacts.get().forEach { (name, spec) ->
+            val (url, expectedSha) = spec.split("|", limit = 2)
+            val xcframeworkDir = destRoot.resolve("$name.xcframework")
+            val stampFile = destRoot.resolve("$name.sha256")
+            if (xcframeworkDir.isDirectory && stampFile.isFile && stampFile.readText().trim() == expectedSha) {
+                return@forEach
+            }
+
+            val zipFile = tmpDir.resolve("$name.xcframework.zip")
+            logger.lifecycle("Downloading $url")
+            val request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofMinutes(5))
+                .GET()
+                .build()
+            val response = client.send(request, HttpResponse.BodyHandlers.ofFile(zipFile.toPath()))
+            if (response.statusCode() !in 200..299) {
+                throw GradleException("Failed to download $url: HTTP ${response.statusCode()}")
+            }
+
+            val digest = MessageDigest.getInstance("SHA-256")
+            zipFile.inputStream().use { input ->
+                val buf = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                zipFile.delete()
+                throw GradleException("SHA-256 mismatch for $url: expected $expectedSha, got $actualSha")
+            }
+
+            xcframeworkDir.deleteRecursively()
+            execOperations.exec {
+                commandLine("unzip", "-q", "-o", zipFile.absolutePath, "-d", destRoot.absolutePath)
+            }
+            if (!xcframeworkDir.isDirectory) {
+                throw GradleException("Expected ${xcframeworkDir.name} after extracting ${zipFile.name}")
+            }
+            stampFile.writeText("$expectedSha\n")
+        }
+    }
 }
-tasks.matching { it.name.contains("Lint") }.configureEach { dependsOn(syncEngineFixtures) }
+
+val releaseBaseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
+val iosXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks")
+val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKggmlXcframeworks") {
+    group = "kggml"
+    description = "Downloads and SHA-256-verifies the published Kggml v$kggmlVersion iOS XCFrameworks."
+    artifacts.set(
+        mapOf(
+            "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|1dc62c32a4a082873ef24ad0d0100a9425420e7491319750db3a3b2db30f8c4f",
+            "KggmlWhisper" to "$releaseBaseUrl/KggmlWhisper.xcframework.zip|1331728879a9a07de51df80aea63df5fac56265fa640839b5d81dd000713ace7",
+            "KggmlLlama" to "$releaseBaseUrl/KggmlLlama.xcframework.zip|ce7b0ca0a768f79e30e5f95a92c0b8246df63dd414f39ac04c7ca4aff14f34e9",
+            "KggmlDiffusion" to "$releaseBaseUrl/KggmlDiffusion.xcframework.zip|13698b1a799396f5844bd0e5db83c136eb7fbce319ba203d7c7de2d8b2bd58fb",
+        ),
+    )
+    outputDir.set(iosXcframeworksDir)
+}
+val iosXcframeworkNames = listOf("KggmlWhisper", "KggmlLlama", "KggmlDiffusion", "GgmlRuntime")
 
 kotlin {
     android {
@@ -76,9 +144,10 @@ kotlin {
             // embedded and linked by the Xcode host app, never duplicated here.
             isStatic = true
         }
-        // Test executables are fully linked, so they need the locally built dynamic frameworks.
+        // Test executables are fully linked, so they need the published dynamic XCFrameworks.
         val slice = if (target.name == "iosSimulatorArm64") "ios-arm64-simulator" else "ios-arm64"
-        iosEngineXcframeworkDirs.map { it.resolve(slice).absolutePath }.forEach { path ->
+        val xcframeworksRoot = iosXcframeworksDir.get().asFile
+        iosXcframeworkNames.map { xcframeworksRoot.resolve("$it.xcframework/$slice").absolutePath }.forEach { path ->
             target.binaries.getTest("DEBUG").linkerOpts("-F", path, "-rpath", path)
         }
     }
@@ -87,22 +156,19 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // Kggml SDK: versions come from the BOM only.
-            implementation(project.dependencies.platform(project(":kggml-bom")))
-            implementation(project(":kggml-runtime"))
-            implementation(project(":kggml-whisper"))
-            implementation(project(":kggml-llama"))
-            implementation(project(":kggml-diffusion"))
-            implementation(project(":kggml-model-manager"))
+            // Published Kggml SDK from Maven Central: versions come from the BOM only.
+            implementation(project.dependencies.platform(libs.kggml.bom))
+            implementation(libs.kggml.runtime)
+            implementation(libs.kggml.whisper)
+            implementation(libs.kggml.llama)
+            implementation(libs.kggml.diffusion)
+            implementation(libs.kggml.model.manager)
 
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
             implementation(libs.compose.ui)
             implementation(libs.kotlinx.coroutines.core)
-        }
-        commonTest {
-            kotlin.srcDir(syncEngineFixtures)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -111,8 +177,8 @@ kotlin {
         }
         androidMain.dependencies {
             // Android GPU add-ons: ggml's Vulkan and OpenCL backends, registered by the runtime when packaged.
-            implementation(project(":kggml-runtime-vulkan"))
-            implementation(project(":kggml-runtime-opencl"))
+            implementation(libs.kggml.runtime.vulkan)
+            implementation(libs.kggml.runtime.opencl)
             implementation(libs.androidx.activity.compose)
         }
         // Robolectric runs the Android variant of commonTest (and the Android-only tests) on the host JVM.
@@ -154,72 +220,83 @@ kotlin {
     }
 }
 
-// Host runtime / engines built by build-host.sh: shared libraries land in build/native(-whisper|-llama|-diffusion)/lib,
-// except Windows DLLs (bin).
-val hostLibSubdir: String = if (System.getProperty("os.name").lowercase().startsWith("windows")) "bin" else "lib"
-val hostNativeLibDir: File = rootProject.layout.projectDirectory.dir("build/native/$hostLibSubdir").asFile
-val hostWhisperLibDir: File = rootProject.layout.projectDirectory.dir("build/native-whisper/$hostLibSubdir").asFile
-val hostLlamaLibDir: File = rootProject.layout.projectDirectory.dir("build/native-llama/$hostLibSubdir").asFile
-val hostDiffusionLibDir: File = rootProject.layout.projectDirectory.dir("build/native-diffusion/$hostLibSubdir").asFile
-
 compose.desktop {
     application {
         mainClass = "com.donfuldauer.kggml.samples.showcase.MainKt"
-        // During development, point the JVM loader at a locally built host runtime (build-host.sh) if present.
-        // Release desktop builds instead bundle it into the :kggml-runtime jar (-Pkggml.bundleNative=true).
-        if (hostNativeLibDir.isDirectory) jvmArgs += "-Dkggml.native.path=${hostNativeLibDir.absolutePath}"
-        if (hostWhisperLibDir.isDirectory) jvmArgs += "-Dkggml.whisper.native.path=${hostWhisperLibDir.absolutePath}"
-        if (hostLlamaLibDir.isDirectory) jvmArgs += "-Dkggml.llama.native.path=${hostLlamaLibDir.absolutePath}"
-        if (hostDiffusionLibDir.isDirectory) jvmArgs += "-Dkggml.diffusion.native.path=${hostDiffusionLibDir.absolutePath}"
-        // Optional default model for the Whisper Studio: ./gradlew :samples:kggml-showcase:run -Pkggml.whisper.model=...
+        // Optional user-provided native library overrides (e.g. -Pkggml.whisper.native.path=...).
+        listOf("kggml.native.path", "kggml.whisper.native.path", "kggml.llama.native.path", "kggml.diffusion.native.path")
+            .forEach { prop -> providers.gradleProperty(prop).orNull?.let { jvmArgs += "-D$prop=$it" } }
+        // Optional default model for the Whisper Studio: ./gradlew run -Pkggml.whisper.model=...
         providers.gradleProperty("kggml.whisper.model").orNull?.let { jvmArgs += "-Dkggml.whisper.model=$it" }
         // Optional model directory of the Model Manager (default ~/.kggml/models): -Pkggml.models.dir=...
         providers.gradleProperty("kggml.models.dir").orNull?.let { jvmArgs += "-Dkggml.models.dir=$it" }
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "KggmlShowcase"
-            // The desktop installers (DMG, MSI, DEB) need a version of 1.0.0 or above, which a 0.x SDK version is
-            // not; the sample is never distributed, so its installers use a fixed version.
-            packageVersion = "1.0.0"
+            packageVersion = appVersion
         }
     }
 }
 
-// Native-backed desktop tests (KggmlRuntimeInspectorDesktopTest and the real-engine end-to-end UI tests in commonTest)
-// use the host runtime / engines built by kggml-{runtime,whisper,llama,diffusion}/native/scripts/build-host.sh when
-// present; otherwise they assert the graceful "runtime unavailable" state or skip. -Pkggml.requireNative=true makes the
-// native path mandatory.
+// Pre-stage Robolectric's API 34 android-all-instrumented jar via Gradle's dependency cache so Robolectric runs offline.
+val robolectricSdk = configurations.create("robolectricSdk") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
+dependencies {
+    robolectricSdk(libs.robolectric.android.all.instrumented)
+}
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val syncRobolectricSdk = tasks.register<Sync>("syncRobolectricSdk") {
+    description = "Stages Robolectric's pre-instrumented Android SDK jar from Gradle's dependency cache."
+    from(robolectricSdk)
+    into(robolectricSdkDir)
+}
+val robolectricSdkPath = robolectricSdkDir.get().asFile.absolutePath
+
+allprojects {
+    tasks.withType<Test>().configureEach {
+        if (name == "testAndroidHostTest" || (name.startsWith("test") && name.endsWith("UnitTest"))) {
+            dependsOn(syncRobolectricSdk)
+            inputs.dir(robolectricSdkDir).withPathSensitivity(PathSensitivity.RELATIVE)
+            systemProperty("robolectric.offline", "true")
+            systemProperty("robolectric.dependency.dir", robolectricSdkPath)
+        }
+        val javaTmpDir = temporaryDir.resolve("java-tmp")
+        doFirst {
+            javaTmpDir.mkdirs()
+            systemProperty("java.io.tmpdir", javaTmpDir.absolutePath)
+        }
+    }
+}
+
 tasks.named<Test>("desktopTest") {
-    val hostLibs = mapOf(
-        "kggml.native.path" to (hostNativeLibDir to "kggml_runtime_jni"),
-        "kggml.whisper.native.path" to (hostWhisperLibDir to "kggml_whisper_jni"),
-        "kggml.llama.native.path" to (hostLlamaLibDir to "kggml_llama_jni"),
-        "kggml.diffusion.native.path" to (hostDiffusionLibDir to "kggml_diffusion_jni"),
-    )
     systemProperty("kggml.test.requireNative", requireNative.toString())
     inputs.property("kggml.requireNative", requireNative)
-    // The real-engine tests' results depend on the native libraries they load, so those are inputs: a cached result
-    // must never be reused for different (or missing) native builds.
-    hostLibs.forEach { (property, lib) ->
-        inputs.files(fileTree(lib.first) { include("*.so*", "*.dylib", "*.dll") })
-            .withPropertyName("nativeLibs.$property").withPathSensitivity(PathSensitivity.RELATIVE)
-    }
-    doFirst {
-        hostLibs.forEach { (property, lib) ->
-            val (dir, jni) = lib
-            if (dir.resolve(System.mapLibraryName(jni)).isFile) systemProperty(property, dir.absolutePath)
+    listOf("kggml.native.path", "kggml.whisper.native.path", "kggml.llama.native.path", "kggml.diffusion.native.path")
+        .forEach { prop ->
+            providers.gradleProperty(prop).orNull?.let { systemProperty(prop, it) }
         }
+}
+
+val iosSimulatorDevice: Provider<String> = providers.gradleProperty("kggml.iosSimulatorDevice")
+val iosTestTimeoutMinutes: Provider<Long> =
+    providers.gradleProperty("kggml.iosTestTimeoutMinutes").map { it.toLong() }.orElse(20L)
+
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    if (iosSimulatorDevice.isPresent) device.set(iosSimulatorDevice)
+    timeout.set(iosTestTimeoutMinutes.map { Duration.ofMinutes(it) })
+    testLogging {
+        events("started", "passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
 
-// iOS test executables link against GgmlRuntime.xcframework and the KggmlWhisper / KggmlLlama / KggmlDiffusion
-// xcframeworks; skip them (like the engine modules) until all of them are built.
-tasks.matching { it.name.startsWith("linkDebugTestIos") || it.name.matches(Regex("ios.*Test")) }.configureEach {
-    onlyIf("GgmlRuntime, KggmlWhisper, KggmlLlama and KggmlDiffusion xcframeworks are built (native/scripts/build-ios-xcframework.sh)") {
-        val present = iosEngineXcframeworkDirs.all { it.isDirectory }
-        if (!present && requireNative) {
-            throw GradleException("-Pkggml.requireNative=true but an engine xcframework is missing: $iosEngineXcframeworkDirs")
-        }
-        present
-    }
+// Ensure published iOS XCFrameworks are downloaded before linking any iOS test binary, framework, or Xcode embed phase.
+tasks.matching {
+    (it.name.startsWith("link") && it.name.contains("Ios")) ||
+        it.name.startsWith("embedAndSignAppleFrameworkForXcode")
+}.configureEach {
+    dependsOn(fetchKggmlXcframeworks)
 }

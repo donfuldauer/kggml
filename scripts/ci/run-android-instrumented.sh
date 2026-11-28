@@ -84,8 +84,10 @@ esac
   :kggml-llama:connectedAndroidDeviceTest \
   :kggml-diffusion:connectedAndroidDeviceTest \
   :kggml-model-manager:connectedAndroidDeviceTest \
-  :samples:whisper-only-minimal:connectedAndroidDeviceTest \
-  :samples:whisper-only-minimal:androidApp:connectedDebugAndroidTest \
-  :samples:kggml-showcase:connectedAndroidDeviceTest \
-  :samples:kggml-showcase:androidApp:connectedDebugAndroidTest \
   -Pkggml.bundleNative=true -Pkggml.requireNative=true "$@"
+
+(cd "${REPO_ROOT}/samples/whisper-only-minimal" && ./gradlew --console=plain --continue \
+  :connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest -Pkggml.requireNative=true "$@")
+
+(cd "${REPO_ROOT}/samples/kggml-showcase" && ./gradlew --console=plain --continue \
+  :connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest -Pkggml.requireNative=true "$@")

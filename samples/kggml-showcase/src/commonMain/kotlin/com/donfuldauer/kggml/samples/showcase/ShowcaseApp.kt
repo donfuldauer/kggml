@@ -291,8 +291,7 @@ fun BackendInspectorContent(state: BackendInspectorState, onRefresh: () -> Unit)
                     Text("Native runtime unavailable", fontWeight = FontWeight.Bold)
                     Text(state.message, style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Bundle the native libraries (-Pkggml.bundleNative=true) or point kggml.native.path at a " +
-                            "host build of kggml-runtime/native.",
+                        "Ensure the platform native libraries are packaged or set kggml.native.path to a native runtime directory.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

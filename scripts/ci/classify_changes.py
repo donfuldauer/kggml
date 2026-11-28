@@ -146,12 +146,12 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(
             r"^(?:scripts/tests/.*|"
             r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
-            r"scripts/ci/(?:verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
+            r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
             r"audit-history\.sh|wait-pr-checks\.sh|coverage\.sh|run-android-instrumented\.sh|"
             r"upload-central-bundle\.sh))$"
         ),
         platforms=frozenset(),
-        description="Repo-hygiene, local-dev, release-upload, and script-test shell/Python scripts",
+        description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
     ),
     CiRule(
         category="scripts-ci-classifier",
@@ -212,11 +212,9 @@ CI_RULES: tuple[CiRule, ...] = (
     ),
     CiRule(
         category="scripts-ci-all-platforms",
-        pattern=re.compile(
-            r"^(?:scripts/audit-binary-symbols\.sh|scripts/ci/audit-minimal-sample\.sh|scripts/ci/.*)$"
-        ),
+        pattern=re.compile(r"^scripts/ci/.*$"),
         platforms=frozenset(PLATFORMS),
-        description="Cross-platform CI audit scripts and fail-safe for new scripts under scripts/ci/",
+        description="Fail-safe for cross-platform CI scripts under scripts/ci/",
     ),
     CiRule(
         category="scripts-dev-other",
@@ -275,9 +273,9 @@ CI_RULES: tuple[CiRule, ...] = (
     ),
     CiRule(
         category="gradle-build-system",
-        pattern=re.compile(r"(?:\.(?:kts|gradle|groovy|properties|xml)$|^gradle/|^build-logic/|^gradlew$)"),
+        pattern=re.compile(r"(?:\.(?:kts|gradle|groovy|properties|xml|toml)$|(?:^|/)gradle/|^build-logic/|(?:^|/)gradlew$)"),
         platforms=frozenset(PLATFORMS),
-        description="Gradle build scripts, convention plugins (incl. build-logic/*.kt), version catalog, wrapper, and properties",
+        description="Gradle build scripts, convention plugins (incl. build-logic/*.kt), version catalogs, wrappers, and properties",
     ),
     CiRule(
         category="kotlin-jvm-jni-desktop",
@@ -333,12 +331,10 @@ RE_CI_RELEASE_DRY_RUN = re.compile(
     r"scripts/ci/stage-release\.sh|scripts/ci/verify_release\.py)$"
 )
 
-# Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps) or binary symbol audits.
+# Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
 RE_CI_SAMPLES_PACKAGING = re.compile(
     r"(?:^samples/|"
     r"(?:^|/)(?:AndroidManifest\.xml|consumer-rules\.pro)$|"
-    r"^scripts/audit-binary-symbols\.sh$|"
-    r"^scripts/ci/audit-minimal-sample\.sh$|"
     r"^scripts/ios/build-sample-apps\.sh$)"
 )
 

@@ -40,14 +40,14 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `repo-metadata-config` | `.gitignore`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml` | None |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
-| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,coverage.sh,run-android-instrumented.sh,upload-central-bundle.sh}` | None |
+| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,coverage.sh,run-android-instrumented.sh,upload-central-bundle.sh}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
 | `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `scripts/ci/audit-{android-linkage,gpu-addon}.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
 | `scripts-ci-windows-only` | `scripts/ci/setup/windows.ps1`, `kggml-runtime/native/scripts/build-windows-arm64.cmd`, `gradlew.bat`, `.*\.(ps1\|cmd\|bat)$` | `windows` |
 | `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `kggml-*/native/scripts/build-host.sh` | `linux`, `macos` |
 | `scripts-ci-linux-windows` | `scripts/ci/check_native_arch.py`, `scripts/ci/python.sh` | `linux`, `windows` |
-| `scripts-ci-all-platforms` | `scripts/audit-binary-symbols.sh`, `scripts/ci/audit-minimal-sample.sh`, any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
+| `scripts-ci-all-platforms` | Any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
 | `scripts-dev-other` | `^scripts/[^/]+\.sh$` (other top-level helper scripts) | None |
 | `apple-ios-sources` | `^(.+/)?src/(ios\|apple\|macos)(Main\|Test)/` | `macos` |
 | `apple-cinterop-and-xcode` | `\.(def\|swift\|pbxproj\|plist\|xcscheme\|xcworkspacedata\|xib\|storyboard\|entitlements\|metal\|m\|mm)$` or `^samples/[^/]+/iosApp/` | `macos` |
@@ -55,7 +55,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `linux-android-native-only` | `kggml-runtime-{vulkan,opencl}/native/**`, `aarch64-linux-gnu.cmake`, `kggml-*/native/jni/*.map` | `linux` |
 | `windows-native-toolchain` | `kggml-runtime/native/cmake/toolchains/arm64-windows-llvm.cmake` | `windows` |
 | `docs-snippets-sources` | `^docs-snippets/src/` (compiled in Linux `./gradlew check`) | `linux` |
-| `gradle-build-system` | `\.(kts\|gradle\|groovy\|properties\|xml)$`, `gradle/**`, `build-logic/**` (incl. convention plugin `.kt`), `gradlew` | `linux`, `macos`, `windows` |
+| `gradle-build-system` | `\.(kts\|gradle\|groovy\|properties\|xml\|toml)$`, `(?:^\|/)gradle/**`, `build-logic/**` (incl. convention plugin `.kt`), `(?:^\|/)gradlew` | `linux`, `macos`, `windows` |
 | `kotlin-jvm-jni-desktop` | `src/(jvm\|jvmCommon\|jni\|desktop)(Main\|Test)/`, `integration-tests/src/`, `\.java$` | `linux`, `macos`, `windows` |
 | `kotlin-common` | `src/common(Main\|Test)/`, other `\.kt$` (Linux JVM/Android + macOS K/N & iOS; Windows deferred to nightly) | `linux`, `macos` |
 | `native-cpp-cmake-submodules` | `\.(c\|cc\|cpp\|cxx\|h\|hh\|hpp\|hxx\|inl\|cl\|comp\|glsl\|s\|S\|asm\|cmake)$`, `*.cmake.in`, `CMakeLists.txt`, `CMakePresets.json`, `.gitmodules`, `kggml-*/native/**` | `linux`, `macos`, `windows` |
@@ -72,7 +72,7 @@ Within each selected OS job, `classify_changes.py` emits four step flags plus a 
 | `ci_native` | Full native C/C++ rebuilds, upstream pin checks, CTest, dynamic linkage audits, `linux-aarch64` QEMU cross-compile, full Android NDK + Vulkan/OpenCL add-ons, desktop Vulkan Mesa lavapipe test, `windows-arm64` cross-compile, and XCFramework rebuilds | `native-cpp-cmake-submodules`, `linux-android-native-only`, `windows-native-toolchain`, `.metal`/`.m`/`.mm`, `kggml-*/native/scripts/**`, `scripts/ios/build-xcframeworks.sh`, `scripts/ci/setup/*`, pin/linkage/GPU/arch scripts, `ci.yml`, unclassified |
 | `ci_macos_jvm` | macOS host dylibs + desktop `jvmTest` / `desktopTest` / desktop minimal audit on `macos` (skipped on pure `commonMain` or iOS-only PRs, where `macos` focuses on `macosArm64Test`, `iosSimulatorArm64Test`, and `linkDebugFrameworkIos*`) | `ci_native` (when `macos` runs), `kotlin-jvm-jni-desktop`, `gradle-build-system`, `scripts-ci-all-platforms`, host/linkage scripts in `scripts-ci-linux-macos`, `ci.yml`, unclassified |
 | `ci_release_dry_run` | Signed Maven Central staging dry-run (`scripts/ci/stage-release.sh --dry-run` + `verify_release.py`) on Linux and macOS | Root/library/BOM Gradle files (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradlew`, `gradle/**`, `build-logic/**`, `kggml-bom/**`, `kggml-*/build.gradle.kts`), `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `ci.yml`, unclassified |
-| `ci_samples_packaging` | Sample Android debug/release APKs, desktop jar, `whisper-only-minimal` APK/desktop/iOS binary symbol audits, and both Xcode sample apps (`scripts/ios/build-sample-apps.sh all`) | `ci_native`, `ci_release_dry_run`, any buildable file under `samples/**`, `AndroidManifest.xml`, `consumer-rules.pro`, `scripts/audit-binary-symbols.sh`, `scripts/ci/audit-minimal-sample.sh`, `scripts/ios/build-sample-apps.sh`, `ci.yml`, unclassified |
+| `ci_samples_packaging` | Sample `check` (incl. `verifyMinimalDependencies`), Android debug APKs, desktop jar, `iosSimulatorArm64Test`, iOS framework links, and both Xcode sample apps (`scripts/ios/build-sample-apps.sh all`) | `ci_native`, `ci_release_dry_run`, any buildable file under `samples/**`, `AndroidManifest.xml`, `consumer-rules.pro`, `scripts/ios/build-sample-apps.sh`, `ci.yml`, unclassified |
 | `native_cache_key` | Exact `actions/cache@v6` key suffix for prebuilt Linux/macOS/Windows host libs, Android minimal jniLibs (`runtime` + `whisper`), and Apple XCFrameworks (`build/native-ios`) | Always emitted; on a cache miss when `ci_native == false`, the runner automatically performs a minimal native build (skipping CTest and unrelated cross-compiles) so `-Pkggml.requireNative=true` still passes and warms the cache |
 
 ---

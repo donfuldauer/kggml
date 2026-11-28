@@ -27,7 +27,6 @@ import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.donfuldauer.kggml.whisper.TinyWhisperModel
 import java.io.File
 import org.hamcrest.Matcher
 import org.hamcrest.Matchers.`is`

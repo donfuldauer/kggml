@@ -22,9 +22,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -123,20 +125,39 @@ fun DiffusionStudioContent(
             modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.NEGATIVE_PROMPT),
         )
 
+        val stepsSliderState = remember {
+            SliderState(
+                value = state.steps.toFloat(),
+                steps = DiffusionStudioController.MAX_STEPS - 2,
+                trackRange = 1f..DiffusionStudioController.MAX_STEPS.toFloat(),
+            )
+        }
+        LaunchedEffect(state.steps) { stepsSliderState.value = state.steps.toFloat() }
         Text("Sampling steps: ${state.steps}", modifier = Modifier.testTag(DiffusionStudioTags.STEPS_LABEL))
         Slider(
-            value = state.steps.toFloat(),
-            onValueChange = { actions.setSteps(kotlin.math.round(it).toInt()) },
-            valueRange = 1f..DiffusionStudioController.MAX_STEPS.toFloat(),
-            steps = DiffusionStudioController.MAX_STEPS - 2,
+            state = stepsSliderState,
+            onValueChange = {
+                val rounded = kotlin.math.round(it).toInt()
+                stepsSliderState.value = rounded.toFloat()
+                actions.setSteps(rounded)
+            },
             enabled = editable,
             modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.STEPS),
         )
+        val cfgSliderState = remember {
+            SliderState(
+                value = state.cfgScale,
+                trackRange = 1f..DiffusionStudioController.MAX_CFG,
+            )
+        }
+        LaunchedEffect(state.cfgScale) { cfgSliderState.value = state.cfgScale }
         Text("CFG scale: ${formatDecimal(state.cfgScale.toDouble(), 1)}", modifier = Modifier.testTag(DiffusionStudioTags.CFG_LABEL))
         Slider(
-            value = state.cfgScale,
-            onValueChange = actions::setCfgScale,
-            valueRange = 1f..DiffusionStudioController.MAX_CFG,
+            state = cfgSliderState,
+            onValueChange = {
+                cfgSliderState.value = it
+                actions.setCfgScale(it)
+            },
             enabled = editable,
             modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.CFG),
         )

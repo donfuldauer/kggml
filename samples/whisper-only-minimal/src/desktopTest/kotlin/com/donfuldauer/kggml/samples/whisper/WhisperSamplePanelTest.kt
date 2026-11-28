@@ -1,6 +1,6 @@
 package com.donfuldauer.kggml.samples.whisper
 
-import com.donfuldauer.kggml.whisper.TinyWhisperModel
+import com.donfuldauer.kggml.runtime.KggmlRuntime
 import java.awt.Component
 import java.awt.Container
 import java.io.File
@@ -27,7 +27,15 @@ class WhisperSamplePanelTest {
     private var panel: WhisperSamplePanel? = null
     private val names = WhisperSamplePanel.Names
 
-    private val nativeLoads: Boolean by lazy {
+    private val runtimeLoads: Boolean by lazy {
+        val failure = runCatching { KggmlRuntime.info() }.exceptionOrNull()
+        if (failure != null && NativeTestEnvironment.requireNative) {
+            throw AssertionError("native runtime is required but did not load: $failure", failure)
+        }
+        failure == null
+    }
+
+    private val whisperLoads: Boolean by lazy {
         val failure = nativeWhisperLoadFailure()
         if (failure != null && NativeTestEnvironment.requireNative) {
             throw AssertionError("native runtime / whisper are required but did not load: $failure", failure)
@@ -79,7 +87,7 @@ class WhisperSamplePanelTest {
     fun theRuntimeStatusIsShown() {
         val p = open()
         val status = awaitText(read = { p.status.text }) { !it.startsWith("Loading") }
-        if (nativeLoads) {
+        if (runtimeLoads) {
             assertTrue(status.startsWith("Kggml whisper-only minimal sample\nRuntime "), status)
         } else {
             assertTrue(status.startsWith("Kggml whisper-only minimal sample\nNative runtime unavailable: "), status)
@@ -156,7 +164,7 @@ class WhisperSamplePanelTest {
         p.click(names.backend(BackendChoice.CPU_ONLY))
         p.click(names.TRANSCRIBE)
         val report = awaitText(read = { p.output.text }) { !it.startsWith("Transcribing") }
-        if (nativeLoads) {
+        if (whisperLoads) {
             // The real engine loaded the folder model (the requested path does not exist) and ran the 1 s clip.
             assertTrue(report.startsWith("Requested CPU_ONLY, ran on CPU_ONLY (use_gpu=false)\nAudio 1000 ms, "), report)
         } else {

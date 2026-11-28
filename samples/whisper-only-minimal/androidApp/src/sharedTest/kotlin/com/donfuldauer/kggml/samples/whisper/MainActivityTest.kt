@@ -16,7 +16,6 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.donfuldauer.kggml.whisper.TinyWhisperModel
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.sin

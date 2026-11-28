@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the samples' Xcode host apps (samples/kggml-showcase/iosApp, samples/whisper-only-minimal/iosApp) with
-# xcodebuild, unsigned: for the simulator, for devices (generic iOS, arm64), or both. Needs the native xcframeworks
-# (scripts/ios/build-xcframeworks.sh); the Kotlin frameworks are built by the projects' own build phase. Products land
-# in build/ios-apps/<sample>/Build/Products. Used by CI (macOS job) and locally (macOS only).
+# xcodebuild, unsigned: for the simulator, for devices (generic iOS, arm64), or both. Each standalone sample
+# downloads the published Kggml v0.1.0 XCFrameworks and builds its static Kotlin framework during the Xcode build
+# phase. Products land in build/ios-apps/<sample>/Build/Products. Used by CI (macOS job) and locally (macOS only).
 #
 # Usage: scripts/ios/build-sample-apps.sh [simulator|device|all] [sample...]
 #   sample: kggml-showcase, whisper-only-minimal (default: both)
@@ -23,6 +23,7 @@ destinations=()
 for sample in "${samples[@]}"; do
   project="samples/${sample}/iosApp/iosApp.xcodeproj"
   [[ -d "${project}" ]] || { echo "no Xcode project at ${project}" >&2; exit 2; }
+  (cd "samples/${sample}" && ./gradlew --console=plain fetchKggmlXcframeworks)
   for destination in "${destinations[@]}"; do
     echo "==== ${sample}: ${destination} ===="
     xcodebuild -project "${project}" -scheme iosApp -configuration Debug -destination "${destination}" \

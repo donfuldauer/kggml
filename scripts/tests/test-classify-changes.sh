@@ -401,6 +401,20 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_samples_packaging"},
 )
 expect_exact(
+    "standalone sample version catalog & wrapper -> all 3 platforms + macos_jvm + samples_packaging + license_audit (skips release_dry_run)",
+    [
+        "samples/kggml-showcase/gradle/libs.versions.toml",
+        "samples/kggml-showcase/gradle/wrapper/gradle-wrapper.jar",
+        "samples/whisper-only-minimal/gradlew",
+    ],
+    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+)
+expect_exact(
+    "standalone sample Xcode Kotlin script -> macos + samples_packaging only",
+    ["samples/kggml-showcase/iosApp/scripts/xcode-kotlin-framework.sh"],
+    {"ci_macos", "ci_samples_packaging"},
+)
+expect_exact(
     "ci.yml edit -> all 3 platforms + all CI step flags + workflow_audit + test_classify_changes",
     [".github/workflows/ci.yml"],
     {
@@ -416,9 +430,14 @@ expect_exact(
     },
 )
 expect_exact(
-    "scripts/audit-binary-symbols.sh -> all 3 platforms + macos_jvm + samples_packaging + test_audit_binary_symbols",
+    "scripts/audit-binary-symbols.sh -> test_audit_binary_symbols only (one-off local script, not ci.yml)",
     ["scripts/audit-binary-symbols.sh"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_samples_packaging", "test_audit_binary_symbols"},
+    {"test_audit_binary_symbols"},
+)
+expect_exact(
+    "scripts/ci/audit-minimal-sample.sh -> one-off local script only (no CI platforms)",
+    ["scripts/ci/audit-minimal-sample.sh"],
+    set(),
 )
 
 # ------------------------------------------------------------------------------
