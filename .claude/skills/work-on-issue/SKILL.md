@@ -117,6 +117,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
      - `3` no `gh`: poll the GitHub MCP `get_check_runs` every 1–2 min, paced by a background `sleep 90`.
      Do not use 30-minute safety-net check-ins. If a turn has to end with checks pending, schedule one check-in at most 10 minutes out and confirm it exists (`CronList`).
    - Auto-fix pushes only to the PR's own feature branch; it never skips or disables tests to get green, and never force-pushes. Re-run `./scripts/ci-local.sh` before each auto-fix push and batch related fixes into a single push. Auto-fix only makes the PR mergeable; the merge itself happens in Step 5. Unsubscribe (`unsubscribe_pr_activity`) once the PR is merged or closed.
+   - **CodeRabbit review threads & re-review:** when addressing CodeRabbit (`coderabbitai`) review feedback, reply on every addressed thread (with the fix commit SHA or concise reason for declining) and **resolve the thread** via GraphQL `resolveReviewThread` regardless of whether you applied or declined the feedback. Each time CodeRabbit feedback resulted in a `CHANGES_REQUESTED` review, also **request another review** (`gh pr comment <PR> --body "@coderabbitai review"`) after pushing any fixes and resolving all addressed threads—repeating if a subsequent round again requests changes—so CodeRabbit can approve the PR (see `AGENTS.md` "Responding to CodeRabbit review feedback"). Do not resolve human reviewer threads.
 4. **Move the issue to In review:**
    ```bash
    ./scripts/issue-status.sh set <N> "In review"

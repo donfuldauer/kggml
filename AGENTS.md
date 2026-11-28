@@ -136,6 +136,36 @@ PR activity subscriptions (Claude Code `subscribe_pr_activity`, and equivalents)
 - **Subscriptions are an extra, never the wait mechanism.** Still subscribe to every PR you open, so review comments and failures arrive early, and handle those events when they come. But keep the waiter or poll timer running until every check is terminal.
 - **No long or unverified backstops.** Do not schedule 30-minute "safety-net" check-ins. If a turn must end with checks still pending (e.g. the user interrupts), schedule one check-in at most 10 minutes out. Then confirm it exists (Claude Code: `CronList` shows the job ID) and say when it fires; an unconfirmed timer counts as no timer. Prefer a tracked background command over any scheduled check-in.
 
+#### Responding to CodeRabbit review feedback
+CodeRabbit's automatic PR approval requires every CodeRabbit review thread to be resolved and the latest commit to have a completed review. Whenever an agent responds to CodeRabbit (`coderabbitai`) review comments on a PR:
+- Evaluate every unresolved `coderabbitai` review thread: either apply the fix (batched on the PR branch after `./scripts/ci-local.sh`) or decline it with a brief technical rationale.
+- Reply on each addressed `coderabbitai` thread (citing the fix commit SHA or why it was declined) **and resolve the thread**—whether the feedback was applied or declined—so CodeRabbit can approve the PR once the review is addressed. Leave **human** reviewer threads for the human reviewer to resolve.
+- **Re-request a review after `CHANGES_REQUESTED`:** each time CodeRabbit feedback results in a `CHANGES_REQUESTED` review, after pushing any fixes and resolving all addressed `coderabbitai` threads, request another review by commenting `@coderabbitai review` (`gh pr comment <PR> --body "@coderabbitai review"`). Do **not** use `@coderabbitai approve` to bypass review. Repeat if a subsequent round again requests changes, until CodeRabbit approves the latest commit.
+- List unresolved threads, resolve each addressed `coderabbitai` thread, and request a re-review via `gh`:
+  ```bash
+  # List unresolved review threads (filter for author.login == "coderabbitai")
+  gh api graphql -f owner=donfuldauer -f name=kggml -F pr=<PR> -f query='
+    query($owner: String!, $name: String!, $pr: Int!) {
+      repository(owner: $owner, name: $name) {
+        pullRequest(number: $pr) {
+          reviewThreads(first: 100) {
+            nodes { id isResolved path comments(first: 1) { nodes { author { login } body } } }
+          }
+        }
+      }
+    }'
+
+  # Reply on a thread and resolve it (applied or declined)
+  gh api graphql -f threadId='<THREAD_ID>' -f body='<fix commit or rationale>' -f query='
+    mutation($threadId: ID!, $body: String!) {
+      addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) { comment { id } }
+      resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } }
+    }'
+
+  # After pushing fixes and resolving threads for a CHANGES_REQUESTED review, request another review
+  gh pr comment <PR> --body "@coderabbitai review"
+  ```
+
 #### When a runner fails or hangs
 CI is a gate the agent checks, never something it waits on open-endedly. Every `ci.yml` job and slow step has a `timeout-minutes`, and iOS simulator test tasks are capped in Gradle (`-Pkggml.iosTestTimeoutMinutes`), so every check ends. On top of that:
 - **Bounded waiting.** Wait for CI as described in "Waiting for CI" above, never open-endedly. A check still queued 20 minutes after the push, or running 60 minutes after it started, counts as an infrastructure failure: cancel the run and continue as below.
