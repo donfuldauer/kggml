@@ -147,6 +147,7 @@ Never end a turn while a check on the PR head is still pending (see `AGENTS.md` 
   - `1` (failure or cancellation): inspect failing job logs (`gh run view <RUN_ID> --log-failed`). Fix code failures locally, re-run `./scripts/ci-local.sh`, push a batched fix commit, and restart `./scripts/ci/wait-pr-checks.sh <PR_NUMBER>`. For infrastructure failures or macOS/Windows-only failures after two fix pushes, follow `AGENTS.md` "When a runner fails or hangs".
   - `2` (queued 20 min / running 60 min deadline): follow `AGENTS.md` "When a runner fails or hangs".
   - `3` (`gh` cannot query checks): poll check runs via GitHub MCP `get_check_runs` every 90 s using the same deadlines.
+- **CodeRabbit review feedback:** when responding to `coderabbitai` review comments on the PR, reply on each addressed thread (citing the fix commit SHA or concise rationale for declining) and **resolve the thread** via GraphQL `resolveReviewThread` regardless of whether the feedback was applied or declined. Each time CodeRabbit feedback resulted in a `CHANGES_REQUESTED` review, also **request another review** (`gh pr comment <PR> --body "@coderabbitai review"`) after pushing any fixes and resolving all addressed threads—repeating if a subsequent round again requests changes—so CodeRabbit can approve the PR (see `AGENTS.md` "Responding to CodeRabbit review feedback"). Leave human reviewer threads for the human reviewer to resolve.
 
 ---
 

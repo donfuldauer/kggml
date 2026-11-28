@@ -1,0 +1,129 @@
+name: CodeRabbit Auto-Trigger
+
+# Automatically checks CodeRabbit's "Trigger review" checkbox on open, non-draft
+# pull requests opened from this repository when CodeRabbit skips automatic
+# review due to the < 10 stars OSS threshold.
+#
+# Uses a repository-scoped fine-grained PAT (`CODERABBIT_TRIGGER_PAT` with
+# Pull requests: Read and write) so the comment edit is attributed to a user
+# identity rather than `github-actions[bot]`. Never checks out or executes PR
+# code.
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions: {}
+
+concurrency:
+  group: coderabbit-auto-trigger-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  trigger-review:
+    if: >-
+      github.event.issue.pull_request != null &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.user.login == 'coderabbitai[bot]' &&
+      github.event.sender.login == 'coderabbitai[bot]' &&
+      contains(github.event.comment.body, '<!-- This is an auto-generated comment: skip review by coderabbit.ai -->') &&
+      contains(github.event.comment.body, 'fewer than 10 stars') &&
+      (github.event.action == 'created' || !contains(github.event.changes.body.from, 'fewer than 10 stars'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check CodeRabbit Trigger review checkbox
+        env:
+          GH_TOKEN: ${{ secrets.CODERABBIT_TRIGGER_PAT }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN}" ]]; then
+            echo "CODERABBIT_TRIGGER_PAT is not configured; skipping."
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["REPO"]
+          pr_number = os.environ["PR_NUMBER"]
+          comment_id = os.environ["COMMENT_ID"]
+          api_base = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+
+          def gh_request(method: str, path: str, payload: dict | None = None) -> dict:
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              req = urllib.request.Request(
+                  f"{api_base}{path}",
+                  data=data,
+                  method=method,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {token}",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      return json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  err_body = exc.read().decode("utf-8", errors="replace")
+                  print(
+                      f"GitHub API {method} {path} failed with HTTP {exc.code}: {err_body}",
+                      file=sys.stderr,
+                  )
+                  raise
+
+          pr = gh_request("GET", f"/repos/{repo}/pulls/{pr_number}")
+          if pr.get("state") != "open":
+              print(f"PR #{pr_number} is not open ({pr.get('state')}); skipping.")
+              sys.exit(0)
+          if pr.get("draft"):
+              print(f"PR #{pr_number} is a draft; skipping.")
+              sys.exit(0)
+
+          head_full_name = ((pr.get("head") or {}).get("repo") or {}).get("full_name") or ""
+          base_full_name = ((pr.get("base") or {}).get("repo") or {}).get("full_name") or ""
+          if head_full_name.lower() != repo.lower() or base_full_name.lower() != repo.lower():
+              print(
+                  f"PR #{pr_number} is from an external repository "
+                  f"(head={head_full_name!r}, base={base_full_name!r}); skipping."
+              )
+              sys.exit(0)
+
+          comment = gh_request("GET", f"/repos/{repo}/issues/comments/{comment_id}")
+          if (comment.get("user") or {}).get("login") != "coderabbitai[bot]":
+              print("Comment author is not coderabbitai[bot]; skipping.")
+              sys.exit(0)
+
+          body = comment.get("body") or ""
+          skip_marker = "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->"
+          if skip_marker not in body or "fewer than 10 stars" not in body:
+              print("Comment no longer matches the < 10 stars skip notice; skipping.")
+              sys.exit(0)
+
+          pattern = re.compile(
+              r'(^[ \t>]*-[ \t]*)\[ \]([ \t]*<!--\s*\{[^}]*"checkboxId"[^}]*\}\s*-->[^\r\n]*Trigger review)',
+              re.MULTILINE,
+          )
+          updated_body, count = pattern.subn(r"\1[x]\2", body, count=1)
+          if count != 1:
+              print("Unchecked Trigger review checkbox not found (already checked or format changed); skipping.")
+              sys.exit(0)
+
+          gh_request(
+              "PATCH",
+              f"/repos/{repo}/issues/comments/{comment_id}",
+              {"body": updated_body},
+          )
+          print(f"Checked CodeRabbit Trigger review checkbox on PR #{pr_number} (comment {comment_id}).")
+          PY
