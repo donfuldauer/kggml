@@ -84,9 +84,12 @@ when it has been run; a failed check becomes a new issue.
 - [ ] Owner, right after the repository is made public: private vulnerability reporting enabled (Settings → Advanced
   Security → "Private vulnerability reporting"), so the `SECURITY.md` and issue-template report links open the
   advisory form; Security → "Report a vulnerability" opens it.
-- [ ] [#23] Owner: Central Portal namespace `com.donfuldauer` verified, release secrets added, public signing key on a
+- [x] [#23] Owner: Central Portal namespace `com.donfuldauer` verified, release secrets added, public signing key on a
   keyserver, then a `release.yml` dry-run dispatch from `main` is green and its bundle validates in the portal —
   procedure in `docs/RELEASING.md` ("Before the first release" and "Dry run").
+  Verified on 2026-11-28: dry-run `#46182545730` passed (43 components / 9 root coordinates signed & audited), manual
+  Central Portal upload validated 70/70 components, and tag `v0.1.0` release `#46192098367` uploaded and reached
+  `VALIDATED` (deployment `34877c3b-07c8-4b7c-874c-426f9ec8869a`) with the draft GitHub release created.
 - [ ] [#83] Android GPU add-on on a physical phone with a Vulkan 1.1+ GPU (owner's Pixel; ideally also one Adreno and
   one Mali device): the showcase Backends screen lists Vulkan as available; whisper, llama (SmolVLM / Qwen) and
   diffusion (SD-Turbo, 4 steps, 512x512) produce correct output on `GPU_VULKAN` and `AUTO`, and diffusion is faster than

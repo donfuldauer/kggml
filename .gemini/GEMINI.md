@@ -8,7 +8,7 @@ This is the canonical repository instruction file for **Kggml** (`com.donfuldaue
 
 ## 1. Module Topology & Package Rules
 
-Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.0` (`VERSION_NAME` in `gradle.properties`; nothing is published to Maven Central yet)
+Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.0` (`VERSION_NAME` in `gradle.properties`)
 
 | Module | Root Package | Kind | Responsibility |
 | --- | --- | --- | --- |
