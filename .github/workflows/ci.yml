@@ -25,7 +25,7 @@ name: CI (Phase 1 cross-platform matrix)
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       # Start with all paths so unknown/new files fail safe and reach the `classify` job;
       # exclude only known non-CI docs, agent configs, repo metadata, non-CI workflows, and helper scripts.
@@ -77,7 +77,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Isolate unrelated `labeled` events (e.g. labeler.yml adding `mod:*`) into a unique group so they never cancel
+  # an in-progress PR run; `classify` then skips them immediately (0 runners). Adding `ci:full` shares the PR's
+  # concurrency group so it supersedes a partial run or triggers a fresh full-matrix run.
+  group: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci:full' && format('ci-noop-{0}', github.run_id) || format('ci-{0}', github.ref) }}
   cancel-in-progress: true
 
 env:
@@ -90,8 +93,8 @@ env:
 jobs:
   classify:
     name: Classify changed files
-    # Draft PRs start no runner; marking the PR ready runs it.
-    if: ${{ !github.event.pull_request.draft }}
+    # Draft PRs start no runner; unrelated label events skip immediately; marking ready or adding `ci:full` runs it.
+    if: ${{ !github.event.pull_request.draft && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

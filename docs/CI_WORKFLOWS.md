@@ -64,7 +64,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 
 ## 3. Step-Level Gating & Prebuilt Native Caching (`ci.yml`)
 
-Within each selected OS job, `classify_changes.py` emits four step flags plus a deterministic `native_cache_key` (16-char SHA-256 of `git ls-tree -r HEAD` across `.gitmodules` and `kggml-{runtime,whisper,llama,diffusion}/native`, excluding `*.md`):
+Within each selected OS job, `classify_changes.py` emits four step flags plus a deterministic `native_cache_key` (16-char SHA-256 of `git ls-tree -r HEAD` across `.gitmodules`, `gradle.properties`, and `kggml-{runtime,whisper,llama,diffusion}/native`, excluding `*.md`):
 
 | Output | Controls | Triggered By |
 | --- | --- | --- |

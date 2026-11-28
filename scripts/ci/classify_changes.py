@@ -64,6 +64,7 @@ STRING_OUTPUT_KEYS = ("native_cache_key",)
 
 NATIVE_CACHE_TREE_PATHS = (
     ".gitmodules",
+    "gradle.properties",
     "kggml-runtime/native",
     "kggml-whisper/native",
     "kggml-llama/native",

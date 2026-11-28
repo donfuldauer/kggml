@@ -474,6 +474,7 @@ git("config", "user.email", "test@example.com")
 (repo / "kggml-runtime" / "native").mkdir(parents=True)
 (repo / "kggml-runtime" / "native" / "CMakeLists.txt").write_text("# cmake v1\n", encoding="utf-8")
 (repo / "kggml-runtime" / "native" / "README.md").write_text("# readme v1\n", encoding="utf-8")
+(repo / "gradle.properties").write_text("VERSION_NAME=0.1.0\n", encoding="utf-8")
 git("add", "-A")
 git("commit", "-q", "-m", "base")
 base_sha = git("rev-parse", "HEAD").stdout.strip()
@@ -541,6 +542,16 @@ if key_v3 != key_v1 and len(key_v3) == 16:
     ok(f"native CMakeLists.txt change rotates native_cache_key ({key_v1} -> {key_v3})")
 else:
     ko("native CMakeLists.txt change rotates native_cache_key", f"key_v1={key_v1} key_v3={key_v3}")
+
+# Modifying gradle.properties (VERSION_NAME embedded by kggml-version.cmake) MUST also rotate native_cache_key.
+(repo / "gradle.properties").write_text("VERSION_NAME=0.2.0\n", encoding="utf-8")
+git("add", "-A")
+git("commit", "-q", "-m", "version bump")
+key_v4 = run_classify("--repo", str(repo), "--all")["native_cache_key"]
+if key_v4 != key_v3 and key_v4 != key_v1 and len(key_v4) == 16:
+    ok(f"gradle.properties VERSION_NAME bump rotates native_cache_key ({key_v3} -> {key_v4})")
+else:
+    ko("gradle.properties VERSION_NAME bump rotates native_cache_key", f"key_v3={key_v3} key_v4={key_v4}")
 
 # ------------------------------------------------------------------------------
 # 7. Negative --verify-repo checks (unclassified file, ci.yml paths drift, output typo)
