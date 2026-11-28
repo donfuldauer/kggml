@@ -66,7 +66,7 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
    | `MAVEN_CENTRAL_PASSWORD` | Central Portal user token password |
    | `SIGNING_KEY` | ASCII-armored secret key from step 2 |
    | `SIGNING_KEY_PASSWORD` | its passphrase |
-   | `SIGNING_KEY_ID` | optional: the 8-character short (sub)key id (last 8 hex digits) to sign with; omit when `SIGNING_KEY` holds a single signing key |
+   | `SIGNING_KEY_ID` | the 8-character short key id (last 8 hex digits) to sign with; required when `SIGNING_KEY` holds a signing subkey; may be omitted when `SIGNING_KEY` holds a single master signing key |
 
 ## Dry run
 
