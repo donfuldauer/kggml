@@ -1,7 +1,6 @@
 # Releasing Kggml to Maven Central
 
 Kggml is published to Maven Central under `com.donfuldauer` by [`release.yml`](../.github/workflows/release.yml).
-No version has been published yet; the first release is planned as 0.1.0.
 One release publishes all nine coordinates at the `VERSION_NAME` in [`gradle.properties`](../gradle.properties):
 
 | Coordinate | Contents |
@@ -67,7 +66,7 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
    | `MAVEN_CENTRAL_PASSWORD` | Central Portal user token password |
    | `SIGNING_KEY` | ASCII-armored secret key from step 2 |
    | `SIGNING_KEY_PASSWORD` | its passphrase |
-   | `SIGNING_KEY_ID` | optional: the (sub)key id to sign with |
+   | `SIGNING_KEY_ID` | optional: the 8-character short (sub)key id (last 8 hex digits) to sign with; omit when `SIGNING_KEY` holds a single signing key |
 
 ## Dry run
 
