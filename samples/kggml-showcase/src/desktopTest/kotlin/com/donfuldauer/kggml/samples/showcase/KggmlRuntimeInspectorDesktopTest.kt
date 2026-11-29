@@ -15,11 +15,12 @@ import kotlin.test.fail
  */
 class KggmlRuntimeInspectorDesktopTest {
     private val requireNative = System.getProperty("kggml.test.requireNative").toBoolean()
+    private val requireRuntime = requireNative || System.getProperty("kggml.test.requireRuntime").toBoolean()
     private val nativeAvailable = runCatching { KggmlRuntime.info() }.isSuccess
 
     @Test
     fun inspectorReflectsTheHostRuntime() {
-        if (requireNative && !nativeAvailable) fail("-Pkggml.requireNative=true but KggmlRuntime failed to load")
+        if (requireRuntime && !nativeAvailable) fail("native runtime is required (-Pkggml.requireRuntime=true / -Pkggml.requireNative=true) but KggmlRuntime failed to load")
         val state = loadInspectorState(KggmlRuntimeInspector)
         if (nativeAvailable) {
             assertIs<BackendInspectorState.Ready>(state, "unexpected state: $state")

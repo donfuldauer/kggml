@@ -38,7 +38,7 @@ and `./scripts/ci-local.sh` runs it in its `jvm` step.
 This is deferred to the owner's final acceptance pass (`docs/MANUAL_VERIFICATION.md`).
 
 1. Install `:samples:kggml-showcase` on a physical Android phone and an iPhone, and on desktop run
-   `./gradlew :samples:kggml-showcase:run`.
+   `(cd samples/kggml-showcase && ./gradlew run)`.
 2. In **Model Manager**, download a Whisper model (for example `ggml-base.en`) and a small instruct GGUF (for example
    a 0.5B to 1.5B Q4 model).
 3. Start live dictation on the **Whisper** screen and keep talking. While it transcribes, switch to the **Chat** screen and send a

@@ -101,9 +101,9 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 `KGGML_MODELS_DIR`, else `~/.kggml/models` (where the showcase downloads models, so they appear here too).
 
 ```bash
-(cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.whisper.native.path=/path/to/whisper-libs)
+(cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.native.path=/path/to/runtime-libs -Pkggml.whisper.native.path=/path/to/whisper-libs)
 # Scripted run, like the Android intent extras:
-(cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.whisper.native.path=/path/to/whisper-libs --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart")
+(cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.native.path=/path/to/runtime-libs -Pkggml.whisper.native.path=/path/to/whisper-libs --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart")
 ```
 
 ## Binary symbol audit (one-off)

@@ -155,8 +155,9 @@ fun DiffusionStudioContent(
         Slider(
             state = cfgSliderState,
             onValueChange = {
-                cfgSliderState.value = it
-                actions.setCfgScale(it)
+                val normalized = DiffusionStudioController.normalizeCfgScale(it)
+                cfgSliderState.value = normalized
+                actions.setCfgScale(normalized)
             },
             enabled = editable,
             modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.CFG),

@@ -25,6 +25,7 @@ plugins {
 val jvmTargetVersion: String = libs.versions.jvmTarget.get()
 val kggmlVersion: String = libs.versions.kggml.get()
 val requireNative: Boolean = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
+val requireRuntime: Boolean = providers.gradleProperty("kggml.requireRuntime").map(String::toBoolean).getOrElse(false)
 
 /**
  * Downloads and SHA-256-verifies only `GgmlRuntime` and `KggmlWhisper` iOS dynamic XCFrameworks from the matching
@@ -52,10 +53,6 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
         artifacts.get().forEach { (name, spec) ->
             val (url, expectedSha) = spec.split("|", limit = 2)
             val xcframeworkDir = destRoot.resolve("$name.xcframework")
-            val stampFile = destRoot.resolve("$name.sha256")
-            if (xcframeworkDir.isDirectory && stampFile.isFile && stampFile.readText().trim() == expectedSha) {
-                return@forEach
-            }
 
             val zipFile = tmpDir.resolve("$name.xcframework.zip")
             logger.lifecycle("Downloading $url")
@@ -87,10 +84,10 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
             execOperations.exec {
                 commandLine("unzip", "-q", "-o", zipFile.absolutePath, "-d", destRoot.absolutePath)
             }
+            zipFile.delete()
             if (!xcframeworkDir.isDirectory) {
                 throw GradleException("Expected ${xcframeworkDir.name} after extracting ${zipFile.name}")
             }
-            stampFile.writeText("$expectedSha\n")
         }
     }
 }
@@ -288,10 +285,18 @@ allprojects {
 
 tasks.named<Test>("desktopTest") {
     systemProperty("kggml.test.requireNative", requireNative.toString())
+    systemProperty("kggml.test.requireRuntime", requireRuntime.toString())
     systemProperty("java.awt.headless", "true")
     inputs.property("kggml.requireNative", requireNative)
+    inputs.property("kggml.requireRuntime", requireRuntime)
     listOf("kggml.native.path", "kggml.whisper.native.path")
-        .forEach { prop -> providers.gradleProperty(prop).orNull?.let { systemProperty(prop, it) } }
+        .forEach { prop ->
+            providers.gradleProperty(prop).orNull?.let { path ->
+                systemProperty(prop, path)
+                inputs.files(fileTree(path) { include("*.so*", "*.dylib", "*.dll") })
+                    .withPropertyName("nativeLibs.$prop").withPathSensitivity(PathSensitivity.RELATIVE)
+            }
+        }
 }
 
 val iosSimulatorDevice: Provider<String> = providers.gradleProperty("kggml.iosSimulatorDevice")

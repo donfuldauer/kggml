@@ -104,10 +104,12 @@ class WhisperStudioController(
     initialModelPath: String = "",
     backgroundStressSupported: Boolean = false,
     private val maxLevels: Int = DEFAULT_MAX_LEVELS,
+    initialBackend: ComputeBackend = ComputeBackend.AUTO,
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(
         WhisperStudioState(
             modelPath = initialModelPath,
+            selectedBackend = initialBackend,
             micAvailable = capture != null,
             backgroundStressSupported = backgroundStressSupported,
         ),

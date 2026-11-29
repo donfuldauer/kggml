@@ -27,9 +27,12 @@ class WhisperSamplePanelTest {
     private var panel: WhisperSamplePanel? = null
     private val names = WhisperSamplePanel.Names
 
+    private val requireRuntime =
+        NativeTestEnvironment.requireNative || System.getProperty("kggml.test.requireRuntime").toBoolean()
+
     private val runtimeLoads: Boolean by lazy {
         val failure = runCatching { KggmlRuntime.info() }.exceptionOrNull()
-        if (failure != null && NativeTestEnvironment.requireNative) {
+        if (failure != null && requireRuntime) {
             throw AssertionError("native runtime is required but did not load: $failure", failure)
         }
         failure == null

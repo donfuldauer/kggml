@@ -328,8 +328,8 @@ jobs:
       - name: Standalone sample checks (kggml-showcase + whisper-only-minimal via Maven Central kggml-bom)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ./gradlew check --warning-mode all --console=plain)
-          (cd samples/whisper-only-minimal && ./gradlew check --warning-mode all --console=plain)
+          (cd samples/kggml-showcase && ./gradlew check -Pkggml.requireRuntime=true --warning-mode all --console=plain)
+          (cd samples/whisper-only-minimal && ./gradlew check -Pkggml.requireRuntime=true --warning-mode all --console=plain)
 
       - name: Assemble standalone samples (Android APKs, desktop jar) via Maven Central kggml-bom
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
@@ -528,8 +528,8 @@ jobs:
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
         timeout-minutes: 20
         run: |
-          (cd samples/kggml-showcase && ./gradlew desktopTest --console=plain)
-          (cd samples/whisper-only-minimal && ./gradlew desktopTest --console=plain)
+          (cd samples/kggml-showcase && ./gradlew desktopTest -Pkggml.requireRuntime=true --console=plain)
+          (cd samples/whisper-only-minimal && ./gradlew desktopTest -Pkggml.requireRuntime=true --console=plain)
 
       # A simulator left booted or wedged (e.g. by the image's own setup) can stall the test run, so start
       # from a clean slate.
@@ -751,8 +751,8 @@ jobs:
       - name: Standalone sample desktop tests (Windows)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ./gradlew desktopTest --console=plain)
-          (cd samples/whisper-only-minimal && ./gradlew desktopTest --console=plain)
+          (cd samples/kggml-showcase && ./gradlew desktopTest -Pkggml.requireRuntime=true --console=plain)
+          (cd samples/whisper-only-minimal && ./gradlew desktopTest -Pkggml.requireRuntime=true --console=plain)
 
       # Issue #91: the JVM jar also ships windows-aarch64 (Windows on ARM). Cross-compiled with LLVM clang for the
       # MSVC ABI (ggml rejects cl.exe for ARM); there is no arm64 Windows runner to run it, so the staged DLLs are

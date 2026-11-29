@@ -304,8 +304,8 @@ for step in "${all_steps[@]}"; do
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
         run_step g-check ./gradlew check --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
-        run_step g-assemble-showcase bash -c 'cd samples/kggml-showcase && ./gradlew --console=plain check :androidApp:assembleDebug desktopJar'
-        run_step g-assemble-minimal bash -c 'cd samples/whisper-only-minimal && ./gradlew --console=plain check :androidApp:assembleDebug'
+        run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ./gradlew --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
+        run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ./gradlew --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
       else
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
       fi ;;
