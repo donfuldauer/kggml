@@ -86,8 +86,9 @@ class DiffusionStudioController(
     private val exportDirectory: String,
     initialModelPath: String = "",
     private val random: Random = Random.Default,
+    initialBackend: ComputeBackend = ComputeBackend.AUTO,
 ) : AutoCloseable {
-    private val mutableState = MutableStateFlow(DiffusionStudioState(modelPath = initialModelPath))
+    private val mutableState = MutableStateFlow(DiffusionStudioState(modelPath = initialModelPath, backend = initialBackend))
     val state: StateFlow<DiffusionStudioState> = mutableState.asStateFlow()
 
     private var job: Job? = null
@@ -119,7 +120,7 @@ class DiffusionStudioController(
     fun setSteps(steps: Int) = mutableState.update { it.copy(steps = steps.coerceIn(1, MAX_STEPS)) }
 
     /** CFG scale, rounded to 0.5 and clamped to `1..20`. */
-    fun setCfgScale(scale: Float) = mutableState.update { it.copy(cfgScale = (kotlin.math.round(scale * 2) / 2f).coerceIn(1f, MAX_CFG)) }
+    fun setCfgScale(scale: Float) = mutableState.update { it.copy(cfgScale = normalizeCfgScale(scale)) }
     fun setSize(size: Int) = mutableState.update { it.copy(size = size) }
     fun setSeedText(text: String) = mutableState.update { it.copy(seedText = text.filter { c -> c.isDigit() }.take(10)) }
     fun setRandomSeed(enabled: Boolean) = mutableState.update { it.copy(randomSeed = enabled) }
@@ -251,6 +252,9 @@ class DiffusionStudioController(
         const val MAX_CFG: Float = 20f
         const val MAX_SEED: Long = 4_294_967_295L
         val SIZES: List<Int> = listOf(256, 384, 512)
+
+        /** Rounds CFG scale to 0.5 and clamps to `1..20`. */
+        fun normalizeCfgScale(scale: Float): Float = (kotlin.math.round(scale * 2) / 2f).coerceIn(1f, MAX_CFG)
     }
 }
 

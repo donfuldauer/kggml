@@ -39,10 +39,10 @@
 		E359D07B5F1FF59369E9ED1C /* KggmlShowcaseApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KggmlShowcaseApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7D4FA0A7E01F5798292FD83E /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7E2E16EA46B9346C8F6F7E69 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		B9B5AD6223243343B74F53E0 /* GgmlRuntime.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GgmlRuntime.xcframework; path = "../../../build/native-ios/GgmlRuntime.xcframework"; sourceTree = SOURCE_ROOT; };
-		1EF224AEC1F2617487C14574 /* KggmlWhisper.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KggmlWhisper.xcframework; path = "../../../build/native-ios/KggmlWhisper.xcframework"; sourceTree = SOURCE_ROOT; };
-		F35DE6A0A82CEE827AE991E4 /* KggmlLlama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KggmlLlama.xcframework; path = "../../../build/native-ios/KggmlLlama.xcframework"; sourceTree = SOURCE_ROOT; };
-		13996590ACD545CB2FD849B0 /* KggmlDiffusion.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KggmlDiffusion.xcframework; path = "../../../build/native-ios/KggmlDiffusion.xcframework"; sourceTree = SOURCE_ROOT; };
+		B9B5AD6223243343B74F53E0 /* GgmlRuntime.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GgmlRuntime.xcframework; path = "../build/kggml-xcframeworks/GgmlRuntime.xcframework"; sourceTree = SOURCE_ROOT; };
+		1EF224AEC1F2617487C14574 /* KggmlWhisper.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KggmlWhisper.xcframework; path = "../build/kggml-xcframeworks/KggmlWhisper.xcframework"; sourceTree = SOURCE_ROOT; };
+		F35DE6A0A82CEE827AE991E4 /* KggmlLlama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KggmlLlama.xcframework; path = "../build/kggml-xcframeworks/KggmlLlama.xcframework"; sourceTree = SOURCE_ROOT; };
+		13996590ACD545CB2FD849B0 /* KggmlDiffusion.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KggmlDiffusion.xcframework; path = "../build/kggml-xcframeworks/KggmlDiffusion.xcframework"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -175,7 +175,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"$SRCROOT/../../../scripts/ios/xcode-kotlin-framework.sh\" :samples:kggml-showcase GgmlRuntime KggmlWhisper KggmlLlama KggmlDiffusion\n";
+			shellScript = "\"$SRCROOT/scripts/xcode-kotlin-framework.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -245,7 +245,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -281,7 +281,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",

@@ -1,14 +1,14 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// Android application host for `:samples:kggml-showcase` (AGP 9 built-in Kotlin; separate from the KMP module).
+// Android application host for `kggml-showcase` (AGP 9 built-in Kotlin; separate from the KMP module).
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
 
 val jvmTargetVersion: String = libs.versions.jvmTarget.get()
-val sampleVersion: String = providers.gradleProperty("VERSION_NAME").get()
-val requireNative = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
+val appVersion: String = providers.gradleProperty("APP_VERSION").get()
+val requireNative: Boolean = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
 
 android {
     namespace = "com.donfuldauer.kggml.samples.showcase"
@@ -22,7 +22,7 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.compileSdk.get().toInt()
         versionCode = 1
-        versionName = sampleVersion
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["kggml.requireNative"] = requireNative.toString()
     }
@@ -57,7 +57,7 @@ androidComponents {
 }
 
 dependencies {
-    implementation(project(":samples:kggml-showcase"))
+    implementation(project(":"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.runtime)
 

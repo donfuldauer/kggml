@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
+import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.MemoryPressureObserver
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionImageGeneratorFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioController
@@ -76,6 +77,7 @@ data class WhisperStudioEnvironment(
     val readFile: (String) -> ByteArray = ::readAudioFile,
     val initialModelPath: String = defaultWhisperModelPath(),
     val backgroundStressSupported: Boolean = supportsBackgroundStress,
+    val initialBackend: ComputeBackend = ComputeBackend.AUTO,
 )
 
 /**
@@ -97,6 +99,7 @@ data class LlmChatEnvironment(
     val initialModelPath: String = "",
     /** Sampler seed of chat replies (`null`: random per reply); fixed by tests for deterministic output. */
     val chatSeed: Long? = null,
+    val initialBackend: ComputeBackend = ComputeBackend.AUTO,
 )
 
 /** Engine factory and export target of the Diffusion Image Studio. */
@@ -106,6 +109,7 @@ data class DiffusionStudioEnvironment(
     val exportDirectory: String = defaultExportDirectory(),
     val initialModelPath: String = "",
     val random: Random = Random.Default,
+    val initialBackend: ComputeBackend = ComputeBackend.AUTO,
 )
 
 /**
@@ -141,6 +145,7 @@ fun ShowcaseApp(
             ioDispatcher = ioDispatcher,
             initialModelPath = whisperEnvironment.initialModelPath,
             backgroundStressSupported = whisperEnvironment.backgroundStressSupported,
+            initialBackend = whisperEnvironment.initialBackend,
         )
     }
     DisposableEffect(whisperStudio) { onDispose { whisperStudio.close() } }
@@ -164,6 +169,7 @@ fun ShowcaseApp(
             readFile = llmEnvironment.readFile,
             initialModelPath = llmEnvironment.initialModelPath,
             chatSeed = llmEnvironment.chatSeed,
+            initialBackend = llmEnvironment.initialBackend,
         )
     }
     DisposableEffect(llmChat) { onDispose { llmChat.close() } }
@@ -177,6 +183,7 @@ fun ShowcaseApp(
             exportDirectory = diffusionEnvironment.exportDirectory,
             initialModelPath = diffusionEnvironment.initialModelPath,
             random = diffusionEnvironment.random,
+            initialBackend = diffusionEnvironment.initialBackend,
         )
     }
     DisposableEffect(diffusionStudio) { onDispose { diffusionStudio.close() } }
@@ -291,8 +298,7 @@ fun BackendInspectorContent(state: BackendInspectorState, onRefresh: () -> Unit)
                     Text("Native runtime unavailable", fontWeight = FontWeight.Bold)
                     Text(state.message, style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Bundle the native libraries (-Pkggml.bundleNative=true) or point kggml.native.path at a " +
-                            "host build of kggml-runtime/native.",
+                        "Ensure the platform native libraries are packaged or set kggml.native.path to a native runtime directory.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

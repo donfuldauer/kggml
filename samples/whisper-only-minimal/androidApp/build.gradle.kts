@@ -1,49 +1,29 @@
-import javax.inject.Inject
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// Minimal Android application shell for `:samples:whisper-only-minimal` (AGP 9 built-in Kotlin; plain android.widget
+// Minimal Android application shell for `whisper-only-minimal` (AGP 9 built-in Kotlin; plain android.widget
 // Activity with zero Compose / AndroidX in the main APK, audited by scripts/ci/audit-minimal-sample.sh).
 plugins {
     alias(libs.plugins.android.application)
 }
 
 val jvmTargetVersion: String = libs.versions.jvmTarget.get()
-val sampleVersion: String = providers.gradleProperty("VERSION_NAME").get()
-val requireNative = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
-
-// :kggml-whisper's synthetic model fixture (internal test source, MIT, see NOTICE), compiled into this app's tests.
-abstract class SyncWhisperFixtureTask : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val fixtureFile: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @get:Inject
-    protected abstract val fileSystemOperations: FileSystemOperations
-
-    @TaskAction
-    fun copy() {
-        fileSystemOperations.sync {
-            from(fixtureFile)
-            into(outputDir)
-        }
-    }
-}
-
-val whisperFixtureFile =
-    rootProject.layout.projectDirectory.file("kggml-whisper/src/commonTest/kotlin/com/donfuldauer/kggml/whisper/TinyWhisperModel.kt")
+val kggmlVersion: String = libs.versions.kggml.get()
+val appVersion: String = providers.gradleProperty("APP_VERSION").get()
+val requireNative: Boolean = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
 
 android {
     namespace = "com.donfuldauer.kggml.samples.whisper"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+        }
+    }
     defaultConfig {
         applicationId = "com.donfuldauer.kggml.samples.whisper"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.compileSdk.get().toInt()
         versionCode = 1
-        versionName = sampleVersion
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["kggml.requireNative"] = requireNative.toString()
     }
@@ -61,24 +41,6 @@ android {
     }
 }
 
-androidComponents {
-    onVariants { variant ->
-        val cap = variant.name.replaceFirstChar { it.uppercase() }
-        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.sources?.kotlin?.let { kotlinSources ->
-            val syncTask = tasks.register<SyncWhisperFixtureTask>("syncWhisperFixture${cap}UnitTest") {
-                fixtureFile.set(whisperFixtureFile)
-            }
-            kotlinSources.addGeneratedSourceDirectory(syncTask, SyncWhisperFixtureTask::outputDir)
-        }
-        variant.deviceTests[com.android.build.api.variant.DeviceTestBuilder.ANDROID_TEST_TYPE]?.sources?.kotlin?.let { kotlinSources ->
-            val syncTask = tasks.register<SyncWhisperFixtureTask>("syncWhisperFixture${cap}AndroidTest") {
-                fixtureFile.set(whisperFixtureFile)
-            }
-            kotlinSources.addGeneratedSourceDirectory(syncTask, SyncWhisperFixtureTask::outputDir)
-        }
-    }
-}
-
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.fromTarget(jvmTargetVersion))
@@ -86,8 +48,8 @@ kotlin {
 }
 
 dependencies {
-    implementation(platform(project(":kggml-bom")))
-    implementation(project(":samples:whisper-only-minimal"))
+    implementation(platform(libs.kggml.bom))
+    implementation(project(":"))
 
     // Test-only dependencies: they never reach the audited app APK.
     testImplementation(libs.robolectric)
@@ -104,27 +66,42 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
 }
 
-// Guard: this sample APK must never (even transitively) pull in the llama or diffusion engines or GPU add-ons.
+// Guard: this sample APK must resolve `com.donfuldauer:kggml-whisper` from Maven Central and never pull in
+// llama, diffusion, or GPU add-ons.
 val forbiddenKggmlModules = setOf("kggml-llama", "kggml-diffusion", "kggml-runtime-vulkan", "kggml-runtime-opencl")
 val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
     group = "verification"
-    description = "Fails if :samples:whisper-only-minimal:androidApp resolves forbidden Kggml modules."
+    description = "Fails if :androidApp resolves forbidden Kggml modules or a local SDK project dependency."
     val roots = listOf("releaseRuntimeClasspath", "debugRuntimeClasspath")
         .map { configurations.getByName(it).incoming.resolutionResult.rootComponent }
+    val expectedWhisperVersion = kggmlVersion
     doLast {
-        val offenders = roots.flatMap { root ->
+        roots.forEach { root ->
             val seen = mutableSetOf<String>()
+            var sawExternalWhisper = false
             fun visit(c: org.gradle.api.artifacts.result.ResolvedComponentResult) {
-                c.moduleVersion?.name ?: return
+                val mv = c.moduleVersion ?: return
                 if (!seen.add("${c.id}")) return
+                if (c.id is org.gradle.api.artifacts.component.ProjectComponentIdentifier &&
+                    mv.group == "com.donfuldauer"
+                ) {
+                    error("whisper-only-minimal:androidApp must use Maven Central Kggml dependencies, not project ${c.id}")
+                }
+                if (mv.group == "com.donfuldauer" && mv.name == "kggml-whisper") {
+                    check(mv.version == expectedWhisperVersion) {
+                        "Expected com.donfuldauer:kggml-whisper:$expectedWhisperVersion, got ${mv.version}"
+                    }
+                    sawExternalWhisper = true
+                }
                 c.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>()
                     .forEach { visit(it.selected) }
             }
             visit(root.get())
-            seen.filter { id -> forbiddenKggmlModules.any { id.contains(it) } }
-        }.distinct()
-        check(offenders.isEmpty()) { "whisper-only-minimal:androidApp must not depend on $forbiddenKggmlModules: $offenders" }
-        logger.lifecycle("whisper-only-minimal:androidApp dependency audit OK (no llama / diffusion / GPU add-on modules)")
+            val offenders = seen.filter { id -> forbiddenKggmlModules.any { id.contains(it) } }
+            check(offenders.isEmpty()) { "whisper-only-minimal:androidApp must not depend on $forbiddenKggmlModules: $offenders" }
+            check(sawExternalWhisper) { "whisper-only-minimal:androidApp did not resolve com.donfuldauer:kggml-whisper:$expectedWhisperVersion" }
+        }
+        logger.lifecycle("whisper-only-minimal:androidApp dependency audit OK (Maven Central $expectedWhisperVersion, no llama / diffusion / GPU add-on modules)")
     }
 }
 tasks.named("check") { dependsOn(verifyMinimalDependencies) }

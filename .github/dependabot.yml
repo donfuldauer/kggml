@@ -15,7 +15,10 @@
 version: 2
 updates:
   - package-ecosystem: gradle
-    directory: "/"
+    directories:
+      - "/"
+      - "/samples/kggml-showcase"
+      - "/samples/whisper-only-minimal"
     schedule:
       interval: weekly
       day: monday

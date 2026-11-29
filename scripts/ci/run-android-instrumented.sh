@@ -75,6 +75,7 @@ case "${abi}" in
   *) echo "Unsupported device ABI '${abi}' (native libraries are built for arm64-v8a and x86_64)" >&2; exit 2 ;;
 esac
 
+rc=0
 ./gradlew --console=plain --continue \
   :kggml-core-api:connectedAndroidDeviceTest \
   :kggml-runtime:connectedAndroidDeviceTest \
@@ -84,8 +85,12 @@ esac
   :kggml-llama:connectedAndroidDeviceTest \
   :kggml-diffusion:connectedAndroidDeviceTest \
   :kggml-model-manager:connectedAndroidDeviceTest \
-  :samples:whisper-only-minimal:connectedAndroidDeviceTest \
-  :samples:whisper-only-minimal:androidApp:connectedDebugAndroidTest \
-  :samples:kggml-showcase:connectedAndroidDeviceTest \
-  :samples:kggml-showcase:androidApp:connectedDebugAndroidTest \
-  -Pkggml.bundleNative=true -Pkggml.requireNative=true "$@"
+  -Pkggml.bundleNative=true -Pkggml.requireNative=true "$@" || rc=$?
+
+(cd "${REPO_ROOT}/samples/whisper-only-minimal" && ./gradlew --console=plain --continue \
+  :connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest -Pkggml.requireNative=true "$@") || rc=$?
+
+(cd "${REPO_ROOT}/samples/kggml-showcase" && ./gradlew --console=plain --continue \
+  :connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest -Pkggml.requireNative=true "$@") || rc=$?
+
+exit "${rc}"

@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.samples.showcase
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,17 +10,17 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * Runs the production [KggmlRuntimeInspector] against the real JNI runtime. With a host build available
- * (`kggml.native.path`, set by Gradle when `build/native/lib` exists) the inspector must report a CPU backend;
- * without one it must degrade to [BackendInspectorState.Failed] instead of crashing the app.
+ * Runs the production [KggmlRuntimeInspector] against the real JNI runtime (loaded from the published
+ * `kggml-runtime` jar's bundled native libraries or an explicit `-Dkggml.native.path`).
  */
 class KggmlRuntimeInspectorDesktopTest {
-    private val nativeAvailable = System.getProperty("kggml.native.path") != null
     private val requireNative = System.getProperty("kggml.test.requireNative").toBoolean()
+    private val requireRuntime = requireNative || System.getProperty("kggml.test.requireRuntime").toBoolean()
+    private val nativeAvailable = runCatching { KggmlRuntime.info() }.isSuccess
 
     @Test
     fun inspectorReflectsTheHostRuntime() {
-        if (requireNative && !nativeAvailable) fail("-Pkggml.requireNative=true but no host runtime was found")
+        if (requireRuntime && !nativeAvailable) fail("native runtime is required (-Pkggml.requireRuntime=true / -Pkggml.requireNative=true) but KggmlRuntime failed to load")
         val state = loadInspectorState(KggmlRuntimeInspector)
         if (nativeAvailable) {
             assertIs<BackendInspectorState.Ready>(state, "unexpected state: $state")

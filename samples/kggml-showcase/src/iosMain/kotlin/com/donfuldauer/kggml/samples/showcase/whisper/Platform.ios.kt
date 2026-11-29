@@ -37,7 +37,7 @@ class IosAudioCapture(private val tapFrames: UInt = 4096u) : AudioCapture {
         check(session.setActive(true, error = null)) { "AVAudioSession could not be activated" }
         val format = engine.inputNode.outputFormatForBus(0uL)
         val sampleRate = format.sampleRate.toInt()
-        check(sampleRate > 0) { "No audio input available (microphone permission denied?)" }
+        check(sampleRate > 0 && format.channelCount > 0u) { "No audio input available (microphone permission denied?)" }
         return CaptureFormat(sampleRate, format.channelCount.toInt())
     }
 

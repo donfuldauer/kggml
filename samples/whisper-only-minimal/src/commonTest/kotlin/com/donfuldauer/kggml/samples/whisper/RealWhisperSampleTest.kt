@@ -2,7 +2,6 @@ package com.donfuldauer.kggml.samples.whisper
 
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ModelLoadException
-import com.donfuldauer.kggml.whisper.TinyWhisperModel
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.Test

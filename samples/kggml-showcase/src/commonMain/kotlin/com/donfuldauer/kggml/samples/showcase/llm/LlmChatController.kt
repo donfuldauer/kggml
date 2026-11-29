@@ -148,8 +148,9 @@ class LlmChatController(
     initialModelPath: String = "",
     /** Sampler seed of chat replies; `null` (the app) draws a random one per reply, tests pin it. */
     private val chatSeed: Long? = null,
+    initialBackend: ComputeBackend = ComputeBackend.AUTO,
 ) : AutoCloseable {
-    private val mutableState = MutableStateFlow(LlmChatState().withModel(initialModelPath))
+    private val mutableState = MutableStateFlow(LlmChatState(backend = initialBackend).withModel(initialModelPath))
     val state: StateFlow<LlmChatState> = mutableState.asStateFlow()
 
     val canPickFromGallery: Boolean get() = imageSource.canPickFromGallery

@@ -1,13 +1,15 @@
-# `:samples:whisper-only-minimal`
+# `whisper-only-minimal`
 
-Minimal Android + iOS + JVM desktop app that depends **only** on `com.donfuldauer:kggml-bom` and
-`com.donfuldauer:kggml-whisper` (which brings `:kggml-runtime`). It exists for two reasons:
+Standalone minimal Android + iOS + JVM desktop app (`1.0.0`) that depends **only** on
+`com.donfuldauer:kggml-bom:0.1.0` and `com.donfuldauer:kggml-whisper` (which brings `kggml-runtime`) from Maven
+Central. It exists for two reasons:
 
-1. **Binary symbol leakage audits** (AGENTS.md §2.1): its shipped binaries must contain zero `llama.cpp`,
+1. **Binary symbol leakage verification** (AGENTS.md §2.1): its shipped binaries must contain zero `llama.cpp`,
    `libmtmd` or `stable-diffusion.cpp` symbols, no GPU add-on (`ggml-vulkan` / `ggml-opencl` libraries or the
    `kggml-runtime-vulkan` / `kggml-runtime-opencl` classes), and exactly one copy of every `ggml` symbol (in the
-   `:kggml-runtime` libraries). `verifyMinimalDependencies` (part of `check`) fails if `:kggml-llama` or
-   `:kggml-diffusion` is ever resolved; `scripts/audit-binary-symbols.sh` checks the built artifacts.
+   `kggml-runtime` libraries). `verifyMinimalDependencies` (part of `check`) fails if `kggml-llama` or
+   `kggml-diffusion` is ever resolved; `scripts/audit-binary-symbols.sh` (via `scripts/ci/audit-minimal-sample.sh`)
+   is available as a one-off script to inspect the built artifacts.
 2. **Manual verification** of `WhisperEngine` on devices: PCM file transcription, the runtime
    `ComputeBackend` toggle and the iOS background `CPU_ONLY` path.
 
@@ -41,7 +43,7 @@ use and can be edited.
 ## Android
 
 ```bash
-./gradlew :samples:whisper-only-minimal:androidApp:installDebug -Pkggml.bundleNative=true   # needs ANDROID_NDK_HOME
+(cd samples/whisper-only-minimal && ./gradlew :androidApp:installDebug)
 adb push ggml-tiny.en.bin jfk.wav /sdcard/Android/data/com.donfuldauer.kggml.samples.whisper/files/
 # Optional scripted run:
 adb shell am start -n com.donfuldauer.kggml.samples.whisper/.MainActivity --es backend CPU_ONLY --ez autostart true
@@ -50,12 +52,11 @@ adb shell am start -n com.donfuldauer.kggml.samples.whisper/.MainActivity --es b
 ## iOS
 
 `iosApp/iosApp.xcodeproj` is the Xcode host app (UIKit app delegate, product `WhisperMinimalApp`). Its first build
-phase compiles the static `WhisperOnlyMinimal.framework` with Gradle (`scripts/ios/xcode-kotlin-framework.sh`, which
-finds JDK 17 on its own); it embeds `GgmlRuntime.xcframework` and `KggmlWhisper.xcframework` from
-`build/native-ios`, which have to be built once first:
+phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and SHA-256-verifies the published `v0.1.0`
+`GgmlRuntime.xcframework` and `KggmlWhisper.xcframework` into `build/kggml-xcframeworks/` and compiles the static
+`WhisperOnlyMinimal.framework`:
 
 ```bash
-./scripts/ios/build-xcframeworks.sh whisper   # build/native-ios/{GgmlRuntime,KggmlWhisper}.xcframework
 open samples/whisper-only-minimal/iosApp/iosApp.xcodeproj
 ```
 
@@ -100,21 +101,22 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 `KGGML_MODELS_DIR`, else `~/.kggml/models` (where the showcase downloads models, so they appear here too).
 
 ```bash
-./kggml-runtime/native/scripts/build-host.sh && ./kggml-whisper/native/scripts/build-host.sh   # native libraries
-./gradlew :samples:whisper-only-minimal:runDesktop
+(cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.native.path=/path/to/runtime-libs -Pkggml.whisper.native.path=/path/to/whisper-libs)
 # Scripted run, like the Android intent extras:
-./gradlew :samples:whisper-only-minimal:runDesktop --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart"
+(cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.native.path=/path/to/runtime-libs -Pkggml.whisper.native.path=/path/to/whisper-libs --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart")
 ```
 
-## Binary symbol audit
+## Binary symbol audit (one-off)
 
 ```bash
-# Android (Linux CI): self-test of the audit + release APK with bundled native libraries + audit of every ABI
+# Android: self-test of the audit + release APK + audit of every ABI
 ./scripts/ci/audit-minimal-sample.sh android
-# iOS (macOS CI, after linkDebugFrameworkIos* and both xcframework builds)
+# iOS (macOS, after linkDebugFrameworkIos* and fetchKggmlXcframeworks)
 ./scripts/ci/audit-minimal-sample.sh ios
-# Desktop (every CI OS): app jar + runtime classpath; on Linux (ELF) and macOS (Mach-O) also the host native libraries
+# Desktop: app jar + runtime classpath
 ./scripts/ci/audit-minimal-sample.sh desktop
+# Or via ci-local.sh
+./scripts/ci-local.sh --only sample-audit
 # Direct use
 ./scripts/audit-binary-symbols.sh apk <app.apk> [abi ...]
 ./scripts/audit-binary-symbols.sh ios <x.framework | x.xcframework | mach-o> ...
@@ -125,10 +127,10 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 ## Tests
 
 ```bash
-./gradlew :samples:whisper-only-minimal:check :samples:whisper-only-minimal:androidApp:check  # commonTest + MainActivityTest (Robolectric) + desktopTest + dependency audits
-./gradlew :samples:whisper-only-minimal:iosSimulatorArm64Test    # macOS, needs both xcframeworks
-./scripts/ci/run-android-instrumented.sh                         # on a device / emulator, real native libraries
-./scripts/tests/test-audit-binary-symbols.sh                     # audit script incl. negative (forbidden symbol) cases
+(cd samples/whisper-only-minimal && ./gradlew check)                  # commonTest + MainActivityTest (Robolectric) + desktopTest + dependency audits
+(cd samples/whisper-only-minimal && ./gradlew iosSimulatorArm64Test)  # macOS (downloads published v0.1.0 XCFrameworks automatically)
+./scripts/ci/run-android-instrumented.sh                              # on a device / emulator, real native libraries
+./scripts/tests/test-audit-binary-symbols.sh                          # audit script incl. negative (forbidden symbol) cases
 ```
 
 - `RealWhisperSampleTest` (commonTest) runs `WhisperSampleSession` on the real engine with the synthetic

@@ -1,7 +1,8 @@
 # Kggml Showcase
 
-Compose Multiplatform app (Android, iOS, JVM Desktop) that consumes the SDK only through `kggml-bom`. The Android app
-also depends on the `kggml-runtime-vulkan` and `kggml-runtime-opencl` GPU add-ons. Screens:
+Standalone Compose Multiplatform app (`1.0.0`) for Android, iOS, and JVM Desktop that consumes the published Kggml SDK
+from Maven Central via `com.donfuldauer:kggml-bom:0.1.0`. The Android app also depends on the `kggml-runtime-vulkan` and
+`kggml-runtime-opencl` GPU add-ons. Screens:
 
 | Screen | Phase | What it shows |
 | --- | --- | --- |
@@ -119,57 +120,50 @@ callback.
 ## Running
 
 ```bash
-# Native libraries for the desktop app (once): host runtime + engines
-./kggml-runtime/native/scripts/build-host.sh
-./kggml-whisper/native/scripts/build-host.sh
-./kggml-llama/native/scripts/build-host.sh
-./kggml-diffusion/native/scripts/build-host.sh
+# Desktop, pre-filling the Whisper model path and choosing the Model Manager directory
+# (default ~/.kggml/models; pass -Pkggml.{whisper,llama,diffusion}.native.path=... for desktop engines)
+cd samples/kggml-showcase
+./gradlew run -Pkggml.whisper.model=/path/to/ggml-tiny.en.bin -Pkggml.models.dir=/path/to/models
 
-# Desktop, pre-filling the Whisper model path (or set KGGML_WHISPER_MODEL) and choosing the Model Manager directory
-# (default ~/.kggml/models, or set KGGML_MODELS_DIR)
-./gradlew :samples:kggml-showcase:run -Pkggml.whisper.model=/path/to/ggml-tiny.en.bin -Pkggml.models.dir=/path/to/models
-
-# Android (grant the microphone permission when asked; download models in the Models tab, or push one with adb and
-# type its path)
-./gradlew :samples:kggml-showcase:androidApp:installDebug -Pkggml.bundleNative=true
+# Android (published AARs bundle the native libraries; grant microphone permission when asked)
+./gradlew :androidApp:installDebug
 ```
 
-The desktop app passes `-Dkggml.{native,whisper.native,llama.native,diffusion.native}.path` for every host build
-that exists. Android needs the `INTERNET` permission (declared) for downloads; the camera uses the system camera app
+Android needs the `INTERNET` permission (declared) for downloads; the camera uses the system camera app
 through `TakePicturePreview`, so no `CAMERA` permission is declared.
 
 iOS: `iosApp/iosApp.xcodeproj` is the Xcode host app (UIKit app delegate hosting the Compose UI, product
-`KggmlShowcaseApp`). Its first build phase compiles the static `KggmlShowcase.framework` with Gradle
-(`scripts/ios/xcode-kotlin-framework.sh`, which finds JDK 17 on its own); it embeds the `GgmlRuntime`, `KggmlWhisper`,
-`KggmlLlama` and `KggmlDiffusion` xcframeworks from `build/native-ios`, built once first:
+`KggmlShowcaseApp`). Its first build phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and
+SHA-256-verifies the published `v0.1.0` `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama`, and `KggmlDiffusion`
+XCFrameworks into `build/kggml-xcframeworks/` and compiles the static `KggmlShowcase.framework`:
 
 ```bash
-./scripts/ios/build-xcframeworks.sh            # build/native-ios: the four xcframeworks
 open samples/kggml-showcase/iosApp/iosApp.xcodeproj
 ```
 
 Pick a simulator, or your iPhone after choosing your team under *Signing & Capabilities* (`DEVELOPMENT_TEAM` is left
-empty), and run; `./scripts/ios/build-sample-apps.sh all kggml-showcase` builds it unsigned from the command line, as
-CI does. `Info.plist` declares `NSMicrophoneUsageDescription`, `NSCameraUsageDescription` (VLM camera) and
+empty), and run; `../../scripts/ios/build-sample-apps.sh all kggml-showcase` builds it unsigned from the command line,
+as CI does. `Info.plist` declares `NSMicrophoneUsageDescription`, `NSCameraUsageDescription` (VLM camera) and
 `UIBackgroundModes` = `audio` (background dictation). Models are downloaded in the Models tab (stored in Application
 Support/kggml/models); a `ggml-tiny.en.bin` added to the app target as a resource is pre-filled as the Whisper model.
 
 ## Automated tests
 
 ```bash
-./gradlew :samples:kggml-showcase:desktopTest -Pkggml.requireNative=true   # everything below on the desktop JVM
-./gradlew :samples:kggml-showcase:testAndroidHostTest                      # the same commonTest on Android (Robolectric)
-./gradlew :samples:kggml-showcase:androidApp:testDebugUnitTest             # MainActivity tests on Android (Robolectric)
-./gradlew :samples:kggml-showcase:iosSimulatorArm64Test                    # macOS, needs the four xcframeworks
-./scripts/ci/run-android-instrumented.sh                                   # on a device / emulator, real native libraries
+cd samples/kggml-showcase
+./gradlew desktopTest                          # state + Compose UI + runtime inspector tests
+./gradlew testAndroidHostTest                  # the same commonTest on Android (Robolectric)
+./gradlew :androidApp:testDebugUnitTest        # MainActivity tests on Android (Robolectric)
+./gradlew iosSimulatorArm64Test                # macOS (downloads published v0.1.0 XCFrameworks automatically)
+../../scripts/ci/run-android-instrumented.sh   # on a device / emulator, real native libraries
 ```
 
 The controller and Compose UI tests use deterministic fakes (no native libraries, network or model files) and live
 in `commonTest`, so they run on desktop, the iOS simulator, Android local unit tests (Robolectric) and Android devices
 (every UI test extends `UiTestBase`, which carries `@RunWith(AndroidJUnit4)` on Android).
 `RealEngineEndToEndUiTest` drives the same UI through the production engine factories, runtime inspector and disk
-store with the engines' synthetic model fixtures (`TinyWhisperModel`, `TinyLlamaModel`): it skips where the native
-libraries do not load (Robolectric, desktop without host builds) and fails with `-Pkggml.requireNative=true`.
+store with the synthetic model fixtures (`TinyWhisperModel`, `TinyLlamaModel`): it skips where the native
+libraries do not load (Robolectric, desktop without engine native paths) and fails with `-Pkggml.requireNative=true`.
 
 - **commonTest** (desktop, iOS simulator, Android local and instrumented):
   - `WhisperStudioControllerTest` (`WhisperFakes.kt`): start / stop / cancel, backend switching and reload, partial
@@ -204,8 +198,8 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 
 ### Model Manager: real downloads on devices
 
-1. Install the showcase on a physical Android phone (`./gradlew :samples:kggml-showcase:androidApp:installDebug
-   -Pkggml.bundleNative=true`) and on an iPhone (host app as above); open **Models**.
+1. Install the showcase on a physical Android phone (`(cd samples/kggml-showcase && ./gradlew :androidApp:installDebug)`)
+   and on an iPhone (host app as above); open **Models**.
 2. **Download** *Qwen2.5 0.5B Instruct Q4_K_M*. Expected: bytes / percent / progress bar advance; the row ends in
    *Installed* with *Unverified (no published SHA-256)*, a SHA-256 prefix, and metadata (`GGUF v3 · qwen2`,
    ~0.49 B parameters, `Q4_K_M`, a peak-RAM estimate).

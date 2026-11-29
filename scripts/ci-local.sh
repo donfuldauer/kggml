@@ -9,8 +9,8 @@
 #                                            CTest (runtime, whisper, llama and diffusion), host linkage audits,
 #                                            :kggml-runtime + :kggml-whisper + :kggml-llama + :kggml-diffusion
 #                                            jvmTest,
-#                                            Android cross-compile + audits, :samples:whisper-only-minimal check +
-#                                            release APK binary symbol audit, :docs-snippets compile (README code
+#                                            Android cross-compile + audits, standalone sample checks (incl.
+#                                            verifyMinimalDependencies), :docs-snippets compile (README code
 #                                            against the published artifacts), Maven Central release dry-run
 #                                            (signed staging + audit; iOS components only on macOS); with --full
 #                                            also `./gradlew check` and the sample assemble tasks
@@ -19,7 +19,8 @@
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full]
 #   steps (comma-separated): parity,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
-#                            ios-apps
+#                            ios-apps,sample-audit
+#   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
 #   coverage      (only with --only) merged Kover report of every JVM test (scripts/ci/coverage.sh)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
 #                 with the real native libraries (scripts/ci/run-android-instrumented.sh)
@@ -41,7 +42,7 @@ cd "${REPO_ROOT}"
 # Make sure commit attribution hooks (.githooks/) are active in this clone.
 ./scripts/install-git-hooks.sh
 
-all_steps=(parity gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps)
+all_steps=(parity gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit)
 only=""
 skip=""
 strict=0
@@ -75,8 +76,8 @@ native_changed() {
     || [[ -n "$(git ls-files --others --exclude-standard -- "${native_paths[@]}")" ]]
 }
 
-# Paths that affect :samples:whisper-only-minimal's binaries or its audit (in addition to native_paths).
-sample_paths=(samples/whisper-only-minimal scripts/audit-binary-symbols.sh scripts/tests .github/workflows/ci.yml)
+# Paths that affect the standalone samples.
+sample_paths=(samples/kggml-showcase samples/whisper-only-minimal .github/workflows/ci.yml)
 sample_changed() {
   native_changed && return 0
   local base
@@ -117,8 +118,8 @@ selected() {
   if [[ -n "${only}" ]]; then in_list "${step}" "${only}"; return; fi
   in_list "${step}" "${skip}" && return 1
   # Opt-in steps: coverage re-runs every JVM test with the Kover agent; instrumented needs a device; ios-apps builds
-  # the iOS xcframeworks and both Xcode apps.
-  case "${step}" in coverage|instrumented|ios-apps) return 1 ;; esac
+  # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit.
+  case "${step}" in coverage|instrumented|ios-apps|sample-audit) return 1 ;; esac
   [[ ${full} -eq 1 ]] && return 0
   case "${step}" in
     check) return 1 ;;   # full Gradle check only with --full or --only check
@@ -143,7 +144,7 @@ find_ndk() {
   if [[ -f local.properties ]]; then
     sdk_dir="$(sed -n 's/^sdk\.dir=//p' local.properties | tail -n 1)"
   fi
-  for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${sdk_dir}" /opt/android-sdk; do
+  for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${sdk_dir}" "${HOME}/Library/Android/sdk" /opt/android-sdk; do
     [[ -n "${sdk}" && -d "${sdk}/ndk" ]] || continue
     candidate="$(find "${sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
     if is_ndk "${candidate}"; then echo "${candidate}"; return 0; fi
@@ -157,7 +158,7 @@ find_sdk() {
   if [[ -f local.properties ]]; then
     sdk_dir="$(sed -n 's/^sdk\.dir=//p' local.properties | tail -n 1)"
   fi
-  for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${sdk_dir}" /opt/android-sdk; do
+  for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${sdk_dir}" "${HOME}/Library/Android/sdk" /opt/android-sdk; do
     if [[ -n "${sdk}" && -d "${sdk}/platforms" ]]; then echo "${sdk}"; return 0; fi
   done
   return 1
@@ -178,12 +179,17 @@ fi
 # This gate mirrors the Ubuntu job, where iOS targets are disabled. On macOS `check` would also publish iOS
 # klibs to the BOM verification repo (which fails for modules without sources, e.g. :kggml-llama) and run the
 # simulator tests; both belong to the ci.yml macOS job, so leave them out here.
+# This gate mirrors the Ubuntu job, where iOS targets are disabled. On macOS `check` would also publish iOS
+# klibs to the BOM verification repo (which fails for modules without sources, e.g. :kggml-llama) and run the
+# simulator tests; both belong to the ci.yml macOS job, so leave them out here.
 mac_check_args=()
+sample_check_args=()
 if [[ "$(uname -s)" == Darwin ]]; then
   for target in IosArm64 IosSimulatorArm64; do
     mac_check_args+=(-x "publish${target}PublicationToKggmlVerificationRepository")
   done
   mac_check_args+=(-x iosSimulatorArm64Test)
+  sample_check_args=(-x iosSimulatorArm64Test)
 fi
 
 results=()
@@ -264,14 +270,28 @@ for step in "${all_steps[@]}"; do
         missing android "Android NDK not found (set ANDROID_NDK_HOME or ANDROID_HOME)"
       fi ;;
     sample)
-      run_step s-check ./gradlew :samples:whisper-only-minimal:check :samples:whisper-only-minimal:androidApp:check --console=plain
+      if sdk="$(find_sdk)"; then
+        export ANDROID_HOME="${sdk}"
+        run_step sc-check bash -c "cd samples/kggml-showcase && ./gradlew check --warning-mode all --console=plain ${sample_check_args[*]:-}"
+        run_step s-check bash -c "cd samples/whisper-only-minimal && ./gradlew check --warning-mode all --console=plain ${sample_check_args[*]:-}"
+      else
+        missing s-check "Android SDK not found (sample checks need ANDROID_HOME)"
+      fi ;;
+    sample-audit)
       run_step sd-audit ./scripts/ci/audit-minimal-sample.sh desktop
-      if ndk="$(find_ndk)"; then
-        export ANDROID_NDK_HOME="${ndk}"
-        run_step s-audit ./scripts/ci/audit-minimal-sample.sh android
+      if sdk="$(find_sdk)"; then
+        export ANDROID_HOME="${sdk}"
+        if ndk="$(find_ndk)"; then
+          export ANDROID_NDK_HOME="${ndk}"
+          run_step s-audit ./scripts/ci/audit-minimal-sample.sh android
+        elif command -v readelf >/dev/null 2>&1; then
+          run_step s-audit ./scripts/ci/audit-minimal-sample.sh android
+        else
+          missing s-audit "Android NDK / readelf not found (APK binary symbol audit)"
+        fi
       else
         run_step s-audit-t ./scripts/tests/test-audit-binary-symbols.sh
-        missing s-audit "Android NDK not found (APK binary symbol audit)"
+        missing s-audit "Android SDK not found (APK binary symbol audit)"
       fi ;;
     snippets)
       run_step snippets ./gradlew :docs-snippets:compileKotlinJvm --console=plain ;;
@@ -284,8 +304,8 @@ for step in "${all_steps[@]}"; do
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
         run_step g-check ./gradlew check --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
-        run_step g-assemble ./gradlew --console=plain :samples:kggml-showcase:androidApp:assembleDebug \
-          :samples:kggml-showcase:desktopJar :samples:whisper-only-minimal:androidApp:assembleDebug
+        run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ./gradlew --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
+        run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ./gradlew --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
       else
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
       fi ;;
@@ -301,7 +321,6 @@ for step in "${all_steps[@]}"; do
       fi ;;
     ios-apps)
       if [[ "$(uname -s)" == Darwin ]] && command -v xcodebuild >/dev/null 2>&1; then
-        run_step ios-xcf ./scripts/ios/build-xcframeworks.sh all
         run_step ios-apps ./scripts/ios/build-sample-apps.sh all
       else
         missing ios-apps "Xcode not found (the iOS apps build on macOS only)"
