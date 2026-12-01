@@ -110,6 +110,12 @@ class DiffusionEngineTest {
     }
 
     @Test
+    fun flashAttentionStaysOffByDefault() = runTest {
+        val bridge = FakeDiffusionBridge()
+        open(bridge, BackendConfig.CPU).use { assertFalse(bridge.creates.items.single().flashAttention) }
+    }
+
+    @Test
     fun autoThreadsAndGpuLayersMapToNativeDefaultsAndOffload() = runTest {
         val all = FakeDiffusionBridge()
         open(all, BackendConfig(ComputeBackend.GPU_VULKAN), available = setOf(ComputeBackend.GPU_VULKAN)).use { engine ->

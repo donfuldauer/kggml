@@ -295,7 +295,7 @@ model:
 | `backend` | `AUTO` | A `ComputeBackend`: `AUTO`, `CPU_ONLY`, `GPU_METAL`, `GPU_VULKAN`, `GPU_OPENCL` or `NPU_COREML`. `AUTO` picks the first available of Core ML, Metal, OpenCL, Vulkan, CPU. `CPU_ONLY` never creates a GPU backend. |
 | `gpuLayers` | `ALL_GPU_LAYERS` (`-1`) | Layers to offload to the GPU (llama.cpp). Must be `0` or `-1` with `CPU_ONLY`. |
 | `cpuThreads` | `AUTO_THREADS` (`-1`) | CPU threads. `AUTO_THREADS` uses the number of processors, capped at 8. |
-| `useFlashAttention` | `false` | Flash-attention kernels where the backend supports them. |
+| `useFlashAttention` | `null` | Flash-attention kernels where the backend supports them. `null` uses the engine's default: on for Whisper (about 2× faster on mobile CPUs, same text), llama.cpp's automatic choice for `LlamaEngine`, off for `DiffusionEngine`. `true` / `false` force it on or off. |
 | `useMmap` | `true` | Memory-map the weights instead of reading them into memory. |
 
 `BackendConfig.CPU` and `BackendConfig.DEFAULT` are ready-made configurations. If the requested backend is not

@@ -12,14 +12,16 @@ package com.donfuldauer.kggml.core
  *   [ComputeBackend.CPU_ONLY].
  * @property cpuThreads number of CPU worker threads. [AUTO_THREADS] (`-1`) lets the SDK choose (see
  *   [resolveCpuThreads]); otherwise must be in `1..`[MAX_CPU_THREADS].
- * @property useFlashAttention enables flash attention kernels where the engine and backend support them.
+ * @property useFlashAttention flash attention kernels where the engine and backend support them: `true` turns them
+ *   on, `false` off, and `null` (the default) uses each engine's own default (Whisper: on; llama.cpp: its automatic
+ *   choice per device; stable-diffusion.cpp: off).
  * @property useMmap memory-maps model weights instead of reading them into heap memory.
  */
 public data class BackendConfig(
     val backend: ComputeBackend = ComputeBackend.AUTO,
     val gpuLayers: Int = ALL_GPU_LAYERS,
     val cpuThreads: Int = AUTO_THREADS,
-    val useFlashAttention: Boolean = false,
+    val useFlashAttention: Boolean? = null,
     val useMmap: Boolean = true,
 ) {
     init {
@@ -48,6 +50,12 @@ public data class BackendConfig(
     public fun resolveCpuThreads(availableProcessors: Int): Int =
         if (cpuThreads == AUTO_THREADS) availableProcessors.coerceIn(1, MAX_AUTO_THREADS) else cpuThreads
 
+    /**
+     * Whether to use flash attention: [useFlashAttention] when it is set, otherwise [engineDefault] (the calling
+     * engine's own default).
+     */
+    public fun resolveFlashAttention(engineDefault: Boolean): Boolean = useFlashAttention ?: engineDefault
+
     public companion object {
         /** Sentinel for [gpuLayers]: offload all layers. */
         public const val ALL_GPU_LAYERS: Int = -1
@@ -64,7 +72,10 @@ public data class BackendConfig(
         /** CPU-only configuration (no GPU offload). Safe for iOS background execution. */
         public val CPU: BackendConfig = BackendConfig(backend = ComputeBackend.CPU_ONLY, gpuLayers = 0)
 
-        /** Default configuration: automatic backend, all layers offloaded, automatic thread count. */
+        /**
+         * Default configuration: automatic backend, all layers offloaded, automatic thread count, each engine's
+         * default flash attention.
+         */
         public val DEFAULT: BackendConfig = BackendConfig()
     }
 }

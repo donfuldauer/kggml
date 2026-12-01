@@ -49,7 +49,7 @@ public suspend fun DiffusionEngine(
  * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU.
  *
  * [BackendConfig.cpuThreads] sets the CPU threads ([BackendConfig.AUTO_THREADS] = performance cores),
- * [BackendConfig.useFlashAttention] flash attention in every module, and [BackendConfig.useMmap] whether the weight
+ * [BackendConfig.useFlashAttention] flash attention in every module (off when `null`), and [BackendConfig.useMmap] whether the weight
  * files are memory-mapped.
  *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if a file is missing or not a loadable diffusion model.
@@ -255,7 +255,7 @@ public class DiffusionEngine internal constructor(
         gpuDevice = options.gpuDevice,
         threads = if (backendConfig.cpuThreads == BackendConfig.AUTO_THREADS) 0 else backendConfig.cpuThreads,
         useMmap = backendConfig.useMmap,
-        flashAttention = backendConfig.useFlashAttention,
+        flashAttention = backendConfig.resolveFlashAttention(engineDefault = false),
         offloadParamsToCpu = backend != ComputeBackend.CPU_ONLY && backendConfig.effectiveGpuLayers(backend) == 0,
         keepClipOnCpu = options.keepTextEncoderOnCpu,
         keepVaeOnCpu = options.keepVaeOnCpu,

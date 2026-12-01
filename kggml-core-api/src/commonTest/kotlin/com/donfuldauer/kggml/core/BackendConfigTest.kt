@@ -4,19 +4,29 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BackendConfigTest {
 
     @Test
-    fun defaultsAreAutoAllLayersAutoThreadsMmapNoFlashAttention() {
+    fun defaultsAreAutoAllLayersAutoThreadsMmapEngineDefaultFlashAttention() {
         val config = BackendConfig()
         assertEquals(ComputeBackend.AUTO, config.backend)
         assertEquals(BackendConfig.ALL_GPU_LAYERS, config.gpuLayers)
         assertEquals(BackendConfig.AUTO_THREADS, config.cpuThreads)
-        assertFalse(config.useFlashAttention)
+        assertNull(config.useFlashAttention)
         assertTrue(config.useMmap)
         assertEquals(config, BackendConfig.DEFAULT)
+    }
+
+    @Test
+    fun flashAttentionNullUsesTheEngineDefaultAndExplicitValuesWin() {
+        assertTrue(BackendConfig().resolveFlashAttention(engineDefault = true))
+        assertFalse(BackendConfig().resolveFlashAttention(engineDefault = false))
+        assertTrue(BackendConfig(useFlashAttention = true).resolveFlashAttention(engineDefault = false))
+        assertFalse(BackendConfig(useFlashAttention = false).resolveFlashAttention(engineDefault = true))
+        assertNull(BackendConfig.CPU.useFlashAttention)
     }
 
     @Test

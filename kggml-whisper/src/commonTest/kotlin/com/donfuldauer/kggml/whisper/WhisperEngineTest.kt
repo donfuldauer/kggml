@@ -202,6 +202,16 @@ class WhisperEngineTest {
     }
 
     @Test
+    fun flashAttentionIsOnByDefaultAndExplicitFalseTurnsItOff() = runTest {
+        val defaults = FakeWhisperBridge()
+        open(defaults, config = BackendConfig.DEFAULT).close()
+        assertTrue(defaults.inits.items.single().flashAttention, "null follows whisper.cpp's default (on)")
+        val off = FakeWhisperBridge()
+        open(off, config = BackendConfig(useFlashAttention = false)).close()
+        assertFalse(off.inits.items.single().flashAttention)
+    }
+
+    @Test
     fun autoThreadsMapToNativeDefault() = runTest {
         val bridge = FakeWhisperBridge()
         val engine = open(bridge, config = BackendConfig(backend = ComputeBackend.CPU_ONLY, gpuLayers = 0))

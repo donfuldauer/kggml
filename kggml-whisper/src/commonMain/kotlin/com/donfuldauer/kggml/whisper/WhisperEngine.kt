@@ -33,7 +33,8 @@ import kotlinx.coroutines.job
  *   uses `<model>-encoder.mlmodelc` next to the model when present and otherwise falls back to Metal/CPU.
  * - [ComputeBackend.AUTO] picks the first available of CoreML, Metal, OpenCL, Vulkan, CPU.
  *
- * `BackendConfig.useFlashAttention` maps to whisper's flash attention and `cpuThreads` to the decoder thread
+ * `BackendConfig.useFlashAttention` maps to whisper's flash attention (on when `null`, matching whisper.cpp; about
+ * twice as fast as without on mobile CPUs) and `cpuThreads` to the decoder thread
  * count ([BackendConfig.AUTO_THREADS] = number of performance cores). `gpuLayers` and `useMmap` do not apply to
  * Whisper models and are ignored.
  *
@@ -311,7 +312,7 @@ public class WhisperEngine internal constructor(
                 modelPath = modelPath,
                 backendKind = WhisperBackendKind.of(backend),
                 gpuDevice = options.gpuDevice,
-                flashAttention = config.useFlashAttention,
+                flashAttention = config.resolveFlashAttention(engineDefault = true),
             )
             if (result.status == WhisperStatus.OK) {
                 adopt(bridge, result.handle, config, backend)
