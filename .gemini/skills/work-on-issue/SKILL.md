@@ -24,6 +24,8 @@ Stop and report to the user instead of merging **only** when:
 - a phase-final PR lacks `APPROVED` from `phase-reviewer`; or
 - a human reviewer has requested changes that are still unresolved.
 
+A missing CodeRabbit review or approval (rate limit, review/plan limit, outage, skipped review, or no review of the head within 15 minutes of green CI) is **never** a reason to stop or wait: follow AGENTS.md "When CodeRabbit is rate-limited or unavailable" and merge on the remaining gates.
+
 Never stop, wait, or leave a PR open for manual or physical-device testing (AGENTS.md Section 3, "Deferred Manual & Physical Verification"). Those checks are deferred to the owner's final acceptance pass after all phases: document the procedure, add a line to `docs/MANUAL_VERIFICATION.md`, and merge on the automated gates.
 
 ---
@@ -118,6 +120,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
      Do not use 30-minute safety-net check-ins. If a turn has to end with checks pending, schedule one check-in at most 10 minutes out and confirm it exists (`CronList`).
    - Auto-fix pushes only to the PR's own feature branch; it never skips or disables tests to get green, and never force-pushes. Re-run `./scripts/ci-local.sh` before each auto-fix push and batch related fixes into a single push. Auto-fix only makes the PR mergeable; the merge itself happens in Step 5. Unsubscribe (`unsubscribe_pr_activity`) once the PR is merged or closed.
    - **CodeRabbit review threads & re-review:** when addressing CodeRabbit (`coderabbitai`) review feedback, reply on every addressed thread (with the fix commit SHA or concise reason for declining) and **resolve the thread** via GraphQL `resolveReviewThread` regardless of whether you applied or declined the feedback. Each time CodeRabbit feedback resulted in a `CHANGES_REQUESTED` review, also **request another review** (`gh pr comment <PR> --body "@coderabbitai review"`) after pushing any fixes and resolving all addressed threads—repeating if a subsequent round again requests changes—so CodeRabbit can approve the PR (see `AGENTS.md` "Responding to CodeRabbit review feedback"). Do not resolve human reviewer threads.
+   - **CodeRabbit rate-limited or unavailable:** if CodeRabbit reports a rate/review/usage limit, skips or fails the review, or has not reviewed the head within 15 minutes of green CI, do not wait for it, poll for it, or re-request more than once per head (never after a rate-limit notice). Address any existing `coderabbitai` threads and continue to Step 5 (AGENTS.md "When CodeRabbit is rate-limited or unavailable").
 4. **Move the issue to In review:**
    ```bash
    ./scripts/issue-status.sh set <N> "In review"
@@ -150,9 +153,11 @@ Perform this step autonomously (see **Standing Authorization**): once the gates 
    gh pr checks <PR_NUMBER>
    ```
    If a check is queued past its deadline, lost its runner, was cancelled or timed out, or fails only on macOS/iOS or Windows after two fix pushes, follow AGENTS.md "When a runner fails or hangs": merge on `./scripts/ci-local.sh --full` with the deferred re-run (and, for a platform-only code failure, a follow-up issue) recorded. Never leave the PR waiting on a runner.
-2. **Merge with a merge commit** (squash merges are disabled on the repository). Do not delete the remote branch or pass `--delete-branch`: the repository deletes head branches automatically on merge.
+2. **Merge with a merge commit** (squash merges are disabled on the repository). If the only thing blocking the merge is the ruleset's required approving review because CodeRabbit is rate-limited or unavailable, merge with `--admin` and record `CodeRabbit review unavailable (<reason>): merged on CI gates via admin bypass` in the PR's Verification section (AGENTS.md "When CodeRabbit is rate-limited or unavailable"). Do not delete the remote branch or pass `--delete-branch`: the repository deletes head branches automatically on merge.
    ```bash
    gh pr merge <PR_NUMBER> --merge
+   # Only when CodeRabbit is rate-limited/unavailable and the missing review approval is the sole blocker:
+   # gh pr merge <PR_NUMBER> --merge --admin
    git checkout main
    git pull --ff-only origin main
    git branch -D feat/issue-<N>-<slug> 2>/dev/null || true
