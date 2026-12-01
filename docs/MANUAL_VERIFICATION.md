@@ -109,6 +109,9 @@ when it has been run; a failed check becomes a new issue.
   `engine.activeBackend == GPU_OPENCL`; llama and diffusion models also load on `GPU_OPENCL`. Procedure:
   `kggml-runtime-opencl/README.md` ("How it is built"), then the showcase Transcribe / Chat / Image screens with the
   OpenCL backend selected.
+- [ ] [#156] CI re-run on macOS (hosted macOS arm64 runner never acquired, job cancelled before any step: host
+  build + CTest with the patched ggml pin check, `macosArm64Test`, `iosSimulatorArm64Test`, iOS framework links) —
+  https://github.com/donfuldauer/kggml/pull/164
 - [ ] [#91] JVM desktop on arm64 hardware, with the released (or `-Pkggml.bundleNative=true`) jar: on a Windows on ARM
   laptop (Snapdragon X) and on an arm64 Linux machine (Raspberry Pi 5, Graviton, Jetson), the whisper-only-minimal
   desktop app transcribes the sample, and `./gradlew jvmTest -Pkggml.requireNative=true` passes. CI only cross-compiles
