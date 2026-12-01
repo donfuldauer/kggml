@@ -27,6 +27,11 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "build(deps)"
+    ignore:
+      # The pre-staged Robolectric SDK jar must be the API level the samples' robolectric.properties request (sdk=34,
+      # i.e. "14-robolectric-*"): tests run with robolectric.offline=true, so a jar for another SDK makes every
+      # Robolectric test fail (LocalDependencyResolver). Bump it by hand together with sdk=.
+      - dependency-name: "org.robolectric:android-all-instrumented"
     labels:
       - dependencies
       - infra:ci
