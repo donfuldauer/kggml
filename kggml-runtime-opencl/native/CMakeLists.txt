@@ -72,4 +72,23 @@ add_subdirectory("${KGGML_GGML_SOURCE_DIR}" ggml EXCLUDE_FROM_ALL)
 if (NOT TARGET ggml-opencl)
     message(FATAL_ERROR "ggml did not define the ggml-opencl target")
 endif()
+
+# Compile a patched copy of ggml-opencl.cpp (#156: lazy backend context in the buffer-type callbacks, see
+# cmake/kggml-ggml-opencl-patch.cmake); the submodule stays pristine. Its quoted includes (cl-program-cache.h,
+# fa_tune.h, ...) still resolve from the original directory.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-ggml-opencl-patch.cmake")
+set(_kggml_opencl_src "${KGGML_GGML_SOURCE_DIR}/src/ggml-opencl/ggml-opencl.cpp")
+set(_kggml_opencl_patched "${CMAKE_BINARY_DIR}/kggml-patched/ggml-opencl/ggml-opencl.cpp")
+kggml_patch_ggml_opencl("${_kggml_opencl_src}" "${_kggml_opencl_patched}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${_kggml_opencl_src}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-ggml-opencl-patch.cmake")
+get_target_property(_kggml_opencl_sources ggml-opencl SOURCES)
+list(FIND _kggml_opencl_sources "ggml-opencl.cpp" _kggml_opencl_index)
+if (_kggml_opencl_index EQUAL -1)
+    message(FATAL_ERROR "ggml-opencl target has no ggml-opencl.cpp source to patch: ${_kggml_opencl_sources}")
+endif()
+list(REMOVE_AT _kggml_opencl_sources ${_kggml_opencl_index})
+list(INSERT _kggml_opencl_sources ${_kggml_opencl_index} "${_kggml_opencl_patched}")
+set_property(TARGET ggml-opencl PROPERTY SOURCES ${_kggml_opencl_sources})
+target_include_directories(ggml-opencl PRIVATE "${KGGML_GGML_SOURCE_DIR}/src/ggml-opencl")
 add_custom_target(kggml_runtime_opencl ALL DEPENDS ggml-opencl)

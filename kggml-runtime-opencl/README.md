@@ -31,6 +31,13 @@ kernels, Adreno kernels), so it builds only the OpenCL backend as a loadable mod
 to `:kggml-runtime`'s copy at run time). OpenCL headers come from the pinned Khronos `OpenCL-Headers` submodule; the
 pinned Khronos `OpenCL-ICD-Loader` is built only as the link-time `libOpenCL.so` and never packaged.
 
+The build compiles a patched copy of ggml's `src/ggml-opencl/ggml-opencl.cpp` (the submodule stays untouched):
+[`native/cmake/kggml-ggml-opencl-patch.cmake`](native/cmake/kggml-ggml-opencl-patch.cmake) makes the buffer-type
+callbacks (`get_alignment`, `get_max_size`, `get_alloc_size`) and `supports_op` initialize the device's OpenCL context
+on first use. Upstream reads it only after a backend exists, but the engines allocate model weights before they create
+one, which crashed every model load on OpenCL (#156). The patch fails the configure step if a ggml bump changes those
+functions, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml.
+
 ```bash
 ./kggml-runtime-opencl/native/scripts/build-android.sh arm64-v8a x86_64   # -> build/native-android-opencl-jniLibs
 ./scripts/ci/audit-gpu-addon.sh opencl arm64-v8a x86_64                   # dependencies, exports, 16 KB alignment

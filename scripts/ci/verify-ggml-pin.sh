@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Verifies the ggml submodule HEAD matches KGGML_GGML_PINNED_COMMIT in CMakeLists.txt and NOTICE.
+# Verifies the ggml submodule HEAD matches KGGML_GGML_PINNED_COMMIT in CMakeLists.txt and NOTICE, and that the Kggml
+# patch of ggml's OpenCL backend (kggml-runtime-opencl/native/cmake/kggml-ggml-opencl-patch.cmake, #156) still applies
+# to the pinned ggml, so a ggml bump that breaks it fails here even on hosts without an Android NDK.
 # Shared by CI (.github/workflows/ci.yml) and ./scripts/ci-local.sh.
 set -euo pipefail
 
@@ -18,4 +20,10 @@ fi
 if ! grep -q "${pinned}" NOTICE; then
   echo "pinned ggml commit ${pinned} is not recorded in NOTICE" >&2; exit 1
 fi
+patched_dir="$(mktemp -d)"
+trap 'rm -rf "${patched_dir}"' EXIT
+cmake -DKGGML_OPENCL_SRC=kggml-runtime/native/third_party/ggml/src/ggml-opencl/ggml-opencl.cpp \
+      -DKGGML_OPENCL_OUT="${patched_dir}/ggml-opencl.cpp" \
+      -P kggml-runtime-opencl/native/cmake/kggml-ggml-opencl-patch.cmake
+echo "ggml OpenCL patch (#156): applies"
 echo "ggml pin: OK"
