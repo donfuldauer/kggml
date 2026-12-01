@@ -109,6 +109,13 @@ when it has been run; a failed check becomes a new issue.
   `engine.activeBackend == GPU_OPENCL`; llama and diffusion models also load on `GPU_OPENCL`. Procedure:
   `kggml-runtime-opencl/README.md` ("How it is built"), then the showcase Transcribe / Chat / Image screens with the
   OpenCL backend selected.
+- [ ] [#157] Vulkan model load on an Adreno phone (#157 was seen on an Adreno 730): with `kggml-runtime-vulkan` in the
+  showcase and the OpenCL add-on removed (or `BackendConfig(GPU_VULKAN)` selected), `WhisperEngine(model,
+  BackendConfig(GPU_VULKAN))` loads and transcribes the sample without the `SIGSEGV` at address 0 in
+  `libggml-vulkan.so` (`ggml_backend_buft_alloc_buffer_n`), and `engine.activeBackend == GPU_VULKAN`; llama and
+  diffusion models also load on `GPU_VULKAN`. If the driver lacks `vkGetBufferDeviceAddress`, logcat shows the
+  `disabling buffer device addresses` warning and inference still runs. Procedure: `kggml-runtime-vulkan/README.md`
+  ("How it is built"), then the showcase Transcribe / Chat / Image screens with the Vulkan backend selected.
 - [ ] [#156] CI re-run on macOS (hosted macOS arm64 runner never acquired, job cancelled before any step: host
   build + CTest with the patched ggml pin check, `macosArm64Test`, `iosSimulatorArm64Test`, iOS framework links) —
   https://github.com/donfuldauer/kggml/pull/164

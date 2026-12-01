@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verifies the ggml submodule HEAD matches KGGML_GGML_PINNED_COMMIT in CMakeLists.txt and NOTICE, and that the Kggml
-# patch of ggml's OpenCL backend (kggml-runtime-opencl/native/cmake/kggml-ggml-opencl-patch.cmake, #156) still applies
-# to the pinned ggml, so a ggml bump that breaks it fails here even on hosts without an Android NDK.
+# patches of ggml's OpenCL backend (kggml-runtime-opencl/native/cmake/kggml-ggml-opencl-patch.cmake, #156) and Vulkan
+# backend (kggml-runtime-vulkan/native/cmake/kggml-ggml-vulkan-patch.cmake, #157) still apply to the pinned ggml, so a
+# ggml bump that breaks one fails here even on hosts without an Android NDK or Vulkan SDK.
 # Shared by CI (.github/workflows/ci.yml) and ./scripts/ci-local.sh.
 set -euo pipefail
 
@@ -26,4 +27,8 @@ cmake -DKGGML_OPENCL_SRC=kggml-runtime/native/third_party/ggml/src/ggml-opencl/g
       -DKGGML_OPENCL_OUT="${patched_dir}/ggml-opencl.cpp" \
       -P kggml-runtime-opencl/native/cmake/kggml-ggml-opencl-patch.cmake
 echo "ggml OpenCL patch (#156): applies"
+cmake -DKGGML_VULKAN_SRC=kggml-runtime/native/third_party/ggml/src/ggml-vulkan/ggml-vulkan.cpp \
+      -DKGGML_VULKAN_OUT="${patched_dir}/ggml-vulkan.cpp" \
+      -P kggml-runtime-vulkan/native/cmake/kggml-ggml-vulkan-patch.cmake
+echo "ggml Vulkan patch (#157): applies"
 echo "ggml pin: OK"

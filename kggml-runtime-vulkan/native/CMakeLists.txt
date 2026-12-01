@@ -115,4 +115,23 @@ add_subdirectory("${KGGML_GGML_SOURCE_DIR}" ggml EXCLUDE_FROM_ALL)
 if (NOT TARGET ggml-vulkan)
     message(FATAL_ERROR "ggml did not define the ggml-vulkan target")
 endif()
+
+# Compile a patched copy of ggml-vulkan.cpp (#157: initialize Vulkan-Hpp's dispatcher with the logical device, see
+# cmake/kggml-ggml-vulkan-patch.cmake); the submodule stays pristine. Its quoted includes (ggml-vulkan-common.h, ...)
+# still resolve from the original directory, and the generated shader header from the target's binary directory.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-ggml-vulkan-patch.cmake")
+set(_kggml_vulkan_src "${KGGML_GGML_SOURCE_DIR}/src/ggml-vulkan/ggml-vulkan.cpp")
+set(_kggml_vulkan_patched "${CMAKE_BINARY_DIR}/kggml-patched/ggml-vulkan/ggml-vulkan.cpp")
+kggml_patch_ggml_vulkan("${_kggml_vulkan_src}" "${_kggml_vulkan_patched}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${_kggml_vulkan_src}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-ggml-vulkan-patch.cmake")
+get_target_property(_kggml_vulkan_sources ggml-vulkan SOURCES)
+list(FIND _kggml_vulkan_sources "ggml-vulkan.cpp" _kggml_vulkan_index)
+if (_kggml_vulkan_index EQUAL -1)
+    message(FATAL_ERROR "ggml-vulkan target has no ggml-vulkan.cpp source to patch: ${_kggml_vulkan_sources}")
+endif()
+list(REMOVE_AT _kggml_vulkan_sources ${_kggml_vulkan_index})
+list(INSERT _kggml_vulkan_sources ${_kggml_vulkan_index} "${_kggml_vulkan_patched}")
+set_property(TARGET ggml-vulkan PROPERTY SOURCES ${_kggml_vulkan_sources})
+target_include_directories(ggml-vulkan PRIVATE "${KGGML_GGML_SOURCE_DIR}/src/ggml-vulkan")
 add_custom_target(kggml_runtime_vulkan ALL DEPENDS ggml-vulkan)

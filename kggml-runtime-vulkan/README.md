@@ -39,6 +39,15 @@ time; the libggml-base built here is never shipped). Vulkan and SPIR-V headers c
 loader is the device's `libvulkan.so` (linked against the NDK's API 28 stub, the first that exports Vulkan 1.1), and
 shaders are compiled with the NDK's `glslc`.
 
+The build compiles a patched copy of ggml's `src/ggml-vulkan/ggml-vulkan.cpp` (the submodule stays untouched):
+[`native/cmake/kggml-ggml-vulkan-patch.cmake`](native/cmake/kggml-ggml-vulkan-patch.cmake) initializes Vulkan-Hpp's
+dispatcher with the logical device right after ggml creates it (on Android always; on desktop only when the
+instance-level lookup left `vkGetBufferDeviceAddress` null, since the dispatcher is shared by every GPU). Upstream loads
+device functions through the instance only, which on Android returned a null `vkGetBufferDeviceAddress` and crashed the
+first weight allocation on an Adreno 730 (#157). A device that still has no `vkGetBufferDeviceAddress` runs with buffer
+device addresses turned off instead of calling null. The patch fails the configure step if a ggml bump changes that
+code, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml.
+
 Desktop (Linux) uses the same pinned headers with the machine's Vulkan loader (`libvulkan-dev`) and `glslc` (the
 `glslc` package, or the NDK's when `ANDROID_NDK_HOME` is set); the module links the runtime's `libggml-base.so.1` and the
 user's `libvulkan.so.1`. Ggml ignores CPU-type Vulkan devices unless `GGML_VK_VISIBLE_DEVICES` selects one, which is how
