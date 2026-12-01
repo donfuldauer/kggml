@@ -178,6 +178,7 @@ CI is a gate the agent checks, never something it waits on open-endedly. Every `
 
 ### Issue Labels
 - **Phase:** `phase-1`, `phase-2`, `phase-3`, `phase-4`, `phase-oss`
+- **Priority:** `priority:high`, `priority:medium`, `priority:low` (no label counts as `priority:medium`). `"work on next issue"` takes the lowest-numbered unblocked Todo issue from the highest priority group that has one.
 - **Module:** `mod:bom`, `mod:core-api`, `mod:runtime`, `mod:whisper`, `mod:llama`, `mod:diffusion`, `mod:model-manager`, `mod:samples`, `infra:ci`
 - **Status:** the issue's GitHub status field, not a label: **Backlog** (planned, not scheduled; agents never pick it up), **Todo** (eligible for `"work on next issue"`), **In progress**, **In review**, **Done**, **Not planned**, **Duplicate**. Only the owner moves issues between Backlog and Todo. Never assign anyone to a Backlog issue: GitHub moves an assigned Backlog issue to Todo by itself. `scripts/issue-status.sh` reads and sets it; `gh issue list --search 'status:Todo'` lists it. Unresolved `Blocked by #<N>` dependencies are checked at selection time. The old `status:*` labels are no longer used.
 
