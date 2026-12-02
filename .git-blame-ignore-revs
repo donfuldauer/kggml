@@ -12,3 +12,6 @@ f2c75ead340e54ba53820c44a2a3cb2b8dbefe5f
 
 # style(native): clang-format the code merged from main (#161) (#142)
 6fa61f6a888af278fbd1e1a94c3bc23323fbc861
+
+# style(native): clang-format the code merged from main (#151 fuzz harnesses) (#142)
+467038fb8d9e53b92a23453cc4f435992ac32a13
