@@ -163,6 +163,7 @@ expect_exact(
         "test_wait_pr_checks",
         "test_verify_release",
         "test_check_native_arch",
+        "test_check_jni_critical",
         "test_audit_history",
         "test_audit_binary_symbols",
         "test_check_c_abi",
@@ -378,6 +379,21 @@ expect_exact(
     "python.sh -> Linux + Windows + agent_parity + test_verify_release + test_check_native_arch",
     ["scripts/ci/python.sh"],
     {"ci_linux", "ci_windows", "agent_parity", "test_verify_release", "test_check_native_arch"},
+)
+expect_exact(
+    "clang-tidy config + script -> Linux + native + samples_packaging",
+    [".clang-tidy", "scripts/ci/clang-tidy.sh"],
+    {"ci_linux", "ci_native", "ci_samples_packaging"},
+)
+expect_exact(
+    "check-jni-critical.sh -> Linux + native + samples_packaging + test_check_jni_critical",
+    ["scripts/ci/check-jni-critical.sh"],
+    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_jni_critical"},
+)
+expect_exact(
+    "test-check-jni-critical.sh -> test_check_jni_critical only",
+    ["scripts/tests/test-check-jni-critical.sh"],
+    {"test_check_jni_critical"},
 )
 expect_exact(
     "classify_changes.py -> Linux + test_classify_changes (no native rebuild)",

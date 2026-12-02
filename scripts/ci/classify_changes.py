@@ -41,6 +41,7 @@ SCRIPT_TEST_KEYS = (
     "test_wait_pr_checks",
     "test_verify_release",
     "test_check_native_arch",
+    "test_check_jni_critical",
     "test_audit_history",
     "test_audit_binary_symbols",
     "test_check_c_abi",
@@ -172,6 +173,8 @@ CI_RULES: tuple[CiRule, ...] = (
         category="scripts-ci-linux-only",
         pattern=re.compile(
             r"^(?:scripts/ci/setup/linux\.sh|"
+            r"\.clang-tidy|"
+            r"scripts/ci/(?:clang-tidy|check-jni-critical)\.sh|"
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
             r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-(?:android-linkage|gpu-addon)\.sh|"
@@ -181,7 +184,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux"}),
-        description="Linux/Android-only CI setup, audit, pin, C ABI snapshot, Kover coverage, sanitizer, and native build scripts",
+        description="Linux/Android-only CI setup, audit, pin, C ABI snapshot, clang-tidy / JNI critical checks, Kover coverage, sanitizer, and native build scripts",
     ),
     CiRule(
         category="scripts-ci-macos-only",
@@ -340,6 +343,8 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
     r"^scripts/ci/check-c-abi\.sh$|"
+    r"^\.clang-tidy$|"
+    r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
     r"^scripts/ci/check_native_arch\.py$|"
     r"^scripts/ios/build-xcframeworks\.sh$|"
     r"^kggml-[^/]+/native/scripts/)"
@@ -415,6 +420,7 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_check_native_arch": re.compile(
         r"^scripts/(?:ci/check_native_arch\.py|ci/python\.sh|tests/test-check-native-arch\.sh)$"
     ),
+    "test_check_jni_critical": re.compile(r"^scripts/(?:ci/check-jni-critical|tests/test-check-jni-critical)\.sh$"),
     "test_audit_history": re.compile(r"^scripts/(?:ci/audit-history|tests/test-audit-history)\.sh$"),
     "test_audit_binary_symbols": re.compile(
         r"^scripts/(?:audit-binary-symbols|tests/test-audit-binary-symbols)\.sh$"
