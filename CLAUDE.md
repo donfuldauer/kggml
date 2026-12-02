@@ -8,7 +8,7 @@ This is the canonical repository instruction file for **Kggml** (`com.donfuldaue
 
 ## 1. Module Topology & Package Rules
 
-Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.0` (`LATEST_RELEASE` in `gradle.properties`, the version docs name; `main` builds `VERSION_NAME`, the next release as a `-SNAPSHOT`: `docs/RELEASING.md`)
+Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:<LATEST_RELEASE>` (`gradle.properties` declares each version once: `VERSION_NAME` is what the commit builds, on `main` the next release as a `-SNAPSHOT`, and build scripts, CMake (`kggml-version.cmake`) and release tooling read it from there; `LATEST_RELEASE` is the newest release, the version docs and samples name: `docs/RELEASING.md`)
 
 | Module | Root Package | Kind | Responsibility |
 | --- | --- | --- | --- |

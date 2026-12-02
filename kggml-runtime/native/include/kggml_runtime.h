@@ -170,7 +170,7 @@ KGGML_API const char * kggml_runtime_cpu_backend_variant(void);
 /* Versions                                                                                                */
 /* ------------------------------------------------------------------------------------------------------ */
 
-/** Kggml runtime version, e.g. "0.1.0". Static string. */
+/** Kggml runtime version (KGGML_VERSION, from VERSION_NAME in gradle.properties). Static string. */
 KGGML_API const char * kggml_runtime_version(void);
 
 /** Version reported by the linked ggml (ggml_version()), e.g. "0.9.9". Static string. */

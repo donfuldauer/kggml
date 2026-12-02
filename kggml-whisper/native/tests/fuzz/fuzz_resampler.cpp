@@ -115,7 +115,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
         KGGML_FUZZ_CHECK(kggml_whisper_resampled_length(frames, in_rate, out_rate, &total) == KGGML_STATUS_OK);
     }
     std::vector<uint8_t> pcm(frames * frame_bytes + 1); // +1: data() is never NULL
-    std::memcpy(pcm.data(), in.rest(), frames * frame_bytes);
+    if (frames > 0) { // rest() is NULL once the input is used up; memcpy forbids NULL even for 0 bytes
+        std::memcpy(pcm.data(), in.rest(), frames * frame_bytes);
+    }
 
     kggml_whisper_resampler * r = nullptr;
     KGGML_FUZZ_CHECK(kggml_whisper_resampler_create(in_rate, out_rate, channels, format, quality, &r) ==

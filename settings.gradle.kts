@@ -65,4 +65,4 @@ include(":integration-tests")
 include(":docs-snippets")
 
 // Samples (`samples/kggml-showcase` and `samples/whisper-only-minimal`) are standalone Gradle builds that consume
-// published `com.donfuldauer:kggml-*:0.1.0` coordinates from Maven Central rather than local project references.
+// published `com.donfuldauer:kggml-*` coordinates (the version each sample pins in its own `gradle/libs.versions.toml`) from Maven Central rather than local project references.

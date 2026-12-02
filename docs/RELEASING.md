@@ -144,8 +144,9 @@ is released while `main` is at `0.2.0-SNAPSHOT`.
 
    ```bash
    git fetch origin
-   git tag -s v0.2.0 -m "Kggml 0.2.0" origin/main
-   git push origin v0.2.0
+   version="$(git show origin/main:gradle.properties | sed -n 's/^VERSION_NAME=//p')"   # 0.2.0
+   git tag -s "v${version}" -m "Kggml ${version}" origin/main
+   git push origin "v${version}"
    ```
 
    `release.yml` fails if the tag and `VERSION_NAME` differ. The run uploads the bundle as an **automatic**

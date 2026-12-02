@@ -54,7 +54,7 @@ extern "C" {
 /* Versions & errors                                                                                       */
 /* ------------------------------------------------------------------------------------------------------ */
 
-/** Kggml diffusion module version, e.g. "0.1.0". Static string. */
+/** Kggml diffusion module version (KGGML_VERSION, from VERSION_NAME in gradle.properties). Static string. */
 KGGML_DIFFUSION_API const char * kggml_diffusion_version(void);
 
 /** Upstream stable-diffusion.cpp `git describe` of the pin, e.g. "master-612-d7ecbe1-2-g3b4d26f". Static string. */
