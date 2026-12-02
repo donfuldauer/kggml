@@ -29,9 +29,12 @@ fi
 line_floor="${env_line:-${KGGML_MIN_LINE_COVERAGE:-0}}"
 branch_floor="${env_branch:-${KGGML_MIN_BRANCH_COVERAGE:-0}}"
 
-./gradlew --console=plain koverXmlReport koverHtmlReport \
-  -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost \
-  -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost "$@"
+# Gradle rejects a repeated --console, and CI's $NATIVE_GRADLE_ARGS already carries one.
+gradle_args=(koverXmlReport koverHtmlReport
+  -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost
+  -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost)
+[[ " $* " == *" --console"* ]] || gradle_args+=(--console=plain)
+./gradlew "${gradle_args[@]}" "$@"
 
 kggml_python - "build/reports/kover/report.xml" "${line_floor}" "${branch_floor}" "${GITHUB_STEP_SUMMARY:-}" <<'PY'
 import sys
