@@ -373,7 +373,11 @@ abstract class NativeLlamaEngineContract {
 
     @Test
     fun invalidImagePromptsFailTypedAndKeepTheEngineUsable() = nativeTest {
-        val good = LlamaImage.Rgb(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 1))
+        val good = LlamaImage.Rgb(
+            TinyMmproj.IMAGE_SIZE,
+            TinyMmproj.IMAGE_SIZE,
+            TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 1),
+        )
         visionEngine().use { engine ->
             val undecodable = engine.generate("ab", listOf(LlamaImage.Encoded("not an image".encodeToByteArray()))).toList()
             assertIs<InvalidInputException>(assertIs<TokenEvent.Error>(undecodable.single()).exception)
@@ -381,7 +385,10 @@ abstract class NativeLlamaEngineContract {
             assertIs<InvalidInputException>(assertIs<TokenEvent.Error>(mismatch.single()).exception)
             val tooMany = engine.generate("ab", List(80) { good }).toList() // 80 * 4 embeddings > 256 positions
             assertIs<InvalidInputException>(assertIs<TokenEvent.Error>(tooMany.single()).exception)
-            assertEquals(4, engine.generateText("ab", listOf(good), GenerationOptions.GREEDY.copy(maxTokens = 4, grammar = LETTERS)).tokens.size)
+            assertEquals(
+                4,
+                engine.generateText("ab", listOf(good), GenerationOptions.GREEDY.copy(maxTokens = 4, grammar = LETTERS)).tokens.size,
+            )
         }
         cpuEngine().use { engine ->
             val noProjector = engine.generate("ab", listOf(good)).toList()
@@ -391,7 +398,11 @@ abstract class NativeLlamaEngineContract {
 
     @Test
     fun imagePromptGenerationIsCancellable() = nativeTest {
-        val image = LlamaImage.Rgb(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 2))
+        val image = LlamaImage.Rgb(
+            TinyMmproj.IMAGE_SIZE,
+            TinyMmproj.IMAGE_SIZE,
+            TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 2),
+        )
         visionEngine().use { engine ->
             val taken = engine.generate("ab", listOf(image), ENDLESS).buffer(Channel.RENDEZVOUS).take(2).toList()
             assertEquals(2, taken.size)

@@ -33,7 +33,15 @@ class AndroidLlamaBindingTest {
     fun jniDeclarationsMatchTheNativeSymbols() {
         // kggml_llama_jni.cpp defines Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_<name>; the names must not drift.
         val natives = KggmlLlamaJni::class.java.declaredMethods.filter { Modifier.isNative(it.modifiers) }.map { it.name }.toSet()
-        for (name in listOf("nativeModelLoad", "nativeDecode", "nativeSamplerCreate", "nativeStateSave", "nativeStateLoad", "nativeGetEmbeddings", "nativeRequestAbort")) {
+        for (name in listOf(
+            "nativeModelLoad",
+            "nativeDecode",
+            "nativeSamplerCreate",
+            "nativeStateSave",
+            "nativeStateLoad",
+            "nativeGetEmbeddings",
+            "nativeRequestAbort",
+        )) {
             assertTrue(name in natives, "missing native method $name")
         }
         // Every entry point defined in C++ is declared in Kotlin, and vice versa.
@@ -41,6 +49,18 @@ class AndroidLlamaBindingTest {
         val defined = Regex("""KGGML_JNI\((native\w+)\)""").findAll(cpp).map { it.groupValues[1] }.toSet()
         assertTrue("nativeMtmdTokenize" in defined && "nativeMtmdEvalChunks" in defined, "parsed ${defined.size} JNI entry points")
         assertEquals(defined, natives)
-        assertTrue(natives.all { Modifier.isStatic(KggmlLlamaJni::class.java.getDeclaredMethod(it, *KggmlLlamaJni::class.java.declaredMethods.first { m -> m.name == it }.parameterTypes).modifiers) })
+        assertTrue(
+            natives.all {
+                Modifier.isStatic(
+                    KggmlLlamaJni::class.java.getDeclaredMethod(
+                        it,
+                        *KggmlLlamaJni::class.java.declaredMethods.first { m ->
+                            m.name ==
+                                it
+                        }.parameterTypes,
+                    ).modifiers,
+                )
+            },
+        )
     }
 }

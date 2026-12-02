@@ -1,10 +1,10 @@
 package com.donfuldauer.kggml.core
 
+import kotlin.concurrent.atomics.AtomicBoolean
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplicationDidReceiveMemoryWarningNotification
 import platform.darwin.NSObjectProtocol
-import kotlin.concurrent.atomics.AtomicBoolean
 
 /**
  * [MemoryPressureObserver] driven by iOS `UIApplicationDidReceiveMemoryWarningNotification`. iOS has a single

@@ -48,8 +48,14 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
 
     override fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int =
         KggmlWhisperJni.nativeTranscribe(
-            handle, samples, count, params.language, params.initialPrompt, transcribeInts(params),
-            params.temperature, params.temperatureIncrement,
+            handle,
+            samples,
+            count,
+            params.language,
+            params.initialPrompt,
+            transcribeInts(params),
+            params.temperature,
+            params.temperatureIncrement,
         )
 
     private fun transcribeInts(params: RawTranscribeParams): IntArray {

@@ -41,7 +41,13 @@ class AndroidNativeRuntimeTest {
     fun reportsTheAndroidBuildsBackends() {
         val backends = KggmlRuntime.backends()
         assertEquals(
-            listOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL, ComputeBackend.GPU_VULKAN, ComputeBackend.NPU_COREML, ComputeBackend.GPU_OPENCL),
+            listOf(
+                ComputeBackend.CPU_ONLY,
+                ComputeBackend.GPU_METAL,
+                ComputeBackend.GPU_VULKAN,
+                ComputeBackend.NPU_COREML,
+                ComputeBackend.GPU_OPENCL,
+            ),
             backends.map { it.backend },
         )
         val cpu = backends.first()

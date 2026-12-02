@@ -69,7 +69,8 @@ class WhisperHeaderTest {
         assertFailsWith<ModelFormatException> {
             parse(tinyWhisperGgml(tensors = listOf(Triple("bad", listOf(33), GgmlType.Q4_0))))
         }
-        val unknownType = tinyWhisperGgml(tensors = emptyList()) + LeWriter().i32(1).i32(1).i32(99).i32(4).bytes("x".encodeToByteArray()).toByteArray()
+        val unknownType =
+            tinyWhisperGgml(tensors = emptyList()) + LeWriter().i32(1).i32(1).i32(99).i32(4).bytes("x".encodeToByteArray()).toByteArray()
         assertFailsWith<ModelFormatException> { parse(unknownType) }
         val tooManyDims = tinyWhisperGgml(tensors = emptyList()) + LeWriter().i32(5).i32(1).i32(0).toByteArray()
         assertFailsWith<ModelFormatException> { parse(tooManyDims) }

@@ -124,11 +124,19 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="repo-metadata-config",
         pattern=re.compile(
-            r"^(?:\.gitignore|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.git-blame-ignore-revs|"
+            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|"
             r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml))$"
         ),
         platforms=frozenset(),
         description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format",
+    ),
+    CiRule(
+        category="kotlin-lint-config",
+        pattern=re.compile(
+            r"^(?:\.editorconfig|config/detekt/.*|kggml-[^/]+/detekt-baseline\.xml|scripts/ci/lint\.sh)$"
+        ),
+        platforms=frozenset({"linux"}),
+        description="Kotlin lint rules, Detekt config/baselines and the lint script (enforced by the Ubuntu job only)",
     ),
     CiRule(
         category="workflow-ci",
@@ -165,13 +173,14 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(
             r"^(?:scripts/ci/setup/linux\.sh|"
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
+            r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-(?:android-linkage|gpu-addon)\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
             r"kggml-[^/]+/native/scripts/build-android\.sh|"
             r"kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux"}),
-        description="Linux/Android-only CI setup, audit, pin, Kover coverage, and native build scripts",
+        description="Linux/Android-only CI setup, audit, pin, Kover coverage, sanitizer, and native build scripts",
     ),
     CiRule(
         category="scripts-ci-macos-only",

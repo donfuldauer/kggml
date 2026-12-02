@@ -39,12 +39,13 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `docs-tree` | `^docs/` | None |
 | `agent-harness-config` | `^\.(?:agents\|antigravity\|claude\|codex\|gemini)/` | None |
 | `license-notice` | `^(?:LICENSE\|NOTICE)$` | None |
-| `repo-metadata-config` | `.gitignore`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml` | None |
+| `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml` | None |
+| `kotlin-lint-config` | `.editorconfig`, `config/detekt/**`, `kggml-*/detekt-baseline.xml`, `scripts/ci/lint.sh` | `linux` |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
 | `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,run-android-instrumented.sh,upload-central-bundle.sh,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
-| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/audit-{android-linkage,gpu-addon}.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` | `linux` |
+| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/native-sanitizers.sh`, `scripts/ci/sanitizers/*`, `scripts/ci/audit-{android-linkage,gpu-addon}.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
 | `scripts-ci-windows-only` | `scripts/ci/setup/windows.ps1`, `kggml-runtime/native/scripts/build-windows-arm64.cmd`, `gradlew.bat`, `.*\.(ps1\|cmd\|bat)$` | `windows` |
 | `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` | `linux`, `macos` |
@@ -77,6 +78,16 @@ Within each selected OS job, `classify_changes.py` emits four step flags plus a 
 | `ci_samples_packaging` | Sample `check` (incl. `verifyMinimalDependencies`), Android debug APKs, desktop jar, `iosSimulatorArm64Test`, iOS framework links, and both Xcode sample apps (`scripts/ios/build-sample-apps.sh all`) | `ci_native`, `ci_release_dry_run`, any buildable file under `samples/**`, `AndroidManifest.xml`, `consumer-rules.pro`, `scripts/ios/build-sample-apps.sh`, `ci.yml`, unclassified |
 | `native_cache_key` | Exact `actions/cache@v6` key suffix for prebuilt Linux/macOS/Windows host libs, Android minimal jniLibs (`runtime` + `whisper`), and Apple XCFrameworks (`build/native-ios`) | Always emitted; on a cache miss when `ci_native == false`, the runner automatically performs a minimal native build (skipping CTest and unrelated cross-compiles) so `-Pkggml.requireNative=true` still passes and warms the cache |
 
+### Kotlin lint (ktlint + Detekt)
+
+The Linux job runs [`scripts/ci/lint.sh`](../scripts/ci/lint.sh) (`./gradlew spotlessCheck detekt`) right after Gradle
+is set up, before any native build, so a formatting error or a new Detekt finding fails within minutes; `./gradlew
+check` runs both again. Spotless formats the SDK modules, `:integration-tests`, `:docs-snippets`, the root scripts and
+`build-logic` with ktlint ([`.editorconfig`](../.editorconfig)); Detekt checks the published modules' main source sets
+with [`config/detekt/detekt.yml`](../config/detekt/detekt.yml) and each module's `detekt-baseline.xml`. The one-time
+reformat commit is listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
+.git-blame-ignore-revs`). Locally: `./scripts/ci-local.sh --only lint`; fix formatting with `./gradlew spotlessApply`.
+
 ### Kover coverage gate
 
 The Linux job runs [`scripts/ci/coverage.sh`](../scripts/ci/coverage.sh) right after `./gradlew check` on **every** run
@@ -90,6 +101,12 @@ fails). Locally: `./scripts/ci-local.sh --only coverage`, or `./scripts/ci/cover
 **Ratchet policy:** never lower a floor. When a PR raises a total by 1 point or more over its floor, set that floor to
 the new measured value minus 1, rounded down, in the same PR. A PR that drops coverage below a floor adds tests
 instead of lowering it.
+
+Jobs outside the classifier's step flags:
+
+| Job | Runs | What |
+| --- | --- | --- |
+| `sanitizers` (`ubuntu-latest`, 60 min) | Only on `schedule` (nightly), `workflow_dispatch` and PRs labelled `ci:full`; never on a regular PR | `scripts/ci/native-sanitizers.sh asan` then `tsan` (separate steps, so one failure does not hide the other): the runtime + whisper + llama + diffusion CTest suites built with `KGGML_SANITIZE` (`*-asan` / `*-tsan` presets, `build/native*-asan` / `-tsan`), options from `scripts/ci/sanitizers/env.sh`, upstream-only suppressions in `scripts/ci/sanitizers/*.supp`. Locally: `./scripts/ci-local.sh --only sanitizers` |
 
 ---
 
@@ -122,3 +139,19 @@ python3 scripts/ci/classify_changes.py --verify-repo
 # Run the full classifier test suite
 ./scripts/tests/test-classify-changes.sh
 ```
+
+### Gradle configuration cache
+
+The root build, `samples/kggml-showcase` and `samples/whisper-only-minimal` enable Gradle's configuration cache in their `gradle.properties` (`org.gradle.configuration-cache=true`, issue #147). Each Gradle invocation reuses a stored task graph when the requested tasks, `-P` / `-D` properties, the environment variables and files read at configuration time, and the build scripts are unchanged (it prints `Reusing configuration cache.`), and re-configures otherwise. CI runners start without stored entries (`gradle/actions/setup-gradle` does not persist them without an encryption key), so CI only gains on repeated invocations within one job.
+
+To debug a configuration-cache failure:
+
+```bash
+# Report every problem instead of failing on the first; the report lists each one with its task and script line
+./gradlew <tasks> --configuration-cache-problems=warn
+#   -> build/reports/configuration-cache/<hash>/<hash>/configuration-cache-report.html
+# Rule out the cache itself for one run
+./gradlew <tasks> --no-configuration-cache
+```
+
+The usual cause is a task action (`doFirst` / `doLast` / `onlyIf`) that reads a script-level `val`, calls a script function or uses `project`: that serializes the build script object ("cannot serialize Gradle script object references"). Copy the value into a task-local `val` in the task's configuration block (or a task input) and use that in the action. Read external values with `providers.gradleProperty` / `providers.systemProperty` / `providers.environmentVariable`. Only a third-party task that cannot be fixed may use `notCompatibleWithConfigurationCache("<reason + upstream issue link>")`.

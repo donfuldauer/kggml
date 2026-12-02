@@ -1,11 +1,5 @@
 package com.donfuldauer.kggml.models
 
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -15,6 +9,12 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
 
 class ModelDownloaderTest {
     private val content = ByteArray(1000) { (it * 7 + 3).toByte() }
@@ -182,7 +182,6 @@ class ModelDownloaderTest {
         assertFailsWith<DownloadProtocolException> { downloader().downloadTo(request()) }
         server.script += FakeHttpServer.Behavior.NoContentRange
         assertFailsWith<DownloadProtocolException> { downloader().downloadTo(request()) }
-
     }
 
     @Test

@@ -134,7 +134,11 @@ internal object IosDiffusionBridge : NativeDiffusionBridge {
             val ref = listener?.let { StableRef.create(ProgressForward(context, it)) }
             try {
                 val status = kggml_diffusion_generate(
-                    contextPtr(context), p.ptr, if (ref != null) progressCallback else null, null, ref?.asCPointer(),
+                    contextPtr(context),
+                    p.ptr,
+                    if (ref != null) progressCallback else null,
+                    null,
+                    ref?.asCPointer(),
                     image.ptr,
                 ).toInt()
                 if (status != DiffusionStatus.OK) return@memScoped RawImageResult(status)

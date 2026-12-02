@@ -1,6 +1,8 @@
-# Bulk formatting commits that `git blame` should skip. Enable locally with:
-#   git config blame.ignoreRevsFile .git-blame-ignore-revs
-# (GitHub's blame view reads this file automatically.)
+# Commits that only reformat code, skipped by `git blame` (git config blame.ignoreRevsFile .git-blame-ignore-revs;
+# GitHub applies this file automatically).
+
+# style: reformat Kotlin sources and Gradle scripts with ktlint (#141)
+336f5cc4f9485b23dd26b1d518817621026645f7
 
 # style(native): reformat first-party C/C++ with clang-format 18 (#142)
 f2c75ead340e54ba53820c44a2a3cb2b8dbefe5f

@@ -24,8 +24,12 @@ class DiffusionProgressTrackerTest {
         val events = tracker.feed(0 to 2, 1 to 2, 2 to 2, 0 to 6, 3 to 6, 6 to 6, 0 to 6)
         assertEquals(
             listOf(
-                DiffusionPhase.DENOISING to 0, DiffusionPhase.DENOISING to 1, DiffusionPhase.DENOISING to 2,
-                DiffusionPhase.VAE_TILES to 0, DiffusionPhase.VAE_TILES to 3, DiffusionPhase.VAE_TILES to 6,
+                DiffusionPhase.DENOISING to 0,
+                DiffusionPhase.DENOISING to 1,
+                DiffusionPhase.DENOISING to 2,
+                DiffusionPhase.VAE_TILES to 0,
+                DiffusionPhase.VAE_TILES to 3,
+                DiffusionPhase.VAE_TILES to 6,
                 DiffusionPhase.VAE_TILES to 0,
             ),
             events,

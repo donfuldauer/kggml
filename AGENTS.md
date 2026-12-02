@@ -60,13 +60,19 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.
 
 ## 3. Build, Test & Verification Commands
 
-**Before every push, run `./scripts/ci-local.sh`.** It runs the same checks as the Linux PR CI jobs (agent parity, license/NOTICE/fixture and docs audits, clang-format, gitleaks + full-history audit, ggml/whisper/llama/diffusion pins, host native builds + CTest, dynamic-linkage audits, engine + `:integration-tests` `jvmTest`, Android cross-compile incl. the GPU add-ons + audits, `whisper-only-minimal` check + symbol audit, `:docs-snippets` compile, release dry-run). Native steps run only when native paths changed versus `origin/main`; tools it cannot find (gitleaks, Android NDK) are reported as `SKIPPED`. Paste its summary block into the PR's Verification section. Fix every `FAIL` locally before pushing rather than using CI to find failures.
+**Before every push, run `./scripts/ci-local.sh`.** It runs the same checks as the Linux PR CI jobs (agent parity, Kotlin lint (ktlint via Spotless + Detekt), license/NOTICE/fixture and docs audits, clang-format, gitleaks + full-history audit, ggml/whisper/llama/diffusion pins, host native builds + CTest, dynamic-linkage audits, engine + `:integration-tests` `jvmTest`, Android cross-compile incl. the GPU add-ons + audits, `whisper-only-minimal` check + symbol audit, `:docs-snippets` compile, release dry-run). Native steps run only when native paths changed versus `origin/main`; tools it cannot find (gitleaks, Android NDK) are reported as `SKIPPED`. Paste its summary block into the PR's Verification section. Fix every `FAIL` locally before pushing rather than using CI to find failures.
 
 Also run whichever of these apply to the modules your change touches:
 
 ```bash
 # Agent & harness parity check (always run if .agents/ or AGENTS.md changed)
 ./scripts/verify-agent-parity.sh
+
+# Kotlin formatting + static analysis (ktlint via Spotless, rules in .editorconfig; Detekt, config/detekt/detekt.yml and
+# each module's detekt-baseline.xml). Both are part of `check`; ci-local step `lint` runs them on every invocation.
+# Format before committing; never add new findings to a baseline. After editing .editorconfig run `./gradlew --stop`.
+./gradlew spotlessApply
+./scripts/ci/lint.sh
 
 # Docs audit + README snippet compile (always run if README.md, docs-snippets/ or public API changed)
 ./scripts/ci/verify-docs.sh
@@ -88,6 +94,10 @@ ctest --test-dir build/native --output-on-failure
 # bundled and required; KGGML_AVD=<avd> boots a headless emulator first). ci-local step: --only instrumented.
 # Not run in CI (needs an emulator); run it by hand when a change touches Android device behaviour.
 ./scripts/ci/run-android-instrumented.sh
+
+# ASan+UBSan and TSan builds of the runtime + engine CTest suites (Linux x86_64 / macOS arm64; build/native*-asan,
+# build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers)
+./scripts/ci/native-sanitizers.sh all
 
 # Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage;
 # CI: Linux job, every run). Fails below the line/branch floors in scripts/ci/coverage-floor.env: never lower a floor,
@@ -126,6 +136,8 @@ Every job runs on GitHub-hosted runners (`ubuntu-latest`, `macos-latest`, `windo
 **Runner setup:** every job that builds starts with `scripts/ci/setup/linux.sh` / `macos.sh` / `windows.ps1`, which install what the job needs only when missing (Linux: apt via passwordless `sudo`; macOS: Homebrew as the current user, Xcode only checked; Windows: Visual Studio components through the Visual Studio Installer, which needs administrator rights). They work the same on contributors' own machines. A new build dependency goes into these scripts, never into a one-off `apt-get` / `brew` / `choco` line in a workflow, so hosted runners and local machines stay reproducible.
 
 **Maven Central in cloud agent sessions:** Maven Central answers the shared egress IPs of Claude Code cloud sessions with HTTP `429 Too Many Requests`. There, the `SessionStart` hook runs `scripts/install-gradle-mirror.sh`, which installs `scripts/gradle/maven-central-mirror.init.gradle.kts` into `~/.gradle/init.d/`: Gradle then reads Maven Central (and what the Plugin Portal redirects to it) through Google's public mirror, with Maven Central last as a fallback. It does nothing in CI or on contributors' machines (`CLAUDE_CODE_REMOTE` unset; `KGGML_GRADLE_MIRROR=1`/`0` forces it on/off). A cloud environment's setup-script warm-up should pass the same file with `--init-script`, since it runs before the hook.
+
+**Gradle configuration cache:** the root build and both sample builds set `org.gradle.configuration-cache=true` (#147), so a rerun prints `Reusing configuration cache.` and skips configuration; a changed `-P` property, environment variable or build script re-configures. Task actions (`doFirst`/`doLast`, `onlyIf`) must capture only task-local values, never script-level `val`s, script functions or `project`. When a build fails with configuration-cache problems, rerun it with `--configuration-cache-problems=warn` and open the HTML report under `build/reports/configuration-cache/`; `--no-configuration-cache` turns it off for one run (details: `docs/CI_WORKFLOWS.md`).
 
 `scripts/ci/verify-hosted-runners.sh` (every PR) fails if any workflow job could run on a non-hosted (self-hosted) runner: in a public repository a fork PR could run code on it.
 
