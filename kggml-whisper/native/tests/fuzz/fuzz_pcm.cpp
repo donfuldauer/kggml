@@ -29,7 +29,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     {
         const size_t count = bytes / sizeof(int16_t);
         std::vector<int16_t> s16(count + 1);
-        std::memcpy(s16.data(), payload, count * sizeof(int16_t));
+        if (count > 0) { // payload is NULL once the input is used up; memcpy forbids NULL even for 0 bytes
+            std::memcpy(s16.data(), payload, count * sizeof(int16_t));
+        }
         std::vector<float> f32(count + 1);
         KGGML_FUZZ_CHECK(kggml_whisper_pcm_s16_to_f32(s16.data(), count, f32.data()) == KGGML_STATUS_OK);
         for (size_t i = 0; i < count; ++i) {
@@ -47,7 +49,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
         const int32_t channels = static_cast<int8_t>(raw_channels) % 12; // includes 0, negatives and > 8
         const size_t samples = bytes / sizeof(float);
         std::vector<float> interleaved(samples + 1);
-        std::memcpy(interleaved.data(), payload, samples * sizeof(float));
+        if (samples > 0) {
+            std::memcpy(interleaved.data(), payload, samples * sizeof(float));
+        }
         if (channels < 1 || channels > 8) {
             std::vector<float> out(samples + 1);
             KGGML_FUZZ_CHECK(kggml_whisper_pcm_downmix_f32(interleaved.data(), samples, channels, out.data()) ==
@@ -81,7 +85,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     {
         const size_t n = bytes / sizeof(float);
         std::vector<float> samples(n + 1);
-        std::memcpy(samples.data(), payload, n * sizeof(float));
+        if (n > 0) {
+            std::memcpy(samples.data(), payload, n * sizeof(float));
+        }
         std::vector<float> scratch;
         size_t out_n = 0;
         const float * feed = kggml::whisper::pad_to_min_length(samples.data(), n, min_samples, scratch, out_n);
