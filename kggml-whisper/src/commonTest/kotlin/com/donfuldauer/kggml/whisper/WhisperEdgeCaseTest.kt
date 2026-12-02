@@ -251,7 +251,10 @@ class WhisperEdgeCaseTest {
     fun bridgeHolderCreatesOnceAndPassesTypedFailuresThrough() {
         var created = 0
         val bridge = FakeWhisperBridge()
-        val holder = WhisperBridgeHolder { created++; bridge }
+        val holder = WhisperBridgeHolder {
+            created++
+            bridge
+        }
         assertSame(bridge, holder.get())
         assertSame(bridge, holder.get())
         assertEquals(1, created)

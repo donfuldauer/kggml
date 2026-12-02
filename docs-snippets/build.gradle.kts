@@ -21,6 +21,11 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.fromTarget(jvmTargetVersion)) }
     }
 
+    // -Pkggml.werror=true: Kotlin warnings are errors, as in the SDK modules (issue #140).
+    compilerOptions {
+        allWarningsAsErrors.set(providers.gradleProperty("kggml.werror").map(String::toBoolean).orElse(false))
+    }
+
     // snippet:start gradle-dependencies
     sourceSets {
         commonMain.dependencies {
@@ -28,10 +33,10 @@ kotlin {
             implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.1.0"))
 
             // Pick only the engines you ship; unused engines add no native code to your app.
-            implementation("com.donfuldauer:kggml-whisper")        // speech-to-text
-            implementation("com.donfuldauer:kggml-llama")          // text generation, embeddings, vision
-            implementation("com.donfuldauer:kggml-diffusion")      // text-to-image
-            implementation("com.donfuldauer:kggml-model-manager")  // optional: downloads, RAM estimates
+            implementation("com.donfuldauer:kggml-whisper") // speech-to-text
+            implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
+            implementation("com.donfuldauer:kggml-diffusion") // text-to-image
+            implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
             implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
             implementation("com.donfuldauer:kggml-runtime-opencl") // optional: Android GPU (OpenCL, Adreno)
         }
@@ -69,7 +74,7 @@ val kggmlVersion = "0.1.0"
 val kggmlFrameworks = listOf("GgmlRuntime", "KggmlWhisper") // add "KggmlLlama" / "KggmlDiffusion" if you use them
 val kggmlXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks/$kggmlVersion")
 
-val downloadKggmlXcframeworks by tasks.registering {
+val downloadKggmlXcframeworks = tasks.register("downloadKggmlXcframeworks") {
     description = "Downloads the Kggml $kggmlVersion xcframeworks and checks them against the release's SHA256SUMS."
     val baseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
     val sumsUrl = uri("$baseUrl/SHA256SUMS").toURL()

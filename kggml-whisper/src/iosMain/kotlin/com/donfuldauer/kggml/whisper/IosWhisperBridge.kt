@@ -217,7 +217,12 @@ internal object IosWhisperBridge : NativeWhisperBridge {
     override fun resamplerCreate(inputRate: Int, channels: Int, format: Int): RawHandleResult = memScoped {
         val out = alloc<CPointerVar<kggml_whisper_resampler>>()
         val status = kggml_whisper_resampler_create(
-            inputRate, KGGML_WHISPER_SAMPLE_RATE, channels, format, KGGML_RESAMPLE_SINC.toInt(), out.ptr,
+            inputRate,
+            KGGML_WHISPER_SAMPLE_RATE,
+            channels,
+            format,
+            KGGML_RESAMPLE_SINC.toInt(),
+            out.ptr,
         ).toInt()
         RawHandleResult(status, if (status == WhisperStatus.OK) out.value.toLong() else 0L)
     }
@@ -323,7 +328,12 @@ internal object IosWhisperBridge : NativeWhisperBridge {
             val produced = alloc<size_tVar>()
             val status = withPinned(output) { dst ->
                 kggml_whisper_resampler_process(
-                    resamplerOf(resampler), input, frames.convert(), dst, output.size.convert(), produced.ptr,
+                    resamplerOf(resampler),
+                    input,
+                    frames.convert(),
+                    dst,
+                    output.size.convert(),
+                    produced.ptr,
                 ).toInt()
             }
             RawIntResult(status, produced.value.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt())

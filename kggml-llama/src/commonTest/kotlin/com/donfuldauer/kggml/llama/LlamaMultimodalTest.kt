@@ -45,7 +45,11 @@ class LlamaMultimodalTest {
         dispatcherFactory = SerialDispatcherFactory.Default,
     )
 
-    private suspend fun LlamaEngine.events(prompt: String, images: List<LlamaImage>, options: GenerationOptions = GenerationOptions.GREEDY) =
+    private suspend fun LlamaEngine.events(
+        prompt: String,
+        images: List<LlamaImage>,
+        options: GenerationOptions = GenerationOptions.GREEDY,
+    ) =
         withContext(Dispatchers.Default) { withTimeout(10.seconds) { generate(prompt, images, options).toList() } }
 
     /** close() releases native objects asynchronously on the engine thread. */

@@ -132,7 +132,12 @@ internal class WhisperStream(
             while (pendingTurns.isNotEmpty()) {
                 val turn = pendingTurns.removeFirst()
                 val segments = engine.decodeStream(
-                    slot, turn.samples, turn.samples.size, options.transcription, prompt.tokens, prompt.size,
+                    slot,
+                    turn.samples,
+                    turn.samples.size,
+                    options.transcription,
+                    prompt.tokens,
+                    prompt.size,
                 )
                 val turnStartMs = samplesToMs(turn.startSample)
                 val turnEndMs = samplesToMs(turn.startSample + turn.audioSamples)

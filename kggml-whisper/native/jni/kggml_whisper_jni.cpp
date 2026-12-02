@@ -6,7 +6,7 @@
 //    crosses into the JVM. Failures are reported as kggml_status codes, which Kotlin maps onto the typed
 //    InferenceException hierarchy of :kggml-core-api.
 //  * PCM crosses the boundary zero-copy: float[] / short[] are pinned with GetPrimitiveArrayCritical and read
-//    in place by whisper.cpp. CriticalArray releases them on every path (RAII, including exceptions). No
+//    in place by whisper.cpp. PinnedArray releases them on every path (RAII, including exceptions). No
 //    other JNI function is called on the same thread while an array is held. Holding the arrays for a whole
 //    inference is fine on ART (moving collectors pin the object) and on HotSpot G1 since JDK 22 (JEP 423
 //    region pinning); older HotSpot collectors merely defer GC until the call returns.
@@ -19,6 +19,8 @@
 //  * This library links kggml_whisper (and through it the runtime's shared ggml) dynamically.
 
 #include <jni.h>
+
+#include <kggml/jni_pinned_array.hpp>
 
 #include "kggml_whisper.h"
 
@@ -85,26 +87,7 @@ kggml_whisper_context * from_handle(jlong handle) {
     return reinterpret_cast<kggml_whisper_context *>(static_cast<intptr_t>(handle));
 }
 
-/// Pins a primitive Java array with GetPrimitiveArrayCritical and releases it on scope exit.
-class CriticalArray {
-public:
-    CriticalArray(JNIEnv * env, jarray array, jint release_mode)
-        : env_(env), array_(array), mode_(release_mode),
-          data_(array != nullptr ? env->GetPrimitiveArrayCritical(array, nullptr) : nullptr) {}
-    ~CriticalArray() {
-        if (data_ != nullptr) env_->ReleasePrimitiveArrayCritical(array_, data_, mode_);
-    }
-    CriticalArray(const CriticalArray &) = delete;
-    CriticalArray & operator=(const CriticalArray &) = delete;
-
-    void * get() const { return data_; }
-
-private:
-    JNIEnv * env_;
-    jarray array_;
-    jint mode_;
-    void * data_;
-};
+using kggml::jni::PinnedArray; // RAII GetPrimitiveArrayCritical pin (kggml/jni_pinned_array.hpp)
 
 /// Copies a Java string into UTF-8 owned storage (std::string); `present` is false for a null reference.
 struct JavaUtf8 {
@@ -241,8 +224,8 @@ jint resampler_process(JNIEnv * env, jlong handle, jarray in, jint frames, jint 
     size_t produced = 0;
     kggml_status status;
     {
-        CriticalArray src(env, in, JNI_ABORT);
-        CriticalArray dst(env, out, 0);
+        PinnedArray src(env, in, JNI_ABORT);
+        PinnedArray dst(env, out, 0);
         if (src.get() == nullptr || dst.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
         status = kggml_whisper_resampler_process(resampler_from_handle(handle), src.get(), static_cast<size_t>(frames),
                                                  static_cast<float *>(dst.get()), static_cast<size_t>(capacity),
@@ -266,8 +249,8 @@ jint pcm_to_whisper(JNIEnv * env, jarray in, jint format, jint frames, jint chan
     size_t produced = 0;
     kggml_status status;
     {
-        CriticalArray src(env, in, JNI_ABORT);
-        CriticalArray dst(env, out, 0);
+        PinnedArray src(env, in, JNI_ABORT);
+        PinnedArray dst(env, out, 0);
         if (src.get() == nullptr || dst.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
         status = kggml_whisper_pcm_to_whisper(src.get(), format, static_cast<size_t>(frames), channels, sample_rate,
                                               quality, static_cast<float *>(dst.get()),
@@ -403,7 +386,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong h
         const TranscribeArgs args(env, language, initialPrompt, ints, temperature, temperatureInc);
         if (args.status != KGGML_STATUS_OK) return args.status;
 
-        CriticalArray pinned(env, samples, JNI_ABORT); // read-only: nothing to copy back
+        PinnedArray pinned(env, samples, JNI_ABORT); // read-only: nothing to copy back
         if (pinned.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
         return static_cast<jint>(kggml_whisper_transcribe(from_handle(handle), static_cast<const float *>(pinned.get()),
                                                           static_cast<size_t>(count), &args.params));
@@ -498,7 +481,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass
         }
 
         if (listener == nullptr) {
-            CriticalArray pinned(env, samples, JNI_ABORT);
+            PinnedArray pinned(env, samples, JNI_ABORT);
             if (pinned.get() == nullptr && count > 0) return KGGML_STATUS_OUT_OF_MEMORY;
             return static_cast<jint>(kggml_whisper_transcribe_with_state(
                 from_handle(handle), state_from_handle(state), static_cast<const float *>(pinned.get()),
@@ -630,7 +613,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeResamplerFlush)(JNIEnv * env, jclass, jlo
         size_t produced = 0;
         kggml_status status;
         {
-            CriticalArray dst(env, out, 0);
+            PinnedArray dst(env, out, 0);
             if (dst.get() == nullptr && capacity > 0) return KGGML_STATUS_OUT_OF_MEMORY;
             status = kggml_whisper_resampler_flush(resampler_from_handle(handle), static_cast<float *>(dst.get()),
                                                    static_cast<size_t>(capacity), &produced);

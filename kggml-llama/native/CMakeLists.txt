@@ -146,6 +146,7 @@ target_include_directories(kggml_llama
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
         ${CMAKE_CURRENT_BINARY_DIR}
         ${KGGML_LLAMA_SOURCE_DIR}/src
         ${KGGML_LLAMA_SOURCE_DIR}
@@ -279,7 +280,8 @@ if (KGGML_LLAMA_BUILD_JNI)
         message(FATAL_ERROR "KGGML_LLAMA_BUILD_JNI=ON but JNI headers were not found (set JAVA_HOME)")
     endif()
     add_library(kggml_llama_jni SHARED jni/kggml_llama_jni.cpp)
-    target_include_directories(kggml_llama_jni PRIVATE ${KGGML_LLAMA_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(kggml_llama_jni PRIVATE ${KGGML_LLAMA_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KGGML_SHARED_INCLUDE_DIR})
     target_link_libraries(kggml_llama_jni PRIVATE kggml_llama kggml::runtime)
     target_compile_definitions(kggml_llama_jni PRIVATE
         $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>)

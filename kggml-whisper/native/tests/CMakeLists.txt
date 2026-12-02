@@ -32,7 +32,7 @@ add_executable(kggml_whisper_tests
     # Internal (hidden-visibility) helpers under test are compiled straight into the test binary.
     ${PROJECT_SOURCE_DIR}/src/resampler.cpp)
 
-target_include_directories(kggml_whisper_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(kggml_whisper_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR})
 target_link_libraries(kggml_whisper_tests PRIVATE kggml::whisper GTest::gtest_main Threads::Threads)
 target_compile_definitions(kggml_whisper_tests PRIVATE
     KGGML_TEST_EXPECT_WHISPER_VERSION="${PROJECT_VERSION}"

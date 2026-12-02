@@ -1,0 +1,229 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:WhisperHeader.kt:WhisperModelHeader.Companion$nMel &lt;= 0 || nFft &lt;= 0 || nMel &gt; MAX_HPARAM || nFft &gt; MAX_HPARAM</ID>
+    <ID>CyclomaticComplexMethod:GgufHeader.kt:GgufModelHeader.Companion$public fun parse: GgufModelHeader</ID>
+    <ID>CyclomaticComplexMethod:GgufHeader.kt:internal fun llamaFileTypeName: String?</ID>
+    <ID>CyclomaticComplexMethod:ModelDownloader.kt:ModelDownloader$private suspend fun FlowCollector&lt;DownloadEvent&gt;.handleResponse: ChunkOutcome</ID>
+    <ID>CyclomaticComplexMethod:ModelDownloader.kt:ModelDownloader$private suspend fun FlowCollector&lt;DownloadEvent&gt;.run</ID>
+    <ID>CyclomaticComplexMethod:RamEstimate.kt:public fun estimateLlmPeakRam: PeakRamEstimate</ID>
+    <ID>CyclomaticComplexMethod:WhisperHeader.kt:WhisperModelHeader.Companion$public fun parse: WhisperModelHeader</ID>
+    <ID>CyclomaticComplexMethod:WhisperHeader.kt:internal fun ggmlFileTypeName: String?</ID>
+    <ID>LongMethod:GgufHeader.kt:GgufModelHeader.Companion$public fun parse: GgufModelHeader</ID>
+    <ID>LongMethod:ModelDownloader.kt:ModelDownloader$private suspend fun FlowCollector&lt;DownloadEvent&gt;.run</ID>
+    <ID>LoopWithTooManyJumpStatements:ModelCache.kt:ModelCache$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ModelDownloader.kt:ModelDownloader$while</ID>
+    <ID>LoopWithTooManyJumpStatements:ResidentModelCache.kt:ResidentModelCache$for</ID>
+    <ID>LoopWithTooManyJumpStatements:WhisperHeader.kt:WhisperModelHeader.Companion$while</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.BF16$30</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.F32$4</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.F64$28</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.F64$8</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.I16$25</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.I32$26</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.I32$4</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.I64$27</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.I64$8</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.I8$24</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ1_M$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ1_M$29</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ1_M$56</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ1_S$19</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ1_S$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ1_S$50</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_S$22</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_S$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_S$82</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_XS$17</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_XS$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_XS$74</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_XXS$16</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_XXS$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ2_XXS$66</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ3_S$110</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ3_S$21</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ3_S$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ3_XXS$18</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ3_XXS$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ3_XXS$98</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ4_NL$18</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ4_NL$20</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ4_NL$32</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ4_XS$136</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ4_XS$23</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.IQ4_XS$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.MXFP4$17</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.MXFP4$32</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.MXFP4$39</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.NVFP4$36</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.NVFP4$40</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.NVFP4$64</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q2_K$10</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q2_K$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q2_K$84</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q3_K$11</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q3_K$110</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q3_K$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q4_0$18</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q4_0$32</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q4_1$20</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q4_1$3</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q4_1$32</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q4_K$12</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q4_K$144</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q4_K$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_0$22</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_0$32</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_0$6</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_1$24</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_1$32</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_1$7</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_K$13</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_K$176</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q5_K$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q6_K$14</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q6_K$210</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q6_K$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_0$32</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_0$34</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_0$8</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_1$32</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_1$36</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_1$9</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_K$15</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_K$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.Q8_K$292</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.TQ1_0$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.TQ1_0$34</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.TQ1_0$54</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.TQ2_0$256</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.TQ2_0$35</ID>
+    <ID>MagicNumber:GgmlType.kt:GgmlType.TQ2_0$66</ID>
+    <ID>MagicNumber:GgufHeader.kt:10</ID>
+    <ID>MagicNumber:GgufHeader.kt:11</ID>
+    <ID>MagicNumber:GgufHeader.kt:12</ID>
+    <ID>MagicNumber:GgufHeader.kt:13</ID>
+    <ID>MagicNumber:GgufHeader.kt:14</ID>
+    <ID>MagicNumber:GgufHeader.kt:15</ID>
+    <ID>MagicNumber:GgufHeader.kt:16</ID>
+    <ID>MagicNumber:GgufHeader.kt:17</ID>
+    <ID>MagicNumber:GgufHeader.kt:18</ID>
+    <ID>MagicNumber:GgufHeader.kt:19</ID>
+    <ID>MagicNumber:GgufHeader.kt:20</ID>
+    <ID>MagicNumber:GgufHeader.kt:21</ID>
+    <ID>MagicNumber:GgufHeader.kt:22</ID>
+    <ID>MagicNumber:GgufHeader.kt:23</ID>
+    <ID>MagicNumber:GgufHeader.kt:24</ID>
+    <ID>MagicNumber:GgufHeader.kt:25</ID>
+    <ID>MagicNumber:GgufHeader.kt:26</ID>
+    <ID>MagicNumber:GgufHeader.kt:27</ID>
+    <ID>MagicNumber:GgufHeader.kt:28</ID>
+    <ID>MagicNumber:GgufHeader.kt:29</ID>
+    <ID>MagicNumber:GgufHeader.kt:3</ID>
+    <ID>MagicNumber:GgufHeader.kt:30</ID>
+    <ID>MagicNumber:GgufHeader.kt:31</ID>
+    <ID>MagicNumber:GgufHeader.kt:32</ID>
+    <ID>MagicNumber:GgufHeader.kt:36</ID>
+    <ID>MagicNumber:GgufHeader.kt:37</ID>
+    <ID>MagicNumber:GgufHeader.kt:38</ID>
+    <ID>MagicNumber:GgufHeader.kt:39</ID>
+    <ID>MagicNumber:GgufHeader.kt:7</ID>
+    <ID>MagicNumber:GgufHeader.kt:8</ID>
+    <ID>MagicNumber:GgufHeader.kt:9</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufModelHeader.Companion$16</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufModelHeader.Companion$3</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufModelHeader.Companion$4</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufModelHeader.Companion$8</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.ARRAY$9</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.BOOL$7</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.FLOAT32$6</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.FLOAT64$12</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.INT16$3</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.INT32$5</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.INT64$11</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.STRING$8</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.UINT32$4</ID>
+    <ID>MagicNumber:GgufHeader.kt:GgufValueType.UINT64$10</ID>
+    <ID>MagicNumber:ModelByteSource.kt:LittleEndianReader$0xFF</ID>
+    <ID>MagicNumber:ModelByteSource.kt:LittleEndianReader$0xFFFF_FFFFL</ID>
+    <ID>MagicNumber:ModelByteSource.kt:LittleEndianReader$1024</ID>
+    <ID>MagicNumber:ModelByteSource.kt:LittleEndianReader$16</ID>
+    <ID>MagicNumber:ModelByteSource.kt:LittleEndianReader$24</ID>
+    <ID>MagicNumber:ModelByteSource.kt:LittleEndianReader$32</ID>
+    <ID>MagicNumber:ModelByteSource.kt:LittleEndianReader$64</ID>
+    <ID>MagicNumber:ModelByteSource.kt:LittleEndianReader$8</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$1024</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$200</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$206</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$408</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$416</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$429</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$500</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$599</ID>
+    <ID>MagicNumber:ModelDownloader.kt:ModelDownloader$64</ID>
+    <ID>MagicNumber:ModelFileSystem.kt:3</ID>
+    <ID>MagicNumber:ModelInspector.kt:ModelInspector$16</ID>
+    <ID>MagicNumber:ModelInspector.kt:ModelInspector$4</ID>
+    <ID>MagicNumber:Platform.ios.kt:1000.0</ID>
+    <ID>MagicNumber:Platform.ios.kt:PosixModelFileSystem$0x8000</ID>
+    <ID>MagicNumber:Platform.ios.kt:PosixModelFileSystem$0xF000</ID>
+    <ID>MagicNumber:Platform.ios.kt:PosixModelFileSystem$1000.0</ID>
+    <ID>MagicNumber:Sha256.kt:4</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$0xFF</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$16</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$24</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$3</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$4</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$5</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$56</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$6</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$64</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$7</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256$8</ID>
+    <ID>MagicNumber:Sha256.kt:Sha256.Companion$1024</ID>
+    <ID>MagicNumber:WhisperHeader.kt:10</ID>
+    <ID>MagicNumber:WhisperHeader.kt:11</ID>
+    <ID>MagicNumber:WhisperHeader.kt:12</ID>
+    <ID>MagicNumber:WhisperHeader.kt:13</ID>
+    <ID>MagicNumber:WhisperHeader.kt:14</ID>
+    <ID>MagicNumber:WhisperHeader.kt:15</ID>
+    <ID>MagicNumber:WhisperHeader.kt:16</ID>
+    <ID>MagicNumber:WhisperHeader.kt:17</ID>
+    <ID>MagicNumber:WhisperHeader.kt:18</ID>
+    <ID>MagicNumber:WhisperHeader.kt:19</ID>
+    <ID>MagicNumber:WhisperHeader.kt:20</ID>
+    <ID>MagicNumber:WhisperHeader.kt:21</ID>
+    <ID>MagicNumber:WhisperHeader.kt:22</ID>
+    <ID>MagicNumber:WhisperHeader.kt:23</ID>
+    <ID>MagicNumber:WhisperHeader.kt:24</ID>
+    <ID>MagicNumber:WhisperHeader.kt:25</ID>
+    <ID>MagicNumber:WhisperHeader.kt:26</ID>
+    <ID>MagicNumber:WhisperHeader.kt:3</ID>
+    <ID>MagicNumber:WhisperHeader.kt:4</ID>
+    <ID>MagicNumber:WhisperHeader.kt:7</ID>
+    <ID>MagicNumber:WhisperHeader.kt:8</ID>
+    <ID>MagicNumber:WhisperHeader.kt:9</ID>
+    <ID>MagicNumber:WhisperHeader.kt:WhisperModelHeader.Companion$10</ID>
+    <ID>MagicNumber:WhisperHeader.kt:WhisperModelHeader.Companion$16</ID>
+    <ID>MagicNumber:WhisperHeader.kt:WhisperModelHeader.Companion$4</ID>
+    <ID>NestedBlockDepth:GgufHeader.kt:GgufModelHeader.Companion$public fun parse: GgufModelHeader</ID>
+    <ID>ReturnCount:GgufHeader.kt:GgufModelHeader$private fun defaultHeadSize: Long?</ID>
+    <ID>ReturnCount:HttpTransport.kt:ContentRange.Companion$fun parse: ContentRange?</ID>
+    <ID>ReturnCount:ModelDownloader.kt:ModelDownloader$private suspend fun FlowCollector&lt;DownloadEvent&gt;.handleResponse: ChunkOutcome</ID>
+    <ID>ReturnCount:NSURLSessionHttpTransport.kt:NSURLSessionHttpTransport$private fun NSData?.toByteArray: ByteArray</ID>
+    <ID>ReturnCount:Platform.ios.kt:PosixModelFileSystem$override fun lastModifiedMillis: Long</ID>
+    <ID>ReturnCount:Platform.ios.kt:PosixModelFileSystem.PosixSource$override fun read: Int</ID>
+    <ID>ReturnCount:Platform.jvmCommon.kt:JavaModelFileSystem.RandomAccessFileSource$override fun read: Int</ID>
+    <ID>ReturnCount:ResidentModelCache.kt:ResidentModelCache$public suspend fun &lt;T : AutoCloseable&gt; getOrPut: ModelLease&lt;T&gt;</ID>
+    <ID>SwallowedException:UrlConnectionHttpTransport.kt:UrlConnectionHttpTransport$e: IllegalArgumentException</ID>
+    <ID>SwallowedException:UrlConnectionHttpTransport.kt:UrlConnectionHttpTransport$e: URISyntaxException</ID>
+    <ID>ThrowsCount:GgufHeader.kt:GgufModelHeader.Companion$public fun parse: GgufModelHeader</ID>
+    <ID>ThrowsCount:ModelDownloader.kt:ModelDownloader$private suspend fun FlowCollector&lt;DownloadEvent&gt;.handleResponse: ChunkOutcome</ID>
+    <ID>ThrowsCount:ModelDownloader.kt:ModelDownloader$private suspend fun FlowCollector&lt;DownloadEvent&gt;.run</ID>
+    <ID>ThrowsCount:UrlConnectionHttpTransport.kt:UrlConnectionHttpTransport$override suspend fun &lt;T&gt; get: T</ID>
+    <ID>ThrowsCount:WhisperHeader.kt:WhisperModelHeader.Companion$public fun parse: WhisperModelHeader</ID>
+    <ID>TooGenericExceptionCaught:ResidentModelCache.kt:ResidentModelCache$t: Throwable</ID>
+    <ID>TooManyFunctions:ModelByteSource.kt:LittleEndianReader</ID>
+  </CurrentIssues>
+</SmellBaseline>

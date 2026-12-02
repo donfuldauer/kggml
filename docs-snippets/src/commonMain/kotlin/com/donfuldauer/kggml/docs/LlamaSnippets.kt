@@ -13,7 +13,7 @@ import com.donfuldauer.kggml.llama.LlamaGrammar
 internal suspend fun llamaGenerate(modelPath: String) {
     // snippet:start llama-generate
     val engine = LlamaEngine(
-        modelPath = modelPath,  // any llama.cpp GGUF, e.g. a 1–3 B Q4_K_M instruct model
+        modelPath = modelPath, // any llama.cpp GGUF, e.g. a 1–3 B Q4_K_M instruct model
         backendConfig = BackendConfig(backend = ComputeBackend.AUTO, gpuLayers = BackendConfig.ALL_GPU_LAYERS),
         contextConfig = LlamaContextConfig(contextLength = 4096),
     )
@@ -32,7 +32,7 @@ internal suspend fun llamaGenerate(modelPath: String) {
         GenerationOptions(maxTokens = 32, grammar = LlamaGrammar.jsonSchema(schema)),
     ).text
 
-    val vector: FloatArray = engine.embed("on-device inference")  // L2-normalized by default
+    val vector: FloatArray = engine.embed("on-device inference") // L2-normalized by default
     engine.close()
     // snippet:end llama-generate
     println("$json ${vector.size}")

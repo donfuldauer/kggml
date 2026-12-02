@@ -29,8 +29,8 @@ internal suspend fun whisperStreaming(engine: WhisperEngine, microphone: Flow<Sh
     engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options = StreamingOptions.DEFAULT)
         .collect { event ->
             when (event) {
-                is TranscriptionEvent.PartialHypothesis -> showDraft(event.text)  // may still change
-                is TranscriptionEvent.CommittedSegment -> appendLine(event.text)  // final
+                is TranscriptionEvent.PartialHypothesis -> showDraft(event.text) // may still change
+                is TranscriptionEvent.CommittedSegment -> appendLine(event.text) // final
                 is TranscriptionEvent.Completed -> println("${event.segmentCount} segments")
                 is TranscriptionEvent.Error -> throw event.exception
             }
@@ -49,8 +49,8 @@ internal suspend fun whisperBackground(modelPath: String, appScope: CoroutineSco
     val fallback = WhisperBackgroundFallback(engine, appScope)
     // Call these from your lifecycle callbacks. On iOS, `engine.observeAppLifecycle(appScope)` wires them to the
     // UIApplication notifications for you.
-    fallback.onEnterBackground()  // aborts in-flight GPU work, reloads with ComputeBackend.CPU_ONLY
-    fallback.onEnterForeground()  // restores the previous BackendConfig
+    fallback.onEnterBackground() // aborts in-flight GPU work, reloads with ComputeBackend.CPU_ONLY
+    fallback.onEnterForeground() // restores the previous BackendConfig
     // snippet:end whisper-ios-background
     fallback.close()
     engine.close()

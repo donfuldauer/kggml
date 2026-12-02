@@ -20,11 +20,19 @@ fun RepositoryHandler.redirectCentral() =
 fun RepositoryHandler.useMirror(isPluginRepos: Boolean) {
     if (isPluginRepos && isEmpty()) gradlePluginPortal()
     if (none { it is MavenArtifactRepository && it.url == mirror }) {
-        val repo = maven { name = "MavenCentralMirror"; url = mirror }
+        val repo = maven {
+            name = "MavenCentralMirror"
+            url = mirror
+        }
         remove(repo)
         addFirst(repo)
     }
-    if (findByName("MavenCentralFallback") == null) maven { name = "MavenCentralFallback"; url = central }
+    if (findByName("MavenCentralFallback") == null) {
+        maven {
+            name = "MavenCentralFallback"
+            url = central
+        }
+    }
 }
 
 beforeSettings {

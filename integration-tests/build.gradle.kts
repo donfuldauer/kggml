@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // load several engine modules into ONE process, which no single engine module can do on its own.
 //
 //   -Pkggml.requireNative=true  FAIL (instead of skip) when the host native builds are missing.
+//   -Pkggml.werror=true         Kotlin warnings are errors (issue #140; CI and scripts/ci-local.sh pass it).
 //
 // The host builds are produced by kggml-{runtime,whisper,llama,diffusion}/native/scripts/build-host.sh (CI runs them
 // as explicit steps before Gradle).
@@ -31,6 +32,10 @@ val syncEngineFixtures = tasks.register<Sync>("syncEngineFixtures") {
 kotlin {
     jvm {
         compilerOptions { jvmTarget.set(JvmTarget.fromTarget(jvmTargetVersion)) }
+    }
+
+    compilerOptions {
+        allWarningsAsErrors.set(providers.gradleProperty("kggml.werror").map(String::toBoolean).orElse(false))
     }
 
     sourceSets {
@@ -65,7 +70,12 @@ tasks.named<Test>("jvmTest") {
     // Like the engine modules: build the host natives first when they are required (CI excludes these with -x
     // because it builds them in explicit steps). The libraries are inputs, so a native-only rebuild reruns the tests.
     if (requireNative) {
-        dependsOn(":kggml-runtime:buildNativeHost", ":kggml-whisper:buildNativeHost", ":kggml-llama:buildNativeHost", ":kggml-diffusion:buildNativeHost")
+        dependsOn(
+            ":kggml-runtime:buildNativeHost",
+            ":kggml-whisper:buildNativeHost",
+            ":kggml-llama:buildNativeHost",
+            ":kggml-diffusion:buildNativeHost",
+        )
     }
     hostLibDirs.values.forEach { (dir, _) -> inputs.files(fileTree(dir)).withPropertyName("nativeLibs-${dir.parentFile.name}").optional() }
     // One test JVM loads every engine: one process == the one shared ggml runtime under test.
@@ -82,10 +92,12 @@ tasks.named<Test>("jvmTest") {
         events("passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+    // Task-local copy: the doFirst must not capture the script object (configuration cache).
+    val libDirs = hostLibDirs
     doFirst {
         // Only when every host build tree holds its JNI bridge; otherwise the tests skip (or fail when required).
-        if (hostLibDirs.values.all { (dir, jni) -> dir.resolve(System.mapLibraryName(jni)).isFile }) {
-            hostLibDirs.forEach { (property, entry) -> systemProperty(property, entry.first.absolutePath) }
+        if (libDirs.values.all { (dir, jni) -> dir.resolve(System.mapLibraryName(jni)).isFile }) {
+            libDirs.forEach { (property, entry) -> systemProperty(property, entry.first.absolutePath) }
         }
     }
 }

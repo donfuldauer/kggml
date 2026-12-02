@@ -1,0 +1,11 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MagicNumber:InferenceException.kt:NativeErrorCode.BACKEND_UNAVAILABLE$3</ID>
+    <ID>MagicNumber:InferenceException.kt:NativeErrorCode.CANCELLED$5</ID>
+    <ID>MagicNumber:InferenceException.kt:NativeErrorCode.NATIVE_FAILURE$6</ID>
+    <ID>MagicNumber:InferenceException.kt:NativeErrorCode.OUT_OF_MEMORY$4</ID>
+    <ID>ReturnCount:ComputeBackend.kt:ComputeBackend.Companion$public fun resolve: ComputeBackend</ID>
+  </CurrentIssues>
+</SmellBaseline>

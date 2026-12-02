@@ -44,6 +44,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(GNUInstallDirs)
 
+# Internal header-only C++ helpers shared by the runtime and the engines (issue #146): the FFI exception firewall
+# (kggml/ffi_guard.hpp) and the RAII JNI pinned-array helper (kggml/jni_pinned_array.hpp). Add it as a PRIVATE
+# include directory only: it is never installed and never copied into an xcframework's Headers/ (the public
+# kggml-runtime/native/include directory is).
+set(KGGML_SHARED_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../shared/include")
+cmake_path(NORMAL_PATH KGGML_SHARED_INCLUDE_DIR)
+
 # Installed / relocated shared libraries find their siblings next to themselves. Projects append their own entries
 # (e.g. the engines' Apple framework paths) with list(APPEND CMAKE_INSTALL_RPATH ...).
 if (NOT DEFINED CMAKE_INSTALL_RPATH)
@@ -64,4 +71,36 @@ if (NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
 endif()
 if (NOT CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+endif()
+
+# Opt-in sanitizer builds of the host CTest suites (issue #138): KGGML_SANITIZE is empty (off), "address,undefined"
+# (ASan + UBSan; "address" or "undefined" alone also work) or "thread" (TSan). Set by the *-asan / *-tsan host presets
+# and scripts/ci/native-sanitizers.sh. The flags are added globally, so ggml and the upstream libraries built in the
+# same tree are instrumented too and reports carry full stacks. A sanitized engine must link a runtime built with the
+# same KGGML_SANITIZE value: the sanitizer presets give each one its own build directory.
+set(KGGML_SANITIZE "" CACHE STRING "Sanitizers for host test builds: empty (off), address,undefined or thread")
+set_property(CACHE KGGML_SANITIZE PROPERTY STRINGS "" "address,undefined" "address" "undefined" "thread")
+if (KGGML_SANITIZE)
+    if (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR WIN32 OR ANDROID OR IOS
+        OR NOT (CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"))
+        message(FATAL_ERROR "KGGML_SANITIZE='${KGGML_SANITIZE}' needs Clang or GCC on a Linux or macOS host "
+                            "(compiler: ${CMAKE_CXX_COMPILER_ID}, system: ${CMAKE_SYSTEM_NAME})")
+    endif()
+    string(REPLACE "," ";" _kggml_sanitizers "${KGGML_SANITIZE}")
+    foreach(_kggml_sanitizer IN LISTS _kggml_sanitizers)
+        if (NOT _kggml_sanitizer MATCHES "^(address|undefined|thread)$")
+            message(FATAL_ERROR "KGGML_SANITIZE: unsupported sanitizer '${_kggml_sanitizer}' "
+                                "(supported: address,undefined or thread)")
+        endif()
+    endforeach()
+    if ("thread" IN_LIST _kggml_sanitizers AND "address" IN_LIST _kggml_sanitizers)
+        message(FATAL_ERROR "KGGML_SANITIZE: 'thread' cannot be combined with 'address'")
+    endif()
+    add_compile_options("-fsanitize=${KGGML_SANITIZE}" -fno-omit-frame-pointer -g)
+    add_link_options("-fsanitize=${KGGML_SANITIZE}")
+    if ("undefined" IN_LIST _kggml_sanitizers)
+        add_compile_options(-fno-sanitize-recover=undefined)
+        add_link_options(-fno-sanitize-recover=undefined)
+    endif()
+    message(STATUS "Kggml: sanitizers enabled: ${KGGML_SANITIZE}")
 endif()

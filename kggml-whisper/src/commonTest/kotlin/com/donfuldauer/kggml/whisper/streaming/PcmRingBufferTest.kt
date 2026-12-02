@@ -1,11 +1,5 @@
 package com.donfuldauer.kggml.whisper.streaming
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -13,6 +7,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 class PcmRingBufferTest {
     private fun seq(from: Int, count: Int) = FloatArray(count) { (from + it).toFloat() }
@@ -51,9 +51,11 @@ class PcmRingBufferTest {
         var next = 0
         var expected = 0
         repeat(1_000) {
-            ring.write(seq(next, 5)); next += 5
+            ring.write(seq(next, 5))
+            next += 5
             assertEquals(5, ring.read(out))
-            assertContentEquals(seq(expected, 5), out); expected += 5
+            assertContentEquals(seq(expected, 5), out)
+            expected += 5
         }
     }
 
