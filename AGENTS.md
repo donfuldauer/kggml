@@ -72,8 +72,8 @@ Also run whichever of these apply to the modules your change touches:
 ./scripts/ci/verify-docs.sh
 ./gradlew :docs-snippets:build
 
-# Pure Kotlin & JVM/Android tests
-./gradlew check
+# Pure Kotlin & JVM/Android tests (-Pkggml.werror=true: Kotlin warnings are errors, as in CI and ci-local.sh)
+./gradlew check -Pkggml.werror=true
 ./gradlew :kggml-core-api:allTests
 ./gradlew jvmTest testAndroidHostTest
 

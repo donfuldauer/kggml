@@ -65,6 +65,9 @@ every platform.
   (`usePinned` on Kotlin/Native, `GetPrimitiveArrayCritical` with a release on every path, or direct buffers on
   JNI). Never write temporary audio or image files.
 - **On-device only.** No server or network inference.
+- **No Kotlin warnings.** CI compiles every module with `-Pkggml.werror=true` (warnings are errors); run
+  `./gradlew check -Pkggml.werror=true` locally, or `./scripts/ci-local.sh`, which passes it. Fix a warning rather
+  than suppressing it; a `@Suppress("...")` needs a comment saying why the warning can't be fixed.
 - **Public API needs KDoc.** Every public class, function and property needs a `/** */` comment, or an `@property`
   / `@param` line in its class's KDoc.
 
