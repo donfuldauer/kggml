@@ -158,26 +158,6 @@ public final class com/donfuldauer/kggml/core/OutOfMemoryException : com/donfuld
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
-public abstract interface class com/donfuldauer/kggml/core/SerialDispatcherFactory {
-	public static final field Companion Lcom/donfuldauer/kggml/core/SerialDispatcherFactory$Companion;
-	public abstract fun create (Ljava/lang/String;)Lkotlinx/coroutines/CoroutineDispatcher;
-}
-
-public final class com/donfuldauer/kggml/core/SerialDispatcherFactory$Companion {
-	public final fun getDefault ()Lcom/donfuldauer/kggml/core/SerialDispatcherFactory;
-}
-
-public final class com/donfuldauer/kggml/core/SerialExecutor : java/lang/AutoCloseable {
-	public fun <init> (Ljava/lang/String;Lcom/donfuldauer/kggml/core/SerialDispatcherFactory;)V
-	public synthetic fun <init> (Ljava/lang/String;Lcom/donfuldauer/kggml/core/SerialDispatcherFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun close ()V
-	public final fun close (Lkotlin/jvm/functions/Function0;)V
-	public final fun execute (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun getDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
-	public final fun getName ()Ljava/lang/String;
-	public final fun isClosed ()Z
-}
-
 public final class com/donfuldauer/kggml/core/StopReason : java/lang/Enum {
 	public static final field CONTEXT_FULL Lcom/donfuldauer/kggml/core/StopReason;
 	public static final field END_OF_GENERATION Lcom/donfuldauer/kggml/core/StopReason;

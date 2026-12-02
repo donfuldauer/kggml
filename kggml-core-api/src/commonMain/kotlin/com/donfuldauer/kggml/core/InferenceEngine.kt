@@ -5,7 +5,7 @@ package com.donfuldauer.kggml.core
  *
  * Engines are ordinary instantiable classes — never global singletons — and multiple instances may be
  * alive concurrently. Each instance serializes all of its native work (`init`, inference, `close`) on its
- * own [SerialExecutor].
+ * own dedicated single-threaded dispatcher.
  *
  * Closing contract:
  * - [close] releases all native resources held by the engine and is **idempotent**: calling it again (from
