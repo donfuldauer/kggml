@@ -112,6 +112,9 @@ config="Release"
 [[ -z "${sanitize}" ]] || config="RelWithDebInfo"
 tests_flag="ON"
 [[ ${build_tests} -eq 1 ]] || tests_flag="OFF"
+# An ordinary build clears KGGML_SANITIZE explicitly: a cached value from an earlier --sanitize run in the same
+# --build-dir would otherwise keep instrumenting it (the cache wins over the absent preset value).
+[[ -n "${sanitize}" ]] || extra_args+=("-DKGGML_SANITIZE=")
 
 echo "==> Configuring preset ${preset} -> ${BUILD_DIR}"
 cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" -DKGGML_RUNTIME_BUILD_TESTS="${tests_flag}" ${extra_args[@]+"${extra_args[@]}"}

@@ -148,10 +148,10 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
             r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|"
-            r"upload-central-bundle\.sh|drift_audit\.py|native-sanitizers\.sh|sanitizers/[^/]+))$"
+            r"upload-central-bundle\.sh|drift_audit\.py))$"
         ),
         platforms=frozenset(),
-        description="Repo-hygiene, local-dev, one-off audit, nightly-only sanitizer, release-upload, and script-test shell/Python scripts",
+        description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
     ),
     CiRule(
         category="scripts-ci-classifier",
@@ -164,13 +164,14 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(
             r"^(?:scripts/ci/setup/linux\.sh|"
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
+            r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-(?:android-linkage|gpu-addon)\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
             r"kggml-[^/]+/native/scripts/build-android\.sh|"
             r"kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux"}),
-        description="Linux/Android-only CI setup, audit, pin, Kover coverage, and native build scripts",
+        description="Linux/Android-only CI setup, audit, pin, Kover coverage, sanitizer, and native build scripts",
     ),
     CiRule(
         category="scripts-ci-macos-only",

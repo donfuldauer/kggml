@@ -184,14 +184,17 @@ expect_exact(
         "scripts/install-git-hooks.sh",
         "scripts/ci/run-android-instrumented.sh",
         "scripts/ci/upload-central-bundle.sh",
-        "scripts/ci/native-sanitizers.sh",
-        "scripts/ci/sanitizers/tsan.supp",
     ],
     set(),
 )
 expect_exact(
     "Kover coverage script and its floor file run the Linux job (coverage step) only",
     ["scripts/ci/coverage.sh", "scripts/ci/coverage-floor.env"],
+    {"ci_linux"},
+)
+expect_exact(
+    "sanitizer scripts run the Linux job only (the sanitizers job itself is nightly / ci:full)",
+    ["scripts/ci/native-sanitizers.sh", "scripts/ci/sanitizers/env.sh", "scripts/ci/sanitizers/tsan.supp"],
     {"ci_linux"},
 )
 expect_exact(
