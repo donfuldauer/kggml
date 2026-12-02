@@ -148,7 +148,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"^(?:scripts/tests/.*|"
             r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
-            r"audit-history\.sh|wait-pr-checks\.sh|coverage\.sh|run-android-instrumented\.sh|"
+            r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|"
             r"upload-central-bundle\.sh|drift_audit\.py))$"
         ),
         platforms=frozenset(),
@@ -166,13 +166,14 @@ CI_RULES: tuple[CiRule, ...] = (
             r"^(?:scripts/ci/setup/linux\.sh|"
             r"\.clang-tidy|"
             r"scripts/ci/(?:clang-tidy|check-jni-critical)\.sh|"
+            r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
             r"scripts/ci/audit-(?:android-linkage|gpu-addon)\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
             r"kggml-[^/]+/native/scripts/build-android\.sh|"
             r"kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux"}),
-        description="Linux/Android-only CI setup, audit, pin, clang-tidy / JNI critical checks, and native build scripts",
+        description="Linux/Android-only CI setup, audit, pin, clang-tidy / JNI critical checks, Kover coverage, and native build scripts",
     ),
     CiRule(
         category="scripts-ci-macos-only",
@@ -202,6 +203,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/audit-(?:host|whisper|llama|diffusion)-linkage\.sh|"
             r"scripts/ci/stage-release\.sh|"
             r"scripts/ci/verify_release\.py|"
+            r"scripts/ci/swift_package\.py|"
             r"kggml-[^/]+/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux", "macos"}),
@@ -333,7 +335,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
 RE_CI_RELEASE_DRY_RUN = re.compile(
     r"^(?:build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradlew|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
-    r"scripts/ci/stage-release\.sh|scripts/ci/verify_release\.py)$"
+    r"scripts/ci/stage-release\.sh|scripts/ci/verify_release\.py|scripts/ci/swift_package\.py|Package\.swift)$"
 )
 
 # Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
@@ -344,7 +346,7 @@ RE_CI_SAMPLES_PACKAGING = re.compile(
 )
 
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
-RE_RELEASE_SCRIPT_ONLY = re.compile(r"^scripts/ci/(?:stage-release\.sh|verify_release\.py)$")
+RE_RELEASE_SCRIPT_ONLY = re.compile(r"^scripts/ci/(?:stage-release\.sh|verify_release\.py|swift_package\.py)$")
 
 # --------------------------------------------------------------------------------------------------------------
 # Layer 2: Repo-hygiene audit rules (additive: a file may require multiple hygiene checks)
@@ -392,7 +394,10 @@ RE_DOCS_AUDIT = re.compile(
 
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_wait_pr_checks": re.compile(r"^scripts/(?:ci/wait-pr-checks|tests/test-wait-pr-checks)\.sh$"),
-    "test_verify_release": re.compile(r"^scripts/(?:ci/verify_release\.py|ci/python\.sh|tests/test-verify-release\.sh)$"),
+    "test_verify_release": re.compile(
+        r"^scripts/(?:ci/verify_release\.py|ci/swift_package\.py|ci/python\.sh|tests/test-verify-release\.sh|"
+        r"tests/test-swift-package\.sh)$"
+    ),
     "test_check_native_arch": re.compile(
         r"^scripts/(?:ci/check_native_arch\.py|ci/python\.sh|tests/test-check-native-arch\.sh)$"
     ),

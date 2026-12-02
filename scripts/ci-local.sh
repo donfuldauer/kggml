@@ -22,7 +22,7 @@
 #   steps (comma-separated): parity,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
 #                            ios-apps,sample-audit
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
-#   coverage      (only with --only) merged Kover report of every JVM test (scripts/ci/coverage.sh)
+#   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
 #                 with the real native libraries (scripts/ci/run-android-instrumented.sh)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
@@ -105,7 +105,7 @@ snippets_changed() {
 release_paths=(build-logic gradle gradle.properties settings.gradle.kts kggml-bom kggml-core-api/build.gradle.kts
   kggml-runtime/build.gradle.kts kggml-runtime-vulkan/build.gradle.kts kggml-runtime-opencl/build.gradle.kts kggml-whisper/build.gradle.kts kggml-llama/build.gradle.kts
   kggml-diffusion/build.gradle.kts kggml-model-manager/build.gradle.kts scripts/ci/stage-release.sh
-  scripts/ci/verify_release.py .github/workflows/release.yml)
+  scripts/ci/verify_release.py scripts/ci/swift_package.py Package.swift .github/workflows/release.yml)
 release_changed() {
   local base
   base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
@@ -220,6 +220,7 @@ for step in "${all_steps[@]}"; do
       run_step runners ./scripts/ci/verify-hosted-runners.sh
       run_step rn-test ./scripts/tests/test-verify-hosted-runners.sh
       run_step rel-test ./scripts/tests/test-verify-release.sh
+      run_step spm-test ./scripts/tests/test-swift-package.sh
       run_step arch-test ./scripts/tests/test-check-native-arch.sh
       run_step jc-test ./scripts/tests/test-check-jni-critical.sh
       run_step license ./scripts/ci/verify-licenses.sh
@@ -318,7 +319,8 @@ for step in "${all_steps[@]}"; do
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
       fi ;;
     coverage)
-      run_step coverage ./scripts/ci/coverage.sh ;;
+      # Same floors as CI (scripts/ci/coverage-floor.env), which are measured with the native-backed tests.
+      run_step coverage ./scripts/ci/coverage.sh -Pkggml.requireNative=true ;;
     instrumented)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"

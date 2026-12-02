@@ -144,6 +144,10 @@ jobs:
         if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
         run: ./scripts/tests/test-verify-release.sh
 
+      - name: Test the SwiftPM manifest generator (scripts/ci/swift_package.py)
+        if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
+        run: ./scripts/tests/test-swift-package.sh
+
       - name: Test the desktop runtime architecture check (scripts/ci/check_native_arch.py)
         if: ${{ needs.classify.outputs.test_check_native_arch == 'true' }}
         run: ./scripts/tests/test-check-native-arch.sh
