@@ -84,7 +84,8 @@ and a higher `-mcpu` crashes supported devices with `SIGILL`. Each module's firs
 `#error` when the macro is missing, so a preset or script change that drops the flag cannot ship silently.
 
 Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): build the showcase twice for a real iPhone, once from the
-commit before #161 and once after (`./scripts/ios/build-xcframeworks.sh`, then the Xcode project), pick `CPU_ONLY` in
+commit before #161 and once after (`./scripts/ios/build-xcframeworks.sh all --rebuild` at each commit, so the
+second build does not reuse the first one's frameworks, then the Xcode project), pick `CPU_ONLY` in
 the Backends screen, and run the same whisper transcription and llama generation three times each. Record the
 transcription time and tokens/s of both builds in the issue; the A11+ build must be no slower.
 
