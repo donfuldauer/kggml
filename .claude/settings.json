@@ -15,5 +15,12 @@
         ]
       }
     ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(readelf *)",
+      "Bash(./scripts/issue-status.sh get *)",
+      "mcp__claude-code-remote__read_documentation"
+    ]
   }
 }
