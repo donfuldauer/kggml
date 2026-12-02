@@ -146,3 +146,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
   --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
   "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
+- [ ] [#153] First real release: GitHub Pages is enabled (Source: GitHub Actions), the `api-docs` job of `release.yml`
+  deploys the Dokka site, and <https://donfuldauer.github.io/kggml/> lists every published module with working source
+  links — [RELEASING.md, "Before the first release"](RELEASING.md#before-the-first-release)
