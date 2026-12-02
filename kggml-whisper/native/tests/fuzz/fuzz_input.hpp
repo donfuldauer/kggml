@@ -44,12 +44,12 @@ private:
 };
 
 /// A violated invariant is a finding: print it and abort so libFuzzer saves the crashing input.
-#define KGGML_FUZZ_CHECK(cond)                                                                                     \
-    do {                                                                                                           \
-        if (!(cond)) {                                                                                             \
-            std::fprintf(stderr, "%s:%d: invariant failed: %s\n", __FILE__, __LINE__, #cond);                      \
-            std::abort();                                                                                          \
-        }                                                                                                          \
+#define KGGML_FUZZ_CHECK(cond)                                                                                         \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            std::fprintf(stderr, "%s:%d: invariant failed: %s\n", __FILE__, __LINE__, #cond);                          \
+            std::abort();                                                                                              \
+        }                                                                                                              \
     } while (0)
 
 } // namespace kggml::whisper::fuzz
