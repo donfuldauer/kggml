@@ -80,7 +80,7 @@ Within each selected OS job, `classify_changes.py` emits four step flags plus a 
 
 The Linux job runs [`scripts/ci/coverage.sh`](../scripts/ci/coverage.sh) right after `./gradlew check` on **every** run
 of the job (PRs included). Kover instruments the JVM test tasks `check` has just run, so the step only merges the
-coverage data into `build/reports/kover` and costs about @COST@ (measured for #148). It writes the line/branch totals to the
+coverage data into `build/reports/kover` and costs seconds (measured for #148: 2 s after `check`, 75 s from cold on a 4-core host). It writes the line/branch totals to the
 job summary, uploads `build/reports/kover/html` as the `coverage-report` artifact, and fails when either total is
 below its floor in [`scripts/ci/coverage-floor.env`](../scripts/ci/coverage-floor.env). `KGGML_MIN_LINE_COVERAGE` /
 `KGGML_MIN_BRANCH_COVERAGE` in the environment override the file (e.g. `KGGML_MIN_LINE_COVERAGE=99` proves the gate
