@@ -192,7 +192,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, co
 KGGML_LLAMA_API void kggml_llama_mtmd_free(kggml_llama_mtmd * mtmd) {
     try {
         delete mtmd;
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
     }
 }
 
@@ -272,7 +272,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * mtmd, 
 KGGML_LLAMA_API void kggml_llama_mtmd_chunks_free(kggml_llama_mtmd_chunks * chunks) {
     try {
         delete chunks;
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
     }
 }
 

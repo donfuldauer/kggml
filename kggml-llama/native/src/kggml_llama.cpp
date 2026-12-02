@@ -284,8 +284,8 @@ kggml_status validate_model_params(const kggml_llama_model_params & p) {
 }
 
 struct ProgressBridge {
-    kggml_llama_progress_callback callback;
-    void * user_data;
+    kggml_llama_progress_callback callback = nullptr;
+    void * user_data = nullptr;
     bool cancelled = false;
 };
 
@@ -454,7 +454,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, con
 KGGML_LLAMA_API void kggml_llama_model_free(kggml_llama_model * model) {
     try {
         delete model;
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
         // llama_model_free never throws in practice; never let anything escape.
     }
 }
@@ -636,7 +636,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
 KGGML_LLAMA_API void kggml_llama_context_free(kggml_llama_context * context) {
     try {
         delete context;
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
     }
 }
 
@@ -944,7 +944,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
 KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler) {
     try {
         delete sampler;
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
     }
 }
 

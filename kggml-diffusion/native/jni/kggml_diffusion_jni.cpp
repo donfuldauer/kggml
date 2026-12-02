@@ -125,10 +125,10 @@ struct ImageGuard {
 
 /// user_data of the kggml_diffusion_progress_callback that forwards to a Kotlin DiffusionProgressListener.
 struct JavaProgressListener {
-    JNIEnv * env;
-    jobject listener;
-    jmethodID method; // void onProgress(int step, int totalSteps, float secondsPerStep)
-    kggml_diffusion_context * context;
+    JNIEnv * env = nullptr;
+    jobject listener = nullptr;
+    jmethodID method = nullptr; // void onProgress(int step, int totalSteps, float secondsPerStep)
+    kggml_diffusion_context * context = nullptr;
     bool failed = false;
 };
 

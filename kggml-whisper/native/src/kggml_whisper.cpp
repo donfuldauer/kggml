@@ -531,7 +531,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
 KGGML_WHISPER_API void kggml_whisper_free(kggml_whisper_context * context) {
     try {
         delete context;
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
         // whisper_free never throws in practice; never let anything escape.
     }
 }
@@ -692,7 +692,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_create(kggml_whisper_context 
 KGGML_WHISPER_API void kggml_whisper_state_free(kggml_whisper_state * state) {
     try {
         delete state;
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
         // whisper_free_state never throws in practice; never let anything escape.
     }
 }
