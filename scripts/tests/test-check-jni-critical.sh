@@ -63,6 +63,13 @@ echo 'void f(JNIEnv * env, jintArray a) { env->GetPrimitiveArrayCritical(a, null
   > "$T/two-modules/kggml-llama/native/jni/y_jni.cpp"
 expect second-module 1 "$T/two-modules"
 
+# A raw call in a shared native header (kggml-*/native/shared/**, #146) outside the helper fails too.
+stage shared-header 'int g();'
+mkdir -p "$T/shared-header/kggml-runtime/native/shared/include/kggml"
+echo 'inline void * pin(JNIEnv * env, jarray a) { return env->GetPrimitiveArrayCritical(a, nullptr); }' \
+  > "$T/shared-header/kggml-runtime/native/shared/include/kggml/x.hpp"
+expect shared-header 1 "$T/shared-header"
+
 mkdir -p "$T/empty"
 expect no-jni-sources 1 "$T/empty"
 

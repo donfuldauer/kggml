@@ -2,10 +2,11 @@
 # Keeps JNI critical regions inside the RAII pin helper (issue #139, AGENTS.md rule 2.4).
 #
 # GetPrimitiveArrayCritical / GetStringCritical (and their Release* twins) may appear in first-party JNI code
-# (kggml-*/native/jni/**) only between the marker comments
+# (kggml-*/native/jni/** and the shared native headers kggml-*/native/shared/**) only between the marker comments
 #     // kggml:jni-critical-helper begin
 #     // kggml:jni-critical-helper end
-# that wrap the RAII helper (CriticalArray), which releases the pin on every path, including exceptions. While a
+# that wrap the RAII helper (kggml::jni::PinnedArray in kggml-runtime/native/shared/include/kggml/jni_pinned_array.hpp,
+# #146), which releases the pin on every path, including exceptions. While a
 # critical region is held the JNI spec forbids any other JNI call, any blocking and any callback into Java; clang-tidy
 # cannot see that, so this check makes sure nobody opens a region by hand outside the reviewed helper.
 # Comments are ignored (a comment may name the functions). Shared by CI (.github/workflows/ci.yml) and
@@ -21,13 +22,13 @@ cd "${root}"
 
 files=()
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [[ "$(git rev-parse --show-toplevel)" == "$(pwd -P)" ]]; then
-  while IFS= read -r f; do [[ -f "$f" ]] && files+=("$f"); done < <(git ls-files -- 'kggml-*/native/jni/*')
+  while IFS= read -r f; do [[ -f "$f" ]] && files+=("$f"); done < <(git ls-files -- 'kggml-*/native/jni/*' 'kggml-*/native/shared/*')
 else
-  while IFS= read -r f; do files+=("${f#./}"); done < <(find . -path './kggml-*/native/jni/*' -type f | sort)
+  while IFS= read -r f; do files+=("${f#./}"); done < <(find . \( -path './kggml-*/native/jni/*' -o -path './kggml-*/native/shared/*' \) -type f | sort)
 fi
 
 if [[ ${#files[@]} -eq 0 ]]; then
-  echo "check-jni-critical: no files under kggml-*/native/jni/ in ${root}" >&2
+  echo "check-jni-critical: no files under kggml-*/native/{jni,shared}/ in ${root}" >&2
   exit 1
 fi
 
@@ -73,8 +74,8 @@ for f in "${files[@]}"; do
 done
 
 if [[ ${status} -ne 0 ]]; then
-  echo "check-jni-critical: FAILED. Pin Java arrays with the RAII CriticalArray helper instead of raw" >&2
+  echo "check-jni-critical: FAILED. Pin Java arrays with the RAII kggml::jni::PinnedArray helper instead of raw" >&2
   echo "Get/Release*Critical calls (no JNI calls and no callbacks into Java while a pin is alive)." >&2
   exit 1
 fi
-echo "check-jni-critical: OK (${#files[@]} file(s) under kggml-*/native/jni/)"
+echo "check-jni-critical: OK (${#files[@]} file(s) under kggml-*/native/{jni,shared}/)"

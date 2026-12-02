@@ -87,8 +87,9 @@ env:
   GRADLE_OPTS: -Dorg.gradle.daemon=false
   # The native runtime is built or restored from cache before Gradle runs, so Gradle must not invoke its Exec build
   # task (which shells out to bash, resolving to WSL on Windows). -Pkggml.requireNative=true then turns every
-  # native-backed test from "skip if missing" into "fail if missing".
-  NATIVE_GRADLE_ARGS: -Pkggml.requireNative=true -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost --console=plain
+  # native-backed test from "skip if missing" into "fail if missing". -Pkggml.werror=true makes Kotlin compiler
+  # warnings errors in every root-build module (issue #140); pass it to every root-build ./gradlew call.
+  NATIVE_GRADLE_ARGS: -Pkggml.requireNative=true -Pkggml.werror=true -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost --console=plain
 
 jobs:
   classify:
@@ -236,7 +237,7 @@ jobs:
           ./kggml-runtime/native/scripts/build-host.sh --target linux-aarch64
           READELF=aarch64-linux-gnu-readelf NM=aarch64-linux-gnu-nm \
             ./scripts/ci/audit-host-linkage.sh build/native-linux-aarch64/lib
-          ./gradlew :kggml-runtime:stageJvmNativeResources -Pkggml.nativePlatform=linux-aarch64 --console=plain
+          ./gradlew -Pkggml.werror=true :kggml-runtime:stageJvmNativeResources -Pkggml.nativePlatform=linux-aarch64 --console=plain
           python3 scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm linux-aarch64
 
       - name: Native whisper (linux-x64) build (+ CTest, pin & linkage audit when ci_native)
@@ -596,7 +597,7 @@ jobs:
       - name: Link iOS frameworks (SDK modules + standalone samples, iosArm64 + iosSimulatorArm64)
         timeout-minutes: 20
         run: |
-          ./gradlew --console=plain :kggml-runtime:compileKotlinIosArm64 :kggml-whisper:compileKotlinIosArm64
+          ./gradlew -Pkggml.werror=true --console=plain :kggml-runtime:compileKotlinIosArm64 :kggml-whisper:compileKotlinIosArm64
           if [[ "${{ needs.classify.outputs.ci_samples_packaging }}" == "true" ]]; then
             (cd samples/kggml-showcase && ./gradlew --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
             (cd samples/whisper-only-minimal && ./gradlew --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
@@ -790,7 +791,7 @@ jobs:
       - name: Stage the windows-aarch64 runtime + staged arch check
         if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
         run: |
-          ./gradlew :kggml-runtime:stageJvmNativeResources -Pkggml.nativePlatform=windows-aarch64 \
+          ./gradlew -Pkggml.werror=true :kggml-runtime:stageJvmNativeResources -Pkggml.nativePlatform=windows-aarch64 \
             -x :kggml-runtime:buildNativeHostRelease --console=plain
           source scripts/ci/python.sh && kggml_require_python 3.9
           kggml_python scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm windows-aarch64

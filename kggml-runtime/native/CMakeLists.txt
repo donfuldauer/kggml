@@ -301,7 +301,8 @@ target_include_directories(kggml_runtime
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_BINARY_DIR}/generated)
+        ${CMAKE_CURRENT_BINARY_DIR}/generated
+        ${KGGML_SHARED_INCLUDE_DIR}) # kggml/ffi_guard.hpp (internal, never installed)
 if (KGGML_CPU_MODULE_TARGETS)
     add_dependencies(kggml_runtime ${KGGML_CPU_MODULE_TARGETS}) # built (and staged next to it) with the runtime
     target_link_libraries(kggml_runtime PRIVATE ${CMAKE_DL_LIBS})
@@ -421,7 +422,8 @@ if (KGGML_RUNTIME_BUILD_JNI)
         message(FATAL_ERROR "KGGML_RUNTIME_BUILD_JNI=ON but JNI headers were not found (set JAVA_HOME)")
     endif()
     add_library(kggml_runtime_jni SHARED jni/kggml_runtime_jni.cpp)
-    target_include_directories(kggml_runtime_jni PRIVATE ${KGGML_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(kggml_runtime_jni PRIVATE ${KGGML_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KGGML_SHARED_INCLUDE_DIR})
     target_link_libraries(kggml_runtime_jni PRIVATE kggml_runtime)
     target_compile_definitions(kggml_runtime_jni PRIVATE
         $<$<BOOL:${KGGML_RUNTIME_TEST_HOOKS}>:KGGML_RUNTIME_TEST_HOOKS=1>)

@@ -72,8 +72,8 @@ Also run whichever of these apply to the modules your change touches:
 ./scripts/ci/verify-docs.sh
 ./gradlew :docs-snippets:build
 
-# Pure Kotlin & JVM/Android tests
-./gradlew check
+# Pure Kotlin & JVM/Android tests (-Pkggml.werror=true: Kotlin warnings are errors, as in CI and ci-local.sh)
+./gradlew check -Pkggml.werror=true
 ./gradlew :kggml-core-api:allTests
 ./gradlew jvmTest testAndroidHostTest
 
@@ -85,7 +85,7 @@ Also run whichever of these apply to the modules your change touches:
 ctest --test-dir build/native --output-on-failure
 
 # clang-tidy on first-party C++ (root .clang-tidy, warnings as errors; uses the host builds' compile_commands.json,
-# never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside CriticalArray).
+# never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside kggml::jni::PinnedArray).
 # ci-local step: native. Fix findings; `// NOLINT(<check>): <reason>` only for true false positives.
 ./scripts/ci/clang-tidy.sh
 ./scripts/ci/check-jni-critical.sh

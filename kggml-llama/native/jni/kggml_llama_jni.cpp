@@ -6,7 +6,7 @@
 //    into the JVM. Failures are reported as kggml_status codes, which Kotlin maps onto the typed
 //    InferenceException hierarchy of :kggml-core-api.
 //  * Token arrays cross the boundary zero-copy: int[] is pinned with GetPrimitiveArrayCritical and read in place
-//    by llama_decode(). CriticalArray releases it on every path (RAII, including exceptions). No other JNI
+//    by llama_decode(). PinnedArray releases it on every path (RAII, including exceptions). No other JNI
 //    function is called on the same thread while an array is held.
 //  * Image byte[]s for multimodal prompts are pinned the same way, but only for kggml_llama_mtmd_tokenize(), which
 //    wraps / decodes them into preprocessed chunks; the (long) image encode then runs with nothing pinned.
@@ -17,6 +17,8 @@
 //  * This library links kggml_llama (and through it the runtime's shared ggml) dynamically.
 
 #include <jni.h>
+
+#include <kggml/jni_pinned_array.hpp>
 
 #include "kggml_llama.h"
 
@@ -100,32 +102,7 @@ jlong to_handle(const void * p) {
     return static_cast<jlong>(reinterpret_cast<intptr_t>(p));
 }
 
-// kggml:jni-critical-helper begin
-// The only place a JNI critical region may be opened (scripts/ci/check-jni-critical.sh enforces this). Rule: while a
-// CriticalArray is alive, make NO JNI calls (no New*/Throw*, no string or array access), do not block
-// waiting on another thread that may need the JVM, and never call back into Java. Keep the pinned scope to the native
-// computation only and let the destructor release the pin on every path, including exceptions.
-/// Pins a primitive Java array with GetPrimitiveArrayCritical and releases it on scope exit.
-class CriticalArray {
-public:
-    CriticalArray(JNIEnv * env, jarray array, jint release_mode)
-        : env_(env), array_(array), mode_(release_mode),
-          data_(array != nullptr ? env->GetPrimitiveArrayCritical(array, nullptr) : nullptr) {}
-    ~CriticalArray() {
-        if (data_ != nullptr) env_->ReleasePrimitiveArrayCritical(array_, data_, mode_);
-    }
-    CriticalArray(const CriticalArray &) = delete;
-    CriticalArray & operator=(const CriticalArray &) = delete;
-
-    void * get() const { return data_; }
-
-private:
-    JNIEnv * env_;
-    jarray array_;
-    jint mode_;
-    void * data_;
-};
-// kggml:jni-critical-helper end
+using kggml::jni::PinnedArray; // RAII GetPrimitiveArrayCritical pin (kggml/jni_pinned_array.hpp)
 
 /// Copies a Java byte[] holding UTF-8 into a NUL-terminated std::string; `present` is false for null.
 struct Utf8Bytes {
@@ -372,7 +349,7 @@ KGGML_JNI(jint, nativeDecode)(JNIEnv * env, jclass, jlong handle, jintArray toke
         if (tokens == nullptr || offset < 0 || count <= 0) return KGGML_STATUS_INVALID_ARGUMENT;
         if (static_cast<int64_t>(offset) + count > env->GetArrayLength(tokens)) return KGGML_STATUS_INVALID_ARGUMENT;
         static_assert(sizeof(jint) == sizeof(kggml_llama_token), "token ids are int32");
-        CriticalArray pinned(env, tokens, JNI_ABORT);
+        PinnedArray pinned(env, tokens, JNI_ABORT);
         if (pinned.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
         const auto * ids = static_cast<const kggml_llama_token *>(pinned.get()) + offset;
         return kggml_llama_decode(from_handle<kggml_llama_context>(handle), ids, count, pos0, seq_id, logits_last);
@@ -593,11 +570,11 @@ KGGML_JNI(jint, nativeMtmdTokenize)(JNIEnv * env, jclass, jlong mtmd, jbyteArray
         kggml_status s = KGGML_STATUS_OK;
         {
             // Critical section: no JNI calls until every pin is released (end of scope).
-            std::vector<std::unique_ptr<CriticalArray>> pins;
+            std::vector<std::unique_ptr<PinnedArray>> pins;
             pins.reserve(static_cast<size_t>(n));
             for (jsize i = 0; i < n; ++i) {
                 if (arrays[i] == nullptr || descs[i].size == 0) continue; // reported by kggml_llama_mtmd_tokenize
-                pins.push_back(std::make_unique<CriticalArray>(env, arrays[i], JNI_ABORT));
+                pins.push_back(std::make_unique<PinnedArray>(env, arrays[i], JNI_ABORT));
                 descs[i].data = static_cast<const uint8_t *>(pins.back()->get());
                 if (descs[i].data == nullptr) s = KGGML_STATUS_OUT_OF_MEMORY;
             }

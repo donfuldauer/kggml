@@ -2,7 +2,7 @@
 
 `libkggml_whisper` (`KggmlWhisper.framework` on iOS) is one shared library that contains:
 
-- `whisper.cpp` **v1.9.6** (`79b11911d9d38c4be2fc7dc8b4efeff3324c090f`, `v1.9.6-181-g79b11911`, git submodule
+- `whisper.cpp` **v1.9.6** (`197887742188b0ca0368e350b6815e57a80e1375`, `v1.9.6-184-g19788774`, git submodule
   `third_party/whisper.cpp`, recorded in `NOTICE`). Only `src/whisper.cpp` and `src/aneforge/whisper-aneforge.cpp`
   (plus `src/coreml/*` on iOS) are compiled. The vendored `ggml/` directory and whisper.cpp's own `CMakeLists.txt` are
   never used.
@@ -117,9 +117,10 @@ stream owns its own:
   returned as raw UTF-8 bytes and decoded leniently in Kotlin.
 - **iOS:** Kotlin/Native calls this C ABI directly through cinterop (`src/nativeInterop/cinterop/kggmlWhisper.def`),
   pinning arrays with `usePinned { it.addressOf(0) }`, and links `KggmlWhisper.framework` + `GgmlRuntime.framework`.
-- On the JVM, `JvmWhisperLibraryLoader` loads the runtime first (via `KggmlRuntime`), then `kggml_whisper` and
-  `kggml_whisper_jni` from `-Dkggml.whisper.native.path` (Gradle points it at `build/native-whisper/lib` for
-  `:kggml-whisper:jvmTest`), the `kggml.native.path` directory, or `java.library.path`.
+- On the JVM, the shared `JvmEngineLibraryLoader` (`:kggml-runtime`) loads the runtime first (via `KggmlRuntime`),
+  then `kggml_whisper` and `kggml_whisper_jni` from `-Dkggml.whisper.native.path` (Gradle points it at
+  `build/native-whisper/lib` for `:kggml-whisper:jvmTest`), the `kggml.native.path` directory, or
+  `java.library.path`.
 
 ## PCM conversion
 
