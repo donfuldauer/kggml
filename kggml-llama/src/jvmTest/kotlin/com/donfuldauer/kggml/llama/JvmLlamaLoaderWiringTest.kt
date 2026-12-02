@@ -24,7 +24,8 @@ class JvmLlamaLoaderWiringTest {
     fun loadRecordsTheConfiguredEngineDirectoryAsOrigin() {
         val configured = System.getProperty(loader.pathProperty)
         assumeTrue(
-            configured != null && System.getProperty(JvmEngineLibraryLoader.RUNTIME_PATH_PROPERTY) != null,
+            !configured.isNullOrBlank() &&
+                !System.getProperty(JvmEngineLibraryLoader.RUNTIME_PATH_PROPERTY).isNullOrBlank(),
             "native build not configured",
         )
         loader.load()
