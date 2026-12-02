@@ -244,8 +244,8 @@ void load_cpu_backend_locked(runtime_state & s) {
 // Entry points of the prelinked CPU variants (cmake/kggml-cpu-static-variants.cmake): ggml_backend_init and
 // ggml_backend_score of each variant's ggml-cpu copy, renamed.
 extern "C" {
-#    define KGGML_DECLARE_CPU_VARIANT(tag)                      \
-        ggml_backend_reg_t kggml_cpu_##tag##_backend_init(void); \
+#    define KGGML_DECLARE_CPU_VARIANT(tag)                                                                             \
+        ggml_backend_reg_t kggml_cpu_##tag##_backend_init(void);                                                       \
         int kggml_cpu_##tag##_backend_score(void);
 KGGML_CPU_STATIC_VARIANT_LIST(KGGML_DECLARE_CPU_VARIANT)
 #    undef KGGML_DECLARE_CPU_VARIANT

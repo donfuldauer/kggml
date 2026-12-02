@@ -122,7 +122,7 @@ TEST_P(CpuBackendMatMulTest, MatchesFloatReference) {
             double ref = 0.0;
             for (int k = 0; k < K; ++k) ref += static_cast<double>(wr[m * K + k]) * x[n * K + k];
             EXPECT_NEAR(y[n * M + m], ref, tolerance) << ggml_type_name(type) << " m=" << m << " n=" << n
-                                                       << " variant=" << kggml_runtime_cpu_backend_variant();
+                                                      << " variant=" << kggml_runtime_cpu_backend_variant();
         }
     }
 
