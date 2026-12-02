@@ -3,3 +3,8 @@
 # Only upstream code (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp, GoogleTest) may be suppressed here, one
 # entry per finding, each preceded by a comment naming the upstream file/function and why it cannot be fixed in this
 # repository. Never suppress a finding in first-party code (kggml-*/native/src, kggml-*/native/jni): fix it.
+#
+# Note: the builds use -fno-sanitize-recover=undefined, whose UBSan handlers abort before consulting this file for
+# most checks. An upstream UB finding is therefore worked around in the build instead (e.g. miniz's unaligned loads:
+# MINIZ_USE_UNALIGNED_LOADS_AND_STORES=0 for zip.c in kggml-diffusion/native/CMakeLists.txt); keep this file for the
+# checks that do consult it.

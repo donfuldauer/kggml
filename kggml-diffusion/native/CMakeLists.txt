@@ -132,6 +132,13 @@ file(GLOB _kggml_sd_src CONFIGURE_DEPENDS
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/*.cpp"
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/vocab/*.cpp")
 set(_kggml_sd_zip_src "${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty/zip.c")
+# UBSan builds (KGGML_SANITIZE, issue #138): miniz.h deliberately reads unaligned 32-bit words on x86/arm64
+# (MINIZ_USE_UNALIGNED_LOADS_AND_STORES, e.g. MZ_READ_LE32 in mz_zip_reader_locate_header_sig), which UBSan's
+# alignment check reports. Runtime suppressions cannot help: -fno-sanitize-recover=undefined aborts in the handler.
+# Build miniz with its portable byte-wise loads in those builds only; release builds are unchanged.
+if (KGGML_SANITIZE MATCHES "undefined")
+    set_source_files_properties(${_kggml_sd_zip_src} PROPERTIES COMPILE_DEFINITIONS MINIZ_USE_UNALIGNED_LOADS_AND_STORES=0)
+endif()
 
 set(_kggml_own_sources
     src/kggml_diffusion.cpp
