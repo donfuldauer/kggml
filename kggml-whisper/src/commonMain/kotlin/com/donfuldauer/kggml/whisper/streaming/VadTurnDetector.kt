@@ -4,7 +4,7 @@ import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlin.math.sqrt
 
 /** State of a [VadTurnDetector]. */
-public enum class VadState {
+internal enum class VadState {
     /** Idle: no turn in progress. Frames are only kept as pre-roll; nothing is sent to inference. */
     SILENCE,
 
@@ -19,7 +19,7 @@ public enum class VadState {
 }
 
 /** Why a [SpeechTurn] was emitted. */
-public enum class TurnEndReason {
+internal enum class TurnEndReason {
     /** The speaker paused for [VadConfig.trailingSilenceMs]. */
     PAUSE,
 
@@ -31,7 +31,8 @@ public enum class TurnEndReason {
 }
 
 /**
- * Deterministic energy-gate parameters of a [VadTurnDetector]. All durations are at 16 kHz.
+ * Deterministic energy-gate parameters of the voice-activity turn detector that segments
+ * [com.donfuldauer.kggml.whisper.WhisperEngine.transcribeStream] audio into turns. All durations are at 16 kHz.
  *
  * @property frameMs analysis frame length; each frame is classified voiced / unvoiced by its RMS.
  * @property speechThreshold RMS (linear, full scale = 1.0) at or above which a frame is voiced.
@@ -84,7 +85,7 @@ public data class VadConfig(
  *   of `samples[0]`, including pre-roll.
  * @property reason why the turn ended.
  */
-public class SpeechTurn internal constructor(
+internal class SpeechTurn(
     public val samples: FloatArray,
     public val audioSamples: Int,
     public val startSample: Long,
@@ -126,7 +127,7 @@ public class SpeechTurn internal constructor(
  *
  * @property config frame size, thresholds and turn-length limits.
  */
-public class VadTurnDetector(
+internal class VadTurnDetector(
     public val config: VadConfig = VadConfig(),
     private val onTurn: (SpeechTurn) -> Unit,
 ) {

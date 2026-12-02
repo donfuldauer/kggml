@@ -6,7 +6,7 @@ import com.donfuldauer.kggml.whisper.WhisperEngine
  * The mandatory >= 1,000 ms window floor applied to every slice before it reaches `whisper_full_with_state`
  * (whisper.cpp rejects / mis-decodes inputs shorter than one second), and the 30 s window ceiling of the model.
  */
-public object WindowFloor {
+internal object WindowFloor {
     /** Minimum slice duration handed to inference. */
     public const val MIN_WINDOW_MS: Int = 1_000
 

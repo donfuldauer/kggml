@@ -88,15 +88,6 @@ abstract fun interface com.donfuldauer.kggml.core/MemoryPressureListener { // co
     abstract fun onMemoryPressure(com.donfuldauer.kggml.core/MemoryPressureLevel) // com.donfuldauer.kggml.core/MemoryPressureListener.onMemoryPressure|onMemoryPressure(com.donfuldauer.kggml.core.MemoryPressureLevel){}[0]
 }
 
-abstract fun interface com.donfuldauer.kggml.core/SerialDispatcherFactory { // com.donfuldauer.kggml.core/SerialDispatcherFactory|null[0]
-    abstract fun create(kotlin/String): kotlinx.coroutines/CoroutineDispatcher // com.donfuldauer.kggml.core/SerialDispatcherFactory.create|create(kotlin.String){}[0]
-
-    final object Companion { // com.donfuldauer.kggml.core/SerialDispatcherFactory.Companion|null[0]
-        final val Default // com.donfuldauer.kggml.core/SerialDispatcherFactory.Companion.Default|{}Default[0]
-            final fun <get-Default>(): com.donfuldauer.kggml.core/SerialDispatcherFactory // com.donfuldauer.kggml.core/SerialDispatcherFactory.Companion.Default.<get-Default>|<get-Default>(){}[0]
-    }
-}
-
 abstract interface com.donfuldauer.kggml.core/InferenceEngine : kotlin/AutoCloseable { // com.donfuldauer.kggml.core/InferenceEngine|null[0]
     abstract val activeBackend // com.donfuldauer.kggml.core/InferenceEngine.activeBackend|{}activeBackend[0]
         abstract fun <get-activeBackend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.core/InferenceEngine.activeBackend.<get-activeBackend>|<get-activeBackend>(){}[0]
@@ -309,21 +300,6 @@ final class com.donfuldauer.kggml.core/NativeFailureException : com.donfuldauer.
 
 final class com.donfuldauer.kggml.core/OutOfMemoryException : com.donfuldauer.kggml.core/InferenceException { // com.donfuldauer.kggml.core/OutOfMemoryException|null[0]
     constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/OutOfMemoryException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
-}
-
-final class com.donfuldauer.kggml.core/SerialExecutor : kotlin/AutoCloseable { // com.donfuldauer.kggml.core/SerialExecutor|null[0]
-    constructor <init>(kotlin/String, com.donfuldauer.kggml.core/SerialDispatcherFactory = ...) // com.donfuldauer.kggml.core/SerialExecutor.<init>|<init>(kotlin.String;com.donfuldauer.kggml.core.SerialDispatcherFactory){}[0]
-
-    final val dispatcher // com.donfuldauer.kggml.core/SerialExecutor.dispatcher|{}dispatcher[0]
-        final fun <get-dispatcher>(): kotlinx.coroutines/CoroutineDispatcher // com.donfuldauer.kggml.core/SerialExecutor.dispatcher.<get-dispatcher>|<get-dispatcher>(){}[0]
-    final val isClosed // com.donfuldauer.kggml.core/SerialExecutor.isClosed|{}isClosed[0]
-        final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.core/SerialExecutor.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
-    final val name // com.donfuldauer.kggml.core/SerialExecutor.name|{}name[0]
-        final fun <get-name>(): kotlin/String // com.donfuldauer.kggml.core/SerialExecutor.name.<get-name>|<get-name>(){}[0]
-
-    final fun close() // com.donfuldauer.kggml.core/SerialExecutor.close|close(){}[0]
-    final fun close(kotlin/Function0<kotlin/Unit>) // com.donfuldauer.kggml.core/SerialExecutor.close|close(kotlin.Function0<kotlin.Unit>){}[0]
-    final suspend fun <#A1: kotlin/Any?> execute(kotlin.coroutines/SuspendFunction1<kotlinx.coroutines/CoroutineScope, #A1>): #A1 // com.donfuldauer.kggml.core/SerialExecutor.execute|execute(kotlin.coroutines.SuspendFunction1<kotlinx.coroutines.CoroutineScope,0:0>){0§<kotlin.Any?>}[0]
 }
 
 open class com.donfuldauer.kggml.core/ManualMemoryPressureObserver : com.donfuldauer.kggml.core/MemoryPressureObserver { // com.donfuldauer.kggml.core/ManualMemoryPressureObserver|null[0]

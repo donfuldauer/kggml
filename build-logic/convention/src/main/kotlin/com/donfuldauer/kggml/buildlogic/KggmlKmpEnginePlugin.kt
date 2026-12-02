@@ -104,7 +104,7 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
 
             sourceSets.all {
                 languageSettings.optIn("kotlin.concurrent.atomics.ExperimentalAtomicApi")
-                // Shared engine plumbing from :kggml-core-api (AbortGate).
+                // Shared engine plumbing from :kggml-core-api (AbortGate, SerialExecutor, SerialDispatcherFactory).
                 languageSettings.optIn("com.donfuldauer.kggml.core.InternalKggmlApi")
                 if (name.endsWith("Test")) {
                     languageSettings.optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
