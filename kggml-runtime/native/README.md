@@ -72,6 +72,22 @@ Galaxy S22+, Snapdragon 8 Gen 1) and on an ARMv8.0 device (Cortex-A53, e.g. a lo
 Android), open any engine screen and run `adb logcat -s kggml`. The S22+ logs `libggml-cpu-android_armv8.6_1.so`, the
 ARMv8.0 device logs `libggml-cpu-android_armv8.0_1.so` and transcribes without crashing.
 
+## iOS CPU target
+
+Without `-mcpu`, Apple clang targets the A7 for `arm64-apple-ios`, which leaves `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC`
+undefined and compiles ggml's FP16 vector paths out. The iOS 16.4 deployment target (`CMAKE_OSX_DEPLOYMENT_TARGET`)
+already excludes every CPU older than the A11, so the `ios-base` preset of this module and of `:kggml-whisper`,
+`:kggml-llama` and `:kggml-diffusion` sets `CMAKE_C_FLAGS` / `CMAKE_CXX_FLAGS` to `-mcpu=apple-a11` (device and
+simulator slices; the simulator runs on Apple silicon). Raise both values together: iOS 18, for example, drops the
+A11, so `apple-a12`. Never go above the deployment target's floor: dot product needs the A13 and int8 matmul the A15,
+and a higher `-mcpu` crashes supported devices with `SIGILL`. Each module's first-party sources fail the iOS build with
+`#error` when the macro is missing, so a preset or script change that drops the flag cannot ship silently.
+
+Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): build the showcase twice for a real iPhone, once from the
+commit before #161 and once after (`./scripts/ios/build-xcframeworks.sh`, then the Xcode project), pick `CPU_ONLY` in
+the Backends screen, and run the same whisper transcription and llama generation three times each. Record the
+transcription time and tokens/s of both builds in the issue; the A11+ build must be no slower.
+
 ## ggml ABI: `GGML_MAX_NAME`
 
 ggml is built with **`GGML_MAX_NAME=128`** (upstream default: 64). The value sizes `char name[GGML_MAX_NAME]`
@@ -108,7 +124,7 @@ How it is propagated:
 | `windows-arm64` | Windows on ARM, built with LLVM clang for the MSVC ABI (ggml rejects `cl.exe` for ARM), no tests. Run [`scripts/build-windows-arm64.cmd`](scripts/build-windows-arm64.cmd), which sets up the MSVC arm64 environment |
 | `android-arm64-v8a` | Every ggml CPU variant (ARMv8.0 ... ARMv9.2 + SME), the best one loaded at run time. Needs `ANDROID_NDK_HOME` |
 | `android-x86_64` | One SSE4.2 baseline CPU module (the x86_64 Android ABI guarantees nothing higher) |
-| `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (embedded library) + Accelerate. `macos-framework` is the macOS arm64 slice |
+| `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (embedded library) + Accelerate. `macos-framework` is the macOS arm64 slice. The iOS slices build with `-mcpu=apple-a11` ([iOS CPU target](#ios-cpu-target)) |
 
 Options: `KGGML_ENABLE_VULKAN` (OFF in every preset, and forced OFF when the Vulkan SDK or `glslc` is missing;
 `build-host.sh --vulkan` turns it on for a host build. Published artifacts get Vulkan from the `kggml-runtime-vulkan`

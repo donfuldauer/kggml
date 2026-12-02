@@ -91,3 +91,12 @@ KGGML_WHISPER_API void kggml_whisper_test_inject_fault(int32_t fault) {
 #endif
 
 } // extern "C"
+
+// iOS builds target the deployment-target floor CPU (CMakePresets.json `ios-base`: -mcpu=apple-a11 for iOS 16.4),
+// which enables ggml's FP16 vector paths. Fail the build if a preset or script change drops that flag (#161).
+#if defined(__APPLE__)
+#    include <TargetConditionals.h>
+#    if TARGET_OS_IOS && defined(__aarch64__) && !defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+#        error "iOS arm64 builds must define __ARM_FEATURE_FP16_VECTOR_ARITHMETIC (build with -mcpu=apple-a11 or newer)"
+#    endif
+#endif

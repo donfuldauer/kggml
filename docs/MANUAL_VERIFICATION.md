@@ -131,3 +131,6 @@ when it has been run; a failed check becomes a new issue.
   backend libggml-cpu-android_armv8.6_1.so` and an ARMv8.0 device (Cortex-A53, no dot product) logs
   `libggml-cpu-android_armv8.0_1.so` and transcribes without `SIGILL` — [kggml-runtime/native/README.md, "CPU backend
   variants (Android)"](../kggml-runtime/native/README.md#cpu-backend-variants-android)
+- [ ] [#161] iOS `-mcpu=apple-a11` CPU speed-up on a real iPhone: `CPU_ONLY` whisper transcription time and llama
+  tokens/s before and after #161, recorded in the issue — [kggml-runtime/native/README.md, "iOS CPU
+  target"](../kggml-runtime/native/README.md#ios-cpu-target)
