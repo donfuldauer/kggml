@@ -81,6 +81,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] Android instrumented suites on an emulator or phone before each release (CI runs no Android emulator):
   `./scripts/ci-local.sh --only instrumented` (or `./scripts/ci/run-android-instrumented.sh`) with an arm64 or x86_64 AVD passes, with the real native libraries
   bundled and required.
+- [ ] [#154] The shared `EngineLifecycleContract` suites (`WhisperEngineLifecycleTest`, `LlamaEngineLifecycleTest`,
+  `DiffusionEngineLifecycleTest`, `commonTest` via `:kggml-test-support`) pass on an Android device / emulator in the
+  same instrumented run above (`connectedAndroidDeviceTest` of the three engines).
 - [ ] Owner, right after the repository is made public: private vulnerability reporting enabled (Settings → Advanced
   Security → "Private vulnerability reporting"), so the `SECURITY.md` and issue-template report links open the
   advisory form; Security → "Report a vulnerability" opens it.
@@ -146,3 +149,8 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
   --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
   "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
+- [ ] [#155] Engines on Windows on ARM hardware (Snapdragon X laptop): build the runtime and the three engines with
+  their `build-windows-arm64.cmd` scripts, then run the desktop showcase with `-Dkggml.native.path`,
+  `-Dkggml.whisper.native.path`, `-Dkggml.llama.native.path` and `-Dkggml.diffusion.native.path` pointing at the
+  `bin` directories; Transcribe, Chat and Image all produce output on `CPU_ONLY`. CI only cross-compiles the engines
+  and audits the ARM64 PE imports/exports — [kggml-whisper/native/README.md, "Build"](../kggml-whisper/native/README.md#build)

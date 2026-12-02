@@ -70,7 +70,7 @@ done
 in_list() { [[ ",$2," == *",$1,"* ]]; }
 
 # Native-relevant paths.
-native_paths=(kggml-runtime kggml-whisper/native kggml-whisper/src kggml-whisper/build.gradle.kts kggml-llama/native kggml-llama/src kggml-llama/build.gradle.kts kggml-diffusion/native kggml-diffusion/src kggml-diffusion/build.gradle.kts kggml-core-api/src/commonMain integration-tests build-logic gradle gradle.properties .gitmodules NOTICE
+native_paths=(kggml-runtime kggml-test-support kggml-whisper/native kggml-whisper/src kggml-whisper/build.gradle.kts kggml-llama/native kggml-llama/src kggml-llama/build.gradle.kts kggml-diffusion/native kggml-diffusion/src kggml-diffusion/build.gradle.kts kggml-core-api/src/commonMain integration-tests build-logic gradle gradle.properties .gitmodules NOTICE
   scripts/ci .github/workflows/ci.yml .clang-tidy)
 native_changed() {
   local base
@@ -227,6 +227,7 @@ for step in "${all_steps[@]}"; do
       run_step rel-test ./scripts/tests/test-verify-release.sh
       run_step spm-test ./scripts/tests/test-swift-package.sh
       run_step arch-test ./scripts/tests/test-check-native-arch.sh
+      run_step pe-test ./scripts/tests/test-audit-pe-linkage.sh
       run_step jc-test ./scripts/tests/test-check-jni-critical.sh
       run_step license ./scripts/ci/verify-licenses.sh
       run_step l-test ./scripts/tests/test-verify-licenses.sh

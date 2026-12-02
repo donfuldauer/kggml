@@ -34,6 +34,7 @@ jobs:
       test_wait_pr_checks: ${{ steps.classify.outputs.test_wait_pr_checks }}
       test_verify_release: ${{ steps.classify.outputs.test_verify_release }}
       test_check_native_arch: ${{ steps.classify.outputs.test_check_native_arch }}
+      test_audit_pe_linkage: ${{ steps.classify.outputs.test_audit_pe_linkage }}
       test_check_jni_critical: ${{ steps.classify.outputs.test_check_jni_critical }}
       test_audit_history: ${{ steps.classify.outputs.test_audit_history }}
       test_audit_binary_symbols: ${{ steps.classify.outputs.test_audit_binary_symbols }}
@@ -173,6 +174,10 @@ jobs:
       - name: Test the desktop runtime architecture check (scripts/ci/check_native_arch.py)
         if: ${{ needs.classify.outputs.test_check_native_arch == 'true' }}
         run: ./scripts/tests/test-check-native-arch.sh
+
+      - name: Test the Windows PE linkage audit (scripts/ci/audit_pe_linkage.py)
+        if: ${{ needs.classify.outputs.test_audit_pe_linkage == 'true' }}
+        run: ./scripts/tests/test-audit-pe-linkage.sh
 
       - name: Test the JNI critical-region check (scripts/ci/check-jni-critical.sh)
         if: ${{ needs.classify.outputs.test_check_jni_critical == 'true' }}

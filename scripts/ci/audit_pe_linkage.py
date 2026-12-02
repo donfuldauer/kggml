@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Audits a Windows (PE) engine build: dynamic linkage against the :kggml-runtime ggml, no ggml copy (issue #155).
+
+The ELF / Mach-O audits (audit-{whisper,llama,diffusion}-linkage.sh) use readelf / nm / otool. A cross-compiled
+Windows build (windows-arm64 on an x64 runner) cannot be loaded there, so this reads the PE import and export tables
+directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
+
+  * kggml_<engine>.dll and kggml_<engine>_jni.dll exist and are PE images for the expected architecture;
+  * kggml_<engine>.dll imports ggml.dll, ggml-base.dll and kggml_runtime.dll, and imports ggml_* / gguf_* functions
+    from the runtime's ggml DLLs (it uses the shared runtime, not a private copy);
+  * kggml_<engine>.dll exports no ggml_* / gguf_* name (in particular none that the runtime's ggml DLLs export),
+    no other engine's upstream API, and no test hooks; it exports the upstream + kggml C ABI the bindings need;
+  * kggml_<engine>_jni.dll imports kggml_<engine>.dll and exports only JNI entry points (Java_* / JNI_On*).
+
+Usage: audit_pe_linkage.py <whisper|llama|diffusion> <engine-bin-dir> <runtime-bin-dir> [--arch x86_64|aarch64]
+"""
+import glob
+import os
+import struct
+import sys
+
+PE_MACHINES = {0x8664: "x86_64", 0xAA64: "aarch64"}
+
+REQUIRED_EXPORTS = {
+    "whisper": [
+        "whisper_full_with_state", "whisper_init_from_file_with_params_no_state", "kggml_whisper_transcribe",
+        "kggml_whisper_request_abort", "kggml_whisper_pcm_to_whisper",
+    ],
+    "llama": [
+        "llama_decode", "llama_model_load_from_file", "llama_set_abort_callback", "llama_sampler_init_grammar",
+        "llama_state_seq_get_data", "mtmd_init_from_file", "mtmd_tokenize", "mtmd_helper_bitmap_init_from_buf",
+        "kggml_llama_model_load", "kggml_llama_decode", "kggml_llama_request_abort", "kggml_llama_state_save",
+        "kggml_llama_sampler_create", "kggml_llama_get_embeddings", "kggml_llama_mtmd_eval",
+        "kggml_llama_mtmd_tokenize", "kggml_llama_mtmd_eval_chunks", "kggml_llama_mtmd_chunks_free",
+    ],
+    "diffusion": [
+        "new_sd_ctx", "free_sd_ctx", "generate_image", "sd_set_progress_callback", "sd_get_system_info",
+        "kggml_diffusion_context_create", "kggml_diffusion_context_free", "kggml_diffusion_generate",
+        "kggml_diffusion_image_free", "kggml_diffusion_request_abort", "kggml_diffusion_clear_abort",
+        "kggml_diffusion_last_error", "kggml_diffusion_upstream_commit",
+    ],
+}
+
+# Upstream API prefixes of the *other* engines: finding one exported means an engine embeds another's library.
+FOREIGN_PREFIXES = {
+    "whisper": ("llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_"),
+    "llama": ("whisper_", "new_sd_ctx", "generate_image", "sd_"),
+    "diffusion": ("whisper_", "llama_", "mtmd_"),
+}
+
+JNI_ENTRY = {
+    "whisper": "Java_com_donfuldauer_kggml_whisper_KggmlWhisperJni_nativeTranscribe",
+    "llama": "Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_nativeDecode",
+    "diffusion": "Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate",
+}
+
+RUNTIME_DLLS = ("ggml.dll", "ggml-base.dll", "kggml_runtime.dll")
+
+
+class PeError(Exception):
+    """A file that is not a PE image, or a malformed / truncated one."""
+
+
+class PeImage:
+    """The machine, imports ({dll lower-case: [function names]}) and export names of a PE image."""
+
+    def __init__(self, path):
+        with open(path, "rb") as f:
+            self.data = f.read()
+        d = self.data
+        if len(d) < 0x40 or d[:2] != b"MZ":
+            raise PeError(f"{path}: not a PE image (no MZ header)")
+        pe = self._u32(0x3C)
+        if d[pe:pe + 4] != b"PE\0\0":
+            raise PeError(f"{path}: not a PE image (no PE signature)")
+        machine, n_sections = struct.unpack_from("<HH", d, pe + 4)
+        opt_size = struct.unpack_from("<H", d, pe + 20)[0]
+        opt = pe + 24
+        magic = struct.unpack_from("<H", d, opt)[0]
+        if magic == 0x20B:
+            self.pe32plus, n_dirs_off, dirs_off = True, opt + 108, opt + 112
+        elif magic == 0x10B:
+            self.pe32plus, n_dirs_off, dirs_off = False, opt + 92, opt + 96
+        else:
+            raise PeError(f"{path}: unknown optional header magic 0x{magic:x}")
+        n_dirs = self._u32(n_dirs_off)
+        self.dirs = [struct.unpack_from("<II", d, dirs_off + 8 * i) for i in range(min(n_dirs, 16))]
+        self.sections = []
+        sec = opt + opt_size
+        for i in range(n_sections):
+            vsize, va, raw_size, raw_ptr = struct.unpack_from("<IIII", d, sec + 40 * i + 8)
+            self.sections.append((va, max(vsize, raw_size), raw_ptr, raw_size))
+        self.path = path
+        self.arch = PE_MACHINES.get(machine, f"machine=0x{machine:04x}")
+        self.exports = self._read_exports()
+        self.imports = self._read_imports()
+
+    def _u32(self, off):
+        if off + 4 > len(self.data):
+            raise PeError(f"truncated PE image (offset 0x{off:x})")
+        return struct.unpack_from("<I", self.data, off)[0]
+
+    def _off(self, rva):
+        for va, size, raw_ptr, raw_size in self.sections:
+            if va <= rva < va + size:
+                if rva - va >= raw_size:
+                    raise PeError(f"RVA 0x{rva:x} lies in uninitialised data")
+                return raw_ptr + (rva - va)
+        raise PeError(f"RVA 0x{rva:x} is outside every section")
+
+    def _cstr(self, rva):
+        off = self._off(rva)
+        end = self.data.find(b"\0", off)
+        if end < 0:
+            raise PeError(f"unterminated string at RVA 0x{rva:x}")
+        return self.data[off:end].decode("ascii", "replace")
+
+    def _dir(self, index):
+        return self.dirs[index] if index < len(self.dirs) else (0, 0)
+
+    def _read_exports(self):
+        rva, size = self._dir(0)
+        if not rva or not size:
+            return set()
+        off = self._off(rva)
+        n_names = self._u32(off + 24)
+        names_off = self._off(self._u32(off + 32)) if n_names else 0
+        return {self._cstr(self._u32(names_off + 4 * i)) for i in range(n_names)}
+
+    def _read_imports(self):
+        imports = {}
+        rva, size = self._dir(1)
+        if not rva or not size:
+            return imports
+        off = self._off(rva)
+        thunk_size = 8 if self.pe32plus else 4
+        ordinal_flag = 1 << (63 if self.pe32plus else 31)
+        while True:
+            oft, _, _, name_rva, ft = struct.unpack_from("<IIIII", self.data, off)
+            if not (oft or name_rva or ft):
+                break
+            funcs = []
+            thunk = self._off(oft or ft)
+            while True:
+                fmt = "<Q" if self.pe32plus else "<I"
+                value = struct.unpack_from(fmt, self.data, thunk)[0]
+                if not value:
+                    break
+                if value & ordinal_flag:
+                    funcs.append(f"#{value & 0xFFFF}")
+                else:
+                    funcs.append(self._cstr((value & 0x7FFFFFFF) + 2))  # skip the 2-byte hint
+                thunk += thunk_size
+            imports.setdefault(self._cstr(name_rva).lower(), []).extend(funcs)
+            off += 20
+        return imports
+
+
+def is_ggml_name(name):
+    return name.startswith(("ggml_", "gguf_"))
+
+
+def audit(engine, engine_dir, runtime_dir, arch):
+    errors = []
+    ggml_dlls = sorted(p for p in glob.glob(os.path.join(runtime_dir, "ggml*.dll")))
+    if not ggml_dlls:
+        return [f"{runtime_dir}: no ggml*.dll (build the {arch} runtime first)"]
+    ggml_exports = set()
+    for path in ggml_dlls:
+        img = PeImage(path)
+        if img.arch != arch:
+            errors.append(f"{os.path.basename(path)} is built for {img.arch}, expected {arch}")
+        ggml_exports |= {n for n in img.exports if is_ggml_name(n)}
+    if "ggml_init" not in ggml_exports:
+        errors.append(f"{runtime_dir}: could not read ggml exports (ggml_init missing)")
+
+    lib_name, jni_name = f"kggml_{engine}.dll", f"kggml_{engine}_jni.dll"
+    lib_path, jni_path = os.path.join(engine_dir, lib_name), os.path.join(engine_dir, jni_name)
+    for path in (lib_path, jni_path):
+        if not os.path.isfile(path):
+            errors.append(f"{path} not found")
+    if errors:
+        return errors
+
+    lib = PeImage(lib_path)
+    if lib.arch != arch:
+        errors.append(f"{lib_name} is built for {lib.arch}, expected {arch}")
+    for dll in RUNTIME_DLLS:
+        if dll not in lib.imports:
+            errors.append(f"{lib_name} does not import {dll} (not linked dynamically against :kggml-runtime)")
+    ggml_imported = [f for dll, funcs in lib.imports.items() if dll.startswith("ggml") for f in funcs
+                     if is_ggml_name(f)]
+    if not ggml_imported:
+        errors.append(f"{lib_name} imports no ggml_* / gguf_* function from the runtime's ggml DLLs")
+    dups = sorted(n for n in lib.exports if is_ggml_name(n))
+    if dups:
+        shared = sorted(set(dups) & ggml_exports)
+        errors.append(f"{lib_name} exports {len(dups)} ggml_* / gguf_* name(s) ({len(shared)} also exported by the "
+                      f"runtime; embedded ggml copy): {', '.join(dups[:10])}")
+    foreign = sorted(n for n in lib.exports if n.startswith(FOREIGN_PREFIXES[engine]))
+    if foreign:
+        errors.append(f"{lib_name} exports another engine's API: {', '.join(foreign[:10])}")
+    for sym in REQUIRED_EXPORTS[engine]:
+        if sym not in lib.exports:
+            errors.append(f"{lib_name} does not export {sym}")
+    hooks = sorted(n for n in lib.exports if n.startswith(f"kggml_{engine}_test_"))
+    if hooks:
+        errors.append(f"{lib_name} exports test hooks (release build): {', '.join(hooks[:5])}")
+
+    jni = PeImage(jni_path)
+    if jni.arch != arch:
+        errors.append(f"{jni_name} is built for {jni.arch}, expected {arch}")
+    if lib_name not in jni.imports:
+        errors.append(f"{jni_name} does not import {lib_name}")
+    if JNI_ENTRY[engine] not in jni.exports:
+        errors.append(f"{jni_name} does not export {JNI_ENTRY[engine]}")
+    non_jni = sorted(n for n in jni.exports if not n.startswith(("Java_", "JNI_On")))
+    if non_jni:
+        errors.append(f"{jni_name} exports non-JNI symbols: {', '.join(non_jni[:10])}")
+
+    if not errors:
+        print(f"ok   {lib_name} ({arch}): imports {', '.join(RUNTIME_DLLS)} ({len(ggml_imported)} ggml functions), "
+              f"{len(lib.exports)} exports, no ggml copy")
+        print(f"ok   {jni_name} ({arch}): imports {lib_name}, {len(jni.exports)} JNI exports")
+    return errors
+
+
+def main(argv):
+    arch = "aarch64"
+    args = list(argv)
+    if "--arch" in args:
+        i = args.index("--arch")
+        if i + 1 >= len(args):
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+        arch = args[i + 1]
+        del args[i:i + 2]
+    if len(args) != 3 or args[0] not in REQUIRED_EXPORTS or arch not in PE_MACHINES.values():
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    engine, engine_dir, runtime_dir = args
+    try:
+        errors = audit(engine, engine_dir, runtime_dir, arch)
+    except PeError as e:
+        errors = [str(e)]
+    except (OSError, struct.error) as e:
+        errors = [f"cannot read PE image: {e}"]
+    for e in errors:
+        print(f"FAIL {engine}: {e}", file=sys.stderr)
+    if not errors:
+        print(f"audit-pe-linkage: {engine} ({arch}) OK")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
