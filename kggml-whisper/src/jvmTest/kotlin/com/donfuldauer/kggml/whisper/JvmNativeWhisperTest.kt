@@ -157,7 +157,9 @@ class JvmNativeWhisperTest {
             running.cancel()
             assertFailsWith<CancellationException> { running.await() }
             val elapsed = mark.elapsedNow()
-            val budget = perWindow * 3 + 250.milliseconds
+            // A quarter of the ~20-window full decode: still "far sooner", with headroom for the abort landing a few
+            // windows late on a loaded shared CI runner (seen: 1.26 s against a 3-window 1.14 s budget, #142).
+            val budget = perWindow * 5 + 250.milliseconds
             assertTrue(elapsed < budget, "native decoding took $elapsed to stop (budget $budget, one window $perWindow)")
             assertFalse(engine.isTranscribing)
 
