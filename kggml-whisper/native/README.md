@@ -138,7 +138,7 @@ with 1–8 channels (averaged to mono) at 1–384 kHz:
 
 ## Tests
 
-`tests/` is a GoogleTest suite run by CTest (82 tests). It needs no model download: `tests/tiny_model.cpp` writes a
+`tests/` is a GoogleTest suite run by CTest (86 tests, including the fuzz-corpus replay below). It needs no model download: `tests/tiny_model.cpp` writes a
 structurally valid 1-layer whisper model with deterministic random weights at test time, so the real whisper.cpp
 encoder and decoder run. The suite covers:
 
