@@ -41,6 +41,7 @@ on:
       - "!LICENSE"
       - "!NOTICE"
       - "!.gitignore"
+      - "!.git-blame-ignore-revs"
       - "!.coderabbit.yaml"
       - "!.gitleaks.toml"
       - "!.githooks/**"
@@ -214,6 +215,12 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      # Issue #141: ktlint (Spotless) formatting + Detekt, before the native builds so lint failures surface in seconds.
+      # `./gradlew check` below runs them again (up to date by then).
+      - name: Kotlin lint (spotlessCheck, detekt)
+        timeout-minutes: 15
+        run: ./scripts/ci/lint.sh
 
       - name: Native runtime (linux-x64) build (+ CTest, pin & linkage audit when ci_native)
         if: ${{ steps.native-plan.outputs.build_host == 'true' }}

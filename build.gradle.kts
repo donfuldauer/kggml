@@ -5,6 +5,9 @@ plugins {
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
     // Code coverage of every JVM test task (commonTest + jvmTest / desktopTest, integration tests), merged here.
     alias(libs.plugins.kover)
+    // Formatting (ktlint through Spotless) and static analysis (Detekt), issue #141. Both run as part of `check`.
+    alias(libs.plugins.spotless)
+    alias(libs.plugins.detekt) apply false
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -57,6 +60,76 @@ subprojects {
         testLogging {
             events("started", "passed", "skipped", "failed")
             exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Lint (issue #141). `./gradlew spotlessApply` formats every Kotlin source and Gradle Kotlin script with ktlint
+// (rules: .editorconfig); `spotlessCheck` fails on any unformatted file. Detekt checks the main source sets of the
+// published SDK modules with config/detekt/detekt.yml on top of its default rules; findings that predate #141 live
+// in each module's detekt-baseline.xml (regenerate with `./gradlew detektBaseline` only to drop fixed entries, never to
+// accept a new finding). Both are wired into `check`, so the Linux CI job's `./gradlew check` enforces them;
+// scripts/ci/lint.sh runs just these two (ci-local.sh step `lint`).
+// The standalone sample builds (samples/) are not covered yet.
+// ---------------------------------------------------------------------------------------------------------
+val ktlintVersion: String = libs.versions.ktlint.get()
+val lintedProjects = coveredProjects + listOf(
+    ":kggml-bom",
+    ":kggml-runtime-vulkan",
+    ":kggml-runtime-opencl",
+    ":docs-snippets",
+)
+val detektedProjects = listOf(
+    ":kggml-core-api",
+    ":kggml-runtime",
+    ":kggml-runtime-vulkan",
+    ":kggml-runtime-opencl",
+    ":kggml-whisper",
+    ":kggml-llama",
+    ":kggml-diffusion",
+    ":kggml-model-manager",
+)
+
+spotless {
+    // The root scripts and the `build-logic` included build (which has no `check` of its own in this build).
+    kotlin {
+        target("build-logic/**/src/**/*.kt")
+        targetExclude("**/build/**")
+        ktlint(ktlintVersion)
+    }
+    kotlinGradle {
+        target("*.gradle.kts", "build-logic/**/*.gradle.kts", "scripts/gradle/*.gradle.kts")
+        targetExclude("**/build/**")
+        ktlint(ktlintVersion)
+    }
+}
+
+subprojects {
+    if (path in lintedProjects) {
+        pluginManager.apply("com.diffplug.spotless")
+        extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
+            kotlin {
+                target("src/**/*.kt")
+                ktlint(ktlintVersion)
+            }
+            kotlinGradle {
+                target("*.gradle.kts")
+                ktlint(ktlintVersion)
+            }
+        }
+    }
+    if (path in detektedProjects) {
+        pluginManager.apply("dev.detekt")
+        extensions.configure<dev.detekt.gradle.extensions.DetektExtension> {
+            buildUponDefaultConfig.set(true)
+            config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+            baseline.set(file("detekt-baseline.xml"))
+            // Production code only: commonMain, jvmMain, androidMain, the Apple source sets, ...
+            source.setFrom(
+                file("src").listFiles { dir -> dir.isDirectory && dir.name.endsWith("Main") }.orEmpty()
+                    .map { it.resolve("kotlin") },
+            )
         }
     }
 }
