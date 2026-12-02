@@ -123,6 +123,8 @@ Every job runs on GitHub-hosted runners (`ubuntu-latest`, `macos-latest`, `windo
 
 **Runner setup:** every job that builds starts with `scripts/ci/setup/linux.sh` / `macos.sh` / `windows.ps1`, which install what the job needs only when missing (Linux: apt via passwordless `sudo`; macOS: Homebrew as the current user, Xcode only checked; Windows: Visual Studio components through the Visual Studio Installer, which needs administrator rights). They work the same on contributors' own machines. A new build dependency goes into these scripts, never into a one-off `apt-get` / `brew` / `choco` line in a workflow, so hosted runners and local machines stay reproducible.
 
+**Maven Central in cloud agent sessions:** Maven Central answers the shared egress IPs of Claude Code cloud sessions with HTTP `429 Too Many Requests`. There, the `SessionStart` hook runs `scripts/install-gradle-mirror.sh`, which installs `scripts/gradle/maven-central-mirror.init.gradle.kts` into `~/.gradle/init.d/`: Gradle then reads Maven Central (and what the Plugin Portal redirects to it) through Google's public mirror, with Maven Central last as a fallback. It does nothing in CI or on contributors' machines (`CLAUDE_CODE_REMOTE` unset; `KGGML_GRADLE_MIRROR=1`/`0` forces it on/off). A cloud environment's setup-script warm-up should pass the same file with `--init-script`, since it runs before the hook.
+
 `scripts/ci/verify-hosted-runners.sh` (every PR) fails if any workflow job could run on a non-hosted (self-hosted) runner: in a public repository a fork PR could run code on it.
 
 #### Waiting for CI

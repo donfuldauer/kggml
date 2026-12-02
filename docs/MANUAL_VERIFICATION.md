@@ -100,13 +100,14 @@ when it has been run; a failed check becomes a new issue.
   Verified by the owner on 2026-11-27 on a Pixel 11 Pro with a build containing #102 and #103: passed, Vulkan falls
   back to the CPU.
 - [ ] Android OpenCL add-on on a Qualcomm Adreno phone (Snapdragon): the showcase Backends screen lists OpenCL as
-  available and `AUTO` resolves to it; whisper, llama and diffusion (SD-Turbo) produce correct output on `GPU_OPENCL`
+  available and `AUTO` resolves to it for llama and diffusion (whisper's `AUTO` is `CPU_ONLY` on Android since #160);
+  whisper, llama and diffusion (SD-Turbo) produce correct output on `GPU_OPENCL`
   (diffusion op coverage of ggml-opencl is the open question). On a phone without OpenCL (Pixel) the logcat
   warning appears and Vulkan / the CPU are used.
 - [ ] [#156] OpenCL model load on an Adreno phone (same device as the item above; #156 was seen on an Adreno 730): with
-  `kggml-runtime-opencl` in the showcase, `WhisperEngine(model, BackendConfig(GPU_OPENCL))` and `AUTO` load and
-  transcribe the sample without the `SIGSEGV` in `libggml-opencl.so` (`ggml_backend_buft_alloc_buffer_n`), and
-  `engine.activeBackend == GPU_OPENCL`; llama and diffusion models also load on `GPU_OPENCL`. Procedure:
+  `kggml-runtime-opencl` in the showcase, `WhisperEngine(model, BackendConfig(GPU_OPENCL))` loads and transcribes the
+  sample without the `SIGSEGV` in `libggml-opencl.so` (`ggml_backend_buft_alloc_buffer_n`), and
+  `engine.activeBackend == GPU_OPENCL` (whisper's `AUTO` reports `CPU_ONLY` since #160); llama and diffusion models also load on `GPU_OPENCL`. Procedure:
   `kggml-runtime-opencl/README.md` ("How it is built"), then the showcase Transcribe / Chat / Image screens with the
   OpenCL backend selected.
 - [ ] [#157] Vulkan model load on an Adreno phone (#157 was seen on an Adreno 730): with `kggml-runtime-vulkan` in the
@@ -131,6 +132,11 @@ when it has been run; a failed check becomes a new issue.
   backend libggml-cpu-android_armv8.6_1.so` and an ARMv8.0 device (Cortex-A53, no dot product) logs
   `libggml-cpu-android_armv8.0_1.so` and transcribes without `SIGILL` — [kggml-runtime/native/README.md, "CPU backend
   variants (Android)"](../kggml-runtime/native/README.md#cpu-backend-variants-android)
+- [ ] [#160] Whisper `AUTO` and the OpenCL kernel cache on an Adreno phone (Galaxy S22+) with both GPU add-ons: the
+  showcase Whisper screen on `Auto` reports `CPU_ONLY`; on `OpenCL` it reports `GPU_OPENCL`, logs `ggml_opencl: kernel
+  cache enabled at '<cache dir>/kggml-opencl'`, and the second launch loads markedly faster than the first. Re-measure
+  the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper on Android
+  GPUs"](../README.md#whisper-on-android-gpus)
 - [ ] [#161] iOS `-mcpu=apple-a11` CPU speed-up on a real iPhone: `CPU_ONLY` whisper transcription time and llama
   tokens/s before and after #161, recorded in the issue — [kggml-runtime/native/README.md, "iOS CPU
   target"](../kggml-runtime/native/README.md#ios-cpu-target)
