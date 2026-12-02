@@ -168,6 +168,7 @@ expect_exact(
         "test_audit_binary_symbols",
         "test_check_c_abi",
         "test_classify_changes",
+        "test_gradle_strict",
     },
 )
 expect_exact(
@@ -249,6 +250,37 @@ expect_exact(
     "committed Kotlin ABI dumps -> Linux (check) + macOS (klib check), no native rebuild",
     ["kggml-core-api/api/kggml-core-api.klib.api", "kggml-whisper/api/jvm/kggml-whisper.api"],
     {"ci_linux", "ci_macos"},
+)
+expect_exact(
+    "test-gradle-strict.sh triggers only test_gradle_strict",
+    ["scripts/tests/test-gradle-strict.sh"],
+    {"test_gradle_strict"},
+)
+expect_exact(
+    "gradle-strict.sh -> every OS + macos_jvm + release dry-run + samples + test_gradle_strict",
+    ["scripts/ci/gradle-strict.sh"],
+    {
+        "ci_linux",
+        "ci_macos",
+        "ci_windows",
+        "ci_macos_jvm",
+        "ci_release_dry_run",
+        "ci_samples_packaging",
+        "test_gradle_strict",
+    },
+)
+expect_exact(
+    "deprecation allowlist -> same as gradle-strict.sh",
+    ["scripts/ci/gradle-deprecations-allowlist.txt"],
+    {
+        "ci_linux",
+        "ci_macos",
+        "ci_windows",
+        "ci_macos_jvm",
+        "ci_release_dry_run",
+        "ci_samples_packaging",
+        "test_gradle_strict",
+    },
 )
 
 # ------------------------------------------------------------------------------

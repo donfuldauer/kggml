@@ -89,7 +89,10 @@ env:
   # The native runtime is built or restored from cache before Gradle runs, so Gradle must not invoke its Exec build
   # task (which shells out to bash, resolving to WSL on Windows). -Pkggml.requireNative=true then turns every
   # native-backed test from "skip if missing" into "fail if missing". -Pkggml.werror=true makes Kotlin compiler
-  # warnings errors in every root-build module (issue #140); pass it to every root-build ./gradlew call.
+  # warnings errors in every root-build module (issue #140); pass it to every root-build Gradle call. Every Gradle
+  # call (root and sample builds) goes through scripts/ci/gradle-strict.sh, which runs ./gradlew with
+  # `--warning-mode all` and fails on a Gradle deprecation not in scripts/ci/gradle-deprecations-allowlist.txt
+  # (issue #152).
   NATIVE_GRADLE_ARGS: -Pkggml.requireNative=true -Pkggml.werror=true -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost --console=plain
 
 jobs:
@@ -244,7 +247,7 @@ jobs:
           ./kggml-runtime/native/scripts/build-host.sh --target linux-aarch64
           READELF=aarch64-linux-gnu-readelf NM=aarch64-linux-gnu-nm \
             ./scripts/ci/audit-host-linkage.sh build/native-linux-aarch64/lib
-          ./gradlew -Pkggml.werror=true :kggml-runtime:stageJvmNativeResources -Pkggml.nativePlatform=linux-aarch64 --console=plain
+          ./scripts/ci/gradle-strict.sh -Pkggml.werror=true :kggml-runtime:stageJvmNativeResources -Pkggml.nativePlatform=linux-aarch64 --console=plain
           python3 scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm linux-aarch64
 
       - name: Native whisper (linux-x64) build (+ CTest, pin & linkage audit when ci_native)
@@ -304,7 +307,7 @@ jobs:
       # `check` includes checkKotlinAbi (issue #150): the JVM/Android ABI against the committed api/ dumps; the Apple
       # klib part is taken from the dump here and checked for real in the macOS job.
       - name: Gradle check (commonTest, jvmTest, testAndroidHostTest, dual-engine coexistence, showcase UI tests, Kotlin ABI, BOM) with native tests required
-        run: ./gradlew check $NATIVE_GRADLE_ARGS
+        run: ./scripts/ci/gradle-strict.sh check $NATIVE_GRADLE_ARGS
 
       # Issue #148: merged Kover report of the JVM tests `check` just ran (Kover instruments them, so the tests are
       # up to date and this only builds the report). Fails below the ratcheting floors in
@@ -359,7 +362,7 @@ jobs:
           ./kggml-runtime-vulkan/native/scripts/build-host.sh
           ./scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64
           report=kggml-runtime/build/test-results/jvmTest/TEST-com.donfuldauer.kggml.runtime.JvmNativeRuntimeTest.xml
-          ./gradlew :kggml-runtime:jvmTest --tests '*JvmNativeRuntimeTest*' $NATIVE_GRADLE_ARGS \
+          ./scripts/ci/gradle-strict.sh :kggml-runtime:jvmTest --tests '*JvmNativeRuntimeTest*' $NATIVE_GRADLE_ARGS \
             -Pkggml.test.vulkanAddonDir=build/native-vulkan-jvm/kggml/native-addons/linux-x86_64/ggml-vulkan \
             || { grep -A8 '<failure' "${report}" >&2 || true; exit 1; }
           grep -q 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}"
@@ -369,14 +372,14 @@ jobs:
       - name: Standalone sample checks (kggml-showcase + whisper-only-minimal via Maven Central kggml-bom)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ./gradlew check -Pkggml.requireRuntime=true --warning-mode all --console=plain)
-          (cd samples/whisper-only-minimal && ./gradlew check -Pkggml.requireRuntime=true --warning-mode all --console=plain)
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check -Pkggml.requireRuntime=true --console=plain)
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check -Pkggml.requireRuntime=true --console=plain)
 
       - name: Assemble standalone samples (Android APKs, desktop jar) via Maven Central kggml-bom
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ./gradlew --console=plain :androidApp:assembleDebug desktopJar)
-          (cd samples/whisper-only-minimal && ./gradlew --console=plain :androidApp:assembleDebug)
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain :androidApp:assembleDebug desktopJar)
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain :androidApp:assembleDebug)
 
       - name: Print JVM crash reports on failure
         if: failure()
@@ -595,7 +598,7 @@ jobs:
       # Issue #93: Kotlin/Native macOS (core-api and runtime so far) against the framework's macos-arm64 slice, natively.
       - name: Kotlin/Native macOS tests (macosArm64Test, core-api + runtime, real GgmlRuntime.framework)
         timeout-minutes: 20
-        run: ./gradlew :kggml-core-api:macosArm64Test :kggml-runtime:macosArm64Test $NATIVE_GRADLE_ARGS
+        run: ./scripts/ci/gradle-strict.sh :kggml-core-api:macosArm64Test :kggml-runtime:macosArm64Test $NATIVE_GRADLE_ARGS
 
       - name: Release dry-run (signed Maven Central staging + audit, every target incl. iOS klibs)
         if: ${{ needs.classify.outputs.ci_release_dry_run == 'true' }}
@@ -620,14 +623,14 @@ jobs:
       - name: JVM tests (incl. dual-engine coexistence) against the macOS native runtime
         if: ${{ needs.classify.outputs.ci_macos_jvm == 'true' }}
         timeout-minutes: 20
-        run: ./gradlew jvmTest $NATIVE_GRADLE_ARGS
+        run: ./scripts/ci/gradle-strict.sh jvmTest $NATIVE_GRADLE_ARGS
 
       - name: Standalone sample desktop tests (macOS)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
         timeout-minutes: 20
         run: |
-          (cd samples/kggml-showcase && ./gradlew desktopTest -Pkggml.requireRuntime=true --console=plain)
-          (cd samples/whisper-only-minimal && ./gradlew desktopTest -Pkggml.requireRuntime=true --console=plain)
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain)
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain)
 
       # A simulator left booted or wedged (e.g. by the image's own setup) can stall the test run, so start
       # from a clean slate.
@@ -653,7 +656,7 @@ jobs:
       - name: iOS simulator tests (iosSimulatorArm64Test)
         timeout-minutes: 30
         run: >
-          ./gradlew iosSimulatorArm64Test $NATIVE_GRADLE_ARGS --continue
+          ./scripts/ci/gradle-strict.sh iosSimulatorArm64Test $NATIVE_GRADLE_ARGS --continue
           -Pkggml.iosSimulatorDevice=${{ steps.sim.outputs.udid }}
           -Pkggml.iosTestTimeoutMinutes=12
 
@@ -661,18 +664,18 @@ jobs:
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         timeout-minutes: 30
         run: |
-          (cd samples/kggml-showcase && ./gradlew iosSimulatorArm64Test --console=plain --continue \
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh iosSimulatorArm64Test --console=plain --continue \
             -Pkggml.iosSimulatorDevice=${{ steps.sim.outputs.udid }} -Pkggml.iosTestTimeoutMinutes=12)
-          (cd samples/whisper-only-minimal && ./gradlew iosSimulatorArm64Test --console=plain --continue \
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh iosSimulatorArm64Test --console=plain --continue \
             -Pkggml.iosSimulatorDevice=${{ steps.sim.outputs.udid }} -Pkggml.iosTestTimeoutMinutes=12)
 
       - name: Link iOS frameworks (SDK modules + standalone samples, iosArm64 + iosSimulatorArm64)
         timeout-minutes: 20
         run: |
-          ./gradlew -Pkggml.werror=true --console=plain :kggml-runtime:compileKotlinIosArm64 :kggml-whisper:compileKotlinIosArm64
+          ./scripts/ci/gradle-strict.sh -Pkggml.werror=true --console=plain :kggml-runtime:compileKotlinIosArm64 :kggml-whisper:compileKotlinIosArm64
           if [[ "${{ needs.classify.outputs.ci_samples_packaging }}" == "true" ]]; then
-            (cd samples/kggml-showcase && ./gradlew --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
-            (cd samples/whisper-only-minimal && ./gradlew --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
+            (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
+            (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
           fi
 
       # The Xcode host apps of both samples (samples/*/iosApp), unsigned: they compile the Kotlin frameworks through
@@ -844,13 +847,13 @@ jobs:
           )
 
       - name: JVM tests (incl. dual-engine coexistence) against the Windows native runtime
-        run: ./gradlew jvmTest $NATIVE_GRADLE_ARGS
+        run: ./scripts/ci/gradle-strict.sh jvmTest $NATIVE_GRADLE_ARGS
 
       - name: Standalone sample desktop tests (Windows)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ./gradlew desktopTest -Pkggml.requireRuntime=true --console=plain)
-          (cd samples/whisper-only-minimal && ./gradlew desktopTest -Pkggml.requireRuntime=true --console=plain)
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain)
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain)
 
       # Issue #91: the JVM jar also ships windows-aarch64 (Windows on ARM). Cross-compiled with LLVM clang for the
       # MSVC ABI (ggml rejects cl.exe for ARM); there is no arm64 Windows runner to run it, so the staged DLLs are
@@ -863,7 +866,7 @@ jobs:
       - name: Stage the windows-aarch64 runtime + staged arch check
         if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
         run: |
-          ./gradlew -Pkggml.werror=true :kggml-runtime:stageJvmNativeResources -Pkggml.nativePlatform=windows-aarch64 \
+          ./scripts/ci/gradle-strict.sh -Pkggml.werror=true :kggml-runtime:stageJvmNativeResources -Pkggml.nativePlatform=windows-aarch64 \
             -x :kggml-runtime:buildNativeHostRelease --console=plain
           source scripts/ci/python.sh && kggml_require_python 3.9
           kggml_python scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm windows-aarch64

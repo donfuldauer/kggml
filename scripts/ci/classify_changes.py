@@ -46,6 +46,7 @@ SCRIPT_TEST_KEYS = (
     "test_audit_binary_symbols",
     "test_check_c_abi",
     "test_classify_changes",
+    "test_gradle_strict",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -350,9 +351,11 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^kggml-[^/]+/native/scripts/)"
 )
 
-# Files that affect Maven Central release publications, BOM constraints, or release staging/audit.
+# Files that affect Maven Central release publications, BOM constraints, or release staging/audit. The Gradle
+# deprecation gate (gradle-strict.sh + allowlist) wraps the release dry-run and the sample builds too (issue #152).
 RE_CI_RELEASE_DRY_RUN = re.compile(
     r"^(?:build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradlew|"
+    r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
     r"scripts/ci/stage-release\.sh|scripts/ci/verify_release\.py|scripts/ci/swift_package\.py|Package\.swift)$"
 )
@@ -426,6 +429,9 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
         r"^scripts/(?:audit-binary-symbols|tests/test-audit-binary-symbols)\.sh$"
     ),
     "test_check_c_abi": re.compile(r"^scripts/(?:ci/check-c-abi|tests/test-check-c-abi)\.sh$"),
+    "test_gradle_strict": re.compile(
+        r"^scripts/(?:ci/gradle-strict\.sh|ci/gradle-deprecations-allowlist\.txt|tests/test-gradle-strict\.sh)$"
+    ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"
         r"\.github/workflows/(?:ci|repo-hygiene)\.yml)$"

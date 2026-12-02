@@ -234,7 +234,8 @@ for step in "${all_steps[@]}"; do
       run_step docs ./scripts/ci/verify-docs.sh
       run_step docs-test ./scripts/tests/test-verify-docs.sh
       run_step h-test ./scripts/tests/test-audit-history.sh
-      run_step cls-test ./scripts/tests/test-classify-changes.sh ;;
+      run_step cls-test ./scripts/tests/test-classify-changes.sh
+      run_step gs-test ./scripts/tests/test-gradle-strict.sh ;;
     lint)
       # ktlint (Spotless) + Detekt; fast, so it runs on every invocation (`./gradlew spotlessApply` fixes formatting).
       run_step lint ./scripts/ci/lint.sh ;;
@@ -268,7 +269,7 @@ for step in "${all_steps[@]}"; do
         missing tidy "clang-tidy not installed (scripts/ci/setup/linux.sh --clang-tidy)"
       fi ;;
     jvm)
-      run_step jvm ./gradlew :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true -Pkggml.werror=true --console=plain ;;
+      run_step jvm ./scripts/ci/gradle-strict.sh :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true -Pkggml.werror=true --console=plain ;;
     android)
       if ndk="$(find_ndk)"; then
         echo "Using Android NDK: ${ndk}"
@@ -291,8 +292,8 @@ for step in "${all_steps[@]}"; do
     sample)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
-        run_step sc-check bash -c "cd samples/kggml-showcase && ./gradlew check --warning-mode all --console=plain ${sample_check_args[*]:-}"
-        run_step s-check bash -c "cd samples/whisper-only-minimal && ./gradlew check --warning-mode all --console=plain ${sample_check_args[*]:-}"
+        run_step sc-check bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check --console=plain ${sample_check_args[*]:-}"
+        run_step s-check bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check --console=plain ${sample_check_args[*]:-}"
       else
         missing s-check "Android SDK not found (sample checks need ANDROID_HOME)"
       fi ;;
@@ -313,7 +314,7 @@ for step in "${all_steps[@]}"; do
         missing s-audit "Android SDK not found (APK binary symbol audit)"
       fi ;;
     snippets)
-      run_step snippets ./gradlew :docs-snippets:compileKotlinJvm -Pkggml.werror=true --console=plain ;;
+      run_step snippets ./scripts/ci/gradle-strict.sh :docs-snippets:compileKotlinJvm -Pkggml.werror=true --console=plain ;;
     release)
       # On Linux the iOS components cannot be built; the ci.yml macOS job stages them.
       release_skip=(--skip-targets ios,macos)
@@ -322,9 +323,9 @@ for step in "${all_steps[@]}"; do
     check)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
-        run_step g-check ./gradlew check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
-        run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ./gradlew --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
-        run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ./gradlew --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
+        run_step g-check ./scripts/ci/gradle-strict.sh check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
+        run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
+        run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
       else
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
       fi ;;

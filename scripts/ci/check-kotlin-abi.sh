@@ -37,7 +37,8 @@ if [[ "${update}" == true ]]; then
   exit 0
 fi
 
-if ./gradlew checkKotlinAbi --continue ${gradle_args[@]+"${gradle_args[@]}"}; then
+# Through the CI deprecation gate (scripts/ci/gradle-strict.sh, issue #152), like every other CI Gradle run.
+if ./scripts/ci/gradle-strict.sh checkKotlinAbi --continue ${gradle_args[@]+"${gradle_args[@]}"}; then
   echo "Kotlin ABI dumps: OK"
   exit 0
 fi
