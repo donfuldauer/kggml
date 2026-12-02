@@ -43,7 +43,7 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  * - Source sets: the `jni` group shared by androidMain + jvmMain (the JNI bridge; iosMain uses cinterop),
  *   the `ExperimentalAtomicApi` and `InternalKggmlApi` (shared engine plumbing such as `AbortGate`) opt-ins
  *   everywhere and `ExperimentalCoroutinesApi` in test source sets,
- *   `api(:kggml-runtime)`, `api(kotlinx-coroutines-core)`, `commonTest` → `kotlinx-coroutines-test`.
+ *   `api(:kggml-runtime)`, `api(kotlinx-coroutines-core)`, `commonTest` → `kotlinx-coroutines-test`, `:kggml-test-support`.
  * - Kotlin/Native: the engine cinterop (include dirs `native/include` + `kggml-runtime/native/include`) and
  *   `-F`/`-rpath` linker options for the engine and `GgmlRuntime` xcframework slices of each target.
  * - Tasks in group `kggml native`: `buildNativeHost` (after `:kggml-runtime:buildNativeHost`), `nativeCtest`,
@@ -117,6 +117,8 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
             }
             sourceSets.getByName("commonTest").dependencies {
                 implementation(catalog.findLibrary("kotlinx-coroutines-test").get())
+                // Shared fakes + EngineLifecycleContract (issue #154); unpublished, test classpath only.
+                implementation(project(":kggml-test-support"))
             }
 
             targets.withType<KotlinNativeTarget>().configureEach {

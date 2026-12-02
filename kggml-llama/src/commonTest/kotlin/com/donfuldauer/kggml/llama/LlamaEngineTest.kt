@@ -10,6 +10,8 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
@@ -38,27 +40,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 class LlamaEngineTest {
-    private suspend fun open(
-        bridge: FakeLlamaBridge,
-        config: BackendConfig = BackendConfig.CPU,
-        available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY),
-        contextConfig: LlamaContextConfig = LlamaContextConfig(contextLength = 64, batchSize = 8),
-        options: LlamaEngineOptions = LlamaEngineOptions(),
-    ): LlamaEngine = LlamaEngine.open(
-        modelPath = "/models/tiny.gguf",
-        backendConfig = config,
-        contextConfig = contextConfig,
-        options = options,
-        bridges = LlamaBridgeHolder { bridge },
-        availableBackends = { available },
-        dispatcherFactory = SerialDispatcherFactory.Default,
-    )
-
-    /** Polls [condition] in real time (engines run on real dedicated threads). */
-    private suspend fun awaitCondition(condition: () -> Boolean) = withContext(Dispatchers.Default) {
-        withTimeout(10.seconds) { while (!condition()) delay(1) }
-    }
-
     private suspend fun LlamaEngine.events(prompt: String, options: GenerationOptions = GenerationOptions.GREEDY) =
         withContext(Dispatchers.Default) { generate(prompt, options).toList() }
 
@@ -70,7 +51,7 @@ class LlamaEngineTest {
     fun cpuConfigHandsNoGpuLayersAndMapsThreadsAndFlags() = runTest {
         val bridge = FakeLlamaBridge()
         val config = BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 3, useFlashAttention = true, useMmap = false)
-        open(bridge, config, options = LlamaEngineOptions(useMlock = true)).use { engine ->
+        openTestEngine(bridge, config, options = LlamaEngineOptions(useMlock = true)).use { engine ->
             val (path, params) = bridge.loads.items.single()
             assertEquals("/models/tiny.gguf", path)
             assertEquals(RawModelParams(LlamaBackendKind.CPU, 0, 0, useMmap = false, useMlock = true), params)
@@ -93,7 +74,7 @@ class LlamaEngineTest {
     fun gpuConfigOffloadsTheRequestedLayersOnTheChosenDevice() = runTest {
         val bridge = FakeLlamaBridge()
         val config = BackendConfig(ComputeBackend.GPU_METAL, gpuLayers = 12)
-        open(
+        openTestEngine(
             bridge,
             config,
             available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL),
@@ -116,7 +97,7 @@ class LlamaEngineTest {
         assertEquals(1, flashAttentionMode(BackendConfig(useFlashAttention = true)))
         assertEquals(0, flashAttentionMode(BackendConfig(useFlashAttention = false)))
         val bridge = FakeLlamaBridge()
-        open(bridge, BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, useFlashAttention = false)).use {
+        openTestEngine(bridge, BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, useFlashAttention = false)).use {
             assertEquals(0, bridge.contexts.items.single().flashAttention)
         }
     }
@@ -124,11 +105,11 @@ class LlamaEngineTest {
     @Test
     fun autoPrefersTheGpuAndCoreMlFallsBackBecauseLlamaCppHasNoCoreMlPath() = runTest {
         val bridge = FakeLlamaBridge()
-        open(bridge, BackendConfig.DEFAULT, available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_VULKAN)).use {
+        openTestEngine(bridge, BackendConfig.DEFAULT, available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_VULKAN)).use {
             assertEquals(ComputeBackend.GPU_VULKAN, it.activeBackend)
         }
         val coreMl = FakeLlamaBridge()
-        open(coreMl, BackendConfig(ComputeBackend.NPU_COREML), available = setOf(ComputeBackend.CPU_ONLY)).use {
+        openTestEngine(coreMl, BackendConfig(ComputeBackend.NPU_COREML), available = setOf(ComputeBackend.CPU_ONLY)).use {
             assertEquals(ComputeBackend.CPU_ONLY, it.activeBackend)
         }
     }
@@ -138,14 +119,19 @@ class LlamaEngineTest {
         val metalBroken = { kind: Int -> if (kind == LlamaBackendKind.METAL) LlamaStatus.BACKEND_UNAVAILABLE else LlamaStatus.OK }
         val available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL)
         val bridge = FakeLlamaBridge(loadStatus = metalBroken)
-        open(bridge, BackendConfig(ComputeBackend.GPU_METAL), available).use { engine ->
+        openTestEngine(bridge, BackendConfig(ComputeBackend.GPU_METAL), available).use { engine ->
             assertEquals(listOf(LlamaBackendKind.METAL, LlamaBackendKind.CPU), bridge.loads.items.map { it.second.backend })
             assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
             assertEquals(0, bridge.loads.items.last().second.gpuLayers, "the CPU fallback must not offload layers")
         }
         val strict = FakeLlamaBridge(loadStatus = metalBroken)
         val e = assertFailsWith<BackendUnavailableException> {
-            open(strict, BackendConfig(ComputeBackend.GPU_METAL), available, options = LlamaEngineOptions(allowBackendFallback = false))
+            openTestEngine(
+                strict,
+                BackendConfig(ComputeBackend.GPU_METAL),
+                available,
+                options = LlamaEngineOptions(allowBackendFallback = false),
+            )
         }
         assertEquals(ComputeBackend.GPU_METAL, e.backend)
     }
@@ -153,41 +139,21 @@ class LlamaEngineTest {
     @Test
     fun loadFailureIsTypedAndLeaksNothing() = runTest {
         val bridge = FakeLlamaBridge(loadStatus = { LlamaStatus.MODEL_LOAD_FAILED })
-        val e = assertFailsWith<ModelLoadException> { open(bridge) }
+        val e = assertFailsWith<ModelLoadException> { openTestEngine(bridge) }
         assertTrue(e.message!!.contains("cannot load /models/tiny.gguf"), e.message)
         assertTrue(bridge.live.isEmpty())
     }
 
     @Test
-    fun closeFreesEverythingOnceChildrenFirstAndIsIdempotent() = runTest {
+    fun closeFreesEveryContextBeforeTheModel() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("hi"))
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         engine.embed("abc")
         assertEquals("hi", engine.events("x").text())
         assertEquals(3, bridge.live.size) // model + generation context + embedding context
         engine.close()
-        engine.close()
-        assertTrue(engine.isClosed)
         awaitCondition { bridge.live.isEmpty() }
         assertEquals(listOf("context", "context", "model"), bridge.frees.items.filter { it != "sampler" })
-        assertFailsWith<IllegalStateException> { engine.generate("x") }
-        assertFailsWith<IllegalStateException> { engine.tokenize("x") }
-    }
-
-    @Test
-    fun enginesAreIndependentInstances() = runTest {
-        val a = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("aaaa"))
-        val b = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("bb"))
-        val first = open(a)
-        val second = open(b)
-        val results = listOf(first, second).map { e ->
-            async(Dispatchers.Default) { e.generateText("go", GenerationOptions.GREEDY) }
-        }.awaitAll()
-        assertEquals(listOf("aaaa", "bb"), results.map { it.text })
-        first.close()
-        assertEquals("bb", second.generateText("again", GenerationOptions.GREEDY).text, "closing one engine leaves the other usable")
-        second.close()
-        awaitCondition { a.live.isEmpty() && b.live.isEmpty() }
     }
 
     // ---- generation ---------------------------------------------------------------------------------------
@@ -195,7 +161,7 @@ class LlamaEngineTest {
     @Test
     fun streamsTokensThenCompletesAtEndOfGeneration() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok!"))
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val events = engine.events("hi")
             assertEquals(4, events.size)
             assertEquals(TokenEvent.Token(0, FakeLlamaBridge.tokensOf("o").single(), "o"), events[0])
@@ -216,7 +182,7 @@ class LlamaEngineTest {
     @Test
     fun maxTokensStopsGeneration() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("abcdefgh"))
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val result = engine.generateText("p", GenerationOptions.GREEDY.copy(maxTokens = 3))
             assertEquals("abc", result.text)
             assertEquals(StopReason.MAX_TOKENS, result.stopReason)
@@ -227,7 +193,7 @@ class LlamaEngineTest {
     @Test
     fun stopSequenceSpanningTokensStopsGeneration() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("one\n\nUser: two"))
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val result = engine.generateText("p", GenerationOptions.GREEDY.copy(stopSequences = listOf("User:", "zzz")))
             assertEquals(StopReason.STOP_SEQUENCE, result.stopReason)
             assertEquals("one\n\nUser:", result.text)
@@ -237,7 +203,7 @@ class LlamaEngineTest {
     @Test
     fun fullContextCompletesWithContextFull() = runTest {
         val bridge = FakeLlamaBridge(script = List(100) { FakeLlamaBridge.tokensOf("x").single() }, contextSize = 10)
-        open(bridge, contextConfig = LlamaContextConfig(contextLength = 10)).use { engine ->
+        openTestEngine(bridge, contextConfig = LlamaContextConfig(contextLength = 10)).use { engine ->
             val result = engine.generateText("abc", GenerationOptions.GREEDY.copy(maxTokens = GenerationOptions.UNLIMITED))
             assertEquals(StopReason.CONTEXT_FULL, result.stopReason)
             assertEquals(10 - 4 + 1, result.tokens.size) // 4 prompt tokens, 6 decoded outputs, 1 final emitted token
@@ -248,7 +214,7 @@ class LlamaEngineTest {
     @Test
     fun promptLongerThanTheContextIsInvalidInput() = runTest {
         val bridge = FakeLlamaBridge(contextSize = 8)
-        open(bridge, contextConfig = LlamaContextConfig(contextLength = 8)).use { engine ->
+        openTestEngine(bridge, contextConfig = LlamaContextConfig(contextLength = 8)).use { engine ->
             val error = assertIs<TokenEvent.Error>(engine.events("abcdefghij").single())
             assertIs<InvalidInputException>(error.exception)
             assertFailsWith<InvalidInputException> { engine.generateText("abcdefghij") }
@@ -259,7 +225,7 @@ class LlamaEngineTest {
     @Test
     fun multiByteCharactersSplitAcrossTokensAreHeldBackUntilComplete() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("é🙂"))
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val tokens = engine.events("p").filterIsInstance<TokenEvent.Token>()
             assertEquals(6, tokens.size)
             assertEquals(listOf("", "é", "", "", "", "🙂"), tokens.map { it.text })
@@ -269,7 +235,7 @@ class LlamaEngineTest {
     @Test
     fun followUpPromptsReuseTheCachedPrefix() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ab"))
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             engine.generateText("Q1", GenerationOptions.GREEDY)
             // Session: BOS Q 1 a b (the end-of-generation token is never evaluated).
             assertEquals(5, engine.sessionTokenCount)
@@ -302,7 +268,7 @@ class LlamaEngineTest {
     @Test
     fun samplingOptionsAndGrammarReachTheNativeSampler() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("{}"))
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val grammar = LlamaGrammar.gbnf("root ::= \"{}\"")
             val options = GenerationOptions(
                 temperature = 0.5f,
@@ -328,7 +294,7 @@ class LlamaEngineTest {
     @Test
     fun rejectedGrammarIsATerminalInvalidInputError() = runTest {
         val bridge = FakeLlamaBridge(samplerStatus = LlamaStatus.INVALID_ARGUMENT)
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val error =
                 assertIs<TokenEvent.Error>(engine.events("p", GenerationOptions(grammar = LlamaGrammar.gbnf("root ::= ("))).single())
             assertIs<InvalidInputException>(error.exception)
@@ -341,7 +307,7 @@ class LlamaEngineTest {
         var fail = true
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("z"))
         bridge.onDecode = { _, _, _ -> if (fail) LlamaStatus.NATIVE_FAILURE else LlamaStatus.OK }
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val error = assertIs<TokenEvent.Error>(engine.events("abc").single())
             assertIs<NativeFailureException>(error.exception)
             assertEquals(0, engine.sessionTokenCount)
@@ -365,7 +331,7 @@ class LlamaEngineTest {
                 LlamaStatus.OK
             }
         }
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val received = ConcurrentLog<TokenEvent>()
             val job = launch(Dispatchers.Default) { engine.generate("p", GenerationOptions.GREEDY).collect { received.add(it) } }
             awaitCondition { engine.isGenerating && bridge.decodes.items.size >= 2 && received.items.size == 1 }
@@ -381,125 +347,17 @@ class LlamaEngineTest {
         }
     }
 
-    @Test
-    fun abortActiveGenerationEndsTheFlowWithACancelledError() = runTest {
-        val bridge = FakeLlamaBridge(script = List(50) { FakeLlamaBridge.tokensOf("y").single() })
-        bridge.onDecode = { b, ctx, _ ->
-            while (!b.abortRequested(ctx)) { /* spin */ }
-            LlamaStatus.CANCELLED
-        }
-        open(bridge).use { engine ->
-            assertFalse(engine.abortActiveGeneration(), "nothing to abort while idle")
-            val events = async(Dispatchers.Default) { engine.generate("p").toList() }
-            awaitCondition { engine.isGenerating }
-            assertTrue(engine.abortActiveGeneration())
-            val error = assertIs<TokenEvent.Error>(events.await().single())
-            assertIs<InferenceCancelledException>(error.exception)
-        }
-    }
-
-    @Test
-    fun closeDuringGenerationEndsTheFlowAndFreesEverything() = runTest {
-        val bridge = FakeLlamaBridge(script = List(50) { FakeLlamaBridge.tokensOf("y").single() })
-        bridge.onDecode = { b, ctx, pos ->
-            if (pos > 0) while (!b.abortRequested(ctx)) { /* spin */ }
-            if (pos > 0) LlamaStatus.CANCELLED else LlamaStatus.OK
-        }
-        val engine = open(bridge)
-        val events = async(Dispatchers.Default) { engine.generate("p").toList() }
-        awaitCondition { bridge.decodes.items.size >= 2 }
-        engine.close()
-        val last = assertIs<TokenEvent.Error>(events.await().last())
-        assertIs<InferenceCancelledException>(last.exception)
-        awaitCondition { bridge.live.isEmpty() }
-    }
-
-    @Test
-    fun collectorCancelledWhileSuspendedDoesNotLeakTheSampler() = runTest {
-        val bridge = FakeLlamaBridge(script = List(500) { FakeLlamaBridge.tokensOf("y").single() }, contextSize = 1024)
-        open(bridge, contextConfig = LlamaContextConfig(contextLength = 1024)).use { engine ->
-            // first() cancels the producer as soon as one token arrived, typically while it is suspended in send().
-            val first = withContext(Dispatchers.Default) { engine.generate("p", GenerationOptions.GREEDY.copy(maxTokens = 400)).first() }
-            assertIs<TokenEvent.Token>(first)
-            awaitCondition { bridge.live.values.none { it == "sampler" } }
-        }
-    }
-
-    /**
-     * Single-threaded dispatcher that, like Kotlin/Native's `newSingleThreadContext`, cannot run anything once closed:
-     * every dispatch after close() is recorded as a violation (and still executed elsewhere so the test cannot hang).
-     */
-    private class NativeLikeDispatcher : CoroutineDispatcher(), AutoCloseable {
-        private val delegate = Dispatchers.Default.limitedParallelism(1)
-        val closed = AtomicInt(0)
-        val lateDispatches = AtomicInt(0)
-
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            if (closed.load() != 0) lateDispatches.addAndFetch(1)
-            delegate.dispatch(context, block)
-        }
-
-        override fun close() {
-            closed.store(1)
-        }
-    }
-
-    @Test
-    fun closeFromASlowCollectorNeverStrandsTheGenerationOnAClosedEngineThread() = runTest {
-        val bridge = FakeLlamaBridge(script = List(50) { FakeLlamaBridge.tokensOf("y").single() })
-        val dispatchers = ConcurrentLog<NativeLikeDispatcher>()
-        val engine = LlamaEngine.open(
-            modelPath = "/models/tiny.gguf",
-            backendConfig = BackendConfig.CPU,
-            contextConfig = LlamaContextConfig(contextLength = 64, batchSize = 8),
-            options = LlamaEngineOptions(),
-            bridges = LlamaBridgeHolder { bridge },
-            availableBackends = { setOf(ComputeBackend.CPU_ONLY) },
-            dispatcherFactory = SerialDispatcherFactory { NativeLikeDispatcher().also(dispatchers::add) },
-        )
-        // Rendezvous: the generation is suspended in send() on the engine thread whenever the collector holds a token.
-        val events = withContext(Dispatchers.Default) {
-            engine.generate("p", GenerationOptions.GREEDY.copy(maxTokens = GenerationOptions.UNLIMITED))
-                .buffer(Channel.RENDEZVOUS)
-                .onEach { if (!engine.isClosed) engine.close() }
-                .toList()
-        }
-        assertIs<InferenceCancelledException>(assertIs<TokenEvent.Error>(events.last()).exception)
-        val dispatcher = dispatchers.items.single()
-        awaitCondition { bridge.live.isEmpty() && dispatcher.closed.load() != 0 }
-        assertEquals(0, dispatcher.lateDispatches.load(), "the engine thread was shut down under a suspended generation")
-        assertFailsWith<IllegalStateException> { engine.generate("p") }
-    }
-
-    @Test
-    fun callsQueuedBehindAGenerationFailOnceTheEngineCloses() = runTest {
-        val bridge = FakeLlamaBridge(script = List(50) { FakeLlamaBridge.tokensOf("y").single() })
-        bridge.onDecode = { b, ctx, pos ->
-            if (pos > 0) while (!b.abortRequested(ctx)) { /* spin */ }
-            if (pos > 0) LlamaStatus.CANCELLED else LlamaStatus.OK
-        }
-        val engine = open(bridge)
-        val generation = async(Dispatchers.Default) { engine.generate("p").toList() }
-        awaitCondition { bridge.decodes.items.size >= 2 }
-        val queued = async(Dispatchers.Default) { runCatching { engine.embed("abc") } }
-        delay(50)
-        engine.close()
-        assertIs<TokenEvent.Error>(generation.await().last())
-        assertIs<IllegalStateException>(queued.await().exceptionOrNull())
-        awaitCondition { bridge.live.isEmpty() }
-    }
-
     // ---- sessions -----------------------------------------------------------------------------------------
 
     @Test
     fun sessionRoundTripsIntoAnotherEngineAndContinuesFromThePrefix() = runTest {
         val source = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ab"))
-        val saved = open(source).use { engine ->
+        val saved = openTestEngine(source).use { engine ->
             engine.generateText("hello", GenerationOptions.GREEDY)
             engine.saveSession()
         }
         val target = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("c"))
-        open(target).use { engine ->
+        openTestEngine(target).use { engine ->
             engine.restoreSession(saved)
             assertEquals(8, engine.sessionTokenCount) // BOS hello a b
             engine.generateText("helloab, more", GenerationOptions.GREEDY)
@@ -514,8 +372,8 @@ class LlamaEngineTest {
     @Test
     fun corruptOrForeignSessionsAreRejected() = runTest {
         val other = FakeLlamaBridge(vocab = 999)
-        val foreign = open(other).use { it.saveSession() }
-        open(FakeLlamaBridge()).use { engine ->
+        val foreign = openTestEngine(other).use { it.saveSession() }
+        openTestEngine(FakeLlamaBridge()).use { engine ->
             assertFailsWith<InvalidInputException> { engine.restoreSession(foreign) }
             assertFailsWith<InvalidInputException> { engine.restoreSession(byteArrayOf(1, 2, 3)) }
             // A payload llama.cpp rejects (here: the fake's state magic) empties the session.
@@ -534,7 +392,7 @@ class LlamaEngineTest {
     fun embeddingsUseADedicatedContextAndLeaveTheSessionAlone() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("a"))
         val config = LlamaContextConfig(contextLength = 64, embeddingPooling = LlamaPooling.MEAN, embeddingContextLength = 16)
-        open(bridge, contextConfig = config).use { engine ->
+        openTestEngine(bridge, contextConfig = config).use { engine ->
             engine.generateText("abc", GenerationOptions.GREEDY)
             val session = engine.sessionTokenCount
             assertContentEquals(floatArrayOf(1f, 0f, 0f, 0f), engine.embed("hello"))
@@ -553,7 +411,7 @@ class LlamaEngineTest {
 
     @Test
     fun tokenizeAndDetokenizeRoundTrip() = runTest {
-        open(FakeLlamaBridge()).use { engine ->
+        openTestEngine(FakeLlamaBridge()).use { engine ->
             val tokens = engine.tokenize("héllo")
             assertEquals(FakeLlamaBridge.tokensOf("héllo"), tokens.toList())
             assertEquals(FakeLlamaBridge.BOS, engine.tokenize("x", addSpecial = true).first())

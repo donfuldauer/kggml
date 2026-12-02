@@ -35,15 +35,7 @@ class LlamaMultimodalTest {
         config: BackendConfig = BackendConfig.CPU,
         options: LlamaEngineOptions = LlamaEngineOptions(projectorPath = projector),
         available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY),
-    ): LlamaEngine = LlamaEngine.open(
-        modelPath = "/models/tiny.gguf",
-        backendConfig = config,
-        contextConfig = LlamaContextConfig(contextLength = 64, batchSize = 8),
-        options = options,
-        bridges = LlamaBridgeHolder { bridge },
-        availableBackends = { available },
-        dispatcherFactory = SerialDispatcherFactory.Default,
-    )
+    ): LlamaEngine = openTestEngine(bridge, config, available, options = options)
 
     private suspend fun LlamaEngine.events(
         prompt: String,

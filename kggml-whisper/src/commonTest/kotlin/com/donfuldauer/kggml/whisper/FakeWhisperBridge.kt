@@ -1,25 +1,28 @@
 package com.donfuldauer.kggml.whisper
 
-import kotlin.concurrent.atomics.AtomicBoolean
+import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.ConcurrentSet
+import com.donfuldauer.kggml.testing.NativeWorkGate
+import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-/** Thread-safe append-only list (fake bridge methods are called from several engine threads at once). */
-internal class ConcurrentLog<T> {
-    private val ref = AtomicReference<List<T>>(emptyList())
-
-    val items: List<T> get() = ref.load()
-
-    fun add(item: T) {
-        while (true) {
-            val current = ref.load()
-            if (ref.compareAndSet(current, current + item)) return
-        }
-    }
-}
+/** Opens a [WhisperEngine] on [bridge]: the common entry point of the engine tests. */
+internal suspend fun openTestEngine(
+    bridge: NativeWhisperBridge,
+    config: BackendConfig = BackendConfig.CPU,
+    available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY),
+    options: WhisperEngineOptions = WhisperEngineOptions(),
+    path: String = "/models/ggml-tiny.bin",
+    autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
+    dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
+): WhisperEngine = WhisperEngine.open(path, config, options, WhisperBridgeHolder { bridge }, { available }, dispatcherFactory, autoPolicy)
 
 /** One recorded `kggml_whisper_init_from_file()` call. */
 internal data class InitCall(val modelPath: String, val backendKind: Int, val gpuDevice: Int, val flashAttention: Boolean)
@@ -50,7 +53,7 @@ internal data class FakeSegment(val startMs: Long, val endMs: Long, val text: St
  * Deterministic in-memory stand-in for the native whisper library.
  *
  * Contexts are numbered handles. [initStatus] decides the status per requested backend kind; GPU kinds report
- * `use_gpu = 1`. [blockTranscription] makes `transcribe` spin (on the engine's own thread) until an abort is
+ * `use_gpu = 1`. Every decode passes through [gate]; [NativeWorkGate.blocking] makes `transcribe` spin (on the engine's own thread) until an abort is
  * requested for that context, exactly like whisper.cpp polling its abort callback.
  */
 internal class FakeWhisperBridge(
@@ -62,19 +65,15 @@ internal class FakeWhisperBridge(
     private val nextHandle = AtomicLong(0x1000)
     private val live = ConcurrentLog<Long>()
     private val freed = ConcurrentLog<Long>()
-    private val aborts = AtomicReference<Set<Long>>(emptySet())
-    private val runningCount = AtomicInt(0)
-    private val maxRunning = AtomicInt(0)
+    private val aborts = ConcurrentSet<Long>()
 
     val inits = ConcurrentLog<InitCall>()
     val transcribes = ConcurrentLog<TranscribeCall>()
     val conversions = ConcurrentLog<String>()
     val abortRequests = ConcurrentLog<Long>()
-    val blockTranscription = AtomicBoolean(false)
-    val transcriptionStarted = AtomicInt(0)
 
-    /** Highest number of transcriptions observed executing at the same time (across engines). */
-    val maxConcurrentTranscriptions: Int get() = maxRunning.load()
+    /** The long-running decode (`transcribe` and streaming decodes): call counts, concurrency, blocking. */
+    val gate = NativeWorkGate()
 
     val freedHandles: List<Long> get() = freed.items
     val createdHandles: List<Long> get() = live.items
@@ -95,7 +94,7 @@ internal class FakeWhisperBridge(
     /** Status returned by every `transcribeWithState` (after the listener ran); OK by default. */
     var stateTranscribeStatus: (StateTranscribeCall) -> Int = { WhisperStatus.OK }
 
-    /** Blocks streaming decodes selected by this predicate until aborted (like [blockTranscription]). */
+    /** Blocks streaming decodes selected by this predicate until aborted (like a blocking [gate]). */
     var blockStateTranscribe: (StateTranscribeCall) -> Boolean = { false }
 
     /** Segments produced by a streaming decode; by default one segment per call with a unique token. */
@@ -151,12 +150,7 @@ internal class FakeWhisperBridge(
 
     private val backendOfRef = AtomicReference<Map<Long, Int>>(emptyMap())
     private val backendOf = object {
-        operator fun set(handle: Long, kind: Int) {
-            while (true) {
-                val cur = backendOfRef.load()
-                if (backendOfRef.compareAndSet(cur, cur + (handle to kind))) return
-            }
-        }
+        operator fun set(handle: Long, kind: Int) = backendOfRef.update { it + (handle to kind) }
 
         operator fun get(handle: Long): Int = backendOfRef.load()[handle] ?: -1
     }
@@ -196,21 +190,15 @@ internal class FakeWhisperBridge(
 
     override fun requestAbort(handle: Long) {
         abortRequests.add(handle)
-        while (true) {
-            val cur = aborts.load()
-            if (aborts.compareAndSet(cur, cur + handle)) return
-        }
+        aborts.add(handle)
     }
 
     override fun clearAbort(handle: Long) {
         checkAlive(handle)
-        while (true) {
-            val cur = aborts.load()
-            if (aborts.compareAndSet(cur, cur - handle)) return
-        }
+        aborts.remove(handle)
     }
 
-    override fun abortRequested(handle: Long): Boolean = handle in aborts.load()
+    override fun abortRequested(handle: Long): Boolean = handle in aborts
 
     override fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int {
         checkAlive(handle)
@@ -219,27 +207,14 @@ internal class FakeWhisperBridge(
             lastErrorMessage = "transcription cancelled before it started"
             return WhisperStatus.CANCELLED
         }
-        val running = runningCount.addAndFetch(1)
-        while (true) {
-            val max = maxRunning.load()
-            if (running <= max || maxRunning.compareAndSet(max, running)) break
-        }
-        transcriptionStarted.addAndFetch(1)
-        try {
-            if (blockTranscription.load()) {
-                val deadline = TimeSource.Monotonic.markNow() + 10.seconds
-                while (!abortRequested(handle)) {
-                    check(deadline.hasNotPassedNow()) { "fake transcription was never aborted" }
-                }
-            }
+        return gate.run({ abortRequested(handle) }) {
             if (abortRequested(handle)) {
                 lastErrorMessage = "transcription cancelled"
-                return WhisperStatus.CANCELLED
+                WhisperStatus.CANCELLED
+            } else {
+                if (transcribeStatus != WhisperStatus.OK) lastErrorMessage = "fake transcribe failure"
+                transcribeStatus
             }
-            if (transcribeStatus != WhisperStatus.OK) lastErrorMessage = "fake transcribe failure"
-            return transcribeStatus
-        } finally {
-            runningCount.addAndFetch(-1)
         }
     }
 
@@ -311,14 +286,16 @@ internal class FakeWhisperBridge(
             lastErrorMessage = "transcription cancelled before it started"
             return WhisperStatus.CANCELLED
         }
-        transcriptionStarted.addAndFetch(1)
-        if (blockStateTranscribe(call)) {
-            val deadline = TimeSource.Monotonic.markNow() + 10.seconds
-            while (!abortRequested(handle)) {
-                check(deadline.hasNotPassedNow()) { "fake streaming decode was never aborted" }
+        val aborted = gate.run({ abortRequested(handle) }) {
+            if (blockStateTranscribe(call)) {
+                val deadline = TimeSource.Monotonic.markNow() + 10.seconds
+                while (!abortRequested(handle)) {
+                    check(deadline.hasNotPassedNow()) { "fake streaming decode was never aborted" }
+                }
             }
+            abortRequested(handle)
         }
-        if (abortRequested(handle)) {
+        if (aborted) {
             lastErrorMessage = "transcription cancelled"
             return WhisperStatus.CANCELLED
         }
@@ -343,10 +320,7 @@ internal class FakeWhisperBridge(
     }
 
     private fun setResults(state: Long, segments: List<FakeSegment>) {
-        while (true) {
-            val cur = stateResults.load()
-            if (stateResults.compareAndSet(cur, cur + (state to segments))) return
-        }
+        stateResults.update { it + (state to segments) }
     }
 
     override fun stateSegmentCount(state: Long): RawIntResult {
@@ -368,10 +342,7 @@ internal class FakeWhisperBridge(
 
     override fun resamplerCreate(inputRate: Int, channels: Int, format: Int): RawHandleResult {
         val h = nextResampler.fetchAndAdd(1L)
-        while (true) {
-            val cur = resamplers.load()
-            if (resamplers.compareAndSet(cur, cur + (h to FakeResampler(inputRate, channels, format)))) break
-        }
+        resamplers.update { it + (h to FakeResampler(inputRate, channels, format)) }
         createdResamplers.add(h)
         return RawHandleResult(WhisperStatus.OK, h)
     }

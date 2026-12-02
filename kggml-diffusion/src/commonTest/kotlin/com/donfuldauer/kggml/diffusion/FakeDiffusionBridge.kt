@@ -1,21 +1,24 @@
 package com.donfuldauer.kggml.diffusion
 
+import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.ConcurrentSet
+import com.donfuldauer.kggml.testing.NativeWorkGate
+import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 
-/** Lock-free append-only log readable from any thread. */
-internal class ConcurrentLog<T> {
-    private val ref = AtomicReference<List<T>>(emptyList())
-
-    fun add(item: T) {
-        while (true) {
-            val current = ref.load()
-            if (ref.compareAndSet(current, current + item)) return
-        }
-    }
-
-    val items: List<T> get() = ref.load()
-}
+/** Opens a [DiffusionEngine] on [bridge]: the common entry point of the engine tests. */
+internal suspend fun openTestEngine(
+    bridge: NativeDiffusionBridge,
+    config: BackendConfig = BackendConfig.CPU,
+    available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY),
+    options: DiffusionEngineOptions = DiffusionEngineOptions(),
+    model: DiffusionModelFiles = DiffusionModelFiles(modelPath = "/models/sd15.gguf"),
+    dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
+): DiffusionEngine = DiffusionEngine.open(model, config, options, DiffusionBridgeHolder { bridge }, { available }, dispatcherFactory)
 
 internal data class GenerateCall(val context: Long, val params: RawGenerateParams, val hadListener: Boolean)
 
@@ -45,8 +48,8 @@ internal class FakeDiffusionBridge(
     var vaeTiles: Int = 0,
 ) : NativeDiffusionBridge {
     private val nextHandle = AtomicInt(1000)
-    private val liveRef = AtomicReference<Set<Long>>(emptySet())
-    private val abortRef = AtomicReference<Set<Long>>(emptySet())
+    private val liveRef = ConcurrentSet<Long>()
+    private val aborts = ConcurrentSet<Long>()
     private val backendOf = AtomicReference<Map<Long, Int>>(emptyMap())
 
     val creates = ConcurrentLog<RawContextParams>()
@@ -58,14 +61,10 @@ internal class FakeDiffusionBridge(
     val cancelledAtStep = ConcurrentLog<Int>()
     var lastErrorText = ""
 
-    val live: Set<Long> get() = liveRef.load()
+    /** Every progress point of a generation passes through it (call counts, blocking until aborted). */
+    val gate = NativeWorkGate()
 
-    private fun update(ref: AtomicReference<Set<Long>>, f: (Set<Long>) -> Set<Long>) {
-        while (true) {
-            val current = ref.load()
-            if (ref.compareAndSet(current, f(current))) return
-        }
-    }
+    val live: Set<Long> get() = liveRef.items
 
     override fun moduleVersion(): String = "1.0.0"
 
@@ -87,19 +86,16 @@ internal class FakeDiffusionBridge(
             return RawHandleResult(status, 0L)
         }
         val handle = nextHandle.addAndFetch(1).toLong()
-        while (true) {
-            val current = backendOf.load()
-            if (backendOf.compareAndSet(current, current + (handle to params.backend))) break
-        }
-        update(liveRef) { it + handle }
+        backendOf.update { it + (handle to params.backend) }
+        liveRef.add(handle)
         return RawHandleResult(DiffusionStatus.OK, handle)
     }
 
     override fun contextFree(context: Long) {
         frees.add(context)
         check(context in live) { "double free / unknown context $context" }
-        update(liveRef) { it - context }
-        update(abortRef) { it - context }
+        liveRef.remove(context)
+        aborts.remove(context)
     }
 
     override fun contextInfo(context: Long): RawContextInfo {
@@ -115,14 +111,14 @@ internal class FakeDiffusionBridge(
         )
     }
 
-    override fun requestAbort(context: Long) = update(abortRef) { it + context }
+    override fun requestAbort(context: Long) = aborts.add(context)
 
     override fun clearAbort(context: Long) {
         clears.addAndFetch(1)
-        update(abortRef) { it - context }
+        aborts.remove(context)
     }
 
-    override fun abortRequested(context: Long): Boolean = context in abortRef.load()
+    override fun abortRequested(context: Long): Boolean = context in aborts
 
     override fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
         check(context in live) { "generate on dead context $context" }
@@ -132,6 +128,10 @@ internal class FakeDiffusionBridge(
             cancelledAtStep.add(-1)
             return RawImageResult(DiffusionStatus.CANCELLED)
         }
+        return gate.run({ abortRequested(context) }) { render(context, params, listener) }
+    }
+
+    private fun render(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
         fun phase(total: Int): Boolean {
             for (step in 0..total) {
                 listener?.onProgress(step, total, 0.25f)

@@ -11,6 +11,8 @@ import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment
 import com.donfuldauer.kggml.core.TranscriptionEvent.Completed
 import com.donfuldauer.kggml.core.TranscriptionEvent.PartialHypothesis
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.awaitCondition
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,20 +43,8 @@ import kotlinx.coroutines.withTimeout
  * real time with a timeout.
  */
 class WhisperStreamTest {
-    private suspend fun open(bridge: FakeWhisperBridge, config: BackendConfig = BackendConfig.CPU): WhisperEngine =
-        WhisperEngine.open(
-            modelPath = "/models/ggml-tiny.bin",
-            backendConfig = config,
-            options = WhisperEngineOptions(),
-            bridges = WhisperBridgeHolder { bridge },
-            availableBackends = { setOf(ComputeBackend.CPU_ONLY) },
-            dispatcherFactory = SerialDispatcherFactory.Default,
-        )
-
     private suspend fun <T> real(block: suspend CoroutineScope.() -> T): T =
         withContext(Dispatchers.Default) { withTimeout(10.seconds, block) }
-
-    private suspend fun awaitCondition(condition: () -> Boolean) = real { while (!condition()) delay(1) }
 
     // 30 ms VAD frames = 480 samples; use frame-aligned durations so turn boundaries are exact.
     private fun speech(ms: Int) = FloatArray(ms * 16) { if (it % 2 == 0) 0.1f else -0.1f }
@@ -84,7 +74,7 @@ class WhisperStreamTest {
     @Test
     fun committedSegmentsOfEachTurnThenCompleted() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val audio = concat(silence(480), speech(960), silence(990), speech(810), silence(990))
         val events = real { engine.transcribeStream(chunked(audio), options = noPartials).toList() }
 
@@ -111,7 +101,7 @@ class WhisperStreamTest {
     @Test
     fun pureSilenceCompletesWithoutAnyDecode() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val events = real { engine.transcribeStream(chunked(silence(3_000))).toList() }
         assertEquals(listOf<TranscriptionEvent>(Completed(0, 3_000)), events)
         assertTrue(bridge.stateTranscribes.items.isEmpty())
@@ -121,7 +111,7 @@ class WhisperStreamTest {
     @Test
     fun finalFlushCommitsSpeechThatIsStillInProgress() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         // Audio ends mid-speech: the VAD flush commits the turn (zero-padded to the 1 s floor).
         val events = real { engine.transcribeStream(chunked(concat(silence(300), speech(450))), options = noPartials).toList() }
         assertEquals(2, events.size, "$events")
@@ -135,7 +125,7 @@ class WhisperStreamTest {
     @Test
     fun blankSegmentsAreNotCommitted() = runTest {
         val bridge = FakeWhisperBridge().apply { streamSegments = { listOf(FakeSegment(0, 500, "   ", listOf(7))) } }
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val events = real { engine.transcribeStream(chunked(concat(speech(900), silence(900))), options = noPartials).toList() }
         assertEquals(listOf<TranscriptionEvent>(Completed(0, 1_800)), events)
         engine.close()
@@ -144,7 +134,7 @@ class WhisperStreamTest {
     @Test
     fun partialsPrecedeTheCommitOfTheirTurnAndUseFastDecodeOptions() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val audio = Channel<FloatArray>(Channel.UNLIMITED)
         val events = ConcurrentLog<TranscriptionEvent>()
         val options = StreamingOptions(partialStepMs = 300, transcription = TranscriptionOptions(temperatureIncrement = 0.4f))
@@ -183,7 +173,7 @@ class WhisperStreamTest {
     @Test
     fun partialsAreConflatedWhenTheEngineIsBehind() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         // All 6 s of speech is available at once: instead of 20 partial decodes (one per 300 ms step), the consumer
         // drains everything and decodes the newest audio, so at most a handful of partials run.
         val audio = concat(speech(6_000), silence(900))
@@ -213,7 +203,7 @@ class WhisperStreamTest {
     @Test
     fun committedTokensAreCarriedIntoLaterDecodesAcrossPausesAndWindowSplits() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val events = real {
             engine.transcribeStream(chunked(multiTurnAudio()), options = StreamingOptions(vad = splitVad, partialStepMs = 0)).toList()
         }
@@ -234,7 +224,7 @@ class WhisperStreamTest {
     fun promptHistoryIsCappedByOptionsAndByTheModelBudget() = runTest {
         for ((optionCap, modelCap, expected) in listOf(Triple(2, 223, 2), Triple(224, 3, 3))) {
             val bridge = FakeWhisperBridge().apply { maxPrompt = modelCap }
-            val engine = open(bridge)
+            val engine = openTestEngine(bridge)
             real {
                 engine.transcribeStream(
                     chunked(multiTurnAudio()),
@@ -253,7 +243,7 @@ class WhisperStreamTest {
     @Test
     fun promptCarryOverCanBeDisabled() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         real {
             engine.transcribeStream(
                 chunked(multiTurnAudio()),
@@ -268,7 +258,7 @@ class WhisperStreamTest {
     @Test
     fun partialsAreConditionedOnThePromptButDoNotExtendIt() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val audio = Channel<FloatArray>(Channel.UNLIMITED)
         val job = launch(Dispatchers.Default) { engine.transcribeStream(audio.consumeAsFlow()).collect {} }
         audio.send(concat(speech(900), silence(900))) // turn 1 (+ maybe partials)
@@ -290,7 +280,7 @@ class WhisperStreamTest {
     @Test
     fun transcriptionOptionsReachEveryDecodeAndNoContextIsForced() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge, BackendConfig.CPU.copy(cpuThreads = 3))
+        val engine = openTestEngine(bridge, BackendConfig.CPU.copy(cpuThreads = 3))
         val options = StreamingOptions(
             partialStepMs = 0,
             transcription = TranscriptionOptions(
@@ -317,7 +307,7 @@ class WhisperStreamTest {
     @Test
     fun sixteenKhzMonoFloatBypassesTheResampler() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         real { engine.transcribeStream(chunked(concat(speech(900), silence(900)))).toList() }
         assertTrue(bridge.createdResamplers.items.isEmpty())
         assertTrue(bridge.conversions.items.isEmpty())
@@ -327,7 +317,7 @@ class WhisperStreamTest {
     @Test
     fun otherRatesChannelsAndPcm16GoThroughOneStreamingResamplerThatIsFreed() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         // 48 kHz stereo float: 1.8 s.
         val mono = concat(speech(900), silence(900))
         val stereo48k = FloatArray(mono.size * 3 * 2) { mono[it / 6] }
@@ -357,7 +347,7 @@ class WhisperStreamTest {
 
     @Test
     fun invalidFormatOrClosedEngineFailsImmediately() = runTest {
-        val engine = open(FakeWhisperBridge())
+        val engine = openTestEngine(FakeWhisperBridge())
         assertFailsWith<InvalidInputException> { engine.transcribeStream(flowOf(FloatArray(10)), sampleRate = 500) }
         assertFailsWith<InvalidInputException> { engine.transcribeStream(flowOf(ShortArray(10)), channels = 9) }
         engine.close()
@@ -367,7 +357,7 @@ class WhisperStreamTest {
     @Test
     fun malformedChunkIsATerminalInvalidInputError() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val events = real { engine.transcribeStream(flowOf(FloatArray(4), FloatArray(3)), channels = 2).toList() }
         val error = assertIs<TranscriptionEvent.Error>(events.single())
         assertIs<InvalidInputException>(error.exception)
@@ -380,7 +370,7 @@ class WhisperStreamTest {
     @Test
     fun nativeDecodeFailureIsATerminalErrorEventAndTheFlowCompletesNormally() = runTest {
         val bridge = FakeWhisperBridge().apply { stateTranscribeStatus = { WhisperStatus.NATIVE_FAILURE } }
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val events =
             real {
                 engine.transcribeStream(
@@ -400,7 +390,7 @@ class WhisperStreamTest {
     @Test
     fun stateAllocationFailureIsAnErrorEvent() = runTest {
         val bridge = FakeWhisperBridge().apply { stateCreateStatus = WhisperStatus.OUT_OF_MEMORY }
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val events = real { engine.transcribeStream(chunked(speech(900))).toList() }
         assertIs<OutOfMemoryException>(assertIs<TranscriptionEvent.Error>(events.single()).exception)
         engine.close()
@@ -430,7 +420,7 @@ class WhisperStreamTest {
     @Test
     fun upstreamAudioFailurePropagatesAndStillFreesEverything() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val failing = flow {
             emit(speech(300).let { FloatArray(it.size * 2) { i -> it[i / 2] } })
             throw IllegalArgumentException("microphone unplugged")
@@ -446,14 +436,14 @@ class WhisperStreamTest {
     @Test
     fun cancellingTheCollectorAbortsNativeDecodingAndFreesTheStateBeforeJoinReturns() = runTest {
         val bridge = FakeWhisperBridge().apply { blockStateTranscribe = { true } }
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val audio = Channel<FloatArray>(Channel.UNLIMITED)
         val job: Job = launch(Dispatchers.Default) {
             engine.transcribeStream(audio.consumeAsFlow(), sampleRate = 48_000).collect {}
         }
         audio.send(FloatArray(48 * 900) { if (it % 2 == 0) 0.1f else -0.1f })
         audio.send(FloatArray(48 * 900))
-        awaitCondition { bridge.transcriptionStarted.load() == 1 }
+        awaitCondition { bridge.gate.entered == 1 }
         assertTrue(engine.isTranscribing)
         real { job.cancelAndJoin() }
 
@@ -471,13 +461,13 @@ class WhisperStreamTest {
     @Test
     fun closingTheEngineEndsARunningStreamWithInferenceCancelled() = runTest {
         val bridge = FakeWhisperBridge().apply { blockStateTranscribe = { true } }
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val audio = Channel<FloatArray>(Channel.UNLIMITED)
         val events = ConcurrentLog<TranscriptionEvent>()
         val job =
             launch(Dispatchers.Default) { engine.transcribeStream(audio.consumeAsFlow(), options = noPartials).collect { events.add(it) } }
         audio.send(concat(speech(900), silence(900)))
-        awaitCondition { bridge.transcriptionStarted.load() == 1 }
+        awaitCondition { bridge.gate.entered == 1 }
         engine.close()
         real { job.join() }
         assertIs<InferenceCancelledException>(assertIs<TranscriptionEvent.Error>(events.items.single()).exception)
@@ -488,7 +478,7 @@ class WhisperStreamTest {
     @Test
     fun closingTheEngineEndsAnIdleStreamPromptly() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val audio = Channel<FloatArray>(Channel.UNLIMITED) // never closed, no speech: the consumer is idle
         val events = ConcurrentLog<TranscriptionEvent>()
         val job = launch(Dispatchers.Default) { engine.transcribeStream(audio.consumeAsFlow()).collect { events.add(it) } }
@@ -503,7 +493,7 @@ class WhisperStreamTest {
 
     @Test
     fun collectingAfterCloseEmitsInferenceCancelled() = runTest {
-        val engine = open(FakeWhisperBridge())
+        val engine = openTestEngine(FakeWhisperBridge())
         val stream = engine.transcribeStream(flowOf(speech(300)))
         engine.close()
         val events = real { stream.toList() }
@@ -513,7 +503,7 @@ class WhisperStreamTest {
     @Test
     fun abortActiveTranscriptionEndsTheStreamWithAnError() = runTest {
         val bridge = FakeWhisperBridge().apply { blockStateTranscribe = { true } }
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val events = ConcurrentLog<TranscriptionEvent>()
         val job = launch(Dispatchers.Default) {
             engine.transcribeStream(chunked(concat(speech(900), silence(900))), options = noPartials).collect { events.add(it) }
@@ -529,7 +519,7 @@ class WhisperStreamTest {
     @Test
     fun concurrentCollectionsOwnIndependentStates() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val audio = chunked(concat(speech(900), silence(900)))
         val stream = engine.transcribeStream(audio, options = noPartials)
         val a = launch(Dispatchers.Default) { stream.toList() }
@@ -548,7 +538,7 @@ class WhisperStreamTest {
     @Test
     fun reinitializeDuringAStreamRecreatesItsStateOnTheNewContext() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val audio = Channel<FloatArray>(Channel.UNLIMITED)
         val events = ConcurrentLog<TranscriptionEvent>()
         val job = launch(Dispatchers.Default) {
@@ -606,7 +596,7 @@ class WhisperStreamTest {
     @Test
     fun smallBufferAppliesBackPressureWithoutDroppingAudio() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         // 1 s ring buffer, 8 s of audio in 2 s chunks: the producer must wait for the consumer, never drop.
         val audio = concat(speech(3_000), silence(900), speech(3_000), silence(1_100))
         val chunks = (audio.indices step 32_000).map { audio.copyOfRange(it, minOf(audio.size, it + 32_000)) }
