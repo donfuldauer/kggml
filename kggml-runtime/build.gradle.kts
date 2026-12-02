@@ -194,8 +194,12 @@ val stageJvmNativeResources = tasks.register("stageJvmNativeResources") {
     val installDir = nativeReleaseInstallDir.asFile
     val outRoot = jvmNativeResourcesDir
     outputs.dir(outRoot)
+    // Resolved at configuration time into task-local vals: a doLast that called script members (hostPlatformId(),
+    // nativeLoadOrder) would capture the script object, which the configuration cache cannot serialize.
+    val platform = nativePlatform ?: hostPlatformId()
+    val loadOrder = nativeLoadOrder
+    inputs.property("platform", platform)
     doLast {
-        val platform = nativePlatform ?: hostPlatformId()
         val out = outRoot.get().asFile.resolve("kggml/native/$platform")
         out.deleteRecursively()
         out.mkdirs()
@@ -204,7 +208,7 @@ val stageJvmNativeResources = tasks.register("stageJvmNativeResources") {
             .flatMap { dir -> dir.listFiles().orEmpty().filter { it.isFile } }
         // Copy each library under the name its dependents reference (Linux SONAME libX.so.N, macOS
         // install name libX.N.dylib, Windows X.dll) so sibling lookups resolve inside the extraction dir.
-        val staged = nativeLoadOrder.mapNotNull { name ->
+        val staged = loadOrder.mapNotNull { name ->
             val q = Regex.escape(name)
             val patterns = listOf(
                 Regex("""^lib$q\.so\.\d+$"""),
@@ -271,14 +275,18 @@ tasks.named<Test>("jvmTest") {
 }
 
 // Apple test executables link against GgmlRuntime.xcframework (build-ios-xcframework.sh, macOS only).
-val iosFrameworkPresent = iosXcframeworkDir.asFile.isDirectory
 tasks.matching {
     it.name.startsWith("linkDebugTestIos") || it.name.startsWith("linkDebugTestMacos") ||
         it.name.matches(Regex("(ios|macos).*Test"))
 }.configureEach {
+    // Task-local vals, checked at execution time: the onlyIf spec must not capture the script object
+    // (configuration cache), and a framework built after the cache entry was stored must still be seen.
+    val xcframeworkDir = iosXcframeworkDir.asFile
+    val failWhenMissing = requireNative
     onlyIf("GgmlRuntime.xcframework is built (kggml-runtime/native/scripts/build-ios-xcframework.sh)") {
-        if (!iosFrameworkPresent && requireNative) {
-            throw GradleException("-Pkggml.requireNative=true but ${iosXcframeworkDir.asFile} does not exist")
+        val iosFrameworkPresent = xcframeworkDir.isDirectory
+        if (!iosFrameworkPresent && failWhenMissing) {
+            throw GradleException("-Pkggml.requireNative=true but $xcframeworkDir does not exist")
         }
         iosFrameworkPresent
     }

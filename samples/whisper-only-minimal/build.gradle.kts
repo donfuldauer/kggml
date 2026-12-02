@@ -198,6 +198,8 @@ val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
     val roots = listOf("androidRuntimeClasspath", "desktopRuntimeClasspath")
         .map { configurations.getByName(it).incoming.resolutionResult.rootComponent }
     val expectedWhisperVersion = kggmlVersion
+    // Task-local copy: the doLast must not capture the script object (configuration cache).
+    val forbidden = forbiddenKggmlModules
     doLast {
         roots.forEach { root ->
             val seen = mutableSetOf<String>()
@@ -220,8 +222,8 @@ val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
                     .forEach { visit(it.selected) }
             }
             visit(root.get())
-            val offenders = seen.filter { id -> forbiddenKggmlModules.any { id.contains(it) } }
-            check(offenders.isEmpty()) { "whisper-only-minimal must not depend on $forbiddenKggmlModules: $offenders" }
+            val offenders = seen.filter { id -> forbidden.any { id.contains(it) } }
+            check(offenders.isEmpty()) { "whisper-only-minimal must not depend on $forbidden: $offenders" }
             check(sawExternalWhisper) { "whisper-only-minimal did not resolve com.donfuldauer:kggml-whisper:$expectedWhisperVersion" }
         }
         logger.lifecycle("whisper-only-minimal dependency audit OK (Maven Central $expectedWhisperVersion, no llama / diffusion / GPU add-on modules)")
