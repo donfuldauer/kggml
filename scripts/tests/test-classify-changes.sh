@@ -170,6 +170,7 @@ expect_exact(
         "test_check_c_abi",
         "test_classify_changes",
         "test_gradle_strict",
+        "test_sync_session_checkout",
     },
 )
 expect_exact(
@@ -251,6 +252,11 @@ expect_exact(
     "committed Kotlin ABI dumps -> Linux (check) + macOS (klib check), no native rebuild",
     ["kggml-core-api/api/kggml-core-api.klib.api", "kggml-whisper/api/jvm/kggml-whisper.api"],
     {"ci_linux", "ci_macos"},
+)
+expect_exact(
+    "SessionStart checkout sync script or its test triggers only test_sync_session_checkout",
+    ["scripts/sync-session-checkout.sh", "scripts/tests/test-sync-session-checkout.sh"],
+    {"test_sync_session_checkout"},
 )
 expect_exact(
     "test-gradle-strict.sh triggers only test_gradle_strict",

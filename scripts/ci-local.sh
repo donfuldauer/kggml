@@ -237,7 +237,8 @@ for step in "${all_steps[@]}"; do
       run_step docs-test ./scripts/tests/test-verify-docs.sh
       run_step h-test ./scripts/tests/test-audit-history.sh
       run_step cls-test ./scripts/tests/test-classify-changes.sh
-      run_step gs-test ./scripts/tests/test-gradle-strict.sh ;;
+      run_step gs-test ./scripts/tests/test-gradle-strict.sh
+      run_step ss-test ./scripts/tests/test-sync-session-checkout.sh ;;
     lint)
       # ktlint (Spotless) + Detekt; fast, so it runs on every invocation (`./gradlew spotlessApply` fixes formatting).
       run_step lint ./scripts/ci/lint.sh ;;
