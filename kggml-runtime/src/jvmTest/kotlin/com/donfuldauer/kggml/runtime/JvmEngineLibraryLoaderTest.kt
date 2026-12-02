@@ -243,7 +243,14 @@ class JvmEngineLibraryLoaderTest {
         val start = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(threads)
         try {
-            val futures = List(threads) { pool.submit(Callable { start.await(); fixture.loader.load() }) }
+            val futures = List(threads) {
+                pool.submit(
+                    Callable {
+                        start.await()
+                        fixture.loader.load()
+                    },
+                )
+            }
             start.countDown()
             futures.forEach { it.get(10, TimeUnit.SECONDS) }
         } finally {

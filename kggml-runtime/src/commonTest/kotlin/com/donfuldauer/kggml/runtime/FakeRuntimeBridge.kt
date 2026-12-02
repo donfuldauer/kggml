@@ -47,14 +47,20 @@ internal class FakeRuntimeBridge(
 
     override fun init(): Int {
         initCalls++
-        failInitWith?.let { failInitWith = null; return fail(it) }
+        failInitWith?.let {
+            failInitWith = null
+            return fail(it)
+        }
         refs++
         return ok()
     }
 
     override fun shutdown(): Int {
         shutdownCalls++
-        failShutdownWith?.let { failShutdownWith = null; return fail(it) }
+        failShutdownWith?.let {
+            failShutdownWith = null
+            return fail(it)
+        }
         if (refs > 0) refs--
         return ok()
     }
@@ -65,7 +71,10 @@ internal class FakeRuntimeBridge(
 
     override fun getBackends(capacity: Int): RawBackendsResult {
         getBackendsCapacities += capacity
-        failBackendsWith?.let { failBackendsWith = null; return RawBackendsResult(fail(it), backends.size, emptyList()) }
+        failBackendsWith?.let {
+            failBackendsWith = null
+            return RawBackendsResult(fail(it), backends.size, emptyList())
+        }
         if (refs == 0) {
             lastError = "kggml_runtime_get_backends: runtime not initialized"
             return RawBackendsResult(RuntimeStatus.NOT_INITIALIZED, 0, emptyList())
@@ -78,7 +87,10 @@ internal class FakeRuntimeBridge(
     }
 
     override fun performanceThreadCount(): RawIntResult {
-        failThreadsWith?.let { failThreadsWith = null; return RawIntResult(fail(it), 0) }
+        failThreadsWith?.let {
+            failThreadsWith = null
+            return RawIntResult(fail(it), 0)
+        }
         return RawIntResult(ok(), performanceThreads)
     }
 

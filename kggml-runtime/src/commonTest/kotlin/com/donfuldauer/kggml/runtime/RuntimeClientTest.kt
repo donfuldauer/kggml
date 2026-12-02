@@ -178,7 +178,10 @@ class RuntimeClientTest {
     @Test
     fun bridgeIsCreatedOnceAndReused() {
         var created = 0
-        val counting = RuntimeClient { created++; fake }
+        val counting = RuntimeClient {
+            created++
+            fake
+        }
         counting.hardwareThreadCount()
         counting.recommendedThreadCount()
         counting.availableBackends()

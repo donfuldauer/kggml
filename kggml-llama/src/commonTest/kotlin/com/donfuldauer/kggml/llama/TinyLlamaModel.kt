@@ -49,10 +49,22 @@ internal object TinyLlamaModel {
             kv.u32(type)
             kvCount++
         }
-        fun str(name: String, value: String) { key(name, GGUF_STRING); kv.str(value) }
-        fun u32(name: String, value: Int) { key(name, GGUF_UINT32); kv.u32(value) }
-        fun f32(name: String, value: Float) { key(name, GGUF_FLOAT32); kv.f32(value) }
-        fun bool(name: String, value: Boolean) { key(name, GGUF_BOOL); kv.u8(if (value) 1 else 0) }
+        fun str(name: String, value: String) {
+            key(name, GGUF_STRING)
+            kv.str(value)
+        }
+        fun u32(name: String, value: Int) {
+            key(name, GGUF_UINT32)
+            kv.u32(value)
+        }
+        fun f32(name: String, value: Float) {
+            key(name, GGUF_FLOAT32)
+            kv.f32(value)
+        }
+        fun bool(name: String, value: Boolean) {
+            key(name, GGUF_BOOL)
+            kv.u8(if (value) 1 else 0)
+        }
 
         str("general.architecture", "llama")
         str("general.name", "kggml-tiny-llama")
@@ -88,11 +100,17 @@ internal object TinyLlamaModel {
 
         str("tokenizer.ggml.model", "llama")
         key("tokenizer.ggml.tokens", GGUF_ARRAY)
-        kv.u32(GGUF_STRING); kv.u64(tokens.size.toLong()); tokens.forEach(kv::str)
+        kv.u32(GGUF_STRING)
+        kv.u64(tokens.size.toLong())
+        tokens.forEach(kv::str)
         key("tokenizer.ggml.scores", GGUF_ARRAY)
-        kv.u32(GGUF_FLOAT32); kv.u64(scores.size.toLong()); scores.forEach(kv::f32)
+        kv.u32(GGUF_FLOAT32)
+        kv.u64(scores.size.toLong())
+        scores.forEach(kv::f32)
         key("tokenizer.ggml.token_type", GGUF_ARRAY)
-        kv.u32(GGUF_INT32); kv.u64(types.size.toLong()); types.forEach(kv::u32)
+        kv.u32(GGUF_INT32)
+        kv.u64(types.size.toLong())
+        types.forEach(kv::u32)
         u32("tokenizer.ggml.unknown_token_id", 0)
         u32("tokenizer.ggml.bos_token_id", BOS)
         u32("tokenizer.ggml.eos_token_id", EOS)

@@ -3,10 +3,10 @@ package com.donfuldauer.kggml.runtime.vulkan
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.runtime.KggmlRuntime
-import org.junit.Test
-import org.junit.runner.RunWith
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * The add-on packaged in a test APK (-Pkggml.bundleNative=true): the runtime finds libggml-vulkan.so, registers it, and

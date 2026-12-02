@@ -86,11 +86,21 @@ class DiffusionEngineTest {
     fun cpuConfigMapsThreadsFlagsAndModelPaths() = runTest {
         val bridge = FakeDiffusionBridge()
         val config = BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 3, useFlashAttention = true, useMmap = false)
-        val model = DiffusionModelFiles(diffusionModelPath = "/m/flux.gguf", vaePath = "/m/ae.safetensors", clipLPath = "/m/clip_l.safetensors", t5xxlPath = "/m/t5.gguf", llmPath = "")
+        val model =
+            DiffusionModelFiles(
+                diffusionModelPath = "/m/flux.gguf",
+                vaePath = "/m/ae.safetensors",
+                clipLPath = "/m/clip_l.safetensors",
+                t5xxlPath = "/m/t5.gguf",
+                llmPath = "",
+            )
         val options = DiffusionEngineOptions(gpuDevice = 2, keepTextEncoderOnCpu = true, keepVaeOnCpu = true, weightType = 1)
         open(bridge, config, options = options, model = model).use { engine ->
             val raw = bridge.creates.items.single()
-            assertEquals(listOf(null, "/m/flux.gguf", "/m/ae.safetensors", null, "/m/clip_l.safetensors", null, "/m/t5.gguf", null), raw.paths)
+            assertEquals(
+                listOf(null, "/m/flux.gguf", "/m/ae.safetensors", null, "/m/clip_l.safetensors", null, "/m/t5.gguf", null),
+                raw.paths,
+            )
             assertEquals(DiffusionBackendKind.CPU, raw.backend)
             assertEquals(2, raw.gpuDevice)
             assertEquals(3, raw.threads)
@@ -143,7 +153,15 @@ class DiffusionEngineTest {
 
     @Test
     fun unavailableNativeBackendFallsBackToCpuWhenAllowed() = runTest {
-        val bridge = FakeDiffusionBridge(createStatus = { if (it == DiffusionBackendKind.CPU) DiffusionStatus.OK else DiffusionStatus.BACKEND_UNAVAILABLE })
+        val bridge = FakeDiffusionBridge(createStatus = {
+            if (it ==
+                DiffusionBackendKind.CPU
+            ) {
+                DiffusionStatus.OK
+            } else {
+                DiffusionStatus.BACKEND_UNAVAILABLE
+            }
+        })
         open(bridge, BackendConfig(ComputeBackend.GPU_VULKAN), available = setOf(ComputeBackend.GPU_VULKAN)).use { engine ->
             assertEquals(listOf(DiffusionBackendKind.VULKAN, DiffusionBackendKind.CPU), bridge.creates.items.map { it.backend })
             assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
@@ -164,7 +182,12 @@ class DiffusionEngineTest {
     fun nativeUnavailableWithoutFallbackIsTyped() = runTest {
         val bridge = FakeDiffusionBridge(createStatus = { DiffusionStatus.BACKEND_UNAVAILABLE })
         val e = assertFailsWith<BackendUnavailableException> {
-            open(bridge, BackendConfig(ComputeBackend.GPU_VULKAN), available = setOf(ComputeBackend.GPU_VULKAN), options = DiffusionEngineOptions(allowBackendFallback = false))
+            open(
+                bridge,
+                BackendConfig(ComputeBackend.GPU_VULKAN),
+                available = setOf(ComputeBackend.GPU_VULKAN),
+                options = DiffusionEngineOptions(allowBackendFallback = false),
+            )
         }
         assertEquals(ComputeBackend.GPU_VULKAN, e.backend)
         assertTrue(e.message!!.contains("kggml_diffusion_context_create"), e.message)
@@ -188,9 +211,12 @@ class DiffusionEngineTest {
     fun bridgeLoadFailureIsANativeFailure() = runTest {
         val e = assertFailsWith<NativeFailureException> {
             DiffusionEngine.open(
-                DiffusionModelFiles(modelPath = "/m.gguf"), BackendConfig.CPU, DiffusionEngineOptions(),
+                DiffusionModelFiles(modelPath = "/m.gguf"),
+                BackendConfig.CPU,
+                DiffusionEngineOptions(),
                 DiffusionBridgeHolder { throw IllegalStateException("no libkggml_diffusion_jni") },
-                { setOf(ComputeBackend.CPU_ONLY) }, SerialDispatcherFactory.Default,
+                { setOf(ComputeBackend.CPU_ONLY) },
+                SerialDispatcherFactory.Default,
             )
         }
         assertTrue(e.message!!.startsWith("Failed to load the Kggml diffusion native library"), e.message)
@@ -293,7 +319,14 @@ class DiffusionEngineTest {
         open(bridge).use { engine ->
             val progress = engine.events(params.copy(sampleSteps = 2, vaeTiling = true)).filterIsInstance<DiffusionEvent.Progress>()
             assertEquals(
-                listOf(DiffusionPhase.DENOISING to 0, DiffusionPhase.DENOISING to 1, DiffusionPhase.DENOISING to 2, DiffusionPhase.VAE_TILES to 0, DiffusionPhase.VAE_TILES to 1, DiffusionPhase.VAE_TILES to 2),
+                listOf(
+                    DiffusionPhase.DENOISING to 0,
+                    DiffusionPhase.DENOISING to 1,
+                    DiffusionPhase.DENOISING to 2,
+                    DiffusionPhase.VAE_TILES to 0,
+                    DiffusionPhase.VAE_TILES to 1,
+                    DiffusionPhase.VAE_TILES to 2,
+                ),
                 progress.map { it.phase to it.step },
             )
         }

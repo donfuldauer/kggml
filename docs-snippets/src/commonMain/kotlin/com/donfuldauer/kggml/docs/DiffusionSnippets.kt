@@ -9,7 +9,8 @@ import com.donfuldauer.kggml.diffusion.DiffusionImage
 
 internal suspend fun diffusionGenerate(modelPath: String) {
     // snippet:start diffusion-generate
-    DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->  // e.g. an SD 1.5 q8_0 GGUF
+    // modelPath: e.g. an SD 1.5 q8_0 GGUF
+    DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
         val image: DiffusionImage = engine.generateImage(
             DiffusionGenerationParams(
                 prompt = "a lighthouse on a cliff at sunset, oil painting",

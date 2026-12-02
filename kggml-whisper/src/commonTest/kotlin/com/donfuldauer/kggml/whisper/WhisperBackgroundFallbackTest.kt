@@ -26,7 +26,12 @@ class WhisperBackgroundFallbackTest {
     private val metal = BackendConfig(backend = ComputeBackend.GPU_METAL, cpuThreads = 2, useFlashAttention = true)
 
     private suspend fun open(bridge: FakeWhisperBridge, config: BackendConfig) = WhisperEngine.open(
-        "/models/m.bin", config, WhisperEngineOptions(), WhisperBridgeHolder { bridge }, { available }, SerialDispatcherFactory.Default,
+        "/models/m.bin",
+        config,
+        WhisperEngineOptions(),
+        WhisperBridgeHolder { bridge },
+        { available },
+        SerialDispatcherFactory.Default,
     )
 
     private suspend fun awaitCondition(condition: () -> Boolean) = withContext(Dispatchers.Default) {
