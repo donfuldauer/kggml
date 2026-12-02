@@ -16,7 +16,7 @@ runtime's CMake package (`find_package(kggml-runtime CONFIG)` → `kggml::runtim
 | --- | --- | --- |
 | Linux / Android | `NEEDED libggml.so, libggml-base.so, libkggml_runtime.so` | `libkggml_whisper.so` (unversioned on Android) |
 | macOS | `LC_LOAD_DYLIB libggml*.dylib, libkggml_runtime.dylib` | `libkggml_whisper.dylib` |
-| Windows | `ggml.dll, ggml-base.dll, kggml_runtime.dll` imports | `kggml_whisper.dll` |
+| Windows | `ggml.dll, ggml-base.dll, kggml_runtime.dll` imports | `kggml_whisper.dll` (x86_64 with MSVC; arm64 with LLVM clang) |
 | iOS | `GgmlRuntime.framework` (monolithic runtime) + CoreML | `KggmlWhisper.xcframework` |
 
 `scripts/ci/audit-whisper-linkage.sh` checks that none of the `ggml_*` / `gguf_*` symbols exported by the runtime is
@@ -42,6 +42,12 @@ kggml-whisper/native/scripts/build-ios-xcframework.sh
 cmake -S kggml-whisper/native --preset windows-x64 -B build/native-whisper
 cmake --build build/native-whisper --config Release
 ctest --test-dir build/native-whisper --build-config Release --output-on-failure
+
+# Windows on ARM (cmd, from the repository root; cross-compiles with LLVM clang for the MSVC ABI on an x64 or
+# arm64 host, no tests). Builds build\native-whisper-windows-arm64 against the runtime's windows-arm64 build:
+kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64
+kggml-whisper\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64
+python scripts/ci/audit_pe_linkage.py whisper build/native-whisper-windows-arm64/bin build/native-windows-arm64/bin
 ```
 
 With an installed runtime, point CMake at its package: `-Dkggml-runtime_DIR=<prefix>/lib/cmake/kggml-runtime`.
