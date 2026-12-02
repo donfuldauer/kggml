@@ -33,7 +33,7 @@ public class ModelCache(
     public val maxBytes: Long = Long.MAX_VALUE,
     private val clock: () -> Long = { currentTimeMillis() },
 ) {
-    private val lock = SpinLock()
+    private val lock = PlatformLock()
     private val lastAccess = HashMap<String, Long>()
     private val pins = HashMap<String, Int>()
 

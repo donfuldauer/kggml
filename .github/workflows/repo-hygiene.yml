@@ -33,9 +33,11 @@ jobs:
       test_wait_pr_checks: ${{ steps.classify.outputs.test_wait_pr_checks }}
       test_verify_release: ${{ steps.classify.outputs.test_verify_release }}
       test_check_native_arch: ${{ steps.classify.outputs.test_check_native_arch }}
+      test_check_jni_critical: ${{ steps.classify.outputs.test_check_jni_critical }}
       test_audit_history: ${{ steps.classify.outputs.test_audit_history }}
       test_audit_binary_symbols: ${{ steps.classify.outputs.test_audit_binary_symbols }}
       test_classify_changes: ${{ steps.classify.outputs.test_classify_changes }}
+      test_gradle_strict: ${{ steps.classify.outputs.test_gradle_strict }}
     steps:
       - name: Checkout repository (full history for diff)
         uses: actions/checkout@v7
@@ -151,6 +153,10 @@ jobs:
         if: ${{ needs.classify.outputs.test_check_native_arch == 'true' }}
         run: ./scripts/tests/test-check-native-arch.sh
 
+      - name: Test the JNI critical-region check (scripts/ci/check-jni-critical.sh)
+        if: ${{ needs.classify.outputs.test_check_jni_critical == 'true' }}
+        run: ./scripts/tests/test-check-jni-critical.sh
+
       - name: Test the full-history audit (scripts/ci/audit-history.sh)
         if: ${{ needs.classify.outputs.test_audit_history == 'true' }}
         run: ./scripts/tests/test-audit-history.sh
@@ -162,6 +168,10 @@ jobs:
       - name: Test the workflow change classifier & ci.yml paths parity (scripts/ci/classify_changes.py)
         if: ${{ needs.classify.outputs.test_classify_changes == 'true' }}
         run: ./scripts/tests/test-classify-changes.sh
+
+      - name: Test the Gradle deprecation gate (scripts/ci/gradle-strict.sh)
+        if: ${{ needs.classify.outputs.test_gradle_strict == 'true' }}
+        run: ./scripts/tests/test-gradle-strict.sh
 
   secret-scan:
     name: Gitleaks Secret Scan

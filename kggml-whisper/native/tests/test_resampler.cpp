@@ -129,6 +129,15 @@ TEST(Resampler, OutputLengthIsCeilOfRatio) {
     EXPECT_EQ(kggml_whisper_resampled_length(1, 48000, 16000, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
 }
 
+TEST(Resampler, InternalOutputLengthIsZeroForNonPositiveRates) {
+    // The C API validates rates first; the internal helper must still never divide by zero (clang-tidy, #139).
+    using kggml::whisper::Resampler;
+    EXPECT_EQ(Resampler::output_length(100, 0, 16000), 0u);
+    EXPECT_EQ(Resampler::output_length(100, 16000, 0), 0u);
+    EXPECT_EQ(Resampler::output_length(100, -48000, 16000), 0u);
+    EXPECT_EQ(Resampler::output_length(100, 8000, 16000), 200u);
+}
+
 TEST(Resampler, SincSuppressesAliasingWhenDownsampling) {
     // 12 kHz at 48 kHz is above the 8 kHz output Nyquist and would alias to 4 kHz without a low-pass.
     const auto f = sine(48000, 12000.0, 48000, 1);

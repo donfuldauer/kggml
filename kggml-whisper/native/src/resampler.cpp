@@ -104,6 +104,9 @@ double Resampler::kernel(double d) const {
 }
 
 uint64_t Resampler::output_length(uint64_t in_frames, int32_t in_rate, int32_t out_rate) {
+    if (in_rate <= 0 || out_rate <= 0) {
+        return 0; // callers validate the rates first; never divide by zero on a bad one
+    }
     const auto g = std::gcd(static_cast<uint64_t>(in_rate), static_cast<uint64_t>(out_rate));
     const uint64_t up = static_cast<uint64_t>(out_rate) / g;
     const uint64_t down = static_cast<uint64_t>(in_rate) / g;
