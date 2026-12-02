@@ -167,6 +167,9 @@ it runs on any branch and only keeps the build-local repository as a workflow ar
 - **Setup:** snapshots must be enabled for the `com.donfuldauer` namespace (Central Portal → Namespaces → the
   namespace's menu → **Enable SNAPSHOTs**). The workflow uses the same `MAVEN_CENTRAL_USERNAME` /
   `MAVEN_CENTRAL_PASSWORD` token and optional signing secrets as `release.yml`.
+- **No changes, no publish:** each real publish uploads a `snapshot-published-<commit>` workflow artifact (kept 90
+  days, like the snapshot). A nightly whose commit already has one skips the build and says so in the run summary,
+  so a quiet night costs one short Ubuntu job. A manual dispatch always publishes.
 - **Nothing to approve:** snapshots skip Central's release validation and the **Publish** step, and Central removes
   them after about 90 days.
 

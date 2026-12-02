@@ -8,6 +8,10 @@
 #                    KGGML_SNAPSHOT_RELEASED=1 / 0 skips the tag lookup (offline use, tests).
 #   apply <version>  writes <version> into VERSION_NAME in gradle.properties (this checkout only), so the Maven
 #                    artifacts and the native libraries (kggml-version.cmake drops "-SNAPSHOT") carry the same version.
+#   published <sha> exits 0 when a snapshot of commit <sha> was already published (snapshot.yml uploads a
+#                    `snapshot-published-<sha>` workflow artifact after each real publish), 1 when not. Needs gh with
+#                    GH_TOKEN (actions: read) and GITHUB_REPOSITORY. A failed lookup prints a warning and exits 1, so
+#                    the nightly publishes rather than silently skipping.
 #   publish [--dry-run] [-- <gradle args>]
 #                    publishes every publication to the snapshot repository (`kggmlSnapshots`, enabled by
 #                    -Pkggml.publishSnapshots=true in the kggml.publishing convention plugin). Signed when
@@ -20,7 +24,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-usage() { sed -n '2,20p' "$0"; }
+usage() { sed -n '2,24p' "$0"; }
 
 version_name() { sed -n 's/^VERSION_NAME=//p' gradle.properties | tail -n 1; }
 
@@ -51,6 +55,22 @@ snapshot_version() {
 case "${1:-}" in
   version)
     snapshot_version
+    ;;
+  published)
+    sha="${2:?usage: publish-snapshot.sh published <sha>}"
+    [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: '${sha}' is not a full commit SHA" >&2; exit 2; }
+    repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/name) is not set}"
+    if ! count="$(gh api "repos/${repo}/actions/artifacts?name=snapshot-published-${sha}&per_page=100" \
+        --jq '[.artifacts[] | select(.expired | not)] | length' 2>&1)"; then
+      echo "WARNING: cannot list the artifacts of ${repo} (${count}); publishing anyway" >&2
+      exit 1
+    fi
+    if [[ "${count}" =~ ^[0-9]+$ ]] && (( count > 0 )); then
+      echo "Commit ${sha} already has a published snapshot"
+      exit 0
+    fi
+    echo "Commit ${sha} has no published snapshot yet"
+    exit 1
     ;;
   apply)
     target="${2:?usage: publish-snapshot.sh apply <version>-SNAPSHOT}"

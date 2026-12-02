@@ -5,7 +5,9 @@ name: Snapshot (Maven Central snapshots)
 # Snapshots skip Central's release validation and need no manual Publish step; Central keeps them for about 90 days.
 #
 #   version          scripts/ci/publish-snapshot.sh version: VERSION_NAME-SNAPSHOT, or the next patch version once
-#                    v<VERSION_NAME> is tagged (0.1.0 released -> 0.1.1-SNAPSHOT).
+#                    v<VERSION_NAME> is tagged (0.1.0 released -> 0.1.1-SNAPSHOT). A nightly whose commit already has a
+#                    published snapshot (`snapshot-published-<sha>` artifact, uploaded by publish) skips the other
+#                    jobs: no changes since the last snapshot. A manual dispatch always publishes.
 #   desktop-natives  desktop-natives.yml (shared with release.yml): the Linux and Windows desktop runtimes and the
 #                    desktop Vulkan add-on modules, built at the snapshot version.
 #   publish          macos-latest (the only host that builds every KMP target), as release.yml's publish job: iOS
@@ -55,9 +57,13 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read   # list the snapshot-published-<sha> artifacts
     outputs:
       ref: ${{ steps.version.outputs.ref }}
       version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.changed.outputs.publish }}
     steps:
       - name: Refuse a real snapshot from anything but main
         if: env.DRY_RUN != 'true' && github.ref != 'refs/heads/main'
@@ -78,9 +84,23 @@ jobs:
           echo "version=${version}" >>"${GITHUB_OUTPUT}"
           echo "ref=$(git rev-parse HEAD)" >>"${GITHUB_OUTPUT}"
 
+      - name: Skip a nightly with no changes since the last snapshot
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ steps.version.outputs.ref }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_run ]] && ./scripts/ci/publish-snapshot.sh published "${REF}"; then
+            echo "publish=false" >>"${GITHUB_OUTPUT}"
+            echo "No changes since the last snapshot (${REF} is already published): nothing to do." >>"${GITHUB_STEP_SUMMARY}"
+          else
+            echo "publish=true" >>"${GITHUB_OUTPUT}"
+          fi
+
   desktop-natives:
     name: Desktop runtimes
     needs: version
+    if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/desktop-natives.yml
     with:
       ref: ${{ needs.version.outputs.ref }}
@@ -89,6 +109,7 @@ jobs:
   publish:
     name: Publish ${{ needs.version.outputs.version }}${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && ' (dry run)' || '' }}
     needs: [version, desktop-natives]
+    if: needs.version.outputs.publish == 'true'
     runs-on: macos-latest
     timeout-minutes: 120
     steps:
@@ -159,6 +180,26 @@ jobs:
           path: build/kggml-staging-repo/
           if-no-files-found: error
           retention-days: 7
+
+      # Marks the commit as published, so a nightly with no new commit skips (version job). Kept as long as Central
+      # keeps snapshots; after that the next nightly publishes the commit again.
+      - name: Mark the commit as published
+        if: env.DRY_RUN != 'true'
+        env:
+          REF: ${{ needs.version.outputs.ref }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p build/snapshot-marker
+          printf '%s %s\n' "${REF}" "${VERSION}" >build/snapshot-marker/published.txt
+
+      - name: Upload the published marker
+        if: env.DRY_RUN != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshot-published-${{ needs.version.outputs.ref }}
+          path: build/snapshot-marker/published.txt
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Summary
         if: env.DRY_RUN != 'true'
