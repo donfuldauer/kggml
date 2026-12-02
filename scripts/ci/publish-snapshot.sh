@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Nightly -SNAPSHOT publishing to the Maven Central Publisher Portal snapshot repository
+# (https://central.sonatype.com/repository/maven-snapshots/). Used by .github/workflows/snapshot.yml, never by PR CI.
+#
+#   version          prints the snapshot version: VERSION_NAME + "-SNAPSHOT", or, when the tag v<VERSION_NAME> already
+#                    exists on origin (that version is released), the next patch version + "-SNAPSHOT"
+#                    (0.1.0 released -> 0.1.1-SNAPSHOT), so a snapshot always sorts after the latest release.
+#                    KGGML_SNAPSHOT_RELEASED=1 / 0 skips the tag lookup (offline use, tests).
+#   apply <version>  writes <version> into VERSION_NAME in gradle.properties (this checkout only), so the Maven
+#                    artifacts and the native libraries (kggml-version.cmake drops "-SNAPSHOT") carry the same version.
+#   publish [--dry-run] [-- <gradle args>]
+#                    publishes every publication to the snapshot repository (`kggmlSnapshots`, enabled by
+#                    -Pkggml.publishSnapshots=true in the kggml.publishing convention plugin). Signed when
+#                    ORG_GRADLE_PROJECT_signingInMemoryKey is set; Central does not require signatures for snapshots.
+#                    Credentials: a Central Portal user token in ORG_GRADLE_PROJECT_kggmlSnapshotsUsername /
+#                    ORG_GRADLE_PROJECT_kggmlSnapshotsPassword. --dry-run publishes to build/kggml-staging-repo instead
+#                    and needs no credentials.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "${REPO_ROOT}"
+
+usage() { sed -n '2,20p' "$0"; }
+
+version_name() { sed -n 's/^VERSION_NAME=//p' gradle.properties | tail -n 1; }
+
+snapshot_version() {
+  local current base released major minor patch
+  current="$(version_name)"
+  base="${current%-SNAPSHOT}"
+  [[ "${base}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] \
+    || { echo "FAIL: VERSION_NAME '${current}' is not MAJOR.MINOR.PATCH[-SNAPSHOT]" >&2; return 1; }
+  major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+  released="${KGGML_SNAPSHOT_RELEASED:-}"
+  if [[ -z "${released}" ]]; then
+    local status=0
+    git ls-remote --exit-code --tags origin "refs/tags/v${base}" >/dev/null 2>&1 || status=$?
+    case "${status}" in
+      0) released=1 ;;
+      2) released=0 ;;
+      *) echo "FAIL: cannot list the tags of origin (git ls-remote exit ${status})" >&2; return 1 ;;
+    esac
+  fi
+  if [[ "${released}" == 1 ]]; then
+    echo "${major}.${minor}.$((patch + 1))-SNAPSHOT"
+  else
+    echo "${base}-SNAPSHOT"
+  fi
+}
+
+case "${1:-}" in
+  version)
+    snapshot_version
+    ;;
+  apply)
+    target="${2:?usage: publish-snapshot.sh apply <version>-SNAPSHOT}"
+    [[ "${target}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]] \
+      || { echo "FAIL: '${target}' is not MAJOR.MINOR.PATCH-SNAPSHOT" >&2; exit 1; }
+    grep -q '^VERSION_NAME=' gradle.properties || { echo "FAIL: no VERSION_NAME in gradle.properties" >&2; exit 1; }
+    sed -i.bak "s/^VERSION_NAME=.*/VERSION_NAME=${target}/" gradle.properties && rm -f gradle.properties.bak
+    echo "VERSION_NAME=$(version_name)"
+    ;;
+  publish)
+    shift
+    dry_run=0
+    gradle_args=()
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --dry-run) dry_run=1 ;;
+        --) shift; gradle_args=("$@"); break ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    version="$(version_name)"
+    [[ "${version}" == *-SNAPSHOT ]] \
+      || { echo "FAIL: VERSION_NAME ${version} is not a -SNAPSHOT; run 'publish-snapshot.sh apply' first" >&2; exit 1; }
+    if [[ ${dry_run} -eq 1 ]]; then
+      task=publishAllPublicationsToKggmlStagingRepository
+      rm -rf build/kggml-staging-repo
+    else
+      task=publishAllPublicationsToKggmlSnapshotsRepository
+      : "${ORG_GRADLE_PROJECT_kggmlSnapshotsUsername:?ORG_GRADLE_PROJECT_kggmlSnapshotsUsername (Central Portal user token name) is not set}"
+      : "${ORG_GRADLE_PROJECT_kggmlSnapshotsPassword:?ORG_GRADLE_PROJECT_kggmlSnapshotsPassword (Central Portal user token password) is not set}"
+    fi
+    if [[ -n "${ORG_GRADLE_PROJECT_signingInMemoryKey:-}" ]]; then
+      echo "==> Signing with the configured key"
+    else
+      echo "==> No signing key: publishing unsigned snapshots"
+    fi
+    echo "==> Publishing ${version} (${task})"
+    console_args=(--console=plain)
+    for arg in ${gradle_args[@]+"${gradle_args[@]}"}; do
+      [[ "${arg}" == --console || "${arg}" == --console=* ]] && console_args=()
+    done
+    # Through gradle-strict.sh: a Gradle deprecation outside the allowlist fails the run (issue #152).
+    "${REPO_ROOT}/scripts/ci/gradle-strict.sh" "${task}" -Pkggml.publishSnapshots=true \
+      ${console_args[@]+"${console_args[@]}"} ${gradle_args[@]+"${gradle_args[@]}"}
+    echo "Published com.donfuldauer:kggml-bom:${version}"
+    ;;
+  -h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

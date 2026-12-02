@@ -1,0 +1,174 @@
+name: Snapshot (Maven Central snapshots)
+
+# Publishes every Kggml coordinate as a nightly -SNAPSHOT to the Central Portal snapshot repository
+# (https://central.sonatype.com/repository/maven-snapshots/; snapshots are enabled for the com.donfuldauer namespace).
+# Snapshots skip Central's release validation and need no manual Publish step; Central keeps them for about 90 days.
+#
+#   version          scripts/ci/publish-snapshot.sh version: VERSION_NAME-SNAPSHOT, or the next patch version once
+#                    v<VERSION_NAME> is tagged (0.1.0 released -> 0.1.1-SNAPSHOT).
+#   desktop-natives  desktop-natives.yml (shared with release.yml): the Linux and Windows desktop runtimes and the
+#                    desktop Vulkan add-on modules, built at the snapshot version.
+#   publish          macos-latest (the only host that builds every KMP target), as release.yml's publish job: iOS
+#                    xcframeworks, then scripts/ci/publish-snapshot.sh publish with every native library bundled.
+#
+# Triggers:
+#   - after the nightly CI run (ci.yml `schedule` on main) succeeds: the snapshot is always a commit that passed the
+#     full matrix. A failed nightly publishes nothing that night.
+#   - manual dispatch: from main only, unless dry_run (publishes to the build-local staging repository and keeps it as
+#     a workflow artifact; needs no credentials).
+# Secrets: MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD (Central Portal user token, as release.yml), and the
+# optional SIGNING_KEY / SIGNING_KEY_PASSWORD / SIGNING_KEY_ID (signed when set). See docs/RELEASING.md.
+# The iOS xcframeworks are not published (SwiftPM consumers use releases only). Never runs on pull requests.
+
+on:
+  workflow_run:
+    # Must match the `name:` of ci.yml.
+    workflows: ["CI (Phase 1 cross-platform matrix)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: build and publish to the build-local staging repository only (kept as an artifact)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snapshot
+  cancel-in-progress: false
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  version:
+    name: Snapshot version
+    # workflow_run: only a successful nightly (schedule) run of ci.yml on main, never a PR or dispatch run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'schedule' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ref: ${{ steps.version.outputs.ref }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Refuse a real snapshot from anything but main
+        if: env.DRY_RUN != 'true' && github.ref != 'refs/heads/main'
+        run: |
+          echo "Snapshots are published from main only (got ${GITHUB_REF}); dispatch with dry_run for branches." >&2
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Compute the snapshot version
+        id: version
+        run: |
+          version="$(./scripts/ci/publish-snapshot.sh version)"
+          echo "Snapshot ${version} of $(git rev-parse HEAD)"
+          echo "version=${version}" >>"${GITHUB_OUTPUT}"
+          echo "ref=$(git rev-parse HEAD)" >>"${GITHUB_OUTPUT}"
+
+  desktop-natives:
+    name: Desktop runtimes
+    needs: version
+    uses: ./.github/workflows/desktop-natives.yml
+    with:
+      ref: ${{ needs.version.outputs.ref }}
+      version: ${{ needs.version.outputs.version }}
+
+  publish:
+    name: Publish ${{ needs.version.outputs.version }}${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && ' (dry run)' || '' }}
+    needs: [version, desktop-natives]
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository (with first-level submodules)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          submodules: true
+
+      - name: Set the snapshot version
+        run: ./scripts/ci/publish-snapshot.sh apply "${{ needs.version.outputs.version }}"
+
+      - name: Runner setup (installs missing build tools)
+        run: ./scripts/ci/setup/macos.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Download the desktop runtimes
+        uses: actions/download-artifact@v8
+        with:
+          pattern: jvm-natives-*
+          merge-multiple: true
+          path: build/release-natives
+
+      - name: Download the desktop GPU add-on modules
+        uses: actions/download-artifact@v8
+        with:
+          pattern: jvm-addons-*
+          merge-multiple: true
+          path: build/release-addons
+
+      - name: Build the iOS xcframeworks (GgmlRuntime, KggmlWhisper, KggmlLlama, KggmlDiffusion)
+        timeout-minutes: 60
+        run: |
+          ./kggml-runtime/native/scripts/build-ios-xcframework.sh
+          ./kggml-whisper/native/scripts/build-ios-xcframework.sh
+          ./kggml-llama/native/scripts/build-ios-xcframework.sh
+          ./kggml-diffusion/native/scripts/build-ios-xcframework.sh
+
+      - name: Publish every coordinate (all targets)
+        timeout-minutes: 60
+        env:
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNING_KEY_ID }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_kggmlSnapshotsUsername: ${{ env.DRY_RUN != 'true' && secrets.MAVEN_CENTRAL_USERNAME || '' }}
+          ORG_GRADLE_PROJECT_kggmlSnapshotsPassword: ${{ env.DRY_RUN != 'true' && secrets.MAVEN_CENTRAL_PASSWORD || '' }}
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
+          args=()
+          [[ "${DRY_RUN}" == true ]] && args+=(--dry-run)
+          ./scripts/ci/publish-snapshot.sh publish "${args[@]}" -- \
+            -Pkggml.bundleNative=true -Pkggml.extraJvmNativeResources="${GITHUB_WORKSPACE}/build/release-natives" \
+            -Pkggml.extraJvmAddonResources="${GITHUB_WORKSPACE}/build/release-addons"
+
+      - name: Keep the dry-run repository
+        if: env.DRY_RUN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: kggml-snapshot-${{ needs.version.outputs.ref }}
+          path: build/kggml-staging-repo/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Summary
+        if: env.DRY_RUN != 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          REF: ${{ needs.version.outputs.ref }}
+        run: |
+          {
+            echo "### Published \`com.donfuldauer:kggml-bom:${VERSION}\`"
+            echo
+            echo "From ${REF}. Repository: \`https://central.sonatype.com/repository/maven-snapshots/\`"
+            echo "(consumer setup: docs/RELEASING.md, \"Nightly snapshots\")."
+          } >>"${GITHUB_STEP_SUMMARY}"

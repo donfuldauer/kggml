@@ -148,3 +148,49 @@ request description must call out.
 
 A manual dispatch with **dry run** unchecked on a `v*` tag does the same and can choose `AUTOMATIC` publishing,
 which skips step 3.
+
+## Nightly snapshots
+
+[`snapshot.yml`](../.github/workflows/snapshot.yml) publishes every coordinate as a `-SNAPSHOT` to the Central
+Portal snapshot repository, `https://central.sonatype.com/repository/maven-snapshots/`, with
+[`scripts/ci/publish-snapshot.sh`](../scripts/ci/publish-snapshot.sh). It runs after each **successful** nightly
+`ci.yml` run on `main`, so a snapshot is always a commit that passed the full matrix (a failed nightly publishes
+nothing that night). Actions → **Snapshot** → Run workflow publishes one by hand from `main`; with **dry run** checked
+it runs on any branch and only keeps the build-local repository as a workflow artifact.
+
+- **Version:** `VERSION_NAME-SNAPSHOT`, or, once `v<VERSION_NAME>` is tagged, the next patch version (after
+  `v0.1.0`: `0.1.1-SNAPSHOT`), so a snapshot always sorts after the latest release. Bumping `VERSION_NAME` for the
+  next release moves the snapshots to it.
+- **Contents:** the same Maven artifacts as a release, with every native library bundled, Dokka source links pointing
+  at `main`, and PGP signatures when `SIGNING_KEY` is set. The iOS xcframeworks and the SwiftPM manifest are release
+  only.
+- **Setup:** snapshots must be enabled for the `com.donfuldauer` namespace (Central Portal → Namespaces → the
+  namespace's menu → **Enable SNAPSHOTs**). The workflow uses the same `MAVEN_CENTRAL_USERNAME` /
+  `MAVEN_CENTRAL_PASSWORD` token and optional signing secrets as `release.yml`.
+- **Nothing to approve:** snapshots skip Central's release validation and the **Publish** step, and Central removes
+  them after about 90 days.
+
+Consumers add the repository, limited to Kggml, and use the snapshot version from the run's summary:
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven("https://central.sonatype.com/repository/maven-snapshots/") {
+            mavenContent { snapshotsOnly() }
+            content { includeGroup("com.donfuldauer") }
+        }
+    }
+}
+
+// build.gradle.kts
+val kggmlVersion = "0.1.1-SNAPSHOT"
+dependencies {
+    implementation(platform("com.donfuldauer:kggml-bom:$kggmlVersion"))
+    implementation("com.donfuldauer:kggml-whisper")
+}
+```
+
+Gradle checks a snapshot for updates at most once every 24 hours; `--refresh-dependencies` fetches the newest one at
+once.
