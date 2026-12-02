@@ -184,8 +184,8 @@ class GgufHeaderEdgeCasesTest {
     @Test
     fun alignmentMustBeAPositivePowerOfTwo() {
         assertEquals("general.alignment 0 is not a power of two", parseError(GgufBuilder().u32("general.alignment", 0).build()))
-        // UINT32 0xFFFFFFFF does not fit an Int alignment.
-        assertEquals("general.alignment -1 is not a power of two", parseError(GgufBuilder().u32("general.alignment", -1).build()))
+        // UINT32 0xFFFFFFFF does not fit an Int alignment (it used to be truncated to -1).
+        assertEquals("general.alignment 4294967295 is out of range", parseError(GgufBuilder().u32("general.alignment", -1).build()))
         assertEquals("general.alignment must be an integer", parseError(GgufBuilder().f32("general.alignment", 32f).build()))
         val ok = parse(GgufBuilder().apply { alignment = 1 }.u32("general.alignment", 1).tensor("t", listOf(3), GgmlType.I8).build())
         assertEquals(1, ok.alignment)

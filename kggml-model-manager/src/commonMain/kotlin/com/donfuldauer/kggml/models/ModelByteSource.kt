@@ -35,9 +35,18 @@ public class ByteArrayModelSource(private val bytes: ByteArray) : ModelByteSourc
 
 /** Sequential little-endian reader over a [ModelByteSource] with a small read-ahead buffer. */
 internal class LittleEndianReader(private val source: ModelByteSource, start: Long = 0, bufferSize: Int = 64 * 1024) {
-    private val buffer = ByteArray(bufferSize)
+    // A source of known size never needs more read-ahead than its length (header prefixes, test fixtures).
+    private val buffer = ByteArray(if (source.size in 0 until bufferSize) maxOf(source.size.toInt(), 1) else bufferSize)
     private var bufferStart = 0L
     private var bufferLength = 0
+
+    internal companion object {
+        /**
+         * Largest field buffer any reader allocated since this was last reset. Test hook of the robustness suite
+         * (issue #151), not synchronized: tests reset it before a single-threaded parse and read it after.
+         */
+        var largestAllocation: Int = 0
+    }
 
     /** Absolute offset of the next byte to read. */
     var position: Long = start
@@ -71,15 +80,26 @@ internal class LittleEndianReader(private val source: ModelByteSource, start: Lo
 
     fun readF64(): Double = Double.fromBits(readI64())
 
+    /**
+     * Reads [count] bytes. With a known source size, fewer remaining bytes fail before anything is allocated. With an
+     * unknown size the result grows chunk by chunk with the data actually read, so a corrupt length cannot make the
+     * reader allocate more than the input holds plus one read-ahead buffer.
+     */
     fun readBytes(count: Int): ByteArray {
         require(count >= 0)
-        ensureAvailable(count.toLong(), "$count-byte field")
-        val out = ByteArray(count)
+        val what = "$count-byte field"
+        ensureAvailable(count.toLong(), what)
+        var out = ByteArray(if (remaining != null) count else minOf(count, buffer.size))
+        noteAllocation(out.size)
         var written = 0
         while (written < count) {
-            fill("$count-byte field")
+            fill(what)
             val index = (position - bufferStart).toInt()
             val n = minOf(count - written, bufferLength - index)
+            if (written + n > out.size) {
+                out = out.copyOf(minOf(count.toLong(), maxOf(written + n, out.size).toLong() * 2).toInt())
+                noteAllocation(out.size)
+            }
             buffer.copyInto(out, written, index, index + n)
             written += n
             position += n
@@ -106,6 +126,10 @@ internal class LittleEndianReader(private val source: ModelByteSource, start: Lo
     fun ensureAvailable(count: Long, what: String) {
         val left = remaining ?: return
         if (count > left) throw ModelFormatException("truncated file: $what needs $count bytes at offset $position, $left left")
+    }
+
+    private fun noteAllocation(bytes: Int) {
+        if (bytes > largestAllocation) largestAllocation = bytes
     }
 
     private fun readByteUnchecked(what: String): Byte {

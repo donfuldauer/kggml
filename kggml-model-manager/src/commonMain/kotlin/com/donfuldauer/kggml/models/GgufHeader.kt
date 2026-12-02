@@ -179,6 +179,8 @@ public class GgufModelHeader internal constructor(
         private const val MAX_COUNT = 1L shl 31
         private const val MAX_DIMS = 4
         private const val DEFAULT_ALIGNMENT = 32
+        private const val MAX_ALIGNMENT = 1L shl 30
+        private const val INITIAL_TENSOR_CAPACITY = 1024L
 
         /**
          * Parses the GGUF header from [source]. Only the header is read; tensor data is not touched.
@@ -265,14 +267,15 @@ public class GgufModelHeader internal constructor(
 
             val alignment = when (val a = metadata["general.alignment"]) {
                 null -> DEFAULT_ALIGNMENT
-                is GgufValue.Integer -> a.value.toInt()
+                is GgufValue.Integer -> a.value.takeIf { it in Int.MIN_VALUE..MAX_ALIGNMENT }?.toInt()
+                    ?: throw ModelFormatException("general.alignment ${a.value} is out of range")
                 else -> throw ModelFormatException("general.alignment must be an integer")
             }
             if (alignment <= 0 || alignment and (alignment - 1) != 0) {
                 throw ModelFormatException("general.alignment $alignment is not a power of two")
             }
 
-            val tensors = ArrayList<GgufTensorInfo>(minOf(tensorCount, 65_536L).toInt())
+            val tensors = ArrayList<GgufTensorInfo>(minOf(tensorCount, INITIAL_TENSOR_CAPACITY).toInt())
             for (i in 0 until tensorCount) {
                 val name = string("tensor name #$i")
                 val nDims = r.readU32()
@@ -290,7 +293,11 @@ public class GgufModelHeader internal constructor(
                 tensors += info
             }
             val dataOffset = (r.position + alignment - 1) / alignment * alignment
-            return GgufModelHeader(version, metadata, tensors, alignment, dataOffset)
+            return GgufModelHeader(version, metadata, tensors, alignment, dataOffset).also {
+                // The totals must fit a Long, so that the derived properties of a parsed header never throw.
+                it.parameterCount
+                it.tensorDataBytes
+            }
         }
     }
 }

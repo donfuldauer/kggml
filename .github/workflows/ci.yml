@@ -384,7 +384,7 @@ jobs:
           if-no-files-found: ignore
 
   sanitizers:
-    name: Ubuntu native sanitizers (ASan+UBSan, TSan CTest)
+    name: Ubuntu native sanitizers (ASan+UBSan, TSan CTest, PCM fuzzing)
     needs: classify
     # Nightly / manual / `ci:full` only (issue #138): two sanitized rebuilds of every native project are too slow for
     # every PR. Same script as `./scripts/ci-local.sh --only sanitizers`.
@@ -402,7 +402,7 @@ jobs:
         run: git submodule update --init
 
       - name: Runner setup (installs missing build tools)
-        run: ./scripts/ci/setup/linux.sh
+        run: ./scripts/ci/setup/linux.sh --fuzz
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2
@@ -417,12 +417,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/ci/native-sanitizers.sh tsan
 
-      - name: Upload sanitizer CTest logs on failure
+      - name: libFuzzer PCM targets, 60 s each under ASan + UBSan (issue #151)
+        if: ${{ !cancelled() }}
+        run: ./scripts/ci/native-sanitizers.sh fuzz
+
+      - name: Upload sanitizer CTest logs and fuzz crash inputs on failure
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
           name: sanitizer-ctest-logs
-          path: build/native*-[at]san/Testing/Temporary/
+          path: |
+            build/native*-[at]san/Testing/Temporary/
+            build/native-whisper-fuzz/artifacts/
           if-no-files-found: ignore
 
   macos:

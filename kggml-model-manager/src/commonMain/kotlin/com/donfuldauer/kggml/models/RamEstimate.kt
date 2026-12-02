@@ -65,6 +65,8 @@ private const val F16_BYTES = 2L
  *
  * Missing hyper-parameters (non-LLM GGUF files such as CLIP projectors or diffusion models) count as zero, so the
  * estimate degrades to the weights plus overhead.
+ *
+ * @throws ModelFormatException if a hyper-parameter is negative or the estimate overflows a [Long] (a corrupt header).
  */
 public fun estimateLlmPeakRam(header: GgufModelHeader, options: LlmRamEstimateOptions = LlmRamEstimateOptions()): PeakRamEstimate {
     val trained = header.contextLength ?: 0L
@@ -75,14 +77,19 @@ public fun estimateLlmPeakRam(header: GgufModelHeader, options: LlmRamEstimateOp
     }
     val layers = header.blockCount ?: 0L
     val headsKv = header.headCountKv ?: 0L
-    val kvWidth = headsKv * ((header.keyLength ?: 0L) + (header.valueLength ?: 0L))
+    val kvWidth = checkedMultiply(headsKv, checkedAdd(header.keyLength ?: 0L, header.valueLength ?: 0L))
     val kvElements = checkedMultiply(checkedMultiply(layers, nCtx), kvWidth)
     val kvBytes = (kvElements * options.kvCacheElementBytes).toLong()
 
     val batch = if (nCtx > 0) minOf(options.batchSize, nCtx) else options.batchSize
-    val logits = checkedMultiply(header.vocabularySize ?: 0L, batch * F32_BYTES)
-    val activations = checkedMultiply(header.embeddingLength ?: 0L, batch * F32_BYTES * 8)
-    val scores = if (options.flashAttention) 0L else checkedMultiply(checkedMultiply(header.headCount ?: 0L, batch), nCtx * F32_BYTES)
+    val batchF32 = checkedMultiply(batch, F32_BYTES)
+    val logits = checkedMultiply(header.vocabularySize ?: 0L, batchF32)
+    val activations = checkedMultiply(header.embeddingLength ?: 0L, checkedMultiply(batchF32, 8))
+    val scores = if (options.flashAttention) {
+        0L
+    } else {
+        checkedMultiply(checkedMultiply(header.headCount ?: 0L, batch), checkedMultiply(nCtx, F32_BYTES))
+    }
     return PeakRamEstimate(
         weightsBytes = header.tensorDataBytes,
         kvCacheBytes = kvBytes,
@@ -100,17 +107,20 @@ public fun estimateLlmPeakRam(header: GgufModelHeader, options: LlmRamEstimateOp
  * - compute: encoder activations `n_audio_ctx * n_audio_state * 4 * 24` plus decoder logits
  *   `n_vocab * n_text_ctx * 4` (heuristic);
  * - overhead: 16 MiB.
+ *
+ * @throws ModelFormatException if the estimate overflows a [Long] (implausible hyper-parameters).
  */
 public fun estimateWhisperPeakRam(header: WhisperModelHeader): PeakRamEstimate {
     val hp = header.hyperParameters
-    val selfKv = hp.textLayers.toLong() * hp.textContext * hp.textState * 2
-    val crossKv = hp.textLayers.toLong() * hp.audioContext * hp.textState * 2
-    val encoder = hp.audioContext.toLong() * hp.audioState * F32_BYTES * 24
-    val logits = hp.vocabularySize.toLong() * hp.textContext * F32_BYTES
+    fun product(vararg factors: Long): Long = factors.fold(1L) { acc, f -> checkedMultiply(acc, f) }
+    val selfKv = product(hp.textLayers.toLong(), hp.textContext.toLong(), hp.textState.toLong(), 2)
+    val crossKv = product(hp.textLayers.toLong(), hp.audioContext.toLong(), hp.textState.toLong(), 2)
+    val encoder = product(hp.audioContext.toLong(), hp.audioState.toLong(), F32_BYTES, 24)
+    val logits = product(hp.vocabularySize.toLong(), hp.textContext.toLong(), F32_BYTES)
     return PeakRamEstimate(
         weightsBytes = header.tensorDataBytes,
-        kvCacheBytes = checkedMultiply(selfKv + crossKv, F16_BYTES),
-        computeBytes = encoder + logits,
+        kvCacheBytes = checkedMultiply(checkedAdd(selfKv, crossKv), F16_BYTES),
+        computeBytes = checkedAdd(encoder, logits),
         overheadBytes = 16 * MIB,
     )
 }
