@@ -100,6 +100,7 @@ public class Sha256 {
         h[7] += hh
     }
 
+    /** Constants and factory functions of [Sha256]. */
     public companion object {
         private val INITIAL = intArrayOf(
             0x6a09e667,

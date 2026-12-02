@@ -101,6 +101,7 @@ public class SpeechTurn internal constructor(
     /** Duration of the real audio in milliseconds. */
     public val audioDurationMs: Long get() = audioSamples * 1_000L / WhisperEngine.SAMPLE_RATE
 
+    /** The turn's position, length and end reason, without the samples. */
     override fun toString(): String =
         "SpeechTurn(start=$startSample, audioSamples=$audioSamples, size=${samples.size}, reason=$reason)"
 }

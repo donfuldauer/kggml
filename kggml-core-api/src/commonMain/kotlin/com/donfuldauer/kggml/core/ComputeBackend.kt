@@ -54,6 +54,7 @@ public enum class ComputeBackend {
             CPU_ONLY, AUTO -> null
         }
 
+    /** Constants and factory functions of [ComputeBackend]. */
     public companion object {
         /**
          * Order in which [AUTO] picks a concrete backend: the first one present in the available set wins. OpenCL

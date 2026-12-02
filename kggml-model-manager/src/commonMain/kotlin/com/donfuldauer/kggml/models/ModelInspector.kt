@@ -25,7 +25,11 @@ public sealed class ModelHeaderInfo {
     public abstract val contextLength: Long?
     public abstract val estimatedPeakRam: PeakRamEstimate
 
-    /** A GGUF file. */
+    /**
+     * A GGUF file.
+     *
+     * @property header the parsed GGUF header.
+     */
     public class Gguf(public val header: GgufModelHeader) : ModelHeaderInfo() {
         override val format: ModelFormat get() = ModelFormat.GGUF
         override val parameterCount: Long get() = header.parameterCount
@@ -34,7 +38,11 @@ public sealed class ModelHeaderInfo {
         override val estimatedPeakRam: PeakRamEstimate by lazy { estimateLlmPeakRam(header) }
     }
 
-    /** A whisper.cpp `ggml` file. */
+    /**
+     * A whisper.cpp `ggml` file.
+     *
+     * @property header the parsed whisper.cpp header.
+     */
     public class Whisper(public val header: WhisperModelHeader) : ModelHeaderInfo() {
         override val format: ModelFormat get() = ModelFormat.WHISPER_GGML
         override val parameterCount: Long get() = header.parameterCount
