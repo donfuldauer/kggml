@@ -2,6 +2,8 @@ package com.donfuldauer.kggml.runtime
 
 import com.donfuldauer.kggml.core.NativeFailureException
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
@@ -56,6 +58,36 @@ class JvmEngineLibraryLoaderTest {
 
     private fun File.withFakeLibraries(vararg names: String) = apply {
         for (name in names) File(this, System.mapLibraryName(name)).writeText("not a real library: $name")
+    }
+
+    /**
+     * Like [withFakeLibraries], for files that reach the real `System.load`: each one is a truncated ELF header
+     * whose only program header declares a non-executable stack (`PT_GNU_STACK`, `PF_R | PF_W`). On Linux HotSpot
+     * reads that header before `dlopen` and would otherwise warn that the library "might have disabled stack guard";
+     * `dlopen` still rejects the file, as the test expects.
+     */
+    private fun File.withFakeElfLibraries(vararg names: String) = apply {
+        for (name in names) File(this, System.mapLibraryName(name)).writeBytes(fakeElfWithNonExecutableStack())
+    }
+
+    private fun fakeElfWithNonExecutableStack(): ByteArray {
+        val elf = ByteBuffer.allocate(ELF64_HEADER_SIZE + ELF64_PHDR_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+        elf.put(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 1, 1)) // ELF64, LE, v1
+        elf.position(16)
+        elf.putShort(3) // e_type: ET_DYN
+        elf.putShort(62) // e_machine: EM_X86_64 (HotSpot's stack check does not look at it)
+        elf.putInt(1) // e_version
+        elf.putLong(0) // e_entry
+        elf.putLong(ELF64_HEADER_SIZE.toLong()) // e_phoff
+        elf.putLong(0) // e_shoff
+        elf.putInt(0) // e_flags
+        elf.putShort(ELF64_HEADER_SIZE.toShort()) // e_ehsize
+        elf.putShort(ELF64_PHDR_SIZE.toShort()) // e_phentsize
+        elf.putShort(1) // e_phnum
+        elf.position(ELF64_HEADER_SIZE)
+        elf.putInt(PT_GNU_STACK)
+        elf.putInt(PF_R or PF_W) // p_flags: readable + writable, not executable
+        return elf.array()
     }
 
     private fun File.lib(name: String) = File(this, System.mapLibraryName(name))
@@ -116,8 +148,8 @@ class JvmEngineLibraryLoaderTest {
 
     @Test
     fun loadFromDirectoryWithTheRealSystemLoadTriesTheEngineLibraryFirst() = forEachEngine { engine, core, jni ->
-        // Plain bytes are not a library: the JVM reports `<canonical path>: <reason>` for the first file it tried.
-        val libs = dir("$engine-real").withFakeLibraries(core, jni)
+        // A bare ELF header is not a library: the JVM reports `<canonical path>: <reason>` for the first file it tried.
+        val libs = dir("$engine-real").withFakeElfLibraries(core, jni)
         val e = assertFailsWith<UnsatisfiedLinkError> { JvmEngineLibraryLoader(engine).loadFromDirectory(libs) }
         assertEquals(libs.lib(core).canonicalPath, e.message!!.substringBefore(": "))
     }
@@ -258,5 +290,13 @@ class JvmEngineLibraryLoaderTest {
         }
         assertEquals(listOf("runtime", "loadLibrary:$jni"), fixture.events)
         assertEquals("java.library.path", fixture.loader.origin)
+    }
+
+    private companion object {
+        const val ELF64_HEADER_SIZE = 64
+        const val ELF64_PHDR_SIZE = 56
+        const val PT_GNU_STACK = 0x6474e551
+        const val PF_W = 2
+        const val PF_R = 4
     }
 }

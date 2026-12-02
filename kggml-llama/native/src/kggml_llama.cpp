@@ -49,8 +49,8 @@ kggml_llama_model::~kggml_llama_model() {
 }
 
 kggml_llama_context::~kggml_llama_context() {
-    if (batch_allocated) {
-        llama_batch_free(batch);
+    if (batch != nullptr) {
+        llama_batch_ext_free(batch);
     }
     if (ctx != nullptr) {
         llama_free(ctx);
@@ -620,8 +620,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         // Registered again explicitly so the abort hook does not depend on llama_context_params plumbing.
         llama_set_abort_callback(context->ctx, kggml::llama::abort_callback, context.get());
 
-        context->batch = llama_batch_init(static_cast<int32_t>(llama_n_batch(context->ctx)), 0, 1);
-        context->batch_allocated = true;
+        context->batch = llama_batch_ext_init(context->ctx);
+        if (context->batch == nullptr) return fail(KGGML_STATUS_OUT_OF_MEMORY, "llama_batch_ext_init failed");
 
         *out_context = context.release();
         return KGGML_STATUS_OK;
@@ -681,21 +681,26 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
 
         context->logits_valid = false;
         const int32_t n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
-        llama_batch & batch = context->batch;
+        llama_batch_ext * batch = context->batch;
         for (int32_t start = 0; start < n_tokens; start += n_batch) {
             if (context->abort.load(std::memory_order_acquire)) {
                 return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
             }
             const int32_t n = std::min(n_batch, n_tokens - start);
-            batch.n_tokens = n;
+            llama_batch_ext_clear(batch);
             for (int32_t i = 0; i < n; ++i) {
-                batch.token[i] = tokens[start + i];
-                batch.pos[i] = pos0 + start + i;
-                batch.n_seq_id[i] = 1;
-                batch.seq_id[i][0] = seq_id;
-                batch.logits[i] = (logits_last != 0 && start + i == n_tokens - 1) ? 1 : 0;
+                const llama_pos pos = pos0 + start + i;
+                const int32_t idx = llama_batch_ext_add_token(batch, seq_id, tokens[start + i]);
+                if (idx < 0 || !llama_batch_ext_set_pos(batch, idx, &pos)) {
+                    return fail(KGGML_STATUS_NATIVE_FAILURE,
+                                ("llama_batch_ext rejected token " + std::to_string(start + i) + " (" +
+                                 std::to_string(idx) + ")").c_str());
+                }
+                if (logits_last != 0 && start + i == n_tokens - 1 && !llama_batch_ext_set_output_logits(batch, idx, true)) {
+                    return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_batch_ext_set_output_logits failed");
+                }
             }
-            const int32_t ret = llama_decode(context->ctx, batch);
+            const int32_t ret = llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
             if (ret == 0) continue;
             if (ret == 2 || context->abort.load(std::memory_order_acquire)) {
                 return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
@@ -706,9 +711,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
             }
             if (ret == -1) {
                 return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                            "llama_decode rejected the batch (invalid positions / sequence, see llama.cpp log)");
+                            "llama_process rejected the batch (invalid positions / sequence, see llama.cpp log)");
             }
-            return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_decode failed with " + std::to_string(ret)).c_str());
+            return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_process (decode) failed with " + std::to_string(ret)).c_str());
         }
         context->logits_valid = logits_last != 0;
         return KGGML_STATUS_OK;
