@@ -40,10 +40,16 @@ using LastError = ffi::LastError<DiffusionTag>;
 inline void set_last_error(const char * where, const char * prefix, const char * detail) noexcept {
     LastError::set(where, prefix, detail);
 }
-inline void set_last_error(const char * message) noexcept { LastError::set(message); }
+inline void set_last_error(const char * message) noexcept {
+    LastError::set(message);
+}
 /// Clears the last error AND the captured stable-diffusion.cpp error log line of the calling thread.
-inline void clear_last_error() noexcept { LastError::clear(); }
-inline const char * last_error() noexcept { return LastError::get(); }
+inline void clear_last_error() noexcept {
+    LastError::clear();
+}
+inline const char * last_error() noexcept {
+    return LastError::get();
+}
 
 /// Records the first stable-diffusion.cpp ERROR log line emitted on the calling thread since clear_last_error().
 void record_sd_error_line(const char * text) noexcept;

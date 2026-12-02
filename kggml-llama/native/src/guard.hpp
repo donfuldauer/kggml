@@ -32,9 +32,15 @@ using LastError = ffi::LastError<LlamaTag>;
 inline void set_last_error(const char * where, const char * prefix, const char * detail) noexcept {
     LastError::set(where, prefix, detail);
 }
-inline void set_last_error(const char * message) noexcept { LastError::set(message); }
-inline void clear_last_error() noexcept { LastError::clear(); }
-inline const char * last_error() noexcept { return LastError::get(); }
+inline void set_last_error(const char * message) noexcept {
+    LastError::set(message);
+}
+inline void clear_last_error() noexcept {
+    LastError::clear();
+}
+inline const char * last_error() noexcept {
+    return LastError::get();
+}
 
 /// Records `message` and returns `status`.
 inline kggml_status fail(kggml_status status, const char * message) noexcept {

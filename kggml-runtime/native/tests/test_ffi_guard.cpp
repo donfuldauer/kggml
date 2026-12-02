@@ -95,11 +95,20 @@ TEST(FfiGuardTest, RunsTheFaultHookAndTheClearHook) {
     g_cleared = 0;
     TagWithHooks::armed = 1;
     bool ran = false;
-    EXPECT_EQ(kggml::ffi::guarded<TagWithHooks>("f", [&] { ran = true; return KGGML_STATUS_OK; }),
+    EXPECT_EQ(kggml::ffi::guarded<TagWithHooks>("f",
+                                                [&] {
+                                                    ran = true;
+                                                    return KGGML_STATUS_OK;
+                                                }),
               KGGML_STATUS_OUT_OF_MEMORY);
     EXPECT_FALSE(ran) << "the injected fault fires before the body";
     EXPECT_EQ(g_cleared, 1);
-    EXPECT_EQ(kggml::ffi::guarded<TagWithHooks>("f", [&] { ran = true; return KGGML_STATUS_OK; }), KGGML_STATUS_OK);
+    EXPECT_EQ(kggml::ffi::guarded<TagWithHooks>("f",
+                                                [&] {
+                                                    ran = true;
+                                                    return KGGML_STATUS_OK;
+                                                }),
+              KGGML_STATUS_OK);
     EXPECT_TRUE(ran) << "one-shot fault";
     EXPECT_EQ(g_cleared, 2);
 }
