@@ -255,6 +255,7 @@ for step in "${all_steps[@]}"; do
     native)
       run_step native ./kggml-runtime/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
       run_step audit ./scripts/ci/audit-host-linkage.sh
+      run_step cpu-static ./scripts/ci/test-cpu-static-variants.sh
       run_step whisper ./kggml-whisper/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
       run_step w-audit ./scripts/ci/audit-whisper-linkage.sh host
       run_step llama ./kggml-llama/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}

@@ -212,13 +212,14 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(
             r"^(?:scripts/ci/verify-ggml-pin\.sh|"
             r"scripts/ci/audit-(?:host|whisper|llama|diffusion)-linkage\.sh|"
+            r"scripts/ci/test-cpu-static-variants\.sh|"
             r"scripts/ci/stage-release\.sh|"
             r"scripts/ci/verify_release\.py|"
             r"scripts/ci/swift_package\.py|"
             r"kggml-[^/]+/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux", "macos"}),
-        description="Linux + macOS CI scripts (host builds, linkage audits, ggml pin, release dry-run)",
+        description="Linux + macOS CI scripts (host builds, linkage audits, CPU static variants, ggml pin, release dry-run)",
     ),
     CiRule(
         category="scripts-ci-linux-windows",
@@ -335,6 +336,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/verify-(?:ggml|whisper|llama|diffusion)-pin\.sh$|"
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
+    r"^scripts/ci/test-cpu-static-variants\.sh$|"
     r"^\.clang-tidy$|"
     r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
     r"^scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py$|"
