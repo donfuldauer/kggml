@@ -127,6 +127,28 @@ commit them. Review the diff of the dumps: a new entry must be intended public A
 `@InternalKggmlApi`), and every **removed or changed** declaration or C function is a breaking change that the pull
 request description must call out.
 
+### Adding a parameter to a released API
+
+A new parameter on a public constructor or function of a module that has shipped (including data classes such as
+`BackendConfig`) must not break apps compiled against the previous release. Give it a default value, add it after
+the existing parameters (before a trailing lambda is fine), and annotate it with Kotlin's stable
+[`@IntroducedAt`](https://github.com/Kotlin/KEEP/blob/main/proposals/KEEP-0431-version-overloading.md) (Kotlin 2.5)
+carrying the `VERSION_NAME` of the release that introduces it:
+
+```kotlin
+public data class BackendConfig(
+    val backend: ComputeBackend = ComputeBackend.AUTO,
+    // ...the 0.1.0 parameters...
+    @IntroducedAt("0.2.0") val newOption: Boolean = false,
+)
+```
+
+The compiler then keeps a hidden overload with the previous signature (for a data class, of `copy` too), so the
+regenerated Kotlin ABI dump only gains entries: if an old signature disappears from the dump, the change is breaking.
+Parameters added in the same release share one version, and versions must ascend along the signature.
+`@IntroducedAt` cannot be used on open, abstract or interface members (such as `InferenceEngine`'s functions) or
+together with `@JvmOverloads`; there, add a new overload or a member with a default implementation instead.
+
 ## Releasing a version
 
 1. Set `VERSION_NAME` in `gradle.properties` (no `-SNAPSHOT`) and merge that change.
