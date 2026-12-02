@@ -131,3 +131,8 @@ when it has been run; a failed check becomes a new issue.
   backend libggml-cpu-android_armv8.6_1.so` and an ARMv8.0 device (Cortex-A53, no dot product) logs
   `libggml-cpu-android_armv8.0_1.so` and transcribes without `SIGILL` — [kggml-runtime/native/README.md, "CPU backend
   variants (Android)"](../kggml-runtime/native/README.md#cpu-backend-variants-android)
+- [ ] [#160] Whisper `AUTO` and the OpenCL kernel cache on an Adreno phone (Galaxy S22+) with both GPU add-ons: the
+  showcase Whisper screen on `Auto` reports `CPU_ONLY`; on `OpenCL` it reports `GPU_OPENCL`, logs `ggml_opencl: kernel
+  cache enabled at '<cache dir>/kggml-opencl'`, and the second launch loads markedly faster than the first. Re-measure
+  the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper on Android
+  GPUs"](../README.md#whisper-on-android-gpus)

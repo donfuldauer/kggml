@@ -1,5 +1,7 @@
 package com.donfuldauer.kggml.runtime
 
+import android.system.ErrnoException
+import android.system.Os
 import android.util.Log
 import dalvik.system.BaseDexClassLoader
 
@@ -13,6 +15,10 @@ import dalvik.system.BaseDexClassLoader
  * supports (`kggml_runtime_load_cpu_backend`, logged and reported by [RuntimeInfo.cpuBackendVariant]). Then the GPU
  * backend add-ons packaged in the app (see [BACKEND_MODULES]), before the runtime is initialized, so every engine sees
  * their devices. An add-on that is absent, or fails to load, leaves the runtime on the CPU.
+ *
+ * Before the add-ons load, `GGML_OPENCL_KERNEL_CACHE_DIR` is pointed at `<app cache dir>/kggml-opencl` (unless the app
+ * set it already), so ggml's OpenCL backend reuses its compiled kernels across launches instead of compiling them
+ * again on every first model load (its default location, `<temp dir>/llama.cpp/cl-cache`, does not exist in an app).
  */
 internal object AndroidNativeLibraryLoader {
     const val JNI_LIBRARY: String = "kggml_runtime_jni"
@@ -23,6 +29,12 @@ internal object AndroidNativeLibraryLoader {
      * loads only on devices whose vendor exposes `libOpenCL.so`).
      */
     val BACKEND_MODULES: List<String> = listOf("ggml-vulkan", "ggml-opencl")
+
+    /** Environment variable ggml's OpenCL backend reads for its compiled-kernel cache directory. */
+    const val OPENCL_KERNEL_CACHE_ENV: String = "GGML_OPENCL_KERNEL_CACHE_DIR"
+
+    /** Subdirectory of the app's cache directory that holds the OpenCL kernel cache. */
+    const val OPENCL_KERNEL_CACHE_SUBDIR: String = "kggml-opencl"
 
     private const val TAG = "kggml"
 
@@ -40,6 +52,7 @@ internal object AndroidNativeLibraryLoader {
                 Log.w(TAG, "ggml CPU backend not loaded (${KggmlRuntimeJni.nativeStatusName(cpuStatus)}: " +
                     "${KggmlRuntimeJni.nativeLastError()})")
             }
+            configureOpenClKernelCache()
             registerBackendModules(
                 modules = BACKEND_MODULES,
                 findLibrary = ::findPackagedLibrary,
@@ -51,6 +64,30 @@ internal object AndroidNativeLibraryLoader {
             )
             loaded = true
         }
+    }
+
+    /**
+     * Sets [OPENCL_KERNEL_CACHE_ENV] for ggml's OpenCL backend. Android points `java.io.tmpdir` at the app's
+     * `Context.getCacheDir()` when it starts the app process, so no `Context` is needed here.
+     */
+    private fun configureOpenClKernelCache() {
+        val dir = openClKernelCacheDir(Os.getenv(OPENCL_KERNEL_CACHE_ENV), System.getProperty("java.io.tmpdir"))
+            ?: return
+        try {
+            Os.setenv(OPENCL_KERNEL_CACHE_ENV, dir, false)
+        } catch (e: ErrnoException) {
+            Log.w(TAG, "could not set $OPENCL_KERNEL_CACHE_ENV=$dir; OpenCL kernels are compiled on every launch", e)
+        }
+    }
+
+    /**
+     * The OpenCL kernel cache directory to set: `<appCacheDir>/kggml-opencl`, or `null` when the app already set
+     * [OPENCL_KERNEL_CACHE_ENV] itself (a directory, or `off` to disable the cache) or no cache directory is known.
+     */
+    fun openClKernelCacheDir(currentValue: String?, appCacheDir: String?): String? = when {
+        !currentValue.isNullOrEmpty() -> null
+        appCacheDir.isNullOrEmpty() -> null
+        else -> appCacheDir.trimEnd('/') + "/" + OPENCL_KERNEL_CACHE_SUBDIR
     }
 
     /** Full path of `lib<name>.so` packaged in this app (also inside an uncompressed APK), or `null`. */

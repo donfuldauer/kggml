@@ -38,6 +38,7 @@ class WhisperEngineTest {
         available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY),
         options: WhisperEngineOptions = WhisperEngineOptions(),
         path: String = "/models/ggml-tiny.bin",
+        autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
     ): WhisperEngine = WhisperEngine.open(
         modelPath = path,
         backendConfig = config,
@@ -45,6 +46,7 @@ class WhisperEngineTest {
         bridges = WhisperBridgeHolder { bridge },
         availableBackends = { available },
         dispatcherFactory = SerialDispatcherFactory.Default,
+        autoPolicy = autoPolicy,
     )
 
     /** Polls [condition] in real time (engines run on real dedicated threads). */
@@ -131,6 +133,57 @@ class WhisperEngineTest {
         assertEquals(WhisperBackendKind.VULKAN, bridge.inits.items.single().backendKind)
         assertEquals(ComputeBackend.GPU_VULKAN, engine.activeBackend)
         engine.close()
+    }
+
+    @Test
+    fun autoKeepsTheAppleOrderCoreMlThenMetalThenCpuUnderTheBestAvailablePolicy() = runTest {
+        val apple = setOf(ComputeBackend.NPU_COREML, ComputeBackend.GPU_METAL, ComputeBackend.CPU_ONLY)
+        for ((available, expected) in listOf(
+            apple to ComputeBackend.NPU_COREML,
+            apple - ComputeBackend.NPU_COREML to ComputeBackend.GPU_METAL,
+            setOf(ComputeBackend.CPU_ONLY) to ComputeBackend.CPU_ONLY,
+        )) {
+            val bridge = FakeWhisperBridge()
+            val engine = open(bridge, config = BackendConfig.DEFAULT, available = available)
+            assertEquals(WhisperBackendKind.of(expected), bridge.inits.items.single().backendKind, "$available")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun autoResolvesToTheCpuUnderTheCpuPolicyEvenWithAndroidGpusAvailable() = runTest {
+        val bridge = FakeWhisperBridge()
+        val android = setOf(ComputeBackend.GPU_OPENCL, ComputeBackend.GPU_VULKAN, ComputeBackend.CPU_ONLY)
+        val engine = open(bridge, config = BackendConfig.DEFAULT, available = android, autoPolicy = WhisperAutoPolicy.CPU)
+        assertEquals(WhisperBackendKind.CPU, bridge.inits.items.single().backendKind)
+        assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+        assertFalse(engine.usesGpu)
+        engine.close()
+    }
+
+    @Test
+    fun explicitGpuRequestsIgnoreTheCpuAutoPolicy() = runTest {
+        val android = setOf(ComputeBackend.GPU_OPENCL, ComputeBackend.GPU_VULKAN, ComputeBackend.CPU_ONLY)
+        for (requested in listOf(ComputeBackend.GPU_OPENCL, ComputeBackend.GPU_VULKAN)) {
+            val bridge = FakeWhisperBridge()
+            val engine = open(
+                bridge,
+                config = BackendConfig(backend = requested),
+                available = android,
+                autoPolicy = WhisperAutoPolicy.CPU,
+            )
+            assertEquals(WhisperBackendKind.of(requested), bridge.inits.items.single().backendKind)
+            assertEquals(requested, engine.activeBackend)
+            engine.close()
+        }
+    }
+
+    @Test
+    fun cpuAutoPolicyOffersOnlyTheCpuAndBestAvailableOffersEverything() {
+        val all = ComputeBackend.entries.toSet() - ComputeBackend.AUTO
+        assertEquals(setOf(ComputeBackend.CPU_ONLY), WhisperAutoPolicy.CPU.autoCandidates(all))
+        assertEquals(setOf(ComputeBackend.CPU_ONLY), WhisperAutoPolicy.CPU.autoCandidates(emptySet()))
+        assertEquals(all, WhisperAutoPolicy.BEST_AVAILABLE.autoCandidates(all))
     }
 
     @Test
