@@ -33,4 +33,5 @@ android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 # Kggml convention plugins (provided by the included build `build-logic`)
 kggml-kmp-library = { id = "kggml.kmp.library" }
+kggml-kmp-engine = { id = "kggml.kmp.engine" }
 kggml-publishing = { id = "kggml.publishing" }

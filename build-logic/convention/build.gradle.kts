@@ -28,6 +28,10 @@ gradlePlugin {
             id = libs.plugins.kggml.kmp.library.get().pluginId
             implementationClass = "com.donfuldauer.kggml.buildlogic.KggmlKmpLibraryPlugin"
         }
+        register("kggmlKmpEngine") {
+            id = libs.plugins.kggml.kmp.engine.get().pluginId
+            implementationClass = "com.donfuldauer.kggml.buildlogic.KggmlKmpEnginePlugin"
+        }
         register("kggmlPublishing") {
             id = libs.plugins.kggml.publishing.get().pluginId
             implementationClass = "com.donfuldauer.kggml.buildlogic.KggmlPublishingPlugin"
