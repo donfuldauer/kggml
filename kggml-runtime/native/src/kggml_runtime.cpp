@@ -45,53 +45,12 @@
 
 namespace kggml::detail {
 
-// ---------------------------------------------------------------------------------------------------------
-// Last error
-// ---------------------------------------------------------------------------------------------------------
-
-std::string & last_error_storage() noexcept {
-    static thread_local std::string message;
-    return message;
-}
-
-void set_last_error(const char * message) noexcept {
-    try {
-        last_error_storage().assign(message != nullptr ? message : "");
-    } catch (...) {
-        last_error_storage().clear(); // OOM while recording the error: keep the status code, drop the text
-    }
-}
-
-void set_last_error(const char * where, const char * prefix, const char * detail) noexcept {
-    try {
-        std::string & out = last_error_storage();
-        out.clear();
-        if (where != nullptr) {
-            out.append(where).append(": ");
-        }
-        if (prefix != nullptr) {
-            out.append(prefix);
-        }
-        out.append(detail != nullptr ? detail : "(no detail)");
-    } catch (...) {
-        last_error_storage().clear();
-    }
-}
-
-void clear_last_error() noexcept {
-    last_error_storage().clear();
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// Test hooks (compiled only with KGGML_RUNTIME_TEST_HOOKS)
-// ---------------------------------------------------------------------------------------------------------
-
 #if defined(KGGML_RUNTIME_TEST_HOOKS)
 namespace {
 thread_local int32_t g_injected_fault = KGGML_TEST_FAULT_NONE;
 } // namespace
 
-void maybe_throw_injected_fault() {
+void RuntimeTag::maybe_throw_injected_fault() {
     const int32_t fault = g_injected_fault;
     g_injected_fault = KGGML_TEST_FAULT_NONE;
     switch (fault) {

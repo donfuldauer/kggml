@@ -30,7 +30,7 @@ add_executable(kggml_llama_tests
     test_mtmd.cpp
     tiny_model.cpp)
 
-target_include_directories(kggml_llama_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(kggml_llama_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR})
 target_link_libraries(kggml_llama_tests PRIVATE kggml::llama GTest::gtest_main Threads::Threads)
 target_compile_definitions(kggml_llama_tests PRIVATE
     KGGML_TEST_EXPECT_LLAMA_VERSION="${PROJECT_VERSION}"

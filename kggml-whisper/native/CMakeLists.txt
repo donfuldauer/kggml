@@ -152,6 +152,7 @@ target_include_directories(kggml_whisper
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
         ${KGGML_WHISPER_SOURCE_DIR}/src)
 
 target_compile_definitions(kggml_whisper
@@ -252,7 +253,8 @@ if (KGGML_WHISPER_BUILD_JNI)
         message(FATAL_ERROR "KGGML_WHISPER_BUILD_JNI=ON but JNI headers were not found (set JAVA_HOME)")
     endif()
     add_library(kggml_whisper_jni SHARED jni/kggml_whisper_jni.cpp)
-    target_include_directories(kggml_whisper_jni PRIVATE ${KGGML_WHISPER_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(kggml_whisper_jni PRIVATE ${KGGML_WHISPER_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KGGML_SHARED_INCLUDE_DIR})
     target_link_libraries(kggml_whisper_jni PRIVATE kggml_whisper kggml::runtime)
     target_compile_definitions(kggml_whisper_jni PRIVATE
         $<$<BOOL:${KGGML_WHISPER_TEST_HOOKS}>:KGGML_WHISPER_TEST_HOOKS=1>)
