@@ -5,6 +5,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -62,5 +63,6 @@ class AppleNativeRuntimeTest {
         assertTrue(Regex("""\d+\.\d+\.\d+""").matches(info.runtimeVersion), info.runtimeVersion)
         assertEquals(40, info.ggmlCommit.length)
         assertTrue(info.ggmlVersion.isNotEmpty())
+        assertNull(info.cpuBackendVariant) // the monolithic Apple framework links the CPU backend
     }
 }

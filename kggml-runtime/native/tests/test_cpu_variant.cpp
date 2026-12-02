@@ -1,0 +1,74 @@
+// CPU backend variant choice (cpu_variant.hpp, issue #159).
+#include "cpu_variant.hpp"
+
+#include <gtest/gtest.h>
+
+#include <vector>
+
+using kggml::runtime::choose_cpu_variant;
+using kggml::runtime::cpu_variant_candidate;
+
+namespace {
+
+// Scores as ggml's arm cpu-feats would report them on a phone with dotprod + fp16 + i8mm but no SVE2 / SME.
+std::vector<cpu_variant_candidate> android_arm64() {
+    return {
+        {"libggml-cpu-android_armv8.0_1.so", 1},  {"libggml-cpu-android_armv8.2_1.so", 3},
+        {"libggml-cpu-android_armv8.2_2.so", 7},  {"libggml-cpu-android_armv8.6_1.so", 15},
+        {"libggml-cpu-android_armv9.0_1.so", 0},  {"libggml-cpu-android_armv9.2_1.so", 0},
+        {"libggml-cpu-android_armv9.2_2.so", 0},
+    };
+}
+
+TEST(CpuVariantTest, HighestSupportedScoreWins) {
+    const auto choice = choose_cpu_variant(android_arm64(), nullptr);
+    EXPECT_EQ(choice.index, 3);
+    EXPECT_FALSE(choice.override_ignored);
+}
+
+TEST(CpuVariantTest, OldCoreWithoutDotprodGetsTheBaseline) {
+    auto c = android_arm64();
+    for (size_t i = 1; i < c.size(); ++i) c[i].score = 0; // ARMv8.0 (Cortex-A53): only armv8.0_1 is usable
+    EXPECT_EQ(choose_cpu_variant(c, nullptr).index, 0);
+}
+
+TEST(CpuVariantTest, NothingSupportedOrEmpty) {
+    auto c = android_arm64();
+    for (auto & v : c) v.score = 0;
+    EXPECT_EQ(choose_cpu_variant(c, nullptr).index, -1);
+    EXPECT_EQ(choose_cpu_variant({}, nullptr).index, -1);
+    EXPECT_EQ(choose_cpu_variant({}, "armv8").index, -1);
+}
+
+TEST(CpuVariantTest, TieKeepsTheFirst) {
+    EXPECT_EQ(choose_cpu_variant({{"a", 2}, {"b", 2}}, nullptr).index, 0);
+}
+
+TEST(CpuVariantTest, SingleUnscoredModuleIsUsable) {
+    EXPECT_EQ(choose_cpu_variant({{"libggml-cpu.so", 1}}, nullptr).index, 0);
+}
+
+TEST(CpuVariantTest, OverrideSelectsASupportedVariant) {
+    const auto choice = choose_cpu_variant(android_arm64(), "armv8.2_1");
+    EXPECT_EQ(choice.index, 1);
+    EXPECT_FALSE(choice.override_ignored);
+    // A substring matching several supported variants takes the best of them.
+    EXPECT_EQ(choose_cpu_variant(android_arm64(), "armv8.2").index, 2);
+}
+
+TEST(CpuVariantTest, OverrideOfAnUnsupportedVariantIsIgnored) {
+    const auto choice = choose_cpu_variant(android_arm64(), "armv9.2_1");
+    EXPECT_EQ(choice.index, 3);
+    EXPECT_TRUE(choice.override_ignored);
+    const auto unknown = choose_cpu_variant(android_arm64(), "no-such-variant");
+    EXPECT_EQ(unknown.index, 3);
+    EXPECT_TRUE(unknown.override_ignored);
+}
+
+TEST(CpuVariantTest, EmptyOverrideIsNoOverride) {
+    const auto choice = choose_cpu_variant(android_arm64(), "");
+    EXPECT_EQ(choice.index, 3);
+    EXPECT_FALSE(choice.override_ignored);
+}
+
+} // namespace

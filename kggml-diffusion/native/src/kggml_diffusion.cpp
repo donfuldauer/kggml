@@ -482,6 +482,9 @@ KGGML_DIFFUSION_API const char * kggml_diffusion_upstream_commit(void) {
 
 KGGML_DIFFUSION_API const char * kggml_diffusion_system_info(void) {
     try {
+        // Needs no init, but on Android the CPU backend is a module the runtime registers first (issue #159);
+        // without it the CPU features are missing. No-op where the CPU backend is linked; idempotent.
+        (void) kggml_runtime_load_cpu_backend();
         const char * info = sd_get_system_info();
         return info != nullptr ? info : "";
     } catch (...) {

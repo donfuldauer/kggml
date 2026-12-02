@@ -127,3 +127,7 @@ when it has been run; a failed check becomes a new issue.
   `kggml-runtime-vulkan` on the classpath, the showcase desktop Backends screen lists Vulkan as available and `AUTO`
   resolves to it; whisper and llama produce the same output as on `CPU_ONLY`, faster. CI only checks registration on
   Mesa's software lavapipe device.
+- [ ] [#159] Android CPU backend variant choice on real phones: a phone with i8mm (Galaxy S22+) logs `using ggml CPU
+  backend libggml-cpu-android_armv8.6_1.so` and an ARMv8.0 device (Cortex-A53, no dot product) logs
+  `libggml-cpu-android_armv8.0_1.so` and transcribes without `SIGILL` — [kggml-runtime/native/README.md, "CPU backend
+  variants (Android)"](../kggml-runtime/native/README.md#cpu-backend-variants-android)

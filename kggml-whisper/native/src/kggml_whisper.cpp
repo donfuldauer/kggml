@@ -396,6 +396,9 @@ KGGML_WHISPER_API const char * kggml_whisper_upstream_commit(void) {
 
 KGGML_WHISPER_API const char * kggml_whisper_system_info(void) {
     try {
+        // Needs no init, but on Android the CPU backend is a module the runtime registers first (issue #159);
+        // without it the CPU features are missing. No-op where the CPU backend is linked; idempotent.
+        (void) kggml_runtime_load_cpu_backend();
         return whisper_print_system_info();
     } catch (...) {
         return "";

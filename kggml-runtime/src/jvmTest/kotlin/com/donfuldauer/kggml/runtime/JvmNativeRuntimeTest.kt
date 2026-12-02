@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -155,6 +156,7 @@ class JvmNativeRuntimeTest {
         assertEquals(System.getProperty("kggml.test.expectedGgmlCommit"), info.ggmlCommit)
         assertTrue(info.ggmlBuildCommit.isNotEmpty())
         assertFalse(info.hasCoreMl)
+        assertNull(info.cpuBackendVariant, "desktop builds link the CPU backend") // modules are Android-only (#159)
     }
 
     // ---- exception translation across JNI (requires a test-hooks build, i.e. build/native) ------------------

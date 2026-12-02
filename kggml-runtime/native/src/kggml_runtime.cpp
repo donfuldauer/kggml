@@ -6,15 +6,16 @@
 #include "kggml_runtime.h"
 
 #include "cpu_topology.hpp"
+#include "cpu_variant.hpp"
 #include "device_policy.hpp"
 #include "guard.hpp"
+#include "kggml_cpu_variants.h" // generated: KGGML_CPU_BACKEND_DL, KGGML_CPU_VARIANT_LIBS
 
 #if defined(KGGML_RUNTIME_TEST_HOOKS)
 #    include "kggml_runtime_testing.h"
 #endif
 
 #include "ggml-backend.h"
-#include "ggml-cpu.h"
 #include "ggml.h"
 
 #include <algorithm>
@@ -26,6 +27,14 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#if KGGML_CPU_BACKEND_DL
+#    include <cstdio>
+#    include <dlfcn.h>
+#    if defined(__ANDROID__)
+#        include <android/log.h>
+#    endif
+#endif
 
 #ifndef KGGML_RUNTIME_VERSION_STRING
 #    error "KGGML_RUNTIME_VERSION_STRING must be defined by the build"
@@ -107,6 +116,7 @@ struct runtime_state {
     int32_t ref_count = 0;
     std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> backends{};
     std::vector<std::string> loaded_modules; // backend modules registered by kggml_runtime_load_backend
+    std::string cpu_variant;                 // CPU backend module loaded by load_cpu_backend_locked ("" = linked)
 };
 
 runtime_state & state() noexcept {
@@ -161,6 +171,100 @@ int32_t probe_vulkan_devices() noexcept {
         return 0;
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// CPU backend module (KGGML_CPU_BACKEND_DL, Android): pick the best ggml CPU variant for this CPU and register it.
+// ---------------------------------------------------------------------------------------------------------
+
+#if KGGML_CPU_BACKEND_DL
+void log_info(const std::string & message) noexcept {
+#    if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_INFO, "kggml", "%s", message.c_str());
+#    else
+    std::fprintf(stderr, "kggml: %s\n", message.c_str());
+#    endif
+}
+
+void log_warning(const std::string & message) noexcept {
+#    if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_WARN, "kggml", "%s", message.c_str());
+#    else
+    std::fprintf(stderr, "kggml: warning: %s\n", message.c_str());
+#    endif
+}
+
+// Directory holding libkggml_runtime (with a trailing '/'), or "" when unknown. On Android this may be a path inside
+// the APK ("/data/app/.../base.apk!/lib/arm64-v8a/"), which dlopen() accepts too.
+std::string runtime_dir() {
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<void *>(&kggml_runtime_init), &info) == 0 || info.dli_fname == nullptr) return "";
+    const std::string self(info.dli_fname);
+    const size_t slash = self.find_last_of('/');
+    return slash == std::string::npos ? std::string() : self.substr(0, slash + 1);
+}
+
+// dlopen()s a CPU module next to the runtime, else by plain file name (the Android linker searches the app's
+// native library path, inside the APK too, and the desktop loader searches the runtime's RUNPATH). On success `path`
+// is what opened it.
+void * open_cpu_module(const std::string & dir, const std::string & name, std::string & path, std::string & error) {
+    for (const std::string & candidate : {dir.empty() ? std::string() : dir + name, name}) {
+        if (candidate.empty()) continue;
+        void * handle = dlopen(candidate.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (handle != nullptr) {
+            path = candidate;
+            return handle;
+        }
+        const char * why = dlerror();
+        error = why != nullptr ? why : "dlopen failed";
+    }
+    return nullptr;
+}
+
+void load_cpu_backend_locked(runtime_state & s) {
+    if (!s.cpu_variant.empty()) return; // loaded once per process; the registry keeps it for good
+    static const char * const kNames[] = {KGGML_CPU_VARIANT_LIBS};
+    const std::string dir = runtime_dir();
+
+    std::vector<kggml::runtime::cpu_variant_candidate> candidates;
+    std::vector<std::string> paths;
+    std::string errors;
+    for (const char * name : kNames) {
+        kggml::runtime::cpu_variant_candidate candidate{name, 0};
+        std::string path;
+        std::string error;
+        if (void * handle = open_cpu_module(dir, name, path, error)) {
+            using score_fn = int (*)();
+            auto score = reinterpret_cast<score_fn>(dlsym(handle, "ggml_backend_score"));
+            candidate.score = score != nullptr ? score() : 1; // a single (non-variant) module has no score: usable
+            dlclose(handle);
+        } else {
+            errors.append(errors.empty() ? "" : "; ").append(name).append(": ").append(error);
+        }
+        candidates.push_back(candidate);
+        paths.push_back(path);
+    }
+
+    const char * forced = std::getenv(kggml::runtime::kCpuVariantEnv);
+    const kggml::runtime::cpu_variant_choice choice = kggml::runtime::choose_cpu_variant(candidates, forced);
+    if (choice.override_ignored) {
+        log_warning(std::string(kggml::runtime::kCpuVariantEnv) + "=" + forced +
+                    " matches no ggml CPU backend supported on this CPU; ignored");
+    }
+    if (choice.index < 0) {
+        throw std::runtime_error("no ggml CPU backend module is supported on this CPU" +
+                                 (errors.empty() ? std::string() : " (" + errors + ")"));
+    }
+    const auto & chosen = candidates[static_cast<size_t>(choice.index)];
+    const std::string & path = paths[static_cast<size_t>(choice.index)];
+    if (ggml_backend_load(path.c_str()) == nullptr) {
+        throw std::runtime_error("could not register the ggml CPU backend " + path);
+    }
+    s.cpu_variant = chosen.name;
+    log_info("using ggml CPU backend " + chosen.name + " (score " + std::to_string(chosen.score) + ")");
+}
+#else
+void load_cpu_backend_locked(runtime_state &) {} // the CPU backend is linked into libggml
+#endif
 
 void probe_backends(std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> & out) {
     fill_info(out[KGGML_BACKEND_CPU], KGGML_BACKEND_CPU, "CPU", true, registry_device_count("CPU"));
@@ -230,7 +334,9 @@ kggml_status kggml_runtime_init(void) {
         runtime_state & s = state();
         std::lock_guard<std::mutex> lock(s.mutex);
         if (s.ref_count == 0) {
-            ggml_cpu_init(); // fp16 lookup tables; idempotent inside ggml
+            // Android: register the best CPU backend module first (no-op when it is linked, or already loaded). The
+            // CPU backend's registration calls ggml_cpu_init() (fp16 lookup tables) itself.
+            load_cpu_backend_locked(s);
             std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> probed{};
             probe_backends(probed); // may throw: ref count stays 0 on failure
             s.backends = probed;
@@ -295,6 +401,30 @@ kggml_status kggml_runtime_load_backend(const char * path) {
         }
         return KGGML_STATUS_OK;
     });
+}
+
+kggml_status kggml_runtime_load_cpu_backend(void) {
+    return guarded("kggml_runtime_load_cpu_backend", []() -> kggml_status {
+        runtime_state & s = state();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        try {
+            load_cpu_backend_locked(s);
+        } catch (const std::runtime_error & e) {
+            return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, e.what());
+        }
+        return KGGML_STATUS_OK;
+    });
+}
+
+const char * kggml_runtime_cpu_backend_variant(void) {
+    try {
+        runtime_state & s = state();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        // Set once and never changed afterwards, so the pointer stays valid for the life of the process.
+        return s.cpu_variant.c_str();
+    } catch (...) {
+        return "";
+    }
 }
 
 kggml_status kggml_runtime_get_backends(kggml_backend_info * out, int32_t capacity, int32_t * out_count) {

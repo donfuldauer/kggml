@@ -28,6 +28,10 @@ public data class BackendInfo(
  * @property ggmlCommit full 40-character upstream ggml commit SHA the runtime is pinned to (see `NOTICE`).
  * @property ggmlBuildCommit commit string compiled into ggml itself (short SHA or `"unknown"`).
  * @property hasCoreMl `true` if this build advertises the Core ML capability (iOS builds with CoreML enabled).
+ * @property cpuBackendVariant on Android, the ggml CPU backend the runtime chose for this device's CPU, by file name
+ *   (e.g. `"libggml-cpu-android_armv8.6_1.so"` with i8mm, `"libggml-cpu-android_armv8.0_1.so"` on cores without dot
+ *   product); `null` where the CPU backend is linked into ggml (JVM desktop, Apple) or before the runtime is loaded.
+ *   The environment variable `KGGML_CPU_VARIANT=<file name substring>` prefers another supported variant (benchmarks).
  */
 public data class RuntimeInfo(
     public val runtimeVersion: String,
@@ -35,6 +39,7 @@ public data class RuntimeInfo(
     public val ggmlCommit: String,
     public val ggmlBuildCommit: String,
     public val hasCoreMl: Boolean,
+    public val cpuBackendVariant: String? = null,
 )
 
 /**

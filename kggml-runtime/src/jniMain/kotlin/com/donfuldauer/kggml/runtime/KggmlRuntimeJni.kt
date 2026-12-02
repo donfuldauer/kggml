@@ -21,6 +21,12 @@ internal object KggmlRuntimeJni {
     /** `kggml_runtime_load_backend(path)`: registers a ggml backend module (a GPU add-on). */
     @JvmStatic external fun nativeLoadBackend(path: String): Int
 
+    /** `kggml_runtime_load_cpu_backend()`: registers the best ggml CPU backend module (Android; no-op elsewhere). */
+    @JvmStatic external fun nativeLoadCpuBackend(): Int
+
+    /** `kggml_runtime_cpu_backend_variant()`: file name of the loaded CPU backend module, `""` when linked. */
+    @JvmStatic external fun nativeCpuBackendVariant(): String?
+
     @JvmStatic external fun nativeShutdown(): Int
 
     @JvmStatic external fun nativeIsInitialized(): Int

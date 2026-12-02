@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.runtime
 
 import com.donfuldauer.kggml.runtime.cinterop.kggml_backend_info
+import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_cpu_backend_variant
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_get_backends
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_ggml_build_commit
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_ggml_commit
@@ -74,6 +75,8 @@ internal object AppleRuntimeBridge : NativeRuntimeBridge {
     override fun hardwareThreadCount(): Int = kggml_runtime_hardware_thread_count()
 
     override fun hasCoreMl(): Boolean = kggml_runtime_has_coreml() != 0
+
+    override fun cpuBackendVariant(): String = kggml_runtime_cpu_backend_variant()?.toKString().orEmpty()
 
     override fun runtimeVersion(): String = kggml_runtime_version()?.toKString().orEmpty()
 

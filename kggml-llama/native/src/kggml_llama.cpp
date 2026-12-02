@@ -353,6 +353,9 @@ KGGML_LLAMA_API const char * kggml_llama_upstream_commit(void) {
 
 KGGML_LLAMA_API const char * kggml_llama_system_info(void) {
     try {
+        // Needs no init, but on Android the CPU backend is a module the runtime registers first (issue #159);
+        // without it the CPU features are missing. No-op where the CPU backend is linked; idempotent.
+        (void) kggml_runtime_load_cpu_backend();
         const char * info = llama_print_system_info();
         return info != nullptr ? info : "";
     } catch (...) {

@@ -48,6 +48,8 @@ internal class JniRuntimeBridge(loadLibraries: () -> Unit) : NativeRuntimeBridge
 
     override fun hasCoreMl(): Boolean = KggmlRuntimeJni.nativeHasCoreml() != 0
 
+    override fun cpuBackendVariant(): String = KggmlRuntimeJni.nativeCpuBackendVariant().orEmpty()
+
     override fun runtimeVersion(): String = version(KggmlRuntimeJni.VERSION_RUNTIME)
 
     override fun ggmlVersion(): String = version(KggmlRuntimeJni.VERSION_GGML)
