@@ -48,7 +48,10 @@ INTERNAL_PATTERNS = [
     (re.compile(r"lorem ipsum", re.IGNORECASE), "placeholder text"),
 ]
 # Source sets whose public declarations must carry KDoc.
-KDOC_SOURCES = re.compile(r"^kggml-[a-z-]+/src/(?:common|jvm|android|ios|jni|jvmCommon|native)Main/.*\.kt$")
+# Main source sets of the library modules; :kggml-test-support (unpublished shared engine test code) is not one.
+KDOC_SOURCES = re.compile(
+    r"^(?!kggml-test-support/)kggml-[a-z-]+/src/(?:common|jvm|android|ios|jni|jvmCommon|native)Main/.*\.kt$"
+)
 
 errors: list[str] = []
 
