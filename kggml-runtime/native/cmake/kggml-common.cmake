@@ -1,0 +1,67 @@
+# Build settings shared by every first-party Kggml native CMake project (issue #137): :kggml-runtime, the GPU add-ons
+# (:kggml-runtime-vulkan, :kggml-runtime-opencl) and the engines (:kggml-whisper, :kggml-llama, :kggml-diffusion).
+#
+# Include it right after project() (it needs the compilers and the target platform):
+#
+#   include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-common.cmake")
+#
+# Only settings that are identical in every project belong here. Per-project differences (extra RPATH entries for the
+# Apple engine frameworks, a C standard, ...) stay in that project's CMakeLists.txt, after this include.
+
+include_guard(GLOBAL)
+
+# MSVC >= 19.40 (VS 2022 17.10) made std::mutex's constructor constexpr; code built that way crashes in
+# msvcp140.dll when the host process (e.g. a JVM that bundles its own, older copy) loads msvcp140 < 14.40.
+# Keep the runtime-compatible constructor for every target in the including tree, ggml included (issue #65).
+# clang targeting the MSVC ABI (the windows-arm64 preset) uses the same STL, so it needs it too.
+if (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+    add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+endif()
+
+# Android packages jniLibs by plain file name, so sonames must never be versioned (libggml.so, not .so.0).
+# Android 15+ devices may use 16 KB pages; NDK r27 still defaults to 4 KB ELF segment alignment.
+if (ANDROID)
+    set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)
+    add_link_options("LINKER:-z,max-page-size=16384")
+endif()
+
+if (NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+if (NOT DEFINED CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 17)
+endif()
+if (NOT DEFINED CMAKE_CXX_STANDARD_REQUIRED)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+endif()
+if (NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
+# compile_commands.json for clang-tidy and IDEs (issue #139).
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(GNUInstallDirs)
+
+# Installed / relocated shared libraries find their siblings next to themselves. Projects append their own entries
+# (e.g. the engines' Apple framework paths) with list(APPEND CMAKE_INSTALL_RPATH ...).
+if (NOT DEFINED CMAKE_INSTALL_RPATH)
+    if (APPLE)
+        set(CMAKE_MACOSX_RPATH ON)
+        set(CMAKE_INSTALL_RPATH "@loader_path;@loader_path/../${CMAKE_INSTALL_LIBDIR}")
+    elseif (UNIX)
+        set(CMAKE_INSTALL_RPATH "$ORIGIN;$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+    endif()
+endif()
+
+# Put every runtime artifact in one directory so tests (and Windows DLL lookup) find them without RPATH games.
+if (NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+if (NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+endif()
+if (NOT CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+endif()
