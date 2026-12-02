@@ -117,9 +117,10 @@ stream owns its own:
   returned as raw UTF-8 bytes and decoded leniently in Kotlin.
 - **iOS:** Kotlin/Native calls this C ABI directly through cinterop (`src/nativeInterop/cinterop/kggmlWhisper.def`),
   pinning arrays with `usePinned { it.addressOf(0) }`, and links `KggmlWhisper.framework` + `GgmlRuntime.framework`.
-- On the JVM, `JvmWhisperLibraryLoader` loads the runtime first (via `KggmlRuntime`), then `kggml_whisper` and
-  `kggml_whisper_jni` from `-Dkggml.whisper.native.path` (Gradle points it at `build/native-whisper/lib` for
-  `:kggml-whisper:jvmTest`), the `kggml.native.path` directory, or `java.library.path`.
+- On the JVM, the shared `JvmEngineLibraryLoader` (`:kggml-runtime`) loads the runtime first (via `KggmlRuntime`),
+  then `kggml_whisper` and `kggml_whisper_jni` from `-Dkggml.whisper.native.path` (Gradle points it at
+  `build/native-whisper/lib` for `:kggml-whisper:jvmTest`), the `kggml.native.path` directory, or
+  `java.library.path`.
 
 ## PCM conversion
 
