@@ -224,6 +224,7 @@ for step in "${all_steps[@]}"; do
       run_step rn-test ./scripts/tests/test-verify-hosted-runners.sh
       run_step rel-test ./scripts/tests/test-verify-release.sh
       run_step spm-test ./scripts/tests/test-swift-package.sh
+      run_step rv-test ./scripts/tests/test-release-versions.sh
       run_step arch-test ./scripts/tests/test-check-native-arch.sh
       run_step cabi-test ./scripts/tests/test-check-c-abi.sh
       run_step pe-test ./scripts/tests/test-audit-pe-linkage.sh

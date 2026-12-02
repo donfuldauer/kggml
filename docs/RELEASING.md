@@ -52,10 +52,12 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    bundle and waits until Central has validated it (and, for a tag push, started publishing it), and the job drafts
    the GitHub release. It then commits the new
    `Package.swift` on top of the tag and pushes it as `swiftpm/v<version>` (the branch SwiftPM users pin; the tag
-   itself cannot hold checksums of binaries built from it) and as `release/swiftpm-v<version>`, opened as a pull
-   request into `main`.
+   itself cannot hold checksums of binaries built from it).
 5. **`api-docs`** (`ubuntu-latest`, real releases only): deploys the Dokka site, uploaded by `publish` as the GitHub
    Pages artifact, to <https://donfuldauer.github.io/kggml/>.
+6. **`post-release`** (`ubuntu-latest`, [`post-release.yml`](../.github/workflows/post-release.yml), automatic
+   releases only): waits until Maven Central serves the release, publishes the GitHub release, and opens the pull
+   request that brings `main` up to date (step 4 of [Releasing a version](#releasing-a-version)).
 
 The same staging and audit run on pull requests as a dry run with a throwaway key: the Ubuntu job of `ci.yml`
 (JVM, Android and metadata components) and its macOS job (every component, including iOS). Locally:
@@ -89,6 +91,15 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
 4. **GitHub Pages** (Settings → Pages → Build and deployment → Source: **GitHub Actions**), for the API reference the
    `api-docs` job deploys. The `github-pages` environment it creates must allow deployments from `v*` tags
    (Settings → Environments → `github-pages` → Deployment branches and tags).
+5. **Release GitHub App**, for the [automated release](#releasing-a-version): a GitHub App owned by the repository
+   owner (Settings → Developer settings → GitHub Apps → New GitHub App; webhook off; repository permissions
+   **Contents** and **Pull requests**: read and write; installed on this repository only). Store its Client ID as
+   the repository **variable** `RELEASE_APP_CLIENT_ID` and a private key it generated as the **secret**
+   `RELEASE_APP_PRIVATE_KEY`. The workflows act through it because pull requests and tags made with the default
+   `GITHUB_TOKEN` start no other workflow (no CI, no `release.yml`). If a tag ruleset restricts `v*` tags, add the
+   App to its bypass list; keep it off the `main` ruleset's bypass list, so its pull requests still need a review.
+   Allow auto-merge (Settings → General → Pull Requests) to let the post-release pull request merge itself once
+   approved.
 
 ## Dry run
 
@@ -134,43 +145,65 @@ request description must call out.
 
 ## Releasing a version
 
-A release from `main` is three changes: the release commit, its tag, and the move to the next snapshot. Here `0.2.0`
-is released while `main` is at `0.2.0-SNAPSHOT`.
+Three workflows turn a release into one decision: merging the release pull request. Here `0.2.0` is released while
+`main` is at `0.2.0-SNAPSHOT`.
 
-1. **Release commit:** a pull request into `main` that sets `VERSION_NAME=0.2.0` (drops `-SNAPSHOT`) and nothing
-   else. Merge it once CI passes. Until the next step lands, the nightly publishes no snapshot (the run summary says
-   why).
-2. **Tag** the release pull request's merge commit (by its SHA, not `origin/main`, which a later merge may have
-   moved) and push the tag:
+1. **Prepare:** run [`prepare-release.yml`](../.github/workflows/prepare-release.yml) from `main` (Actions →
+   Prepare release → Run workflow). With no version it releases `VERSION_NAME` without `-SNAPSHOT` (`0.2.0`); give
+   one to release something else (`1.0.0`). It opens the pull request `release: Kggml 0.2.0` from
+   `prepare-release/v0.2.0`, which sets `VERSION_NAME=0.2.0` and nothing else.
+2. **Decide:** review the pull request and merge it once CI passes (CI runs the release dry run on it). **Merging
+   publishes `0.2.0` to Maven Central, which is permanent**: a version can never be changed or deleted. To cancel,
+   close it unmerged and delete its branch. Until the release is done the nightly publishes no snapshot (its run
+   summary says why).
+3. **Tag and publish (automatic):** [`tag-release.yml`](../.github/workflows/tag-release.yml) tags the pull request's
+   merge commit `v0.2.0` (the commit from the merge event, after checking `VERSION_NAME` there), and the tag runs
+   [`release.yml`](#how-it-works). It uploads the bundle as an **automatic** deployment (Central publishes it as soon
+   as validation passes; the deployment shows under <https://central.sonatype.com/publishing/deployments>), drafts the
+   GitHub release with the iOS xcframeworks, and pushes the SwiftPM manifest as `swiftpm/v0.2.0` (kept: SwiftPM users
+   pin it).
+4. **Update `main` (automatic):** [`post-release.yml`](../.github/workflows/post-release.yml) waits until Maven Central
+   serves every coordinate, publishes the GitHub release (the `Package.swift` URLs resolve only then), and opens
+   `release: main after Kggml 0.2.0`: `VERSION_NAME=0.3.0-SNAPSHOT`, `LATEST_RELEASE=0.2.0`, every documented
+   coordinate at `0.2.0` (README, module and sample READMEs, the samples' `kggml` version in
+   `gradle/libs.versions.toml`, the `kggmlVersion` README snippet;
+   [`release_versions.py`](../scripts/ci/release_versions.py) `set-latest-release`, which follows
+   `scripts/ci/verify-docs.sh`'s rules) and the release's `Package.swift`. Approve it; with auto-merge allowed it
+   merges itself once CI passes. The next nightly publishes `0.3.0-SNAPSHOT`.
 
-   ```bash
-   git fetch origin
-   sha="$(gh api repos/donfuldauer/kggml/pulls/<release PR> --jq .merge_commit_sha)"
-   version="$(git show "${sha}:gradle.properties" | sed -n 's/^VERSION_NAME=//p')"   # 0.2.0
-   git tag -s "v${version}" -m "Kggml ${version}" "${sha}"
-   git push origin "v${version}"
-   ```
+The App's tags are not signed with a personal key; the release pull request (who approved and merged it) and the
+signed artifacts on Maven Central are the release record. A step that failed can be re-run from its workflow run, or:
 
-   `release.yml` fails if the tag and `VERSION_NAME` differ. The run uploads the bundle as an **automatic**
-   deployment: Central publishes it as soon as validation passes, with no step in the portal (the pushed tag is the
-   approval). Publishing to Maven Central is permanent: a version can never be changed or deleted, so tag only a
-   commit you mean to release. The deployment shows under <https://central.sonatype.com/publishing/deployments>.
-3. Publish the draft GitHub release the workflow created (it holds the iOS xcframeworks). The `Package.swift`
-   URLs resolve only once it is published. Then merge the `release: SwiftPM manifest for v0.2.0` pull request, so
-   `main` names the new release. Keep the `swiftpm/v0.2.0` branch: SwiftPM users pin it.
-4. **Next development version:** a pull request into `main` that sets `VERSION_NAME=0.3.0-SNAPSHOT` and
-   `LATEST_RELEASE=0.2.0`, and moves the documented coordinates to `0.2.0` (README, module and sample READMEs, the
-   samples' `kggml` version in `gradle/libs.versions.toml`, the `kggmlVersion` README snippet in `docs-snippets/`):
-   `scripts/ci/verify-docs.sh` lists any that still name `0.1.0`. Merge it once `0.2.0` is on Maven Central, so the
-   README never names a version that cannot be downloaded yet. The next nightly publishes `0.3.0-SNAPSHOT`.
+- `tag-release.yml` failed: tag the release pull request's merge commit by hand (below) and push the tag.
+- `post-release.yml` timed out waiting for Maven Central, or the release was `USER_MANAGED`: run it from Actions →
+  Post-release → Run workflow with the tag (`v0.2.0`) once Central serves the release. Every step is idempotent.
 
-Pick the next version by what `main` will hold: `0.3.0-SNAPSHOT` for new features, `1.0.0-SNAPSHOT` before a major
-release. A fix for an older line is a [patch release](#patch-releases) instead.
+`main`'s next version after the release is the next minor (`0.3.0-SNAPSHOT`). Before a major release, set
+`VERSION_NAME=1.0.0-SNAPSHOT` in an ordinary pull request (or give `1.0.0` to `prepare-release.yml`). A fix for an
+older line is a [patch release](#patch-releases) instead.
 
-A manual dispatch with **dry run** unchecked on a `v*` tag does the same as the tag push, but publishes
-**user-managed** by default: when it reports `VALIDATED`, review the deployment under
-<https://central.sonatype.com/publishing/deployments> and press **Publish**. Choose `AUTOMATIC` to publish as a tag
-push does.
+### By hand
+
+Without the App, the same steps work by hand: a pull request into `main` that sets `VERSION_NAME=0.2.0`; once merged,
+tag its merge commit (by its SHA, not `origin/main`, which a later merge may have moved):
+
+```bash
+git fetch origin
+sha="$(gh api repos/donfuldauer/kggml/pulls/<release PR> --jq .merge_commit_sha)"
+version="$(git show "${sha}:gradle.properties" | sed -n 's/^VERSION_NAME=//p')"   # 0.2.0
+git tag -s "v${version}" -m "Kggml ${version}" "${sha}"
+git push origin "v${version}"
+```
+
+`release.yml` fails if the tag and `VERSION_NAME` differ. Without the App it cannot start `post-release.yml`'s pull
+request either: once `0.2.0` is on Maven Central, publish the draft GitHub release and open a pull request into
+`main` with the changes of step 4 (`python3 scripts/ci/release_versions.py set-latest-release 0.2.0`,
+`release_versions.py set-version 0.3.0-SNAPSHOT`, and `git checkout origin/swiftpm/v0.2.0 -- Package.swift`).
+
+A manual dispatch of `release.yml` with **dry run** unchecked on a `v*` tag does the same as the tag push, but
+publishes **user-managed** by default: when it reports `VALIDATED`, review the deployment under
+<https://central.sonatype.com/publishing/deployments> and press **Publish**, then run `post-release.yml` with the tag.
+Choose `AUTOMATIC` to publish (and run `post-release.yml`) as a tag push does.
 
 ## Patch releases
 
@@ -186,41 +219,22 @@ published does not get in the way: Maven orders `0.1.2` before it, and Central k
    git push -u origin release/0.1.x
    ```
 
-   Later patch releases of `0.1` reuse it. A tag runs the `release.yml` of the tagged commit, so the branch needs
-   the release tooling that knows maintenance releases (it pushes only `swiftpm/<tag>`, see step 3). If the starting
-   tag predates it (true of `v0.1.0`), the branch's first pull request takes `.github/workflows/release.yml`,
-   `.github/workflows/desktop-natives.yml` and the `scripts/ci/` helpers they call from `main`; a dry-run dispatch of
+   Later patch releases of `0.1` reuse it. The release runs the workflows of the branch (a dispatch and a tag use the
+   workflow files of their ref), so the branch needs this release tooling. If the starting tag predates it (true of
+   `v0.1.0`), the branch's first pull request takes `.github/workflows/{prepare,tag,post}-release.yml`,
+   `release.yml`, `desktop-natives.yml` and the `scripts/ci/` helpers they call from `main`; a dry-run dispatch of
    `release.yml` on the branch then shows the tooling works before anything is tagged.
 2. Open pull requests **into `release/0.1.x`** (CI runs on pull requests into any branch): cherry-pick the fix from
    `main` (`git cherry-pick -x <sha>`), or, if `main` has moved on too far, write it on the branch and port it to
-   `main` separately. The last one sets `VERSION_NAME=0.1.2` (the branch publishes no snapshots, so it never needs
-   a `-SNAPSHOT`).
-3. Tag the last pull request's merge commit on `release/0.1.x` (by its SHA, as above) and push the tag:
-
-   ```bash
-   git fetch origin
-   sha="$(gh api repos/donfuldauer/kggml/pulls/<last PR> --jq .merge_commit_sha)"
-   git tag -s v0.1.2 -m "Kggml 0.1.2" "${sha}"
-   git push origin v0.1.2
-   ```
-
-   `release.yml` runs as for any release and publishes `0.1.2` to Maven Central automatically. Because the tag is
-   not on `main`, it pushes the SwiftPM manifest as `swiftpm/v0.1.2` only and opens no pull request into `main`
-   (that would merge the whole maintenance branch); the run summary says so. Publish the draft GitHub release as
-   usual.
-4. **Forward-port** to `main` when `0.1.2` is now the newest release (no `0.2.0` yet), so the README and SwiftPM
-   users on `main` get it. Open a pull request into `main` that sets `LATEST_RELEASE=0.1.2` with the documented
-   coordinates (as in step 4 of [Releasing a version](#releasing-a-version)), and takes the manifest from the
-   release:
-
-   ```bash
-   git fetch origin
-   git switch -c forward-port-v0.1.2 origin/main
-   git checkout origin/swiftpm/v0.1.2 -- Package.swift
-   ```
-
-   `VERSION_NAME` stays `0.2.0-SNAPSHOT`. Port the fix itself too if step 2 did not come from `main`. Skip this step
-   when a newer minor (`0.2.0`) is already released: `main` keeps documenting that one.
+   `main` separately.
+3. Run `prepare-release.yml` from `release/0.1.x` (Run workflow → Use workflow from: `release/0.1.x`). It proposes
+   the next patch (`0.1.2`; the branch's `VERSION_NAME` is its last release, since it publishes no snapshots) and
+   opens the release pull request into `release/0.1.x`. Merging it tags, publishes and runs `post-release.yml` as
+   above.
+4. `post-release.yml` opens the pull request into `main` only when `0.1.2` is now the newest release (no `0.2.0` yet):
+   `LATEST_RELEASE=0.1.2`, the documented coordinates and the `0.1.2` `Package.swift`. `VERSION_NAME` on `main` stays
+   `0.2.0-SNAPSHOT`. When a newer minor is already released, `main` keeps documenting that one and no pull request is
+   opened. Port the fix itself to `main` too if step 2 did not come from `main`.
 
 Snapshots are published from `main` only, never from a maintenance branch.
 

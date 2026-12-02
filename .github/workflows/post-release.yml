@@ -1,0 +1,169 @@
+name: Post-release
+
+# Step 4 of an automated release (docs/RELEASING.md), after release.yml has uploaded v<version> to Maven Central:
+#   1. waits until Maven Central serves every coordinate of the release (Central reports a deployment as publishing
+#      before its files are downloadable; the samples, which build against the documented version, need them);
+#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then);
+#   3. opens a pull request into main, if this is now the newest release, that sets LATEST_RELEASE and every documented
+#      coordinate to it (scripts/ci/release_versions.py set-latest-release), takes Package.swift from swiftpm/<tag>, and,
+#      for a release made from main, moves VERSION_NAME to the next -SNAPSHOT (0.2.0 -> 0.3.0-SNAPSHOT). A patch release
+#      of an older line (VERSION_NAME on main is already past it) changes only the documentation and Package.swift.
+#      Auto-merge is requested when the repository allows it, so the pull request merges once CI and review pass.
+#
+# Triggers:
+#   - workflow_call from release.yml after a real release that publishes AUTOMATIC (a tag push).
+#   - manual dispatch with the tag: after a USER_MANAGED release once it is published in the Central Portal, or to
+#     re-run a timed-out wait. Every step is idempotent: a published release stays published, and an existing
+#     post-release/<tag> branch stops the run instead of opening a second pull request.
+# Uses the release GitHub App (RELEASE_APP_CLIENT_ID / RELEASE_APP_PRIVATE_KEY), so the pull request runs CI.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The released tag, v<version>"
+        type: string
+        required: true
+    secrets:
+      RELEASE_APP_PRIVATE_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The released tag, e.g. v0.2.0"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: post-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  post-release:
+    name: Publish ${{ inputs.tag }} and update main
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "'${TAG}' is not a release tag v<major>.<minor>.<patch>" >&2; exit 1; }
+          echo "VERSION=${TAG#v}" >>"${GITHUB_ENV}"
+
+      - name: Create a release App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Wait until Maven Central serves every coordinate
+        timeout-minutes: 120
+        run: |
+          base="https://repo1.maven.org/maven2/com/donfuldauer"
+          list="$(python3 -I scripts/ci/release_versions.py artifacts)"
+          mapfile -t artifacts <<<"${list}"
+          (( ${#artifacts[@]} > 1 )) || { echo "No published artifacts found" >&2; exit 1; }
+          while :; do
+            missing=()
+            for artifact in "${artifacts[@]}"; do
+              curl --silent --fail --head --output /dev/null "${base}/${artifact}/${VERSION}/${artifact}-${VERSION}.pom" \
+                || missing+=("${artifact}")
+            done
+            if (( ${#missing[@]} == 0 )); then
+              echo "Maven Central serves all ${#artifacts[@]} coordinates at ${VERSION}."
+              break
+            fi
+            echo "$(date -u +%H:%M:%S) not on Maven Central yet: ${missing[*]}"
+            sleep 60
+          done
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          latest="$(python3 -I scripts/ci/release_versions.py get LATEST_RELEASE)"
+          rc=0
+          python3 -I scripts/ci/release_versions.py newer "${VERSION}" "${latest}" || rc=$?
+          (( rc <= 1 )) || exit "${rc}"
+          newest=false
+          [[ ${rc} == 0 || "${VERSION}" == "${latest}" ]] && newest=true
+          draft="$(gh release view "${TAG}" --json isDraft --jq .isDraft)"   # fails the step if there is no release
+          if [[ "${draft}" == true ]]; then
+            gh release edit "${TAG}" --draft=false --latest="${newest}"
+            echo "Published the GitHub release ${TAG} (latest: ${newest})." >>"${GITHUB_STEP_SUMMARY}"
+          else
+            echo "The GitHub release ${TAG} is already published." >>"${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Open the pull request that updates main
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          tool() { python3 -I scripts/ci/release_versions.py "$@"; }
+          latest="$(tool get LATEST_RELEASE)"
+          rc=0
+          tool newer "${VERSION}" "${latest}" || rc=$?
+          (( rc <= 1 )) || exit "${rc}"
+          if (( rc == 1 )); then
+            echo "main already documents ${latest} (not older than ${VERSION}): no pull request needed." >>"${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          branch="post-release/${TAG}"
+          if git ls-remote --exit-code origin "refs/heads/${branch}" >/dev/null; then
+            echo "Branch ${branch} already exists: its pull request is open (or was closed unmerged; delete it)." >&2
+            exit 1
+          fi
+
+          changes=()
+          list="$(tool set-latest-release "${VERSION}")"
+          mapfile -t changed <<<"${list}"
+          changes+=("\`LATEST_RELEASE\` ${latest} -> ${VERSION}, and the documented coordinates: ${changed[*]}")
+          # release.yml pushes swiftpm/<tag> (the tag plus the regenerated manifest) unless the tag already held it.
+          if git fetch --depth=1 origin "refs/heads/swiftpm/${TAG}" 2>/dev/null; then
+            git checkout FETCH_HEAD -- Package.swift
+          else
+            git fetch --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
+            git checkout "${TAG}" -- Package.swift
+          fi
+          git diff --quiet HEAD -- Package.swift || changes+=("\`Package.swift\`: the ${TAG} xcframeworks")
+          current="$(tool get VERSION_NAME)"
+          if [[ "${current}" == "${VERSION}" ]]; then
+            next="$(tool next-snapshot "${VERSION}")"
+            tool set-version "${next}"
+            changes+=("\`VERSION_NAME\` ${current} -> ${next}: the next nightly publishes ${next}")
+          else
+            changes+=("\`VERSION_NAME\` stays ${current} (${TAG} is not the release main was preparing)")
+          fi
+
+          bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          git commit -qam "release: main after Kggml ${VERSION}"
+          git push origin "HEAD:refs/heads/${branch}"
+          body="Kggml ${VERSION} is on Maven Central and its GitHub release is published. This updates \`main\`:"$'\n\n'
+          for change in "${changes[@]}"; do body+="- ${change}"$'\n'; done
+          body+=$'\n'"Generated by post-release.yml (docs/RELEASING.md)."
+          number="$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f base=main -f head="${branch}" \
+            -f title="release: main after Kggml ${VERSION}" -f body="${body}" --jq .number)"
+          auto="not enabled (allow auto-merge in the repository settings, or merge it by hand)"
+          gh pr merge "${number}" --repo "${GITHUB_REPOSITORY}" --auto --merge >/dev/null 2>&1 && auto="enabled"
+          {
+            echo "### main after ${VERSION}"
+            echo
+            echo "Pull request #${number} (auto-merge ${auto}):"
+            printf -- '- %s\n' "${changes[@]}"
+          } >>"${GITHUB_STEP_SUMMARY}"

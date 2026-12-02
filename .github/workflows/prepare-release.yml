@@ -1,0 +1,108 @@
+name: Prepare release
+
+# Step 1 of an automated release (docs/RELEASING.md): opens the release pull request, the one commit that sets
+# VERSION_NAME to the release version. Merging it is the decision to release: tag-release.yml then tags the merge commit,
+# the tag runs release.yml (Maven Central, GitHub release, SwiftPM manifest), and post-release.yml opens the pull request
+# that moves main to the next development version and the documentation to the new release.
+#
+# Run it from the branch to release (Actions -> Prepare release -> Run workflow -> "Use workflow from"):
+#   main                       the next minor/major release: VERSION_NAME without -SNAPSHOT (0.2.0-SNAPSHOT -> 0.2.0)
+#   release/<major>.<minor>.x  a patch release of an older line: the next patch (0.1.1 -> 0.1.2)
+# or give the version explicitly. scripts/ci/release_versions.py checks it (newer than LATEST_RELEASE on main, in the
+# branch's line on a maintenance branch), and the run fails if its tag or pull request already exists.
+#
+# Uses the release GitHub App (repository variable RELEASE_APP_CLIENT_ID, secret RELEASE_APP_PRIVATE_KEY): a pull
+# request opened with the default GITHUB_TOKEN would run no CI.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (empty: VERSION_NAME without -SNAPSHOT, or the next patch on a release/X.Y.x branch)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Open the release pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Refuse anything but main or a release/<major>.<minor>.x branch
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [[ "${GITHUB_REF}" != refs/heads/* ]] || [[ "${BRANCH}" != main && ! "${BRANCH}" =~ ^release/[0-9]+\.[0-9]+\.x$ ]]; then
+            echo "Releases come from main or a release/<major>.<minor>.x branch (got ${GITHUB_REF})." >&2
+            exit 1
+          fi
+
+      - name: Create a release App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Checkout the branch to release
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Open the release pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          BASE: ${{ github.ref_name }}
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tool() { python3 -I scripts/ci/release_versions.py "$@"; }
+          version="$(tool release-version --branch "${BASE}" ${REQUESTED:+--version "${REQUESTED}"})"
+          branch="prepare-release/v${version}"
+          if git ls-remote --exit-code origin "refs/tags/v${version}" >/dev/null; then
+            echo "Tag v${version} already exists." >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code origin "refs/heads/${branch}" >/dev/null; then
+            echo "Branch ${branch} already exists: its release pull request is open (or was closed unmerged; delete it)." >&2
+            exit 1
+          fi
+          previous="$(tool get VERSION_NAME)"
+          tool set-version "${version}"
+
+          bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          git commit -am "release: Kggml ${version}"
+          git push origin "HEAD:refs/heads/${branch}"
+
+          body="$(cat <<EOF
+          Releases Kggml **${version}** from \`${BASE}\`: \`VERSION_NAME\` ${previous} -> ${version}, nothing else.
+
+          **Merging this pull request publishes ${version} to Maven Central, which is permanent.** After the merge:
+          1. \`tag-release.yml\` tags the merge commit \`v${version}\`.
+          2. \`release.yml\` builds, signs and uploads every coordinate (automatic publishing), drafts the GitHub release and
+             pushes the SwiftPM manifest as \`swiftpm/v${version}\`.
+          3. \`post-release.yml\` waits until Maven Central serves ${version}, publishes the GitHub release and opens the pull
+             request that updates \`main\` (\`LATEST_RELEASE\`, documented coordinates, \`Package.swift\`, next \`-SNAPSHOT\`).
+
+          Close it unmerged (and delete the branch) to cancel. See docs/RELEASING.md.
+          EOF
+          )"
+          url="$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f base="${BASE}" -f head="${branch}" \
+            -f title="release: Kggml ${version}" -f body="${body}" --jq .html_url)"
+          {
+            echo "### Release pull request for ${version}"
+            echo
+            echo "${url}: merge it once CI passes to release ${version} from ${BASE}."
+          } >>"${GITHUB_STEP_SUMMARY}"
