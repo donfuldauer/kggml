@@ -15,7 +15,7 @@ SH
 chmod +x "$T/gradlew"
 export FAKE_DIR="$T" KGGML_GRADLEW="$T/gradlew"
 
-KGP='Using the enum type KotlinNativeBundleArtifactsTypes as an attribute value type has been deprecated. This will fail with an error in Gradle 10.'
+HOTRELOAD='Using type '"'"'org.jetbrains.compose.reload.gradle.HotReloadUsageType'"'"' as a value type for attribute '"'"'org.gradle.usage'"'"' has been deprecated. This will fail with an error in Gradle 10.'
 VIS='The Configuration.setVisible(boolean) method has been deprecated. This is scheduled to be removed in Gradle 11.'
 ANT='The Task.getAnt() method has been deprecated. This is scheduled to be removed in Gradle 10.'
 EAGER='Using method TaskContainer.create(String) has been deprecated. This will fail with an error in Gradle 10.'
@@ -31,10 +31,10 @@ expect() {
 }
 
 expect clean 0 "Configuration cache entry stored."
-expect allowlisted-third-party 0 "$KGP" "$VIS" "$ANT" "$VIS"
+expect allowlisted-third-party 0 "$HOTRELOAD" "$VIS" "$ANT" "$VIS"
 grep -q "4 allowlisted" "$T/out" || { echo "FAIL allowlisted count not reported"; fails=$((fails+1)); }
 grep -qx -- "--warning-mode" "$T/args" && grep -qx "all" "$T/args" || { echo "FAIL --warning-mode all not passed"; fails=$((fails+1)); }
-expect eager-tasks-create 1 "$KGP" "$EAGER"
+expect eager-tasks-create 1 "$HOTRELOAD" "$EAGER"
 grep -q "TaskContainer.create" "$T/out" || { echo "FAIL unlisted deprecation not reported"; fails=$((fails+1)); }
 expect plugin-option 1 "$AGP"
 expect kotlin-compiler-warning-ignored 0 "w: file:///x/src/commonMain/kotlin/A.kt:3:5 'foo' is deprecated."
