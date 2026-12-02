@@ -133,8 +133,9 @@ request description must call out.
 2. Tag the merge commit and push the tag:
 
    ```bash
-   git tag -s v0.1.0 -m "Kggml 0.1.0"
-   git push origin v0.1.0
+   version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
+   git tag -s "v${version}" -m "Kggml ${version}"
+   git push origin "v${version}"
    ```
 
    The workflow fails if the tag and `VERSION_NAME` differ.

@@ -23,7 +23,7 @@ public data class BackendInfo(
 /**
  * Version metadata of the loaded native runtime.
  *
- * @property runtimeVersion Kggml runtime version, e.g. `"0.1.0"`.
+ * @property runtimeVersion Kggml runtime version (`VERSION_NAME` of the build, the same as the Maven artifact version).
  * @property ggmlVersion version reported by the linked ggml, e.g. `"1.1.1"`.
  * @property ggmlCommit full 40-character upstream ggml commit SHA the runtime is pinned to (see `NOTICE`).
  * @property ggmlBuildCommit commit string compiled into ggml itself (short SHA or `"unknown"`).
