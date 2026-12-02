@@ -10,6 +10,9 @@
 #      md5/sha1/sha256/sha512 checksums, and every .asc verified with gpg against the signing key.
 #   3. build/kggml-central-bundle.zip: the staged files without maven-metadata*.xml and checksums of the .asc files
 #      (Central neither needs nor wants them).
+#   Before 1: scripts/ci/swift_package.py check audits the SwiftPM manifest (Package.swift: generated form, one
+#   release no newer than VERSION_NAME; on macOS also `swift package dump-package`). release.yml regenerates it for
+#   the tag from the release's SHA256SUMS (issue #162).
 #
 # Signing key: ORG_GRADLE_PROJECT_signingInMemoryKey (ASCII-armored secret key), optional
 # ORG_GRADLE_PROJECT_signingInMemoryKeyPassword / ORG_GRADLE_PROJECT_signingInMemoryKeyId. With --dry-run and no
@@ -35,7 +38,7 @@ while [[ $# -gt 0 ]]; do
     --skip-targets) skip_targets="${2:?--skip-targets needs a list}"; shift ;;
     --expect-version) expect_version="${2:?--expect-version needs a version}"; shift ;;
     --) shift; gradle_args=("$@"); break ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -51,6 +54,13 @@ fi
 if [[ "${version}" == *-SNAPSHOT ]]; then
   echo "FAIL: ${version} is a SNAPSHOT; Maven Central releases need a fixed version" >&2
   exit 1
+fi
+
+echo "==> Auditing the SwiftPM manifest (Package.swift)"
+python3 -I "${REPO_ROOT}/scripts/ci/swift_package.py" check --max-version "${version}"
+if [[ "$(uname -s)" == Darwin ]] && command -v swift >/dev/null 2>&1; then
+  swift package --package-path "${REPO_ROOT}" dump-package >/dev/null
+  echo "Package.swift parses (swift package dump-package)"
 fi
 
 GNUPGHOME_DIR="$(mktemp -d)"

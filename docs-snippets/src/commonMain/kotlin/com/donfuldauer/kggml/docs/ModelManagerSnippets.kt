@@ -12,7 +12,7 @@ import com.donfuldauer.kggml.models.ResidentModelCache
 
 internal suspend fun modelManager(appFilesDir: String, modelUrl: String, sha256: String) {
     // snippet:start model-manager
-    val cache = ModelCache(directory = "$appFilesDir/models", maxBytes = 8L shl 30)  // 8 GiB disk budget
+    val cache = ModelCache(directory = "$appFilesDir/models", maxBytes = 8L shl 30) // 8 GiB disk budget
     ModelDownloader().download(
         cache.downloadRequest(url = modelUrl, fileName = "model-Q4_K_M.gguf", expectedSha256 = sha256),
     ).collect { event ->

@@ -39,15 +39,16 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `docs-tree` | `^docs/` | None |
 | `agent-harness-config` | `^\.(?:agents\|antigravity\|claude\|codex\|gemini)/` | None |
 | `license-notice` | `^(?:LICENSE\|NOTICE)$` | None |
-| `repo-metadata-config` | `.gitignore`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml` | None |
+| `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml` | None |
+| `kotlin-lint-config` | `.editorconfig`, `config/detekt/**`, `kggml-*/detekt-baseline.xml`, `scripts/ci/lint.sh` | `linux` |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
-| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,coverage.sh,run-android-instrumented.sh,upload-central-bundle.sh,drift_audit.py}` | None |
+| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,run-android-instrumented.sh,upload-central-bundle.sh,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
-| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `scripts/ci/audit-{android-linkage,gpu-addon}.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` | `linux` |
+| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/audit-{android-linkage,gpu-addon}.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
 | `scripts-ci-windows-only` | `scripts/ci/setup/windows.ps1`, `kggml-runtime/native/scripts/build-windows-arm64.cmd`, `gradlew.bat`, `.*\.(ps1\|cmd\|bat)$` | `windows` |
-| `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `kggml-*/native/scripts/build-host.sh` | `linux`, `macos` |
+| `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` | `linux`, `macos` |
 | `scripts-ci-linux-windows` | `scripts/ci/check_native_arch.py`, `scripts/ci/python.sh` | `linux`, `windows` |
 | `scripts-ci-all-platforms` | Any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
 | `scripts-dev-other` | `^scripts/[^/]+\.sh$` (other top-level helper scripts) | None |
@@ -73,9 +74,33 @@ Within each selected OS job, `classify_changes.py` emits four step flags plus a 
 | --- | --- | --- |
 | `ci_native` | Full native C/C++ rebuilds, upstream pin checks, CTest (plus the iOS CPU static variant build `scripts/ci/test-cpu-static-variants.sh` on Ubuntu and macOS), dynamic linkage audits, `linux-aarch64` QEMU cross-compile, full Android NDK + Vulkan/OpenCL add-ons, desktop Vulkan Mesa lavapipe test, `windows-arm64` cross-compile, and XCFramework rebuilds | `native-cpp-cmake-submodules`, `linux-android-native-only`, `windows-native-toolchain`, `.metal`/`.m`/`.mm`, `kggml-*/native/scripts/**`, `scripts/ios/build-xcframeworks.sh`, `scripts/ci/setup/*`, pin/linkage/GPU/arch/CPU-variant scripts, `ci.yml`, unclassified |
 | `ci_macos_jvm` | macOS host dylibs + desktop `jvmTest` / `desktopTest` / desktop minimal audit on `macos` (skipped on pure `commonMain` or iOS-only PRs, where `macos` focuses on `macosArm64Test`, `iosSimulatorArm64Test`, and `linkDebugFrameworkIos*`) | `ci_native` (when `macos` runs), `kotlin-jvm-jni-desktop`, `gradle-build-system`, `scripts-ci-all-platforms`, host/linkage scripts in `scripts-ci-linux-macos`, `ci.yml`, unclassified |
-| `ci_release_dry_run` | Signed Maven Central staging dry-run (`scripts/ci/stage-release.sh --dry-run` + `verify_release.py`) on Linux and macOS | Root/library/BOM Gradle files (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradlew`, `gradle/**`, `build-logic/**`, `kggml-bom/**`, `kggml-*/build.gradle.kts`), `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `ci.yml`, unclassified |
+| `ci_release_dry_run` | Signed Maven Central staging dry-run (`scripts/ci/stage-release.sh --dry-run` + `verify_release.py`, plus the `Package.swift` audit of `swift_package.py`) on Linux and macOS | Root/library/BOM Gradle files (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradlew`, `gradle/**`, `build-logic/**`, `kggml-bom/**`, `kggml-*/build.gradle.kts`), `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `Package.swift`, `ci.yml`, unclassified |
 | `ci_samples_packaging` | Sample `check` (incl. `verifyMinimalDependencies`), Android debug APKs, desktop jar, `iosSimulatorArm64Test`, iOS framework links, and both Xcode sample apps (`scripts/ios/build-sample-apps.sh all`) | `ci_native`, `ci_release_dry_run`, any buildable file under `samples/**`, `AndroidManifest.xml`, `consumer-rules.pro`, `scripts/ios/build-sample-apps.sh`, `ci.yml`, unclassified |
 | `native_cache_key` | Exact `actions/cache@v6` key suffix for prebuilt Linux/macOS/Windows host libs, Android minimal jniLibs (`runtime` + `whisper`), and Apple XCFrameworks (`build/native-ios`) | Always emitted; on a cache miss when `ci_native == false`, the runner automatically performs a minimal native build (skipping CTest and unrelated cross-compiles) so `-Pkggml.requireNative=true` still passes and warms the cache |
+
+### Kotlin lint (ktlint + Detekt)
+
+The Linux job runs [`scripts/ci/lint.sh`](../scripts/ci/lint.sh) (`./gradlew spotlessCheck detekt`) right after Gradle
+is set up, before any native build, so a formatting error or a new Detekt finding fails within minutes; `./gradlew
+check` runs both again. Spotless formats the SDK modules, `:integration-tests`, `:docs-snippets`, the root scripts and
+`build-logic` with ktlint ([`.editorconfig`](../.editorconfig)); Detekt checks the published modules' main source sets
+with [`config/detekt/detekt.yml`](../config/detekt/detekt.yml) and each module's `detekt-baseline.xml`. The one-time
+reformat commit is listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
+.git-blame-ignore-revs`). Locally: `./scripts/ci-local.sh --only lint`; fix formatting with `./gradlew spotlessApply`.
+
+### Kover coverage gate
+
+The Linux job runs [`scripts/ci/coverage.sh`](../scripts/ci/coverage.sh) right after `./gradlew check` on **every** run
+of the job (PRs included). Kover instruments the JVM test tasks `check` has just run, so the step only merges the
+coverage data into `build/reports/kover` and costs seconds (measured for #148: 2 s after `check`, 75 s from cold on a 4-core host). It writes the line/branch totals to the
+job summary, uploads `build/reports/kover/html` as the `coverage-report` artifact, and fails when either total is
+below its floor in [`scripts/ci/coverage-floor.env`](../scripts/ci/coverage-floor.env). `KGGML_MIN_LINE_COVERAGE` /
+`KGGML_MIN_BRANCH_COVERAGE` in the environment override the file (e.g. `KGGML_MIN_LINE_COVERAGE=99` proves the gate
+fails). Locally: `./scripts/ci-local.sh --only coverage`, or `./scripts/ci/coverage.sh -Pkggml.requireNative=true`.
+
+**Ratchet policy:** never lower a floor. When a PR raises a total by 1 point or more over its floor, set that floor to
+the new measured value minus 1, rounded down, in the same PR. A PR that drops coverage below a floor adds tests
+instead of lowering it.
 
 ---
 
@@ -90,7 +115,7 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | `workflow-audit` | `.github/workflows/*.y(a)ml`, `scripts/ci/verify-hosted-runners.sh`, `scripts/tests/test-verify-hosted-runners.sh` |
 | `license-audit` | `LICENSE`, `NOTICE`, `.gitmodules`, `kggml-*/native/third_party/**`, `CMakeLists.txt`, `*.cmake`, binary/model/audio/image/archive extensions, any git-detected binary file, any deleted/renamed file (guards `NOTICE` fixture paths), `scripts/ci/verify-licenses.sh`, `scripts/tests/test-verify-licenses.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `docs-audit` | `*.md`, `NOTICE`, `docs-snippets/**`, `kggml-bom/build.gradle.kts`, `gradle.properties`, library main Kotlin sources (`kggml-*/src/*Main/**/*.kt`, for KDoc), any deleted/renamed file (guards Markdown relative links), `scripts/ci/verify-docs.sh`, `scripts/ci/verify_docs.py`, `scripts/tests/test-verify-docs.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
-| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks`, `verify_release`, `check_native_arch`, `audit-history`, `audit-binary-symbols`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
+| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks`, `verify_release` (+ `swift_package`), `check_native_arch`, `audit-history`, `audit-binary-symbols`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
 | `secret-scan` | Every ready PR (runs in parallel with `classify`) and `workflow_dispatch` |
 
 ---

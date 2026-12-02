@@ -141,3 +141,9 @@ when it has been run; a failed check becomes a new issue.
   transcribes on `CPU_ONLY` without `SIGILL`; A11+ / A13+ / A15+ devices log `apple_a11` / `apple_a13` / `apple_a15`;
   `CPU_ONLY` whisper time and llama tokens/s with and without `KGGML_CPU_VARIANT=armv8.0` recorded in the issue —
   [kggml-runtime/native/README.md, "CPU variants (iOS)"](../kggml-runtime/native/README.md#cpu-variants-ios)
+- [ ] [#162] SwiftPM package on macOS with Xcode: in a fresh iOS app project, File > Add Package Dependencies with
+  `https://github.com/donfuldauer/kggml` (branch `main`) resolves `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama` and
+  `KggmlDiffusion` (checksums accepted), the `KggmlWhisper` product links and embeds both frameworks, and a sample
+  app built against the package instead of `build/kggml-xcframeworks` runs on the simulator; a shared module using
+  the README's `downloadKggmlXcframeworks` helper links and runs `iosSimulatorArm64Test` —
+  [README.md, "iOS: Swift Package Manager and Kotlin test executables"](../README.md#ios-swift-package-manager-and-kotlin-test-executables)

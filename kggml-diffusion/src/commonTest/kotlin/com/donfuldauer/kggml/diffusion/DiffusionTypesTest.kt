@@ -125,7 +125,12 @@ class DiffusionTypesTest {
 
     @Test
     fun backendKindsRoundTrip() {
-        for (backend in listOf(com.donfuldauer.kggml.core.ComputeBackend.CPU_ONLY, com.donfuldauer.kggml.core.ComputeBackend.GPU_METAL, com.donfuldauer.kggml.core.ComputeBackend.GPU_VULKAN, com.donfuldauer.kggml.core.ComputeBackend.NPU_COREML)) {
+        for (backend in listOf(
+            com.donfuldauer.kggml.core.ComputeBackend.CPU_ONLY,
+            com.donfuldauer.kggml.core.ComputeBackend.GPU_METAL,
+            com.donfuldauer.kggml.core.ComputeBackend.GPU_VULKAN,
+            com.donfuldauer.kggml.core.ComputeBackend.NPU_COREML,
+        )) {
             assertEquals(backend, DiffusionBackendKind.toComputeBackend(DiffusionBackendKind.of(backend)))
         }
         assertNull(DiffusionBackendKind.toComputeBackend(42))

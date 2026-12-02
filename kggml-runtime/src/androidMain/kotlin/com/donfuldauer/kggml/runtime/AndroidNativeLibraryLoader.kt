@@ -49,8 +49,11 @@ internal object AndroidNativeLibraryLoader {
             val cpuStatus = KggmlRuntimeJni.nativeLoadCpuBackend()
             if (cpuStatus != RuntimeStatus.OK) {
                 // kggml_runtime_init retries and reports the failure to the caller as a typed exception.
-                Log.w(TAG, "ggml CPU backend not loaded (${KggmlRuntimeJni.nativeStatusName(cpuStatus)}: " +
-                    "${KggmlRuntimeJni.nativeLastError()})")
+                Log.w(
+                    TAG,
+                    "ggml CPU backend not loaded (${KggmlRuntimeJni.nativeStatusName(cpuStatus)}: " +
+                        "${KggmlRuntimeJni.nativeLastError()})",
+                )
             }
             configureOpenClKernelCache()
             registerBackendModules(
@@ -58,8 +61,11 @@ internal object AndroidNativeLibraryLoader {
                 findLibrary = ::findPackagedLibrary,
                 loadBackend = KggmlRuntimeJni::nativeLoadBackend,
                 onFailure = { path, status ->
-                    Log.w(TAG, "GPU backend add-on $path not loaded (${KggmlRuntimeJni.nativeStatusName(status)}: " +
-                        "${KggmlRuntimeJni.nativeLastError()}); using the CPU")
+                    Log.w(
+                        TAG,
+                        "GPU backend add-on $path not loaded (${KggmlRuntimeJni.nativeStatusName(status)}: " +
+                            "${KggmlRuntimeJni.nativeLastError()}); using the CPU",
+                    )
                 },
             )
             loaded = true

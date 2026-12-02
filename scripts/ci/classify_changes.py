@@ -123,11 +123,19 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="repo-metadata-config",
         pattern=re.compile(
-            r"^(?:\.gitignore|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|"
+            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|"
             r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml))$"
         ),
         platforms=frozenset(),
         description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks",
+    ),
+    CiRule(
+        category="kotlin-lint-config",
+        pattern=re.compile(
+            r"^(?:\.editorconfig|config/detekt/.*|kggml-[^/]+/detekt-baseline\.xml|scripts/ci/lint\.sh)$"
+        ),
+        platforms=frozenset({"linux"}),
+        description="Kotlin lint rules, Detekt config/baselines and the lint script (enforced by the Ubuntu job only)",
     ),
     CiRule(
         category="workflow-ci",
@@ -147,7 +155,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"^(?:scripts/tests/.*|"
             r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
-            r"audit-history\.sh|wait-pr-checks\.sh|coverage\.sh|run-android-instrumented\.sh|"
+            r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|"
             r"upload-central-bundle\.sh|drift_audit\.py))$"
         ),
         platforms=frozenset(),
@@ -163,13 +171,14 @@ CI_RULES: tuple[CiRule, ...] = (
         category="scripts-ci-linux-only",
         pattern=re.compile(
             r"^(?:scripts/ci/setup/linux\.sh|"
+            r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
             r"scripts/ci/audit-(?:android-linkage|gpu-addon)\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
             r"kggml-[^/]+/native/scripts/build-android\.sh|"
             r"kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux"}),
-        description="Linux/Android-only CI setup, audit, pin, and native build scripts",
+        description="Linux/Android-only CI setup, audit, pin, Kover coverage, and native build scripts",
     ),
     CiRule(
         category="scripts-ci-macos-only",
@@ -200,6 +209,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/test-cpu-static-variants\.sh|"
             r"scripts/ci/stage-release\.sh|"
             r"scripts/ci/verify_release\.py|"
+            r"scripts/ci/swift_package\.py|"
             r"kggml-[^/]+/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux", "macos"}),
@@ -330,7 +340,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
 RE_CI_RELEASE_DRY_RUN = re.compile(
     r"^(?:build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradlew|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
-    r"scripts/ci/stage-release\.sh|scripts/ci/verify_release\.py)$"
+    r"scripts/ci/stage-release\.sh|scripts/ci/verify_release\.py|scripts/ci/swift_package\.py|Package\.swift)$"
 )
 
 # Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
@@ -341,7 +351,7 @@ RE_CI_SAMPLES_PACKAGING = re.compile(
 )
 
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
-RE_RELEASE_SCRIPT_ONLY = re.compile(r"^scripts/ci/(?:stage-release\.sh|verify_release\.py)$")
+RE_RELEASE_SCRIPT_ONLY = re.compile(r"^scripts/ci/(?:stage-release\.sh|verify_release\.py|swift_package\.py)$")
 
 # --------------------------------------------------------------------------------------------------------------
 # Layer 2: Repo-hygiene audit rules (additive: a file may require multiple hygiene checks)
@@ -389,7 +399,10 @@ RE_DOCS_AUDIT = re.compile(
 
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_wait_pr_checks": re.compile(r"^scripts/(?:ci/wait-pr-checks|tests/test-wait-pr-checks)\.sh$"),
-    "test_verify_release": re.compile(r"^scripts/(?:ci/verify_release\.py|ci/python\.sh|tests/test-verify-release\.sh)$"),
+    "test_verify_release": re.compile(
+        r"^scripts/(?:ci/verify_release\.py|ci/swift_package\.py|ci/python\.sh|tests/test-verify-release\.sh|"
+        r"tests/test-swift-package\.sh)$"
+    ),
     "test_check_native_arch": re.compile(
         r"^scripts/(?:ci/check_native_arch\.py|ci/python\.sh|tests/test-check-native-arch\.sh)$"
     ),

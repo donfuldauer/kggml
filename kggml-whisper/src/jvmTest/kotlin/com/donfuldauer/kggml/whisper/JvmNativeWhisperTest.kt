@@ -74,7 +74,7 @@ class JvmNativeWhisperTest {
     fun nativeInfoMatchesThePinnedUpstream() {
         val info = WhisperEngine.nativeInfo()
         assertEquals("1.9.6", info.whisperCppVersion)
-        assertEquals("79b11911d9d38c4be2fc7dc8b4efeff3324c090f", info.whisperCppCommit)
+        assertEquals("197887742188b0ca0368e350b6815e57a80e1375", info.whisperCppCommit)
         assertFalse(info.hasCoreMl, "CoreML is only compiled into iOS builds")
         assertTrue(info.systemInfo.isNotEmpty())
     }

@@ -71,6 +71,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
      */
     private class StubJniBridge(private val real: JniDiffusionBridge) : NativeDiffusionBridge by real {
         private val blocked = java.util.concurrent.atomic.AtomicBoolean(false)
+
         @Volatile var blockAtStep: Int = -1
             set(value) {
                 blocked.set(false)
@@ -104,7 +105,15 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                 }
             }
             return JniDiffusionBridge.imageResult { dims, pixels ->
-                KggmlDiffusionJni.nativeTestSimulateGenerate(context, params.sampleSteps, params.width, params.height, blocking, dims, pixels)
+                KggmlDiffusionJni.nativeTestSimulateGenerate(
+                    context,
+                    params.sampleSteps,
+                    params.width,
+                    params.height,
+                    blocking,
+                    dims,
+                    pixels,
+                )
             }
         }
     }
@@ -112,19 +121,25 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
     private val bridge by lazy { StubJniBridge(createPlatformDiffusionBridge() as JniDiffusionBridge) }
 
     private suspend fun stubEngine(): DiffusionEngine = DiffusionEngine.open(
-        DiffusionModelFiles(modelPath = "/stub.gguf"), BackendConfig.CPU, DiffusionEngineOptions(),
-        DiffusionBridgeHolder { bridge }, { setOf(ComputeBackend.CPU_ONLY) }, SerialDispatcherFactory.Default,
+        DiffusionModelFiles(modelPath = "/stub.gguf"),
+        BackendConfig.CPU,
+        DiffusionEngineOptions(),
+        DiffusionBridgeHolder { bridge },
+        { setOf(ComputeBackend.CPU_ONLY) },
+        SerialDispatcherFactory.Default,
     )
 
     private val params = DiffusionGenerationParams(prompt = "simulated", width = 40, height = 24, sampleSteps = 6)
 
     /** pixel (x, y) = {x & 255, y & 255, (x + y) & 255}: kggml_diffusion_test_simulate_generate()'s gradient. */
     private fun gradient(width: Int, height: Int) = ByteArray(width * height * 3).also { out ->
-        for (y in 0 until height) for (x in 0 until width) {
-            val i = (y * width + x) * 3
-            out[i] = (x and 255).toByte()
-            out[i + 1] = (y and 255).toByte()
-            out[i + 2] = ((x + y) and 255).toByte()
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val i = (y * width + x) * 3
+                out[i] = (x and 255).toByte()
+                out[i + 1] = (y and 255).toByte()
+                out[i + 2] = ((x + y) and 255).toByte()
+            }
         }
     }
 
@@ -146,7 +161,12 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             assertEquals(3, image.channels)
             assertContentEquals(gradient(40, 24), image.pixels)
             // Large enough that a missing free would be obvious under a leak checker; repeated to exercise reuse.
-            repeat(3) { assertEquals(gradient(512, 512).size, engine.generateImage(params.copy(width = 512, height = 512, sampleSteps = 1)).pixels.size) }
+            repeat(3) {
+                assertEquals(
+                    gradient(512, 512).size,
+                    engine.generateImage(params.copy(width = 512, height = 512, sampleSteps = 1)).pixels.size,
+                )
+            }
         }
     }
 
@@ -267,11 +287,23 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextInfo(0L, IntArray(5)))
         assertEquals(
             DiffusionStatus.INVALID_ARGUMENT,
-            KggmlDiffusionJni.nativeGenerate(0L, "x".encodeToByteArray(), null, IntArray(2), FloatArray(2), -1L, null, IntArray(3), arrayOfNulls(1)),
+            KggmlDiffusionJni.nativeGenerate(
+                0L, "x".encodeToByteArray(), null,
+                IntArray(
+                    2,
+                ),
+                FloatArray(2), -1L, null, IntArray(3), arrayOfNulls(1),
+            ),
         )
         assertEquals(
             DiffusionStatus.INVALID_ARGUMENT,
-            KggmlDiffusionJni.nativeGenerate(0L, "x".encodeToByteArray(), null, IntArray(7), FloatArray(2), -1L, null, IntArray(3), arrayOfNulls(1)),
+            KggmlDiffusionJni.nativeGenerate(
+                0L, "x".encodeToByteArray(), null,
+                IntArray(
+                    7,
+                ),
+                FloatArray(2), -1L, null, IntArray(3), arrayOfNulls(1),
+            ),
             "NULL context",
         )
     }
@@ -286,8 +318,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
 
     @Test
     fun jvmLoaderRequiresBothLibrariesInAnExplicitDirectory() {
-        val e = assertFailsWith<UnsatisfiedLinkError> { JvmDiffusionLibraryLoader.resolveDirectoryLibraries(tempDir) }
+        val e = assertFailsWith<UnsatisfiedLinkError> { jvmDiffusionLoader.resolveDirectoryLibraries(tempDir) }
         assertTrue(e.message!!.contains(System.mapLibraryName("kggml_diffusion")), e.message)
-        assertEquals(listOf("kggml_diffusion", "kggml_diffusion_jni"), JvmDiffusionLibraryLoader.LOAD_ORDER)
+        assertEquals(listOf("kggml_diffusion", "kggml_diffusion_jni"), jvmDiffusionLoader.loadOrder)
     }
 }

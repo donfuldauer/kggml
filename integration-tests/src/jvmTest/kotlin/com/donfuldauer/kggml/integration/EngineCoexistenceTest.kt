@@ -230,8 +230,11 @@ class EngineCoexistenceTest {
     }
 
     private fun residentKb(status: File): Long? =
-        if (!status.isFile) null
-        else status.readLines().firstOrNull { it.startsWith("VmRSS:") }?.filter(Char::isDigit)?.toLongOrNull()
+        if (!status.isFile) {
+            null
+        } else {
+            status.readLines().firstOrNull { it.startsWith("VmRSS:") }?.filter(Char::isDigit)?.toLongOrNull()
+        }
 
     private companion object {
         const val WARM_UP_CYCLES = 5

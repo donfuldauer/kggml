@@ -1,5 +1,7 @@
 package com.donfuldauer.kggml.models
 
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -13,8 +15,6 @@ import platform.Foundation.NSURLSession
 import platform.Foundation.dataTaskWithRequest
 import platform.Foundation.setValue
 import platform.posix.memcpy
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * [HttpTransport] on `NSURLSession`. Each request (one Range chunk) is buffered in memory, so keep

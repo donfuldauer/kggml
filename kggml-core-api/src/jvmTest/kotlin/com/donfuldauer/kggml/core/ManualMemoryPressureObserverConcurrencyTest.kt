@@ -39,7 +39,10 @@ class ManualMemoryPressureObserverConcurrencyTest {
             handles.chunked(perThread).map { chunk ->
                 pool.submit {
                     removeStart.await(10, TimeUnit.SECONDS)
-                    chunk.filterNot { it in keep }.forEach { it.close(); it.close() }
+                    chunk.filterNot { it in keep }.forEach {
+                        it.close()
+                        it.close()
+                    }
                 }
             }.forEach { it.get(30, TimeUnit.SECONDS) }
 

@@ -105,7 +105,9 @@ class JvmNativeLibraryLoaderTest {
     @Test
     fun loadOrderEndsWithTheJniBridge() {
         assertEquals(JvmNativeLibraryLoader.JNI_LIBRARY, JvmNativeLibraryLoader.LOAD_ORDER.last().first)
-        assertTrue(JvmNativeLibraryLoader.LOAD_ORDER.filter { it.second }.map { it.first }
-            .containsAll(listOf("ggml-base", "ggml", "kggml_runtime", "kggml_runtime_jni")))
+        assertTrue(
+            JvmNativeLibraryLoader.LOAD_ORDER.filter { it.second }.map { it.first }
+                .containsAll(listOf("ggml-base", "ggml", "kggml_runtime", "kggml_runtime_jni")),
+        )
     }
 }

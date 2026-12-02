@@ -15,7 +15,8 @@ internal sealed interface Json {
 
     /** [raw] is the number exactly as written (canonical for [encode]). */
     data class Num(val raw: String) : Json {
-        val asLong: Long? get() = raw.toLongOrNull() ?: raw.toDoubleOrNull()?.takeIf { it == kotlin.math.floor(it) && !it.isInfinite() }?.toLong()
+        val asLong: Long? get() = raw.toLongOrNull()
+            ?: raw.toDoubleOrNull()?.takeIf { it == kotlin.math.floor(it) && !it.isInfinite() }?.toLong()
     }
 
     data class Bool(val value: Boolean) : Json
@@ -137,7 +138,10 @@ private class Parser(private val s: String) {
             when (s[i++]) {
                 ',' -> continue
                 '}' -> return Json.Obj(members)
-                else -> { i--; fail("expected ',' or '}'") }
+                else -> {
+                    i--
+                    fail("expected ',' or '}'")
+                }
             }
         }
     }
@@ -157,7 +161,10 @@ private class Parser(private val s: String) {
             when (s[i++]) {
                 ',' -> continue
                 ']' -> return Json.Arr(items)
-                else -> { i--; fail("expected ',' or ']'") }
+                else -> {
+                    i--
+                    fail("expected ',' or ']'")
+                }
             }
         }
     }

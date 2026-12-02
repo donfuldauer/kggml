@@ -101,7 +101,14 @@ internal class FakeWhisperBridge(
     /** Segments produced by a streaming decode; by default one segment per call with a unique token. */
     var streamSegments: (StateTranscribeCall) -> List<FakeSegment> = { call ->
         val durationMs = call.count * 1000L / 16_000
-        listOf(FakeSegment(0, durationMs, if (call.isPartial) " partial${call.ordinal}" else " seg${call.ordinal}", listOf(1000 + call.ordinal)))
+        listOf(
+            FakeSegment(
+                0,
+                durationMs,
+                if (call.isPartial) " partial${call.ordinal}" else " seg${call.ordinal}",
+                listOf(1000 + call.ordinal),
+            ),
+        )
     }
 
     val createdStates: List<Long> get() = liveStates.items.map { it.first }
@@ -125,7 +132,7 @@ internal class FakeWhisperBridge(
 
     override fun upstreamVersion(): String = "1.9.6"
 
-    override fun upstreamCommit(): String = "79b11911d9d38c4be2fc7dc8b4efeff3324c090f"
+    override fun upstreamCommit(): String = "197887742188b0ca0368e350b6815e57a80e1375"
 
     override fun systemInfo(): String = "FAKE"
 
@@ -168,7 +175,16 @@ internal class FakeWhisperBridge(
         checkAlive(handle)
         // CoreML without an .mlmodelc encoder falls back to Metal, like the real library.
         val kind = backendOf[handle]
-        return RawIntResult(WhisperStatus.OK, if (kind == WhisperBackendKind.COREML && !coreMlEncoderPresent) WhisperBackendKind.METAL else kind)
+        return RawIntResult(
+            WhisperStatus.OK,
+            if (kind == WhisperBackendKind.COREML &&
+                !coreMlEncoderPresent
+            ) {
+                WhisperBackendKind.METAL
+            } else {
+                kind
+            },
+        )
     }
 
     var coreMlEncoderPresent: Boolean = true
@@ -380,14 +396,18 @@ internal class FakeWhisperBridge(
         val r = liveResampler(resampler)
         check(r.format == PcmFormat.F32 && r.channels == channels)
         conversions.add("stream-f32:$frames:$channels:${r.inRate}")
-        return streamConvert(r, frames, output) { f -> (0 until channels).sumOf { input[f * channels + it].toDouble() }.toFloat() / channels }
+        return streamConvert(r, frames, output) { f ->
+            (0 until channels).sumOf { input[f * channels + it].toDouble() }.toFloat() / channels
+        }
     }
 
     override fun resamplerProcessS16(resampler: Long, input: ShortArray, frames: Int, channels: Int, output: FloatArray): RawIntResult {
         val r = liveResampler(resampler)
         check(r.format == PcmFormat.S16 && r.channels == channels)
         conversions.add("stream-s16:$frames:$channels:${r.inRate}")
-        return streamConvert(r, frames, output) { f -> (0 until channels).sumOf { input[f * channels + it] / 32768.0 }.toFloat() / channels }
+        return streamConvert(r, frames, output) { f ->
+            (0 until channels).sumOf { input[f * channels + it] / 32768.0 }.toFloat() / channels
+        }
     }
 
     override fun resamplerFlush(resampler: Long, output: FloatArray): RawIntResult {
@@ -419,12 +439,18 @@ internal class FakeWhisperBridge(
 
     override fun convertF32(input: FloatArray, frames: Int, channels: Int, sampleRate: Int, output: FloatArray): RawIntResult {
         conversions.add("f32:$frames:$channels:$sampleRate")
-        return fakeConvert(frames, sampleRate, output) { f -> (0 until channels).sumOf { input[f * channels + it].toDouble() }.toFloat() / channels }
+        return fakeConvert(frames, sampleRate, output) { f ->
+            (0 until channels).sumOf { input[f * channels + it].toDouble() }.toFloat() /
+                channels
+        }
     }
 
     override fun convertS16(input: ShortArray, frames: Int, channels: Int, sampleRate: Int, output: FloatArray): RawIntResult {
         conversions.add("s16:$frames:$channels:$sampleRate")
-        return fakeConvert(frames, sampleRate, output) { f -> (0 until channels).sumOf { input[f * channels + it] / 32768.0 }.toFloat() / channels }
+        return fakeConvert(frames, sampleRate, output) { f ->
+            (0 until channels).sumOf { input[f * channels + it] / 32768.0 }.toFloat() /
+                channels
+        }
     }
 
     /** Nearest-neighbour "resampling" of the downmixed signal: good enough to check data flow. */

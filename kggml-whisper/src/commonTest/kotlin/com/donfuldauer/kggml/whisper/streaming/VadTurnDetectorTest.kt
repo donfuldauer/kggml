@@ -270,7 +270,10 @@ class VadTurnDetectorTest {
             pos += n
         }
         val direct = mutableListOf<SpeechTurn>()
-        VadTurnDetector(small) { direct += it }.apply { accept(audio); flush() }
+        VadTurnDetector(small) { direct += it }.apply {
+            accept(audio)
+            flush()
+        }
 
         val viaRing = mutableListOf<SpeechTurn>()
         val vad = VadTurnDetector(small) { viaRing += it }

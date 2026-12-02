@@ -139,6 +139,7 @@ expect_exact(
     [
         ".coderabbit.yaml",
         ".gitignore",
+        ".git-blame-ignore-revs",
         ".gitleaks.toml",
         ".github/labeler.yml",
         ".github/ISSUE_TEMPLATE/config.yml",
@@ -178,15 +179,24 @@ expect_exact(
     {"license_audit", "docs_audit"},
 )
 expect_exact(
-    "local dev scripts only (ci-local.sh, install-git-hooks.sh, coverage.sh, run-android-instrumented.sh)",
+    "local dev scripts only (ci-local.sh, install-git-hooks.sh, run-android-instrumented.sh)",
     [
         "scripts/ci-local.sh",
         "scripts/install-git-hooks.sh",
-        "scripts/ci/coverage.sh",
         "scripts/ci/run-android-instrumented.sh",
         "scripts/ci/upload-central-bundle.sh",
     ],
     set(),
+)
+expect_exact(
+    "Kotlin lint config (.editorconfig, Detekt config/baselines, lint.sh) runs the Linux job only",
+    [".editorconfig", "config/detekt/detekt.yml", "kggml-llama/detekt-baseline.xml", "scripts/ci/lint.sh"],
+    {"ci_linux"},
+)
+expect_exact(
+    "Kover coverage script and its floor file run the Linux job (coverage step) only",
+    ["scripts/ci/coverage.sh", "scripts/ci/coverage-floor.env"],
+    {"ci_linux"},
 )
 expect_exact(
     "hygiene audit scripts trigger only their own audit",
@@ -323,6 +333,16 @@ expect_exact(
     "verify_release.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
     ["scripts/ci/verify_release.py"],
     {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release"},
+)
+expect_exact(
+    "swift_package.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
+    ["scripts/ci/swift_package.py"],
+    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release"},
+)
+expect_exact(
+    "Package.swift -> macOS + release_dry_run + samples_packaging",
+    ["Package.swift"],
+    {"ci_macos", "ci_release_dry_run", "ci_samples_packaging"},
 )
 expect_exact(
     "check_native_arch.py -> Linux + Windows + native + samples_packaging + test_check_native_arch",

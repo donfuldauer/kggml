@@ -110,7 +110,8 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
 
     override fun memoryClear(context: Long): Int = KggmlLlamaJni.nativeMemoryClear(context)
 
-    override fun memorySeqPosMax(context: Long, seqId: Int): RawIntResult = intResult { KggmlLlamaJni.nativeMemorySeqPosMax(context, seqId, it) }
+    override fun memorySeqPosMax(context: Long, seqId: Int): RawIntResult =
+        intResult { KggmlLlamaJni.nativeMemorySeqPosMax(context, seqId, it) }
 
     override fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult {
         val out = arrayOfNulls<FloatArray>(1)
@@ -137,7 +138,14 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
         floats[2] = params.minP
         floats[3] = params.repeatPenalty
         return handleResult {
-            KggmlLlamaJni.nativeSamplerCreate(model, ints, floats, params.grammar?.encodeToByteArray(), params.grammarRoot?.encodeToByteArray(), it)
+            KggmlLlamaJni.nativeSamplerCreate(
+                model,
+                ints,
+                floats,
+                params.grammar?.encodeToByteArray(),
+                params.grammarRoot?.encodeToByteArray(),
+                it,
+            )
         }
     }
 
@@ -172,7 +180,13 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
 
     override fun mtmdDefaultMarker(): String = KggmlLlamaJni.nativeMtmdDefaultMarker() ?: "<__media__>"
 
-    override fun mtmdTokenize(mtmd: Long, prompt: String, images: List<RawImage>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult {
+    override fun mtmdTokenize(
+        mtmd: Long,
+        prompt: String,
+        images: List<RawImage>,
+        addSpecial: Boolean,
+        parseSpecial: Boolean,
+    ): RawHandleResult {
         val stride = KggmlLlamaJni.IMAGE_META_STRIDE
         val meta = IntArray(images.size * stride)
         images.forEachIndexed { i, image ->

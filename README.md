@@ -124,10 +124,10 @@ sourceSets {
         implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.1.0"))
 
         // Pick only the engines you ship; unused engines add no native code to your app.
-        implementation("com.donfuldauer:kggml-whisper")        // speech-to-text
-        implementation("com.donfuldauer:kggml-llama")          // text generation, embeddings, vision
-        implementation("com.donfuldauer:kggml-diffusion")      // text-to-image
-        implementation("com.donfuldauer:kggml-model-manager")  // optional: downloads, RAM estimates
+        implementation("com.donfuldauer:kggml-whisper") // speech-to-text
+        implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
+        implementation("com.donfuldauer:kggml-diffusion") // text-to-image
+        implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
         implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
         implementation("com.donfuldauer:kggml-runtime-opencl") // optional: Android GPU (OpenCL, Adreno)
     }
@@ -136,7 +136,8 @@ sourceSets {
 
 The same coordinates work in an Android-only or JVM-only module (`dependencies { implementation(platform(...)) }`);
 Gradle picks the right platform variant. Every engine depends on `kggml-core-api` and `kggml-runtime`, so you never
-declare those yourself. On iOS, also embed the xcframeworks described under [Native libraries](#native-libraries).
+declare those yourself. On iOS, also link and embed the xcframeworks (Swift package or release zips) described under
+[Native libraries](#native-libraries).
 
 ## Usage
 
@@ -168,8 +169,8 @@ decoder falls behind, the input flow is suspended rather than dropping audio.
 engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options = StreamingOptions.DEFAULT)
     .collect { event ->
         when (event) {
-            is TranscriptionEvent.PartialHypothesis -> showDraft(event.text)  // may still change
-            is TranscriptionEvent.CommittedSegment -> appendLine(event.text)  // final
+            is TranscriptionEvent.PartialHypothesis -> showDraft(event.text) // may still change
+            is TranscriptionEvent.CommittedSegment -> appendLine(event.text) // final
             is TranscriptionEvent.Completed -> println("${event.segmentCount} segments")
             is TranscriptionEvent.Error -> throw event.exception
         }
@@ -187,7 +188,7 @@ Use any llama.cpp GGUF model:
 <!-- snippet: llama-generate -->
 ```kotlin
 val engine = LlamaEngine(
-    modelPath = modelPath,  // any llama.cpp GGUF, e.g. a 1–3 B Q4_K_M instruct model
+    modelPath = modelPath, // any llama.cpp GGUF, e.g. a 1–3 B Q4_K_M instruct model
     backendConfig = BackendConfig(backend = ComputeBackend.AUTO, gpuLayers = BackendConfig.ALL_GPU_LAYERS),
     contextConfig = LlamaContextConfig(contextLength = 4096),
 )
@@ -206,7 +207,7 @@ val json = engine.generateText(
     GenerationOptions(maxTokens = 32, grammar = LlamaGrammar.jsonSchema(schema)),
 ).text
 
-val vector: FloatArray = engine.embed("on-device inference")  // L2-normalized by default
+val vector: FloatArray = engine.embed("on-device inference") // L2-normalized by default
 engine.close()
 ```
 
@@ -229,7 +230,8 @@ Use a stable-diffusion.cpp model (SD 1.x / 2.x / XL checkpoints, or Flux / SD 3.
 
 <!-- snippet: diffusion-generate -->
 ```kotlin
-DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->  // e.g. an SD 1.5 q8_0 GGUF
+// modelPath: e.g. an SD 1.5 q8_0 GGUF
+DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
     val image: DiffusionImage = engine.generateImage(
         DiffusionGenerationParams(
             prompt = "a lighthouse on a cliff at sunset, oil painting",
@@ -253,7 +255,7 @@ stream. Cancellation takes effect between denoising steps. See
 
 <!-- snippet: model-manager -->
 ```kotlin
-val cache = ModelCache(directory = "$appFilesDir/models", maxBytes = 8L shl 30)  // 8 GiB disk budget
+val cache = ModelCache(directory = "$appFilesDir/models", maxBytes = 8L shl 30) // 8 GiB disk budget
 ModelDownloader().download(
     cache.downloadRequest(url = modelUrl, fileName = "model-Q4_K_M.gguf", expectedSha256 = sha256),
 ).collect { event ->
@@ -356,7 +358,80 @@ use the GPU anyway. `AUTO` on iOS (Core ML → Metal → CPU) and on the desktop
 | --- | --- |
 | Android | The AARs carry their `.so` files for `arm64-v8a` and `x86_64`: `libggml*.so` and `libkggml_runtime*.so` in `kggml-runtime`, `libkggml_whisper*.so` in `kggml-whisper`, `libggml-vulkan.so` / `libggml-opencl.so` in the GPU add-ons, and so on. Nothing to configure. |
 | JVM desktop | The `kggml-runtime` jar carries the ggml runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/` and extracts it on first use; `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points it at your own build instead. Each engine loads its JNI library from `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then from the `kggml.native.path` directory, then from `java.library.path`. The engines' `build-host.sh` scripts build these libraries. |
-| iOS and macOS | The Kotlin frameworks link against `GgmlRuntime.xcframework` plus one xcframework per engine (`KggmlWhisper`, `KggmlLlama`, `KggmlDiffusion`). Embed the ones you use in your Xcode app target. Each release attaches them to its GitHub release with a `SHA256SUMS` file; the `build-ios-xcframework.sh` scripts build them from source. |
+| iOS and macOS | The Kotlin frameworks link against `GgmlRuntime.xcframework` plus one xcframework per engine (`KggmlWhisper`, `KggmlLlama`, `KggmlDiffusion`). Your app target links and embeds the ones you use: add this repository as a Swift package (below), or embed the zips each GitHub release attaches (with a `SHA256SUMS` file). The `build-ios-xcframework.sh` scripts build them from source. |
+
+### iOS: Swift Package Manager and Kotlin test executables
+
+The root [`Package.swift`](Package.swift) has one binary target per xcframework of the latest release, with the
+zip's SHA-256 (the value in that release's `SHA256SUMS`) as its checksum. In Xcode, choose File > Add Package
+Dependencies, enter `https://github.com/donfuldauer/kggml`, and add the product of each engine your Kotlin framework
+uses to the app target: `KggmlWhisper`, `KggmlLlama` or `KggmlDiffusion` (each brings `GgmlRuntime`). The branch
+`main` always names the latest release. To pin one, use the branch `swiftpm/v<version>` that the release workflow
+pushes for every release from 0.2.0 on: the tagged sources plus the manifest with that release's checksums (a tag
+cannot contain checksums of binaries built from it).
+
+The Kotlin frameworks pass `-framework GgmlRuntime` and `-framework KggmlWhisper` (and so on) to the linker. A static
+Kotlin framework (`isStatic = true`) does not resolve these options: the app target links and embeds the
+xcframeworks itself (the Swift package above, or "Embed & Sign"). Kotlin/Native test executables, such as the
+`iosSimulatorArm64Test` of your shared module, are linked in full, so they need the framework search path (`-F`) of
+the matching xcframework slice. This Gradle code downloads the release's xcframeworks, checks them against its
+`SHA256SUMS`, and adds the paths:
+
+<!-- snippet: gradle-ios-xcframeworks -->
+```kotlin
+// Kotlin/Native test executables are linked in full, so they need the Kggml xcframeworks on the -F search path.
+val kggmlVersion = "0.1.0"
+val kggmlFrameworks = listOf("GgmlRuntime", "KggmlWhisper") // add "KggmlLlama" / "KggmlDiffusion" if you use them
+val kggmlXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks/$kggmlVersion")
+
+val downloadKggmlXcframeworks = tasks.register("downloadKggmlXcframeworks") {
+    description = "Downloads the Kggml $kggmlVersion xcframeworks and checks them against the release's SHA256SUMS."
+    val baseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
+    val sumsUrl = uri("$baseUrl/SHA256SUMS").toURL()
+    val zipUrls = kggmlFrameworks.associateWith { uri("$baseUrl/$it.xcframework.zip").toURL() }
+    val outputDir = kggmlXcframeworksDir
+    inputs.property("baseUrl", baseUrl)
+    inputs.property("frameworks", kggmlFrameworks)
+    outputs.dir(outputDir)
+    doLast {
+        val dest = outputDir.get().asFile.apply { mkdirs() }
+        fun run(vararg command: String): String {
+            val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText()
+            check(process.waitFor() == 0) { "${command.joinToString(" ")} failed: $output" }
+            return output
+        }
+        val sums = sumsUrl.readText().lines()
+            .mapNotNull { line -> line.trim().split(Regex("\\s+")).takeIf { it.size == 2 } }
+            .associate { (sha, file) -> file.removePrefix("*") to sha.lowercase() }
+        zipUrls.forEach { (name, url) ->
+            val zipName = "$name.xcframework.zip"
+            val zip = dest.resolve(zipName)
+            zip.writeBytes(url.readBytes())
+            val sha = run("shasum", "-a", "256", zip.path).substringBefore(" ")
+            check(sha == sums[zipName]) { "$zipName: SHA-256 $sha does not match SHA256SUMS (${sums[zipName]})" }
+            dest.resolve("$name.xcframework").deleteRecursively()
+            run("unzip", "-q", "-o", zip.path, "-d", dest.path) // unzip keeps the macOS slice's framework symlinks
+            zip.delete()
+        }
+    }
+}
+
+kotlin {
+    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+        .matching { it.konanTarget.family == org.jetbrains.kotlin.konan.target.Family.IOS }
+        .configureEach {
+            val slice = if (konanTarget.name.contains("simulator")) "ios-arm64-simulator" else "ios-arm64"
+            binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
+                kggmlFrameworks.forEach { name ->
+                    val sliceDir = kggmlXcframeworksDir.get().asFile.resolve("$name.xcframework/$slice").path
+                    linkerOpts("-F", sliceDir, "-rpath", sliceDir)
+                }
+                linkTaskProvider.configure { dependsOn(downloadKggmlXcframeworks) }
+            }
+        }
+}
+```
 
 ## iOS background audio
 
@@ -375,8 +450,8 @@ val engine = WhisperEngine(modelPath, BackendConfig(backend = ComputeBackend.NPU
 val fallback = WhisperBackgroundFallback(engine, appScope)
 // Call these from your lifecycle callbacks. On iOS, `engine.observeAppLifecycle(appScope)` wires them to the
 // UIApplication notifications for you.
-fallback.onEnterBackground()  // aborts in-flight GPU work, reloads with ComputeBackend.CPU_ONLY
-fallback.onEnterForeground()  // restores the previous BackendConfig
+fallback.onEnterBackground() // aborts in-flight GPU work, reloads with ComputeBackend.CPU_ONLY
+fallback.onEnterForeground() // restores the previous BackendConfig
 ```
 
 With `ComputeBackend.CPU_ONLY`, `whisper_context_params.use_gpu` is `false` before the model loads, so whisper.cpp
@@ -455,8 +530,8 @@ kggml-whisper/native/scripts/build-host.sh
 kggml-llama/native/scripts/build-host.sh
 kggml-diffusion/native/scripts/build-host.sh
 
-# Kotlin tests on the JVM, against the native libraries built above
-./gradlew jvmTest -Pkggml.requireNative=true
+# Kotlin tests on the JVM, against the native libraries built above (-Pkggml.werror=true: warnings are errors, as in CI)
+./gradlew jvmTest -Pkggml.requireNative=true -Pkggml.werror=true
 
 # Every Linux CI check (what pull requests must pass)
 ./scripts/ci-local.sh

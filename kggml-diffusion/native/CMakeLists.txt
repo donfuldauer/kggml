@@ -259,6 +259,7 @@ target_include_directories(kggml_diffusion
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
         ${KGGML_DIFFUSION_SOURCE_DIR}/src
         ${KGGML_DIFFUSION_SOURCE_DIR}
         ${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty
@@ -397,7 +398,8 @@ if (KGGML_DIFFUSION_BUILD_JNI)
         message(FATAL_ERROR "KGGML_DIFFUSION_BUILD_JNI=ON but JNI headers were not found (set JAVA_HOME)")
     endif()
     add_library(kggml_diffusion_jni SHARED jni/kggml_diffusion_jni.cpp)
-    target_include_directories(kggml_diffusion_jni PRIVATE ${KGGML_DIFFUSION_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(kggml_diffusion_jni PRIVATE ${KGGML_DIFFUSION_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${KGGML_SHARED_INCLUDE_DIR})
     target_link_libraries(kggml_diffusion_jni PRIVATE kggml_diffusion kggml::runtime)
     target_compile_definitions(kggml_diffusion_jni PRIVATE
         $<$<BOOL:${KGGML_DIFFUSION_TEST_HOOKS}>:KGGML_DIFFUSION_TEST_HOOKS=1>)

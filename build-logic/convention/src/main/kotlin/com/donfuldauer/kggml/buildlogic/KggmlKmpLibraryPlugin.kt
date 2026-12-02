@@ -19,6 +19,9 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
  *   already support Kotlin/Native macOS add `macosArm64()` themselves (issue #93: core-api and runtime so far); it
  *   moves here once every module does.
  * - Explicit API mode (strict), JVM 17 bytecode, `expect`/`actual` classes enabled.
+ * - `-Pkggml.werror=true` turns every Kotlin compiler warning into an error (`allWarningsAsErrors`, issue #140). CI
+ *   and `scripts/ci-local.sh` pass it; it is off by default so a new Kotlin version's new warnings don't break a
+ *   contributor's local build before the code is fixed.
  * - `kotlin-test` wired into `commonTest`; JVM tests run on the JUnit Platform.
  * - Android host unit tests (`testAndroidHostTest`) and device instrumented tests (`connectedAndroidDeviceTest`)
  *   join the test source-set tree: `commonTest` (incl. the shared native-engine contracts) also runs on a device /
@@ -27,7 +30,9 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
  * - Android library defaults (compile/min SDK from the version catalog, single variant published automatically).
  * - Applies `kggml.publishing` for `com.donfuldauer` coordinates and POM metadata.
  *
- * Each module sets its own `kotlin.android.namespace` (see AGENTS.md §1 for the package table).
+ * Each module sets its own `kotlin.android.namespace` (see AGENTS.md §1 for the package table). The native engine
+ * modules (`:kggml-whisper`, `:kggml-llama`, `:kggml-diffusion`) apply [KggmlKmpEnginePlugin] (`kggml.kmp.engine`)
+ * instead, which applies this plugin and adds the shared engine build (cinterop, native tasks, test wiring).
  */
 public class KggmlKmpLibraryPlugin : Plugin<Project> {
     override fun apply(target: Project): Unit = with(target) {
@@ -64,6 +69,7 @@ public class KggmlKmpLibraryPlugin : Plugin<Project> {
 
             compilerOptions {
                 freeCompilerArgs.add("-Xexpect-actual-classes")
+                allWarningsAsErrors.set(kggmlWerror())
             }
 
             sourceSets.getByName("commonTest").dependencies {

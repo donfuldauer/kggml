@@ -6,7 +6,10 @@ class LeWriter {
     val size: Int get() = out.size
 
     fun u8(v: Int) = apply { out += v.toByte() }
-    fun i16(v: Int) = apply { u8(v); u8(v shr 8) }
+    fun i16(v: Int) = apply {
+        u8(v)
+        u8(v shr 8)
+    }
     fun i32(v: Int) = apply { for (i in 0 until 4) u8(v shr (8 * i)) }
     fun i64(v: Long) = apply { for (i in 0 until 8) u8((v shr (8 * i)).toInt()) }
     fun f32(v: Float) = i32(v.toBits())
@@ -24,7 +27,11 @@ class GgufBuilder(private val version: Int = 3) {
     var alignment = 32
 
     private fun LeWriter.len(n: Long) = if (version == 1) i32(n.toInt()) else i64(n)
-    private fun LeWriter.str(s: String) = apply { val b = s.encodeToByteArray(); len(b.size.toLong()); bytes(b) }
+    private fun LeWriter.str(s: String) = apply {
+        val b = s.encodeToByteArray()
+        len(b.size.toLong())
+        bytes(b)
+    }
 
     fun string(key: String, value: String) = apply { kvs += { it.str(key).i32(8).str(value) } }
     fun u32(key: String, value: Int) = apply { kvs += { it.str(key).i32(4).i32(value) } }
@@ -41,10 +48,16 @@ class GgufBuilder(private val version: Int = 3) {
         kvs += { it.str("$key.f64").i32(12).f64(2.5) }
     }
     fun stringArray(key: String, values: List<String>) = apply {
-        kvs += { w -> w.str(key).i32(9).i32(8).len(values.size.toLong()); values.forEach { w.str(it) } }
+        kvs += { w ->
+            w.str(key).i32(9).i32(8).len(values.size.toLong())
+            values.forEach { w.str(it) }
+        }
     }
     fun intArray(key: String, values: List<Int>) = apply {
-        kvs += { w -> w.str(key).i32(9).i32(5).len(values.size.toLong()); values.forEach { w.i32(it) } }
+        kvs += { w ->
+            w.str(key).i32(9).i32(5).len(values.size.toLong())
+            values.forEach { w.i32(it) }
+        }
     }
     fun rawKv(key: String, typeId: Int) = apply { kvs += { it.str(key).i32(typeId) } }
     fun tensor(name: String, dims: List<Long>, type: GgmlType) = tensor(name, dims, type.id)
@@ -66,7 +79,10 @@ class GgufBuilder(private val version: Int = 3) {
         }
         if (withData) {
             w.padTo(alignment)
-            sizes.forEach { w.zeros(it.toInt()); w.padTo(alignment) }
+            sizes.forEach {
+                w.zeros(it.toInt())
+                w.padTo(alignment)
+            }
         }
         return w.toByteArray()
     }
@@ -105,7 +121,10 @@ fun tinyWhisperGgml(
     listOf(nVocabHparam, 1500, 384, 6, audioLayers, 448, 384, 6, 4, 80, ftype).forEach { w.i32(it) }
     w.i32(80).i32(201).zeros(80 * 201 * 4)
     w.i32(vocab.size)
-    vocab.forEach { val b = it.encodeToByteArray(); w.i32(b.size).bytes(b) }
+    vocab.forEach {
+        val b = it.encodeToByteArray()
+        w.i32(b.size).bytes(b)
+    }
     for ((name, dims, type) in tensors) {
         val nameBytes = name.encodeToByteArray()
         w.i32(dims.size).i32(nameBytes.size).i32(type.id)

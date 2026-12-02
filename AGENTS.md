@@ -60,7 +60,7 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.
 
 ## 3. Build, Test & Verification Commands
 
-**Before every push, run `./scripts/ci-local.sh`.** It runs the same checks as the Linux PR CI jobs (agent parity, license/NOTICE/fixture and docs audits, gitleaks + full-history audit, ggml/whisper/llama/diffusion pins, host native builds + CTest, dynamic-linkage audits, engine + `:integration-tests` `jvmTest`, Android cross-compile incl. the GPU add-ons + audits, `whisper-only-minimal` check + symbol audit, `:docs-snippets` compile, release dry-run). Native steps run only when native paths changed versus `origin/main`; tools it cannot find (gitleaks, Android NDK) are reported as `SKIPPED`. Paste its summary block into the PR's Verification section. Fix every `FAIL` locally before pushing rather than using CI to find failures.
+**Before every push, run `./scripts/ci-local.sh`.** It runs the same checks as the Linux PR CI jobs (agent parity, Kotlin lint (ktlint via Spotless + Detekt), license/NOTICE/fixture and docs audits, gitleaks + full-history audit, ggml/whisper/llama/diffusion pins, host native builds + CTest, dynamic-linkage audits, engine + `:integration-tests` `jvmTest`, Android cross-compile incl. the GPU add-ons + audits, `whisper-only-minimal` check + symbol audit, `:docs-snippets` compile, release dry-run). Native steps run only when native paths changed versus `origin/main`; tools it cannot find (gitleaks, Android NDK) are reported as `SKIPPED`. Paste its summary block into the PR's Verification section. Fix every `FAIL` locally before pushing rather than using CI to find failures.
 
 Also run whichever of these apply to the modules your change touches:
 
@@ -68,12 +68,18 @@ Also run whichever of these apply to the modules your change touches:
 # Agent & harness parity check (always run if .agents/ or AGENTS.md changed)
 ./scripts/verify-agent-parity.sh
 
+# Kotlin formatting + static analysis (ktlint via Spotless, rules in .editorconfig; Detekt, config/detekt/detekt.yml and
+# each module's detekt-baseline.xml). Both are part of `check`; ci-local step `lint` runs them on every invocation.
+# Format before committing; never add new findings to a baseline. After editing .editorconfig run `./gradlew --stop`.
+./gradlew spotlessApply
+./scripts/ci/lint.sh
+
 # Docs audit + README snippet compile (always run if README.md, docs-snippets/ or public API changed)
 ./scripts/ci/verify-docs.sh
 ./gradlew :docs-snippets:build
 
-# Pure Kotlin & JVM/Android tests
-./gradlew check
+# Pure Kotlin & JVM/Android tests (-Pkggml.werror=true: Kotlin warnings are errors, as in CI and ci-local.sh)
+./gradlew check -Pkggml.werror=true
 ./gradlew :kggml-core-api:allTests
 ./gradlew jvmTest testAndroidHostTest
 
@@ -89,7 +95,9 @@ ctest --test-dir build/native --output-on-failure
 # Not run in CI (needs an emulator); run it by hand when a change touches Android device behaviour.
 ./scripts/ci/run-android-instrumented.sh
 
-# Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage)
+# Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage;
+# CI: Linux job, every run). Fails below the line/branch floors in scripts/ci/coverage-floor.env: never lower a floor,
+# raise it (measured - 1, rounded down) when coverage goes up by >= 1 point (docs/CI_WORKFLOWS.md)
 ./scripts/ci/coverage.sh -Pkggml.requireNative=true
 
 # iOS apps of both samples (samples/*/iosApp/iosApp.xcodeproj, macOS): build the xcframeworks once, then open the
