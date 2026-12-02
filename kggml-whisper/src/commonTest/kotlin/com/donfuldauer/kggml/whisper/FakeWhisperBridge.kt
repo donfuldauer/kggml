@@ -125,7 +125,7 @@ internal class FakeWhisperBridge(
 
     override fun upstreamVersion(): String = "1.9.6"
 
-    override fun upstreamCommit(): String = "79b11911d9d38c4be2fc7dc8b4efeff3324c090f"
+    override fun upstreamCommit(): String = "197887742188b0ca0368e350b6815e57a80e1375"
 
     override fun systemInfo(): String = "FAKE"
 
