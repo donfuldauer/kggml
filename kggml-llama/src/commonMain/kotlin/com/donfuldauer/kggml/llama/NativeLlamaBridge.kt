@@ -271,8 +271,7 @@ internal class LlamaBridgeHolder(private val factory: () -> NativeLlamaBridge) {
             )
         }
         // Racing first calls may both create a bridge; they are stateless views of the same native library.
-        ref.compareAndSet(null, created)
-        return ref.load() ?: created
+        return if (ref.compareAndSet(null, created)) created else ref.load() ?: created
     }
 
     companion object {

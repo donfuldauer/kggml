@@ -2,6 +2,8 @@ package com.donfuldauer.kggml.core
 
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.minusAssign
+import kotlin.concurrent.atomics.plusAssign
 
 /**
  * Hands the native context of the running native inference to cancellation handlers on other threads without
@@ -39,14 +41,14 @@ public class AbortGate {
      * Exceptions thrown by [abort] propagate to the caller and leave the gate consistent.
      */
     public fun fire(abort: (Long) -> Unit): Boolean {
-        firing.addAndFetch(1)
+        firing += 1
         try {
             val handle = armedHandle.load()
             if (handle == NONE) return false
             abort(handle)
             return true
         } finally {
-            firing.addAndFetch(-1)
+            firing -= 1
         }
     }
 

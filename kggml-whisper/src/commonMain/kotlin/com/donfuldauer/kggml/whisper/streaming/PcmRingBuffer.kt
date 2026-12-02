@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.whisper.streaming
 
 import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.plusAssign
 
 /** What [PcmRingBuffer.write] does when the samples being written do not fit in the free space. */
 public enum class OverflowPolicy {
@@ -100,7 +101,7 @@ public class PcmRingBuffer(
             OverflowPolicy.DROP_NEWEST -> {
                 val free = capacity - (w - readPos.load()).toInt()
                 if (count > free) {
-                    dropped.addAndFetch((count - free).toLong())
+                    dropped += (count - free).toLong()
                     count = free
                 }
                 if (count == 0) return 0
@@ -109,7 +110,7 @@ public class PcmRingBuffer(
                 if (count > capacity) {
                     // Only the newest `capacity` samples of this call can survive.
                     val skipped = count - capacity
-                    dropped.addAndFetch(skipped.toLong())
+                    dropped += skipped.toLong()
                     from += skipped
                     count = capacity
                 }
@@ -118,7 +119,7 @@ public class PcmRingBuffer(
                     val r = readPos.load()
                     if (r >= minRead) break
                     if (readPos.compareAndSet(r, minRead)) {
-                        dropped.addAndFetch(minRead - r)
+                        dropped += minRead - r
                         break
                     }
                 }

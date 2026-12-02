@@ -15,6 +15,7 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.models.DownloadEvent
 import kotlinx.coroutines.Dispatchers
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.test.Test
@@ -90,7 +91,7 @@ class ShowcaseAppUiTest : UiTestBase() {
     fun refreshQueriesTheRuntimeAgain() = runComposeUiTest {
         val calls = AtomicInt(0)
         setContent {
-            ShowcaseApp(inspector = { calls.incrementAndFetch(); fakeSnapshot() }, ioDispatcher = Dispatchers.Unconfined)
+            ShowcaseApp(inspector = { calls += 1; fakeSnapshot() }, ioDispatcher = Dispatchers.Unconfined)
         }
         waitUntil(timeoutMillis = 5_000) { calls.load() == 1 }
         waitForIdle()

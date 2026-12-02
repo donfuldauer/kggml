@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class DiffusionStudioUiTest : UiTestBase() {
     private fun androidx.compose.ui.test.ComposeUiTest.setSlider(tag: String, value: Float) {
-        onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+        onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(value) }
     }
 
     @Test

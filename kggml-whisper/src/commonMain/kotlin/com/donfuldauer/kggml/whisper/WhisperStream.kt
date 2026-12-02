@@ -12,6 +12,7 @@ import com.donfuldauer.kggml.whisper.streaming.WindowFloor
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.plusAssign
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -208,7 +209,7 @@ internal class WhisperStream(
                 throw InvalidInputException("audio chunk of $size samples is not a multiple of channels ($channels)")
             }
             val frames = size / channels
-            inputFrames.addAndFetch(frames.toLong())
+            inputFrames += frames.toLong()
             return frames
         }
 

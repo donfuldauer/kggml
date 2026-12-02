@@ -14,6 +14,7 @@ import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.plusAssign
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ProducerScope
@@ -158,7 +159,7 @@ public class DiffusionEngine internal constructor(
             // The final send() may suspend on the engine thread while the collector is slow. close() must not shut
             // that thread down underneath it (on Kotlin/Native the terminated worker would never resume the producer),
             // so the last generation to leave shuts the executor down instead (see close()).
-            activeGenerations.addAndFetch(1)
+            activeGenerations += 1
             try {
                 serial { runGeneration(params, this@channelFlow) }
             } finally {

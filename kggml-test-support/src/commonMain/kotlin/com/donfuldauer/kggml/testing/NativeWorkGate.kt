@@ -2,6 +2,8 @@ package com.donfuldauer.kggml.testing
 
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.minusAssign
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -38,7 +40,7 @@ public class NativeWorkGate {
             val max = maxRunningCount.load()
             if (now <= max || maxRunningCount.compareAndSet(max, now)) break
         }
-        enteredCount.addAndFetch(1)
+        enteredCount += 1
         try {
             if (blocking) {
                 val deadline = TimeSource.Monotonic.markNow() + BLOCK_DEADLINE
@@ -46,7 +48,7 @@ public class NativeWorkGate {
             }
             return work()
         } finally {
-            runningCount.addAndFetch(-1)
+            runningCount -= 1
         }
     }
 
