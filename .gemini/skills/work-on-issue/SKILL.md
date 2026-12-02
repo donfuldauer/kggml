@@ -34,9 +34,9 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
 
 1. **Select the target issue:**
    ```bash
-   # For "work on next issue": open issues in Todo (Backlog is ignored), with their labels
-   gh issue list --state open --search 'status:Todo' --limit 500 \
-     --json number,title,labels,milestone,assignees
+   # For "work on next issue": open issues in Todo (Backlog is ignored), then each candidate's labels
+   ./scripts/issue-status.sh list Todo
+   gh api repos/donfuldauer/kggml/issues/<N> --jq '{number, title, labels: [.labels[].name], assignees: [.assignees[].login]}'
    # For "work on issue #X": it must be in Todo
    ./scripts/issue-status.sh get <N>
    ```
@@ -52,11 +52,13 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
    ```
    If any blocker is still `OPEN`, skip the issue (for `"work on next issue"`, try the next one) or stop and report the blocker, without changing its status.
 
-3. **Claim the issue atomically:**
+3. **Claim the issue:** first re-read its status; if it is no longer Todo, another session claimed it meanwhile, so pick the next issue (or, for `#X`, stop and report). Moving the issue to In progress is what keeps other sessions off it, so do it before anything else. If `set` fails, stop and report instead of working on the issue unclaimed.
    ```bash
-   gh issue edit <N> --add-assignee @me
+   ./scripts/issue-status.sh get <N>   # must still print Todo
    ./scripts/issue-status.sh set <N> "In progress"
-   gh issue comment <N> --body "Claimed issue #<N>. Starting triage and implementation on branch \`feat/issue-<N>-<slug>\`."
+   gh api -X POST repos/donfuldauer/kggml/issues/<N>/assignees -f "assignees[]=$(gh api user --jq .login)" >/dev/null
+   gh api repos/donfuldauer/kggml/issues/<N>/comments \
+     -f body="Claimed issue #<N>. Starting triage and implementation on branch \`feat/issue-<N>-<slug>\`." >/dev/null
    ```
 
 ---
