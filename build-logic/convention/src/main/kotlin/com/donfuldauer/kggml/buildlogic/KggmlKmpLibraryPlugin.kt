@@ -125,7 +125,7 @@ private fun Project.configureAbiValidation() {
     if (!isMacHost) keepCommittedKlibDump()
 }
 
-private val isMacHost: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
+internal val isMacHost: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
 
 /**
  * On a host without any buildable klib target, replaces the inferred klib dump with the committed reference dump, so
