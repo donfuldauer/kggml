@@ -25,8 +25,8 @@ project(kggml_whisper
 # GNUInstallDirs, install RPATH and output directories: shared with every Kggml native project (issue #137).
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-common.cmake") # shared build settings
 
-# Exact upstream whisper.cpp pin (v1.9.6-181-g79b11911). Keep in sync with the submodule gitlink and NOTICE.
-set(KGGML_WHISPER_UPSTREAM_COMMIT "79b11911d9d38c4be2fc7dc8b4efeff3324c090f")
+# Exact upstream whisper.cpp pin (v1.9.6-184-g19788774). Keep in sync with the submodule gitlink and NOTICE.
+set(KGGML_WHISPER_UPSTREAM_COMMIT "197887742188b0ca0368e350b6815e57a80e1375")
 set(KGGML_WHISPER_UPSTREAM_VERSION "1.9.6")
 set(KGGML_WHISPER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper.cpp")
 
