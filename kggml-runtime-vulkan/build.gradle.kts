@@ -5,12 +5,13 @@ plugins {
 }
 
 description = "Kggml GPU add-on: ggml's Vulkan backend for the shared :kggml-runtime on Android and JVM desktop " +
-    "Linux x86_64 (no-op on other platforms)."
+    "Linux and Windows x86_64 (no-op on other platforms)."
 
 // ---------------------------------------------------------------------------------------------------------
 // Opt-in switch (like the engine modules; `./gradlew check` needs no C/C++ toolchain):
 //   -Pkggml.bundleNative=true   build and package libggml-vulkan.so (arm64-v8a, x86_64) into the AAR jniLibs, and the
-//                               host's desktop module (Linux x86_64; Windows: prebuilt, see build-host.sh) into the jar.
+//                               host's desktop module (Linux x86_64; Windows x64: prebuilt by build-windows-x64.cmd)
+//                               into the jar.
 //   -Pkggml.extraJvmAddonResources=<dir>[,<dir>...]  (with bundleNative) also package desktop modules staged on other
 //                               hosts: each <dir> holds kggml/native-addons/<platform>/ggml-vulkan/ (the release workflow).
 // The :kggml-runtime loaders find the module (Android: in the app; JVM: in this jar under
@@ -54,7 +55,7 @@ val buildNativeAndroid = tasks.register<Exec>("buildNativeAndroid") {
 val buildNativeHost = tasks.register<Exec>("buildNativeHost") {
     group = "kggml native"
     description = "Builds ggml's Vulkan backend module for this desktop host (Linux; on Windows it only stages a " +
-        "prebuilt windows-x64 preset build) into <root>/build/native-vulkan-jvm."
+        "windows-x64 build made by build-windows-x64.cmd) into <root>/build/native-vulkan-jvm."
     workingDir(rootProject.layout.projectDirectory)
     val windows = hostOs.startsWith("windows")
     commandLine(listOf("bash", buildHostScript) + if (windows) listOf("--stage-only") else emptyList())

@@ -71,7 +71,7 @@ jobs:
           - os: windows-latest
             platform: windows-aarch64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -94,10 +94,10 @@ jobs:
         if: runner.os == 'Linux'
         run: ./scripts/ci/setup/linux.sh ${{ matrix.platform == 'linux-aarch64' && '--arm64-cross' || '' }}
 
-      - name: Runner setup (Windows; installs missing build tools, ARM64 + clang for windows-aarch64)
+      - name: Runner setup (Windows; installs missing build tools, ARM64 + clang for windows-aarch64, Vulkan SDK for x86_64)
         if: runner.os == 'Windows'
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 ${{ matrix.platform == 'windows-aarch64' && '-Arm64' || '' }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 ${{ matrix.platform == 'windows-aarch64' && '-Arm64' || '-Vulkan' }}
 
       - name: Set up MSVC developer environment (Windows)
         if: matrix.platform == 'windows-x86_64'
@@ -143,8 +143,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Issue #92: the desktop Vulkan add-on module for the kggml-runtime-vulkan jar (Linux x86_64 for now; Windows
-      # needs the Vulkan SDK on the build machine).
+      # Issue #92: the desktop Vulkan add-on modules for the kggml-runtime-vulkan jar (Linux and Windows x86_64).
       - name: Desktop Vulkan add-on module (linux-x86_64)
         if: matrix.platform == 'linux-x86_64'
         run: |
@@ -152,8 +151,19 @@ jobs:
           ./kggml-runtime-vulkan/native/scripts/build-host.sh
           ./scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64
 
+      # Windows: in cmd with MSVC (as the runtime build above), against the Vulkan SDK installed by the runner setup.
+      - name: Desktop Vulkan add-on module (windows-x86_64, MSVC)
+        if: matrix.platform == 'windows-x86_64'
+        shell: cmd
+        timeout-minutes: 30
+        run: call kggml-runtime-vulkan\native\scripts\build-windows-x64.cmd
+
+      - name: Desktop Vulkan add-on audit (windows-x86_64)
+        if: matrix.platform == 'windows-x86_64'
+        run: ./scripts/ci/audit-gpu-addon.sh vulkan --desktop windows-x86_64
+
       - name: Upload the desktop Vulkan add-on module
-        if: matrix.platform == 'linux-x86_64'
+        if: matrix.platform == 'linux-x86_64' || matrix.platform == 'windows-x86_64'
         uses: actions/upload-artifact@v7
         with:
           name: jvm-addons-${{ matrix.platform }}
@@ -244,8 +254,10 @@ jobs:
           unzip -q "${jar}" 'kggml/native/*' -d "${tmp}"
           python3 scripts/ci/check_native_arch.py "${tmp}"
           vk="build/kggml-staging-repo/com/donfuldauer/kggml-runtime-vulkan-jvm/${version}/kggml-runtime-vulkan-jvm-${version}.jar"
-          unzip -l "${vk}" 'kggml/native-addons/linux-x86_64/ggml-vulkan/libggml-vulkan.so' >/dev/null \
-            || { echo "kggml-runtime-vulkan-jvm jar is missing the linux-x86_64 Vulkan module" >&2; exit 1; }
+          for module in linux-x86_64/ggml-vulkan/libggml-vulkan.so windows-x86_64/ggml-vulkan/ggml-vulkan.dll; do
+            unzip -l "${vk}" "kggml/native-addons/${module}" >/dev/null \
+              || { echo "kggml-runtime-vulkan-jvm jar is missing the Vulkan module ${module}" >&2; exit 1; }
+          done
 
       # Issue #153: the aggregated Dokka site stage-release.sh built (scripts/ci/verify-api-docs.sh), for api-docs.
       - name: Upload the API reference (GitHub Pages artifact)

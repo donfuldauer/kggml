@@ -786,7 +786,8 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Everything the native build needs (Visual Studio C++ x64; plus ARM64 tools + clang on ci_native).
+      # Everything the native build needs (Visual Studio C++ x64; on ci_native also ARM64 tools + clang, and the pinned
+      # Vulkan SDK for the desktop Vulkan add-on, issue #92).
       - name: Runner setup (installs missing build tools)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
         shell: powershell
@@ -794,10 +795,11 @@ jobs:
           BUILD_ARM64: ${{ steps.native-plan.outputs.build_arm64 }}
         run: |
           if ($env:BUILD_ARM64 -eq 'true') {
-            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 -Arm64
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 -Arm64 -Vulkan
           } else {
             powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up MSVC developer environment (x64)
         if: ${{ steps.native-plan.outputs.build_host == 'true' }}
@@ -863,6 +865,30 @@ jobs:
 
       - name: JVM tests (incl. dual-engine coexistence) against the Windows native runtime
         run: ./scripts/ci/gradle-strict.sh jvmTest $NATIVE_GRADLE_ARGS
+
+      # Issue #92: the desktop Vulkan add-on for Windows x64 (ggml-vulkan.dll, kggml-runtime-vulkan's jar module), built
+      # against the runtime's ggml with the Vulkan SDK's loader import library and glslc. The runner has the Vulkan
+      # loader (installed with the SDK) but no GPU or Vulkan driver, so the JVM test checks that the loader finds and
+      # tries the module and that AUTO falls back to the CPU without a device (Linux tests a device on lavapipe).
+      - name: Desktop Vulkan add-on (windows-x86_64 module) build
+        if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
+        timeout-minutes: 30
+        shell: cmd
+        run: call kggml-runtime-vulkan\native\scripts\build-windows-x64.cmd
+
+      - name: Desktop Vulkan add-on audit + JVM runtime test (module tried, CPU fallback without a driver)
+        if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
+        run: |
+          ./scripts/ci/audit-gpu-addon.sh vulkan --desktop windows-x86_64
+          report=kggml-runtime/build/test-results/jvmTest/TEST-com.donfuldauer.kggml.runtime.JvmNativeRuntimeTest.xml
+          ./scripts/ci/gradle-strict.sh :kggml-runtime:jvmTest --tests '*JvmNativeRuntimeTest*' $NATIVE_GRADLE_ARGS \
+            -Pkggml.test.vulkanAddonDir=build/native-vulkan-jvm/kggml/native-addons/windows-x86_64/ggml-vulkan \
+            -Pkggml.test.vulkanAddonExpect=fallback \
+            || { grep -A8 '<failure' "${report}" >&2 || true; exit 1; }
+          grep -q 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}"
+          ! grep -A1 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}" | grep -q '<skipped' \
+            || { echo "the Vulkan add-on test was skipped" >&2; exit 1; }
+          grep -o 'Vulkan add-on outcome: [^<]*' "${report}" || true
 
       - name: Standalone sample desktop tests (Windows)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}

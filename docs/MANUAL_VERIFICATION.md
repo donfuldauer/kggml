@@ -131,6 +131,12 @@ when it has been run; a failed check becomes a new issue.
   `kggml-runtime-vulkan` on the classpath, the showcase desktop Backends screen lists Vulkan as available and `AUTO`
   resolves to it; whisper and llama produce the same output as on `CPU_ONLY`, faster. CI only checks registration on
   Mesa's software lavapipe device.
+- [ ] [#92] JVM desktop Vulkan add-on on a Windows x64 PC with a GPU driver (NVIDIA, AMD or Intel; `vulkan-1.dll` in
+  `System32`): with the released (or `-Pkggml.bundleNative=true`) `kggml-runtime-vulkan` jar on the classpath, the
+  showcase desktop Backends screen lists Vulkan as available, `AUTO` resolves to it, and whisper and llama produce the
+  same output as on `CPU_ONLY`, faster. CI (no GPU or Vulkan driver on the runner) only checks that the module is built,
+  found and tried, and that `AUTO` falls back to the CPU — procedure:
+  [kggml-runtime-vulkan/README.md, "How it is built"](../kggml-runtime-vulkan/README.md#how-it-is-built)
 - [ ] [#159] Android CPU backend variant choice on real phones: a phone with i8mm (Galaxy S22+) logs `using ggml CPU
   backend libggml-cpu-android_armv8.6_1.so` and an ARMv8.0 device (Cortex-A53, no dot product) logs
   `libggml-cpu-android_armv8.0_1.so` and transcribes without `SIGILL` — [kggml-runtime/native/README.md, "CPU backend
