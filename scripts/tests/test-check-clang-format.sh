@@ -67,6 +67,17 @@ else
   ko "misformatted file output names the file and the fix (got: ${out})"
 fi
 
+# Non-ASCII names: plain `git ls-files` would quote them ("caf\303\251.cpp") and the extension filter would drop them.
+printf 'int   accent( char*p ){return 0;}\n' > "${repo}/kggml-demo/native/src/café.cpp"
+git -C "${repo}" add "kggml-demo/native/src/café.cpp"
+if out="$(run 2>&1)"; then
+  ko "a misformatted non-ASCII-named first-party file fails the check"
+elif grep -q 'café.cpp' <<<"${out}"; then
+  ok "a misformatted non-ASCII-named first-party file fails the check"
+else
+  ko "non-ASCII-named file is checked (got: ${out})"
+fi
+
 upstream_before="$(cat "${repo}/kggml-demo/native/third_party/up/upstream.cpp")"
 run --fix >/dev/null
 if run >/dev/null 2>&1; then ok "--fix makes the tree pass"; else ko "--fix makes the tree pass"; fi
@@ -89,6 +100,17 @@ KGGML_CLANG_FORMAT="${fake}" KGGML_CLANG_FORMAT_ROOT="${repo}" "${CHECK}" >/dev/
 status=$?
 set -e
 if [[ ${status} -eq 3 ]]; then ok "a clang-format of another major version is rejected (exit 3)"; else ko "wrong major version rejected (exit ${status})"; fi
+
+# A relative KGGML_CLANG_FORMAT must still work after the script changes into the repository.
+mkdir -p "${WORK}/caller/tools"
+ln -s "$("${CHECK}" --find)" "${WORK}/caller/tools/clang-format"
+if (cd "${WORK}/caller" && KGGML_CLANG_FORMAT=./tools/clang-format KGGML_CLANG_FORMAT_ROOT="${repo}" "${CHECK}" >/dev/null 2>&1); then
+  ok "a relative KGGML_CLANG_FORMAT path is resolved before changing directory"
+else
+  ko "a relative KGGML_CLANG_FORMAT path is resolved before changing directory"
+fi
+found="$(cd "${WORK}/caller" && KGGML_CLANG_FORMAT=./tools/clang-format "${CHECK}" --find)"
+if [[ "${found}" == /* ]]; then ok "--find prints an absolute path"; else ko "--find prints an absolute path (got: ${found})"; fi
 
 rm "${repo}/.clang-format"
 if run >/dev/null 2>&1; then ko "a missing .clang-format fails"; else ok "a missing .clang-format fails"; fi

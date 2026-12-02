@@ -38,12 +38,20 @@ major_of() {
   "$1" --version 2>/dev/null | sed -nE 's/.*clang-format version ([0-9]+)\..*/\1/p' | head -n 1
 }
 
+# Prints $1 as an absolute path (resolved through PATH when it has no slash), so it stays valid after `cd`.
+absolute_path() {
+  local path="$1"
+  if [[ "${path}" != */* ]]; then path="$(command -v "${path}")" || return 1; fi
+  if [[ "${path}" != /* ]]; then path="$(cd "$(dirname "${path}")" && pwd)/$(basename "${path}")"; fi
+  printf '%s\n' "${path}"
+}
+
 find_clang_format() {
   local candidate
   if [[ -n "${KGGML_CLANG_FORMAT:-}" ]]; then
     if [[ "$(major_of "${KGGML_CLANG_FORMAT}")" == "${CLANG_FORMAT_MAJOR}" ]]; then
-      echo "${KGGML_CLANG_FORMAT}"
-      return 0
+      absolute_path "${KGGML_CLANG_FORMAT}"
+      return
     fi
     echo "check-clang-format: KGGML_CLANG_FORMAT=${KGGML_CLANG_FORMAT} is not clang-format ${CLANG_FORMAT_MAJOR}" >&2
     return 3
@@ -54,8 +62,8 @@ find_clang_format() {
       "/usr/local/opt/llvm@${CLANG_FORMAT_MAJOR}/bin/clang-format"; do
     command -v "${candidate}" >/dev/null 2>&1 || continue
     if [[ "$(major_of "${candidate}")" == "${CLANG_FORMAT_MAJOR}" ]]; then
-      command -v "${candidate}"
-      return 0
+      absolute_path "${candidate}"
+      return
     fi
   done
   echo "check-clang-format: clang-format ${CLANG_FORMAT_MAJOR} not found" \
@@ -63,16 +71,22 @@ find_clang_format() {
   return 3
 }
 
+# Prints the first-party sources NUL-delimited: `git ls-files -z` keeps non-ASCII names literal (no quoting).
 list_files() {
-  git -C "${ROOT}" ls-files -- \
+  local file
+  git -C "${ROOT}" ls-files -z -- \
       'kggml-*/native/src/*' 'kggml-*/native/jni/*' 'kggml-*/native/include/*' 'kggml-*/native/tests/*' \
       'kggml-*/native/shared/*' \
       ':(exclude,glob)**/third_party/**' |
-    grep -E '\.(c|cc|cpp|h|hpp|m|mm)$' || true
+    while IFS= read -r -d '' file; do
+      case "${file}" in
+        *.c | *.cc | *.cpp | *.h | *.hpp | *.m | *.mm) printf '%s\0' "${file}" ;;
+      esac
+    done
 }
 
 if [[ "${mode}" == list ]]; then
-  list_files
+  list_files | tr '\0' '\n'
   exit 0
 fi
 
@@ -88,7 +102,7 @@ if [[ ! -f "${ROOT}/.clang-format" ]]; then
 fi
 
 files=()
-while IFS= read -r f; do files+=("${f}"); done < <(list_files)
+while IFS= read -r -d '' f; do files+=("${f}"); done < <(list_files)
 if [[ ${#files[@]} -eq 0 ]]; then
   echo "check-clang-format: no first-party C/C++ sources found under ${ROOT}" >&2
   exit 1
