@@ -121,3 +121,21 @@ TEST(Errors, NullPointersNeverCrash) {
     EXPECT_EQ(kggml_whisper_abort_requested(nullptr), 0);
     kggml_whisper_free(nullptr);
 }
+
+// kggml_whisper and kggml_runtime share the kggml::ffi firewall templates but each keeps its own last-error storage
+// (per-library tag, hidden visibility; issue #146): an error in one library never shows in the other.
+TEST(Errors, LastErrorIsSeparateFromTheRuntimes) {
+    kggml_runtime_clear_last_error();
+    EXPECT_EQ(kggml_whisper_context_default_params(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
+    const std::string whisper_error = kggml_whisper_last_error();
+    EXPECT_FALSE(whisper_error.empty());
+    EXPECT_STREQ(kggml_runtime_last_error(), "") << "a kggml_whisper error must not show in kggml_runtime";
+
+    EXPECT_EQ(kggml_runtime_performance_thread_count(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_STRNE(kggml_runtime_last_error(), "");
+    EXPECT_EQ(kggml_whisper_last_error(), whisper_error) << "a kggml_runtime error must not overwrite kggml_whisper's";
+
+    kggml_whisper_clear_last_error();
+    EXPECT_STRNE(kggml_runtime_last_error(), "") << "clearing kggml_whisper's error must not clear kggml_runtime's";
+    kggml_runtime_clear_last_error();
+}

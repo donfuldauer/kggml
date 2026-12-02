@@ -31,7 +31,7 @@ add_executable(kggml_diffusion_tests
     test_progress_abort.cpp
     fixtures.cpp)
 
-target_include_directories(kggml_diffusion_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(kggml_diffusion_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR})
 # kggml::diffusion carries kggml::runtime / kggml::ggml (and GGML_MAX_NAME=128) for the gguf_* fixture writer.
 target_link_libraries(kggml_diffusion_tests PRIVATE kggml::diffusion GTest::gtest_main Threads::Threads)
 target_compile_definitions(kggml_diffusion_tests PRIVATE
