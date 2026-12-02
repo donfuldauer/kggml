@@ -133,6 +133,7 @@ jobs:
       - name: Check the kggml-runtime jar ships every desktop runtime
         run: |
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
+          version="${version%-SNAPSHOT}"   # a dry run of main stages the release it leads to (stage-release.sh)
           jar="build/kggml-staging-repo/com/donfuldauer/kggml-runtime-jvm/${version}/kggml-runtime-jvm-${version}.jar"
           for platform in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-aarch64; do
             unzip -l "${jar}" "kggml/native/${platform}/index.txt" >/dev/null \
@@ -169,6 +170,7 @@ jobs:
       - name: Regenerate and audit the SwiftPM manifest (Package.swift)
         run: |
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
+          version="${version%-SNAPSHOT}"   # a dry run of main stages the release it leads to (stage-release.sh)
           python3 -I scripts/ci/swift_package.py render --version "${version}" --sums build/release-ios/SHA256SUMS
           python3 -I scripts/ci/swift_package.py check --version "${version}" --sums build/release-ios/SHA256SUMS
           swift package dump-package >/dev/null

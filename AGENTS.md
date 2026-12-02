@@ -8,7 +8,7 @@ This is the canonical repository instruction file for **Kggml** (`com.donfuldaue
 
 ## 1. Module Topology & Package Rules
 
-Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.0` (`VERSION_NAME` in `gradle.properties`)
+Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.0` (`LATEST_RELEASE` in `gradle.properties`, the version docs name; `main` builds `VERSION_NAME`, the next release as a `-SNAPSHOT`: `docs/RELEASING.md`)
 
 | Module | Root Package | Kind | Responsibility |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.
 | `:samples:whisper-only-minimal` | `com.donfuldauer.kggml.samples.whisper` | Android + iOS + JVM desktop | Minimal sample depending **only** on `kggml-bom` + `kggml-whisper` for CI binary symbol leakage audits (APK, iOS frameworks, desktop jars + Linux / macOS host libraries). Platform UI toolkits only: `android.widget`, UIKit, Swing. |
 | `:kggml-test-support` | `com.donfuldauer.kggml.testing` | KMP tests (unpublished) | Test code shared by the engines' `commonTest` (added by `kggml.kmp.engine`): `EngineLifecycleContract` (rule 3 lifecycle suite each `*EngineLifecycleTest` subclasses), `NativeWorkGate`, `ConcurrentLog`, `awaitCondition`, `RecordingDispatcherFactory`. Plugin `kggml.kmp.test-support`: no publishing, not in `kggml-bom`, the release staging or any sample. |
 | `:integration-tests` | `com.donfuldauer.kggml.integration` | JVM tests (unpublished) | Cross-engine integration tests: whisper + llama (+ diffusion) loaded into one process on the single shared `:kggml-runtime`, inferring concurrently. |
-| `:docs-snippets` | `com.donfuldauer.kggml.docs` | JVM (unpublished) | Every Kotlin/Gradle block of the root `README.md`, as `// snippet:start/end <name>` regions compiled against the published `com.donfuldauer` coordinates (build-local verification repo, BOM, no `project()` deps). |
+| `:docs-snippets` | `com.donfuldauer.kggml.docs` | JVM (unpublished) | Every Kotlin/Gradle block of the root `README.md`, as `// snippet:start/end <name>` regions written with the published `com.donfuldauer` coordinates at `LATEST_RELEASE` (through the BOM) and compiled against this build's projects by dependency substitution, so a wrong artifact id still fails. |
 
 ---
 
@@ -55,7 +55,7 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.
    - `scripts/ci/audit-history.sh` (every PR, `repo-hygiene.yml` `secret-scan`; `ci-local.sh` step `gitleaks`) audits the full history of every branch (every PR head on a manual dispatch): gitleaks, blobs over 1 MiB, credential/key/`local.properties` files, private-key blocks and developer-machine paths (files and commit messages), and binaries missing from `NOTICE`. A finding can only be removed by an owner-run `git filter-repo` rewrite (`docs/HISTORY_AUDIT.md`); report it instead of rewriting history.
 7. **Verified Public Documentation:**
    - Every public declaration in a library module's main source sets has KDoc (its own `/** */` or an `@property`/`@param` line in its class KDoc).
-   - Every Kotlin/Gradle block in the root `README.md` is preceded by `<!-- snippet: <name> -->` and is identical to that region in `docs-snippets/`; change both together. `scripts/ci/verify-docs.sh` (every PR, `repo-hygiene.yml`) enforces this plus Markdown links/anchors, published Maven coordinates/BOM version, and no local paths, session links or TODOs in user-facing docs.
+   - Every Kotlin/Gradle block in the root `README.md` is preceded by `<!-- snippet: <name> -->` and is identical to that region in `docs-snippets/`; change both together. `scripts/ci/verify-docs.sh` (every PR, `repo-hygiene.yml`) enforces this plus Markdown links/anchors, published Maven coordinates and their version (`LATEST_RELEASE`), and no local paths, session links or TODOs in user-facing docs.
 
 ---
 

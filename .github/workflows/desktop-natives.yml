@@ -13,10 +13,6 @@ on:
         description: "Commit to build (default: the caller's commit)"
         type: string
         default: ""
-      version:
-        description: "A -SNAPSHOT VERSION_NAME to build with (scripts/ci/publish-snapshot.sh apply); empty keeps gradle.properties"
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -50,10 +46,6 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           submodules: true
-
-      - name: Set the snapshot version
-        if: inputs.version != ''
-        run: ./scripts/ci/publish-snapshot.sh apply "${{ inputs.version }}"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6

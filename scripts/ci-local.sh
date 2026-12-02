@@ -93,7 +93,7 @@ sample_changed() {
     || [[ -n "$(git ls-files --others --exclude-standard -- "${sample_paths[@]}")" ]]
 }
 
-# Paths that affect the README snippet compile (:docs-snippets against the published library artifacts).
+# Paths that affect the README snippet compile (:docs-snippets, substituted with the library projects).
 snippet_paths=(docs-snippets README.md kggml-bom kggml-core-api kggml-runtime/src kggml-runtime/build.gradle.kts
   kggml-runtime-vulkan/src kggml-runtime-vulkan/build.gradle.kts kggml-runtime-opencl/src kggml-runtime-opencl/build.gradle.kts
   kggml-whisper/src kggml-whisper/build.gradle.kts kggml-llama/src kggml-llama/build.gradle.kts kggml-diffusion/src
@@ -334,6 +334,8 @@ for step in "${all_steps[@]}"; do
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
         run_step g-check ./scripts/ci/gradle-strict.sh check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
+        # Publish first, in its own invocation: the configuration cache resolves the consumer graph while configuring.
+        run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
         run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
         run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
       else

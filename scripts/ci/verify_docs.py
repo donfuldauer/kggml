@@ -247,10 +247,11 @@ def published_artifacts() -> tuple[set[str], str]:
         return set(), ""
     modules = {name.lstrip(":") for name in re.findall(r"\"(:[\w-]+)\"", m.group(1))}
     modules.add("kggml-bom")
-    version = re.search(r"^VERSION_NAME=(\S+)", read("gradle.properties"), re.MULTILINE)
+    # Documentation names the newest release, not the -SNAPSHOT main builds (VERSION_NAME).
+    version = re.search(r"^LATEST_RELEASE=(\S+)", read("gradle.properties"), re.MULTILINE)
     group = re.search(r"^GROUP=(\S+)", read("gradle.properties"), re.MULTILINE)
     if not version or not group or group.group(1) != "com.donfuldauer":
-        err("gradle.properties: GROUP must be com.donfuldauer and VERSION_NAME must be set")
+        err("gradle.properties: GROUP must be com.donfuldauer and LATEST_RELEASE must be set")
         return modules, ""
     return modules, version.group(1)
 
@@ -264,7 +265,16 @@ def check_coordinates() -> None:
                 if artifact not in artifacts:
                     err(f"{rel}:{number}: com.donfuldauer:{artifact} is not a published artifact {sorted(artifacts)}")
                 if ver and version and ver != version:
-                    err(f"{rel}:{number}: com.donfuldauer:{artifact}:{ver} does not match VERSION_NAME={version}")
+                    err(f"{rel}:{number}: com.donfuldauer:{artifact}:{ver} does not match LATEST_RELEASE={version}")
+    # Version pins that name no coordinate: the README's xcframework helper (`val kggmlVersion = "x.y.z"`) and the
+    # samples' version catalogs (`kggml = "x.y.z"`), which consume the published release.
+    pins = [(rel, re.compile(r'\bval kggmlVersion\s*=\s*"([^"]+)"')) for rel in sources]
+    pins += [(rel, re.compile(r'^kggml\s*=\s*"([^"]+)"')) for rel in tracked("samples/*/gradle/libs.versions.toml")]
+    for rel, pattern in pins:
+        for number, line in enumerate(read(rel).split("\n"), start=1):
+            m = pattern.search(line)
+            if m and version and m.group(1) != version:
+                err(f"{rel}:{number}: Kggml version {m.group(1)} does not match LATEST_RELEASE={version}")
 
 
 # --------------------------------------------------------------------------------------------------------------

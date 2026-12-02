@@ -4,12 +4,13 @@ name: Snapshot (Maven Central snapshots)
 # (https://central.sonatype.com/repository/maven-snapshots/; snapshots are enabled for the com.donfuldauer namespace).
 # Snapshots skip Central's release validation and need no manual Publish step; Central keeps them for about 90 days.
 #
-#   version          scripts/ci/publish-snapshot.sh version: the next minor version (0.1.0 or 0.1.1 released ->
-#                    0.2.0-SNAPSHOT; patch releases come from maintenance branches). A nightly whose commit already has a
-#                    published snapshot at the same version (`snapshot-published-<version>-<sha>` artifact, uploaded
-#                    by publish) skips the other jobs: no changes since the last snapshot. A manual dispatch always publishes.
+#   version          scripts/ci/publish-snapshot.sh version: VERSION_NAME, which main keeps at the next release as
+#                    a -SNAPSHOT (0.2.0-SNAPSHOT after v0.1.0). A release commit (no -SNAPSHOT) publishes nothing:
+#                    release.yml publishes it once tagged. A nightly whose commit already has a published snapshot of
+#                    the same version (`snapshot-published-<version>-<sha>` artifact, uploaded by publish) skips the
+#                    other jobs: no changes since the last snapshot. A manual dispatch always publishes.
 #   desktop-natives  desktop-natives.yml (shared with release.yml): the Linux and Windows desktop runtimes and the
-#                    desktop Vulkan add-on modules, built at the snapshot version.
+#                    desktop Vulkan add-on modules.
 #   publish          macos-latest (the only host that builds every KMP target), as release.yml's publish job: iOS
 #                    xcframeworks, then scripts/ci/publish-snapshot.sh publish with every native library bundled.
 #
@@ -78,22 +79,30 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Compute the snapshot version
+      - name: Read the snapshot version
         id: version
         run: |
-          version="$(./scripts/ci/publish-snapshot.sh version)"
-          echo "Snapshot ${version} of $(git rev-parse HEAD)"
+          status=0
+          version="$(./scripts/ci/publish-snapshot.sh version)" || status=$?
+          (( status == 0 || status == 3 )) || exit "${status}"
+          echo "Version ${version} at $(git rev-parse HEAD)"
           echo "version=${version}" >>"${GITHUB_OUTPUT}"
           echo "ref=$(git rev-parse HEAD)" >>"${GITHUB_OUTPUT}"
+          echo "snapshot=$([[ ${status} == 0 ]] && echo true || echo false)" >>"${GITHUB_OUTPUT}"
 
-      - name: Skip a nightly with no changes since the last snapshot
+      - name: Skip a release commit, or a nightly with no changes since the last snapshot
         id: changed
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ steps.version.outputs.ref }}
           VERSION: ${{ steps.version.outputs.version }}
+          SNAPSHOT: ${{ steps.version.outputs.snapshot }}
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == workflow_run ]] \
+          if [[ "${SNAPSHOT}" != true ]]; then
+            echo "publish=false" >>"${GITHUB_OUTPUT}"
+            echo "VERSION_NAME is ${VERSION}, a release version: release.yml publishes it once v${VERSION} is tagged." \
+              >>"${GITHUB_STEP_SUMMARY}"
+          elif [[ "${GITHUB_EVENT_NAME}" == workflow_run ]] \
               && ./scripts/ci/publish-snapshot.sh published "${VERSION}" "${REF}"; then
             echo "publish=false" >>"${GITHUB_OUTPUT}"
             echo "No changes since the last snapshot (${VERSION} of ${REF} is already published): nothing to do." \
@@ -109,7 +118,6 @@ jobs:
     uses: ./.github/workflows/desktop-natives.yml
     with:
       ref: ${{ needs.version.outputs.ref }}
-      version: ${{ needs.version.outputs.version }}
 
   publish:
     name: Publish ${{ needs.version.outputs.version }}${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && ' (dry run)' || '' }}
@@ -123,9 +131,6 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.ref }}
           submodules: true
-
-      - name: Set the snapshot version
-        run: ./scripts/ci/publish-snapshot.sh apply "${{ needs.version.outputs.version }}"
 
       - name: Runner setup (installs missing build tools)
         run: ./scripts/ci/setup/macos.sh

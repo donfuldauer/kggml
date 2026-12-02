@@ -322,6 +322,14 @@ jobs:
       - name: Gradle check (commonTest, jvmTest, testAndroidHostTest, dual-engine coexistence, showcase UI tests, Kotlin ABI, BOM) with native tests required
         run: ./scripts/ci/gradle-strict.sh check $NATIVE_GRADLE_ARGS
 
+      # The BOM consumer check resolves what this build published to the build-local repository, so it needs the
+      # publications from an earlier invocation (the configuration cache resolves while configuring): publish, then
+      # verify (kggml-bom/build.gradle.kts, bomConsumer).
+      - name: BOM consumer resolution (published BOM + libraries, resolved as an external app)
+        run: |
+          ./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository $NATIVE_GRADLE_ARGS
+          ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution $NATIVE_GRADLE_ARGS
+
       # Issue #148: merged Kover report of the JVM tests `check` just ran (Kover instruments them, so the tests are
       # up to date and this only builds the report). Fails below the ratcheting floors in
       # scripts/ci/coverage-floor.env; totals go to the job summary, the HTML report to the `coverage-report` artifact.

@@ -2,20 +2,14 @@
 # Nightly -SNAPSHOT publishing to the Maven Central Publisher Portal snapshot repository
 # (https://central.sonatype.com/repository/maven-snapshots/). Used by .github/workflows/snapshot.yml, never by PR CI.
 #
-#   version          prints the snapshot version: main works toward the next minor release, so the snapshot is
-#                    MAJOR.(MINOR+1).0-SNAPSHOT (0.1.0 or 0.1.1 -> 0.2.0-SNAPSHOT). Only an untagged MAJOR.MINOR.0
-#                    VERSION_NAME (a minor/major release being prepared, or none released yet) is used as is
-#                    (0.2.0 before v0.2.0 is tagged -> 0.2.0-SNAPSHOT). Patch releases come from a maintenance branch
-#                    (docs/RELEASING.md, "Patch releases"), so a snapshot always sorts after every release.
-#                    KGGML_SNAPSHOT_RELEASED=1 / 0 skips the tag lookup (offline use, tests).
-#   apply <version>  writes <version> into VERSION_NAME in gradle.properties (this checkout only), so the Maven
-#                    artifacts and the native libraries (kggml-version.cmake drops "-SNAPSHOT") carry the same version.
+#   version          prints VERSION_NAME. Exits 0 when it is a -SNAPSHOT (main between releases: the next release,
+#                    e.g. 0.2.0-SNAPSHOT), 3 when it is a release version (a release commit about to be tagged, which
+#                    release.yml publishes: no snapshot).
 #   published <version> <sha>
 #                    exits 0 when snapshot <version> of commit <sha> was already published (snapshot.yml uploads a
-#                    `snapshot-published-<version>-<sha>` workflow artifact after each real publish; a new tag on the
-#                    same commit changes <version>, so it publishes again), 1 when not. Needs gh with
-#                    GH_TOKEN (actions: read) and GITHUB_REPOSITORY. A failed lookup prints a warning and exits 1, so
-#                    the nightly publishes rather than silently skipping.
+#                    `snapshot-published-<version>-<sha>` workflow artifact after each real publish), 1 when not.
+#                    Needs gh with GH_TOKEN (actions: read) and GITHUB_REPOSITORY. A failed lookup prints a warning
+#                    and exits 1, so the nightly publishes rather than silently skipping.
 #   publish [--dry-run] [-- <gradle args>]
 #                    publishes every publication to the snapshot repository (`kggmlSnapshots`, enabled by
 #                    -Pkggml.publishSnapshots=true in the kggml.publishing convention plugin). Signed when
@@ -28,42 +22,17 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-usage() { sed -n '2,25p' "$0"; }
+usage() { sed -n '2,19p' "$0"; }
 
 version_name() { sed -n 's/^VERSION_NAME=//p' gradle.properties | tail -n 1; }
 
-snapshot_version() {
-  local current base released major minor patch
-  current="$(version_name)"
-  base="${current%-SNAPSHOT}"
-  [[ "${base}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] \
-    || { echo "FAIL: VERSION_NAME '${current}' is not MAJOR.MINOR.PATCH[-SNAPSHOT]" >&2; return 1; }
-  major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
-  if (( patch > 0 )); then
-    # A patch version (released, or being prepared on a maintenance branch) never names main's next release.
-    echo "${major}.$((minor + 1)).0-SNAPSHOT"
-    return 0
-  fi
-  released="${KGGML_SNAPSHOT_RELEASED:-}"
-  if [[ -z "${released}" ]]; then
-    local status=0
-    git ls-remote --exit-code --tags origin "refs/tags/v${base}" >/dev/null 2>&1 || status=$?
-    case "${status}" in
-      0) released=1 ;;
-      2) released=0 ;;
-      *) echo "FAIL: cannot list the tags of origin (git ls-remote exit ${status})" >&2; return 1 ;;
-    esac
-  fi
-  if [[ "${released}" == 1 ]]; then
-    echo "${major}.$((minor + 1)).0-SNAPSHOT"
-  else
-    echo "${base}-SNAPSHOT"
-  fi
-}
-
 case "${1:-}" in
   version)
-    snapshot_version
+    current="$(version_name)"
+    [[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT)?$ ]] \
+      || { echo "FAIL: VERSION_NAME '${current}' is not MAJOR.MINOR.PATCH[-SNAPSHOT]" >&2; exit 1; }
+    echo "${current}"
+    [[ "${current}" == *-SNAPSHOT ]] || exit 3
     ;;
   published)
     version="${2:?usage: publish-snapshot.sh published <version> <sha>}"
@@ -84,14 +53,6 @@ case "${1:-}" in
     echo "Snapshot ${version} of commit ${sha} is not published yet"
     exit 1
     ;;
-  apply)
-    target="${2:?usage: publish-snapshot.sh apply <version>-SNAPSHOT}"
-    [[ "${target}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]] \
-      || { echo "FAIL: '${target}' is not MAJOR.MINOR.PATCH-SNAPSHOT" >&2; exit 1; }
-    grep -q '^VERSION_NAME=' gradle.properties || { echo "FAIL: no VERSION_NAME in gradle.properties" >&2; exit 1; }
-    sed -i.bak "s/^VERSION_NAME=.*/VERSION_NAME=${target}/" gradle.properties && rm -f gradle.properties.bak
-    echo "VERSION_NAME=$(version_name)"
-    ;;
   publish)
     shift
     dry_run=0
@@ -106,7 +67,7 @@ case "${1:-}" in
     done
     version="$(version_name)"
     [[ "${version}" == *-SNAPSHOT ]] \
-      || { echo "FAIL: VERSION_NAME ${version} is not a -SNAPSHOT; run 'publish-snapshot.sh apply' first" >&2; exit 1; }
+      || { echo "FAIL: VERSION_NAME ${version} is not a -SNAPSHOT (release.yml publishes releases)" >&2; exit 1; }
     if [[ ${dry_run} -eq 1 ]]; then
       task=publishAllPublicationsToKggmlStagingRepository
       rm -rf build/kggml-staging-repo
