@@ -8,6 +8,33 @@ plugins {
     // Formatting (ktlint through Spotless) and static analysis (Detekt), issue #141. Both run as part of `check`.
     alias(libs.plugins.spotless)
     alias(libs.plugins.detekt) apply false
+    // API reference (issue #153): the library modules apply Dokka through `kggml.publishing`; the root aggregates them.
+    alias(libs.plugins.dokka)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// API reference (Dokka, issue #153). `./gradlew dokkaGenerate` renders the KDoc of every published library module into
+// one site at build/dokka/html (each module's own site: <module>/build/dokka/html, also packed into its -javadoc.jar).
+// release.yml publishes the aggregated site to GitHub Pages; the release dry-run builds it on PRs.
+// ---------------------------------------------------------------------------------------------------------
+val documentedProjects = listOf(
+    ":kggml-core-api",
+    ":kggml-runtime",
+    ":kggml-runtime-vulkan",
+    ":kggml-runtime-opencl",
+    ":kggml-whisper",
+    ":kggml-llama",
+    ":kggml-diffusion",
+    ":kggml-model-manager",
+)
+dokka {
+    moduleName.set("Kggml")
+    dokkaPublications.html {
+        includes.from("docs/api/Kggml.md")
+    }
+}
+dependencies {
+    documentedProjects.forEach { dokka(project(it)) }
 }
 
 // ---------------------------------------------------------------------------------------------------------

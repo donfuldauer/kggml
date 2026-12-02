@@ -14,6 +14,9 @@ Models run on the device's CPU or GPU (Metal, Vulkan, OpenCL) and, for Whisper o
 Core ML. Nothing is sent to a server. Model files are not bundled: your app downloads them (the optional
 `kggml-model-manager` module does this) or ships them itself.
 
+The API reference (KDoc of every module, rendered with Dokka) is published with each release at
+<https://donfuldauer.github.io/kggml/>; build it locally with `./gradlew dokkaGenerate` (`build/dokka/html`).
+
 > **Status: 0.1.0, pre-1.0.** The API may still change between minor versions. What has to happen before a stable
 > 1.0.0 is tracked in issue #104.
 

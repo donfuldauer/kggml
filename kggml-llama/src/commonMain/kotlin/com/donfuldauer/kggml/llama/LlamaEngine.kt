@@ -106,6 +106,7 @@ internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.ava
 public class LlamaEngine internal constructor(
     /** Path of the loaded GGUF model. */
     public val modelPath: String,
+    /** The backend configuration this engine was loaded with. */
     override val backendConfig: BackendConfig,
     /** The KV-cache configuration this engine was created with. */
     public val contextConfig: LlamaContextConfig,
@@ -176,6 +177,7 @@ public class LlamaEngine internal constructor(
     public val sessionTokenCount: Int
         get() = sessionSize.load()
 
+    /** `true` once [close] has been called. */
     override val isClosed: Boolean
         get() = closed.load()
 
@@ -799,6 +801,7 @@ public class LlamaEngine internal constructor(
         throw error
     }
 
+    /** Constants and factory functions of [LlamaEngine]. */
     public companion object {
         /** Stands for one image in a multimodal prompt (libmtmd's default media marker). */
         public const val MEDIA_MARKER: String = "<__media__>"

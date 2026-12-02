@@ -56,6 +56,7 @@ public data class BackendConfig(
      */
     public fun resolveFlashAttention(engineDefault: Boolean): Boolean = useFlashAttention ?: engineDefault
 
+    /** Constants and factory functions of [BackendConfig]. */
     public companion object {
         /** Sentinel for [gpuLayers]: offload all layers. */
         public const val ALL_GPU_LAYERS: Int = -1

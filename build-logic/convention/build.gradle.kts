@@ -20,6 +20,7 @@ dependencies {
     // build's `plugins { ... apply false }` block, keeping exactly one version in the build.
     compileOnly(libs.kotlin.gradle.plugin)
     compileOnly(libs.android.gradle.plugin)
+    compileOnly(libs.dokka.gradle.plugin)
 }
 
 gradlePlugin {

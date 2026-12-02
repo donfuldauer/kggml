@@ -30,6 +30,7 @@ public data class LlamaContextConfig(
         require(embeddingContextLength >= 1) { "embeddingContextLength must be >= 1, was $embeddingContextLength" }
     }
 
+    /** Constants and factory functions of [LlamaContextConfig]. */
     public companion object {
         /** [contextLength] sentinel: use the model's training context length. */
         public const val MODEL_CONTEXT_LENGTH: Int = 0
@@ -104,16 +105,25 @@ public sealed class LlamaImage {
     /**
      * An encoded image file — PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR, PIC or PNM, as decoded by
      * libmtmd's bundled `stb_image` — decoded in memory.
+     *
+     * @property bytes the encoded file contents.
      */
     public class Encoded(public val bytes: ByteArray) : LlamaImage() {
         init {
             require(bytes.isNotEmpty()) { "encoded image bytes must not be empty" }
         }
 
+        /** The encoded size, without the bytes. */
         override fun toString(): String = "LlamaImage.Encoded(${bytes.size} bytes)"
     }
 
-    /** Raw packed RGB888 pixels, row by row from the top-left: `width * height * 3` bytes. */
+    /**
+     * Raw packed RGB888 pixels, row by row from the top-left: `width * height * 3` bytes.
+     *
+     * @property width image width in pixels.
+     * @property height image height in pixels.
+     * @property pixels `width * height * 3` bytes.
+     */
     public class Rgb(public val width: Int, public val height: Int, public val pixels: ByteArray) : LlamaImage() {
         init {
             require(width > 0 && height > 0) { "width and height must be > 0, was ${width}x$height" }
@@ -122,6 +132,7 @@ public sealed class LlamaImage {
             }
         }
 
+        /** The dimensions, without the pixels. */
         override fun toString(): String = "LlamaImage.Rgb(${width}x$height)"
     }
 
@@ -197,6 +208,7 @@ public data class GenerationOptions(
         grammarRoot = grammar?.root,
     )
 
+    /** Constants and factory functions of [GenerationOptions]. */
     public companion object {
         /** [maxTokens] sentinel: no limit other than end of generation or a full context. */
         public const val UNLIMITED: Int = -1
@@ -224,12 +236,16 @@ public data class GenerationOptions(
  * @property root the start symbol.
  */
 public class LlamaGrammar private constructor(public val gbnf: String, public val root: String) {
+    /** Grammars are equal when their [gbnf] text and [root] symbol are equal. */
     override fun equals(other: Any?): Boolean = other is LlamaGrammar && other.gbnf == gbnf && other.root == root
 
+    /** Hash of [gbnf] and [root], consistent with [equals]. */
     override fun hashCode(): Int = gbnf.hashCode() * 31 + root.hashCode()
 
+    /** The [root] symbol and the grammar length, without the grammar text. */
     override fun toString(): String = "LlamaGrammar(root=$root, gbnf=${gbnf.length} chars)"
 
+    /** Constants and factory functions of [LlamaGrammar]. */
     public companion object {
         /** A raw GBNF grammar starting at [root]. */
         public fun gbnf(gbnf: String, root: String = "root"): LlamaGrammar {
@@ -298,9 +314,11 @@ public data class GenerationResult(
     val tokens: IntArray,
     val stopReason: StopReason,
 ) {
+    /** Results are equal when their [text], [tokens] (by content) and [stopReason] are equal. */
     override fun equals(other: Any?): Boolean =
         other is GenerationResult && other.text == text && other.tokens.contentEquals(tokens) && other.stopReason == stopReason
 
+    /** Hash of [text], [tokens] (by content) and [stopReason], consistent with [equals]. */
     override fun hashCode(): Int = (text.hashCode() * 31 + tokens.contentHashCode()) * 31 + stopReason.hashCode()
 }
 

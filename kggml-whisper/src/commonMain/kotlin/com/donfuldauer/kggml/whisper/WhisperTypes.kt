@@ -55,6 +55,7 @@ public data class TranscriptionOptions(
         require(language == null || language.isNotBlank()) { "language must be null or non-blank" }
     }
 
+    /** Constants and factory functions of [TranscriptionOptions]. */
     public companion object {
         /** Model-default language, no translation, greedy decoding with temperature fallback. */
         public val DEFAULT: TranscriptionOptions = TranscriptionOptions()
@@ -106,6 +107,7 @@ public data class StreamingOptions(
         }
     }
 
+    /** Constants and factory functions of [StreamingOptions]. */
     public companion object {
         /** Defaults: 300 ms partial step, prompt carry-over on, 30 s buffer, default [VadConfig]. */
         public val DEFAULT: StreamingOptions = StreamingOptions()
