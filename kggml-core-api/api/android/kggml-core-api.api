@@ -1,0 +1,291 @@
+public final class com/donfuldauer/kggml/core/AndroidMemoryPressureObserver : com/donfuldauer/kggml/core/ManualMemoryPressureObserver, java/lang/AutoCloseable {
+	public fun <init> (Landroid/content/Context;)V
+	public fun close ()V
+}
+
+public final class com/donfuldauer/kggml/core/BackendConfig {
+	public static final field ALL_GPU_LAYERS I
+	public static final field AUTO_THREADS I
+	public static final field Companion Lcom/donfuldauer/kggml/core/BackendConfig$Companion;
+	public static final field MAX_AUTO_THREADS I
+	public static final field MAX_CPU_THREADS I
+	public fun <init> ()V
+	public fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;Z)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()Ljava/lang/Boolean;
+	public final fun component5 ()Z
+	public final fun copy (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;Z)Lcom/donfuldauer/kggml/core/BackendConfig;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/BackendConfig;
+	public final fun effectiveGpuLayers (Lcom/donfuldauer/kggml/core/ComputeBackend;)I
+	public static synthetic fun effectiveGpuLayers$default (Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/core/ComputeBackend;ILjava/lang/Object;)I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun getCpuThreads ()I
+	public final fun getGpuLayers ()I
+	public final fun getUseFlashAttention ()Ljava/lang/Boolean;
+	public final fun getUseMmap ()Z
+	public fun hashCode ()I
+	public final fun resolveCpuThreads (I)I
+	public final fun resolveFlashAttention (Z)Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/BackendConfig$Companion {
+	public final fun getCPU ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/core/BackendConfig;
+}
+
+public final class com/donfuldauer/kggml/core/BackendUnavailableException : com/donfuldauer/kggml/core/InferenceException {
+	public fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+}
+
+public final class com/donfuldauer/kggml/core/ComputeBackend : java/lang/Enum {
+	public static final field AUTO Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static final field CPU_ONLY Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static final field Companion Lcom/donfuldauer/kggml/core/ComputeBackend$Companion;
+	public static final field GPU_METAL Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static final field GPU_OPENCL Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static final field GPU_VULKAN Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static final field NPU_COREML Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getFallback ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun isAccelerated ()Z
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static fun values ()[Lcom/donfuldauer/kggml/core/ComputeBackend;
+}
+
+public final class com/donfuldauer/kggml/core/ComputeBackend$Companion {
+	public final fun getAUTO_PREFERENCE_ORDER ()Ljava/util/List;
+	public final fun resolve (Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/util/Set;Z)Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static synthetic fun resolve$default (Lcom/donfuldauer/kggml/core/ComputeBackend$Companion;Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/util/Set;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/ComputeBackend;
+}
+
+public final class com/donfuldauer/kggml/core/InferenceCancelledException : com/donfuldauer/kggml/core/InferenceException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public abstract interface class com/donfuldauer/kggml/core/InferenceEngine : java/lang/AutoCloseable {
+	public abstract fun close ()V
+	public abstract fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public abstract fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public abstract fun isClosed ()Z
+}
+
+public abstract class com/donfuldauer/kggml/core/InferenceException : java/lang/RuntimeException {
+	public static final field Companion Lcom/donfuldauer/kggml/core/InferenceException$Companion;
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/NativeErrorCode;Ljava/lang/String;Ljava/lang/Throwable;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getErrorCode ()Lcom/donfuldauer/kggml/core/NativeErrorCode;
+}
+
+public final class com/donfuldauer/kggml/core/InferenceException$Companion {
+	public final fun checkNativeResult (ILjava/lang/String;Lcom/donfuldauer/kggml/core/ComputeBackend;)V
+	public static synthetic fun checkNativeResult$default (Lcom/donfuldauer/kggml/core/InferenceException$Companion;ILjava/lang/String;Lcom/donfuldauer/kggml/core/ComputeBackend;ILjava/lang/Object;)V
+	public final fun fromNativeError (ILjava/lang/String;Lcom/donfuldauer/kggml/core/ComputeBackend;)Lcom/donfuldauer/kggml/core/InferenceException;
+	public static synthetic fun fromNativeError$default (Lcom/donfuldauer/kggml/core/InferenceException$Companion;ILjava/lang/String;Lcom/donfuldauer/kggml/core/ComputeBackend;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/InferenceException;
+}
+
+public abstract interface annotation class com/donfuldauer/kggml/core/InternalKggmlApi : java/lang/annotation/Annotation {
+}
+
+public final class com/donfuldauer/kggml/core/InvalidInputException : com/donfuldauer/kggml/core/InferenceException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public class com/donfuldauer/kggml/core/ManualMemoryPressureObserver : com/donfuldauer/kggml/core/MemoryPressureObserver {
+	public fun <init> ()V
+	public fun addListener (Lcom/donfuldauer/kggml/core/MemoryPressureListener;)Ljava/lang/AutoCloseable;
+	public final fun emit (Lcom/donfuldauer/kggml/core/MemoryPressureLevel;)V
+	public fun getCurrentLevel ()Lcom/donfuldauer/kggml/core/MemoryPressureLevel;
+}
+
+public final class com/donfuldauer/kggml/core/MemoryPressureLevel : java/lang/Enum {
+	public static final field CRITICAL Lcom/donfuldauer/kggml/core/MemoryPressureLevel;
+	public static final field MODERATE Lcom/donfuldauer/kggml/core/MemoryPressureLevel;
+	public static final field NORMAL Lcom/donfuldauer/kggml/core/MemoryPressureLevel;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/core/MemoryPressureLevel;
+	public static fun values ()[Lcom/donfuldauer/kggml/core/MemoryPressureLevel;
+}
+
+public abstract interface class com/donfuldauer/kggml/core/MemoryPressureListener {
+	public abstract fun onMemoryPressure (Lcom/donfuldauer/kggml/core/MemoryPressureLevel;)V
+}
+
+public abstract interface class com/donfuldauer/kggml/core/MemoryPressureObserver {
+	public abstract fun addListener (Lcom/donfuldauer/kggml/core/MemoryPressureListener;)Ljava/lang/AutoCloseable;
+	public abstract fun getCurrentLevel ()Lcom/donfuldauer/kggml/core/MemoryPressureLevel;
+}
+
+public final class com/donfuldauer/kggml/core/ModelLoadException : com/donfuldauer/kggml/core/InferenceException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class com/donfuldauer/kggml/core/NativeErrorCode : java/lang/Enum {
+	public static final field BACKEND_UNAVAILABLE Lcom/donfuldauer/kggml/core/NativeErrorCode;
+	public static final field CANCELLED Lcom/donfuldauer/kggml/core/NativeErrorCode;
+	public static final field Companion Lcom/donfuldauer/kggml/core/NativeErrorCode$Companion;
+	public static final field INVALID_INPUT Lcom/donfuldauer/kggml/core/NativeErrorCode;
+	public static final field MODEL_LOAD_FAILED Lcom/donfuldauer/kggml/core/NativeErrorCode;
+	public static final field NATIVE_FAILURE Lcom/donfuldauer/kggml/core/NativeErrorCode;
+	public static final field OK Lcom/donfuldauer/kggml/core/NativeErrorCode;
+	public static final field OUT_OF_MEMORY Lcom/donfuldauer/kggml/core/NativeErrorCode;
+	public final fun getCode ()I
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/core/NativeErrorCode;
+	public static fun values ()[Lcom/donfuldauer/kggml/core/NativeErrorCode;
+}
+
+public final class com/donfuldauer/kggml/core/NativeErrorCode$Companion {
+	public final fun fromCode (I)Lcom/donfuldauer/kggml/core/NativeErrorCode;
+}
+
+public final class com/donfuldauer/kggml/core/NativeFailureException : com/donfuldauer/kggml/core/InferenceException {
+	public fun <init> (ILjava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (ILjava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getNativeCode ()I
+}
+
+public final class com/donfuldauer/kggml/core/OutOfMemoryException : com/donfuldauer/kggml/core/InferenceException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public abstract interface class com/donfuldauer/kggml/core/SerialDispatcherFactory {
+	public static final field Companion Lcom/donfuldauer/kggml/core/SerialDispatcherFactory$Companion;
+	public abstract fun create (Ljava/lang/String;)Lkotlinx/coroutines/CoroutineDispatcher;
+}
+
+public final class com/donfuldauer/kggml/core/SerialDispatcherFactory$Companion {
+	public final fun getDefault ()Lcom/donfuldauer/kggml/core/SerialDispatcherFactory;
+}
+
+public final class com/donfuldauer/kggml/core/SerialExecutor : java/lang/AutoCloseable {
+	public fun <init> (Ljava/lang/String;Lcom/donfuldauer/kggml/core/SerialDispatcherFactory;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/donfuldauer/kggml/core/SerialDispatcherFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun close ()V
+	public final fun close (Lkotlin/jvm/functions/Function0;)V
+	public final fun execute (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
+	public final fun getName ()Ljava/lang/String;
+	public final fun isClosed ()Z
+}
+
+public final class com/donfuldauer/kggml/core/StopReason : java/lang/Enum {
+	public static final field CONTEXT_FULL Lcom/donfuldauer/kggml/core/StopReason;
+	public static final field END_OF_GENERATION Lcom/donfuldauer/kggml/core/StopReason;
+	public static final field MAX_TOKENS Lcom/donfuldauer/kggml/core/StopReason;
+	public static final field STOP_SEQUENCE Lcom/donfuldauer/kggml/core/StopReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/core/StopReason;
+	public static fun values ()[Lcom/donfuldauer/kggml/core/StopReason;
+}
+
+public abstract interface class com/donfuldauer/kggml/core/TokenEvent {
+}
+
+public final class com/donfuldauer/kggml/core/TokenEvent$Completed : com/donfuldauer/kggml/core/TokenEvent {
+	public fun <init> (ILcom/donfuldauer/kggml/core/StopReason;)V
+	public final fun component1 ()I
+	public final fun component2 ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun copy (ILcom/donfuldauer/kggml/core/StopReason;)Lcom/donfuldauer/kggml/core/TokenEvent$Completed;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TokenEvent$Completed;ILcom/donfuldauer/kggml/core/StopReason;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TokenEvent$Completed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getStopReason ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun getTokenCount ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/TokenEvent$Error : com/donfuldauer/kggml/core/TokenEvent {
+	public fun <init> (Lcom/donfuldauer/kggml/core/InferenceException;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/core/InferenceException;
+	public final fun copy (Lcom/donfuldauer/kggml/core/InferenceException;)Lcom/donfuldauer/kggml/core/TokenEvent$Error;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TokenEvent$Error;Lcom/donfuldauer/kggml/core/InferenceException;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TokenEvent$Error;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getException ()Lcom/donfuldauer/kggml/core/InferenceException;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/TokenEvent$Token : com/donfuldauer/kggml/core/TokenEvent {
+	public fun <init> (IILjava/lang/String;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (IILjava/lang/String;)Lcom/donfuldauer/kggml/core/TokenEvent$Token;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TokenEvent$Token;IILjava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TokenEvent$Token;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIndex ()I
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTokenId ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/donfuldauer/kggml/core/TranscriptionEvent {
+}
+
+public final class com/donfuldauer/kggml/core/TranscriptionEvent$CommittedSegment : com/donfuldauer/kggml/core/TranscriptionEvent {
+	public fun <init> (ILjava/lang/String;JJ)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun copy (ILjava/lang/String;JJ)Lcom/donfuldauer/kggml/core/TranscriptionEvent$CommittedSegment;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TranscriptionEvent$CommittedSegment;ILjava/lang/String;JJILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$CommittedSegment;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEndMs ()J
+	public final fun getIndex ()I
+	public final fun getStartMs ()J
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/TranscriptionEvent$Completed : com/donfuldauer/kggml/core/TranscriptionEvent {
+	public fun <init> (IJ)V
+	public final fun component1 ()I
+	public final fun component2 ()J
+	public final fun copy (IJ)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;IJILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAudioDurationMs ()J
+	public final fun getSegmentCount ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/TranscriptionEvent$Error : com/donfuldauer/kggml/core/TranscriptionEvent {
+	public fun <init> (Lcom/donfuldauer/kggml/core/InferenceException;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/core/InferenceException;
+	public final fun copy (Lcom/donfuldauer/kggml/core/InferenceException;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Error;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TranscriptionEvent$Error;Lcom/donfuldauer/kggml/core/InferenceException;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Error;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getException ()Lcom/donfuldauer/kggml/core/InferenceException;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/TranscriptionEvent$PartialHypothesis : com/donfuldauer/kggml/core/TranscriptionEvent {
+	public fun <init> (Ljava/lang/String;JJ)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()J
+	public final fun component3 ()J
+	public final fun copy (Ljava/lang/String;JJ)Lcom/donfuldauer/kggml/core/TranscriptionEvent$PartialHypothesis;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TranscriptionEvent$PartialHypothesis;Ljava/lang/String;JJILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$PartialHypothesis;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEndMs ()J
+	public final fun getStartMs ()J
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+

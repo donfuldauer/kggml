@@ -1,0 +1,59 @@
+public final class com/donfuldauer/kggml/runtime/BackendInfo {
+	public fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;ZZI)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Z
+	public final fun component4 ()Z
+	public final fun component5 ()I
+	public final fun copy (Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;ZZI)Lcom/donfuldauer/kggml/runtime/BackendInfo;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/runtime/BackendInfo;Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;ZZIILjava/lang/Object;)Lcom/donfuldauer/kggml/runtime/BackendInfo;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvailable ()Z
+	public final fun getBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun getCompiled ()Z
+	public final fun getDeviceCount ()I
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/runtime/KggmlRuntime {
+	public static final field INSTANCE Lcom/donfuldauer/kggml/runtime/KggmlRuntime;
+	public final fun acquire ()Lcom/donfuldauer/kggml/runtime/RuntimeHandle;
+	public final fun availableBackends ()Ljava/util/Set;
+	public final fun backends ()Ljava/util/List;
+	public final fun hardwareThreadCount ()I
+	public final fun info ()Lcom/donfuldauer/kggml/runtime/RuntimeInfo;
+	public final fun isInitialized ()Z
+	public final fun recommendedThreadCount ()I
+	public final fun resolveBackend (Lcom/donfuldauer/kggml/core/ComputeBackend;Z)Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public static synthetic fun resolveBackend$default (Lcom/donfuldauer/kggml/runtime/KggmlRuntime;Lcom/donfuldauer/kggml/core/ComputeBackend;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/ComputeBackend;
+}
+
+public final class com/donfuldauer/kggml/runtime/RuntimeHandle : java/lang/AutoCloseable {
+	public fun close ()V
+	public final fun isClosed ()Z
+}
+
+public final class com/donfuldauer/kggml/runtime/RuntimeInfo {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Z
+	public final fun component6 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;)Lcom/donfuldauer/kggml/runtime/RuntimeInfo;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/runtime/RuntimeInfo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/runtime/RuntimeInfo;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCpuBackendVariant ()Ljava/lang/String;
+	public final fun getGgmlBuildCommit ()Ljava/lang/String;
+	public final fun getGgmlCommit ()Ljava/lang/String;
+	public final fun getGgmlVersion ()Ljava/lang/String;
+	public final fun getHasCoreMl ()Z
+	public final fun getRuntimeVersion ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+

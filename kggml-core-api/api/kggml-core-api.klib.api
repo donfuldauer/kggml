@@ -1,0 +1,354 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Alias: ios => [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-core-api>
+open annotation class com.donfuldauer.kggml.core/InternalKggmlApi : kotlin/Annotation { // com.donfuldauer.kggml.core/InternalKggmlApi|null[0]
+    constructor <init>() // com.donfuldauer.kggml.core/InternalKggmlApi.<init>|<init>(){}[0]
+}
+
+final enum class com.donfuldauer.kggml.core/ComputeBackend : kotlin/Enum<com.donfuldauer.kggml.core/ComputeBackend> { // com.donfuldauer.kggml.core/ComputeBackend|null[0]
+    enum entry AUTO // com.donfuldauer.kggml.core/ComputeBackend.AUTO|null[0]
+    enum entry CPU_ONLY // com.donfuldauer.kggml.core/ComputeBackend.CPU_ONLY|null[0]
+    enum entry GPU_METAL // com.donfuldauer.kggml.core/ComputeBackend.GPU_METAL|null[0]
+    enum entry GPU_OPENCL // com.donfuldauer.kggml.core/ComputeBackend.GPU_OPENCL|null[0]
+    enum entry GPU_VULKAN // com.donfuldauer.kggml.core/ComputeBackend.GPU_VULKAN|null[0]
+    enum entry NPU_COREML // com.donfuldauer.kggml.core/ComputeBackend.NPU_COREML|null[0]
+
+    final val entries // com.donfuldauer.kggml.core/ComputeBackend.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.core/ComputeBackend> // com.donfuldauer.kggml.core/ComputeBackend.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val fallback // com.donfuldauer.kggml.core/ComputeBackend.fallback|{}fallback[0]
+        final fun <get-fallback>(): com.donfuldauer.kggml.core/ComputeBackend? // com.donfuldauer.kggml.core/ComputeBackend.fallback.<get-fallback>|<get-fallback>(){}[0]
+    final val isAccelerated // com.donfuldauer.kggml.core/ComputeBackend.isAccelerated|{}isAccelerated[0]
+        final fun <get-isAccelerated>(): kotlin/Boolean // com.donfuldauer.kggml.core/ComputeBackend.isAccelerated.<get-isAccelerated>|<get-isAccelerated>(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.core/ComputeBackend.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.core/ComputeBackend> // com.donfuldauer.kggml.core/ComputeBackend.values|values#static(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/ComputeBackend.Companion|null[0]
+        final val AUTO_PREFERENCE_ORDER // com.donfuldauer.kggml.core/ComputeBackend.Companion.AUTO_PREFERENCE_ORDER|{}AUTO_PREFERENCE_ORDER[0]
+            final fun <get-AUTO_PREFERENCE_ORDER>(): kotlin.collections/List<com.donfuldauer.kggml.core/ComputeBackend> // com.donfuldauer.kggml.core/ComputeBackend.Companion.AUTO_PREFERENCE_ORDER.<get-AUTO_PREFERENCE_ORDER>|<get-AUTO_PREFERENCE_ORDER>(){}[0]
+
+        final fun resolve(com.donfuldauer.kggml.core/ComputeBackend, kotlin.collections/Set<com.donfuldauer.kggml.core/ComputeBackend>, kotlin/Boolean = ...): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.core/ComputeBackend.Companion.resolve|resolve(com.donfuldauer.kggml.core.ComputeBackend;kotlin.collections.Set<com.donfuldauer.kggml.core.ComputeBackend>;kotlin.Boolean){}[0]
+    }
+}
+
+final enum class com.donfuldauer.kggml.core/MemoryPressureLevel : kotlin/Enum<com.donfuldauer.kggml.core/MemoryPressureLevel> { // com.donfuldauer.kggml.core/MemoryPressureLevel|null[0]
+    enum entry CRITICAL // com.donfuldauer.kggml.core/MemoryPressureLevel.CRITICAL|null[0]
+    enum entry MODERATE // com.donfuldauer.kggml.core/MemoryPressureLevel.MODERATE|null[0]
+    enum entry NORMAL // com.donfuldauer.kggml.core/MemoryPressureLevel.NORMAL|null[0]
+
+    final val entries // com.donfuldauer.kggml.core/MemoryPressureLevel.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.core/MemoryPressureLevel> // com.donfuldauer.kggml.core/MemoryPressureLevel.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.core/MemoryPressureLevel // com.donfuldauer.kggml.core/MemoryPressureLevel.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.core/MemoryPressureLevel> // com.donfuldauer.kggml.core/MemoryPressureLevel.values|values#static(){}[0]
+}
+
+final enum class com.donfuldauer.kggml.core/NativeErrorCode : kotlin/Enum<com.donfuldauer.kggml.core/NativeErrorCode> { // com.donfuldauer.kggml.core/NativeErrorCode|null[0]
+    enum entry BACKEND_UNAVAILABLE // com.donfuldauer.kggml.core/NativeErrorCode.BACKEND_UNAVAILABLE|null[0]
+    enum entry CANCELLED // com.donfuldauer.kggml.core/NativeErrorCode.CANCELLED|null[0]
+    enum entry INVALID_INPUT // com.donfuldauer.kggml.core/NativeErrorCode.INVALID_INPUT|null[0]
+    enum entry MODEL_LOAD_FAILED // com.donfuldauer.kggml.core/NativeErrorCode.MODEL_LOAD_FAILED|null[0]
+    enum entry NATIVE_FAILURE // com.donfuldauer.kggml.core/NativeErrorCode.NATIVE_FAILURE|null[0]
+    enum entry OK // com.donfuldauer.kggml.core/NativeErrorCode.OK|null[0]
+    enum entry OUT_OF_MEMORY // com.donfuldauer.kggml.core/NativeErrorCode.OUT_OF_MEMORY|null[0]
+
+    final val code // com.donfuldauer.kggml.core/NativeErrorCode.code|{}code[0]
+        final fun <get-code>(): kotlin/Int // com.donfuldauer.kggml.core/NativeErrorCode.code.<get-code>|<get-code>(){}[0]
+    final val entries // com.donfuldauer.kggml.core/NativeErrorCode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.core/NativeErrorCode> // com.donfuldauer.kggml.core/NativeErrorCode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.core/NativeErrorCode // com.donfuldauer.kggml.core/NativeErrorCode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.core/NativeErrorCode> // com.donfuldauer.kggml.core/NativeErrorCode.values|values#static(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/NativeErrorCode.Companion|null[0]
+        final fun fromCode(kotlin/Int): com.donfuldauer.kggml.core/NativeErrorCode // com.donfuldauer.kggml.core/NativeErrorCode.Companion.fromCode|fromCode(kotlin.Int){}[0]
+    }
+}
+
+final enum class com.donfuldauer.kggml.core/StopReason : kotlin/Enum<com.donfuldauer.kggml.core/StopReason> { // com.donfuldauer.kggml.core/StopReason|null[0]
+    enum entry CONTEXT_FULL // com.donfuldauer.kggml.core/StopReason.CONTEXT_FULL|null[0]
+    enum entry END_OF_GENERATION // com.donfuldauer.kggml.core/StopReason.END_OF_GENERATION|null[0]
+    enum entry MAX_TOKENS // com.donfuldauer.kggml.core/StopReason.MAX_TOKENS|null[0]
+    enum entry STOP_SEQUENCE // com.donfuldauer.kggml.core/StopReason.STOP_SEQUENCE|null[0]
+
+    final val entries // com.donfuldauer.kggml.core/StopReason.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.core/StopReason> // com.donfuldauer.kggml.core/StopReason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.core/StopReason // com.donfuldauer.kggml.core/StopReason.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.core/StopReason> // com.donfuldauer.kggml.core/StopReason.values|values#static(){}[0]
+}
+
+abstract fun interface com.donfuldauer.kggml.core/MemoryPressureListener { // com.donfuldauer.kggml.core/MemoryPressureListener|null[0]
+    abstract fun onMemoryPressure(com.donfuldauer.kggml.core/MemoryPressureLevel) // com.donfuldauer.kggml.core/MemoryPressureListener.onMemoryPressure|onMemoryPressure(com.donfuldauer.kggml.core.MemoryPressureLevel){}[0]
+}
+
+abstract fun interface com.donfuldauer.kggml.core/SerialDispatcherFactory { // com.donfuldauer.kggml.core/SerialDispatcherFactory|null[0]
+    abstract fun create(kotlin/String): kotlinx.coroutines/CoroutineDispatcher // com.donfuldauer.kggml.core/SerialDispatcherFactory.create|create(kotlin.String){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/SerialDispatcherFactory.Companion|null[0]
+        final val Default // com.donfuldauer.kggml.core/SerialDispatcherFactory.Companion.Default|{}Default[0]
+            final fun <get-Default>(): com.donfuldauer.kggml.core/SerialDispatcherFactory // com.donfuldauer.kggml.core/SerialDispatcherFactory.Companion.Default.<get-Default>|<get-Default>(){}[0]
+    }
+}
+
+abstract interface com.donfuldauer.kggml.core/InferenceEngine : kotlin/AutoCloseable { // com.donfuldauer.kggml.core/InferenceEngine|null[0]
+    abstract val activeBackend // com.donfuldauer.kggml.core/InferenceEngine.activeBackend|{}activeBackend[0]
+        abstract fun <get-activeBackend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.core/InferenceEngine.activeBackend.<get-activeBackend>|<get-activeBackend>(){}[0]
+    abstract val backendConfig // com.donfuldauer.kggml.core/InferenceEngine.backendConfig|{}backendConfig[0]
+        abstract fun <get-backendConfig>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/InferenceEngine.backendConfig.<get-backendConfig>|<get-backendConfig>(){}[0]
+    abstract val isClosed // com.donfuldauer.kggml.core/InferenceEngine.isClosed|{}isClosed[0]
+        abstract fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.core/InferenceEngine.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
+
+    abstract fun close() // com.donfuldauer.kggml.core/InferenceEngine.close|close(){}[0]
+}
+
+abstract interface com.donfuldauer.kggml.core/MemoryPressureObserver { // com.donfuldauer.kggml.core/MemoryPressureObserver|null[0]
+    abstract val currentLevel // com.donfuldauer.kggml.core/MemoryPressureObserver.currentLevel|{}currentLevel[0]
+        abstract fun <get-currentLevel>(): com.donfuldauer.kggml.core/MemoryPressureLevel // com.donfuldauer.kggml.core/MemoryPressureObserver.currentLevel.<get-currentLevel>|<get-currentLevel>(){}[0]
+
+    abstract fun addListener(com.donfuldauer.kggml.core/MemoryPressureListener): kotlin/AutoCloseable // com.donfuldauer.kggml.core/MemoryPressureObserver.addListener|addListener(com.donfuldauer.kggml.core.MemoryPressureListener){}[0]
+}
+
+sealed interface com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent|null[0]
+    final class Completed : com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent.Completed|null[0]
+        constructor <init>(kotlin/Int, com.donfuldauer.kggml.core/StopReason) // com.donfuldauer.kggml.core/TokenEvent.Completed.<init>|<init>(kotlin.Int;com.donfuldauer.kggml.core.StopReason){}[0]
+
+        final val stopReason // com.donfuldauer.kggml.core/TokenEvent.Completed.stopReason|{}stopReason[0]
+            final fun <get-stopReason>(): com.donfuldauer.kggml.core/StopReason // com.donfuldauer.kggml.core/TokenEvent.Completed.stopReason.<get-stopReason>|<get-stopReason>(){}[0]
+        final val tokenCount // com.donfuldauer.kggml.core/TokenEvent.Completed.tokenCount|{}tokenCount[0]
+            final fun <get-tokenCount>(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Completed.tokenCount.<get-tokenCount>|<get-tokenCount>(){}[0]
+
+        final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Completed.component1|component1(){}[0]
+        final fun component2(): com.donfuldauer.kggml.core/StopReason // com.donfuldauer.kggml.core/TokenEvent.Completed.component2|component2(){}[0]
+        final fun copy(kotlin/Int = ..., com.donfuldauer.kggml.core/StopReason = ...): com.donfuldauer.kggml.core/TokenEvent.Completed // com.donfuldauer.kggml.core/TokenEvent.Completed.copy|copy(kotlin.Int;com.donfuldauer.kggml.core.StopReason){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TokenEvent.Completed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Completed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TokenEvent.Completed.toString|toString(){}[0]
+    }
+
+    final class Error : com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent.Error|null[0]
+        constructor <init>(com.donfuldauer.kggml.core/InferenceException) // com.donfuldauer.kggml.core/TokenEvent.Error.<init>|<init>(com.donfuldauer.kggml.core.InferenceException){}[0]
+
+        final val exception // com.donfuldauer.kggml.core/TokenEvent.Error.exception|{}exception[0]
+            final fun <get-exception>(): com.donfuldauer.kggml.core/InferenceException // com.donfuldauer.kggml.core/TokenEvent.Error.exception.<get-exception>|<get-exception>(){}[0]
+
+        final fun component1(): com.donfuldauer.kggml.core/InferenceException // com.donfuldauer.kggml.core/TokenEvent.Error.component1|component1(){}[0]
+        final fun copy(com.donfuldauer.kggml.core/InferenceException = ...): com.donfuldauer.kggml.core/TokenEvent.Error // com.donfuldauer.kggml.core/TokenEvent.Error.copy|copy(com.donfuldauer.kggml.core.InferenceException){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TokenEvent.Error.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Error.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TokenEvent.Error.toString|toString(){}[0]
+    }
+
+    final class Token : com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent.Token|null[0]
+        constructor <init>(kotlin/Int, kotlin/Int, kotlin/String) // com.donfuldauer.kggml.core/TokenEvent.Token.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.String){}[0]
+
+        final val index // com.donfuldauer.kggml.core/TokenEvent.Token.index|{}index[0]
+            final fun <get-index>(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.index.<get-index>|<get-index>(){}[0]
+        final val text // com.donfuldauer.kggml.core/TokenEvent.Token.text|{}text[0]
+            final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/TokenEvent.Token.text.<get-text>|<get-text>(){}[0]
+        final val tokenId // com.donfuldauer.kggml.core/TokenEvent.Token.tokenId|{}tokenId[0]
+            final fun <get-tokenId>(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.tokenId.<get-tokenId>|<get-tokenId>(){}[0]
+
+        final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.component1|component1(){}[0]
+        final fun component2(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.component2|component2(){}[0]
+        final fun component3(): kotlin/String // com.donfuldauer.kggml.core/TokenEvent.Token.component3|component3(){}[0]
+        final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/String = ...): com.donfuldauer.kggml.core/TokenEvent.Token // com.donfuldauer.kggml.core/TokenEvent.Token.copy|copy(kotlin.Int;kotlin.Int;kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TokenEvent.Token.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TokenEvent.Token.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfuldauer.kggml.core/TranscriptionEvent|null[0]
+    final class CommittedSegment : com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment|null[0]
+        constructor <init>(kotlin/Int, kotlin/String, kotlin/Long, kotlin/Long) // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Long;kotlin.Long){}[0]
+
+        final val endMs // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.endMs|{}endMs[0]
+            final fun <get-endMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.endMs.<get-endMs>|<get-endMs>(){}[0]
+        final val index // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.index|{}index[0]
+            final fun <get-index>(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.index.<get-index>|<get-index>(){}[0]
+        final val startMs // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.startMs|{}startMs[0]
+            final fun <get-startMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.startMs.<get-startMs>|<get-startMs>(){}[0]
+        final val text // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.text|{}text[0]
+            final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.text.<get-text>|<get-text>(){}[0]
+
+        final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component1|component1(){}[0]
+        final fun component2(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component2|component2(){}[0]
+        final fun component3(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component3|component3(){}[0]
+        final fun component4(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component4|component4(){}[0]
+        final fun copy(kotlin/Int = ..., kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ...): com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.copy|copy(kotlin.Int;kotlin.String;kotlin.Long;kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.toString|toString(){}[0]
+    }
+
+    final class Completed : com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfuldauer.kggml.core/TranscriptionEvent.Completed|null[0]
+        constructor <init>(kotlin/Int, kotlin/Long) // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.<init>|<init>(kotlin.Int;kotlin.Long){}[0]
+
+        final val audioDurationMs // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.audioDurationMs|{}audioDurationMs[0]
+            final fun <get-audioDurationMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.audioDurationMs.<get-audioDurationMs>|<get-audioDurationMs>(){}[0]
+        final val segmentCount // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.segmentCount|{}segmentCount[0]
+            final fun <get-segmentCount>(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.segmentCount.<get-segmentCount>|<get-segmentCount>(){}[0]
+
+        final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.component2|component2(){}[0]
+        final fun copy(kotlin/Int = ..., kotlin/Long = ...): com.donfuldauer.kggml.core/TranscriptionEvent.Completed // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.copy|copy(kotlin.Int;kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.Completed.toString|toString(){}[0]
+    }
+
+    final class Error : com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfuldauer.kggml.core/TranscriptionEvent.Error|null[0]
+        constructor <init>(com.donfuldauer.kggml.core/InferenceException) // com.donfuldauer.kggml.core/TranscriptionEvent.Error.<init>|<init>(com.donfuldauer.kggml.core.InferenceException){}[0]
+
+        final val exception // com.donfuldauer.kggml.core/TranscriptionEvent.Error.exception|{}exception[0]
+            final fun <get-exception>(): com.donfuldauer.kggml.core/InferenceException // com.donfuldauer.kggml.core/TranscriptionEvent.Error.exception.<get-exception>|<get-exception>(){}[0]
+
+        final fun component1(): com.donfuldauer.kggml.core/InferenceException // com.donfuldauer.kggml.core/TranscriptionEvent.Error.component1|component1(){}[0]
+        final fun copy(com.donfuldauer.kggml.core/InferenceException = ...): com.donfuldauer.kggml.core/TranscriptionEvent.Error // com.donfuldauer.kggml.core/TranscriptionEvent.Error.copy|copy(com.donfuldauer.kggml.core.InferenceException){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionEvent.Error.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.Error.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.Error.toString|toString(){}[0]
+    }
+
+    final class PartialHypothesis : com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis|null[0]
+        constructor <init>(kotlin/String, kotlin/Long, kotlin/Long) // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.<init>|<init>(kotlin.String;kotlin.Long;kotlin.Long){}[0]
+
+        final val endMs // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.endMs|{}endMs[0]
+            final fun <get-endMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.endMs.<get-endMs>|<get-endMs>(){}[0]
+        final val startMs // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.startMs|{}startMs[0]
+            final fun <get-startMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.startMs.<get-startMs>|<get-startMs>(){}[0]
+        final val text // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.text|{}text[0]
+            final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.text.<get-text>|<get-text>(){}[0]
+
+        final fun component1(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.component2|component2(){}[0]
+        final fun component3(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.component3|component3(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ...): com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.copy|copy(kotlin.String;kotlin.Long;kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.PartialHypothesis.toString|toString(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.core/BackendConfig { // com.donfuldauer.kggml.core/BackendConfig|null[0]
+    constructor <init>(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.core/BackendConfig.<init>|<init>(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean){}[0]
+
+    final val backend // com.donfuldauer.kggml.core/BackendConfig.backend|{}backend[0]
+        final fun <get-backend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.core/BackendConfig.backend.<get-backend>|<get-backend>(){}[0]
+    final val cpuThreads // com.donfuldauer.kggml.core/BackendConfig.cpuThreads|{}cpuThreads[0]
+        final fun <get-cpuThreads>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.cpuThreads.<get-cpuThreads>|<get-cpuThreads>(){}[0]
+    final val gpuLayers // com.donfuldauer.kggml.core/BackendConfig.gpuLayers|{}gpuLayers[0]
+        final fun <get-gpuLayers>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.gpuLayers.<get-gpuLayers>|<get-gpuLayers>(){}[0]
+    final val useFlashAttention // com.donfuldauer.kggml.core/BackendConfig.useFlashAttention|{}useFlashAttention[0]
+        final fun <get-useFlashAttention>(): kotlin/Boolean? // com.donfuldauer.kggml.core/BackendConfig.useFlashAttention.<get-useFlashAttention>|<get-useFlashAttention>(){}[0]
+    final val useMmap // com.donfuldauer.kggml.core/BackendConfig.useMmap|{}useMmap[0]
+        final fun <get-useMmap>(): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.useMmap.<get-useMmap>|<get-useMmap>(){}[0]
+
+    final fun component1(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.core/BackendConfig.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.component3|component3(){}[0]
+    final fun component4(): kotlin/Boolean? // com.donfuldauer.kggml.core/BackendConfig.component4|component4(){}[0]
+    final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.component5|component5(){}[0]
+    final fun copy(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/BackendConfig.copy|copy(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean){}[0]
+    final fun effectiveGpuLayers(com.donfuldauer.kggml.core/ComputeBackend = ...): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.effectiveGpuLayers|effectiveGpuLayers(com.donfuldauer.kggml.core.ComputeBackend){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.hashCode|hashCode(){}[0]
+    final fun resolveCpuThreads(kotlin/Int): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.resolveCpuThreads|resolveCpuThreads(kotlin.Int){}[0]
+    final fun resolveFlashAttention(kotlin/Boolean): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.resolveFlashAttention|resolveFlashAttention(kotlin.Boolean){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/BackendConfig.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/BackendConfig.Companion|null[0]
+        final const val ALL_GPU_LAYERS // com.donfuldauer.kggml.core/BackendConfig.Companion.ALL_GPU_LAYERS|{}ALL_GPU_LAYERS[0]
+            final fun <get-ALL_GPU_LAYERS>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.Companion.ALL_GPU_LAYERS.<get-ALL_GPU_LAYERS>|<get-ALL_GPU_LAYERS>(){}[0]
+        final const val AUTO_THREADS // com.donfuldauer.kggml.core/BackendConfig.Companion.AUTO_THREADS|{}AUTO_THREADS[0]
+            final fun <get-AUTO_THREADS>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.Companion.AUTO_THREADS.<get-AUTO_THREADS>|<get-AUTO_THREADS>(){}[0]
+        final const val MAX_AUTO_THREADS // com.donfuldauer.kggml.core/BackendConfig.Companion.MAX_AUTO_THREADS|{}MAX_AUTO_THREADS[0]
+            final fun <get-MAX_AUTO_THREADS>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.Companion.MAX_AUTO_THREADS.<get-MAX_AUTO_THREADS>|<get-MAX_AUTO_THREADS>(){}[0]
+        final const val MAX_CPU_THREADS // com.donfuldauer.kggml.core/BackendConfig.Companion.MAX_CPU_THREADS|{}MAX_CPU_THREADS[0]
+            final fun <get-MAX_CPU_THREADS>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.Companion.MAX_CPU_THREADS.<get-MAX_CPU_THREADS>|<get-MAX_CPU_THREADS>(){}[0]
+
+        final val CPU // com.donfuldauer.kggml.core/BackendConfig.Companion.CPU|{}CPU[0]
+            final fun <get-CPU>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/BackendConfig.Companion.CPU.<get-CPU>|<get-CPU>(){}[0]
+        final val DEFAULT // com.donfuldauer.kggml.core/BackendConfig.Companion.DEFAULT|{}DEFAULT[0]
+            final fun <get-DEFAULT>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/BackendConfig.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.core/BackendUnavailableException : com.donfuldauer.kggml.core/InferenceException { // com.donfuldauer.kggml.core/BackendUnavailableException|null[0]
+    constructor <init>(com.donfuldauer.kggml.core/ComputeBackend?, kotlin/String? = ..., kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/BackendUnavailableException.<init>|<init>(com.donfuldauer.kggml.core.ComputeBackend?;kotlin.String?;kotlin.Throwable?){}[0]
+
+    final val backend // com.donfuldauer.kggml.core/BackendUnavailableException.backend|{}backend[0]
+        final fun <get-backend>(): com.donfuldauer.kggml.core/ComputeBackend? // com.donfuldauer.kggml.core/BackendUnavailableException.backend.<get-backend>|<get-backend>(){}[0]
+}
+
+final class com.donfuldauer.kggml.core/InferenceCancelledException : com.donfuldauer.kggml.core/InferenceException { // com.donfuldauer.kggml.core/InferenceCancelledException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/InferenceCancelledException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class com.donfuldauer.kggml.core/InvalidInputException : com.donfuldauer.kggml.core/InferenceException { // com.donfuldauer.kggml.core/InvalidInputException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/InvalidInputException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class com.donfuldauer.kggml.core/ModelLoadException : com.donfuldauer.kggml.core/InferenceException { // com.donfuldauer.kggml.core/ModelLoadException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/ModelLoadException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class com.donfuldauer.kggml.core/NativeFailureException : com.donfuldauer.kggml.core/InferenceException { // com.donfuldauer.kggml.core/NativeFailureException|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/NativeFailureException.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Throwable?){}[0]
+
+    final val nativeCode // com.donfuldauer.kggml.core/NativeFailureException.nativeCode|{}nativeCode[0]
+        final fun <get-nativeCode>(): kotlin/Int // com.donfuldauer.kggml.core/NativeFailureException.nativeCode.<get-nativeCode>|<get-nativeCode>(){}[0]
+}
+
+final class com.donfuldauer.kggml.core/OutOfMemoryException : com.donfuldauer.kggml.core/InferenceException { // com.donfuldauer.kggml.core/OutOfMemoryException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/OutOfMemoryException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class com.donfuldauer.kggml.core/SerialExecutor : kotlin/AutoCloseable { // com.donfuldauer.kggml.core/SerialExecutor|null[0]
+    constructor <init>(kotlin/String, com.donfuldauer.kggml.core/SerialDispatcherFactory = ...) // com.donfuldauer.kggml.core/SerialExecutor.<init>|<init>(kotlin.String;com.donfuldauer.kggml.core.SerialDispatcherFactory){}[0]
+
+    final val dispatcher // com.donfuldauer.kggml.core/SerialExecutor.dispatcher|{}dispatcher[0]
+        final fun <get-dispatcher>(): kotlinx.coroutines/CoroutineDispatcher // com.donfuldauer.kggml.core/SerialExecutor.dispatcher.<get-dispatcher>|<get-dispatcher>(){}[0]
+    final val isClosed // com.donfuldauer.kggml.core/SerialExecutor.isClosed|{}isClosed[0]
+        final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.core/SerialExecutor.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
+    final val name // com.donfuldauer.kggml.core/SerialExecutor.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.donfuldauer.kggml.core/SerialExecutor.name.<get-name>|<get-name>(){}[0]
+
+    final fun close() // com.donfuldauer.kggml.core/SerialExecutor.close|close(){}[0]
+    final fun close(kotlin/Function0<kotlin/Unit>) // com.donfuldauer.kggml.core/SerialExecutor.close|close(kotlin.Function0<kotlin.Unit>){}[0]
+    final suspend fun <#A1: kotlin/Any?> execute(kotlin.coroutines/SuspendFunction1<kotlinx.coroutines/CoroutineScope, #A1>): #A1 // com.donfuldauer.kggml.core/SerialExecutor.execute|execute(kotlin.coroutines.SuspendFunction1<kotlinx.coroutines.CoroutineScope,0:0>){0§<kotlin.Any?>}[0]
+}
+
+open class com.donfuldauer.kggml.core/ManualMemoryPressureObserver : com.donfuldauer.kggml.core/MemoryPressureObserver { // com.donfuldauer.kggml.core/ManualMemoryPressureObserver|null[0]
+    constructor <init>() // com.donfuldauer.kggml.core/ManualMemoryPressureObserver.<init>|<init>(){}[0]
+
+    open val currentLevel // com.donfuldauer.kggml.core/ManualMemoryPressureObserver.currentLevel|{}currentLevel[0]
+        open fun <get-currentLevel>(): com.donfuldauer.kggml.core/MemoryPressureLevel // com.donfuldauer.kggml.core/ManualMemoryPressureObserver.currentLevel.<get-currentLevel>|<get-currentLevel>(){}[0]
+
+    final fun emit(com.donfuldauer.kggml.core/MemoryPressureLevel) // com.donfuldauer.kggml.core/ManualMemoryPressureObserver.emit|emit(com.donfuldauer.kggml.core.MemoryPressureLevel){}[0]
+    open fun addListener(com.donfuldauer.kggml.core/MemoryPressureListener): kotlin/AutoCloseable // com.donfuldauer.kggml.core/ManualMemoryPressureObserver.addListener|addListener(com.donfuldauer.kggml.core.MemoryPressureListener){}[0]
+}
+
+sealed class com.donfuldauer.kggml.core/InferenceException : kotlin/RuntimeException { // com.donfuldauer.kggml.core/InferenceException|null[0]
+    final val errorCode // com.donfuldauer.kggml.core/InferenceException.errorCode|{}errorCode[0]
+        final fun <get-errorCode>(): com.donfuldauer.kggml.core/NativeErrorCode // com.donfuldauer.kggml.core/InferenceException.errorCode.<get-errorCode>|<get-errorCode>(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/InferenceException.Companion|null[0]
+        final fun checkNativeResult(kotlin/Int, kotlin/String? = ..., com.donfuldauer.kggml.core/ComputeBackend? = ...) // com.donfuldauer.kggml.core/InferenceException.Companion.checkNativeResult|checkNativeResult(kotlin.Int;kotlin.String?;com.donfuldauer.kggml.core.ComputeBackend?){}[0]
+        final fun fromNativeError(kotlin/Int, kotlin/String? = ..., com.donfuldauer.kggml.core/ComputeBackend? = ...): com.donfuldauer.kggml.core/InferenceException // com.donfuldauer.kggml.core/InferenceException.Companion.fromNativeError|fromNativeError(kotlin.Int;kotlin.String?;com.donfuldauer.kggml.core.ComputeBackend?){}[0]
+    }
+}
+
+// Targets: [ios]
+final class com.donfuldauer.kggml.core/IosMemoryPressureObserver : com.donfuldauer.kggml.core/ManualMemoryPressureObserver, kotlin/AutoCloseable { // com.donfuldauer.kggml.core/IosMemoryPressureObserver|null[0]
+    constructor <init>(platform.Foundation/NSOperationQueue = ...) // com.donfuldauer.kggml.core/IosMemoryPressureObserver.<init>|<init>(platform.Foundation.NSOperationQueue){}[0]
+
+    final fun close() // com.donfuldauer.kggml.core/IosMemoryPressureObserver.close|close(){}[0]
+}

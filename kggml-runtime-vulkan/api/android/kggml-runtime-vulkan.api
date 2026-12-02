@@ -1,0 +1,6 @@
+public final class com/donfuldauer/kggml/runtime/vulkan/KggmlRuntimeVulkan {
+	public static final field INSTANCE Lcom/donfuldauer/kggml/runtime/vulkan/KggmlRuntimeVulkan;
+	public final fun isAvailable ()Z
+	public final fun isRegistered ()Z
+}
+

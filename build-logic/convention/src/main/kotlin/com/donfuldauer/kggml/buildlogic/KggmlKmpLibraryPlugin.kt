@@ -29,9 +29,10 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
  * - Applies `kggml.publishing` for `com.donfuldauer` coordinates and POM metadata.
  * - Kotlin ABI validation (issue #150): the public API of every published module is dumped to the committed
  *   `api/` directory (`./gradlew updateKotlinAbi`) and compared by `checkKotlinAbi`, which `check` runs. Declarations
- *   annotated with `@InternalKggmlApi` are excluded. The klib dump covers every target: on Linux/Windows hosts the
- *   Apple klib ABI is inferred from the committed dump (`keepLocallyUnsupportedTargets`), the macOS CI job checks it for
- *   real.
+ *   annotated with `@InternalKggmlApi` are excluded. The klib dump covers every target. Linux/Windows hosts cannot
+ *   compile any (Apple) klib target, so there the committed klib dump is kept as it is (KGP's inference from it would
+ *   rewrite target-specific declarations, e.g. iOS-only ones next to `macosArm64`, as common ones); the macOS CI job
+ *   checks it for real (`scripts/ci/check-kotlin-abi.sh`).
  *
  * Each module sets its own `kotlin.android.namespace` (see AGENTS.md §1 for the package table). The native engine
  * modules (`:kggml-whisper`, `:kggml-llama`, `:kggml-diffusion`) apply [KggmlKmpEnginePlugin] (`kggml.kmp.engine`)
@@ -58,6 +59,7 @@ public class KggmlKmpLibraryPlugin : Plugin<Project> {
                 }
                 keepLocallyUnsupportedTargets.set(true)
             }
+            if (!isMacHost) keepCommittedKlibDump()
 
             (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
                 compileSdk = catalog.versionOf("android-compileSdk").toInt()
@@ -96,6 +98,24 @@ public class KggmlKmpLibraryPlugin : Plugin<Project> {
 
         tasks.withType<Test>().configureEach {
             if (name.startsWith("jvm")) useJUnitPlatform()
+        }
+    }
+}
+
+private val isMacHost: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
+
+/**
+ * On a host without any buildable klib target, replaces the inferred klib dump with the committed reference dump, so
+ * `checkKotlinAbi` compares only the JVM/Android dumps and `updateKotlinAbi` leaves the klib dump untouched.
+ */
+private fun Project.keepCommittedKlibDump() {
+    // KGP's dump task type is internal, so it is matched by name; its reference / output locations are KGP's defaults.
+    val reference = layout.projectDirectory.file("api/$name.klib.api")
+    val generated = layout.buildDirectory.file("kotlin/abi/$name.klib.api")
+    tasks.matching { it.name == "internalDumpKotlinAbi" }.configureEach {
+        doLast {
+            val referenceFile = reference.asFile
+            if (referenceFile.isFile) referenceFile.copyTo(generated.get().asFile, overwrite = true)
         }
     }
 }
