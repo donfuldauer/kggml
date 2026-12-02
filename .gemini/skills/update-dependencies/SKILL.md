@@ -90,7 +90,7 @@ If every dependency is already at its target version, report that no updates are
 
 ## Step 3: Apply Updates & Verify Locally
 
-1. Apply all eligible updates and keep `NOTICE` and docs in sync (`scripts/ci/verify-licenses.sh` and `scripts/ci/verify-docs.sh` enforce exact parity).
+1. Apply all eligible updates and keep `NOTICE` and docs in sync (`scripts/ci/verify-licenses.sh` and `scripts/ci/verify-docs.sh` enforce exact parity). After a Gradle, Kotlin, AGP, Kover or Compose update, run `./scripts/ci/gradle-strict.sh help check --console=plain` and drop every entry of `scripts/ci/gradle-deprecations-allowlist.txt` whose fixing release is now in use (`gradle-strict.sh` reports how many allowlisted warnings it still saw).
 2. If you touched `AGENTS.md`, `.agents/agents/`, or `.agents/skills/`, run:
    ```bash
    ./scripts/sync-agent-mirrors.sh

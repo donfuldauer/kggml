@@ -154,3 +154,18 @@ To debug a configuration-cache failure:
 ```
 
 The usual cause is a task action (`doFirst` / `doLast` / `onlyIf`) that reads a script-level `val`, calls a script function or uses `project`: that serializes the build script object ("cannot serialize Gradle script object references"). Copy the value into a task-local `val` in the task's configuration block (or a task input) and use that in the action. Read external values with `providers.gradleProperty` / `providers.systemProperty` / `providers.environmentVariable`. Only a third-party task that cannot be fixed may use `notCompatibleWithConfigurationCache("<reason + upstream issue link>")`.
+
+### Gradle deprecation gate
+
+Every Gradle call in `ci.yml` and `./scripts/ci-local.sh` (root build and both sample builds, plus `scripts/ci/coverage.sh` and `scripts/ci/stage-release.sh`) runs through `scripts/ci/gradle-strict.sh <gradle args>` (issue #152). It runs `./gradlew` of the current directory with `--warning-mode all` and fails the step when the log has a deprecation warning that `scripts/ci/gradle-deprecations-allowlist.txt` does not list, even if Gradle itself succeeded. That is `--warning-mode=fail` minus the deprecations raised inside third-party plugins we cannot change (Kover, the Kotlin Gradle Plugin, Compose Hot Reload); those stay visible in the log, and each allowlist entry names the release that fixes it. Kotlin compiler deprecation warnings in `*.gradle.kts` scripts and `build-logic/` count too: Gradle 9 reports an eager `tasks.create` only that way. Local `./gradlew` builds stay lenient (`gradle.properties` sets no `org.gradle.warning.mode`).
+
+When the gate fails:
+
+```bash
+# See where the deprecated API is called
+./gradlew <tasks> --warning-mode all --stacktrace
+# One-off run that reports unlisted deprecations without failing
+KGGML_GRADLE_DEPRECATIONS=warn ./scripts/ci/gradle-strict.sh <tasks>
+```
+
+Fix our own call sites (`build-logic/`, build scripts). Add an allowlist entry (an extended regular expression anchored on the message, with the plugin, the Gradle release that removes the API and the fixing plugin release in a comment) only for a deprecation that comes from a third-party plugin; remove it with the dependency update that fixes it. `scripts/tests/test-gradle-strict.sh` tests the gate.
