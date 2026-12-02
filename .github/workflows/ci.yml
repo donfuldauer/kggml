@@ -298,6 +298,12 @@ jobs:
             ./kggml-diffusion/native/scripts/build-host.sh --clean --skip-ctest
           fi
 
+      # Issue #150: the exported kggml_* C functions and JNI entry points of the host builds above must match the
+      # committed kggml-<module>/native/abi/*.symbols snapshots.
+      - name: Exported C ABI snapshot check (scripts/ci/check-c-abi.sh)
+        if: ${{ needs.classify.outputs.ci_native == 'true' }}
+        run: ./scripts/ci/check-c-abi.sh
+
       # Issue #139: clang-tidy (root .clang-tidy, warnings as errors) on the first-party src/ + jni/ C++ of every engine,
       # with the host builds' compile_commands.json; never on third_party/. Plus the JNI critical-region guard.
       - name: clang-tidy (first-party C++) + JNI critical-region check
@@ -307,7 +313,9 @@ jobs:
           ./scripts/ci/check-jni-critical.sh
           ./scripts/ci/clang-tidy.sh
 
-      - name: Gradle check (commonTest, jvmTest, testAndroidHostTest, dual-engine coexistence, showcase UI tests, BOM) with native tests required
+      # `check` includes checkKotlinAbi (issue #150): the JVM/Android ABI against the committed api/ dumps; the Apple
+      # klib part is taken from the dump here and checked for real in the macOS job.
+      - name: Gradle check (commonTest, jvmTest, testAndroidHostTest, dual-engine coexistence, showcase UI tests, Kotlin ABI, BOM) with native tests required
         run: ./scripts/ci/gradle-strict.sh check $NATIVE_GRADLE_ARGS
 
       # Issue #148: merged Kover report of the JVM tests `check` just ran (Kover instruments them, so the tests are
@@ -611,6 +619,21 @@ jobs:
         if: ${{ needs.classify.outputs.ci_release_dry_run == 'true' }}
         timeout-minutes: 30
         run: ./scripts/ci/stage-release.sh --dry-run -- $NATIVE_GRADLE_ARGS
+
+      # Issue #150: the full Kotlin ABI check, klib dumps of the Apple targets included (Linux can only infer them).
+      # On a mismatch the script also writes the regenerated dumps to build/kotlin-abi-dumps (artifact below), so a
+      # PR without a macOS host can commit them.
+      - name: Kotlin ABI check incl. Apple klibs (checkKotlinAbi)
+        timeout-minutes: 20
+        run: ./scripts/ci/check-kotlin-abi.sh -- $NATIVE_GRADLE_ARGS
+
+      - name: Upload regenerated Kotlin ABI dumps on mismatch
+        if: ${{ failure() && hashFiles('build/kotlin-abi-dumps/**') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: kotlin-abi-dumps
+          path: build/kotlin-abi-dumps/
+          if-no-files-found: ignore
 
       - name: JVM tests (incl. dual-engine coexistence) against the macOS native runtime
         if: ${{ needs.classify.outputs.ci_macos_jvm == 'true' }}

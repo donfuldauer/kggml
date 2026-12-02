@@ -45,6 +45,7 @@ SCRIPT_TEST_KEYS = (
     "test_check_jni_critical",
     "test_audit_history",
     "test_audit_binary_symbols",
+    "test_check_c_abi",
     "test_classify_changes",
     "test_gradle_strict",
 )
@@ -185,22 +186,24 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
             r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-(?:android-linkage|gpu-addon)\.sh|"
+            r"scripts/ci/check-c-abi\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
             r"kggml-[^/]+/native/scripts/build-android\.sh|"
             r"kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux"}),
-        description="Linux/Android-only CI setup, audit, pin, clang-tidy / JNI critical checks, Kover coverage, sanitizer, and native build scripts",
+        description="Linux/Android-only CI setup, audit, pin, C ABI snapshot, clang-tidy / JNI critical checks, Kover coverage, sanitizer, and native build scripts",
     ),
     CiRule(
         category="scripts-ci-macos-only",
         pattern=re.compile(
             r"^(?:scripts/ci/setup/macos\.sh|"
+            r"scripts/ci/check-kotlin-abi\.sh|"
             r"scripts/ios/.*\.sh|"
             r"kggml-[^/]+/native/scripts/build-ios-xcframework\.sh)$"
         ),
         platforms=frozenset({"macos"}),
-        description="macOS/iOS-only CI setup, XCFramework, and Xcode build scripts",
+        description="macOS/iOS-only CI setup, full Kotlin ABI (klib) check, XCFramework, and Xcode build scripts",
     ),
     CiRule(
         category="scripts-ci-windows-only",
@@ -296,6 +299,12 @@ CI_RULES: tuple[CiRule, ...] = (
         description="README snippet Kotlin sources (compiled by :docs-snippets in Linux ./gradlew check)",
     ),
     CiRule(
+        category="kotlin-abi-dumps",
+        pattern=re.compile(r"^kggml-[^/]+/api/"),
+        platforms=frozenset({"linux", "macos"}),
+        description="Committed Kotlin ABI reference dumps (checkKotlinAbi: Linux `check` + macOS klib check)",
+    ),
+    CiRule(
         category="gradle-build-system",
         pattern=re.compile(r"(?:\.(?:kts|gradle|groovy|properties|xml|toml)$|(?:^|/)gradle/|^build-logic/|(?:^|/)gradlew$)"),
         platforms=frozenset(PLATFORMS),
@@ -343,6 +352,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/verify-(?:ggml|whisper|llama|diffusion)-pin\.sh$|"
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
+    r"^scripts/ci/check-c-abi\.sh$|"
     r"^scripts/ci/test-cpu-static-variants\.sh$|"
     r"^\.clang-tidy$|"
     r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
@@ -434,6 +444,7 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_audit_binary_symbols": re.compile(
         r"^scripts/(?:audit-binary-symbols|tests/test-audit-binary-symbols)\.sh$"
     ),
+    "test_check_c_abi": re.compile(r"^scripts/(?:ci/check-c-abi|tests/test-check-c-abi)\.sh$"),
     "test_gradle_strict": re.compile(
         r"^scripts/(?:ci/gradle-strict\.sh|ci/gradle-deprecations-allowlist\.txt|tests/test-gradle-strict\.sh)$"
     ),

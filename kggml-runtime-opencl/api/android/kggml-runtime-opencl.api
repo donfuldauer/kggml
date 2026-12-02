@@ -1,0 +1,6 @@
+public final class com/donfuldauer/kggml/runtime/opencl/KggmlRuntimeOpenCL {
+	public static final field INSTANCE Lcom/donfuldauer/kggml/runtime/opencl/KggmlRuntimeOpenCL;
+	public final fun isAvailable ()Z
+	public final fun isRegistered ()Z
+}
+

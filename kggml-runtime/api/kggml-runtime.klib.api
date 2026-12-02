@@ -1,0 +1,78 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-runtime>
+final class com.donfuldauer.kggml.runtime/BackendInfo { // com.donfuldauer.kggml.runtime/BackendInfo|null[0]
+    constructor <init>(com.donfuldauer.kggml.core/ComputeBackend, kotlin/String, kotlin/Boolean, kotlin/Boolean, kotlin/Int) // com.donfuldauer.kggml.runtime/BackendInfo.<init>|<init>(com.donfuldauer.kggml.core.ComputeBackend;kotlin.String;kotlin.Boolean;kotlin.Boolean;kotlin.Int){}[0]
+
+    final val available // com.donfuldauer.kggml.runtime/BackendInfo.available|{}available[0]
+        final fun <get-available>(): kotlin/Boolean // com.donfuldauer.kggml.runtime/BackendInfo.available.<get-available>|<get-available>(){}[0]
+    final val backend // com.donfuldauer.kggml.runtime/BackendInfo.backend|{}backend[0]
+        final fun <get-backend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.runtime/BackendInfo.backend.<get-backend>|<get-backend>(){}[0]
+    final val compiled // com.donfuldauer.kggml.runtime/BackendInfo.compiled|{}compiled[0]
+        final fun <get-compiled>(): kotlin/Boolean // com.donfuldauer.kggml.runtime/BackendInfo.compiled.<get-compiled>|<get-compiled>(){}[0]
+    final val deviceCount // com.donfuldauer.kggml.runtime/BackendInfo.deviceCount|{}deviceCount[0]
+        final fun <get-deviceCount>(): kotlin/Int // com.donfuldauer.kggml.runtime/BackendInfo.deviceCount.<get-deviceCount>|<get-deviceCount>(){}[0]
+    final val name // com.donfuldauer.kggml.runtime/BackendInfo.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.donfuldauer.kggml.runtime/BackendInfo.name.<get-name>|<get-name>(){}[0]
+
+    final fun component1(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.runtime/BackendInfo.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.runtime/BackendInfo.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // com.donfuldauer.kggml.runtime/BackendInfo.component3|component3(){}[0]
+    final fun component4(): kotlin/Boolean // com.donfuldauer.kggml.runtime/BackendInfo.component4|component4(){}[0]
+    final fun component5(): kotlin/Int // com.donfuldauer.kggml.runtime/BackendInfo.component5|component5(){}[0]
+    final fun copy(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/String = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ...): com.donfuldauer.kggml.runtime/BackendInfo // com.donfuldauer.kggml.runtime/BackendInfo.copy|copy(com.donfuldauer.kggml.core.ComputeBackend;kotlin.String;kotlin.Boolean;kotlin.Boolean;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.runtime/BackendInfo.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.runtime/BackendInfo.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.runtime/BackendInfo.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.runtime/RuntimeHandle : kotlin/AutoCloseable { // com.donfuldauer.kggml.runtime/RuntimeHandle|null[0]
+    final val isClosed // com.donfuldauer.kggml.runtime/RuntimeHandle.isClosed|{}isClosed[0]
+        final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.runtime/RuntimeHandle.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
+
+    final fun close() // com.donfuldauer.kggml.runtime/RuntimeHandle.close|close(){}[0]
+}
+
+final class com.donfuldauer.kggml.runtime/RuntimeInfo { // com.donfuldauer.kggml.runtime/RuntimeInfo|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String, kotlin/Boolean, kotlin/String? = ...) // com.donfuldauer.kggml.runtime/RuntimeInfo.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Boolean;kotlin.String?){}[0]
+
+    final val cpuBackendVariant // com.donfuldauer.kggml.runtime/RuntimeInfo.cpuBackendVariant|{}cpuBackendVariant[0]
+        final fun <get-cpuBackendVariant>(): kotlin/String? // com.donfuldauer.kggml.runtime/RuntimeInfo.cpuBackendVariant.<get-cpuBackendVariant>|<get-cpuBackendVariant>(){}[0]
+    final val ggmlBuildCommit // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlBuildCommit|{}ggmlBuildCommit[0]
+        final fun <get-ggmlBuildCommit>(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlBuildCommit.<get-ggmlBuildCommit>|<get-ggmlBuildCommit>(){}[0]
+    final val ggmlCommit // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlCommit|{}ggmlCommit[0]
+        final fun <get-ggmlCommit>(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlCommit.<get-ggmlCommit>|<get-ggmlCommit>(){}[0]
+    final val ggmlVersion // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlVersion|{}ggmlVersion[0]
+        final fun <get-ggmlVersion>(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlVersion.<get-ggmlVersion>|<get-ggmlVersion>(){}[0]
+    final val hasCoreMl // com.donfuldauer.kggml.runtime/RuntimeInfo.hasCoreMl|{}hasCoreMl[0]
+        final fun <get-hasCoreMl>(): kotlin/Boolean // com.donfuldauer.kggml.runtime/RuntimeInfo.hasCoreMl.<get-hasCoreMl>|<get-hasCoreMl>(){}[0]
+    final val runtimeVersion // com.donfuldauer.kggml.runtime/RuntimeInfo.runtimeVersion|{}runtimeVersion[0]
+        final fun <get-runtimeVersion>(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.runtimeVersion.<get-runtimeVersion>|<get-runtimeVersion>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.component2|component2(){}[0]
+    final fun component3(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.component3|component3(){}[0]
+    final fun component4(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.component4|component4(){}[0]
+    final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.runtime/RuntimeInfo.component5|component5(){}[0]
+    final fun component6(): kotlin/String? // com.donfuldauer.kggml.runtime/RuntimeInfo.component6|component6(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Boolean = ..., kotlin/String? = ...): com.donfuldauer.kggml.runtime/RuntimeInfo // com.donfuldauer.kggml.runtime/RuntimeInfo.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Boolean;kotlin.String?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.runtime/RuntimeInfo.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.runtime/RuntimeInfo.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.toString|toString(){}[0]
+}
+
+final object com.donfuldauer.kggml.runtime/KggmlRuntime { // com.donfuldauer.kggml.runtime/KggmlRuntime|null[0]
+    final fun acquire(): com.donfuldauer.kggml.runtime/RuntimeHandle // com.donfuldauer.kggml.runtime/KggmlRuntime.acquire|acquire(){}[0]
+    final fun availableBackends(): kotlin.collections/Set<com.donfuldauer.kggml.core/ComputeBackend> // com.donfuldauer.kggml.runtime/KggmlRuntime.availableBackends|availableBackends(){}[0]
+    final fun backends(): kotlin.collections/List<com.donfuldauer.kggml.runtime/BackendInfo> // com.donfuldauer.kggml.runtime/KggmlRuntime.backends|backends(){}[0]
+    final fun hardwareThreadCount(): kotlin/Int // com.donfuldauer.kggml.runtime/KggmlRuntime.hardwareThreadCount|hardwareThreadCount(){}[0]
+    final fun info(): com.donfuldauer.kggml.runtime/RuntimeInfo // com.donfuldauer.kggml.runtime/KggmlRuntime.info|info(){}[0]
+    final fun isInitialized(): kotlin/Boolean // com.donfuldauer.kggml.runtime/KggmlRuntime.isInitialized|isInitialized(){}[0]
+    final fun recommendedThreadCount(): kotlin/Int // com.donfuldauer.kggml.runtime/KggmlRuntime.recommendedThreadCount|recommendedThreadCount(){}[0]
+    final fun resolveBackend(com.donfuldauer.kggml.core/ComputeBackend, kotlin/Boolean = ...): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.runtime/KggmlRuntime.resolveBackend|resolveBackend(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Boolean){}[0]
+}

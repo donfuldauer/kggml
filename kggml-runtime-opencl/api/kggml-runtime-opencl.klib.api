@@ -1,0 +1,14 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-runtime-opencl>
+final object com.donfuldauer.kggml.runtime.opencl/KggmlRuntimeOpenCL { // com.donfuldauer.kggml.runtime.opencl/KggmlRuntimeOpenCL|null[0]
+    final val isAvailable // com.donfuldauer.kggml.runtime.opencl/KggmlRuntimeOpenCL.isAvailable|{}isAvailable[0]
+        final fun <get-isAvailable>(): kotlin/Boolean // com.donfuldauer.kggml.runtime.opencl/KggmlRuntimeOpenCL.isAvailable.<get-isAvailable>|<get-isAvailable>(){}[0]
+    final val isRegistered // com.donfuldauer.kggml.runtime.opencl/KggmlRuntimeOpenCL.isRegistered|{}isRegistered[0]
+        final fun <get-isRegistered>(): kotlin/Boolean // com.donfuldauer.kggml.runtime.opencl/KggmlRuntimeOpenCL.isRegistered.<get-isRegistered>|<get-isRegistered>(){}[0]
+}
