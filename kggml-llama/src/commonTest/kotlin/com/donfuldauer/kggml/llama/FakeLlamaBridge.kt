@@ -1,21 +1,25 @@
 package com.donfuldauer.kggml.llama
 
+import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.ConcurrentSet
+import com.donfuldauer.kggml.testing.NativeWorkGate
+import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 
-/** Lock-free append-only log readable from any thread. */
-internal class ConcurrentLog<T> {
-    private val ref = AtomicReference<List<T>>(emptyList())
-
-    fun add(item: T) {
-        while (true) {
-            val current = ref.load()
-            if (ref.compareAndSet(current, current + item)) return
-        }
-    }
-
-    val items: List<T> get() = ref.load()
-}
+/** Opens a [LlamaEngine] on [bridge]: the common entry point of the engine tests. */
+internal suspend fun openTestEngine(
+    bridge: NativeLlamaBridge,
+    config: BackendConfig = BackendConfig.CPU,
+    available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY),
+    contextConfig: LlamaContextConfig = LlamaContextConfig(contextLength = 64, batchSize = 8),
+    options: LlamaEngineOptions = LlamaEngineOptions(),
+    dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
+): LlamaEngine =
+    LlamaEngine.open("/models/tiny.gguf", config, contextConfig, options, LlamaBridgeHolder { bridge }, { available }, dispatcherFactory)
 
 internal data class TokenizeCall(val prompt: String, val images: List<RawImage>, val addSpecial: Boolean, val parseSpecial: Boolean)
 
@@ -53,7 +57,7 @@ internal class FakeLlamaBridge(
 ) : NativeLlamaBridge {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
-    private val abortRef = AtomicReference<Set<Long>>(emptySet())
+    private val aborts = ConcurrentSet<Long>()
     private val kv = HashMap<Long, Int>()
     private val samplerPos = HashMap<Long, Int>()
     private val chunkPositions = HashMap<Long, Pair<Int, Int>>() // positions, images
@@ -70,6 +74,9 @@ internal class FakeLlamaBridge(
     val clears = AtomicInt(0)
     var lastErrorText = ""
 
+    /** Every decode passes through it after its batch landed in the KV cache (call counts, blocking until aborted). */
+    val gate = NativeWorkGate()
+
     /** Live handles by kind ("model", "context", "sampler"). */
     val live: Map<Long, String> get() = liveRef.load()
 
@@ -77,10 +84,8 @@ internal class FakeLlamaBridge(
 
     private fun alloc(kind: String): Long {
         val h = nextHandle.addAndFetch(1).toLong()
-        while (true) {
-            val m = liveRef.load()
-            if (liveRef.compareAndSet(m, m + (h to kind))) return h
-        }
+        liveRef.update { it + (h to kind) }
+        return h
     }
 
     private fun release(h: Long, kind: String) {
@@ -155,21 +160,11 @@ internal class FakeLlamaBridge(
 
     override fun contextSize(context: Long): RawIntResult = RawIntResult(LlamaStatus.OK, contextSize)
 
-    override fun requestAbort(context: Long) {
-        while (true) {
-            val s = abortRef.load()
-            if (abortRef.compareAndSet(s, s + context)) return
-        }
-    }
+    override fun requestAbort(context: Long) = aborts.add(context)
 
-    override fun clearAbort(context: Long) {
-        while (true) {
-            val s = abortRef.load()
-            if (abortRef.compareAndSet(s, s - context)) return
-        }
-    }
+    override fun clearAbort(context: Long) = aborts.remove(context)
 
-    override fun abortRequested(context: Long): Boolean = context in abortRef.load()
+    override fun abortRequested(context: Long): Boolean = context in aborts
 
     override fun decode(context: Long, tokens: IntArray, offset: Int, count: Int, pos0: Int, seqId: Int, logitsLast: Boolean): Int {
         checkLive(context, "context")
@@ -179,10 +174,14 @@ internal class FakeLlamaBridge(
         if (abortRequested(context)) return LlamaStatus.CANCELLED
         if (pos0 + count > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
         kv[context] = pos0 + count // the batch lands in the cache before the hook may fail it (partial batch)
-        val hook = onDecode(this, context, pos0)
-        if (hook != LlamaStatus.OK) return hook
-        if (abortRequested(context)) return LlamaStatus.CANCELLED
-        return LlamaStatus.OK
+        return gate.run({ abortRequested(context) }) {
+            val hook = onDecode(this, context, pos0)
+            when {
+                hook != LlamaStatus.OK -> hook
+                abortRequested(context) -> LlamaStatus.CANCELLED
+                else -> LlamaStatus.OK
+            }
+        }
     }
 
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int {

@@ -42,68 +42,87 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
  * instead, which applies this plugin and adds the shared engine build (cinterop, native tasks, test wiring).
  */
 public class KggmlKmpLibraryPlugin : Plugin<Project> {
-    @OptIn(ExperimentalAbiValidation::class)
     override fun apply(target: Project): Unit = with(target) {
-        pluginManager.apply("org.jetbrains.kotlin.multiplatform")
-        pluginManager.apply("com.android.kotlin.multiplatform.library")
-        pluginManager.apply("kggml.publishing")
+        configureKmpLibrary(publish = true)
+    }
+}
 
-        val catalog = libs
-        val jvmTarget = JvmTarget.fromTarget(catalog.versionOf("jvmTarget"))
+/**
+ * The Kotlin Multiplatform / Android setup shared by [KggmlKmpLibraryPlugin] (published SDK modules: explicit API,
+ * `kggml.publishing`) and [KggmlKmpTestSupportPlugin] (unpublished shared test code: neither).
+ */
+internal fun Project.configureKmpLibrary(publish: Boolean) {
+    pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+    pluginManager.apply("com.android.kotlin.multiplatform.library")
+    if (publish) pluginManager.apply("kggml.publishing")
 
-        extensions.configure<KotlinMultiplatformExtension> {
+    val catalog = libs
+    val jvmTarget = JvmTarget.fromTarget(catalog.versionOf("jvmTarget"))
+
+    extensions.configure<KotlinMultiplatformExtension> {
+        if (publish) {
             explicitApi()
-
-            abiValidation {
-                filters {
-                    exclude {
-                        annotatedWith.add(INTERNAL_API_ANNOTATION)
-                    }
-                }
-                keepLocallyUnsupportedTargets.set(true)
-            }
-            if (!isMacHost) keepCommittedKlibDump()
-
-            (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
-                compileSdk = catalog.versionOf("android-compileSdk").toInt()
-                minSdk = catalog.versionOf("android-minSdk").toInt()
-                withHostTest {
-                    isReturnDefaultValues = true
-                }
-                withDeviceTestBuilder {
-                    sourceSetTreeName = "test"
-                }.configure {
-                    instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-                }
-            }
-            targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
-                compilerOptions { this.jvmTarget.set(jvmTarget) }
-            }
-            jvm {
-                compilerOptions { this.jvmTarget.set(jvmTarget) }
-            }
-            iosArm64()
-            iosSimulatorArm64()
-
-            compilerOptions {
-                freeCompilerArgs.add("-Xexpect-actual-classes")
-                allWarningsAsErrors.set(kggmlWerror())
-            }
-
-            sourceSets.getByName("commonTest").dependencies {
-                implementation(catalog.findLibrary("kotlin-test").get())
-            }
-            sourceSets.getByName("androidDeviceTest").dependencies {
-                listOf("junit4", "androidx-test-core", "androidx-test-runner", "androidx-test-ext-junit").forEach {
-                    implementation(catalog.findLibrary(it).get())
-                }
-            }
+            configureAbiValidation()
         }
 
-        tasks.withType<Test>().configureEach {
-            if (name.startsWith("jvm")) useJUnitPlatform()
+        (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
+            compileSdk = catalog.versionOf("android-compileSdk").toInt()
+            minSdk = catalog.versionOf("android-minSdk").toInt()
+            withHostTest {
+                isReturnDefaultValues = true
+            }
+            withDeviceTestBuilder {
+                sourceSetTreeName = "test"
+            }.configure {
+                instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+            }
+        }
+        targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
+            compilerOptions { this.jvmTarget.set(jvmTarget) }
+        }
+        jvm {
+            compilerOptions { this.jvmTarget.set(jvmTarget) }
+        }
+        iosArm64()
+        iosSimulatorArm64()
+
+        compilerOptions {
+            freeCompilerArgs.add("-Xexpect-actual-classes")
+            allWarningsAsErrors.set(kggmlWerror())
+        }
+
+        sourceSets.getByName("commonTest").dependencies {
+            implementation(catalog.findLibrary("kotlin-test").get())
+        }
+        sourceSets.getByName("androidDeviceTest").dependencies {
+            listOf("junit4", "androidx-test-core", "androidx-test-runner", "androidx-test-ext-junit").forEach {
+                implementation(catalog.findLibrary(it).get())
+            }
         }
     }
+
+    tasks.withType<Test>().configureEach {
+        if (name.startsWith("jvm")) useJUnitPlatform()
+    }
+}
+
+/**
+ * Kotlin ABI validation of a published module (issue #150): reference dumps in `api/`, `@InternalKggmlApi` excluded,
+ * the committed klib dump kept as it is on hosts without any buildable klib target.
+ */
+@OptIn(ExperimentalAbiValidation::class)
+private fun Project.configureAbiValidation() {
+    extensions.configure<KotlinMultiplatformExtension> {
+        abiValidation {
+            filters {
+                exclude {
+                    annotatedWith.add(INTERNAL_API_ANNOTATION)
+                }
+            }
+            keepLocallyUnsupportedTargets.set(true)
+        }
+    }
+    if (!isMacHost) keepCommittedKlibDump()
 }
 
 private val isMacHost: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)

@@ -4,6 +4,8 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -25,23 +27,10 @@ class WhisperBackgroundFallbackTest {
     private val available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL)
     private val metal = BackendConfig(backend = ComputeBackend.GPU_METAL, cpuThreads = 2, useFlashAttention = true)
 
-    private suspend fun open(bridge: FakeWhisperBridge, config: BackendConfig) = WhisperEngine.open(
-        "/models/m.bin",
-        config,
-        WhisperEngineOptions(),
-        WhisperBridgeHolder { bridge },
-        { available },
-        SerialDispatcherFactory.Default,
-    )
-
-    private suspend fun awaitCondition(condition: () -> Boolean) = withContext(Dispatchers.Default) {
-        withTimeout(10.seconds) { while (!condition()) delay(1) }
-    }
-
     @Test
     fun backgroundSwitchesToCpuOnlyAndForegroundRestores() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge, metal)
+        val engine = openTestEngine(bridge, metal, available)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val fallback = WhisperBackgroundFallback(engine, scope)
 
@@ -68,7 +57,7 @@ class WhisperBackgroundFallbackTest {
     @Test
     fun cpuEngineIsLeftAlone() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge, BackendConfig.CPU)
+        val engine = openTestEngine(bridge, BackendConfig.CPU, available)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val fallback = WhisperBackgroundFallback(engine, scope)
         fallback.onEnterBackground()
@@ -85,17 +74,17 @@ class WhisperBackgroundFallbackTest {
     @Test
     fun runningGpuTranscriptionIsAbortedOnBackground() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge, metal)
+        val engine = openTestEngine(bridge, metal, available)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val fallback = WhisperBackgroundFallback(engine, scope)
-        bridge.blockTranscription.store(true)
+        bridge.gate.blocking = true
         val running = async(Dispatchers.Default) { runCatching { engine.transcribe(FloatArray(16_000)) } }
-        awaitCondition { bridge.transcriptionStarted.load() == 1 }
+        awaitCondition { bridge.gate.entered == 1 }
 
         fallback.onEnterBackground()
         assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
         awaitCondition { !engine.usesGpu }
-        bridge.blockTranscription.store(false)
+        bridge.gate.blocking = false
         assertEquals(ComputeBackend.CPU_ONLY, engine.transcribe(FloatArray(16_000)).backend)
 
         fallback.close()
@@ -106,7 +95,7 @@ class WhisperBackgroundFallbackTest {
     @Test
     fun reloadFailuresAreReportedAndTheEngineKeepsWorking() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge, metal)
+        val engine = openTestEngine(bridge, metal, available)
         val errors = ConcurrentLog<Throwable>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val fallback = WhisperBackgroundFallback(engine, scope, onError = { errors.add(it) })
@@ -127,7 +116,7 @@ class WhisperBackgroundFallbackTest {
     @Test
     fun closedEngineIsIgnored() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge, metal)
+        val engine = openTestEngine(bridge, metal, available)
         engine.close()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val fallback = WhisperBackgroundFallback(engine, scope)

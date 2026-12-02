@@ -81,6 +81,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] Android instrumented suites on an emulator or phone before each release (CI runs no Android emulator):
   `./scripts/ci-local.sh --only instrumented` (or `./scripts/ci/run-android-instrumented.sh`) with an arm64 or x86_64 AVD passes, with the real native libraries
   bundled and required.
+- [ ] [#154] The shared `EngineLifecycleContract` suites (`WhisperEngineLifecycleTest`, `LlamaEngineLifecycleTest`,
+  `DiffusionEngineLifecycleTest`, `commonTest` via `:kggml-test-support`) pass on an Android device / emulator in the
+  same instrumented run above (`connectedAndroidDeviceTest` of the three engines).
 - [ ] Owner, right after the repository is made public: private vulnerability reporting enabled (Settings → Advanced
   Security → "Private vulnerability reporting"), so the `SECURITY.md` and issue-template report links open the
   advisory form; Security → "Report a vulnerability" opens it.
