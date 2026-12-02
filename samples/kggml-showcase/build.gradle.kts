@@ -204,13 +204,11 @@ kotlin {
         }
         getByName("desktopMain") {
             dependencies {
-                implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
             }
         }
         getByName("desktopTest") {
             dependencies {
-                implementation(compose.desktop.currentOs)
                 implementation(libs.compose.ui.test)
             }
         }
