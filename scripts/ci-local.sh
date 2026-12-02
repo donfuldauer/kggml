@@ -228,6 +228,7 @@ for step in "${all_steps[@]}"; do
       run_step spm-test ./scripts/tests/test-swift-package.sh
       run_step arch-test ./scripts/tests/test-check-native-arch.sh
       run_step cabi-test ./scripts/tests/test-check-c-abi.sh
+      run_step pe-test ./scripts/tests/test-audit-pe-linkage.sh
       run_step jc-test ./scripts/tests/test-check-jni-critical.sh
       run_step license ./scripts/ci/verify-licenses.sh
       run_step l-test ./scripts/tests/test-verify-licenses.sh

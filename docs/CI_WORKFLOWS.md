@@ -49,7 +49,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ci/check-kotlin-abi.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
 | `scripts-ci-windows-only` | `scripts/ci/setup/windows.ps1`, `kggml-runtime/native/scripts/build-windows-arm64.cmd`, `gradlew.bat`, `.*\.(ps1\|cmd\|bat)$` | `windows` |
 | `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` | `linux`, `macos` |
-| `scripts-ci-linux-windows` | `scripts/ci/check_native_arch.py`, `scripts/ci/python.sh` | `linux`, `windows` |
+| `scripts-ci-linux-windows` | `scripts/ci/check_native_arch.py`, `scripts/ci/audit_pe_linkage.py`, `scripts/ci/python.sh` | `linux`, `windows` |
 | `scripts-ci-all-platforms` | Any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
 | `scripts-dev-other` | `^scripts/[^/]+\.sh$` (other top-level helper scripts) | None |
 | `apple-ios-sources` | `^(.+/)?src/(ios\|apple\|macos)(Main\|Test)/` | `macos` |
@@ -122,7 +122,7 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | `workflow-audit` | `.github/workflows/*.y(a)ml`, `scripts/ci/verify-hosted-runners.sh`, `scripts/tests/test-verify-hosted-runners.sh` |
 | `license-audit` | `LICENSE`, `NOTICE`, `.gitmodules`, `kggml-*/native/third_party/**`, `CMakeLists.txt`, `*.cmake`, binary/model/audio/image/archive extensions, any git-detected binary file, any deleted/renamed file (guards `NOTICE` fixture paths), `scripts/ci/verify-licenses.sh`, `scripts/tests/test-verify-licenses.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `docs-audit` | `*.md`, `NOTICE`, `docs-snippets/**`, `kggml-bom/build.gradle.kts`, `gradle.properties`, library main Kotlin sources (`kggml-*/src/*Main/**/*.kt`, for KDoc), any deleted/renamed file (guards Markdown relative links), `scripts/ci/verify-docs.sh`, `scripts/ci/verify_docs.py`, `scripts/tests/test-verify-docs.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
-| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks`, `verify_release` (+ `swift_package`), `check_native_arch`, `check-jni-critical`, `audit-history`, `audit-binary-symbols`, `check-c-abi`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
+| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks`, `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `audit-history`, `audit-binary-symbols`, `check-c-abi`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
 | `secret-scan` | Every ready PR (runs in parallel with `classify`) and `workflow_dispatch` |
 
 ---

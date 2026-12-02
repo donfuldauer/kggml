@@ -871,6 +871,26 @@ jobs:
           source scripts/ci/python.sh && kggml_require_python 3.9
           kggml_python scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm windows-aarch64
 
+      # Issue #155: the three engines cross-compile for windows-arm64 too, against that runtime (build/native-windows-arm64).
+      # Not bundled in jars (users build engine libraries themselves), so this is build coverage plus a PE linkage audit.
+      - name: Native engines (windows-arm64 cross, LLVM clang) build
+        if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
+        timeout-minutes: 30
+        shell: cmd
+        run: |
+          call kggml-whisper\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64 || exit /b 1
+          call kggml-llama\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64 || exit /b 1
+          call kggml-diffusion\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64 || exit /b 1
+
+      - name: Engine windows-arm64 linkage audit (ARM64 PE, imports the runtime's ggml, no ggml copy)
+        if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
+        run: |
+          source scripts/ci/python.sh && kggml_require_python 3.9
+          for engine in whisper llama diffusion; do
+            kggml_python scripts/ci/audit_pe_linkage.py "${engine}" "build/native-${engine}-windows-arm64/bin" \
+              build/native-windows-arm64/bin --arch aarch64
+          done
+
       - name: Print JVM crash reports on failure
         if: failure()
         shell: bash

@@ -149,3 +149,8 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
   --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
   "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
+- [ ] [#155] Engines on Windows on ARM hardware (Snapdragon X laptop): build the runtime and the three engines with
+  their `build-windows-arm64.cmd` scripts, then run the desktop showcase with `-Dkggml.native.path`,
+  `-Dkggml.whisper.native.path`, `-Dkggml.llama.native.path` and `-Dkggml.diffusion.native.path` pointing at the
+  `bin` directories; Transcribe, Chat and Image all produce output on `CPU_ONLY`. CI only cross-compiles the engines
+  and audits the ARM64 PE imports/exports — [kggml-whisper/native/README.md, "Build"](../kggml-whisper/native/README.md#build)

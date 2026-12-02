@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Regression test for scripts/ci/audit_pe_linkage.py with synthetic PE32+ DLLs (import + export tables; issue #155).
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "${REPO_ROOT}/scripts/ci/python.sh"
+kggml_require_python 3.9
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+
+# dll <out> <x86_64|aarch64> <exports comma-separated|-> [<import.dll>=<f1>,<f2> ...]: a PE32+ image with one
+# .rdata section holding the export directory, the import descriptors, their thunks and the name strings.
+dll() {
+  kggml_python - "$@" <<'PY'
+import struct, sys
+out, arch, exports = sys.argv[1:4]
+imports = [(a.split("=", 1)[0], [f for f in a.split("=", 1)[1].split(",") if f]) for a in sys.argv[4:]]
+exports = [] if exports == "-" else sorted(exports.split(","))
+SEC_RVA, SEC_RAW = 0x1000, 0x400
+body = bytearray()
+def put(b):
+    off = len(body); body.extend(b)
+    while len(body) % 8: body.append(0)
+    return SEC_RVA + off
+def cstr(s): return put(s.encode() + b"\0")
+export_rva = export_size = 0
+if exports:
+    name_rvas = [cstr(n) for n in exports]
+    names = put(b"".join(struct.pack("<I", r) for r in name_rvas))
+    ords = put(b"".join(struct.pack("<H", i) for i in range(len(exports))))
+    funcs = put(b"".join(struct.pack("<I", 0x2000 + i) for i in range(len(exports))))
+    dll_name = cstr("fake.dll")
+    export_rva = put(struct.pack("<IIHHIIIIIII", 0, 0, 0, 0, dll_name, 1, len(exports), len(exports), funcs, names, ords))
+    export_size = 40
+import_rva = import_size = 0
+if imports:
+    descs = []
+    for name, fns in imports:
+        hints = [put(struct.pack("<H", 0) + f.encode() + b"\0") for f in fns]
+        thunks = put(b"".join(struct.pack("<Q", h) for h in hints) + struct.pack("<Q", 0))
+        descs.append((thunks, cstr(name)))
+    import_rva = put(b"".join(struct.pack("<IIIII", t, 0, 0, n, t) for t, n in descs) + bytes(20))
+    import_size = 20 * (len(descs) + 1)
+pe = 0x80
+opt_size = 112 + 16 * 8
+head = bytearray(SEC_RAW)
+head[:2] = b"MZ"; head[0x3C:0x40] = struct.pack("<I", pe)
+head[pe:pe + 4] = b"PE\0\0"
+machine = {"x86_64": 0x8664, "aarch64": 0xAA64}[arch]
+head[pe + 4:pe + 24] = struct.pack("<HHIIIHH", machine, 1, 0, 0, 0, opt_size, 0x2022)
+opt = pe + 24
+head[opt:opt + 2] = struct.pack("<H", 0x20B)
+head[opt + 108:opt + 112] = struct.pack("<I", 16)
+head[opt + 112:opt + 120] = struct.pack("<II", export_rva, export_size)
+head[opt + 120:opt + 128] = struct.pack("<II", import_rva, import_size)
+sec = opt + opt_size
+head[sec:sec + 40] = b".rdata\0\0" + struct.pack("<IIIIIIHHI", len(body), SEC_RVA, len(body), SEC_RAW, 0, 0, 0, 0, 0x40000040)
+open(out, "wb").write(bytes(head) + bytes(body))
+PY
+}
+
+runtime() { # <dir> <arch>
+  mkdir -p "$1"
+  dll "$1/ggml-base.dll" "$2" ggml_init,ggml_free,gguf_init_from_file
+  dll "$1/ggml.dll" "$2" ggml_backend_dev_count,ggml_backend_dev_get ggml-base.dll=ggml_init
+  dll "$1/ggml-cpu.dll" "$2" ggml_backend_cpu_reg ggml-base.dll=ggml_init
+  dll "$1/kggml_runtime.dll" "$2" kggml_runtime_init ggml.dll=ggml_backend_dev_count
+}
+RUNTIME_IMPORTS=(ggml-base.dll=ggml_init,ggml_free ggml.dll=ggml_backend_dev_count kggml_runtime.dll=kggml_runtime_init
+  KERNEL32.dll=GetProcAddress)
+WHISPER_EXPORTS=whisper_full_with_state,whisper_init_from_file_with_params_no_state,kggml_whisper_transcribe,kggml_whisper_request_abort,kggml_whisper_pcm_to_whisper
+JNI_WHISPER=Java_com_donfuldauer_kggml_whisper_KggmlWhisperJni_nativeTranscribe,JNI_OnLoad
+
+fails=0
+expect() { # name want args...
+  local name="$1" want="$2"; shift 2
+  set +e; kggml_python "${REPO_ROOT}/scripts/ci/audit_pe_linkage.py" "$@" >"$T/out" 2>&1; local got=$?; set -e
+  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else echo "FAIL $name: want $want got $got"; cat "$T/out"; fails=$((fails+1)); fi
+  if [[ $want -eq 1 && -n "${EXPECT_MSG:-}" ]] && ! grep -qF -- "${EXPECT_MSG}" "$T/out"; then
+    echo "FAIL $name: output lacks '${EXPECT_MSG}'"; cat "$T/out"; fails=$((fails+1))
+  fi
+}
+# engine <case> <arch> <lib exports> <jni exports> [lib imports...]: engine bin dir with kggml_whisper(_jni).dll.
+engine() {
+  local d="$T/$1/bin" arch="$2" exports="$3" jni_exports="$4"; shift 4
+  mkdir -p "$d"
+  dll "$d/kggml_whisper.dll" "$arch" "$exports" "$@"
+  dll "$d/kggml_whisper_jni.dll" "$arch" "$jni_exports" kggml_whisper.dll=kggml_whisper_transcribe KERNEL32.dll=Sleep
+}
+
+runtime "$T/rt-arm64" aarch64
+runtime "$T/rt-x64" x86_64
+
+engine good aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+expect good 0 whisper "$T/good/bin" "$T/rt-arm64"
+expect good-explicit-arch 0 whisper "$T/good/bin" "$T/rt-arm64" --arch aarch64
+EXPECT_MSG="built for aarch64, expected x86_64" expect wrong-arch-requested 1 whisper "$T/good/bin" "$T/rt-arm64" --arch x86_64
+EXPECT_MSG="ggml-base.dll is built for x86_64" expect runtime-wrong-arch 1 whisper "$T/good/bin" "$T/rt-x64"
+
+engine x64 x86_64 "$WHISPER_EXPORTS" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+expect x64-good 0 whisper "$T/x64/bin" "$T/rt-x64" --arch x86_64
+EXPECT_MSG="kggml_whisper.dll is built for x86_64" expect engine-wrong-arch 1 whisper "$T/x64/bin" "$T/rt-arm64"
+
+engine static aarch64 "$WHISPER_EXPORTS,ggml_init,gguf_init_from_file" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+EXPECT_MSG="embedded ggml copy" expect embedded-ggml 1 whisper "$T/static/bin" "$T/rt-arm64"
+
+engine nobase aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER" ggml.dll=ggml_backend_dev_count kggml_runtime.dll=kggml_runtime_init
+EXPECT_MSG="does not import ggml-base.dll" expect no-ggml-base-import 1 whisper "$T/nobase/bin" "$T/rt-arm64"
+
+engine noggmlfn aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER" ggml-base.dll=foo ggml.dll=bar kggml_runtime.dll=kggml_runtime_init
+EXPECT_MSG="imports no ggml_" expect no-ggml-functions 1 whisper "$T/noggmlfn/bin" "$T/rt-arm64"
+
+engine missingsym aarch64 "whisper_full_with_state,kggml_whisper_transcribe" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+EXPECT_MSG="does not export kggml_whisper_request_abort" expect missing-export 1 whisper "$T/missingsym/bin" "$T/rt-arm64"
+
+engine foreign aarch64 "$WHISPER_EXPORTS,llama_decode" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+EXPECT_MSG="another engine's API" expect foreign-engine 1 whisper "$T/foreign/bin" "$T/rt-arm64"
+
+engine hooks aarch64 "$WHISPER_EXPORTS,kggml_whisper_test_force_error" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+EXPECT_MSG="test hooks" expect test-hooks 1 whisper "$T/hooks/bin" "$T/rt-arm64"
+
+engine jnileak aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER,kggml_internal_helper" "${RUNTIME_IMPORTS[@]}"
+EXPECT_MSG="exports non-JNI symbols" expect jni-non-jni-export 1 whisper "$T/jnileak/bin" "$T/rt-arm64"
+
+engine jnientry aarch64 "$WHISPER_EXPORTS" "JNI_OnLoad" "${RUNTIME_IMPORTS[@]}"
+EXPECT_MSG="does not export Java_com_donfuldauer_kggml_whisper" expect jni-entry-missing 1 whisper "$T/jnientry/bin" "$T/rt-arm64"
+
+engine jniimport aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+dll "$T/jniimport/bin/kggml_whisper_jni.dll" aarch64 "$JNI_WHISPER" KERNEL32.dll=Sleep
+EXPECT_MSG="does not import kggml_whisper.dll" expect jni-not-linked 1 whisper "$T/jniimport/bin" "$T/rt-arm64"
+
+mkdir -p "$T/nojni/bin"; dll "$T/nojni/bin/kggml_whisper.dll" aarch64 "$WHISPER_EXPORTS" "${RUNTIME_IMPORTS[@]}"
+EXPECT_MSG="kggml_whisper_jni.dll not found" expect jni-missing 1 whisper "$T/nojni/bin" "$T/rt-arm64"
+mkdir -p "$T/noruntime"
+EXPECT_MSG="no ggml*.dll" expect runtime-missing 1 whisper "$T/good/bin" "$T/noruntime"
+mkdir -p "$T/notpe/bin"; echo "not a dll" > "$T/notpe/bin/kggml_whisper.dll"; cp "$T/good/bin/kggml_whisper_jni.dll" "$T/notpe/bin/"
+EXPECT_MSG="not a PE image" expect not-pe 1 whisper "$T/notpe/bin" "$T/rt-arm64"
+expect unknown-engine 2 bert "$T/good/bin" "$T/rt-arm64"
+expect missing-args 2 whisper "$T/good/bin"
+expect bad-arch 2 whisper "$T/good/bin" "$T/rt-arm64" --arch riscv64
+
+[[ $fails -eq 0 ]] && echo "audit-pe-linkage: all tests passed" || { echo "audit-pe-linkage: $fails failure(s)"; exit 1; }

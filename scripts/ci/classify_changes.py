@@ -41,6 +41,7 @@ SCRIPT_TEST_KEYS = (
     "test_wait_pr_checks",
     "test_verify_release",
     "test_check_native_arch",
+    "test_audit_pe_linkage",
     "test_check_jni_critical",
     "test_audit_history",
     "test_audit_binary_symbols",
@@ -224,7 +225,7 @@ CI_RULES: tuple[CiRule, ...] = (
     ),
     CiRule(
         category="scripts-ci-linux-windows",
-        pattern=re.compile(r"^(?:scripts/ci/check_native_arch\.py|scripts/ci/python\.sh)$"),
+        pattern=re.compile(r"^(?:scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py|scripts/ci/python\.sh)$"),
         platforms=frozenset({"linux", "windows"}),
         description="Linux + Windows cross-arch / Python helper scripts",
     ),
@@ -346,7 +347,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/check-c-abi\.sh$|"
     r"^\.clang-tidy$|"
     r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
-    r"^scripts/ci/check_native_arch\.py$|"
+    r"^scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py$|"
     r"^scripts/ios/build-xcframeworks\.sh$|"
     r"^kggml-[^/]+/native/scripts/)"
 )
@@ -422,6 +423,9 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_check_native_arch": re.compile(
         r"^scripts/(?:ci/check_native_arch\.py|ci/python\.sh|tests/test-check-native-arch\.sh)$"
+    ),
+    "test_audit_pe_linkage": re.compile(
+        r"^scripts/(?:ci/audit_pe_linkage\.py|ci/python\.sh|tests/test-audit-pe-linkage\.sh)$"
     ),
     "test_check_jni_critical": re.compile(r"^scripts/(?:ci/check-jni-critical|tests/test-check-jni-critical)\.sh$"),
     "test_audit_history": re.compile(r"^scripts/(?:ci/audit-history|tests/test-audit-history)\.sh$"),
