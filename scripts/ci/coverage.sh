@@ -34,7 +34,8 @@ gradle_args=(koverXmlReport koverHtmlReport
   -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost
   -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost)
 [[ " $* " == *" --console"* ]] || gradle_args+=(--console=plain)
-./gradlew "${gradle_args[@]}" "$@"
+# Through gradle-strict.sh: a Gradle deprecation outside the allowlist fails the run (issue #152).
+"${REPO_ROOT}/scripts/ci/gradle-strict.sh" "${gradle_args[@]}" "$@"
 
 kggml_python - "build/reports/kover/report.xml" "${line_floor}" "${branch_floor}" "${GITHUB_STEP_SUMMARY:-}" <<'PY'
 import sys

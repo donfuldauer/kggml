@@ -41,9 +41,11 @@ SCRIPT_TEST_KEYS = (
     "test_wait_pr_checks",
     "test_verify_release",
     "test_check_native_arch",
+    "test_check_jni_critical",
     "test_audit_history",
     "test_audit_binary_symbols",
     "test_classify_changes",
+    "test_gradle_strict",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -171,6 +173,8 @@ CI_RULES: tuple[CiRule, ...] = (
         category="scripts-ci-linux-only",
         pattern=re.compile(
             r"^(?:scripts/ci/setup/linux\.sh|"
+            r"\.clang-tidy|"
+            r"scripts/ci/(?:clang-tidy|check-jni-critical)\.sh|"
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
             r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-(?:android-linkage|gpu-addon)\.sh|"
@@ -179,7 +183,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux"}),
-        description="Linux/Android-only CI setup, audit, pin, Kover coverage, sanitizer, and native build scripts",
+        description="Linux/Android-only CI setup, audit, pin, clang-tidy / JNI critical checks, Kover coverage, sanitizer, and native build scripts",
     ),
     CiRule(
         category="scripts-ci-macos-only",
@@ -332,14 +336,18 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
     r"^scripts/ci/test-cpu-static-variants\.sh$|"
+    r"^\.clang-tidy$|"
+    r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
     r"^scripts/ci/check_native_arch\.py$|"
     r"^scripts/ios/build-xcframeworks\.sh$|"
     r"^kggml-[^/]+/native/scripts/)"
 )
 
-# Files that affect Maven Central release publications, BOM constraints, or release staging/audit.
+# Files that affect Maven Central release publications, BOM constraints, or release staging/audit. The Gradle
+# deprecation gate (gradle-strict.sh + allowlist) wraps the release dry-run and the sample builds too (issue #152).
 RE_CI_RELEASE_DRY_RUN = re.compile(
     r"^(?:build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradlew|"
+    r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
     r"scripts/ci/stage-release\.sh|scripts/ci/verify_release\.py|scripts/ci/swift_package\.py|Package\.swift)$"
 )
@@ -407,9 +415,13 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_check_native_arch": re.compile(
         r"^scripts/(?:ci/check_native_arch\.py|ci/python\.sh|tests/test-check-native-arch\.sh)$"
     ),
+    "test_check_jni_critical": re.compile(r"^scripts/(?:ci/check-jni-critical|tests/test-check-jni-critical)\.sh$"),
     "test_audit_history": re.compile(r"^scripts/(?:ci/audit-history|tests/test-audit-history)\.sh$"),
     "test_audit_binary_symbols": re.compile(
         r"^scripts/(?:audit-binary-symbols|tests/test-audit-binary-symbols)\.sh$"
+    ),
+    "test_gradle_strict": re.compile(
+        r"^scripts/(?:ci/gradle-strict\.sh|ci/gradle-deprecations-allowlist\.txt|tests/test-gradle-strict\.sh)$"
     ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"

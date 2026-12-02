@@ -163,9 +163,11 @@ expect_exact(
         "test_wait_pr_checks",
         "test_verify_release",
         "test_check_native_arch",
+        "test_check_jni_critical",
         "test_audit_history",
         "test_audit_binary_symbols",
         "test_classify_changes",
+        "test_gradle_strict",
     },
 )
 expect_exact(
@@ -227,6 +229,37 @@ expect_exact(
     "audit-history.sh triggers only test_audit_history",
     ["scripts/ci/audit-history.sh"],
     {"test_audit_history"},
+)
+expect_exact(
+    "test-gradle-strict.sh triggers only test_gradle_strict",
+    ["scripts/tests/test-gradle-strict.sh"],
+    {"test_gradle_strict"},
+)
+expect_exact(
+    "gradle-strict.sh -> every OS + macos_jvm + release dry-run + samples + test_gradle_strict",
+    ["scripts/ci/gradle-strict.sh"],
+    {
+        "ci_linux",
+        "ci_macos",
+        "ci_windows",
+        "ci_macos_jvm",
+        "ci_release_dry_run",
+        "ci_samples_packaging",
+        "test_gradle_strict",
+    },
+)
+expect_exact(
+    "deprecation allowlist -> same as gradle-strict.sh",
+    ["scripts/ci/gradle-deprecations-allowlist.txt"],
+    {
+        "ci_linux",
+        "ci_macos",
+        "ci_windows",
+        "ci_macos_jvm",
+        "ci_release_dry_run",
+        "ci_samples_packaging",
+        "test_gradle_strict",
+    },
 )
 
 # ------------------------------------------------------------------------------
@@ -358,6 +391,21 @@ expect_exact(
     "python.sh -> Linux + Windows + agent_parity + test_verify_release + test_check_native_arch",
     ["scripts/ci/python.sh"],
     {"ci_linux", "ci_windows", "agent_parity", "test_verify_release", "test_check_native_arch"},
+)
+expect_exact(
+    "clang-tidy config + script -> Linux + native + samples_packaging",
+    [".clang-tidy", "scripts/ci/clang-tidy.sh"],
+    {"ci_linux", "ci_native", "ci_samples_packaging"},
+)
+expect_exact(
+    "check-jni-critical.sh -> Linux + native + samples_packaging + test_check_jni_critical",
+    ["scripts/ci/check-jni-critical.sh"],
+    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_jni_critical"},
+)
+expect_exact(
+    "test-check-jni-critical.sh -> test_check_jni_critical only",
+    ["scripts/tests/test-check-jni-critical.sh"],
+    {"test_check_jni_critical"},
 )
 expect_exact(
     "classify_changes.py -> Linux + test_classify_changes (no native rebuild)",

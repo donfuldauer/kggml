@@ -36,7 +36,7 @@ public:
     /// Throws std::invalid_argument on unsupported parameters.
     Resampler(int32_t in_rate, int32_t out_rate, int32_t channels, SampleFormat format, Quality quality);
 
-    /// Exact output length of a complete conversion of `in_frames` frames.
+    /// Exact output length of a complete conversion of `in_frames` frames (0 for a non-positive rate).
     static uint64_t output_length(uint64_t in_frames, int32_t in_rate, int32_t out_rate);
 
     /// Upper bound of frames emitted by process(in_frames) or flush() (in_frames = 0) from the current state.
