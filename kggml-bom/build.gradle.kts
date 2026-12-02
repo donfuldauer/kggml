@@ -65,6 +65,11 @@ val verifyBomPom = tasks.register("verifyBomPom") {
         .map { it.path }
         .sorted()
     val declared = kggmlLibraryModules.sorted()
+    // Task-local copies: a doLast capturing script-level vals would serialize the script object
+    // (configuration cache).
+    val group = expectedGroup
+    val version = expectedVersion
+    val artifactIds = expectedArtifactIds
     doLast {
         check(libraryProjects == declared) {
             "BOM module list $declared does not match projects applying kggml.kmp.library / kggml.kmp.engine: $libraryProjects"
@@ -74,9 +79,9 @@ val verifyBomPom = tasks.register("verifyBomPom") {
         fun Element.child(name: String): String? =
             (getElementsByTagName(name).item(0) as? Element)?.textContent?.trim()
 
-        check(root.child("groupId") == expectedGroup) { "BOM groupId is ${root.child("groupId")}, expected $expectedGroup" }
+        check(root.child("groupId") == group) { "BOM groupId is ${root.child("groupId")}, expected $group" }
         check(root.child("artifactId") == "kggml-bom") { "BOM artifactId is ${root.child("artifactId")}" }
-        check(root.child("version") == expectedVersion) { "BOM version is ${root.child("version")}, expected $expectedVersion" }
+        check(root.child("version") == version) { "BOM version is ${root.child("version")}, expected $version" }
         check(root.child("packaging") == "pom") { "BOM packaging is ${root.child("packaging")}, expected pom" }
         val license = root.getElementsByTagName("license").item(0) as? Element
             ?: error("BOM POM is missing <licenses> metadata")
@@ -89,11 +94,11 @@ val verifyBomPom = tasks.register("verifyBomPom") {
             val d = deps.item(i) as Element
             Triple(d.child("groupId"), d.child("artifactId"), d.child("version"))
         }
-        val expected = expectedArtifactIds.map { Triple(expectedGroup, it, expectedVersion) }
+        val expected = artifactIds.map { Triple(group, it, version) }
         check(found.sortedBy { it.second } == expected.sortedBy { it.second }) {
             "BOM <dependencyManagement> mismatch.\n  expected: $expected\n  found:    $found"
         }
-        logger.lifecycle("kggml-bom POM OK: ${found.size} constraints at $expectedGroup:*:$expectedVersion")
+        logger.lifecycle("kggml-bom POM OK: ${found.size} constraints at $group:*:$version")
     }
 }
 
@@ -130,6 +135,10 @@ val rootVerifyBomConsumerResolution = rootProject.tasks.register("verifyKggmlBom
     dependsOn(":kggml-bom:$publishToVerificationRepo")
     kggmlLibraryModules.forEach { dependsOn("$it:$publishToVerificationRepo") }
     val rootComponent = bomConsumer.incoming.resolutionResult.rootComponent
+    // Task-local copies (configuration cache: no script object references in doLast).
+    val group = expectedGroup
+    val version = expectedVersion
+    val artifactIds = expectedArtifactIds
     doLast {
         val resolved = rootComponent.get().dependencies
             .map { dep ->
@@ -148,7 +157,7 @@ val rootVerifyBomConsumerResolution = rootProject.tasks.register("verifyKggmlBom
             }
         }
         val libs = libraries.map { it.coords() }
-        val expected = expectedArtifactIds.map { Triple(expectedGroup, it, expectedVersion) }
+        val expected = artifactIds.map { Triple(group, it, version) }
         check(libs.sortedBy { it.second } == expected.sortedBy { it.second }) {
             "Consumer resolution mismatch.\n  expected: $expected\n  resolved: $libs"
         }

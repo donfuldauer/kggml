@@ -127,6 +127,8 @@ Every job runs on GitHub-hosted runners (`ubuntu-latest`, `macos-latest`, `windo
 
 **Maven Central in cloud agent sessions:** Maven Central answers the shared egress IPs of Claude Code cloud sessions with HTTP `429 Too Many Requests`. There, the `SessionStart` hook runs `scripts/install-gradle-mirror.sh`, which installs `scripts/gradle/maven-central-mirror.init.gradle.kts` into `~/.gradle/init.d/`: Gradle then reads Maven Central (and what the Plugin Portal redirects to it) through Google's public mirror, with Maven Central last as a fallback. It does nothing in CI or on contributors' machines (`CLAUDE_CODE_REMOTE` unset; `KGGML_GRADLE_MIRROR=1`/`0` forces it on/off). A cloud environment's setup-script warm-up should pass the same file with `--init-script`, since it runs before the hook.
 
+**Gradle configuration cache:** the root build and both sample builds set `org.gradle.configuration-cache=true` (#147), so a rerun prints `Reusing configuration cache.` and skips configuration; a changed `-P` property, environment variable or build script re-configures. Task actions (`doFirst`/`doLast`, `onlyIf`) must capture only task-local values, never script-level `val`s, script functions or `project`. When a build fails with configuration-cache problems, rerun it with `--configuration-cache-problems=warn` and open the HTML report under `build/reports/configuration-cache/`; `--no-configuration-cache` turns it off for one run (details: `docs/CI_WORKFLOWS.md`).
+
 `scripts/ci/verify-hosted-runners.sh` (every PR) fails if any workflow job could run on a non-hosted (self-hosted) runner: in a public repository a fork PR could run code on it.
 
 #### Waiting for CI

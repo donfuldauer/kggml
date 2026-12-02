@@ -121,3 +121,19 @@ python3 scripts/ci/classify_changes.py --verify-repo
 # Run the full classifier test suite
 ./scripts/tests/test-classify-changes.sh
 ```
+
+### Gradle configuration cache
+
+The root build, `samples/kggml-showcase` and `samples/whisper-only-minimal` enable Gradle's configuration cache in their `gradle.properties` (`org.gradle.configuration-cache=true`, issue #147). Each Gradle invocation reuses a stored task graph when the requested tasks, `-P` / `-D` properties, the environment variables and files read at configuration time, and the build scripts are unchanged (it prints `Reusing configuration cache.`), and re-configures otherwise. CI runners start without stored entries (`gradle/actions/setup-gradle` does not persist them without an encryption key), so CI only gains on repeated invocations within one job.
+
+To debug a configuration-cache failure:
+
+```bash
+# Report every problem instead of failing on the first; the report lists each one with its task and script line
+./gradlew <tasks> --configuration-cache-problems=warn
+#   -> build/reports/configuration-cache/<hash>/<hash>/configuration-cache-report.html
+# Rule out the cache itself for one run
+./gradlew <tasks> --no-configuration-cache
+```
+
+The usual cause is a task action (`doFirst` / `doLast` / `onlyIf`) that reads a script-level `val`, calls a script function or uses `project`: that serializes the build script object ("cannot serialize Gradle script object references"). Copy the value into a task-local `val` in the task's configuration block (or a task input) and use that in the action. Read external values with `providers.gradleProperty` / `providers.systemProperty` / `providers.environmentVariable`. Only a third-party task that cannot be fixed may use `notCompatibleWithConfigurationCache("<reason + upstream issue link>")`.

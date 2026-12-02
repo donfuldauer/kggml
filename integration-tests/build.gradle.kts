@@ -87,10 +87,12 @@ tasks.named<Test>("jvmTest") {
         events("passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+    // Task-local copy: the doFirst must not capture the script object (configuration cache).
+    val libDirs = hostLibDirs
     doFirst {
         // Only when every host build tree holds its JNI bridge; otherwise the tests skip (or fail when required).
-        if (hostLibDirs.values.all { (dir, jni) -> dir.resolve(System.mapLibraryName(jni)).isFile }) {
-            hostLibDirs.forEach { (property, entry) -> systemProperty(property, entry.first.absolutePath) }
+        if (libDirs.values.all { (dir, jni) -> dir.resolve(System.mapLibraryName(jni)).isFile }) {
+            libDirs.forEach { (property, entry) -> systemProperty(property, entry.first.absolutePath) }
         }
     }
 }
