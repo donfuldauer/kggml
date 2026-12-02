@@ -56,6 +56,8 @@ internal class JniRuntimeBridge(loadLibraries: () -> Unit) : NativeRuntimeBridge
 
     override fun ggmlBuildCommit(): String = version(KggmlRuntimeJni.VERSION_GGML_BUILD_COMMIT)
 
+    override fun cpuBackendModule(): String = version(KggmlRuntimeJni.VERSION_CPU_BACKEND_MODULE)
+
     override fun statusName(status: Int): String =
         KggmlRuntimeJni.nativeStatusName(status) ?: "KGGML_STATUS_$status"
 

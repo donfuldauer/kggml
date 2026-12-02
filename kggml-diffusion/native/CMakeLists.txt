@@ -205,6 +205,59 @@ static inline void ggml_mul_mat_set_prec(struct ggml_tensor * a, enum ggml_prec 
 static inline void ggml_flash_attn_ext_set_prec(struct ggml_tensor * a, enum ggml_prec prec) {
     ggml_prec_set_acc(a, prec);
 }
+
+// Android ships the ggml CPU backend as runtime-loaded modules (GGML_BACKEND_DL, issue #159): libggml no longer links
+// ggml-cpu, so stable-diffusion.cpp's direct ggml-cpu.h calls go through the backend registry instead (the CPU module
+// kggml_runtime_init registered). ggml-cpu.h is included first so the macros below rewrite only the call sites.
+#ifdef GGML_BACKEND_DL
+#include <string.h>
+#include \"ggml-backend.h\"
+#include \"ggml-cpu.h\"
+static inline ggml_backend_t kggml_sd_backend_cpu_init(void) {
+    return ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, NULL);
+}
+static inline bool kggml_sd_backend_is_cpu(ggml_backend_t backend) {
+    ggml_backend_dev_t dev = backend != NULL ? ggml_backend_get_device(backend) : NULL;
+    return dev != NULL && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU;
+}
+static inline void kggml_sd_backend_cpu_set_n_threads(ggml_backend_t backend, int n_threads) {
+    ggml_backend_dev_t dev = backend != NULL ? ggml_backend_get_device(backend) : NULL;
+    ggml_backend_reg_t reg = dev != NULL ? ggml_backend_dev_backend_reg(dev) : NULL;
+    ggml_backend_set_n_threads_t fn = reg != NULL
+        ? (ggml_backend_set_n_threads_t) ggml_backend_reg_get_proc_address(reg, \"ggml_backend_set_n_threads\")
+        : NULL;
+    if (fn != NULL) fn(backend, n_threads);
+}
+// 1 when the registered CPU backend reports `name` among its features (ggml_backend_get_features), else 0.
+static inline int kggml_sd_cpu_has(const char * name) {
+    ggml_backend_dev_t dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+    ggml_backend_reg_t reg = dev != NULL ? ggml_backend_dev_backend_reg(dev) : NULL;
+    ggml_backend_get_features_t fn = reg != NULL
+        ? (ggml_backend_get_features_t) ggml_backend_reg_get_proc_address(reg, \"ggml_backend_get_features\")
+        : NULL;
+    if (fn == NULL) return 0;
+    for (ggml_backend_feature * f = fn(reg); f->name != NULL; ++f) {
+        if (strcmp(f->name, name) == 0) return strcmp(f->value, \"0\") != 0;
+    }
+    return 0;
+}
+#define ggml_backend_cpu_init() kggml_sd_backend_cpu_init()
+#define ggml_backend_is_cpu(backend) kggml_sd_backend_is_cpu(backend)
+#define ggml_backend_cpu_set_n_threads(backend, n_threads) kggml_sd_backend_cpu_set_n_threads(backend, n_threads)
+#define ggml_cpu_has_sse3() kggml_sd_cpu_has(\"SSE3\")
+#define ggml_cpu_has_avx() kggml_sd_cpu_has(\"AVX\")
+#define ggml_cpu_has_avx2() kggml_sd_cpu_has(\"AVX2\")
+#define ggml_cpu_has_avx512() kggml_sd_cpu_has(\"AVX512\")
+#define ggml_cpu_has_avx512_vbmi() kggml_sd_cpu_has(\"AVX512_VBMI\")
+#define ggml_cpu_has_avx512_vnni() kggml_sd_cpu_has(\"AVX512_VNNI\")
+#define ggml_cpu_has_fma() kggml_sd_cpu_has(\"FMA\")
+#define ggml_cpu_has_neon() kggml_sd_cpu_has(\"NEON\")
+#define ggml_cpu_has_arm_fma() kggml_sd_cpu_has(\"ARM_FMA\")
+#define ggml_cpu_has_f16c() kggml_sd_cpu_has(\"F16C\")
+#define ggml_cpu_has_fp16_va() kggml_sd_cpu_has(\"FP16_VA\")
+#define ggml_cpu_has_wasm_simd() kggml_sd_cpu_has(\"WASM_SIMD\")
+#define ggml_cpu_has_vsx() kggml_sd_cpu_has(\"VSX\")
+#endif
 ")
 if (MSVC)
     set_source_files_properties(${_kggml_sd_src} PROPERTIES COMPILE_OPTIONS "/FI${_kggml_ggml_shim}/sd_ggml_compat.h")

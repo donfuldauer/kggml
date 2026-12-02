@@ -115,3 +115,18 @@ TEST_F(BackendsTest, BackendAvailableRejectsBadArguments) {
 }
 
 } // namespace
+
+// Issue #159: the CPU backend loader is a no-op returning OK where ggml links the CPU backend (every host build);
+// Android's runtime-loaded variants are covered by test_cpu_variant.cpp and the instrumented AndroidNativeRuntimeTest.
+TEST(CpuBackendModuleTest, LinkedInCpuBackendNeedsNoModule) {
+    EXPECT_EQ(kggml_runtime_load_cpu_backend(), KGGML_STATUS_OK);
+    EXPECT_EQ(kggml_runtime_load_cpu_backend(), KGGML_STATUS_OK) << "idempotent";
+    EXPECT_STREQ(kggml_runtime_last_error(), "");
+    ASSERT_NE(kggml_runtime_cpu_backend_module(), nullptr);
+    EXPECT_STREQ(kggml_runtime_cpu_backend_module(), "");
+    ASSERT_EQ(kggml_runtime_init(), KGGML_STATUS_OK);
+    int32_t available = 0;
+    EXPECT_EQ(kggml_runtime_backend_available(KGGML_BACKEND_CPU, &available), KGGML_STATUS_OK);
+    EXPECT_EQ(available, 1);
+    EXPECT_EQ(kggml_runtime_shutdown(), KGGML_STATUS_OK);
+}

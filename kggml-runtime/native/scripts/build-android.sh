@@ -2,7 +2,8 @@
 # Cross-compiles the :kggml-runtime native layer for Android (arm64-v8a, x86_64).
 #
 # Requires ANDROID_NDK_HOME (or ANDROID_NDK_ROOT / ANDROID_HOME/ndk/<latest>). Outputs unversioned
-# libggml.so, libggml-base.so, libggml-cpu.so and libkggml_runtime.so per ABI under
+# libggml.so, libggml-base.so, the runtime-loaded CPU backend modules (arm64-v8a: libggml-cpu-android_<arch>.so for
+# every ggml variant; x86_64: libggml-cpu.so) and libkggml_runtime.so per ABI under
 # <repo>/build/native-android-<abi>/lib, and copies them (plus libc++_shared.so) to
 # <repo>/build/native-android-jniLibs/<abi>/ ready for an AGP jniLibs source set.
 #

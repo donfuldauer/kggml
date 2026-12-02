@@ -57,7 +57,8 @@ KGGML_API const char * kggml_status_name(kggml_status status);
 /* ------------------------------------------------------------------------------------------------------ */
 
 /**
- * Initializes the runtime (ggml CPU tables, backend registry). Reference counted: every successful call
+ * Initializes the runtime (ggml CPU tables, backend registry; loads the CPU backend module first where it is one, see
+ * kggml_runtime_load_cpu_backend). Reference counted: every successful call
  * must be balanced by one kggml_runtime_shutdown(). Safe to call concurrently.
  */
 KGGML_API kggml_status kggml_runtime_init(void);
@@ -142,6 +143,24 @@ KGGML_API int32_t kggml_runtime_hardware_thread_count(void);
  * usable device still loads and simply reports 0 devices. Does not require init.
  */
 KGGML_API kggml_status kggml_runtime_load_backend(const char * path);
+
+/**
+ * Registers the ggml CPU backend when this runtime ships it as runtime-loaded modules (Android): scores every bundled
+ * `libggml-cpu-*.so` variant (ggml_backend_score(): 0 when this CPU lacks a feature it was compiled for) and loads the
+ * best one, so the kernels match the device (i8mm / SVE / SME on new cores, plain ARMv8.0 on cores without dot
+ * product). `KGGML_CPU_VARIANT=<substring of a module file name>` picks that variant instead when it scores above 0
+ * (benchmarks); otherwise it is ignored with a warning. Idempotent, and a no-op returning KGGML_STATUS_OK where the CPU
+ * backend is linked into libggml (desktop, Apple). kggml_runtime_init calls it; call it earlier to register the CPU
+ * backend before GPU backend modules. KGGML_STATUS_BACKEND_UNAVAILABLE when no module can be loaded. Does not require
+ * init.
+ */
+KGGML_API kggml_status kggml_runtime_load_cpu_backend(void);
+
+/**
+ * File name of the CPU backend module kggml_runtime_load_cpu_backend loaded (e.g.
+ * "libggml-cpu-android_armv8.6_1.so"), or "" when the CPU backend is linked in or not loaded yet. Static string once set.
+ */
+KGGML_API const char * kggml_runtime_cpu_backend_module(void);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Versions                                                                                                */

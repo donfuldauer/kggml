@@ -40,6 +40,9 @@ internal interface NativeRuntimeBridge {
 
     fun ggmlBuildCommit(): String
 
+    /** `kggml_runtime_cpu_backend_module()`: the loaded CPU backend module file name, or `""`. */
+    fun cpuBackendModule(): String
+
     fun statusName(status: Int): String
 
     fun lastError(): String

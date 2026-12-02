@@ -4,7 +4,8 @@
 # Asserts that a shipped artifact contains
 #   1. zero llama.cpp / libmtmd / stable-diffusion.cpp symbols, native libraries or Kotlin classes, and
 #   2. single-symbol ggml linkage: every ggml_* / gguf_* symbol is defined by exactly one binary (the
-#      :kggml-runtime ggml libraries), and every Kggml engine binary links those libraries dynamically.
+#      :kggml-runtime ggml libraries; the Android CPU backend variants libggml-cpu-<variant>.so, of which exactly one
+#      is loaded, count as one), and every Kggml engine binary links those libraries dynamically.
 #
 # Usage:
 #   scripts/audit-binary-symbols.sh apk <app.apk> [abi ...]
@@ -95,8 +96,12 @@ audit_set() {
       fail "${label}: ${base} defines $(wc -l <<<"${bad}") llama / mtmd / stable-diffusion symbol(s)"
     fi
     grep -Eq '^_?whisper_full_with_state$' <<<"${defs}" && have_whisper=1
-    # Every ggml_* / gguf_* definition, tagged with its owner, for the single-definition check.
-    grep -E "${GGML_SYMBOL_RE}" <<<"${defs}" | sed "s|\$|	${base}|" >>"${tmp_exports}" || true
+    # Every ggml_* / gguf_* definition, tagged with its owner, for the single-definition check. The ggml CPU backend
+    # variants (Android: libggml-cpu-android_armv8.0_1.so ... armv9.2_2) are alternatives of which the runtime loads
+    # exactly one, so they count as a single owner.
+    local owner="${base}"
+    case "${base}" in libggml-cpu-*.so) owner="libggml-cpu-<variant>.so" ;; esac
+    grep -E "${GGML_SYMBOL_RE}" <<<"${defs}" | sed "s|\$|	${owner}|" >>"${tmp_exports}" || true
     if grep -Eq '^_?ggml_init$' <<<"${defs}"; then ggml_owners+="${base} "; have_ggml=1; fi
   done
 

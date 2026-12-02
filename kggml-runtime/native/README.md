@@ -24,14 +24,41 @@ dynamically and never carry their own copy of ggml.
 | Platform | Artifacts |
 | --- | --- |
 | Linux / macOS / Windows | `libggml-base`, `libggml-cpu`, `libggml` (+ `libggml-metal`/`-blas` on macOS, `libggml-vulkan` when enabled), `libkggml_runtime`, `libkggml_runtime_jni` |
-| Android (`arm64-v8a`, `x86_64`) | Same libraries with unversioned sonames (`libggml.so`, `libkggml_runtime.so`, `libkggml_runtime_jni.so`, …), 16 KB page aligned, `c++_shared` STL |
+| Android (`arm64-v8a`, `x86_64`) | Same libraries with unversioned sonames (`libggml.so`, `libkggml_runtime.so`, `libkggml_runtime_jni.so`, …), 16 KB page aligned, `c++_shared` STL. The CPU backend is a set of runtime-loaded modules instead of `libggml-cpu.so`: every ggml arm64 variant on `arm64-v8a` (`libggml-cpu-android_armv8.0_1.so`, `armv8.2_1`, `armv8.2_2`, `armv8.6_1`, `armv9.0_1`, `armv9.2_1`, `armv9.2_2`), one `libggml-cpu.so` on `x86_64` (see [Android CPU backend variants](#android-cpu-backend-variants)) |
 | iOS (device, simulator arm64), macOS arm64 | `GgmlRuntime.xcframework`. Each slice is one dynamic framework that holds ggml, its backends and `kggml_runtime` (`KGGML_RUNTIME_MONOLITHIC=ON`); the `macos-arm64` slice serves the Kotlin/Native `macosArm64` target |
 
-`GGML_BACKEND_DL` is always OFF here, so the runtime's own backends are linked directly. The only modules loaded
-with `dlopen` are the optional GPU add-ons (`:kggml-runtime-vulkan`, `:kggml-runtime-opencl`), which the Kotlin
-loaders register through `kggml_runtime_load_backend`.
-`libkggml_runtime` has `NEEDED` entries on `libggml`, `libggml-base` and `libggml-cpu`, and defines no
-`ggml_*` symbols. CI checks this with `readelf`/`nm`/`otool`.
+On desktop and Apple `GGML_BACKEND_DL` is OFF, so the runtime's own backends are linked directly and
+`libkggml_runtime` has `NEEDED` entries on `libggml`, `libggml-base` and `libggml-cpu`. On Android it is ON for the CPU
+backend (below), and no library links `libggml-cpu*`. Everywhere else, the only modules loaded with `dlopen` are the
+optional GPU add-ons (`:kggml-runtime-vulkan`, `:kggml-runtime-opencl`), which the Kotlin loaders register through
+`kggml_runtime_load_backend`. `libkggml_runtime` defines no `ggml_*` symbols. CI checks this with
+`readelf`/`nm`/`otool` (`scripts/ci/audit-android-linkage.sh` also checks the CPU modules).
+
+### Android CPU backend variants
+
+A single `-march` build cannot suit every Android phone: `armv8.2-a+dotprod+fp16` leaves i8mm, SVE and SME unused on
+new cores (5–8 % slower whisper inference on a Galaxy S22+ than the `armv8.6_1` variant), and raises `SIGILL` on cores
+without dot product (ARMv8.0/8.1: Cortex-A53, A57, A72, A73) that Android 8.0+ still runs on. So Android builds ggml
+with `GGML_BACKEND_DL=ON` and, on `arm64-v8a`, `GGML_CPU_ALL_VARIANTS=ON`: seven CPU backend modules, each compiled
+for one feature set and exporting `ggml_backend_score()` (0 when the running CPU lacks one of its features).
+
+`kggml_runtime_load_cpu_backend()` (called by `kggml_runtime_init()`, and by the Android Kotlin loader before the GPU
+add-ons) `dlopen`s each module listed in the generated `kggml_cpu_variants.h`, keeps the highest score above 0, and
+registers that one with `ggml_backend_load()`. It loads them by file name rather than with ggml's
+`ggml_backend_load_best()`, which scans a directory: with `useLegacyPackaging = false` the libraries stay inside the
+APK, and the Android linker finds them there by name. The choice is logged (`using ggml CPU backend
+libggml-cpu-android_armv8.6_1.so (score N)`, logcat tag `kggml`) and reported as `RuntimeInfo.cpuBackendModule`.
+`KGGML_CPU_VARIANT=<substring of a module name>` in the process environment picks that variant instead when it scores
+above 0 (benchmarks); otherwise it is ignored with a warning. Engines reach the CPU backend through the ggml registry
+only; stable-diffusion.cpp's direct `ggml-cpu.h` calls are redirected by the diffusion build's `sd_ggml_compat.h`.
+
+Device check (manual, [`docs/MANUAL_VERIFICATION.md`](../../docs/MANUAL_VERIFICATION.md)): install the showcase debug
+APK (`-Pkggml.bundleNative=true`), start it, and run `adb logcat -s kggml`. A Galaxy S22+ (Cortex-X2/A710/A510,
+i8mm without SVE exposed) logs `using ggml CPU backend libggml-cpu-android_armv8.6_1.so`; an ARMv8.0 device or an
+arm64 emulator system image whose CPU lacks dot product (Cortex-A53 class) logs `libggml-cpu-android_armv8.0_1.so`
+and transcribes the bundled sample on `CPU_ONLY` instead of crashing with `SIGILL`. On any device,
+`adb shell setprop wrap.<package> "KGGML_CPU_VARIANT=armv8.2_1"` (debuggable app, then restart it) logs that variant,
+and a variant the CPU cannot run logs the `... is not supported by this CPU; ignored` warning.
 
 ## ggml ABI: `GGML_MAX_NAME`
 
@@ -67,16 +94,16 @@ How it is propagated:
 | `linux-arm64` | Host build with tests on an aarch64 Linux machine, `-march=armv8.2-a+dotprod+fp16` |
 | `linux-arm64-cross` | The same, cross-compiled on x86_64 Linux into `<repo>/build/native-linux-aarch64` (`g++-aarch64-linux-gnu`; CTest runs under `qemu-aarch64` from `qemu-user`). `build-host.sh --target linux-aarch64` picks it |
 | `windows-arm64` | Windows on ARM, built with LLVM clang for the MSVC ABI (ggml rejects `cl.exe` for ARM), no tests. Run [`scripts/build-windows-arm64.cmd`](scripts/build-windows-arm64.cmd), which sets up the MSVC arm64 environment |
-| `android-arm64-v8a` | `-march=armv8.2-a+dotprod+fp16`. Needs `ANDROID_NDK_HOME` |
-| `android-x86_64` | SSE4.2 baseline (the x86_64 Android ABI guarantees nothing higher) |
+| `android-arm64-v8a` | Every ggml arm64 CPU variant, the best one chosen at runtime ([Android CPU backend variants](#android-cpu-backend-variants)). Needs `ANDROID_NDK_HOME` |
+| `android-x86_64` | One SSE4.2-baseline CPU module (the x86_64 Android ABI guarantees nothing higher) |
 | `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (embedded library) + Accelerate. `macos-framework` is the macOS arm64 slice |
 
 Options: `KGGML_ENABLE_VULKAN` (OFF in every preset, and forced OFF when the Vulkan SDK or `glslc` is missing;
 `build-host.sh --vulkan` turns it on for a host build. Published artifacts get Vulkan from the `kggml-runtime-vulkan`
 add-on module instead),
 `KGGML_ENABLE_METAL`, `KGGML_ENABLE_BLAS`, `KGGML_ENABLE_COREML` (a compile-time capability flag only),
-`KGGML_ARM_ARCH`, `KGGML_ARM_I8MM` (OFF: there is no runtime CPU dispatch without `GGML_BACKEND_DL`, so `+i8mm`
-would raise SIGILL on cores such as Cortex-A76 and Apple M1), `KGGML_X86_LEVEL`, and `KGGML_RUNTIME_PORTABLE_CPU`
+`KGGML_ARM_ARCH`, `KGGML_ARM_I8MM` (OFF: builds other than Android have no runtime CPU dispatch, so `+i8mm`
+would raise SIGILL on cores such as Cortex-A76 and Apple M1; both are ignored on Android `arm64-v8a`), `KGGML_X86_LEVEL`, and `KGGML_RUNTIME_PORTABLE_CPU`
 (OFF means `-march=native`).
 
 ### Windows: MSVC C++ runtime compatibility

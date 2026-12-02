@@ -93,6 +93,8 @@ internal class FakeRuntimeBridge(
 
     override fun ggmlBuildCommit(): String = "unknown"
 
+    override fun cpuBackendModule(): String = "libggml-cpu-android_armv8.6_1.so"
+
     override fun statusName(status: Int): String = when (status) {
         RuntimeStatus.OK -> "KGGML_STATUS_OK"
         RuntimeStatus.OUT_OF_MEMORY -> "KGGML_STATUS_OUT_OF_MEMORY"

@@ -316,6 +316,7 @@ class RuntimeClientTest {
                 ggmlCommit = "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4",
                 ggmlBuildCommit = "unknown",
                 hasCoreMl = false,
+                cpuBackendModule = "libggml-cpu-android_armv8.6_1.so",
             ),
             client.info(),
         )

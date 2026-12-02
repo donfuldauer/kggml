@@ -34,7 +34,9 @@ add_executable(kggml_runtime_tests
     # Internal (hidden-visibility) code under test is compiled straight into the test binary.
     ${PROJECT_SOURCE_DIR}/src/cpu_topology.cpp
     ${PROJECT_SOURCE_DIR}/src/device_policy.cpp
-    test_device_policy.cpp)
+    ${PROJECT_SOURCE_DIR}/src/cpu_variant.cpp
+    test_device_policy.cpp
+    test_cpu_variant.cpp)
 
 target_include_directories(kggml_runtime_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(kggml_runtime_tests PRIVATE kggml::runtime GTest::gtest_main)

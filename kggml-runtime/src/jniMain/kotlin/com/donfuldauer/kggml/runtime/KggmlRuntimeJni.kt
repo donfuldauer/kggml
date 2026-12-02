@@ -16,7 +16,13 @@ internal object KggmlRuntimeJni {
     const val VERSION_GGML_COMMIT: Int = 2
     const val VERSION_GGML_BUILD_COMMIT: Int = 3
 
+    /** [nativeVersionString] selector for `kggml_runtime_cpu_backend_module()`. */
+    const val VERSION_CPU_BACKEND_MODULE: Int = 4
+
     @JvmStatic external fun nativeInit(): Int
+
+    /** `kggml_runtime_load_cpu_backend()`: registers the best ggml CPU backend module (Android); no-op elsewhere. */
+    @JvmStatic external fun nativeLoadCpuBackend(): Int
 
     /** `kggml_runtime_load_backend(path)`: registers a ggml backend module (a GPU add-on). */
     @JvmStatic external fun nativeLoadBackend(path: String): Int

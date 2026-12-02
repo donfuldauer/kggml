@@ -6,6 +6,7 @@
 #include "kggml_runtime.h"
 
 #include "cpu_topology.hpp"
+#include "cpu_variant.hpp"
 #include "device_policy.hpp"
 #include "guard.hpp"
 
@@ -14,11 +15,12 @@
 #endif
 
 #include "ggml-backend.h"
-#include "ggml-cpu.h"
 #include "ggml.h"
+#include "kggml_cpu_variants.h" // generated: KGGML_CPU_BACKEND_DL, KGGML_CPU_VARIANT_LIBS
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -26,6 +28,13 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#if KGGML_CPU_BACKEND_DL
+#    include <dlfcn.h>
+#endif
+#if defined(__ANDROID__)
+#    include <android/log.h>
+#endif
 
 #ifndef KGGML_RUNTIME_VERSION_STRING
 #    error "KGGML_RUNTIME_VERSION_STRING must be defined by the build"
@@ -107,6 +116,8 @@ struct runtime_state {
     int32_t ref_count = 0;
     std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> backends{};
     std::vector<std::string> loaded_modules; // backend modules registered by kggml_runtime_load_backend
+    bool cpu_backend_loaded = false;         // kggml_runtime_load_cpu_backend succeeded (or nothing to load)
+    std::string cpu_backend_module;          // file name of the loaded CPU backend module ("" = linked in)
 };
 
 runtime_state & state() noexcept {
@@ -160,6 +171,77 @@ int32_t probe_vulkan_devices() noexcept {
     } catch (...) {
         return 0;
     }
+}
+
+[[maybe_unused]] void log_info(const char * message) noexcept {
+#if defined(__ANDROID__)
+    __android_log_write(ANDROID_LOG_INFO, "kggml", message);
+#else
+    std::fprintf(stderr, "kggml: %s\n", message);
+#endif
+}
+
+[[maybe_unused]] void log_warn(const char * message) noexcept {
+#if defined(__ANDROID__)
+    __android_log_write(ANDROID_LOG_WARN, "kggml", message);
+#else
+    std::fprintf(stderr, "kggml: warning: %s\n", message);
+#endif
+}
+
+#if KGGML_CPU_BACKEND_DL
+// Score of one CPU backend module: its ggml_backend_score() (0 = this CPU lacks a feature it needs), 1 for a module
+// without a score function (a single baseline build), or -1 when it cannot be loaded at all. The module is unloaded
+// again; only the chosen one is registered.
+int score_cpu_module(const std::string & name, std::string & errors) {
+    void * handle = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr) {
+        const char * err = dlerror();
+        errors += "; " + name + ": " + (err != nullptr ? err : "dlopen failed");
+        return -1;
+    }
+    using score_fn_t = int (*)();
+    auto score_fn = reinterpret_cast<score_fn_t>(dlsym(handle, "ggml_backend_score"));
+    const int score = score_fn != nullptr ? score_fn() : 1;
+    dlclose(handle);
+    return score;
+}
+#endif
+
+// Loads the best ggml CPU backend module for this device (KGGML_CPU_BACKEND_DL builds); a no-op when the CPU backend
+// is linked into libggml. Caller holds the state mutex.
+kggml_status load_cpu_backend_locked(runtime_state & s) {
+    if (s.cpu_backend_loaded) return KGGML_STATUS_OK;
+#if KGGML_CPU_BACKEND_DL
+    if (ggml_backend_reg_by_name("CPU") != nullptr) { // registered by someone else already (e.g. ggml_backend_load_all)
+        s.cpu_backend_loaded = true;
+        return KGGML_STATUS_OK;
+    }
+    const std::vector<std::string> candidates = {KGGML_CPU_VARIANT_LIBS};
+    std::string errors;
+    const kggml::runtime::cpu_variant_choice choice = kggml::runtime::choose_cpu_variant(
+        candidates, [&](size_t i) { return score_cpu_module(candidates[i], errors); },
+        std::getenv(kggml::runtime::kCpuVariantEnv));
+    if (!choice.warning.empty()) log_warn(choice.warning.c_str());
+    if (choice.index < 0) {
+        std::string message = "kggml_runtime_load_cpu_backend: no ggml CPU backend module supports this CPU (tried";
+        for (const auto & c : candidates) message += " " + c;
+        message += ")" + errors;
+        return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
+    }
+    const std::string & module = candidates[static_cast<size_t>(choice.index)];
+    if (ggml_backend_load(module.c_str()) == nullptr) {
+        const std::string message = "kggml_runtime_load_cpu_backend: could not register ggml CPU backend module '" +
+                                    module + "'";
+        return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
+    }
+    s.cpu_backend_module = module;
+    const std::string message = "using ggml CPU backend " + module + " (score " + std::to_string(choice.score) +
+                                (choice.forced ? std::string(", forced by ") + kggml::runtime::kCpuVariantEnv : "") + ")";
+    log_info(message.c_str());
+#endif
+    s.cpu_backend_loaded = true;
+    return KGGML_STATUS_OK;
 }
 
 void probe_backends(std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> & out) {
@@ -230,7 +312,10 @@ kggml_status kggml_runtime_init(void) {
         runtime_state & s = state();
         std::lock_guard<std::mutex> lock(s.mutex);
         if (s.ref_count == 0) {
-            ggml_cpu_init(); // fp16 lookup tables; idempotent inside ggml
+            // Registers the CPU backend first when it is a runtime-loaded module (its registration also runs
+            // ggml_cpu_init(), the fp16 lookup tables).
+            const kggml_status cpu = load_cpu_backend_locked(s);
+            if (cpu != KGGML_STATUS_OK) return cpu;
             std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> probed{};
             probe_backends(probed); // may throw: ref count stays 0 on failure
             s.backends = probed;
@@ -295,6 +380,24 @@ kggml_status kggml_runtime_load_backend(const char * path) {
         }
         return KGGML_STATUS_OK;
     });
+}
+
+kggml_status kggml_runtime_load_cpu_backend(void) {
+    return guarded("kggml_runtime_load_cpu_backend", []() -> kggml_status {
+        runtime_state & s = state();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        return load_cpu_backend_locked(s);
+    });
+}
+
+const char * kggml_runtime_cpu_backend_module(void) {
+    try {
+        runtime_state & s = state();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        return s.cpu_backend_module.c_str(); // set once, never changed afterwards: the pointer stays valid
+    } catch (...) {
+        return "";
+    }
 }
 
 kggml_status kggml_runtime_get_backends(kggml_backend_info * out, int32_t capacity, int32_t * out_count) {

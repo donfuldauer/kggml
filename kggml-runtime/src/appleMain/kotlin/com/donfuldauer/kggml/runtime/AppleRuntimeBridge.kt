@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.runtime
 
 import com.donfuldauer.kggml.runtime.cinterop.kggml_backend_info
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_get_backends
+import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_cpu_backend_module
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_ggml_build_commit
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_ggml_commit
 import com.donfuldauer.kggml.runtime.cinterop.kggml_runtime_ggml_version
@@ -82,6 +83,8 @@ internal object AppleRuntimeBridge : NativeRuntimeBridge {
     override fun ggmlCommit(): String = kggml_runtime_ggml_commit()?.toKString().orEmpty()
 
     override fun ggmlBuildCommit(): String = kggml_runtime_ggml_build_commit()?.toKString().orEmpty()
+
+    override fun cpuBackendModule(): String = kggml_runtime_cpu_backend_module()?.toKString().orEmpty()
 
     override fun statusName(status: Int): String =
         kggml_status_name(status.convert())?.toKString() ?: "KGGML_STATUS_$status"

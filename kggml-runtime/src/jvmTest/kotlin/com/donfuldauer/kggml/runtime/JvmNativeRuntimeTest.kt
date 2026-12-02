@@ -155,6 +155,7 @@ class JvmNativeRuntimeTest {
         assertEquals(System.getProperty("kggml.test.expectedGgmlCommit"), info.ggmlCommit)
         assertTrue(info.ggmlBuildCommit.isNotEmpty())
         assertFalse(info.hasCoreMl)
+        assertEquals("", info.cpuBackendModule, "desktop links the ggml CPU backend into libggml")
     }
 
     // ---- exception translation across JNI (requires a test-hooks build, i.e. build/native) ------------------

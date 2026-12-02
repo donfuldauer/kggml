@@ -118,6 +118,18 @@ so "${WORK}/elf-llamafile" libggml-cpu.so 'int llamafile_sgemm(void){return 0;}'
 printf 'not an ELF file\n' >"${WORK}/elf-llamafile/libnotes.so.txt"
 expect pass "ggml llamafile kernels and non-ELF *.so.* files are allowed" 'binary symbol audit: OK' elf "${WORK}/elf-llamafile"
 
+cp -r "${WORK}/elf-clean" "${WORK}/elf-cpu-variants"
+CPU_SRC='int ggml_backend_init(void){return 0;} int ggml_backend_score(void){return 1;} int ggml_backend_cpu_reg(void){return 0;}'
+so "${WORK}/elf-cpu-variants" libggml-cpu-android_armv8.0_1.so "${CPU_SRC}"
+so "${WORK}/elf-cpu-variants" libggml-cpu-android_armv8.6_1.so "${CPU_SRC}"
+expect pass "Android CPU backend variants (one loaded at a time) may define the same ggml symbols" \
+  'binary symbol audit: OK' elf "${WORK}/elf-cpu-variants"
+
+cp -r "${WORK}/elf-cpu-variants" "${WORK}/elf-cpu-dup"
+so "${WORK}/elf-cpu-dup" libggml-cpu.so "${CPU_SRC}"
+expect fail "a CPU backend symbol defined outside the variant set still fails" 'defined in more than one binary' \
+  elf "${WORK}/elf-cpu-dup"
+
 echo "== apk mode"
 for abi in arm64-v8a x86_64; do clean_set "${WORK}/apk-clean/lib/${abi}"; done
 make_apk "${WORK}/clean.apk" "${WORK}/apk-clean"

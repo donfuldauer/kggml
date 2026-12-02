@@ -31,6 +31,7 @@ constexpr jint kVersionRuntime = 0;
 constexpr jint kVersionGgml = 1;
 constexpr jint kVersionGgmlCommit = 2;
 constexpr jint kVersionGgmlBuildCommit = 3;
+constexpr jint kVersionCpuBackendModule = 4;
 
 /// Runs `body` (returning jint status) behind the FFI exception firewall.
 template <typename Fn>
@@ -154,6 +155,10 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativePerformanceThreadCount)(JNIEnv * env, jcl
     });
 }
 
+JNIEXPORT jint JNICALL KGGML_JNI(nativeLoadCpuBackend)(JNIEnv *, jclass) {
+    return jni_guard([]() -> jint { return static_cast<jint>(kggml_runtime_load_cpu_backend()); });
+}
+
 JNIEXPORT jint JNICALL KGGML_JNI(nativeLoadBackend)(JNIEnv * env, jclass, jstring jpath) {
     return jni_guard([&]() -> jint {
         if (jpath == nullptr) {
@@ -184,6 +189,7 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeVersionString)(JNIEnv * env, jclass, j
             case kVersionGgml: return to_jstring(env, kggml_runtime_ggml_version());
             case kVersionGgmlCommit: return to_jstring(env, kggml_runtime_ggml_commit());
             case kVersionGgmlBuildCommit: return to_jstring(env, kggml_runtime_ggml_build_commit());
+            case kVersionCpuBackendModule: return to_jstring(env, kggml_runtime_cpu_backend_module());
             default: return to_jstring(env, "");
         }
     });

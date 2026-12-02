@@ -101,11 +101,10 @@
     },
     {
       "name": "android-arm64-v8a",
-      "displayName": "Android arm64-v8a (NEON + dotprod + fp16)",
+      "displayName": "Android arm64-v8a (every ggml CPU variant, best one chosen at runtime)",
       "inherits": "android-base",
       "cacheVariables": {
-        "ANDROID_ABI": "arm64-v8a",
-        "KGGML_ARM_ARCH": "armv8.2-a+dotprod+fp16"
+        "ANDROID_ABI": "arm64-v8a"
       }
     },
     {

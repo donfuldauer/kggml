@@ -72,4 +72,18 @@ class AndroidNativeRuntimeTest {
         assertEquals(args.getString("kggml.expectedGgmlCommit"), info.ggmlCommit)
         assertTrue(info.ggmlBuildCommit.isNotEmpty())
     }
+
+    @Test
+    fun loadsACpuBackendVariantForThisDevice() {
+        // Issue #159: the CPU backend is a runtime-loaded module; arm64 picks one of the bundled variants
+        // (libggml-cpu-android_<arch>.so), x86_64 the single libggml-cpu.so.
+        val module = KggmlRuntime.info().cpuBackendModule
+        val abi = android.os.Build.SUPPORTED_ABIS.first()
+        if (abi == "arm64-v8a") {
+            assertTrue(module.matches(Regex("libggml-cpu-android_armv[0-9.]+_[0-9]+\\.so")), "module=$module")
+        } else {
+            assertEquals("libggml-cpu.so", module)
+        }
+        assertTrue(KggmlRuntime.availableBackends().contains(ComputeBackend.CPU_ONLY))
+    }
 }
