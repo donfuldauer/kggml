@@ -37,7 +37,8 @@ case "$(uname -s)" in
       exit 1
     fi
     # shellcheck disable=SC2086 # word splitting of ${platform} / ${loads} is intended (no spaces: build tree)
-    xcrun ld -r -arch "${arch}" -platform_version ${platform} -exported_symbols_list "${exports}" -o "${tmp}" ${loads}
+    # -d turns any remaining common (tentative) definitions into real ones, so the export list can make them local.
+    xcrun ld -r -d -arch "${arch}" -platform_version ${platform} -exported_symbols_list "${exports}" -o "${tmp}" ${loads}
     xcrun libtool -static -no_warning_for_no_symbols -o "${out}" "${tmp}"
     ;;
   *)

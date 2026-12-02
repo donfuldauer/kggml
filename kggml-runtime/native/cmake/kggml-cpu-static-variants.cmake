@@ -115,7 +115,7 @@ foreach (_tag IN LISTS KGGML_CPU_STATIC_VARIANT_SPECS)
     foreach (_m IN LISTS KGGML_CPU_STATIC_VARIANT_${_tag}_EXPECT)
         string(APPEND _check_src "#ifndef ${_m}\n#error \"CPU variant ${_tag} is not compiled with ${_m}\"\n#endif\n")
     endforeach()
-    string(APPEND _check_src "int kggml_cpu_${_tag}_check;\n")
+    string(APPEND _check_src "int kggml_cpu_${_tag}_check = 0;\n")
     file(CONFIGURE OUTPUT "${_check}" CONTENT "${_check_src}" @ONLY)
     add_library(${_lib} STATIC ${_kcsv_abs_sources} "${_check}")
     set_target_properties(${_lib} PROPERTIES
@@ -136,7 +136,9 @@ foreach (_tag IN LISTS KGGML_CPU_STATIC_VARIANT_SPECS)
     endif()
     target_link_libraries(${_lib} PRIVATE ggml-base) # usage requirements only (GGML_MAX_NAME, include dirs)
     target_compile_definitions(${_lib} PRIVATE ${_dl_defs})
-    target_compile_options(${_lib} PRIVATE ${KGGML_CPU_STATIC_VARIANT_${_tag}_FLAGS})
+    # -fno-common: uninitialized C globals (ggml's ggml_table_f32_f16 & co.) would otherwise be common symbols, which
+    # `ld -r` keeps global (Apple clang still defaults to -fcommon): every variant would share the baseline's tables.
+    target_compile_options(${_lib} PRIVATE ${KGGML_CPU_STATIC_VARIANT_${_tag}_FLAGS} $<$<COMPILE_LANGUAGE:C>:-fno-common>)
 
     # The variant's score, compiled WITHOUT its CPU flags (it runs before anything checks the CPU), as ggml does
     # for its own variants (ggml_add_cpu_backend_features).
