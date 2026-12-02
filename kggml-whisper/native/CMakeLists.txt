@@ -21,11 +21,9 @@ project(kggml_whisper
     DESCRIPTION "Kggml whisper.cpp engine"
     LANGUAGES C CXX)
 
-# Host processes may load msvcp140 < 14.40 (e.g. a JVM's bundled copy); see kggml-runtime/native (issue #65).
-# clang targeting the MSVC ABI (the windows-arm64 preset) uses the same STL, so it needs it too.
-if (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
-    add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
-endif()
+# MSVC STL mutex guard (issue #65), Android 16 KB pages + unversioned sonames, C++17, PIC, default build type,
+# GNUInstallDirs, install RPATH and output directories: shared with every Kggml native project (issue #137).
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-common.cmake") # shared build settings
 
 # Exact upstream whisper.cpp pin (v1.9.6-184-g19788774). Keep in sync with the submodule gitlink and NOTICE.
 set(KGGML_WHISPER_UPSTREAM_COMMIT "197887742188b0ca0368e350b6815e57a80e1375")
@@ -68,39 +66,12 @@ if (KGGML_WHISPER_COREML)
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
-# Global build settings (mirror :kggml-runtime)
+# Build settings specific to this engine (the shared ones come from kggml-common.cmake above)
 # ---------------------------------------------------------------------------------------------------------
 
-if (NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
-endif()
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-
-include(GNUInstallDirs)
-
-if (ANDROID)
-    set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)
-    add_link_options("LINKER:-z,max-page-size=16384")
-endif()
-
+# The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
 if (APPLE)
-    set(CMAKE_MACOSX_RPATH ON)
-    set(CMAKE_INSTALL_RPATH "@loader_path;@loader_path/../${CMAKE_INSTALL_LIBDIR};@loader_path/Frameworks;@executable_path/Frameworks")
-elseif (UNIX)
-    set(CMAKE_INSTALL_RPATH "$ORIGIN;$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
-endif()
-
-if (NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-endif()
-if (NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
-    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
-endif()
-if (NOT CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
-    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+    list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
