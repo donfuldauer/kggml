@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.whisper
 
+import com.donfuldauer.kggml.core.AbortGate
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceCancelledException

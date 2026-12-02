@@ -35,20 +35,12 @@ foreach(_required IN ITEMS "${KGGML_GGML_SOURCE_DIR}/CMakeLists.txt"
     endif()
 endforeach()
 
-if (ANDROID)
-    # Same Android conventions as :kggml-runtime: unversioned sonames (jniLibs are packaged by file name), 16 KB pages.
-    set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)
-    add_link_options("LINKER:-z,max-page-size=16384")
-endif()
-# Same as :kggml-runtime (issue #65): ggml-vulkan uses std::mutex, and the JVM may load an older msvcp140.dll.
-if (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
-    add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
-endif()
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+# Same conventions as :kggml-runtime (issue #137): Android unversioned sonames + 16 KB pages, the MSVC STL mutex guard
+# (issue #65: ggml-vulkan uses std::mutex, and the JVM may load an older msvcp140.dll), C++17, PIC, bin/ + lib/.
+# The module is staged from the build tree, never installed: no install RPATH (kggml-common.cmake would otherwise set
+# one, and CMake then reserves RUNPATH space in the build-tree binary for it).
+set(CMAKE_INSTALL_RPATH "")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-common.cmake") # shared build settings
 
 if (ANDROID)
 # Vulkan for the ggml-vulkan CMake (find_package(Vulkan COMPONENTS glslc)): pinned headers, NDK loader stub and glslc.

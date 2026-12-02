@@ -164,8 +164,10 @@ variant is built), and `KGGML_CPU_STATIC_VARIANTS` (ON for iOS; see [CPU variant
 
 ### Windows: MSVC C++ runtime compatibility
 
-Every MSVC build here (and in the whisper, llama and diffusion engines) defines
-`_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR`. MSVC 19.40 (Visual Studio 2022 17.10) and later otherwise emit a `constexpr`
+Every MSVC (or clang targeting the MSVC ABI) build here, in the GPU add-ons and in the whisper, llama and diffusion
+engines defines `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR`, through the shared
+[`cmake/kggml-common.cmake`](cmake/kggml-common.cmake) that every Kggml native project includes after `project()`
+(with the Android 16 KB page / unversioned soname flags, C++17, PIC, install RPATH and output directories). MSVC 19.40 (Visual Studio 2022 17.10) and later otherwise emit a `constexpr`
 `std::mutex` constructor that needs `msvcp140.dll` 14.40 or newer. A host process that loads an older copy first,
 such as a JVM that bundles its own `msvcp140.dll` (OpenJDK 22.0.1 ships 14.36), would then crash with an access
 violation in `msvcp140.dll` on the first mutex use, during `KggmlRuntime.acquire()` (#65).

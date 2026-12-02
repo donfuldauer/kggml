@@ -387,6 +387,11 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
 )
 expect_exact(
+    "shared native CMake include (kggml-common.cmake, #137) -> all 3 platforms + native + macos_jvm + samples_packaging + license_audit",
+    ["kggml-runtime/native/cmake/kggml-common.cmake"],
+    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+)
+expect_exact(
     "build-logic Kotlin convention plugin -> all 3 platforms + macos_jvm + release_dry_run + samples_packaging (skips native)",
     ["build-logic/convention/src/main/kotlin/com/donfuldauer/kggml/buildlogic/KggmlPublishingPlugin.kt"],
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_release_dry_run", "ci_samples_packaging"},
