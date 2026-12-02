@@ -27,7 +27,9 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
  * - Android library defaults (compile/min SDK from the version catalog, single variant published automatically).
  * - Applies `kggml.publishing` for `com.donfuldauer` coordinates and POM metadata.
  *
- * Each module sets its own `kotlin.android.namespace` (see AGENTS.md §1 for the package table).
+ * Each module sets its own `kotlin.android.namespace` (see AGENTS.md §1 for the package table). The native engine
+ * modules (`:kggml-whisper`, `:kggml-llama`, `:kggml-diffusion`) apply [KggmlKmpEnginePlugin] (`kggml.kmp.engine`)
+ * instead, which applies this plugin and adds the shared engine build (cinterop, native tasks, test wiring).
  */
 public class KggmlKmpLibraryPlugin : Plugin<Project> {
     override fun apply(target: Project): Unit = with(target) {

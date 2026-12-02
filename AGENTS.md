@@ -93,7 +93,9 @@ ctest --test-dir build/native --output-on-failure
 # build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers)
 ./scripts/ci/native-sanitizers.sh all
 
-# Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage)
+# Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage;
+# CI: Linux job, every run). Fails below the line/branch floors in scripts/ci/coverage-floor.env: never lower a floor,
+# raise it (measured - 1, rounded down) when coverage goes up by >= 1 point (docs/CI_WORKFLOWS.md)
 ./scripts/ci/coverage.sh -Pkggml.requireNative=true
 
 # iOS apps of both samples (samples/*/iosApp/iosApp.xcodeproj, macOS): build the xcframeworks once, then open the

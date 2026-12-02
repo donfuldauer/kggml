@@ -64,7 +64,6 @@ on:
       - "!scripts/ci/verify-hosted-runners.sh"
       - "!scripts/ci/audit-history.sh"
       - "!scripts/ci/wait-pr-checks.sh"
-      - "!scripts/ci/coverage.sh"
       - "!scripts/ci/run-android-instrumented.sh"
       - "!scripts/ci/upload-central-bundle.sh"
       - "!scripts/ci/drift_audit.py"
@@ -283,6 +282,22 @@ jobs:
 
       - name: Gradle check (commonTest, jvmTest, testAndroidHostTest, dual-engine coexistence, showcase UI tests, BOM) with native tests required
         run: ./gradlew check $NATIVE_GRADLE_ARGS
+
+      # Issue #148: merged Kover report of the JVM tests `check` just ran (Kover instruments them, so the tests are
+      # up to date and this only builds the report). Fails below the ratcheting floors in
+      # scripts/ci/coverage-floor.env; totals go to the job summary, the HTML report to the `coverage-report` artifact.
+      - name: Kover coverage (line/branch floors from scripts/ci/coverage-floor.env)
+        id: coverage
+        timeout-minutes: 15
+        run: ./scripts/ci/coverage.sh $NATIVE_GRADLE_ARGS
+
+      - name: Upload Kover HTML report
+        if: ${{ !cancelled() && (steps.coverage.outcome == 'success' || steps.coverage.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: build/reports/kover/html/
+          if-no-files-found: warn
 
       # Same script as release.yml: every publication signed (throwaway key), then POM/.module/BOM, sources/javadoc,
       # checksum and gpg signature audit. Runs on Gradle/BOM/publishing changes and full-matrix runs.
