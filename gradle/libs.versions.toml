@@ -11,6 +11,8 @@ kover = "0.9.11"
 spotless = "8.12.0"
 ktlint = "1.8.0"
 detekt = "2.0.0-alpha.7"
+# API reference (issue #153): Dokka 2.x (`dokkaGenerate`), the first line analysing Kotlin 2.4 sources.
+dokka = "2.3.0"
 # Test-only: Android instrumented test runner and JUnit4.
 androidx-test-core = "1.7.0"
 androidx-test-runner = "1.7.0"
@@ -21,6 +23,7 @@ junit4 = "4.13.2"
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
+dokka-gradle-plugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", version.ref = "dokka" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
@@ -41,6 +44,7 @@ android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 detekt = { id = "dev.detekt", version.ref = "detekt" }
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
 # Kggml convention plugins (provided by the included build `build-logic`)
 kggml-kmp-library = { id = "kggml.kmp.library" }
 kggml-kmp-engine = { id = "kggml.kmp.engine" }

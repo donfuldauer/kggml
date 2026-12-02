@@ -44,6 +44,7 @@ public data class LlmRamEstimateOptions(
         require(kvCacheElementBytes > 0 && kvCacheElementBytes.isFinite()) { "kvCacheElementBytes must be > 0" }
     }
 
+    /** Constants and factory functions of [LlmRamEstimateOptions]. */
     public companion object {
         /** Context cap applied when [contextLength] is `null`. */
         public const val DEFAULT_CONTEXT_CAP: Long = 4096

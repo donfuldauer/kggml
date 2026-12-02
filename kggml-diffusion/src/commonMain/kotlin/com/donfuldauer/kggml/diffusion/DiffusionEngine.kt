@@ -90,6 +90,7 @@ internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.ava
 public class DiffusionEngine internal constructor(
     /** The model files this engine was loaded from. */
     public val model: DiffusionModelFiles,
+    /** The backend configuration this engine was loaded with. */
     override val backendConfig: BackendConfig,
     /** Diffusion-specific construction options. */
     public val options: DiffusionEngineOptions,
@@ -125,6 +126,7 @@ public class DiffusionEngine internal constructor(
     public val modelInfo: DiffusionModelInfo
         get() = loadedState().info
 
+    /** `true` once [close] has been called. */
     override val isClosed: Boolean
         get() = closed.load()
 
@@ -358,6 +360,7 @@ public class DiffusionEngine internal constructor(
         throw error
     }
 
+    /** Constants and factory functions of [DiffusionEngine]. */
     public companion object {
         private const val RGB_CHANNELS = 3
         private val nextInstanceId = AtomicInt(0)

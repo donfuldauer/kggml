@@ -100,6 +100,12 @@ class CiRule:
 
 CI_RULES: tuple[CiRule, ...] = (
     CiRule(
+        category="api-reference-docs",
+        pattern=re.compile(r"^(?:kggml-[^/]+/Module\.md|docs/api/.*)$"),
+        platforms=frozenset({"linux"}),
+        description="Dokka overview pages of the API reference (built by the Ubuntu release dry-run, issue #153)",
+    ),
+    CiRule(
         category="docs-markdown",
         pattern=re.compile(r"(?i)\.md$"),
         platforms=frozenset(),
@@ -212,13 +218,15 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(
             r"^(?:scripts/ci/verify-ggml-pin\.sh|"
             r"scripts/ci/audit-(?:host|whisper|llama|diffusion)-linkage\.sh|"
+            r"scripts/ci/test-cpu-static-variants\.sh|"
             r"scripts/ci/stage-release\.sh|"
+            r"scripts/ci/verify-api-docs\.sh|"
             r"scripts/ci/verify_release\.py|"
             r"scripts/ci/swift_package\.py|"
             r"kggml-[^/]+/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux", "macos"}),
-        description="Linux + macOS CI scripts (host builds, linkage audits, ggml pin, release dry-run)",
+        description="Linux + macOS CI scripts (host builds, linkage audits, CPU static variants, ggml pin, release dry-run)",
     ),
     CiRule(
         category="scripts-ci-linux-windows",
@@ -335,6 +343,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/verify-(?:ggml|whisper|llama|diffusion)-pin\.sh$|"
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
+    r"^scripts/ci/test-cpu-static-variants\.sh$|"
     r"^\.clang-tidy$|"
     r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
     r"^scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py$|"
@@ -348,7 +357,8 @@ RE_CI_RELEASE_DRY_RUN = re.compile(
     r"^(?:build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradlew|"
     r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
-    r"scripts/ci/stage-release\.sh|scripts/ci/verify_release\.py|scripts/ci/swift_package\.py|Package\.swift)$"
+    r"scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
+    r"scripts/ci/swift_package\.py|Package\.swift|kggml-[^/]+/Module\.md|docs/api/.*)$"
 )
 
 # Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
@@ -359,7 +369,9 @@ RE_CI_SAMPLES_PACKAGING = re.compile(
 )
 
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
-RE_RELEASE_SCRIPT_ONLY = re.compile(r"^scripts/ci/(?:stage-release\.sh|verify_release\.py|swift_package\.py)$")
+RE_RELEASE_SCRIPT_ONLY = re.compile(
+    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|swift_package\.py)$"
+)
 
 # --------------------------------------------------------------------------------------------------------------
 # Layer 2: Repo-hygiene audit rules (additive: a file may require multiple hygiene checks)

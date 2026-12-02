@@ -30,6 +30,7 @@ public class ByteArrayModelSource(private val bytes: ByteArray) : ModelByteSourc
         return count
     }
 
+    /** Does nothing: the source holds no resources. */
     override fun close(): Unit = Unit
 }
 

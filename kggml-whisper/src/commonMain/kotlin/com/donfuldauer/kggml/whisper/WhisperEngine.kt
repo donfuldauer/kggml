@@ -152,6 +152,7 @@ public class WhisperEngine internal constructor(
     public val usesGpu: Boolean
         get() = state.load().usesGpu
 
+    /** `true` once [close] has been called. */
     override val isClosed: Boolean
         get() = closed.load()
 
@@ -578,6 +579,7 @@ public class WhisperEngine internal constructor(
         }
     }
 
+    /** Constants and factory functions of [WhisperEngine]. */
     public companion object {
         /** The sample rate whisper.cpp consumes (Hz). */
         public const val SAMPLE_RATE: Int = 16_000

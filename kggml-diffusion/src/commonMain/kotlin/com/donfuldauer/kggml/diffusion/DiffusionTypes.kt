@@ -65,6 +65,7 @@ public data class DiffusionEngineOptions(
         require(weightType >= WEIGHT_TYPE_AS_STORED) { "weightType must be >= $WEIGHT_TYPE_AS_STORED, was $weightType" }
     }
 
+    /** Constants and factory functions of [DiffusionEngineOptions]. */
     public companion object {
         /** [weightType] sentinel: keep the weight types stored in the model files. */
         public const val WEIGHT_TYPE_AS_STORED: Int = -1
@@ -163,6 +164,7 @@ public data class DiffusionGenerationParams(
         }
     }
 
+    /** Constants and factory functions of [DiffusionGenerationParams]. */
     public companion object {
         /** Default [width] and [height] in pixels. */
         public const val DEFAULT_SIZE: Int = 512
@@ -228,11 +230,14 @@ public class DiffusionImage(
         return (y * width + x) * channels
     }
 
+    /** Images are equal when their dimensions, channel count and pixel bytes are equal. */
     override fun equals(other: Any?): Boolean = other is DiffusionImage && width == other.width &&
         height == other.height && channels == other.channels && pixels.contentEquals(other.pixels)
 
+    /** Hash of the dimensions, channel count and pixel bytes, consistent with [equals]. */
     override fun hashCode(): Int = ((width * 31 + height) * 31 + channels) * 31 + pixels.contentHashCode()
 
+    /** The dimensions and channel count, without the pixel bytes. */
     override fun toString(): String = "DiffusionImage(${width}x${height}x$channels)"
 }
 
@@ -268,10 +273,18 @@ public sealed interface DiffusionEvent {
         }
     }
 
-    /** The finished image. This is the last event. */
+    /**
+     * The finished image. This is the last event.
+     *
+     * @property image the generated image.
+     */
     public data class Completed(val image: DiffusionImage) : DiffusionEvent
 
-    /** A typed failure. It is terminal: no event follows it and the flow then completes normally. */
+    /**
+     * A typed failure. It is terminal: no event follows it and the flow then completes normally.
+     *
+     * @property exception the typed failure.
+     */
     public data class Error(val exception: InferenceException) : DiffusionEvent
 }
 

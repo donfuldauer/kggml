@@ -43,6 +43,7 @@ public data class DownloadRequest(
     /** Path of the partial file used while downloading. */
     val partialPath: String get() = "$destination$PARTIAL_SUFFIX"
 
+    /** Constants and factory functions of [DownloadRequest]. */
     public companion object {
         /** Suffix of in-progress download files. */
         public const val PARTIAL_SUFFIX: String = ".part"
@@ -52,16 +53,30 @@ public data class DownloadRequest(
 
 /** Events emitted by [ModelDownloader.download]. */
 public sealed interface DownloadEvent {
-    /** The download started; [resumedFromBytes] bytes were already present in the partial file. */
+    /**
+     * The download started; [resumedFromBytes] bytes were already present in the partial file.
+     *
+     * @property resumedFromBytes bytes already present in the partial file.
+     * @property totalBytes the full file size, or `null` if the server did not announce it.
+     */
     public data class Started(val resumedFromBytes: Long, val totalBytes: Long?) : DownloadEvent
 
-    /** [downloadedBytes] of [totalBytes] (`null` if the server did not say) are on disk. */
+    /**
+     * [downloadedBytes] of [totalBytes] (`null` if the server did not say) are on disk.
+     *
+     * @property downloadedBytes bytes on disk so far.
+     * @property totalBytes the full file size, or `null` if the server did not announce it.
+     */
     public data class Progress(val downloadedBytes: Long, val totalBytes: Long?) : DownloadEvent {
         /** Completed fraction in `0.0..1.0`, or `null` if [totalBytes] is unknown. */
         val fraction: Double? get() = totalBytes?.takeIf { it > 0 }?.let { downloadedBytes.toDouble() / it }
     }
 
-    /** All bytes are on disk; the SHA-256 is being computed. */
+    /**
+     * All bytes are on disk; the SHA-256 is being computed.
+     *
+     * @property sizeBytes size of the downloaded file in bytes.
+     */
     public data class Verifying(val sizeBytes: Long) : DownloadEvent
 
     /**
@@ -275,6 +290,7 @@ public class ModelDownloader(
         return written
     }
 
+    /** Constants and factory functions of [ModelDownloader]. */
     public companion object {
         /** Default Range chunk size (8 MiB). */
         public const val DEFAULT_CHUNK_SIZE: Long = 8L * 1024 * 1024

@@ -62,6 +62,7 @@ public enum class GgmlType(public val id: Int, public val blockSize: Int, public
         return checkedMultiply(elementCount / blockSize, typeSize.toLong())
     }
 
+    /** Constants and factory functions of [GgmlType]. */
     public companion object {
         private val byId: Map<Int, GgmlType> = entries.associateBy { it.id }
 

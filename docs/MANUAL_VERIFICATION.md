@@ -140,6 +140,10 @@ when it has been run; a failed check becomes a new issue.
   cache enabled at '<cache dir>/kggml-opencl'`, and the second launch loads markedly faster than the first. Re-measure
   the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper on Android
   GPUs"](../README.md#whisper-on-android-gpus)
+- [ ] [#161] iOS CPU variants on real devices: an A9/A10 iPad logs `kggml: using ggml CPU backend armv8.0` and
+  transcribes on `CPU_ONLY` without `SIGILL`; A11+ / A13+ / A15+ devices log `apple_a11` / `apple_a13` / `apple_a15`;
+  `CPU_ONLY` whisper time and llama tokens/s with and without `KGGML_CPU_VARIANT=armv8.0` recorded in the issue —
+  [kggml-runtime/native/README.md, "CPU variants (iOS)"](../kggml-runtime/native/README.md#cpu-variants-ios)
 - [ ] [#162] SwiftPM package on macOS with Xcode: in a fresh iOS app project, File > Add Package Dependencies with
   `https://github.com/donfuldauer/kggml` (branch `main`) resolves `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama` and
   `KggmlDiffusion` (checksums accepted), the `KggmlWhisper` product links and embeds both frameworks, and a sample
@@ -154,6 +158,8 @@ when it has been run; a failed check becomes a new issue.
   `-Dkggml.whisper.native.path`, `-Dkggml.llama.native.path` and `-Dkggml.diffusion.native.path` pointing at the
   `bin` directories; Transcribe, Chat and Image all produce output on `CPU_ONLY`. CI only cross-compiles the engines
   and audits the ARM64 PE imports/exports — [kggml-whisper/native/README.md, "Build"](../kggml-whisper/native/README.md#build)
-- [ ] [#151] CI re-run on macOS (hosted macOS arm64 runner never acquired on the final merge-with-`main` head, job
-  cancelled before any step; the PR's own changes passed the full macOS job, incl. `iosSimulatorArm64Test`, on
-  `0246e3a`) — https://github.com/donfuldauer/kggml/pull/189
+- [ ] [#153] First real release: GitHub Pages is enabled (Source: GitHub Actions), the `api-docs` job of `release.yml`
+  deploys the Dokka site, and <https://donfuldauer.github.io/kggml/> lists every published module with working source
+  links — [RELEASING.md, "Before the first release"](RELEASING.md#before-the-first-release)
+- [ ] [#153] CI re-run on macOS (the macOS job of `ci.yml` first never got a runner, then hung in runner setup) —
+  [PR #190](https://github.com/donfuldauer/kggml/pull/190)

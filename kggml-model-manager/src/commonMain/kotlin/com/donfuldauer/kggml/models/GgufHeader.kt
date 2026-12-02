@@ -1,6 +1,10 @@
 package com.donfuldauer.kggml.models
 
-/** GGUF metadata value types (`gguf_type`). */
+/**
+ * GGUF metadata value types (`gguf_type`).
+ *
+ * @property id the `gguf_type` value.
+ */
 public enum class GgufValueType(public val id: Int) {
     UINT8(0),
     INT8(1),
@@ -17,6 +21,7 @@ public enum class GgufValueType(public val id: Int) {
     FLOAT64(12),
     ;
 
+    /** Constants and factory functions of [GgufValueType]. */
     public companion object {
         private val byId = entries.associateBy { it.id }
 
@@ -30,18 +35,34 @@ public sealed interface GgufValue {
     /** The stored value type. */
     public val type: GgufValueType
 
-    /** Any integer type. `UINT64` values above [Long.MAX_VALUE] are stored with their raw bits. */
+    /**
+     * Any integer type. `UINT64` values above [Long.MAX_VALUE] are stored with their raw bits.
+     *
+     * @property value the value.
+     */
     public data class Integer(override val type: GgufValueType, val value: Long) : GgufValue
 
-    /** `FLOAT32` or `FLOAT64`. */
+    /**
+     * `FLOAT32` or `FLOAT64`.
+     *
+     * @property value the value.
+     */
     public data class Real(override val type: GgufValueType, val value: Double) : GgufValue
 
-    /** `BOOL`. */
+    /**
+     * `BOOL`.
+     *
+     * @property value the value.
+     */
     public data class Bool(val value: Boolean) : GgufValue {
         override val type: GgufValueType get() = GgufValueType.BOOL
     }
 
-    /** `STRING` (UTF-8). */
+    /**
+     * `STRING` (UTF-8).
+     *
+     * @property value the value.
+     */
     public data class Text(val value: String) : GgufValue {
         override val type: GgufValueType get() = GgufValueType.STRING
     }
@@ -49,6 +70,10 @@ public sealed interface GgufValue {
     /**
      * `ARRAY`. Large arrays (tokenizer vocabularies, merges) are skipped rather than kept in memory: [values] is then
      * `null` and only [elementType] and [size] are known.
+     *
+     * @property elementType type of the elements.
+     * @property size number of elements.
+     * @property values the elements, or `null` when the array was skipped.
      */
     public data class Array(val elementType: GgufValueType, val size: Long, val values: List<GgufValue>?) : GgufValue {
         override val type: GgufValueType get() = GgufValueType.ARRAY
@@ -168,6 +193,7 @@ public class GgufModelHeader internal constructor(
         return if (heads > 0) embd / heads else null
     }
 
+    /** Constants and factory functions of [GgufModelHeader]. */
     public companion object {
         /** `"GGUF"` read as a little-endian `uint32`. */
         public const val MAGIC: Long = 0x46554747L

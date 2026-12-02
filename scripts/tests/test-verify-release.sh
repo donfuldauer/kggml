@@ -3,7 +3,7 @@
 #
 # Builds a valid repository (a BOM plus one Kotlin Multiplatform library with a JVM and an iOS platform component),
 # signed with a throwaway gpg key, and asserts the audit passes for it and FAILS for: a missing signature, a
-# signature that does not verify, a wrong checksum, a missing javadoc jar, a POM without a license, a POM without
+# signature that does not verify, a wrong checksum, a missing javadoc jar, a javadoc jar without HTML, a POM without a license, a POM without
 # scm, a dangling `available-at` target, a .module file hash mismatch, a BOM constraint at the wrong version, a
 # staged component no root coordinate reaches, and a wrong expected version. Also checks --skip-targets.
 #
@@ -29,7 +29,7 @@ gpg --homedir "${GNUPG}" --batch --quiet --passphrase '' --pinentry-mode loopbac
 make_repo() {
   local dir="$1"
   python3 -I - "${dir}" <<'PY'
-import hashlib, json, sys
+import hashlib, json, sys, zipfile
 from pathlib import Path
 
 repo = Path(sys.argv[1])
@@ -54,6 +54,11 @@ def pom(artifact, packaging=None, extra=""):
 </project>
 """
 
+def jar(path, entries):
+    with zipfile.ZipFile(path, "w") as z:
+        for name, content in entries.items():
+            z.writestr(name, content)
+
 def file_entry(d, name):
     data = (d / name).read_bytes()
     return {"name": name, "url": name, "size": len(data),
@@ -73,8 +78,8 @@ for plat in ("x-lib-jvm", "x-lib-iosarm64"):
     d = comp(plat)
     ext = "jar" if plat.endswith("jvm") else "klib"
     (d / f"{plat}-{V}.{ext}").write_bytes(f"binary of {plat}".encode())
-    for c in ("sources", "javadoc"):
-        (d / f"{plat}-{V}-{c}.jar").write_bytes(f"{c} of {plat}".encode())
+    jar(d / f"{plat}-{V}-sources.jar", {"x/X.kt": f"sources of {plat}"})
+    jar(d / f"{plat}-{V}-javadoc.jar", {"index.html": f"<html>{plat}</html>"})
     (d / f"{plat}-{V}.pom").write_text(pom(plat, None if ext == "jar" else "klib"))
     (d / f"{plat}-{V}.module").write_text(json.dumps({"formatVersion": "1.1",
         "component": {"url": f"../../x-lib/{V}/x-lib-{V}.module", "group": G, "module": "x-lib", "version": V},
@@ -83,8 +88,8 @@ for plat in ("x-lib-jvm", "x-lib-iosarm64"):
 # Root
 d = comp("x-lib")
 (d / f"x-lib-{V}.jar").write_bytes(b"metadata")
-for c in ("sources", "javadoc"):
-    (d / f"x-lib-{V}-{c}.jar").write_bytes(c.encode())
+jar(d / f"x-lib-{V}-sources.jar", {"x/X.kt": "sources"})
+jar(d / f"x-lib-{V}-javadoc.jar", {"index.html": "<html>x-lib</html>"})
 (d / f"x-lib-{V}.pom").write_text(pom("x-lib"))
 (d / f"x-lib-{V}.module").write_text(json.dumps({"formatVersion": "1.1",
     "component": {"group": G, "module": "x-lib", "version": V},
@@ -145,6 +150,12 @@ expect_fail "wrong checksum" "${WORK}/bad-sum"
 make_repo "${WORK}/no-javadoc"
 rm "$(lib "${WORK}/no-javadoc" x-lib-iosarm64)"/x-lib-iosarm64-2.0.0-javadoc.jar*
 expect_fail "missing javadoc jar" "${WORK}/no-javadoc"
+
+make_repo "${WORK}/empty-javadoc"
+f="$(lib "${WORK}/empty-javadoc" x-lib-jvm)/x-lib-jvm-2.0.0-javadoc.jar"
+python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").writestr("README.txt", "KDoc is in the sources jar")' "${f}"
+finalize "${WORK}/empty-javadoc"
+expect_fail "javadoc jar without the Dokka HTML" "${WORK}/empty-javadoc"
 
 make_repo "${WORK}/no-license"
 sed -i.bak 's|<licenses>.*</licenses>||' "$(lib "${WORK}/no-license" x-lib-jvm)/x-lib-jvm-2.0.0.pom"

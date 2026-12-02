@@ -33,6 +33,9 @@ on:
       - "**"
       - "!**/*.md"
       - "!docs/**"
+      # Dokka overview pages: inputs of the API reference built by the release dry-run (issue #153).
+      - "kggml-*/Module.md"
+      - "docs/api/**"
       - "!.agents/**"
       - "!.antigravity/**"
       - "!.claude/**"
@@ -238,6 +241,12 @@ jobs:
           else
             ./kggml-runtime/native/scripts/build-host.sh --clean --skip-ctest
           fi
+
+      # Issue #161: the iOS CPU variant mechanism (KGGML_CPU_STATIC_VARIANTS), built and tested on the host.
+      - name: Native runtime CPU static variants (linux-x64, CTest + linkage audit)
+        if: ${{ needs.classify.outputs.ci_native == 'true' }}
+        timeout-minutes: 20
+        run: ./scripts/ci/test-cpu-static-variants.sh
 
       # Issue #91: the JVM jar also ships linux-aarch64. Cross-compiled here (no arm64 Linux runner); CTest runs the
       # aarch64 test binaries under qemu-user, and the release staging path is checked for the right ELF machine.
@@ -533,6 +542,12 @@ jobs:
           else
             ./kggml-runtime/native/scripts/build-host.sh --clean --skip-ctest
           fi
+
+      # Issue #161: the iOS CPU variants (apple_a11 / a13 / a15, prelinked with ld64) on Apple silicon, under CTest.
+      - name: Native runtime CPU static variants (macos-arm64, CTest + linkage audit)
+        if: ${{ needs.classify.outputs.ci_native == 'true' }}
+        timeout-minutes: 20
+        run: ./scripts/ci/test-cpu-static-variants.sh
 
       - name: Native whisper (macos-arm64) build (+ CTest & linkage audit when ci_native)
         if: ${{ steps.native-plan.outputs.build_host == 'true' }}
