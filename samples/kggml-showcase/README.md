@@ -109,7 +109,8 @@ callback.
 - **Waveform visualizer:** a scrolling bar chart of the RMS level of the most recent chunks.
 - **Backend switcher:** `Auto`, `CPU`, `Metal`, `Vulkan`, `OpenCL`, `Core ML`. Selecting a backend while a model is loaded and
   idle reloads it right away (`WhisperEngine.reinitialize`); the line below shows the backend actually in use and
-  `use_gpu`. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU).
+  `use_gpu`. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
+  the CPU (see the root README, "Whisper on Android GPUs").
 - **iOS background stress toggle:** by default the studio installs `WhisperEngine.observeAppLifecycle`, which moves
   the engine to `CPU_ONLY` while the app is in the background. With **Background stress test** on, that fallback is
   removed so the selected backend keeps running in the background: `CPU` keeps transcribing, while `Metal` runs into

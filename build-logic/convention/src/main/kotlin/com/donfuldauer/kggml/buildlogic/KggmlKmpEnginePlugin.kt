@@ -41,7 +41,8 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  * - Android: the published consumer keep rules from `consumer-rules.pro` (JNI entry points and callbacks that
  *   C++ binds by name).
  * - Source sets: the `jni` group shared by androidMain + jvmMain (the JNI bridge; iosMain uses cinterop),
- *   the `ExperimentalAtomicApi` opt-in everywhere and `ExperimentalCoroutinesApi` in test source sets,
+ *   the `ExperimentalAtomicApi` and `InternalKggmlApi` (shared engine plumbing such as `AbortGate`) opt-ins
+ *   everywhere and `ExperimentalCoroutinesApi` in test source sets,
  *   `api(:kggml-runtime)`, `api(kotlinx-coroutines-core)`, `commonTest` → `kotlinx-coroutines-test`.
  * - Kotlin/Native: the engine cinterop (include dirs `native/include` + `kggml-runtime/native/include`) and
  *   `-F`/`-rpath` linker options for the engine and `GgmlRuntime` xcframework slices of each target.
@@ -103,6 +104,8 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
 
             sourceSets.all {
                 languageSettings.optIn("kotlin.concurrent.atomics.ExperimentalAtomicApi")
+                // Shared engine plumbing from :kggml-core-api (AbortGate).
+                languageSettings.optIn("com.donfuldauer.kggml.core.InternalKggmlApi")
                 if (name.endsWith("Test")) {
                     languageSettings.optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
                 }

@@ -1,5 +1,20 @@
 name: Kggml Upstream & KMP/Xcode Drift Audit
 
+# Scheduled upstream & KMP/Xcode drift audit through the Claude Messages API, authenticated with an Anthropic
+# workload-identity token exchanged for the job's GitHub OIDC token (minted again for every request).
+#
+# `scripts/ci/drift_audit.py` asks the model for the audit and the edits, then fixes actionable drift the way the
+# `work-on-issue` skill works an issue, except that no issue is created or touched: branch `chore/drift-audit-<date>`
+# from `main` (or the open `drift-audit` PR's branch), `./scripts/ci-local.sh` gate, a ready PR labelled `drift-audit`
+# with the report as its body, `scripts/ci/wait-pr-checks.sh`, bounded model fixes for CI failures and CodeRabbit
+# threads, CodeRabbit rate limits never blocking (admin merge), and a merge commit. With nothing actionable the run
+# only writes the report to the job summary.
+#
+# `DRIFT_AUDIT_PAT` (secret, the owner's fine-grained PAT for this repository: Contents, Pull requests and Issues
+# read/write, Actions read, Commit statuses read) pushes and opens the PR: GITHUB_TOKEN pushes do not trigger `ci.yml`
+# or `repo-hygiene.yml`, and only the owner's token can `gh pr merge --admin`. Without it the PR stays open and the
+# job fails.
+
 on:
   schedule:
     # Runs every Monday and Thursday at 09:00 UTC (04:00 EST)
@@ -14,264 +29,126 @@ on:
         description: 'Optional upstream ggml/whisper.cpp tag or SHA to compare against'
         required: false
         default: ''
-      create_fix_pr:
-        description: 'Create a draft PR with proposed KMP/Xcode/sample fixes when drift is detected'
+      open_pr:
+        description: 'Fix actionable drift in a PR and merge it when ready (false: audit only, report in the job summary)'
         type: boolean
         default: true
 
 permissions:
   contents: write
-  issues: write
   pull-requests: write
+  issues: read
+  actions: read
+  checks: read
+  statuses: read
   id-token: write
 
 concurrency:
   group: kggml-drift-audit
-  cancel-in-progress: true
+  # Never cancel a run that may be in the middle of a PR / merge.
+  cancel-in-progress: false
 
 jobs:
   audit-drift:
     runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ secrets.DRIFT_AUDIT_PAT || secrets.GITHUB_TOKEN }}
+      HAS_DRIFT_AUDIT_PAT: ${{ secrets.DRIFT_AUDIT_PAT != '' }}
+      OPEN_PR: ${{ github.event.inputs.open_pr != 'false' }}
+      KGGML_COAUTHOR: "Don Fuldauer <13605136+donfuldauer@users.noreply.github.com>"
     steps:
-      - name: Checkout Kggml repository (with submodules)
+      - name: Checkout Kggml repository (full history, with submodules)
         uses: actions/checkout@v7
         with:
-          fetch-depth: 50
+          ref: main
+          # Full history: ci-local.sh audits every branch's history and diffs against origin/main.
+          fetch-depth: 0
           submodules: recursive
+          token: ${{ secrets.DRIFT_AUDIT_PAT || github.token }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install build dependencies
+        run: ./scripts/ci/setup/linux.sh
+
+      - name: Configure git identity, commit hooks and the audit directory
+        run: |
+          echo "DRIFT_AUDIT_DIR=$RUNNER_TEMP/drift-audit" >> "$GITHUB_ENV"
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          ./scripts/install-git-hooks.sh
 
       - name: Gather upstream & KMP/Xcode context
         run: |
-          mkdir -p .audit-tmp
+          mkdir -p "$DRIFT_AUDIT_DIR"
+          cd "$GITHUB_WORKSPACE"
 
-          git submodule status > .audit-tmp/submodules.txt 2>/dev/null || echo "No submodules configured" > .audit-tmp/submodules.txt
-          git log --since="14 days ago" --oneline > .audit-tmp/recent_commits.txt
+          git submodule status > "$DRIFT_AUDIT_DIR/submodules.txt" 2>/dev/null || echo "No submodules configured" > "$DRIFT_AUDIT_DIR/submodules.txt"
+          git log --since="14 days ago" --oneline > "$DRIFT_AUDIT_DIR/recent_commits.txt"
 
-          find . -maxdepth 6 \
-            \( -name "CMakeLists.txt" -o -name "project.pbxproj" -o -name "*.def" -o -name "*whisper*.kt" -o -name "*ggml*.kt" -o -name "*Backend*.kt" -o -path "*/samples/*" \) \
-            -not -path '*/.*' -not -path '*/build/*' > .audit-tmp/api_surface_files.txt
-
-          if [ -s .audit-tmp/submodules.txt ] && ! grep -q "No submodules" .audit-tmp/submodules.txt; then
+          if [ -s "$DRIFT_AUDIT_DIR/submodules.txt" ] && ! grep -q "No submodules" "$DRIFT_AUDIT_DIR/submodules.txt"; then
+            # shellcheck disable=SC2016 # expanded by git submodule foreach, not by this shell
             git submodule foreach --quiet '
               echo "=== Submodule: $name ($sm_path) ==="
               git fetch --tags --quiet origin 2>/dev/null || true
               LOCAL_SHA=$(git rev-parse HEAD)
               REMOTE_SHA=$(git rev-parse origin/HEAD 2>/dev/null || git rev-parse origin/master 2>/dev/null || echo "unknown")
               echo "Pinned: $LOCAL_SHA | Upstream HEAD: $REMOTE_SHA"
+              echo "Pinned tag: $(git describe --tags --abbrev=0 HEAD 2>/dev/null || echo none) | Latest upstream tag: $(git describe --tags --abbrev=0 "$REMOTE_SHA" 2>/dev/null || echo none)"
               if [ "$LOCAL_SHA" != "$REMOTE_SHA" ] && [ "$REMOTE_SHA" != "unknown" ]; then
-                git log --oneline "$LOCAL_SHA..$REMOTE_SHA" | head -n 40
+                echo "Commits behind: $(git rev-list --count "$LOCAL_SHA..$REMOTE_SHA")"
+                git log --oneline "$LOCAL_SHA..$REMOTE_SHA" | head -n 80
               fi
-            ' > .audit-tmp/upstream_delta.txt
+            ' > "$DRIFT_AUDIT_DIR/upstream_delta.txt"
           else
-            echo "No git submodules found; inspect CMakeLists.txt, gradle/libs.versions.toml, or vendor scripts." > .audit-tmp/upstream_delta.txt
+            echo "No git submodules found; inspect CMakeLists.txt, gradle/libs.versions.toml, or vendor scripts." > "$DRIFT_AUDIT_DIR/upstream_delta.txt"
           fi
 
-      - name: Exchange GitHub OIDC Token for Anthropic WIF Token
-        id: wif
+
+      - name: Run drift audit and fix PR (Messages API via workload identity federation)
         env:
+          ANTHROPIC_MODEL: ${{ github.event.inputs.model || vars.ANTHROPIC_AUDIT_MODEL || 'claude-opus-5-5' }}
+          UPSTREAM_REF: ${{ github.event.inputs.upstream_ref }}
           FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
           ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           SERVICE_ACCOUNT_ID: svac_01YWPGGmSSQzsDvxSvxprN5y
           WORKSPACE_ID: wrkspc_01BszhTkQCM1Gj4TDefVSCfh
         run: |
-          OIDC_JWT=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" | jq -r '.value')
-
-          TOKEN_RESPONSE=$(curl -sS https://api.anthropic.com/v1/oauth/token \
-            -H "content-type: application/json" \
-            --data "$(jq -n \
-              --arg assertion "$OIDC_JWT" \
-              --arg rule "$FEDERATION_RULE_ID" \
-              --arg org "$ORGANIZATION_ID" \
-              --arg sa "$SERVICE_ACCOUNT_ID" \
-              --arg ws "$WORKSPACE_ID" \
-              '{
-                grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                assertion: $assertion,
-                federation_rule_id: $rule,
-                organization_id: $org,
-                service_account_id: $sa,
-                workspace_id: $ws
-              }')")
-
-          ACCESS_TOKEN=$(echo "$TOKEN_RESPONSE" | jq -r '.access_token // empty')
-          if [ -z "$ACCESS_TOKEN" ]; then
-            echo "WIF token exchange failed: $TOKEN_RESPONSE" >&2
-            exit 1
-          fi
-          echo "::add-mask::$ACCESS_TOKEN"
-          echo "access_token=$ACCESS_TOKEN" >> "$GITHUB_OUTPUT"
-
-      - name: Run Direct Messages API Drift Audit (Prompt Cached)
-        env:
-          ANTHROPIC_AUTH_TOKEN: ${{ steps.wif.outputs.access_token }}
-          ANTHROPIC_MODEL: ${{ github.event.inputs.model || vars.ANTHROPIC_AUDIT_MODEL || 'claude-opus-5-5' }}
-          UPSTREAM_REF: ${{ github.event.inputs.upstream_ref }}
-        run: |
           python3 -m pip install --quiet anthropic
-          python3 - <<'PY'
-          import json
-          import os
-          import pathlib
-          import anthropic
-
-          def read_safe(path, limit=25000):
-              p = pathlib.Path(path)
-              if not p.is_file():
-                  return ""
-              return p.read_text(errors="replace")[:limit]
-
-          surface_list = [
-              line.strip()
-              for line in read_safe(".audit-tmp/api_surface_files.txt").splitlines()
-              if line.strip() and pathlib.Path(line.strip()).is_file()
-          ][:40]
-
-          surface_blobs = []
-          for rel in surface_list:
-              content = read_safe(rel, limit=8000)
-              if content:
-                  surface_blobs.append(f"### FILE: {rel}\n```\n{content}\n```")
-
-          static_context = f"""You are auditing the Kggml Kotlin Multiplatform repository (com.donfuldauer.kggml), which uses Gradle, CMake, and Xcode projects (.pbxproj) for native/iOS builds rather than Swift Package Manager.
-
-          === SUBMODULES ===
-          {read_safe(".audit-tmp/submodules.txt")}
-
-          === UPSTREAM DELTA ===
-          {read_safe(".audit-tmp/upstream_delta.txt")}
-
-          === RECENT COMMITS ===
-          {read_safe(".audit-tmp/recent_commits.txt")}
-
-          === GRADLE VERSIONS ===
-          {read_safe("gradle/libs.versions.toml", limit=12000)}
-
-          === KMP / XCODE / SAMPLE API SURFACE ===
-          {chr(10).join(surface_blobs)}
-          """
-
-          dynamic_task = f"""Upstream Ref Override: {os.environ.get("UPSTREAM_REF") or "(none)"}
-
-          Return ONLY valid JSON with this exact schema:
-          {{
-            "audit_report_markdown": "Markdown report with sections: ## Executive Summary, ## Upstream ggml / whisper.cpp Delta, ## KMP & Xcode API Surface Drift, ## Proposed Fixes Summary, ## Recommended Action Items",
-            "kmp_xcode_drift_detected": true or false,
-            "file_edits": [
-              {{
-                "path": "relative/path/to/file",
-                "content": "full updated file content"
-              }}
-            ]
-          }}
-          Rules:
-          - Only propose file_edits for KMP, CMake / .def cinterop, Xcode (.pbxproj), or sample API drift—never modify submodules.
-          - If no KMP/Xcode/sample edits are needed, set kmp_xcode_drift_detected to false and file_edits to [].
-          """
-
-          model = os.environ["ANTHROPIC_MODEL"]
-          print("Using model:", model)
-
-          client = anthropic.Anthropic(auth_token=os.environ["ANTHROPIC_AUTH_TOKEN"])
-          msg = client.messages.create(
-              model=model,
-              max_tokens=8192,
-              messages=[
-                  {
-                      "role": "user",
-                      "content": [
-                          {
-                              "type": "text",
-                              "text": static_context,
-                              "cache_control": {"type": "ephemeral"},
-                          },
-                          {
-                              "type": "text",
-                              "text": dynamic_task,
-                          },
-                      ],
-                  }
-              ],
-          )
-
-          print("Usage:", msg.usage)
-
-          raw = "".join(block.text for block in msg.content if block.type == "text").strip()
-          if raw.startswith("```"):
-              raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-
-          data = json.loads(raw)
-          pathlib.Path(".audit-tmp/audit-report.md").write_text(data["audit_report_markdown"])
-
-          drift = bool(data.get("kmp_xcode_drift_detected")) and bool(data.get("file_edits"))
-          for edit in data.get("file_edits", []):
-              target = pathlib.Path(edit["path"])
-              target.parent.mkdir(parents=True, exist_ok=True)
-              target.write_text(edit["content"])
-
-          pathlib.Path(".audit-tmp/drift_status.env").write_text(
-              f"kmp_xcode_drift_detected={'true' if drift else 'false'}\n"
-          )
-          PY
-
-      - name: Open or Update GitHub Tracking Issue
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if [ ! -f .audit-tmp/audit-report.md ]; then
-            echo "No audit report generated; skipping issue update."
-            exit 0
-          fi
-
-          gh label create "drift-audit" --color "5319E7" --description "Automated upstream & KMP/Xcode drift report" --force
-
-          ISSUE_TITLE="Kggml Automated Drift Audit (ggml/Whisper & KMP/Xcode)"
-          EXISTING_ISSUE=$(gh issue list --label "drift-audit" --state open --json number --jq '.[0].number')
-
-          if [ -n "$EXISTING_ISSUE" ]; then
-            gh issue edit "$EXISTING_ISSUE" --body-file .audit-tmp/audit-report.md
-            gh issue comment "$EXISTING_ISSUE" --body "Automated audit refreshed on $(date -u +'%Y-%m-%d %H:%M UTC')."
+          echo "Using model: $ANTHROPIC_MODEL"
+          if [ "$OPEN_PR" = "true" ]; then
+            python3 scripts/ci/drift_audit.py --state-dir "$DRIFT_AUDIT_DIR"
           else
-            gh issue create \
-              --title "$ISSUE_TITLE" \
-              --label "drift-audit" \
-              --body-file .audit-tmp/audit-report.md
+            python3 scripts/ci/drift_audit.py --state-dir "$DRIFT_AUDIT_DIR" --audit-only
           fi
 
-      - name: Create Draft PR for KMP / Xcode / Sample Drift Fixes
-        if: ${{ github.event.inputs.create_fix_pr != 'false' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          KGGML_COAUTHOR: "Don Fuldauer <13605136+donfuldauer@users.noreply.github.com>"
+      - name: Publish audit report and result
+        if: always()
         run: |
-          [ -f .audit-tmp/drift_status.env ] && source .audit-tmp/drift_status.env
-          rm -rf .audit-tmp
+          STATE=$(head -n 1 "$DRIFT_AUDIT_DIR/state" 2>/dev/null || echo "missing")
+          {
+            echo "**Drift audit result:** \`$STATE\`"
+            echo
+            cat "$DRIFT_AUDIT_DIR/report.md" 2>/dev/null || echo "_No audit report was written._"
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$STATE" in
+            no-drift|audit-only|merged\ *) echo "Drift audit finished: $STATE" ;;
+            *) echo "::error::Drift audit needs attention: $STATE"; exit 1 ;;
+          esac
 
-          if [ "${kmp_xcode_drift_detected:-false}" != "true" ] || [ -z "$(git status --porcelain)" ]; then
-            echo "No KMP/Xcode/sample drift fixes to commit; skipping draft PR."
-            exit 0
-          fi
-
-          ./scripts/install-git-hooks.sh || true
-
-          BRANCH_NAME="chore/kggml-kmp-xcode-drift-fix"
-          git config user.name "Claude"
-          git config user.email "noreply@anthropic.com"
-
-          git checkout -B "$BRANCH_NAME"
-          git add -A
-          git commit -m "chore(kggml): align KMP, Xcode, and sample APIs with current surface"
-          git push --force-with-lease origin "$BRANCH_NAME"
-
-          EXISTING_PR=$(gh pr list --head "$BRANCH_NAME" --state open --json number --jq '.[0].number')
-          PR_BODY="Automated draft PR generated from the Kggml drift audit workflow to resolve detected KMP, Xcode (.pbxproj), or sample app API mismatches. Please review diffs and run KMP/iOS/sample test suites before marking ready for review."
-
-          if [ -n "$EXISTING_PR" ]; then
-            gh pr comment "$EXISTING_PR" --body "Updated proposed fixes on $(date -u +'%Y-%m-%d %H:%M UTC')."
-          else
-            gh pr create \
-              --draft \
-              --base main \
-              --head "$BRANCH_NAME" \
-              --title "chore(kggml): fix KMP/Xcode/sample API drift" \
-              --body "$PR_BODY"
-          fi
+      - name: Upload audit context and report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: drift-audit
+          path: ${{ runner.temp }}/drift-audit/
+          if-no-files-found: ignore
+          retention-days: 14

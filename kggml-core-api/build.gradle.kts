@@ -17,6 +17,8 @@ kotlin {
             if (name.endsWith("Test")) {
                 // kotlinx-coroutines-test scheduling APIs (advanceUntilIdle, runCurrent, …).
                 languageSettings.optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
+                // Tests exercise the internal plumbing (AbortGate).
+                languageSettings.optIn("com.donfuldauer.kggml.core.InternalKggmlApi")
             }
         }
         commonMain.dependencies {

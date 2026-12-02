@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.whisper
 
+import com.donfuldauer.kggml.core.AbortGate
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceCancelledException
@@ -31,7 +32,9 @@ import kotlinx.coroutines.job
  * - [ComputeBackend.GPU_METAL] / [ComputeBackend.GPU_VULKAN] set `use_gpu = true` on that device kind.
  * - [ComputeBackend.NPU_COREML] additionally enables the Core ML encoder (iOS builds with `WHISPER_COREML`); it
  *   uses `<model>-encoder.mlmodelc` next to the model when present and otherwise falls back to Metal/CPU.
- * - [ComputeBackend.AUTO] picks the first available of CoreML, Metal, OpenCL, Vulkan, CPU.
+ * - [ComputeBackend.AUTO] picks the first available of CoreML, Metal, Vulkan, CPU on Apple platforms and the JVM
+ *   desktop, and always the CPU on Android, where whisper runs several times slower on OpenCL / Vulkan than on the
+ *   CPU (see [WhisperAutoPolicy]). An explicit `GPU_OPENCL` or `GPU_VULKAN` request still uses that GPU.
  *
  * `BackendConfig.useFlashAttention` maps to whisper's flash attention (on when `null`, matching whisper.cpp; about
  * twice as fast as without on mobile CPUs) and `cpuThreads` to the decoder thread
@@ -54,6 +57,7 @@ public suspend fun WhisperEngine(
     bridges = WhisperBridgeHolder.platform,
     availableBackends = ::platformAvailableBackends,
     dispatcherFactory = SerialDispatcherFactory.Default,
+    autoPolicy = platformWhisperAutoPolicy(),
 )
 
 /** Backends usable by whisper on this device: the runtime's GPU backends plus whisper's own CoreML capability. */
@@ -63,6 +67,31 @@ internal fun platformAvailableBackends(bridge: NativeWhisperBridge): Set<Compute
     if (bridge.hasCoreMl()) backends += ComputeBackend.NPU_COREML
     return backends
 }
+
+/**
+ * Which backends [ComputeBackend.AUTO] may pick for Whisper. Explicitly requested backends are not affected.
+ */
+internal enum class WhisperAutoPolicy {
+    /** The first available of [ComputeBackend.AUTO_PREFERENCE_ORDER] (Apple platforms, JVM desktop). */
+    BEST_AVAILABLE,
+
+    /**
+     * Always [ComputeBackend.CPU_ONLY] (Android). Measured on a Snapdragon 8 Gen 1 (Galaxy S22+), whisper on ggml's
+     * OpenCL backend took 3.7–12.8 s for tiny.en to small.en against 0.4–2.8 s on the CPU, plus 2–16 s to compile
+     * its kernels on the first load; only large-v3-turbo was faster on the GPU, and neither ran in real time.
+     */
+    CPU,
+    ;
+
+    /** The backends [ComputeBackend.AUTO] may resolve to, given the backends [available] on this device. */
+    fun autoCandidates(available: Set<ComputeBackend>): Set<ComputeBackend> = when (this) {
+        BEST_AVAILABLE -> available
+        CPU -> setOf(ComputeBackend.CPU_ONLY)
+    }
+}
+
+/** This platform's [WhisperAutoPolicy]: [WhisperAutoPolicy.CPU] on Android, otherwise [WhisperAutoPolicy.BEST_AVAILABLE]. */
+internal expect fun platformWhisperAutoPolicy(): WhisperAutoPolicy
 
 /**
  * whisper.cpp speech-to-text engine.
@@ -94,6 +123,7 @@ public class WhisperEngine internal constructor(
     private val bridges: WhisperBridgeHolder,
     private val availableBackends: (NativeWhisperBridge) -> Set<ComputeBackend>,
     dispatcherFactory: SerialDispatcherFactory,
+    private val autoPolicy: WhisperAutoPolicy,
 ) : InferenceEngine {
 
     /** Configuration and outcome of the most recent successful model load. */
@@ -306,7 +336,9 @@ public class WhisperEngine internal constructor(
     private fun loadModel(config: BackendConfig) {
         check(handle == 0L) { "a model is already loaded" }
         val bridge = bridges.get()
-        var backend = ComputeBackend.resolve(config.backend, availableBackends(bridge), options.allowBackendFallback)
+        val available = availableBackends(bridge)
+        val candidates = if (config.backend == ComputeBackend.AUTO) autoPolicy.autoCandidates(available) else available
+        var backend = ComputeBackend.resolve(config.backend, candidates, options.allowBackendFallback)
         while (true) {
             val result = bridge.initFromFile(
                 modelPath = modelPath,
@@ -579,9 +611,12 @@ public class WhisperEngine internal constructor(
             bridges: WhisperBridgeHolder,
             availableBackends: (NativeWhisperBridge) -> Set<ComputeBackend>,
             dispatcherFactory: SerialDispatcherFactory,
+            autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
         ): WhisperEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
-            val engine = WhisperEngine(modelPath, backendConfig, options, bridges, availableBackends, dispatcherFactory)
+            val engine = WhisperEngine(
+                modelPath, backendConfig, options, bridges, availableBackends, dispatcherFactory, autoPolicy,
+            )
             engine.start()
             return engine
         }
