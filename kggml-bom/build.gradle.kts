@@ -14,7 +14,7 @@ description = "Kggml Bill of Materials: aligns versions of all Kggml SDK artifac
 
 /**
  * Every published Kggml library coordinate. Adding a new SDK module means adding it here;
- * `verifyBomPom` fails if a module applying `kggml.kmp.library` is missing from this list.
+ * `verifyBomPom` fails if a module applying `kggml.kmp.library` or `kggml.kmp.engine` is missing from this list.
  */
 val kggmlLibraryModules: List<String> = listOf(
     ":kggml-core-api",
@@ -53,7 +53,7 @@ val expectedArtifactIds: List<String> = kggmlLibraryModules.map { it.removePrefi
 
 val generatePom = tasks.named<GenerateMavenPom>("generatePomFileForMavenPublication")
 
-val kmpLibraryPluginUsage = Regex("""(?m)^\s*alias\(libs\.plugins\.kggml\.kmp\.library\)""")
+val kmpLibraryPluginUsage = Regex("""(?m)^\s*alias\(libs\.plugins\.kggml\.kmp\.(library|engine)\)""")
 
 val verifyBomPom = tasks.register("verifyBomPom") {
     group = "verification"
@@ -67,7 +67,7 @@ val verifyBomPom = tasks.register("verifyBomPom") {
     val declared = kggmlLibraryModules.sorted()
     doLast {
         check(libraryProjects == declared) {
-            "BOM module list $declared does not match projects applying kggml.kmp.library: $libraryProjects"
+            "BOM module list $declared does not match projects applying kggml.kmp.library / kggml.kmp.engine: $libraryProjects"
         }
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pomFile.get())
         val root = doc.documentElement
