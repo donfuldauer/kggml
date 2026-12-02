@@ -21,7 +21,7 @@
 #   steps (comma-separated): parity,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
 #                            ios-apps,sample-audit
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
-#   coverage      (only with --only) merged Kover report of every JVM test (scripts/ci/coverage.sh)
+#   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
 #                 with the real native libraries (scripts/ci/run-android-instrumented.sh)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
@@ -311,7 +311,8 @@ for step in "${all_steps[@]}"; do
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
       fi ;;
     coverage)
-      run_step coverage ./scripts/ci/coverage.sh ;;
+      # Same floors as CI (scripts/ci/coverage-floor.env), which are measured with the native-backed tests.
+      run_step coverage ./scripts/ci/coverage.sh -Pkggml.requireNative=true ;;
     instrumented)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"

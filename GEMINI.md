@@ -89,7 +89,9 @@ ctest --test-dir build/native --output-on-failure
 # Not run in CI (needs an emulator); run it by hand when a change touches Android device behaviour.
 ./scripts/ci/run-android-instrumented.sh
 
-# Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage)
+# Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage;
+# CI: Linux job, every run). Fails below the line/branch floors in scripts/ci/coverage-floor.env: never lower a floor,
+# raise it (measured - 1, rounded down) when coverage goes up by >= 1 point (docs/CI_WORKFLOWS.md)
 ./scripts/ci/coverage.sh -Pkggml.requireNative=true
 
 # iOS apps of both samples (samples/*/iosApp/iosApp.xcodeproj, macOS): build the xcframeworks once, then open the

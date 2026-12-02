@@ -178,15 +178,19 @@ expect_exact(
     {"license_audit", "docs_audit"},
 )
 expect_exact(
-    "local dev scripts only (ci-local.sh, install-git-hooks.sh, coverage.sh, run-android-instrumented.sh)",
+    "local dev scripts only (ci-local.sh, install-git-hooks.sh, run-android-instrumented.sh)",
     [
         "scripts/ci-local.sh",
         "scripts/install-git-hooks.sh",
-        "scripts/ci/coverage.sh",
         "scripts/ci/run-android-instrumented.sh",
         "scripts/ci/upload-central-bundle.sh",
     ],
     set(),
+)
+expect_exact(
+    "Kover coverage script and its floor file run the Linux job (coverage step) only",
+    ["scripts/ci/coverage.sh", "scripts/ci/coverage-floor.env"],
+    {"ci_linux"},
 )
 expect_exact(
     "hygiene audit scripts trigger only their own audit",
