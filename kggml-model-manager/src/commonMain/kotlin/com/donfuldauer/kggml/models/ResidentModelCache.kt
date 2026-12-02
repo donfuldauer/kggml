@@ -37,7 +37,7 @@ public class ResidentModelCache(
 ) : AutoCloseable {
     private class Entry(val key: String, val resource: AutoCloseable, val sizeBytes: Long, var tick: Long, var leases: Int)
 
-    private val lock = SpinLock()
+    private val lock = PlatformLock()
     private val entries = LinkedHashMap<String, Entry>()
     private var tick = 0L
     private var closed = false
@@ -138,10 +138,10 @@ public class ResidentModelCache(
     /** Closes every resident model, leased or not. Idempotent; the cache cannot be used afterwards. */
     override fun close() {
         val all = lock.withLock {
-            if (closed) return
+            if (closed) return@withLock null
             closed = true
             entries.values.map { it.resource }.also { entries.clear() }
-        }
+        } ?: return
         closeAll(all)
     }
 
@@ -178,7 +178,7 @@ public class ResidentModelCache(
 
         override fun close() {
             lock.withLock {
-                if (released) return
+                if (released) return@withLock
                 released = true
                 if (entries[entry.key] === entry) {
                     entry.leases--

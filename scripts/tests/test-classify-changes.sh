@@ -199,6 +199,11 @@ expect_exact(
     {"ci_linux"},
 )
 expect_exact(
+    "sanitizer scripts run the Linux job only (the sanitizers job itself is nightly / ci:full)",
+    ["scripts/ci/native-sanitizers.sh", "scripts/ci/sanitizers/env.sh", "scripts/ci/sanitizers/tsan.supp"],
+    {"ci_linux"},
+)
+expect_exact(
     "hygiene audit scripts trigger only their own audit",
     ["scripts/ci/verify_docs.py"],
     {"docs_audit"},
