@@ -87,5 +87,7 @@ reset_build
 rm "$T/build/native-diffusion/lib/libkggml_diffusion.${ext}"
 expect "missing library fails" 1
 expect_out "missing library is named" "libkggml_diffusion\.${ext} not found"
+expect "partial --update fails" 1 --update
+expect_out "partial --update says so" '--update was partial: 1 snapshot'
 
 [[ $fails -eq 0 ]] && echo "check-c-abi tests: all passed" || { echo "check-c-abi tests: ${fails} failed"; exit 1; }

@@ -58,7 +58,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `linux-android-native-only` | `kggml-runtime-{vulkan,opencl}/native/**`, `aarch64-linux-gnu.cmake`, `kggml-*/native/jni/*.map` | `linux` |
 | `windows-native-toolchain` | `kggml-runtime/native/cmake/toolchains/arm64-windows-llvm.cmake` | `windows` |
 | `docs-snippets-sources` | `^docs-snippets/src/` (compiled in Linux `./gradlew check`) | `linux` |
-| `kotlin-abi-dumps` | `^kggml-*/api/` (Kotlin ABI reference dumps: `checkKotlinAbi` in Linux `./gradlew check`, full klib check in the macOS job) | `linux`, `macos` |
+| `kotlin-abi-dumps` | `^kggml-[^/]+/api/` (Kotlin ABI reference dumps: `checkKotlinAbi` in Linux `./gradlew check`, full klib check in the macOS job) | `linux`, `macos` |
 | `gradle-build-system` | `\.(kts\|gradle\|groovy\|properties\|xml\|toml)$`, `(?:^\|/)gradle/**`, `build-logic/**` (incl. convention plugin `.kt`), `(?:^\|/)gradlew` | `linux`, `macos`, `windows` |
 | `kotlin-jvm-jni-desktop` | `src/(jvm\|jvmCommon\|jni\|desktop)(Main\|Test)/`, `integration-tests/src/`, `\.java$` | `linux`, `macos`, `windows` |
 | `kotlin-common` | `src/common(Main\|Test)/`, other `\.kt$` (Linux JVM/Android + macOS K/N & iOS; Windows deferred to nightly) | `linux`, `macos` |

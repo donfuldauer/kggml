@@ -94,7 +94,11 @@ for entry in "${targets[@]}"; do
 done
 
 if [[ "${failures}" -gt 0 ]]; then
-  [[ "${update}" == true ]] && exit 1
+  if [[ "${update}" == true ]]; then
+    echo "FAIL: --update was partial: ${failures} snapshot(s) not written (see the FAIL lines above); the other" \
+      "snapshots were refreshed. Fix the builds and run --update again." >&2
+    exit 1
+  fi
   cat >&2 <<'EOF'
 
 The exported C ABI changed. If the change is intended, run scripts/ci/check-c-abi.sh --update after the host
