@@ -71,13 +71,30 @@ internal object AndroidNativeLibraryLoader {
      * `Context.getCacheDir()` when it starts the app process, so no `Context` is needed here.
      */
     private fun configureOpenClKernelCache() {
-        val dir = openClKernelCacheDir(Os.getenv(OPENCL_KERNEL_CACHE_ENV), System.getProperty("java.io.tmpdir"))
-            ?: return
         try {
-            Os.setenv(OPENCL_KERNEL_CACHE_ENV, dir, false)
+            configureOpenClKernelCache(
+                getenv = Os::getenv,
+                setenv = { name, value -> Os.setenv(name, value, true) },
+                appCacheDir = System.getProperty("java.io.tmpdir"),
+            )
         } catch (e: ErrnoException) {
-            Log.w(TAG, "could not set $OPENCL_KERNEL_CACHE_ENV=$dir; OpenCL kernels are compiled on every launch", e)
+            Log.w(TAG, "could not set $OPENCL_KERNEL_CACHE_ENV; OpenCL kernels are compiled on every launch", e)
         }
+    }
+
+    /**
+     * Writes [openClKernelCacheDir] to [OPENCL_KERNEL_CACHE_ENV] through [setenv] when it is not `null`, replacing an
+     * unset or empty value (an empty value would otherwise survive a non-overwriting `setenv(3)`). Returns the
+     * directory written, or `null` when the environment was left alone.
+     */
+    fun configureOpenClKernelCache(
+        getenv: (String) -> String?,
+        setenv: (String, String) -> Unit,
+        appCacheDir: String?,
+    ): String? {
+        val dir = openClKernelCacheDir(getenv(OPENCL_KERNEL_CACHE_ENV), appCacheDir) ?: return null
+        setenv(OPENCL_KERNEL_CACHE_ENV, dir)
+        return dir
     }
 
     /**

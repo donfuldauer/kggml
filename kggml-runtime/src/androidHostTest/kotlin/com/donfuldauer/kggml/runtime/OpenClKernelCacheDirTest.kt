@@ -26,4 +26,33 @@ class OpenClKernelCacheDirTest {
         assertNull(AndroidNativeLibraryLoader.openClKernelCacheDir(null, null))
         assertNull(AndroidNativeLibraryLoader.openClKernelCacheDir(null, ""))
     }
+
+    @Test
+    fun anUnsetOrEmptyVariableIsReplacedWithTheDefault() {
+        for (current in listOf(null, "")) {
+            val env = mutableMapOf<String, String>()
+            if (current != null) env["GGML_OPENCL_KERNEL_CACHE_DIR"] = current
+            val written = AndroidNativeLibraryLoader.configureOpenClKernelCache(
+                getenv = { env[it] },
+                setenv = { name, value -> env[name] = value },
+                appCacheDir = cacheDir,
+            )
+            assertEquals("$cacheDir/kggml-opencl", written)
+            assertEquals("$cacheDir/kggml-opencl", env["GGML_OPENCL_KERNEL_CACHE_DIR"], "current=$current")
+        }
+    }
+
+    @Test
+    fun anAppProvidedDirectoryOrOffIsNeverOverwritten() {
+        for (current in listOf("/sdcard/cl", "off")) {
+            val env = mutableMapOf("GGML_OPENCL_KERNEL_CACHE_DIR" to current)
+            val written = AndroidNativeLibraryLoader.configureOpenClKernelCache(
+                getenv = { env[it] },
+                setenv = { _, _ -> error("must not write") },
+                appCacheDir = cacheDir,
+            )
+            assertNull(written)
+            assertEquals(current, env["GGML_OPENCL_KERNEL_CACHE_DIR"])
+        }
+    }
 }
