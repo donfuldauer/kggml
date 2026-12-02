@@ -146,3 +146,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
   --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
   "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
+- [ ] [#151] CI re-run on macOS (hosted macOS arm64 runner never acquired on the merge-with-`main` head, job cancelled
+  before any step; the previous head `971049b` passed the macOS job incl. `iosSimulatorArm64Test` of the
+  `:kggml-model-manager` robustness suite) — https://github.com/donfuldauer/kggml/pull/189
