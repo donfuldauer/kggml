@@ -101,7 +101,8 @@ jobs:
         run: |
           skip=()
           [[ "${RUNNER_OS}" == Windows ]] && skip=(-x :kggml-runtime:buildNativeHostRelease)
-          ./gradlew :kggml-runtime:stageJvmNativeResources --console=plain "${skip[@]}" \
+          # Through gradle-strict.sh: a Gradle deprecation outside the allowlist fails the run (issue #152).
+          ./scripts/ci/gradle-strict.sh :kggml-runtime:stageJvmNativeResources --console=plain "${skip[@]}" \
             -Pkggml.nativePlatform=${{ matrix.platform }}
           index="kggml-runtime/build/generated/kggml-native/jvm/kggml/native/${{ matrix.platform }}/index.txt"
           test -f "${index}" || { echo "missing ${index}" >&2; exit 1; }

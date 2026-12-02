@@ -38,9 +38,11 @@ on:
 permissions:
   contents: read
 
+# Serialized; queue: max keeps every waiting run (the default would cancel a pending nightly when another run queues).
 concurrency:
   group: snapshot
   cancel-in-progress: false
+  queue: max
 
 env:
   GRADLE_OPTS: -Dorg.gradle.daemon=false
