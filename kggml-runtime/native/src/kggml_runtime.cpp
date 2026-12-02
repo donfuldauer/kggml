@@ -28,8 +28,10 @@
 #include <string>
 #include <vector>
 
-#if KGGML_CPU_BACKEND_DL
+#if KGGML_CPU_BACKEND_DL || KGGML_CPU_STATIC_VARIANTS
 #    include <cstdio>
+#endif
+#if KGGML_CPU_BACKEND_DL
 #    include <dlfcn.h>
 #    if defined(__ANDROID__)
 #        include <android/log.h>
@@ -41,6 +43,20 @@
 #endif
 #ifndef KGGML_GGML_PINNED_COMMIT
 #    error "KGGML_GGML_PINNED_COMMIT must be defined by the build"
+#endif
+
+// iOS devices (#161): iPadOS 16.4 still runs on A9/A10 iPads, which have no ARMv8.2 FP16 arithmetic, so the shared
+// iOS code stays at the ARMv8.0 compiler default and only the CPU variants (KGGML_CPU_STATIC_VARIANTS) use newer
+// instructions, after a run-time check. Fail the build if a global -mcpu / -march raises the device baseline. (The
+// simulator runs on Apple silicon, where the compiler default already includes FP16.)
+#if defined(__APPLE__)
+#    include <TargetConditionals.h>
+#    if TARGET_OS_IOS && !TARGET_OS_SIMULATOR && defined(__aarch64__) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+#        error "iOS device code must stay ARMv8.0 (A9/A10 iPads): do not build it with -mcpu=apple-a11 or newer"
+#    endif
+#    if TARGET_OS_IOS && !KGGML_CPU_STATIC_VARIANTS
+#        error "iOS builds need KGGML_CPU_STATIC_VARIANTS (the FP16 / dot product / i8mm CPU variants)"
+#    endif
 #endif
 
 namespace kggml::detail {
@@ -75,7 +91,8 @@ struct runtime_state {
     int32_t ref_count = 0;
     std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> backends{};
     std::vector<std::string> loaded_modules; // backend modules registered by kggml_runtime_load_backend
-    std::string cpu_variant;                 // CPU backend module loaded by load_cpu_backend_locked ("" = linked)
+    std::string cpu_variant; // CPU backend chosen by load_cpu_backend_locked: module file name (KGGML_CPU_BACKEND_DL)
+                             // or variant tag / baseline name (KGGML_CPU_STATIC_VARIANTS); "" = the linked backend
 };
 
 runtime_state & state() noexcept {
@@ -217,6 +234,77 @@ void load_cpu_backend_locked(runtime_state & s) {
     const std::string & path = paths[static_cast<size_t>(choice.index)];
     if (ggml_backend_load(path.c_str()) == nullptr) {
         throw std::runtime_error("could not register the ggml CPU backend " + path);
+    }
+    s.cpu_variant = chosen.name;
+    log_info("using ggml CPU backend " + chosen.name + " (score " + std::to_string(chosen.score) + ")");
+}
+#elif KGGML_CPU_STATIC_VARIANTS
+} // namespace
+
+// Entry points of the prelinked CPU variants (cmake/kggml-cpu-static-variants.cmake): ggml_backend_init and
+// ggml_backend_score of each variant's ggml-cpu copy, renamed.
+extern "C" {
+#    define KGGML_DECLARE_CPU_VARIANT(tag)                      \
+        ggml_backend_reg_t kggml_cpu_##tag##_backend_init(void); \
+        int kggml_cpu_##tag##_backend_score(void);
+KGGML_CPU_STATIC_VARIANT_LIST(KGGML_DECLARE_CPU_VARIANT)
+#    undef KGGML_DECLARE_CPU_VARIANT
+}
+
+namespace {
+
+void log_info(const std::string & message) noexcept {
+    std::fprintf(stderr, "kggml: %s\n", message.c_str());
+}
+
+void log_warning(const std::string & message) noexcept {
+    std::fprintf(stderr, "kggml: warning: %s\n", message.c_str());
+}
+
+struct static_cpu_variant {
+    const char * tag;
+    ggml_backend_reg_t (*init)();
+    int (*score)();
+};
+
+// The linked (baseline) ggml CPU backend stays registered unless a variant this CPU supports scores higher; then the
+// baseline is unregistered and the variant registered in its place, so the registry keeps exactly one "CPU". Runs
+// before any engine creates a CPU backend (kggml_runtime_init / kggml_runtime_load_cpu_backend come first).
+void load_cpu_backend_locked(runtime_state & s) {
+    if (!s.cpu_variant.empty()) return; // chosen once per process
+    static const static_cpu_variant kVariants[] = {
+#    define KGGML_CPU_VARIANT_ENTRY(tag) {#tag, &kggml_cpu_##tag##_backend_init, &kggml_cpu_##tag##_backend_score},
+        KGGML_CPU_STATIC_VARIANT_LIST(KGGML_CPU_VARIANT_ENTRY)
+#    undef KGGML_CPU_VARIANT_ENTRY
+    };
+
+    // Candidate 0 is the baseline: ggml's own score of a backend built without variant features is 1.
+    std::vector<kggml::runtime::cpu_variant_candidate> candidates;
+    candidates.push_back({KGGML_CPU_STATIC_BASELINE, 1});
+    for (const static_cpu_variant & v : kVariants) {
+        candidates.push_back({v.tag, v.score()}); // the score code is compiled without the variant's CPU flags
+    }
+
+    const char * forced = std::getenv(kggml::runtime::kCpuVariantEnv);
+    const kggml::runtime::cpu_variant_choice choice = kggml::runtime::choose_cpu_variant(candidates, forced);
+    if (choice.override_ignored) {
+        log_warning(std::string(kggml::runtime::kCpuVariantEnv) + "=" + forced +
+                    " matches no CPU variant supported on this CPU; ignored");
+    }
+    if (choice.index < 0) {
+        throw std::runtime_error("no ggml CPU backend variant is supported on this CPU");
+    }
+    const auto & chosen = candidates[static_cast<size_t>(choice.index)];
+    if (choice.index > 0) {
+        ggml_backend_reg_t baseline = ggml_backend_reg_by_name("CPU");
+        ggml_backend_reg_t variant = kVariants[choice.index - 1].init();
+        if (variant == nullptr) {
+            throw std::runtime_error("the ggml CPU backend variant " + chosen.name + " failed to initialize");
+        }
+        if (baseline != nullptr && baseline != variant) {
+            ggml_backend_unload(baseline); // linked: only leaves the registry (no dlclose)
+        }
+        ggml_backend_register(variant);
     }
     s.cpu_variant = chosen.name;
     log_info("using ggml CPU backend " + chosen.name + " (score " + std::to_string(chosen.score) + ")");

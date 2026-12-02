@@ -380,6 +380,7 @@ expect_exact(
     [
         "kggml-runtime/native/scripts/build-host.sh",
         "scripts/ci/audit-host-linkage.sh",
+        "scripts/ci/test-cpu-static-variants.sh",
     ],
     {"ci_linux", "ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging"},
 )
