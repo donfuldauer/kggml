@@ -131,3 +131,9 @@ when it has been run; a failed check becomes a new issue.
   backend libggml-cpu-android_armv8.6_1.so` and an ARMv8.0 device (Cortex-A53, no dot product) logs
   `libggml-cpu-android_armv8.0_1.so` and transcribes without `SIGILL` — [kggml-runtime/native/README.md, "CPU backend
   variants (Android)"](../kggml-runtime/native/README.md#cpu-backend-variants-android)
+- [ ] [#162] SwiftPM package on macOS with Xcode: in a fresh iOS app project, File > Add Package Dependencies with
+  `https://github.com/donfuldauer/kggml` (branch `main`) resolves `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama` and
+  `KggmlDiffusion` (checksums accepted), the `KggmlWhisper` product links and embeds both frameworks, and a sample
+  app built against the package instead of `build/kggml-xcframeworks` runs on the simulator; a shared module using
+  the README's `downloadKggmlXcframeworks` helper links and runs `iosSimulatorArm64Test` —
+  [README.md, "iOS: Swift Package Manager and Kotlin test executables"](../README.md#ios-swift-package-manager-and-kotlin-test-executables)

@@ -104,7 +104,7 @@ snippets_changed() {
 release_paths=(build-logic gradle gradle.properties settings.gradle.kts kggml-bom kggml-core-api/build.gradle.kts
   kggml-runtime/build.gradle.kts kggml-runtime-vulkan/build.gradle.kts kggml-runtime-opencl/build.gradle.kts kggml-whisper/build.gradle.kts kggml-llama/build.gradle.kts
   kggml-diffusion/build.gradle.kts kggml-model-manager/build.gradle.kts scripts/ci/stage-release.sh
-  scripts/ci/verify_release.py .github/workflows/release.yml)
+  scripts/ci/verify_release.py scripts/ci/swift_package.py Package.swift .github/workflows/release.yml)
 release_changed() {
   local base
   base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
@@ -219,6 +219,7 @@ for step in "${all_steps[@]}"; do
       run_step runners ./scripts/ci/verify-hosted-runners.sh
       run_step rn-test ./scripts/tests/test-verify-hosted-runners.sh
       run_step rel-test ./scripts/tests/test-verify-release.sh
+      run_step spm-test ./scripts/tests/test-swift-package.sh
       run_step arch-test ./scripts/tests/test-check-native-arch.sh
       run_step license ./scripts/ci/verify-licenses.sh
       run_step l-test ./scripts/tests/test-verify-licenses.sh
