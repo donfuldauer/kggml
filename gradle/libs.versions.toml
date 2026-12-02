@@ -7,6 +7,10 @@ android-minSdk = "26"
 jvmTarget = "17"
 kotlinx-coroutines = "1.11.0"
 kover = "0.9.11"
+# Lint (issue #141): Spotless runs ktlint (formatting); Detekt 2.x is the first line built on Kotlin 2.4.
+spotless = "8.12.0"
+ktlint = "1.8.0"
+detekt = "2.0.0-alpha.7"
 # Test-only: Android instrumented test runner and JUnit4.
 androidx-test-core = "1.7.0"
 androidx-test-runner = "1.7.0"
@@ -26,11 +30,15 @@ androidx-test-runner = { module = "androidx.test:runner", version.ref = "android
 androidx-test-rules = { module = "androidx.test:rules", version.ref = "androidx-test-rules" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidx-test-ext-junit" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
+# Not a build dependency: lets Dependabot see the ktlint version Spotless runs (libs.versions.ktlint).
+ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
 # Kggml convention plugins (provided by the included build `build-logic`)
 kggml-kmp-library = { id = "kggml.kmp.library" }
 kggml-kmp-engine = { id = "kggml.kmp.engine" }

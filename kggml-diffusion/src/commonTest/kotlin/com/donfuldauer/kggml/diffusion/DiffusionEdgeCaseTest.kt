@@ -138,7 +138,10 @@ class DiffusionEdgeCaseTest {
     fun bridgeHolderCreatesOnceAndPassesTypedFailuresThrough() {
         var created = 0
         val bridge = FakeDiffusionBridge()
-        val holder = DiffusionBridgeHolder { created++; bridge }
+        val holder = DiffusionBridgeHolder {
+            created++
+            bridge
+        }
         assertSame(bridge, holder.get())
         assertSame(bridge, holder.get())
         assertEquals(1, created)

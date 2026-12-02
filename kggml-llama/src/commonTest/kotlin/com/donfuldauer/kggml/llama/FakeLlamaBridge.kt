@@ -270,7 +270,13 @@ internal class FakeLlamaBridge(
 
     override fun mtmdDefaultMarker(): String = MARKER
 
-    override fun mtmdTokenize(mtmd: Long, prompt: String, images: List<RawImage>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult {
+    override fun mtmdTokenize(
+        mtmd: Long,
+        prompt: String,
+        images: List<RawImage>,
+        addSpecial: Boolean,
+        parseSpecial: Boolean,
+    ): RawHandleResult {
         checkLive(mtmd, "mtmd")
         tokenizes.add(TokenizeCall(prompt, images, addSpecial, parseSpecial))
         val parts = prompt.split(MARKER)
@@ -281,8 +287,9 @@ internal class FakeLlamaBridge(
         images.forEachIndexed { i, image ->
             val decodable = when (image.format) {
                 RawImage.FORMAT_RGB -> image.bytes.size == image.width * image.height * 3
-                RawImage.FORMAT_ENCODED -> image.bytes.size >= IMAGE_MAGIC.size &&
-                    IMAGE_MAGIC.indices.all { image.bytes[it] == IMAGE_MAGIC[it] }
+                RawImage.FORMAT_ENCODED ->
+                    image.bytes.size >= IMAGE_MAGIC.size &&
+                        IMAGE_MAGIC.indices.all { image.bytes[it] == IMAGE_MAGIC[it] }
                 else -> false
             }
             if (!decodable) {

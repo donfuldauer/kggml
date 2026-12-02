@@ -50,7 +50,13 @@ class AndroidWhisperBindingTest {
         assertEquals(5, method.invoke(listener, 2, 3))
         // The JNI symbols of the streaming entry points are bound by name (Java_..._KggmlWhisperJni_<name>).
         val natives = KggmlWhisperJni::class.java.declaredMethods.filter { Modifier.isNative(it.modifiers) }.map { it.name }.toSet()
-        for (name in listOf("nativeStateCreate", "nativeStateFree", "nativeTranscribeWithState", "nativeStateSegmentTokens", "nativeResamplerProcessS16")) {
+        for (name in listOf(
+            "nativeStateCreate",
+            "nativeStateFree",
+            "nativeTranscribeWithState",
+            "nativeStateSegmentTokens",
+            "nativeResamplerProcessS16",
+        )) {
             assertTrue(name in natives, "missing native method $name")
         }
     }
@@ -58,6 +64,8 @@ class AndroidWhisperBindingTest {
     @Test
     fun streamingOnAndroidHostFailsWithTheSameTypedError() = runTest {
         // Without the native library the stream cannot even start; the failure is typed, not a crash.
-        assertFailsWith<NativeFailureException> { WhisperEngine("/data/local/tmp/ggml-tiny.bin", BackendConfig.CPU).transcribeStream(emptyFlow<FloatArray>()) }
+        assertFailsWith<NativeFailureException> {
+            WhisperEngine("/data/local/tmp/ggml-tiny.bin", BackendConfig.CPU).transcribeStream(emptyFlow<FloatArray>())
+        }
     }
 }

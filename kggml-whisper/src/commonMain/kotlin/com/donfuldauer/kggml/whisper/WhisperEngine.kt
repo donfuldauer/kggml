@@ -15,8 +15,8 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.jvm.JvmName
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.job
@@ -615,7 +615,13 @@ public class WhisperEngine internal constructor(
         ): WhisperEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
             val engine = WhisperEngine(
-                modelPath, backendConfig, options, bridges, availableBackends, dispatcherFactory, autoPolicy,
+                modelPath,
+                backendConfig,
+                options,
+                bridges,
+                availableBackends,
+                dispatcherFactory,
+                autoPolicy,
             )
             engine.start()
             return engine

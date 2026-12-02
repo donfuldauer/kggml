@@ -139,6 +139,7 @@ expect_exact(
     [
         ".coderabbit.yaml",
         ".gitignore",
+        ".git-blame-ignore-revs",
         ".gitleaks.toml",
         ".github/labeler.yml",
         ".github/ISSUE_TEMPLATE/config.yml",
@@ -186,6 +187,11 @@ expect_exact(
         "scripts/ci/upload-central-bundle.sh",
     ],
     set(),
+)
+expect_exact(
+    "Kotlin lint config (.editorconfig, Detekt config/baselines, lint.sh) runs the Linux job only",
+    [".editorconfig", "config/detekt/detekt.yml", "kggml-llama/detekt-baseline.xml", "scripts/ci/lint.sh"],
+    {"ci_linux"},
 )
 expect_exact(
     "Kover coverage script and its floor file run the Linux job (coverage step) only",

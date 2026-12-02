@@ -67,7 +67,11 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
             fun entries() = tmp.list()!!.filterNot { it.startsWith("kggml-") }.toSet()
             val before = entries()
             val pixels = TinyMmproj.rgbPattern(45, 19, 5)
-            engine.generateText("ab", listOf(LlamaImage.Encoded(TinyMmproj.bmp(pixels, 45, 19))), GenerationOptions.GREEDY.copy(maxTokens = 2))
+            engine.generateText(
+                "ab",
+                listOf(LlamaImage.Encoded(TinyMmproj.bmp(pixels, 45, 19))),
+                GenerationOptions.GREEDY.copy(maxTokens = 2),
+            )
             engine.generateText("ab", listOf(LlamaImage.Rgb(45, 19, pixels)), GenerationOptions.GREEDY.copy(maxTokens = 2))
             assertEquals(emptySet(), entries() - before, "images are decoded in memory, nothing is written to disk")
         }
@@ -80,7 +84,11 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         awaitLiveObjects(0)
         val engine = visionEngine()
         assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects(), "model + context + projector")
-        val image = LlamaImage.Rgb(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 1))
+        val image = LlamaImage.Rgb(
+            TinyMmproj.IMAGE_SIZE,
+            TinyMmproj.IMAGE_SIZE,
+            TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 1),
+        )
         // Completion, invalid input, abort: the chunks (preprocessed images) and samplers never outlive the call.
         engine.generateText("ab", listOf(image), GenerationOptions.GREEDY.copy(maxTokens = 3))
         assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects())

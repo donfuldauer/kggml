@@ -28,8 +28,13 @@ class JvmAddonDiscoveryTest {
 
     @Test
     fun recognisesLibraryFileNamesOnEveryDesktopPlatform() {
-        for (name in listOf("libggml-vulkan.so", "libggml-vulkan.so.0", "libggml-vulkan.0.dylib", "libggml-vulkan.dylib",
-            "ggml-vulkan.dll")) {
+        for (name in listOf(
+            "libggml-vulkan.so",
+            "libggml-vulkan.so.0",
+            "libggml-vulkan.0.dylib",
+            "libggml-vulkan.dylib",
+            "ggml-vulkan.dll",
+        )) {
             assertTrue(loader.isLibraryFile(name, "ggml-vulkan"), name)
         }
         for (name in listOf("libggml.so.0", "libggml-vulkan-shaders.so", "ggml.dll", "libggml-vulkanx.0.dylib")) {
@@ -47,7 +52,10 @@ class JvmAddonDiscoveryTest {
     @Test
     fun anExplicitDirectoryIsTheOnlyPlaceLookedAt() {
         val resources = mutableListOf<String>()
-        val open = { path: String -> resources += path; ByteArrayInputStream(byteArrayOf(1)) }
+        val open = { path: String ->
+            resources += path
+            ByteArrayInputStream(byteArrayOf(1))
+        }
         assertNull(loader.findAddon("ggml-vulkan", tempDir, "linux-x86_64", open))
         assertEquals(emptyList(), resources, "no jar lookup when a directory is configured")
         File(tempDir, vulkanFile).writeBytes(byteArrayOf(1))

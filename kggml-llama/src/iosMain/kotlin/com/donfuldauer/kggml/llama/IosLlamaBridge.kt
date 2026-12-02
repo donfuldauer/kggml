@@ -155,8 +155,14 @@ internal object IosLlamaBridge : NativeLlamaBridge {
         fun call(): Int = text.usePinned { t ->
             tokens.usePinned { out ->
                 kggml_llama_tokenize(
-                    modelPtr(model), t.addressOf(0), utf8.size.convert(), addSpecial.toInt(), parseSpecial.toInt(),
-                    out.addressOf(0), tokens.size, count.ptr,
+                    modelPtr(model),
+                    t.addressOf(0),
+                    utf8.size.convert(),
+                    addSpecial.toInt(),
+                    parseSpecial.toInt(),
+                    out.addressOf(0),
+                    tokens.size,
+                    count.ptr,
                 ).toInt()
             }
         }
@@ -321,7 +327,13 @@ internal object IosLlamaBridge : NativeLlamaBridge {
 
     override fun mtmdDefaultMarker(): String = kggml_llama_mtmd_default_marker()?.toKString() ?: "<__media__>"
 
-    override fun mtmdTokenize(mtmd: Long, prompt: String, images: List<RawImage>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult {
+    override fun mtmdTokenize(
+        mtmd: Long,
+        prompt: String,
+        images: List<RawImage>,
+        addSpecial: Boolean,
+        parseSpecial: Boolean,
+    ): RawHandleResult {
         // Every image is pinned (zero-copy) for this call only; libmtmd copies / decodes it into the chunks.
         val pins = ArrayList<Pinned<ByteArray>?>(images.size)
         try {
@@ -338,7 +350,13 @@ internal object IosLlamaBridge : NativeLlamaBridge {
                 }
                 val out = alloc<CPointerVar<kggml_llama_mtmd_chunks>>()
                 val status = kggml_llama_mtmd_tokenize(
-                    mtmdPtr(mtmd), prompt, descs, images.size, addSpecial.toInt(), parseSpecial.toInt(), out.ptr,
+                    mtmdPtr(mtmd),
+                    prompt,
+                    descs,
+                    images.size,
+                    addSpecial.toInt(),
+                    parseSpecial.toInt(),
+                    out.ptr,
                 ).toInt()
                 RawHandleResult(status, if (status == LlamaStatus.OK) out.value.toLong() else 0L)
             }
@@ -362,7 +380,13 @@ internal object IosLlamaBridge : NativeLlamaBridge {
             val next = alloc<IntVar>()
             next.value = nPast
             val status = kggml_llama_mtmd_eval_chunks(
-                mtmdPtr(mtmd), contextPtr(context), chunksPtr(chunks), nPast, seqId, logitsLast.toInt(), next.ptr,
+                mtmdPtr(mtmd),
+                contextPtr(context),
+                chunksPtr(chunks),
+                nPast,
+                seqId,
+                logitsLast.toInt(),
+                next.ptr,
             ).toInt()
             RawIntResult(status, next.value)
         }

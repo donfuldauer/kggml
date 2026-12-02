@@ -82,17 +82,17 @@ public class JvmEngineLibraryLoader internal constructor(
     internal fun loadOnce(): String {
         val explicit = systemProperty(pathProperty)?.takeIf { it.isNotBlank() }
             ?: environmentVariable(pathEnv)?.takeIf { it.isNotBlank() }
-        if (explicit != null) {
-            loadFromDirectory(File(explicit))
-            return explicit
+        val runtimeDir = if (explicit == null) {
+            systemProperty(RUNTIME_PATH_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)
+                ?.takeIf { File(it, System.mapLibraryName(jniLibrary)).isFile }
+        } else {
+            null
         }
-        val runtimeDir = systemProperty(RUNTIME_PATH_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)
-        if (runtimeDir != null && File(runtimeDir, System.mapLibraryName(jniLibrary)).isFile) {
-            loadFromDirectory(runtimeDir)
-            return runtimeDir.path
+        return when {
+            explicit != null -> explicit.also { loadFromDirectory(File(it)) }
+            runtimeDir != null -> runtimeDir.path.also { loadFromDirectory(runtimeDir) }
+            else -> "java.library.path".also { loadLibraryByName(jniLibrary) }
         }
-        loadLibraryByName(jniLibrary)
-        return "java.library.path"
     }
 
     /** Loads every library of [loadOrder] from [dir], throwing [UnsatisfiedLinkError] if one is missing. */

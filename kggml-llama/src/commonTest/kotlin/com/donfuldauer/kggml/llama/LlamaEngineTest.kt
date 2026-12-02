@@ -10,6 +10,8 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -18,19 +20,17 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -93,8 +93,16 @@ class LlamaEngineTest {
     fun gpuConfigOffloadsTheRequestedLayersOnTheChosenDevice() = runTest {
         val bridge = FakeLlamaBridge()
         val config = BackendConfig(ComputeBackend.GPU_METAL, gpuLayers = 12)
-        open(bridge, config, available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL), options = LlamaEngineOptions(gpuDevice = 1)).use { engine ->
-            assertEquals(RawModelParams(LlamaBackendKind.METAL, 12, 1, useMmap = true, useMlock = false), bridge.loads.items.single().second)
+        open(
+            bridge,
+            config,
+            available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL),
+            options = LlamaEngineOptions(gpuDevice = 1),
+        ).use { engine ->
+            assertEquals(
+                RawModelParams(LlamaBackendKind.METAL, 12, 1, useMmap = true, useMlock = false),
+                bridge.loads.items.single().second,
+            )
             assertEquals(0, bridge.contexts.items.single().threads, "AUTO_THREADS defers to the native performance-core count")
             assertEquals(-1, bridge.contexts.items.single().flashAttention, "null defers to LLAMA_FLASH_ATTN_TYPE_AUTO")
             assertEquals(ComputeBackend.GPU_METAL, engine.activeBackend)
@@ -172,7 +180,9 @@ class LlamaEngineTest {
         val b = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("bb"))
         val first = open(a)
         val second = open(b)
-        val results = listOf(first, second).map { e -> async(Dispatchers.Default) { e.generateText("go", GenerationOptions.GREEDY) } }.awaitAll()
+        val results = listOf(first, second).map { e ->
+            async(Dispatchers.Default) { e.generateText("go", GenerationOptions.GREEDY) }
+        }.awaitAll()
         assertEquals(listOf("aaaa", "bb"), results.map { it.text })
         first.close()
         assertEquals("bb", second.generateText("again", GenerationOptions.GREEDY).text, "closing one engine leaves the other usable")
@@ -295,8 +305,14 @@ class LlamaEngineTest {
         open(bridge).use { engine ->
             val grammar = LlamaGrammar.gbnf("root ::= \"{}\"")
             val options = GenerationOptions(
-                temperature = 0.5f, topK = 7, topP = 0.9f, minP = 0.1f, repeatPenalty = 1.1f, repeatLastN = 2,
-                seed = 0xFFFFFFFEL, grammar = grammar,
+                temperature = 0.5f,
+                topK = 7,
+                topP = 0.9f,
+                minP = 0.1f,
+                repeatPenalty = 1.1f,
+                repeatLastN = 2,
+                seed = 0xFFFFFFFEL,
+                grammar = grammar,
             )
             engine.generateText("abc", options)
             val raw = bridge.samplers.items.single()
@@ -313,7 +329,8 @@ class LlamaEngineTest {
     fun rejectedGrammarIsATerminalInvalidInputError() = runTest {
         val bridge = FakeLlamaBridge(samplerStatus = LlamaStatus.INVALID_ARGUMENT)
         open(bridge).use { engine ->
-            val error = assertIs<TokenEvent.Error>(engine.events("p", GenerationOptions(grammar = LlamaGrammar.gbnf("root ::= ("))).single())
+            val error =
+                assertIs<TokenEvent.Error>(engine.events("p", GenerationOptions(grammar = LlamaGrammar.gbnf("root ::= ("))).single())
             assertIs<InvalidInputException>(error.exception)
             assertTrue(error.exception.message!!.contains("grammar does not parse"), error.exception.message)
         }

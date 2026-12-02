@@ -1,0 +1,51 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:Json.kt:Parser$i &lt; s.length &amp;&amp; (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')</ID>
+    <ID>ComplexCondition:JsonSchemaToGbnf.kt:JsonSchemaToGbnf$it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-'</ID>
+    <ID>CyclomaticComplexMethod:Json.kt:Parser$private fun number: Json</ID>
+    <ID>CyclomaticComplexMethod:Json.kt:Parser$private fun string: String</ID>
+    <ID>CyclomaticComplexMethod:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$fun visit: String</ID>
+    <ID>CyclomaticComplexMethod:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$private fun visitObject: String</ID>
+    <ID>MagicNumber:JniLlamaBridge.kt:JniLlamaBridge$3</ID>
+    <ID>MagicNumber:JniLlamaBridge.kt:JniLlamaBridge$4</ID>
+    <ID>MagicNumber:JniLlamaBridge.kt:JniLlamaBridge$5</ID>
+    <ID>MagicNumber:JniLlamaBridge.kt:JniLlamaBridge$6</ID>
+    <ID>MagicNumber:JniLlamaBridge.kt:JniLlamaBridge$7</ID>
+    <ID>MagicNumber:JniLlamaBridge.kt:JniLlamaBridge$8</ID>
+    <ID>MagicNumber:Json.kt:Json.Companion$16</ID>
+    <ID>MagicNumber:Json.kt:Json.Companion$4</ID>
+    <ID>MagicNumber:Json.kt:Parser$4</ID>
+    <ID>MagicNumber:JsonSchemaToGbnf.kt:JsonSchemaToGbnf$16</ID>
+    <ID>MagicNumber:LlamaEngine.kt:LlamaEngine$16</ID>
+    <ID>MagicNumber:LlamaTypes.kt:LlamaImage.Rgb$3</ID>
+    <ID>MagicNumber:LlamaTypes.kt:LlamaPooling.LAST$3</ID>
+    <ID>MagicNumber:SessionCodec.kt:SessionCodec$0xFF</ID>
+    <ID>MagicNumber:SessionCodec.kt:SessionCodec$16</ID>
+    <ID>MagicNumber:SessionCodec.kt:SessionCodec$24</ID>
+    <ID>MagicNumber:SessionCodec.kt:SessionCodec$3</ID>
+    <ID>MagicNumber:SessionCodec.kt:SessionCodec$4</ID>
+    <ID>MagicNumber:SessionCodec.kt:SessionCodec$8</ID>
+    <ID>MagicNumber:Utf8StreamDecoder.kt:Utf8StreamDecoder.Companion$0x80</ID>
+    <ID>MagicNumber:Utf8StreamDecoder.kt:Utf8StreamDecoder.Companion$0xC0</ID>
+    <ID>ReturnCount:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$fun visit: String</ID>
+    <ID>ReturnCount:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$private fun visitArray: String</ID>
+    <ID>ReturnCount:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$private fun visitObject: String</ID>
+    <ID>ReturnCount:JvmLlamaLibraryLoader.kt:JvmLlamaLibraryLoader$private fun loadOnce: String</ID>
+    <ID>ReturnCount:LlamaEngine.kt:LlamaEngine$private suspend fun generateTokens</ID>
+    <ID>StringShouldBeRawString:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$"\"[\" space $inner\"]\" space"</ID>
+    <ID>StringShouldBeRawString:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$"\"[\" space $item ${more}${repetition(min - 1, max?.minus(1))} \"]\" space"</ID>
+    <ID>StringShouldBeRawString:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$"\"[\" space ( $item ${more}${repetition(0, max?.minus(1))} )? \"]\" space"</ID>
+    <ID>StringShouldBeRawString:JsonSchemaToGbnf.kt:JsonSchemaToGbnf.Converter$"\"\\\"\" char${repetition(min, max)} \"\\\"\" space"</ID>
+    <ID>ThrowsCount:LlamaEngine.kt:LlamaEngine$private suspend fun runGeneration</ID>
+    <ID>TooGenericExceptionCaught:LlamaEngine.kt:LlamaEngine$failure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:NativeLlamaBridge.kt:LlamaBridgeHolder$t: Throwable</ID>
+    <ID>TooManyFunctions:IosLlamaBridge.kt:IosLlamaBridge : NativeLlamaBridge</ID>
+    <ID>TooManyFunctions:JniLlamaBridge.kt:JniLlamaBridge : NativeLlamaBridge</ID>
+    <ID>TooManyFunctions:JsonSchemaToGbnf.kt:JsonSchemaToGbnf$Converter</ID>
+    <ID>TooManyFunctions:KggmlLlamaJni.kt:KggmlLlamaJni</ID>
+    <ID>TooManyFunctions:LlamaEngine.kt:LlamaEngine : InferenceEngine</ID>
+    <ID>TooManyFunctions:NativeLlamaBridge.kt:NativeLlamaBridge</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -122,7 +122,9 @@ rootProject.dependencies {
     expectedArtifactIds.forEach { bomConsumer("$expectedGroup:$it") }
 }
 
-val publishToVerificationRepo = "publishAllPublicationsTo${KggmlPublishingPlugin.VERIFICATION_REPOSITORY_NAME.replaceFirstChar { it.uppercase() }}Repository"
+val publishToVerificationRepo = "publishAllPublicationsTo${KggmlPublishingPlugin.VERIFICATION_REPOSITORY_NAME.replaceFirstChar {
+    it.uppercase()
+}}Repository"
 
 val rootVerifyBomConsumerResolution = rootProject.tasks.register("verifyKggmlBomConsumerResolution") {
     group = "verification"
@@ -133,7 +135,7 @@ val rootVerifyBomConsumerResolution = rootProject.tasks.register("verifyKggmlBom
     doLast {
         val resolved = rootComponent.get().dependencies
             .map { dep ->
-                check(dep is ResolvedDependencyResult) { "Unresolved dependency: ${dep.requested} (${dep})" }
+                check(dep is ResolvedDependencyResult) { "Unresolved dependency: ${dep.requested} ($dep)" }
                 dep.selected
             }
         fun ResolvedComponentResult.coords() = moduleVersion!!.let { Triple(it.group, it.name, it.version) }

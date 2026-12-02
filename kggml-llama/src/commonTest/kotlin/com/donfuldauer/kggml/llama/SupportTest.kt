@@ -51,7 +51,10 @@ class SessionCodecTest {
         val badVersion = good.copyOf().also { it[4] = 9 }
         val truncated = good.copyOf(good.size - 1)
         val damaged = good.copyOf().also { it[it.size - 1] = 6 }
-        val hugeCount = good.copyOf().also { it[20] = 0x7F; it[23] = 0x7F }
+        val hugeCount = good.copyOf().also {
+            it[20] = 0x7F
+            it[23] = 0x7F
+        }
         for (bad in listOf(byteArrayOf(), badMagic, badVersion, truncated, damaged, hugeCount, good + 0)) {
             assertFailsWith<InvalidInputException> { SessionCodec.decode(bad) }
         }

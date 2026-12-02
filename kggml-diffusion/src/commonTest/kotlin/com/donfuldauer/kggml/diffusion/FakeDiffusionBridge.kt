@@ -164,8 +164,12 @@ internal class FakeDiffusionBridge(
         fun gradient(width: Int, height: Int, channels: Int, seed: Long): ByteArray {
             val out = ByteArray(maxOf(0, width * height * channels))
             var i = 0
-            for (y in 0 until height) for (x in 0 until width) for (k in 0 until channels) {
-                out[i++] = ((x + 3 * y + 7 * k + seed.toInt()) and 255).toByte()
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    for (k in 0 until channels) {
+                        out[i++] = ((x + 3 * y + 7 * k + seed.toInt()) and 255).toByte()
+                    }
+                }
             }
             return out
         }

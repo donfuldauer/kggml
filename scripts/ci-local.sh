@@ -5,7 +5,8 @@
 #   .github/workflows/repo-hygiene.yml    -> agent parity, CI-waiter test, hosted-runner audit, release-audit test,
 #                                            license/NOTICE/fixture audit, docs audit (links, README snippets,
 #                                            coordinates, KDoc), gitleaks, full-history audit
-#   .github/workflows/ci.yml (Ubuntu)     -> ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
+#   .github/workflows/ci.yml (Ubuntu)     -> Kotlin lint (ktlint via Spotless + Detekt, scripts/ci/lint.sh),
+#                                            ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
 #                                            CTest (runtime, whisper, llama and diffusion), host linkage audits,
 #                                            :kggml-runtime + :kggml-whisper + :kggml-llama + :kggml-diffusion
 #                                            jvmTest,
@@ -18,7 +19,7 @@
 # on a macOS host the host build, CTest, linkage audit and jvmTest steps below cover the macOS job.
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full]
-#   steps (comma-separated): parity,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
+#   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
 #                            ios-apps,sample-audit,sanitizers
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
 #   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh)
@@ -44,7 +45,7 @@ cd "${REPO_ROOT}"
 # Make sure commit attribution hooks (.githooks/) are active in this clone.
 ./scripts/install-git-hooks.sh
 
-all_steps=(parity gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit
+all_steps=(parity lint gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit
            sanitizers)
 only=""
 skip=""
@@ -231,6 +232,9 @@ for step in "${all_steps[@]}"; do
       run_step docs-test ./scripts/tests/test-verify-docs.sh
       run_step h-test ./scripts/tests/test-audit-history.sh
       run_step cls-test ./scripts/tests/test-classify-changes.sh ;;
+    lint)
+      # ktlint (Spotless) + Detekt; fast, so it runs on every invocation (`./gradlew spotlessApply` fixes formatting).
+      run_step lint ./scripts/ci/lint.sh ;;
     gitleaks)
       if command -v gitleaks >/dev/null 2>&1; then
         run_step gitleaks gitleaks git --redact --no-banner --config .gitleaks.toml
