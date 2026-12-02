@@ -1,4 +1,4 @@
-# clang-format style for Kggml's first-party C/C++/Objective-C++ (kggml-*/native/{src,jni,include,tests}/).
+# clang-format style for Kggml's first-party C/C++/Objective-C++ (kggml-*/native/{src,jni,include,tests,shared}/).
 # Pinned to clang-format 18 (scripts/ci/check-clang-format.sh); never run it on third_party/ (git submodules).
 # Check: scripts/ci/check-clang-format.sh   Fix in place: scripts/ci/check-clang-format.sh --fix
 BasedOnStyle: LLVM

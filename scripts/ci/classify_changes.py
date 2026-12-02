@@ -390,7 +390,7 @@ RE_DOCS_AUDIT = re.compile(
 
 # First-party C/C++/Objective-C++ sources and the clang-format style/check (scripts/ci/check-clang-format.sh, #142).
 RE_FORMAT_AUDIT = re.compile(
-    r"(?:^kggml-[^/]+/native/(?:src|jni|include|tests)/(?:.*/)?[^/]+\.(?:c|cc|cpp|h|hpp|m|mm)$|"
+    r"(?:^kggml-[^/]+/native/(?:src|jni|include|tests|shared)/(?:.*/)?[^/]+\.(?:c|cc|cpp|h|hpp|m|mm)$|"
     r"^\.clang-format$|"
     r"^scripts/ci/check-clang-format\.sh$|"
     r"^scripts/ci/setup/linux\.sh$|"

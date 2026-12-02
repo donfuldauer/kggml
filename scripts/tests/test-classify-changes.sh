@@ -491,12 +491,13 @@ expect_exact(
 )
 
 expect_exact(
-    "first-party C/C++/ObjC++ sources in src/jni/include/tests trigger format_audit",
+    "first-party C/C++/ObjC++ sources in src/jni/include/tests/shared trigger format_audit",
     [
         "kggml-whisper/native/src/guard.hpp",
         "kggml-llama/native/jni/kggml_llama_jni.cpp",
         "kggml-runtime/native/include/kggml_runtime.h",
         "kggml-diffusion/native/tests/test_errors.cpp",
+        "kggml-runtime/native/shared/include/kggml/jni_pinned_array.hpp",
     ],
     {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "format_audit"},
 )

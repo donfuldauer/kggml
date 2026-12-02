@@ -2,7 +2,7 @@
 # Checks (or fixes) the formatting of Kggml's first-party C/C++/Objective-C++ sources against the root .clang-format,
 # with a pinned clang-format major version so every machine produces the same output (#142).
 #
-# First-party sources: tracked *.c, *.cc, *.cpp, *.h, *.hpp, *.m, *.mm under kggml-*/native/{src,jni,include,tests}/.
+# First-party sources: tracked *.c, *.cc, *.cpp, *.h, *.hpp, *.m, *.mm under kggml-*/native/{src,jni,include,tests,shared}/.
 # Nothing under third_party/ (git submodules) is ever checked or rewritten.
 #
 # Usage: scripts/ci/check-clang-format.sh [--fix | --find | --list]
@@ -66,6 +66,7 @@ find_clang_format() {
 list_files() {
   git -C "${ROOT}" ls-files -- \
       'kggml-*/native/src/*' 'kggml-*/native/jni/*' 'kggml-*/native/include/*' 'kggml-*/native/tests/*' \
+      'kggml-*/native/shared/*' \
       ':(exclude,glob)**/third_party/**' |
     grep -E '\.(c|cc|cpp|h|hpp|m|mm)$' || true
 }
