@@ -88,6 +88,36 @@ uploaded. To check the bundle with Central's own validation, upload that zip by 
 Every pull request already runs the full CI matrix (Ubuntu, macOS, Windows). To run it on `main` itself, use
 Actions → **CI** → Run workflow.
 
+## API compatibility
+
+Every public API change is explicit in the pull request that makes it (issue #150):
+
+- **Kotlin ABI.** The `kggml.kmp.library` convention plugin
+  ([`KggmlKmpLibraryPlugin.kt`](../build-logic/convention/src/main/kotlin/com/donfuldauer/kggml/buildlogic/KggmlKmpLibraryPlugin.kt))
+  enables Kotlin ABI validation for every published library. Each module commits its reference dumps under
+  `kggml-<module>/api/` (`jvm/` and `android/` `.api` files plus one `.klib.api` for the Kotlin/Native targets);
+  declarations annotated with `@InternalKggmlApi` are left out. `checkKotlinAbi` runs in `./gradlew check` and fails
+  on any difference. Linux and Windows hosts cannot build the Apple klibs, so there the klib part is taken from the
+  committed dump; the macOS CI job runs the complete check with
+  [`scripts/ci/check-kotlin-abi.sh`](../scripts/ci/check-kotlin-abi.sh).
+- **C ABI.** [`scripts/ci/check-c-abi.sh`](../scripts/ci/check-c-abi.sh) lists the `kggml_*` C functions and
+  `Java_com_donfuldauer_*` JNI entry points each host native library exports (test hooks `kggml_*_test_*` excluded)
+  and compares them with `kggml-<module>/native/abi/lib<name>.symbols`. It runs in the `native` step of
+  `./scripts/ci-local.sh` and in the Linux CI job whenever native code changes.
+
+When a change is intended, regenerate the reference files and commit them in the same pull request:
+
+```bash
+./scripts/ci/check-kotlin-abi.sh --update   # = ./gradlew updateKotlinAbi; complete only on macOS
+./scripts/ci/check-c-abi.sh --update        # after the host builds (build-host.sh of the runtime and each engine)
+```
+
+Without a macOS host, a Kotlin API change that touches the klib targets fails the macOS CI job, which then uploads
+the regenerated dumps as the `kotlin-abi-dumps` artifact: copy its `kggml-*/api/` directories into the checkout and
+commit them. Review the diff of the dumps: a new entry must be intended public API (otherwise make it `internal` or
+`@InternalKggmlApi`), and every **removed or changed** declaration or C function is a breaking change that the pull
+request description must call out.
+
 ## Releasing a version
 
 1. Set `VERSION_NAME` in `gradle.properties` (no `-SNAPSHOT`) and merge that change.

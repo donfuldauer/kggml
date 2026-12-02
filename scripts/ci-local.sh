@@ -221,6 +221,7 @@ for step in "${all_steps[@]}"; do
       run_step rel-test ./scripts/tests/test-verify-release.sh
       run_step spm-test ./scripts/tests/test-swift-package.sh
       run_step arch-test ./scripts/tests/test-check-native-arch.sh
+      run_step cabi-test ./scripts/tests/test-check-c-abi.sh
       run_step license ./scripts/ci/verify-licenses.sh
       run_step l-test ./scripts/tests/test-verify-licenses.sh
       run_step docs ./scripts/ci/verify-docs.sh
@@ -248,7 +249,8 @@ for step in "${all_steps[@]}"; do
       run_step llama ./kggml-llama/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
       run_step l-audit ./scripts/ci/audit-llama-linkage.sh host
       run_step diffusion ./kggml-diffusion/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
-      run_step d-audit ./scripts/ci/audit-diffusion-linkage.sh host ;;
+      run_step d-audit ./scripts/ci/audit-diffusion-linkage.sh host
+      run_step c-abi ./scripts/ci/check-c-abi.sh ;;
     jvm)
       run_step jvm ./gradlew :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true --console=plain ;;
     android)

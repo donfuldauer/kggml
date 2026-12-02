@@ -89,6 +89,12 @@ ctest --test-dir build/native --output-on-failure
 # Not run in CI (needs an emulator); run it by hand when a change touches Android device behaviour.
 ./scripts/ci/run-android-instrumented.sh
 
+# Public API compatibility (docs/RELEASING.md, "API compatibility"): Kotlin ABI dumps in kggml-<module>/api/ (checked by
+# `check`; complete klib check on macOS) and exported C/JNI symbols in kggml-<module>/native/abi/*.symbols (ci-local
+# step: native). An API change regenerates them in the same PR, and removals/changes are noted in the PR description.
+./scripts/ci/check-kotlin-abi.sh --update
+./scripts/ci/check-c-abi.sh [--update]
+
 # Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage;
 # CI: Linux job, every run). Fails below the line/branch floors in scripts/ci/coverage-floor.env: never lower a floor,
 # raise it (measured - 1, rounded down) when coverage goes up by >= 1 point (docs/CI_WORKFLOWS.md)

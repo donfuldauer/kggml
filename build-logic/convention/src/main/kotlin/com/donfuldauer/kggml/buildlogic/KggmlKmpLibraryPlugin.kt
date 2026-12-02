@@ -10,6 +10,7 @@ import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 /**
  * `kggml.kmp.library` — the single source of truth for Kggml SDK library modules:
@@ -26,12 +27,18 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
  *   packaged): the native tests there never skip, so a missing library fails them.
  * - Android library defaults (compile/min SDK from the version catalog, single variant published automatically).
  * - Applies `kggml.publishing` for `com.donfuldauer` coordinates and POM metadata.
+ * - Kotlin ABI validation (issue #150): the public API of every published module is dumped to the committed
+ *   `api/` directory (`./gradlew updateKotlinAbi`) and compared by `checkKotlinAbi`, which `check` runs. Declarations
+ *   annotated with `@InternalKggmlApi` are excluded. The klib dump covers every target: on Linux/Windows hosts the
+ *   Apple klib ABI is inferred from the committed dump (`keepLocallyUnsupportedTargets`), the macOS CI job checks it for
+ *   real.
  *
  * Each module sets its own `kotlin.android.namespace` (see AGENTS.md §1 for the package table). The native engine
  * modules (`:kggml-whisper`, `:kggml-llama`, `:kggml-diffusion`) apply [KggmlKmpEnginePlugin] (`kggml.kmp.engine`)
  * instead, which applies this plugin and adds the shared engine build (cinterop, native tasks, test wiring).
  */
 public class KggmlKmpLibraryPlugin : Plugin<Project> {
+    @OptIn(ExperimentalAbiValidation::class)
     override fun apply(target: Project): Unit = with(target) {
         pluginManager.apply("org.jetbrains.kotlin.multiplatform")
         pluginManager.apply("com.android.kotlin.multiplatform.library")
@@ -42,6 +49,15 @@ public class KggmlKmpLibraryPlugin : Plugin<Project> {
 
         extensions.configure<KotlinMultiplatformExtension> {
             explicitApi()
+
+            abiValidation {
+                filters {
+                    exclude {
+                        annotatedWith.add(INTERNAL_API_ANNOTATION)
+                    }
+                }
+                keepLocallyUnsupportedTargets.set(true)
+            }
 
             (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
                 compileSdk = catalog.versionOf("android-compileSdk").toInt()
@@ -83,3 +99,6 @@ public class KggmlKmpLibraryPlugin : Plugin<Project> {
         }
     }
 }
+
+/** Opt-in marker of public-but-internal SDK plumbing (#144); kept out of the committed ABI dumps. */
+private const val INTERNAL_API_ANNOTATION = "com.donfuldauer.kggml.core.InternalKggmlApi"
