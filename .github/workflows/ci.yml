@@ -66,6 +66,7 @@ on:
       - "!scripts/ci/wait-pr-checks.sh"
       - "!scripts/ci/run-android-instrumented.sh"
       - "!scripts/ci/upload-central-bundle.sh"
+      - "!scripts/ci/drift_audit.py"
   schedule:
     # Nightly full cross-platform matrix (07:00 UTC) on main: verifies Windows, full native CTest, Android NDK + GPU
     # add-ons, release dry-runs, and sample packaging, and keeps main-branch native caches warm for PRs.

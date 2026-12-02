@@ -27,10 +27,9 @@ project(kggml_diffusion
     DESCRIPTION "Kggml stable-diffusion.cpp engine"
     LANGUAGES C CXX)
 
-# Host processes may load msvcp140 < 14.40 (e.g. a JVM's bundled copy); see kggml-runtime/native (issue #65).
-if (MSVC)
-    add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
-endif()
+# MSVC STL mutex guard (issue #65), Android 16 KB pages + unversioned sonames, C++17, PIC, default build type,
+# GNUInstallDirs, install RPATH and output directories: shared with every Kggml native project (issue #137).
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-common.cmake") # shared build settings
 
 # Exact upstream stable-diffusion.cpp pin (no release tag; `git describe` = master-612-d7ecbe1-2-g3b4d26f). It is
 # the newest commit targeting upstream ggml rather than leejet's ggml fork, built against :kggml-runtime's ggml v1.1.1
@@ -58,41 +57,15 @@ cmake_dependent_option(KGGML_DIFFUSION_TEST_HOOKS
     "KGGML_DIFFUSION_BUILD_TESTS" OFF)
 
 # ---------------------------------------------------------------------------------------------------------
-# Global build settings (mirror :kggml-runtime)
+# Build settings specific to this engine (the shared ones come from kggml-common.cmake above)
 # ---------------------------------------------------------------------------------------------------------
-
-if (NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
-endif()
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-include(GNUInstallDirs)
-
-if (ANDROID)
-    set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)
-    add_link_options("LINKER:-z,max-page-size=16384")
-endif()
-
+# The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
 if (APPLE)
-    set(CMAKE_MACOSX_RPATH ON)
-    set(CMAKE_INSTALL_RPATH "@loader_path;@loader_path/../${CMAKE_INSTALL_LIBDIR};@loader_path/Frameworks;@executable_path/Frameworks")
-elseif (UNIX)
-    set(CMAKE_INSTALL_RPATH "$ORIGIN;$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
-endif()
-
-if (NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-endif()
-if (NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
-    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
-endif()
-if (NOT CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
-    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+    list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
 endif()
 
 # ---------------------------------------------------------------------------------------------------------

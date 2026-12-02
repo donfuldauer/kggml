@@ -27,14 +27,12 @@ foreach(_required IN ITEMS "${KGGML_GGML_SOURCE_DIR}/CMakeLists.txt" "${KGGML_OP
     endif()
 endforeach()
 
-# Same Android conventions as :kggml-runtime: unversioned sonames (jniLibs are packaged by file name) and 16 KB pages.
-set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)
-add_link_options("LINKER:-z,max-page-size=16384")
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+# Same conventions as :kggml-runtime (issue #137): Android unversioned sonames (jniLibs are packaged by file name) and
+# 16 KB pages, C++17, PIC, bin/ + lib/ output directories.
+# The module is staged from the build tree, never installed: no install RPATH (kggml-common.cmake would otherwise set
+# one, and CMake then reserves RUNPATH space in the build-tree binary for it).
+set(CMAKE_INSTALL_RPATH "")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-common.cmake") # shared build settings
 
 # Link-time libOpenCL.so (soname libOpenCL.so, unversioned): the Khronos ICD loader. Never packaged.
 set(OPENCL_ICD_LOADER_HEADERS_DIR "${KGGML_OPENCL_HEADERS_DIR}" CACHE PATH "" FORCE)
