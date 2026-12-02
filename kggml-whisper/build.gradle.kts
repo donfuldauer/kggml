@@ -9,7 +9,8 @@ description = "Kggml whisper.cpp speech-to-text engine."
 
 kotlin {
     android {
-        // consumer-rules.pro (published by kggml.kmp.engine) keeps the JNI entry points and the streaming segment-listener callback (called by name from C++).
+        // consumer-rules.pro (published by kggml.kmp.engine) keeps the JNI entry points and the streaming segment-listener
+        // callback (called by name from C++).
         namespace = "com.donfuldauer.kggml.whisper"
     }
 }

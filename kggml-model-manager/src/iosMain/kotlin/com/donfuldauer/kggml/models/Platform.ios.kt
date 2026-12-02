@@ -1,11 +1,13 @@
 package com.donfuldauer.kggml.models
 
+import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -31,8 +33,6 @@ import platform.posix.rename
 import platform.posix.stat
 import platform.posix.strerror
 import platform.posix.unlink
-import kotlinx.cinterop.CPointer
-import kotlinx.cinterop.toKString
 
 public actual fun defaultModelFileSystem(): ModelFileSystem = PosixModelFileSystem
 

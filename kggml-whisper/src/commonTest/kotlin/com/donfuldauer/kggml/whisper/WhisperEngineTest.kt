@@ -116,7 +116,10 @@ class WhisperEngineTest {
 
     @Test
     fun explicitGpuBackendsReachNativeCode() = runTest {
-        for ((backend, kind) in listOf(ComputeBackend.GPU_METAL to WhisperBackendKind.METAL, ComputeBackend.GPU_VULKAN to WhisperBackendKind.VULKAN)) {
+        for ((backend, kind) in listOf(
+            ComputeBackend.GPU_METAL to WhisperBackendKind.METAL,
+            ComputeBackend.GPU_VULKAN to WhisperBackendKind.VULKAN,
+        )) {
             val bridge = FakeWhisperBridge()
             val engine = open(bridge, config = BackendConfig(backend = backend), available = gpuDevices)
             assertEquals(kind, bridge.inits.items.single().backendKind)
@@ -212,9 +215,27 @@ class WhisperEngineTest {
     @Test
     fun nativeBackendUnavailableWalksTheFallbackChain() = runTest {
         // The runtime lists Metal, but whisper cannot create it (e.g. the device disappeared): Metal -> CPU.
-        val bridge = FakeWhisperBridge(initStatus = { if (it == WhisperBackendKind.CPU) WhisperStatus.OK else WhisperStatus.BACKEND_UNAVAILABLE })
-        val engine = open(bridge, config = BackendConfig(backend = ComputeBackend.NPU_COREML), available = setOf(ComputeBackend.NPU_COREML, ComputeBackend.GPU_METAL))
-        assertEquals(listOf(WhisperBackendKind.COREML, WhisperBackendKind.METAL, WhisperBackendKind.CPU), bridge.inits.items.map { it.backendKind })
+        val bridge = FakeWhisperBridge(initStatus = {
+            if (it ==
+                WhisperBackendKind.CPU
+            ) {
+                WhisperStatus.OK
+            } else {
+                WhisperStatus.BACKEND_UNAVAILABLE
+            }
+        })
+        val engine =
+            open(
+                bridge,
+                config = BackendConfig(backend = ComputeBackend.NPU_COREML),
+                available = setOf(ComputeBackend.NPU_COREML, ComputeBackend.GPU_METAL),
+            )
+        assertEquals(
+            listOf(WhisperBackendKind.COREML, WhisperBackendKind.METAL, WhisperBackendKind.CPU),
+            bridge.inits.items.map {
+                it.backendKind
+            },
+        )
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         engine.close()
     }
@@ -223,7 +244,12 @@ class WhisperEngineTest {
     fun nativeBackendUnavailableWithoutFallbackIsTyped() = runTest {
         val bridge = FakeWhisperBridge(initStatus = { WhisperStatus.BACKEND_UNAVAILABLE })
         val e = assertFailsWith<BackendUnavailableException> {
-            open(bridge, config = BackendConfig(backend = ComputeBackend.GPU_VULKAN), available = gpuDevices, options = WhisperEngineOptions(allowBackendFallback = false))
+            open(
+                bridge,
+                config = BackendConfig(backend = ComputeBackend.GPU_VULKAN),
+                available = gpuDevices,
+                options = WhisperEngineOptions(allowBackendFallback = false),
+            )
         }
         assertEquals(ComputeBackend.GPU_VULKAN, e.backend)
     }
@@ -231,7 +257,12 @@ class WhisperEngineTest {
     @Test
     fun coreMlWithoutEncoderBundleReportsTheEffectiveBackend() = runTest {
         val bridge = FakeWhisperBridge(coreMl = true).apply { coreMlEncoderPresent = false }
-        val engine = open(bridge, config = BackendConfig(backend = ComputeBackend.NPU_COREML), available = setOf(ComputeBackend.NPU_COREML, ComputeBackend.GPU_METAL))
+        val engine =
+            open(
+                bridge,
+                config = BackendConfig(backend = ComputeBackend.NPU_COREML),
+                available = setOf(ComputeBackend.NPU_COREML, ComputeBackend.GPU_METAL),
+            )
         assertEquals(WhisperBackendKind.COREML, bridge.inits.items.single().backendKind)
         assertEquals(ComputeBackend.GPU_METAL, engine.activeBackend)
         engine.close()

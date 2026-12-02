@@ -204,11 +204,15 @@ class LlamaEdgeCaseTest {
         assertEquals("kggml_op failed: STATUS_2 (2)", plain.message)
 
         bridge.lastErrorText = "bad tensor"
-        assertEquals("kggml_op failed: STATUS_1 (1): bad tensor", assertIs<ModelLoadException>(bridge.nativeError(LlamaStatus.MODEL_LOAD_FAILED, "kggml_op")).message)
+        assertEquals(
+            "kggml_op failed: STATUS_1 (1): bad tensor",
+            assertIs<ModelLoadException>(bridge.nativeError(LlamaStatus.MODEL_LOAD_FAILED, "kggml_op")).message,
+        )
 
         val unavailable = assertIs<BackendUnavailableException>(bridge.nativeError(LlamaStatus.BACKEND_UNAVAILABLE, "kggml_op"))
         assertNull(unavailable.backend)
-        val metal = assertIs<BackendUnavailableException>(bridge.nativeError(LlamaStatus.BACKEND_UNAVAILABLE, "kggml_op", ComputeBackend.GPU_METAL))
+        val metal =
+            assertIs<BackendUnavailableException>(bridge.nativeError(LlamaStatus.BACKEND_UNAVAILABLE, "kggml_op", ComputeBackend.GPU_METAL))
         assertEquals(ComputeBackend.GPU_METAL, metal.backend)
 
         bridge.check(LlamaStatus.OK, "kggml_op")
@@ -231,7 +235,10 @@ class LlamaEdgeCaseTest {
     fun bridgeHolderCreatesOnceAndPassesTypedFailuresThrough() {
         var created = 0
         val bridge = FakeLlamaBridge()
-        val holder = LlamaBridgeHolder { created++; bridge }
+        val holder = LlamaBridgeHolder {
+            created++
+            bridge
+        }
         assertSame(bridge, holder.get())
         assertSame(bridge, holder.get())
         assertEquals(1, created)

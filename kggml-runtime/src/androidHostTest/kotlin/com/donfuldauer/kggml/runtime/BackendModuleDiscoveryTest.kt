@@ -16,7 +16,10 @@ class BackendModuleDiscoveryTest {
         val registered = registerBackendModules(
             modules = listOf("ggml-vulkan", "ggml-opencl"),
             findLibrary = { name -> if (name == "ggml-vulkan") "/data/app/x/lib/arm64/libggml-vulkan.so" else null },
-            loadBackend = { path -> loaded += path; 0 },
+            loadBackend = { path ->
+                loaded += path
+                0
+            },
             onFailure = { _, _ -> error("no failure expected") },
         )
         assertEquals(listOf("/data/app/x/lib/arm64/libggml-vulkan.so"), registered)

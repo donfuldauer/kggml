@@ -97,7 +97,13 @@ class JvmNativeRuntimeTest {
     fun reportsAllBackendKindsWithCpuAvailable() {
         val backends = KggmlRuntime.backends()
         assertEquals(
-            listOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL, ComputeBackend.GPU_VULKAN, ComputeBackend.NPU_COREML, ComputeBackend.GPU_OPENCL),
+            listOf(
+                ComputeBackend.CPU_ONLY,
+                ComputeBackend.GPU_METAL,
+                ComputeBackend.GPU_VULKAN,
+                ComputeBackend.NPU_COREML,
+                ComputeBackend.GPU_OPENCL,
+            ),
             backends.map { it.backend },
         )
         assertEquals(listOf("CPU", "Metal", "Vulkan", "CoreML", "OpenCL"), backends.map { it.name })

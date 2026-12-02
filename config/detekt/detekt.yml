@@ -1,0 +1,8 @@
+# Detekt configuration (issue #141), applied on top of Detekt's default rule set (`buildUponDefaultConfig`).
+# Only deviations from the defaults belong here, each with the reason. Existing findings are in each module's
+# detekt-baseline.xml; new code must not add findings.
+
+style:
+  MaxLineLength:
+    # Same limit as ktlint (.editorconfig max_line_length).
+    maxLineLength: 140

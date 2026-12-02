@@ -2,7 +2,6 @@ package com.donfuldauer.kggml.models
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
@@ -18,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /** [UrlConnectionHttpTransport] against local servers on 127.0.0.1 (no external network). */
 class UrlConnectionHttpTransportTest {

@@ -65,6 +65,10 @@ every platform.
   (`usePinned` on Kotlin/Native, `GetPrimitiveArrayCritical` with a release on every path, or direct buffers on
   JNI). Never write temporary audio or image files.
 - **On-device only.** No server or network inference.
+- **Formatting and lint.** ktlint (through Spotless, rules in [.editorconfig](.editorconfig)) formats every Kotlin
+  file and Gradle script; run `./gradlew spotlessApply` before committing. Detekt
+  ([config/detekt/detekt.yml](config/detekt/detekt.yml)) must report no new findings; each module's
+  `detekt-baseline.xml` only lists findings that predate the check. `./scripts/ci/lint.sh` runs both.
 - **No Kotlin warnings.** CI compiles every module with `-Pkggml.werror=true` (warnings are errors); run
   `./gradlew check -Pkggml.werror=true` locally, or `./scripts/ci-local.sh`, which passes it. Fix a warning rather
   than suppressing it; a `@Suppress("...")` needs a comment saying why the warning can't be fixed.

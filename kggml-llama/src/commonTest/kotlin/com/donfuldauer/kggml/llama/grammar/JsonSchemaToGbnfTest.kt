@@ -83,8 +83,14 @@ class JsonSchemaToGbnfTest {
     @Test
     fun arraysHonourBounds() {
         fun body(schema: String) = rules(JsonSchemaToGbnf.convert(schema))["root-1"]
-        assertEquals(""""[" space integer ( "," space integer ){1,3} "]" space""", body("""{"type":"array","items":{"type":"integer"},"minItems":2,"maxItems":4}"""))
-        assertEquals(""""[" space integer ( "," space integer )* "]" space""", body("""{"type":"array","items":{"type":"integer"},"minItems":1}"""))
+        assertEquals(
+            """"[" space integer ( "," space integer ){1,3} "]" space""",
+            body("""{"type":"array","items":{"type":"integer"},"minItems":2,"maxItems":4}"""),
+        )
+        assertEquals(
+            """"[" space integer ( "," space integer )* "]" space""",
+            body("""{"type":"array","items":{"type":"integer"},"minItems":1}"""),
+        )
         assertEquals(""""[" space "]" space""", body("""{"type":"array","maxItems":0}"""))
         assertEquals(""""[" space string "," space number "]" space""", body("""{"prefixItems":[{"type":"string"},{"type":"number"}]}"""))
         assertEquals(""""\"" char{2,5} "\"" space""", body("""{"type":"string","minLength":2,"maxLength":5}"""))

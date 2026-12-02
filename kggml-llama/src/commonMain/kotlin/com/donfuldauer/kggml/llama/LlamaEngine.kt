@@ -471,7 +471,10 @@ public class LlamaEngine internal constructor(
                 eosToken = raw.eos,
                 hasEncoder = raw.hasEncoder,
             )
-            val created = bridge.contextCreate(newModel, contextParams(contextConfig.contextLength, contextConfig.batchSize, embeddings = false))
+            val created = bridge.contextCreate(
+                newModel,
+                contextParams(contextConfig.contextLength, contextConfig.batchSize, embeddings = false),
+            )
             bridge.check(created.status, "kggml_llama_context_create", requested)
             context = created.handle
             val nCtx = bridge.contextSize(context)
@@ -633,7 +636,12 @@ public class LlamaEngine internal constructor(
                     evaluatePrompt(bridge, promptTokens, options)
                     if (options.repeatPenalty != 1f) {
                         val from = maxOf(0, promptTokens.size - options.repeatLastN)
-                        for (i in from until promptTokens.size) bridge.check(bridge.samplerAccept(sampler, promptTokens[i], false), "kggml_llama_sampler_accept")
+                        for (i in from until promptTokens.size) {
+                            bridge.check(
+                                bridge.samplerAccept(sampler, promptTokens[i], false),
+                                "kggml_llama_sampler_accept",
+                            )
+                        }
                     }
                 }
                 generateTokens(bridge, sampler, options, nCtx, out)
@@ -653,9 +661,13 @@ public class LlamaEngine internal constructor(
         }
         if (!loadedState().supportsVision) throw InvalidInputException("the loaded projector does not accept images")
         val marker = bridge.mtmdDefaultMarker()
-        val text = if (prompt.contains(marker)) prompt else buildString {
-            repeat(images.size) { append(marker).append('\n') }
-            append(prompt)
+        val text = if (prompt.contains(marker)) {
+            prompt
+        } else {
+            buildString {
+                repeat(images.size) { append(marker).append('\n') }
+                append(prompt)
+            }
         }
         val result = bridge.mtmdTokenize(projector, text, images.map { it.toRaw() }, options.addSpecialTokens, options.parseSpecialTokens)
         bridge.check(result.status, "kggml_llama_mtmd_tokenize")
@@ -690,7 +702,11 @@ public class LlamaEngine internal constructor(
         }
         // At least the last prompt token is re-evaluated: its logits are not part of the KV cache.
         if (keep == tokens.size) keep--
-        if (keep == 0) clearSessionOnThread(bridge) else if (keep < sessionLength) truncateSession(bridge, keep)
+        if (keep == 0) {
+            clearSessionOnThread(bridge)
+        } else if (keep < sessionLength) {
+            truncateSession(bridge, keep)
+        }
         val status = bridge.decode(context, tokens, keep, tokens.size - keep, keep, SEQ, true)
         if (status != LlamaStatus.OK) {
             runCatching { truncateSession(bridge, keep) } // drop a partially evaluated batch

@@ -63,7 +63,10 @@ class JavaModelFileSystemTest {
         fs.openAppend(p).use { it.write(byteArrayOf(1, 2, 3)) }
         fs.openAppend(p).use { it.write(byteArrayOf(9, 4, 5, 9), offset = 1, length = 2) }
         assertContentEquals(byteArrayOf(1, 2, 3, 4, 5), File(p).readBytes())
-        fs.openAppend(p, truncate = true).use { it.write(byteArrayOf(7)); it.flush() }
+        fs.openAppend(p, truncate = true).use {
+            it.write(byteArrayOf(7))
+            it.flush()
+        }
         assertContentEquals(byteArrayOf(7), File(p).readBytes())
     }
 

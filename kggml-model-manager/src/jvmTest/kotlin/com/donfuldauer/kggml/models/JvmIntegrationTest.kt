@@ -1,9 +1,6 @@
 package com.donfuldauer.kggml.models
 
 import com.sun.net.httpserver.HttpServer
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -20,6 +17,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 /** Real `HttpURLConnection` + `java.nio` file system against a local Range-capable HTTP server. */
 class JvmIntegrationTest {
@@ -28,8 +28,11 @@ class JvmIntegrationTest {
     private lateinit var server: HttpServer
     private lateinit var dir: File
     private val requests = AtomicInteger()
-    private val dropNext = AtomicInteger() // number of upcoming requests to cut off mid-body
+    private val dropNext = AtomicInteger()
+
+    // number of upcoming requests to cut off mid-body
     @Volatile private var ignoreRange = false
+
     // Range requests starting at or after this offset wait for `gate`, so a test can stop a download part-way.
     @Volatile private var holdFrom = Int.MAX_VALUE
     private val gate = CountDownLatch(1)
@@ -113,7 +116,12 @@ class JvmIntegrationTest {
         holdFrom = 2 * 64 * 1024
         downloader().download(request).filterIsInstance<DownloadEvent.Progress>().first {
             (it.downloadedBytes >= 100_000).also { reached ->
-                if (reached) Thread { Thread.sleep(200); gate.countDown() }.apply { isDaemon = true }.start()
+                if (reached) {
+                    Thread {
+                        Thread.sleep(200)
+                        gate.countDown()
+                    }.apply { isDaemon = true }.start()
+                }
             }
         }
         holdFrom = Int.MAX_VALUE
@@ -150,7 +158,10 @@ class JvmIntegrationTest {
         val fs = JavaModelFileSystem
         val path = File(dir, "w.bin").path
         assertEquals(-1L, fs.size(path))
-        fs.openAppend(path).use { it.write(tinyWhisperGgml()); it.flush() }
+        fs.openAppend(path).use {
+            it.write(tinyWhisperGgml())
+            it.flush()
+        }
         assertIs<ModelHeaderInfo.Whisper>(ModelInspector.inspectFile(path))
         fs.openAppend(path, truncate = true).use { it.write(tinyLlamaGguf(withData = true)) }
         val info = assertIs<ModelHeaderInfo.Gguf>(ModelInspector.inspectFile(path))

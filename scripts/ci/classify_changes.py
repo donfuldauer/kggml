@@ -123,11 +123,19 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="repo-metadata-config",
         pattern=re.compile(
-            r"^(?:\.gitignore|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|"
+            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|"
             r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml))$"
         ),
         platforms=frozenset(),
         description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks",
+    ),
+    CiRule(
+        category="kotlin-lint-config",
+        pattern=re.compile(
+            r"^(?:\.editorconfig|config/detekt/.*|kggml-[^/]+/detekt-baseline\.xml|scripts/ci/lint\.sh)$"
+        ),
+        platforms=frozenset({"linux"}),
+        description="Kotlin lint rules, Detekt config/baselines and the lint script (enforced by the Ubuntu job only)",
     ),
     CiRule(
         category="workflow-ci",

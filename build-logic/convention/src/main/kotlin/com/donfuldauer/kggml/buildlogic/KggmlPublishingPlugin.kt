@@ -75,7 +75,12 @@ public class KggmlPublishingPlugin : Plugin<Project> {
                     "artifact and at $pomUrl.\n"
                 inputs.property("text", text)
                 outputs.dir(out)
-                doLast { out.get().file("README.txt").asFile.apply { parentFile.mkdirs(); writeText(text) } }
+                doLast {
+                    out.get().file("README.txt").asFile.apply {
+                        parentFile.mkdirs()
+                        writeText(text)
+                    }
+                }
             }
             publications.withType<MavenPublication>().configureEach {
                 val publicationName = name

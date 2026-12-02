@@ -124,10 +124,10 @@ sourceSets {
         implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.1.0"))
 
         // Pick only the engines you ship; unused engines add no native code to your app.
-        implementation("com.donfuldauer:kggml-whisper")        // speech-to-text
-        implementation("com.donfuldauer:kggml-llama")          // text generation, embeddings, vision
-        implementation("com.donfuldauer:kggml-diffusion")      // text-to-image
-        implementation("com.donfuldauer:kggml-model-manager")  // optional: downloads, RAM estimates
+        implementation("com.donfuldauer:kggml-whisper") // speech-to-text
+        implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
+        implementation("com.donfuldauer:kggml-diffusion") // text-to-image
+        implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
         implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
         implementation("com.donfuldauer:kggml-runtime-opencl") // optional: Android GPU (OpenCL, Adreno)
     }
@@ -169,8 +169,8 @@ decoder falls behind, the input flow is suspended rather than dropping audio.
 engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options = StreamingOptions.DEFAULT)
     .collect { event ->
         when (event) {
-            is TranscriptionEvent.PartialHypothesis -> showDraft(event.text)  // may still change
-            is TranscriptionEvent.CommittedSegment -> appendLine(event.text)  // final
+            is TranscriptionEvent.PartialHypothesis -> showDraft(event.text) // may still change
+            is TranscriptionEvent.CommittedSegment -> appendLine(event.text) // final
             is TranscriptionEvent.Completed -> println("${event.segmentCount} segments")
             is TranscriptionEvent.Error -> throw event.exception
         }
@@ -188,7 +188,7 @@ Use any llama.cpp GGUF model:
 <!-- snippet: llama-generate -->
 ```kotlin
 val engine = LlamaEngine(
-    modelPath = modelPath,  // any llama.cpp GGUF, e.g. a 1–3 B Q4_K_M instruct model
+    modelPath = modelPath, // any llama.cpp GGUF, e.g. a 1–3 B Q4_K_M instruct model
     backendConfig = BackendConfig(backend = ComputeBackend.AUTO, gpuLayers = BackendConfig.ALL_GPU_LAYERS),
     contextConfig = LlamaContextConfig(contextLength = 4096),
 )
@@ -207,7 +207,7 @@ val json = engine.generateText(
     GenerationOptions(maxTokens = 32, grammar = LlamaGrammar.jsonSchema(schema)),
 ).text
 
-val vector: FloatArray = engine.embed("on-device inference")  // L2-normalized by default
+val vector: FloatArray = engine.embed("on-device inference") // L2-normalized by default
 engine.close()
 ```
 
@@ -230,7 +230,8 @@ Use a stable-diffusion.cpp model (SD 1.x / 2.x / XL checkpoints, or Flux / SD 3.
 
 <!-- snippet: diffusion-generate -->
 ```kotlin
-DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->  // e.g. an SD 1.5 q8_0 GGUF
+// modelPath: e.g. an SD 1.5 q8_0 GGUF
+DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
     val image: DiffusionImage = engine.generateImage(
         DiffusionGenerationParams(
             prompt = "a lighthouse on a cliff at sunset, oil painting",
@@ -254,7 +255,7 @@ stream. Cancellation takes effect between denoising steps. See
 
 <!-- snippet: model-manager -->
 ```kotlin
-val cache = ModelCache(directory = "$appFilesDir/models", maxBytes = 8L shl 30)  // 8 GiB disk budget
+val cache = ModelCache(directory = "$appFilesDir/models", maxBytes = 8L shl 30) // 8 GiB disk budget
 ModelDownloader().download(
     cache.downloadRequest(url = modelUrl, fileName = "model-Q4_K_M.gguf", expectedSha256 = sha256),
 ).collect { event ->
@@ -449,8 +450,8 @@ val engine = WhisperEngine(modelPath, BackendConfig(backend = ComputeBackend.NPU
 val fallback = WhisperBackgroundFallback(engine, appScope)
 // Call these from your lifecycle callbacks. On iOS, `engine.observeAppLifecycle(appScope)` wires them to the
 // UIApplication notifications for you.
-fallback.onEnterBackground()  // aborts in-flight GPU work, reloads with ComputeBackend.CPU_ONLY
-fallback.onEnterForeground()  // restores the previous BackendConfig
+fallback.onEnterBackground() // aborts in-flight GPU work, reloads with ComputeBackend.CPU_ONLY
+fallback.onEnterForeground() // restores the previous BackendConfig
 ```
 
 With `ComputeBackend.CPU_ONLY`, `whisper_context_params.use_gpu` is `false` before the model loads, so whisper.cpp
