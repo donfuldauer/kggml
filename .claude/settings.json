@@ -20,7 +20,25 @@
     "allow": [
       "Bash(readelf *)",
       "Bash(./scripts/issue-status.sh get *)",
-      "mcp__claude-code-remote__read_documentation"
+      "mcp__claude-code-remote__read_documentation",
+      "Bash(./scripts/ci-local.sh)",
+      "Bash(./scripts/ci-local.sh *)",
+      "Bash(./gradlew *)",
+      "Bash(cmake *)",
+      "Bash(ctest *)",
+      "Bash(./kggml-*/native/scripts/build-*.sh)",
+      "Bash(./kggml-*/native/scripts/build-*.sh *)",
+      "Bash(./scripts/ios/build-*.sh *)",
+      "Bash(./scripts/ci/coverage.sh *)",
+      "Bash(./scripts/ci/run-android-instrumented.sh)",
+      "Bash(./scripts/ci/run-android-instrumented.sh *)",
+      "Bash(./scripts/ci/wait-pr-checks.sh *)",
+      "Bash(scripts/ci/wait-pr-checks.sh *)",
+      "Bash(git push -u origin feat/issue-*)",
+      "Bash(git push origin feat/issue-*)",
+      "Bash(./scripts/issue-status.sh set *)",
+      "Bash(./scripts/issue-status.sh list *)",
+      "Bash(gh api *)"
     ]
   }
 }
