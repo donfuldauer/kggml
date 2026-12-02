@@ -57,3 +57,40 @@ endif()
 gtest_discover_tests(kggml_whisper_tests
     DISCOVERY_MODE PRE_TEST
     PROPERTIES LABELS "kggml-whisper")
+
+# Fuzz-target replay (issue #151): the libFuzzer targets of tests/fuzz/ built with a plain main() (replay_main.cpp)
+# run once over the generated seed corpus, with this suite's compiler and sanitizer flags, on every PR. Continuous
+# fuzzing is `scripts/ci/native-sanitizers.sh fuzz` (nightly). fuzz_pcm calls the internal pad_to_min_length(), so
+# resampler.cpp is compiled in as for kggml_whisper_tests.
+set(_kggml_fuzz_dir ${CMAKE_CURRENT_SOURCE_DIR}/fuzz)
+set(_kggml_fuzz_corpus ${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus)
+add_executable(kggml_whisper_fuzz_corpus ${_kggml_fuzz_dir}/make_corpus.cpp)
+add_test(NAME kggml_whisper_fuzz_corpus COMMAND kggml_whisper_fuzz_corpus ${_kggml_fuzz_corpus})
+set_tests_properties(kggml_whisper_fuzz_corpus PROPERTIES
+    FIXTURES_SETUP kggml_whisper_fuzz_corpus LABELS "kggml-whisper")
+foreach(_target IN ITEMS resampler pcm)
+    add_executable(kggml_whisper_fuzz_${_target}_replay
+        ${_kggml_fuzz_dir}/fuzz_${_target}.cpp
+        ${_kggml_fuzz_dir}/replay_main.cpp
+        ${PROJECT_SOURCE_DIR}/src/resampler.cpp)
+    target_include_directories(kggml_whisper_fuzz_${_target}_replay PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    target_link_libraries(kggml_whisper_fuzz_${_target}_replay PRIVATE kggml::whisper)
+    if (MSVC)
+        target_compile_options(kggml_whisper_fuzz_${_target}_replay PRIVATE /W4 /EHsc /utf-8)
+    else()
+        target_compile_options(kggml_whisper_fuzz_${_target}_replay PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME kggml_whisper_fuzz_${_target}_replay
+        COMMAND kggml_whisper_fuzz_${_target}_replay ${_kggml_fuzz_corpus}/${_target})
+    set_tests_properties(kggml_whisper_fuzz_${_target}_replay PROPERTIES
+        FIXTURES_REQUIRED kggml_whisper_fuzz_corpus LABELS "kggml-whisper")
+endforeach()
+if (WIN32)
+    foreach(_target IN ITEMS resampler pcm)
+        add_custom_command(TARGET kggml_whisper_fuzz_${_target}_replay POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:kggml_whisper_fuzz_${_target}_replay>
+                $<TARGET_FILE_DIR:kggml_whisper_fuzz_${_target}_replay>
+            COMMAND_EXPAND_LISTS)
+    endforeach()
+endif()

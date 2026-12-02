@@ -108,7 +108,7 @@ Jobs outside the classifier's step flags:
 
 | Job | Runs | What |
 | --- | --- | --- |
-| `sanitizers` (`ubuntu-latest`, 60 min) | Only on `schedule` (nightly), `workflow_dispatch` and PRs labelled `ci:full`; never on a regular PR | `scripts/ci/native-sanitizers.sh asan` then `tsan` (separate steps, so one failure does not hide the other): the runtime + whisper + llama + diffusion CTest suites built with `KGGML_SANITIZE` (`*-asan` / `*-tsan` presets, `build/native*-asan` / `-tsan`), options from `scripts/ci/sanitizers/env.sh`, upstream-only suppressions in `scripts/ci/sanitizers/*.supp`. Locally: `./scripts/ci-local.sh --only sanitizers` |
+| `sanitizers` (`ubuntu-latest`, 60 min) | Only on `schedule` (nightly), `workflow_dispatch` and PRs labelled `ci:full`; never on a regular PR | `scripts/ci/native-sanitizers.sh asan`, then `tsan`, then `fuzz` (separate steps, so one failure does not hide the others): the runtime + whisper + llama + diffusion CTest suites built with `KGGML_SANITIZE` (`*-asan` / `*-tsan` presets, `build/native*-asan` / `-tsan`), options from `scripts/ci/sanitizers/env.sh`, upstream-only suppressions in `scripts/ci/sanitizers/*.supp`; then the whisper PCM libFuzzer targets (`kggml-whisper/native/tests/fuzz`, 60 s each under ASan + UBSan, `build/native-whisper-fuzz`; runner setup `linux.sh --fuzz` adds Clang's libFuzzer runtime). Crashing fuzz inputs are uploaded with the CTest logs. Locally: `./scripts/ci-local.sh --only sanitizers` |
 
 ---
 

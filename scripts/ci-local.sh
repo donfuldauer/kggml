@@ -27,7 +27,8 @@
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
 #                 with the real native libraries (scripts/ci/run-android-instrumented.sh)
 #   sanitizers    (only with --only, Linux x86_64 / macOS arm64) ASan+UBSan and TSan builds of the runtime and
-#                 engine CTest suites (scripts/ci/native-sanitizers.sh all; build/native*-asan, build/native*-tsan)
+#                 engine CTest suites, then 60 s per whisper PCM libFuzzer target (scripts/ci/native-sanitizers.sh all;
+#                 build/native*-asan, build/native*-tsan, build/native-whisper-fuzz; fuzzing needs Clang + libFuzzer)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
 #                 (scripts/ios/build-xcframeworks.sh + scripts/ios/build-sample-apps.sh)
 #   --full     run every step regardless of what changed, including `check` (./gradlew check + sample
