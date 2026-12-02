@@ -23,6 +23,12 @@ class AndroidWhisperBindingTest {
     }
 
     @Test
+    fun autoResolvesToTheCpuOnAndroid() {
+        // OpenCL / Vulkan are several times slower than the CPU for whisper on phones (issue #160).
+        assertEquals(WhisperAutoPolicy.CPU, platformWhisperAutoPolicy())
+    }
+
+    @Test
     fun missingNativeLibrarySurfacesAsNativeFailureException() = runTest {
         val e = assertFailsWith<NativeFailureException> { WhisperEngine("/data/local/tmp/ggml-tiny.bin", BackendConfig.CPU) }
         assertIs<UnsatisfiedLinkError>(e.cause)

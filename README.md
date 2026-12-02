@@ -293,7 +293,7 @@ model:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `backend` | `AUTO` | A `ComputeBackend`: `AUTO`, `CPU_ONLY`, `GPU_METAL`, `GPU_VULKAN`, `GPU_OPENCL` or `NPU_COREML`. `AUTO` picks the first available of Core ML, Metal, OpenCL, Vulkan, CPU. `CPU_ONLY` never creates a GPU backend. |
+| `backend` | `AUTO` | A `ComputeBackend`: `AUTO`, `CPU_ONLY`, `GPU_METAL`, `GPU_VULKAN`, `GPU_OPENCL` or `NPU_COREML`. `AUTO` picks the first available of Core ML, Metal, OpenCL, Vulkan, CPU, except for Whisper on Android, where it always picks the CPU ([below](#whisper-on-android-gpus)). `CPU_ONLY` never creates a GPU backend. |
 | `gpuLayers` | `ALL_GPU_LAYERS` (`-1`) | Layers to offload to the GPU (llama.cpp). Must be `0` or `-1` with `CPU_ONLY`. |
 | `cpuThreads` | `AUTO_THREADS` (`-1`) | CPU threads. `AUTO_THREADS` uses the number of processors, capped at 8. |
 | `useFlashAttention` | `null` | Flash-attention kernels where the backend supports them. `null` uses the engine's default: on for Whisper (about 2× faster on mobile CPUs, same text), llama.cpp's automatic choice for `LlamaEngine`, off for `DiffusionEngine`. `true` / `false` force it on or off. |
@@ -321,11 +321,35 @@ module when it is large, depends on the device's drivers, or many apps would rat
 - **OpenCL on Android** is the add-on `kggml-runtime-opencl` (`ComputeBackend.GPU_OPENCL`): ggml's OpenCL backend with
   the matrix-multiplication kernels Qualcomm tuned for Adreno, used through the device vendor's `libOpenCL.so`
   (declared optional in the add-on's manifest). It loads only where the vendor ships OpenCL (in practice Adreno
-  phones; not Pixel phones or emulators), and `AUTO` prefers it over Vulkan there.
+  phones; not Pixel phones or emulators), and `AUTO` prefers it over Vulkan there (not for Whisper, see below). The
+  runtime points ggml's compiled-kernel cache (`GGML_OPENCL_KERNEL_CACHE_DIR`) at `<app cache dir>/kggml-opencl`, so
+  only the first launch compiles the kernels; set the variable yourself before the first engine loads to choose
+  another directory, or to `off` to disable the cache.
 - **Vulkan on desktop Linux** is the same `kggml-runtime-vulkan` add-on: its jar carries the module for
   `linux-x86_64`, which the runtime registers at load. It needs the user's Vulkan loader and driver (any Mesa, NVIDIA
   or AMD install has them); without them the engines stay on the CPU. Windows is not packaged yet (issue #92). A
   runtime you build yourself can link Vulkan in instead (`KGGML_ENABLE_VULKAN=ON`); the add-on is then skipped.
+
+### Whisper on Android GPUs
+
+On Android, `WhisperEngine` resolves `AUTO` to `CPU_ONLY` even when the OpenCL or Vulkan add-on is installed. Whisper
+models are small enough that the phone's CPU beats its GPU. Measured on a Galaxy S22+ (Snapdragon 8 Gen 1) with
+whisper.cpp v1.9.6, its bundled ggml and the Adreno OpenCL kernels; median of 5 runs, CPU with flash attention and 4
+threads:
+
+| Model | CPU | OpenCL |
+| --- | --- | --- |
+| tiny.en q8_0 | 0.39 s | 7.34 s |
+| base.en q8_0 | 0.82 s | 6.07 s |
+| base.en q4_0 | 0.79 s | 6.12 s |
+| base.en f16 | 2.64 s | 3.74 s |
+| small.en q8_0 | 2.76 s | 12.8 s |
+| large-v3-turbo q5_0 | 41.4 s | 17.4 s |
+
+OpenCL also compiled its kernels for 2–16 s on the first load. Only large-v3-turbo was faster on the GPU, and neither
+backend ran it in real time; the text was identical. Request `ComputeBackend.GPU_OPENCL` or `GPU_VULKAN` explicitly to
+use the GPU anyway. `AUTO` on iOS (Core ML → Metal → CPU) and on the desktop is unchanged, and `LlamaEngine` /
+`DiffusionEngine` keep using the GPU through `AUTO` on Android.
 
 ## Native libraries
 
