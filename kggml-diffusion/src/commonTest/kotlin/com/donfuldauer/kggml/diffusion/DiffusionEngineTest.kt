@@ -8,6 +8,8 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.coroutines.CoroutineContext
@@ -39,27 +41,6 @@ import kotlinx.coroutines.withTimeout
 
 class DiffusionEngineTest {
     private val params = DiffusionGenerationParams(prompt = "a lighthouse at dusk", width = 64, height = 32, sampleSteps = 4)
-
-    private suspend fun open(
-        bridge: FakeDiffusionBridge,
-        config: BackendConfig = BackendConfig.CPU,
-        available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY),
-        options: DiffusionEngineOptions = DiffusionEngineOptions(),
-        model: DiffusionModelFiles = DiffusionModelFiles(modelPath = "/models/sd15.gguf"),
-        dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
-    ): DiffusionEngine = DiffusionEngine.open(
-        model = model,
-        backendConfig = config,
-        options = options,
-        bridges = DiffusionBridgeHolder { bridge },
-        availableBackends = { available },
-        dispatcherFactory = dispatcherFactory,
-    )
-
-    /** Polls [condition] in real time (engines run on real dedicated threads). */
-    private suspend fun awaitCondition(condition: () -> Boolean) = withContext(Dispatchers.Default) {
-        withTimeout(10.seconds) { while (!condition()) delay(1) }
-    }
 
     private suspend fun DiffusionEngine.events(p: DiffusionGenerationParams = params) =
         withContext(Dispatchers.Default) { generate(p).toList() }
@@ -95,7 +76,7 @@ class DiffusionEngineTest {
                 llmPath = "",
             )
         val options = DiffusionEngineOptions(gpuDevice = 2, keepTextEncoderOnCpu = true, keepVaeOnCpu = true, weightType = 1)
-        open(bridge, config, options = options, model = model).use { engine ->
+        openTestEngine(bridge, config, options = options, model = model).use { engine ->
             val raw = bridge.creates.items.single()
             assertEquals(
                 listOf(null, "/m/flux.gguf", "/m/ae.safetensors", null, "/m/clip_l.safetensors", null, "/m/t5.gguf", null),
@@ -122,13 +103,13 @@ class DiffusionEngineTest {
     @Test
     fun flashAttentionStaysOffByDefault() = runTest {
         val bridge = FakeDiffusionBridge()
-        open(bridge, BackendConfig.CPU).use { assertFalse(bridge.creates.items.single().flashAttention) }
+        openTestEngine(bridge, BackendConfig.CPU).use { assertFalse(bridge.creates.items.single().flashAttention) }
     }
 
     @Test
     fun autoThreadsAndGpuLayersMapToNativeDefaultsAndOffload() = runTest {
         val all = FakeDiffusionBridge()
-        open(all, BackendConfig(ComputeBackend.GPU_VULKAN), available = setOf(ComputeBackend.GPU_VULKAN)).use { engine ->
+        openTestEngine(all, BackendConfig(ComputeBackend.GPU_VULKAN), available = setOf(ComputeBackend.GPU_VULKAN)).use { engine ->
             val raw = all.creates.items.single()
             assertEquals(DiffusionBackendKind.VULKAN, raw.backend)
             assertEquals(0, raw.threads, "AUTO_THREADS -> native picks performance cores")
@@ -137,7 +118,7 @@ class DiffusionEngineTest {
             assertTrue(engine.usesGpu)
         }
         val none = FakeDiffusionBridge()
-        open(none, BackendConfig(ComputeBackend.GPU_METAL, gpuLayers = 0), available = setOf(ComputeBackend.GPU_METAL)).use {
+        openTestEngine(none, BackendConfig(ComputeBackend.GPU_METAL, gpuLayers = 0), available = setOf(ComputeBackend.GPU_METAL)).use {
             assertTrue(none.creates.items.single().offloadParamsToCpu, "gpuLayers = 0 keeps the weights in host memory")
         }
     }
@@ -145,7 +126,7 @@ class DiffusionEngineTest {
     @Test
     fun autoResolvesToTheBestAvailableBackend() = runTest {
         val bridge = FakeDiffusionBridge()
-        open(bridge, BackendConfig.DEFAULT, available = setOf(ComputeBackend.GPU_METAL, ComputeBackend.CPU_ONLY)).use { engine ->
+        openTestEngine(bridge, BackendConfig.DEFAULT, available = setOf(ComputeBackend.GPU_METAL, ComputeBackend.CPU_ONLY)).use { engine ->
             assertEquals(DiffusionBackendKind.METAL, bridge.creates.items.single().backend)
             assertEquals(ComputeBackend.GPU_METAL, engine.activeBackend)
         }
@@ -162,7 +143,7 @@ class DiffusionEngineTest {
                 DiffusionStatus.BACKEND_UNAVAILABLE
             }
         })
-        open(bridge, BackendConfig(ComputeBackend.GPU_VULKAN), available = setOf(ComputeBackend.GPU_VULKAN)).use { engine ->
+        openTestEngine(bridge, BackendConfig(ComputeBackend.GPU_VULKAN), available = setOf(ComputeBackend.GPU_VULKAN)).use { engine ->
             assertEquals(listOf(DiffusionBackendKind.VULKAN, DiffusionBackendKind.CPU), bridge.creates.items.map { it.backend })
             assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         }
@@ -172,7 +153,7 @@ class DiffusionEngineTest {
     fun coreMlWithoutFallbackIsBackendUnavailable() = runTest {
         val bridge = FakeDiffusionBridge()
         val e = assertFailsWith<BackendUnavailableException> {
-            open(bridge, BackendConfig(ComputeBackend.NPU_COREML), options = DiffusionEngineOptions(allowBackendFallback = false))
+            openTestEngine(bridge, BackendConfig(ComputeBackend.NPU_COREML), options = DiffusionEngineOptions(allowBackendFallback = false))
         }
         assertEquals(ComputeBackend.NPU_COREML, e.backend)
         assertTrue(bridge.creates.items.isEmpty(), "rejected before any native call")
@@ -182,7 +163,7 @@ class DiffusionEngineTest {
     fun nativeUnavailableWithoutFallbackIsTyped() = runTest {
         val bridge = FakeDiffusionBridge(createStatus = { DiffusionStatus.BACKEND_UNAVAILABLE })
         val e = assertFailsWith<BackendUnavailableException> {
-            open(
+            openTestEngine(
                 bridge,
                 BackendConfig(ComputeBackend.GPU_VULKAN),
                 available = setOf(ComputeBackend.GPU_VULKAN),
@@ -196,13 +177,13 @@ class DiffusionEngineTest {
     @Test
     fun loadFailuresMapToTypedExceptionsAndLeakNothing() = runTest {
         val missing = FakeDiffusionBridge(createStatus = { DiffusionStatus.MODEL_LOAD_FAILED })
-        val e = assertFailsWith<ModelLoadException> { open(missing) }
+        val e = assertFailsWith<ModelLoadException> { openTestEngine(missing) }
         assertTrue(e.message!!.contains("create failed"), "native diagnostic attached: ${e.message}")
-        assertFailsWith<OutOfMemoryException> { open(FakeDiffusionBridge(createStatus = { DiffusionStatus.OUT_OF_MEMORY })) }
-        assertFailsWith<NativeFailureException> { open(FakeDiffusionBridge(createStatus = { 102 })) }
+        assertFailsWith<OutOfMemoryException> { openTestEngine(FakeDiffusionBridge(createStatus = { DiffusionStatus.OUT_OF_MEMORY })) }
+        assertFailsWith<NativeFailureException> { openTestEngine(FakeDiffusionBridge(createStatus = { 102 })) }
 
         val notTxt2Img = FakeDiffusionBridge(supportsImageGeneration = false)
-        assertFailsWith<ModelLoadException> { open(notTxt2Img) }
+        assertFailsWith<ModelLoadException> { openTestEngine(notTxt2Img) }
         awaitCondition { notTxt2Img.live.isEmpty() }
         assertEquals(1, notTxt2Img.frees.items.size)
     }
@@ -220,41 +201,6 @@ class DiffusionEngineTest {
             )
         }
         assertTrue(e.message!!.startsWith("Failed to load the Kggml diffusion native library"), e.message)
-    }
-
-    @Test
-    fun closeFreesTheContextOnceAndIsIdempotent() = runTest {
-        val bridge = FakeDiffusionBridge()
-        val engine = open(bridge)
-        engine.events()
-        assertEquals(1, bridge.live.size)
-        engine.close()
-        engine.close()
-        assertTrue(engine.isClosed)
-        awaitCondition { bridge.live.isEmpty() }
-        assertEquals(1, bridge.frees.items.size)
-        assertFailsWith<IllegalStateException> { engine.generate(params) }
-        assertFailsWith<IllegalStateException> { engine.generateImage(params) }
-        assertFalse(engine.abortActiveGeneration())
-    }
-
-    @Test
-    fun enginesAreIndependentInstancesThatGenerateConcurrently() = runTest {
-        val bridge = FakeDiffusionBridge()
-        val engines = List(3) { open(bridge) }
-        try {
-            assertEquals(3, bridge.live.size)
-            val images = withContext(Dispatchers.Default) {
-                engines.mapIndexed { i, engine -> async { engine.generateImage(params.copy(seed = i.toLong())) } }.awaitAll()
-            }
-            images.forEachIndexed { i, image -> assertContentEquals(FakeDiffusionBridge.gradient(64, 32, 3, i.toLong()), image.pixels) }
-            assertEquals(3, bridge.generates.items.map { it.context }.toSet().size, "each engine used its own context")
-            engines[0].close()
-            assertEquals(params.width, engines[1].generateImage(params).width, "closing one engine leaves the others usable")
-        } finally {
-            engines.forEach { it.close() }
-        }
-        awaitCondition { bridge.live.isEmpty() }
     }
 
     // ---- generation -------------------------------------------------------------------------------------
@@ -276,7 +222,7 @@ class DiffusionEngineTest {
             clipSkip = 2,
             vaeTiling = true,
         )
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val events = engine.events(p)
             val raw = bridge.generates.items.single().params
             assertEquals(
@@ -302,7 +248,7 @@ class DiffusionEngineTest {
     @Test
     fun randomSeedAndModelDefaultsReachNativeAsSentinels() = runTest {
         val bridge = FakeDiffusionBridge()
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             engine.generateImage(DiffusionGenerationParams(prompt = "x", width = 8, height = 8, sampleSteps = 1, seed = -1234L))
             val raw = bridge.generates.items.single().params
             assertEquals(-1L, raw.seed)
@@ -316,7 +262,7 @@ class DiffusionEngineTest {
     @Test
     fun tiledVaeProgressIsReportedAsItsOwnPhase() = runTest {
         val bridge = FakeDiffusionBridge(vaeTiles = 2)
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val progress = engine.events(params.copy(sampleSteps = 2, vaeTiling = true)).filterIsInstance<DiffusionEvent.Progress>()
             assertEquals(
                 listOf(
@@ -335,7 +281,7 @@ class DiffusionEngineTest {
     @Test
     fun generateImageReportsProgressAndReturnsTheImage() = runTest {
         val bridge = FakeDiffusionBridge()
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val steps = mutableListOf<Int>()
             val image = withContext(Dispatchers.Default) { engine.generateImage(params) { steps += it.step } }
             assertEquals(listOf(0, 1, 2, 3, 4), steps)
@@ -346,7 +292,7 @@ class DiffusionEngineTest {
     @Test
     fun nativeGenerationFailuresEndTheFlowWithATypedErrorAndTheEngineStaysUsable() = runTest {
         val bridge = FakeDiffusionBridge(generateStatus = DiffusionStatus.NATIVE_FAILURE)
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val error = assertIs<DiffusionEvent.Error>(engine.events().last())
             val e = assertIs<NativeFailureException>(error.exception)
             assertTrue(e.message!!.contains("kggml_diffusion_generate") && e.message!!.contains("forced failure"), e.message)
@@ -360,7 +306,7 @@ class DiffusionEngineTest {
     @Test
     fun malformedNativeImagesAreRejectedAsNativeFailures() = runTest {
         val bridge = FakeDiffusionBridge(imageDims = { Triple(it.width, it.height, 4) })
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             assertFailsWith<NativeFailureException> { engine.generateImage(params) }
             bridge.imageDims = { Triple(it.width * 2, it.height, 3) }
             assertFailsWith<NativeFailureException> { engine.generateImage(params) }
@@ -374,7 +320,7 @@ class DiffusionEngineTest {
     fun cancellingTheCollectorAbortsAtTheNextStepBoundary() = runTest {
         val bridge = FakeDiffusionBridge()
         val entered = bridge.blockAtStep(2)
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val received = ConcurrentLog<DiffusionEvent>()
             val job = launch(Dispatchers.Default) { engine.generate(params).collect { received.add(it) } }
             awaitCondition { engine.isGenerating && entered.load() && received.items.size == 3 }
@@ -391,124 +337,13 @@ class DiffusionEngineTest {
     }
 
     @Test
-    fun cancellingGenerateImageThrowsCancellationException() = runTest {
-        val bridge = FakeDiffusionBridge()
-        val entered = bridge.blockAtStep(1)
-        open(bridge).use { engine ->
-            val result = async(Dispatchers.Default) { engine.generateImage(params) }
-            awaitCondition { engine.isGenerating && entered.load() }
-            result.cancel()
-            assertFailsWith<CancellationException> { result.await() }
-            awaitCondition { !engine.isGenerating && bridge.cancelledAtStep.items == listOf(1) }
-        }
-    }
-
-    @Test
-    fun abortActiveGenerationEndsTheFlowWithACancelledError() = runTest {
-        val bridge = FakeDiffusionBridge()
-        val entered = bridge.blockAtStep(0)
-        open(bridge).use { engine ->
-            assertFalse(engine.abortActiveGeneration(), "nothing to abort while idle")
-            val events = async(Dispatchers.Default) { engine.generate(params).toList() }
-            awaitCondition { engine.isGenerating && entered.load() }
-            assertTrue(engine.abortActiveGeneration())
-            val all = events.await()
-            assertEquals(DiffusionEvent.Progress(DiffusionPhase.DENOISING, 0, 4, 0.25f), all.first())
-            val error = assertIs<DiffusionEvent.Error>(all.last())
-            assertIs<InferenceCancelledException>(error.exception)
-            assertTrue(error.exception.message!!.contains("aborted at progress step 0/4"), error.exception.message)
-        }
-    }
-
-    @Test
     fun abortRequestedBeforeTheCollectorStartsIsNotInherited() = runTest {
         val bridge = FakeDiffusionBridge()
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             // A stale latch (e.g. from a native abort that arrived after the previous generation returned).
             bridge.requestAbort(bridge.live.single())
             assertEquals(64, engine.generateImage(params).width)
         }
-    }
-
-    @Test
-    fun closeDuringGenerationEndsTheFlowAndFreesTheContext() = runTest {
-        val bridge = FakeDiffusionBridge()
-        val entered = bridge.blockAtStep(1)
-        val engine = open(bridge)
-        val events = async(Dispatchers.Default) { engine.generate(params).toList() }
-        awaitCondition { engine.isGenerating && entered.load() }
-        engine.close()
-        val error = assertIs<DiffusionEvent.Error>(events.await().last())
-        val e = assertIs<InferenceCancelledException>(error.exception)
-        assertTrue(e.message!!.contains("closed"), e.message)
-        awaitCondition { bridge.live.isEmpty() }
-        assertEquals(0, bridge.imagesAllocated.load())
-    }
-
-    @Test
-    fun generationsQueuedBehindARunningOneFailOnceTheEngineCloses() = runTest {
-        val bridge = FakeDiffusionBridge()
-        val entered = bridge.blockAtStep(1)
-        val engine = open(bridge)
-        val running = async(Dispatchers.Default) { engine.generate(params).toList() }
-        awaitCondition { engine.isGenerating && entered.load() }
-        val queued = async(Dispatchers.Default) { runCatching { engine.generate(params).toList() } }
-        delay(50)
-        engine.close()
-        assertIs<DiffusionEvent.Error>(running.await().last())
-        assertIs<IllegalStateException>(queued.await().exceptionOrNull())
-        assertEquals(1, bridge.generates.items.size, "the queued generation never reached native code")
-        awaitCondition { bridge.live.isEmpty() }
-    }
-
-    @Test
-    fun firstProgressEventCancelsTheProducerWithoutLeaking() = runTest {
-        val bridge = FakeDiffusionBridge()
-        open(bridge).use { engine ->
-            val first = withContext(Dispatchers.Default) { engine.generate(params.copy(sampleSteps = 200)).first() }
-            assertEquals(0, assertIs<DiffusionEvent.Progress>(first).step)
-            awaitCondition { !engine.isGenerating }
-            assertEquals(bridge.imagesAllocated.load(), bridge.imagesFreed.load())
-            assertEquals(64, engine.generateImage(params).width)
-        }
-    }
-
-    /**
-     * Single-threaded dispatcher that, like Kotlin/Native's `newSingleThreadContext`, cannot run anything once closed:
-     * every dispatch after close() is recorded as a violation (and still executed elsewhere so the test cannot hang).
-     */
-    private class NativeLikeDispatcher : CoroutineDispatcher(), AutoCloseable {
-        private val delegate = Dispatchers.Default.limitedParallelism(1)
-        val closed = AtomicInt(0)
-        val lateDispatches = AtomicInt(0)
-
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            if (closed.load() != 0) lateDispatches.addAndFetch(1)
-            delegate.dispatch(context, block)
-        }
-
-        override fun close() {
-            closed.store(1)
-        }
-    }
-
-    @Test
-    fun closeFromASlowCollectorNeverStrandsTheGenerationOnAClosedEngineThread() = runTest {
-        val bridge = FakeDiffusionBridge()
-        val dispatchers = ConcurrentLog<NativeLikeDispatcher>()
-        val engine = open(bridge, dispatcherFactory = SerialDispatcherFactory { NativeLikeDispatcher().also(dispatchers::add) })
-        // Rendezvous downstream: the final send() of the image may suspend on the engine thread.
-        val events = withContext(Dispatchers.Default) {
-            engine.generate(params)
-                .buffer(Channel.RENDEZVOUS)
-                .onEach { if (it is DiffusionEvent.Completed && !engine.isClosed) engine.close() }
-                .toList()
-        }
-        assertIs<DiffusionEvent.Completed>(events.last())
-        val dispatcher = dispatchers.items.single()
-        awaitCondition { bridge.live.isEmpty() && dispatcher.closed.load() != 0 }
-        assertEquals(0, dispatcher.lateDispatches.load(), "the engine thread was shut down under a suspended generation")
-        assertFailsWith<IllegalStateException> { engine.generate(params) }
     }
 
     @Test

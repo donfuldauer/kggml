@@ -23,6 +23,7 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:0.1.
 | `:kggml-model-manager` | `com.donfuldauer.kggml.models` | Pure Kotlin (Optional) | Resumable chunked downloads, SHA-256 verification, GGUF/Whisper header RAM estimator, OS low-memory cache eviction hooks. |
 | `:samples:kggml-showcase` | `com.donfuldauer.kggml.samples.showcase` | Compose Multiplatform | Full multi-engine showcase (Android, iOS, JVM Desktop) consuming SDK via `kggml-bom`. |
 | `:samples:whisper-only-minimal` | `com.donfuldauer.kggml.samples.whisper` | Android + iOS + JVM desktop | Minimal sample depending **only** on `kggml-bom` + `kggml-whisper` for CI binary symbol leakage audits (APK, iOS frameworks, desktop jars + Linux / macOS host libraries). Platform UI toolkits only: `android.widget`, UIKit, Swing. |
+| `:kggml-test-support` | `com.donfuldauer.kggml.testing` | KMP tests (unpublished) | Test code shared by the engines' `commonTest` (added by `kggml.kmp.engine`): `EngineLifecycleContract` (rule 3 lifecycle suite each `*EngineLifecycleTest` subclasses), `NativeWorkGate`, `ConcurrentLog`, `awaitCondition`, `RecordingDispatcherFactory`. Plugin `kggml.kmp.test-support`: no publishing, not in `kggml-bom`, the release staging or any sample. |
 | `:integration-tests` | `com.donfuldauer.kggml.integration` | JVM tests (unpublished) | Cross-engine integration tests: whisper + llama (+ diffusion) loaded into one process on the single shared `:kggml-runtime`, inferring concurrently. |
 | `:docs-snippets` | `com.donfuldauer.kggml.docs` | JVM (unpublished) | Every Kotlin/Gradle block of the root `README.md`, as `// snippet:start/end <name>` regions compiled against the published `com.donfuldauer` coordinates (build-local verification repo, BOM, no `project()` deps). |
 
@@ -90,6 +91,12 @@ Also run whichever of these apply to the modules your change touches:
 # build/native-whisper, build/native-llama, build/native-diffusion)
 ctest --test-dir build/native --output-on-failure
 
+# clang-tidy on first-party C++ (root .clang-tidy, warnings as errors; uses the host builds' compile_commands.json,
+# never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside kggml::jni::PinnedArray).
+# ci-local step: native. Fix findings; `// NOLINT(<check>): <reason>` only for true false positives.
+./scripts/ci/clang-tidy.sh
+./scripts/ci/check-jni-critical.sh
+
 # Android instrumented tests on a connected device / emulator (every library + both samples, real native libraries
 # bundled and required; KGGML_AVD=<avd> boots a headless emulator first). ci-local step: --only instrumented.
 # Not run in CI (needs an emulator); run it by hand when a change touches Android device behaviour.
@@ -138,6 +145,8 @@ Every job runs on GitHub-hosted runners (`ubuntu-latest`, `macos-latest`, `windo
 **Maven Central in cloud agent sessions:** Maven Central answers the shared egress IPs of Claude Code cloud sessions with HTTP `429 Too Many Requests`. There, the `SessionStart` hook runs `scripts/install-gradle-mirror.sh`, which installs `scripts/gradle/maven-central-mirror.init.gradle.kts` into `~/.gradle/init.d/`: Gradle then reads Maven Central (and what the Plugin Portal redirects to it) through Google's public mirror, with Maven Central last as a fallback. It does nothing in CI or on contributors' machines (`CLAUDE_CODE_REMOTE` unset; `KGGML_GRADLE_MIRROR=1`/`0` forces it on/off). A cloud environment's setup-script warm-up should pass the same file with `--init-script`, since it runs before the hook.
 
 **Gradle configuration cache:** the root build and both sample builds set `org.gradle.configuration-cache=true` (#147), so a rerun prints `Reusing configuration cache.` and skips configuration; a changed `-P` property, environment variable or build script re-configures. Task actions (`doFirst`/`doLast`, `onlyIf`) must capture only task-local values, never script-level `val`s, script functions or `project`. When a build fails with configuration-cache problems, rerun it with `--configuration-cache-problems=warn` and open the HTML report under `build/reports/configuration-cache/`; `--no-configuration-cache` turns it off for one run (details: `docs/CI_WORKFLOWS.md`).
+
+**Gradle deprecations fail CI:** every CI / `ci-local.sh` Gradle call runs through `scripts/ci/gradle-strict.sh` (#152), which fails on a Gradle deprecation warning (including deprecated-API compiler warnings in `*.gradle.kts` and `build-logic/`) unless `scripts/ci/gradle-deprecations-allowlist.txt` lists it. Fix our own call sites; allowlist only third-party plugin deprecations, naming the release that fixes them. Local `./gradlew` stays lenient (details: `docs/CI_WORKFLOWS.md`).
 
 `scripts/ci/verify-hosted-runners.sh` (every PR) fails if any workflow job could run on a non-hosted (self-hosted) runner: in a public repository a fork PR could run code on it.
 

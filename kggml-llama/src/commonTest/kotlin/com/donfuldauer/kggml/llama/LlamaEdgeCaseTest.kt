@@ -23,33 +23,19 @@ import kotlinx.coroutines.withContext
 
 /** Session-restore validation, KV-cache exhaustion mid-generation, value types and bridge helpers of kggml-llama. */
 class LlamaEdgeCaseTest {
-    private suspend fun open(
-        bridge: NativeLlamaBridge,
-        contextLength: Int = 64,
-        options: LlamaEngineOptions = LlamaEngineOptions(),
-    ): LlamaEngine = LlamaEngine.open(
-        modelPath = "/models/tiny.gguf",
-        backendConfig = BackendConfig.CPU,
-        contextConfig = LlamaContextConfig(contextLength = contextLength, batchSize = 8),
-        options = options,
-        bridges = LlamaBridgeHolder { bridge },
-        availableBackends = { setOf(ComputeBackend.CPU_ONLY) },
-        dispatcherFactory = SerialDispatcherFactory.Default,
-    )
-
     private val fakeFingerprint = SessionCodec.Fingerprint(300, 4, 1) // FakeLlamaBridge defaults
 
     // ---- sessions -----------------------------------------------------------------------------------------
 
     @Test
     fun sessionLongerThanTheContextIsRejectedAndLeavesTheCurrentSessionUntouched() = runTest {
-        val saved = open(FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ab"))).use { engine ->
+        val saved = openTestEngine(FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ab"))).use { engine ->
             engine.generateText("hello", GenerationOptions.GREEDY)
             assertEquals(8, engine.sessionTokenCount) // BOS hello a b
             engine.saveSession()
         }
         val target = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("z"), contextSize = 8)
-        open(target, contextLength = 8).use { engine ->
+        openTestEngine(target, contextConfig = LlamaContextConfig(contextLength = 8, batchSize = 8)).use { engine ->
             engine.generateText("ab", GenerationOptions.GREEDY.copy(maxTokens = 1))
             val before = engine.sessionTokenCount
             assertEquals(4, before) // BOS a b z
@@ -65,7 +51,7 @@ class LlamaEdgeCaseTest {
     @Test
     fun kvCacheThatDisagreesWithTheTokenHistoryIsRejectedAndEmptiesTheSession() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("a"))
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             engine.generateText("abc", GenerationOptions.GREEDY.copy(maxTokens = 1))
             val context = bridge.decodes.items.first().context
             // The fake's state blob restores 5 KV positions, but the container claims a 3-token history.
@@ -84,7 +70,7 @@ class LlamaEdgeCaseTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("xyzw"))
         // llama.cpp reports a full KV cache (no slot for the batch) when the third generated token is decoded.
         bridge.onDecode = { _, _, pos0 -> if (pos0 == 6) LlamaStatus.BUFFER_TOO_SMALL else LlamaStatus.OK }
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val result = withContext(Dispatchers.Default) {
                 engine.generateText("abc", GenerationOptions.GREEDY.copy(maxTokens = GenerationOptions.UNLIMITED))
             }
@@ -109,7 +95,7 @@ class LlamaEdgeCaseTest {
     @Test
     fun multimodalGenerateTextUsesTheDefaultOptions() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"))
-        open(bridge, options = LlamaEngineOptions(projectorPath = "/models/mmproj.gguf")).use { engine ->
+        openTestEngine(bridge, options = LlamaEngineOptions(projectorPath = "/models/mmproj.gguf")).use { engine ->
             val image = LlamaImage.Encoded(FakeLlamaBridge.IMAGE_MAGIC + byteArrayOf(9))
             val result = withContext(Dispatchers.Default) {
                 engine.generateText("look: ${LlamaEngine.MEDIA_MARKER}", listOf(image))

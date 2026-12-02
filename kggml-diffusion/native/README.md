@@ -26,7 +26,7 @@ CI checks out first-level submodules). ggml is **not** built here: the library l
 | Linux | `NEEDED libggml.so, libggml-base.so, libggml-cpu.so, libkggml_runtime.so` | `libkggml_diffusion.so` |
 | Android | `NEEDED libggml.so, libggml-base.so, libkggml_runtime.so` (the CPU backend is a runtime-loaded module; stable-diffusion.cpp's direct `ggml-cpu.h` calls go through the backend registry via the generated `sd_ggml_cpu_dl.h`) | `libkggml_diffusion.so` (unversioned) |
 | macOS | `LC_LOAD_DYLIB libggml*.dylib, libkggml_runtime.dylib` | `libkggml_diffusion.dylib` |
-| Windows | `ggml.dll, ggml-base.dll, ggml-cpu.dll, kggml_runtime.dll` imports | `kggml_diffusion.dll` |
+| Windows | `ggml.dll, ggml-base.dll, ggml-cpu.dll, kggml_runtime.dll` imports | `kggml_diffusion.dll` (x86_64 with MSVC; arm64 with LLVM clang) |
 | iOS | `GgmlRuntime.framework` (monolithic runtime) | `KggmlDiffusion.xcframework` |
 
 `scripts/ci/audit-diffusion-linkage.sh` checks that none of the `ggml_*` / `gguf_*` symbols exported by the runtime
@@ -77,6 +77,12 @@ kggml-diffusion/native/scripts/build-ios-xcframework.sh
 cmake -S kggml-diffusion/native --preset windows-x64 -B build/native-diffusion
 cmake --build build/native-diffusion --config Release
 ctest --test-dir build/native-diffusion --build-config Release --output-on-failure
+
+# Windows on ARM (cmd, from the repository root; cross-compiles with LLVM clang for the MSVC ABI on an x64 or
+# arm64 host, no tests). Builds build\native-diffusion-windows-arm64 against the runtime's windows-arm64 build:
+kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64
+kggml-diffusion\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64
+python scripts/ci/audit_pe_linkage.py diffusion build/native-diffusion-windows-arm64/bin build/native-windows-arm64/bin
 ```
 
 With an installed runtime, point CMake at its package: `-Dkggml-runtime_DIR=<prefix>/lib/cmake/kggml-runtime`.

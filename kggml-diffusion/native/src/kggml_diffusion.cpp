@@ -162,7 +162,7 @@ void log_dispatch(enum sd_log_level_t level, const char * text, void * /*data*/)
         if (echo >= 0 && static_cast<int>(level) >= echo) {
             std::fputs(text, stderr);
         }
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a logger callback must never unwind into stable-diffusion.cpp
         // never unwind into stable-diffusion.cpp's logger
     }
 }
@@ -599,7 +599,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
 KGGML_DIFFUSION_API void kggml_diffusion_context_free(kggml_diffusion_context * context) {
     try {
         delete context;
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
         // destructors must not throw across the boundary; nothing else can be done here
     }
 }
@@ -768,7 +768,7 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_emit_sd_log(int32_t level, const c
     try {
         kggml::diffusion::install_hooks();
         log_printf(static_cast<sd_log_level_t>(level), __FILE__, __LINE__, "%s", text != nullptr ? text : "");
-    } catch (...) {
+    } catch (...) { // NOLINT(bugprone-empty-catch): a void C ABI test hook must swallow everything
     }
 }
 

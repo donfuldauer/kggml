@@ -6,7 +6,9 @@
 
 namespace kggml::jni {
 
-// kggml:jni-critical-helper
+// kggml:jni-critical-helper begin
+// The only place a JNI critical region may be opened: scripts/ci/check-jni-critical.sh fails on a raw
+// Get/Release*Critical call anywhere else in kggml-*/native/{jni,shared}.
 /// Pins a primitive Java array with GetPrimitiveArrayCritical and releases it with ReleasePrimitiveArrayCritical
 /// (`release_mode`: 0, JNI_COMMIT or JNI_ABORT) on scope exit, on every path including exceptions.
 ///
@@ -37,5 +39,6 @@ private:
     jint mode_;
     void * data_;
 };
+// kggml:jni-critical-helper end
 
 } // namespace kggml::jni

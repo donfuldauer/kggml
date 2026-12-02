@@ -100,7 +100,8 @@ console_args=(--console=plain)
 for arg in ${gradle_args[@]+"${gradle_args[@]}"}; do
   [[ "${arg}" == --console || "${arg}" == --console=* ]] && console_args=()
 done
-./gradlew publishAllPublicationsToKggmlStagingRepository -Pkggml.release=true \
+# Through gradle-strict.sh: a Gradle deprecation outside the allowlist fails the run (issue #152).
+"${REPO_ROOT}/scripts/ci/gradle-strict.sh" publishAllPublicationsToKggmlStagingRepository -Pkggml.release=true \
   ${console_args[@]+"${console_args[@]}"} ${gradle_args[@]+"${gradle_args[@]}"}
 
 echo "==> Auditing the staged release"
