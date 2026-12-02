@@ -190,14 +190,14 @@ jobs:
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
         run: git submodule update --init
 
-      # Everything the native build needs (Ninja, CMake; plus aarch64 cross toolchain & qemu-user on ci_native).
+      # Everything the native build needs (Ninja, CMake; plus aarch64 cross toolchain, qemu-user & clang-tidy on ci_native).
       - name: Runner setup (installs missing build tools)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
         env:
           CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
         run: |
           if [[ "${CI_NATIVE}" == "true" ]]; then
-            ./scripts/ci/setup/linux.sh --arm64-cross
+            ./scripts/ci/setup/linux.sh --arm64-cross --clang-tidy
           else
             ./scripts/ci/setup/linux.sh
           fi
@@ -285,6 +285,15 @@ jobs:
           else
             ./kggml-diffusion/native/scripts/build-host.sh --clean --skip-ctest
           fi
+
+      # Issue #139: clang-tidy (root .clang-tidy, warnings as errors) on the first-party src/ + jni/ C++ of every engine,
+      # with the host builds' compile_commands.json; never on third_party/. Plus the JNI critical-region guard.
+      - name: clang-tidy (first-party C++) + JNI critical-region check
+        if: ${{ needs.classify.outputs.ci_native == 'true' }}
+        timeout-minutes: 20
+        run: |
+          ./scripts/ci/check-jni-critical.sh
+          ./scripts/ci/clang-tidy.sh
 
       - name: Gradle check (commonTest, jvmTest, testAndroidHostTest, dual-engine coexistence, showcase UI tests, BOM) with native tests required
         run: ./gradlew check $NATIVE_GRADLE_ARGS
