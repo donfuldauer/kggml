@@ -4,7 +4,10 @@
 # Output: <repo>/build/native (so `ctest --test-dir build/native --output-on-failure` works from the root).
 #
 # Usage: kggml-runtime/native/scripts/build-host.sh [--clean] [--no-tests] [--skip-ctest] [--vulkan]
+#                                                  [--cpu-static-variants]
 #                                                  [--install <prefix>] [--build-dir <dir>] [--target <platform>]
+#   --cpu-static-variants  KGGML_CPU_STATIC_VARIANTS=ON: link the iOS-style CPU variants (macOS arm64, Linux x86_64)
+#                 and test switching to the best one (scripts/ci/test-cpu-static-variants.sh; issue #161)
 #   --no-tests    configure with KGGML_RUNTIME_BUILD_TESTS=OFF (no GoogleTest download, no test hooks)
 #   --skip-ctest  build the tests but do not run them
 #   --build-dir   build tree to use instead of <repo>/build/native (e.g. a release tree for packaging)
@@ -33,10 +36,11 @@ while [[ $# -gt 0 ]]; do
     --no-tests) build_tests=0; run_tests=0 ;;
     --skip-ctest) run_tests=0 ;;
     --vulkan) extra_args+=("-DKGGML_ENABLE_VULKAN=ON") ;;
+    --cpu-static-variants) extra_args+=("-DKGGML_CPU_STATIC_VARIANTS=ON") ;;
     --install) install_prefix="${2:?--install needs a prefix}"; shift ;;
     --build-dir) BUILD_DIR="${2:?--build-dir needs a directory}"; build_dir_given=1; shift ;;
     --target) target="${2:?--target needs a platform}"; shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift

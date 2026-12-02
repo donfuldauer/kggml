@@ -1,6 +1,10 @@
 package com.donfuldauer.kggml.runtime
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.CpuArchitecture
+import kotlin.native.OsFamily
+import kotlin.native.Platform
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -63,6 +67,21 @@ class AppleNativeRuntimeTest {
         assertTrue(Regex("""\d+\.\d+\.\d+""").matches(info.runtimeVersion), info.runtimeVersion)
         assertEquals(40, info.ggmlCommit.length)
         assertTrue(info.ggmlVersion.isNotEmpty())
-        assertNull(info.cpuBackendVariant) // the monolithic Apple framework links the CPU backend
+    }
+
+    @Test
+    @OptIn(ExperimentalNativeApi::class)
+    fun cpuBackendVariantIsChosenOnIos() {
+        val variant = KggmlRuntime.acquire().use { KggmlRuntime.info().cpuBackendVariant }
+        if (Platform.osFamily == OsFamily.IOS) {
+            // GgmlRuntime.framework for iOS links the ARMv8.0 baseline plus the A11 / A13 / A15 variants (#161) and
+            // picks the best this CPU supports: on the simulator (Apple silicon) at least the A13 one.
+            assertTrue(variant in setOf("armv8.0", "apple_a11", "apple_a13", "apple_a15"), "variant: $variant")
+            if (Platform.cpuArchitecture == CpuArchitecture.ARM64) {
+                assertTrue(variant == "apple_a13" || variant == "apple_a15", "Apple silicon simulator: $variant")
+            }
+        } else {
+            assertNull(variant) // the macOS framework links one CPU backend (Apple silicon: the compiler default)
+        }
     }
 }

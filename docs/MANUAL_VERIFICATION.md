@@ -137,6 +137,7 @@ when it has been run; a failed check becomes a new issue.
   cache enabled at '<cache dir>/kggml-opencl'`, and the second launch loads markedly faster than the first. Re-measure
   the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper on Android
   GPUs"](../README.md#whisper-on-android-gpus)
-- [ ] [#161] iOS `-mcpu=apple-a11` CPU speed-up on a real iPhone: `CPU_ONLY` whisper transcription time and llama
-  tokens/s before and after #161, recorded in the issue — [kggml-runtime/native/README.md, "iOS CPU
-  target"](../kggml-runtime/native/README.md#ios-cpu-target)
+- [ ] [#161] iOS CPU variants on real devices: an A9/A10 iPad logs `kggml: using ggml CPU backend armv8.0` and
+  transcribes on `CPU_ONLY` without `SIGILL`; A11+ / A13+ / A15+ devices log `apple_a11` / `apple_a13` / `apple_a15`;
+  `CPU_ONLY` whisper time and llama tokens/s with and without `KGGML_CPU_VARIANT=armv8.0` recorded in the issue —
+  [kggml-runtime/native/README.md, "CPU variants (iOS)"](../kggml-runtime/native/README.md#cpu-variants-ios)

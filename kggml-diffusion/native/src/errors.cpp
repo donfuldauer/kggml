@@ -134,11 +134,12 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_inject_fault(int32_t fault) {
 
 } // extern "C"
 
-// iOS builds target the deployment-target floor CPU (CMakePresets.json `ios-base`: -mcpu=apple-a11 for iOS 16.4),
-// which enables ggml's FP16 vector paths. Fail the build if a preset or script change drops that flag (#161).
+// iOS devices (#161): iPadOS 16.4 still runs on A9/A10 iPads, which have no ARMv8.2 FP16 arithmetic, so engine code
+// stays at the ARMv8.0 compiler default (newer-CPU code lives only in kggml-runtime's CPU variants, chosen at run
+// time). Fail the build if a global -mcpu / -march raises the device baseline.
 #if defined(__APPLE__)
 #    include <TargetConditionals.h>
-#    if TARGET_OS_IOS && defined(__aarch64__) && !defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
-#        error "iOS arm64 builds must define __ARM_FEATURE_FP16_VECTOR_ARITHMETIC (build with -mcpu=apple-a11 or newer)"
+#    if TARGET_OS_IOS && !TARGET_OS_SIMULATOR && defined(__aarch64__) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+#        error "iOS device code must stay ARMv8.0 (A9/A10 iPads): do not build it with -mcpu=apple-a11 or newer"
 #    endif
 #endif

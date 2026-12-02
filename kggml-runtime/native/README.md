@@ -72,22 +72,47 @@ Galaxy S22+, Snapdragon 8 Gen 1) and on an ARMv8.0 device (Cortex-A53, e.g. a lo
 Android), open any engine screen and run `adb logcat -s kggml`. The S22+ logs `libggml-cpu-android_armv8.6_1.so`, the
 ARMv8.0 device logs `libggml-cpu-android_armv8.0_1.so` and transcribes without crashing.
 
-## iOS CPU target
+## CPU variants (iOS)
 
-Without `-mcpu`, Apple clang targets the A7 for `arm64-apple-ios`, which leaves `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC`
-undefined and compiles ggml's FP16 vector paths out. The iOS 16.4 deployment target (`CMAKE_OSX_DEPLOYMENT_TARGET`)
-already excludes every CPU older than the A11, so the `ios-base` preset of this module and of `:kggml-whisper`,
-`:kggml-llama` and `:kggml-diffusion` sets `CMAKE_C_FLAGS` / `CMAKE_CXX_FLAGS` to `-mcpu=apple-a11` (device and
-simulator slices; the simulator runs on Apple silicon). Raise both values together: iOS 18, for example, drops the
-A11, so `apple-a12`. Never go above the deployment target's floor: dot product needs the A13 and int8 matmul the A15,
-and a higher `-mcpu` crashes supported devices with `SIGILL`. Each module's first-party sources fail the iOS build with
-`#error` when the macro is missing, so a preset or script change that drops the flag cannot ship silently.
+iPadOS 16.4, the deployment target, still runs on A9/A9X/A10/A10X iPads (iPad 5th to 7th generation, iPad Pro 1st and
+2nd generation). Those cores are ARMv8.0: no FP16 vector arithmetic, dot product or int8 matmul. One iOS build for the
+newest CPU would crash them with `SIGILL`, and one for the oldest leaves ggml's FP16, dot product and i8mm kernels
+compiled out on every iPhone. So the iOS presets build with `KGGML_CPU_STATIC_VARIANTS` (ON by default for iOS,
+[`cmake/kggml-cpu-static-variants.cmake`](cmake/kggml-cpu-static-variants.cmake)):
 
-Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): build the showcase twice for a real iPhone, once from the
-commit before #161 and once after (`./scripts/ios/build-xcframeworks.sh all --rebuild` at each commit, so the
-second build does not reuse the first one's frameworks, then the Xcode project), pick `CPU_ONLY` in
-the Backends screen, and run the same whisper transcription and llama generation three times each. Record the
-transcription time and tokens/s of both builds in the issue; the A11+ build must be no slower.
+- The linked ggml CPU backend is the baseline, at the compiler's ARMv8.0 default (`armv8.0`), like all other iOS code.
+- Three more copies of ggml's CPU backend are linked into `GgmlRuntime.framework`: `apple_a11` (`-mcpu=apple-a11`:
+  FP16), `apple_a13` (+ dot product) and `apple_a15` (+ int8 matmul). Each is prelinked (`ld -r`) into one object in
+  which only its renamed `ggml_backend_init` / `ggml_backend_score` stay global, so its copy of ggml-cpu cannot clash
+  with the baseline. Each variant's build fails if its flags do not define the feature macros it is selected for.
+- `kggml_runtime_load_cpu_backend()` (called by `kggml_runtime_init()` and first thing by every engine) asks each
+  variant's score function, which is compiled without the variant's flags and reads the CPU's features with
+  `sysctlbyname("hw.optional.arm.FEAT_*")`. If a variant beats the baseline, the baseline is unregistered and the
+  variant registered as the backend registry's `CPU`. whisper.cpp and llama.cpp only use the registry.
+  stable-diffusion.cpp's direct `ggml-cpu.h` calls go through the same registry shim as on Android.
+- It logs the choice to stderr (`kggml: using ggml CPU backend apple_a15 (score 23)`), and
+  `kggml_runtime_cpu_backend_variant()` / `KggmlRuntime.info().cpuBackendVariant` report it. `KGGML_CPU_VARIANT=<tag>`
+  prefers another supported variant (benchmarks), as on Android.
+
+Nothing is `dlopen()`ed, so the iOS distribution stays one `GgmlRuntime.xcframework` with Metal and BLAS linked in.
+Every first-party iOS source (this runtime and the three engines) fails the device build with `#error` if a global
+`-mcpu` / `-march` raises the ARMv8.0 baseline again.
+
+The same mechanism builds and runs under CTest on a macOS arm64 host (the iOS variant list) and a Linux x86_64 host
+(one `x86_avx2` variant). [`scripts/ci/test-cpu-static-variants.sh`](../../scripts/ci/test-cpu-static-variants.sh)
+(the CI Ubuntu and macOS jobs, and `ci-local.sh`) runs `build-host.sh --cpu-static-variants` into
+`build/native-cpu-static`. There the best variant must replace the baseline, and F16 / Q8_0 / Q4_0 matrix
+multiplications must match a float reference. The iOS simulator test
+(`AppleNativeRuntimeTest.cpuBackendVariantIsChosenOnIos`) checks the choice on Apple silicon.
+
+Manual checks (deferred, `docs/MANUAL_VERIFICATION.md`):
+
+- **A9/A10 iPad** (e.g. iPad 6th or 7th generation): install the showcase, open the Whisper screen on `CPU_ONLY` and
+  transcribe the sample. The Xcode console shows `kggml: using ggml CPU backend armv8.0`, and there is no crash.
+- **A11+ iPhone and A15+ device**: the console shows `apple_a11` / `apple_a13` / `apple_a15` as the device allows.
+- **Benchmark**: on an A13+ iPhone, run the same whisper transcription and llama generation on `CPU_ONLY` three
+  times each. Do it once with `KGGML_CPU_VARIANT=armv8.0` (Xcode scheme, Run, Environment Variables) and once
+  without. Record the transcription time and tokens/s of both runs in issue #161; the variant must not be slower.
 
 ## ggml ABI: `GGML_MAX_NAME`
 
@@ -125,7 +150,7 @@ How it is propagated:
 | `windows-arm64` | Windows on ARM, built with LLVM clang for the MSVC ABI (ggml rejects `cl.exe` for ARM), no tests. Run [`scripts/build-windows-arm64.cmd`](scripts/build-windows-arm64.cmd), which sets up the MSVC arm64 environment |
 | `android-arm64-v8a` | Every ggml CPU variant (ARMv8.0 ... ARMv9.2 + SME), the best one loaded at run time. Needs `ANDROID_NDK_HOME` |
 | `android-x86_64` | One SSE4.2 baseline CPU module (the x86_64 Android ABI guarantees nothing higher) |
-| `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (embedded library) + Accelerate. `macos-framework` is the macOS arm64 slice. The iOS slices build with `-mcpu=apple-a11` ([iOS CPU target](#ios-cpu-target)) |
+| `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (embedded library) + Accelerate. `macos-framework` is the macOS arm64 slice. The iOS slices link the A11 / A13 / A15 CPU variants ([CPU variants (iOS)](#cpu-variants-ios)) |
 
 Options: `KGGML_ENABLE_VULKAN` (OFF in every preset, and forced OFF when the Vulkan SDK or `glslc` is missing;
 `build-host.sh --vulkan` turns it on for a host build. Published artifacts get Vulkan from the `kggml-runtime-vulkan`
@@ -133,9 +158,9 @@ add-on module instead),
 `KGGML_ENABLE_METAL`, `KGGML_ENABLE_BLAS`, `KGGML_ENABLE_COREML` (a compile-time capability flag only),
 `KGGML_ARM_ARCH`, `KGGML_ARM_I8MM` (OFF: there is no runtime CPU dispatch without `GGML_BACKEND_DL`, so `+i8mm`
 would raise SIGILL on cores such as Cortex-A76 and Apple M1), `KGGML_X86_LEVEL`, `KGGML_RUNTIME_PORTABLE_CPU`
-(OFF means `-march=native`), and `KGGML_CPU_BACKEND_DL` / `KGGML_CPU_ALL_VARIANTS` (ON on Android; see
+(OFF means `-march=native`), `KGGML_CPU_BACKEND_DL` / `KGGML_CPU_ALL_VARIANTS` (ON on Android; see
 [CPU backend variants](#cpu-backend-variants-android); `KGGML_ARM_ARCH` and `KGGML_ARM_I8MM` do not apply when every
-variant is built).
+variant is built), and `KGGML_CPU_STATIC_VARIANTS` (ON for iOS; see [CPU variants (iOS)](#cpu-variants-ios)).
 
 ### Windows: MSVC C++ runtime compatibility
 

@@ -119,7 +119,7 @@
     {
       "name": "ios-base",
       "hidden": true,
-      "description": "-mcpu=apple-a11 is the oldest CPU iOS 16.4 (CMAKE_OSX_DEPLOYMENT_TARGET) runs on; it enables FP16 vector arithmetic (__ARM_FEATURE_FP16_VECTOR_ARITHMETIC). Raise both together (e.g. iOS 18 -> apple-a12); never above the floor (dotprod needs A13, i8mm A15).",
+      "description": "iOS natives stay ARMv8.0 (A9/A10 iPads run iPadOS 16.4); KGGML_CPU_STATIC_VARIANTS adds A11 (FP16), A13 (dot product) and A15 (i8mm) CPU variants, chosen at run time. Never set -mcpu / -march here.",
       "inherits": "base",
       "generator": "Xcode",
       "binaryDir": "${sourceDir}/../../build/native-${presetName}",
@@ -129,11 +129,10 @@
         "CMAKE_SYSTEM_NAME": "iOS",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
         "CMAKE_OSX_DEPLOYMENT_TARGET": "16.4",
-        "CMAKE_C_FLAGS": "-mcpu=apple-a11",
-        "CMAKE_CXX_FLAGS": "-mcpu=apple-a11",
         "CMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH": "NO",
         "KGGML_RUNTIME_MONOLITHIC": "ON",
         "KGGML_RUNTIME_BUILD_TESTS": "OFF",
+        "KGGML_CPU_STATIC_VARIANTS": "ON",
         "KGGML_ENABLE_METAL": "ON",
         "KGGML_ENABLE_BLAS": "ON",
         "KGGML_ENABLE_VULKAN": "OFF"
