@@ -140,12 +140,14 @@ is released while `main` is at `0.2.0-SNAPSHOT`.
 1. **Release commit:** a pull request into `main` that sets `VERSION_NAME=0.2.0` (drops `-SNAPSHOT`) and nothing
    else. Merge it once CI passes. Until the next step lands, the nightly publishes no snapshot (the run summary says
    why).
-2. **Tag** the merge commit and push the tag:
+2. **Tag** the release pull request's merge commit (by its SHA, not `origin/main`, which a later merge may have
+   moved) and push the tag:
 
    ```bash
    git fetch origin
-   version="$(git show origin/main:gradle.properties | sed -n 's/^VERSION_NAME=//p')"   # 0.2.0
-   git tag -s "v${version}" -m "Kggml ${version}" origin/main
+   sha="$(gh api repos/donfuldauer/kggml/pulls/<release PR> --jq .merge_commit_sha)"
+   version="$(git show "${sha}:gradle.properties" | sed -n 's/^VERSION_NAME=//p')"   # 0.2.0
+   git tag -s "v${version}" -m "Kggml ${version}" "${sha}"
    git push origin "v${version}"
    ```
 
@@ -176,23 +178,29 @@ push does.
 released from a maintenance branch of the `0.1` line, cut from its latest tag. The `0.2.0-SNAPSHOT` already
 published does not get in the way: Maven orders `0.1.2` before it, and Central keeps snapshots and releases apart.
 
-1. Create the maintenance branch once per minor line, from its latest release tag, and push it:
+1. Create the maintenance branch once per minor line, from its latest release tag (`v0.1.1` in this example; a
+   line with a single release starts from that tag, e.g. `v0.1.0`), and push it:
 
    ```bash
    git switch -c release/0.1.x v0.1.1
    git push -u origin release/0.1.x
    ```
 
-   Later patch releases of `0.1` reuse it.
+   Later patch releases of `0.1` reuse it. A tag runs the `release.yml` of the tagged commit, so the branch needs
+   the release tooling that knows maintenance releases (it pushes only `swiftpm/<tag>`, see step 3). If the starting
+   tag predates it (true of `v0.1.0`), the branch's first pull request takes `.github/workflows/release.yml`,
+   `.github/workflows/desktop-natives.yml` and the `scripts/ci/` helpers they call from `main`; a dry-run dispatch of
+   `release.yml` on the branch then shows the tooling works before anything is tagged.
 2. Open pull requests **into `release/0.1.x`** (CI runs on pull requests into any branch): cherry-pick the fix from
    `main` (`git cherry-pick -x <sha>`), or, if `main` has moved on too far, write it on the branch and port it to
    `main` separately. The last one sets `VERSION_NAME=0.1.2` (the branch publishes no snapshots, so it never needs
    a `-SNAPSHOT`).
-3. Tag the merge commit on `release/0.1.x` and push the tag:
+3. Tag the last pull request's merge commit on `release/0.1.x` (by its SHA, as above) and push the tag:
 
    ```bash
    git fetch origin
-   git tag -s v0.1.2 -m "Kggml 0.1.2" origin/release/0.1.x
+   sha="$(gh api repos/donfuldauer/kggml/pulls/<last PR> --jq .merge_commit_sha)"
+   git tag -s v0.1.2 -m "Kggml 0.1.2" "${sha}"
    git push origin v0.1.2
    ```
 

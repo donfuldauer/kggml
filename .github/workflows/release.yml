@@ -76,6 +76,20 @@ jobs:
           echo "A real release must run on a v<VERSION_NAME> tag (got ${GITHUB_REF}); dispatch with dry_run for branches." >&2
           exit 1
 
+      # Before any side effect (Central upload, draft release): a failed lookup here stops the job while a re-run is
+      # still clean. The push step below then pushes swiftpm/<tag> only for a tag that is not on main.
+      - name: Is the tagged commit on main?
+        id: ancestry
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # identical / behind: the tagged commit is on main. Asked of the API (the checkout is shallow).
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
+          echo "compare main...${GITHUB_SHA}: ${status}"
+          [[ "${status}" == identical || "${status}" == behind ]] && on_main=true || on_main=false
+          echo "on_main=${on_main}" >>"${GITHUB_OUTPUT}"
+
       - name: Checkout repository (with first-level submodules)
         uses: actions/checkout@v7
         with:
@@ -215,6 +229,7 @@ jobs:
         if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          ON_MAIN: ${{ steps.ancestry.outputs.on_main }}
         run: |
           if git diff --quiet -- Package.swift; then
             echo "Package.swift at ${GITHUB_REF_NAME} already names this release's xcframeworks"
@@ -224,9 +239,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Package.swift
           git commit -m "release: SwiftPM manifest for ${GITHUB_REF_NAME}"
-          # identical / behind: the tagged commit is on main. The checkout is shallow, so ask the API, not git.
-          on_main="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
-          if [[ "${on_main}" != identical && "${on_main}" != behind ]]; then
+          if [[ "${ON_MAIN}" != true ]]; then
             git push origin "HEAD:refs/heads/swiftpm/${GITHUB_REF_NAME}"
             {
               echo "### ${GITHUB_REF_NAME} is a maintenance release (not on main)"

@@ -186,9 +186,6 @@ fi
 # This gate mirrors the Ubuntu job, where iOS targets are disabled. On macOS `check` would also publish iOS
 # klibs to the BOM verification repo (which fails for modules without sources, e.g. :kggml-llama) and run the
 # simulator tests; both belong to the ci.yml macOS job, so leave them out here.
-# This gate mirrors the Ubuntu job, where iOS targets are disabled. On macOS `check` would also publish iOS
-# klibs to the BOM verification repo (which fails for modules without sources, e.g. :kggml-llama) and run the
-# simulator tests; both belong to the ci.yml macOS job, so leave them out here.
 mac_check_args=()
 sample_check_args=()
 if [[ "$(uname -s)" == Darwin ]]; then
@@ -335,7 +332,7 @@ for step in "${all_steps[@]}"; do
         export ANDROID_HOME="${sdk}"
         run_step g-check ./scripts/ci/gradle-strict.sh check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
         # Publish first, in its own invocation: the configuration cache resolves the consumer graph while configuring.
-        run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
+        run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository ${mac_check_args[*]:-} --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
         run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
         run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
       else

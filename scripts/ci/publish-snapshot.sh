@@ -42,7 +42,9 @@ case "${1:-}" in
     [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: '${sha}' is not a full commit SHA" >&2; exit 2; }
     repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/name) is not set}"
     if ! count="$(gh api "repos/${repo}/actions/artifacts?name=snapshot-published-${version}-${sha}&per_page=100" \
-        --jq '[.artifacts[] | select(.expired | not)] | length' 2>&1)"; then
+        --jq "[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == \"main\"
+               and .workflow_run.head_sha == \"${sha}\"
+               and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length" 2>&1)"; then
       echo "WARNING: cannot list the artifacts of ${repo} (${count}); publishing anyway" >&2
       exit 1
     fi
