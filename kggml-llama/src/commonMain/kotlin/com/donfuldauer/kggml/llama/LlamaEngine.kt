@@ -39,7 +39,8 @@ import kotlinx.coroutines.job
  * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU.
  *
  * [BackendConfig.cpuThreads] sets the generation and prompt threads ([BackendConfig.AUTO_THREADS] = performance
- * cores), [BackendConfig.useFlashAttention] llama.cpp's flash attention, and [BackendConfig.useMmap] whether the
+ * cores), [BackendConfig.useFlashAttention] llama.cpp's flash attention (`null`: llama.cpp's automatic choice,
+ * `LLAMA_FLASH_ATTN_TYPE_AUTO`), and [BackendConfig.useMmap] whether the
  * GGUF file is memory-mapped.
  *
  * With [LlamaEngineOptions.projectorPath] a multimodal projector (libmtmd) is loaded as well, on the backend the model
@@ -65,6 +66,16 @@ public suspend fun LlamaEngine(
     availableBackends = { platformAvailableBackends() },
     dispatcherFactory = SerialDispatcherFactory.Default,
 )
+
+/**
+ * The native `flash_attn` value for [config]: `1` on, `0` off, `-1` (`LLAMA_FLASH_ATTN_TYPE_AUTO`) when
+ * [BackendConfig.useFlashAttention] is `null`, letting llama.cpp decide per device.
+ */
+internal fun flashAttentionMode(config: BackendConfig): Int = when (config.useFlashAttention) {
+    true -> 1
+    false -> 0
+    null -> -1
+}
 
 /** Backends llama.cpp can use on this device: the runtime's GPU backends (llama.cpp has no Core ML path). */
 internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.availableBackends() - ComputeBackend.NPU_COREML
@@ -482,7 +493,7 @@ public class LlamaEngine internal constructor(
             RawMtmdParams(
                 backend = LlamaBackendKind.of(backend),
                 threads = if (backendConfig.cpuThreads == BackendConfig.AUTO_THREADS) 0 else backendConfig.cpuThreads,
-                flashAttention = if (backendConfig.useFlashAttention) 1 else 0,
+                flashAttention = flashAttentionMode(backendConfig),
                 imageMinTokens = options.imageMinTokens,
                 imageMaxTokens = options.imageMaxTokens,
                 warmup = false,
@@ -504,7 +515,7 @@ public class LlamaEngine internal constructor(
             maxSequences = 1,
             threads = threads,
             batchThreads = threads,
-            flashAttention = if (backendConfig.useFlashAttention) 1 else 0,
+            flashAttention = flashAttentionMode(backendConfig),
             embeddings = embeddings,
             pooling = if (embeddings) contextConfig.embeddingPooling.nativeValue else LlamaPooling.MODEL_DEFAULT.nativeValue,
         )

@@ -96,9 +96,20 @@ class LlamaEngineTest {
         open(bridge, config, available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL), options = LlamaEngineOptions(gpuDevice = 1)).use { engine ->
             assertEquals(RawModelParams(LlamaBackendKind.METAL, 12, 1, useMmap = true, useMlock = false), bridge.loads.items.single().second)
             assertEquals(0, bridge.contexts.items.single().threads, "AUTO_THREADS defers to the native performance-core count")
-            assertEquals(0, bridge.contexts.items.single().flashAttention)
+            assertEquals(-1, bridge.contexts.items.single().flashAttention, "null defers to LLAMA_FLASH_ATTN_TYPE_AUTO")
             assertEquals(ComputeBackend.GPU_METAL, engine.activeBackend)
             assertTrue(engine.usesGpu)
+        }
+    }
+
+    @Test
+    fun flashAttentionMapsNullToAutoAndExplicitValuesToOnOff() = runTest {
+        assertEquals(-1, flashAttentionMode(BackendConfig()))
+        assertEquals(1, flashAttentionMode(BackendConfig(useFlashAttention = true)))
+        assertEquals(0, flashAttentionMode(BackendConfig(useFlashAttention = false)))
+        val bridge = FakeLlamaBridge()
+        open(bridge, BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, useFlashAttention = false)).use {
+            assertEquals(0, bridge.contexts.items.single().flashAttention)
         }
     }
 
