@@ -60,3 +60,60 @@ tasks.matching { it.name.startsWith("compile") }.configureEach {
         dependsOn("$module:publishJvmPublicationToKggmlVerificationRepository")
     }
 }
+
+// README "Native libraries": the helper a consumer build uses so its Kotlin iOS test executables link the published
+// xcframeworks (issue #162). This module has no iOS targets, so here it only compiles; the download task never runs.
+// snippet:start gradle-ios-xcframeworks
+// Kotlin/Native test executables are linked in full, so they need the Kggml xcframeworks on the -F search path.
+val kggmlVersion = "0.1.0"
+val kggmlFrameworks = listOf("GgmlRuntime", "KggmlWhisper") // add "KggmlLlama" / "KggmlDiffusion" if you use them
+val kggmlXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks/$kggmlVersion")
+
+val downloadKggmlXcframeworks by tasks.registering {
+    description = "Downloads the Kggml $kggmlVersion xcframeworks and checks them against the release's SHA256SUMS."
+    val baseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
+    val sumsUrl = uri("$baseUrl/SHA256SUMS").toURL()
+    val zipUrls = kggmlFrameworks.associateWith { uri("$baseUrl/$it.xcframework.zip").toURL() }
+    val outputDir = kggmlXcframeworksDir
+    inputs.property("baseUrl", baseUrl)
+    inputs.property("frameworks", kggmlFrameworks)
+    outputs.dir(outputDir)
+    doLast {
+        val dest = outputDir.get().asFile.apply { mkdirs() }
+        fun run(vararg command: String): String {
+            val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText()
+            check(process.waitFor() == 0) { "${command.joinToString(" ")} failed: $output" }
+            return output
+        }
+        val sums = sumsUrl.readText().lines()
+            .mapNotNull { line -> line.trim().split(Regex("\\s+")).takeIf { it.size == 2 } }
+            .associate { (sha, file) -> file.removePrefix("*") to sha.lowercase() }
+        zipUrls.forEach { (name, url) ->
+            val zipName = "$name.xcframework.zip"
+            val zip = dest.resolve(zipName)
+            zip.writeBytes(url.readBytes())
+            val sha = run("shasum", "-a", "256", zip.path).substringBefore(" ")
+            check(sha == sums[zipName]) { "$zipName: SHA-256 $sha does not match SHA256SUMS (${sums[zipName]})" }
+            dest.resolve("$name.xcframework").deleteRecursively()
+            run("unzip", "-q", "-o", zip.path, "-d", dest.path) // unzip keeps the macOS slice's framework symlinks
+            zip.delete()
+        }
+    }
+}
+
+kotlin {
+    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+        .matching { it.konanTarget.family == org.jetbrains.kotlin.konan.target.Family.IOS }
+        .configureEach {
+            val slice = if (konanTarget.name.contains("simulator")) "ios-arm64-simulator" else "ios-arm64"
+            binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
+                kggmlFrameworks.forEach { name ->
+                    val sliceDir = kggmlXcframeworksDir.get().asFile.resolve("$name.xcframework/$slice").path
+                    linkerOpts("-F", sliceDir, "-rpath", sliceDir)
+                }
+                linkTaskProvider.configure { dependsOn(downloadKggmlXcframeworks) }
+            }
+        }
+}
+// snippet:end gradle-ios-xcframeworks

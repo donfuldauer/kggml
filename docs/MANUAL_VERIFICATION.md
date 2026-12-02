@@ -137,6 +137,12 @@ when it has been run; a failed check becomes a new issue.
   cache enabled at '<cache dir>/kggml-opencl'`, and the second launch loads markedly faster than the first. Re-measure
   the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper on Android
   GPUs"](../README.md#whisper-on-android-gpus)
+- [ ] [#162] SwiftPM package on macOS with Xcode: in a fresh iOS app project, File > Add Package Dependencies with
+  `https://github.com/donfuldauer/kggml` (branch `main`) resolves `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama` and
+  `KggmlDiffusion` (checksums accepted), the `KggmlWhisper` product links and embeds both frameworks, and a sample
+  app built against the package instead of `build/kggml-xcframeworks` runs on the simulator; a shared module using
+  the README's `downloadKggmlXcframeworks` helper links and runs `iosSimulatorArm64Test` —
+  [README.md, "iOS: Swift Package Manager and Kotlin test executables"](../README.md#ios-swift-package-manager-and-kotlin-test-executables)
 - [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
   --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
   "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)

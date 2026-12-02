@@ -326,6 +326,16 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release"},
 )
 expect_exact(
+    "swift_package.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
+    ["scripts/ci/swift_package.py"],
+    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release"},
+)
+expect_exact(
+    "Package.swift -> macOS + release_dry_run + samples_packaging",
+    ["Package.swift"],
+    {"ci_macos", "ci_release_dry_run", "ci_samples_packaging"},
+)
+expect_exact(
     "check_native_arch.py -> Linux + Windows + native + samples_packaging + test_check_native_arch",
     ["scripts/ci/check_native_arch.py"],
     {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_check_native_arch"},
