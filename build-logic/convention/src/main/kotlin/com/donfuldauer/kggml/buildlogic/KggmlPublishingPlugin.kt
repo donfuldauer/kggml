@@ -11,6 +11,8 @@ import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.withType
 import org.gradle.plugins.signing.Sign
 import org.gradle.plugins.signing.SigningExtension
+import org.jetbrains.dokka.gradle.DokkaExtension
+import org.jetbrains.dokka.gradle.tasks.DokkaGenerateTask
 
 /**
  * `kggml.publishing` — applies `maven-publish`, assigns the `com.donfuldauer` group and the
@@ -22,9 +24,15 @@ import org.gradle.plugins.signing.SigningExtension
  *   resolve artifacts from it exactly as an external consumer would.
  * - `kggmlStaging` (`build/kggml-staging-repo`): what `scripts/ci/stage-release.sh` bundles for Maven Central.
  *
+ * Library modules (Kotlin Multiplatform) also get the Dokka API reference (issue #153): `dokkaGenerate` renders the
+ * module's KDoc to HTML (`build/dokka/html`), with the module's `Module.md` as its overview page, source links to the
+ * `v<VERSION_NAME>` tag on GitHub, `@InternalKggmlApi` declarations hidden and undocumented public declarations
+ * reported. The root build aggregates every module into one site. With `-Pkggml.dokkaVerify=true` the Dokka tasks
+ * always run (never up to date or from the build cache), so `scripts/ci/verify-api-docs.sh` sees every warning.
+ *
  * Maven Central requirements are met for every publication:
- * - a `-javadoc.jar` (an empty one with a pointer to the KDoc in the sources jar; Central accepts that for
- *   Kotlin libraries), one per publication so each gets its own signature;
+ * - a `-javadoc.jar`, one per publication so each gets its own signature: the module's Dokka HTML for library
+ *   modules, a README pointing to the KDoc otherwise (the BOM has `pom` packaging and gets none);
  * - PGP signatures (`.asc`) via the `signing` plugin with an in-memory ASCII-armored key from the Gradle
  *   properties `signingInMemoryKey`, `signingInMemoryKeyPassword` and optional `signingInMemoryKeyId`
  *   (`ORG_GRADLE_PROJECT_<name>` in CI). With `-Pkggml.release=true` a missing key fails the build instead of
@@ -55,6 +63,10 @@ public class KggmlPublishingPlugin : Plugin<Project> {
             throw org.gradle.api.GradleException(
                 "-P$RELEASE_PROPERTY=true needs a PGP key: set signingInMemoryKey (ORG_GRADLE_PROJECT_signingInMemoryKey).",
             )
+        }
+
+        pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
+            configureDokka(pomUrl)
         }
 
         extensions.configure<PublishingExtension> {
@@ -91,7 +103,11 @@ public class KggmlPublishingPlugin : Plugin<Project> {
                         archiveBaseName.set("${project.name}-$publicationName")
                         archiveClassifier.set("javadoc")
                         destinationDirectory.set(layout.buildDirectory.dir("kggml-javadoc/$publicationName"))
-                        from(javadocReadme)
+                        if (project.plugins.hasPlugin(DOKKA_PLUGIN_ID)) {
+                            from(tasks.named(DOKKA_HTML_TASK))
+                        } else {
+                            from(javadocReadme)
+                        }
                     }
                     artifact(javadocJar)
                 }
@@ -139,6 +155,31 @@ public class KggmlPublishingPlugin : Plugin<Project> {
         }
     }
 
+    /** Applies Dokka to a library module: see the class KDoc. */
+    private fun Project.configureDokka(pomUrl: String) {
+        pluginManager.apply(DOKKA_PLUGIN_ID)
+        val moduleDoc = file("Module.md")
+        val sourceRef = "v$version"
+        extensions.configure<DokkaExtension> {
+            dokkaSourceSets.configureEach {
+                if (moduleDoc.isFile) includes.from(moduleDoc)
+                reportUndocumented.set(true)
+                suppressAnnotatedWith.add(INTERNAL_API_ANNOTATION)
+                sourceLink {
+                    localDirectory.set(rootDir)
+                    remoteUrl("$pomUrl/blob/$sourceRef")
+                    remoteLineSuffix.set("#L")
+                }
+            }
+        }
+        if (providers.gradleProperty(DOKKA_VERIFY_PROPERTY).map(String::toBoolean).getOrElse(false)) {
+            tasks.withType<DokkaGenerateTask>().configureEach {
+                outputs.upToDateWhen { false }
+                outputs.doNotCacheIf("-P$DOKKA_VERIFY_PROPERTY=true needs every Dokka warning in the log") { true }
+            }
+        }
+    }
+
     public companion object {
         /** Name of the build-local repository used by the BOM consumer-resolution check and `:docs-snippets`. */
         public const val VERIFICATION_REPOSITORY_NAME: String = "kggmlVerification"
@@ -148,6 +189,18 @@ public class KggmlPublishingPlugin : Plugin<Project> {
 
         /** Task writing the README that every (KDoc pointer) javadoc jar contains. */
         public const val JAVADOC_README_TASK: String = "kggmlJavadocReadme"
+
+        /** Id of the Dokka 2.x Gradle plugin that renders the API reference of every library module. */
+        public const val DOKKA_PLUGIN_ID: String = "org.jetbrains.dokka"
+
+        /** Dokka task writing a module's standalone HTML site, packaged into its javadoc jars. */
+        public const val DOKKA_HTML_TASK: String = "dokkaGeneratePublicationHtml"
+
+        /** Opt-in marker of Kggml plumbing; Dokka leaves declarations carrying it out of the API reference. */
+        public const val INTERNAL_API_ANNOTATION: String = "com.donfuldauer.kggml.core.InternalKggmlApi"
+
+        /** Gradle property (`-Pkggml.dokkaVerify=true`) that re-runs every Dokka task so its warnings are logged. */
+        public const val DOKKA_VERIFY_PROPERTY: String = "kggml.dokkaVerify"
 
         /** Gradle property (`-Pkggml.release=true`) that makes signing mandatory. */
         public const val RELEASE_PROPERTY: String = "kggml.release"

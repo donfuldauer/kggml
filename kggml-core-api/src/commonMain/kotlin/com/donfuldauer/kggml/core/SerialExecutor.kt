@@ -25,6 +25,7 @@ public fun interface SerialDispatcherFactory {
      */
     public fun create(name: String): CoroutineDispatcher
 
+    /** Constants and factory functions of [SerialDispatcherFactory]. */
     public companion object {
         /** Backs each executor with its own dedicated single OS thread. */
         public val Default: SerialDispatcherFactory = SerialDispatcherFactory(::newDedicatedThreadDispatcher)

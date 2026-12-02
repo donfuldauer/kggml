@@ -14,6 +14,10 @@ set(KGGML_RUNTIME_MONOLITHIC @KGGML_RUNTIME_MONOLITHIC@)
 # ON when the ggml CPU backend is a runtime-loaded module (Android, issue #159): kggml::ggml then does not link it, so
 # code calling ggml-cpu.h functions directly must go through the backend registry instead.
 set(KGGML_CPU_BACKEND_DL @KGGML_CPU_BACKEND_DL@)
+# ON when newer-CPU copies of the CPU backend are linked in and the best one replaces the linked baseline in the
+# backend registry at run time (iOS, issue #161): direct ggml-cpu.h calls still reach the baseline, so code that wants
+# the chosen variant must go through the registry too.
+set(KGGML_CPU_STATIC_VARIANTS @KGGML_CPU_STATIC_VARIANTS@)
 set(KGGML_GGML_PINNED_COMMIT "@KGGML_GGML_PINNED_COMMIT@")
 set(KGGML_GGML_PINNED_VERSION "@KGGML_GGML_PINNED_VERSION@")
 # ggml ABI: size of ggml_tensor::name. Already a PUBLIC compile definition (GGML_MAX_NAME=...) of every exported

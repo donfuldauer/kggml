@@ -18,6 +18,7 @@ public enum class NativeErrorCode(public val code: Int) {
     NATIVE_FAILURE(6),
     ;
 
+    /** Constants and factory functions of [NativeErrorCode]. */
     public companion object {
         /** Maps a raw native [code] to its enum entry; unknown codes map to [NATIVE_FAILURE]. */
         public fun fromCode(code: Int): NativeErrorCode = entries.firstOrNull { it.code == code } ?: NATIVE_FAILURE
@@ -35,6 +36,7 @@ public sealed class InferenceException(
     cause: Throwable? = null,
 ) : RuntimeException(message, cause) {
 
+    /** Constants and factory functions of [InferenceException]. */
     public companion object {
         /**
          * Maps a non-[NativeErrorCode.OK] native result [code] to the matching typed exception.
