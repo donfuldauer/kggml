@@ -60,7 +60,7 @@ while [[ $# -gt 0 ]]; do
     --strict) strict=1 ;;
     --clean) clean_flag=(--clean) ;;
     --full) full=1 ;;
-    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
