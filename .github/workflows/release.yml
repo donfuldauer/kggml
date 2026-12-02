@@ -206,7 +206,9 @@ jobs:
 
       # The tag cannot hold its own checksums (they exist only after this build), so the manifest goes out as one
       # commit on top of the tag: branch swiftpm/<tag> (what SwiftPM consumers pin, kept) and the same commit as
-      # release/swiftpm-<tag>, opened as a PR into main so main's Package.swift names the latest release.
+      # release/swiftpm-<tag>, opened as a PR into main so main's Package.swift names the latest release. A patch
+      # release tagged on a maintenance branch (release/<major>.<minor>.x, not on main) pushes swiftpm/<tag> only:
+      # a PR would merge the whole maintenance branch into main (docs/RELEASING.md, "Patch releases").
       - name: Push the SwiftPM manifest (swiftpm/<tag> branch + PR into main)
         if: env.DRY_RUN != 'true'
         env:
@@ -220,6 +222,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Package.swift
           git commit -m "release: SwiftPM manifest for ${GITHUB_REF_NAME}"
+          # identical / behind: the tagged commit is on main. The checkout is shallow, so ask the API, not git.
+          on_main="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
+          if [[ "${on_main}" != identical && "${on_main}" != behind ]]; then
+            git push origin "HEAD:refs/heads/swiftpm/${GITHUB_REF_NAME}"
+            {
+              echo "### ${GITHUB_REF_NAME} is a maintenance release (not on main)"
+              echo
+              echo "Pushed swiftpm/${GITHUB_REF_NAME}; no PR into main. If it is the newest release, forward-port it"
+              echo "(docs/RELEASING.md, \"Patch releases\")."
+            } >>"${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
           git push origin "HEAD:refs/heads/swiftpm/${GITHUB_REF_NAME}" "HEAD:refs/heads/release/swiftpm-${GITHUB_REF_NAME}"
           gh api "repos/${GITHUB_REPOSITORY}/pulls" -f base=main -f head="release/swiftpm-${GITHUB_REF_NAME}" \
             -f title="release: SwiftPM manifest for ${GITHUB_REF_NAME}" \

@@ -2,9 +2,11 @@
 # Nightly -SNAPSHOT publishing to the Maven Central Publisher Portal snapshot repository
 # (https://central.sonatype.com/repository/maven-snapshots/). Used by .github/workflows/snapshot.yml, never by PR CI.
 #
-#   version          prints the snapshot version: VERSION_NAME + "-SNAPSHOT", or, when the tag v<VERSION_NAME> already
-#                    exists on origin (that version is released), the next patch version + "-SNAPSHOT"
-#                    (0.1.0 released -> 0.1.1-SNAPSHOT), so a snapshot always sorts after the latest release.
+#   version          prints the snapshot version: main works toward the next minor release, so the snapshot is
+#                    MAJOR.(MINOR+1).0-SNAPSHOT (0.1.0 or 0.1.1 -> 0.2.0-SNAPSHOT). Only an untagged MAJOR.MINOR.0
+#                    VERSION_NAME (a minor/major release being prepared, or none released yet) is used as is
+#                    (0.2.0 before v0.2.0 is tagged -> 0.2.0-SNAPSHOT). Patch releases come from a maintenance branch
+#                    (docs/RELEASING.md, "Patch releases"), so a snapshot always sorts after every release.
 #                    KGGML_SNAPSHOT_RELEASED=1 / 0 skips the tag lookup (offline use, tests).
 #   apply <version>  writes <version> into VERSION_NAME in gradle.properties (this checkout only), so the Maven
 #                    artifacts and the native libraries (kggml-version.cmake drops "-SNAPSHOT") carry the same version.
@@ -24,7 +26,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-usage() { sed -n '2,24p' "$0"; }
+usage() { sed -n '2,23p' "$0"; }
 
 version_name() { sed -n 's/^VERSION_NAME=//p' gradle.properties | tail -n 1; }
 
@@ -35,6 +37,11 @@ snapshot_version() {
   [[ "${base}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] \
     || { echo "FAIL: VERSION_NAME '${current}' is not MAJOR.MINOR.PATCH[-SNAPSHOT]" >&2; return 1; }
   major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+  if (( patch > 0 )); then
+    # A patch version (released, or being prepared on a maintenance branch) never names main's next release.
+    echo "${major}.$((minor + 1)).0-SNAPSHOT"
+    return 0
+  fi
   released="${KGGML_SNAPSHOT_RELEASED:-}"
   if [[ -z "${released}" ]]; then
     local status=0
@@ -46,7 +53,7 @@ snapshot_version() {
     esac
   fi
   if [[ "${released}" == 1 ]]; then
-    echo "${major}.${minor}.$((patch + 1))-SNAPSHOT"
+    echo "${major}.$((minor + 1)).0-SNAPSHOT"
   else
     echo "${base}-SNAPSHOT"
   fi

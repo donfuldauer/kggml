@@ -4,8 +4,8 @@ name: Snapshot (Maven Central snapshots)
 # (https://central.sonatype.com/repository/maven-snapshots/; snapshots are enabled for the com.donfuldauer namespace).
 # Snapshots skip Central's release validation and need no manual Publish step; Central keeps them for about 90 days.
 #
-#   version          scripts/ci/publish-snapshot.sh version: VERSION_NAME-SNAPSHOT, or the next patch version once
-#                    v<VERSION_NAME> is tagged (0.1.0 released -> 0.1.1-SNAPSHOT). A nightly whose commit already has a
+#   version          scripts/ci/publish-snapshot.sh version: the next minor version (0.1.0 or 0.1.1 released ->
+#                    0.2.0-SNAPSHOT; patch releases come from maintenance branches). A nightly whose commit already has a
 #                    published snapshot (`snapshot-published-<sha>` artifact, uploaded by publish) skips the other
 #                    jobs: no changes since the last snapshot. A manual dispatch always publishes.
 #   desktop-natives  desktop-natives.yml (shared with release.yml): the Linux and Windows desktop runtimes and the

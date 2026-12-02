@@ -148,9 +148,56 @@ request description must call out.
 5. Merge the `release: SwiftPM manifest for v<version>` pull request, so `main` names the new release. Keep the
    `swiftpm/v<version>` branch: SwiftPM users pin it.
 
+This is the flow for a minor or major release from `main`. A patch release of an earlier minor line follows
+[Patch releases](#patch-releases).
+
 A manual dispatch with **dry run** unchecked on a `v*` tag does the same, but publishes **user-managed** by default:
 when it reports `VALIDATED`, review the deployment under <https://central.sonatype.com/publishing/deployments> and
 press **Publish**. Choose `AUTOMATIC` to publish as a tag push does.
+
+## Patch releases
+
+`main` carries the next minor version (its snapshots are `0.2.0-SNAPSHOT` after `v0.1.1`), so a fix that must ship
+as `0.1.2` is released from a maintenance branch of the `0.1` line instead, cut from the latest `0.1.x` tag. The
+`0.2.0-SNAPSHOT` already published does not get in the way: Maven orders `0.1.2` before it, and Central keeps
+snapshots and releases apart.
+
+1. Create the maintenance branch once per minor line, from its latest release tag, and push it:
+
+   ```bash
+   git switch -c release/0.1.x v0.1.1
+   git push -u origin release/0.1.x
+   ```
+
+   Later patch releases of `0.1` reuse it.
+2. Open pull requests **into `release/0.1.x`** (CI runs on pull requests into any branch): cherry-pick the fix from
+   `main` (`git cherry-pick -x <sha>`), or, if `main` has moved on too far, write it on the branch and port it to
+   `main` separately. One of them sets `VERSION_NAME=0.1.2`, with the README and documentation coordinates the docs
+   audit requires (as in [Releasing a version](#releasing-a-version)).
+3. Tag the merge commit on `release/0.1.x` and push the tag:
+
+   ```bash
+   git tag -s v0.1.2 -m "Kggml 0.1.2"
+   git push origin v0.1.2
+   ```
+
+   `release.yml` runs as for any release and publishes `0.1.2` to Maven Central automatically. Because the tag is
+   not on `main`, it pushes the SwiftPM manifest as `swiftpm/v0.1.2` only and opens no pull request into `main`
+   (that would merge the whole maintenance branch); the run summary says so. Publish the draft GitHub release as
+   usual.
+4. **Forward-port** to `main` when `0.1.2` is now the newest release (no `0.2.0` yet), so the README and SwiftPM
+   users on `main` get it. Open a pull request into `main` that sets `VERSION_NAME=0.1.2` with the same documentation
+   coordinates, and takes the manifest from the release:
+
+   ```bash
+   git switch -c forward-port-v0.1.2 origin/main
+   git checkout origin/swiftpm/v0.1.2 -- Package.swift
+   ```
+
+   Port the fix itself too if step 2 did not come from `main`. Snapshots stay at `0.2.0-SNAPSHOT`. Skip this step
+   when a newer minor (`0.2.0`) is already released: `main` keeps naming that one.
+
+Snapshots are published from `main` only, never from a maintenance branch.
 
 ## Nightly snapshots
 
@@ -161,9 +208,10 @@ Portal snapshot repository, `https://central.sonatype.com/repository/maven-snaps
 nothing that night). Actions → **Snapshot** → Run workflow publishes one by hand from `main`; with **dry run** checked
 it runs on any branch and only keeps the build-local repository as a workflow artifact.
 
-- **Version:** `VERSION_NAME-SNAPSHOT`, or, once `v<VERSION_NAME>` is tagged, the next patch version (after
-  `v0.1.0`: `0.1.1-SNAPSHOT`), so a snapshot always sorts after the latest release. Bumping `VERSION_NAME` for the
-  next release moves the snapshots to it.
+- **Version:** `main` works toward the next minor release, so the snapshot is the next minor version: after
+  `v0.1.0` or `v0.1.1`, `0.2.0-SNAPSHOT`. Only an untagged `MAJOR.MINOR.0` `VERSION_NAME` is used as is (`0.2.0`
+  merged but not yet tagged, or `1.0.0` for a major release: `0.2.0-SNAPSHOT`, `1.0.0-SNAPSHOT`). Patch releases
+  never come from `main` (see [Patch releases](#patch-releases)), so a snapshot always sorts after every release.
 - **Contents:** the same Maven artifacts as a release, with every native library bundled, Dokka source links pointing
   at `main`, and PGP signatures when `SIGNING_KEY` is set. The iOS xcframeworks and the SwiftPM manifest are release
   only.
@@ -191,7 +239,7 @@ dependencyResolutionManagement {
 }
 
 // build.gradle.kts
-val kggmlVersion = "0.1.1-SNAPSHOT"
+val kggmlVersion = "0.2.0-SNAPSHOT"
 dependencies {
     implementation(platform("com.donfuldauer:kggml-bom:$kggmlVersion"))
     implementation("com.donfuldauer:kggml-whisper")
