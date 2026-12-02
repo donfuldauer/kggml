@@ -72,4 +72,15 @@ class AndroidNativeRuntimeTest {
         assertEquals(args.getString("kggml.expectedGgmlCommit"), info.ggmlCommit)
         assertTrue(info.ggmlBuildCommit.isNotEmpty())
     }
+
+    @Test
+    fun aCpuBackendVariantSupportedByThisCpuIsLoaded() {
+        // Issue #159: the CPU backend is a module per CPU variant; the runtime loads one this CPU runs (an ARMv8.0
+        // device or emulator gets armv8.0_1 instead of a SIGILL), so the runtime initializes and reports it.
+        KggmlRuntime.acquire().use {
+            val variant = KggmlRuntime.info().cpuBackendVariant
+            assertTrue(variant != null && Regex("""libggml-cpu(-android_armv[0-9._]+)?\.so""").matches(variant), "$variant")
+            assertTrue(ComputeBackend.CPU_ONLY in KggmlRuntime.availableBackends())
+        }
+    }
 }

@@ -57,8 +57,9 @@ KGGML_API const char * kggml_status_name(kggml_status status);
 /* ------------------------------------------------------------------------------------------------------ */
 
 /**
- * Initializes the runtime (ggml CPU tables, backend registry). Reference counted: every successful call
- * must be balanced by one kggml_runtime_shutdown(). Safe to call concurrently.
+ * Initializes the runtime (CPU backend module on Android, see kggml_runtime_load_cpu_backend(); backend registry).
+ * Reference counted: every successful call must be balanced by one kggml_runtime_shutdown(). Safe to call
+ * concurrently.
  */
 KGGML_API kggml_status kggml_runtime_init(void);
 
@@ -142,6 +143,28 @@ KGGML_API int32_t kggml_runtime_hardware_thread_count(void);
  * usable device still loads and simply reports 0 devices. Does not require init.
  */
 KGGML_API kggml_status kggml_runtime_load_backend(const char * path);
+
+/**
+ * Registers the ggml CPU backend when this build ships it as runtime-loaded modules (Android, issue #159): one per CPU
+ * variant (libggml-cpu-android_armv8.0_1.so ... armv9.2_2.so on arm64-v8a, one module on x86_64), next to
+ * libkggml_runtime. Each module's ggml_backend_score() is asked whether the CPU supports it and the highest-scoring
+ * one is loaded, so a phone with i8mm gets the i8mm kernels and an ARMv8.0 core gets plain NEON instead of a SIGILL.
+ * The environment variable KGGML_CPU_VARIANT=<file name substring> (benchmarks) prefers a matching variant when this
+ * CPU supports it, and is otherwise ignored with a logged warning. The choice is logged and reported by
+ * kggml_runtime_cpu_backend_variant().
+ *
+ * kggml_runtime_init() calls it, so calling it is optional; call it earlier to register the CPU before GPU backend
+ * modules. Idempotent. A no-op returning KGGML_STATUS_OK when the CPU backend is linked into libggml (desktop, Apple).
+ * KGGML_STATUS_BACKEND_UNAVAILABLE when no module can be loaded or none is supported. Does not require init.
+ */
+KGGML_API kggml_status kggml_runtime_load_cpu_backend(void);
+
+/**
+ * File name of the CPU backend module registered by kggml_runtime_load_cpu_backend(), e.g.
+ * "libggml-cpu-android_armv8.6_1.so"; "" before it is loaded and in builds that link the CPU backend. The pointer
+ * stays valid for the life of the process. Does not require init.
+ */
+KGGML_API const char * kggml_runtime_cpu_backend_variant(void);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Versions                                                                                                */

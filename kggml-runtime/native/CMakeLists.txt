@@ -1,7 +1,8 @@
 # Kggml shared ggml runtime (:kggml-runtime native layer).
 #
 # Builds upstream ggml (pinned git submodule under third_party/ggml) into SHARED dynamic libraries
-# (ggml-base, ggml-cpu, ggml-metal, ggml-vulkan, ggml) plus the `kggml_runtime` C ABI library that every
+# (ggml-base, ggml-cpu, ggml-metal, ggml-vulkan, ggml; on Android the CPU backend is a runtime-loaded module per CPU
+# variant, see KGGML_CPU_BACKEND_DL) plus the `kggml_runtime` C ABI library that every
 # Kggml engine (whisper / llama / diffusion) links against dynamically. Engines must never embed a static
 # copy of ggml: they consume `kggml::ggml` / `kggml::runtime` from this build tree or from the installed
 # `kggml-runtime` CMake package.
@@ -64,6 +65,21 @@ option(KGGML_ENABLE_COREML        "kggml: advertise the CoreML capability flag (
 option(KGGML_ARM_I8MM             "kggml: add +i8mm to the arm64 -march (SIGILL on cores without it)" OFF)
 set(KGGML_ARM_ARCH "" CACHE STRING
     "kggml: arm64 -march baseline for portable builds (empty = compiler default, e.g. apple-m1 on macOS)")
+# Android (issue #159): the CPU backend is a GGML_BACKEND_DL module, not linked. arm64 builds every ggml CPU variant
+# (libggml-cpu-android_armv8.0_1.so ... armv9.2_2) and kggml_runtime_load_cpu_backend() picks the best one the device
+# supports at run time; x86_64 builds one baseline module. Other platforms link a single CPU backend. ON elsewhere
+# (e.g. a Linux host) exercises the same loader in CTest.
+if (ANDROID)
+    set(_kggml_cpu_dl_default ON)
+else()
+    set(_kggml_cpu_dl_default OFF)
+endif()
+option(KGGML_CPU_BACKEND_DL
+    "kggml: build the ggml CPU backend as runtime-loaded module(s) (GGML_BACKEND_DL) instead of linking it"
+    ${_kggml_cpu_dl_default})
+cmake_dependent_option(KGGML_CPU_ALL_VARIANTS
+    "kggml: with KGGML_CPU_BACKEND_DL, build every ggml CPU variant and load the best at run time" ON
+    "KGGML_CPU_BACKEND_DL" OFF)
 set(KGGML_X86_LEVEL "AVX2" CACHE STRING "kggml: x86 portable ISA level (AVX2 or SSE42)")
 set_property(CACHE KGGML_X86_LEVEL PROPERTY STRINGS AVX2 SSE42)
 
@@ -74,6 +90,18 @@ endif()
 if (KGGML_ENABLE_COREML AND NOT APPLE)
     message(WARNING "KGGML_ENABLE_COREML is only meaningful on Apple platforms; disabling")
     set(KGGML_ENABLE_COREML OFF CACHE BOOL "" FORCE)
+endif()
+
+if (KGGML_CPU_BACKEND_DL AND WIN32)
+    message(FATAL_ERROR "KGGML_CPU_BACKEND_DL is only implemented for dlopen() platforms (Android, Linux, macOS)")
+endif()
+if (KGGML_CPU_BACKEND_DL AND KGGML_RUNTIME_MONOLITHIC)
+    message(FATAL_ERROR "KGGML_CPU_BACKEND_DL needs the split (shared ggml) layout, not KGGML_RUNTIME_MONOLITHIC")
+endif()
+if (KGGML_CPU_BACKEND_DL AND KGGML_ENABLE_VULKAN)
+    # A linked ggml-vulkan needs GGML_BACKEND_DL OFF; the Android Vulkan backend is the kggml-runtime-vulkan add-on.
+    message(WARNING "KGGML_ENABLE_VULKAN is not supported with KGGML_CPU_BACKEND_DL; disabling")
+    set(KGGML_ENABLE_VULKAN OFF CACHE BOOL "" FORCE)
 endif()
 
 if (KGGML_ENABLE_VULKAN)
@@ -151,7 +179,9 @@ else()
     set(BUILD_SHARED_LIBS ON CACHE BOOL "ggml: build shared libraries" FORCE)
 endif()
 
-set(GGML_BACKEND_DL       OFF CACHE BOOL "" FORCE) # backends are linked directly, no dlopen() plugin loading
+# Backends are linked directly (GGML_BACKEND_DL OFF), except with KGGML_CPU_BACKEND_DL, where the CPU backend is a
+# module loaded by kggml_runtime_load_cpu_backend() (GPU backends are never linked in that layout).
+set(GGML_BACKEND_DL       ${KGGML_CPU_BACKEND_DL} CACHE BOOL "" FORCE)
 set(GGML_BUILD_TESTS      OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_EXAMPLES   OFF CACHE BOOL "" FORCE)
 set(GGML_CPU              ON  CACHE BOOL "" FORCE)
@@ -163,7 +193,21 @@ set(GGML_METAL            ${KGGML_ENABLE_METAL}  CACHE BOOL "" FORCE)
 set(GGML_METAL_EMBED_LIBRARY ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE) # .metallib embedded in ggml-metal
 set(GGML_VULKAN           ${KGGML_ENABLE_VULKAN} CACHE BOOL "" FORCE)
 
-if (KGGML_RUNTIME_PORTABLE_CPU)
+# All variants: only for architectures ggml has a variant list for on this OS (Android arm64; x86 everywhere).
+set(_kggml_cpu_all_variants OFF)
+if (KGGML_CPU_ALL_VARIANTS)
+    if ((ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+            OR (NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64)$"))
+        set(_kggml_cpu_all_variants ON)
+    endif()
+endif()
+set(GGML_CPU_ALL_VARIANTS ${_kggml_cpu_all_variants} CACHE BOOL "" FORCE)
+
+if (_kggml_cpu_all_variants)
+    # Every variant sets its own ISA flags; ggml refuses GGML_CPU_ARM_ARCH together with GGML_CPU_ALL_VARIANTS.
+    set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+    set(GGML_CPU_ARM_ARCH "" CACHE STRING "" FORCE)
+elseif (KGGML_RUNTIME_PORTABLE_CPU)
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 
     if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64|i[3-6]86)$"
@@ -215,6 +259,47 @@ endforeach()
 list(REMOVE_DUPLICATES KGGML_GGML_TARGETS)
 message(STATUS "kggml: ggml targets: ${KGGML_GGML_TARGETS}")
 
+# The CPU backend module(s) of the KGGML_CPU_BACKEND_DL layout, in ggml's variant order: every ggml-cpu* target ggml
+# configured as a MODULE (or SHARED) library. Their file names are compiled into kggml_runtime
+# (kggml_cpu_variants.h), which dlopen()s them by name, so they must sit next to it: lib/ in the build tree (ggml
+# writes backend modules to the RUNTIME directory, bin/), and every jniLibs / install directory.
+set(KGGML_CPU_MODULE_TARGETS "")
+if (KGGML_CPU_BACKEND_DL)
+    get_property(_kggml_ggml_src_targets DIRECTORY "${KGGML_GGML_SOURCE_DIR}/src" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach (_t IN LISTS _kggml_ggml_src_targets)
+        if (_t MATCHES "^ggml-cpu")
+            get_target_property(_kggml_type ${_t} TYPE)
+            if (_kggml_type STREQUAL "MODULE_LIBRARY" OR _kggml_type STREQUAL "SHARED_LIBRARY")
+                list(APPEND KGGML_CPU_MODULE_TARGETS ${_t})
+            endif()
+        endif()
+    endforeach()
+    if (NOT KGGML_CPU_MODULE_TARGETS)
+        message(FATAL_ERROR "KGGML_CPU_BACKEND_DL: ggml configured no ggml-cpu* module target")
+    endif()
+    set(_kggml_cpu_names "")
+    foreach (_t IN LISTS KGGML_CPU_MODULE_TARGETS)
+        set_target_properties(${_t} PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}"
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+        if (ANDROID)
+            # Packaged as jniLibs by plain file name (the Android linker never loads libX.so.0).
+            set_target_properties(${_t} PROPERTIES VERSION "" SOVERSION "" NO_SONAME ON)
+        endif()
+        list(APPEND _kggml_cpu_names "\"$<TARGET_FILE_NAME:${_t}>\"")
+    endforeach()
+    list(JOIN _kggml_cpu_names ", " _kggml_cpu_names)
+    message(STATUS "kggml: CPU backend modules: ${KGGML_CPU_MODULE_TARGETS}")
+else()
+    set(_kggml_cpu_names "")
+endif()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/kggml_cpu_variants.h" CONTENT
+"// Generated by kggml-runtime/native/CMakeLists.txt: ggml CPU backend modules (KGGML_CPU_BACKEND_DL), by file name.
+#pragma once
+#define KGGML_CPU_BACKEND_DL $<IF:$<BOOL:${KGGML_CPU_BACKEND_DL}>,1,0>
+#define KGGML_CPU_VARIANT_LIBS ${_kggml_cpu_names}
+")
+
 # ABI: GGML_MAX_NAME sizes `char name[GGML_MAX_NAME]` inside `struct ggml_tensor`, so ggml itself and EVERY
 # translation unit that includes ggml.h (whisper.cpp, llama.cpp, stable-diffusion.cpp, the Kggml wrappers, JNI
 # bridges, tests) must agree on it. stable-diffusion.cpp needs >= 128 (static_assert in ggml_extend.hpp; its
@@ -250,6 +335,7 @@ endif()
 add_library(kggml_runtime SHARED
     src/kggml_runtime.cpp
     src/cpu_topology.cpp
+    src/cpu_variant.cpp
     src/device_policy.cpp)
 add_library(kggml::runtime ALIAS kggml_runtime)
 
@@ -258,7 +344,15 @@ target_include_directories(kggml_runtime
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_BINARY_DIR}/generated)
+if (KGGML_CPU_MODULE_TARGETS)
+    add_dependencies(kggml_runtime ${KGGML_CPU_MODULE_TARGETS}) # built (and staged next to it) with the runtime
+    target_link_libraries(kggml_runtime PRIVATE ${CMAKE_DL_LIBS})
+    if (ANDROID)
+        target_link_libraries(kggml_runtime PRIVATE log) # __android_log_print: the chosen CPU variant
+    endif()
+endif()
 
 target_compile_definitions(kggml_runtime
     PRIVATE
@@ -456,4 +550,5 @@ endif()
 message(STATUS "kggml: runtime ${PROJECT_VERSION}, ggml ${KGGML_GGML_PINNED_VERSION} @ ${KGGML_GGML_PINNED_COMMIT}")
 message(STATUS "kggml: monolithic=${KGGML_RUNTIME_MONOLITHIC} metal=${GGML_METAL} vulkan=${GGML_VULKAN} "
                "blas=${GGML_BLAS} coreml=${KGGML_ENABLE_COREML} jni=${KGGML_RUNTIME_BUILD_JNI} native=${GGML_NATIVE} "
-               "arm_arch='${GGML_CPU_ARM_ARCH}' tests=${KGGML_RUNTIME_BUILD_TESTS}")
+               "arm_arch='${GGML_CPU_ARM_ARCH}' cpu_dl=${KGGML_CPU_BACKEND_DL} cpu_all_variants=${GGML_CPU_ALL_VARIANTS} "
+               "tests=${KGGML_RUNTIME_BUILD_TESTS}")

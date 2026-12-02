@@ -8,9 +8,11 @@ import dalvik.system.BaseDexClassLoader
  * (`libkggml_runtime.so`, `libggml*.so`, `libc++_shared.so`) are packaged alongside it as jniLibs and are
  * resolved by the Android linker from the same directory.
  *
- * Then registers the GPU backend add-ons packaged in the app (see [BACKEND_MODULES]), before the runtime is
- * initialized, so every engine sees their devices. An add-on that is absent, or fails to load, leaves the runtime on
- * the CPU.
+ * Then registers the ggml CPU backend: the app packages one `libggml-cpu-android_<variant>.so` per CPU feature level
+ * (ARMv8.0 up to ARMv9.2 with SME on arm64-v8a, one module on x86_64) and the runtime loads the best one this CPU
+ * supports (`kggml_runtime_load_cpu_backend`, logged and reported by [RuntimeInfo.cpuBackendVariant]). Then the GPU
+ * backend add-ons packaged in the app (see [BACKEND_MODULES]), before the runtime is initialized, so every engine sees
+ * their devices. An add-on that is absent, or fails to load, leaves the runtime on the CPU.
  */
 internal object AndroidNativeLibraryLoader {
     const val JNI_LIBRARY: String = "kggml_runtime_jni"
@@ -32,6 +34,12 @@ internal object AndroidNativeLibraryLoader {
         synchronized(this) {
             if (loaded) return
             System.loadLibrary(JNI_LIBRARY)
+            val cpuStatus = KggmlRuntimeJni.nativeLoadCpuBackend()
+            if (cpuStatus != RuntimeStatus.OK) {
+                // kggml_runtime_init retries and reports the failure to the caller as a typed exception.
+                Log.w(TAG, "ggml CPU backend not loaded (${KggmlRuntimeJni.nativeStatusName(cpuStatus)}: " +
+                    "${KggmlRuntimeJni.nativeLastError()})")
+            }
             registerBackendModules(
                 modules = BACKEND_MODULES,
                 findLibrary = ::findPackagedLibrary,

@@ -11,6 +11,9 @@
 @PACKAGE_INIT@
 
 set(KGGML_RUNTIME_MONOLITHIC @KGGML_RUNTIME_MONOLITHIC@)
+# ON when the ggml CPU backend is a runtime-loaded module (Android, issue #159): kggml::ggml then does not link it, so
+# code calling ggml-cpu.h functions directly must go through the backend registry instead.
+set(KGGML_CPU_BACKEND_DL @KGGML_CPU_BACKEND_DL@)
 set(KGGML_GGML_PINNED_COMMIT "@KGGML_GGML_PINNED_COMMIT@")
 set(KGGML_GGML_PINNED_VERSION "@KGGML_GGML_PINNED_VERSION@")
 # ggml ABI: size of ggml_tensor::name. Already a PUBLIC compile definition (GGML_MAX_NAME=...) of every exported

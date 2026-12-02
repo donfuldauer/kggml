@@ -15,6 +15,7 @@ internal class FakeRuntimeBridge(
     ),
     var performanceThreads: Int = 4,
     var hardwareThreads: Int = 8,
+    var cpuVariant: String = "",
 ) : NativeRuntimeBridge {
     var refs: Int = 0
         private set
@@ -84,6 +85,8 @@ internal class FakeRuntimeBridge(
     override fun hardwareThreadCount(): Int = hardwareThreads
 
     override fun hasCoreMl(): Boolean = backends.any { it.kind == BackendKind.COREML && it.compiled }
+
+    override fun cpuBackendVariant(): String = cpuVariant
 
     override fun runtimeVersion(): String = "1.0.0"
 

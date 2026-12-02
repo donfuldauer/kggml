@@ -316,9 +316,16 @@ class RuntimeClientTest {
                 ggmlCommit = "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4",
                 ggmlBuildCommit = "unknown",
                 hasCoreMl = false,
+                cpuBackendVariant = null,
             ),
             client.info(),
         )
+    }
+
+    @Test
+    fun infoReportsTheLoadedCpuBackendVariant() {
+        fake.cpuVariant = "libggml-cpu-android_armv8.6_1.so"
+        assertEquals("libggml-cpu-android_armv8.6_1.so", client.info().cpuBackendVariant)
     }
 
     // ---- kind mapping -------------------------------------------------------------------------------------

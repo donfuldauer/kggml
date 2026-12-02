@@ -29,6 +29,9 @@ TEST(DiffusionVersion, ReportsPinnedUpstream) {
     EXPECT_STREQ(sd_version(), KGGML_TEST_EXPECT_UPSTREAM_VERSION);
     ASSERT_NE(kggml_diffusion_system_info(), nullptr);
     EXPECT_STRNE(kggml_diffusion_system_info(), "");
+    // Some CPU feature is reported ("SSE3 = 1", "NEON = 1", ...): with the runtime-loaded CPU backend (Android, issue
+    // #159) stable-diffusion.cpp's ggml_cpu_has_* calls go through the backend registry and must still see the CPU.
+    EXPECT_NE(std::string(kggml_diffusion_system_info()).find(" = 1"), std::string::npos) << kggml_diffusion_system_info();
 }
 
 TEST(DiffusionAbi, SharesTheRuntimeGgmlMaxName) {

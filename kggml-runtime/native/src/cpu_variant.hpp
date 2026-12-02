@@ -1,0 +1,31 @@
+// Which ggml CPU backend module the runtime loads (internal; not part of the C ABI). Issue #159.
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace kggml::runtime {
+
+/// Environment variable naming a CPU variant to prefer (a substring of its file name, e.g. "armv8.2_2"), for
+/// benchmarks. Honored only when that variant is supported on this CPU (score > 0).
+inline constexpr const char * kCpuVariantEnv = "KGGML_CPU_VARIANT";
+
+/// One ggml CPU backend module found next to the runtime.
+struct cpu_variant_candidate {
+    std::string name; ///< file name, e.g. "libggml-cpu-android_armv8.6_1.so"
+    int score = 0;    ///< ggml_backend_score(): 0 = not supported on this CPU (or the module failed to load)
+};
+
+/// Result of choose_cpu_variant.
+struct cpu_variant_choice {
+    int index = -1;               ///< chosen candidate, or -1 when none is supported
+    bool override_ignored = false; ///< `override_substr` was set but matched no supported candidate
+};
+
+/// Picks the CPU backend to load: the supported candidate (score > 0) with the highest score, the first one on a
+/// tie. When `override_substr` is non-empty (kCpuVariantEnv), the highest-scoring supported candidate whose name
+/// contains it wins instead; if none does, the normal choice is made and `override_ignored` is set.
+cpu_variant_choice choose_cpu_variant(const std::vector<cpu_variant_candidate> & candidates,
+                                      const char * override_substr) noexcept;
+
+} // namespace kggml::runtime

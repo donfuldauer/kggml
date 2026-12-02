@@ -32,6 +32,9 @@ internal interface NativeRuntimeBridge {
 
     fun hasCoreMl(): Boolean
 
+    /** `kggml_runtime_cpu_backend_variant()`: `""` when the CPU backend is linked (or not loaded yet). */
+    fun cpuBackendVariant(): String
+
     fun runtimeVersion(): String
 
     fun ggmlVersion(): String

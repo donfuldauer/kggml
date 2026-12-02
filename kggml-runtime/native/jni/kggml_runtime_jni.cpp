@@ -173,6 +173,14 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeHardwareThreadCount)(JNIEnv *, jclass) {
     return jni_guard([] { return static_cast<jint>(kggml_runtime_hardware_thread_count()); });
 }
 
+JNIEXPORT jint JNICALL KGGML_JNI(nativeLoadCpuBackend)(JNIEnv *, jclass) {
+    return jni_guard([] { return static_cast<jint>(kggml_runtime_load_cpu_backend()); });
+}
+
+JNIEXPORT jstring JNICALL KGGML_JNI(nativeCpuBackendVariant)(JNIEnv * env, jclass) {
+    return jni_guard_string([&] { return to_jstring(env, kggml_runtime_cpu_backend_variant()); });
+}
+
 JNIEXPORT jint JNICALL KGGML_JNI(nativeHasCoreml)(JNIEnv *, jclass) {
     return jni_guard([] { return static_cast<jint>(kggml_runtime_has_coreml()); });
 }

@@ -11,7 +11,7 @@ dynamically and never carry their own copy of ggml.
 | Path | Contents |
 | --- | --- |
 | `third_party/ggml/` | Upstream ggml git submodule (`git submodule update --init --recursive`) |
-| `include/kggml_runtime.h` | Public C ABI: init/shutdown (refcounted), backends, backend modules (`kggml_runtime_load_backend`), P-core count, versions, last error |
+| `include/kggml_runtime.h` | Public C ABI: init/shutdown (refcounted), backends, backend modules (`kggml_runtime_load_backend`, `kggml_runtime_load_cpu_backend`), P-core count, versions, last error |
 | `jni/kggml_runtime_jni.cpp` | JNI bridge (`libkggml_runtime_jni`) for the Kotlin bindings on Android + JVM Desktop; links `kggml_runtime` dynamically (`KGGML_RUNTIME_BUILD_JNI`, ON when JNI headers are found / on Android, never on iOS) |
 | `src/` | Implementation. `guard.hpp` holds the FFI exception firewall. `kggml_runtime_testing.h` holds the test-only fault hooks |
 | `tests/` | GoogleTest/CTest suite (`-DKGGML_RUNTIME_BUILD_TESTS=ON`; GoogleTest v1.18.0 via FetchContent) |
@@ -24,14 +24,53 @@ dynamically and never carry their own copy of ggml.
 | Platform | Artifacts |
 | --- | --- |
 | Linux / macOS / Windows | `libggml-base`, `libggml-cpu`, `libggml` (+ `libggml-metal`/`-blas` on macOS, `libggml-vulkan` when enabled), `libkggml_runtime`, `libkggml_runtime_jni` |
-| Android (`arm64-v8a`, `x86_64`) | Same libraries with unversioned sonames (`libggml.so`, `libkggml_runtime.so`, `libkggml_runtime_jni.so`, …), 16 KB page aligned, `c++_shared` STL |
+| Android (`arm64-v8a`, `x86_64`) | Same libraries with unversioned sonames (`libggml.so`, `libkggml_runtime.so`, `libkggml_runtime_jni.so`, …), 16 KB page aligned, `c++_shared` STL. The CPU backend is not one `libggml-cpu.so` but runtime-loaded modules: seven `libggml-cpu-android_<variant>.so` on `arm64-v8a`, one `libggml-cpu.so` on `x86_64` (see [CPU backend variants](#cpu-backend-variants-android)) |
 | iOS (device, simulator arm64), macOS arm64 | `GgmlRuntime.xcframework`. Each slice is one dynamic framework that holds ggml, its backends and `kggml_runtime` (`KGGML_RUNTIME_MONOLITHIC=ON`); the `macos-arm64` slice serves the Kotlin/Native `macosArm64` target |
 
-`GGML_BACKEND_DL` is always OFF here, so the runtime's own backends are linked directly. The only modules loaded
-with `dlopen` are the optional GPU add-ons (`:kggml-runtime-vulkan`, `:kggml-runtime-opencl`), which the Kotlin
-loaders register through `kggml_runtime_load_backend`.
-`libkggml_runtime` has `NEEDED` entries on `libggml`, `libggml-base` and `libggml-cpu`, and defines no
-`ggml_*` symbols. CI checks this with `readelf`/`nm`/`otool`.
+On desktop and Apple builds `GGML_BACKEND_DL` is OFF, so the runtime's own backends are linked directly and
+`libkggml_runtime` has `NEEDED` entries on `libggml`, `libggml-base` and `libggml-cpu`. On Android
+(`KGGML_CPU_BACKEND_DL`, below) only `libggml` and `libggml-base` are linked and the CPU backend is loaded with
+`dlopen`. The other modules loaded with `dlopen` are the optional GPU add-ons (`:kggml-runtime-vulkan`,
+`:kggml-runtime-opencl`), which the Kotlin loaders register through `kggml_runtime_load_backend`. `libkggml_runtime`
+defines no `ggml_*` symbols. CI checks all of this with `readelf`/`nm`/`otool` (`scripts/ci/audit-android-linkage.sh`
+for Android).
+
+## CPU backend variants (Android)
+
+A single CPU build has to pick one instruction set: a baseline build gives up the dot product, i8mm, SVE and SME
+kernels newer phones have, and a higher one crashes with `SIGILL` on older cores (ARMv8.0 / 8.1: Cortex-A53, A57, A72,
+A73 have no dot product). So on Android (`KGGML_CPU_BACKEND_DL`, ON by default only there) ggml is built with
+`GGML_BACKEND_DL` and the CPU backend becomes modules that nothing links:
+
+- `arm64-v8a` (`GGML_CPU_ALL_VARIANTS`): `libggml-cpu-android_armv8.0_1.so` (NEON), `armv8.2_1` (+dotprod),
+  `armv8.2_2` (+fp16), `armv8.6_1` (+i8mm), `armv9.0_1` (+SVE2), `armv9.2_1` (+SVE, SME) and `armv9.2_2`, each about
+  0.9 MB stripped.
+- `x86_64`: one SSE4.2 baseline `libggml-cpu.so`.
+
+`kggml_runtime_load_cpu_backend()` (called by `kggml_runtime_init()`, and first thing by the Android Kotlin loader,
+before the GPU add-ons) `dlopen`s each module next to `libkggml_runtime` (or by plain file name, which the Android
+linker resolves inside the APK too, so `useLegacyPackaging = false` works), asks its `ggml_backend_score()` whether
+this CPU supports it, keeps the highest score and registers that module with `ggml_backend_load()`. The file names
+come from the build (`kggml_cpu_variants.h`, generated from ggml's `ggml-cpu*` targets). It logs the choice
+(logcat tag `kggml`: `using ggml CPU backend libggml-cpu-android_armv8.6_1.so (score 15)`), and
+`kggml_runtime_cpu_backend_variant()` / `KggmlRuntime.info().cpuBackendVariant` report it.
+
+For benchmarks, `KGGML_CPU_VARIANT=<file name substring>` (for example `armv8.2_2`) prefers that variant when this CPU
+supports it; otherwise it is ignored with a logged warning. On a device set it for the app process, e.g. with
+`Os.setenv("KGGML_CPU_VARIANT", "armv8.2_2", true)` before the first Kggml call.
+
+Engines link `kggml::ggml` without the CPU backend in this layout, so code calling `ggml-cpu.h` functions directly
+would not link. whisper.cpp and llama.cpp only use the backend registry; stable-diffusion.cpp's direct calls
+(`ggml_backend_cpu_init`, `ggml_backend_is_cpu`, `ggml_backend_cpu_set_n_threads`, `ggml_cpu_has_*`) are mapped onto
+the registry by a generated header in `:kggml-diffusion` when the runtime package reports `KGGML_CPU_BACKEND_DL`.
+
+A Linux or macOS host build can use the same layout (`-DKGGML_CPU_BACKEND_DL=ON`; every x86 variant on x86_64) to
+run the loader under CTest (`tests/test_cpu_backend.cpp`, `tests/test_cpu_variant.cpp`).
+
+Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): install the showcase on a phone with i8mm (for example a
+Galaxy S22+, Snapdragon 8 Gen 1) and on an ARMv8.0 device (Cortex-A53, e.g. a low-end phone or a Raspberry Pi 3 with
+Android), open any engine screen and run `adb logcat -s kggml`. The S22+ logs `libggml-cpu-android_armv8.6_1.so`, the
+ARMv8.0 device logs `libggml-cpu-android_armv8.0_1.so` and transcribes without crashing.
 
 ## ggml ABI: `GGML_MAX_NAME`
 
@@ -67,8 +106,8 @@ How it is propagated:
 | `linux-arm64` | Host build with tests on an aarch64 Linux machine, `-march=armv8.2-a+dotprod+fp16` |
 | `linux-arm64-cross` | The same, cross-compiled on x86_64 Linux into `<repo>/build/native-linux-aarch64` (`g++-aarch64-linux-gnu`; CTest runs under `qemu-aarch64` from `qemu-user`). `build-host.sh --target linux-aarch64` picks it |
 | `windows-arm64` | Windows on ARM, built with LLVM clang for the MSVC ABI (ggml rejects `cl.exe` for ARM), no tests. Run [`scripts/build-windows-arm64.cmd`](scripts/build-windows-arm64.cmd), which sets up the MSVC arm64 environment |
-| `android-arm64-v8a` | `-march=armv8.2-a+dotprod+fp16`. Needs `ANDROID_NDK_HOME` |
-| `android-x86_64` | SSE4.2 baseline (the x86_64 Android ABI guarantees nothing higher) |
+| `android-arm64-v8a` | Every ggml CPU variant (ARMv8.0 ... ARMv9.2 + SME), the best one loaded at run time. Needs `ANDROID_NDK_HOME` |
+| `android-x86_64` | One SSE4.2 baseline CPU module (the x86_64 Android ABI guarantees nothing higher) |
 | `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (embedded library) + Accelerate. `macos-framework` is the macOS arm64 slice |
 
 Options: `KGGML_ENABLE_VULKAN` (OFF in every preset, and forced OFF when the Vulkan SDK or `glslc` is missing;
@@ -76,8 +115,10 @@ Options: `KGGML_ENABLE_VULKAN` (OFF in every preset, and forced OFF when the Vul
 add-on module instead),
 `KGGML_ENABLE_METAL`, `KGGML_ENABLE_BLAS`, `KGGML_ENABLE_COREML` (a compile-time capability flag only),
 `KGGML_ARM_ARCH`, `KGGML_ARM_I8MM` (OFF: there is no runtime CPU dispatch without `GGML_BACKEND_DL`, so `+i8mm`
-would raise SIGILL on cores such as Cortex-A76 and Apple M1), `KGGML_X86_LEVEL`, and `KGGML_RUNTIME_PORTABLE_CPU`
-(OFF means `-march=native`).
+would raise SIGILL on cores such as Cortex-A76 and Apple M1), `KGGML_X86_LEVEL`, `KGGML_RUNTIME_PORTABLE_CPU`
+(OFF means `-march=native`), and `KGGML_CPU_BACKEND_DL` / `KGGML_CPU_ALL_VARIANTS` (ON on Android; see
+[CPU backend variants](#cpu-backend-variants-android); `KGGML_ARM_ARCH` and `KGGML_ARM_I8MM` do not apply when every
+variant is built).
 
 ### Windows: MSVC C++ runtime compatibility
 
