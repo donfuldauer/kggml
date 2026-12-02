@@ -45,7 +45,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
 | `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,run-android-instrumented.sh,upload-central-bundle.sh,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
-| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/audit-{android-linkage,gpu-addon}.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` | `linux` |
+| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/native-sanitizers.sh`, `scripts/ci/sanitizers/*`, `scripts/ci/audit-{android-linkage,gpu-addon}.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
 | `scripts-ci-windows-only` | `scripts/ci/setup/windows.ps1`, `kggml-runtime/native/scripts/build-windows-arm64.cmd`, `gradlew.bat`, `.*\.(ps1\|cmd\|bat)$` | `windows` |
 | `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` | `linux`, `macos` |
@@ -101,6 +101,12 @@ fails). Locally: `./scripts/ci-local.sh --only coverage`, or `./scripts/ci/cover
 **Ratchet policy:** never lower a floor. When a PR raises a total by 1 point or more over its floor, set that floor to
 the new measured value minus 1, rounded down, in the same PR. A PR that drops coverage below a floor adds tests
 instead of lowering it.
+
+Jobs outside the classifier's step flags:
+
+| Job | Runs | What |
+| --- | --- | --- |
+| `sanitizers` (`ubuntu-latest`, 60 min) | Only on `schedule` (nightly), `workflow_dispatch` and PRs labelled `ci:full`; never on a regular PR | `scripts/ci/native-sanitizers.sh asan` then `tsan` (separate steps, so one failure does not hide the other): the runtime + whisper + llama + diffusion CTest suites built with `KGGML_SANITIZE` (`*-asan` / `*-tsan` presets, `build/native*-asan` / `-tsan`), options from `scripts/ci/sanitizers/env.sh`, upstream-only suppressions in `scripts/ci/sanitizers/*.supp`. Locally: `./scripts/ci-local.sh --only sanitizers` |
 
 ---
 

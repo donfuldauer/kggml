@@ -383,6 +383,48 @@ jobs:
             **/hs_err_pid*.log
           if-no-files-found: ignore
 
+  sanitizers:
+    name: Ubuntu native sanitizers (ASan+UBSan, TSan CTest)
+    needs: classify
+    # Nightly / manual / `ci:full` only (issue #138): two sanitized rebuilds of every native project are too slow for
+    # every PR. Same script as `./scripts/ci-local.sh --only sanitizers`.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Initialize first-level submodules
+        run: git submodule update --init
+
+      - name: Runner setup (installs missing build tools)
+        run: ./scripts/ci/setup/linux.sh
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ci-linux-sanitizers
+
+      # Two steps so a failing ASan run does not hide the TSan result.
+      - name: ASan + UBSan CTest (runtime, whisper, llama, diffusion)
+        run: ./scripts/ci/native-sanitizers.sh asan
+
+      - name: TSan CTest (runtime, whisper, llama, diffusion)
+        if: ${{ !cancelled() }}
+        run: ./scripts/ci/native-sanitizers.sh tsan
+
+      - name: Upload sanitizer CTest logs on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: sanitizer-ctest-logs
+          path: build/native*-[at]san/Testing/Temporary/
+          if-no-files-found: ignore
+
   macos:
     name: macOS (macOS JVM, iOS XCFramework + simulator tests, CTest)
     needs: classify

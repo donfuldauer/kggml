@@ -143,3 +143,6 @@ when it has been run; a failed check becomes a new issue.
   app built against the package instead of `build/kggml-xcframeworks` runs on the simulator; a shared module using
   the README's `downloadKggmlXcframeworks` helper links and runs `iosSimulatorArm64Test` —
   [README.md, "iOS: Swift Package Manager and Kotlin test executables"](../README.md#ios-swift-package-manager-and-kotlin-test-executables)
+- [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
+  --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
+  "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
