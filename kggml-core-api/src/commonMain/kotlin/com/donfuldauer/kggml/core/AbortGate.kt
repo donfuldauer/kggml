@@ -57,9 +57,9 @@ public class AbortGate {
     public fun disarm() {
         armedHandle.store(NONE)
         // A fire() that incremented before the store may still hold the old handle: wait for it to leave.
-        while (firing.load() != 0) {
-            // Busy-wait: the critical section is a single atomic store in native code.
-        }
+        // The critical section is a single atomic store in native code: spin with a hint, then yield, so a preempted
+        // firing thread gets the CPU back.
+        spinWaitUntil { firing.load() == 0 }
     }
 
     private companion object {
