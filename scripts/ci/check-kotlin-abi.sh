@@ -28,13 +28,16 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# Plain console unless the caller passes its own --console (Gradle rejects the option twice).
+[[ " ${gradle_args[*]-} " == *" --console="* ]] || gradle_args+=(--console=plain)
+
 if [[ "${update}" == true ]]; then
-  ./gradlew updateKotlinAbi --console=plain ${gradle_args[@]+"${gradle_args[@]}"}
+  ./gradlew updateKotlinAbi ${gradle_args[@]+"${gradle_args[@]}"}
   [[ "$(uname -s)" == "Darwin" ]] || echo "note: not a macOS host; the Apple klib dumps keep their committed content" >&2
   exit 0
 fi
 
-if ./gradlew checkKotlinAbi --continue --console=plain ${gradle_args[@]+"${gradle_args[@]}"}; then
+if ./gradlew checkKotlinAbi --continue ${gradle_args[@]+"${gradle_args[@]}"}; then
   echo "Kotlin ABI dumps: OK"
   exit 0
 fi
@@ -42,7 +45,7 @@ fi
 echo "Kotlin ABI check failed; regenerating the dumps for the kotlin-abi-dumps artifact" >&2
 out="${REPO_ROOT}/build/kotlin-abi-dumps"
 rm -rf "${out}"
-if ./gradlew updateKotlinAbi --continue --console=plain ${gradle_args[@]+"${gradle_args[@]}"}; then
+if ./gradlew updateKotlinAbi --continue ${gradle_args[@]+"${gradle_args[@]}"}; then
   for api in kggml-*/api; do
     [[ -d "${api}" ]] || continue
     mkdir -p "${out}/$(dirname "${api}")"
