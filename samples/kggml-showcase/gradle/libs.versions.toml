@@ -25,6 +25,7 @@ junit4 = "4.13.2"
 
 [libraries]
 kggml-bom = { module = "com.donfuldauer:kggml-bom", version.ref = "kggml" }
+kggml-core-api = { module = "com.donfuldauer:kggml-core-api" }
 kggml-runtime = { module = "com.donfuldauer:kggml-runtime" }
 kggml-runtime-vulkan = { module = "com.donfuldauer:kggml-runtime-vulkan" }
 kggml-runtime-opencl = { module = "com.donfuldauer:kggml-runtime-opencl" }
