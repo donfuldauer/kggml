@@ -1,0 +1,25 @@
+# Gradle deprecation warnings that scripts/ci/gradle-strict.sh tolerates (issue #152): one extended regular
+# expression per line, matched against each deprecation line of the build log. Only deprecations raised inside a
+# third-party plugin we cannot change belong here; each entry names the plugin, the Gradle release that removes the
+# API and the plugin release that fixes it. Remove an entry as soon as the dependency update that fixes it lands
+# (the update-dependencies workflow re-runs the inventory: `./gradlew help check --warning-mode all --stacktrace`).
+
+# Kover 0.9.11 (latest release, checked 2026-12-02) calls Configuration.setVisible(false) on its own configurations
+# (kotlinx.kover.gradle.plugin.commons.ConfigurationsKt, PrepareKover, AbstractVariantArtifacts); removed in Gradle 11.
+# https://docs.gradle.org/9.9.3/userguide/upgrading_version_9.html#deprecate-visible-property
+^The Configuration\.setVisible\(boolean\) method has been deprecated\.
+
+# Kover 0.9.11's verification task (koverVerify / koverCachedVerify) calls Task.getAnt(); removed in Gradle 10.
+# https://docs.gradle.org/9.9.3/userguide/upgrading_version_9.html#deprecated_ant_builder
+^The Task\.getAnt\(\) method has been deprecated\.
+
+# Kotlin Gradle Plugin 2.0.0 - 2.4.x registers the plain enum KotlinNativeBundleArtifactsTypes as an attribute value
+# type; fixed in KGP 2.5.0 (only 2.5.0-RC2 is out, we use 2.4.21). Fails in Gradle 10.
+# https://docs.gradle.org/9.9.3/userguide/upgrading_version_9.html#kgp_native_bundle_attribute_enum
+^Using the enum type KotlinNativeBundleArtifactsTypes as an attribute value type has been deprecated\.
+
+# Compose Hot Reload 1.2.0 (applied by the Compose Multiplatform 1.12.2 plugin in samples/kggml-showcase) uses the
+# plain type HotReloadUsageType as an attribute value type; fails in Gradle 10. Remove once the showcase's Compose
+# Multiplatform plugin brings a Hot Reload release that no longer prints this (1.3.0 is out; not yet bundled).
+# https://docs.gradle.org/9.9.3/userguide/upgrading_version_9.html#unsupported_attribute_value_type
+^Using type 'org\.jetbrains\.compose\.reload\.gradle\.HotReloadUsageType' as a value type for attribute .* has been deprecated\.

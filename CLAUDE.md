@@ -145,6 +145,8 @@ Every job runs on GitHub-hosted runners (`ubuntu-latest`, `macos-latest`, `windo
 
 **Gradle configuration cache:** the root build and both sample builds set `org.gradle.configuration-cache=true` (#147), so a rerun prints `Reusing configuration cache.` and skips configuration; a changed `-P` property, environment variable or build script re-configures. Task actions (`doFirst`/`doLast`, `onlyIf`) must capture only task-local values, never script-level `val`s, script functions or `project`. When a build fails with configuration-cache problems, rerun it with `--configuration-cache-problems=warn` and open the HTML report under `build/reports/configuration-cache/`; `--no-configuration-cache` turns it off for one run (details: `docs/CI_WORKFLOWS.md`).
 
+**Gradle deprecations fail CI:** every CI / `ci-local.sh` Gradle call runs through `scripts/ci/gradle-strict.sh` (#152), which fails on a Gradle deprecation warning (including deprecated-API compiler warnings in `*.gradle.kts` and `build-logic/`) unless `scripts/ci/gradle-deprecations-allowlist.txt` lists it. Fix our own call sites; allowlist only third-party plugin deprecations, naming the release that fixes them. Local `./gradlew` stays lenient (details: `docs/CI_WORKFLOWS.md`).
+
 `scripts/ci/verify-hosted-runners.sh` (every PR) fails if any workflow job could run on a non-hosted (self-hosted) runner: in a public repository a fork PR could run code on it.
 
 #### Waiting for CI
