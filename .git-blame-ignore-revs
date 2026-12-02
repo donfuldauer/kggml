@@ -1,0 +1,5 @@
+# Commits that only reformat code, skipped by `git blame` (git config blame.ignoreRevsFile .git-blame-ignore-revs;
+# GitHub applies this file automatically).
+
+# style: reformat Kotlin sources and Gradle scripts with ktlint (#141)
+336f5cc4f9485b23dd26b1d518817621026645f7
