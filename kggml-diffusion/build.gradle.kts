@@ -59,6 +59,8 @@ kotlin {
     sourceSets {
         all {
             languageSettings.optIn("kotlin.concurrent.atomics.ExperimentalAtomicApi")
+            // Shared engine plumbing from :kggml-core-api (AbortGate).
+            languageSettings.optIn("com.donfuldauer.kggml.core.InternalKggmlApi")
             if (name.endsWith("Test")) {
                 languageSettings.optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
             }
