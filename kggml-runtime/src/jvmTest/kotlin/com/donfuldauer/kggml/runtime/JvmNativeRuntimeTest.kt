@@ -129,20 +129,38 @@ class JvmNativeRuntimeTest {
     }
 
     /**
-     * Issue #92: with the desktop Vulkan add-on configured (`-Pkggml.test.vulkanAddonDir=<dir>`, CI uses Mesa's
-     * software Vulkan device lavapipe), the module registers, Vulkan is available and AUTO picks it over the CPU.
+     * Issue #92: with the desktop Vulkan add-on configured (`-Pkggml.test.vulkanAddonDir=<dir>`), the loader finds the
+     * module and hands it to ggml. `kggml.test.vulkanAddonExpect=device` (the default; CI Linux uses Mesa's software
+     * Vulkan device lavapipe): the module registers, Vulkan is available and AUTO picks it over the CPU. `fallback` (CI
+     * Windows: the Vulkan loader but no GPU or Vulkan driver, so ggml's Vulkan backend cannot create an instance): the
+     * module is tried, and unless it found a device, Vulkan is unavailable and AUTO / GPU_VULKAN fall back to the CPU.
      */
     @Test
     fun theDesktopVulkanAddonRegistersWhenConfigured() {
         assumeTrue(System.getProperty("kggml.test.expectVulkanAddon").toBoolean(), "Vulkan add-on not configured")
         val vulkan = KggmlRuntime.backends().single { it.backend == ComputeBackend.GPU_VULKAN }
-        assertTrue(
-            vulkan.compiled,
-            "the Vulkan backend module was not registered: $vulkan; add-ons: ${JvmNativeLibraryLoader.addonReport}",
-        )
-        assertTrue(vulkan.deviceCount >= 1, "no Vulkan device (driver missing?): $vulkan")
-        assertTrue(ComputeBackend.GPU_VULKAN in KggmlRuntime.availableBackends())
-        assertEquals(ComputeBackend.GPU_VULKAN, KggmlRuntime.resolveBackend(ComputeBackend.AUTO))
+        val report = JvmNativeLibraryLoader.addonReport
+        when (val expect = System.getProperty("kggml.test.vulkanAddonExpect", "device")) {
+            "device" -> {
+                assertTrue(vulkan.compiled, "the Vulkan backend module was not registered: $vulkan; add-ons: $report")
+                assertTrue(vulkan.deviceCount >= 1, "no Vulkan device (driver missing?): $vulkan")
+                assertTrue(ComputeBackend.GPU_VULKAN in KggmlRuntime.availableBackends())
+                assertEquals(ComputeBackend.GPU_VULKAN, KggmlRuntime.resolveBackend(ComputeBackend.AUTO))
+            }
+            "fallback" -> {
+                println("Vulkan add-on outcome: $vulkan; add-ons: $report")
+                val module = System.mapLibraryName("ggml-vulkan")
+                assertTrue(report.any { module in it }, "the Vulkan add-on module was not tried: $report")
+                assertFalse(report.any { it.startsWith("ggml-vulkan: not found") }, "$report")
+                if (ComputeBackend.GPU_VULKAN in KggmlRuntime.availableBackends()) {
+                    assertEquals(ComputeBackend.GPU_VULKAN, KggmlRuntime.resolveBackend(ComputeBackend.AUTO))
+                } else {
+                    assertEquals(ComputeBackend.CPU_ONLY, KggmlRuntime.resolveBackend(ComputeBackend.AUTO))
+                    assertEquals(ComputeBackend.CPU_ONLY, KggmlRuntime.resolveBackend(ComputeBackend.GPU_VULKAN))
+                }
+            }
+            else -> error("unknown kggml.test.vulkanAddonExpect=$expect (device, fallback)")
+        }
     }
 
     @Test

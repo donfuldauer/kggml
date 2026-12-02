@@ -185,11 +185,10 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/(?:clang-tidy|check-jni-critical)\.sh|"
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
             r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
-            r"scripts/ci/audit-(?:android-linkage|gpu-addon)\.sh|"
+            r"scripts/ci/audit-android-linkage\.sh|"
             r"scripts/ci/check-c-abi\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
-            r"kggml-[^/]+/native/scripts/build-android\.sh|"
-            r"kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
+            r"kggml-[^/]+/native/scripts/build-android\.sh)$"
         ),
         platforms=frozenset({"linux"}),
         description="Linux/Android-only CI setup, audit, pin, C ABI snapshot, clang-tidy / JNI critical checks, Kover coverage, sanitizer, and native build scripts",
@@ -226,16 +225,19 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/verify-api-docs\.sh|"
             r"scripts/ci/verify_release\.py|"
             r"scripts/ci/swift_package\.py|"
-            r"kggml-[^/]+/native/scripts/build-host\.sh)$"
+            r"kggml-(?!runtime-vulkan/)[^/]+/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux", "macos"}),
         description="Linux + macOS CI scripts (host builds, linkage audits, CPU static variants, ggml pin, release dry-run)",
     ),
     CiRule(
         category="scripts-ci-linux-windows",
-        pattern=re.compile(r"^(?:scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py|scripts/ci/python\.sh)$"),
+        pattern=re.compile(
+            r"^(?:scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py|scripts/ci/python\.sh|"
+            r"scripts/ci/audit-gpu-addon\.sh|kggml-runtime-vulkan/native/scripts/build-host\.sh)$"
+        ),
         platforms=frozenset({"linux", "windows"}),
-        description="Linux + Windows cross-arch / Python helper scripts",
+        description="Linux + Windows cross-arch / Python helpers, GPU add-on audit, desktop Vulkan add-on staging",
     ),
     CiRule(
         category="scripts-ci-all-platforms",
@@ -279,12 +281,18 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="linux-android-native-only",
         pattern=re.compile(
-            r"(?:^kggml-runtime-(?:vulkan|opencl)/native/|"
+            r"(?:^kggml-runtime-opencl/native/|"
             r"^kggml-runtime/native/cmake/toolchains/aarch64-linux-gnu\.cmake$|"
             r"^kggml-[^/]+/native/jni/.*\.map$)"
         ),
         platforms=frozenset({"linux"}),
-        description="Android/Linux Vulkan & OpenCL native builds, Linux ARM64 toolchain, ELF JNI version scripts",
+        description="Android/Linux OpenCL native builds, Linux ARM64 toolchain, ELF JNI version scripts",
+    ),
+    CiRule(
+        category="vulkan-addon-native",
+        pattern=re.compile(r"^kggml-runtime-vulkan/native/"),
+        platforms=frozenset({"linux", "windows"}),
+        description="Vulkan GPU add-on native build (Android + desktop Linux on Ubuntu, desktop Windows x64 on Windows)",
     ),
     CiRule(
         category="windows-native-toolchain",
@@ -517,7 +525,12 @@ def classify_changes(
             file_native = (
                 is_ci_wf
                 or is_unclassified
-                or category in ("native-cpp-cmake-submodules", "linux-android-native-only", "windows-native-toolchain")
+                or category in (
+                    "native-cpp-cmake-submodules",
+                    "linux-android-native-only",
+                    "vulkan-addon-native",
+                    "windows-native-toolchain",
+                )
                 or bool(RE_CI_NATIVE_EXTRA.search(change.path))
             )
             file_release = is_ci_wf or is_unclassified or bool(RE_CI_RELEASE_DRY_RUN.search(change.path))

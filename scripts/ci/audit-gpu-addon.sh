@@ -12,10 +12,12 @@
 # Shared by CI (.github/workflows/ci.yml Ubuntu job) and ./scripts/ci-local.sh.
 #
 # Usage: scripts/ci/audit-gpu-addon.sh <vulkan|opencl> [abi ...]   (default ABIs: arm64-v8a x86_64)
-#        scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64
-#   --desktop: the JVM desktop module staged by kggml-runtime-vulkan/native/scripts/build-host.sh (issue #92) under
-#   build/native-vulkan-jvm/kggml/native-addons/<platform>/ggml-vulkan/: it must export ggml_backend_init, link the
-#   runtime's versioned libggml-base.so.<major> and the system Vulkan loader libvulkan.so.1, and define no ggml core.
+#        scripts/ci/audit-gpu-addon.sh vulkan --desktop <linux-x86_64|windows-x86_64>
+#   --desktop: the JVM desktop module staged by kggml-runtime-vulkan/native/scripts/build-host.sh (Linux) or
+#   build-windows-x64.cmd (Windows; issue #92) under build/native-vulkan-jvm/kggml/native-addons/<platform>/ggml-vulkan/:
+#   it must export ggml_backend_init, link the runtime's ggml base library (Linux: the versioned libggml-base.so.<major>;
+#   Windows: ggml-base.dll) and the system Vulkan loader (libvulkan.so.1 / vulkan-1.dll), and define no ggml core.
+#   Windows modules are read with scripts/ci/audit_pe_linkage.py gpu-addon (no readelf needed).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -25,7 +27,7 @@ kggml_require_python 3.9
 max_name="$(sed -n 's/^set(KGGML_GGML_MAX_NAME \([0-9]*\)).*/\1/p' kggml-runtime/native/cmake/kggml-ggml-abi.cmake)"
 [[ -n "${max_name}" ]] || { echo "FAIL: KGGML_GGML_MAX_NAME not found in kggml-runtime/native/cmake/kggml-ggml-abi.cmake" >&2; exit 1; }
 readelf_bin="$(command -v readelf || command -v llvm-readelf || true)"
-[[ -n "${readelf_bin}" ]] || { echo "FAIL: readelf not found" >&2; exit 1; }
+require_readelf() { [[ -n "${readelf_bin}" ]] || { echo "FAIL: readelf not found" >&2; exit 1; }; }
 
 # check_max_name <compile_commands.json>: every ggml source of the module was compiled with the runtime's GGML_MAX_NAME.
 check_max_name() {
@@ -33,9 +35,12 @@ check_max_name() {
 import json, sys
 commands, want = sys.argv[1], sys.argv[2]
 ggml = [c for c in json.load(open(commands)) if "/ggml/src/" in c["file"].replace("\\", "/")]
-bad = [c["file"] for c in ggml if f"-DGGML_MAX_NAME={want}" not in c.get("command", " ".join(c.get("arguments", [])))]
+flags = (f"-DGGML_MAX_NAME={want}", f"/DGGML_MAX_NAME={want}")  # GCC/Clang, or MSVC's cl.exe
+bad = [c["file"] for c in ggml
+       if not any(f in c.get("command", " ".join(c.get("arguments", []))) for f in flags)]
 if not ggml or bad:
-    print(f"{len(bad)} of {len(ggml)} ggml sources lack -DGGML_MAX_NAME={want}: {[c.rsplit('/', 1)[-1] for c in bad[:3]]}")
+    print(f"{len(bad)} of {len(ggml)} ggml sources lack -DGGML_MAX_NAME={want}: "
+          f"{[c.replace(chr(92), '/').rsplit('/', 1)[-1] for c in bad[:3]]}")
     sys.exit(1)
 print(f"{len(ggml)} ggml sources built with GGML_MAX_NAME={want}")
 PY
@@ -51,7 +56,23 @@ shift
 module_name="libggml-${kind}.so"
 if [[ "${1:-}" == --desktop ]]; then
   platform="${2:?--desktop needs a platform, e.g. linux-x86_64}"
-  [[ "${kind}" == vulkan && "${platform}" == linux-* ]] || { echo "--desktop audits the Linux Vulkan module only" >&2; exit 2; }
+  [[ "${kind}" == vulkan && "${platform}" =~ ^(linux|windows)-x86_64$ ]] \
+    || { echo "--desktop audits the Vulkan module of linux-x86_64 / windows-x86_64" >&2; exit 2; }
+  commands="build/native-vulkan-${platform/x86_64/x64}/compile_commands.json"
+  if [[ "${platform}" == windows-* ]]; then
+    dll="build/native-vulkan-jvm/kggml/native-addons/${platform}/ggml-vulkan/ggml-vulkan.dll"
+    bad=0
+    kggml_python scripts/ci/audit_pe_linkage.py gpu-addon "${dll}" vulkan-1.dll --arch x86_64 || bad=1
+    if [[ ! -f "${commands}" ]]; then
+      echo "FAIL: ${commands} missing (the preset exports compile commands)" >&2; bad=1
+    elif ! abi_report="$(check_max_name "${commands}")"; then
+      echo "FAIL: ${abi_report}" >&2; bad=1
+    fi
+    [[ ${bad} -eq 0 ]] || exit 1
+    echo "kggml-runtime-vulkan desktop ${platform} audit: OK (${abi_report})"
+    exit 0
+  fi
+  require_readelf
   so="build/native-vulkan-jvm/kggml/native-addons/${platform}/ggml-vulkan/${module_name}"
   [[ -f "${so}" ]] || { echo "FAIL: ${so} missing" >&2; exit 1; }
   ggml_major="$(sed -n 's/^set(KGGML_GGML_PINNED_VERSION "\([0-9]*\)\..*")$/\1/p' kggml-runtime/native/CMakeLists.txt)"
@@ -66,7 +87,6 @@ if [[ "${1:-}" == --desktop ]]; then
   if grep -Eq ' (FUNC|OBJECT) +GLOBAL +DEFAULT +[0-9]+ (ggml_init|ggml_backend_cpu_init|ggml_backend_reg_count)$' <<<"${symbols}"; then
     echo "FAIL: ${so} defines ggml core / CPU backend / registry symbols" >&2; bad=1
   fi
-  commands="build/native-vulkan-${platform/x86_64/x64}/compile_commands.json"
   if [[ ! -f "${commands}" ]]; then
     echo "FAIL: ${commands} missing (the preset exports compile commands)" >&2; bad=1
   elif ! abi_report="$(check_max_name "${commands}")"; then
@@ -76,6 +96,7 @@ if [[ "${1:-}" == --desktop ]]; then
   echo "kggml-runtime-vulkan desktop ${platform} audit: OK (needs: $(tr '\n' ' ' <<<"${needed}"); ${abi_report})"
   exit 0
 fi
+require_readelf
 abis=("$@")
 [[ ${#abis[@]} -gt 0 ]] || abis=(arm64-v8a x86_64)
 allowed_needed=(libggml-base.so "${api_loader}" libc++_shared.so libc.so libm.so libdl.so liblog.so)

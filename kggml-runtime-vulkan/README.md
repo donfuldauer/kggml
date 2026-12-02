@@ -1,8 +1,7 @@
 # `:kggml-runtime-vulkan`
 
 Optional **GPU add-on** for the shared Kggml runtime: ggml's Vulkan backend, packaged as `libggml-vulkan.so` for
-Android `arm64-v8a` and `x86_64`, and in the `-jvm` jar for desktop Linux `x86_64` (issue #92; Windows is not
-packaged yet).
+Android `arm64-v8a` and `x86_64`, and in the `-jvm` jar for desktop Linux and Windows `x86_64` (issue #92).
 
 ```kotlin
 // commonMain (or androidMain) of an app that already uses the BOM
@@ -22,9 +21,10 @@ and `AUTO` prefers it over the CPU (an OpenCL device from `kggml-runtime-opencl`
 | Emulator (software Vulkan) | Registered with 0 devices (ggml-vulkan ignores CPU Vulkan implementations); CPU |
 | Imagination PowerVR GPU (Pixel 10 and later: Tensor G5+, some MediaTek phones) | Registered with 0 usable devices: the PowerVR driver runs ggml's shaders incorrectly and can hang, so `AUTO` and `GPU_VULKAN` use the CPU. Set the environment variable `KGGML_VULKAN_ALLOW_POWERVR=1` before the runtime loads to test a newer driver |
 | JVM desktop Linux x86_64 with a Vulkan driver (Mesa, NVIDIA, AMD) | Vulkan available; engines can run on the GPU |
-| JVM desktop Linux without a Vulkan loader (`libvulkan.so.1`) or driver | Module not loaded / no devices; a warning (`System.Logger` `com.donfuldauer.kggml`), CPU |
+| JVM desktop Windows x64 with a GPU driver (NVIDIA, AMD, Intel; they install `vulkan-1.dll`) | Vulkan available; engines can run on the GPU |
+| JVM desktop Linux / Windows without a Vulkan loader (`libvulkan.so.1` / `vulkan-1.dll`) or driver | Module not loaded / no devices; a warning (`System.Logger` `com.donfuldauer.kggml`), CPU |
 | JVM desktop with a runtime built with `KGGML_ENABLE_VULKAN=ON` | The add-on is skipped (Vulkan is already linked in) |
-| Windows, macOS, iOS | No-op (no Windows module yet; Apple platforms use Metal) |
+| macOS, iOS; Linux / Windows on arm64 | No-op (Apple platforms use Metal; no arm64 desktop module yet) |
 
 Why an add-on and not part of `kggml-runtime`: the Vulkan backend carries tens of MB of precompiled shaders per ABI and
 initialises the device's Vulkan driver, which CPU-only and whisper-only apps should not pay for (the
@@ -52,6 +52,21 @@ Desktop (Linux) uses the same pinned headers with the machine's Vulkan loader (`
 `glslc` package, or the NDK's when `ANDROID_NDK_HOME` is set); the module links the runtime's `libggml-base.so.1` and the
 user's `libvulkan.so.1`. Ggml ignores CPU-type Vulkan devices unless `GGML_VK_VISIBLE_DEVICES` selects one, which is how
 CI tests the module on Mesa's lavapipe.
+
+Windows x64 uses the same pinned headers with the Vulkan SDK's loader import library (`vulkan-1.lib`) and `glslc`:
+`scripts/ci/setup/windows.ps1 -Vulkan` installs the pinned LunarG SDK (SHA-256 checked) when `VULKAN_SDK` does not
+already point at one, and `native/scripts/build-windows-x64.cmd` (cmd, MSVC x64 developer prompt) builds and stages
+`ggml-vulkan.dll`, which imports the runtime's `ggml-base.dll` and the user's `vulkan-1.dll`. Nothing from the SDK is
+shipped. CI runners have the loader but no GPU or Vulkan driver, so CI checks that the module is built, found and
+tried, and that `AUTO` falls back to the CPU (`-Pkggml.test.vulkanAddonExpect=fallback`); a run on a real GPU is in
+`docs/MANUAL_VERIFICATION.md`. On a Windows machine with a GPU, use the default `device` expectation instead:
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\setup\windows.ps1 -Vulkan
+kggml-runtime-vulkan\native\scripts\build-windows-x64.cmd
+bash scripts/ci/audit-gpu-addon.sh vulkan --desktop windows-x86_64
+gradlew :kggml-runtime:jvmTest -Pkggml.requireNative=true -Pkggml.test.vulkanAddonDir=build/native-vulkan-jvm/kggml/native-addons/windows-x86_64/ggml-vulkan
+```
 
 ```bash
 ./kggml-runtime-vulkan/native/scripts/build-host.sh                       # Linux -> build/native-vulkan-jvm

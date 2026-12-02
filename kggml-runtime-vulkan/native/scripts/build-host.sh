@@ -5,8 +5,9 @@
 #
 # Requires the Vulkan loader development library and glslc (Debian/Ubuntu: apt install libvulkan-dev glslc; without a
 # glslc on PATH, the Android NDK's shader-tools/<host>/glslc from ANDROID_NDK_HOME is used), a C/C++
-# compiler, CMake + Ninja and the ggml + Vulkan-Headers + SPIRV-Headers submodules. Windows: build the windows-x64 preset from an MSVC
-# developer prompt with the Vulkan SDK installed, then run this script with --stage-only from Git Bash.
+# compiler, CMake + Ninja and the ggml + Vulkan-Headers + SPIRV-Headers submodules. Windows: build and stage with
+# build-windows-x64.cmd from an MSVC x64 developer prompt with the Vulkan SDK installed (scripts/ci/setup/windows.ps1
+# -Vulkan); --stage-only then re-stages that build from Git Bash (what Gradle's buildNativeHost does on Windows).
 #
 # Usage: kggml-runtime-vulkan/native/scripts/build-host.sh [--stage-only]
 #   --stage-only  do not build; only stage an existing build (the Windows flow)
@@ -20,7 +21,7 @@ build=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --stage-only) build=0 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
