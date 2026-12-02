@@ -163,6 +163,7 @@ expect_exact(
         "test_wait_pr_checks",
         "test_verify_release",
         "test_check_native_arch",
+        "test_audit_pe_linkage",
         "test_check_jni_critical",
         "test_audit_history",
         "test_audit_binary_symbols",
@@ -387,9 +388,24 @@ expect_exact(
     {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_check_native_arch"},
 )
 expect_exact(
-    "python.sh -> Linux + Windows + agent_parity + test_verify_release + test_check_native_arch",
+    "audit_pe_linkage.py -> Linux + Windows + native + samples_packaging + test_audit_pe_linkage",
+    ["scripts/ci/audit_pe_linkage.py"],
+    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_audit_pe_linkage"},
+)
+expect_exact(
+    "test-audit-pe-linkage.sh -> test_audit_pe_linkage only",
+    ["scripts/tests/test-audit-pe-linkage.sh"],
+    {"test_audit_pe_linkage"},
+)
+expect_exact(
+    "engine build-windows-arm64.cmd -> Windows + native + samples_packaging",
+    ["kggml-llama/native/scripts/build-windows-arm64.cmd"],
+    {"ci_windows", "ci_native", "ci_samples_packaging"},
+)
+expect_exact(
+    "python.sh -> Linux + Windows + agent_parity + test_verify_release + test_check_native_arch + test_audit_pe_linkage",
     ["scripts/ci/python.sh"],
-    {"ci_linux", "ci_windows", "agent_parity", "test_verify_release", "test_check_native_arch"},
+    {"ci_linux", "ci_windows", "agent_parity", "test_verify_release", "test_check_native_arch", "test_audit_pe_linkage"},
 )
 expect_exact(
     "clang-tidy config + script -> Linux + native + samples_packaging",

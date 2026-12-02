@@ -20,7 +20,7 @@ package (`find_package(kggml-runtime CONFIG)` → `kggml::runtime`, `kggml::ggml
 | --- | --- | --- |
 | Linux / Android | `NEEDED libggml.so, libggml-base.so, libkggml_runtime.so` | `libkggml_llama.so` (unversioned on Android) |
 | macOS | `LC_LOAD_DYLIB libggml*.dylib, libkggml_runtime.dylib` | `libkggml_llama.dylib` |
-| Windows | `ggml.dll, ggml-base.dll, kggml_runtime.dll` imports | `kggml_llama.dll` |
+| Windows | `ggml.dll, ggml-base.dll, kggml_runtime.dll` imports | `kggml_llama.dll` (x86_64 with MSVC; arm64 with LLVM clang) |
 | iOS | `GgmlRuntime.framework` (monolithic runtime) | `KggmlLlama.xcframework` |
 
 `scripts/ci/audit-llama-linkage.sh` checks that none of the `ggml_*` / `gguf_*` symbols exported by the runtime is
@@ -50,6 +50,12 @@ kggml-llama/native/scripts/build-ios-xcframework.sh
 cmake -S kggml-llama/native --preset windows-x64 -B build/native-llama
 cmake --build build/native-llama --config Release
 ctest --test-dir build/native-llama --build-config Release --output-on-failure
+
+# Windows on ARM (cmd, from the repository root; cross-compiles with LLVM clang for the MSVC ABI on an x64 or
+# arm64 host, no tests). Builds build\native-llama-windows-arm64 against the runtime's windows-arm64 build:
+kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64
+kggml-llama\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64
+python scripts/ci/audit_pe_linkage.py llama build/native-llama-windows-arm64/bin build/native-windows-arm64/bin
 ```
 
 With an installed runtime, point CMake at its package: `-Dkggml-runtime_DIR=<prefix>/lib/cmake/kggml-runtime`.

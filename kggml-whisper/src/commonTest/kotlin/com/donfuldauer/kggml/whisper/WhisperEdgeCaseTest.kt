@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.testing.awaitCondition
 import com.donfuldauer.kggml.whisper.streaming.SpeechTurn
 import com.donfuldauer.kggml.whisper.streaming.TurnEndReason
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
@@ -32,25 +33,12 @@ import kotlinx.coroutines.withTimeout
 
 /** Failure paths of [WhisperEngine] loading / reinitialization / resampling, stream slots and bridge helpers. */
 class WhisperEdgeCaseTest {
-    private suspend fun open(bridge: NativeWhisperBridge): WhisperEngine = WhisperEngine.open(
-        modelPath = "/models/ggml-tiny.bin",
-        backendConfig = BackendConfig.CPU,
-        options = WhisperEngineOptions(),
-        bridges = WhisperBridgeHolder { bridge },
-        availableBackends = { setOf(ComputeBackend.CPU_ONLY) },
-        dispatcherFactory = SerialDispatcherFactory.Default,
-    )
-
-    private suspend fun awaitCondition(condition: () -> Boolean) = withContext(Dispatchers.Default) {
-        withTimeout(10.seconds) { while (!condition()) delay(1) }
-    }
-
     // ---- loading & reinitialization ------------------------------------------------------------------
 
     @Test
     fun reinitializeWhoseRestoreAlsoFailsKeepsTheOriginalErrorAndLeavesNoModel() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         bridge.initStatus = { WhisperStatus.MODEL_LOAD_FAILED }
         val e = assertFailsWith<ModelLoadException> { engine.reinitialize(BackendConfig.CPU) }
         val restore = assertIs<ModelLoadException>(e.suppressedExceptions.single(), "the failed restore is attached")
@@ -81,7 +69,7 @@ class WhisperEdgeCaseTest {
         val backendQueryFails = object : NativeWhisperBridge by fake {
             override fun effectiveBackend(handle: Long) = RawIntResult(WhisperStatus.NATIVE_FAILURE, 0)
         }
-        val e = assertFailsWith<NativeFailureException> { open(backendQueryFails) }
+        val e = assertFailsWith<NativeFailureException> { openTestEngine(backendQueryFails) }
         assertTrue(e.message!!.startsWith("kggml_whisper_get_backend failed"), e.message)
         assertEquals(1, fake.createdHandles.size)
         assertEquals(fake.createdHandles, fake.freedHandles, "the context is freed exactly once")
@@ -90,7 +78,7 @@ class WhisperEdgeCaseTest {
         val gpuQueryFails = object : NativeWhisperBridge by fake2 {
             override fun usesGpu(handle: Long) = RawIntResult(WhisperStatus.OUT_OF_MEMORY, 0)
         }
-        assertFailsWith<OutOfMemoryException> { open(gpuQueryFails) }
+        assertFailsWith<OutOfMemoryException> { openTestEngine(gpuQueryFails) }
         assertEquals(fake2.createdHandles, fake2.freedHandles)
     }
 
@@ -100,7 +88,7 @@ class WhisperEdgeCaseTest {
         val unknownKind = object : NativeWhisperBridge by fake {
             override fun effectiveBackend(handle: Long) = RawIntResult(WhisperStatus.OK, 42)
         }
-        val engine = open(unknownKind)
+        val engine = openTestEngine(unknownKind)
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         engine.close()
     }
@@ -115,7 +103,7 @@ class WhisperEdgeCaseTest {
     @Test
     fun sixteenKhzStereoIsRoutedThroughTheNativeConverter() = runTest {
         val bridge = FakeWhisperBridge()
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         engine.transcribe(floatArrayOf(0.2f, 0.4f, -0.2f, 0f), channels = 2)
         assertEquals(listOf("f32:2:2:16000"), bridge.conversions.items)
         assertEquals(2, bridge.transcribes.items.single().count, "the 2 mono frames the converter returned")
@@ -129,7 +117,7 @@ class WhisperEdgeCaseTest {
             val bridge = object : NativeWhisperBridge by fake {
                 override fun resampledLength(frames: Int, sampleRate: Int): Long = length
             }
-            val engine = open(bridge)
+            val engine = openTestEngine(bridge)
             val e = assertFailsWith<InvalidInputException> { engine.transcribe(FloatArray(441), sampleRate = 44_100) }
             assertEquals("Cannot resample 441 frames at 44100 Hz to 16000 Hz", e.message)
             assertTrue(fake.conversions.items.isEmpty(), "nothing is converted")
@@ -144,7 +132,7 @@ class WhisperEdgeCaseTest {
         val bridge = object : NativeWhisperBridge by fake {
             override fun resamplerMaxOutput(resampler: Long, frames: Int): Long = -1
         }
-        val engine = open(bridge)
+        val engine = openTestEngine(bridge)
         val events = withContext(Dispatchers.Default) {
             withTimeout(10.seconds) { engine.transcribeStream(flowOf(FloatArray(4_800)), sampleRate = 48_000).toList() }
         }
@@ -158,7 +146,7 @@ class WhisperEdgeCaseTest {
 
     @Test
     fun pcm16StreamOnAClosedEngineFailsImmediately() = runTest {
-        val engine = open(FakeWhisperBridge())
+        val engine = openTestEngine(FakeWhisperBridge())
         engine.close()
         assertFailsWith<IllegalStateException> { engine.transcribeStream(flowOf(ShortArray(10))) }
     }
