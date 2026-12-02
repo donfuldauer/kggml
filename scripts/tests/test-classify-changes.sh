@@ -168,6 +168,7 @@ expect_exact(
         "test_check_jni_critical",
         "test_audit_history",
         "test_audit_binary_symbols",
+        "test_check_c_abi",
         "test_classify_changes",
         "test_gradle_strict",
     },
@@ -231,6 +232,26 @@ expect_exact(
     "audit-history.sh triggers only test_audit_history",
     ["scripts/ci/audit-history.sh"],
     {"test_audit_history"},
+)
+expect_exact(
+    "check-c-abi.sh test triggers only test_check_c_abi",
+    ["scripts/tests/test-check-c-abi.sh"],
+    {"test_check_c_abi"},
+)
+expect_exact(
+    "check-c-abi.sh -> Linux native step (C ABI snapshot check) + its script test",
+    ["scripts/ci/check-c-abi.sh"],
+    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_c_abi"},
+)
+expect_exact(
+    "check-kotlin-abi.sh -> macOS job only (full klib ABI check)",
+    ["scripts/ci/check-kotlin-abi.sh"],
+    {"ci_macos"},
+)
+expect_exact(
+    "committed Kotlin ABI dumps -> Linux (check) + macOS (klib check), no native rebuild",
+    ["kggml-core-api/api/kggml-core-api.klib.api", "kggml-whisper/api/jvm/kggml-whisper.api"],
+    {"ci_linux", "ci_macos"},
 )
 expect_exact(
     "test-gradle-strict.sh triggers only test_gradle_strict",

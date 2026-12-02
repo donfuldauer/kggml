@@ -38,6 +38,7 @@ jobs:
       test_check_jni_critical: ${{ steps.classify.outputs.test_check_jni_critical }}
       test_audit_history: ${{ steps.classify.outputs.test_audit_history }}
       test_audit_binary_symbols: ${{ steps.classify.outputs.test_audit_binary_symbols }}
+      test_check_c_abi: ${{ steps.classify.outputs.test_check_c_abi }}
       test_classify_changes: ${{ steps.classify.outputs.test_classify_changes }}
       test_gradle_strict: ${{ steps.classify.outputs.test_gradle_strict }}
     steps:
@@ -190,6 +191,10 @@ jobs:
       - name: Test the binary symbol audit (scripts/audit-binary-symbols.sh)
         if: ${{ needs.classify.outputs.test_audit_binary_symbols == 'true' }}
         run: ./scripts/tests/test-audit-binary-symbols.sh
+
+      - name: Test the exported C ABI snapshot check (scripts/ci/check-c-abi.sh)
+        if: ${{ needs.classify.outputs.test_check_c_abi == 'true' }}
+        run: ./scripts/tests/test-check-c-abi.sh
 
       - name: Test the workflow change classifier & ci.yml paths parity (scripts/ci/classify_changes.py)
         if: ${{ needs.classify.outputs.test_classify_changes == 'true' }}

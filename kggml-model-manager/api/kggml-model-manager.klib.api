@@ -1,0 +1,800 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-model-manager>
+final enum class com.donfuldauer.kggml.models/GgmlType : kotlin/Enum<com.donfuldauer.kggml.models/GgmlType> { // com.donfuldauer.kggml.models/GgmlType|null[0]
+    enum entry BF16 // com.donfuldauer.kggml.models/GgmlType.BF16|null[0]
+    enum entry F16 // com.donfuldauer.kggml.models/GgmlType.F16|null[0]
+    enum entry F32 // com.donfuldauer.kggml.models/GgmlType.F32|null[0]
+    enum entry F64 // com.donfuldauer.kggml.models/GgmlType.F64|null[0]
+    enum entry I16 // com.donfuldauer.kggml.models/GgmlType.I16|null[0]
+    enum entry I32 // com.donfuldauer.kggml.models/GgmlType.I32|null[0]
+    enum entry I64 // com.donfuldauer.kggml.models/GgmlType.I64|null[0]
+    enum entry I8 // com.donfuldauer.kggml.models/GgmlType.I8|null[0]
+    enum entry IQ1_M // com.donfuldauer.kggml.models/GgmlType.IQ1_M|null[0]
+    enum entry IQ1_S // com.donfuldauer.kggml.models/GgmlType.IQ1_S|null[0]
+    enum entry IQ2_S // com.donfuldauer.kggml.models/GgmlType.IQ2_S|null[0]
+    enum entry IQ2_XS // com.donfuldauer.kggml.models/GgmlType.IQ2_XS|null[0]
+    enum entry IQ2_XXS // com.donfuldauer.kggml.models/GgmlType.IQ2_XXS|null[0]
+    enum entry IQ3_S // com.donfuldauer.kggml.models/GgmlType.IQ3_S|null[0]
+    enum entry IQ3_XXS // com.donfuldauer.kggml.models/GgmlType.IQ3_XXS|null[0]
+    enum entry IQ4_NL // com.donfuldauer.kggml.models/GgmlType.IQ4_NL|null[0]
+    enum entry IQ4_XS // com.donfuldauer.kggml.models/GgmlType.IQ4_XS|null[0]
+    enum entry MXFP4 // com.donfuldauer.kggml.models/GgmlType.MXFP4|null[0]
+    enum entry NVFP4 // com.donfuldauer.kggml.models/GgmlType.NVFP4|null[0]
+    enum entry Q2_K // com.donfuldauer.kggml.models/GgmlType.Q2_K|null[0]
+    enum entry Q3_K // com.donfuldauer.kggml.models/GgmlType.Q3_K|null[0]
+    enum entry Q4_0 // com.donfuldauer.kggml.models/GgmlType.Q4_0|null[0]
+    enum entry Q4_1 // com.donfuldauer.kggml.models/GgmlType.Q4_1|null[0]
+    enum entry Q4_K // com.donfuldauer.kggml.models/GgmlType.Q4_K|null[0]
+    enum entry Q5_0 // com.donfuldauer.kggml.models/GgmlType.Q5_0|null[0]
+    enum entry Q5_1 // com.donfuldauer.kggml.models/GgmlType.Q5_1|null[0]
+    enum entry Q5_K // com.donfuldauer.kggml.models/GgmlType.Q5_K|null[0]
+    enum entry Q6_K // com.donfuldauer.kggml.models/GgmlType.Q6_K|null[0]
+    enum entry Q8_0 // com.donfuldauer.kggml.models/GgmlType.Q8_0|null[0]
+    enum entry Q8_1 // com.donfuldauer.kggml.models/GgmlType.Q8_1|null[0]
+    enum entry Q8_K // com.donfuldauer.kggml.models/GgmlType.Q8_K|null[0]
+    enum entry TQ1_0 // com.donfuldauer.kggml.models/GgmlType.TQ1_0|null[0]
+    enum entry TQ2_0 // com.donfuldauer.kggml.models/GgmlType.TQ2_0|null[0]
+
+    final val blockSize // com.donfuldauer.kggml.models/GgmlType.blockSize|{}blockSize[0]
+        final fun <get-blockSize>(): kotlin/Int // com.donfuldauer.kggml.models/GgmlType.blockSize.<get-blockSize>|<get-blockSize>(){}[0]
+    final val entries // com.donfuldauer.kggml.models/GgmlType.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.models/GgmlType> // com.donfuldauer.kggml.models/GgmlType.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val id // com.donfuldauer.kggml.models/GgmlType.id|{}id[0]
+        final fun <get-id>(): kotlin/Int // com.donfuldauer.kggml.models/GgmlType.id.<get-id>|<get-id>(){}[0]
+    final val isQuantized // com.donfuldauer.kggml.models/GgmlType.isQuantized|{}isQuantized[0]
+        final fun <get-isQuantized>(): kotlin/Boolean // com.donfuldauer.kggml.models/GgmlType.isQuantized.<get-isQuantized>|<get-isQuantized>(){}[0]
+    final val typeSize // com.donfuldauer.kggml.models/GgmlType.typeSize|{}typeSize[0]
+        final fun <get-typeSize>(): kotlin/Int // com.donfuldauer.kggml.models/GgmlType.typeSize.<get-typeSize>|<get-typeSize>(){}[0]
+
+    final fun byteSize(kotlin/Long): kotlin/Long // com.donfuldauer.kggml.models/GgmlType.byteSize|byteSize(kotlin.Long){}[0]
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.models/GgmlType // com.donfuldauer.kggml.models/GgmlType.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.models/GgmlType> // com.donfuldauer.kggml.models/GgmlType.values|values#static(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/GgmlType.Companion|null[0]
+        final fun fromId(kotlin/Int): com.donfuldauer.kggml.models/GgmlType? // com.donfuldauer.kggml.models/GgmlType.Companion.fromId|fromId(kotlin.Int){}[0]
+    }
+}
+
+final enum class com.donfuldauer.kggml.models/GgufValueType : kotlin/Enum<com.donfuldauer.kggml.models/GgufValueType> { // com.donfuldauer.kggml.models/GgufValueType|null[0]
+    enum entry ARRAY // com.donfuldauer.kggml.models/GgufValueType.ARRAY|null[0]
+    enum entry BOOL // com.donfuldauer.kggml.models/GgufValueType.BOOL|null[0]
+    enum entry FLOAT32 // com.donfuldauer.kggml.models/GgufValueType.FLOAT32|null[0]
+    enum entry FLOAT64 // com.donfuldauer.kggml.models/GgufValueType.FLOAT64|null[0]
+    enum entry INT16 // com.donfuldauer.kggml.models/GgufValueType.INT16|null[0]
+    enum entry INT32 // com.donfuldauer.kggml.models/GgufValueType.INT32|null[0]
+    enum entry INT64 // com.donfuldauer.kggml.models/GgufValueType.INT64|null[0]
+    enum entry INT8 // com.donfuldauer.kggml.models/GgufValueType.INT8|null[0]
+    enum entry STRING // com.donfuldauer.kggml.models/GgufValueType.STRING|null[0]
+    enum entry UINT16 // com.donfuldauer.kggml.models/GgufValueType.UINT16|null[0]
+    enum entry UINT32 // com.donfuldauer.kggml.models/GgufValueType.UINT32|null[0]
+    enum entry UINT64 // com.donfuldauer.kggml.models/GgufValueType.UINT64|null[0]
+    enum entry UINT8 // com.donfuldauer.kggml.models/GgufValueType.UINT8|null[0]
+
+    final val entries // com.donfuldauer.kggml.models/GgufValueType.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.models/GgufValueType> // com.donfuldauer.kggml.models/GgufValueType.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val id // com.donfuldauer.kggml.models/GgufValueType.id|{}id[0]
+        final fun <get-id>(): kotlin/Int // com.donfuldauer.kggml.models/GgufValueType.id.<get-id>|<get-id>(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValueType.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.models/GgufValueType> // com.donfuldauer.kggml.models/GgufValueType.values|values#static(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/GgufValueType.Companion|null[0]
+        final fun fromId(kotlin/Int): com.donfuldauer.kggml.models/GgufValueType? // com.donfuldauer.kggml.models/GgufValueType.Companion.fromId|fromId(kotlin.Int){}[0]
+    }
+}
+
+final enum class com.donfuldauer.kggml.models/ModelFormat : kotlin/Enum<com.donfuldauer.kggml.models/ModelFormat> { // com.donfuldauer.kggml.models/ModelFormat|null[0]
+    enum entry GGUF // com.donfuldauer.kggml.models/ModelFormat.GGUF|null[0]
+    enum entry WHISPER_GGML // com.donfuldauer.kggml.models/ModelFormat.WHISPER_GGML|null[0]
+
+    final val entries // com.donfuldauer.kggml.models/ModelFormat.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.models/ModelFormat> // com.donfuldauer.kggml.models/ModelFormat.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.models/ModelFormat // com.donfuldauer.kggml.models/ModelFormat.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.models/ModelFormat> // com.donfuldauer.kggml.models/ModelFormat.values|values#static(){}[0]
+}
+
+abstract interface <#A: out kotlin/AutoCloseable> com.donfuldauer.kggml.models/ModelLease : kotlin/AutoCloseable { // com.donfuldauer.kggml.models/ModelLease|null[0]
+    abstract val key // com.donfuldauer.kggml.models/ModelLease.key|{}key[0]
+        abstract fun <get-key>(): kotlin/String // com.donfuldauer.kggml.models/ModelLease.key.<get-key>|<get-key>(){}[0]
+    abstract val resource // com.donfuldauer.kggml.models/ModelLease.resource|{}resource[0]
+        abstract fun <get-resource>(): #A // com.donfuldauer.kggml.models/ModelLease.resource.<get-resource>|<get-resource>(){}[0]
+}
+
+abstract interface com.donfuldauer.kggml.models/FileSink : kotlin/AutoCloseable { // com.donfuldauer.kggml.models/FileSink|null[0]
+    abstract fun flush() // com.donfuldauer.kggml.models/FileSink.flush|flush(){}[0]
+    abstract fun write(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...) // com.donfuldauer.kggml.models/FileSink.write|write(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+}
+
+abstract interface com.donfuldauer.kggml.models/HttpResponse { // com.donfuldauer.kggml.models/HttpResponse|null[0]
+    abstract val statusCode // com.donfuldauer.kggml.models/HttpResponse.statusCode|{}statusCode[0]
+        abstract fun <get-statusCode>(): kotlin/Int // com.donfuldauer.kggml.models/HttpResponse.statusCode.<get-statusCode>|<get-statusCode>(){}[0]
+
+    abstract fun header(kotlin/String): kotlin/String? // com.donfuldauer.kggml.models/HttpResponse.header|header(kotlin.String){}[0]
+    abstract suspend fun read(kotlin/ByteArray): kotlin/Int // com.donfuldauer.kggml.models/HttpResponse.read|read(kotlin.ByteArray){}[0]
+}
+
+abstract interface com.donfuldauer.kggml.models/HttpTransport { // com.donfuldauer.kggml.models/HttpTransport|null[0]
+    abstract suspend fun <#A1: kotlin/Any?> get(kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/String>, kotlin.coroutines/SuspendFunction1<com.donfuldauer.kggml.models/HttpResponse, #A1>): #A1 // com.donfuldauer.kggml.models/HttpTransport.get|get(kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>;kotlin.coroutines.SuspendFunction1<com.donfuldauer.kggml.models.HttpResponse,0:0>){0§<kotlin.Any?>}[0]
+}
+
+abstract interface com.donfuldauer.kggml.models/ModelByteSource : kotlin/AutoCloseable { // com.donfuldauer.kggml.models/ModelByteSource|null[0]
+    abstract val size // com.donfuldauer.kggml.models/ModelByteSource.size|{}size[0]
+        abstract fun <get-size>(): kotlin/Long // com.donfuldauer.kggml.models/ModelByteSource.size.<get-size>|<get-size>(){}[0]
+
+    abstract fun read(kotlin/Long, kotlin/ByteArray, kotlin/Int, kotlin/Int): kotlin/Int // com.donfuldauer.kggml.models/ModelByteSource.read|read(kotlin.Long;kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+}
+
+abstract interface com.donfuldauer.kggml.models/ModelFileSystem { // com.donfuldauer.kggml.models/ModelFileSystem|null[0]
+    abstract fun atomicMove(kotlin/String, kotlin/String) // com.donfuldauer.kggml.models/ModelFileSystem.atomicMove|atomicMove(kotlin.String;kotlin.String){}[0]
+    abstract fun createDirectories(kotlin/String) // com.donfuldauer.kggml.models/ModelFileSystem.createDirectories|createDirectories(kotlin.String){}[0]
+    abstract fun delete(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/ModelFileSystem.delete|delete(kotlin.String){}[0]
+    abstract fun exists(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/ModelFileSystem.exists|exists(kotlin.String){}[0]
+    abstract fun lastModifiedMillis(kotlin/String): kotlin/Long // com.donfuldauer.kggml.models/ModelFileSystem.lastModifiedMillis|lastModifiedMillis(kotlin.String){}[0]
+    abstract fun list(kotlin/String): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/ModelFileSystem.list|list(kotlin.String){}[0]
+    abstract fun openAppend(kotlin/String, kotlin/Boolean = ...): com.donfuldauer.kggml.models/FileSink // com.donfuldauer.kggml.models/ModelFileSystem.openAppend|openAppend(kotlin.String;kotlin.Boolean){}[0]
+    abstract fun openRead(kotlin/String): com.donfuldauer.kggml.models/ModelByteSource // com.donfuldauer.kggml.models/ModelFileSystem.openRead|openRead(kotlin.String){}[0]
+    abstract fun size(kotlin/String): kotlin/Long // com.donfuldauer.kggml.models/ModelFileSystem.size|size(kotlin.String){}[0]
+}
+
+sealed interface com.donfuldauer.kggml.models/DownloadEvent { // com.donfuldauer.kggml.models/DownloadEvent|null[0]
+    final class Completed : com.donfuldauer.kggml.models/DownloadEvent { // com.donfuldauer.kggml.models/DownloadEvent.Completed|null[0]
+        constructor <init>(kotlin/String, kotlin/Long, kotlin/String, kotlin/Long, kotlin/Boolean) // com.donfuldauer.kggml.models/DownloadEvent.Completed.<init>|<init>(kotlin.String;kotlin.Long;kotlin.String;kotlin.Long;kotlin.Boolean){}[0]
+
+        final val alreadyPresent // com.donfuldauer.kggml.models/DownloadEvent.Completed.alreadyPresent|{}alreadyPresent[0]
+            final fun <get-alreadyPresent>(): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadEvent.Completed.alreadyPresent.<get-alreadyPresent>|<get-alreadyPresent>(){}[0]
+        final val path // com.donfuldauer.kggml.models/DownloadEvent.Completed.path|{}path[0]
+            final fun <get-path>(): kotlin/String // com.donfuldauer.kggml.models/DownloadEvent.Completed.path.<get-path>|<get-path>(){}[0]
+        final val resumedFromBytes // com.donfuldauer.kggml.models/DownloadEvent.Completed.resumedFromBytes|{}resumedFromBytes[0]
+            final fun <get-resumedFromBytes>(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Completed.resumedFromBytes.<get-resumedFromBytes>|<get-resumedFromBytes>(){}[0]
+        final val sha256 // com.donfuldauer.kggml.models/DownloadEvent.Completed.sha256|{}sha256[0]
+            final fun <get-sha256>(): kotlin/String // com.donfuldauer.kggml.models/DownloadEvent.Completed.sha256.<get-sha256>|<get-sha256>(){}[0]
+        final val sizeBytes // com.donfuldauer.kggml.models/DownloadEvent.Completed.sizeBytes|{}sizeBytes[0]
+            final fun <get-sizeBytes>(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Completed.sizeBytes.<get-sizeBytes>|<get-sizeBytes>(){}[0]
+
+        final fun component1(): kotlin/String // com.donfuldauer.kggml.models/DownloadEvent.Completed.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Completed.component2|component2(){}[0]
+        final fun component3(): kotlin/String // com.donfuldauer.kggml.models/DownloadEvent.Completed.component3|component3(){}[0]
+        final fun component4(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Completed.component4|component4(){}[0]
+        final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadEvent.Completed.component5|component5(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/Long = ..., kotlin/String = ..., kotlin/Long = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.models/DownloadEvent.Completed // com.donfuldauer.kggml.models/DownloadEvent.Completed.copy|copy(kotlin.String;kotlin.Long;kotlin.String;kotlin.Long;kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadEvent.Completed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/DownloadEvent.Completed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/DownloadEvent.Completed.toString|toString(){}[0]
+    }
+
+    final class Progress : com.donfuldauer.kggml.models/DownloadEvent { // com.donfuldauer.kggml.models/DownloadEvent.Progress|null[0]
+        constructor <init>(kotlin/Long, kotlin/Long?) // com.donfuldauer.kggml.models/DownloadEvent.Progress.<init>|<init>(kotlin.Long;kotlin.Long?){}[0]
+
+        final val downloadedBytes // com.donfuldauer.kggml.models/DownloadEvent.Progress.downloadedBytes|{}downloadedBytes[0]
+            final fun <get-downloadedBytes>(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Progress.downloadedBytes.<get-downloadedBytes>|<get-downloadedBytes>(){}[0]
+        final val fraction // com.donfuldauer.kggml.models/DownloadEvent.Progress.fraction|{}fraction[0]
+            final fun <get-fraction>(): kotlin/Double? // com.donfuldauer.kggml.models/DownloadEvent.Progress.fraction.<get-fraction>|<get-fraction>(){}[0]
+        final val totalBytes // com.donfuldauer.kggml.models/DownloadEvent.Progress.totalBytes|{}totalBytes[0]
+            final fun <get-totalBytes>(): kotlin/Long? // com.donfuldauer.kggml.models/DownloadEvent.Progress.totalBytes.<get-totalBytes>|<get-totalBytes>(){}[0]
+
+        final fun component1(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Progress.component1|component1(){}[0]
+        final fun component2(): kotlin/Long? // com.donfuldauer.kggml.models/DownloadEvent.Progress.component2|component2(){}[0]
+        final fun copy(kotlin/Long = ..., kotlin/Long? = ...): com.donfuldauer.kggml.models/DownloadEvent.Progress // com.donfuldauer.kggml.models/DownloadEvent.Progress.copy|copy(kotlin.Long;kotlin.Long?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadEvent.Progress.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/DownloadEvent.Progress.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/DownloadEvent.Progress.toString|toString(){}[0]
+    }
+
+    final class Started : com.donfuldauer.kggml.models/DownloadEvent { // com.donfuldauer.kggml.models/DownloadEvent.Started|null[0]
+        constructor <init>(kotlin/Long, kotlin/Long?) // com.donfuldauer.kggml.models/DownloadEvent.Started.<init>|<init>(kotlin.Long;kotlin.Long?){}[0]
+
+        final val resumedFromBytes // com.donfuldauer.kggml.models/DownloadEvent.Started.resumedFromBytes|{}resumedFromBytes[0]
+            final fun <get-resumedFromBytes>(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Started.resumedFromBytes.<get-resumedFromBytes>|<get-resumedFromBytes>(){}[0]
+        final val totalBytes // com.donfuldauer.kggml.models/DownloadEvent.Started.totalBytes|{}totalBytes[0]
+            final fun <get-totalBytes>(): kotlin/Long? // com.donfuldauer.kggml.models/DownloadEvent.Started.totalBytes.<get-totalBytes>|<get-totalBytes>(){}[0]
+
+        final fun component1(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Started.component1|component1(){}[0]
+        final fun component2(): kotlin/Long? // com.donfuldauer.kggml.models/DownloadEvent.Started.component2|component2(){}[0]
+        final fun copy(kotlin/Long = ..., kotlin/Long? = ...): com.donfuldauer.kggml.models/DownloadEvent.Started // com.donfuldauer.kggml.models/DownloadEvent.Started.copy|copy(kotlin.Long;kotlin.Long?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadEvent.Started.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/DownloadEvent.Started.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/DownloadEvent.Started.toString|toString(){}[0]
+    }
+
+    final class Verifying : com.donfuldauer.kggml.models/DownloadEvent { // com.donfuldauer.kggml.models/DownloadEvent.Verifying|null[0]
+        constructor <init>(kotlin/Long) // com.donfuldauer.kggml.models/DownloadEvent.Verifying.<init>|<init>(kotlin.Long){}[0]
+
+        final val sizeBytes // com.donfuldauer.kggml.models/DownloadEvent.Verifying.sizeBytes|{}sizeBytes[0]
+            final fun <get-sizeBytes>(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Verifying.sizeBytes.<get-sizeBytes>|<get-sizeBytes>(){}[0]
+
+        final fun component1(): kotlin/Long // com.donfuldauer.kggml.models/DownloadEvent.Verifying.component1|component1(){}[0]
+        final fun copy(kotlin/Long = ...): com.donfuldauer.kggml.models/DownloadEvent.Verifying // com.donfuldauer.kggml.models/DownloadEvent.Verifying.copy|copy(kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadEvent.Verifying.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/DownloadEvent.Verifying.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/DownloadEvent.Verifying.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.donfuldauer.kggml.models/GgufValue { // com.donfuldauer.kggml.models/GgufValue|null[0]
+    abstract val type // com.donfuldauer.kggml.models/GgufValue.type|{}type[0]
+        abstract fun <get-type>(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.type.<get-type>|<get-type>(){}[0]
+
+    final class Array : com.donfuldauer.kggml.models/GgufValue { // com.donfuldauer.kggml.models/GgufValue.Array|null[0]
+        constructor <init>(com.donfuldauer.kggml.models/GgufValueType, kotlin/Long, kotlin.collections/List<com.donfuldauer.kggml.models/GgufValue>?) // com.donfuldauer.kggml.models/GgufValue.Array.<init>|<init>(com.donfuldauer.kggml.models.GgufValueType;kotlin.Long;kotlin.collections.List<com.donfuldauer.kggml.models.GgufValue>?){}[0]
+
+        final val elementType // com.donfuldauer.kggml.models/GgufValue.Array.elementType|{}elementType[0]
+            final fun <get-elementType>(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Array.elementType.<get-elementType>|<get-elementType>(){}[0]
+        final val size // com.donfuldauer.kggml.models/GgufValue.Array.size|{}size[0]
+            final fun <get-size>(): kotlin/Long // com.donfuldauer.kggml.models/GgufValue.Array.size.<get-size>|<get-size>(){}[0]
+        final val type // com.donfuldauer.kggml.models/GgufValue.Array.type|{}type[0]
+            final fun <get-type>(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Array.type.<get-type>|<get-type>(){}[0]
+        final val values // com.donfuldauer.kggml.models/GgufValue.Array.values|{}values[0]
+            final fun <get-values>(): kotlin.collections/List<com.donfuldauer.kggml.models/GgufValue>? // com.donfuldauer.kggml.models/GgufValue.Array.values.<get-values>|<get-values>(){}[0]
+
+        final fun component1(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Array.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // com.donfuldauer.kggml.models/GgufValue.Array.component2|component2(){}[0]
+        final fun component3(): kotlin.collections/List<com.donfuldauer.kggml.models/GgufValue>? // com.donfuldauer.kggml.models/GgufValue.Array.component3|component3(){}[0]
+        final fun copy(com.donfuldauer.kggml.models/GgufValueType = ..., kotlin/Long = ..., kotlin.collections/List<com.donfuldauer.kggml.models/GgufValue>? = ...): com.donfuldauer.kggml.models/GgufValue.Array // com.donfuldauer.kggml.models/GgufValue.Array.copy|copy(com.donfuldauer.kggml.models.GgufValueType;kotlin.Long;kotlin.collections.List<com.donfuldauer.kggml.models.GgufValue>?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/GgufValue.Array.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/GgufValue.Array.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/GgufValue.Array.toString|toString(){}[0]
+    }
+
+    final class Bool : com.donfuldauer.kggml.models/GgufValue { // com.donfuldauer.kggml.models/GgufValue.Bool|null[0]
+        constructor <init>(kotlin/Boolean) // com.donfuldauer.kggml.models/GgufValue.Bool.<init>|<init>(kotlin.Boolean){}[0]
+
+        final val type // com.donfuldauer.kggml.models/GgufValue.Bool.type|{}type[0]
+            final fun <get-type>(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Bool.type.<get-type>|<get-type>(){}[0]
+        final val value // com.donfuldauer.kggml.models/GgufValue.Bool.value|{}value[0]
+            final fun <get-value>(): kotlin/Boolean // com.donfuldauer.kggml.models/GgufValue.Bool.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): kotlin/Boolean // com.donfuldauer.kggml.models/GgufValue.Bool.component1|component1(){}[0]
+        final fun copy(kotlin/Boolean = ...): com.donfuldauer.kggml.models/GgufValue.Bool // com.donfuldauer.kggml.models/GgufValue.Bool.copy|copy(kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/GgufValue.Bool.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/GgufValue.Bool.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/GgufValue.Bool.toString|toString(){}[0]
+    }
+
+    final class Integer : com.donfuldauer.kggml.models/GgufValue { // com.donfuldauer.kggml.models/GgufValue.Integer|null[0]
+        constructor <init>(com.donfuldauer.kggml.models/GgufValueType, kotlin/Long) // com.donfuldauer.kggml.models/GgufValue.Integer.<init>|<init>(com.donfuldauer.kggml.models.GgufValueType;kotlin.Long){}[0]
+
+        final val type // com.donfuldauer.kggml.models/GgufValue.Integer.type|{}type[0]
+            final fun <get-type>(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Integer.type.<get-type>|<get-type>(){}[0]
+        final val value // com.donfuldauer.kggml.models/GgufValue.Integer.value|{}value[0]
+            final fun <get-value>(): kotlin/Long // com.donfuldauer.kggml.models/GgufValue.Integer.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Integer.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // com.donfuldauer.kggml.models/GgufValue.Integer.component2|component2(){}[0]
+        final fun copy(com.donfuldauer.kggml.models/GgufValueType = ..., kotlin/Long = ...): com.donfuldauer.kggml.models/GgufValue.Integer // com.donfuldauer.kggml.models/GgufValue.Integer.copy|copy(com.donfuldauer.kggml.models.GgufValueType;kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/GgufValue.Integer.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/GgufValue.Integer.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/GgufValue.Integer.toString|toString(){}[0]
+    }
+
+    final class Real : com.donfuldauer.kggml.models/GgufValue { // com.donfuldauer.kggml.models/GgufValue.Real|null[0]
+        constructor <init>(com.donfuldauer.kggml.models/GgufValueType, kotlin/Double) // com.donfuldauer.kggml.models/GgufValue.Real.<init>|<init>(com.donfuldauer.kggml.models.GgufValueType;kotlin.Double){}[0]
+
+        final val type // com.donfuldauer.kggml.models/GgufValue.Real.type|{}type[0]
+            final fun <get-type>(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Real.type.<get-type>|<get-type>(){}[0]
+        final val value // com.donfuldauer.kggml.models/GgufValue.Real.value|{}value[0]
+            final fun <get-value>(): kotlin/Double // com.donfuldauer.kggml.models/GgufValue.Real.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Real.component1|component1(){}[0]
+        final fun component2(): kotlin/Double // com.donfuldauer.kggml.models/GgufValue.Real.component2|component2(){}[0]
+        final fun copy(com.donfuldauer.kggml.models/GgufValueType = ..., kotlin/Double = ...): com.donfuldauer.kggml.models/GgufValue.Real // com.donfuldauer.kggml.models/GgufValue.Real.copy|copy(com.donfuldauer.kggml.models.GgufValueType;kotlin.Double){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/GgufValue.Real.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/GgufValue.Real.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/GgufValue.Real.toString|toString(){}[0]
+    }
+
+    final class Text : com.donfuldauer.kggml.models/GgufValue { // com.donfuldauer.kggml.models/GgufValue.Text|null[0]
+        constructor <init>(kotlin/String) // com.donfuldauer.kggml.models/GgufValue.Text.<init>|<init>(kotlin.String){}[0]
+
+        final val type // com.donfuldauer.kggml.models/GgufValue.Text.type|{}type[0]
+            final fun <get-type>(): com.donfuldauer.kggml.models/GgufValueType // com.donfuldauer.kggml.models/GgufValue.Text.type.<get-type>|<get-type>(){}[0]
+        final val value // com.donfuldauer.kggml.models/GgufValue.Text.value|{}value[0]
+            final fun <get-value>(): kotlin/String // com.donfuldauer.kggml.models/GgufValue.Text.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): kotlin/String // com.donfuldauer.kggml.models/GgufValue.Text.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.donfuldauer.kggml.models/GgufValue.Text // com.donfuldauer.kggml.models/GgufValue.Text.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/GgufValue.Text.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/GgufValue.Text.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.models/GgufValue.Text.toString|toString(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/ByteArrayModelSource : com.donfuldauer.kggml.models/ModelByteSource { // com.donfuldauer.kggml.models/ByteArrayModelSource|null[0]
+    constructor <init>(kotlin/ByteArray) // com.donfuldauer.kggml.models/ByteArrayModelSource.<init>|<init>(kotlin.ByteArray){}[0]
+
+    final val size // com.donfuldauer.kggml.models/ByteArrayModelSource.size|{}size[0]
+        final fun <get-size>(): kotlin/Long // com.donfuldauer.kggml.models/ByteArrayModelSource.size.<get-size>|<get-size>(){}[0]
+
+    final fun close() // com.donfuldauer.kggml.models/ByteArrayModelSource.close|close(){}[0]
+    final fun read(kotlin/Long, kotlin/ByteArray, kotlin/Int, kotlin/Int): kotlin/Int // com.donfuldauer.kggml.models/ByteArrayModelSource.read|read(kotlin.Long;kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+}
+
+final class com.donfuldauer.kggml.models/ChecksumMismatchException : com.donfuldauer.kggml.models/ModelDownloadException { // com.donfuldauer.kggml.models/ChecksumMismatchException|null[0]
+    constructor <init>(kotlin/String, kotlin/String) // com.donfuldauer.kggml.models/ChecksumMismatchException.<init>|<init>(kotlin.String;kotlin.String){}[0]
+
+    final val actualSha256 // com.donfuldauer.kggml.models/ChecksumMismatchException.actualSha256|{}actualSha256[0]
+        final fun <get-actualSha256>(): kotlin/String // com.donfuldauer.kggml.models/ChecksumMismatchException.actualSha256.<get-actualSha256>|<get-actualSha256>(){}[0]
+    final val expectedSha256 // com.donfuldauer.kggml.models/ChecksumMismatchException.expectedSha256|{}expectedSha256[0]
+        final fun <get-expectedSha256>(): kotlin/String // com.donfuldauer.kggml.models/ChecksumMismatchException.expectedSha256.<get-expectedSha256>|<get-expectedSha256>(){}[0]
+}
+
+final class com.donfuldauer.kggml.models/DownloadHttpException : com.donfuldauer.kggml.models/ModelDownloadException { // com.donfuldauer.kggml.models/DownloadHttpException|null[0]
+    constructor <init>(kotlin/Int, kotlin/String) // com.donfuldauer.kggml.models/DownloadHttpException.<init>|<init>(kotlin.Int;kotlin.String){}[0]
+
+    final val statusCode // com.donfuldauer.kggml.models/DownloadHttpException.statusCode|{}statusCode[0]
+        final fun <get-statusCode>(): kotlin/Int // com.donfuldauer.kggml.models/DownloadHttpException.statusCode.<get-statusCode>|<get-statusCode>(){}[0]
+    final val url // com.donfuldauer.kggml.models/DownloadHttpException.url|{}url[0]
+        final fun <get-url>(): kotlin/String // com.donfuldauer.kggml.models/DownloadHttpException.url.<get-url>|<get-url>(){}[0]
+}
+
+final class com.donfuldauer.kggml.models/DownloadProtocolException : com.donfuldauer.kggml.models/ModelDownloadException { // com.donfuldauer.kggml.models/DownloadProtocolException|null[0]
+    constructor <init>(kotlin/String) // com.donfuldauer.kggml.models/DownloadProtocolException.<init>|<init>(kotlin.String){}[0]
+}
+
+final class com.donfuldauer.kggml.models/DownloadRequest { // com.donfuldauer.kggml.models/DownloadRequest|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ...) // com.donfuldauer.kggml.models/DownloadRequest.<init>|<init>(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+
+    final val destination // com.donfuldauer.kggml.models/DownloadRequest.destination|{}destination[0]
+        final fun <get-destination>(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.destination.<get-destination>|<get-destination>(){}[0]
+    final val expectedSha256 // com.donfuldauer.kggml.models/DownloadRequest.expectedSha256|{}expectedSha256[0]
+        final fun <get-expectedSha256>(): kotlin/String? // com.donfuldauer.kggml.models/DownloadRequest.expectedSha256.<get-expectedSha256>|<get-expectedSha256>(){}[0]
+    final val expectedSizeBytes // com.donfuldauer.kggml.models/DownloadRequest.expectedSizeBytes|{}expectedSizeBytes[0]
+        final fun <get-expectedSizeBytes>(): kotlin/Long? // com.donfuldauer.kggml.models/DownloadRequest.expectedSizeBytes.<get-expectedSizeBytes>|<get-expectedSizeBytes>(){}[0]
+    final val headers // com.donfuldauer.kggml.models/DownloadRequest.headers|{}headers[0]
+        final fun <get-headers>(): kotlin.collections/Map<kotlin/String, kotlin/String> // com.donfuldauer.kggml.models/DownloadRequest.headers.<get-headers>|<get-headers>(){}[0]
+    final val partialPath // com.donfuldauer.kggml.models/DownloadRequest.partialPath|{}partialPath[0]
+        final fun <get-partialPath>(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.partialPath.<get-partialPath>|<get-partialPath>(){}[0]
+    final val url // com.donfuldauer.kggml.models/DownloadRequest.url|{}url[0]
+        final fun <get-url>(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.url.<get-url>|<get-url>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.component2|component2(){}[0]
+    final fun component3(): kotlin/String? // com.donfuldauer.kggml.models/DownloadRequest.component3|component3(){}[0]
+    final fun component4(): kotlin/Long? // com.donfuldauer.kggml.models/DownloadRequest.component4|component4(){}[0]
+    final fun component5(): kotlin.collections/Map<kotlin/String, kotlin/String> // com.donfuldauer.kggml.models/DownloadRequest.component5|component5(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ...): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/DownloadRequest.copy|copy(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadRequest.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/DownloadRequest.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/DownloadRequest.Companion|null[0]
+        final const val PARTIAL_SUFFIX // com.donfuldauer.kggml.models/DownloadRequest.Companion.PARTIAL_SUFFIX|{}PARTIAL_SUFFIX[0]
+            final fun <get-PARTIAL_SUFFIX>(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.Companion.PARTIAL_SUFFIX.<get-PARTIAL_SUFFIX>|<get-PARTIAL_SUFFIX>(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/DownloadSizeMismatchException : com.donfuldauer.kggml.models/ModelDownloadException { // com.donfuldauer.kggml.models/DownloadSizeMismatchException|null[0]
+    constructor <init>(kotlin/Long, kotlin/Long) // com.donfuldauer.kggml.models/DownloadSizeMismatchException.<init>|<init>(kotlin.Long;kotlin.Long){}[0]
+
+    final val actualBytes // com.donfuldauer.kggml.models/DownloadSizeMismatchException.actualBytes|{}actualBytes[0]
+        final fun <get-actualBytes>(): kotlin/Long // com.donfuldauer.kggml.models/DownloadSizeMismatchException.actualBytes.<get-actualBytes>|<get-actualBytes>(){}[0]
+    final val expectedBytes // com.donfuldauer.kggml.models/DownloadSizeMismatchException.expectedBytes|{}expectedBytes[0]
+        final fun <get-expectedBytes>(): kotlin/Long // com.donfuldauer.kggml.models/DownloadSizeMismatchException.expectedBytes.<get-expectedBytes>|<get-expectedBytes>(){}[0]
+}
+
+final class com.donfuldauer.kggml.models/DownloadTransportException : com.donfuldauer.kggml.models/ModelDownloadException { // com.donfuldauer.kggml.models/DownloadTransportException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.models/DownloadTransportException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class com.donfuldauer.kggml.models/GgufModelHeader { // com.donfuldauer.kggml.models/GgufModelHeader|null[0]
+    final val alignment // com.donfuldauer.kggml.models/GgufModelHeader.alignment|{}alignment[0]
+        final fun <get-alignment>(): kotlin/Int // com.donfuldauer.kggml.models/GgufModelHeader.alignment.<get-alignment>|<get-alignment>(){}[0]
+    final val architecture // com.donfuldauer.kggml.models/GgufModelHeader.architecture|{}architecture[0]
+        final fun <get-architecture>(): kotlin/String? // com.donfuldauer.kggml.models/GgufModelHeader.architecture.<get-architecture>|<get-architecture>(){}[0]
+    final val blockCount // com.donfuldauer.kggml.models/GgufModelHeader.blockCount|{}blockCount[0]
+        final fun <get-blockCount>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.blockCount.<get-blockCount>|<get-blockCount>(){}[0]
+    final val contextLength // com.donfuldauer.kggml.models/GgufModelHeader.contextLength|{}contextLength[0]
+        final fun <get-contextLength>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.contextLength.<get-contextLength>|<get-contextLength>(){}[0]
+    final val dataOffset // com.donfuldauer.kggml.models/GgufModelHeader.dataOffset|{}dataOffset[0]
+        final fun <get-dataOffset>(): kotlin/Long // com.donfuldauer.kggml.models/GgufModelHeader.dataOffset.<get-dataOffset>|<get-dataOffset>(){}[0]
+    final val dominantTensorType // com.donfuldauer.kggml.models/GgufModelHeader.dominantTensorType|{}dominantTensorType[0]
+        final fun <get-dominantTensorType>(): com.donfuldauer.kggml.models/GgmlType? // com.donfuldauer.kggml.models/GgufModelHeader.dominantTensorType.<get-dominantTensorType>|<get-dominantTensorType>(){}[0]
+    final val embeddingLength // com.donfuldauer.kggml.models/GgufModelHeader.embeddingLength|{}embeddingLength[0]
+        final fun <get-embeddingLength>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.embeddingLength.<get-embeddingLength>|<get-embeddingLength>(){}[0]
+    final val fileTypeId // com.donfuldauer.kggml.models/GgufModelHeader.fileTypeId|{}fileTypeId[0]
+        final fun <get-fileTypeId>(): kotlin/Int? // com.donfuldauer.kggml.models/GgufModelHeader.fileTypeId.<get-fileTypeId>|<get-fileTypeId>(){}[0]
+    final val headCount // com.donfuldauer.kggml.models/GgufModelHeader.headCount|{}headCount[0]
+        final fun <get-headCount>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.headCount.<get-headCount>|<get-headCount>(){}[0]
+    final val headCountKv // com.donfuldauer.kggml.models/GgufModelHeader.headCountKv|{}headCountKv[0]
+        final fun <get-headCountKv>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.headCountKv.<get-headCountKv>|<get-headCountKv>(){}[0]
+    final val keyLength // com.donfuldauer.kggml.models/GgufModelHeader.keyLength|{}keyLength[0]
+        final fun <get-keyLength>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.keyLength.<get-keyLength>|<get-keyLength>(){}[0]
+    final val metadata // com.donfuldauer.kggml.models/GgufModelHeader.metadata|{}metadata[0]
+        final fun <get-metadata>(): kotlin.collections/Map<kotlin/String, com.donfuldauer.kggml.models/GgufValue> // com.donfuldauer.kggml.models/GgufModelHeader.metadata.<get-metadata>|<get-metadata>(){}[0]
+    final val name // com.donfuldauer.kggml.models/GgufModelHeader.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // com.donfuldauer.kggml.models/GgufModelHeader.name.<get-name>|<get-name>(){}[0]
+    final val parameterCount // com.donfuldauer.kggml.models/GgufModelHeader.parameterCount|{}parameterCount[0]
+        final fun <get-parameterCount>(): kotlin/Long // com.donfuldauer.kggml.models/GgufModelHeader.parameterCount.<get-parameterCount>|<get-parameterCount>(){}[0]
+    final val quantization // com.donfuldauer.kggml.models/GgufModelHeader.quantization|{}quantization[0]
+        final fun <get-quantization>(): kotlin/String? // com.donfuldauer.kggml.models/GgufModelHeader.quantization.<get-quantization>|<get-quantization>(){}[0]
+    final val tensorDataBytes // com.donfuldauer.kggml.models/GgufModelHeader.tensorDataBytes|{}tensorDataBytes[0]
+        final fun <get-tensorDataBytes>(): kotlin/Long // com.donfuldauer.kggml.models/GgufModelHeader.tensorDataBytes.<get-tensorDataBytes>|<get-tensorDataBytes>(){}[0]
+    final val tensors // com.donfuldauer.kggml.models/GgufModelHeader.tensors|{}tensors[0]
+        final fun <get-tensors>(): kotlin.collections/List<com.donfuldauer.kggml.models/GgufTensorInfo> // com.donfuldauer.kggml.models/GgufModelHeader.tensors.<get-tensors>|<get-tensors>(){}[0]
+    final val valueLength // com.donfuldauer.kggml.models/GgufModelHeader.valueLength|{}valueLength[0]
+        final fun <get-valueLength>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.valueLength.<get-valueLength>|<get-valueLength>(){}[0]
+    final val version // com.donfuldauer.kggml.models/GgufModelHeader.version|{}version[0]
+        final fun <get-version>(): kotlin/Int // com.donfuldauer.kggml.models/GgufModelHeader.version.<get-version>|<get-version>(){}[0]
+    final val vocabularySize // com.donfuldauer.kggml.models/GgufModelHeader.vocabularySize|{}vocabularySize[0]
+        final fun <get-vocabularySize>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.vocabularySize.<get-vocabularySize>|<get-vocabularySize>(){}[0]
+
+    final fun long(kotlin/String): kotlin/Long? // com.donfuldauer.kggml.models/GgufModelHeader.long|long(kotlin.String){}[0]
+    final fun string(kotlin/String): kotlin/String? // com.donfuldauer.kggml.models/GgufModelHeader.string|string(kotlin.String){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/GgufModelHeader.Companion|null[0]
+        final const val MAGIC // com.donfuldauer.kggml.models/GgufModelHeader.Companion.MAGIC|{}MAGIC[0]
+            final fun <get-MAGIC>(): kotlin/Long // com.donfuldauer.kggml.models/GgufModelHeader.Companion.MAGIC.<get-MAGIC>|<get-MAGIC>(){}[0]
+        final const val MAX_RETAINED_ARRAY_ELEMENTS // com.donfuldauer.kggml.models/GgufModelHeader.Companion.MAX_RETAINED_ARRAY_ELEMENTS|{}MAX_RETAINED_ARRAY_ELEMENTS[0]
+            final fun <get-MAX_RETAINED_ARRAY_ELEMENTS>(): kotlin/Int // com.donfuldauer.kggml.models/GgufModelHeader.Companion.MAX_RETAINED_ARRAY_ELEMENTS.<get-MAX_RETAINED_ARRAY_ELEMENTS>|<get-MAX_RETAINED_ARRAY_ELEMENTS>(){}[0]
+
+        final fun parse(com.donfuldauer.kggml.models/ModelByteSource): com.donfuldauer.kggml.models/GgufModelHeader // com.donfuldauer.kggml.models/GgufModelHeader.Companion.parse|parse(com.donfuldauer.kggml.models.ModelByteSource){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/GgufTensorInfo { // com.donfuldauer.kggml.models/GgufTensorInfo|null[0]
+    constructor <init>(kotlin/String, kotlin.collections/List<kotlin/Long>, kotlin/Int, kotlin/Long) // com.donfuldauer.kggml.models/GgufTensorInfo.<init>|<init>(kotlin.String;kotlin.collections.List<kotlin.Long>;kotlin.Int;kotlin.Long){}[0]
+
+    final val byteSize // com.donfuldauer.kggml.models/GgufTensorInfo.byteSize|{}byteSize[0]
+        final fun <get-byteSize>(): kotlin/Long? // com.donfuldauer.kggml.models/GgufTensorInfo.byteSize.<get-byteSize>|<get-byteSize>(){}[0]
+    final val dimensions // com.donfuldauer.kggml.models/GgufTensorInfo.dimensions|{}dimensions[0]
+        final fun <get-dimensions>(): kotlin.collections/List<kotlin/Long> // com.donfuldauer.kggml.models/GgufTensorInfo.dimensions.<get-dimensions>|<get-dimensions>(){}[0]
+    final val elementCount // com.donfuldauer.kggml.models/GgufTensorInfo.elementCount|{}elementCount[0]
+        final fun <get-elementCount>(): kotlin/Long // com.donfuldauer.kggml.models/GgufTensorInfo.elementCount.<get-elementCount>|<get-elementCount>(){}[0]
+    final val name // com.donfuldauer.kggml.models/GgufTensorInfo.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.donfuldauer.kggml.models/GgufTensorInfo.name.<get-name>|<get-name>(){}[0]
+    final val offset // com.donfuldauer.kggml.models/GgufTensorInfo.offset|{}offset[0]
+        final fun <get-offset>(): kotlin/Long // com.donfuldauer.kggml.models/GgufTensorInfo.offset.<get-offset>|<get-offset>(){}[0]
+    final val type // com.donfuldauer.kggml.models/GgufTensorInfo.type|{}type[0]
+        final fun <get-type>(): com.donfuldauer.kggml.models/GgmlType? // com.donfuldauer.kggml.models/GgufTensorInfo.type.<get-type>|<get-type>(){}[0]
+    final val typeId // com.donfuldauer.kggml.models/GgufTensorInfo.typeId|{}typeId[0]
+        final fun <get-typeId>(): kotlin/Int // com.donfuldauer.kggml.models/GgufTensorInfo.typeId.<get-typeId>|<get-typeId>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.models/GgufTensorInfo.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<kotlin/Long> // com.donfuldauer.kggml.models/GgufTensorInfo.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.models/GgufTensorInfo.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // com.donfuldauer.kggml.models/GgufTensorInfo.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin.collections/List<kotlin/Long> = ..., kotlin/Int = ..., kotlin/Long = ...): com.donfuldauer.kggml.models/GgufTensorInfo // com.donfuldauer.kggml.models/GgufTensorInfo.copy|copy(kotlin.String;kotlin.collections.List<kotlin.Long>;kotlin.Int;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/GgufTensorInfo.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/GgufTensorInfo.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/GgufTensorInfo.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.models/LlmRamEstimateOptions { // com.donfuldauer.kggml.models/LlmRamEstimateOptions|null[0]
+    constructor <init>(kotlin/Long? = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.models/LlmRamEstimateOptions.<init>|<init>(kotlin.Long?;kotlin.Long;kotlin.Double;kotlin.Boolean){}[0]
+
+    final val batchSize // com.donfuldauer.kggml.models/LlmRamEstimateOptions.batchSize|{}batchSize[0]
+        final fun <get-batchSize>(): kotlin/Long // com.donfuldauer.kggml.models/LlmRamEstimateOptions.batchSize.<get-batchSize>|<get-batchSize>(){}[0]
+    final val contextLength // com.donfuldauer.kggml.models/LlmRamEstimateOptions.contextLength|{}contextLength[0]
+        final fun <get-contextLength>(): kotlin/Long? // com.donfuldauer.kggml.models/LlmRamEstimateOptions.contextLength.<get-contextLength>|<get-contextLength>(){}[0]
+    final val flashAttention // com.donfuldauer.kggml.models/LlmRamEstimateOptions.flashAttention|{}flashAttention[0]
+        final fun <get-flashAttention>(): kotlin/Boolean // com.donfuldauer.kggml.models/LlmRamEstimateOptions.flashAttention.<get-flashAttention>|<get-flashAttention>(){}[0]
+    final val kvCacheElementBytes // com.donfuldauer.kggml.models/LlmRamEstimateOptions.kvCacheElementBytes|{}kvCacheElementBytes[0]
+        final fun <get-kvCacheElementBytes>(): kotlin/Double // com.donfuldauer.kggml.models/LlmRamEstimateOptions.kvCacheElementBytes.<get-kvCacheElementBytes>|<get-kvCacheElementBytes>(){}[0]
+
+    final fun component1(): kotlin/Long? // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component2|component2(){}[0]
+    final fun component3(): kotlin/Double // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component3|component3(){}[0]
+    final fun component4(): kotlin/Boolean // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component4|component4(){}[0]
+    final fun copy(kotlin/Long? = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.models/LlmRamEstimateOptions // com.donfuldauer.kggml.models/LlmRamEstimateOptions.copy|copy(kotlin.Long?;kotlin.Long;kotlin.Double;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/LlmRamEstimateOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/LlmRamEstimateOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/LlmRamEstimateOptions.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/LlmRamEstimateOptions.Companion|null[0]
+        final const val DEFAULT_CONTEXT_CAP // com.donfuldauer.kggml.models/LlmRamEstimateOptions.Companion.DEFAULT_CONTEXT_CAP|{}DEFAULT_CONTEXT_CAP[0]
+            final fun <get-DEFAULT_CONTEXT_CAP>(): kotlin/Long // com.donfuldauer.kggml.models/LlmRamEstimateOptions.Companion.DEFAULT_CONTEXT_CAP.<get-DEFAULT_CONTEXT_CAP>|<get-DEFAULT_CONTEXT_CAP>(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/ModelCache { // com.donfuldauer.kggml.models/ModelCache|null[0]
+    constructor <init>(kotlin/String, com.donfuldauer.kggml.models/ModelFileSystem = ..., kotlin/Long = ..., kotlin/Function0<kotlin/Long> = ...) // com.donfuldauer.kggml.models/ModelCache.<init>|<init>(kotlin.String;com.donfuldauer.kggml.models.ModelFileSystem;kotlin.Long;kotlin.Function0<kotlin.Long>){}[0]
+
+    final val directory // com.donfuldauer.kggml.models/ModelCache.directory|{}directory[0]
+        final fun <get-directory>(): kotlin/String // com.donfuldauer.kggml.models/ModelCache.directory.<get-directory>|<get-directory>(){}[0]
+    final val maxBytes // com.donfuldauer.kggml.models/ModelCache.maxBytes|{}maxBytes[0]
+        final fun <get-maxBytes>(): kotlin/Long // com.donfuldauer.kggml.models/ModelCache.maxBytes.<get-maxBytes>|<get-maxBytes>(){}[0]
+
+    final fun clearPartialDownloads(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/ModelCache.clearPartialDownloads|clearPartialDownloads(){}[0]
+    final fun contains(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/ModelCache.contains|contains(kotlin.String){}[0]
+    final fun downloadRequest(kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/Long? = ...): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/ModelCache.downloadRequest|downloadRequest(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?){}[0]
+    final fun entries(): kotlin.collections/List<com.donfuldauer.kggml.models/ModelCacheEntry> // com.donfuldauer.kggml.models/ModelCache.entries|entries(){}[0]
+    final fun pathFor(kotlin/String): kotlin/String // com.donfuldauer.kggml.models/ModelCache.pathFor|pathFor(kotlin.String){}[0]
+    final fun pin(kotlin/String): kotlin/AutoCloseable // com.donfuldauer.kggml.models/ModelCache.pin|pin(kotlin.String){}[0]
+    final fun remove(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/ModelCache.remove|remove(kotlin.String){}[0]
+    final fun totalBytes(): kotlin/Long // com.donfuldauer.kggml.models/ModelCache.totalBytes|totalBytes(){}[0]
+    final fun touch(kotlin/String) // com.donfuldauer.kggml.models/ModelCache.touch|touch(kotlin.String){}[0]
+    final fun trimToSize(kotlin/Long = ...): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/ModelCache.trimToSize|trimToSize(kotlin.Long){}[0]
+}
+
+final class com.donfuldauer.kggml.models/ModelCacheEntry { // com.donfuldauer.kggml.models/ModelCacheEntry|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/Long, kotlin/Long, kotlin/Boolean) // com.donfuldauer.kggml.models/ModelCacheEntry.<init>|<init>(kotlin.String;kotlin.String;kotlin.Long;kotlin.Long;kotlin.Boolean){}[0]
+
+    final val fileName // com.donfuldauer.kggml.models/ModelCacheEntry.fileName|{}fileName[0]
+        final fun <get-fileName>(): kotlin/String // com.donfuldauer.kggml.models/ModelCacheEntry.fileName.<get-fileName>|<get-fileName>(){}[0]
+    final val lastAccessMillis // com.donfuldauer.kggml.models/ModelCacheEntry.lastAccessMillis|{}lastAccessMillis[0]
+        final fun <get-lastAccessMillis>(): kotlin/Long // com.donfuldauer.kggml.models/ModelCacheEntry.lastAccessMillis.<get-lastAccessMillis>|<get-lastAccessMillis>(){}[0]
+    final val path // com.donfuldauer.kggml.models/ModelCacheEntry.path|{}path[0]
+        final fun <get-path>(): kotlin/String // com.donfuldauer.kggml.models/ModelCacheEntry.path.<get-path>|<get-path>(){}[0]
+    final val pinned // com.donfuldauer.kggml.models/ModelCacheEntry.pinned|{}pinned[0]
+        final fun <get-pinned>(): kotlin/Boolean // com.donfuldauer.kggml.models/ModelCacheEntry.pinned.<get-pinned>|<get-pinned>(){}[0]
+    final val sizeBytes // com.donfuldauer.kggml.models/ModelCacheEntry.sizeBytes|{}sizeBytes[0]
+        final fun <get-sizeBytes>(): kotlin/Long // com.donfuldauer.kggml.models/ModelCacheEntry.sizeBytes.<get-sizeBytes>|<get-sizeBytes>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.models/ModelCacheEntry.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.models/ModelCacheEntry.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.donfuldauer.kggml.models/ModelCacheEntry.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // com.donfuldauer.kggml.models/ModelCacheEntry.component4|component4(){}[0]
+    final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.models/ModelCacheEntry.component5|component5(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.models/ModelCacheEntry // com.donfuldauer.kggml.models/ModelCacheEntry.copy|copy(kotlin.String;kotlin.String;kotlin.Long;kotlin.Long;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/ModelCacheEntry.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/ModelCacheEntry.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/ModelCacheEntry.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.models/ModelDownloader { // com.donfuldauer.kggml.models/ModelDownloader|null[0]
+    constructor <init>(com.donfuldauer.kggml.models/HttpTransport = ..., com.donfuldauer.kggml.models/ModelFileSystem = ..., kotlin/Long = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlinx.coroutines/CoroutineDispatcher = ..., kotlin/Int = ...) // com.donfuldauer.kggml.models/ModelDownloader.<init>|<init>(com.donfuldauer.kggml.models.HttpTransport;com.donfuldauer.kggml.models.ModelFileSystem;kotlin.Long;kotlin.Int;kotlin.time.Duration;kotlinx.coroutines.CoroutineDispatcher;kotlin.Int){}[0]
+
+    final fun download(com.donfuldauer.kggml.models/DownloadRequest): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.models/DownloadEvent> // com.donfuldauer.kggml.models/ModelDownloader.download|download(com.donfuldauer.kggml.models.DownloadRequest){}[0]
+    final suspend fun downloadTo(com.donfuldauer.kggml.models/DownloadRequest): com.donfuldauer.kggml.models/DownloadEvent.Completed // com.donfuldauer.kggml.models/ModelDownloader.downloadTo|downloadTo(com.donfuldauer.kggml.models.DownloadRequest){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/ModelDownloader.Companion|null[0]
+        final const val DEFAULT_CHUNK_SIZE // com.donfuldauer.kggml.models/ModelDownloader.Companion.DEFAULT_CHUNK_SIZE|{}DEFAULT_CHUNK_SIZE[0]
+            final fun <get-DEFAULT_CHUNK_SIZE>(): kotlin/Long // com.donfuldauer.kggml.models/ModelDownloader.Companion.DEFAULT_CHUNK_SIZE.<get-DEFAULT_CHUNK_SIZE>|<get-DEFAULT_CHUNK_SIZE>(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/ModelFileSystemException : com.donfuldauer.kggml.models/ModelManagerException { // com.donfuldauer.kggml.models/ModelFileSystemException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.models/ModelFileSystemException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class com.donfuldauer.kggml.models/ModelFormatException : com.donfuldauer.kggml.models/ModelManagerException { // com.donfuldauer.kggml.models/ModelFormatException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.models/ModelFormatException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class com.donfuldauer.kggml.models/NSURLSessionHttpTransport : com.donfuldauer.kggml.models/HttpTransport { // com.donfuldauer.kggml.models/NSURLSessionHttpTransport|null[0]
+    constructor <init>(platform.Foundation/NSURLSession = ..., kotlin/Double = ...) // com.donfuldauer.kggml.models/NSURLSessionHttpTransport.<init>|<init>(platform.Foundation.NSURLSession;kotlin.Double){}[0]
+
+    final suspend fun <#A1: kotlin/Any?> get(kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/String>, kotlin.coroutines/SuspendFunction1<com.donfuldauer.kggml.models/HttpResponse, #A1>): #A1 // com.donfuldauer.kggml.models/NSURLSessionHttpTransport.get|get(kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>;kotlin.coroutines.SuspendFunction1<com.donfuldauer.kggml.models.HttpResponse,0:0>){0§<kotlin.Any?>}[0]
+}
+
+final class com.donfuldauer.kggml.models/PeakRamEstimate { // com.donfuldauer.kggml.models/PeakRamEstimate|null[0]
+    constructor <init>(kotlin/Long, kotlin/Long, kotlin/Long, kotlin/Long) // com.donfuldauer.kggml.models/PeakRamEstimate.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long){}[0]
+
+    final val computeBytes // com.donfuldauer.kggml.models/PeakRamEstimate.computeBytes|{}computeBytes[0]
+        final fun <get-computeBytes>(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.computeBytes.<get-computeBytes>|<get-computeBytes>(){}[0]
+    final val kvCacheBytes // com.donfuldauer.kggml.models/PeakRamEstimate.kvCacheBytes|{}kvCacheBytes[0]
+        final fun <get-kvCacheBytes>(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.kvCacheBytes.<get-kvCacheBytes>|<get-kvCacheBytes>(){}[0]
+    final val overheadBytes // com.donfuldauer.kggml.models/PeakRamEstimate.overheadBytes|{}overheadBytes[0]
+        final fun <get-overheadBytes>(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.overheadBytes.<get-overheadBytes>|<get-overheadBytes>(){}[0]
+    final val totalBytes // com.donfuldauer.kggml.models/PeakRamEstimate.totalBytes|{}totalBytes[0]
+        final fun <get-totalBytes>(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.totalBytes.<get-totalBytes>|<get-totalBytes>(){}[0]
+    final val weightsBytes // com.donfuldauer.kggml.models/PeakRamEstimate.weightsBytes|{}weightsBytes[0]
+        final fun <get-weightsBytes>(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.weightsBytes.<get-weightsBytes>|<get-weightsBytes>(){}[0]
+
+    final fun component1(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // com.donfuldauer.kggml.models/PeakRamEstimate.component4|component4(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ...): com.donfuldauer.kggml.models/PeakRamEstimate // com.donfuldauer.kggml.models/PeakRamEstimate.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/PeakRamEstimate.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/PeakRamEstimate.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/PeakRamEstimate.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.models/ResidentModelCache : kotlin/AutoCloseable { // com.donfuldauer.kggml.models/ResidentModelCache|null[0]
+    constructor <init>(kotlin/Long = ...) // com.donfuldauer.kggml.models/ResidentModelCache.<init>|<init>(kotlin.Long){}[0]
+
+    final val budgetBytes // com.donfuldauer.kggml.models/ResidentModelCache.budgetBytes|{}budgetBytes[0]
+        final fun <get-budgetBytes>(): kotlin/Long // com.donfuldauer.kggml.models/ResidentModelCache.budgetBytes.<get-budgetBytes>|<get-budgetBytes>(){}[0]
+    final val keys // com.donfuldauer.kggml.models/ResidentModelCache.keys|{}keys[0]
+        final fun <get-keys>(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/ResidentModelCache.keys.<get-keys>|<get-keys>(){}[0]
+    final val residentBytes // com.donfuldauer.kggml.models/ResidentModelCache.residentBytes|{}residentBytes[0]
+        final fun <get-residentBytes>(): kotlin/Long // com.donfuldauer.kggml.models/ResidentModelCache.residentBytes.<get-residentBytes>|<get-residentBytes>(){}[0]
+
+    final fun <#A1: kotlin/AutoCloseable> acquire(kotlin/String): com.donfuldauer.kggml.models/ModelLease<#A1>? // com.donfuldauer.kggml.models/ResidentModelCache.acquire|acquire(kotlin.String){0§<kotlin.AutoCloseable>}[0]
+    final fun <#A1: kotlin/AutoCloseable> put(kotlin/String, kotlin/Long, #A1): com.donfuldauer.kggml.models/ModelLease<#A1> // com.donfuldauer.kggml.models/ResidentModelCache.put|put(kotlin.String;kotlin.Long;0:0){0§<kotlin.AutoCloseable>}[0]
+    final fun attachTo(com.donfuldauer.kggml.core/MemoryPressureObserver): kotlin/AutoCloseable // com.donfuldauer.kggml.models/ResidentModelCache.attachTo|attachTo(com.donfuldauer.kggml.core.MemoryPressureObserver){}[0]
+    final fun close() // com.donfuldauer.kggml.models/ResidentModelCache.close|close(){}[0]
+    final fun evict(com.donfuldauer.kggml.core/MemoryPressureLevel): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/ResidentModelCache.evict|evict(com.donfuldauer.kggml.core.MemoryPressureLevel){}[0]
+    final fun remove(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/ResidentModelCache.remove|remove(kotlin.String){}[0]
+    final suspend fun <#A1: kotlin/AutoCloseable> getOrPut(kotlin/String, kotlin/Long, kotlin.coroutines/SuspendFunction0<#A1>): com.donfuldauer.kggml.models/ModelLease<#A1> // com.donfuldauer.kggml.models/ResidentModelCache.getOrPut|getOrPut(kotlin.String;kotlin.Long;kotlin.coroutines.SuspendFunction0<0:0>){0§<kotlin.AutoCloseable>}[0]
+}
+
+final class com.donfuldauer.kggml.models/Sha256 { // com.donfuldauer.kggml.models/Sha256|null[0]
+    constructor <init>() // com.donfuldauer.kggml.models/Sha256.<init>|<init>(){}[0]
+
+    final fun digest(): kotlin/ByteArray // com.donfuldauer.kggml.models/Sha256.digest|digest(){}[0]
+    final fun digestHex(): kotlin/String // com.donfuldauer.kggml.models/Sha256.digestHex|digestHex(){}[0]
+    final fun update(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.models/Sha256 // com.donfuldauer.kggml.models/Sha256.update|update(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/Sha256.Companion|null[0]
+        final fun hashFileHex(com.donfuldauer.kggml.models/ModelFileSystem, kotlin/String, kotlin/Int = ...): kotlin/String // com.donfuldauer.kggml.models/Sha256.Companion.hashFileHex|hashFileHex(com.donfuldauer.kggml.models.ModelFileSystem;kotlin.String;kotlin.Int){}[0]
+        final fun hashHex(kotlin/ByteArray): kotlin/String // com.donfuldauer.kggml.models/Sha256.Companion.hashHex|hashHex(kotlin.ByteArray){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/WhisperHyperParameters { // com.donfuldauer.kggml.models/WhisperHyperParameters|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int) // com.donfuldauer.kggml.models/WhisperHyperParameters.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val audioContext // com.donfuldauer.kggml.models/WhisperHyperParameters.audioContext|{}audioContext[0]
+        final fun <get-audioContext>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.audioContext.<get-audioContext>|<get-audioContext>(){}[0]
+    final val audioHeads // com.donfuldauer.kggml.models/WhisperHyperParameters.audioHeads|{}audioHeads[0]
+        final fun <get-audioHeads>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.audioHeads.<get-audioHeads>|<get-audioHeads>(){}[0]
+    final val audioLayers // com.donfuldauer.kggml.models/WhisperHyperParameters.audioLayers|{}audioLayers[0]
+        final fun <get-audioLayers>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.audioLayers.<get-audioLayers>|<get-audioLayers>(){}[0]
+    final val audioState // com.donfuldauer.kggml.models/WhisperHyperParameters.audioState|{}audioState[0]
+        final fun <get-audioState>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.audioState.<get-audioState>|<get-audioState>(){}[0]
+    final val fileTypeId // com.donfuldauer.kggml.models/WhisperHyperParameters.fileTypeId|{}fileTypeId[0]
+        final fun <get-fileTypeId>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.fileTypeId.<get-fileTypeId>|<get-fileTypeId>(){}[0]
+    final val melBands // com.donfuldauer.kggml.models/WhisperHyperParameters.melBands|{}melBands[0]
+        final fun <get-melBands>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.melBands.<get-melBands>|<get-melBands>(){}[0]
+    final val quantizationVersion // com.donfuldauer.kggml.models/WhisperHyperParameters.quantizationVersion|{}quantizationVersion[0]
+        final fun <get-quantizationVersion>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.quantizationVersion.<get-quantizationVersion>|<get-quantizationVersion>(){}[0]
+    final val textContext // com.donfuldauer.kggml.models/WhisperHyperParameters.textContext|{}textContext[0]
+        final fun <get-textContext>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.textContext.<get-textContext>|<get-textContext>(){}[0]
+    final val textHeads // com.donfuldauer.kggml.models/WhisperHyperParameters.textHeads|{}textHeads[0]
+        final fun <get-textHeads>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.textHeads.<get-textHeads>|<get-textHeads>(){}[0]
+    final val textLayers // com.donfuldauer.kggml.models/WhisperHyperParameters.textLayers|{}textLayers[0]
+        final fun <get-textLayers>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.textLayers.<get-textLayers>|<get-textLayers>(){}[0]
+    final val textState // com.donfuldauer.kggml.models/WhisperHyperParameters.textState|{}textState[0]
+        final fun <get-textState>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.textState.<get-textState>|<get-textState>(){}[0]
+    final val vocabularySize // com.donfuldauer.kggml.models/WhisperHyperParameters.vocabularySize|{}vocabularySize[0]
+        final fun <get-vocabularySize>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.vocabularySize.<get-vocabularySize>|<get-vocabularySize>(){}[0]
+
+    final fun component1(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component1|component1(){}[0]
+    final fun component10(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component10|component10(){}[0]
+    final fun component11(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component11|component11(){}[0]
+    final fun component12(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component12|component12(){}[0]
+    final fun component2(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component4|component4(){}[0]
+    final fun component5(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component5|component5(){}[0]
+    final fun component6(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component6|component6(){}[0]
+    final fun component7(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component7|component7(){}[0]
+    final fun component8(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component8|component8(){}[0]
+    final fun component9(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.component9|component9(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.models/WhisperHyperParameters // com.donfuldauer.kggml.models/WhisperHyperParameters.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/WhisperHyperParameters.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/WhisperHyperParameters.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/WhisperHyperParameters.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.models/WhisperModelHeader { // com.donfuldauer.kggml.models/WhisperModelHeader|null[0]
+    final val hyperParameters // com.donfuldauer.kggml.models/WhisperModelHeader.hyperParameters|{}hyperParameters[0]
+        final fun <get-hyperParameters>(): com.donfuldauer.kggml.models/WhisperHyperParameters // com.donfuldauer.kggml.models/WhisperModelHeader.hyperParameters.<get-hyperParameters>|<get-hyperParameters>(){}[0]
+    final val isMultilingual // com.donfuldauer.kggml.models/WhisperModelHeader.isMultilingual|{}isMultilingual[0]
+        final fun <get-isMultilingual>(): kotlin/Boolean // com.donfuldauer.kggml.models/WhisperModelHeader.isMultilingual.<get-isMultilingual>|<get-isMultilingual>(){}[0]
+    final val melFilterShape // com.donfuldauer.kggml.models/WhisperModelHeader.melFilterShape|{}melFilterShape[0]
+        final fun <get-melFilterShape>(): kotlin/Pair<kotlin/Int, kotlin/Int> // com.donfuldauer.kggml.models/WhisperModelHeader.melFilterShape.<get-melFilterShape>|<get-melFilterShape>(){}[0]
+    final val modelType // com.donfuldauer.kggml.models/WhisperModelHeader.modelType|{}modelType[0]
+        final fun <get-modelType>(): kotlin/String? // com.donfuldauer.kggml.models/WhisperModelHeader.modelType.<get-modelType>|<get-modelType>(){}[0]
+    final val parameterCount // com.donfuldauer.kggml.models/WhisperModelHeader.parameterCount|{}parameterCount[0]
+        final fun <get-parameterCount>(): kotlin/Long // com.donfuldauer.kggml.models/WhisperModelHeader.parameterCount.<get-parameterCount>|<get-parameterCount>(){}[0]
+    final val quantization // com.donfuldauer.kggml.models/WhisperModelHeader.quantization|{}quantization[0]
+        final fun <get-quantization>(): kotlin/String? // com.donfuldauer.kggml.models/WhisperModelHeader.quantization.<get-quantization>|<get-quantization>(){}[0]
+    final val tensorDataBytes // com.donfuldauer.kggml.models/WhisperModelHeader.tensorDataBytes|{}tensorDataBytes[0]
+        final fun <get-tensorDataBytes>(): kotlin/Long // com.donfuldauer.kggml.models/WhisperModelHeader.tensorDataBytes.<get-tensorDataBytes>|<get-tensorDataBytes>(){}[0]
+    final val tensors // com.donfuldauer.kggml.models/WhisperModelHeader.tensors|{}tensors[0]
+        final fun <get-tensors>(): kotlin.collections/List<com.donfuldauer.kggml.models/WhisperTensorInfo> // com.donfuldauer.kggml.models/WhisperModelHeader.tensors.<get-tensors>|<get-tensors>(){}[0]
+    final val vocabularyEntries // com.donfuldauer.kggml.models/WhisperModelHeader.vocabularyEntries|{}vocabularyEntries[0]
+        final fun <get-vocabularyEntries>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperModelHeader.vocabularyEntries.<get-vocabularyEntries>|<get-vocabularyEntries>(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/WhisperModelHeader.Companion|null[0]
+        final const val MAGIC // com.donfuldauer.kggml.models/WhisperModelHeader.Companion.MAGIC|{}MAGIC[0]
+            final fun <get-MAGIC>(): kotlin/Long // com.donfuldauer.kggml.models/WhisperModelHeader.Companion.MAGIC.<get-MAGIC>|<get-MAGIC>(){}[0]
+
+        final fun parse(com.donfuldauer.kggml.models/ModelByteSource, kotlin/Boolean = ...): com.donfuldauer.kggml.models/WhisperModelHeader // com.donfuldauer.kggml.models/WhisperModelHeader.Companion.parse|parse(com.donfuldauer.kggml.models.ModelByteSource;kotlin.Boolean){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/WhisperTensorInfo { // com.donfuldauer.kggml.models/WhisperTensorInfo|null[0]
+    constructor <init>(kotlin/String, kotlin.collections/List<kotlin/Long>, kotlin/Int, kotlin/Long) // com.donfuldauer.kggml.models/WhisperTensorInfo.<init>|<init>(kotlin.String;kotlin.collections.List<kotlin.Long>;kotlin.Int;kotlin.Long){}[0]
+
+    final val byteSize // com.donfuldauer.kggml.models/WhisperTensorInfo.byteSize|{}byteSize[0]
+        final fun <get-byteSize>(): kotlin/Long? // com.donfuldauer.kggml.models/WhisperTensorInfo.byteSize.<get-byteSize>|<get-byteSize>(){}[0]
+    final val dataOffset // com.donfuldauer.kggml.models/WhisperTensorInfo.dataOffset|{}dataOffset[0]
+        final fun <get-dataOffset>(): kotlin/Long // com.donfuldauer.kggml.models/WhisperTensorInfo.dataOffset.<get-dataOffset>|<get-dataOffset>(){}[0]
+    final val dimensions // com.donfuldauer.kggml.models/WhisperTensorInfo.dimensions|{}dimensions[0]
+        final fun <get-dimensions>(): kotlin.collections/List<kotlin/Long> // com.donfuldauer.kggml.models/WhisperTensorInfo.dimensions.<get-dimensions>|<get-dimensions>(){}[0]
+    final val elementCount // com.donfuldauer.kggml.models/WhisperTensorInfo.elementCount|{}elementCount[0]
+        final fun <get-elementCount>(): kotlin/Long // com.donfuldauer.kggml.models/WhisperTensorInfo.elementCount.<get-elementCount>|<get-elementCount>(){}[0]
+    final val name // com.donfuldauer.kggml.models/WhisperTensorInfo.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.donfuldauer.kggml.models/WhisperTensorInfo.name.<get-name>|<get-name>(){}[0]
+    final val type // com.donfuldauer.kggml.models/WhisperTensorInfo.type|{}type[0]
+        final fun <get-type>(): com.donfuldauer.kggml.models/GgmlType? // com.donfuldauer.kggml.models/WhisperTensorInfo.type.<get-type>|<get-type>(){}[0]
+    final val typeId // com.donfuldauer.kggml.models/WhisperTensorInfo.typeId|{}typeId[0]
+        final fun <get-typeId>(): kotlin/Int // com.donfuldauer.kggml.models/WhisperTensorInfo.typeId.<get-typeId>|<get-typeId>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.models/WhisperTensorInfo.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<kotlin/Long> // com.donfuldauer.kggml.models/WhisperTensorInfo.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.models/WhisperTensorInfo.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // com.donfuldauer.kggml.models/WhisperTensorInfo.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin.collections/List<kotlin/Long> = ..., kotlin/Int = ..., kotlin/Long = ...): com.donfuldauer.kggml.models/WhisperTensorInfo // com.donfuldauer.kggml.models/WhisperTensorInfo.copy|copy(kotlin.String;kotlin.collections.List<kotlin.Long>;kotlin.Int;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/WhisperTensorInfo.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/WhisperTensorInfo.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/WhisperTensorInfo.toString|toString(){}[0]
+}
+
+open class com.donfuldauer.kggml.models/ModelDownloadException : com.donfuldauer.kggml.models/ModelManagerException { // com.donfuldauer.kggml.models/ModelDownloadException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.models/ModelDownloadException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+open class com.donfuldauer.kggml.models/ModelManagerException : kotlin/Exception { // com.donfuldauer.kggml.models/ModelManagerException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.models/ModelManagerException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+sealed class com.donfuldauer.kggml.models/ModelHeaderInfo { // com.donfuldauer.kggml.models/ModelHeaderInfo|null[0]
+    abstract val contextLength // com.donfuldauer.kggml.models/ModelHeaderInfo.contextLength|{}contextLength[0]
+        abstract fun <get-contextLength>(): kotlin/Long? // com.donfuldauer.kggml.models/ModelHeaderInfo.contextLength.<get-contextLength>|<get-contextLength>(){}[0]
+    abstract val estimatedPeakRam // com.donfuldauer.kggml.models/ModelHeaderInfo.estimatedPeakRam|{}estimatedPeakRam[0]
+        abstract fun <get-estimatedPeakRam>(): com.donfuldauer.kggml.models/PeakRamEstimate // com.donfuldauer.kggml.models/ModelHeaderInfo.estimatedPeakRam.<get-estimatedPeakRam>|<get-estimatedPeakRam>(){}[0]
+    abstract val format // com.donfuldauer.kggml.models/ModelHeaderInfo.format|{}format[0]
+        abstract fun <get-format>(): com.donfuldauer.kggml.models/ModelFormat // com.donfuldauer.kggml.models/ModelHeaderInfo.format.<get-format>|<get-format>(){}[0]
+    abstract val parameterCount // com.donfuldauer.kggml.models/ModelHeaderInfo.parameterCount|{}parameterCount[0]
+        abstract fun <get-parameterCount>(): kotlin/Long // com.donfuldauer.kggml.models/ModelHeaderInfo.parameterCount.<get-parameterCount>|<get-parameterCount>(){}[0]
+    abstract val quantization // com.donfuldauer.kggml.models/ModelHeaderInfo.quantization|{}quantization[0]
+        abstract fun <get-quantization>(): kotlin/String? // com.donfuldauer.kggml.models/ModelHeaderInfo.quantization.<get-quantization>|<get-quantization>(){}[0]
+
+    final class Gguf : com.donfuldauer.kggml.models/ModelHeaderInfo { // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf|null[0]
+        constructor <init>(com.donfuldauer.kggml.models/GgufModelHeader) // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.<init>|<init>(com.donfuldauer.kggml.models.GgufModelHeader){}[0]
+
+        final val contextLength // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.contextLength|{}contextLength[0]
+            final fun <get-contextLength>(): kotlin/Long? // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.contextLength.<get-contextLength>|<get-contextLength>(){}[0]
+        final val estimatedPeakRam // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.estimatedPeakRam|{}estimatedPeakRam[0]
+            final fun <get-estimatedPeakRam>(): com.donfuldauer.kggml.models/PeakRamEstimate // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.estimatedPeakRam.<get-estimatedPeakRam>|<get-estimatedPeakRam>(){}[0]
+        final val format // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.format|{}format[0]
+            final fun <get-format>(): com.donfuldauer.kggml.models/ModelFormat // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.format.<get-format>|<get-format>(){}[0]
+        final val header // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.header|{}header[0]
+            final fun <get-header>(): com.donfuldauer.kggml.models/GgufModelHeader // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.header.<get-header>|<get-header>(){}[0]
+        final val parameterCount // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.parameterCount|{}parameterCount[0]
+            final fun <get-parameterCount>(): kotlin/Long // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.parameterCount.<get-parameterCount>|<get-parameterCount>(){}[0]
+        final val quantization // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.quantization|{}quantization[0]
+            final fun <get-quantization>(): kotlin/String? // com.donfuldauer.kggml.models/ModelHeaderInfo.Gguf.quantization.<get-quantization>|<get-quantization>(){}[0]
+    }
+
+    final class Whisper : com.donfuldauer.kggml.models/ModelHeaderInfo { // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper|null[0]
+        constructor <init>(com.donfuldauer.kggml.models/WhisperModelHeader) // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.<init>|<init>(com.donfuldauer.kggml.models.WhisperModelHeader){}[0]
+
+        final val contextLength // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.contextLength|{}contextLength[0]
+            final fun <get-contextLength>(): kotlin/Long? // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.contextLength.<get-contextLength>|<get-contextLength>(){}[0]
+        final val estimatedPeakRam // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.estimatedPeakRam|{}estimatedPeakRam[0]
+            final fun <get-estimatedPeakRam>(): com.donfuldauer.kggml.models/PeakRamEstimate // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.estimatedPeakRam.<get-estimatedPeakRam>|<get-estimatedPeakRam>(){}[0]
+        final val format // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.format|{}format[0]
+            final fun <get-format>(): com.donfuldauer.kggml.models/ModelFormat // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.format.<get-format>|<get-format>(){}[0]
+        final val header // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.header|{}header[0]
+            final fun <get-header>(): com.donfuldauer.kggml.models/WhisperModelHeader // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.header.<get-header>|<get-header>(){}[0]
+        final val parameterCount // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.parameterCount|{}parameterCount[0]
+            final fun <get-parameterCount>(): kotlin/Long // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.parameterCount.<get-parameterCount>|<get-parameterCount>(){}[0]
+        final val quantization // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.quantization|{}quantization[0]
+            final fun <get-quantization>(): kotlin/String? // com.donfuldauer.kggml.models/ModelHeaderInfo.Whisper.quantization.<get-quantization>|<get-quantization>(){}[0]
+    }
+}
+
+final object com.donfuldauer.kggml.models/ModelInspector { // com.donfuldauer.kggml.models/ModelInspector|null[0]
+    final fun inspect(com.donfuldauer.kggml.models/ModelByteSource): com.donfuldauer.kggml.models/ModelHeaderInfo // com.donfuldauer.kggml.models/ModelInspector.inspect|inspect(com.donfuldauer.kggml.models.ModelByteSource){}[0]
+    final fun inspectFile(kotlin/String, com.donfuldauer.kggml.models/ModelFileSystem = ...): com.donfuldauer.kggml.models/ModelHeaderInfo // com.donfuldauer.kggml.models/ModelInspector.inspectFile|inspectFile(kotlin.String;com.donfuldauer.kggml.models.ModelFileSystem){}[0]
+}
+
+final object com.donfuldauer.kggml.models/PosixModelFileSystem : com.donfuldauer.kggml.models/ModelFileSystem { // com.donfuldauer.kggml.models/PosixModelFileSystem|null[0]
+    final fun atomicMove(kotlin/String, kotlin/String) // com.donfuldauer.kggml.models/PosixModelFileSystem.atomicMove|atomicMove(kotlin.String;kotlin.String){}[0]
+    final fun createDirectories(kotlin/String) // com.donfuldauer.kggml.models/PosixModelFileSystem.createDirectories|createDirectories(kotlin.String){}[0]
+    final fun delete(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/PosixModelFileSystem.delete|delete(kotlin.String){}[0]
+    final fun exists(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/PosixModelFileSystem.exists|exists(kotlin.String){}[0]
+    final fun lastModifiedMillis(kotlin/String): kotlin/Long // com.donfuldauer.kggml.models/PosixModelFileSystem.lastModifiedMillis|lastModifiedMillis(kotlin.String){}[0]
+    final fun list(kotlin/String): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/PosixModelFileSystem.list|list(kotlin.String){}[0]
+    final fun openAppend(kotlin/String, kotlin/Boolean): com.donfuldauer.kggml.models/FileSink // com.donfuldauer.kggml.models/PosixModelFileSystem.openAppend|openAppend(kotlin.String;kotlin.Boolean){}[0]
+    final fun openRead(kotlin/String): com.donfuldauer.kggml.models/ModelByteSource // com.donfuldauer.kggml.models/PosixModelFileSystem.openRead|openRead(kotlin.String){}[0]
+    final fun size(kotlin/String): kotlin/Long // com.donfuldauer.kggml.models/PosixModelFileSystem.size|size(kotlin.String){}[0]
+}
+
+final fun com.donfuldauer.kggml.models/defaultHttpTransport(): com.donfuldauer.kggml.models/HttpTransport // com.donfuldauer.kggml.models/defaultHttpTransport|defaultHttpTransport(){}[0]
+final fun com.donfuldauer.kggml.models/defaultModelFileSystem(): com.donfuldauer.kggml.models/ModelFileSystem // com.donfuldauer.kggml.models/defaultModelFileSystem|defaultModelFileSystem(){}[0]
+final fun com.donfuldauer.kggml.models/estimateLlmPeakRam(com.donfuldauer.kggml.models/GgufModelHeader, com.donfuldauer.kggml.models/LlmRamEstimateOptions = ...): com.donfuldauer.kggml.models/PeakRamEstimate // com.donfuldauer.kggml.models/estimateLlmPeakRam|estimateLlmPeakRam(com.donfuldauer.kggml.models.GgufModelHeader;com.donfuldauer.kggml.models.LlmRamEstimateOptions){}[0]
+final fun com.donfuldauer.kggml.models/estimateWhisperPeakRam(com.donfuldauer.kggml.models/WhisperModelHeader): com.donfuldauer.kggml.models/PeakRamEstimate // com.donfuldauer.kggml.models/estimateWhisperPeakRam|estimateWhisperPeakRam(com.donfuldauer.kggml.models.WhisperModelHeader){}[0]
+final fun com.donfuldauer.kggml.models/modelIoDispatcher(): kotlinx.coroutines/CoroutineDispatcher // com.donfuldauer.kggml.models/modelIoDispatcher|modelIoDispatcher(){}[0]

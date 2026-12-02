@@ -227,6 +227,7 @@ for step in "${all_steps[@]}"; do
       run_step rel-test ./scripts/tests/test-verify-release.sh
       run_step spm-test ./scripts/tests/test-swift-package.sh
       run_step arch-test ./scripts/tests/test-check-native-arch.sh
+      run_step cabi-test ./scripts/tests/test-check-c-abi.sh
       run_step pe-test ./scripts/tests/test-audit-pe-linkage.sh
       run_step jc-test ./scripts/tests/test-check-jni-critical.sh
       run_step license ./scripts/ci/verify-licenses.sh
@@ -269,6 +270,7 @@ for step in "${all_steps[@]}"; do
       run_step l-audit ./scripts/ci/audit-llama-linkage.sh host
       run_step diffusion ./kggml-diffusion/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
       run_step d-audit ./scripts/ci/audit-diffusion-linkage.sh host
+      run_step c-abi ./scripts/ci/check-c-abi.sh
       run_step jni-crit ./scripts/ci/check-jni-critical.sh
       if [[ -n "${CLANG_TIDY:-}" ]] || compgen -c clang-tidy | grep -qE '^clang-tidy(-[0-9]+)?$'; then
         run_step tidy ./scripts/ci/clang-tidy.sh

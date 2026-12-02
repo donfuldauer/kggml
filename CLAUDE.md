@@ -106,6 +106,13 @@ ctest --test-dir build/native --output-on-failure
 # build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers)
 ./scripts/ci/native-sanitizers.sh all
 
+# Public API compatibility (docs/RELEASING.md, "API compatibility"): Kotlin ABI dumps in kggml-<module>/api/ (checked by
+# `check`; complete klib check on macOS) and exported C/JNI symbols in kggml-<module>/native/abi/*.symbols (ci-local
+# step: native). An API change regenerates them in the same PR, and removals/changes are noted in the PR description.
+./scripts/ci/check-kotlin-abi.sh --update
+./scripts/ci/check-c-abi.sh            # compare
+./scripts/ci/check-c-abi.sh --update   # rewrite the .symbols files
+
 # Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage;
 # CI: Linux job, every run). Fails below the line/branch floors in scripts/ci/coverage-floor.env: never lower a floor,
 # raise it (measured - 1, rounded down) when coverage goes up by >= 1 point (docs/CI_WORKFLOWS.md)

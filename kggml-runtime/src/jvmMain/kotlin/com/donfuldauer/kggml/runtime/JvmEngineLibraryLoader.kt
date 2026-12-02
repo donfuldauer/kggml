@@ -111,7 +111,11 @@ public class JvmEngineLibraryLoader internal constructor(
         }
     }
 
-    /** Constants shared by every engine loader. */
+    /**
+     * Constants shared by every engine loader. Annotated on its own because the JVM ABI dump lists the companion as a
+     * separate class (`JvmEngineLibraryLoader$Companion`), which the class-level annotation does not filter out.
+     */
+    @InternalKggmlApi
     public companion object {
         /** System property naming the shared runtime's directory, also searched for the engine libraries. */
         public const val RUNTIME_PATH_PROPERTY: String = "kggml.native.path"

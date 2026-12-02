@@ -1,0 +1,251 @@
+public final class com/donfuldauer/kggml/llama/GenerationOptions {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/GenerationOptions$Companion;
+	public static final field MAX_SEED J
+	public static final field UNLIMITED I
+	public fun <init> ()V
+	public fun <init> (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZ)V
+	public synthetic fun <init> (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component10 ()Ljava/util/List;
+	public final fun component11 ()Z
+	public final fun component12 ()Z
+	public final fun component13 ()Z
+	public final fun component14 ()Z
+	public final fun component2 ()F
+	public final fun component3 ()I
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun component7 ()I
+	public final fun component8 ()Ljava/lang/Long;
+	public final fun component9 ()Lcom/donfuldauer/kggml/llama/LlamaGrammar;
+	public final fun copy (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZ)Lcom/donfuldauer/kggml/llama/GenerationOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationOptions;IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAddSpecialTokens ()Z
+	public final fun getGrammar ()Lcom/donfuldauer/kggml/llama/LlamaGrammar;
+	public final fun getMaxTokens ()I
+	public final fun getMinP ()F
+	public final fun getParseSpecialTokens ()Z
+	public final fun getRenderSpecialTokens ()Z
+	public final fun getRepeatLastN ()I
+	public final fun getRepeatPenalty ()F
+	public final fun getReusePromptCache ()Z
+	public final fun getSeed ()Ljava/lang/Long;
+	public final fun getStopSequences ()Ljava/util/List;
+	public final fun getTemperature ()F
+	public final fun getTopK ()I
+	public final fun getTopP ()F
+	public fun hashCode ()I
+	public final fun isGreedy ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/GenerationOptions$Companion {
+	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/llama/GenerationOptions;
+	public final fun getGREEDY ()Lcom/donfuldauer/kggml/llama/GenerationOptions;
+}
+
+public final class com/donfuldauer/kggml/llama/GenerationResult {
+	public fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()[I
+	public final fun component3 ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun copy (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;)Lcom/donfuldauer/kggml/llama/GenerationResult;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationResult;Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getStopReason ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTokens ()[I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaContextConfig {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/LlamaContextConfig$Companion;
+	public static final field DEFAULT_BATCH_SIZE I
+	public static final field DEFAULT_CONTEXT_LENGTH I
+	public static final field DEFAULT_EMBEDDING_CONTEXT_LENGTH I
+	public static final field MODEL_CONTEXT_LENGTH I
+	public fun <init> ()V
+	public fun <init> (IIILcom/donfuldauer/kggml/llama/LlamaPooling;I)V
+	public synthetic fun <init> (IIILcom/donfuldauer/kggml/llama/LlamaPooling;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()Lcom/donfuldauer/kggml/llama/LlamaPooling;
+	public final fun component5 ()I
+	public final fun copy (IIILcom/donfuldauer/kggml/llama/LlamaPooling;I)Lcom/donfuldauer/kggml/llama/LlamaContextConfig;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaContextConfig;IIILcom/donfuldauer/kggml/llama/LlamaPooling;IILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaContextConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBatchSize ()I
+	public final fun getContextLength ()I
+	public final fun getEmbeddingContextLength ()I
+	public final fun getEmbeddingPooling ()Lcom/donfuldauer/kggml/llama/LlamaPooling;
+	public final fun getMicroBatchSize ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaContextConfig$Companion {
+	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/llama/LlamaContextConfig;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kggml/core/InferenceEngine {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/LlamaEngine$Companion;
+	public static final field MEDIA_MARKER Ljava/lang/String;
+	public final fun abortActiveGeneration ()Z
+	public final fun clearSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun close ()V
+	public final fun detokenize ([IZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun detokenize$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;[IZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun embed (Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun embed$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun generate (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;)Lkotlinx/coroutines/flow/Flow;
+	public final fun generate (Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun generate$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun generate$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public final fun generateText (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun generateText (Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun generateText$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun generateText$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public final fun getContextConfig ()Lcom/donfuldauer/kggml/llama/LlamaContextConfig;
+	public final fun getContextLength ()I
+	public final fun getModelInfo ()Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
+	public final fun getModelPath ()Ljava/lang/String;
+	public final fun getOptions ()Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
+	public final fun getSessionTokenCount ()I
+	public final fun getSupportsVision ()Z
+	public final fun getUsesGpu ()Z
+	public fun isClosed ()Z
+	public final fun isGenerating ()Z
+	public final fun restoreSession ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun saveSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun tokenize (Ljava/lang/String;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun tokenize$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;ZZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaEngine$Companion {
+	public final fun nativeInfo ()Lcom/donfuldauer/kggml/llama/LlamaNativeInfo;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaEngineKt {
+	public static final fun LlamaEngine (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun LlamaEngine$default (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaEngineOptions {
+	public fun <init> ()V
+	public fun <init> (IZZLjava/lang/String;II)V
+	public synthetic fun <init> (IZZLjava/lang/String;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Z
+	public final fun component3 ()Z
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()I
+	public final fun component6 ()I
+	public final fun copy (IZZLjava/lang/String;II)Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;IZZLjava/lang/String;IIILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowBackendFallback ()Z
+	public final fun getGpuDevice ()I
+	public final fun getImageMaxTokens ()I
+	public final fun getImageMinTokens ()I
+	public final fun getProjectorPath ()Ljava/lang/String;
+	public final fun getUseMlock ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaGrammar {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/LlamaGrammar$Companion;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getGbnf ()Ljava/lang/String;
+	public final fun getRoot ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaGrammar$Companion {
+	public final fun gbnf (Ljava/lang/String;Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/LlamaGrammar;
+	public static synthetic fun gbnf$default (Lcom/donfuldauer/kggml/llama/LlamaGrammar$Companion;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaGrammar;
+	public final fun json ()Lcom/donfuldauer/kggml/llama/LlamaGrammar;
+	public final fun jsonSchema (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/LlamaGrammar;
+}
+
+public abstract class com/donfuldauer/kggml/llama/LlamaImage {
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaImage$Encoded : com/donfuldauer/kggml/llama/LlamaImage {
+	public fun <init> ([B)V
+	public final fun getBytes ()[B
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaImage$Rgb : com/donfuldauer/kggml/llama/LlamaImage {
+	public fun <init> (II[B)V
+	public final fun getHeight ()I
+	public final fun getPixels ()[B
+	public final fun getWidth ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaModelInfo {
+	public fun <init> (Ljava/lang/String;IIIIJJIIZ)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Z
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()I
+	public final fun component6 ()J
+	public final fun component7 ()J
+	public final fun component8 ()I
+	public final fun component9 ()I
+	public final fun copy (Ljava/lang/String;IIIIJJIIZ)Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaModelInfo;Ljava/lang/String;IIIIJJIIZILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBosToken ()I
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getEmbeddingSize ()I
+	public final fun getEosToken ()I
+	public final fun getHasEncoder ()Z
+	public final fun getLayerCount ()I
+	public final fun getParameterCount ()J
+	public final fun getSizeBytes ()J
+	public final fun getTrainContextLength ()I
+	public final fun getVocabularySize ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaNativeInfo {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/LlamaNativeInfo;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaNativeInfo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaNativeInfo;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLlamaCppCommit ()Ljava/lang/String;
+	public final fun getLlamaCppVersion ()Ljava/lang/String;
+	public final fun getModuleVersion ()Ljava/lang/String;
+	public final fun getSystemInfo ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaPooling : java/lang/Enum {
+	public static final field CLS Lcom/donfuldauer/kggml/llama/LlamaPooling;
+	public static final field LAST Lcom/donfuldauer/kggml/llama/LlamaPooling;
+	public static final field MEAN Lcom/donfuldauer/kggml/llama/LlamaPooling;
+	public static final field MODEL_DEFAULT Lcom/donfuldauer/kggml/llama/LlamaPooling;
+	public static final field NONE Lcom/donfuldauer/kggml/llama/LlamaPooling;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/LlamaPooling;
+	public static fun values ()[Lcom/donfuldauer/kggml/llama/LlamaPooling;
+}
+

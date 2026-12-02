@@ -10,6 +10,7 @@ import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 /**
  * `kggml.kmp.library` — the single source of truth for Kggml SDK library modules:
@@ -29,6 +30,12 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
  *   packaged): the native tests there never skip, so a missing library fails them.
  * - Android library defaults (compile/min SDK from the version catalog, single variant published automatically).
  * - Applies `kggml.publishing` for `com.donfuldauer` coordinates and POM metadata.
+ * - Kotlin ABI validation (issue #150): the public API of every published module is dumped to the committed
+ *   `api/` directory (`./gradlew updateKotlinAbi`) and compared by `checkKotlinAbi`, which `check` runs. Declarations
+ *   annotated with `@InternalKggmlApi` are excluded. The klib dump covers every target. Linux/Windows hosts cannot
+ *   compile any (Apple) klib target, so there the committed klib dump is kept as it is (KGP's inference from it would
+ *   rewrite target-specific declarations, e.g. iOS-only ones next to `macosArm64`, as common ones); the macOS CI job
+ *   checks it for real (`scripts/ci/check-kotlin-abi.sh`).
  *
  * Each module sets its own `kotlin.android.namespace` (see AGENTS.md §1 for the package table). The native engine
  * modules (`:kggml-whisper`, `:kggml-llama`, `:kggml-diffusion`) apply [KggmlKmpEnginePlugin] (`kggml.kmp.engine`)
@@ -53,7 +60,10 @@ internal fun Project.configureKmpLibrary(publish: Boolean) {
     val jvmTarget = JvmTarget.fromTarget(catalog.versionOf("jvmTarget"))
 
     extensions.configure<KotlinMultiplatformExtension> {
-        if (publish) explicitApi()
+        if (publish) {
+            explicitApi()
+            configureAbiValidation()
+        }
 
         (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
             compileSdk = catalog.versionOf("android-compileSdk").toInt()
@@ -95,3 +105,43 @@ internal fun Project.configureKmpLibrary(publish: Boolean) {
         if (name.startsWith("jvm")) useJUnitPlatform()
     }
 }
+
+/**
+ * Kotlin ABI validation of a published module (issue #150): reference dumps in `api/`, `@InternalKggmlApi` excluded,
+ * the committed klib dump kept as it is on hosts without any buildable klib target.
+ */
+@OptIn(ExperimentalAbiValidation::class)
+private fun Project.configureAbiValidation() {
+    extensions.configure<KotlinMultiplatformExtension> {
+        abiValidation {
+            filters {
+                exclude {
+                    annotatedWith.add(INTERNAL_API_ANNOTATION)
+                }
+            }
+            keepLocallyUnsupportedTargets.set(true)
+        }
+    }
+    if (!isMacHost) keepCommittedKlibDump()
+}
+
+private val isMacHost: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
+
+/**
+ * On a host without any buildable klib target, replaces the inferred klib dump with the committed reference dump, so
+ * `checkKotlinAbi` compares only the JVM/Android dumps and `updateKotlinAbi` leaves the klib dump untouched.
+ */
+private fun Project.keepCommittedKlibDump() {
+    // KGP's dump task type is internal, so it is matched by name; its reference / output locations are KGP's defaults.
+    val reference = layout.projectDirectory.file("api/$name.klib.api")
+    val generated = layout.buildDirectory.file("kotlin/abi/$name.klib.api")
+    tasks.matching { it.name == "internalDumpKotlinAbi" }.configureEach {
+        doLast {
+            val referenceFile = reference.asFile
+            if (referenceFile.isFile) referenceFile.copyTo(generated.get().asFile, overwrite = true)
+        }
+    }
+}
+
+/** Opt-in marker of public-but-internal SDK plumbing (#144); kept out of the committed ABI dumps. */
+private const val INTERNAL_API_ANNOTATION = "com.donfuldauer.kggml.core.InternalKggmlApi"
