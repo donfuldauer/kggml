@@ -22,21 +22,12 @@ import kotlinx.coroutines.test.runTest
 class DiffusionEdgeCaseTest {
     private val params = DiffusionGenerationParams(prompt = "a red barn", width = 64, height = 32, sampleSteps = 2)
 
-    private suspend fun open(bridge: NativeDiffusionBridge): DiffusionEngine = DiffusionEngine.open(
-        model = DiffusionModelFiles(modelPath = "/models/sd15.gguf"),
-        backendConfig = BackendConfig.CPU,
-        options = DiffusionEngineOptions(),
-        bridges = DiffusionBridgeHolder { bridge },
-        availableBackends = { setOf(ComputeBackend.CPU_ONLY) },
-        dispatcherFactory = SerialDispatcherFactory.Default,
-    )
-
     // ---- untrusted native results ---------------------------------------------------------------------
 
     @Test
     fun anImageThatCannotBeConstructedIsANativeFailureWithTheValidationCause() = runTest {
         val bridge = FakeDiffusionBridge(imageDims = { Triple(0, it.height, 3) })
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val e = assertFailsWith<NativeFailureException> { engine.generateImage(params) }
             assertEquals("kggml_diffusion_generate returned an invalid image: width / height must be > 0, was 0x32", e.message)
             assertIs<IllegalArgumentException>(e.cause)
@@ -50,7 +41,7 @@ class DiffusionEdgeCaseTest {
     @Test
     fun anImageWithTheWrongHeightIsRejected() = runTest {
         val bridge = FakeDiffusionBridge(imageDims = { Triple(it.width, it.height + 8, 3) })
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             val e = assertFailsWith<NativeFailureException> { engine.generateImage(params) }
             assertEquals("kggml_diffusion_generate returned 64x40x3, expected 64x32x3", e.message)
         }
@@ -63,7 +54,7 @@ class DiffusionEdgeCaseTest {
             override fun contextInfo(context: Long): RawContextInfo =
                 fake.contextInfo(context).copy(backend = 42, defaultSampleMethod = 999)
         }
-        open(bridge).use { engine ->
+        openTestEngine(bridge).use { engine ->
             assertEquals(DiffusionSampler.MODEL_DEFAULT, engine.modelInfo.defaultSampler)
             assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend, "an unknown kind reports the requested backend")
         }
@@ -75,7 +66,7 @@ class DiffusionEdgeCaseTest {
         val bridge = object : NativeDiffusionBridge by fake {
             override fun contextInfo(context: Long): RawContextInfo = RawContextInfo(DiffusionStatus.OUT_OF_MEMORY)
         }
-        val e = assertFailsWith<OutOfMemoryException> { open(bridge) }
+        val e = assertFailsWith<OutOfMemoryException> { openTestEngine(bridge) }
         assertTrue(e.message!!.startsWith("kggml_diffusion_context_get_info failed"), e.message)
         assertEquals(1, fake.creates.items.size)
         assertEquals(1, fake.frees.items.size)

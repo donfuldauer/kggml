@@ -36,54 +36,62 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
  */
 public class KggmlKmpLibraryPlugin : Plugin<Project> {
     override fun apply(target: Project): Unit = with(target) {
-        pluginManager.apply("org.jetbrains.kotlin.multiplatform")
-        pluginManager.apply("com.android.kotlin.multiplatform.library")
-        pluginManager.apply("kggml.publishing")
+        configureKmpLibrary(publish = true)
+    }
+}
 
-        val catalog = libs
-        val jvmTarget = JvmTarget.fromTarget(catalog.versionOf("jvmTarget"))
+/**
+ * The Kotlin Multiplatform / Android setup shared by [KggmlKmpLibraryPlugin] (published SDK modules: explicit API,
+ * `kggml.publishing`) and [KggmlKmpTestSupportPlugin] (unpublished shared test code: neither).
+ */
+internal fun Project.configureKmpLibrary(publish: Boolean) {
+    pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+    pluginManager.apply("com.android.kotlin.multiplatform.library")
+    if (publish) pluginManager.apply("kggml.publishing")
 
-        extensions.configure<KotlinMultiplatformExtension> {
-            explicitApi()
+    val catalog = libs
+    val jvmTarget = JvmTarget.fromTarget(catalog.versionOf("jvmTarget"))
 
-            (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
-                compileSdk = catalog.versionOf("android-compileSdk").toInt()
-                minSdk = catalog.versionOf("android-minSdk").toInt()
-                withHostTest {
-                    isReturnDefaultValues = true
-                }
-                withDeviceTestBuilder {
-                    sourceSetTreeName = "test"
-                }.configure {
-                    instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-                }
-            }
-            targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
-                compilerOptions { this.jvmTarget.set(jvmTarget) }
-            }
-            jvm {
-                compilerOptions { this.jvmTarget.set(jvmTarget) }
-            }
-            iosArm64()
-            iosSimulatorArm64()
+    extensions.configure<KotlinMultiplatformExtension> {
+        if (publish) explicitApi()
 
-            compilerOptions {
-                freeCompilerArgs.add("-Xexpect-actual-classes")
-                allWarningsAsErrors.set(kggmlWerror())
+        (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
+            compileSdk = catalog.versionOf("android-compileSdk").toInt()
+            minSdk = catalog.versionOf("android-minSdk").toInt()
+            withHostTest {
+                isReturnDefaultValues = true
             }
-
-            sourceSets.getByName("commonTest").dependencies {
-                implementation(catalog.findLibrary("kotlin-test").get())
-            }
-            sourceSets.getByName("androidDeviceTest").dependencies {
-                listOf("junit4", "androidx-test-core", "androidx-test-runner", "androidx-test-ext-junit").forEach {
-                    implementation(catalog.findLibrary(it).get())
-                }
+            withDeviceTestBuilder {
+                sourceSetTreeName = "test"
+            }.configure {
+                instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
             }
         }
-
-        tasks.withType<Test>().configureEach {
-            if (name.startsWith("jvm")) useJUnitPlatform()
+        targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
+            compilerOptions { this.jvmTarget.set(jvmTarget) }
         }
+        jvm {
+            compilerOptions { this.jvmTarget.set(jvmTarget) }
+        }
+        iosArm64()
+        iosSimulatorArm64()
+
+        compilerOptions {
+            freeCompilerArgs.add("-Xexpect-actual-classes")
+            allWarningsAsErrors.set(kggmlWerror())
+        }
+
+        sourceSets.getByName("commonTest").dependencies {
+            implementation(catalog.findLibrary("kotlin-test").get())
+        }
+        sourceSets.getByName("androidDeviceTest").dependencies {
+            listOf("junit4", "androidx-test-core", "androidx-test-runner", "androidx-test-ext-junit").forEach {
+                implementation(catalog.findLibrary(it).get())
+            }
+        }
+    }
+
+    tasks.withType<Test>().configureEach {
+        if (name.startsWith("jvm")) useJUnitPlatform()
     }
 }

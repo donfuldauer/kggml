@@ -50,6 +50,9 @@ include(
     ":kggml-model-manager",
 )
 
+// Unpublished test code shared by the engine modules' commonTest source sets (fakes, EngineLifecycleContract).
+include(":kggml-test-support")
+
 // Unpublished cross-engine integration tests (several engines in one process).
 include(":integration-tests")
 
