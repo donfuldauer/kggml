@@ -22,12 +22,13 @@ project(kggml_whisper
     LANGUAGES C CXX)
 
 # Host processes may load msvcp140 < 14.40 (e.g. a JVM's bundled copy); see kggml-runtime/native (issue #65).
-if (MSVC)
+# clang targeting the MSVC ABI (the windows-arm64 preset) uses the same STL, so it needs it too.
+if (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
     add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 endif()
 
-# Exact upstream whisper.cpp pin (v1.9.6-181-g79b11911). Keep in sync with the submodule gitlink and NOTICE.
-set(KGGML_WHISPER_UPSTREAM_COMMIT "79b11911d9d38c4be2fc7dc8b4efeff3324c090f")
+# Exact upstream whisper.cpp pin (v1.9.6-184-g19788774). Keep in sync with the submodule gitlink and NOTICE.
+set(KGGML_WHISPER_UPSTREAM_COMMIT "197887742188b0ca0368e350b6815e57a80e1375")
 set(KGGML_WHISPER_UPSTREAM_VERSION "1.9.6")
 set(KGGML_WHISPER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper.cpp")
 

@@ -28,7 +28,8 @@ project(kggml_diffusion
     LANGUAGES C CXX)
 
 # Host processes may load msvcp140 < 14.40 (e.g. a JVM's bundled copy); see kggml-runtime/native (issue #65).
-if (MSVC)
+# clang targeting the MSVC ABI (the windows-arm64 preset) uses the same STL, so it needs it too.
+if (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
     add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 endif()
 
