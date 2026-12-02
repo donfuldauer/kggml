@@ -254,7 +254,7 @@ for step in "${all_steps[@]}"; do
       run_step diffusion ./kggml-diffusion/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
       run_step d-audit ./scripts/ci/audit-diffusion-linkage.sh host ;;
     jvm)
-      run_step jvm ./gradlew :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true --console=plain ;;
+      run_step jvm ./gradlew :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true -Pkggml.werror=true --console=plain ;;
     android)
       if ndk="$(find_ndk)"; then
         echo "Using Android NDK: ${ndk}"
@@ -299,16 +299,16 @@ for step in "${all_steps[@]}"; do
         missing s-audit "Android SDK not found (APK binary symbol audit)"
       fi ;;
     snippets)
-      run_step snippets ./gradlew :docs-snippets:compileKotlinJvm --console=plain ;;
+      run_step snippets ./gradlew :docs-snippets:compileKotlinJvm -Pkggml.werror=true --console=plain ;;
     release)
       # On Linux the iOS components cannot be built; the ci.yml macOS job stages them.
       release_skip=(--skip-targets ios,macos)
       [[ "$(uname -s)" == Darwin ]] && release_skip=()
-      run_step release ./scripts/ci/stage-release.sh --dry-run ${release_skip[@]+"${release_skip[@]}"} ;;
+      run_step release ./scripts/ci/stage-release.sh --dry-run ${release_skip[@]+"${release_skip[@]}"} -- -Pkggml.werror=true ;;
     check)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
-        run_step g-check ./gradlew check --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
+        run_step g-check ./gradlew check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
         run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ./gradlew --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
         run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ./gradlew --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
       else
@@ -316,7 +316,7 @@ for step in "${all_steps[@]}"; do
       fi ;;
     coverage)
       # Same floors as CI (scripts/ci/coverage-floor.env), which are measured with the native-backed tests.
-      run_step coverage ./scripts/ci/coverage.sh -Pkggml.requireNative=true ;;
+      run_step coverage ./scripts/ci/coverage.sh -Pkggml.requireNative=true -Pkggml.werror=true ;;
     instrumented)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"

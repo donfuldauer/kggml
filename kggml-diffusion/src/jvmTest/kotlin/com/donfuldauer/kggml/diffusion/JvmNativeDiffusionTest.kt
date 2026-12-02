@@ -318,8 +318,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
 
     @Test
     fun jvmLoaderRequiresBothLibrariesInAnExplicitDirectory() {
-        val e = assertFailsWith<UnsatisfiedLinkError> { JvmDiffusionLibraryLoader.resolveDirectoryLibraries(tempDir) }
+        val e = assertFailsWith<UnsatisfiedLinkError> { jvmDiffusionLoader.resolveDirectoryLibraries(tempDir) }
         assertTrue(e.message!!.contains(System.mapLibraryName("kggml_diffusion")), e.message)
-        assertEquals(listOf("kggml_diffusion", "kggml_diffusion_jni"), JvmDiffusionLibraryLoader.LOAD_ORDER)
+        assertEquals(listOf("kggml_diffusion", "kggml_diffusion_jni"), jvmDiffusionLoader.loadOrder)
     }
 }

@@ -84,6 +84,8 @@ kotlin {
     sourceSets {
         all {
             languageSettings.optIn("kotlin.concurrent.atomics.ExperimentalAtomicApi")
+            // Shared engine plumbing (JvmEngineLibraryLoader; AbortGate from :kggml-core-api).
+            languageSettings.optIn("com.donfuldauer.kggml.core.InternalKggmlApi")
         }
         commonMain.dependencies {
             // ComputeBackend / InferenceException are part of this module's public API.

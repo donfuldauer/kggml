@@ -384,7 +384,7 @@ val kggmlVersion = "0.1.0"
 val kggmlFrameworks = listOf("GgmlRuntime", "KggmlWhisper") // add "KggmlLlama" / "KggmlDiffusion" if you use them
 val kggmlXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks/$kggmlVersion")
 
-val downloadKggmlXcframeworks by tasks.registering {
+val downloadKggmlXcframeworks = tasks.register("downloadKggmlXcframeworks") {
     description = "Downloads the Kggml $kggmlVersion xcframeworks and checks them against the release's SHA256SUMS."
     val baseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
     val sumsUrl = uri("$baseUrl/SHA256SUMS").toURL()
@@ -530,8 +530,8 @@ kggml-whisper/native/scripts/build-host.sh
 kggml-llama/native/scripts/build-host.sh
 kggml-diffusion/native/scripts/build-host.sh
 
-# Kotlin tests on the JVM, against the native libraries built above
-./gradlew jvmTest -Pkggml.requireNative=true
+# Kotlin tests on the JVM, against the native libraries built above (-Pkggml.werror=true: warnings are errors, as in CI)
+./gradlew jvmTest -Pkggml.requireNative=true -Pkggml.werror=true
 
 # Every Linux CI check (what pull requests must pass)
 ./scripts/ci-local.sh

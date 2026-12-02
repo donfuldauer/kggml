@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // load several engine modules into ONE process, which no single engine module can do on its own.
 //
 //   -Pkggml.requireNative=true  FAIL (instead of skip) when the host native builds are missing.
+//   -Pkggml.werror=true         Kotlin warnings are errors (issue #140; CI and scripts/ci-local.sh pass it).
 //
 // The host builds are produced by kggml-{runtime,whisper,llama,diffusion}/native/scripts/build-host.sh (CI runs them
 // as explicit steps before Gradle).
@@ -31,6 +32,10 @@ val syncEngineFixtures = tasks.register<Sync>("syncEngineFixtures") {
 kotlin {
     jvm {
         compilerOptions { jvmTarget.set(JvmTarget.fromTarget(jvmTargetVersion)) }
+    }
+
+    compilerOptions {
+        allWarningsAsErrors.set(providers.gradleProperty("kggml.werror").map(String::toBoolean).orElse(false))
     }
 
     sourceSets {
