@@ -10,8 +10,10 @@
 #                    KGGML_SNAPSHOT_RELEASED=1 / 0 skips the tag lookup (offline use, tests).
 #   apply <version>  writes <version> into VERSION_NAME in gradle.properties (this checkout only), so the Maven
 #                    artifacts and the native libraries (kggml-version.cmake drops "-SNAPSHOT") carry the same version.
-#   published <sha> exits 0 when a snapshot of commit <sha> was already published (snapshot.yml uploads a
-#                    `snapshot-published-<sha>` workflow artifact after each real publish), 1 when not. Needs gh with
+#   published <version> <sha>
+#                    exits 0 when snapshot <version> of commit <sha> was already published (snapshot.yml uploads a
+#                    `snapshot-published-<version>-<sha>` workflow artifact after each real publish; a new tag on the
+#                    same commit changes <version>, so it publishes again), 1 when not. Needs gh with
 #                    GH_TOKEN (actions: read) and GITHUB_REPOSITORY. A failed lookup prints a warning and exits 1, so
 #                    the nightly publishes rather than silently skipping.
 #   publish [--dry-run] [-- <gradle args>]
@@ -26,7 +28,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-usage() { sed -n '2,23p' "$0"; }
+usage() { sed -n '2,25p' "$0"; }
 
 version_name() { sed -n 's/^VERSION_NAME=//p' gradle.properties | tail -n 1; }
 
@@ -64,19 +66,22 @@ case "${1:-}" in
     snapshot_version
     ;;
   published)
-    sha="${2:?usage: publish-snapshot.sh published <sha>}"
+    version="${2:?usage: publish-snapshot.sh published <version> <sha>}"
+    sha="${3:?usage: publish-snapshot.sh published <version> <sha>}"
+    [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]] \
+      || { echo "FAIL: '${version}' is not MAJOR.MINOR.PATCH-SNAPSHOT" >&2; exit 2; }
     [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: '${sha}' is not a full commit SHA" >&2; exit 2; }
     repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/name) is not set}"
-    if ! count="$(gh api "repos/${repo}/actions/artifacts?name=snapshot-published-${sha}&per_page=100" \
+    if ! count="$(gh api "repos/${repo}/actions/artifacts?name=snapshot-published-${version}-${sha}&per_page=100" \
         --jq '[.artifacts[] | select(.expired | not)] | length' 2>&1)"; then
       echo "WARNING: cannot list the artifacts of ${repo} (${count}); publishing anyway" >&2
       exit 1
     fi
     if [[ "${count}" =~ ^[0-9]+$ ]] && (( count > 0 )); then
-      echo "Commit ${sha} already has a published snapshot"
+      echo "Snapshot ${version} of commit ${sha} is already published"
       exit 0
     fi
-    echo "Commit ${sha} has no published snapshot yet"
+    echo "Snapshot ${version} of commit ${sha} is not published yet"
     exit 1
     ;;
   apply)

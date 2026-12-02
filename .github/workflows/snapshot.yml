@@ -6,8 +6,8 @@ name: Snapshot (Maven Central snapshots)
 #
 #   version          scripts/ci/publish-snapshot.sh version: the next minor version (0.1.0 or 0.1.1 released ->
 #                    0.2.0-SNAPSHOT; patch releases come from maintenance branches). A nightly whose commit already has a
-#                    published snapshot (`snapshot-published-<sha>` artifact, uploaded by publish) skips the other
-#                    jobs: no changes since the last snapshot. A manual dispatch always publishes.
+#                    published snapshot at the same version (`snapshot-published-<version>-<sha>` artifact, uploaded
+#                    by publish) skips the other jobs: no changes since the last snapshot. A manual dispatch always publishes.
 #   desktop-natives  desktop-natives.yml (shared with release.yml): the Linux and Windows desktop runtimes and the
 #                    desktop Vulkan add-on modules, built at the snapshot version.
 #   publish          macos-latest (the only host that builds every KMP target), as release.yml's publish job: iOS
@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read   # list the snapshot-published-<sha> artifacts
+      actions: read   # list the snapshot-published-<version>-<sha> artifacts
     outputs:
       ref: ${{ steps.version.outputs.ref }}
       version: ${{ steps.version.outputs.version }}
@@ -91,10 +91,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ steps.version.outputs.ref }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == workflow_run ]] && ./scripts/ci/publish-snapshot.sh published "${REF}"; then
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_run ]] \
+              && ./scripts/ci/publish-snapshot.sh published "${VERSION}" "${REF}"; then
             echo "publish=false" >>"${GITHUB_OUTPUT}"
-            echo "No changes since the last snapshot (${REF} is already published): nothing to do." >>"${GITHUB_STEP_SUMMARY}"
+            echo "No changes since the last snapshot (${VERSION} of ${REF} is already published): nothing to do." \
+              >>"${GITHUB_STEP_SUMMARY}"
           else
             echo "publish=true" >>"${GITHUB_OUTPUT}"
           fi
@@ -198,7 +201,7 @@ jobs:
         if: env.DRY_RUN != 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: snapshot-published-${{ needs.version.outputs.ref }}
+          name: snapshot-published-${{ needs.version.outputs.version }}-${{ needs.version.outputs.ref }}
           path: build/snapshot-marker/published.txt
           if-no-files-found: error
           retention-days: 90
