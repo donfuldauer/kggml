@@ -154,3 +154,6 @@ when it has been run; a failed check becomes a new issue.
   `-Dkggml.whisper.native.path`, `-Dkggml.llama.native.path` and `-Dkggml.diffusion.native.path` pointing at the
   `bin` directories; Transcribe, Chat and Image all produce output on `CPU_ONLY`. CI only cross-compiles the engines
   and audits the ARM64 PE imports/exports — [kggml-whisper/native/README.md, "Build"](../kggml-whisper/native/README.md#build)
+- [ ] [#151] CI re-run on macOS (hosted macOS arm64 runner never acquired on the final merge-with-`main` head, job
+  cancelled before any step; the PR's own changes passed the full macOS job, incl. `iosSimulatorArm64Test`, on
+  `0246e3a`) — https://github.com/donfuldauer/kggml/pull/189
