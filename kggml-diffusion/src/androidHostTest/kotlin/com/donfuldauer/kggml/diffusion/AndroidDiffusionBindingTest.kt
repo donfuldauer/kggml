@@ -36,7 +36,7 @@ class AndroidDiffusionBindingTest {
         val methods = KggmlDiffusionJni::class.java.declaredMethods.filter { Modifier.isNative(it.modifiers) }
         val natives = methods.map { it.name }.toSet()
         val cpp = java.io.File("native/jni/kggml_diffusion_jni.cpp").readText()
-        val defined = Regex("""KGGML_JNI\(\w+, (native\w+)\)""").findAll(cpp).map { it.groupValues[1] }.toSet()
+        val defined = Regex("""KGGML_JNI\((native\w+)\)""").findAll(cpp).map { it.groupValues[1] }.toSet()
         assertTrue("nativeGenerate" in defined && "nativeContextCreate" in defined, "parsed ${defined.size} JNI entry points")
         assertEquals(defined, natives)
         assertTrue(methods.all { Modifier.isStatic(it.modifiers) })

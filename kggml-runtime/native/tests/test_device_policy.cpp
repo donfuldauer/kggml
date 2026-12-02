@@ -8,9 +8,9 @@ using kggml::runtime::vulkan_device_allowed;
 namespace {
 
 TEST(DevicePolicyTest, CommonMobileAndDesktopGpusAreAllowed) {
-    for (const char * name : {"Adreno (TM) 750", "Mali-G715", "Mali-G925-Immortalis MC12", "Samsung Xclipse 940",
-                              "NVIDIA GeForce RTX 4070", "AMD Radeon RX 7800 XT (RADV NAVI32)", "llvmpipe (LLVM 17.0.6, 256 bits)",
-                              "Intel(R) UHD Graphics 770"}) {
+    for (const char * name :
+         {"Adreno (TM) 750", "Mali-G715", "Mali-G925-Immortalis MC12", "Samsung Xclipse 940", "NVIDIA GeForce RTX 4070",
+          "AMD Radeon RX 7800 XT (RADV NAVI32)", "llvmpipe (LLVM 17.0.6, 256 bits)", "Intel(R) UHD Graphics 770"}) {
         EXPECT_TRUE(vulkan_device_allowed(name, nullptr)) << name;
     }
 }

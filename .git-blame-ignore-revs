@@ -3,3 +3,15 @@
 
 # style: reformat Kotlin sources and Gradle scripts with ktlint (#141)
 336f5cc4f9485b23dd26b1d518817621026645f7
+
+# style(native): reformat first-party C/C++ with clang-format 18 (#142)
+f2c75ead340e54ba53820c44a2a3cb2b8dbefe5f
+
+# style(native): clang-format the code merged from main (#146 FFI guard) (#142)
+86bb93d3b9dc62a114aae1c2773889cb62cef696
+
+# style(native): clang-format the code merged from main (#161) (#142)
+6fa61f6a888af278fbd1e1a94c3bc23323fbc861
+
+# style(native): clang-format the code merged from main (#151 fuzz harnesses) (#142)
+467038fb8d9e53b92a23453cc4f435992ac32a13

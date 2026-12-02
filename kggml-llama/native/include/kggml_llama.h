@@ -94,11 +94,11 @@ typedef struct kggml_llama_model_params {
      * returns KGGML_STATUS_BACKEND_UNAVAILABLE. Default: KGGML_BACKEND_CPU.
      */
     int32_t backend;
-    int32_t gpu_layers;  /* layers offloaded to the GPU, -1 = all (ignored for CPU), default -1          */
-    int32_t gpu_device;  /* index among the GPU devices of the requested kind, default 0                 */
-    int32_t use_mmap;    /* 1 = mmap the GGUF file (default), 0 = read it into memory                    */
-    int32_t use_mlock;   /* 1 = mlock the weights, default 0                                              */
-    int32_t vocab_only;  /* 1 = load only the vocabulary (tokenizer), no weights, default 0               */
+    int32_t gpu_layers; /* layers offloaded to the GPU, -1 = all (ignored for CPU), default -1          */
+    int32_t gpu_device; /* index among the GPU devices of the requested kind, default 0                 */
+    int32_t use_mmap;   /* 1 = mmap the GGUF file (default), 0 = read it into memory                    */
+    int32_t use_mlock;  /* 1 = mlock the weights, default 0                                              */
+    int32_t vocab_only; /* 1 = load only the vocabulary (tokenizer), no weights, default 0               */
     kggml_llama_progress_callback progress_callback; /* optional, NULL = none                            */
     void * progress_user_data;
 } kggml_llama_model_params;
@@ -113,31 +113,32 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_default_params(kggml_llama_model_
  * `params` may be NULL for defaults. Holds one kggml_runtime_init() reference until kggml_llama_model_free().
  */
 KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, const kggml_llama_model_params * params,
-                                                   kggml_llama_model ** out_model);
+                                                    kggml_llama_model ** out_model);
 
 /** Frees a model. NULL is a no-op. Every context / sampler / mtmd object created from it must be freed first. */
 KGGML_LLAMA_API void kggml_llama_model_free(kggml_llama_model * model);
 
 typedef struct kggml_llama_model_info {
-    int32_t  n_vocab;        /* vocabulary size                                     */
-    int32_t  n_ctx_train;    /* training context length                             */
-    int32_t  n_embd;         /* embedding width (output embedding size)             */
-    int32_t  n_layer;        /* transformer blocks                                  */
-    int32_t  has_encoder;    /* 1 for encoder-decoder models (T5 etc)               */
-    int32_t  has_decoder;    /* 1 if the model can generate                         */
-    int32_t  backend;        /* effective kggml_backend_kind                        */
-    int32_t  uses_gpu;       /* 1 if at least one GPU device was handed to llama.cpp */
-    uint64_t size_bytes;     /* total tensor size                                   */
-    uint64_t n_params;       /* total parameter count                               */
-    kggml_llama_token bos;   /* -1 if the vocabulary has none                       */
-    kggml_llama_token eos;   /* -1 if the vocabulary has none                       */
+    int32_t n_vocab;       /* vocabulary size                                     */
+    int32_t n_ctx_train;   /* training context length                             */
+    int32_t n_embd;        /* embedding width (output embedding size)             */
+    int32_t n_layer;       /* transformer blocks                                  */
+    int32_t has_encoder;   /* 1 for encoder-decoder models (T5 etc)               */
+    int32_t has_decoder;   /* 1 if the model can generate                         */
+    int32_t backend;       /* effective kggml_backend_kind                        */
+    int32_t uses_gpu;      /* 1 if at least one GPU device was handed to llama.cpp */
+    uint64_t size_bytes;   /* total tensor size                                   */
+    uint64_t n_params;     /* total parameter count                               */
+    kggml_llama_token bos; /* -1 if the vocabulary has none                       */
+    kggml_llama_token eos; /* -1 if the vocabulary has none                       */
 } kggml_llama_model_info;
 
-KGGML_LLAMA_API kggml_status kggml_llama_model_get_info(const kggml_llama_model * model, kggml_llama_model_info * out_info);
+KGGML_LLAMA_API kggml_status kggml_llama_model_get_info(const kggml_llama_model * model,
+                                                        kggml_llama_model_info * out_info);
 
 /** llama_model_desc() into `buffer` (NUL-terminated, truncated to `capacity`). `out_length` = full length. */
 KGGML_LLAMA_API kggml_status kggml_llama_model_desc(const kggml_llama_model * model, char * buffer, size_t capacity,
-                                                   size_t * out_length);
+                                                    size_t * out_length);
 
 /** 1 if `token` is an end-of-generation token (EOS, EOT, ...), 0 otherwise (also for out-of-range ids). */
 KGGML_LLAMA_API int32_t kggml_llama_token_is_eog(const kggml_llama_model * model, kggml_llama_token token);
@@ -147,8 +148,9 @@ KGGML_LLAMA_API int32_t kggml_llama_token_is_eog(const kggml_llama_model * model
  * `parse_special` = 1 parses control tokens written as text. BUFFER_TOO_SMALL protocol on `out_count`.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_tokenize(const kggml_llama_model * model, const char * text, size_t text_len,
-                                                 int32_t add_special, int32_t parse_special,
-                                                 kggml_llama_token * out_tokens, int32_t capacity, int32_t * out_count);
+                                                  int32_t add_special, int32_t parse_special,
+                                                  kggml_llama_token * out_tokens, int32_t capacity,
+                                                  int32_t * out_count);
 
 /**
  * UTF-8 bytes of one token (NOT NUL-terminated; a piece may end in the middle of a multi-byte character, so
@@ -156,8 +158,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_tokenize(const kggml_llama_model * mode
  * protocol on `out_length`.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_token_to_piece(const kggml_llama_model * model, kggml_llama_token token,
-                                                       int32_t special, char * buffer, int32_t capacity,
-                                                       int32_t * out_length);
+                                                        int32_t special, char * buffer, int32_t capacity,
+                                                        int32_t * out_length);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Context (KV cache + compute)                                                                            */
@@ -173,15 +175,15 @@ typedef struct kggml_llama_context kggml_llama_context;
 #define KGGML_LLAMA_POOLING_LAST        3
 
 typedef struct kggml_llama_context_params {
-    uint32_t n_ctx;           /* context length in tokens, 0 = model training length                   */
-    uint32_t n_batch;         /* max tokens per llama_decode() call (kggml_llama_decode splits), def 512 */
-    uint32_t n_ubatch;        /* physical micro-batch, 0 = n_batch                                     */
-    uint32_t n_seq_max;       /* max distinct sequences (seq ids 0 .. n_seq_max-1), default 1          */
-    int32_t  n_threads;       /* generation threads, 0 = kggml_runtime_performance_thread_count()     */
-    int32_t  n_threads_batch; /* prompt-processing threads, 0 = n_threads                              */
-    int32_t  flash_attn;      /* -1 = auto (default), 0 = off, 1 = on                                  */
-    int32_t  embeddings;      /* 1 = embedding mode (kggml_llama_get_embeddings), default 0            */
-    int32_t  pooling;         /* KGGML_LLAMA_POOLING_*, default UNSPECIFIED (model default)            */
+    uint32_t n_ctx;          /* context length in tokens, 0 = model training length                   */
+    uint32_t n_batch;        /* max tokens per llama_decode() call (kggml_llama_decode splits), def 512 */
+    uint32_t n_ubatch;       /* physical micro-batch, 0 = n_batch                                     */
+    uint32_t n_seq_max;      /* max distinct sequences (seq ids 0 .. n_seq_max-1), default 1          */
+    int32_t n_threads;       /* generation threads, 0 = kggml_runtime_performance_thread_count()     */
+    int32_t n_threads_batch; /* prompt-processing threads, 0 = n_threads                              */
+    int32_t flash_attn;      /* -1 = auto (default), 0 = off, 1 = on                                  */
+    int32_t embeddings;      /* 1 = embedding mode (kggml_llama_get_embeddings), default 0            */
+    int32_t pooling;         /* KGGML_LLAMA_POOLING_*, default UNSPECIFIED (model default)            */
 } kggml_llama_context_params;
 
 /** Fills `params` with defaults. */
@@ -193,8 +195,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
  * and every op stay on the CPU (offload_kqv / op_offload off). `params` may be NULL for defaults.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * model,
-                                                       const kggml_llama_context_params * params,
-                                                       kggml_llama_context ** out_context);
+                                                        const kggml_llama_context_params * params,
+                                                        kggml_llama_context ** out_context);
 
 /** Frees a context. NULL is a no-op. Must not race with any other call on the same context. */
 KGGML_LLAMA_API void kggml_llama_context_free(kggml_llama_context * context);
@@ -235,25 +237,25 @@ KGGML_LLAMA_API int32_t kggml_llama_abort_requested(const kggml_llama_context * 
  * KGGML_STATUS_BUFFER_TOO_SMALL when the KV cache has no room left for the batch (context full).
  */
 KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, const kggml_llama_token * tokens,
-                                               int32_t n_tokens, int32_t pos0, int32_t seq_id, int32_t logits_last);
+                                                int32_t n_tokens, int32_t pos0, int32_t seq_id, int32_t logits_last);
 
 /**
  * Logits of the last token evaluated with logits_last = 1: `*out_logits` points to n_vocab floats owned by the
  * context, valid until the next decode / free.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_get_logits(kggml_llama_context * context, const float ** out_logits,
-                                                   int32_t * out_n_vocab);
+                                                    int32_t * out_n_vocab);
 
 /** Removes positions [p0, p1) of `seq_id` from the KV cache (p1 < 0 = to the end, seq_id < 0 = all sequences). */
 KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_rm(kggml_llama_context * context, int32_t seq_id, int32_t p0,
-                                                      int32_t p1);
+                                                       int32_t p1);
 
 /** Clears the whole KV cache (all sequences). */
 KGGML_LLAMA_API kggml_status kggml_llama_memory_clear(kggml_llama_context * context);
 
 /** Largest position stored for `seq_id` in the KV cache, -1 when the sequence is empty. */
 KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_pos_max(kggml_llama_context * context, int32_t seq_id,
-                                                           int32_t * out_pos);
+                                                            int32_t * out_pos);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Embeddings                                                                                              */
@@ -265,8 +267,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_pos_max(kggml_llama_context 
  * the copy. BUFFER_TOO_SMALL protocol on `out_count` (= n_embd).
  */
 KGGML_LLAMA_API kggml_status kggml_llama_get_embeddings(kggml_llama_context * context, int32_t seq_id,
-                                                       int32_t normalize, float * out, int32_t capacity,
-                                                       int32_t * out_count);
+                                                        int32_t normalize, float * out, int32_t capacity,
+                                                        int32_t * out_count);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* KV-cache state serialization (llama_state_* / llama_state_seq_*)                                       */
@@ -283,7 +285,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_size(kggml_llama_context * contex
  * size, returns BUFFER_TOO_SMALL with the required size in `out_written`.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_state_save(kggml_llama_context * context, int32_t seq_id, uint8_t * buffer,
-                                                   size_t capacity, size_t * out_written);
+                                                    size_t capacity, size_t * out_written);
 
 /**
  * Restores a state written by kggml_llama_state_save() with the same `seq_id` scope (for a sequence, into
@@ -292,8 +294,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_save(kggml_llama_context * contex
  * (at position kggml_llama_memory_seq_pos_max() + 1) before sampling. Returns KGGML_STATUS_INVALID_ARGUMENT when
  * llama.cpp rejects the data.
  */
-KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * context, int32_t seq_id,
-                                                   const uint8_t * data, size_t size);
+KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * context, int32_t seq_id, const uint8_t * data,
+                                                    size_t size);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Sampling (+ GBNF grammar constraints)                                                                   */
@@ -302,15 +304,15 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * contex
 typedef struct kggml_llama_sampler kggml_llama_sampler;
 
 typedef struct kggml_llama_sampler_params {
-    float        temperature;    /* <= 0 = greedy (argmax), default 0.8                                   */
-    int32_t      top_k;          /* <= 0 = disabled, default 40                                           */
-    float        top_p;          /* >= 1 = disabled, default 0.95                                         */
-    float        min_p;          /* <= 0 = disabled, default 0.05                                         */
-    float        repeat_penalty; /* 1 = disabled (default)                                                */
-    int32_t      repeat_last_n;  /* tokens considered by repeat_penalty, default 64                       */
-    uint32_t     seed;           /* RNG seed of the final distribution sampler, default 0xFFFFFFFF = random */
-    const char * grammar;        /* GBNF grammar constraining every sampled token, NULL = none            */
-    const char * grammar_root;   /* start symbol, NULL = "root"                                           */
+    float temperature;         /* <= 0 = greedy (argmax), default 0.8                                   */
+    int32_t top_k;             /* <= 0 = disabled, default 40                                           */
+    float top_p;               /* >= 1 = disabled, default 0.95                                         */
+    float min_p;               /* <= 0 = disabled, default 0.05                                         */
+    float repeat_penalty;      /* 1 = disabled (default)                                                */
+    int32_t repeat_last_n;     /* tokens considered by repeat_penalty, default 64                       */
+    uint32_t seed;             /* RNG seed of the final distribution sampler, default 0xFFFFFFFF = random */
+    const char * grammar;      /* GBNF grammar constraining every sampled token, NULL = none            */
+    const char * grammar_root; /* start symbol, NULL = "root"                                           */
 } kggml_llama_sampler_params;
 
 /** Fills `params` with defaults. */
@@ -322,8 +324,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_default_params(kggml_llama_samp
  * GBNF fails to parse or does not define the root symbol. `params` may be NULL for defaults.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model * model,
-                                                       const kggml_llama_sampler_params * params,
-                                                       kggml_llama_sampler ** out_sampler);
+                                                        const kggml_llama_sampler_params * params,
+                                                        kggml_llama_sampler ** out_sampler);
 
 /** Frees a sampler. NULL is a no-op. */
 KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler);
@@ -334,7 +336,7 @@ KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler);
  * admissible token.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sampler, kggml_llama_context * context,
-                                                       int32_t idx, kggml_llama_token * out_token);
+                                                        int32_t idx, kggml_llama_token * out_token);
 
 /**
  * Accepts `token` into the chain without sampling: always into the repetition history, and into the grammar
@@ -342,7 +344,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sa
  * KGGML_STATUS_INVALID_ARGUMENT, leaving every state unchanged, when the grammar does not admit `token`.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_accept(kggml_llama_sampler * sampler, kggml_llama_token token,
-                                                       int32_t apply_grammar);
+                                                        int32_t apply_grammar);
 
 /** Resets grammar and repetition state (start of a new generation). */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_reset(kggml_llama_sampler * sampler);
@@ -375,15 +377,15 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_default_params(kggml_llama_mtmd_pa
  * is missing or not a projector compatible with the model. `params` may be NULL (defaults, model backend).
  */
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, const char * mmproj_path,
-                                                  const kggml_llama_mtmd_params * params,
-                                                  kggml_llama_mtmd ** out_mtmd);
+                                                   const kggml_llama_mtmd_params * params,
+                                                   kggml_llama_mtmd ** out_mtmd);
 
 /** Frees a projector. NULL is a no-op. */
 KGGML_LLAMA_API void kggml_llama_mtmd_free(kggml_llama_mtmd * mtmd);
 
 /** Capabilities of a loaded projector: vision / audio input (1/0) and the audio sample rate (-1 if none). */
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_get_caps(kggml_llama_mtmd * mtmd, int32_t * out_vision,
-                                                      int32_t * out_audio, int32_t * out_audio_sample_rate);
+                                                       int32_t * out_audio, int32_t * out_audio_sample_rate);
 
 /** The media marker ("<__media__>") that kggml_llama_mtmd_eval() replaces by each image, in order. Static. */
 KGGML_LLAMA_API const char * kggml_llama_mtmd_default_marker(void);
@@ -393,10 +395,10 @@ KGGML_LLAMA_API const char * kggml_llama_mtmd_default_marker(void);
 
 typedef struct kggml_llama_image {
     const uint8_t * data;
-    size_t          size;   /* bytes                                        */
-    int32_t         format; /* KGGML_LLAMA_IMAGE_*                          */
-    uint32_t        width;  /* RGB only                                     */
-    uint32_t        height; /* RGB only                                     */
+    size_t size;     /* bytes                                        */
+    int32_t format;  /* KGGML_LLAMA_IMAGE_*                          */
+    uint32_t width;  /* RGB only                                     */
+    uint32_t height; /* RGB only                                     */
 } kggml_llama_image;
 
 /**
@@ -408,9 +410,9 @@ typedef struct kggml_llama_image {
  * count mismatch and KGGML_STATUS_CANCELLED when kggml_llama_request_abort() fired.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
-                                                  const char * prompt, const kggml_llama_image * images,
-                                                  int32_t n_images, int32_t n_past, int32_t seq_id,
-                                                  int32_t add_special, int32_t logits_last, int32_t * out_n_past);
+                                                   const char * prompt, const kggml_llama_image * images,
+                                                   int32_t n_images, int32_t n_past, int32_t seq_id,
+                                                   int32_t add_special, int32_t logits_last, int32_t * out_n_past);
 
 /**
  * Tokenized multimodal prompt: text tokens plus the *preprocessed* images (the caller's image bytes are no longer
@@ -425,9 +427,9 @@ typedef struct kggml_llama_mtmd_chunks kggml_llama_mtmd_chunks;
  * KGGML_STATUS_INVALID_ARGUMENT for an undecodable / malformed image or a marker / image count mismatch.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * mtmd, const char * prompt,
-                                                      const kggml_llama_image * images, int32_t n_images,
-                                                      int32_t add_special, int32_t parse_special,
-                                                      kggml_llama_mtmd_chunks ** out_chunks);
+                                                       const kggml_llama_image * images, int32_t n_images,
+                                                       int32_t add_special, int32_t parse_special,
+                                                       kggml_llama_mtmd_chunks ** out_chunks);
 
 /** Frees tokenized chunks. NULL is a no-op. */
 KGGML_LLAMA_API void kggml_llama_mtmd_chunks_free(kggml_llama_mtmd_chunks * chunks);
@@ -436,8 +438,9 @@ KGGML_LLAMA_API void kggml_llama_mtmd_chunks_free(kggml_llama_mtmd_chunks * chun
  * Sizes of tokenized chunks: total tokens (text + image embeddings), KV positions they occupy (smaller than the
  * token count for M-RoPE models) and the number of images. Every out pointer may be NULL.
  */
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd_chunks * chunks, int32_t * out_n_tokens,
-                                                         int32_t * out_n_pos, int32_t * out_n_images);
+KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd_chunks * chunks,
+                                                          int32_t * out_n_tokens, int32_t * out_n_pos,
+                                                          int32_t * out_n_images);
 
 /**
  * Second half of kggml_llama_mtmd_eval(): encodes the images of `chunks` and evaluates every chunk into `seq_id` of
@@ -446,8 +449,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd
  * and between chunks). `chunks` stays valid and can be evaluated again.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
-                                                         const kggml_llama_mtmd_chunks * chunks, int32_t n_past,
-                                                         int32_t seq_id, int32_t logits_last, int32_t * out_n_past);
+                                                          const kggml_llama_mtmd_chunks * chunks, int32_t n_past,
+                                                          int32_t seq_id, int32_t logits_last, int32_t * out_n_past);
 
 #ifdef __cplusplus
 }

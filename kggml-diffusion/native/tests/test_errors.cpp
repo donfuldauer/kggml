@@ -31,7 +31,8 @@ TEST(DiffusionVersion, ReportsPinnedUpstream) {
     EXPECT_STRNE(kggml_diffusion_system_info(), "");
     // Some CPU feature is reported ("SSE3 = 1", "NEON = 1", ...): with the runtime-loaded CPU backend (Android, issue
     // #159) stable-diffusion.cpp's ggml_cpu_has_* calls go through the backend registry and must still see the CPU.
-    EXPECT_NE(std::string(kggml_diffusion_system_info()).find(" = 1"), std::string::npos) << kggml_diffusion_system_info();
+    EXPECT_NE(std::string(kggml_diffusion_system_info()).find(" = 1"), std::string::npos)
+        << kggml_diffusion_system_info();
 }
 
 TEST(DiffusionAbi, SharesTheRuntimeGgmlMaxName) {
@@ -174,7 +175,7 @@ TEST_P(DiffusionFaults, ThrownMidGenerationThroughUpstreamFramesIsMapped) {
     Image img;
     kggml_status s = KGGML_STATUS_OK;
     EXPECT_NO_THROW(s = kggml_diffusion_test_simulate_generate(stub.get(), 8, 16, 16, nullptr, nullptr, nullptr,
-                                                                /*fault_at_step=*/3, fc.fault, img.out()));
+                                                               /*fault_at_step=*/3, fc.fault, img.out()));
     EXPECT_EQ(s, fc.expected);
     EXPECT_TRUE(contains(kggml_diffusion_last_error(), fc.message)) << kggml_diffusion_last_error();
     EXPECT_EQ(img.img.data, nullptr);
@@ -186,23 +187,21 @@ TEST_P(DiffusionFaults, ThrownMidGenerationThroughUpstreamFramesIsMapped) {
     EXPECT_NE(img.img.data, nullptr);
 }
 
-INSTANTIATE_TEST_SUITE_P(AllFaults, DiffusionFaults,
-                         ::testing::Values(
-                             FaultCase{KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC, KGGML_STATUS_OUT_OF_MEMORY, "out of memory"},
-                             FaultCase{KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR, KGGML_STATUS_NATIVE_FAILURE,
-                                       "injected runtime_error"},
-                             FaultCase{KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR, KGGML_STATUS_NATIVE_FAILURE,
-                                       "injected out_of_range"},
-                             FaultCase{KGGML_DIFFUSION_TEST_FAULT_NON_STD, KGGML_STATUS_UNKNOWN,
-                                       "unknown non-standard C++ exception"}),
-                         [](const ::testing::TestParamInfo<FaultCase> & info) {
-                             switch (info.param.fault) {
-                                 case KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC: return std::string("BadAlloc");
-                                 case KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR: return std::string("RuntimeError");
-                                 case KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR: return std::string("LogicError");
-                                 default: return std::string("NonStd");
-                             }
-                         });
+INSTANTIATE_TEST_SUITE_P(
+    AllFaults, DiffusionFaults,
+    ::testing::Values(
+        FaultCase{KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC, KGGML_STATUS_OUT_OF_MEMORY, "out of memory"},
+        FaultCase{KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected runtime_error"},
+        FaultCase{KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected out_of_range"},
+        FaultCase{KGGML_DIFFUSION_TEST_FAULT_NON_STD, KGGML_STATUS_UNKNOWN, "unknown non-standard C++ exception"}),
+    [](const ::testing::TestParamInfo<FaultCase> & info) {
+        switch (info.param.fault) {
+            case KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC: return std::string("BadAlloc");
+            case KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR: return std::string("RuntimeError");
+            case KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR: return std::string("LogicError");
+            default: return std::string("NonStd");
+        }
+    });
 
 TEST(DiffusionErrors, FaultsAreThreadLocal) {
     kggml_diffusion_test_inject_fault(KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR);
@@ -258,7 +257,8 @@ TEST(DiffusionErrors, GenerateParamsAreValidatedBeforeAnyWork) {
         {"negative width", [](kggml_diffusion_generate_params & p) { p.width = -512; }, "multiples of 8"},
         {"huge", [](kggml_diffusion_generate_params & p) { p.width = 32768; }, "<= 16384"},
         {"zero steps", [](kggml_diffusion_generate_params & p) { p.sample_steps = 0; }, "sample_steps"},
-        {"bad sampler", [](kggml_diffusion_generate_params & p) { p.sample_method = SAMPLE_METHOD_COUNT; }, "sample_method"},
+        {"bad sampler", [](kggml_diffusion_generate_params & p) { p.sample_method = SAMPLE_METHOD_COUNT; },
+         "sample_method"},
         {"bad sampler low", [](kggml_diffusion_generate_params & p) { p.sample_method = -2; }, "sample_method"},
         {"bad scheduler", [](kggml_diffusion_generate_params & p) { p.scheduler = SCHEDULER_COUNT; }, "scheduler"},
     };
@@ -269,7 +269,8 @@ TEST(DiffusionErrors, GenerateParamsAreValidatedBeforeAnyWork) {
         EXPECT_EQ(kggml_diffusion_generate(stub.get(), &p, nullptr, nullptr, nullptr, img.out()),
                   KGGML_STATUS_INVALID_ARGUMENT)
             << c.what;
-        EXPECT_TRUE(contains(kggml_diffusion_last_error(), c.message)) << c.what << ": " << kggml_diffusion_last_error();
+        EXPECT_TRUE(contains(kggml_diffusion_last_error(), c.message))
+            << c.what << ": " << kggml_diffusion_last_error();
     }
     // Valid params reach the model check (the stub has none).
     Image img;

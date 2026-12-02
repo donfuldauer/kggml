@@ -71,7 +71,8 @@ std::string read_file(const std::string & path) {
 }
 
 std::string write_truncated_gguf() {
-    const std::string full = read_file(write_gguf("kggml-diffusion-full-", "model.diffusion_model.input_blocks.0.0.weight", 4096));
+    const std::string full =
+        read_file(write_gguf("kggml-diffusion-full-", "model.diffusion_model.input_blocks.0.0.weight", 4096));
     return write_file("kggml-diffusion-truncated-", ".gguf", full.substr(0, full.size() / 2));
 }
 

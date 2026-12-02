@@ -224,11 +224,11 @@ INSTANTIATE_TEST_SUITE_P(
         FaultCase{KGGML_TEST_FAULT_NON_STD, KGGML_STATUS_UNKNOWN, "unknown non-standard C++ exception"}),
     [](const ::testing::TestParamInfo<FaultCase> & info) {
         switch (info.param.fault) {
-            case KGGML_TEST_FAULT_BAD_ALLOC:     return std::string("BadAlloc");
+            case KGGML_TEST_FAULT_BAD_ALLOC: return std::string("BadAlloc");
             case KGGML_TEST_FAULT_BAD_ARRAY_NEW: return std::string("BadArrayNewLength");
             case KGGML_TEST_FAULT_RUNTIME_ERROR: return std::string("RuntimeError");
-            case KGGML_TEST_FAULT_LOGIC_ERROR:   return std::string("InvalidArgument");
-            default:                             return std::string("NonStdException");
+            case KGGML_TEST_FAULT_LOGIC_ERROR: return std::string("InvalidArgument");
+            default: return std::string("NonStdException");
         }
     });
 

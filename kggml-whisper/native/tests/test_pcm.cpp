@@ -8,8 +8,8 @@
 #include <vector>
 
 TEST(PcmS16ToF32, NormalizesFullScaleRange) {
-    const std::vector<int16_t> in = {0, 1, -1, 16384, -16384, std::numeric_limits<int16_t>::max(),
-                                     std::numeric_limits<int16_t>::min()};
+    const std::vector<int16_t> in = {
+        0, 1, -1, 16384, -16384, std::numeric_limits<int16_t>::max(), std::numeric_limits<int16_t>::min()};
     std::vector<float> out(in.size(), 99.0f);
     ASSERT_EQ(kggml_whisper_pcm_s16_to_f32(in.data(), in.size(), out.data()), KGGML_STATUS_OK);
     EXPECT_FLOAT_EQ(out[0], 0.0f);

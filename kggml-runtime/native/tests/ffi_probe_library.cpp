@@ -22,9 +22,8 @@ using kggml::probe::ProbeTag;
 
 /// Throws std::runtime_error(message) behind the firewall: NATIVE_FAILURE, last error "kggml_probe_throw: <message>".
 KGGML_PROBE_EXPORT kggml_status kggml_probe_throw(const char * message) {
-    return kggml::ffi::guarded<ProbeTag>("kggml_probe_throw", [&]() -> kggml_status {
-        throw std::runtime_error(message);
-    });
+    return kggml::ffi::guarded<ProbeTag>("kggml_probe_throw",
+                                         [&]() -> kggml_status { throw std::runtime_error(message); });
 }
 
 /// Succeeds behind the firewall (clears this library's last error).

@@ -35,18 +35,18 @@ extern "C" {
 /* ------------------------------------------------------------------------------------------------------ */
 
 typedef enum kggml_status {
-    KGGML_STATUS_OK                  = 0,   /* NativeErrorCode.OK                                     */
-    KGGML_STATUS_MODEL_LOAD_FAILED   = 1,   /* NativeErrorCode.MODEL_LOAD_FAILED  (engines only)      */
-    KGGML_STATUS_INVALID_ARGUMENT    = 2,   /* NativeErrorCode.INVALID_INPUT                          */
-    KGGML_STATUS_BACKEND_UNAVAILABLE = 3,   /* NativeErrorCode.BACKEND_UNAVAILABLE                    */
-    KGGML_STATUS_OUT_OF_MEMORY       = 4,   /* NativeErrorCode.OUT_OF_MEMORY      (std::bad_alloc)    */
-    KGGML_STATUS_CANCELLED           = 5,   /* NativeErrorCode.CANCELLED          (engines only)      */
-    KGGML_STATUS_NATIVE_FAILURE      = 6,   /* NativeErrorCode.NATIVE_FAILURE     (std::exception)    */
+    KGGML_STATUS_OK = 0,                  /* NativeErrorCode.OK                                     */
+    KGGML_STATUS_MODEL_LOAD_FAILED = 1,   /* NativeErrorCode.MODEL_LOAD_FAILED  (engines only)      */
+    KGGML_STATUS_INVALID_ARGUMENT = 2,    /* NativeErrorCode.INVALID_INPUT                          */
+    KGGML_STATUS_BACKEND_UNAVAILABLE = 3, /* NativeErrorCode.BACKEND_UNAVAILABLE                    */
+    KGGML_STATUS_OUT_OF_MEMORY = 4,       /* NativeErrorCode.OUT_OF_MEMORY      (std::bad_alloc)    */
+    KGGML_STATUS_CANCELLED = 5,           /* NativeErrorCode.CANCELLED          (engines only)      */
+    KGGML_STATUS_NATIVE_FAILURE = 6,      /* NativeErrorCode.NATIVE_FAILURE     (std::exception)    */
 
     /* Runtime-specific codes -> NativeFailureException(nativeCode = code) on the Kotlin side. */
-    KGGML_STATUS_NOT_INITIALIZED     = 100, /* kggml_runtime_init() has not been called (or ref count hit 0) */
-    KGGML_STATUS_BUFFER_TOO_SMALL    = 101, /* caller buffer too small; required size is reported         */
-    KGGML_STATUS_UNKNOWN             = 102  /* non-std::exception thrown (catch (...))                    */
+    KGGML_STATUS_NOT_INITIALIZED = 100,  /* kggml_runtime_init() has not been called (or ref count hit 0) */
+    KGGML_STATUS_BUFFER_TOO_SMALL = 101, /* caller buffer too small; required size is reported         */
+    KGGML_STATUS_UNKNOWN = 102           /* non-std::exception thrown (catch (...))                    */
 } kggml_status;
 
 /** Static, never-NULL, human-readable name of a status code ("KGGML_STATUS_OK", ...). */
@@ -81,8 +81,8 @@ KGGML_API int32_t kggml_runtime_ref_count(void);
 
 /** Logical compute backends. Mirrors com.donfuldauer.kggml.core.ComputeBackend (minus AUTO). */
 typedef enum kggml_backend_kind {
-    KGGML_BACKEND_CPU    = 0, /* ComputeBackend.CPU_ONLY   - always compiled and available */
-    KGGML_BACKEND_METAL  = 1, /* ComputeBackend.GPU_METAL  */
+    KGGML_BACKEND_CPU = 0,    /* ComputeBackend.CPU_ONLY   - always compiled and available */
+    KGGML_BACKEND_METAL = 1,  /* ComputeBackend.GPU_METAL  */
     KGGML_BACKEND_VULKAN = 2, /* ComputeBackend.GPU_VULKAN */
     KGGML_BACKEND_COREML = 3, /* ComputeBackend.NPU_COREML - compile-time capability flag only */
     KGGML_BACKEND_OPENCL = 4  /* ComputeBackend.GPU_OPENCL - registered from the Android OpenCL add-on module */
@@ -92,11 +92,11 @@ typedef enum kggml_backend_kind {
 #define KGGML_BACKEND_NAME_MAX   32
 
 typedef struct kggml_backend_info {
-    int32_t kind;                          /* kggml_backend_kind                                       */
-    int32_t compiled;                      /* 1 if support was compiled into this runtime build         */
-    int32_t available;                     /* 1 if usable on this device right now (compiled && device) */
-    int32_t device_count;                  /* ggml devices backing this kind (0 for COREML)             */
-    char    name[KGGML_BACKEND_NAME_MAX];  /* NUL-terminated: "CPU", "Metal", "Vulkan", "CoreML", "OpenCL"   */
+    int32_t kind;                      /* kggml_backend_kind                                       */
+    int32_t compiled;                  /* 1 if support was compiled into this runtime build         */
+    int32_t available;                 /* 1 if usable on this device right now (compiled && device) */
+    int32_t device_count;              /* ggml devices backing this kind (0 for COREML)             */
+    char name[KGGML_BACKEND_NAME_MAX]; /* NUL-terminated: "CPU", "Metal", "Vulkan", "CoreML", "OpenCL"   */
 } kggml_backend_info;
 
 /**

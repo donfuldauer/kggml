@@ -60,6 +60,7 @@ ALL_OUTPUT_KEYS = (
     "workflow_audit",
     "license_audit",
     "docs_audit",
+    "format_audit",
     "script_tests",
     *SCRIPT_TEST_KEYS,
 )
@@ -133,11 +134,11 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="repo-metadata-config",
         pattern=re.compile(
-            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|"
+            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|"
             r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml))$"
         ),
         platforms=frozenset(),
-        description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks",
+        description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format",
     ),
     CiRule(
         category="kotlin-lint-config",
@@ -165,7 +166,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"^(?:scripts/tests/.*|"
             r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
-            r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|"
+            r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|"
             r"upload-central-bundle\.sh|drift_audit\.py))$"
         ),
         platforms=frozenset(),
@@ -435,6 +436,15 @@ RE_DOCS_AUDIT = re.compile(
     r"^scripts/tests/test-verify-docs\.sh$)"
 )
 
+# First-party C/C++/Objective-C++ sources and the clang-format style/check (scripts/ci/check-clang-format.sh, #142).
+RE_FORMAT_AUDIT = re.compile(
+    r"(?:^kggml-[^/]+/native/(?:src|jni|include|tests|shared)/(?:.*/)?[^/]+\.(?:c|cc|cpp|h|hpp|m|mm)$|"
+    r"^\.clang-format$|"
+    r"^scripts/ci/check-clang-format\.sh$|"
+    r"^scripts/ci/setup/linux\.sh$|"
+    r"^scripts/tests/test-check-clang-format\.sh$)"
+)
+
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_wait_pr_checks": re.compile(r"^scripts/(?:ci/wait-pr-checks|tests/test-wait-pr-checks)\.sh$"),
     "test_verify_release": re.compile(
@@ -580,6 +590,10 @@ def classify_changes(
         if is_hygiene_wf or is_unclassified or change.status == "D" or RE_DOCS_AUDIT.search(change.path):
             outputs["docs_audit"] = True
             triggers.append("docs-audit")
+
+        if is_hygiene_wf or is_unclassified or RE_FORMAT_AUDIT.search(change.path):
+            outputs["format_audit"] = True
+            triggers.append("format-audit")
 
         for test_key, pattern in SCRIPT_TEST_PATTERNS.items():
             if is_hygiene_wf or pattern.search(change.path):

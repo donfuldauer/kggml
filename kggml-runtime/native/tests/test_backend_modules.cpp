@@ -9,7 +9,9 @@
 
 namespace {
 
-std::string last_error() { return kggml_runtime_last_error(); }
+std::string last_error() {
+    return kggml_runtime_last_error();
+}
 
 TEST(BackendModulesTest, NullOrEmptyPathIsRejected) {
     EXPECT_EQ(kggml_runtime_load_backend(nullptr), KGGML_STATUS_INVALID_ARGUMENT);

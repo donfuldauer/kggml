@@ -53,8 +53,7 @@ TEST_F(LlamaContextTest, DecodeProducesDeterministicFiniteLogits) {
     ASSERT_TRUE(ctx);
     const float * logits = nullptr;
     int32_t n_vocab = 0;
-    EXPECT_EQ(kggml_llama_get_logits(ctx.get(), &logits, &n_vocab), KGGML_STATUS_INVALID_ARGUMENT)
-        << "no decode yet";
+    EXPECT_EQ(kggml_llama_get_logits(ctx.get(), &logits, &n_vocab), KGGML_STATUS_INVALID_ARGUMENT) << "no decode yet";
 
     // 40 tokens with n_batch = 16: three llama_decode() calls.
     const auto prompt = letter_prompt(40);
@@ -125,7 +124,8 @@ TEST_F(LlamaContextTest, WholeStateRoundTripRestoresTheKvCache) {
     ASSERT_GT(size, 0u);
     size_t written = 0;
     std::vector<uint8_t> small(size / 2);
-    EXPECT_EQ(kggml_llama_state_save(ctx.get(), -1, small.data(), small.size(), &written), KGGML_STATUS_BUFFER_TOO_SMALL);
+    EXPECT_EQ(kggml_llama_state_save(ctx.get(), -1, small.data(), small.size(), &written),
+              KGGML_STATUS_BUFFER_TOO_SMALL);
     EXPECT_EQ(written, size);
     std::vector<uint8_t> state(size);
     ASSERT_EQ(kggml_llama_state_save(ctx.get(), -1, state.data(), state.size(), &written), KGGML_STATUS_OK);
@@ -175,7 +175,8 @@ TEST_F(LlamaContextTest, SequenceStateRoundTripAndCorruptDataIsRejected) {
     const auto expected = last_logits(ctx.get());
 
     // Restore into sequence 1 and continue there.
-    ASSERT_EQ(kggml_llama_state_load(ctx.get(), 1, state.data(), state.size()), KGGML_STATUS_OK) << kggml_llama_last_error();
+    ASSERT_EQ(kggml_llama_state_load(ctx.get(), 1, state.data(), state.size()), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
     int32_t pos_max = 0;
     ASSERT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 1, &pos_max), KGGML_STATUS_OK);
     EXPECT_EQ(pos_max, 11);
@@ -204,7 +205,8 @@ TEST_F(LlamaContextTest, EmbeddingsArePooledAndNormalized) {
     EXPECT_EQ(kggml_llama_get_embeddings(ctx.get(), 0, 0, nullptr, 0, &n), KGGML_STATUS_BUFFER_TOO_SMALL);
     ASSERT_EQ(n, kTinyEmbd);
     std::vector<float> raw(static_cast<size_t>(n));
-    ASSERT_EQ(kggml_llama_get_embeddings(ctx.get(), 0, 0, raw.data(), n, &n), KGGML_STATUS_OK) << kggml_llama_last_error();
+    ASSERT_EQ(kggml_llama_get_embeddings(ctx.get(), 0, 0, raw.data(), n, &n), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
     std::vector<float> unit(static_cast<size_t>(n));
     ASSERT_EQ(kggml_llama_get_embeddings(ctx.get(), 0, 1, unit.data(), n, &n), KGGML_STATUS_OK);
     double norm = 0.0;

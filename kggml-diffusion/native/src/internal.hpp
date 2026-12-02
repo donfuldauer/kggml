@@ -36,14 +36,14 @@ struct LiveCounter {
 
 struct kggml_diffusion_context {
     kggml::diffusion::LiveCounter live;
-    sd_ctx_t * sd = nullptr;          // NULL only for test stubs
+    sd_ctx_t * sd = nullptr; // NULL only for test stubs
     bool holds_runtime_ref = false;
     int32_t backend = KGGML_BACKEND_CPU; // effective backend
     bool uses_gpu = false;
     int32_t n_threads = 1;
-    std::string backend_spec;         // stable-diffusion.cpp backend assignment, e.g. "CPU" / "Vulkan0"
+    std::string backend_spec; // stable-diffusion.cpp backend assignment, e.g. "CPU" / "Vulkan0"
 
-    std::atomic<bool> abort{false};   // latched by kggml_diffusion_request_abort() (any thread)
+    std::atomic<bool> abort{false}; // latched by kggml_diffusion_request_abort() (any thread)
 
     kggml_diffusion_context() = default;
     kggml_diffusion_context(const kggml_diffusion_context &) = delete;

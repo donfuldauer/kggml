@@ -79,17 +79,16 @@ kggml_status make_bitmap(mtmd_context * ctx, const kggml_llama_image & image, in
             }
             const uint64_t expected = static_cast<uint64_t>(image.width) * image.height * 3u;
             if (expected != image.size) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                            (where + "RGB size " + std::to_string(image.size) + " != width * height * 3 = " +
-                             std::to_string(expected))
-                                .c_str());
+                return fail(KGGML_STATUS_INVALID_ARGUMENT, (where + "RGB size " + std::to_string(image.size) +
+                                                            " != width * height * 3 = " + std::to_string(expected))
+                                                               .c_str());
             }
             out.reset(mtmd_bitmap_init(image.width, image.height, image.data));
             break;
         }
         case KGGML_LLAMA_IMAGE_ENCODED: {
-            const mtmd_helper_bitmap_wrapper wrapped = mtmd_helper_bitmap_init_from_buf(
-                ctx, image.data, image.size, false, mtmd_helper_init_opt_default());
+            const mtmd_helper_bitmap_wrapper wrapped =
+                mtmd_helper_bitmap_init_from_buf(ctx, image.data, image.size, false, mtmd_helper_init_opt_default());
             if (wrapped.video_ctx != nullptr) {
                 mtmd_helper_video_free(wrapped.video_ctx);
             }
@@ -125,8 +124,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_default_params(kggml_llama_mtmd_pa
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, const char * mmproj_path,
-                                                  const kggml_llama_mtmd_params * params,
-                                                  kggml_llama_mtmd ** out_mtmd) {
+                                                   const kggml_llama_mtmd_params * params,
+                                                   kggml_llama_mtmd ** out_mtmd) {
     return guarded(__func__, [&] {
         if (out_mtmd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_mtmd is NULL");
         *out_mtmd = nullptr;
@@ -156,7 +155,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, co
         if (p.n_threads < 0 || p.image_min_tokens < 0 || p.image_max_tokens < 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_threads / image_min_tokens / image_max_tokens must be >= 0");
         }
-        if (p.flash_attn < -1 || p.flash_attn > 1) return fail(KGGML_STATUS_INVALID_ARGUMENT, "flash_attn must be -1, 0 or 1");
+        if (p.flash_attn < -1 || p.flash_attn > 1)
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "flash_attn must be -1, 0 or 1");
         {
             std::FILE * f = std::fopen(mmproj_path, "rb");
             if (f == nullptr) {
@@ -197,7 +197,7 @@ KGGML_LLAMA_API void kggml_llama_mtmd_free(kggml_llama_mtmd * mtmd) {
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_get_caps(kggml_llama_mtmd * mtmd, int32_t * out_vision,
-                                                      int32_t * out_audio, int32_t * out_audio_sample_rate) {
+                                                       int32_t * out_audio, int32_t * out_audio_sample_rate) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
         if (out_vision != nullptr) *out_vision = mtmd_support_vision(mtmd->ctx) ? 1 : 0;
@@ -216,9 +216,9 @@ KGGML_LLAMA_API const char * kggml_llama_mtmd_default_marker(void) {
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * mtmd, const char * prompt,
-                                                      const kggml_llama_image * images, int32_t n_images,
-                                                      int32_t add_special, int32_t parse_special,
-                                                      kggml_llama_mtmd_chunks ** out_chunks) {
+                                                       const kggml_llama_image * images, int32_t n_images,
+                                                       int32_t add_special, int32_t parse_special,
+                                                       kggml_llama_mtmd_chunks ** out_chunks) {
     return guarded(__func__, [&]() -> kggml_status {
         if (out_chunks == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_chunks is NULL");
         *out_chunks = nullptr;
@@ -256,13 +256,13 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * mtmd, 
                 }
             }
             if (tok == 1 || marker_count != static_cast<size_t>(n_images)) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                            ("the number of media markers in the prompt does not match n_images = " +
-                             std::to_string(n_images))
-                                .c_str());
+                return fail(
+                    KGGML_STATUS_INVALID_ARGUMENT,
+                    ("the number of media markers in the prompt does not match n_images = " + std::to_string(n_images))
+                        .c_str());
             }
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("image preprocessing failed (mtmd_tokenize = " +
-                                                        std::to_string(tok) + ")").c_str());
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("image preprocessing failed (mtmd_tokenize = " + std::to_string(tok) + ")").c_str());
         }
         *out_chunks = result.release();
         return KGGML_STATUS_OK;
@@ -276,8 +276,9 @@ KGGML_LLAMA_API void kggml_llama_mtmd_chunks_free(kggml_llama_mtmd_chunks * chun
     }
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd_chunks * chunks, int32_t * out_n_tokens,
-                                                         int32_t * out_n_pos, int32_t * out_n_images) {
+KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd_chunks * chunks,
+                                                          int32_t * out_n_tokens, int32_t * out_n_pos,
+                                                          int32_t * out_n_images) {
     return guarded(__func__, [&]() -> kggml_status {
         if (chunks == nullptr || !chunks->chunks) return fail(KGGML_STATUS_INVALID_ARGUMENT, "chunks is NULL");
         const size_t n_tokens = mtmd_helper_get_n_tokens(chunks->chunks.get());
@@ -290,8 +291,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
-                                                         const kggml_llama_mtmd_chunks * chunks, int32_t n_past,
-                                                         int32_t seq_id, int32_t logits_last, int32_t * out_n_past) {
+                                                          const kggml_llama_mtmd_chunks * chunks, int32_t n_past,
+                                                          int32_t seq_id, int32_t logits_last, int32_t * out_n_past) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
@@ -308,10 +309,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
         const int64_t n_ctx = static_cast<int64_t>(llama_n_ctx(context->ctx));
         const int64_t n_pos = mtmd_helper_get_n_pos(chunks->chunks.get());
         if (static_cast<int64_t>(n_past) + n_pos > n_ctx) {
-            return fail(KGGML_STATUS_BUFFER_TOO_SMALL, ("prompt needs " + std::to_string(n_pos) + " positions from " +
-                                                        std::to_string(n_past) + "; the context holds " +
-                                                        std::to_string(n_ctx))
-                                                           .c_str());
+            return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
+                        ("prompt needs " + std::to_string(n_pos) + " positions from " + std::to_string(n_past) +
+                         "; the context holds " + std::to_string(n_ctx))
+                            .c_str());
         }
 
         context->logits_valid = false;
@@ -326,17 +327,17 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
             }
             const bool last = i + 1 == n_chunks;
             llama_pos next = pos;
-            const int32_t ret = mtmd_helper_eval_chunk_single(mtmd->ctx, context->ctx,
-                                                              mtmd_input_chunks_get(chunks->chunks.get(), i), pos,
-                                                              seq_id, n_batch, last && logits_last != 0, &next);
+            const int32_t ret =
+                mtmd_helper_eval_chunk_single(mtmd->ctx, context->ctx, mtmd_input_chunks_get(chunks->chunks.get(), i),
+                                              pos, seq_id, n_batch, last && logits_last != 0, &next);
             if (ret != 0) {
                 *out_n_past = pos;
                 if (context->abort.load(std::memory_order_acquire)) {
                     return fail(KGGML_STATUS_CANCELLED, "multimodal evaluation cancelled");
                 }
-                return fail(KGGML_STATUS_NATIVE_FAILURE,
-                            ("mtmd_helper_eval_chunk_single failed on chunk " + std::to_string(i) + " (" +
-                             std::to_string(ret) + ")").c_str());
+                return fail(KGGML_STATUS_NATIVE_FAILURE, ("mtmd_helper_eval_chunk_single failed on chunk " +
+                                                          std::to_string(i) + " (" + std::to_string(ret) + ")")
+                                                             .c_str());
             }
             pos = next;
         }
@@ -347,9 +348,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
-                                                  const char * prompt, const kggml_llama_image * images,
-                                                  int32_t n_images, int32_t n_past, int32_t seq_id,
-                                                  int32_t add_special, int32_t logits_last, int32_t * out_n_past) {
+                                                   const char * prompt, const kggml_llama_image * images,
+                                                   int32_t n_images, int32_t n_past, int32_t seq_id,
+                                                   int32_t add_special, int32_t logits_last, int32_t * out_n_past) {
     return guarded(__func__, [&]() -> kggml_status {
         if (out_n_past == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_n_past is NULL");
         *out_n_past = n_past;

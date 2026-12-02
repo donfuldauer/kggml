@@ -98,8 +98,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     const int32_t in_rate = kMinRate + static_cast<int32_t>(raw_in_rate % (kMaxRate - kMinRate + 1));
     // Half the time pick one of the rates apps really use, so the precomputed-table path is hit often.
     static constexpr int32_t kCommon[] = {8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000};
-    const int32_t out_rate = (mode & 8) != 0 ? kCommon[raw_out_rate % 9]
-                                             : kMinRate + static_cast<int32_t>(raw_out_rate % (kMaxRate - kMinRate + 1));
+    const int32_t out_rate = (mode & 8) != 0
+                                 ? kCommon[raw_out_rate % 9]
+                                 : kMinRate + static_cast<int32_t>(raw_out_rate % (kMaxRate - kMinRate + 1));
     const int32_t channels = 1 + raw_channels % kMaxChannels;
     const int32_t format = raw_format % 2; // KGGML_PCM_F32 / KGGML_PCM_S16
     const int32_t quality = raw_quality % 2;
@@ -117,8 +118,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     std::memcpy(pcm.data(), in.rest(), frames * frame_bytes);
 
     kggml_whisper_resampler * r = nullptr;
-    KGGML_FUZZ_CHECK(kggml_whisper_resampler_create(in_rate, out_rate, channels, format, quality, &r) == KGGML_STATUS_OK);
-    const std::vector<float> chunked = stream(r, pcm.data(), frames, frame_bytes, FuzzInput(chunk_seed, sizeof chunk_seed));
+    KGGML_FUZZ_CHECK(kggml_whisper_resampler_create(in_rate, out_rate, channels, format, quality, &r) ==
+                     KGGML_STATUS_OK);
+    const std::vector<float> chunked =
+        stream(r, pcm.data(), frames, frame_bytes, FuzzInput(chunk_seed, sizeof chunk_seed));
     KGGML_FUZZ_CHECK(chunked.size() == total);
 
     // One-shot (a single chunk) is bit-exact with the chunked stream; flush() reset the state, so reuse it.
@@ -135,15 +138,15 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
         KGGML_FUZZ_CHECK(kggml_whisper_resampler_process(r, pcm.data(), 1, scratch.data(), bound, &written) ==
                          KGGML_STATUS_OK);
         KGGML_FUZZ_CHECK(kggml_whisper_resampler_reset(r) == KGGML_STATUS_OK);
-        KGGML_FUZZ_CHECK(same_bits(chunked, stream(r, pcm.data(), frames, frame_bytes,
-                                                   FuzzInput(chunk_seed, sizeof chunk_seed))));
+        KGGML_FUZZ_CHECK(
+            same_bits(chunked, stream(r, pcm.data(), frames, frame_bytes, FuzzInput(chunk_seed, sizeof chunk_seed))));
     }
     kggml_whisper_resampler_free(r);
 
     // The one-shot 16 kHz helper agrees with a 16 kHz streaming resampler.
     size_t required = 0;
-    const kggml_status probe = kggml_whisper_pcm_to_whisper(pcm.data(), format, frames, channels, in_rate, quality,
-                                                            nullptr, 0, &required);
+    const kggml_status probe =
+        kggml_whisper_pcm_to_whisper(pcm.data(), format, frames, channels, in_rate, quality, nullptr, 0, &required);
     size_t expected = 0;
     KGGML_FUZZ_CHECK(kggml_whisper_resampled_length(frames, in_rate, KGGML_WHISPER_SAMPLE_RATE, &expected) ==
                      KGGML_STATUS_OK);

@@ -14,11 +14,11 @@ extern "C" {
 #endif
 
 typedef enum kggml_diffusion_test_fault {
-    KGGML_DIFFUSION_TEST_FAULT_NONE          = 0,
-    KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC     = 1, /* std::bad_alloc     -> OUT_OF_MEMORY  */
+    KGGML_DIFFUSION_TEST_FAULT_NONE = 0,
+    KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC = 1,     /* std::bad_alloc     -> OUT_OF_MEMORY  */
     KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR = 2, /* std::runtime_error -> NATIVE_FAILURE */
-    KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR   = 3, /* std::out_of_range  -> NATIVE_FAILURE */
-    KGGML_DIFFUSION_TEST_FAULT_NON_STD       = 4  /* throw 42           -> UNKNOWN        */
+    KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR = 3,   /* std::out_of_range  -> NATIVE_FAILURE */
+    KGGML_DIFFUSION_TEST_FAULT_NON_STD = 4        /* throw 42           -> UNKNOWN        */
 } kggml_diffusion_test_fault;
 
 /** Arms a one-shot fault: the next guarded kggml_diffusion_* call on this thread throws it inside its guard. */
@@ -64,8 +64,8 @@ KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);
  * a GPU device. Requires nothing but the runtime (it takes and releases a runtime reference itself).
  */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_resolve_backend(const kggml_diffusion_context_params * params,
-                                                                     char * buffer, size_t capacity,
-                                                                     int32_t * out_uses_gpu);
+                                                                      char * buffer, size_t capacity,
+                                                                      int32_t * out_uses_gpu);
 
 #ifdef __cplusplus
 }

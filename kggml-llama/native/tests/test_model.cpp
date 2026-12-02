@@ -21,7 +21,8 @@ kggml_status load(const std::string & path, const kggml_llama_model_params * p, 
 TEST(LlamaModel, MissingFileIsModelLoadFailed) {
     const int32_t refs = kggml_runtime_ref_count();
     kggml_llama_model * m = nullptr;
-    EXPECT_EQ(load(::testing::TempDir() + "kggml-llama-does-not-exist.gguf", nullptr, &m), KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(load(::testing::TempDir() + "kggml-llama-does-not-exist.gguf", nullptr, &m),
+              KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_EQ(m, nullptr);
     EXPECT_NE(std::string(kggml_llama_last_error()).find("cannot open model file"), std::string::npos);
     EXPECT_EQ(kggml_runtime_ref_count(), refs) << "a failed load must release its runtime reference";
@@ -159,7 +160,8 @@ TEST(LlamaModel, GpuBackendHandsLlamaCppExactlyOneDevice) {
     }
     p.backend = gpu_kind;
     p.gpu_layers = -1;
-    ASSERT_EQ(kggml_llama_test_resolve_devices(&p, &n_devices, &n_gpu_layers), KGGML_STATUS_OK) << kggml_llama_last_error();
+    ASSERT_EQ(kggml_llama_test_resolve_devices(&p, &n_devices, &n_gpu_layers), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
     EXPECT_EQ(n_devices, 1);
     EXPECT_EQ(n_gpu_layers, -1);
     p.gpu_device = 1000;
@@ -246,8 +248,7 @@ TEST(LlamaVocab, TokenizeDetokenizeAndBufferProtocol) {
     char buf[16];
     EXPECT_EQ(kggml_llama_token_to_piece(model.get(), kTinyVocab, 0, buf, 16, &len), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_token_to_piece(model.get(), -1, 0, buf, 16, &len), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_tokenize(model.get(), nullptr, 3, 1, 0, toks.data(), 3, &n),
-              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_llama_tokenize(model.get(), nullptr, 3, 1, 0, toks.data(), 3, &n), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_token_is_eog(model.get(), kTinyEos), 1);
     EXPECT_EQ(kggml_llama_token_is_eog(model.get(), kTinySpaceAb), 0);
     EXPECT_EQ(kggml_llama_token_is_eog(model.get(), kTinyVocab + 5), 0);
@@ -292,7 +293,8 @@ TEST(LlamaResources, FailedCreationsLeakNothing) {
     kggml_llama_sampler * s = nullptr;
     EXPECT_EQ(kggml_llama_sampler_create(model.get(), &sp, &s), KGGML_STATUS_INVALID_ARGUMENT);
     kggml_llama_mtmd * mt = nullptr;
-    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), garbage_model_path().c_str(), nullptr, &mt), KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), garbage_model_path().c_str(), nullptr, &mt),
+              KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_EQ(kggml_llama_test_live_objects(), live + 1);
     model.reset();
     EXPECT_EQ(kggml_llama_test_live_objects(), live);

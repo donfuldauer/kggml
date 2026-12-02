@@ -67,8 +67,7 @@ TEST_F(BackendsTest, InsufficientCapacityWritesNothing) {
     kggml_backend_info infos[KGGML_BACKEND_KIND_COUNT];
     std::memset(infos, 0xAB, sizeof(infos));
     int32_t count = -1;
-    EXPECT_EQ(kggml_runtime_get_backends(infos, KGGML_BACKEND_KIND_COUNT - 1, &count),
-              KGGML_STATUS_BUFFER_TOO_SMALL);
+    EXPECT_EQ(kggml_runtime_get_backends(infos, KGGML_BACKEND_KIND_COUNT - 1, &count), KGGML_STATUS_BUFFER_TOO_SMALL);
     EXPECT_EQ(count, KGGML_BACKEND_KIND_COUNT);
     EXPECT_NE(std::string(kggml_runtime_last_error()).find("capacity"), std::string::npos);
 

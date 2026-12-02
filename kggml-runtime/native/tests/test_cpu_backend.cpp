@@ -122,7 +122,7 @@ TEST_P(CpuBackendMatMulTest, MatchesFloatReference) {
             double ref = 0.0;
             for (int k = 0; k < K; ++k) ref += static_cast<double>(wr[m * K + k]) * x[n * K + k];
             EXPECT_NEAR(y[n * M + m], ref, tolerance) << ggml_type_name(type) << " m=" << m << " n=" << n
-                                                       << " variant=" << kggml_runtime_cpu_backend_variant();
+                                                      << " variant=" << kggml_runtime_cpu_backend_variant();
         }
     }
 
@@ -144,8 +144,8 @@ TEST(CpuBackendTest, CpuBackendComputes) {
     ASSERT_NE(backend, nullptr);
 
     ggml_init_params params{};
-    params.mem_size   = 2 * ggml_tensor_overhead() + ggml_graph_overhead();
-    params.no_alloc   = true;
+    params.mem_size = 2 * ggml_tensor_overhead() + ggml_graph_overhead();
+    params.no_alloc = true;
     ggml_context * ctx = ggml_init(params);
     ASSERT_NE(ctx, nullptr);
     ggml_tensor * a = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4);

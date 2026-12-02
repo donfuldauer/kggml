@@ -222,7 +222,8 @@ TEST(DiffusionContext, ConcurrentFailingCreatesAreIndependent) {
     for (auto & t : threads) t.join();
     for (size_t i = 0; i < paths.size(); ++i) {
         EXPECT_EQ(statuses[i], KGGML_STATUS_MODEL_LOAD_FAILED) << paths[i];
-        EXPECT_TRUE(contains(messages[i], paths[i])) << "thread " << i << " got another thread's message: " << messages[i];
+        EXPECT_TRUE(contains(messages[i], paths[i]))
+            << "thread " << i << " got another thread's message: " << messages[i];
     }
     EXPECT_EQ(kggml_diffusion_test_live_objects(), 0);
 }
