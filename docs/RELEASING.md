@@ -46,7 +46,8 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    (`stage-release.sh`, also on pull requests) audits the committed `Package.swift`: generated form, one release, not
    newer than `VERSION_NAME`.
 4. On a real release, [`scripts/ci/upload-central-bundle.sh`](../scripts/ci/upload-central-bundle.sh) uploads the
-   bundle and waits until Central has validated it, and the job drafts the GitHub release. It then commits the new
+   bundle and waits until Central has validated it (and, for a tag push, started publishing it), and the job drafts
+   the GitHub release. It then commits the new
    `Package.swift` on top of the tag and pushes it as `swiftpm/v<version>` (the branch SwiftPM users pin; the tag
    itself cannot hold checksums of binaries built from it) and as `release/swiftpm-v<version>`, opened as a pull
    request into `main`.
@@ -138,16 +139,18 @@ request description must call out.
    ```
 
    The workflow fails if the tag and `VERSION_NAME` differ.
-3. The run uploads the bundle as a **user-managed** deployment. When it reports `VALIDATED`, review it under
-   <https://central.sonatype.com/publishing/deployments> and press **Publish**. Publishing to Maven Central is
-   permanent: a version can never be changed or deleted.
+3. The run uploads the bundle as an **automatic** deployment: Central publishes it as soon as validation passes, with
+   no step in the portal (the pushed tag is the approval). Publishing to Maven Central is permanent: a version can
+   never be changed or deleted, so tag only a commit you mean to release. The deployment shows under
+   <https://central.sonatype.com/publishing/deployments>.
 4. Publish the draft GitHub release the workflow created (it holds the iOS xcframeworks). The `Package.swift`
    URLs resolve only once it is published.
 5. Merge the `release: SwiftPM manifest for v<version>` pull request, so `main` names the new release. Keep the
    `swiftpm/v<version>` branch: SwiftPM users pin it.
 
-A manual dispatch with **dry run** unchecked on a `v*` tag does the same and can choose `AUTOMATIC` publishing,
-which skips step 3.
+A manual dispatch with **dry run** unchecked on a `v*` tag does the same, but publishes **user-managed** by default:
+when it reports `VALIDATED`, review the deployment under <https://central.sonatype.com/publishing/deployments> and
+press **Publish**. Choose `AUTOMATIC` to publish as a tag push does.
 
 ## Nightly snapshots
 
