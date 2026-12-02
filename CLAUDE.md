@@ -89,6 +89,10 @@ ctest --test-dir build/native --output-on-failure
 # Not run in CI (needs an emulator); run it by hand when a change touches Android device behaviour.
 ./scripts/ci/run-android-instrumented.sh
 
+# ASan+UBSan and TSan builds of the runtime + engine CTest suites (Linux x86_64 / macOS arm64; build/native*-asan,
+# build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers)
+./scripts/ci/native-sanitizers.sh all
+
 # Merged Kover coverage of every JVM / Robolectric test -> build/reports/kover/html (ci-local step: --only coverage)
 ./scripts/ci/coverage.sh -Pkggml.requireNative=true
 

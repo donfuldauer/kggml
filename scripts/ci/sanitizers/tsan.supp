@@ -1,0 +1,5 @@
+# TSAN suppressions for the native CTest sanitizer builds (scripts/ci/native-sanitizers.sh, issue #138).
+#
+# Only upstream code (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp, GoogleTest) may be suppressed here, one
+# entry per finding, each preceded by a comment naming the upstream file/function and why it cannot be fixed in this
+# repository. Never suppress a finding in first-party code (kggml-*/native/src, kggml-*/native/jni): fix it.

@@ -19,11 +19,13 @@
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full]
 #   steps (comma-separated): parity,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
-#                            ios-apps,sample-audit
+#                            ios-apps,sample-audit,sanitizers
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
 #   coverage      (only with --only) merged Kover report of every JVM test (scripts/ci/coverage.sh)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
 #                 with the real native libraries (scripts/ci/run-android-instrumented.sh)
+#   sanitizers    (only with --only, Linux x86_64 / macOS arm64) ASan+UBSan and TSan builds of the runtime and
+#                 engine CTest suites (scripts/ci/native-sanitizers.sh all; build/native*-asan, build/native*-tsan)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
 #                 (scripts/ios/build-xcframeworks.sh + scripts/ios/build-sample-apps.sh)
 #   --full     run every step regardless of what changed, including `check` (./gradlew check + sample
@@ -42,7 +44,8 @@ cd "${REPO_ROOT}"
 # Make sure commit attribution hooks (.githooks/) are active in this clone.
 ./scripts/install-git-hooks.sh
 
-all_steps=(parity gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit)
+all_steps=(parity gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit
+           sanitizers)
 only=""
 skip=""
 strict=0
@@ -56,7 +59,7 @@ while [[ $# -gt 0 ]]; do
     --strict) strict=1 ;;
     --clean) clean_flag=(--clean) ;;
     --full) full=1 ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -118,8 +121,9 @@ selected() {
   if [[ -n "${only}" ]]; then in_list "${step}" "${only}"; return; fi
   in_list "${step}" "${skip}" && return 1
   # Opt-in steps: coverage re-runs every JVM test with the Kover agent; instrumented needs a device; ios-apps builds
-  # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit.
-  case "${step}" in coverage|instrumented|ios-apps|sample-audit) return 1 ;; esac
+  # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
+  # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI.
+  case "${step}" in coverage|instrumented|ios-apps|sample-audit|sanitizers) return 1 ;; esac
   [[ ${full} -eq 1 ]] && return 0
   case "${step}" in
     check) return 1 ;;   # full Gradle check only with --full or --only check
@@ -311,6 +315,11 @@ for step in "${all_steps[@]}"; do
       fi ;;
     coverage)
       run_step coverage ./scripts/ci/coverage.sh ;;
+    sanitizers)
+      case "$(uname -s)/$(uname -m)" in
+        Linux/x86_64|Darwin/arm64) run_step sanitizers ./scripts/ci/native-sanitizers.sh all ${clean_flag[@]+"${clean_flag[@]}"} ;;
+        *) missing sanitizers "sanitizer builds need a Linux x86_64 or macOS arm64 host" ;;
+      esac ;;
     instrumented)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"

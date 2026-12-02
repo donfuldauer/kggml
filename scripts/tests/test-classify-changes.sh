@@ -185,6 +185,8 @@ expect_exact(
         "scripts/ci/coverage.sh",
         "scripts/ci/run-android-instrumented.sh",
         "scripts/ci/upload-central-bundle.sh",
+        "scripts/ci/native-sanitizers.sh",
+        "scripts/ci/sanitizers/tsan.supp",
     ],
     set(),
 )

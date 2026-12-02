@@ -42,7 +42,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `repo-metadata-config` | `.gitignore`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml` | None |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
-| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,coverage.sh,run-android-instrumented.sh,upload-central-bundle.sh,drift_audit.py}` | None |
+| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,coverage.sh,run-android-instrumented.sh,upload-central-bundle.sh,drift_audit.py,native-sanitizers.sh}`, `scripts/ci/sanitizers/*` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
 | `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `scripts/ci/audit-{android-linkage,gpu-addon}.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
@@ -76,6 +76,12 @@ Within each selected OS job, `classify_changes.py` emits four step flags plus a 
 | `ci_release_dry_run` | Signed Maven Central staging dry-run (`scripts/ci/stage-release.sh --dry-run` + `verify_release.py`) on Linux and macOS | Root/library/BOM Gradle files (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradlew`, `gradle/**`, `build-logic/**`, `kggml-bom/**`, `kggml-*/build.gradle.kts`), `scripts/ci/stage-release.sh`, `scripts/ci/verify_release.py`, `ci.yml`, unclassified |
 | `ci_samples_packaging` | Sample `check` (incl. `verifyMinimalDependencies`), Android debug APKs, desktop jar, `iosSimulatorArm64Test`, iOS framework links, and both Xcode sample apps (`scripts/ios/build-sample-apps.sh all`) | `ci_native`, `ci_release_dry_run`, any buildable file under `samples/**`, `AndroidManifest.xml`, `consumer-rules.pro`, `scripts/ios/build-sample-apps.sh`, `ci.yml`, unclassified |
 | `native_cache_key` | Exact `actions/cache@v6` key suffix for prebuilt Linux/macOS/Windows host libs, Android minimal jniLibs (`runtime` + `whisper`), and Apple XCFrameworks (`build/native-ios`) | Always emitted; on a cache miss when `ci_native == false`, the runner automatically performs a minimal native build (skipping CTest and unrelated cross-compiles) so `-Pkggml.requireNative=true` still passes and warms the cache |
+
+Jobs outside the classifier's step flags:
+
+| Job | Runs | What |
+| --- | --- | --- |
+| `sanitizers` (`ubuntu-latest`, 60 min) | Only on `schedule` (nightly), `workflow_dispatch` and PRs labelled `ci:full`; never on a regular PR | `scripts/ci/native-sanitizers.sh asan` then `tsan` (separate steps, so one failure does not hide the other): the runtime + whisper + llama + diffusion CTest suites built with `KGGML_SANITIZE` (`*-asan` / `*-tsan` presets, `build/native*-asan` / `-tsan`), options from `scripts/ci/sanitizers/env.sh`, upstream-only suppressions in `scripts/ci/sanitizers/*.supp`. Locally: `./scripts/ci-local.sh --only sanitizers` |
 
 ---
 

@@ -137,3 +137,6 @@ when it has been run; a failed check becomes a new issue.
   cache enabled at '<cache dir>/kggml-opencl'`, and the second launch loads markedly faster than the first. Re-measure
   the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper on Android
   GPUs"](../README.md#whisper-on-android-gpus)
+- [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
+  --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
+  "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
