@@ -41,17 +41,23 @@ case "${1:-}" in
       || { echo "FAIL: '${version}' is not MAJOR.MINOR.PATCH-SNAPSHOT" >&2; exit 2; }
     [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: '${sha}' is not a full commit SHA" >&2; exit 2; }
     repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/name) is not set}"
-    if ! count="$(gh api "repos/${repo}/actions/artifacts?name=snapshot-published-${version}-${sha}&per_page=100" \
-        --jq "[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == \"main\"
-               and .workflow_run.head_sha == \"${sha}\"
-               and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length" 2>&1)"; then
-      echo "WARNING: cannot list the artifacts of ${repo} (${count}); publishing anyway" >&2
+    # The marker name carries the version and the published commit; trust it only if snapshot.yml uploaded it from a
+    # run on main of this repository (a fork PR run could upload an artifact of the same name). The run's own head_sha
+    # is not compared: a workflow_run-triggered run takes main's latest commit, possibly newer than the one published.
+    if ! runs="$(gh api "repos/${repo}/actions/artifacts?name=snapshot-published-${version}-${sha}&per_page=100" \
+        --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main"
+              and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id' 2>&1)"; then
+      echo "WARNING: cannot list the artifacts of ${repo} (${runs}); publishing anyway" >&2
       exit 1
     fi
-    if [[ "${count}" =~ ^[0-9]+$ ]] && (( count > 0 )); then
-      echo "Snapshot ${version} of commit ${sha} is already published"
-      exit 0
-    fi
+    for run in ${runs}; do
+      [[ "${run}" =~ ^[0-9]+$ ]] || continue
+      path="$(gh api "repos/${repo}/actions/runs/${run}" --jq .path 2>/dev/null)" || continue
+      if [[ "${path}" == .github/workflows/snapshot.yml ]]; then
+        echo "Snapshot ${version} of commit ${sha} is already published (run ${run})"
+        exit 0
+      fi
+    done
     echo "Snapshot ${version} of commit ${sha} is not published yet"
     exit 1
     ;;
