@@ -9,7 +9,8 @@ For every published root coordinate (default: the 9 Kggml coordinates under com.
   * every platform component a root .module points at (`available-at`) exists, except targets excluded with
     --skip-targets (e.g. `ios` on a Linux host, where Kotlin/Native iOS targets are disabled);
   * every file a .module variant lists exists with the declared size, sha1, sha256 and sha512;
-  * every component that is not `pom` packaging has a -sources.jar and a -javadoc.jar;
+  * every component that is not `pom` packaging has a -sources.jar and a -javadoc.jar, and the javadoc jar holds the
+    module's Dokka HTML API reference (an `index.html` at its root, issue #153);
   * every POM has groupId/artifactId/version matching its path, name, description, url, a license (name + url),
     a developer (id + name) and scm (url + connection), and `com.donfuldauer` dependencies at the release version;
   * the BOM POM's <dependencyManagement> constrains exactly the library coordinates at the release version;
@@ -28,6 +29,7 @@ import os
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 DEFAULT_GROUP = "com.donfuldauer"
@@ -158,6 +160,14 @@ def check_component(
         for classifier in ("sources", "javadoc"):
             if not (comp / f"{base}-{classifier}.jar").is_file():
                 audit.fail(f"{artifact}: missing {base}-{classifier}.jar (required for '{packaging}' packaging)")
+        javadoc = comp / f"{base}-javadoc.jar"
+        if javadoc.is_file():
+            try:
+                with zipfile.ZipFile(javadoc) as jar:
+                    if "index.html" not in jar.namelist():
+                        audit.fail(f"{artifact}: {javadoc.name} has no index.html (expected the Dokka HTML reference)")
+            except zipfile.BadZipFile:
+                audit.fail(f"{artifact}: {javadoc.name} is not a valid jar")
     check_files(audit, comp, gnupg_home)
 
     module_file = comp / f"{base}.module"

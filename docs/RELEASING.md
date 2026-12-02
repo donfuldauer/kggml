@@ -16,7 +16,7 @@ One release publishes all nine coordinates at the `VERSION_NAME` in [`gradle.pro
 | `com.donfuldauer:kggml-model-manager` | same (pure Kotlin) |
 
 Every component has a POM (MIT license, SCM, developer), Gradle module metadata (`.module`), a `-sources.jar`, a
-`-javadoc.jar` (a pointer to the KDoc in the sources jar), `.md5`/`.sha1`/`.sha256`/`.sha512` checksums and a PGP
+`-javadoc.jar` (the module's Dokka HTML API reference), `.md5`/`.sha1`/`.sha256`/`.sha512` checksums and a PGP
 signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhisper`, `KggmlLlama`,
 `KggmlDiffusion`) are attached to a draft GitHub release with a `SHA256SUMS` file and the SwiftPM manifest
 (`Package.swift`) generated from it.
@@ -30,12 +30,15 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    Vulkan add-on module for the `kggml-runtime-vulkan` jar.
 2. **`publish`** (`macos-latest`, the only host that builds every Kotlin target): builds the iOS xcframeworks, then
    runs [`scripts/ci/stage-release.sh`](../scripts/ci/stage-release.sh), which
+   - builds the Dokka API reference with [`scripts/ci/verify-api-docs.sh`](../scripts/ci/verify-api-docs.sh)
+     (`./gradlew dokkaGenerate`: one site for every published module at `build/dokka/html`), failing on any public
+     declaration without KDoc;
    - publishes every publication with `-Pkggml.release=true -Pkggml.bundleNative=true` into
      `build/kggml-staging-repo`, signed by the `kggml.publishing` convention plugin
      ([`KggmlPublishingPlugin.kt`](../build-logic/convention/src/main/kotlin/com/donfuldauer/kggml/buildlogic/KggmlPublishingPlugin.kt));
    - audits it with [`scripts/ci/verify_release.py`](../scripts/ci/verify_release.py): POM metadata, `.module`
-     files and the platform components they point at, BOM constraints, sources/javadoc jars, checksums, and every
-     signature verified with `gpg`;
+     files and the platform components they point at, BOM constraints, sources/javadoc jars (each javadoc jar holds
+     the module's Dokka HTML), checksums, and every signature verified with `gpg`;
    - zips `build/kggml-central-bundle.zip` for the Central Publisher Portal.
 3. It zips the xcframeworks, writes `SHA256SUMS`, and regenerates the root `Package.swift` from them with
    [`scripts/ci/swift_package.py`](../scripts/ci/swift_package.py) (one remote `binaryTarget` per zip, checksum = the
@@ -47,6 +50,8 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    `Package.swift` on top of the tag and pushes it as `swiftpm/v<version>` (the branch SwiftPM users pin; the tag
    itself cannot hold checksums of binaries built from it) and as `release/swiftpm-v<version>`, opened as a pull
    request into `main`.
+5. **`api-docs`** (`ubuntu-latest`, real releases only): deploys the Dokka site, uploaded by `publish` as the GitHub
+   Pages artifact, to <https://donfuldauer.github.io/kggml/>.
 
 The same staging and audit run on pull requests as a dry run with a throwaway key: the Ubuntu job of `ci.yml`
 (JVM, Android and metadata components) and its macOS job (every component, including iOS). Locally:
@@ -76,6 +81,10 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
    | `SIGNING_KEY` | ASCII-armored secret key from step 2 |
    | `SIGNING_KEY_PASSWORD` | its passphrase |
    | `SIGNING_KEY_ID` | the 8-character short key id (last 8 hex digits) to sign with; required when `SIGNING_KEY` holds a signing subkey; may be omitted when `SIGNING_KEY` holds a single master signing key |
+
+4. **GitHub Pages** (Settings → Pages → Build and deployment → Source: **GitHub Actions**), for the API reference the
+   `api-docs` job deploys. The `github-pages` environment it creates must allow deployments from `v*` tags
+   (Settings → Environments → `github-pages` → Deployment branches and tags).
 
 ## Dry run
 

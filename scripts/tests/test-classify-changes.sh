@@ -390,6 +390,16 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging"},
 )
 expect_exact(
+    "verify-api-docs.sh -> Linux + macOS + release_dry_run + samples_packaging (no native rebuild, no macos_jvm)",
+    ["scripts/ci/verify-api-docs.sh"],
+    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging"},
+)
+expect_exact(
+    "Dokka overview pages (Module.md, docs/api/) -> Linux + release_dry_run + samples_packaging + docs_audit",
+    ["kggml-whisper/Module.md", "docs/api/Kggml.md"],
+    {"ci_linux", "ci_release_dry_run", "ci_samples_packaging", "docs_audit"},
+)
+expect_exact(
     "verify_release.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
     ["scripts/ci/verify_release.py"],
     {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release"},

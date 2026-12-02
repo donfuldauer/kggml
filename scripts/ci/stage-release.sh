@@ -3,10 +3,12 @@
 # upload bundle. Shared by .github/workflows/release.yml (real release), the release dry-run steps of ci.yml
 # (Ubuntu: JVM + Android + metadata; macOS: every target incl. iOS) and ./scripts/ci-local.sh (`release`).
 #
+#   0. scripts/ci/verify-api-docs.sh: the Dokka API reference (build/dokka/html) builds for every published module
+#      with no undocumented public declaration; release.yml publishes that site to GitHub Pages (issue #153).
 #   1. `./gradlew publishAllPublicationsToKggmlStagingRepository -Pkggml.release=true` into a clean
 #      build/kggml-staging-repo (the `kggml.publishing` convention plugin signs every publication and adds
-#      the javadoc jars Central requires).
-#   2. scripts/ci/verify_release.py: POM metadata, Gradle .module files, BOM constraints, sources/javadoc jars,
+#      the javadoc jars Central requires, holding each module's Dokka HTML).
+#   2. scripts/ci/verify_release.py: POM metadata, Gradle .module files, BOM constraints, sources/javadoc jars (HTML),
 #      md5/sha1/sha256/sha512 checksums, and every .asc verified with gpg against the signing key.
 #   3. build/kggml-central-bundle.zip: the staged files without maven-metadata*.xml and checksums of the .asc files
 #      (Central neither needs nor wants them).
@@ -38,7 +40,7 @@ while [[ $# -gt 0 ]]; do
     --skip-targets) skip_targets="${2:?--skip-targets needs a list}"; shift ;;
     --expect-version) expect_version="${2:?--expect-version needs a version}"; shift ;;
     --) shift; gradle_args=("$@"); break ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -88,6 +90,8 @@ fi
 STAGING="${REPO_ROOT}/build/kggml-staging-repo"
 BUNDLE="${REPO_ROOT}/build/kggml-central-bundle.zip"
 rm -rf "${STAGING}" "${BUNDLE}"
+
+"${REPO_ROOT}/scripts/ci/verify-api-docs.sh" ${gradle_args[@]+"${gradle_args[@]}"}
 
 echo "==> Publishing every coordinate to ${STAGING#"${REPO_ROOT}/"} (signed)"
 # Plain console output unless the caller chose one: Gradle rejects a second --console (ci.yml passes

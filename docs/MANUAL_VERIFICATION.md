@@ -158,3 +158,8 @@ when it has been run; a failed check becomes a new issue.
   `-Dkggml.whisper.native.path`, `-Dkggml.llama.native.path` and `-Dkggml.diffusion.native.path` pointing at the
   `bin` directories; Transcribe, Chat and Image all produce output on `CPU_ONLY`. CI only cross-compiles the engines
   and audits the ARM64 PE imports/exports — [kggml-whisper/native/README.md, "Build"](../kggml-whisper/native/README.md#build)
+- [ ] [#153] First real release: GitHub Pages is enabled (Source: GitHub Actions), the `api-docs` job of `release.yml`
+  deploys the Dokka site, and <https://donfuldauer.github.io/kggml/> lists every published module with working source
+  links — [RELEASING.md, "Before the first release"](RELEASING.md#before-the-first-release)
+- [ ] [#153] CI re-run on macOS (the macOS job of `ci.yml` first never got a runner, then hung in runner setup) —
+  [PR #190](https://github.com/donfuldauer/kggml/pull/190)

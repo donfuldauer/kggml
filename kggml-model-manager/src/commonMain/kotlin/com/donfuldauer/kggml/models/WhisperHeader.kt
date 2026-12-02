@@ -89,6 +89,7 @@ public class WhisperModelHeader internal constructor(
     /** Bytes of tensor data. Tensors of unknown type count as 0. */
     public val tensorDataBytes: Long get() = tensors.fold(0L) { acc, t -> checkedAdd(acc, t.byteSize ?: 0L) }
 
+    /** Constants and factory functions of [WhisperModelHeader]. */
     public companion object {
         /** `"ggml"` magic as a little-endian `uint32` (bytes `6c 6d 67 67`). */
         public const val MAGIC: Long = 0x67676d6cL
