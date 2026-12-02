@@ -162,13 +162,15 @@ jint set_byte_array_element(JNIEnv * env, jobjectArray out, const void * data, s
 
 } // namespace
 
-#define KGGML_JNI(ret, name) extern "C" JNIEXPORT ret JNICALL Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_##name
+#define KGGML_JNI(name) Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_##name
+
+extern "C" {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Versions & errors
 // ---------------------------------------------------------------------------------------------------------------
 
-KGGML_JNI(jstring, nativeVersionString)(JNIEnv * env, jclass, jint which) {
+JNIEXPORT jstring JNICALL KGGML_JNI(nativeVersionString)(JNIEnv * env, jclass, jint which) {
     return static_cast<jstring>(jni_guard_object([&]() -> jobject {
         switch (which) {
             case kVersionModule: return to_ascii_jstring(env, kggml_llama_version());
@@ -180,12 +182,12 @@ KGGML_JNI(jstring, nativeVersionString)(JNIEnv * env, jclass, jint which) {
     }));
 }
 
-KGGML_JNI(jstring, nativeStatusName)(JNIEnv * env, jclass, jint status) {
+JNIEXPORT jstring JNICALL KGGML_JNI(nativeStatusName)(JNIEnv * env, jclass, jint status) {
     return static_cast<jstring>(
         jni_guard_object([&]() -> jobject { return to_ascii_jstring(env, kggml_status_name(static_cast<kggml_status>(status))); }));
 }
 
-KGGML_JNI(jstring, nativeLastError)(JNIEnv * env, jclass) {
+JNIEXPORT jstring JNICALL KGGML_JNI(nativeLastError)(JNIEnv * env, jclass) {
     return static_cast<jstring>(jni_guard_object([&]() -> jobject { return to_ascii_jstring(env, kggml_llama_last_error()); }));
 }
 
@@ -194,7 +196,7 @@ KGGML_JNI(jstring, nativeLastError)(JNIEnv * env, jclass) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: backend, gpu_layers, gpu_device, use_mmap, use_mlock.
-KGGML_JNI(jint, nativeModelLoad)(JNIEnv * env, jclass, jbyteArray path_utf8, jintArray ints, jlongArray out_handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelLoad)(JNIEnv * env, jclass, jbyteArray path_utf8, jintArray ints, jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (path_utf8 == nullptr || !has_length(env, ints, kModelParamCount) || !has_length(env, out_handle, 1)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -216,11 +218,11 @@ KGGML_JNI(jint, nativeModelLoad)(JNIEnv * env, jclass, jbyteArray path_utf8, jin
     });
 }
 
-KGGML_JNI(void, nativeModelFree)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT void JNICALL KGGML_JNI(nativeModelFree)(JNIEnv *, jclass, jlong handle) {
     kggml_llama_model_free(from_handle<kggml_llama_model>(handle));
 }
 
-KGGML_JNI(jint, nativeModelInfo)(JNIEnv * env, jclass, jlong handle, jintArray out_ints, jlongArray out_longs) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelInfo)(JNIEnv * env, jclass, jlong handle, jintArray out_ints, jlongArray out_longs) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out_ints, kModelInfoInts) || !has_length(env, out_longs, kModelInfoLongs)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -238,7 +240,7 @@ KGGML_JNI(jint, nativeModelInfo)(JNIEnv * env, jclass, jlong handle, jintArray o
 }
 
 /// `out[0]` receives llama_model_desc() as UTF-8 bytes.
-KGGML_JNI(jint, nativeModelDesc)(JNIEnv * env, jclass, jlong handle, jobjectArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelDesc)(JNIEnv * env, jclass, jlong handle, jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         const auto * model = from_handle<const kggml_llama_model>(handle);
@@ -252,12 +254,12 @@ KGGML_JNI(jint, nativeModelDesc)(JNIEnv * env, jclass, jlong handle, jobjectArra
     });
 }
 
-KGGML_JNI(jint, nativeTokenIsEog)(JNIEnv *, jclass, jlong model, jint token) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenIsEog)(JNIEnv *, jclass, jlong model, jint token) {
     return kggml_llama_token_is_eog(from_handle<const kggml_llama_model>(model), token);
 }
 
 /// Tokenizes UTF-8 `text`; `out[0]` receives the token ids.
-KGGML_JNI(jint, nativeTokenize)(JNIEnv * env, jclass, jlong model, jbyteArray text, jint add_special, jint parse_special,
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenize)(JNIEnv * env, jclass, jlong model, jbyteArray text, jint add_special, jint parse_special,
                                 jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (text == nullptr || !has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
@@ -284,7 +286,7 @@ KGGML_JNI(jint, nativeTokenize)(JNIEnv * env, jclass, jlong model, jbyteArray te
 }
 
 /// `out[0]` receives the raw UTF-8 bytes of `token` (possibly an incomplete multi-byte sequence).
-KGGML_JNI(jint, nativeTokenToPiece)(JNIEnv * env, jclass, jlong model, jint token, jint special, jobjectArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenToPiece)(JNIEnv * env, jclass, jlong model, jint token, jint special, jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         const auto * m = from_handle<const kggml_llama_model>(model);
@@ -305,7 +307,7 @@ KGGML_JNI(jint, nativeTokenToPiece)(JNIEnv * env, jclass, jlong model, jint toke
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch, flash_attn, embeddings, pooling.
-KGGML_JNI(jint, nativeContextCreate)(JNIEnv * env, jclass, jlong model, jintArray ints, jlongArray out_handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jlong model, jintArray ints, jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, ints, kContextParamCount) || !has_length(env, out_handle, 1)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -333,11 +335,11 @@ KGGML_JNI(jint, nativeContextCreate)(JNIEnv * env, jclass, jlong model, jintArra
     });
 }
 
-KGGML_JNI(void, nativeContextFree)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT void JNICALL KGGML_JNI(nativeContextFree)(JNIEnv *, jclass, jlong handle) {
     kggml_llama_context_free(from_handle<kggml_llama_context>(handle));
 }
 
-KGGML_JNI(jint, nativeContextNCtx)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeContextNCtx)(JNIEnv * env, jclass, jlong handle, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         uint32_t n_ctx = 0;
@@ -347,20 +349,20 @@ KGGML_JNI(jint, nativeContextNCtx)(JNIEnv * env, jclass, jlong handle, jintArray
     });
 }
 
-KGGML_JNI(void, nativeRequestAbort)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT void JNICALL KGGML_JNI(nativeRequestAbort)(JNIEnv *, jclass, jlong handle) {
     kggml_llama_request_abort(from_handle<kggml_llama_context>(handle));
 }
 
-KGGML_JNI(void, nativeClearAbort)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT void JNICALL KGGML_JNI(nativeClearAbort)(JNIEnv *, jclass, jlong handle) {
     kggml_llama_clear_abort(from_handle<kggml_llama_context>(handle));
 }
 
-KGGML_JNI(jint, nativeAbortRequested)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong handle) {
     return kggml_llama_abort_requested(from_handle<const kggml_llama_context>(handle));
 }
 
 /// Decodes tokens[offset, offset + count) zero-copy (the int[] is pinned for the duration of the call).
-KGGML_JNI(jint, nativeDecode)(JNIEnv * env, jclass, jlong handle, jintArray tokens, jint offset, jint count, jint pos0,
+JNIEXPORT jint JNICALL KGGML_JNI(nativeDecode)(JNIEnv * env, jclass, jlong handle, jintArray tokens, jint offset, jint count, jint pos0,
                               jint seq_id, jint logits_last) {
     return jni_guard([&]() -> jint {
         if (tokens == nullptr || offset < 0 || count <= 0) return KGGML_STATUS_INVALID_ARGUMENT;
@@ -373,15 +375,15 @@ KGGML_JNI(jint, nativeDecode)(JNIEnv * env, jclass, jlong handle, jintArray toke
     });
 }
 
-KGGML_JNI(jint, nativeMemorySeqRm)(JNIEnv *, jclass, jlong handle, jint seq_id, jint p0, jint p1) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqRm)(JNIEnv *, jclass, jlong handle, jint seq_id, jint p0, jint p1) {
     return jni_guard([&]() -> jint { return kggml_llama_memory_seq_rm(from_handle<kggml_llama_context>(handle), seq_id, p0, p1); });
 }
 
-KGGML_JNI(jint, nativeMemoryClear)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMemoryClear)(JNIEnv *, jclass, jlong handle) {
     return jni_guard([&]() -> jint { return kggml_llama_memory_clear(from_handle<kggml_llama_context>(handle)); });
 }
 
-KGGML_JNI(jint, nativeMemorySeqPosMax)(JNIEnv * env, jclass, jlong handle, jint seq_id, jintArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqPosMax)(JNIEnv * env, jclass, jlong handle, jint seq_id, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t pos = -1;
@@ -392,7 +394,7 @@ KGGML_JNI(jint, nativeMemorySeqPosMax)(JNIEnv * env, jclass, jlong handle, jint 
 }
 
 /// `out[0]` receives the (optionally L2-normalized) embedding of `seq_id` as a float[].
-KGGML_JNI(jint, nativeGetEmbeddings)(JNIEnv * env, jclass, jlong handle, jint seq_id, jint normalize, jobjectArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeGetEmbeddings)(JNIEnv * env, jclass, jlong handle, jint seq_id, jint normalize, jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         auto * context = from_handle<kggml_llama_context>(handle);
@@ -412,7 +414,7 @@ KGGML_JNI(jint, nativeGetEmbeddings)(JNIEnv * env, jclass, jlong handle, jint se
 }
 
 /// Serializes the state of `seq_id` (< 0 = whole context) into a new byte[] stored in `out[0]`.
-KGGML_JNI(jint, nativeStateSave)(JNIEnv * env, jclass, jlong handle, jint seq_id, jobjectArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeStateSave)(JNIEnv * env, jclass, jlong handle, jint seq_id, jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         auto * context = from_handle<kggml_llama_context>(handle);
@@ -429,7 +431,7 @@ KGGML_JNI(jint, nativeStateSave)(JNIEnv * env, jclass, jlong handle, jint seq_id
 }
 
 /// Restores a state from `data` (copied out of the Java heap first: llama.cpp may allocate while reading it).
-KGGML_JNI(jint, nativeStateLoad)(JNIEnv * env, jclass, jlong handle, jint seq_id, jbyteArray data) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeStateLoad)(JNIEnv * env, jclass, jlong handle, jint seq_id, jbyteArray data) {
     return jni_guard([&]() -> jint {
         if (data == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
         const jsize n = env->GetArrayLength(data);
@@ -444,7 +446,7 @@ KGGML_JNI(jint, nativeStateLoad)(JNIEnv * env, jclass, jlong handle, jint seq_id
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: top_k, repeat_last_n, seed; `floats`: temperature, top_p, min_p, repeat_penalty. Grammar strings are UTF-8.
-KGGML_JNI(jint, nativeSamplerCreate)(JNIEnv * env, jclass, jlong model, jintArray ints, jfloatArray floats,
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlong model, jintArray ints, jfloatArray floats,
                                      jbyteArray grammar_utf8, jbyteArray root_utf8, jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, ints, kSamplerIntCount) || !has_length(env, floats, kSamplerFloatCount) ||
@@ -475,11 +477,11 @@ KGGML_JNI(jint, nativeSamplerCreate)(JNIEnv * env, jclass, jlong model, jintArra
     });
 }
 
-KGGML_JNI(void, nativeSamplerFree)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT void JNICALL KGGML_JNI(nativeSamplerFree)(JNIEnv *, jclass, jlong handle) {
     kggml_llama_sampler_free(from_handle<kggml_llama_sampler>(handle));
 }
 
-KGGML_JNI(jint, nativeSamplerSample)(JNIEnv * env, jclass, jlong sampler, jlong context, jint idx, jintArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerSample)(JNIEnv * env, jclass, jlong sampler, jlong context, jint idx, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         kggml_llama_token token = -1;
@@ -490,13 +492,13 @@ KGGML_JNI(jint, nativeSamplerSample)(JNIEnv * env, jclass, jlong sampler, jlong 
     });
 }
 
-KGGML_JNI(jint, nativeSamplerAccept)(JNIEnv *, jclass, jlong sampler, jint token, jint apply_grammar) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerAccept)(JNIEnv *, jclass, jlong sampler, jint token, jint apply_grammar) {
     return jni_guard([&]() -> jint {
         return kggml_llama_sampler_accept(from_handle<kggml_llama_sampler>(sampler), token, apply_grammar);
     });
 }
 
-KGGML_JNI(jint, nativeSamplerReset)(JNIEnv *, jclass, jlong sampler) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerReset)(JNIEnv *, jclass, jlong sampler) {
     return jni_guard([&]() -> jint { return kggml_llama_sampler_reset(from_handle<kggml_llama_sampler>(sampler)); });
 }
 
@@ -505,7 +507,7 @@ KGGML_JNI(jint, nativeSamplerReset)(JNIEnv *, jclass, jlong sampler) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: backend, n_threads, flash_attn, image_min_tokens, image_max_tokens, warmup.
-KGGML_JNI(jint, nativeMtmdInit)(JNIEnv * env, jclass, jlong model, jbyteArray path_utf8, jintArray ints,
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdInit)(JNIEnv * env, jclass, jlong model, jbyteArray path_utf8, jintArray ints,
                                 jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (path_utf8 == nullptr || !has_length(env, ints, kMtmdParamCount) || !has_length(env, out_handle, 1)) {
@@ -529,12 +531,12 @@ KGGML_JNI(jint, nativeMtmdInit)(JNIEnv * env, jclass, jlong model, jbyteArray pa
     });
 }
 
-KGGML_JNI(void, nativeMtmdFree)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT void JNICALL KGGML_JNI(nativeMtmdFree)(JNIEnv *, jclass, jlong handle) {
     kggml_llama_mtmd_free(from_handle<kggml_llama_mtmd>(handle));
 }
 
 /// `out`: vision, audio, audio_sample_rate.
-KGGML_JNI(jint, nativeMtmdCaps)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdCaps)(JNIEnv * env, jclass, jlong handle, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, kMtmdCapsCount)) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t v[kMtmdCapsCount] = {0, 0, -1};
@@ -546,7 +548,7 @@ KGGML_JNI(jint, nativeMtmdCaps)(JNIEnv * env, jclass, jlong handle, jintArray ou
     });
 }
 
-KGGML_JNI(jstring, nativeMtmdDefaultMarker)(JNIEnv * env, jclass) {
+JNIEXPORT jstring JNICALL KGGML_JNI(nativeMtmdDefaultMarker)(JNIEnv * env, jclass) {
     return static_cast<jstring>(
         jni_guard_object([&]() -> jobject { return to_ascii_jstring(env, kggml_llama_mtmd_default_marker()); }));
 }
@@ -557,7 +559,7 @@ KGGML_JNI(jstring, nativeMtmdDefaultMarker)(JNIEnv * env, jclass) {
  * kggml_llama_mtmd_tokenize(): every array reference and length is fetched first, so no JNI call happens while
  * any of them is held, and all are released before `out_handle` is written.
  */
-KGGML_JNI(jint, nativeMtmdTokenize)(JNIEnv * env, jclass, jlong mtmd, jbyteArray prompt_utf8, jobjectArray images,
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong mtmd, jbyteArray prompt_utf8, jobjectArray images,
                                     jintArray meta, jint add_special, jint parse_special, jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (prompt_utf8 == nullptr || images == nullptr || meta == nullptr || !has_length(env, out_handle, 1)) {
@@ -608,12 +610,12 @@ KGGML_JNI(jint, nativeMtmdTokenize)(JNIEnv * env, jclass, jlong mtmd, jbyteArray
     });
 }
 
-KGGML_JNI(void, nativeMtmdChunksFree)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT void JNICALL KGGML_JNI(nativeMtmdChunksFree)(JNIEnv *, jclass, jlong handle) {
     kggml_llama_mtmd_chunks_free(from_handle<kggml_llama_mtmd_chunks>(handle));
 }
 
 /// `out`: n_tokens, n_pos, n_images.
-KGGML_JNI(jint, nativeMtmdChunksInfo)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdChunksInfo)(JNIEnv * env, jclass, jlong handle, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, kChunksInfoCount)) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t v[kChunksInfoCount] = {};
@@ -627,7 +629,7 @@ KGGML_JNI(jint, nativeMtmdChunksInfo)(JNIEnv * env, jclass, jlong handle, jintAr
 }
 
 /// Encodes and evaluates tokenized chunks; `out[0]` receives the next position (also on failure).
-KGGML_JNI(jint, nativeMtmdEvalChunks)(JNIEnv * env, jclass, jlong mtmd, jlong context, jlong chunks, jint n_past,
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdEvalChunks)(JNIEnv * env, jclass, jlong mtmd, jlong context, jlong chunks, jint n_past,
                                       jint seq_id, jint logits_last, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
@@ -644,7 +646,7 @@ KGGML_JNI(jint, nativeMtmdEvalChunks)(JNIEnv * env, jclass, jlong mtmd, jlong co
 // Test hooks (KGGML_LLAMA_TEST_HOOKS builds only; release libraries report "unavailable")
 // ---------------------------------------------------------------------------------------------------------------
 
-KGGML_JNI(jboolean, nativeTestHooksAvailable)(JNIEnv *, jclass) {
+JNIEXPORT jboolean JNICALL KGGML_JNI(nativeTestHooksAvailable)(JNIEnv *, jclass) {
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     return JNI_TRUE;
 #else
@@ -653,7 +655,7 @@ KGGML_JNI(jboolean, nativeTestHooksAvailable)(JNIEnv *, jclass) {
 }
 
 /// Live kggml_llama models / contexts / samplers / projectors / chunks in this process, or -1 when unavailable.
-KGGML_JNI(jlong, nativeTestLiveObjects)(JNIEnv *, jclass) {
+JNIEXPORT jlong JNICALL KGGML_JNI(nativeTestLiveObjects)(JNIEnv *, jclass) {
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     return kggml_llama_test_live_objects();
 #else
@@ -662,7 +664,7 @@ KGGML_JNI(jlong, nativeTestLiveObjects)(JNIEnv *, jclass) {
 }
 
 /// Abort-callback polls llama.cpp made on the context since it was created, or -1 when unavailable.
-KGGML_JNI(jlong, nativeTestAbortPollCount)(JNIEnv *, jclass, jlong handle) {
+JNIEXPORT jlong JNICALL KGGML_JNI(nativeTestAbortPollCount)(JNIEnv *, jclass, jlong handle) {
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     int64_t polls = -1;
     if (kggml_llama_test_abort_poll_count(from_handle<const kggml_llama_context>(handle), &polls) != KGGML_STATUS_OK) {
@@ -676,7 +678,7 @@ KGGML_JNI(jlong, nativeTestAbortPollCount)(JNIEnv *, jclass, jlong handle) {
 }
 
 /// Makes the context request abort on itself after `n` further abort polls (-1 disarms). Returns a status.
-KGGML_JNI(jint, nativeTestAbortAfterPolls)(JNIEnv *, jclass, jlong handle, jint n) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTestAbortAfterPolls)(JNIEnv *, jclass, jlong handle, jint n) {
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     return kggml_llama_test_abort_after_polls(from_handle<kggml_llama_context>(handle), n);
 #else
@@ -685,3 +687,5 @@ KGGML_JNI(jint, nativeTestAbortAfterPolls)(JNIEnv *, jclass, jlong handle, jint 
     return KGGML_STATUS_BACKEND_UNAVAILABLE;
 #endif
 }
+
+} // extern "C"

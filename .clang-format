@@ -1,0 +1,30 @@
+# clang-format style for Kggml's first-party C/C++/Objective-C++ (kggml-*/native/{src,jni,include,tests}/).
+# Pinned to clang-format 18 (scripts/ci/check-clang-format.sh); never run it on third_party/ (git submodules).
+# Check: scripts/ci/check-clang-format.sh   Fix in place: scripts/ci/check-clang-format.sh --fix
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+AccessModifierOffset: -4
+# `const char * where`, `const std::bad_alloc & e`
+PointerAlignment: Middle
+ReferenceAlignment: Middle
+# `} // namespace kggml::whisper`
+FixNamespaceComments: true
+# `#    include` inside `#if` blocks
+IndentPPDirectives: AfterHash
+PPIndentWidth: 4
+SortIncludes: Never
+IndentCaseLabels: true
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AlwaysBreakTemplateDeclarations: Yes
+# `(void) unused;`
+SpaceAfterCStyleCast: true
+AlignConsecutiveMacros: AcrossComments
+# Trailing comments on consecutive lines (struct field docs) line up; long comments are not re-wrapped.
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+ReflowComments: false

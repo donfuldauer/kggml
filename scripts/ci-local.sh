@@ -4,7 +4,7 @@
 # Mirrors:
 #   .github/workflows/repo-hygiene.yml    -> agent parity, CI-waiter test, hosted-runner audit, release-audit test,
 #                                            license/NOTICE/fixture audit, docs audit (links, README snippets,
-#                                            coordinates, KDoc), gitleaks, full-history audit
+#                                            coordinates, KDoc), clang-format, gitleaks, full-history audit
 #   .github/workflows/ci.yml (Ubuntu)     -> ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
 #                                            CTest (runtime, whisper, llama and diffusion), host linkage audits,
 #                                            :kggml-runtime + :kggml-whisper + :kggml-llama + :kggml-diffusion
@@ -225,6 +225,13 @@ for step in "${all_steps[@]}"; do
       run_step l-test ./scripts/tests/test-verify-licenses.sh
       run_step docs ./scripts/ci/verify-docs.sh
       run_step docs-test ./scripts/tests/test-verify-docs.sh
+      # First-party C/C++ formatting with the pinned clang-format (#142).
+      if ./scripts/ci/check-clang-format.sh --find >/dev/null 2>&1; then
+        run_step clang-fmt ./scripts/ci/check-clang-format.sh
+        run_step cf-test ./scripts/tests/test-check-clang-format.sh
+      else
+        missing clang-fmt "clang-format 18 not installed (scripts/ci/setup/linux.sh --clang-format)"
+      fi
       run_step h-test ./scripts/tests/test-audit-history.sh
       run_step cls-test ./scripts/tests/test-classify-changes.sh ;;
     gitleaks)

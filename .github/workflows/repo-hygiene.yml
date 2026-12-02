@@ -29,6 +29,7 @@ jobs:
       workflow_audit: ${{ steps.classify.outputs.workflow_audit }}
       license_audit: ${{ steps.classify.outputs.license_audit }}
       docs_audit: ${{ steps.classify.outputs.docs_audit }}
+      format_audit: ${{ steps.classify.outputs.format_audit }}
       script_tests: ${{ steps.classify.outputs.script_tests }}
       test_wait_pr_checks: ${{ steps.classify.outputs.test_wait_pr_checks }}
       test_verify_release: ${{ steps.classify.outputs.test_verify_release }}
@@ -124,6 +125,26 @@ jobs:
 
       - name: Test the docs audit (scripts/ci/verify-docs.sh)
         run: ./scripts/tests/test-verify-docs.sh
+
+  format-audit:
+    name: C/C++ clang-format Check
+    needs: classify
+    if: ${{ !github.event.pull_request.draft && needs.classify.outputs.format_audit == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Pinned major version (clang-format-18) so every machine formats the same way.
+      - name: Install the pinned clang-format (scripts/ci/setup/linux.sh)
+        run: ./scripts/ci/setup/linux.sh --clang-format
+
+      - name: Check first-party C/C++ formatting against .clang-format (third_party/ excluded)
+        run: ./scripts/ci/check-clang-format.sh
+
+      - name: Test the clang-format check (scripts/ci/check-clang-format.sh)
+        run: ./scripts/tests/test-check-clang-format.sh
 
   script-tests:
     name: CI Script Unit Tests

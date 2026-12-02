@@ -159,6 +159,7 @@ expect_exact(
         "workflow_audit",
         "license_audit",
         "docs_audit",
+        "format_audit",
         "test_wait_pr_checks",
         "test_verify_release",
         "test_check_native_arch",
@@ -288,7 +289,7 @@ expect_exact(
         "scripts/ci/audit-gpu-addon.sh",
         "kggml-llama/native/jni/kggml_llama_jni.map",
     ],
-    {"ci_linux", "ci_native", "ci_samples_packaging"},
+    {"ci_linux", "ci_native", "ci_samples_packaging", "format_audit"},
 )
 expect_exact(
     "Android library androidMain Kotlin -> Linux + docs_audit (no native rebuild)",
@@ -392,7 +393,7 @@ expect_exact(
 expect_exact(
     "native C++ source edit -> all 3 platforms + native + macos_jvm + samples_packaging (skips release_dry_run)",
     ["kggml-diffusion/native/src/kggml_diffusion.cpp"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging"},
+    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "format_audit"},
 )
 expect_exact(
     "core CMakeLists.txt + ggml submodule -> all 3 platforms + native + macos_jvm + samples_packaging + license_audit",
@@ -465,7 +466,7 @@ expect_exact(
 expect_exact(
     "deleted native C++ file triggers native + docs_audit (links) + license_audit (NOTICE fixtures)",
     ["D\tkggml-whisper/native/tests/tiny_model.cpp"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "docs_audit", "license_audit"},
+    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "docs_audit", "license_audit", "format_audit"},
 )
 expect_exact(
     "added binary file triggers license_audit even with non-standard extension",
@@ -485,7 +486,29 @@ expect_exact(
         "ci_samples_packaging",
         "license_audit",
         "docs_audit",
+        "format_audit",
     },
+)
+
+expect_exact(
+    "first-party C/C++/ObjC++ sources in src/jni/include/tests trigger format_audit",
+    [
+        "kggml-whisper/native/src/guard.hpp",
+        "kggml-llama/native/jni/kggml_llama_jni.cpp",
+        "kggml-runtime/native/include/kggml_runtime.h",
+        "kggml-diffusion/native/tests/test_errors.cpp",
+    ],
+    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "format_audit"},
+)
+expect_exact(
+    "third_party/ C/C++ sources never trigger format_audit",
+    ["kggml-runtime/native/third_party/ggml/src/ggml.c"],
+    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+)
+expect_exact(
+    ".clang-format / .git-blame-ignore-revs / check-clang-format.sh -> format_audit only (no ci.yml)",
+    [".clang-format", ".git-blame-ignore-revs", "scripts/ci/check-clang-format.sh", "scripts/tests/test-check-clang-format.sh"],
+    {"format_audit"},
 )
 
 all_report = run_classify("--all")

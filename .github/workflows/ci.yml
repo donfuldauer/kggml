@@ -43,6 +43,8 @@ on:
       - "!.gitignore"
       - "!.coderabbit.yaml"
       - "!.gitleaks.toml"
+      - "!.clang-format"
+      - "!.git-blame-ignore-revs"
       - "!.githooks/**"
       - "!.github/ISSUE_TEMPLATE/**"
       - "!.github/dependabot.yml"
@@ -65,6 +67,7 @@ on:
       - "!scripts/ci/audit-history.sh"
       - "!scripts/ci/wait-pr-checks.sh"
       - "!scripts/ci/run-android-instrumented.sh"
+      - "!scripts/ci/check-clang-format.sh"
       - "!scripts/ci/upload-central-bundle.sh"
       - "!scripts/ci/drift_audit.py"
   schedule:
