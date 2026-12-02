@@ -85,6 +85,11 @@ kggml_whisper_context * from_handle(jlong handle) {
     return reinterpret_cast<kggml_whisper_context *>(static_cast<intptr_t>(handle));
 }
 
+// kggml:jni-critical-helper begin
+// The only place a JNI critical region may be opened (scripts/ci/check-jni-critical.sh enforces this). Rule: while a
+// CriticalArray is alive, make NO JNI calls (no New*/Throw*, no string or array access), do not block
+// waiting on another thread that may need the JVM, and never call back into Java. Keep the pinned scope to the native
+// computation only and let the destructor release the pin on every path, including exceptions.
 /// Pins a primitive Java array with GetPrimitiveArrayCritical and releases it on scope exit.
 class CriticalArray {
 public:
@@ -105,6 +110,7 @@ private:
     jint mode_;
     void * data_;
 };
+// kggml:jni-critical-helper end
 
 /// Copies a Java string into UTF-8 owned storage (std::string); `present` is false for a null reference.
 struct JavaUtf8 {

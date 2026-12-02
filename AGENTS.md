@@ -84,6 +84,12 @@ Also run whichever of these apply to the modules your change touches:
 # build/native-whisper, build/native-llama, build/native-diffusion)
 ctest --test-dir build/native --output-on-failure
 
+# clang-tidy on first-party C++ (root .clang-tidy, warnings as errors; uses the host builds' compile_commands.json,
+# never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside CriticalArray).
+# ci-local step: native. Fix findings; `// NOLINT(<check>): <reason>` only for true false positives.
+./scripts/ci/clang-tidy.sh
+./scripts/ci/check-jni-critical.sh
+
 # Android instrumented tests on a connected device / emulator (every library + both samples, real native libraries
 # bundled and required; KGGML_AVD=<avd> boots a headless emulator first). ci-local step: --only instrumented.
 # Not run in CI (needs an emulator); run it by hand when a change touches Android device behaviour.

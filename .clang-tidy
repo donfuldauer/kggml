@@ -1,0 +1,21 @@
+# clang-tidy configuration for first-party Kggml C/C++ (issue #139). Run by scripts/ci/clang-tidy.sh (CI + ci-local.sh)
+# on kggml-*/native/{src,jni}/*.cpp only. Vendored third_party/ code is never analysed: its sources are never passed
+# to clang-tidy, and HeaderFilterRegex limits header diagnostics to first-party src/, jni/ and include/.
+#
+# Two checks are off by design, not to hide findings:
+#   performance-enum-size    every C ABI enum (kggml_status, kggml_pcm_format, ...) is int-sized on purpose: the
+#                            values cross JNI / cinterop as int32 and shrinking them would change the exported ABI.
+#   performance-no-int-to-ptr native objects cross JNI as opaque jlong handles; turning a handle back into a
+#                            pointer is the JNI handle contract itself.
+Checks: >
+  -*,
+  bugprone-*,-bugprone-easily-swappable-parameters,
+  clang-analyzer-*,
+  cppcoreguidelines-pro-type-member-init,cppcoreguidelines-slicing,
+  misc-redundant-expression,misc-unused-using-decls,
+  modernize-use-nullptr,modernize-use-override,
+  performance-*,-performance-enum-size,-performance-no-int-to-ptr,
+  readability-misleading-indentation
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/kggml-[a-z-]+/native/(src|jni|include)/.*'
+FormatStyle: none
