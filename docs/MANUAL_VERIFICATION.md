@@ -146,5 +146,3 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
   --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
   "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
-- [ ] [#142] CI re-run on macOS (the PR's macOS job was never given a hosted runner; merged on the local gate) —
-  [PR #183](https://github.com/donfuldauer/kggml/pull/183)
