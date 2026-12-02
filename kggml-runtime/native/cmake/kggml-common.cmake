@@ -44,6 +44,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(GNUInstallDirs)
 
+# Internal header-only C++ helpers shared by the runtime and the engines (issue #146): the FFI exception firewall
+# (kggml/ffi_guard.hpp) and the RAII JNI pinned-array helper (kggml/jni_pinned_array.hpp). Add it as a PRIVATE
+# include directory only: it is never installed and never copied into an xcframework's Headers/ (the public
+# kggml-runtime/native/include directory is).
+set(KGGML_SHARED_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../shared/include")
+cmake_path(NORMAL_PATH KGGML_SHARED_INCLUDE_DIR)
+
 # Installed / relocated shared libraries find their siblings next to themselves. Projects append their own entries
 # (e.g. the engines' Apple framework paths) with list(APPEND CMAKE_INSTALL_RPATH ...).
 if (NOT DEFINED CMAKE_INSTALL_RPATH)

@@ -31,6 +31,7 @@ add_executable(kggml_runtime_tests
     test_versions.cpp
     test_errors.cpp
     test_abi.cpp
+    test_ffi_guard.cpp
     # Internal (hidden-visibility) code under test is compiled straight into the test binary.
     ${PROJECT_SOURCE_DIR}/src/cpu_topology.cpp
     ${PROJECT_SOURCE_DIR}/src/cpu_variant.cpp
@@ -39,7 +40,8 @@ add_executable(kggml_runtime_tests
     test_cpu_backend.cpp
     test_device_policy.cpp)
 
-target_include_directories(kggml_runtime_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_BINARY_DIR}/generated)
+target_include_directories(kggml_runtime_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_BINARY_DIR}/generated
+    ${KGGML_SHARED_INCLUDE_DIR})
 target_link_libraries(kggml_runtime_tests PRIVATE kggml::runtime GTest::gtest_main)
 
 if (KGGML_RUNTIME_MONOLITHIC)
@@ -57,6 +59,26 @@ target_compile_definitions(kggml_runtime_tests PRIVATE
     KGGML_TEST_EXPECT_VULKAN=$<BOOL:${GGML_VULKAN}>
     KGGML_TEST_EXPECT_COREML=$<BOOL:${KGGML_ENABLE_COREML}>
     $<$<BOOL:${KGGML_RUNTIME_TEST_HOOKS}>:KGGML_RUNTIME_TEST_HOOKS=1>)
+
+# Two copies of one test library instantiating kggml/ffi_guard.hpp with the same tag, built like the shipped libraries
+# (hidden visibility): each must keep its own last-error storage (test_ffi_guard.cpp, issue #146).
+foreach(_probe IN ITEMS a b)
+    add_library(kggml_ffi_probe_${_probe} MODULE ffi_probe_library.cpp)
+    target_include_directories(kggml_ffi_probe_${_probe} PRIVATE ${PROJECT_SOURCE_DIR}/include ${KGGML_SHARED_INCLUDE_DIR})
+    set_target_properties(kggml_ffi_probe_${_probe} PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-modules"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-modules")
+    add_dependencies(kggml_runtime_tests kggml_ffi_probe_${_probe})
+endforeach()
+target_compile_definitions(kggml_runtime_tests PRIVATE
+    KGGML_TEST_FFI_PROBE_A="$<TARGET_FILE:kggml_ffi_probe_a>"
+    KGGML_TEST_FFI_PROBE_B="$<TARGET_FILE:kggml_ffi_probe_b>")
+if (CMAKE_DL_LIBS)
+    target_link_libraries(kggml_runtime_tests PRIVATE ${CMAKE_DL_LIBS})
+endif()
 
 # kggml_runtime_load_backend against fake ggml backend modules (GGML_BACKEND_DL entry point, no devices). Only with a
 # shared libggml: backend modules (the Android GPU add-ons) link it, and the test queries its registry directly.

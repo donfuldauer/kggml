@@ -1,65 +1,20 @@
-// errors.cpp - thread-local last-error storage and (test builds only) fault injection for kggml_whisper.
+// errors.cpp - exported last-error C functions and (test builds only) fault injection for kggml_whisper.
+// The storage itself is ffi::LastError<WhisperTag> (guard.hpp, kggml/ffi_guard.hpp).
 #include "guard.hpp"
-
-#include <cstring>
-#include <stdexcept>
-#include <string>
 
 #if defined(KGGML_WHISPER_TEST_HOOKS)
 #    include "kggml_whisper_testing.h"
-#endif
+
+#    include <new>
+#    include <stdexcept>
 
 namespace kggml::whisper {
 
 namespace {
-
-std::string & storage() noexcept {
-    thread_local std::string message;
-    return message;
-}
-
-#if defined(KGGML_WHISPER_TEST_HOOKS)
 thread_local int32_t g_armed_fault = KGGML_WHISPER_TEST_FAULT_NONE;
-#endif
-
 } // namespace
 
-void set_last_error(const char * message) noexcept {
-    try {
-        storage().assign(message != nullptr ? message : "");
-    } catch (...) {
-        storage().clear(); // OOM while recording the message: keep the status, drop the text
-    }
-}
-
-void set_last_error(const char * where, const char * prefix, const char * detail) noexcept {
-    try {
-        std::string & s = storage();
-        s.clear();
-        if (where != nullptr) {
-            s.append(where).append(": ");
-        }
-        if (prefix != nullptr) {
-            s.append(prefix);
-        }
-        if (detail != nullptr) {
-            s.append(detail);
-        }
-    } catch (...) {
-        storage().clear();
-    }
-}
-
-void clear_last_error() noexcept {
-    storage().clear();
-}
-
-const char * last_error() noexcept {
-    return storage().c_str();
-}
-
-#if defined(KGGML_WHISPER_TEST_HOOKS)
-void maybe_throw_injected_fault() {
+void WhisperTag::maybe_throw_injected_fault() {
     const int32_t fault = g_armed_fault;
     g_armed_fault = KGGML_WHISPER_TEST_FAULT_NONE;
     switch (fault) {
@@ -70,9 +25,9 @@ void maybe_throw_injected_fault() {
         default: break;
     }
 }
-#endif
 
 } // namespace kggml::whisper
+#endif
 
 extern "C" {
 
