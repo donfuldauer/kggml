@@ -14,11 +14,11 @@ extern "C" {
 #endif
 
 typedef enum kggml_llama_test_fault {
-    KGGML_LLAMA_TEST_FAULT_NONE          = 0,
-    KGGML_LLAMA_TEST_FAULT_BAD_ALLOC     = 1, /* std::bad_alloc            -> OUT_OF_MEMORY  */
+    KGGML_LLAMA_TEST_FAULT_NONE = 0,
+    KGGML_LLAMA_TEST_FAULT_BAD_ALLOC = 1,     /* std::bad_alloc            -> OUT_OF_MEMORY  */
     KGGML_LLAMA_TEST_FAULT_RUNTIME_ERROR = 2, /* std::runtime_error        -> NATIVE_FAILURE */
-    KGGML_LLAMA_TEST_FAULT_LOGIC_ERROR   = 3, /* std::out_of_range         -> NATIVE_FAILURE */
-    KGGML_LLAMA_TEST_FAULT_NON_STD       = 4  /* throw 42                  -> UNKNOWN        */
+    KGGML_LLAMA_TEST_FAULT_LOGIC_ERROR = 3,   /* std::out_of_range         -> NATIVE_FAILURE */
+    KGGML_LLAMA_TEST_FAULT_NON_STD = 4        /* throw 42                  -> UNKNOWN        */
 } kggml_llama_test_fault;
 
 /** Arms a one-shot fault: the next guarded kggml_llama_* call on this thread throws it inside its guard. */
@@ -38,7 +38,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_abort_after_polls(kggml_llama_cont
 
 /** Number of abort-callback polls llama.cpp made on `context` since it was created (proves the plumbing). */
 KGGML_LLAMA_API kggml_status kggml_llama_test_abort_poll_count(const kggml_llama_context * context,
-                                                              int64_t * out_polls);
+                                                               int64_t * out_polls);
 
 /** Number of kggml_llama models / contexts / samplers / mtmd objects currently alive in this process. */
 KGGML_LLAMA_API int64_t kggml_llama_test_live_objects(void);
@@ -49,7 +49,7 @@ KGGML_LLAMA_API int64_t kggml_llama_test_live_objects(void);
  * llama_model_params.n_gpu_layers value.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_model_params * params,
-                                                             int32_t * out_n_devices, int32_t * out_n_gpu_layers);
+                                                              int32_t * out_n_devices, int32_t * out_n_gpu_layers);
 
 #ifdef __cplusplus
 }

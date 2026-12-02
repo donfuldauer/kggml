@@ -49,8 +49,8 @@ TEST(CpuBackendTest, CpuBackendComputes) {
     ASSERT_NE(backend, nullptr);
 
     ggml_init_params params{};
-    params.mem_size   = 2 * ggml_tensor_overhead() + ggml_graph_overhead();
-    params.no_alloc   = true;
+    params.mem_size = 2 * ggml_tensor_overhead() + ggml_graph_overhead();
+    params.no_alloc = true;
     ggml_context * ctx = ggml_init(params);
     ASSERT_NE(ctx, nullptr);
     ggml_tensor * a = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4);

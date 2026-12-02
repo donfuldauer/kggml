@@ -98,7 +98,7 @@ typedef enum kggml_pcm_format {
 
 typedef enum kggml_resample_quality {
     KGGML_RESAMPLE_LINEAR = 0, /* 2-tap linear interpolation: cheapest, no anti-aliasing filter            */
-    KGGML_RESAMPLE_SINC   = 1  /* Kaiser-windowed sinc low-pass (default): band-limited, alias-suppressing */
+    KGGML_RESAMPLE_SINC = 1    /* Kaiser-windowed sinc low-pass (default): band-limited, alias-suppressing */
 } kggml_resample_quality;
 
 /** Converts `count` int16 samples to float32 (sample / 32768.0f, so the range is [-1, 1)). In-place unsafe. */
@@ -125,8 +125,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_resampled_length(size_t in_frames, 
  * out_capacity = 0 to query). Supported: 1 <= channels <= 8, 1000 <= sample_rate <= 384000.
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_pcm_to_whisper(const void * in, int32_t format, size_t frames,
-                                                           int32_t channels, int32_t sample_rate, int32_t quality,
-                                                           float * out, size_t out_capacity, size_t * out_frames);
+                                                            int32_t channels, int32_t sample_rate, int32_t quality,
+                                                            float * out, size_t out_capacity, size_t * out_frames);
 
 /** Streaming resampler: chunked input produces the same samples as one-shot conversion of the whole stream. */
 typedef struct kggml_whisper_resampler kggml_whisper_resampler;
@@ -136,15 +136,15 @@ typedef struct kggml_whisper_resampler kggml_whisper_resampler;
  * `out_rate` (normally KGGML_WHISPER_SAMPLE_RATE). Free with kggml_whisper_resampler_free().
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_create(int32_t in_rate, int32_t out_rate, int32_t channels,
-                                                             int32_t format, int32_t quality,
-                                                             kggml_whisper_resampler ** out_resampler);
+                                                              int32_t format, int32_t quality,
+                                                              kggml_whisper_resampler ** out_resampler);
 
 /** Frees a resampler. NULL is a no-op. */
 KGGML_WHISPER_API void kggml_whisper_resampler_free(kggml_whisper_resampler * resampler);
 
 /** Upper bound of frames the next process() call with `in_frames` input frames (or flush(), with 0) emits. */
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_max_output(const kggml_whisper_resampler * resampler,
-                                                                 size_t in_frames, size_t * out_frames);
+                                                                  size_t in_frames, size_t * out_frames);
 
 /**
  * Feeds `in_frames` interleaved frames and writes every output sample that is now fully determined.
@@ -153,12 +153,12 @@ KGGML_WHISPER_API kggml_status kggml_whisper_resampler_max_output(const kggml_wh
  * consuming anything and stores that bound in `out_frames`.
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_process(kggml_whisper_resampler * resampler, const void * in,
-                                                              size_t in_frames, float * out, size_t out_capacity,
-                                                              size_t * out_frames);
+                                                               size_t in_frames, float * out, size_t out_capacity,
+                                                               size_t * out_frames);
 
 /** Emits the remaining tail (input treated as followed by silence) and resets the resampler for a new stream. */
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_flush(kggml_whisper_resampler * resampler, float * out,
-                                                            size_t out_capacity, size_t * out_frames);
+                                                             size_t out_capacity, size_t * out_frames);
 
 /** Discards all buffered input and restarts at stream position 0. */
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_reset(kggml_whisper_resampler * resampler);
@@ -179,8 +179,8 @@ typedef struct kggml_whisper_context_params {
      * Default: KGGML_BACKEND_CPU.
      */
     int32_t backend;
-    int32_t gpu_device;  /* ggml GPU device index, default 0                       */
-    int32_t flash_attn;  /* 1 = whisper flash attention (upstream default, all backends) */
+    int32_t gpu_device; /* ggml GPU device index, default 0                       */
+    int32_t flash_attn; /* 1 = whisper flash attention (upstream default, all backends) */
 } kggml_whisper_context_params;
 
 /** Fills `params` with defaults (CPU, device 0, flash attention on). */
@@ -193,8 +193,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_context_default_params(kggml_whispe
  * for defaults. Holds one kggml_runtime_init() reference until kggml_whisper_free().
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_path,
-                                                           const kggml_whisper_context_params * params,
-                                                           kggml_whisper_context ** out_context);
+                                                            const kggml_whisper_context_params * params,
+                                                            kggml_whisper_context ** out_context);
 
 /** Frees a context. NULL is a no-op. Must not race with any other call on the same context. */
 KGGML_WHISPER_API void kggml_whisper_free(kggml_whisper_context * context);
@@ -234,14 +234,14 @@ KGGML_WHISPER_API int32_t kggml_whisper_abort_requested(const kggml_whisper_cont
 typedef struct kggml_whisper_transcribe_params {
     const char * language;       /* ISO 639-1 code, "auto" or NULL (= "en" for English-only models, else auto) */
     const char * initial_prompt; /* optional decoder prompt (NULL = none)                                      */
-    int32_t      n_threads;      /* 0 = kggml_runtime_performance_thread_count()                               */
-    int32_t      translate;      /* 1 = translate to English                                                    */
-    int32_t      no_context;     /* 1 = do not carry text context over from the previous call                  */
-    int32_t      single_segment; /* 1 = force a single output segment (streaming)                              */
-    int32_t      no_timestamps;  /* 1 = do not decode timestamp tokens                                          */
-    int32_t      max_tokens;     /* max tokens per segment, 0 = no limit                                        */
-    float        temperature;    /* initial sampling temperature, 0 = greedy                                    */
-    float        temperature_inc;/* fallback increment, 0 disables temperature fallback                         */
+    int32_t n_threads;           /* 0 = kggml_runtime_performance_thread_count()                               */
+    int32_t translate;           /* 1 = translate to English                                                    */
+    int32_t no_context;          /* 1 = do not carry text context over from the previous call                  */
+    int32_t single_segment;      /* 1 = force a single output segment (streaming)                              */
+    int32_t no_timestamps;       /* 1 = do not decode timestamp tokens                                          */
+    int32_t max_tokens;          /* max tokens per segment, 0 = no limit                                        */
+    float temperature;           /* initial sampling temperature, 0 = greedy                                    */
+    float temperature_inc;       /* fallback increment, 0 disables temperature fallback                         */
 } kggml_whisper_transcribe_params;
 
 /** Fills `params` with defaults (auto language, greedy, temperature fallback 0.2, all flags 0). */
@@ -254,14 +254,14 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_default_params(kggml_whi
  * called before or during the run; segments of a cancelled run are discarded (count 0).
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * context, const float * samples,
-                                                       size_t n_samples,
-                                                       const kggml_whisper_transcribe_params * params);
+                                                        size_t n_samples,
+                                                        const kggml_whisper_transcribe_params * params);
 
 typedef struct kggml_whisper_segment {
-    int64_t      t0_ms;          /* segment start, milliseconds from the start of the transcribed buffer */
-    int64_t      t1_ms;          /* segment end                                                         */
-    float        no_speech_prob; /* whisper no-speech probability of the segment                       */
-    const char * text;           /* UTF-8, NUL-terminated; valid until the next transcribe / free       */
+    int64_t t0_ms;        /* segment start, milliseconds from the start of the transcribed buffer */
+    int64_t t1_ms;        /* segment end                                                         */
+    float no_speech_prob; /* whisper no-speech probability of the segment                       */
+    const char * text;    /* UTF-8, NUL-terminated; valid until the next transcribe / free       */
 } kggml_whisper_segment;
 
 /** Number of segments produced by the last successful kggml_whisper_transcribe(). */
@@ -269,7 +269,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_segment_count(const kggml_whisper_c
 
 /** Segment `index` (0 <= index < count) of the last transcription. */
 KGGML_WHISPER_API kggml_status kggml_whisper_get_segment(const kggml_whisper_context * context, int32_t index,
-                                                        kggml_whisper_segment * out_segment);
+                                                         kggml_whisper_segment * out_segment);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Streaming states (whisper_init_state / whisper_free_state)                                              */
@@ -289,7 +289,7 @@ typedef struct kggml_whisper_state kggml_whisper_state;
  * with kggml_whisper_state_free() BEFORE kggml_whisper_free() of its context.
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_state_create(kggml_whisper_context * context,
-                                                         kggml_whisper_state ** out_state);
+                                                          kggml_whisper_state ** out_state);
 
 /** Frees a state via whisper_free_state(). NULL is a no-op. Must not race with any call on the state. */
 KGGML_WHISPER_API void kggml_whisper_state_free(kggml_whisper_state * state);
@@ -299,7 +299,7 @@ KGGML_WHISPER_API void kggml_whisper_state_free(kggml_whisper_state * state);
  * released Whisper model). Longer prompt_tokens arrays are accepted; whisper.cpp keeps their newest tokens.
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_max_prompt_tokens(const kggml_whisper_context * context,
-                                                              int32_t * out_count);
+                                                               int32_t * out_count);
 
 /**
  * Called synchronously on the thread running kggml_whisper_transcribe_with_state() each time whisper.cpp
@@ -309,8 +309,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_max_prompt_tokens(const kggml_whisp
  * becomes the result of kggml_whisper_transcribe_with_state() (unless an abort request makes it CANCELLED).
  * The callback must not call kggml_whisper_transcribe*() or free the context / state.
  */
-typedef int32_t (*kggml_whisper_new_segment_callback)(kggml_whisper_state * state, int32_t first_index,
-                                                       int32_t n_new, void * user_data);
+typedef int32_t (*kggml_whisper_new_segment_callback)(kggml_whisper_state * state, int32_t first_index, int32_t n_new,
+                                                      void * user_data);
 
 /**
  * Like kggml_whisper_transcribe(), but runs whisper_full_with_state() on `state` (which must have been created
@@ -331,20 +331,20 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
 
 /** Number of segments of the last successful kggml_whisper_transcribe_with_state() on `state`. */
 KGGML_WHISPER_API kggml_status kggml_whisper_state_segment_count(const kggml_whisper_state * state,
-                                                                int32_t * out_count);
+                                                                 int32_t * out_count);
 
 /** Segment `index` of `state` (text valid until the next transcription on / free of the state). */
 KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment(const kggml_whisper_state * state, int32_t index,
-                                                              kggml_whisper_segment * out_segment);
+                                                               kggml_whisper_segment * out_segment);
 
 /**
  * Text token ids of segment `index` of `state`, in decode order, excluding special and timestamp tokens
  * (ids >= whisper_token_eot). These are what a stream carries forward as prompt_tokens. If `capacity` is too
  * small (or `out_tokens` is NULL), returns KGGML_STATUS_BUFFER_TOO_SMALL with the required count in `out_count`.
  */
-KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggml_whisper_state * state,
-                                                                     int32_t index, int32_t * out_tokens,
-                                                                     int32_t capacity, int32_t * out_count);
+KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggml_whisper_state * state, int32_t index,
+                                                                      int32_t * out_tokens, int32_t capacity,
+                                                                      int32_t * out_count);
 
 #ifdef __cplusplus
 }

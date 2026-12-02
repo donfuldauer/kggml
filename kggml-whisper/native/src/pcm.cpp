@@ -89,8 +89,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_resampled_length(size_t in_frames, 
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_pcm_to_whisper(const void * in, int32_t format, size_t frames,
-                                                           int32_t channels, int32_t sample_rate, int32_t quality,
-                                                           float * out, size_t out_capacity, size_t * out_frames) {
+                                                            int32_t channels, int32_t sample_rate, int32_t quality,
+                                                            float * out, size_t out_capacity, size_t * out_frames) {
     return guarded(__func__, [&] {
         return with_invalid_argument([&] {
             if (out_frames == nullptr) {
@@ -103,8 +103,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_pcm_to_whisper(const void * in, int
             kggml::whisper::Resampler r(sample_rate, KGGML_WHISPER_SAMPLE_RATE, channels,
                                         static_cast<kggml::whisper::SampleFormat>(format),
                                         static_cast<kggml::whisper::Quality>(quality));
-            const auto required =
-                static_cast<size_t>(kggml::whisper::Resampler::output_length(frames, sample_rate, KGGML_WHISPER_SAMPLE_RATE));
+            const auto required = static_cast<size_t>(
+                kggml::whisper::Resampler::output_length(frames, sample_rate, KGGML_WHISPER_SAMPLE_RATE));
             if (out_capacity < required || (required > 0 && out == nullptr)) {
                 return buffer_too_small(required, out_frames);
             }
@@ -120,8 +120,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_pcm_to_whisper(const void * in, int
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_create(int32_t in_rate, int32_t out_rate, int32_t channels,
-                                                             int32_t format, int32_t quality,
-                                                             kggml_whisper_resampler ** out_resampler) {
+                                                              int32_t format, int32_t quality,
+                                                              kggml_whisper_resampler ** out_resampler) {
     return guarded(__func__, [&] {
         return with_invalid_argument([&] {
             if (out_resampler == nullptr) {
@@ -142,7 +142,7 @@ KGGML_WHISPER_API void kggml_whisper_resampler_free(kggml_whisper_resampler * re
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_max_output(const kggml_whisper_resampler * resampler,
-                                                                 size_t in_frames, size_t * out_frames) {
+                                                                  size_t in_frames, size_t * out_frames) {
     return guarded(__func__, [&] {
         if (resampler == nullptr || out_frames == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "resampler/out_frames is NULL");
@@ -156,8 +156,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_resampler_max_output(const kggml_wh
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_process(kggml_whisper_resampler * resampler, const void * in,
-                                                              size_t in_frames, float * out, size_t out_capacity,
-                                                              size_t * out_frames) {
+                                                               size_t in_frames, float * out, size_t out_capacity,
+                                                               size_t * out_frames) {
     return guarded(__func__, [&] {
         if (resampler == nullptr || out_frames == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "resampler/out_frames is NULL");
@@ -179,7 +179,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_resampler_process(kggml_whisper_res
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_resampler_flush(kggml_whisper_resampler * resampler, float * out,
-                                                            size_t out_capacity, size_t * out_frames) {
+                                                             size_t out_capacity, size_t * out_frames) {
     return guarded(__func__, [&] {
         if (resampler == nullptr || out_frames == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "resampler/out_frames is NULL");

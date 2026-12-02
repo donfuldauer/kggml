@@ -13,9 +13,9 @@ namespace {
 // Scores as ggml's arm cpu-feats would report them on a phone with dotprod + fp16 + i8mm but no SVE2 / SME.
 std::vector<cpu_variant_candidate> android_arm64() {
     return {
-        {"libggml-cpu-android_armv8.0_1.so", 1},  {"libggml-cpu-android_armv8.2_1.so", 3},
-        {"libggml-cpu-android_armv8.2_2.so", 7},  {"libggml-cpu-android_armv8.6_1.so", 15},
-        {"libggml-cpu-android_armv9.0_1.so", 0},  {"libggml-cpu-android_armv9.2_1.so", 0},
+        {"libggml-cpu-android_armv8.0_1.so", 1}, {"libggml-cpu-android_armv8.2_1.so", 3},
+        {"libggml-cpu-android_armv8.2_2.so", 7}, {"libggml-cpu-android_armv8.6_1.so", 15},
+        {"libggml-cpu-android_armv9.0_1.so", 0}, {"libggml-cpu-android_armv9.2_1.so", 0},
         {"libggml-cpu-android_armv9.2_2.so", 0},
     };
 }

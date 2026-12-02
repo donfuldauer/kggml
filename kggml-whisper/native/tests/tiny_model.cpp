@@ -147,7 +147,8 @@ std::string write_tiny_model() {
     const std::string path = ::testing::TempDir() + "kggml-whisper-tiny-" + std::to_string(KGGML_GETPID()) + ".bin";
     Writer w(path);
     w.u32(kGgmlMagic);
-    for (int32_t v : {kVocab, kAudioCtx, kState, kHeads, kLayers, kTextCtx, kState, kHeads, kLayers, kMels, 1 /*ftype F16*/}) {
+    for (int32_t v :
+         {kVocab, kAudioCtx, kState, kHeads, kLayers, kTextCtx, kState, kHeads, kLayers, kMels, 1 /*ftype F16*/}) {
         w.i32(v);
     }
     // Mel filter bank: a simple bin-to-band mapping is enough for a structurally valid spectrogram.

@@ -322,10 +322,10 @@ kggml_status resolve_backend(const kggml_diffusion_context_params & p, ResolvedB
     }
     int32_t available = 0;
     if (kggml_runtime_backend_available(p.backend, &available) != KGGML_STATUS_OK || available != 1) {
-        return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
-                    (std::string(backend_name(p.backend)) +
-                     " backend is not available in this kggml runtime / on this device")
-                        .c_str());
+        return fail(
+            KGGML_STATUS_BACKEND_UNAVAILABLE,
+            (std::string(backend_name(p.backend)) + " backend is not available in this kggml runtime / on this device")
+                .c_str());
     }
     int32_t seen = 0;
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
@@ -375,7 +375,8 @@ kggml_status validate_generate_params(const kggml_diffusion_generate_params & p)
                     ("sample_method " + std::to_string(p.sample_method) + " out of range").c_str());
     }
     if (p.scheduler < KGGML_DIFFUSION_DEFAULT || p.scheduler >= static_cast<int32_t>(SCHEDULER_COUNT)) {
-        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("scheduler " + std::to_string(p.scheduler) + " out of range").c_str());
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("scheduler " + std::to_string(p.scheduler) + " out of range").c_str());
     }
     return KGGML_STATUS_OK;
 }
@@ -505,7 +506,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_default_params(kggml_di
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diffusion_context_params * params,
-                                                               kggml_diffusion_context ** out_context) {
+                                                                kggml_diffusion_context ** out_context) {
     return guarded(__func__, [&] {
         namespace d = kggml::diffusion;
         if (out_context == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_context is NULL");
@@ -516,10 +517,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
 
         // Every file is checked up front so a typo is MODEL_LOAD_FAILED naming the file, not an upstream log line.
         const std::pair<const char *, const char *> files[] = {
-            {"model file", p.model_path},       {"diffusion model file", p.diffusion_model_path},
-            {"VAE file", p.vae_path},           {"TAESD file", p.taesd_path},
-            {"CLIP-L file", p.clip_l_path},     {"CLIP-G file", p.clip_g_path},
-            {"T5-XXL file", p.t5xxl_path},      {"LLM text encoder file", p.llm_path},
+            {"model file", p.model_path},   {"diffusion model file", p.diffusion_model_path},
+            {"VAE file", p.vae_path},       {"TAESD file", p.taesd_path},
+            {"CLIP-L file", p.clip_l_path}, {"CLIP-G file", p.clip_g_path},
+            {"T5-XXL file", p.t5xxl_path},  {"LLM text encoder file", p.llm_path},
         };
         for (const auto & f : files) {
             if (const auto s = d::check_model_file(f.first, f.second); s != KGGML_STATUS_OK) return s;
@@ -605,7 +606,7 @@ KGGML_DIFFUSION_API void kggml_diffusion_context_free(kggml_diffusion_context * 
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_get_info(const kggml_diffusion_context * context,
-                                                                 kggml_diffusion_context_info * out_info) {
+                                                                  kggml_diffusion_context_info * out_info) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::diffusion::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_info == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_info is NULL");
@@ -655,10 +656,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate_default_params(kggml_d
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_context * context,
-                                                         const kggml_diffusion_generate_params * params,
-                                                         kggml_diffusion_progress_callback progress_cb,
-                                                         kggml_diffusion_abort_callback abort_cb, void * user_data,
-                                                         kggml_diffusion_image * out_image) {
+                                                          const kggml_diffusion_generate_params * params,
+                                                          kggml_diffusion_progress_callback progress_cb,
+                                                          kggml_diffusion_abort_callback abort_cb, void * user_data,
+                                                          kggml_diffusion_image * out_image) {
     return guarded(__func__, [&] {
         namespace d = kggml::diffusion;
         if (out_image == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_image is NULL");
@@ -752,7 +753,8 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_simulate_generate(
             }
             for (int32_t y = 0; y < height; ++y) {
                 for (int32_t x = 0; x < width; ++x) {
-                    uint8_t * p = px + (static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 3u;
+                    uint8_t * p =
+                        px + (static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 3u;
                     p[0] = static_cast<uint8_t>(x & 255);
                     p[1] = static_cast<uint8_t>(y & 255);
                     p[2] = static_cast<uint8_t>((x + y) & 255);
@@ -781,8 +783,8 @@ KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void) {
 }
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_resolve_backend(const kggml_diffusion_context_params * params,
-                                                                     char * buffer, size_t capacity,
-                                                                     int32_t * out_uses_gpu) {
+                                                                      char * buffer, size_t capacity,
+                                                                      int32_t * out_uses_gpu) {
     return guarded(__func__, [&] {
         namespace d = kggml::diffusion;
         if (params == nullptr || buffer == nullptr || capacity == 0) {

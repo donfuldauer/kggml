@@ -60,10 +60,11 @@ TEST_P(FaultMapping, ResamplerEntryPointMapsInjectedException) {
 
 INSTANTIATE_TEST_SUITE_P(
     AllFaults, FaultMapping,
-    ::testing::Values(FaultCase{KGGML_WHISPER_TEST_FAULT_BAD_ALLOC, KGGML_STATUS_OUT_OF_MEMORY, "out of memory"},
-                      FaultCase{KGGML_WHISPER_TEST_FAULT_RUNTIME_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected runtime_error"},
-                      FaultCase{KGGML_WHISPER_TEST_FAULT_LOGIC_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected out_of_range"},
-                      FaultCase{KGGML_WHISPER_TEST_FAULT_NON_STD, KGGML_STATUS_UNKNOWN, "non-standard"}),
+    ::testing::Values(
+        FaultCase{KGGML_WHISPER_TEST_FAULT_BAD_ALLOC, KGGML_STATUS_OUT_OF_MEMORY, "out of memory"},
+        FaultCase{KGGML_WHISPER_TEST_FAULT_RUNTIME_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected runtime_error"},
+        FaultCase{KGGML_WHISPER_TEST_FAULT_LOGIC_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected out_of_range"},
+        FaultCase{KGGML_WHISPER_TEST_FAULT_NON_STD, KGGML_STATUS_UNKNOWN, "non-standard"}),
     [](const auto & info) {
         switch (info.param.fault) {
             case KGGML_WHISPER_TEST_FAULT_BAD_ALLOC: return std::string("BadAlloc");

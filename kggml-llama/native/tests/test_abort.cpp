@@ -106,7 +106,8 @@ TEST(LlamaAbort, AbortBetweenBatchesStopsBeforeTheNextBatch) {
     ASSERT_EQ(kggml_llama_memory_clear(ctx.get()), KGGML_STATUS_OK);
     // Abort on the very first poll of the second batch: the first batch completes, nothing after it does.
     const auto longer = letter_prompt(48);
-    ASSERT_EQ(kggml_llama_test_abort_after_polls(ctx.get(), static_cast<int32_t>(polls_per_batch) + 1), KGGML_STATUS_OK);
+    ASSERT_EQ(kggml_llama_test_abort_after_polls(ctx.get(), static_cast<int32_t>(polls_per_batch) + 1),
+              KGGML_STATUS_OK);
     EXPECT_EQ(kggml_llama_decode(ctx.get(), longer.data(), 48, 0, 0, 1), KGGML_STATUS_CANCELLED);
     int32_t pos_max = 0;
     ASSERT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &pos_max), KGGML_STATUS_OK);

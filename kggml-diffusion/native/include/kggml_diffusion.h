@@ -88,12 +88,12 @@ typedef struct kggml_diffusion_context_params {
        below) is required. Unused components are NULL or "". */
     const char * model_path;
     const char * diffusion_model_path;
-    const char * vae_path;       /* optional VAE override                                     */
-    const char * taesd_path;     /* optional tiny autoencoder (faster, lower-quality decode)  */
-    const char * clip_l_path;    /* optional text encoders (SD3 / Flux)                       */
+    const char * vae_path;    /* optional VAE override                                     */
+    const char * taesd_path;  /* optional tiny autoencoder (faster, lower-quality decode)  */
+    const char * clip_l_path; /* optional text encoders (SD3 / Flux)                       */
     const char * clip_g_path;
     const char * t5xxl_path;
-    const char * llm_path;       /* optional LLM text encoder (Qwen-Image, Z-Image, ...)      */
+    const char * llm_path; /* optional LLM text encoder (Qwen-Image, Z-Image, ...)      */
 
     /**
      * kggml_backend_kind (BackendConfig.backend). KGGML_BACKEND_CPU pins every stable-diffusion.cpp module to the
@@ -104,19 +104,19 @@ typedef struct kggml_diffusion_context_params {
      * Default: KGGML_BACKEND_CPU.
      */
     int32_t backend;
-    int32_t gpu_device;            /* index among the GPU devices of the requested kind, default 0              */
-    int32_t n_threads;             /* CPU threads (BackendConfig.cpuThreads), <= 0 = performance cores, default 0 */
-    int32_t use_mmap;              /* 1 = mmap weight files (BackendConfig.useMmap), default 1                    */
-    int32_t flash_attn;            /* 1 = flash attention everywhere (BackendConfig.useFlashAttention), default 0 */
+    int32_t gpu_device; /* index among the GPU devices of the requested kind, default 0              */
+    int32_t n_threads;  /* CPU threads (BackendConfig.cpuThreads), <= 0 = performance cores, default 0 */
+    int32_t use_mmap;   /* 1 = mmap weight files (BackendConfig.useMmap), default 1                    */
+    int32_t flash_attn; /* 1 = flash attention everywhere (BackendConfig.useFlashAttention), default 0 */
     /**
      * 1 = keep the weights in host memory and stream them to the GPU per graph (stable-diffusion.cpp
      * offload_params_to_cpu). The closest equivalent of BackendConfig.gpuLayers = 0 with a GPU backend; ignored
      * for CPU. Default 0.
      */
     int32_t offload_params_to_cpu;
-    int32_t keep_clip_on_cpu;      /* 1 = run the text encoders on the CPU even with a GPU backend, default 0    */
-    int32_t keep_vae_on_cpu;       /* 1 = run the VAE on the CPU even with a GPU backend, default 0             */
-    int32_t vae_decode_only;       /* 1 = txt2img only (no VAE encoder weights), default 1                       */
+    int32_t keep_clip_on_cpu; /* 1 = run the text encoders on the CPU even with a GPU backend, default 0    */
+    int32_t keep_vae_on_cpu;  /* 1 = run the VAE on the CPU even with a GPU backend, default 0             */
+    int32_t vae_decode_only;  /* 1 = txt2img only (no VAE encoder weights), default 1                       */
     /** Weight type to convert to at load time (stable-diffusion.cpp sd_type_t / ggml_type), -1 = as stored (default). */
     int32_t weight_type;
 } kggml_diffusion_context_params;
@@ -132,7 +132,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_default_params(kggml_di
  * reference until kggml_diffusion_context_free().
  */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diffusion_context_params * params,
-                                                               kggml_diffusion_context ** out_context);
+                                                                kggml_diffusion_context ** out_context);
 
 /** Frees a context and its weights. NULL is a no-op. Must not race a running kggml_diffusion_generate(). */
 KGGML_DIFFUSION_API void kggml_diffusion_context_free(kggml_diffusion_context * context);
@@ -146,7 +146,7 @@ typedef struct kggml_diffusion_context_info {
 } kggml_diffusion_context_info;
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_get_info(const kggml_diffusion_context * context,
-                                                                 kggml_diffusion_context_info * out_info);
+                                                                  kggml_diffusion_context_info * out_info);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Abort                                                                                                   */
@@ -179,8 +179,8 @@ typedef struct kggml_diffusion_generate_params {
     int32_t width;                /* pixels, > 0 and a multiple of 8, default 512                              */
     int32_t height;               /* pixels, > 0 and a multiple of 8, default 512                              */
     int32_t sample_steps;         /* > 0, default 20                                                            */
-    float   cfg_scale;            /* classifier-free guidance (txt_cfg), default 7.0                           */
-    float   distilled_guidance;   /* Flux-style distilled guidance, default 3.5                                */
+    float cfg_scale;              /* classifier-free guidance (txt_cfg), default 7.0                           */
+    float distilled_guidance;     /* Flux-style distilled guidance, default 3.5                                */
     int32_t sample_method;        /* stable-diffusion.cpp sample_method_t, KGGML_DIFFUSION_DEFAULT = per model */
     int32_t scheduler;            /* stable-diffusion.cpp scheduler_t,    KGGML_DIFFUSION_DEFAULT = per model */
     int64_t seed;                 /* < 0 = random, default -1                                                  */
@@ -229,10 +229,10 @@ typedef struct kggml_diffusion_image {
  * KGGML_STATUS_CANCELLED when aborted, KGGML_STATUS_NATIVE_FAILURE when stable-diffusion.cpp fails to generate.
  */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_context * context,
-                                                         const kggml_diffusion_generate_params * params,
-                                                         kggml_diffusion_progress_callback progress_cb,
-                                                         kggml_diffusion_abort_callback abort_cb, void * user_data,
-                                                         kggml_diffusion_image * out_image);
+                                                          const kggml_diffusion_generate_params * params,
+                                                          kggml_diffusion_progress_callback progress_cb,
+                                                          kggml_diffusion_abort_callback abort_cb, void * user_data,
+                                                          kggml_diffusion_image * out_image);
 
 /** Frees `image->data` and zeroes `*image`. NULL and already-freed (zeroed) images are no-ops. */
 KGGML_DIFFUSION_API void kggml_diffusion_image_free(kggml_diffusion_image * image);

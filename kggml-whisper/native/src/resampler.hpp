@@ -77,7 +77,7 @@ private:
 
     std::vector<float> buffer_; // mono input samples with absolute indices [base_, base_ + size)
     uint64_t base_ = 0;
-    uint64_t next_out_ = 0;    // absolute index of the next output sample
+    uint64_t next_out_ = 0; // absolute index of the next output sample
 };
 
 /// int16 -> float32 (x / 32768).

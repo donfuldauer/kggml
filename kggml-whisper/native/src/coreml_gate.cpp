@@ -27,8 +27,12 @@ bool Scope::loaded() const noexcept {
 
 #if defined(KGGML_WHISPER_COREML)
 namespace detail {
-bool allowed() noexcept { return t_allowed; }
-void mark_loaded() noexcept { t_loaded = true; }
+bool allowed() noexcept {
+    return t_allowed;
+}
+void mark_loaded() noexcept {
+    t_loaded = true;
+}
 } // namespace detail
 #endif
 

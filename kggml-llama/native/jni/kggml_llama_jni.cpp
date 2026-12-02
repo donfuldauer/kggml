@@ -183,12 +183,13 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeVersionString)(JNIEnv * env, jclass, j
 }
 
 JNIEXPORT jstring JNICALL KGGML_JNI(nativeStatusName)(JNIEnv * env, jclass, jint status) {
-    return static_cast<jstring>(
-        jni_guard_object([&]() -> jobject { return to_ascii_jstring(env, kggml_status_name(static_cast<kggml_status>(status))); }));
+    return static_cast<jstring>(jni_guard_object(
+        [&]() -> jobject { return to_ascii_jstring(env, kggml_status_name(static_cast<kggml_status>(status))); }));
 }
 
 JNIEXPORT jstring JNICALL KGGML_JNI(nativeLastError)(JNIEnv * env, jclass) {
-    return static_cast<jstring>(jni_guard_object([&]() -> jobject { return to_ascii_jstring(env, kggml_llama_last_error()); }));
+    return static_cast<jstring>(
+        jni_guard_object([&]() -> jobject { return to_ascii_jstring(env, kggml_llama_last_error()); }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -196,7 +197,8 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeLastError)(JNIEnv * env, jclass) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: backend, gpu_layers, gpu_device, use_mmap, use_mlock.
-JNIEXPORT jint JNICALL KGGML_JNI(nativeModelLoad)(JNIEnv * env, jclass, jbyteArray path_utf8, jintArray ints, jlongArray out_handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelLoad)(JNIEnv * env, jclass, jbyteArray path_utf8, jintArray ints,
+                                                  jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (path_utf8 == nullptr || !has_length(env, ints, kModelParamCount) || !has_length(env, out_handle, 1)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -222,7 +224,8 @@ JNIEXPORT void JNICALL KGGML_JNI(nativeModelFree)(JNIEnv *, jclass, jlong handle
     kggml_llama_model_free(from_handle<kggml_llama_model>(handle));
 }
 
-JNIEXPORT jint JNICALL KGGML_JNI(nativeModelInfo)(JNIEnv * env, jclass, jlong handle, jintArray out_ints, jlongArray out_longs) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelInfo)(JNIEnv * env, jclass, jlong handle, jintArray out_ints,
+                                                  jlongArray out_longs) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out_ints, kModelInfoInts) || !has_length(env, out_longs, kModelInfoLongs)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -230,8 +233,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeModelInfo)(JNIEnv * env, jclass, jlong ha
         kggml_llama_model_info info{};
         const kggml_status s = kggml_llama_model_get_info(from_handle<const kggml_llama_model>(handle), &info);
         if (s != KGGML_STATUS_OK) return s;
-        const jint ints[kModelInfoInts] = {info.n_vocab, info.n_ctx_train, info.n_embd,    info.n_layer, info.has_encoder,
-                                           info.has_decoder, info.backend, info.uses_gpu, info.bos,     info.eos};
+        const jint ints[kModelInfoInts] = {info.n_vocab,     info.n_ctx_train, info.n_embd,  info.n_layer,
+                                           info.has_encoder, info.has_decoder, info.backend, info.uses_gpu,
+                                           info.bos,         info.eos};
         env->SetIntArrayRegion(out_ints, 0, kModelInfoInts, ints);
         const jlong longs[kModelInfoLongs] = {static_cast<jlong>(info.size_bytes), static_cast<jlong>(info.n_params)};
         env->SetLongArrayRegion(out_longs, 0, kModelInfoLongs, longs);
@@ -259,8 +263,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenIsEog)(JNIEnv *, jclass, jlong model
 }
 
 /// Tokenizes UTF-8 `text`; `out[0]` receives the token ids.
-JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenize)(JNIEnv * env, jclass, jlong model, jbyteArray text, jint add_special, jint parse_special,
-                                jobjectArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenize)(JNIEnv * env, jclass, jlong model, jbyteArray text, jint add_special,
+                                                 jint parse_special, jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (text == nullptr || !has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         const Utf8Bytes utf8(env, text);
@@ -286,7 +290,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenize)(JNIEnv * env, jclass, jlong mod
 }
 
 /// `out[0]` receives the raw UTF-8 bytes of `token` (possibly an incomplete multi-byte sequence).
-JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenToPiece)(JNIEnv * env, jclass, jlong model, jint token, jint special, jobjectArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenToPiece)(JNIEnv * env, jclass, jlong model, jint token, jint special,
+                                                     jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         const auto * m = from_handle<const kggml_llama_model>(model);
@@ -307,7 +312,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenToPiece)(JNIEnv * env, jclass, jlong
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch, flash_attn, embeddings, pooling.
-JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jlong model, jintArray ints, jlongArray out_handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jlong model, jintArray ints,
+                                                      jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, ints, kContextParamCount) || !has_length(env, out_handle, 1)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -362,8 +368,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
 }
 
 /// Decodes tokens[offset, offset + count) zero-copy (the int[] is pinned for the duration of the call).
-JNIEXPORT jint JNICALL KGGML_JNI(nativeDecode)(JNIEnv * env, jclass, jlong handle, jintArray tokens, jint offset, jint count, jint pos0,
-                              jint seq_id, jint logits_last) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeDecode)(JNIEnv * env, jclass, jlong handle, jintArray tokens, jint offset,
+                                               jint count, jint pos0, jint seq_id, jint logits_last) {
     return jni_guard([&]() -> jint {
         if (tokens == nullptr || offset < 0 || count <= 0) return KGGML_STATUS_INVALID_ARGUMENT;
         if (static_cast<int64_t>(offset) + count > env->GetArrayLength(tokens)) return KGGML_STATUS_INVALID_ARGUMENT;
@@ -376,14 +382,16 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeDecode)(JNIEnv * env, jclass, jlong handl
 }
 
 JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqRm)(JNIEnv *, jclass, jlong handle, jint seq_id, jint p0, jint p1) {
-    return jni_guard([&]() -> jint { return kggml_llama_memory_seq_rm(from_handle<kggml_llama_context>(handle), seq_id, p0, p1); });
+    return jni_guard(
+        [&]() -> jint { return kggml_llama_memory_seq_rm(from_handle<kggml_llama_context>(handle), seq_id, p0, p1); });
 }
 
 JNIEXPORT jint JNICALL KGGML_JNI(nativeMemoryClear)(JNIEnv *, jclass, jlong handle) {
     return jni_guard([&]() -> jint { return kggml_llama_memory_clear(from_handle<kggml_llama_context>(handle)); });
 }
 
-JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqPosMax)(JNIEnv * env, jclass, jlong handle, jint seq_id, jintArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqPosMax)(JNIEnv * env, jclass, jlong handle, jint seq_id,
+                                                        jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t pos = -1;
@@ -394,7 +402,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqPosMax)(JNIEnv * env, jclass, jl
 }
 
 /// `out[0]` receives the (optionally L2-normalized) embedding of `seq_id` as a float[].
-JNIEXPORT jint JNICALL KGGML_JNI(nativeGetEmbeddings)(JNIEnv * env, jclass, jlong handle, jint seq_id, jint normalize, jobjectArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeGetEmbeddings)(JNIEnv * env, jclass, jlong handle, jint seq_id, jint normalize,
+                                                      jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         auto * context = from_handle<kggml_llama_context>(handle);
@@ -446,8 +455,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeStateLoad)(JNIEnv * env, jclass, jlong ha
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: top_k, repeat_last_n, seed; `floats`: temperature, top_p, min_p, repeat_penalty. Grammar strings are UTF-8.
-JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlong model, jintArray ints, jfloatArray floats,
-                                     jbyteArray grammar_utf8, jbyteArray root_utf8, jlongArray out_handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlong model, jintArray ints,
+                                                      jfloatArray floats, jbyteArray grammar_utf8, jbyteArray root_utf8,
+                                                      jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, ints, kSamplerIntCount) || !has_length(env, floats, kSamplerFloatCount) ||
             !has_length(env, out_handle, 1)) {
@@ -471,7 +481,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlon
         params.grammar = grammar.c_str();
         params.grammar_root = root.c_str();
         kggml_llama_sampler * sampler = nullptr;
-        const kggml_status s = kggml_llama_sampler_create(from_handle<const kggml_llama_model>(model), &params, &sampler);
+        const kggml_status s =
+            kggml_llama_sampler_create(from_handle<const kggml_llama_model>(model), &params, &sampler);
         set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(sampler) : 0);
         return s;
     });
@@ -481,7 +492,8 @@ JNIEXPORT void JNICALL KGGML_JNI(nativeSamplerFree)(JNIEnv *, jclass, jlong hand
     kggml_llama_sampler_free(from_handle<kggml_llama_sampler>(handle));
 }
 
-JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerSample)(JNIEnv * env, jclass, jlong sampler, jlong context, jint idx, jintArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerSample)(JNIEnv * env, jclass, jlong sampler, jlong context, jint idx,
+                                                      jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         kggml_llama_token token = -1;
@@ -507,8 +519,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerReset)(JNIEnv *, jclass, jlong sam
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: backend, n_threads, flash_attn, image_min_tokens, image_max_tokens, warmup.
-JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdInit)(JNIEnv * env, jclass, jlong model, jbyteArray path_utf8, jintArray ints,
-                                jlongArray out_handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdInit)(JNIEnv * env, jclass, jlong model, jbyteArray path_utf8,
+                                                 jintArray ints, jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (path_utf8 == nullptr || !has_length(env, ints, kMtmdParamCount) || !has_length(env, out_handle, 1)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -525,7 +537,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdInit)(JNIEnv * env, jclass, jlong mod
         params.image_max_tokens = v[4];
         params.warmup = v[5];
         kggml_llama_mtmd * mtmd = nullptr;
-        const kggml_status s = kggml_llama_mtmd_init(from_handle<kggml_llama_model>(model), path.c_str(), &params, &mtmd);
+        const kggml_status s =
+            kggml_llama_mtmd_init(from_handle<kggml_llama_model>(model), path.c_str(), &params, &mtmd);
         set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(mtmd) : 0);
         return s;
     });
@@ -559,8 +572,9 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeMtmdDefaultMarker)(JNIEnv * env, jclas
  * kggml_llama_mtmd_tokenize(): every array reference and length is fetched first, so no JNI call happens while
  * any of them is held, and all are released before `out_handle` is written.
  */
-JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong mtmd, jbyteArray prompt_utf8, jobjectArray images,
-                                    jintArray meta, jint add_special, jint parse_special, jlongArray out_handle) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong mtmd, jbyteArray prompt_utf8,
+                                                     jobjectArray images, jintArray meta, jint add_special,
+                                                     jint parse_special, jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (prompt_utf8 == nullptr || images == nullptr || meta == nullptr || !has_length(env, out_handle, 1)) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -629,8 +643,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdChunksInfo)(JNIEnv * env, jclass, jlo
 }
 
 /// Encodes and evaluates tokenized chunks; `out[0]` receives the next position (also on failure).
-JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdEvalChunks)(JNIEnv * env, jclass, jlong mtmd, jlong context, jlong chunks, jint n_past,
-                                      jint seq_id, jint logits_last, jintArray out) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdEvalChunks)(JNIEnv * env, jclass, jlong mtmd, jlong context, jlong chunks,
+                                                       jint n_past, jint seq_id, jint logits_last, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t next = n_past;

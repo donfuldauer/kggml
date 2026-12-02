@@ -106,8 +106,8 @@ int performance_cores_from_sysfs(const std::string & cpu_root) {
 
     struct cpu_info {
         int cpu;
-        long long max_freq;  // 0 when unknown
-        long long capacity;  // 0 when unknown
+        long long max_freq; // 0 when unknown
+        long long capacity; // 0 when unknown
     };
     std::vector<cpu_info> infos;
     for (int cpu : cpus) {
