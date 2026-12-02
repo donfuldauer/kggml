@@ -10,7 +10,9 @@ class FakeFileSystem : ModelFileSystem {
     override fun exists(path: String) = path in files || path in directories
     override fun size(path: String) = files[path]?.size?.toLong() ?: -1L
     override fun lastModifiedMillis(path: String) = modified[path] ?: 0L
-    override fun createDirectories(path: String) { directories += path }
+    override fun createDirectories(path: String) {
+        directories += path
+    }
     override fun list(directory: String): List<String> {
         val prefix = if (directory.endsWith("/")) directory else "$directory/"
         return files.keys.filter { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }.map { it.removePrefix(prefix) }.sorted()
@@ -45,18 +47,25 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
     sealed interface Behavior {
         /** Normal Range-aware response. */
         data object Normal : Behavior
+
         /** Serves the requested range but drops the connection after [bytes] body bytes. */
         data class DropAfter(val bytes: Int) : Behavior
+
         /** Fails before any response. */
         data object ConnectFail : Behavior
+
         /** Ignores Range and returns 200 with the full body. */
         data object IgnoreRange : Behavior
+
         /** Responds with [status] and no body. */
         data class Status(val status: Int) : Behavior
+
         /** 206 with a Content-Range starting at a wrong offset. */
         data object WrongOffset : Behavior
+
         /** 206 without a total (`bytes a-b/ *`). */
         data object UnknownTotal : Behavior
+
         /** 206 without a Content-Range header. */
         data object NoContentRange : Behavior
     }
@@ -83,7 +92,13 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
         val body = content.copyOfRange(first.toInt(), last.toInt() + 1)
         val headerFirst = if (behavior == Behavior.WrongOffset) first + 1 else first
         val total = if (behavior == Behavior.UnknownTotal) "*" else content.size.toString()
-        val respHeaders = if (behavior == Behavior.NoContentRange) emptyMap() else mapOf("content-range" to "bytes $headerFirst-$last/$total")
+        val respHeaders = if (behavior ==
+            Behavior.NoContentRange
+        ) {
+            emptyMap()
+        } else {
+            mapOf("content-range" to "bytes $headerFirst-$last/$total")
+        }
         val drop = (behavior as? Behavior.DropAfter)?.bytes
         return handle(response(206, body, respHeaders, drop))
     }

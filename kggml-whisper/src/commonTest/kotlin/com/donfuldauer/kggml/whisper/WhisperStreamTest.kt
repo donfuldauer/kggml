@@ -8,8 +8,8 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.TranscriptionEvent
-import com.donfuldauer.kggml.core.TranscriptionEvent.Completed
 import com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment
+import com.donfuldauer.kggml.core.TranscriptionEvent.Completed
 import com.donfuldauer.kggml.core.TranscriptionEvent.PartialHypothesis
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import kotlin.test.Test
@@ -148,7 +148,8 @@ class WhisperStreamTest {
         val audio = Channel<FloatArray>(Channel.UNLIMITED)
         val events = ConcurrentLog<TranscriptionEvent>()
         val options = StreamingOptions(partialStepMs = 300, transcription = TranscriptionOptions(temperatureIncrement = 0.4f))
-        val job = launch(Dispatchers.Default) { engine.transcribeStream(audio.consumeAsFlow(), options = options).collect { events.add(it) } }
+        val job =
+            launch(Dispatchers.Default) { engine.transcribeStream(audio.consumeAsFlow(), options = options).collect { events.add(it) } }
 
         // Feed speech in 300 ms steps and wait for each partial decode: deterministic regardless of scheduling.
         audio.send(speech(450))
@@ -199,9 +200,12 @@ class WhisperStreamTest {
 
     /** Speech turns separated by pauses plus one 5 s turn split at maxTurnMs = 2 s (sliding windows). */
     private fun multiTurnAudio() = concat(
-        speech(900), silence(900),
-        speech(5_010), silence(900),
-        speech(600), silence(900),
+        speech(900),
+        silence(900),
+        speech(5_010),
+        silence(900),
+        speech(600),
+        silence(900),
     )
 
     private val splitVad = VadConfig(maxTurnMs = 2_000)
@@ -251,7 +255,10 @@ class WhisperStreamTest {
         val bridge = FakeWhisperBridge()
         val engine = open(bridge)
         real {
-            engine.transcribeStream(chunked(multiTurnAudio()), options = StreamingOptions(partialStepMs = 0, carryPromptTokens = false)).toList()
+            engine.transcribeStream(
+                chunked(multiTurnAudio()),
+                options = StreamingOptions(partialStepMs = 0, carryPromptTokens = false),
+            ).toList()
         }
         assertTrue(bridge.stateTranscribes.items.size >= 3)
         assertTrue(bridge.stateTranscribes.items.all { it.prompt.isEmpty() })
@@ -286,7 +293,13 @@ class WhisperStreamTest {
         val engine = open(bridge, BackendConfig.CPU.copy(cpuThreads = 3))
         val options = StreamingOptions(
             partialStepMs = 0,
-            transcription = TranscriptionOptions(language = "de", translate = true, noContext = false, maxTokens = 12, initialPrompt = "Kggml"),
+            transcription = TranscriptionOptions(
+                language = "de",
+                translate = true,
+                noContext = false,
+                maxTokens = 12,
+                initialPrompt = "Kggml",
+            ),
         )
         real { engine.transcribeStream(chunked(concat(speech(900), silence(900))), options = options).toList() }
         val params = bridge.stateTranscribes.items.single().params
@@ -319,10 +332,17 @@ class WhisperStreamTest {
         val mono = concat(speech(900), silence(900))
         val stereo48k = FloatArray(mono.size * 3 * 2) { mono[it / 6] }
         val events = real {
-            engine.transcribeStream(flowOf(stereo48k.copyOfRange(0, 9_600), stereo48k.copyOfRange(9_600, stereo48k.size)), 48_000, 2).toList()
+            engine.transcribeStream(
+                flowOf(stereo48k.copyOfRange(0, 9_600), stereo48k.copyOfRange(9_600, stereo48k.size)),
+                48_000,
+                2,
+            ).toList()
         }
         assertEquals(Completed(1, 1_800), events.last())
-        assertEquals(listOf("stream-f32:4800:2:48000", "stream-f32:${stereo48k.size / 2 - 4_800}:2:48000", "stream-flush"), bridge.conversions.items)
+        assertEquals(
+            listOf("stream-f32:4800:2:48000", "stream-f32:${stereo48k.size / 2 - 4_800}:2:48000", "stream-flush"),
+            bridge.conversions.items,
+        )
         assertEquals(1, bridge.createdResamplers.items.size)
         awaitCondition { bridge.freedResamplers.items == bridge.createdResamplers.items }
 
@@ -361,7 +381,13 @@ class WhisperStreamTest {
     fun nativeDecodeFailureIsATerminalErrorEventAndTheFlowCompletesNormally() = runTest {
         val bridge = FakeWhisperBridge().apply { stateTranscribeStatus = { WhisperStatus.NATIVE_FAILURE } }
         val engine = open(bridge)
-        val events = real { engine.transcribeStream(chunked(concat(speech(900), silence(900), speech(900), silence(900))), options = noPartials).toList() }
+        val events =
+            real {
+                engine.transcribeStream(
+                    chunked(concat(speech(900), silence(900), speech(900), silence(900))),
+                    options = noPartials,
+                ).toList()
+            }
         val error = assertIs<TranscriptionEvent.Error>(events.single(), "$events")
         assertIs<NativeFailureException>(error.exception)
         assertTrue(error.exception.message!!.contains("kggml_whisper_transcribe_with_state"), error.exception.message)
@@ -387,8 +413,12 @@ class WhisperStreamTest {
             override fun stateSegmentTokens(state: Long, index: Int) = RawTokensResult(WhisperStatus.OUT_OF_MEMORY)
         }
         val engine = WhisperEngine.open(
-            "/m.bin", BackendConfig.CPU, WhisperEngineOptions(), WhisperBridgeHolder { bridge },
-            { setOf(ComputeBackend.CPU_ONLY) }, SerialDispatcherFactory.Default,
+            "/m.bin",
+            BackendConfig.CPU,
+            WhisperEngineOptions(),
+            WhisperBridgeHolder { bridge },
+            { setOf(ComputeBackend.CPU_ONLY) },
+            SerialDispatcherFactory.Default,
         )
         val events = real { engine.transcribeStream(chunked(concat(speech(900), silence(900))), options = noPartials).toList() }
         val error = assertIs<TranscriptionEvent.Error>(events.single())
@@ -444,7 +474,8 @@ class WhisperStreamTest {
         val engine = open(bridge)
         val audio = Channel<FloatArray>(Channel.UNLIMITED)
         val events = ConcurrentLog<TranscriptionEvent>()
-        val job = launch(Dispatchers.Default) { engine.transcribeStream(audio.consumeAsFlow(), options = noPartials).collect { events.add(it) } }
+        val job =
+            launch(Dispatchers.Default) { engine.transcribeStream(audio.consumeAsFlow(), options = noPartials).collect { events.add(it) } }
         audio.send(concat(speech(900), silence(900)))
         awaitCondition { bridge.transcriptionStarted.load() == 1 }
         engine.close()
@@ -579,7 +610,13 @@ class WhisperStreamTest {
         // 1 s ring buffer, 8 s of audio in 2 s chunks: the producer must wait for the consumer, never drop.
         val audio = concat(speech(3_000), silence(900), speech(3_000), silence(1_100))
         val chunks = (audio.indices step 32_000).map { audio.copyOfRange(it, minOf(audio.size, it + 32_000)) }
-        val events = real { engine.transcribeStream(flowOf(*chunks.toTypedArray()), options = StreamingOptions(bufferMs = 1_000, partialStepMs = 0)).toList() }
+        val events =
+            real {
+                engine.transcribeStream(
+                    flowOf(*chunks.toTypedArray()),
+                    options = StreamingOptions(bufferMs = 1_000, partialStepMs = 0),
+                ).toList()
+            }
         assertEquals(Completed(2, 8_000), events.last())
         val decoded = bridge.stateTranscribes.items.sumOf { it.count }
         assertTrue(decoded >= 6_000 * 16, "all speech reached the decoder ($decoded samples)")

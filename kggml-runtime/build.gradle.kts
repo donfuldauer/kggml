@@ -153,9 +153,13 @@ val buildNativeHostRelease = tasks.register<Exec>("buildNativeHostRelease") {
     val crossTarget = nativePlatform?.takeIf { it != hostPlatformId() }
     commandLine(
         listOf(
-            "bash", buildHostScript, "--no-tests",
-            "--build-dir", nativeReleaseBuildDir.asFile.absolutePath,
-            "--install", nativeReleaseInstallDir.asFile.absolutePath,
+            "bash",
+            buildHostScript,
+            "--no-tests",
+            "--build-dir",
+            nativeReleaseBuildDir.asFile.absolutePath,
+            "--install",
+            nativeReleaseInstallDir.asFile.absolutePath,
         ) + listOfNotNull(crossTarget?.let { "--target" }, crossTarget),
     )
 }
@@ -169,7 +173,14 @@ val buildNativeAndroid = tasks.register<Exec>("buildNativeAndroid") {
 
 /** Library base names in load order; must match JvmNativeLibraryLoader.LOAD_ORDER. */
 val nativeLoadOrder = listOf(
-    "ggml-base", "ggml-cpu", "ggml-blas", "ggml-metal", "ggml-vulkan", "ggml", "kggml_runtime", "kggml_runtime_jni",
+    "ggml-base",
+    "ggml-cpu",
+    "ggml-blas",
+    "ggml-metal",
+    "ggml-vulkan",
+    "ggml",
+    "kggml_runtime",
+    "kggml_runtime_jni",
 )
 
 val jvmNativeResourcesDir = layout.buildDirectory.dir("generated/kggml-native/jvm")
@@ -194,8 +205,10 @@ val stageJvmNativeResources = tasks.register("stageJvmNativeResources") {
         val staged = nativeLoadOrder.mapNotNull { name ->
             val q = Regex.escape(name)
             val patterns = listOf(
-                Regex("""^lib$q\.so\.\d+$"""), Regex("""^lib$q\.so$"""),
-                Regex("""^lib$q\.\d+\.dylib$"""), Regex("""^lib$q\.dylib$"""),
+                Regex("""^lib$q\.so\.\d+$"""),
+                Regex("""^lib$q\.so$"""),
+                Regex("""^lib$q\.\d+\.dylib$"""),
+                Regex("""^lib$q\.dylib$"""),
                 Regex("""^$q\.dll$"""),
             )
             patterns.firstNotNullOfOrNull { p -> candidates.firstOrNull { p.matches(it.name) } }

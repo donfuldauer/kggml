@@ -2,7 +2,6 @@ package com.donfuldauer.kggml.models
 
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.core.MemoryPressureLevel
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -10,17 +9,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 class ResidentModelCacheTest {
     private class FakeModel(val name: String) : AutoCloseable {
         var closeCount = 0
-        override fun close() { closeCount++ }
+        override fun close() {
+            closeCount++
+        }
     }
 
     @Test
     fun budgetEvictsLeastRecentlyUsedIdleModels() {
         val cache = ResidentModelCache(budgetBytes = 100)
-        val a = FakeModel("a"); val b = FakeModel("b"); val c = FakeModel("c")
+        val a = FakeModel("a")
+        val b = FakeModel("b")
+        val c = FakeModel("c")
         cache.put("a", 40, a).close()
         cache.put("b", 40, b).close()
         cache.acquire<FakeModel>("a")!!.close() // a is now more recent than b
@@ -82,12 +86,19 @@ class ResidentModelCacheTest {
     fun getOrPutLoadsOnceAndReuses() = runTest {
         val cache = ResidentModelCache()
         var loads = 0
-        val first = cache.getOrPut("k", 1) { loads++; FakeModel("k") }
-        val second = cache.getOrPut("k", 1) { loads++; FakeModel("k2") }
+        val first = cache.getOrPut("k", 1) {
+            loads++
+            FakeModel("k")
+        }
+        val second = cache.getOrPut("k", 1) {
+            loads++
+            FakeModel("k2")
+        }
         assertSame(first.resource, second.resource)
         assertEquals(1, loads)
         assertEquals("k", first.key)
-        first.close(); second.close()
+        first.close()
+        second.close()
         // Resident: the loader is not called.
         val dup = FakeModel("dup")
         val resident = cache.getOrPut("k", 1) { dup }
@@ -116,7 +127,8 @@ class ResidentModelCacheTest {
     @Test
     fun closeClosesEverythingOnce() {
         val cache = ResidentModelCache()
-        val a = FakeModel("a"); val b = FakeModel("b")
+        val a = FakeModel("a")
+        val b = FakeModel("b")
         val lease = cache.put("a", 1, a)
         cache.put("b", 1, b).close()
         cache.close()

@@ -5,11 +5,11 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import dalvik.system.BaseDexClassLoader
 import java.io.File
-import org.junit.Test
-import org.junit.runner.RunWith
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * The add-on packaged in a test APK (-Pkggml.bundleNative=true). Whether it registers depends on the device: with the

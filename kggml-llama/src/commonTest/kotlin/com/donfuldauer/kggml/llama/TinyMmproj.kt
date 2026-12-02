@@ -39,10 +39,22 @@ internal object TinyMmproj {
             kv.u32(type)
             kvCount++
         }
-        fun str(name: String, value: String) { key(name, GGUF_STRING); kv.str(value) }
-        fun u32(name: String, value: Int) { key(name, GGUF_UINT32); kv.u32(value) }
-        fun f32(name: String, value: Float) { key(name, GGUF_FLOAT32); kv.f32(value) }
-        fun bool(name: String, value: Boolean) { key(name, GGUF_BOOL); kv.u8(if (value) 1 else 0) }
+        fun str(name: String, value: String) {
+            key(name, GGUF_STRING)
+            kv.str(value)
+        }
+        fun u32(name: String, value: Int) {
+            key(name, GGUF_UINT32)
+            kv.u32(value)
+        }
+        fun f32(name: String, value: Float) {
+            key(name, GGUF_FLOAT32)
+            kv.f32(value)
+        }
+        fun bool(name: String, value: Boolean) {
+            key(name, GGUF_BOOL)
+            kv.u8(if (value) 1 else 0)
+        }
         fun f32s(name: String, values: FloatArray) {
             key(name, GGUF_ARRAY)
             kv.u32(GGUF_FLOAT32)
@@ -132,8 +144,13 @@ internal object TinyMmproj {
         val row = (width * 3 + 3) and 3.inv()
         val dataSize = row * height
         val out = ByteArray(54 + dataSize)
-        fun put32(at: Int, v: Int) { for (i in 0 until 4) out[at + i] = (v ushr (8 * i)).toByte() }
-        fun put16(at: Int, v: Int) { out[at] = v.toByte(); out[at + 1] = (v ushr 8).toByte() }
+        fun put32(at: Int, v: Int) {
+            for (i in 0 until 4) out[at + i] = (v ushr (8 * i)).toByte()
+        }
+        fun put16(at: Int, v: Int) {
+            out[at] = v.toByte()
+            out[at + 1] = (v ushr 8).toByte()
+        }
         out[0] = 'B'.code.toByte()
         out[1] = 'M'.code.toByte()
         put32(2, out.size)

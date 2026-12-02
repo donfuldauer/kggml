@@ -42,8 +42,11 @@ class GgufHeaderTest {
     fun dataOffsetPointsAtFirstTensor() {
         val bytes = tinyLlamaGguf(withData = true)
         val h = parse(bytes)
-        assertEquals(bytes.size.toLong(), h.dataOffset + h.tensors.last().offset + h.tensors.last().byteSize!! +
-            (32 - h.tensors.last().byteSize!! % 32) % 32)
+        assertEquals(
+            bytes.size.toLong(),
+            h.dataOffset + h.tensors.last().offset + h.tensors.last().byteSize!! +
+                (32 - h.tensors.last().byteSize!! % 32) % 32,
+        )
     }
 
     @Test

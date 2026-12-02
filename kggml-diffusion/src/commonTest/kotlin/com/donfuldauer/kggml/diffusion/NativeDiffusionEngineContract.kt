@@ -59,7 +59,7 @@ abstract class NativeDiffusionEngineContract {
     @Test
     fun nativeInfoMatchesThePinnedUpstream() {
         val info = DiffusionEngine.nativeInfo()
-        assertEquals(KggmlRuntime.info().runtimeVersion, info.moduleVersion)  // both from gradle.properties
+        assertEquals(KggmlRuntime.info().runtimeVersion, info.moduleVersion) // both from gradle.properties
         assertEquals("master-612-d7ecbe1-2-g3b4d26f", info.stableDiffusionCppVersion)
         assertEquals("3b4d26f3d92c8db0199d7326f66260f4c18f4b41", info.stableDiffusionCppCommit)
         assertTrue(info.systemInfo.isNotEmpty())

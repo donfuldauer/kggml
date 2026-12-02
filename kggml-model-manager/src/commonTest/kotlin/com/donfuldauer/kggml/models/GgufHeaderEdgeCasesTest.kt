@@ -20,12 +20,30 @@ class GgufHeaderEdgeCasesTest {
     private class Raw(val version: Int = 3) {
         val w = LeWriter()
         fun len(n: Long) = if (version == 1) w.i32(n.toInt()) else w.i64(n)
-        fun str(s: String) = apply { val b = s.encodeToByteArray(); len(b.size.toLong()); w.bytes(b) }
-        fun header(tensors: Long, kvs: Long) = apply { w.bytes("GGUF".encodeToByteArray()).i32(version); len(tensors); len(kvs) }
-        fun key(name: String, typeId: Int) = apply { str(name); w.i32(typeId) }
-        fun arrayKey(name: String, elementTypeId: Int, count: Long) = apply { key(name, 9); w.i32(elementTypeId); len(count) }
+        fun str(s: String) = apply {
+            val b = s.encodeToByteArray()
+            len(b.size.toLong())
+            w.bytes(b)
+        }
+        fun header(tensors: Long, kvs: Long) = apply {
+            w.bytes("GGUF".encodeToByteArray()).i32(version)
+            len(tensors)
+            len(kvs)
+        }
+        fun key(name: String, typeId: Int) = apply {
+            str(name)
+            w.i32(typeId)
+        }
+        fun arrayKey(name: String, elementTypeId: Int, count: Long) = apply {
+            key(name, 9)
+            w.i32(elementTypeId)
+            len(count)
+        }
         fun tensor(name: String, dims: List<Long>, typeId: Int, offset: Long) = apply {
-            str(name); w.i32(dims.size); dims.forEach { len(it) }; w.i32(typeId).i64(offset)
+            str(name)
+            w.i32(dims.size)
+            dims.forEach { len(it) }
+            w.i32(typeId).i64(offset)
         }
         fun bytes() = w.toByteArray()
     }
@@ -188,7 +206,12 @@ class GgufHeaderEdgeCasesTest {
         val overflow = Raw().header(1, 0).tensor("t", listOf(1L shl 32, 1L shl 32), 0, 0).bytes()
         assertTrue(parseError(overflow).startsWith("size overflow"))
 
-        val hugeOffset = Raw().header(1, 0).also { it.str("t"); it.w.i32(1); it.len(4); it.w.i32(0).i64(Long.MIN_VALUE) }.bytes()
+        val hugeOffset = Raw().header(1, 0).also {
+            it.str("t")
+            it.w.i32(1)
+            it.len(4)
+            it.w.i32(0).i64(Long.MIN_VALUE)
+        }.bytes()
         assertEquals("tensor t offset is too large (9223372036854775808)", parseError(hugeOffset))
 
         // Version 1 stores dimensions as uint32.

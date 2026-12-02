@@ -5,8 +5,8 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.TranscriptionEvent
-import com.donfuldauer.kggml.core.TranscriptionEvent.Completed
 import com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment
+import com.donfuldauer.kggml.core.TranscriptionEvent.Completed
 import com.donfuldauer.kggml.core.TranscriptionEvent.PartialHypothesis
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import java.io.File
