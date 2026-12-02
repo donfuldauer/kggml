@@ -64,7 +64,7 @@ whisper.cpp    llama.cpp       stable-diffusion   (pure Kotlin)
 | --- | --- |
 | `kggml-core-api` | The types every module shares: `InferenceEngine`, `BackendConfig`, `ComputeBackend`, event types, the `InferenceException` hierarchy and memory-pressure observers. Pure Kotlin. |
 | `kggml-runtime` | The shared ggml native runtime (CPU backends, plus Metal on iOS and macOS), its loaders for each platform, and `KggmlRuntime` for querying versions, available backends and CPU threads. |
-| `kggml-runtime-vulkan` | Optional GPU add-on: ggml's Vulkan backend for Android and desktop Linux x86_64. The runtime finds and registers it at load; no code is needed. |
+| `kggml-runtime-vulkan` | Optional GPU add-on: ggml's Vulkan backend for Android and desktop Linux and Windows x86_64. The runtime finds and registers it at load; no code is needed. |
 | `kggml-runtime-opencl` | Optional Android GPU add-on: ggml's OpenCL backend (kernels tuned for Qualcomm Adreno), used through the device vendor's `libOpenCL.so`. |
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
 | `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision-language models. |
@@ -104,7 +104,7 @@ The rest of the repository:
 | Android 8.0+ (API 26) | `androidTarget` | `arm64-v8a`, `x86_64` | CPU (ARM NEON). GPU on Android 9+ with the optional add-ons: Vulkan (`kggml-runtime-vulkan`, any Vulkan 1.1 driver) and OpenCL (`kggml-runtime-opencl`, devices whose vendor ships OpenCL, e.g. Adreno). |
 | iOS | `iosArm64`, `iosSimulatorArm64` | device and Apple-silicon simulator | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder) |
 | macOS 13.3+ (Kotlin/Native) | `macosArm64` (`kggml-core-api` and `kggml-runtime` so far; the engines follow in issue #93) | Apple silicon | CPU (Accelerate / NEON), Metal. Link the `macos-arm64` slice of `GgmlRuntime.xcframework`. |
-| JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64, Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux x86_64 with the optional `kggml-runtime-vulkan` add-on; Windows Vulkan is issue #92. |
+| JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64, Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux and Windows x86_64 with the optional `kggml-runtime-vulkan` add-on. |
 
 What each engine can use:
 
@@ -329,10 +329,11 @@ module when it is large, depends on the device's drivers, or many apps would rat
   runtime points ggml's compiled-kernel cache (`GGML_OPENCL_KERNEL_CACHE_DIR`) at `<app cache dir>/kggml-opencl`, so
   only the first launch compiles the kernels; set the variable yourself before the first engine loads to choose
   another directory, or to `off` to disable the cache.
-- **Vulkan on desktop Linux** is the same `kggml-runtime-vulkan` add-on: its jar carries the module for
-  `linux-x86_64`, which the runtime registers at load. It needs the user's Vulkan loader and driver (any Mesa, NVIDIA
-  or AMD install has them); without them the engines stay on the CPU. Windows is not packaged yet (issue #92). A
-  runtime you build yourself can link Vulkan in instead (`KGGML_ENABLE_VULKAN=ON`); the add-on is then skipped.
+- **Vulkan on desktop Linux and Windows** is the same `kggml-runtime-vulkan` add-on: its jar carries the module for
+  `linux-x86_64` and `windows-x86_64`, which the runtime registers at load. It needs the user's Vulkan loader and
+  driver (`libvulkan.so.1` / `vulkan-1.dll`, installed with any Mesa, NVIDIA, AMD or Intel GPU driver); without them
+  the engines stay on the CPU. A runtime you build yourself can link Vulkan in instead (`KGGML_ENABLE_VULKAN=ON`); the
+  add-on is then skipped.
 
 ### Whisper on Android GPUs
 

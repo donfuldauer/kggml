@@ -137,4 +137,23 @@ expect unknown-engine 2 bert "$T/good/bin" "$T/rt-arm64"
 expect missing-args 2 whisper "$T/good/bin"
 expect bad-arch 2 whisper "$T/good/bin" "$T/rt-arm64" --arch riscv64
 
+# gpu-addon (issue #92): the desktop ggml-vulkan.dll module.
+VK_IMPORTS=(ggml-base.dll=ggml_backend_reg_dev_get,ggml_new_tensor vulkan-1.dll=vkGetInstanceProcAddr KERNEL32.dll=Sleep)
+mkdir -p "$T/vk"
+dll "$T/vk/good.dll" x86_64 ggml_backend_init,ggml_backend_vk_reg "${VK_IMPORTS[@]}"
+expect addon-good 0 gpu-addon "$T/vk/good.dll" vulkan-1.dll --arch x86_64
+EXPECT_MSG="built for x86_64, expected aarch64" expect addon-wrong-arch 1 gpu-addon "$T/vk/good.dll" vulkan-1.dll
+dll "$T/vk/noinit.dll" x86_64 ggml_backend_vk_reg "${VK_IMPORTS[@]}"
+EXPECT_MSG="does not export ggml_backend_init" expect addon-no-entry 1 gpu-addon "$T/vk/noinit.dll" vulkan-1.dll --arch x86_64
+dll "$T/vk/nobase.dll" x86_64 ggml_backend_init vulkan-1.dll=vkGetInstanceProcAddr
+EXPECT_MSG="imports no ggml_* function from ggml-base.dll" expect addon-no-base 1 gpu-addon "$T/vk/nobase.dll" vulkan-1.dll --arch x86_64
+dll "$T/vk/noloader.dll" x86_64 ggml_backend_init ggml-base.dll=ggml_new_tensor
+EXPECT_MSG="does not import the API loader vulkan-1.dll" expect addon-no-loader 1 gpu-addon "$T/vk/noloader.dll" vulkan-1.dll --arch x86_64
+dll "$T/vk/cpu.dll" x86_64 ggml_backend_init "${VK_IMPORTS[@]}" ggml-cpu.dll=ggml_backend_cpu_reg
+EXPECT_MSG="imports ggml-cpu.dll" expect addon-links-cpu 1 gpu-addon "$T/vk/cpu.dll" vulkan-1.dll --arch x86_64
+dll "$T/vk/copy.dll" x86_64 ggml_backend_init,ggml_init,ggml_backend_reg_count "${VK_IMPORTS[@]}"
+EXPECT_MSG="embedded ggml copy" expect addon-ggml-copy 1 gpu-addon "$T/vk/copy.dll" vulkan-1.dll --arch x86_64
+EXPECT_MSG="not found" expect addon-missing 1 gpu-addon "$T/vk/absent.dll" vulkan-1.dll --arch x86_64
+expect addon-missing-args 2 gpu-addon "$T/vk/good.dll"
+
 [[ $fails -eq 0 ]] && echo "audit-pe-linkage: all tests passed" || { echo "audit-pe-linkage: $fails failure(s)"; exit 1; }

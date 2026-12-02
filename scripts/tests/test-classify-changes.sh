@@ -352,10 +352,19 @@ expect_exact(
         "kggml-whisper/native/scripts/build-android.sh",
         "scripts/ci/setup/linux.sh",
         "scripts/ci/audit-android-linkage.sh",
-        "scripts/ci/audit-gpu-addon.sh",
         "kggml-llama/native/jni/kggml_llama_jni.map",
     ],
     {"ci_linux", "ci_native", "ci_samples_packaging", "format_audit"},
+)
+expect_exact(
+    "GPU add-on audit + desktop Vulkan staging scripts (#92) -> Linux + Windows + native + samples_packaging",
+    ["scripts/ci/audit-gpu-addon.sh", "kggml-runtime-vulkan/native/scripts/build-host.sh"],
+    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging"},
+)
+expect_exact(
+    "Windows desktop Vulkan add-on build script (#92) -> Windows + native + samples_packaging",
+    ["kggml-runtime-vulkan/native/scripts/build-windows-x64.cmd"],
+    {"ci_windows", "ci_native", "ci_samples_packaging"},
 )
 expect_exact(
     "Android library androidMain Kotlin -> Linux + docs_audit (no native rebuild)",
@@ -363,13 +372,17 @@ expect_exact(
     {"ci_linux", "docs_audit"},
 )
 expect_exact(
-    "Vulkan/OpenCL native CMake + submodules -> Linux + native + samples_packaging + license_audit",
+    "OpenCL native submodule -> Linux + native + samples_packaging + license_audit",
+    ["kggml-runtime-opencl/native/third_party/OpenCL-Headers"],
+    {"ci_linux", "ci_native", "ci_samples_packaging", "license_audit"},
+)
+expect_exact(
+    "Vulkan native CMake + submodule (Android + desktop Linux / Windows, #92) -> Linux + Windows + native + samples_packaging + license_audit",
     [
         "kggml-runtime-vulkan/native/CMakeLists.txt",
         "kggml-runtime-vulkan/native/third_party/Vulkan-Headers",
-        "kggml-runtime-opencl/native/third_party/OpenCL-Headers",
     ],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "license_audit"},
+    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "license_audit"},
 )
 expect_exact(
     "docs-snippets Kotlin source -> Linux + docs_audit (no native rebuild)",

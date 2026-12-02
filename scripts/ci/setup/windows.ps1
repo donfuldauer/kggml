@@ -8,6 +8,10 @@
   - -Arm64 also requires the MSVC ARM64 build tools and the C++ Clang tools (ggml rejects cl.exe for ARM; issue #91),
     and adds them with the Visual Studio Installer when missing.
   - Ninja is installed with winget (or Chocolatey) when missing.
+  - -Vulkan provides the Vulkan SDK (loader import library vulkan-1.lib + glslc) that the desktop Vulkan add-on
+    (kggml-runtime-vulkan, issue #92) builds with: an existing SDK in VULKAN_SDK is used as is; otherwise the pinned
+    LunarG SDK below is downloaded, checked against its SHA-256 and installed to C:\VulkanSDK\<version>. VULKAN_SDK is
+    exported to later GitHub Actions steps (GITHUB_ENV); on a contributor's PC set it in the shell that builds.
 
   Installing Visual Studio components needs administrator rights. The script runs the installer directly when it is
   already elevated (as on hosted runners); otherwise it asks Windows to elevate through the UAC prompt, and if that
@@ -15,8 +19,10 @@
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 -Arm64
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 -Vulkan
 #>
-param([switch]$Arm64)
+param([switch]$Arm64, [switch]$Vulkan)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -88,6 +94,45 @@ if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
     # winget puts its command shims in a per-user Links directory; make later steps of this job see them.
     $links = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
     if ($env:GITHUB_PATH -and (Test-Path $links)) { Add-Content -Path $env:GITHUB_PATH -Value $links }
+}
+
+# ---- Vulkan SDK (-Vulkan) ----------------------------------------------------------------------------------------
+# Pinned LunarG Vulkan SDK (https://vulkan.lunarg.com/sdk/home#windows). Only its loader import library and glslc are
+# used: the headers are the pinned Khronos submodules, and nothing from the SDK is shipped.
+$VulkanSdkVersion = '1.4.363.1'
+$VulkanSdkSha256 = 'c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a'
+function Test-VulkanSdk([string]$root) {
+    return $root -and (Test-Path (Join-Path $root 'Lib\vulkan-1.lib')) -and (Test-Path (Join-Path $root 'Bin\glslc.exe'))
+}
+if ($Vulkan) {
+    $sdk = $env:VULKAN_SDK
+    if (-not (Test-VulkanSdk $sdk)) {
+        $sdk = "C:\VulkanSDK\$VulkanSdkVersion"
+        if (-not (Test-VulkanSdk $sdk)) {
+            if (-not $elevated) {
+                throw "Installing the Vulkan SDK needs administrator rights; run this script elevated once, or install " +
+                    "the Vulkan SDK $VulkanSdkVersion from https://vulkan.lunarg.com and set VULKAN_SDK"
+            }
+            $exe = Join-Path ([IO.Path]::GetTempPath()) "vulkansdk-windows-X64-$VulkanSdkVersion.exe"
+            $url = "https://sdk.lunarg.com/sdk/download/$VulkanSdkVersion/windows/vulkansdk-windows-X64-$VulkanSdkVersion.exe"
+            Write-Host "runner setup (windows): downloading the Vulkan SDK $VulkanSdkVersion"
+            $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is very slow with its progress bar
+            Invoke-WebRequest -Uri $url -OutFile $exe -UseBasicParsing
+            $actual = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+            if ($actual -ne $VulkanSdkSha256) {
+                Remove-Item $exe -Force
+                throw "Vulkan SDK installer SHA-256 mismatch: expected $VulkanSdkSha256, got $actual"
+            }
+            $proc = Start-Process -FilePath $exe -Wait -PassThru -NoNewWindow -ArgumentList @(
+                '--root', $sdk, '--accept-licenses', '--default-answer', '--confirm-command', 'install')
+            Remove-Item $exe -Force
+            if ($proc.ExitCode -ne 0) { throw "The Vulkan SDK installer exited with $($proc.ExitCode)" }
+            if (-not (Test-VulkanSdk $sdk)) { throw "The Vulkan SDK at $sdk lacks Lib\vulkan-1.lib or Bin\glslc.exe" }
+        }
+    }
+    $env:VULKAN_SDK = $sdk
+    if ($env:GITHUB_ENV) { Add-Content -Path $env:GITHUB_ENV -Value "VULKAN_SDK=$sdk" }
+    Write-Host "runner setup (windows): Vulkan SDK at $sdk"
 }
 
 Write-Host "runner setup (windows): Visual Studio at $vsPath; components OK: $(if ($components) { $components -join ', ' } else { 'C++ x64' })"

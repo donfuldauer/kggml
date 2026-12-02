@@ -13,6 +13,12 @@ directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
   * kggml_<engine>_jni.dll imports kggml_<engine>.dll and exports only JNI entry points (Java_* / JNI_On*).
 
 Usage: audit_pe_linkage.py <whisper|llama|diffusion> <engine-bin-dir> <runtime-bin-dir> [--arch x86_64|aarch64]
+       audit_pe_linkage.py gpu-addon <module.dll> <api-loader.dll> [--arch x86_64|aarch64]
+
+gpu-addon audits a desktop GPU backend add-on module (kggml-runtime-vulkan's ggml-vulkan.dll, issue #92): a PE image
+for the expected architecture that exports ggml_backend_init (GGML_BACKEND_DL), imports ggml_* functions from
+ggml-base.dll (the runtime's, already loaded in the process) and the API loader (vulkan-1.dll), imports no ggml.dll /
+ggml-cpu*.dll, and exports no ggml core / CPU backend / registry symbol (no second ggml inside the module).
 """
 import glob
 import os
@@ -225,6 +231,37 @@ def audit(engine, engine_dir, runtime_dir, arch):
     return errors
 
 
+# Defined only by :kggml-runtime's ggml (core, CPU backend, registry); a GPU add-on exporting one carries a ggml copy.
+GGML_CORE_EXPORTS = ("ggml_init", "ggml_free", "ggml_backend_cpu_init", "ggml_backend_reg_count", "gguf_init_from_file")
+
+
+def audit_gpu_addon(path, loader, arch):
+    if not os.path.isfile(path):
+        return [f"{path} not found"]
+    errors = []
+    name = os.path.basename(path)
+    img = PeImage(path)
+    if img.arch != arch:
+        errors.append(f"{name} is built for {img.arch}, expected {arch}")
+    if "ggml_backend_init" not in img.exports:
+        errors.append(f"{name} does not export ggml_backend_init (not a GGML_BACKEND_DL module)")
+    base = [f for f in img.imports.get("ggml-base.dll", []) if is_ggml_name(f)]
+    if not base:
+        errors.append(f"{name} imports no ggml_* function from ggml-base.dll (ggml must be shared with :kggml-runtime)")
+    if loader.lower() not in img.imports:
+        errors.append(f"{name} does not import the API loader {loader}")
+    linked = sorted(d for d in img.imports if d == "ggml.dll" or d.startswith("ggml-cpu"))
+    if linked:
+        errors.append(f"{name} imports {', '.join(linked)} (the registry and CPU backend belong to :kggml-runtime)")
+    core = sorted(n for n in img.exports if n in GGML_CORE_EXPORTS)
+    if core:
+        errors.append(f"{name} exports ggml core / CPU backend / registry symbols (embedded ggml copy): {', '.join(core)}")
+    if not errors:
+        print(f"ok   {name} ({arch}): exports ggml_backend_init, imports ggml-base.dll ({len(base)} ggml functions) "
+              f"and {loader.lower()}; imports: {', '.join(sorted(img.imports))}")
+    return errors
+
+
 def main(argv):
     arch = "aarch64"
     args = list(argv)
@@ -235,6 +272,18 @@ def main(argv):
             return 2
         arch = args[i + 1]
         del args[i:i + 2]
+    if len(args) == 3 and args[0] == "gpu-addon" and arch in PE_MACHINES.values():
+        try:
+            errors = audit_gpu_addon(args[1], args[2], arch)
+        except PeError as e:
+            errors = [str(e)]
+        except (OSError, struct.error) as e:
+            errors = [f"cannot read PE image: {e}"]
+        for e in errors:
+            print(f"FAIL gpu-addon: {e}", file=sys.stderr)
+        if not errors:
+            print(f"audit-pe-linkage: gpu-addon {os.path.basename(args[1])} ({arch}) OK")
+        return 1 if errors else 0
     if len(args) != 3 or args[0] not in REQUIRED_EXPORTS or arch not in PE_MACHINES.values():
         print(__doc__.strip(), file=sys.stderr)
         return 2
