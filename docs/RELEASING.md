@@ -18,7 +18,8 @@ One release publishes all nine coordinates at the `VERSION_NAME` in [`gradle.pro
 Every component has a POM (MIT license, SCM, developer), Gradle module metadata (`.module`), a `-sources.jar`, a
 `-javadoc.jar` (a pointer to the KDoc in the sources jar), `.md5`/`.sha1`/`.sha256`/`.sha512` checksums and a PGP
 signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhisper`, `KggmlLlama`,
-`KggmlDiffusion`) are attached to a draft GitHub release with a `SHA256SUMS` file.
+`KggmlDiffusion`) are attached to a draft GitHub release with a `SHA256SUMS` file and the SwiftPM manifest
+(`Package.swift`) generated from it.
 
 ## How it works
 
@@ -36,8 +37,16 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
      files and the platform components they point at, BOM constraints, sources/javadoc jars, checksums, and every
      signature verified with `gpg`;
    - zips `build/kggml-central-bundle.zip` for the Central Publisher Portal.
-3. On a real release, [`scripts/ci/upload-central-bundle.sh`](../scripts/ci/upload-central-bundle.sh) uploads the
-   bundle and waits until Central has validated it, and the job drafts the GitHub release.
+3. It zips the xcframeworks, writes `SHA256SUMS`, and regenerates the root `Package.swift` from them with
+   [`scripts/ci/swift_package.py`](../scripts/ci/swift_package.py) (one remote `binaryTarget` per zip, checksum = the
+   zip's SHA-256), audited with `swift_package.py check` and `swift package dump-package`. Every release dry-run
+   (`stage-release.sh`, also on pull requests) audits the committed `Package.swift`: generated form, one release, not
+   newer than `VERSION_NAME`.
+4. On a real release, [`scripts/ci/upload-central-bundle.sh`](../scripts/ci/upload-central-bundle.sh) uploads the
+   bundle and waits until Central has validated it, and the job drafts the GitHub release. It then commits the new
+   `Package.swift` on top of the tag and pushes it as `swiftpm/v<version>` (the branch SwiftPM users pin; the tag
+   itself cannot hold checksums of binaries built from it) and as `release/swiftpm-v<version>`, opened as a pull
+   request into `main`.
 
 The same staging and audit run on pull requests as a dry run with a throwaway key: the Ubuntu job of `ci.yml`
 (JVM, Android and metadata components) and its macOS job (every component, including iOS). Locally:
@@ -93,7 +102,10 @@ Actions → **CI** → Run workflow.
 3. The run uploads the bundle as a **user-managed** deployment. When it reports `VALIDATED`, review it under
    <https://central.sonatype.com/publishing/deployments> and press **Publish**. Publishing to Maven Central is
    permanent: a version can never be changed or deleted.
-4. Publish the draft GitHub release the workflow created (it holds the iOS xcframeworks).
+4. Publish the draft GitHub release the workflow created (it holds the iOS xcframeworks). The `Package.swift`
+   URLs resolve only once it is published.
+5. Merge the `release: SwiftPM manifest for v<version>` pull request, so `main` names the new release. Keep the
+   `swiftpm/v<version>` branch: SwiftPM users pin it.
 
 A manual dispatch with **dry run** unchecked on a `v*` tag does the same and can choose `AUTOMATIC` publishing,
 which skips step 3.

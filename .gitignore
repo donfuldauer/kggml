@@ -113,3 +113,8 @@ coverage/
 # Python bytecode (scripts/ci/*.py)
 __pycache__/
 *.pyc
+
+# SwiftPM (root Package.swift, issue #162)
+/.build/
+/.swiftpm/
+/Package.resolved
