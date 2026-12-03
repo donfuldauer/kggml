@@ -52,6 +52,7 @@ SCRIPT_TEST_KEYS = (
     "test_osv_scan",
     "test_sbom",
     "test_audit_hardening",
+    "test_cmake_dev_checks",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -414,6 +415,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/audit-gpu-addon\.sh$|"
     r"^scripts/ci/check-c-abi\.sh$|"
     r"^scripts/ci/test-cpu-static-variants\.sh$|"
+    r"^scripts/ci/cmake-dev-checks\.sh$|"
     r"^\.clang-tidy$|"
     r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
     r"^scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py$|"
@@ -552,6 +554,7 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
     "test_audit_hardening": re.compile(r"^scripts/(?:ci/audit-hardening\.sh|tests/test-audit-hardening\.sh)$"),
+    "test_cmake_dev_checks": re.compile(r"^scripts/(?:ci/cmake-dev-checks\.sh|tests/test-cmake-dev-checks\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
     "test_native_werror": re.compile(
         r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"

@@ -169,11 +169,14 @@ whisper.cpp, llama.cpp + `mtmd`, stable-diffusion.cpp) are `SYSTEM`, so their he
 proves a seeded warning fails only with the switch on and that upstream sources and `SYSTEM` headers stay silent.
 
 With `KGGML_WERROR=1` the host build scripts (`kggml-*/native/scripts/build-host.sh`, the `native` step and the CI
-host builds) also configure with `cmake --warn-uninitialized -Werror=dev -Wno-error=non-target-directive`: a CMake
+host builds) also configure with CMake's developer checks, chosen by
+[`scripts/ci/cmake-dev-checks.sh`](../scripts/ci/cmake-dev-checks.sh) for the CMake on `PATH`: `-Wuninitialized
+-Werror=author -Wno-error=non-target-directive` on CMake 4.5 and later, which renamed the options and deprecates the
+old spellings (a deprecation `gradle-strict.sh` fails on), `--warn-uninitialized -Werror=dev` before. A CMake
 developer warning anywhere in the configured tree (ggml's and the engines' upstream CMake included, which pass today)
 fails the configure, and uninitialized variables are reported. CMake 4.5's `non-target-directive` warning (any
 `add_compile_options()` / `include_directories()`, which ggml, GoogleTest and `kggml-common.cmake` use on purpose)
-stays a warning; older CMake ignores that category name.
+stays a warning. `scripts/tests/test-cmake-dev-checks.sh` (ci-local `cdc-test`) checks the choice per version.
 
 ### Binary hardening (`KGGML_HARDENING`)
 

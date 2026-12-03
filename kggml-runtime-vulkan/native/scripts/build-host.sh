@@ -68,12 +68,11 @@ if [[ ${build} -eq 1 ]]; then
       extra+=("-DVulkan_GLSLC_EXECUTABLE=${ndk_glslc}")
     }
   fi
-  # KGGML_WERROR=1 (CI, scripts/ci-local.sh) also configures with CMake's developer checks as errors: an uninitialized
-  # variable or a deprecated / dev-warning construct in the CMake code fails the configure (#204).
-  cmake_dev_checks=()
-  case "${KGGML_WERROR:-0}" in 1 | ON | on | true | TRUE | yes) cmake_dev_checks=(--warn-uninitialized -Werror=dev -Wno-error=non-target-directive) ;; esac
-  # CMake 4.5 added the dev warning non-target-directive for add_compile_options() & co., which ggml, GoogleTest and
-  # kggml-common.cmake all use on purpose: it stays a warning (older CMake ignores the unknown category).
+  # KGGML_WERROR=1 (CI, scripts/ci-local.sh) also configures with CMake's developer warnings as errors and reports
+  # uninitialized variables (#204; arguments per CMake version: scripts/ci/cmake-dev-checks.sh).
+  # shellcheck source=../../../scripts/ci/cmake-dev-checks.sh
+  source "${REPO_ROOT}/scripts/ci/cmake-dev-checks.sh"
+  kggml_cmake_dev_checks
   cmake -S "${NATIVE_DIR}" --preset "${preset}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} ${extra[@]+"${extra[@]}"}
   cmake --build "${build_dir}" -j "${jobs}"
 fi

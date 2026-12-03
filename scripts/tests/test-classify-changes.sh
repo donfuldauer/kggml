@@ -176,6 +176,7 @@ expect_exact(
         "test_osv_scan",
         "test_sbom",
         "test_audit_hardening",
+        "test_cmake_dev_checks",
         "shell_lint",
         "python_lint",
     },
@@ -490,6 +491,11 @@ expect_exact(
         "test_sbom",
         "shell_lint",
     },
+)
+expect_exact(
+    "test-cmake-dev-checks.sh -> test_cmake_dev_checks only",
+    ["scripts/tests/test-cmake-dev-checks.sh"],
+    {"test_cmake_dev_checks", "shell_lint"},
 )
 expect_exact(
     "test-audit-hardening.sh -> test_audit_hardening only",

@@ -110,9 +110,9 @@ ctest --test-dir build/native --output-on-failure
 # configure; -Werror / /WX on KGGML_WARNING_FLAGS: -Wall -Wextra -Wpedantic -Wshadow -Wcast-qual -Wformat=2
 # -Wnull-dereference (Clang) -Wimplicit-fallthrough -Wnon-virtual-dtor, + -Wconversion -Wsign-conversion outside tests;
 # /W4 on MSVC). Never third_party/: upstream include directories are SYSTEM. Build with it before pushing native
-# changes; fix warnings, never add -Wno-* for own code. The host build scripts then also configure with
-# cmake --warn-uninitialized -Werror=dev (dev warnings fail the configure, uninitialized variables are reported; CMake
-# 4.5's non-target-directive stays a warning: ggml, GoogleTest and kggml-common.cmake use add_compile_options on purpose).
+# changes; fix warnings, never add -Wno-* for own code. The host build scripts then also configure with CMake's
+# developer warnings as errors and uninitialized variables reported (scripts/ci/cmake-dev-checks.sh: -Werror=author
+# -Wuninitialized on CMake >= 4.5, --warn-uninitialized -Werror=dev before; non-target-directive stays a warning).
 KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 
 # Shipped binaries are hardened (KGGML_HARDENING, kggml-common.cmake: stack protector, FORTIFY, full RELRO,
