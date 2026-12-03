@@ -45,8 +45,9 @@ jobs:
       test_sync_session_checkout: ${{ steps.classify.outputs.test_sync_session_checkout }}
     steps:
       - name: Checkout repository (full history for diff)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Classify changed files (scripts/ci/classify_changes.py)
@@ -76,20 +77,24 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Verify parity across AGENTS.md, .agents, .claude, .gemini, .antigravity, and .codex
         run: ./scripts/verify-agent-parity.sh
 
   workflow-audit:
-    name: Workflow Hosted-Runner Security Audit
+    name: Workflow Hosted-Runner, actionlint & zizmor Audit
     needs: classify
     if: ${{ !github.event.pull_request.draft && needs.classify.outputs.workflow_audit == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Fails if any job can run on a self-hosted runner: in a public repository a fork PR could run code on it.
       - name: Verify every workflow job runs on a GitHub-hosted runner
@@ -97,6 +102,17 @@ jobs:
 
       - name: Test the hosted-runner audit (scripts/ci/verify-hosted-runners.sh)
         run: ./scripts/tests/test-verify-hosted-runners.sh
+
+      # Pinned actionlint + zizmor (scripts/ci/requirements-workflow-lint.txt) and the ShellCheck actionlint runs on
+      # `run:` blocks (scripts/ci/requirements-shell-lint.txt), in virtual environments.
+      - name: Install the pinned workflow linters (scripts/ci/setup/linux.sh)
+        run: ./scripts/ci/setup/linux.sh --workflow-lint
+
+      - name: Lint (actionlint) and security-audit (zizmor, offline) the workflows and dependabot.yml
+        run: ./scripts/ci/lint-workflows.sh
+
+      - name: Test the workflow lint gate (scripts/ci/lint-workflows.sh)
+        run: ./scripts/tests/test-lint-workflows.sh
 
   license-audit:
     name: License, NOTICE & Fixture Audit
@@ -106,7 +122,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Verify LICENSE, upstream pins and test fixtures against NOTICE
         run: ./scripts/ci/verify-licenses.sh
@@ -122,7 +140,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The README snippets themselves are compiled by `./gradlew check` (:docs-snippets) in ci.yml; this job checks
       # that README.md still matches them, so a Markdown-only change cannot drift from the compiled code.
@@ -140,7 +160,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Pinned major version (clang-format-18) so every machine formats the same way.
       - name: Install the pinned clang-format (scripts/ci/setup/linux.sh)
@@ -160,7 +182,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Pinned ShellCheck + shfmt (scripts/ci/requirements-shell-lint.txt) in a virtual environment.
       - name: Install the pinned shell linters (scripts/ci/setup/linux.sh)
@@ -180,7 +204,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Test the agent CI waiter (scripts/ci/wait-pr-checks.sh)
         if: ${{ needs.classify.outputs.test_wait_pr_checks == 'true' }}
@@ -241,12 +267,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Run gitleaks
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # The action downloads to a fixed name in the temp dir and fails if it is already there; runner.temp

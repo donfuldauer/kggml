@@ -10,7 +10,7 @@ name: CodeRabbit Auto-Trigger
 # code.
 
 on:
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] acts only on CodeRabbit's own comments over the API, never checks out PR code
     types: [created, edited]
 
 permissions: {}

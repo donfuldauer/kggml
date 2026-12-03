@@ -1,0 +1,8 @@
+# actionlint configuration (scripts/ci/lint-workflows.sh, #204). Every ignore names the finding it silences and why;
+# remove an entry once the pinned actionlint (scripts/ci/requirements-workflow-lint.txt) knows the syntax.
+paths:
+  .github/workflows/snapshot.yml:
+    ignore:
+      # `concurrency.queue: max` (keep every waiting nightly instead of cancelling it) is newer than actionlint 1.7.12's
+      # workflow schema.
+      - 'unexpected key "queue" for "concurrency" section'

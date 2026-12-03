@@ -42,19 +42,20 @@ jobs:
         shell: bash
     steps:
       - name: Checkout repository (with first-level submodules)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ inputs.ref }}
           submodules: true
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Runner setup (Linux; installs missing build tools)
         if: runner.os == 'Linux'
@@ -67,21 +68,21 @@ jobs:
 
       - name: Set up MSVC developer environment (Windows)
         if: matrix.platform == 'windows-x86_64'
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
       # Windows: build in cmd so MSVC wins over Git Bash's `link`, exactly as ci.yml does; Gradle then only stages.
       - name: Release runtime build (Windows arm64, LLVM clang)
         if: matrix.platform == 'windows-aarch64'
-        shell: cmd
+        shell: cmd # zizmor: ignore[misfeature] cmd so the MSVC tools win over Git Bash's coreutils `link`
         timeout-minutes: 30
         run: |
           call kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-release-install
 
       - name: Release runtime build (Windows, MSVC)
         if: matrix.platform == 'windows-x86_64'
-        shell: cmd
+        shell: cmd # zizmor: ignore[misfeature] cmd so the MSVC tools win over Git Bash's coreutils `link`
         timeout-minutes: 30
         run: |
           cmake -S kggml-runtime/native --preset windows-x64 -B build/native-release -DKGGML_RUNTIME_BUILD_TESTS=OFF || exit /b 1
@@ -103,7 +104,7 @@ jobs:
           kggml_python scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm ${{ matrix.platform }}
 
       - name: Upload staged runtime
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jvm-natives-${{ matrix.platform }}
           path: kggml-runtime/build/generated/kggml-native/jvm/
@@ -121,7 +122,7 @@ jobs:
       # Windows: in cmd with MSVC (as the runtime build above), against the Vulkan SDK installed by the runner setup.
       - name: Desktop Vulkan add-on module (windows-x86_64, MSVC)
         if: matrix.platform == 'windows-x86_64'
-        shell: cmd
+        shell: cmd # zizmor: ignore[misfeature] cmd so the MSVC tools win over Git Bash's coreutils `link`
         timeout-minutes: 30
         run: call kggml-runtime-vulkan\native\scripts\build-windows-x64.cmd
 
@@ -131,7 +132,7 @@ jobs:
 
       - name: Upload the desktop Vulkan add-on module
         if: matrix.platform == 'linux-x86_64' || matrix.platform == 'windows-x86_64'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jvm-addons-${{ matrix.platform }}
           path: build/native-vulkan-jvm/

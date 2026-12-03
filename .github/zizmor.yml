@@ -1,0 +1,7 @@
+# zizmor configuration (scripts/ci/lint-workflows.sh, #204). Findings are fixed, or ignored inline with
+# `# zizmor: ignore[<audit>] <why>` on the line zizmor reports; only audits that cannot apply here are disabled below.
+rules:
+  # Suggests GitHub's `$/...` self-repository syntax for local reusable workflows (`uses: ./.github/workflows/...`).
+  # actionlint 1.7.12 does not accept that syntax yet; revisit when the pinned actionlint does.
+  self-repository:
+    disable: true

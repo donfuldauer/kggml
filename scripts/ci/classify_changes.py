@@ -139,7 +139,8 @@ CI_RULES: tuple[CiRule, ...] = (
         category="repo-metadata-config",
         pattern=re.compile(
             r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.shellcheckrc|"
-            r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml))$"
+            r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml|"
+            r"actionlint\.ya?ml|zizmor\.ya?ml))$"
         ),
         platforms=frozenset(),
         description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, ShellCheck",
@@ -171,7 +172,8 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
             r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|lint-shell\.sh|"
-            r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|"
+            r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|lint-workflows\.sh|"
+            r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py))$"
         ),
         platforms=frozenset(),
@@ -417,10 +419,16 @@ RE_AGENT_PARITY = re.compile(
     r"scripts/ci/python\.sh)$"
 )
 
+# Workflows and Dependabot configuration, the hosted-runner audit, and the actionlint + zizmor gate
+# (scripts/ci/lint-workflows.sh, #204) with its configuration, pins and the ShellCheck it runs on `run:` blocks.
 RE_WORKFLOW_AUDIT = re.compile(
     r"^(?:\.github/workflows/.*\.ya?ml|"
-    r"scripts/ci/verify-hosted-runners\.sh|"
-    r"scripts/tests/test-verify-hosted-runners\.sh)$"
+    r"\.github/(?:actionlint|zizmor|dependabot)\.ya?ml|"
+    r"\.shellcheckrc|"
+    r"scripts/ci/(?:verify-hosted-runners|lint-workflows|lint-shell)\.sh|"
+    r"scripts/ci/requirements-(?:workflow|shell)-lint\.txt|"
+    r"scripts/ci/setup/(?:workflow-lint-venv|linux)\.sh|"
+    r"scripts/tests/test-(?:verify-hosted-runners|lint-workflows)\.sh)$"
 )
 
 # Matches the data/binary extension list audited by scripts/ci/verify-licenses.sh.

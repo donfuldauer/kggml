@@ -24,7 +24,7 @@ name: Snapshot (Maven Central snapshots)
 # The iOS xcframeworks are not published (SwiftPM consumers use releases only). Never runs on pull requests.
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] only a successful nightly ci.yml run on main (job `version`), never PR code
     # Must match the `name:` of ci.yml.
     workflows: ["CI (Phase 1 cross-platform matrix)"]
     types: [completed]
@@ -75,8 +75,9 @@ jobs:
           exit 1
 
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Read the snapshot version
@@ -86,9 +87,11 @@ jobs:
           version="$(./scripts/ci/publish-snapshot.sh version)" || status=$?
           (( status == 0 || status == 3 )) || exit "${status}"
           echo "Version ${version} at $(git rev-parse HEAD)"
-          echo "version=${version}" >>"${GITHUB_OUTPUT}"
-          echo "ref=$(git rev-parse HEAD)" >>"${GITHUB_OUTPUT}"
-          echo "snapshot=$([[ ${status} == 0 ]] && echo true || echo false)" >>"${GITHUB_OUTPUT}"
+          {
+            echo "version=${version}"
+            echo "ref=$(git rev-parse HEAD)"
+            echo "snapshot=$([[ ${status} == 0 ]] && echo true || echo false)"
+          } >>"${GITHUB_OUTPUT}"
 
       - name: Skip a release commit, or a nightly with no changes since the last snapshot
         id: changed
@@ -127,8 +130,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout repository (with first-level submodules)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.version.outputs.ref }}
           submodules: true
 
@@ -136,23 +140,27 @@ jobs:
         run: ./scripts/ci/setup/macos.sh
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
 
+      # No Gradle cache: the snapshot is built only from what this run downloads, never from a cache another run wrote
+      # (zizmor cache-poisoning, #204).
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
 
       - name: Download the desktop runtimes
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: jvm-natives-*
           merge-multiple: true
           path: build/release-natives
 
       - name: Download the desktop GPU add-on modules
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: jvm-addons-*
           merge-multiple: true
@@ -184,7 +192,7 @@ jobs:
 
       - name: Keep the dry-run repository
         if: env.DRY_RUN == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kggml-snapshot-${{ needs.version.outputs.ref }}
           path: build/kggml-staging-repo/
@@ -204,7 +212,7 @@ jobs:
 
       - name: Upload the published marker
         if: env.DRY_RUN != 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: snapshot-published-${{ needs.version.outputs.version }}-${{ needs.version.outputs.ref }}
           path: build/snapshot-marker/published.txt

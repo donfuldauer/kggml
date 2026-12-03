@@ -77,7 +77,8 @@ Check **every** dependency surface in the repository:
    - Keep all four `native/tests/CMakeLists.txt` files on the exact same commit SHA, and update `NOTICE` and `kggml-runtime/native/README.md`.
 
 4. **GitHub Actions & Pinned CI Tools (`.github/workflows/*.yml`):**
-   - Check every `uses:` action via `gh api repos/<owner>/<repo>/releases` and update major version tags (`@vN`) when a newer stable major release exists.
+   - Every `uses:` action is pinned by full commit SHA with its exact release as a comment (`uses: actions/checkout@<40-hex sha> # v7.0.1`; `scripts/ci/lint-workflows.sh` (zizmor `unpinned-uses`) fails on a tag pin). Check each via `gh api repos/<owner>/<repo>/releases`; to update, resolve the new release tag to its commit (`git ls-remote --tags https://github.com/<owner>/<repo> 'v*'`, taking the peeled `^{}` commit of an annotated tag) and change the SHA and the comment together, the same in every workflow.
+   - The pinned linters in `scripts/ci/requirements-shell-lint.txt` (ShellCheck, shfmt) and `scripts/ci/requirements-workflow-lint.txt` (actionlint, zizmor) are PyPI pins that Dependabot (`pip`) also bumps; after a bump run `./scripts/ci/setup/linux.sh --workflow-lint`, `./scripts/ci/lint-shell.sh` and `./scripts/ci/lint-workflows.sh` and fix any new finding.
    - Check any pinned CLI binaries in workflows (such as `GITLEAKS_VERSION` / `GITLEAKS_SHA256` in `.github/workflows/repo-hygiene.yml`), verifying the release checksum from the upstream checksums file.
 
 5. **Native C/C++ Git Submodules (`.gitmodules`, `NOTICE`, `kggml-*/native/CMakeLists.txt`):**
