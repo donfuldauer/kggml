@@ -66,7 +66,6 @@ def set_property(name: str, value: str) -> None:
 
 def release_version(requested: str | None, branch: str) -> str:
     current = get_property("VERSION_NAME")
-    latest = parse(get_property("LATEST_RELEASE"))
     if requested:
         version = parse(requested)
     elif m := SNAPSHOT.match(current):
@@ -76,6 +75,8 @@ def release_version(requested: str | None, branch: str) -> str:
         version = (major, minor, patch + 1)
     text = ".".join(map(str, version))
     if branch == "main":
+        # Read here only: a maintenance branch cut from a tag older than LATEST_RELEASE (v0.1.0) has none.
+        latest = parse(get_property("LATEST_RELEASE"))
         if version <= latest:
             raise ReleaseError(f"{text} is not newer than LATEST_RELEASE={'.'.join(map(str, latest))}")
     elif m := MAINTENANCE_BRANCH.match(branch):

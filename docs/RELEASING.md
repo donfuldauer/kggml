@@ -201,15 +201,28 @@ git tag -s "v${version}" -m "Kggml ${version}" "${sha}"
 git push origin "v${version}"
 ```
 
-`release.yml` fails if the tag and `VERSION_NAME` differ. Without the App it cannot start `post-release.yml`'s pull
-request either: once `0.2.0` is on Maven Central, publish the draft GitHub release and open a pull request into
-`main` with the changes of step 4 (`python3 scripts/ci/release_versions.py set-latest-release 0.2.0`,
-`release_versions.py set-version 0.3.0-SNAPSHOT`, and `git checkout origin/swiftpm/v0.2.0 -- Package.swift`).
+`release.yml` fails if the tag and `VERSION_NAME` differ. Without the App, `post-release.yml` stops at its App token
+step, so finish step 4 by hand once `0.2.0` is on Maven Central and `release.yml` has finished (it pushes
+`swiftpm/v0.2.0`): publish the draft GitHub release, then open a pull request into `main` with these changes:
+
+```bash
+git fetch origin --tags
+git switch -c post-release/v0.2.0 origin/main
+python3 scripts/ci/release_versions.py set-latest-release 0.2.0
+# The release's manifest; no swiftpm/v0.2.0 branch means the tag already held it.
+git checkout origin/swiftpm/v0.2.0 -- Package.swift 2>/dev/null || git checkout v0.2.0 -- Package.swift
+python3 scripts/ci/swift_package.py check --version 0.2.0 --max-version 0.2.0
+# Only when main was preparing this release (VERSION_NAME still reads 0.2.0); otherwise leave it.
+if [[ "$(python3 scripts/ci/release_versions.py get VERSION_NAME)" == 0.2.0 ]]; then
+  python3 scripts/ci/release_versions.py set-version 0.3.0-SNAPSHOT
+fi
+```
 
 A manual dispatch of `release.yml` with **dry run** unchecked on a `v*` tag does the same as the tag push, but
 publishes **user-managed** by default: when it reports `VALIDATED`, review the deployment under
-<https://central.sonatype.com/publishing/deployments> and press **Publish**, then run `post-release.yml` with the tag.
-Choose `AUTOMATIC` to publish (and run `post-release.yml`) as a tag push does.
+<https://central.sonatype.com/publishing/deployments> and press **Publish**, then run `post-release.yml` with the tag
+(it needs the release App; without it, finish by hand as above). Choose `AUTOMATIC` to publish (and, with the App, run
+`post-release.yml`) as a tag push does.
 
 ## Patch releases
 

@@ -59,6 +59,11 @@ EOF
   git -C "${repo}" add -A
 }
 
+# Portable in-place edit (BSD sed on macOS reads a bare -i's next argument as the backup suffix).
+drop_latest_release() {
+  sed -i.bak '/^LATEST_RELEASE=/d' "${repo}/gradle.properties" && rm -f "${repo}/gradle.properties.bak"
+}
+
 echo "==> release_versions.py"
 make_repo 0.2.0-SNAPSHOT 0.1.0
 expect_out "main releases VERSION_NAME without -SNAPSHOT" 0.2.0 tool release-version
@@ -71,6 +76,10 @@ expect_out "a maintenance branch after a release makes the next patch" 0.1.2 too
 expect_rc "a maintenance branch refuses another line's version" 2 tool release-version --branch release/0.1.x --version 0.2.0
 make_repo 0.1.2-SNAPSHOT 0.2.0
 expect_out "a maintenance branch at a -SNAPSHOT releases it" 0.1.2 tool release-version --branch release/0.1.x
+make_repo 0.1.0 0.1.0
+drop_latest_release
+expect_out "a maintenance branch cut from a tag without LATEST_RELEASE (v0.1.0) releases its next patch" 0.1.1 \
+  tool release-version --branch release/0.1.x
 
 expect_out "next snapshot after 0.2.0" 0.3.0-SNAPSHOT tool next-snapshot 0.2.0
 expect_out "next snapshot after 1.9.3" 1.10.0-SNAPSHOT tool next-snapshot 1.9.3
@@ -105,7 +114,7 @@ expect_rc "the result passes verify_docs.py's coordinate check" 0 python3 -I "${
 
 # post-release.yml reads the artifact list from the released tag, whose gradle.properties may predate LATEST_RELEASE.
 make_repo 0.1.0 0.1.0
-sed -i '/^LATEST_RELEASE=/d' "${repo}/gradle.properties"
+drop_latest_release
 expect_out "artifacts needs only the BOM (an older tag)" "kggml-bom kggml-core-api kggml-whisper" \
   bash -c "python3 -I '${TOOL}' artifacts | tr '\n' ' ' | sed 's/ \$//'"
 
