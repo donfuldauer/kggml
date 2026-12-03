@@ -15,7 +15,8 @@ name: Post-release
 #   - manual dispatch with the tag: after a USER_MANAGED release once it is published in the Central Portal, or to
 #     re-run a timed-out wait. A re-run skips what is done (a published GitHub release stays published), but an
 #     existing post-release/<tag> branch stops it rather than opening a second pull request: if that branch's pull
-#     request was closed unmerged, delete the branch first (docs/RELEASING.md).
+#     request was closed unmerged, or it has none (a run that failed after pushing it), delete the branch first
+#     (docs/RELEASING.md).
 # Uses the release GitHub App (RELEASE_APP_CLIENT_ID / RELEASE_APP_PRIVATE_KEY), so the pull request runs CI.
 
 on:
@@ -144,7 +145,8 @@ jobs:
           fi
           branch="post-release/${TAG}"
           if git ls-remote --exit-code origin "refs/heads/${branch}" >/dev/null; then
-            echo "Branch ${branch} already exists: its pull request is open (or was closed unmerged; delete it)." >&2
+            echo "Branch ${branch} already exists: merge its open pull request; if it was closed unmerged or has none" \
+              "(an earlier run failed before opening it), delete the branch and run again (docs/RELEASING.md)." >&2
             exit 1
           fi
 

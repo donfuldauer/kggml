@@ -178,9 +178,11 @@ signed artifacts on Maven Central are the release record. A step that failed can
 - `post-release.yml` timed out waiting for Maven Central, or the release was `USER_MANAGED`: run it from Actions →
   Post-release → Run workflow with the tag (`v0.2.0`) once Central serves the release. A re-run skips what is
   already done (a published GitHub release stays published).
-- `post-release.yml` stopped because `post-release/v0.2.0` already exists: an earlier run opened its pull request.
-  If that pull request is open, review and merge it. If it was closed unmerged, delete the branch (the pull
-  request's "Delete branch" button, or `git push origin --delete post-release/v0.2.0`), then run Post-release again.
+- `post-release.yml` stopped because `post-release/v0.2.0` already exists: an earlier run pushed it. Look for its
+  pull request (Pull requests, filter `head:post-release/v0.2.0`, open and closed). If one is open, review and merge
+  it. If it was closed unmerged, or there is none (the earlier run failed after pushing the branch but before
+  opening the pull request), delete the branch (`git push origin --delete post-release/v0.2.0`, or the closed pull
+  request's "Delete branch" button), then run Post-release again.
 
 `main`'s next version after the release is the next minor (`0.3.0-SNAPSHOT`). Before a major release, set
 `VERSION_NAME=1.0.0-SNAPSHOT` in an ordinary pull request (or give `1.0.0` to `prepare-release.yml`). A fix for an
