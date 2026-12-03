@@ -61,9 +61,10 @@ every platform.
   on its own single-threaded dispatcher, and every inference call registers a native abort callback tied to the
   calling coroutine's job.
 - **Safe native boundaries.** Every C/C++ entry point is `extern "C"`, catches all exceptions and returns an error
-  code; Kotlin maps the code to an `InferenceException` subclass. Pass arrays without copying
-  (`usePinned` on Kotlin/Native, `GetPrimitiveArrayCritical` with a release on every path, or direct buffers on
-  JNI). Never write temporary audio or image files.
+  code; Kotlin maps the code to an `InferenceException` subclass. Pass arrays without Kotlin-side copies
+  (`usePinned` on Kotlin/Native; on JNI a native copy or direct buffer for inference input, and a
+  `GetPrimitiveArrayCritical` pin only around short, bounded work, since it blocks the Android GC). Never write
+  temporary audio or image files.
 - **On-device only.** No server or network inference.
 - **Formatting and lint.** ktlint (through Spotless, rules in [.editorconfig](.editorconfig)) formats every Kotlin
   file and Gradle script; run `./gradlew spotlessApply` before committing. Detekt

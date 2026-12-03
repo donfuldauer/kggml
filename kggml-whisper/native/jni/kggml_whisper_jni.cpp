@@ -5,15 +5,15 @@
 //  * Every JNI entry point is extern "C" and runs its body behind jni_guard(), so no C++ exception ever
 //    crosses into the JVM. Failures are reported as kggml_status codes, which Kotlin maps onto the typed
 //    InferenceException hierarchy of :kggml-core-api.
-//  * PCM crosses the boundary zero-copy: float[] / short[] are pinned with GetPrimitiveArrayCritical and read
-//    in place by whisper.cpp. PinnedArray releases them on every path (RAII, including exceptions). No
-//    other JNI function is called on the same thread while an array is held. Holding the arrays for a whole
-//    inference is fine on ART (moving collectors pin the object) and on HotSpot G1 since JDK 22 (JEP 423
-//    region pinning); older HotSpot collectors merely defer GC until the call returns.
+//  * PCM to transcribe is copied once into native memory (GetFloatArrayRegion) before whisper.cpp runs, never
+//    pinned: a JNI critical region blocks the GC of the whole process on ART, so it is never held across an
+//    inference (#218). PinnedArray (GetPrimitiveArrayCritical, released on every path by RAII) is used only for
+//    short, bounded work: the resampler / downmixer and copying their output into a Java array. No other JNI
+//    function is called on the same thread while an array is pinned (a review rule).
+//    scripts/ci/check-jni-critical.sh rejects a PinnedArray in scope at a direct inference call.
 //  * Streaming transcriptions call back into Kotlin (WhisperSegmentListener.onNewSegments) on the calling
-//    thread. JNI calls are illegal inside a critical region, so on that path the PCM is copied once into native
-//    memory with GetFloatArrayRegion instead of being pinned; pending Java exceptions raised by the listener are
-//    cleared and turned into an error status that stops decoding.
+//    thread; pending Java exceptions raised by the listener are cleared and turned into an error status that
+//    stops decoding.
 //  * Contexts, streaming states and resamplers cross as opaque jlong handles; Kotlin serializes every call on one context except
 //    nativeRequestAbort / nativeAbortRequested, which are lock-free.
 //  * This library links kggml_whisper (and through it the runtime's shared ggml) dynamically.
@@ -213,6 +213,14 @@ bool segment_out_arrays_valid(JNIEnv * env, jlongArray times, jfloatArray probs,
            env->GetArrayLength(probs) >= 1 && env->GetArrayLength(text) >= 1;
 }
 
+/// Copies samples[0, count) into native memory (GetFloatArrayRegion) so inference never runs inside a JNI critical
+/// region (#218); the copy costs ~1 ms per 10 s of 16 kHz audio. The caller has checked 0 <= count <= length.
+std::vector<float> copy_samples(JNIEnv * env, jfloatArray samples, jint count) {
+    std::vector<float> pcm(static_cast<size_t>(count));
+    if (count > 0) env->GetFloatArrayRegion(samples, 0, count, pcm.data());
+    return pcm;
+}
+
 jint resampler_process(JNIEnv * env, jlong handle, jarray in, jint frames, jint samples_per_frame, jfloatArray out,
                        jintArray out_frames) {
     if (in == nullptr || out == nullptr || out_frames == nullptr || env->GetArrayLength(out_frames) < 1 || frames < 0 ||
@@ -371,7 +379,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
 }
 
 /**
- * Transcribes `count` 16 kHz mono samples of `samples`, read in place (zero-copy). `ints` holds n_threads,
+ * Transcribes `count` 16 kHz mono samples of `samples`, copied into native memory first so no JNI critical region
+ * is held during inference (#218). `ints` holds n_threads,
  * translate, no_context, single_segment, no_timestamps, max_tokens. Returns a kggml_status.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong handle, jfloatArray samples, jint count,
@@ -386,10 +395,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong h
         const TranscribeArgs args(env, language, initialPrompt, ints, temperature, temperatureInc);
         if (args.status != KGGML_STATUS_OK) return args.status;
 
-        PinnedArray pinned(env, samples, JNI_ABORT); // read-only: nothing to copy back
-        if (pinned.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
-        return static_cast<jint>(kggml_whisper_transcribe(from_handle(handle), static_cast<const float *>(pinned.get()),
-                                                          static_cast<size_t>(count), &args.params));
+        const std::vector<float> pcm = copy_samples(env, samples, count);
+        return static_cast<jint>(kggml_whisper_transcribe(from_handle(handle), pcm.data(), pcm.size(), &args.params));
     });
 }
 
@@ -458,8 +465,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMaxPromptTokens)(JNIEnv * env, jclass, jl
 /**
  * kggml_whisper_transcribe_with_state() on `count` samples with the first `promptCount` ids of `promptTokens`.
  * With a `listener` (WhisperSegmentListener), its onNewSegments(firstIndex, count) is called on this thread for
- * every finalized segment; the samples are then copied (GetFloatArrayRegion) rather than pinned, since JNI calls
- * are illegal inside a critical region. Without a listener they are pinned zero-copy. Returns a kggml_status.
+ * every finalized segment. The samples are copied into native memory first (never pinned: see nativeTranscribe).
+ * Returns a kggml_status.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass, jlong handle, jlong state,
                                                             jfloatArray samples, jint count, jstring language,
@@ -480,12 +487,11 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass
             env->GetIntArrayRegion(promptTokens, 0, promptCount, reinterpret_cast<jint *>(prompt.data()));
         }
 
+        const std::vector<float> pcm = copy_samples(env, samples, count);
         if (listener == nullptr) {
-            PinnedArray pinned(env, samples, JNI_ABORT);
-            if (pinned.get() == nullptr && count > 0) return KGGML_STATUS_OUT_OF_MEMORY;
-            return static_cast<jint>(kggml_whisper_transcribe_with_state(
-                from_handle(handle), state_from_handle(state), static_cast<const float *>(pinned.get()),
-                static_cast<size_t>(count), &args.params, prompt.data(), promptCount, nullptr, nullptr));
+            return static_cast<jint>(kggml_whisper_transcribe_with_state(from_handle(handle), state_from_handle(state),
+                                                                         pcm.data(), pcm.size(), &args.params,
+                                                                         prompt.data(), promptCount, nullptr, nullptr));
         }
 
         jclass cls = env->GetObjectClass(listener);
@@ -496,8 +502,6 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass
             env->ExceptionClear(); // NoSuchMethodError
             return KGGML_STATUS_NATIVE_FAILURE;
         }
-        std::vector<float> pcm(static_cast<size_t>(count));
-        if (count > 0) env->GetFloatArrayRegion(samples, 0, count, pcm.data());
         JavaSegmentListener forward{env, listener, method};
         return static_cast<jint>(kggml_whisper_transcribe_with_state(
             from_handle(handle), state_from_handle(state), pcm.data(), pcm.size(), &args.params, prompt.data(),
