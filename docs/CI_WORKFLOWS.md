@@ -169,9 +169,11 @@ whisper.cpp, llama.cpp + `mtmd`, stable-diffusion.cpp) are `SYSTEM`, so their he
 proves a seeded warning fails only with the switch on and that upstream sources and `SYSTEM` headers stay silent.
 
 With `KGGML_WERROR=1` the host build scripts (`kggml-*/native/scripts/build-host.sh`, the `native` step and the CI
-host builds) also configure with `cmake --warn-uninitialized -Werror=dev`: an uninitialized variable or a CMake
-developer warning anywhere in the configured tree (ggml's and the engines' upstream CMake included, which pass
-today) fails the configure.
+host builds) also configure with `cmake --warn-uninitialized -Werror=dev -Wno-error=non-target-directive`: a CMake
+developer warning anywhere in the configured tree (ggml's and the engines' upstream CMake included, which pass today)
+fails the configure, and uninitialized variables are reported. CMake 4.5's `non-target-directive` warning (any
+`add_compile_options()` / `include_directories()`, which ggml, GoogleTest and `kggml-common.cmake` use on purpose)
+stays a warning; older CMake ignores that category name.
 
 ### Binary hardening (`KGGML_HARDENING`)
 

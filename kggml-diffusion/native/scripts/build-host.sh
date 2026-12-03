@@ -109,7 +109,9 @@ echo "==> Configuring preset ${preset} -> ${BUILD_DIR}"
 # KGGML_WERROR=1 (CI, scripts/ci-local.sh) also configures with CMake's developer checks as errors: an uninitialized
 # variable or a deprecated / dev-warning construct in the CMake code fails the configure (#204).
 cmake_dev_checks=()
-case "${KGGML_WERROR:-0}" in 1 | ON | on | true | TRUE | yes) cmake_dev_checks=(--warn-uninitialized -Werror=dev) ;; esac
+case "${KGGML_WERROR:-0}" in 1 | ON | on | true | TRUE | yes) cmake_dev_checks=(--warn-uninitialized -Werror=dev -Wno-error=non-target-directive) ;; esac
+# CMake 4.5 added the dev warning non-target-directive for add_compile_options() & co., which ggml, GoogleTest and
+# kggml-common.cmake all use on purpose: it stays a warning (older CMake ignores the unknown category).
 cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} -DKGGML_DIFFUSION_BUILD_TESTS="${tests_flag}"
 
 echo "==> Building (-j${jobs})"
