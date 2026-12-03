@@ -47,6 +47,7 @@ jobs:
       test_native_werror: ${{ steps.classify.outputs.test_native_werror }}
       test_osv_scan: ${{ steps.classify.outputs.test_osv_scan }}
       test_sbom: ${{ steps.classify.outputs.test_sbom }}
+      test_audit_hardening: ${{ steps.classify.outputs.test_audit_hardening }}
     steps:
       - name: Checkout repository (full history for diff)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -283,6 +284,10 @@ jobs:
       - name: Test the SBOM finisher (scripts/ci/sbom.py)
         if: ${{ needs.classify.outputs.test_sbom == 'true' }}
         run: ./scripts/tests/test-sbom.sh
+
+      - name: Test the binary-hardening audit (scripts/ci/audit-hardening.sh)
+        if: ${{ needs.classify.outputs.test_audit_hardening == 'true' }}
+        run: ./scripts/tests/test-audit-hardening.sh
 
       - name: Test the full-history audit (scripts/ci/audit-history.sh)
         if: ${{ needs.classify.outputs.test_audit_history == 'true' }}

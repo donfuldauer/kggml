@@ -51,6 +51,7 @@ SCRIPT_TEST_KEYS = (
     "test_native_werror",
     "test_osv_scan",
     "test_sbom",
+    "test_audit_hardening",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -550,6 +551,7 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
         r"^scripts/(?:sync-session-checkout|tests/test-sync-session-checkout)\.sh$"
     ),
     "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
+    "test_audit_hardening": re.compile(r"^scripts/(?:ci/audit-hardening\.sh|tests/test-audit-hardening\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
     "test_native_werror": re.compile(
         r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"

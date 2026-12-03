@@ -187,7 +187,9 @@ The audits check the binaries: [`scripts/ci/audit-hardening.sh`](../scripts/ci/a
 BIND_NOW, non-executable stack, `__stack_chk_fail` import, and on Linux x86_64 the IBT + SHSTK note; Mach-O: stack
 protector), run by `audit-host-linkage.sh`, `audit-android-linkage.sh` and the engines' linkage audits; and
 `audit_pe_linkage.py hardening` (ASLR, high-entropy VA, DEP everywhere, `/guard:cf` + `/CETCOMPAT` on x86_64), run
-in the Windows job and inside the windows-arm64 and GPU add-on audits. Measured cost on the Linux x86_64 host (ggml
+in the Windows job and inside the windows-arm64 and GPU add-on audits. `scripts/tests/test-audit-hardening.sh`
+(repo-hygiene `script-tests`, ci-local `hard-test`) builds throwaway libraries with each protection missing and proves
+the ELF audit fails on every one. Measured cost on the Linux x86_64 host (ggml
 CPU mat-mul, 2048x2048 weights x 32 columns, median of 6 alternating runs per build): F16 +0.8%, Q4_0 +3.4%, Q8_0
 -2.5%, within the run-to-run noise of the measurement.
 

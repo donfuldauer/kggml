@@ -175,6 +175,7 @@ expect_exact(
         "test_native_werror",
         "test_osv_scan",
         "test_sbom",
+        "test_audit_hardening",
         "shell_lint",
         "python_lint",
     },
@@ -489,6 +490,11 @@ expect_exact(
         "test_sbom",
         "shell_lint",
     },
+)
+expect_exact(
+    "test-audit-hardening.sh -> test_audit_hardening only",
+    ["scripts/tests/test-audit-hardening.sh"],
+    {"test_audit_hardening", "shell_lint"},
 )
 expect_exact(
     "clang-tidy config + script -> Linux + native + samples_packaging",
