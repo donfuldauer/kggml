@@ -131,6 +131,20 @@ through Kotlin/Native cinterop. See [`../README.md`](../README.md) for the Kotli
 
 Weights stay resident between generations (`free_params_immediately = false`).
 
+### No load-time GPU warm-up
+
+Whisper (#219) and llama (#223) run a short warm-up on a GPU context before the load returns, so a compute pipeline
+the GPU driver cannot build (ggml-vulkan builds pipelines lazily, on first use; `createComputePipeline: ErrorUnknown`
+on the Adreno 730) fails the load with `BACKEND_UNAVAILABLE` and the engine falls back to the CPU. The diffusion
+context does not (#223): stable-diffusion.cpp has no cheaper entry point than a whole generation, and reaching the
+pipelines that matter means a text-encoder pass, at least one UNet / DiT step and a VAE decode at the requested
+resolution, several seconds to minutes on a phone GPU and as much memory as a real generation, at every load. A smaller
+warm-up image would build different pipeline variants (matmul tile sizes depend on the shapes) and so prove little.
+Instead the known failing pipeline is avoided at its source: the `:kggml-runtime-vulkan` patch keeps quantized matmuls on
+the small tile on the proprietary Qualcomm driver (#219, [kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md)),
+and a pipeline that still fails surfaces as a `NativeFailureException` from that generation; the caller can reload with
+`ComputeBackend.CPU_ONLY`.
+
 ## Error handling, threading and cancellation
 
 - Every `kggml_status`-returning entry point runs behind `kggml::diffusion::guarded()` (`src/guard.hpp`):

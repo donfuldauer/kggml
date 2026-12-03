@@ -14,11 +14,13 @@
 #include "llama.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
@@ -329,6 +331,121 @@ bool any_admissible(const llama_token_data_array & arr) {
     return false;
 }
 
+/// Feeds `tokens` to llama_process() in llama_n_batch() slices at positions pos0.. of `seq_id` and records whether
+/// the last token's logits were computed. The arguments are validated by the caller (kggml_llama_decode(), the
+/// load-time warm-up).
+kggml_status decode_tokens(kggml_llama_context * context, const kggml_llama_token * tokens, int32_t n_tokens,
+                           int32_t pos0, int32_t seq_id, int32_t logits_last) {
+    context->logits_valid = false;
+    const int32_t n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+    llama_batch_ext * batch = context->batch;
+    for (int32_t start = 0; start < n_tokens; start += n_batch) {
+        if (context->abort.load(std::memory_order_acquire)) {
+            return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
+        }
+        const int32_t n = std::min(n_batch, n_tokens - start);
+        llama_batch_ext_clear(batch);
+        for (int32_t i = 0; i < n; ++i) {
+            const llama_pos pos = pos0 + start + i;
+            const int32_t idx = llama_batch_ext_add_token(batch, seq_id, tokens[start + i]);
+            if (idx < 0 || !llama_batch_ext_set_pos(batch, idx, &pos)) {
+                return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_batch_ext rejected token " +
+                                                          std::to_string(start + i) + " (" + std::to_string(idx) + ")")
+                                                             .c_str());
+            }
+            if (logits_last != 0 && start + i == n_tokens - 1 && !llama_batch_ext_set_output_logits(batch, idx, true)) {
+                return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_batch_ext_set_output_logits failed");
+            }
+        }
+        const int32_t ret = llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+        if (ret == 0) continue;
+        if (ret == 2 || context->abort.load(std::memory_order_acquire)) {
+            return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
+        }
+        if (ret == 1) {
+            return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
+                        "no KV cache slot for the batch (context full: remove tokens or increase n_ctx)");
+        }
+        if (ret == -1) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "llama_process rejected the batch (invalid positions / sequence, see llama.cpp log)");
+        }
+        return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_process (decode) failed with " + std::to_string(ret)).c_str());
+    }
+    context->logits_valid = logits_last != 0;
+    return KGGML_STATUS_OK;
+}
+
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+/// kggml_llama_test_warmup_mode(): 0 = warm up GPU contexts only, 1 = every context, 2 = every context and fail.
+std::atomic<int32_t> g_warmup_mode{0};
+#endif
+
+/// Logs `message` at warning level through ggml's logger (logcat on Android, stderr elsewhere).
+void log_warn(const std::string & message) {
+    ggml_log_callback callback = nullptr;
+    void * user_data = nullptr;
+    ggml_log_get(&callback, &user_data);
+    if (callback != nullptr) {
+        callback(GGML_LOG_LEVEL_WARN, message.c_str(), user_data);
+    }
+}
+
+/// Batch widths the load-time warm-up decodes (see warm_up()).
+constexpr std::array<int32_t, 9> kWarmupWidths = {1, 2, 3, 4, 5, 6, 7, 8, 64};
+constexpr int32_t kWarmupMaxTokens = 64;
+
+bool should_warm_up(const kggml_llama_model * model) {
+    // An encoder-decoder model's decoder needs an encoder output first; prompts reach it only after an encode.
+    if (llama_model_has_encoder(model->model)) return false;
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+    if (g_warmup_mode.load(std::memory_order_relaxed) != 0) return true;
+#endif
+    return model->uses_gpu;
+}
+
+/// Load-time warm-up of a GPU context (#223): decodes BOS tokens at several batch widths and clears the memory, so
+/// the backend builds the compute pipelines generation and prompt processing use now. ggml's GPU backends create
+/// pipelines lazily on first use, and one the driver cannot build (Vulkan createComputePipeline on Adreno) would
+/// otherwise fail the first generation instead of the load. Widths 1-8 reach the matrix-vector kernels (one variant
+/// per column count: generation, prompt tails), min(64, n_ubatch) the matrix-matrix ones (prompt prefill). Returns an
+/// empty string on success, else why it failed. The context is left empty: memory cleared, no logits, no abort polls.
+std::string warm_up(kggml_llama_context * context) {
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+    if (g_warmup_mode.load(std::memory_order_relaxed) == 2) {
+        return "injected warm-up failure (test hook)";
+    }
+#endif
+    const llama_vocab * vocab = context->owner->vocab;
+    llama_token token = llama_vocab_bos(vocab);
+    if (token < 0 || token >= llama_vocab_n_tokens(vocab)) token = 0;
+    const std::vector<llama_token> tokens(kWarmupMaxTokens, token);
+    const auto limit = static_cast<int32_t>(
+        std::min({llama_n_ubatch(context->ctx), llama_n_ctx(context->ctx), static_cast<uint32_t>(kWarmupMaxTokens)}));
+    llama_memory_t memory = llama_get_memory(context->ctx);
+    std::string why;
+    int32_t done = 0;
+    try {
+        for (const int32_t width : kWarmupWidths) {
+            const int32_t n = std::min(width, limit);
+            if (n <= done) break;
+            done = n;
+            llama_memory_clear(memory, true);
+            if (decode_tokens(context, tokens.data(), n, 0, 0, 1) != KGGML_STATUS_OK) {
+                why = "decode failed (" + std::to_string(n) + " tokens): " + last_error();
+                break;
+            }
+        }
+        llama_memory_clear(memory, true);
+    } catch (const std::exception & e) {
+        // e.g. ggml-vulkan's vk::SystemError from a pipeline the driver cannot build; the context is discarded.
+        why = std::string("decode threw (") + std::to_string(done) + " tokens): " + e.what();
+    }
+    context->logits_valid = false;
+    context->abort_polls.store(0, std::memory_order_relaxed);
+    return why;
+}
+
 } // namespace
 } // namespace kggml::llama
 
@@ -628,6 +745,18 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         context->batch = llama_batch_ext_init(context->ctx);
         if (context->batch == nullptr) return fail(KGGML_STATUS_OUT_OF_MEMORY, "llama_batch_ext_init failed");
 
+        if (kggml::llama::should_warm_up(model)) {
+            // Fail the context (and let LlamaEngine fall back along ComputeBackend.fallback) rather than the first
+            // generation when the backend cannot run this model (#223).
+            const std::string why = kggml::llama::warm_up(context.get());
+            if (!why.empty()) {
+                const std::string message = std::string(kggml::llama::backend_name(model->backend)) +
+                                            " backend failed the load-time warm-up: " + why;
+                kggml::llama::log_warn("kggml_llama: " + message + "\n");
+                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
+            }
+        }
+
         *out_context = context.release();
         return KGGML_STATUS_OK;
     });
@@ -685,47 +814,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
             if (const auto s = kggml::llama::check_token(context->owner, tokens[i]); s != KGGML_STATUS_OK) return s;
         }
 
-        context->logits_valid = false;
-        const int32_t n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
-        llama_batch_ext * batch = context->batch;
-        for (int32_t start = 0; start < n_tokens; start += n_batch) {
-            if (context->abort.load(std::memory_order_acquire)) {
-                return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
-            }
-            const int32_t n = std::min(n_batch, n_tokens - start);
-            llama_batch_ext_clear(batch);
-            for (int32_t i = 0; i < n; ++i) {
-                const llama_pos pos = pos0 + start + i;
-                const int32_t idx = llama_batch_ext_add_token(batch, seq_id, tokens[start + i]);
-                if (idx < 0 || !llama_batch_ext_set_pos(batch, idx, &pos)) {
-                    return fail(KGGML_STATUS_NATIVE_FAILURE,
-                                ("llama_batch_ext rejected token " + std::to_string(start + i) + " (" +
-                                 std::to_string(idx) + ")")
-                                    .c_str());
-                }
-                if (logits_last != 0 && start + i == n_tokens - 1 &&
-                    !llama_batch_ext_set_output_logits(batch, idx, true)) {
-                    return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_batch_ext_set_output_logits failed");
-                }
-            }
-            const int32_t ret = llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
-            if (ret == 0) continue;
-            if (ret == 2 || context->abort.load(std::memory_order_acquire)) {
-                return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
-            }
-            if (ret == 1) {
-                return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
-                            "no KV cache slot for the batch (context full: remove tokens or increase n_ctx)");
-            }
-            if (ret == -1) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                            "llama_process rejected the batch (invalid positions / sequence, see llama.cpp log)");
-            }
-            return fail(KGGML_STATUS_NATIVE_FAILURE,
-                        ("llama_process (decode) failed with " + std::to_string(ret)).c_str());
-        }
-        context->logits_valid = logits_last != 0;
-        return KGGML_STATUS_OK;
+        return kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id, logits_last);
     });
 }
 
@@ -1091,6 +1180,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_
         *out_n_gpu_layers = resolved.n_gpu_layers;
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_LLAMA_API void kggml_llama_test_warmup_mode(int32_t mode) {
+    kggml::llama::g_warmup_mode.store(mode, std::memory_order_relaxed);
 }
 
 #endif // KGGML_LLAMA_TEST_HOOKS

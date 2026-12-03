@@ -66,7 +66,9 @@ public enum class LlamaPooling(internal val nativeValue: Int) {
  *
  * @property gpuDevice index among the GPU devices of the selected kind (Metal / Vulkan).
  * @property allowBackendFallback when the requested backend is unavailable, fall back along
- *   [ComputeBackend.fallback] (eventually [ComputeBackend.CPU_ONLY]) instead of failing.
+ *   [ComputeBackend.fallback] (eventually [ComputeBackend.CPU_ONLY]) instead of failing. A GPU backend counts as
+ *   unavailable when its context fails the load-time warm-up (a few short decodes on the GPU), e.g. a compute
+ *   pipeline the GPU driver cannot build.
  * @property useMlock lock the model weights in RAM (`mlock`).
  * @property projectorPath multimodal projector GGUF (`mmproj-*.gguf`) matching the model. When set, it is loaded
  *   with libmtmd next to the model, on the same backend ([com.donfuldauer.kggml.core.ComputeBackend.CPU_ONLY]

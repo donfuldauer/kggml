@@ -85,6 +85,17 @@ which ggml devices llama.cpp may use:
 `kggml_llama_mtmd_params.backend` does the same for the vision / audio encoder (`mtmd_context_params.use_gpu`); by
 default it follows the model.
 
+Every context of a GPU model runs a load-time warm-up before `kggml_llama_context_create()` returns (#223): BOS
+tokens are decoded at batch widths 1-8 (one ggml matrix-vector kernel variant per width: generation, prompt tails) and
+`min(64, n_ubatch, n_ctx)` (the matrix-matrix kernels of prompt prefill), with logits, and the memory is cleared
+afterwards. ggml's GPU backends build compute pipelines lazily, so a pipeline the driver cannot build (Vulkan
+`createComputePipeline: ErrorUnknown` on the Adreno 730) now fails the create with `BACKEND_UNAVAILABLE` and a logged
+reason (`kggml_llama: Vulkan backend failed the load-time warm-up: ...`), and `LlamaEngine` frees the model and falls
+back along `ComputeBackend.fallback` to the CPU instead of failing the first generation. CPU models and
+encoder-decoder models (whose decoder needs an encoder output first) skip it. The libmtmd projector keeps
+`mtmd_context_params.warmup = 0`: libmtmd's warm-up only reserves the encoder graph's buffers and computes nothing, so
+it would not build a pipeline either.
+
 ## Error handling, threading and cancellation
 
 - Every `kggml_status`-returning entry point runs behind `kggml::llama::guarded()` (`src/guard.hpp`):

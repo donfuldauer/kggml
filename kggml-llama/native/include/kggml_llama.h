@@ -192,7 +192,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
 /**
  * Creates a context on `model` (llama_init_from_model). The context's abort callback is installed here
  * (llama_set_abort_callback) and polls the flag set by kggml_llama_request_abort(). On a CPU model the KV cache
- * and every op stay on the CPU (offload_kqv / op_offload off). `params` may be NULL for defaults.
+ * and every op stay on the CPU (offload_kqv / op_offload off). On a GPU model the new context runs a load-time
+ * warm-up (short decodes at the batch widths generation and prompt processing use, memory cleared afterwards), so a
+ * compute pipeline the driver cannot build returns KGGML_STATUS_BACKEND_UNAVAILABLE here (reason logged) instead of
+ * failing the first decode. `params` may be NULL for defaults.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * model,
                                                         const kggml_llama_context_params * params,

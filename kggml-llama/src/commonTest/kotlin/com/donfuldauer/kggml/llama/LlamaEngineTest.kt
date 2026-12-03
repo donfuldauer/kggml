@@ -137,6 +137,36 @@ class LlamaEngineTest {
     }
 
     @Test
+    fun gpuContextFailingTheLoadTimeWarmUpFallsBackToTheCpu() = runTest {
+        // #223: a Vulkan driver that cannot build a compute pipeline fails kggml_llama_context_create's warm-up with
+        // BACKEND_UNAVAILABLE, so the engine frees the GPU model and loads on the CPU instead of failing mid-generation.
+        val vulkanBroken = { kind: Int -> if (kind == LlamaBackendKind.VULKAN) LlamaStatus.BACKEND_UNAVAILABLE else LlamaStatus.OK }
+        val available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_VULKAN)
+        val bridge = FakeLlamaBridge(contextStatus = vulkanBroken)
+        openTestEngine(bridge, BackendConfig(ComputeBackend.GPU_VULKAN), available).use { engine ->
+            assertEquals(listOf(LlamaBackendKind.VULKAN, LlamaBackendKind.CPU), bridge.loads.items.map { it.second.backend })
+            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+            assertEquals(2, bridge.contexts.items.size)
+            assertEquals(listOf("model"), bridge.frees.items, "the Vulkan model is freed before the CPU load")
+            assertEquals(setOf("model", "context"), bridge.live.values.toSet())
+        }
+        awaitCondition { bridge.live.isEmpty() }
+
+        val strict = FakeLlamaBridge(contextStatus = vulkanBroken)
+        val e = assertFailsWith<BackendUnavailableException> {
+            openTestEngine(
+                strict,
+                BackendConfig(ComputeBackend.GPU_VULKAN),
+                available,
+                options = LlamaEngineOptions(allowBackendFallback = false),
+            )
+        }
+        assertEquals(ComputeBackend.GPU_VULKAN, e.backend)
+        assertTrue(e.message!!.contains("kggml_llama_context_create"), e.message)
+        assertTrue(strict.live.isEmpty(), "a failed context create must not leak the model")
+    }
+
+    @Test
     fun loadFailureIsTypedAndLeaksNothing() = runTest {
         val bridge = FakeLlamaBridge(loadStatus = { LlamaStatus.MODEL_LOAD_FAILED })
         val e = assertFailsWith<ModelLoadException> { openTestEngine(bridge) }
