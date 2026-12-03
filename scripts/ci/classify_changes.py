@@ -202,6 +202,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
             r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-android-linkage\.sh|"
+            r"scripts/ci/android-lint\.sh|"
             r"scripts/ci/check-c-abi\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
             r"kggml-[^/]+/native/scripts/build-android\.sh)$"
@@ -239,6 +240,7 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(
             r"^(?:scripts/ci/verify-ggml-pin\.sh|"
             r"scripts/ci/audit-(?:host|whisper|llama|diffusion)-linkage\.sh|"
+            r"scripts/ci/audit-hardening\.sh|"
             r"scripts/ci/test-cpu-static-variants\.sh|"
             r"scripts/ci/stage-release\.sh|"
             r"scripts/ci/verify-api-docs\.sh|"

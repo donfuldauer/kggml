@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Live Whisper dictation (requested at run time by MainActivity). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Model Manager downloads. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- A sample app: the system default icon is fine, so no launcher icon assets are shipped (#204). -->
     <application
+        tools:ignore="MissingApplicationIcon"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:label="Kggml Showcase"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity

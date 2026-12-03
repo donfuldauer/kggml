@@ -526,6 +526,11 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit"},
 )
 expect_exact(
+    "Android Lint script (#204) -> Linux only",
+    ["scripts/ci/android-lint.sh"],
+    {"ci_linux", "shell_lint"},
+)
+expect_exact(
     "architecture-tests Kotlin (Konsist, #204) -> Linux only",
     ["architecture-tests/src/jvmTest/kotlin/com/donfuldauer/kggml/architecture/ArchitectureTest.kt"],
     {"ci_linux"},

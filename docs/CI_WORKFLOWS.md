@@ -52,10 +52,10 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
 | `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,pr_workflows.py,run-android-instrumented.sh,check-clang-format.sh,lint-shell.sh,lint-workflows.sh,requirements-shell-lint.txt,requirements-workflow-lint.txt,setup/shell-lint-venv.sh,setup/workflow-lint-venv.sh,lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh,check-cmake-format.sh,requirements-cmake-format.txt,setup/cmake-format-venv.sh,upload-central-bundle.sh,publish-snapshot.sh,release_versions.py,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
-| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `.clang-tidy`, `scripts/ci/{clang-tidy,check-jni-critical}.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/native-sanitizers.sh`, `scripts/ci/sanitizers/*`, `scripts/ci/audit-android-linkage.sh`, `scripts/ci/check-c-abi.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh` | `linux` |
+| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `.clang-tidy`, `scripts/ci/{clang-tidy,check-jni-critical}.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/native-sanitizers.sh`, `scripts/ci/sanitizers/*`, `scripts/ci/audit-android-linkage.sh`, `scripts/ci/android-lint.sh`, `scripts/ci/check-c-abi.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ci/check-kotlin-abi.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
 | `scripts-ci-windows-only` | `scripts/ci/setup/windows.ps1`, `kggml-runtime/native/scripts/build-windows-arm64.cmd`, `gradlew.bat`, `.*\.(ps1\|cmd\|bat)$` | `windows` |
-| `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify-api-docs.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` (except `kggml-runtime-vulkan`) | `linux`, `macos` |
+| `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/audit-hardening.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify-api-docs.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` (except `kggml-runtime-vulkan`) | `linux`, `macos` |
 | `scripts-ci-linux-windows` | `scripts/ci/check_native_arch.py`, `scripts/ci/audit_pe_linkage.py`, `scripts/ci/python.sh`, `scripts/ci/audit-gpu-addon.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` (desktop Vulkan add-on: Linux build, Windows staging; #92) | `linux`, `windows` |
 | `scripts-ci-all-platforms` | Any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
 | `scripts-cloud-session` | `^scripts/gradle/` (Gradle init scripts that `scripts/install-gradle-mirror.sh` installs only in cloud agent sessions; never used by CI) | None |
@@ -103,6 +103,19 @@ builds apply the same Spotless and Detekt setup in their own `check`, and `kggml
 [Compose rules](https://mrmans0n.github.io/compose-rules/) with [`config/detekt/compose.yml`](../config/detekt/compose.yml).
 The one-time reformat commits are listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
 .git-blame-ignore-revs`). Locally: `./scripts/ci-local.sh --only lint`; fix formatting with `./gradlew spotlessApply`.
+
+### Android Lint
+
+[`scripts/ci/android-lint.sh`](../scripts/ci/android-lint.sh) runs Android Lint on every library module of the root
+build (the KMP Android library plugin runs lint only with `com.android.lint` applied, which
+`KggmlKmpLibraryPlugin.kt` does: the `androidMain` variant and the JVM target) and on both standalone sample builds
+(shared module and `:androidApp`), with every warning an error. It runs early in the Ubuntu job and in
+`./scripts/ci-local.sh` step `android`; `check` runs lint too. The library modules had no finding when lint was
+enabled; the only baseline is `samples/whisper-only-minimal/androidApp/lint-baseline.xml` (literal strings set on
+`android.widget` views by the platform-UI-only sample). The checks that matter most here: `NewApi` (minSdk 26 against
+the API 28+ GPU add-ons), manifest / `uses-native-library`, and the JNI / `UnsafeDynamicallyLoadedCode` checks on the
+native loaders. Version-currency checks (`GradleDependency`, `NewerVersionAvailable`, ...) are off: Dependabot owns
+those.
 
 ### Native warnings as errors (`KGGML_WERROR`)
 

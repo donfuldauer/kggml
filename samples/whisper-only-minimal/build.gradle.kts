@@ -20,6 +20,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.lint)
     alias(libs.plugins.spotless)
     alias(libs.plugins.detekt)
 }
@@ -346,6 +347,25 @@ allprojects {
         kotlinGradle {
             target("*.gradle.kts")
             ktlint(ktlintVersion).setEditorConfigPath(editorConfig)
+        }
+    }
+    // Android Lint (issue #204): every warning is an error (the SDK build's options, KggmlKmpLibraryPlugin.kt); the
+    // shared module runs it through com.android.lint (KMP library), :androidApp through AGP's application plugin.
+    val lintOptions: com.android.build.api.dsl.Lint.() -> Unit = {
+        warningsAsErrors = true
+        abortOnError = true
+        checkDependencies = false
+        // A newer AGP / SDK / library than the pinned ones is Dependabot's job, not a lint finding.
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable", "OldTargetApi")
+    }
+    plugins.withId("com.android.lint") { extensions.configure<com.android.build.api.dsl.Lint>("lint", lintOptions) }
+    plugins.withId("com.android.application") {
+        extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
+            lint {
+                lintOptions()
+                // Findings from before #204: the platform-UI-only sample sets literal strings on android.widget views.
+                baseline = file("lint-baseline.xml")
+            }
         }
     }
     pluginManager.apply("dev.detekt")

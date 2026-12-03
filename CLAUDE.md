@@ -78,6 +78,10 @@ Also run whichever of these apply to the modules your change touches:
 ./gradlew spotlessApply
 ./scripts/ci/lint.sh
 
+# Android Lint on every library module and both samples (#204; warnings are errors; `check` runs it too).
+# ci-local step: android.
+./scripts/ci/android-lint.sh
+
 # Docs audit + README snippet compile (always run if README.md, docs-snippets/ or public API changed)
 ./scripts/ci/verify-docs.sh
 ./gradlew :docs-snippets:build

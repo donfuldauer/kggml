@@ -385,6 +385,13 @@ for step in "${all_steps[@]}"; do
       run_step jvm ./scripts/ci/gradle-strict.sh :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true -Pkggml.werror=true --console=plain
       ;;
     android)
+      # Android Lint on the library modules and both samples (#204): needs only the SDK.
+      if sdk="$(find_sdk)"; then
+        export ANDROID_HOME="${sdk}"
+        run_step a-lint ./scripts/ci/android-lint.sh
+      else
+        missing a-lint "Android SDK not found (set ANDROID_HOME)"
+      fi
       if ndk="$(find_ndk)"; then
         echo "Using Android NDK: ${ndk}"
         export ANDROID_NDK_HOME="${ndk}"

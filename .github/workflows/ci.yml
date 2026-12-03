@@ -260,6 +260,11 @@ jobs:
         timeout-minutes: 15
         run: ./scripts/ci/lint.sh
 
+      # Issue #204: Android Lint on every library module and both standalone samples (warnings are errors).
+      - name: Android Lint (scripts/ci/android-lint.sh)
+        timeout-minutes: 20
+        run: ./scripts/ci/android-lint.sh
+
       - name: Native runtime (linux-x64) build (+ CTest, pin & linkage audit when ci_native)
         if: ${{ steps.native-plan.outputs.build_host == 'true' }}
         env:
