@@ -73,6 +73,28 @@ Galaxy S22+, Snapdragon 8 Gen 1) and on an ARMv8.0 device (Cortex-A53, e.g. a lo
 Android), open any engine screen and run `adb logcat -s kggml`. The S22+ logs `libggml-cpu-android_armv8.6_1.so`, the
 ARMv8.0 device logs `libggml-cpu-android_armv8.0_1.so` and transcribes without crashing.
 
+## Native logs on Android
+
+An Android app's stderr goes to `/dev/null`, which would lose every native diagnostic. So on Android the runtime, the
+first time `kggml_runtime_init()`, `kggml_runtime_load_cpu_backend()` or `kggml_runtime_load_backend()` runs (before
+any backend module loads; `src/native_log.cpp`):
+
+- installs a `ggml_log_set` logger that writes ggml's `GGML_LOG_*` output to logcat under tag `ggml`, with the priority
+  of its level (`CONT` continuations keep the previous one; partial lines are joined, long lines split at logcat's
+  4000-byte limit). `:kggml-whisper` hands the same logger to `whisper_log_set`, since whisper.cpp would otherwise put
+  its own stderr logger back into ggml;
+- forwards native stderr (ggml-vulkan's `std::cerr` lines such as `compute pipeline creation failed for ...`,
+  llama.cpp / `libmtmd` / stable-diffusion.cpp output) to logcat, tag `ggml`, priority `W`: fd 2 is redirected into a
+  pipe read line by line by a `kggml-stderr` thread. This only happens while fd 2 still points at `/dev/null`, so an
+  app or test that redirected stderr itself (e.g. `Os.dup2(FileOutputStream(file).fd, 2)`) keeps its redirect.
+
+Any failure in this setup just skips it; it never fails runtime initialization. Read the logs with
+`adb logcat -s ggml kggml` (`kggml` carries the runtime's own messages, such as the chosen CPU variant).
+
+Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): on an Android device with Vulkan, run any showcase screen with
+`GPU_VULKAN` and check that `adb logcat -s ggml` shows ggml-vulkan's device lines (`ggml_vulkan: Found 1 Vulkan
+devices`, `ggml_vulkan: 0 = ...`).
+
 ## CPU variants (iOS)
 
 iPadOS 16.4, the deployment target, still runs on A9/A9X/A10/A10X iPads (iPad 5th to 7th generation, iPad Pro 1st and

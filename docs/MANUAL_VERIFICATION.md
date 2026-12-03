@@ -175,3 +175,6 @@ when it has been run; a failed check becomes a new issue.
   critical section — [kggml-whisper/native/README.md, "Kotlin bindings"](../kggml-whisper/native/README.md#kotlin-bindings-whisperengine)
 - [ ] [#218] CI re-run on macOS (the macOS job of `ci.yml` was never acquired by a hosted runner: "capacity
   constraints") — [PR #221](https://github.com/donfuldauer/kggml/pull/221)
+- [ ] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
+  `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device / pipeline lines —
+  [kggml-runtime/native/README.md, "Native logs on Android"](../kggml-runtime/native/README.md#native-logs-on-android)

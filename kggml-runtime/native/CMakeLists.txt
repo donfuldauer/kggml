@@ -323,7 +323,8 @@ add_library(kggml_runtime SHARED
     src/kggml_runtime.cpp
     src/cpu_topology.cpp
     src/cpu_variant.cpp
-    src/device_policy.cpp)
+    src/device_policy.cpp
+    src/native_log.cpp)
 add_library(kggml::runtime ALIAS kggml_runtime)
 
 target_include_directories(kggml_runtime
@@ -337,9 +338,9 @@ target_include_directories(kggml_runtime
 if (KGGML_CPU_MODULE_TARGETS)
     add_dependencies(kggml_runtime ${KGGML_CPU_MODULE_TARGETS}) # built (and staged next to it) with the runtime
     target_link_libraries(kggml_runtime PRIVATE ${CMAKE_DL_LIBS})
-    if (ANDROID)
-        target_link_libraries(kggml_runtime PRIVATE log) # __android_log_print: the chosen CPU variant
-    endif()
+endif()
+if (ANDROID)
+    target_link_libraries(kggml_runtime PRIVATE log) # __android_log_*: the chosen CPU variant, ggml log + stderr (#220)
 endif()
 
 if (KGGML_CPU_STATIC_VARIANTS)
