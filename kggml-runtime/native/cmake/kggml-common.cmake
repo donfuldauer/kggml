@@ -125,9 +125,7 @@ if (DEFINED ENV{KGGML_WERROR} AND NOT "$ENV{KGGML_WERROR}" STREQUAL "")
 endif()
 
 if (MSVC)
-    # The MSVC CRT deprecates standard C functions (getenv, fopen, ...) in favour of its own _s variants (C4996); Kggml
-    # uses the portable ones on every platform.
-    set(KGGML_WARNING_FLAGS /W4 /D_CRT_SECURE_NO_WARNINGS)
+    set(KGGML_WARNING_FLAGS /W4)
     if (KGGML_WERROR)
         list(APPEND KGGML_WARNING_FLAGS /WX)
     endif()
@@ -147,6 +145,11 @@ else()
     if (KGGML_WERROR)
         list(APPEND KGGML_WARNING_FLAGS -Werror)
     endif()
+endif()
+# The Microsoft CRT deprecates standard C functions (getenv, fopen, ...) in favour of its own _s variants (C4996, or
+# -Wdeprecated-declarations with the clang driver of the windows-arm64 preset); Kggml uses the portable ones everywhere.
+if (WIN32)
+    list(APPEND KGGML_WARNING_FLAGS -D_CRT_SECURE_NO_WARNINGS)
 endif()
 # Shipped code (libraries and JNI bridges) also gets implicit-conversion warnings; the test suites, which index vectors
 # with int loop counters throughout, keep KGGML_WARNING_FLAGS (MSVC's /W4 already covers both, as C4244 / C4267).
