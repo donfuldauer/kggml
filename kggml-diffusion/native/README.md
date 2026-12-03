@@ -58,7 +58,9 @@ stable-diffusion.cpp's model detection).
 
 ### Compiler warnings
 
-Kggml's own sources (`src/`, `jni/`) build with `-Wall -Wextra -Wpedantic` (`/W4` on MSVC) and no warnings. The pinned
+Kggml's own sources (`src/`, `jni/`, `tests/`) build with `KGGML_WARNING_FLAGS` from `kggml-runtime/native/cmake/kggml-common.cmake`
+(`-Wall -Wextra -Wpedantic` plus `-Wshadow`, `-Wcast-qual`, `-Wformat=2`, `-Wnull-dereference` (Clang), `-Wimplicit-fallthrough`,
+`-Wnon-virtual-dtor`, and `-Wconversion -Wsign-conversion` outside `tests/`; `/W4` on MSVC) and no warnings; CI and `scripts/ci-local.sh` make them errors (`KGGML_WERROR=1`, #204). The pinned
 stable-diffusion.cpp is compiled warning-free too, through these scoped measures in `CMakeLists.txt` (#197), each
 applied to upstream files only:
 

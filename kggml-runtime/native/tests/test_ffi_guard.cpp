@@ -23,9 +23,8 @@ namespace {
 struct TagA {
     static constexpr bool kTestHooks = false;
 };
-struct TagB {
-    static constexpr bool kTestHooks = false;
-};
+// Only used with LastError<>, which (unlike guarded<> / fail<>) never reads kTestHooks.
+struct TagB {};
 
 int g_cleared = 0;
 struct TagWithHooks {

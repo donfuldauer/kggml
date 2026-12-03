@@ -98,6 +98,23 @@ with [`config/detekt/detekt.yml`](../config/detekt/detekt.yml) and each module's
 reformat commit is listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
 .git-blame-ignore-revs`). Locally: `./scripts/ci-local.sh --only lint`; fix formatting with `./gradlew spotlessApply`.
 
+### Native warnings as errors (`KGGML_WERROR`)
+
+Kggml's own C/C++ sources (runtime, engines, JNI bridges, CTest suites) compile with `KGGML_WARNING_FLAGS` from
+[`kggml-runtime/native/cmake/kggml-common.cmake`](../kggml-runtime/native/cmake/kggml-common.cmake): `-Wall -Wextra
+-Wpedantic -Wshadow -Wcast-qual -Wformat=2 -Wimplicit-fallthrough -Wnon-virtual-dtor`, plus `-Wnull-dereference` on
+Clang only (GCC's reports false positives in inlined libstdc++ code), and `/W4` on MSVC and clang-cl. Shipped code
+(libraries and JNI bridges, `KGGML_LIBRARY_WARNING_FLAGS`) adds `-Wconversion -Wsign-conversion`; the test suites,
+which index vectors with `int` loop counters, do not.
+The CMake option `KGGML_WERROR` adds `-Werror` (`/WX`). It is off by default, so a newer compiler
+never breaks a consumer's build, and `ci.yml` (workflow-level `env`) and `scripts/ci-local.sh` turn it on with the
+environment variable `KGGML_WERROR=1`, which every CMake configure reads, Gradle-started and preset builds included; the
+variable overrides a cached value, so a reused build tree follows it (`KGGML_WERROR=0` turns it off). Upstream code is
+never affected: the flags are set per first-party target or source file, and the vendored include directories (ggml,
+whisper.cpp, llama.cpp + `mtmd`, stable-diffusion.cpp) are `SYSTEM`, so their headers do not warn in our sources.
+[`scripts/tests/test-native-werror.sh`](../scripts/tests/test-native-werror.sh) (script test `test_native_werror`)
+proves a seeded warning fails only with the switch on and that upstream sources and `SYSTEM` headers stay silent.
+
 ### Kover coverage gate
 
 The Linux job runs [`scripts/ci/coverage.sh`](../scripts/ci/coverage.sh) right after `./gradlew check` on **every** run
@@ -134,7 +151,7 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | `format-audit` | First-party C/C++/Objective-C++ sources (`kggml-*/native/{src,jni,include,tests,shared}/**/*.{c,cc,cpp,h,hpp,m,mm}`; never `third_party/`), `.clang-format`, `scripts/ci/check-clang-format.sh`, `scripts/tests/test-check-clang-format.sh`, `scripts/ci/setup/linux.sh` (installs the pinned `clang-format-18`), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `shell-lint` | Any tracked `*.sh` outside `third_party/`, `.githooks/**`, `.shellcheckrc`, `scripts/ci/requirements-shell-lint.txt` (the pinned ShellCheck + shfmt), `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-shell.sh`](../scripts/ci/lint-shell.sh) and its test |
 | `python-lint` | Any tracked `*.py` outside `third_party/`, `ruff.toml`, `mypy.ini`, `scripts/ci/{lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh}`, `scripts/tests/test-lint-python.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-python.sh`](../scripts/ci/lint-python.sh) and its test |
-| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks` (+ `pr_workflows`; also on `classify_changes.py` and any workflow edit, since its test reads every workflow's trigger), `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `audit-history`, `audit-binary-symbols`, `check-c-abi`, `gradle-strict`, `sync-session-checkout`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
+| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks` (+ `pr_workflows`; also on `classify_changes.py` and any workflow edit, since its test reads every workflow's trigger), `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `native-werror` (`kggml-common.cmake`), `audit-history`, `audit-binary-symbols`, `check-c-abi`, `gradle-strict`, `sync-session-checkout`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
 | `secret-scan` | Every ready PR (runs in parallel with `classify`) and `workflow_dispatch` |
 
 ---

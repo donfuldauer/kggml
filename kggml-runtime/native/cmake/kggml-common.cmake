@@ -104,3 +104,69 @@ if (KGGML_SANITIZE)
     endif()
     message(STATUS "Kggml: sanitizers enabled: ${KGGML_SANITIZE}")
 endif()
+
+# Compiler warnings for Kggml's own sources (issue #204). KGGML_WARNING_FLAGS is never applied globally, so ggml and
+# the upstream libraries built in the same tree keep their own flags; each project adds them to its first-party targets
+# with kggml_target_warnings(<target>) (libraries, JNI) / kggml_test_warnings(<target>) (tests), or to its first-party
+# sources of an upstream-shared target with set_source_files_properties(... COMPILE_OPTIONS
+# "${KGGML_LIBRARY_WARNING_FLAGS}").
+#
+# KGGML_WERROR turns those warnings into errors (-Werror, /WX on MSVC and clang-cl). It is OFF by default, like
+# -Pkggml.werror, so a newer compiler on a consumer's machine never breaks a build; CI and scripts/ci-local.sh set the
+# environment variable KGGML_WERROR=1, which every configure reads (it overrides a cached value, so a reused build
+# tree follows it; KGGML_WERROR=0 forces it off).
+option(KGGML_WERROR "Treat compiler warnings in Kggml's own sources as errors" OFF)
+if (DEFINED ENV{KGGML_WERROR} AND NOT "$ENV{KGGML_WERROR}" STREQUAL "")
+    if ("$ENV{KGGML_WERROR}")
+        set(KGGML_WERROR ON CACHE BOOL "Treat compiler warnings in Kggml's own sources as errors" FORCE)
+    else()
+        set(KGGML_WERROR OFF CACHE BOOL "Treat compiler warnings in Kggml's own sources as errors" FORCE)
+    endif()
+endif()
+
+if (MSVC)
+    set(KGGML_WARNING_FLAGS /W4)
+    if (KGGML_WERROR)
+        list(APPEND KGGML_WARNING_FLAGS /WX)
+    endif()
+else()
+    set(KGGML_WARNING_FLAGS
+        -Wall
+        -Wextra
+        -Wpedantic
+        -Wshadow
+        -Wcast-qual
+        -Wformat=2
+        # GCC's -Wnull-dereference depends on the optimizer and reports false positives in inlined libstdc++ code
+        # (std::basic_streambuf::gptr() at -O3), which SYSTEM headers cannot hide; Clang's is a frontend check.
+        "$<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wnull-dereference>"
+        -Wimplicit-fallthrough
+        "$<$<COMPILE_LANGUAGE:CXX>:-Wnon-virtual-dtor>")
+    if (KGGML_WERROR)
+        list(APPEND KGGML_WARNING_FLAGS -Werror)
+    endif()
+endif()
+# The Microsoft CRT deprecates standard C functions (getenv, fopen, ...) in favour of its own _s variants (C4996, or
+# -Wdeprecated-declarations with the clang driver of the windows-arm64 preset); Kggml uses the portable ones everywhere.
+if (WIN32)
+    list(APPEND KGGML_WARNING_FLAGS -D_CRT_SECURE_NO_WARNINGS)
+endif()
+# Shipped code (libraries and JNI bridges) also gets implicit-conversion warnings; the test suites, which index vectors
+# with int loop counters throughout, keep KGGML_WARNING_FLAGS (MSVC's /W4 already covers both, as C4244 / C4267).
+set(KGGML_LIBRARY_WARNING_FLAGS ${KGGML_WARNING_FLAGS})
+if (NOT MSVC)
+    list(APPEND KGGML_LIBRARY_WARNING_FLAGS -Wconversion -Wsign-conversion)
+endif()
+if (KGGML_WERROR)
+    message(STATUS "Kggml: warnings in Kggml's own sources are errors (KGGML_WERROR)")
+endif()
+
+# Adds KGGML_LIBRARY_WARNING_FLAGS to every source of a first-party library or JNI target.
+function(kggml_target_warnings target)
+    target_compile_options(${target} PRIVATE ${KGGML_LIBRARY_WARNING_FLAGS})
+endfunction()
+
+# Adds KGGML_WARNING_FLAGS to every source of a first-party test target.
+function(kggml_test_warnings target)
+    target_compile_options(${target} PRIVATE ${KGGML_WARNING_FLAGS})
+endfunction()

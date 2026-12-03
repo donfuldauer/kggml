@@ -48,6 +48,7 @@ SCRIPT_TEST_KEYS = (
     "test_classify_changes",
     "test_gradle_strict",
     "test_sync_session_checkout",
+    "test_native_werror",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -532,6 +533,9 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_sync_session_checkout": re.compile(
         r"^scripts/(?:sync-session-checkout|tests/test-sync-session-checkout)\.sh$"
+    ),
+    "test_native_werror": re.compile(
+        r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"
     ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"

@@ -172,6 +172,7 @@ expect_exact(
         "test_classify_changes",
         "test_gradle_strict",
         "test_sync_session_checkout",
+        "test_native_werror",
         "shell_lint",
         "python_lint",
     },
@@ -547,7 +548,21 @@ expect_exact(
 expect_exact(
     "shared native CMake include (kggml-common.cmake, #137) -> all 3 platforms + native + macos_jvm + samples_packaging + license_audit",
     ["kggml-runtime/native/cmake/kggml-common.cmake"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+    {
+        "ci_linux",
+        "ci_macos",
+        "ci_windows",
+        "ci_native",
+        "ci_macos_jvm",
+        "ci_samples_packaging",
+        "license_audit",
+        "test_native_werror",
+    },
+)
+expect_exact(
+    "test-native-werror.sh -> test_native_werror only",
+    ["scripts/tests/test-native-werror.sh"],
+    {"test_native_werror", "shell_lint"},
 )
 expect_exact(
     "build-logic Kotlin convention plugin -> all 3 platforms + macos_jvm + release_dry_run + samples_packaging (skips native)",

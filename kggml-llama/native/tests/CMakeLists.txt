@@ -38,10 +38,9 @@ target_compile_definitions(kggml_llama_tests PRIVATE
     KGGML_TEST_EXPECT_UPSTREAM_COMMIT="${KGGML_LLAMA_UPSTREAM_COMMIT}"
     $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>)
 if (MSVC)
-    target_compile_options(kggml_llama_tests PRIVATE /W4 /EHsc /utf-8)
-else()
-    target_compile_options(kggml_llama_tests PRIVATE -Wall -Wextra)
+    target_compile_options(kggml_llama_tests PRIVATE /EHsc /utf-8)
 endif()
+kggml_test_warnings(kggml_llama_tests)
 
 # Windows has no RPATH: put the runtime / ggml DLLs (imported from the kggml-runtime build) next to the tests.
 if (WIN32)

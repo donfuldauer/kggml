@@ -43,9 +43,10 @@ add_executable(kggml_runtime_tests
 target_include_directories(kggml_runtime_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_BINARY_DIR}/generated
     ${KGGML_SHARED_INCLUDE_DIR})
 target_link_libraries(kggml_runtime_tests PRIVATE kggml::runtime GTest::gtest_main)
+kggml_test_warnings(kggml_runtime_tests)
 
 if (KGGML_RUNTIME_MONOLITHIC)
-    target_include_directories(kggml_runtime_tests PRIVATE ${KGGML_GGML_SOURCE_DIR}/include)
+    target_include_directories(kggml_runtime_tests SYSTEM PRIVATE ${KGGML_GGML_SOURCE_DIR}/include)
 else()
     # Tests compare runtime answers against the linked ggml directly (dynamic, same shared libggml).
     target_link_libraries(kggml_runtime_tests PRIVATE kggml::ggml)

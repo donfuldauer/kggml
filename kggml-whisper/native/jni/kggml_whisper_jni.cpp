@@ -335,8 +335,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGetBackend)(JNIEnv * env, jclass, jlong h
         if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t value = 0;
         const kggml_status status = kggml_whisper_get_backend(from_handle(handle), &value);
-        const jint jvalue = value;
-        env->SetIntArrayRegion(out, 0, 1, &jvalue);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
         return static_cast<jint>(status);
     });
 }
@@ -346,8 +346,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeUsesGpu)(JNIEnv * env, jclass, jlong hand
         if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t value = 0;
         const kggml_status status = kggml_whisper_uses_gpu(from_handle(handle), &value);
-        const jint jvalue = value;
-        env->SetIntArrayRegion(out, 0, 1, &jvalue);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
         return static_cast<jint>(status);
     });
 }
@@ -398,8 +398,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSegmentCount)(JNIEnv * env, jclass, jlong
         if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t value = 0;
         const kggml_status status = kggml_whisper_segment_count(from_handle(handle), &value);
-        const jint jvalue = value;
-        env->SetIntArrayRegion(out, 0, 1, &jvalue);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
         return static_cast<jint>(status);
     });
 }
@@ -449,8 +449,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMaxPromptTokens)(JNIEnv * env, jclass, jl
         if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t value = 0;
         const kggml_status status = kggml_whisper_max_prompt_tokens(from_handle(handle), &value);
-        const jint jvalue = value;
-        env->SetIntArrayRegion(out, 0, 1, &jvalue);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
         return static_cast<jint>(status);
     });
 }
@@ -510,8 +510,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeStateSegmentCount)(JNIEnv * env, jclass, 
         if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t value = 0;
         const kggml_status status = kggml_whisper_state_segment_count(state_from_handle(state), &value);
-        const jint jvalue = value;
-        env->SetIntArrayRegion(out, 0, 1, &jvalue);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
         return static_cast<jint>(status);
     });
 }

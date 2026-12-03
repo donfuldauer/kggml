@@ -117,6 +117,9 @@ env:
   # call (root and sample builds) goes through scripts/ci/gradle-strict.sh, which runs ./gradlew with
   # `--warning-mode all` and fails on a Gradle deprecation not in scripts/ci/gradle-deprecations-allowlist.txt
   # (issue #152).
+  # Compiler warnings in Kggml's own C/C++ sources are errors in every native build (-Werror, /WX on MSVC; issue #204):
+  # kggml-runtime/native/cmake/kggml-common.cmake reads it at every CMake configure. Upstream code is never affected.
+  KGGML_WERROR: "1"
   NATIVE_GRADLE_ARGS: -Pkggml.requireNative=true -Pkggml.werror=true -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost --console=plain
 
 jobs:

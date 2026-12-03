@@ -141,13 +141,17 @@ add_library(kggml::llama ALIAS kggml_llama)
 target_include_directories(kggml_llama
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<BUILD_INTERFACE:${KGGML_LLAMA_SOURCE_DIR}/include>
-        $<BUILD_INTERFACE:${_kggml_mtmd_dir}>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
-        ${CMAKE_CURRENT_BINARY_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR})
+# Upstream headers are third-party: SYSTEM keeps KGGML_WARNING_FLAGS / KGGML_WERROR on Kggml's own code (issue #204).
+target_include_directories(kggml_llama SYSTEM
+    PUBLIC
+        $<BUILD_INTERFACE:${KGGML_LLAMA_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${_kggml_mtmd_dir}>
+    PRIVATE
         ${KGGML_LLAMA_SOURCE_DIR}/src
         ${KGGML_LLAMA_SOURCE_DIR}
         ${KGGML_LLAMA_SOURCE_DIR}/vendor
@@ -183,12 +187,11 @@ endif()
 # Warnings for Kggml's own sources only; upstream llama.cpp is compiled with its defaults.
 if (MSVC)
     target_compile_options(kggml_llama PRIVATE /EHsc /utf-8 /bigobj)
-    set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "/W4")
 else()
-    set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic")
     # Upstream sets this for stb_image.h / miniaudio.h (tools/mtmd/CMakeLists.txt).
     set_source_files_properties(${_kggml_mtmd_src} PROPERTIES COMPILE_OPTIONS "-Wno-cast-qual")
 endif()
+set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
 # Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
 # GgmlRuntime.framework in the monolithic iOS layout.
@@ -298,10 +301,9 @@ if (KGGML_LLAMA_BUILD_JNI)
         set_property(TARGET kggml_llama_jni APPEND PROPERTY LINK_DEPENDS "${_kggml_jni_map}")
     endif()
     if (MSVC)
-        target_compile_options(kggml_llama_jni PRIVATE /W4 /EHsc)
-    else()
-        target_compile_options(kggml_llama_jni PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(kggml_llama_jni PRIVATE /EHsc)
     endif()
+    kggml_target_warnings(kggml_llama_jni)
     # Installed next to kggml_llama but not part of the exported CMake package (private to the Kotlin bindings).
     install(TARGETS kggml_llama_jni
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
