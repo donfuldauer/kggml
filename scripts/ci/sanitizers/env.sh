@@ -20,6 +20,9 @@ kggml_sanitizer_env() {
     tsan)
       export TSAN_OPTIONS="${TSAN_OPTIONS:-halt_on_error=1:second_deadlock_stack=1:suppressions=${supp_dir}/tsan.supp}"
       ;;
-    *) echo "kggml_sanitizer_env: unknown sanitizer build '${kind}' (asan|tsan)" >&2; return 2 ;;
+    *)
+      echo "kggml_sanitizer_env: unknown sanitizer build '${kind}' (asan|tsan)" >&2
+      return 2
+      ;;
   esac
 }

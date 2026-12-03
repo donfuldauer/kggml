@@ -4,7 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "${REPO_ROOT}/scripts/ci/python.sh"
 kggml_require_python 3.9
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
 
 # dll <out> <x86_64|aarch64> <exports comma-separated|-> [<import.dll>=<f1>,<f2> ...]: a PE32+ image with one
 # .rdata section holding the export directory, the import descriptors, their thunks and the name strings.
@@ -71,16 +72,27 @@ JNI_WHISPER=Java_com_donfuldauer_kggml_whisper_KggmlWhisperJni_nativeTranscribe,
 
 fails=0
 expect() { # name want args...
-  local name="$1" want="$2"; shift 2
-  set +e; kggml_python "${REPO_ROOT}/scripts/ci/audit_pe_linkage.py" "$@" >"$T/out" 2>&1; local got=$?; set -e
-  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else echo "FAIL $name: want $want got $got"; cat "$T/out"; fails=$((fails+1)); fi
+  local name="$1" want="$2"
+  shift 2
+  set +e
+  kggml_python "${REPO_ROOT}/scripts/ci/audit_pe_linkage.py" "$@" >"$T/out" 2>&1
+  local got=$?
+  set -e
+  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else
+    echo "FAIL $name: want $want got $got"
+    cat "$T/out"
+    fails=$((fails + 1))
+  fi
   if [[ $want -eq 1 && -n "${EXPECT_MSG:-}" ]] && ! grep -qF -- "${EXPECT_MSG}" "$T/out"; then
-    echo "FAIL $name: output lacks '${EXPECT_MSG}'"; cat "$T/out"; fails=$((fails+1))
+    echo "FAIL $name: output lacks '${EXPECT_MSG}'"
+    cat "$T/out"
+    fails=$((fails + 1))
   fi
 }
 # engine <case> <arch> <lib exports> <jni exports> [lib imports...]: engine bin dir with kggml_whisper(_jni).dll.
 engine() {
-  local d="$T/$1/bin" arch="$2" exports="$3" jni_exports="$4"; shift 4
+  local d="$T/$1/bin" arch="$2" exports="$3" jni_exports="$4"
+  shift 4
   mkdir -p "$d"
   dll "$d/kggml_whisper.dll" "$arch" "$exports" "$@"
   dll "$d/kggml_whisper_jni.dll" "$arch" "$jni_exports" kggml_whisper.dll=kggml_whisper_transcribe KERNEL32.dll=Sleep
@@ -127,11 +139,14 @@ engine jniimport aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]
 dll "$T/jniimport/bin/kggml_whisper_jni.dll" aarch64 "$JNI_WHISPER" KERNEL32.dll=Sleep
 EXPECT_MSG="does not import kggml_whisper.dll" expect jni-not-linked 1 whisper "$T/jniimport/bin" "$T/rt-arm64"
 
-mkdir -p "$T/nojni/bin"; dll "$T/nojni/bin/kggml_whisper.dll" aarch64 "$WHISPER_EXPORTS" "${RUNTIME_IMPORTS[@]}"
+mkdir -p "$T/nojni/bin"
+dll "$T/nojni/bin/kggml_whisper.dll" aarch64 "$WHISPER_EXPORTS" "${RUNTIME_IMPORTS[@]}"
 EXPECT_MSG="kggml_whisper_jni.dll not found" expect jni-missing 1 whisper "$T/nojni/bin" "$T/rt-arm64"
 mkdir -p "$T/noruntime"
 EXPECT_MSG="no ggml*.dll" expect runtime-missing 1 whisper "$T/good/bin" "$T/noruntime"
-mkdir -p "$T/notpe/bin"; echo "not a dll" > "$T/notpe/bin/kggml_whisper.dll"; cp "$T/good/bin/kggml_whisper_jni.dll" "$T/notpe/bin/"
+mkdir -p "$T/notpe/bin"
+echo "not a dll" >"$T/notpe/bin/kggml_whisper.dll"
+cp "$T/good/bin/kggml_whisper_jni.dll" "$T/notpe/bin/"
 EXPECT_MSG="not a PE image" expect not-pe 1 whisper "$T/notpe/bin" "$T/rt-arm64"
 expect unknown-engine 2 bert "$T/good/bin" "$T/rt-arm64"
 expect missing-args 2 whisper "$T/good/bin"
@@ -156,4 +171,7 @@ EXPECT_MSG="embedded ggml copy" expect addon-ggml-copy 1 gpu-addon "$T/vk/copy.d
 EXPECT_MSG="not found" expect addon-missing 1 gpu-addon "$T/vk/absent.dll" vulkan-1.dll --arch x86_64
 expect addon-missing-args 2 gpu-addon "$T/vk/good.dll"
 
-[[ $fails -eq 0 ]] && echo "audit-pe-linkage: all tests passed" || { echo "audit-pe-linkage: $fails failure(s)"; exit 1; }
+[[ $fails -eq 0 ]] && echo "audit-pe-linkage: all tests passed" || {
+  echo "audit-pe-linkage: $fails failure(s)"
+  exit 1
+}

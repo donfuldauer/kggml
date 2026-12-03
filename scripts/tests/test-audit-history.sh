@@ -18,8 +18,14 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 export GIT_AUTHOR_NAME="Test" GIT_AUTHOR_EMAIL="1+test@users.noreply.github.com"
 export GIT_COMMITTER_NAME="Test" GIT_COMMITTER_EMAIL="1+test@users.noreply.github.com"

@@ -23,22 +23,41 @@
 # sessions, it reads the same over the REST API (`gh api`) for the repository in $GH_REPO or the `origin` remote.
 set -euo pipefail
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 3; }
+usage() {
+  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+  exit 3
+}
 
 [[ $# -ge 1 && "$1" != -h && "$1" != --help ]] || usage
-PR="$1"; shift
+PR="$1"
+shift
 POLL=60
 QUEUED_DEADLINE=20
 RUNNING_DEADLINE=60
 FAIL_FAST=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --poll) POLL="$2"; shift 2 ;;
-    --queued-deadline) QUEUED_DEADLINE="$2"; shift 2 ;;
-    --running-deadline) RUNNING_DEADLINE="$2"; shift 2 ;;
-    --no-fail-fast) FAIL_FAST=0; shift ;;
-    -h|--help) usage ;;
-    *) echo "unknown argument: $1" >&2; usage ;;
+    --poll)
+      POLL="$2"
+      shift 2
+      ;;
+    --queued-deadline)
+      QUEUED_DEADLINE="$2"
+      shift 2
+      ;;
+    --running-deadline)
+      RUNNING_DEADLINE="$2"
+      shift 2
+      ;;
+    --no-fail-fast)
+      FAIL_FAST=0
+      shift
+      ;;
+    -h | --help) usage ;;
+    *)
+      echo "unknown argument: $1" >&2
+      usage
+      ;;
   esac
 done
 
@@ -180,8 +199,9 @@ while :; do
   fi
 
   set +e
-  verdict="$(CHECKS_JSON="$json" START_EPOCH="$START_EPOCH" QUEUED_DEADLINE="$QUEUED_DEADLINE" \
-    RUNNING_DEADLINE="$RUNNING_DEADLINE" FAIL_FAST="$FAIL_FAST" python3 - <<'PY'
+  verdict="$(
+    CHECKS_JSON="$json" START_EPOCH="$START_EPOCH" QUEUED_DEADLINE="$QUEUED_DEADLINE" \
+      RUNNING_DEADLINE="$RUNNING_DEADLINE" FAIL_FAST="$FAIL_FAST" python3 - <<'PY'
 import json, os, sys, time
 from datetime import datetime
 

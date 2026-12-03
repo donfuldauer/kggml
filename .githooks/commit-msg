@@ -23,7 +23,7 @@ is_agent_identity "${author_name}" "${author_email}" || exit 0
 coauthor="${KGGML_COAUTHOR:-$(git config --get kggml.coauthor || true)}"
 if [[ ! "${coauthor}" =~ ^[^\<]+\ \<[^\>]+\>$ ]]; then
   echo "commit-msg: agent-authored commit has no human co-author;" \
-       "run ./scripts/install-git-hooks.sh or: git config kggml.coauthor 'Name <email>'" >&2
+    "run ./scripts/install-git-hooks.sh or: git config kggml.coauthor 'Name <email>'" >&2
   exit 0
 fi
 

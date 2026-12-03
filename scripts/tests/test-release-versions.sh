@@ -15,18 +15,32 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 expect_out() {
-  local name="$1" want="$2"; shift 2
+  local name="$1" want="$2"
+  shift 2
   local got
-  if got="$("$@" 2>"${WORK}/err")" && [[ "${got}" == "${want}" ]]; then ok "${name}"; else ko "${name} (got '${got}')"; cat "${WORK}/err" >&2; fi
+  if got="$("$@" 2>"${WORK}/err")" && [[ "${got}" == "${want}" ]]; then ok "${name}"; else
+    ko "${name} (got '${got}')"
+    cat "${WORK}/err" >&2
+  fi
 }
 expect_rc() {
-  local name="$1" want="$2"; shift 2
+  local name="$1" want="$2"
+  shift 2
   local rc=0
   "$@" >"${WORK}/out" 2>&1 || rc=$?
-  if [[ "${rc}" == "${want}" ]]; then ok "${name}"; else ko "${name} (exit ${rc}, want ${want})"; cat "${WORK}/out" >&2; fi
+  if [[ "${rc}" == "${want}" ]]; then ok "${name}"; else
+    ko "${name} (exit ${rc}, want ${want})"
+    cat "${WORK}/out" >&2
+  fi
 }
 expect_grep() {
   local name="$1" pattern="$2" file="$3"
@@ -128,4 +142,4 @@ expect_grep "...or the version pins" 'kggmlVersion = "0.1.0"' "${repo}/docs-snip
 
 echo
 echo "release_versions.py: ${passed} passed, ${failed} failed"
-(( failed == 0 ))
+((failed == 0))

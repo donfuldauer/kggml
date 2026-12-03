@@ -25,8 +25,14 @@ while [[ $# -gt 0 ]]; do
     --clang-tidy) want+=(clang-tidy) ;;
     --fuzz) want+=(clang libclang-rt-dev) ;;
     --clang-format) want+=(clang-format-18) ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    -h | --help)
+      sed -n '2,17p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
   esac
   shift
 done

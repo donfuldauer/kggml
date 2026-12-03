@@ -38,7 +38,10 @@ for abi in "${abis[@]}"; do
 
   # ggml puts its shared libraries / modules in bin/ (CMAKE_RUNTIME_OUTPUT_DIRECTORY).
   module="${REPO_ROOT}/build/native-opencl-${preset}/bin/libggml-opencl.so"
-  [[ -f "${module}" ]] || { echo "${module} was not built" >&2; exit 1; }
+  [[ -f "${module}" ]] || {
+    echo "${module} was not built" >&2
+    exit 1
+  }
   out="${REPO_ROOT}/build/native-android-opencl-jniLibs/${abi}"
   mkdir -p "${out}"
   cp "${module}" "${out}/"

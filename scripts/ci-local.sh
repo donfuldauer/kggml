@@ -53,7 +53,7 @@ cd "${REPO_ROOT}"
 ./scripts/install-git-hooks.sh
 
 all_steps=(parity lint gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit
-           sanitizers)
+  sanitizers)
 only=""
 skip=""
 strict=0
@@ -63,14 +63,26 @@ plan=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --only) only="${2:?--only needs a step list}"; shift ;;
-    --skip) skip="${2:?--skip needs a step list}"; shift ;;
+    --only)
+      only="${2:?--only needs a step list}"
+      shift
+      ;;
+    --skip)
+      skip="${2:?--skip needs a step list}"
+      shift
+      ;;
     --strict) strict=1 ;;
     --clean) clean_flag=(--clean) ;;
     --full) full=1 ;;
     --plan) plan=1 ;;
-    -h|--help) sed -n '2,46p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    -h | --help)
+      sed -n '2,46p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
   esac
   shift
 done
@@ -92,7 +104,8 @@ classify() {
       specs="$(
         binaries="$(git -c core.quotePath=false diff --numstat --no-renames "${base}" | awk -F'\t' '$1 == "-" && $2 == "-" { print $3 }')"
         git -c core.quotePath=false diff --name-status --no-renames "${base}" | while IFS=$'\t' read -r status path; do
-          if grep -qxF -- "${path}" <<<"${binaries}"; then printf '%s\t%s\tbinary\n' "${status:0:1}" "${path}"
+          if grep -qxF -- "${path}" <<<"${binaries}"; then
+            printf '%s\t%s\tbinary\n' "${status:0:1}" "${path}"
           else printf '%s\t%s\n' "${status:0:1}" "${path}"; fi
         done
         git -c core.quotePath=false ls-files --others --exclude-standard | sed $'s/^/A\t/'
@@ -116,16 +129,19 @@ job_on() { on ci_linux || { [[ "$(uname -s)" == Darwin ]] && on ci_macos; }; }
 
 selected() {
   local step="$1"
-  if [[ -n "${only}" ]]; then in_list "${step}" "${only}"; return; fi
+  if [[ -n "${only}" ]]; then
+    in_list "${step}" "${only}"
+    return
+  fi
   in_list "${step}" "${skip}" && return 1
   # Opt-in steps: coverage re-runs every JVM test with the Kover agent; instrumented needs a device; ios-apps builds
   # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
   # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI.
-  case "${step}" in coverage|instrumented|ios-apps|sample-audit|sanitizers) return 1 ;; esac
+  case "${step}" in coverage | instrumented | ios-apps | sample-audit | sanitizers) return 1 ;; esac
   case "${step}" in
-    parity|gitleaks) return 0 ;;   # repo-hygiene.yml: each sub-check is gated below; secret-scan runs on every PR
-    lint|check|snippets) job_on ;;   # Ubuntu job: lint, then `./gradlew check` (incl. :docs-snippets)
-    pin|native|android) job_on && on ci_native ;;
+    parity | gitleaks) return 0 ;;     # repo-hygiene.yml: each sub-check is gated below; secret-scan runs on every PR
+    lint | check | snippets) job_on ;; # Ubuntu job: lint, then `./gradlew check` (incl. :docs-snippets)
+    pin | native | android) job_on && on ci_native ;;
     jvm) job_on && { on ci_native || { [[ "$(uname -s)" == Darwin ]] && on ci_macos_jvm; }; } ;;
     sample) job_on && on ci_samples_packaging ;;
     release) job_on && on ci_release_dry_run ;;
@@ -141,7 +157,10 @@ is_ndk() { [[ -n "$1" && -f "$1/build/cmake/android.toolchain.cmake" ]]; }
 find_ndk() {
   local candidate sdk sdk_dir=""
   for candidate in "${ANDROID_NDK_LATEST_HOME:-}" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}"; do
-    if is_ndk "${candidate}"; then echo "${candidate}"; return 0; fi
+    if is_ndk "${candidate}"; then
+      echo "${candidate}"
+      return 0
+    fi
   done
   if [[ -f local.properties ]]; then
     sdk_dir="$(sed -n 's/^sdk\.dir=//p' local.properties | tail -n 1)"
@@ -149,7 +168,10 @@ find_ndk() {
   for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${sdk_dir}" "${HOME}/Library/Android/sdk" /opt/android-sdk; do
     [[ -n "${sdk}" && -d "${sdk}/ndk" ]] || continue
     candidate="$(find "${sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-    if is_ndk "${candidate}"; then echo "${candidate}"; return 0; fi
+    if is_ndk "${candidate}"; then
+      echo "${candidate}"
+      return 0
+    fi
   done
   return 1
 }
@@ -161,7 +183,10 @@ find_sdk() {
     sdk_dir="$(sed -n 's/^sdk\.dir=//p' local.properties | tail -n 1)"
   fi
   for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${sdk_dir}" "${HOME}/Library/Android/sdk" /opt/android-sdk; do
-    if [[ -n "${sdk}" && -d "${sdk}/platforms" ]]; then echo "${sdk}"; return 0; fi
+    if [[ -n "${sdk}" && -d "${sdk}/platforms" ]]; then
+      echo "${sdk}"
+      return 0
+    fi
   done
   return 1
 }
@@ -194,8 +219,14 @@ fi
 results=()
 record() { results+=("$(printf '%-9s %s' "$1" "$2")"); }
 missing() {
-  if [[ ${strict} -eq 1 ]]; then echo "FAIL: $2" >&2; record "$1" "FAIL (missing tool)"; summary; exit 1; fi
-  echo "SKIP: $2" >&2; record "$1" "SKIPPED ($2)"
+  if [[ ${strict} -eq 1 ]]; then
+    echo "FAIL: $2" >&2
+    record "$1" "FAIL (missing tool)"
+    summary
+    exit 1
+  fi
+  echo "SKIP: $2" >&2
+  record "$1" "SKIPPED ($2)"
 }
 summary() {
   echo
@@ -203,19 +234,27 @@ summary() {
   printf '%s\n' "${results[@]}"
 }
 run_step() {
-  local step="$1"; shift
+  local step="$1"
+  shift
   echo
   echo "==== [${step}] $* ===="
-  if "$@"; then record "${step}" "PASS"; else record "${step}" "FAIL"; summary; exit 1; fi
+  if "$@"; then record "${step}" "PASS"; else
+    record "${step}" "FAIL"
+    summary
+    exit 1
+  fi
 }
 # run_when <classifier output> <step> <command...>: a check that CI runs only when that output is set.
 run_when() {
-  local key="$1"; shift
+  local key="$1"
+  shift
   if on "${key}"; then run_step "$@"; else record "$1" "skipped (no relevant changes)"; fi
 }
 
 classify
-ci_list="${ci_on# }"; ci_list="${ci_list% }"; echo "==== classification (scripts/ci/classify_changes.py): ${ci_list:-(none: secret scan only)}"
+ci_list="${ci_on# }"
+ci_list="${ci_list% }"
+echo "==== classification (scripts/ci/classify_changes.py): ${ci_list:-(none: secret scan only)}"
 if [[ ${plan} -eq 1 ]]; then
   for step in "${all_steps[@]}"; do
     if selected "${step}"; then echo "run   ${step}"; else echo "skip  ${step}"; fi
@@ -224,7 +263,10 @@ if [[ ${plan} -eq 1 ]]; then
 fi
 
 for step in "${all_steps[@]}"; do
-  if ! selected "${step}"; then record "${step}" "skipped (not selected / no relevant changes)"; continue; fi
+  if ! selected "${step}"; then
+    record "${step}" "skipped (not selected / no relevant changes)"
+    continue
+  fi
   case "${step}" in
     parity)
       # repo-hygiene.yml: one job (or script-tests step) per classifier output.
@@ -256,10 +298,12 @@ for step in "${all_steps[@]}"; do
       run_when test_audit_history h-test ./scripts/tests/test-audit-history.sh
       run_when test_classify_changes cls-test ./scripts/tests/test-classify-changes.sh
       run_when test_gradle_strict gs-test ./scripts/tests/test-gradle-strict.sh
-      run_when test_sync_session_checkout ss-test ./scripts/tests/test-sync-session-checkout.sh ;;
+      run_when test_sync_session_checkout ss-test ./scripts/tests/test-sync-session-checkout.sh
+      ;;
     lint)
       # ktlint (Spotless) + Detekt, as in the Ubuntu job (`./gradlew spotlessApply` fixes formatting).
-      run_step lint ./scripts/ci/lint.sh ;;
+      run_step lint ./scripts/ci/lint.sh
+      ;;
     gitleaks)
       if command -v gitleaks >/dev/null 2>&1; then
         run_step gitleaks gitleaks git --redact --no-banner --config .gitleaks.toml
@@ -267,12 +311,14 @@ for step in "${all_steps[@]}"; do
         run_step history ./scripts/ci/audit-history.sh
       else
         missing gitleaks "gitleaks not installed"
-      fi ;;
+      fi
+      ;;
     pin)
       run_step pin ./scripts/ci/verify-ggml-pin.sh
       run_step w-pin ./scripts/ci/verify-whisper-pin.sh
       run_step l-pin ./scripts/ci/verify-llama-pin.sh
-      run_step d-pin ./scripts/ci/verify-diffusion-pin.sh ;;
+      run_step d-pin ./scripts/ci/verify-diffusion-pin.sh
+      ;;
     native)
       run_step native ./kggml-runtime/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
       run_step audit ./scripts/ci/audit-host-linkage.sh
@@ -289,9 +335,11 @@ for step in "${all_steps[@]}"; do
         run_step tidy ./scripts/ci/clang-tidy.sh
       else
         missing tidy "clang-tidy not installed (scripts/ci/setup/linux.sh --clang-tidy)"
-      fi ;;
+      fi
+      ;;
     jvm)
-      run_step jvm ./scripts/ci/gradle-strict.sh :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true -Pkggml.werror=true --console=plain ;;
+      run_step jvm ./scripts/ci/gradle-strict.sh :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true -Pkggml.werror=true --console=plain
+      ;;
     android)
       if ndk="$(find_ndk)"; then
         echo "Using Android NDK: ${ndk}"
@@ -310,7 +358,8 @@ for step in "${all_steps[@]}"; do
         run_step oa-audit ./scripts/ci/audit-gpu-addon.sh opencl arm64-v8a x86_64
       else
         missing android "Android NDK not found (set ANDROID_NDK_HOME or ANDROID_HOME)"
-      fi ;;
+      fi
+      ;;
     sample)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
@@ -318,7 +367,8 @@ for step in "${all_steps[@]}"; do
         run_step s-check bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check --console=plain ${sample_check_args[*]:-}"
       else
         missing s-check "Android SDK not found (sample checks need ANDROID_HOME)"
-      fi ;;
+      fi
+      ;;
     sample-audit)
       run_step sd-audit ./scripts/ci/audit-minimal-sample.sh desktop
       if sdk="$(find_sdk)"; then
@@ -334,14 +384,17 @@ for step in "${all_steps[@]}"; do
       else
         run_step s-audit-t ./scripts/tests/test-audit-binary-symbols.sh
         missing s-audit "Android SDK not found (APK binary symbol audit)"
-      fi ;;
+      fi
+      ;;
     snippets)
-      run_step snippets ./scripts/ci/gradle-strict.sh :docs-snippets:compileKotlinJvm -Pkggml.werror=true --console=plain ;;
+      run_step snippets ./scripts/ci/gradle-strict.sh :docs-snippets:compileKotlinJvm -Pkggml.werror=true --console=plain
+      ;;
     release)
       # On Linux the iOS components cannot be built; the ci.yml macOS job stages them.
       release_skip=(--skip-targets ios,macos)
       [[ "$(uname -s)" == Darwin ]] && release_skip=()
-      run_step release ./scripts/ci/stage-release.sh --dry-run ${release_skip[@]+"${release_skip[@]}"} -- -Pkggml.werror=true ;;
+      run_step release ./scripts/ci/stage-release.sh --dry-run ${release_skip[@]+"${release_skip[@]}"} -- -Pkggml.werror=true
+      ;;
     check)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
@@ -352,15 +405,18 @@ for step in "${all_steps[@]}"; do
         run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
       else
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
-      fi ;;
+      fi
+      ;;
     coverage)
       # Same floors as CI (scripts/ci/coverage-floor.env), which are measured with the native-backed tests.
-      run_step coverage ./scripts/ci/coverage.sh -Pkggml.requireNative=true -Pkggml.werror=true ;;
+      run_step coverage ./scripts/ci/coverage.sh -Pkggml.requireNative=true -Pkggml.werror=true
+      ;;
     sanitizers)
       case "$(uname -s)/$(uname -m)" in
-        Linux/x86_64|Darwin/arm64) run_step sanitizers ./scripts/ci/native-sanitizers.sh all ${clean_flag[@]+"${clean_flag[@]}"} ;;
+        Linux/x86_64 | Darwin/arm64) run_step sanitizers ./scripts/ci/native-sanitizers.sh all ${clean_flag[@]+"${clean_flag[@]}"} ;;
         *) missing sanitizers "sanitizer builds need a Linux x86_64 or macOS arm64 host" ;;
-      esac ;;
+      esac
+      ;;
     instrumented)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
@@ -368,13 +424,15 @@ for step in "${all_steps[@]}"; do
         run_step instrumented ./scripts/ci/run-android-instrumented.sh
       else
         missing instrumented "Android SDK not found (instrumented tests need ANDROID_HOME and a device)"
-      fi ;;
+      fi
+      ;;
     ios-apps)
       if [[ "$(uname -s)" == Darwin ]] && command -v xcodebuild >/dev/null 2>&1; then
         run_step ios-apps ./scripts/ios/build-sample-apps.sh all
       else
         missing ios-apps "Xcode not found (the iOS apps build on macOS only)"
-      fi ;;
+      fi
+      ;;
   esac
 done
 

@@ -16,13 +16,19 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 repo="${WORK}/repo"
 mkdir -p "${repo}/kggml-demo/native/src" "${repo}/kggml-demo/native/tests" "${repo}/kggml-demo/native/third_party/up"
 cp "${REPO_ROOT}/.clang-format" "${repo}/"
-cat > "${repo}/kggml-demo/native/src/good.cpp" <<'EOF'
+cat >"${repo}/kggml-demo/native/src/good.cpp" <<'EOF'
 #include "good.hpp"
 
 namespace kggml::demo {
@@ -33,14 +39,14 @@ int twice(const int & value) noexcept {
 
 } // namespace kggml::demo
 EOF
-cat > "${repo}/kggml-demo/native/tests/good.hpp" <<'EOF'
+cat >"${repo}/kggml-demo/native/tests/good.hpp" <<'EOF'
 #pragma once
 
 void touch(const char * where) noexcept;
 EOF
 # Third-party and non-C++ files are never checked, however they are formatted.
-printf 'int   upstream( char*p ){return 0;}\n' > "${repo}/kggml-demo/native/third_party/up/upstream.cpp"
-printf 'int   x( char*p ){return 0;}\n' > "${repo}/kggml-demo/native/src/notes.txt"
+printf 'int   upstream( char*p ){return 0;}\n' >"${repo}/kggml-demo/native/third_party/up/upstream.cpp"
+printf 'int   x( char*p ){return 0;}\n' >"${repo}/kggml-demo/native/src/notes.txt"
 git -C "${repo}" init -q
 git -C "${repo}" add -A
 
@@ -55,7 +61,7 @@ else
   ko "--list names only first-party C/C++ sources (got: ${listed})"
 fi
 
-printf 'int   bad( char*p ){return 0;}\n' > "${repo}/kggml-demo/native/src/bad.cpp"
+printf 'int   bad( char*p ){return 0;}\n' >"${repo}/kggml-demo/native/src/bad.cpp"
 if run >/dev/null 2>&1; then ok "an untracked misformatted file is ignored"; else ko "untracked file ignored"; fi
 
 git -C "${repo}" add kggml-demo/native/src/bad.cpp
@@ -68,7 +74,7 @@ else
 fi
 
 # Non-ASCII names: plain `git ls-files` would quote them ("caf\303\251.cpp") and the extension filter would drop them.
-printf 'int   accent( char*p ){return 0;}\n' > "${repo}/kggml-demo/native/src/café.cpp"
+printf 'int   accent( char*p ){return 0;}\n' >"${repo}/kggml-demo/native/src/café.cpp"
 git -C "${repo}" add "kggml-demo/native/src/café.cpp"
 if out="$(run 2>&1)"; then
   ko "a misformatted non-ASCII-named first-party file fails the check"
@@ -93,7 +99,7 @@ else
 fi
 
 fake="${WORK}/fake-clang-format"
-printf '#!/bin/sh\necho "Ubuntu clang-format version 17.0.6"\n' > "${fake}"
+printf '#!/bin/sh\necho "Ubuntu clang-format version 17.0.6"\n' >"${fake}"
 chmod +x "${fake}"
 set +e
 KGGML_CLANG_FORMAT="${fake}" KGGML_CLANG_FORMAT_ROOT="${repo}" "${CHECK}" >/dev/null 2>&1

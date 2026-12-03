@@ -16,7 +16,10 @@ cd "${ROOT}"
 hosted_images='^(ubuntu|macos|windows)-[0-9a-z.]+$'
 status=0
 jobs_checked=0
-fail() { echo "FAIL: $*" >&2; status=1; }
+fail() {
+  echo "FAIL: $*" >&2
+  status=1
+}
 
 # Prints one tab-separated record per job: <job>\t<runs-on value, continuation lines joined>.
 jobs_of() {

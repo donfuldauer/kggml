@@ -52,5 +52,5 @@ if [[ -n "${coauthor}" ]]; then
   fi
 else
   echo "git hooks: could not determine a human co-author for agent commits;" \
-       "set one with: git config kggml.coauthor 'Name <email>'" >&2
+    "set one with: git config kggml.coauthor 'Name <email>'" >&2
 fi

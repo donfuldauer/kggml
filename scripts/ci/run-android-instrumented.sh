@@ -19,13 +19,19 @@ cd "${REPO_ROOT}"
 
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [[ -z "${sdk}" && -f local.properties ]]; then sdk="$(sed -n 's/^sdk\.dir=//p' local.properties | tail -n 1)"; fi
-[[ -n "${sdk}" && -d "${sdk}" ]] || { echo "Android SDK not found (set ANDROID_HOME)" >&2; exit 2; }
+[[ -n "${sdk}" && -d "${sdk}" ]] || {
+  echo "Android SDK not found (set ANDROID_HOME)" >&2
+  exit 2
+}
 export ANDROID_HOME="${sdk}"
 exe=""
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe" ;; esac
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
 adb="${sdk}/platform-tools/adb${exe}"
 [[ -x "${adb}" ]] || adb="$(command -v adb || true)"
-[[ -n "${adb}" ]] || { echo "adb not found (install platform-tools)" >&2; exit 2; }
+[[ -n "${adb}" ]] || {
+  echo "adb not found (install platform-tools)" >&2
+  exit 2
+}
 
 is_ndk() { [[ -n "$1" && -f "$1/build/cmake/android.toolchain.cmake" ]]; }
 if ! is_ndk "${ANDROID_NDK_HOME:-}"; then
@@ -36,7 +42,10 @@ if ! is_ndk "${ANDROID_NDK_HOME:-}"; then
     candidate="$(find "${sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
     if is_ndk "${candidate}"; then export ANDROID_NDK_HOME="${candidate}"; fi
   fi
-  is_ndk "${ANDROID_NDK_HOME:-}" || { echo "Android NDK not found (install one under ${sdk}/ndk or set ANDROID_NDK_HOME)" >&2; exit 2; }
+  is_ndk "${ANDROID_NDK_HOME:-}" || {
+    echo "Android NDK not found (install one under ${sdk}/ndk or set ANDROID_NDK_HOME)" >&2
+    exit 2
+  }
 fi
 echo "Android NDK: ${ANDROID_NDK_HOME}"
 
@@ -57,7 +66,10 @@ if [[ "$(device_count)" == 0 ]]; then
     exit 2
   fi
   emulator="${sdk}/emulator/emulator${exe}"
-  [[ -x "${emulator}" ]] || { echo "emulator not found under ${sdk}/emulator" >&2; exit 2; }
+  [[ -x "${emulator}" ]] || {
+    echo "emulator not found under ${sdk}/emulator" >&2
+    exit 2
+  }
   echo "Booting emulator ${KGGML_AVD} (headless)…"
   "${emulator}" -avd "${KGGML_AVD}" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect &
   booted_pid=$!
@@ -66,13 +78,19 @@ if [[ "$(device_count)" == 0 ]]; then
     [[ "$("${adb}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break
     sleep 5
   done
-  [[ "$("${adb}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] || { echo "emulator did not boot" >&2; exit 1; }
+  [[ "$("${adb}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] || {
+    echo "emulator did not boot" >&2
+    exit 1
+  }
 fi
 
 abi="$("${adb}" shell getprop ro.product.cpu.abi | tr -d '\r')"
 case "${abi}" in
-  arm64-v8a|x86_64) echo "Device ABI: ${abi}" ;;
-  *) echo "Unsupported device ABI '${abi}' (native libraries are built for arm64-v8a and x86_64)" >&2; exit 2 ;;
+  arm64-v8a | x86_64) echo "Device ABI: ${abi}" ;;
+  *)
+    echo "Unsupported device ABI '${abi}' (native libraries are built for arm64-v8a and x86_64)" >&2
+    exit 2
+    ;;
 esac
 
 rc=0

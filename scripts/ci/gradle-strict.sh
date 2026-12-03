@@ -45,7 +45,7 @@ if [[ -f "${allowlist}" ]]; then
     line="${line%$'\r'}"
     [[ -z "${line//[[:space:]]/}" || "${line}" == \#* ]] && continue
     patterns+=("${line}")
-  done < "${allowlist}"
+  done <"${allowlist}"
 fi
 
 unlisted=()
@@ -57,7 +57,10 @@ while IFS= read -r line; do
   fi
   matched=0
   for p in ${patterns[@]+"${patterns[@]}"}; do
-    if grep -Eq -- "${p}" <<< "${line}"; then matched=1; break; fi
+    if grep -Eq -- "${p}" <<<"${line}"; then
+      matched=1
+      break
+    fi
   done
   if [[ ${matched} -eq 1 ]]; then allowed=$((allowed + 1)); else unlisted+=("${line}"); fi
 done < <(grep -E -- "${deprecation_re}" "${log}" || true)

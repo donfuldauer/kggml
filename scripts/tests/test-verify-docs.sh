@@ -17,8 +17,14 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 # make_repo <dir>: a clean repository the audit accepts.
 make_repo() {
@@ -102,12 +108,20 @@ expect() {
   local name="$1" want="$2" dir="$3" pattern="${4:-}" out rc=0
   out="$(KGGML_DOCS_AUDIT_ROOT="${dir}" "${AUDIT}" 2>&1)" || rc=$?
   if [[ "${want}" == pass ]]; then
-    if [[ ${rc} -eq 0 ]]; then ok "${name}"; else ko "${name}: expected pass, got:"; echo "${out}" >&2; fi
+    if [[ ${rc} -eq 0 ]]; then ok "${name}"; else
+      ko "${name}: expected pass, got:"
+      echo "${out}" >&2
+    fi
     return
   fi
-  if [[ ${rc} -eq 0 ]]; then ko "${name}: expected failure, audit passed"; return; fi
+  if [[ ${rc} -eq 0 ]]; then
+    ko "${name}: expected failure, audit passed"
+    return
+  fi
   if [[ -n "${pattern}" ]] && ! grep -qE -- "${pattern}" <<<"${out}"; then
-    ko "${name}: failed without '${pattern}':"; echo "${out}" >&2; return
+    ko "${name}: failed without '${pattern}':"
+    echo "${out}" >&2
+    return
   fi
   ok "${name}"
 }

@@ -9,13 +9,18 @@
 # Usage: scripts/ci/setup/macos.sh
 set -euo pipefail
 
-[[ "$(id -u)" -ne 0 ]] || { echo "runner setup (macos): do not run as root (Homebrew refuses root)" >&2; exit 1; }
+[[ "$(id -u)" -ne 0 ]] || {
+  echo "runner setup (macos): do not run as root (Homebrew refuses root)" >&2
+  exit 1
+}
 
 missing=()
 for tool in ninja cmake; do command -v "${tool}" >/dev/null 2>&1 || missing+=("${tool}"); done
 if [[ ${#missing[@]} -gt 0 ]]; then
   command -v brew >/dev/null 2>&1 || {
-    echo "runner setup (macos): missing ${missing[*]} and Homebrew is not installed (https://brew.sh)" >&2; exit 1; }
+    echo "runner setup (macos): missing ${missing[*]} and Homebrew is not installed (https://brew.sh)" >&2
+    exit 1
+  }
   echo "runner setup (macos): installing ${missing[*]} with Homebrew"
   HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
 fi

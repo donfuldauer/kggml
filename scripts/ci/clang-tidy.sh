@@ -43,31 +43,38 @@ build_dir() {
 modules=("$@")
 if [[ ${#modules[@]} -eq 0 ]]; then
   while IFS= read -r m; do modules+=("$m"); done < <(
-    git ls-files -- 'kggml-*/native/src/*.cpp' 'kggml-*/native/jni/*.cpp' | cut -d/ -f1 | sort -u)
+    git ls-files -- 'kggml-*/native/src/*.cpp' 'kggml-*/native/jni/*.cpp' | cut -d/ -f1 | sort -u
+  )
 fi
 
 status=0
 for module in "${modules[@]}"; do
   if ! dir="$(build_dir "${module}")"; then
-    echo "clang-tidy.sh: no host build known for ${module}" >&2; exit 2
+    echo "clang-tidy.sh: no host build known for ${module}" >&2
+    exit 2
   fi
   files=()
   while IFS= read -r f; do files+=("$f"); done < <(
-    git ls-files -- "${module}/native/src/*.cpp" "${module}/native/jni/*.cpp" | grep -v '/third_party/' || true)
-  [[ ${#files[@]} -gt 0 ]] || { echo "clang-tidy.sh: ${module}: no first-party sources"; continue; }
+    git ls-files -- "${module}/native/src/*.cpp" "${module}/native/jni/*.cpp" | grep -v '/third_party/' || true
+  )
+  [[ ${#files[@]} -gt 0 ]] || {
+    echo "clang-tidy.sh: ${module}: no first-party sources"
+    continue
+  }
 
   if [[ ! -f "${dir}/compile_commands.json" ]]; then
     echo "==> ${module}: ${dir}/compile_commands.json missing, building the host library first"
     "./${module}/native/scripts/build-host.sh" --skip-ctest
   fi
   # Every first-party source must be in the compilation database (else clang-tidy would guess its flags).
-  missing="$(python3 - "${dir}/compile_commands.json" "${REPO_ROOT}" "${files[@]}" <<'PY'
+  missing="$(
+    python3 - "${dir}/compile_commands.json" "${REPO_ROOT}" "${files[@]}" <<'PY'
 import json, os, sys
 db, root, files = sys.argv[1], sys.argv[2], sys.argv[3:]
 known = {os.path.realpath(os.path.join(e.get("directory", ""), e["file"])) for e in json.load(open(db))}
 print("\n".join(f for f in files if os.path.realpath(os.path.join(root, f)) not in known))
 PY
-)"
+  )"
   if [[ -n "${missing}" ]]; then
     echo "clang-tidy.sh: ${module}: not in ${dir}/compile_commands.json (not built on this host?):" >&2
     echo "${missing}" | sed 's/^/  /' >&2
@@ -78,7 +85,7 @@ PY
   echo "==> ${module}: clang-tidy on ${#files[@]} first-party file(s) with ${dir}/compile_commands.json"
   printf '  %s\n' "${files[@]}"
   if ! printf '%s\0' "${files[@]}" \
-      | xargs -0 -n 1 -P "${jobs}" "${tidy}" -p "${dir}" --quiet --use-color=false; then
+    | xargs -0 -n 1 -P "${jobs}" "${tidy}" -p "${dir}" --quiet --use-color=false; then
     echo "clang-tidy.sh: ${module}: FAILED (findings above)" >&2
     status=1
   fi

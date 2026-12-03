@@ -2,7 +2,8 @@
 # Regression test for scripts/ci/check-jni-critical.sh with synthetic JNI sources (issue #139).
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
 
 HELPER='// kggml:jni-critical-helper begin
 class CriticalArray {
@@ -16,14 +17,23 @@ private:
 
 # stage <case> <body>: <case>/kggml-whisper/native/jni/x_jni.cpp = helper + body (not a git work tree, so `find`).
 stage() {
-  local d="$T/$1/kggml-whisper/native/jni"; mkdir -p "$d"
-  printf '%s\n%s\n' "${HELPER}" "$2" > "$d/x_jni.cpp"
+  local d="$T/$1/kggml-whisper/native/jni"
+  mkdir -p "$d"
+  printf '%s\n%s\n' "${HELPER}" "$2" >"$d/x_jni.cpp"
 }
 fails=0
 expect() { # name want root
-  local name="$1" want="$2"; shift 2
-  set +e; "${REPO_ROOT}/scripts/ci/check-jni-critical.sh" "$@" >"$T/out" 2>&1; local got=$?; set -e
-  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else echo "FAIL $name: want $want got $got"; cat "$T/out"; fails=$((fails+1)); fi
+  local name="$1" want="$2"
+  shift 2
+  set +e
+  "${REPO_ROOT}/scripts/ci/check-jni-critical.sh" "$@" >"$T/out" 2>&1
+  local got=$?
+  set -e
+  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else
+    echo "FAIL $name: want $want got $got"
+    cat "$T/out"
+    fails=$((fails + 1))
+  fi
 }
 
 stage helper-only 'void f(JNIEnv * env, jfloatArray a) { CriticalArray pin(env, a); }'
@@ -60,14 +70,14 @@ expect stray-end 1 "$T/stray-end"
 stage two-modules 'int g();'
 mkdir -p "$T/two-modules/kggml-llama/native/jni"
 echo 'void f(JNIEnv * env, jintArray a) { env->GetPrimitiveArrayCritical(a, nullptr); }' \
-  > "$T/two-modules/kggml-llama/native/jni/y_jni.cpp"
+  >"$T/two-modules/kggml-llama/native/jni/y_jni.cpp"
 expect second-module 1 "$T/two-modules"
 
 # A raw call in a shared native header (kggml-*/native/shared/**, #146) outside the helper fails too.
 stage shared-header 'int g();'
 mkdir -p "$T/shared-header/kggml-runtime/native/shared/include/kggml"
 echo 'inline void * pin(JNIEnv * env, jarray a) { return env->GetPrimitiveArrayCritical(a, nullptr); }' \
-  > "$T/shared-header/kggml-runtime/native/shared/include/kggml/x.hpp"
+  >"$T/shared-header/kggml-runtime/native/shared/include/kggml/x.hpp"
 expect shared-header 1 "$T/shared-header"
 
 mkdir -p "$T/empty"
@@ -76,4 +86,7 @@ expect no-jni-sources 1 "$T/empty"
 # The repository itself passes.
 expect repository 0
 
-[[ $fails -eq 0 ]] && echo "check-jni-critical: all tests passed" || { echo "check-jni-critical: $fails failure(s)"; exit 1; }
+[[ $fails -eq 0 ]] && echo "check-jni-critical: all tests passed" || {
+  echo "check-jni-critical: $fails failure(s)"
+  exit 1
+}

@@ -16,13 +16,33 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
-expect_pass() { local name="$1"; shift; if "$@" >"${WORK}/out" 2>&1; then ok "${name}"; else ko "${name}"; cat "${WORK}/out" >&2; fi; }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
+expect_pass() {
+  local name="$1"
+  shift
+  if "$@" >"${WORK}/out" 2>&1; then ok "${name}"; else
+    ko "${name}"
+    cat "${WORK}/out" >&2
+  fi
+}
 expect_fail() {
-  local name="$1" pattern="$2"; shift 2
-  if "$@" >"${WORK}/out" 2>&1; then ko "${name} (passed)"; return; fi
-  if grep -q -- "${pattern}" "${WORK}/out"; then ok "${name}"; else ko "${name} (no '${pattern}')"; cat "${WORK}/out" >&2; fi
+  local name="$1" pattern="$2"
+  shift 2
+  if "$@" >"${WORK}/out" 2>&1; then
+    ko "${name} (passed)"
+    return
+  fi
+  if grep -q -- "${pattern}" "${WORK}/out"; then ok "${name}"; else
+    ko "${name} (no '${pattern}')"
+    cat "${WORK}/out" >&2
+  fi
 }
 tool() { python3 -I "${TOOL}" "$@"; }
 
@@ -33,7 +53,10 @@ for fw in GgmlRuntime KggmlDiffusion KggmlLlama KggmlWhisper; do
 done >"${SUMS}"
 
 # make_repo <dir> <VERSION_NAME>
-make_repo() { mkdir -p "$1"; printf 'GROUP=com.donfuldauer\nVERSION_NAME=%s\n' "$2" >"$1/gradle.properties"; }
+make_repo() {
+  mkdir -p "$1"
+  printf 'GROUP=com.donfuldauer\nVERSION_NAME=%s\n' "$2" >"$1/gradle.properties"
+}
 
 echo "==> swift_package.py"
 repo="${WORK}/repo"

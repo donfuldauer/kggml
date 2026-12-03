@@ -19,10 +19,16 @@ ROOT="${KGGML_LICENSE_AUDIT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." &&
 cd "${ROOT}"
 
 errors=0
-err() { echo "license audit: $*" >&2; errors=$((errors + 1)); }
+err() {
+  echo "license audit: $*" >&2
+  errors=$((errors + 1))
+}
 notice_has() { grep -qF -- "$1" NOTICE; }
 
-[[ -f NOTICE ]] || { echo "license audit: NOTICE is missing" >&2; exit 1; }
+[[ -f NOTICE ]] || {
+  echo "license audit: NOTICE is missing" >&2
+  exit 1
+}
 
 # 1. LICENSE is the exact MIT text.
 expected_mit_body() {
@@ -90,7 +96,10 @@ done < <(git ls-files -- '*CMakeLists.txt' '*.cmake')
 while IFS= read -r sha; do
   found=0
   for pinned in ${allowed_shas[@]+"${allowed_shas[@]}"}; do
-    [[ "${pinned}" == "${sha}" ]] && { found=1; break; }
+    [[ "${pinned}" == "${sha}" ]] && {
+      found=1
+      break
+    }
   done
   [[ ${found} -eq 1 ]] || err "NOTICE records commit ${sha}, which no submodule or FetchContent pin uses (stale hash)"
 done < <(grep -oE '[0-9a-f]{40,}' NOTICE | awk 'length($0) == 40' | sort -u)
@@ -103,10 +112,13 @@ binaries="$(git diff --numstat "${empty_tree}" HEAD 2>/dev/null | awk -F'\t' '$1
 binaries+=$'\n'"$(git diff --cached --numstat "${empty_tree}" 2>/dev/null | awk -F'\t' '$1=="-"{print $3}' || true)"
 while IFS= read -r path; do
   [[ -n "${path}" ]] || continue
-  git ls-files --error-unmatch -- "${path}" >/dev/null 2>&1 || continue   # deleted since
+  git ls-files --error-unmatch -- "${path}" >/dev/null 2>&1 || continue # deleted since
   [[ "$(git ls-files -s -- "${path}" | awk '{print $1}')" == 160000 ]] && continue
   notice_has "\`${path}\`" || err "tracked binary/data file ${path} is not recorded in NOTICE"
-done < <({ printf '%s\n' "${binaries}"; git ls-files | grep -iE "${data_ext}" || true; } | sort -u)
+done < <({
+  printf '%s\n' "${binaries}"
+  git ls-files | grep -iE "${data_ext}" || true
+} | sort -u)
 
 # 6. Fixture table rows.
 fixture_rows="$(awk '/^## Test Fixtures/{in_section=1; next} /^## /{in_section=0} in_section && /^\| /' NOTICE \

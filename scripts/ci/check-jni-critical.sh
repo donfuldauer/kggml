@@ -34,7 +34,7 @@ fi
 
 status=0
 for f in "${files[@]}"; do
-  case "$f" in *.c|*.cc|*.cpp|*.cxx|*.h|*.hh|*.hpp) ;; *) continue ;; esac
+  case "$f" in *.c | *.cc | *.cpp | *.cxx | *.h | *.hh | *.hpp) ;; *) continue ;; esac
   # awk: strips // line comments and /* */ block comments, tracks the helper markers, and prints
   # "<line>:<problem>" for every critical-region call outside a helper block and for unbalanced markers.
   out="$(awk '

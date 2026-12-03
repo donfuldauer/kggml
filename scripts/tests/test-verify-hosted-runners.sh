@@ -15,8 +15,14 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 # make_repo <dir>: a clean repository the audit accepts.
 make_repo() {
@@ -48,7 +54,8 @@ YML
 
 # add_job <dir> <yaml lines...>: appends a job to the workflow.
 add_job() {
-  local dir="$1"; shift
+  local dir="$1"
+  shift
   printf '%s\n' "$@" >>"${dir}/.github/workflows/ci.yml"
   git -C "${dir}" add -A
 }

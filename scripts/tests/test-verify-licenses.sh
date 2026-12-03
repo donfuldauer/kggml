@@ -16,8 +16,14 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 SUB_SHA=1111111111111111111111111111111111111111
 GT_SHA=2222222222222222222222222222222222222222
@@ -79,11 +85,16 @@ expect() {
   out="$(KGGML_LICENSE_AUDIT_ROOT="${dir}" "${AUDIT}" 2>&1)"
   rc=$?
   set -e
-  if [[ "${want}" == pass && ${rc} -eq 0 ]]; then ok "${name}"; return; fi
-  if [[ "${want}" == fail && ${rc} -ne 0 ]] && { [[ -z "${regex}" ]] || grep -qE -- "${regex}" <<<"${out}"; }; then
-    ok "${name}"; return
+  if [[ "${want}" == pass && ${rc} -eq 0 ]]; then
+    ok "${name}"
+    return
   fi
-  ko "${name} (expected ${want}, rc=${rc})"; echo "${out}" | sed 's/^/       /' >&2
+  if [[ "${want}" == fail && ${rc} -ne 0 ]] && { [[ -z "${regex}" ]] || grep -qE -- "${regex}" <<<"${out}"; }; then
+    ok "${name}"
+    return
+  fi
+  ko "${name} (expected ${want}, rc=${rc})"
+  echo "${out}" | sed 's/^/       /' >&2
 }
 
 echo "verify-licenses.sh:"
@@ -105,7 +116,10 @@ expect fail fixture-missing 'clip.wav in NOTICE is not tracked' "git rm -q lib/f
 expect fail generator-missing 'lib/tests/gen.cpp in NOTICE does not exist' "git rm -q lib/tests/gen.cpp"
 
 echo "this repository:"
-if "${AUDIT}" >/dev/null 2>&1; then ok repository; else ko repository; "${AUDIT}" || true; fi
+if "${AUDIT}" >/dev/null 2>&1; then ok repository; else
+  ko repository
+  "${AUDIT}" || true
+fi
 
 echo "${passed} passed, ${failed} failed"
 [[ ${failed} -eq 0 ]]

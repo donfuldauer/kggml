@@ -44,8 +44,11 @@ for abi in "${abis[@]}"; do
   cp "${REPO_ROOT}/build/native-${preset}/lib/"*.so "${out}/"
   case "${abi}" in
     arm64-v8a) triple="aarch64-linux-android" ;;
-    x86_64)    triple="x86_64-linux-android" ;;
-    *) echo "unsupported ABI ${abi}" >&2; exit 1 ;;
+    x86_64) triple="x86_64-linux-android" ;;
+    *)
+      echo "unsupported ABI ${abi}" >&2
+      exit 1
+      ;;
   esac
   cp "${sysroot_lib}/${triple}/libc++_shared.so" "${out}/"
 done

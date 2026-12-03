@@ -38,17 +38,39 @@ sanitize=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --clean) clean=1 ;;
-    --no-tests) build_tests=0; run_tests=0 ;;
+    --no-tests)
+      build_tests=0
+      run_tests=0
+      ;;
     --skip-ctest) run_tests=0 ;;
     --vulkan) extra_args+=("-DKGGML_ENABLE_VULKAN=ON") ;;
     --cpu-static-variants) extra_args+=("-DKGGML_CPU_STATIC_VARIANTS=ON") ;;
-    --install) install_prefix="${2:?--install needs a prefix}"; shift ;;
-    --build-dir) BUILD_DIR="${2:?--build-dir needs a directory}"; build_dir_given=1; shift ;;
-    --target) target="${2:?--target needs a platform}"; shift ;;
+    --install)
+      install_prefix="${2:?--install needs a prefix}"
+      shift
+      ;;
+    --build-dir)
+      BUILD_DIR="${2:?--build-dir needs a directory}"
+      build_dir_given=1
+      shift
+      ;;
+    --target)
+      target="${2:?--target needs a platform}"
+      shift
+      ;;
     --sanitize=*) sanitize="${1#--sanitize=}" ;;
-    --sanitize) sanitize="${2:?--sanitize needs asan or tsan}"; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    --sanitize)
+      sanitize="${2:?--sanitize needs asan or tsan}"
+      shift
+      ;;
+    -h | --help)
+      sed -n '2,21p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
   esac
   shift
 done
@@ -56,16 +78,32 @@ done
 case "$(uname -s)" in
   Linux)
     case "$(uname -m)" in
-      aarch64|arm64) preset="linux-arm64"; host_platform="linux-aarch64" ;;
-      *) preset="linux-x64"; host_platform="linux-x86_64" ;;
-    esac ;;
-  Darwin) preset="macos-arm64"; host_platform="macos-aarch64" ;;
-  MINGW*|MSYS*|CYGWIN*) preset="windows-x64"; host_platform="windows-x86_64" ;;
-  *) echo "unsupported host: $(uname -s)" >&2; exit 1 ;;
+      aarch64 | arm64)
+        preset="linux-arm64"
+        host_platform="linux-aarch64"
+        ;;
+      *)
+        preset="linux-x64"
+        host_platform="linux-x86_64"
+        ;;
+    esac
+    ;;
+  Darwin)
+    preset="macos-arm64"
+    host_platform="macos-aarch64"
+    ;;
+  MINGW* | MSYS* | CYGWIN*)
+    preset="windows-x64"
+    host_platform="windows-x86_64"
+    ;;
+  *)
+    echo "unsupported host: $(uname -s)" >&2
+    exit 1
+    ;;
 esac
 
 case "${target}" in
-  ""|"${host_platform}") ;;
+  "" | "${host_platform}") ;;
   linux-aarch64)
     if [[ "${preset}" == linux-x64 ]]; then
       preset="linux-arm64-cross"
@@ -76,19 +114,30 @@ case "${target}" in
         run_tests=0
       fi
     elif [[ "${preset}" != linux-arm64 ]]; then
-      echo "--target linux-aarch64 needs a Linux host" >&2; exit 2
-    fi ;;
-  *) echo "unsupported --target: ${target} (supported: ${host_platform}, linux-aarch64)" >&2; exit 2 ;;
+      echo "--target linux-aarch64 needs a Linux host" >&2
+      exit 2
+    fi
+    ;;
+  *)
+    echo "unsupported --target: ${target} (supported: ${host_platform}, linux-aarch64)" >&2
+    exit 2
+    ;;
 esac
 
 if [[ -n "${sanitize}" ]]; then
   case "${sanitize}" in
-    asan|tsan) ;;
-    *) echo "unsupported --sanitize: ${sanitize} (supported: asan, tsan)" >&2; exit 2 ;;
+    asan | tsan) ;;
+    *)
+      echo "unsupported --sanitize: ${sanitize} (supported: asan, tsan)" >&2
+      exit 2
+      ;;
   esac
   case "${preset}" in
-    linux-x64|macos-arm64) ;;
-    *) echo "--sanitize needs a Linux x86_64 or macOS arm64 host build (preset ${preset})" >&2; exit 2 ;;
+    linux-x64 | macos-arm64) ;;
+    *)
+      echo "--sanitize needs a Linux x86_64 or macOS arm64 host build (preset ${preset})" >&2
+      exit 2
+      ;;
   esac
   preset="${preset}-${sanitize}"
   [[ ${build_dir_given} -eq 1 ]] || BUILD_DIR="${REPO_ROOT}/build/native-${sanitize}"

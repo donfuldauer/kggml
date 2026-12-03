@@ -23,14 +23,23 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "build-ios-xcframework.sh must run on macOS with Xcode installed" >&2
   exit 1
 fi
-command -v xcodebuild >/dev/null || { echo "xcodebuild not found" >&2; exit 1; }
+command -v xcodebuild >/dev/null || {
+  echo "xcodebuild not found" >&2
+  exit 1
+}
 
 extra_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --coreml) extra_args+=("-DKGGML_ENABLE_COREML=ON") ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    -h | --help)
+      sed -n '2,13p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
   esac
   shift
 done
@@ -47,7 +56,10 @@ for preset in ios-device ios-simulator-arm64 macos-framework; do
   # (A macOS framework is versioned: its top-level GgmlRuntime is a symlink into Versions/Current.)
   fw=""
   while IFS= read -r candidate; do
-    if [[ -f "${candidate}/GgmlRuntime" ]]; then fw="${candidate}"; break; fi
+    if [[ -f "${candidate}/GgmlRuntime" ]]; then
+      fw="${candidate}"
+      break
+    fi
   done < <(find "${build_dir}" -name GgmlRuntime.framework -not -path '*/EagerLinkingTBDs/*' -prune)
   if [[ -z "${fw}" ]]; then
     echo "GgmlRuntime.framework (with its binary) not found under ${build_dir}; candidates:" >&2

@@ -30,7 +30,10 @@ case "${1:-}" in
   version)
     current="$(version_name)"
     [[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT)?$ ]] \
-      || { echo "FAIL: VERSION_NAME '${current}' is not MAJOR.MINOR.PATCH[-SNAPSHOT]" >&2; exit 1; }
+      || {
+        echo "FAIL: VERSION_NAME '${current}' is not MAJOR.MINOR.PATCH[-SNAPSHOT]" >&2
+        exit 1
+      }
     echo "${current}"
     [[ "${current}" == *-SNAPSHOT ]] || exit 3
     ;;
@@ -38,14 +41,20 @@ case "${1:-}" in
     version="${2:?usage: publish-snapshot.sh published <version> <sha>}"
     sha="${3:?usage: publish-snapshot.sh published <version> <sha>}"
     [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]] \
-      || { echo "FAIL: '${version}' is not MAJOR.MINOR.PATCH-SNAPSHOT" >&2; exit 2; }
-    [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: '${sha}' is not a full commit SHA" >&2; exit 2; }
+      || {
+        echo "FAIL: '${version}' is not MAJOR.MINOR.PATCH-SNAPSHOT" >&2
+        exit 2
+      }
+    [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || {
+      echo "FAIL: '${sha}' is not a full commit SHA" >&2
+      exit 2
+    }
     repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/name) is not set}"
     # The marker name carries the version and the published commit; trust it only if snapshot.yml uploaded it from a
     # run on main of this repository (a fork PR run could upload an artifact of the same name). The run's own head_sha
     # is not compared: a workflow_run-triggered run takes main's latest commit, possibly newer than the one published.
     if ! runs="$(gh api "repos/${repo}/actions/artifacts?name=snapshot-published-${version}-${sha}&per_page=100" \
-        --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main"
+      --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main"
               and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id' 2>&1)"; then
       echo "WARNING: cannot list the artifacts of ${repo} (${runs}); publishing anyway" >&2
       exit 1
@@ -68,14 +77,24 @@ case "${1:-}" in
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --dry-run) dry_run=1 ;;
-        --) shift; gradle_args=("$@"); break ;;
-        *) echo "unknown argument: $1" >&2; exit 2 ;;
+        --)
+          shift
+          gradle_args=("$@")
+          break
+          ;;
+        *)
+          echo "unknown argument: $1" >&2
+          exit 2
+          ;;
       esac
       shift
     done
     version="$(version_name)"
     [[ "${version}" == *-SNAPSHOT ]] \
-      || { echo "FAIL: VERSION_NAME ${version} is not a -SNAPSHOT (release.yml publishes releases)" >&2; exit 1; }
+      || {
+        echo "FAIL: VERSION_NAME ${version} is not a -SNAPSHOT (release.yml publishes releases)" >&2
+        exit 1
+      }
     if [[ ${dry_run} -eq 1 ]]; then
       task=publishAllPublicationsToKggmlStagingRepository
       rm -rf build/kggml-staging-repo
@@ -99,6 +118,9 @@ case "${1:-}" in
       ${console_args[@]+"${console_args[@]}"} ${gradle_args[@]+"${gradle_args[@]}"}
     echo "Published com.donfuldauer:kggml-bom:${version}"
     ;;
-  -h|--help) usage ;;
-  *) usage >&2; exit 2 ;;
+  -h | --help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
 esac

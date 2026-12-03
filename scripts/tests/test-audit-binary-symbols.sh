@@ -24,16 +24,26 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 # expect_pass|expect_fail <name> <expected-output-regex or ''> <audit args...>
 expect() {
-  local want="$1" name="$2" pattern="$3"; shift 3
+  local want="$1" name="$2" pattern="$3"
+  shift 3
   local out rc=0
   out="$("${AUDIT}" "$@" 2>&1)" || rc=$?
   if [[ "${want}" == pass && ${rc} -eq 0 ]] || [[ "${want}" == fail && ${rc} -eq 1 ]]; then
-    if [[ -z "${pattern}" ]] || grep -Eq -- "${pattern}" <<<"${out}"; then ok "${name}"; return; fi
+    if [[ -z "${pattern}" ]] || grep -Eq -- "${pattern}" <<<"${out}"; then
+      ok "${name}"
+      return
+    fi
     ko "${name}: output does not match /${pattern}/"
   else
     ko "${name}: expected ${want}, exit code ${rc}"
@@ -43,7 +53,8 @@ expect() {
 
 # so <dir> <name> <c source> [cc args...]: builds <dir>/<name> as a shared library.
 so() {
-  local dir="$1" name="$2" src="$3"; shift 3
+  local dir="$1" name="$2" src="$3"
+  shift 3
   mkdir -p "${dir}"
   printf '%s\n' "${src}" >"${WORK}/src.c"
   "${CC}" -shared -fPIC -o "${dir}/${name}" "${WORK}/src.c" "$@"
@@ -167,7 +178,7 @@ macho_nm=""
 if command -v llvm-nm >/dev/null 2>&1; then macho_nm=llvm-nm; elif [[ "$(uname -s)" == Darwin ]]; then macho_nm=nm; fi
 if [[ -n "${NM:-}" ]]; then macho_nm="${NM}"; fi
 if command -v clang >/dev/null 2>&1 && macho "${WORK}/probe.o" 'int f(void){return 0;}' 2>/dev/null \
-   && [[ -n "${macho_nm}" ]] && "${macho_nm}" --defined-only "${WORK}/probe.o" >/dev/null 2>&1; then
+  && [[ -n "${macho_nm}" ]] && "${macho_nm}" --defined-only "${WORK}/probe.o" >/dev/null 2>&1; then
   for slice in ios-arm64 ios-arm64-simulator; do
     macho "${WORK}/ios/GgmlRuntime.xcframework/${slice}/GgmlRuntime.framework/GgmlRuntime" "${GGML_SRC}"
     macho "${WORK}/ios/Whisper.xcframework/${slice}/Whisper.framework/Whisper" "${WHISPER_SRC}"
@@ -197,10 +208,15 @@ fi
 echo "== jars (JVM desktop)"
 # jarof <jar> <entry...>: a jar (zip) holding empty files at the given entry paths.
 jarof() {
-  local jar="$1"; shift
-  local stage; stage="$(mktemp -d "${WORK}/stage.XXXX")"
+  local jar="$1"
+  shift
+  local stage
+  stage="$(mktemp -d "${WORK}/stage.XXXX")"
   local e
-  for e in "$@"; do mkdir -p "${stage}/$(dirname "${e}")"; : >"${stage}/${e}"; done
+  for e in "$@"; do
+    mkdir -p "${stage}/$(dirname "${e}")"
+    : >"${stage}/${e}"
+  done
   (cd "${stage}" && zip -q -r "${jar}" .)
 }
 mkdir -p "${WORK}/jars-clean" "${WORK}/jars-llama" "${WORK}/jars-lib" "${WORK}/jars-addon" "${WORK}/jars-nowhisper"
@@ -222,7 +238,8 @@ expect fail "a classpath without the whisper engine fails" 'no jar contains com.
 
 echo "== usage"
 expect fail "unknown file fails" 'not found' ios "${WORK}/does-not-exist"
-rc=0; "${AUDIT}" bogus >/dev/null 2>&1 || rc=$?
+rc=0
+"${AUDIT}" bogus >/dev/null 2>&1 || rc=$?
 if [[ ${rc} -eq 2 ]]; then ok "unknown mode exits 2"; else ko "unknown mode exits 2 (got ${rc})"; fi
 
 echo
