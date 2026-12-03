@@ -42,6 +42,21 @@ add_library(upstream STATIC upstream.cpp)
 add_library(uses_vendor STATIC uses_vendor.cpp)
 target_include_directories(uses_vendor SYSTEM PRIVATE vendor)
 kggml_target_warnings(uses_vendor)
+# The engines' pattern: first-party and upstream sources in one target, the flags set per first-party source.
+add_library(mixed STATIC mixed_own.cpp mixed_upstream.cpp)
+set_source_files_properties(mixed_own.cpp PROPERTIES COMPILE_OPTIONS "\${KGGML_LIBRARY_WARNING_FLAGS}")
+EOF
+cat >"${src}/mixed_own.cpp" <<'EOF'
+int kggml_mixed(int x) {
+    return x * 3;
+}
+EOF
+cat >"${src}/mixed_upstream.cpp" <<'EOF'
+int mixed_upstream_value = 1;
+int mixed_upstream(int x) {
+    int mixed_upstream_value = x * 2;
+    return mixed_upstream_value;
+}
 EOF
 # -Wshadow (one of the flags kggml-common.cmake adds on top of -Wall -Wextra -Wpedantic).
 cat >"${src}/own.cpp" <<'EOF'
@@ -139,6 +154,23 @@ if build "${WORK}/clean" KGGML_WERROR=1 --; then
   ok "KGGML_WERROR=1 passes a warning-free first-party tree (upstream + SYSTEM header warnings ignored)"
 else
   ko "KGGML_WERROR=1 should pass a warning-free first-party tree"
+  cat "${WORK}/clean.log" >&2
+fi
+
+# Mixed target: a warning in its first-party source fails, its upstream source never does.
+cat >"${src}/mixed_own.cpp" <<'EOF'
+int kggml_mixed_value = 1;
+int kggml_mixed(int x) {
+    int kggml_mixed_value = x * 3;
+    return kggml_mixed_value;
+}
+EOF
+if build "${WORK}/clean" KGGML_WERROR=1 --; then
+  ko "KGGML_WERROR=1 must fail on a warning in a mixed target's first-party source"
+elif grep -q "mixed_own\.cpp:[0-9:]* error:" "${WORK}/clean.log" && ! grep -q "mixed_upstream\.cpp:[0-9:]* error:" "${WORK}/clean.log"; then
+  ok "mixed target (per-source flags): a first-party warning fails, the upstream source stays silent"
+else
+  ko "mixed target failed for the wrong reason"
   cat "${WORK}/clean.log" >&2
 fi
 
