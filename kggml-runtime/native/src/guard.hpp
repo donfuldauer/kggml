@@ -29,15 +29,21 @@ struct RuntimeTag {
 using LastError = ffi::LastError<RuntimeTag>;
 
 /// Thread-local last-error storage (empty string == no error).
-inline std::string & last_error_storage() noexcept { return LastError::storage(); }
+inline std::string & last_error_storage() noexcept {
+    return LastError::storage();
+}
 
 /// Records `message` as the calling thread's last error. Never throws (drops the message on OOM).
-inline void set_last_error(const char * message) noexcept { LastError::set(message); }
+inline void set_last_error(const char * message) noexcept {
+    LastError::set(message);
+}
 /// Records "<where>: <prefix><detail>"; every argument may be NULL. Never throws.
 inline void set_last_error(const char * where, const char * prefix, const char * detail) noexcept {
     LastError::set(where, prefix, detail != nullptr ? detail : "(no detail)");
 }
-inline void clear_last_error() noexcept { LastError::clear(); }
+inline void clear_last_error() noexcept {
+    LastError::clear();
+}
 
 /// Convenience: records `message` and returns `status`.
 inline kggml_status fail(kggml_status status, const char * message) noexcept {

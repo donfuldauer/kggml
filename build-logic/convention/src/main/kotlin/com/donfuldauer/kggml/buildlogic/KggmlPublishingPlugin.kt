@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.buildlogic
 
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.credentials.PasswordCredentials
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven
@@ -25,10 +26,15 @@ import org.jetbrains.dokka.gradle.tasks.DokkaGenerateTask
  *   resolve artifacts from it exactly as an external consumer would.
  * - `kggmlStaging` (`build/kggml-staging-repo`): what `scripts/ci/stage-release.sh` bundles for Maven Central.
  *
+ * With `-Pkggml.publishSnapshots=true` it also registers `kggmlSnapshots`, the Central Portal snapshot repository
+ * (`-Pkggml.snapshotsUrl` overrides its URL), which `scripts/ci/publish-snapshot.sh` publishes the nightly
+ * `-SNAPSHOT` to. Its credentials are the Gradle properties `kggmlSnapshotsUsername` / `kggmlSnapshotsPassword`
+ * (a Central Portal user token), and a version without `-SNAPSHOT` fails the build.
+ *
  * Library modules (Kotlin Multiplatform) also get the Dokka API reference (issue #153): `dokkaGenerate` renders the
  * module's KDoc to HTML (`build/dokka/html`), with the module's `Module.md` as its overview page, source links to the
- * `v<VERSION_NAME>` tag on GitHub, `@InternalKggmlApi` declarations hidden and undocumented public declarations
- * reported. The root build aggregates every module into one site. With `-Pkggml.dokkaVerify=true` the Dokka tasks
+ * `v<VERSION_NAME>` tag on GitHub (`main` for a `-SNAPSHOT`), `@InternalKggmlApi` declarations hidden and undocumented
+ * public declarations reported. The root build aggregates every module into one site. With `-Pkggml.dokkaVerify=true` the Dokka tasks
  * always run (never up to date or from the build cache), so `scripts/ci/verify-api-docs.sh` sees every warning.
  *
  * Maven Central requirements are met for every publication:
@@ -60,6 +66,14 @@ public class KggmlPublishingPlugin : Plugin<Project> {
         val signingKey = providers.gradleProperty("signingInMemoryKey").orNull?.takeIf { it.isNotBlank() }
         val signingKeyId = providers.gradleProperty("signingInMemoryKeyId").orNull?.takeIf { it.isNotBlank() }
         val signingPassword = providers.gradleProperty("signingInMemoryKeyPassword").orNull ?: ""
+        val publishSnapshots = providers.gradleProperty(PUBLISH_SNAPSHOTS_PROPERTY)
+            .map(String::toBoolean).getOrElse(false)
+        val snapshotsUrl = providers.gradleProperty(SNAPSHOTS_URL_PROPERTY).getOrElse(CENTRAL_SNAPSHOTS_URL)
+        if (publishSnapshots && !version.toString().endsWith(SNAPSHOT_SUFFIX)) {
+            throw org.gradle.api.GradleException(
+                "-P$PUBLISH_SNAPSHOTS_PROPERTY=true needs a $SNAPSHOT_SUFFIX VERSION_NAME (got $version).",
+            )
+        }
         if (release && signingKey == null) {
             throw org.gradle.api.GradleException(
                 "-P$RELEASE_PROPERTY=true needs a PGP key: set signingInMemoryKey (ORG_GRADLE_PROJECT_signingInMemoryKey).",
@@ -79,6 +93,14 @@ public class KggmlPublishingPlugin : Plugin<Project> {
                 maven {
                     name = STAGING_REPOSITORY_NAME
                     url = uri(stagingRepo)
+                }
+                if (publishSnapshots) {
+                    maven {
+                        name = SNAPSHOTS_REPOSITORY_NAME
+                        url = uri(snapshotsUrl)
+                        credentials(PasswordCredentials::class.java)
+                        mavenContent { snapshotsOnly() }
+                    }
                 }
             }
             val javadocReadme = tasks.register(JAVADOC_README_TASK) {
@@ -160,7 +182,7 @@ public class KggmlPublishingPlugin : Plugin<Project> {
     private fun Project.configureDokka(pomUrl: String) {
         pluginManager.apply(DOKKA_PLUGIN_ID)
         val moduleDoc = file("Module.md")
-        val sourceRef = "v$version"
+        val sourceRef = if (version.toString().endsWith(SNAPSHOT_SUFFIX)) "main" else "v$version"
         extensions.configure<DokkaExtension> {
             dokkaSourceSets.configureEach {
                 if (moduleDoc.isFile) includes.from(moduleDoc)
@@ -198,6 +220,24 @@ public class KggmlPublishingPlugin : Plugin<Project> {
 
         /** Name of the build-local repository that `scripts/ci/stage-release.sh` bundles for Maven Central. */
         public const val STAGING_REPOSITORY_NAME: String = "kggmlStaging"
+
+        /**
+         * Name of the Central Portal snapshot repository registered with `-Pkggml.publishSnapshots=true`; its
+         * credentials are the Gradle properties `kggmlSnapshotsUsername` and `kggmlSnapshotsPassword`.
+         */
+        public const val SNAPSHOTS_REPOSITORY_NAME: String = "kggmlSnapshots"
+
+        /** Gradle property (`-Pkggml.publishSnapshots=true`) that registers the [SNAPSHOTS_REPOSITORY_NAME] repository. */
+        public const val PUBLISH_SNAPSHOTS_PROPERTY: String = "kggml.publishSnapshots"
+
+        /** Gradle property overriding the snapshot repository URL (default [CENTRAL_SNAPSHOTS_URL]). */
+        public const val SNAPSHOTS_URL_PROPERTY: String = "kggml.snapshotsUrl"
+
+        /** The Maven Central Publisher Portal snapshot repository (snapshots enabled for the `com.donfuldauer` namespace). */
+        public const val CENTRAL_SNAPSHOTS_URL: String = "https://central.sonatype.com/repository/maven-snapshots/"
+
+        /** Version suffix of a nightly snapshot. */
+        public const val SNAPSHOT_SUFFIX: String = "-SNAPSHOT"
 
         /** Task writing the README that every (KDoc pointer) javadoc jar contains. */
         public const val JAVADOC_README_TASK: String = "kggmlJavadocReadme"

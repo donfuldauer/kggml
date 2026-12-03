@@ -512,6 +512,12 @@ public class com/donfuldauer/kggml/models/ModelManagerException : java/lang/Exce
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public final class com/donfuldauer/kggml/models/ModelPlatform {
+	public static final fun defaultHttpTransport ()Lcom/donfuldauer/kggml/models/HttpTransport;
+	public static final fun defaultModelFileSystem ()Lcom/donfuldauer/kggml/models/ModelFileSystem;
+	public static final fun modelIoDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
+}
+
 public final class com/donfuldauer/kggml/models/PeakRamEstimate {
 	public fun <init> (JJJJ)V
 	public final fun component1 ()J
@@ -528,12 +534,6 @@ public final class com/donfuldauer/kggml/models/PeakRamEstimate {
 	public final fun getWeightsBytes ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/donfuldauer/kggml/models/Platform_jvmCommonKt {
-	public static final fun defaultHttpTransport ()Lcom/donfuldauer/kggml/models/HttpTransport;
-	public static final fun defaultModelFileSystem ()Lcom/donfuldauer/kggml/models/ModelFileSystem;
-	public static final fun modelIoDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
 }
 
 public final class com/donfuldauer/kggml/models/RamEstimateKt {

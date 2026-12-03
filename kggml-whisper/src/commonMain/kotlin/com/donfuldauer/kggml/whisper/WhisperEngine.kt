@@ -664,7 +664,8 @@ public class WhisperEngine internal constructor(
 /**
  * Version and capability information of the native whisper library.
  *
- * @property moduleVersion Kggml whisper module version, e.g. `"0.1.0"`.
+ * @property moduleVersion Kggml whisper module version (`VERSION_NAME` of the build without a `-SNAPSHOT` suffix: for a release,
+ *   the Maven artifact version).
  * @property whisperCppVersion pinned upstream whisper.cpp release, e.g. `"1.9.6"`.
  * @property whisperCppCommit full upstream whisper.cpp commit SHA (see `NOTICE`).
  * @property systemInfo `whisper_print_system_info()` (CPU features of this build).

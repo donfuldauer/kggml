@@ -17,7 +17,10 @@ import kotlinx.coroutines.withContext
  *
  * Production code uses [Default], which spawns one dedicated OS thread per executor. Tests may supply a
  * deterministic fake (e.g. one wrapping a `TestDispatcher`).
+ *
+ * Shared by the Kggml engine modules; not part of the public API ([InternalKggmlApi]).
  */
+@InternalKggmlApi
 public fun interface SerialDispatcherFactory {
     /**
      * Creates a new dispatcher named [name] that executes tasks one at a time, in submission order.
@@ -26,6 +29,7 @@ public fun interface SerialDispatcherFactory {
     public fun create(name: String): CoroutineDispatcher
 
     /** Constants and factory functions of [SerialDispatcherFactory]. */
+    @InternalKggmlApi
     public companion object {
         /** Backs each executor with its own dedicated single OS thread. */
         public val Default: SerialDispatcherFactory = SerialDispatcherFactory(::newDedicatedThreadDispatcher)
@@ -49,9 +53,12 @@ internal expect fun newDedicatedThreadDispatcher(name: String): CoroutineDispatc
  *
  * Instances are independent: two executors never share a thread, so separate engines run concurrently.
  *
+ * Shared by the Kggml engine modules; not part of the public API ([InternalKggmlApi]).
+ *
  * @param name thread/dispatcher name, used for diagnostics (e.g. `"kggml-whisper-1"`).
  * @param factory creates the backing dispatcher; defaults to a dedicated OS thread.
  */
+@InternalKggmlApi
 public class SerialExecutor(
     public val name: String,
     factory: SerialDispatcherFactory = SerialDispatcherFactory.Default,

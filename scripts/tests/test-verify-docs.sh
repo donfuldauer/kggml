@@ -25,7 +25,7 @@ make_repo() {
   local dir="$1"
   mkdir -p "${dir}/kggml-bom" "${dir}/docs" "${dir}/docs-snippets/src" "${dir}/kggml-demo/src/commonMain/kotlin"
   git -C "${dir}" init -q
-  printf 'GROUP=com.donfuldauer\nVERSION_NAME=1.2.3\n' >"${dir}/gradle.properties"
+  printf 'GROUP=com.donfuldauer\nVERSION_NAME=1.3.0-SNAPSHOT\nLATEST_RELEASE=1.2.3\n' >"${dir}/gradle.properties"
   cat >"${dir}/kggml-bom/build.gradle.kts" <<'EOF'
 val kggmlLibraryModules: List<String> = listOf(
     ":kggml-core-api",
@@ -145,7 +145,17 @@ expect "unpublished artifact fails" fail "${d}" "kggml-server is not a published
 
 d="$(case_repo wrong-version)"
 sed -i.bak 's/1\.2\.3/9.9.9/' "${d}/README.md" "${d}/docs-snippets/src/Hello.kt" && git -C "${d}" add -A
-expect "wrong BOM version fails" fail "${d}" "does not match VERSION_NAME=1.2.3"
+expect "wrong BOM version fails" fail "${d}" "does not match LATEST_RELEASE=1.2.3"
+
+d="$(case_repo wrong-sample-version)"
+mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.2.2"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
+git -C "${d}" add -A
+expect "sample version catalog behind LATEST_RELEASE fails" fail "${d}" "Kggml version 1.2.2 does not match"
+
+d="$(case_repo right-sample-version)"
+mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.2.3"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
+printf '\nval kggmlVersion = "1.2.3"\n' >>"${d}/docs-snippets/src/Hello.kt" && git -C "${d}" add -A
+expect "version pins at LATEST_RELEASE pass" pass "${d}" ""
 
 d="$(case_repo no-marker)"
 printf '\n```kotlin\nprintln("unchecked")\n```\n' >>"${d}/README.md" && git -C "${d}" add -A

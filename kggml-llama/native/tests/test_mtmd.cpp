@@ -34,9 +34,11 @@ TEST(LlamaMtmd, ProjectorLoadErrors) {
     EXPECT_EQ(kggml_llama_mtmd_init(model.get(), (::testing::TempDir() + "kggml-no-mmproj.gguf").c_str(), nullptr, &mt),
               KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_NE(std::string(kggml_llama_last_error()).find("cannot open mmproj"), std::string::npos);
-    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), garbage_model_path().c_str(), nullptr, &mt), KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), garbage_model_path().c_str(), nullptr, &mt),
+              KGGML_STATUS_MODEL_LOAD_FAILED);
     // A valid GGUF that is a text model, not a projector: libmtmd's clip loader throws, the bridge reports it.
-    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_model_path().c_str(), nullptr, &mt), KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_model_path().c_str(), nullptr, &mt),
+              KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_NE(std::string(kggml_llama_last_error()).find("libmtmd could not load projector"), std::string::npos);
     EXPECT_EQ(mt, nullptr);
 }
@@ -197,7 +199,8 @@ TEST(LlamaMtmd, TokenizeReportsChunkSizes) {
     const std::vector<kggml_llama_image> images{rgb_image(px, kTinyMmprojImageSize, kTinyMmprojImageSize),
                                                 rgb_image(px, kTinyMmprojImageSize, kTinyMmprojImageSize)};
     kggml_llama_mtmd_chunks * raw = nullptr;
-    ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(2).c_str(), images.data(), 2, 1, 1, &raw), KGGML_STATUS_OK)
+    ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(2).c_str(), images.data(), 2, 1, 1, &raw),
+              KGGML_STATUS_OK)
         << kggml_llama_last_error();
     ChunksPtr chunks(raw);
 
@@ -205,7 +208,8 @@ TEST(LlamaMtmd, TokenizeReportsChunkSizes) {
     kggml_llama_token text[32];
     int32_t n_text = 0;
     const std::string text_only = "ab z z";
-    ASSERT_EQ(kggml_llama_tokenize(model.get(), text_only.data(), text_only.size(), 1, 0, text, 32, &n_text), KGGML_STATUS_OK);
+    ASSERT_EQ(kggml_llama_tokenize(model.get(), text_only.data(), text_only.size(), 1, 0, text, 32, &n_text),
+              KGGML_STATUS_OK);
 
     int32_t n_tokens = 0, n_pos = 0, n_images = 0;
     ASSERT_EQ(kggml_llama_mtmd_chunks_info(chunks.get(), &n_tokens, &n_pos, &n_images), KGGML_STATUS_OK);
@@ -343,10 +347,14 @@ TEST(LlamaMtmd, EvalChecksContextCapacityAndOwnership) {
 
     EXPECT_EQ(kggml_llama_mtmd_eval_chunks(other.get(), ctx.get(), chunks.get(), 0, 0, 1, &n_past),
               KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), nullptr, 0, 0, 1, &n_past), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), -1, 0, 1, &n_past), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 3, 1, &n_past), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 0, 1, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), nullptr, 0, 0, 1, &n_past),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), -1, 0, 1, &n_past),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 3, 1, &n_past),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 0, 1, nullptr),
+              KGGML_STATUS_INVALID_ARGUMENT);
 
     // Evaluating appends at n_past; the chunks can be evaluated again (e.g. after clearing the cache).
     ASSERT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 0, 1, &n_past), KGGML_STATUS_OK)
@@ -401,7 +409,8 @@ TEST(LlamaMtmd, ProjectorAndChunksAreFreedDeterministically) {
         EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 2);
         // A failed tokenize leaves nothing behind.
         const kggml_llama_image bad{px.data(), 3, KGGML_LLAMA_IMAGE_ENCODED, 0, 0};
-        EXPECT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(1).c_str(), &bad, 1, 1, 1, &raw), KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(1).c_str(), &bad, 1, 1, 1, &raw),
+                  KGGML_STATUS_INVALID_ARGUMENT);
         EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 2);
         // So does the one-shot eval, on success and on cancellation.
         auto ctx = make_context(model.get(), small_context_params());
@@ -409,8 +418,9 @@ TEST(LlamaMtmd, ProjectorAndChunksAreFreedDeterministically) {
         EXPECT_EQ(kggml_llama_mtmd_eval(mt.get(), ctx.get(), prompt_with(1).c_str(), &image, 1, 0, 0, 1, 1, &n_past),
                   KGGML_STATUS_OK);
         kggml_llama_request_abort(ctx.get());
-        EXPECT_EQ(kggml_llama_mtmd_eval(mt.get(), ctx.get(), prompt_with(1).c_str(), &image, 1, n_past, 0, 1, 1, &n_past),
-                  KGGML_STATUS_CANCELLED);
+        EXPECT_EQ(
+            kggml_llama_mtmd_eval(mt.get(), ctx.get(), prompt_with(1).c_str(), &image, 1, n_past, 0, 1, 1, &n_past),
+            KGGML_STATUS_CANCELLED);
         EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 3); // model, mtmd, context
     }
     EXPECT_EQ(kggml_llama_test_live_objects(), baseline);

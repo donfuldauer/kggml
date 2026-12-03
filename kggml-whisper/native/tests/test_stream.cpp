@@ -165,9 +165,9 @@ TEST(StreamState, RejectsForeignStatesAndBadArguments) {
     EXPECT_EQ(kggml_whisper_transcribe_with_state(b.get(), st.get(), pcm.data(), pcm.size(), &p, nullptr, 0, nullptr,
                                                   nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_whisper_transcribe_with_state(a.get(), nullptr, pcm.data(), pcm.size(), &p, nullptr, 0, nullptr,
-                                                  nullptr),
-              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(
+        kggml_whisper_transcribe_with_state(a.get(), nullptr, pcm.data(), pcm.size(), &p, nullptr, 0, nullptr, nullptr),
+        KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_whisper_transcribe_with_state(nullptr, st.get(), pcm.data(), pcm.size(), &p, nullptr, 0, nullptr,
                                                   nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
@@ -316,8 +316,8 @@ TEST(StreamState, PromptTokensAreValidatedAndCarriedForward) {
     // Out-of-vocabulary ids and inconsistent pointers are rejected before whisper.cpp could index with them.
     const int32_t bad_high[] = {1, kTinyVocab};
     const int32_t bad_low[] = {-1};
-    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, bad_high, 2,
-                                                  nullptr, nullptr),
+    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, bad_high, 2, nullptr,
+                                                  nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, bad_low, 1, nullptr,
                                                   nullptr),
@@ -325,8 +325,8 @@ TEST(StreamState, PromptTokensAreValidatedAndCarriedForward) {
     EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, nullptr, 3, nullptr,
                                                   nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, bad_low, -1,
-                                                  nullptr, nullptr),
+    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, bad_low, -1, nullptr,
+                                                  nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
 }
 
@@ -389,8 +389,8 @@ TEST(StreamState, AbortRequestCancelsStateTranscriptions) {
     // Mid-inference: abort lands on the 3rd poll inside the first of two 30 s windows.
     std::vector<float> long_pcm(16000 * 40, 0.01f);
     ASSERT_EQ(kggml_whisper_test_abort_after_polls(ctx.get(), 3), KGGML_STATUS_OK);
-    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), long_pcm.data(), long_pcm.size(), &p, nullptr,
-                                                  0, record_segments, &log),
+    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), long_pcm.data(), long_pcm.size(), &p, nullptr, 0,
+                                                  record_segments, &log),
               KGGML_STATUS_CANCELLED);
     int32_t n = -1;
     ASSERT_EQ(kggml_whisper_state_segment_count(st.get(), &n), KGGML_STATUS_OK);

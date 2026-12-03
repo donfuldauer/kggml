@@ -89,8 +89,12 @@ std::string write_tiny_model() {
     for (char c = 'a'; c <= 'z'; ++c) {
         add(std::string(1, c), -2.0f, kTypeNormal);
     }
-    add("\xE2\x96\x81" "ab", -0.5f, kTypeNormal);
-    add("\xE2\x96\x81" "z", -0.5f, kTypeNormal);
+    add("\xE2\x96\x81"
+        "ab",
+        -0.5f, kTypeNormal);
+    add("\xE2\x96\x81"
+        "z",
+        -0.5f, kTypeNormal);
     if (static_cast<int32_t>(tokens.size()) != kTinyVocab) throw std::logic_error("tiny vocab size mismatch");
 
     std::vector<const char *> token_ptrs;
@@ -114,7 +118,8 @@ std::string write_tiny_model() {
     ggml_context * ctx = ggml_init(ip);
     Rng rng{0x9E3779B9u};
     auto tensor = [&](const char * name, int64_t ne0, int64_t ne1, bool norm) {
-        ggml_tensor * t = ne1 > 0 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne0);
+        ggml_tensor * t =
+            ne1 > 0 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne0);
         ggml_set_name(t, name);
         auto * d = static_cast<float *>(t->data);
         for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = norm ? 1.0f : rng.next(0.5f);

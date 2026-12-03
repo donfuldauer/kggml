@@ -19,7 +19,7 @@ namespace {
 struct Recorder {
     std::vector<int32_t> steps;
     std::vector<int32_t> totals;
-    int32_t abort_at = -1;            // abort callback returns 1 once this step has been reported
+    int32_t abort_at = -1; // abort callback returns 1 once this step has been reported
     int32_t abort_polls = 0;
     std::thread::id thread;
     bool wrong_thread = false;
@@ -130,7 +130,9 @@ TEST(DiffusionAbort, AbortCallbackBeforeStartCancelsWithoutProgress) {
     ContextPtr c = make_stub();
     Image img;
     std::vector<int32_t> seen;
-    auto progress = [](int32_t step, int32_t, float, void * ud) { static_cast<std::vector<int32_t> *>(ud)->push_back(step); };
+    auto progress = [](int32_t step, int32_t, float, void * ud) {
+        static_cast<std::vector<int32_t> *>(ud)->push_back(step);
+    };
     auto always = [](void *) -> int32_t { return 1; };
     EXPECT_EQ(kggml_diffusion_test_simulate_generate(c.get(), 4, 8, 8, progress, always, &seen, -1, 0, img.out()),
               KGGML_STATUS_CANCELLED);
@@ -174,12 +176,12 @@ TEST(DiffusionAbort, ThrowingCallbacksAbortInsteadOfEscaping) {
     };
     kggml_status s = KGGML_STATUS_OK;
     EXPECT_NO_THROW(s = kggml_diffusion_test_simulate_generate(c.get(), 5, 8, 8, throwing_progress, nullptr, nullptr,
-                                                                -1, 0, img.out()));
+                                                               -1, 0, img.out()));
     EXPECT_EQ(s, KGGML_STATUS_CANCELLED);
 
     auto throwing_abort = [](void *) -> int32_t { throw 7; };
     EXPECT_NO_THROW(s = kggml_diffusion_test_simulate_generate(c.get(), 5, 8, 8, nullptr, throwing_abort, nullptr, -1,
-                                                                0, img.out()));
+                                                               0, img.out()));
     EXPECT_EQ(s, KGGML_STATUS_CANCELLED);
     EXPECT_EQ(img.img.data, nullptr);
 }
@@ -197,8 +199,8 @@ TEST(DiffusionAbort, ReentrantGenerateFromACallbackIsRejected) {
         ++s->calls;
         if (step == 1) {
             kggml_diffusion_image nested{};
-            s->nested = kggml_diffusion_test_simulate_generate(s->inner, 2, 8, 8, nullptr, nullptr, nullptr, -1, 0,
-                                                               &nested);
+            s->nested =
+                kggml_diffusion_test_simulate_generate(s->inner, 2, 8, 8, nullptr, nullptr, nullptr, -1, 0, &nested);
             kggml_diffusion_image_free(&nested);
         }
     };

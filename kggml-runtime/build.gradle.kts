@@ -60,7 +60,7 @@ kotlin {
         compilations.withType<KotlinMultiplatformAndroidDeviceTestCompilation>().configureEach {
             instrumentationRunnerArguments.putAll(
                 mapOf(
-                    "kggml.expectedRuntimeVersion" to project.version.toString(),
+                    "kggml.expectedRuntimeVersion" to project.version.toString().removeSuffix("-SNAPSHOT"),
                     "kggml.expectedGgmlVersion" to ggmlPinnedVersion,
                     "kggml.expectedGgmlCommit" to ggmlPinnedCommit,
                 ),
@@ -251,7 +251,8 @@ tasks.named<Test>("jvmTest") {
     val libDir = hostNativeLibDir.asFile
     val jniLibraryName = System.mapLibraryName("kggml_runtime_jni")
     systemProperty("kggml.test.requireNative", requireNative.toString())
-    systemProperty("kggml.test.expectedRuntimeVersion", project.version.toString())
+    // The native libraries carry the numeric version (kggml-version.cmake drops "-SNAPSHOT").
+    systemProperty("kggml.test.expectedRuntimeVersion", project.version.toString().removeSuffix("-SNAPSHOT"))
     systemProperty("kggml.test.expectedGgmlVersion", ggmlPinnedVersion)
     systemProperty("kggml.test.expectedGgmlCommit", ggmlPinnedCommit)
     inputs.property("kggml.requireNative", requireNative)

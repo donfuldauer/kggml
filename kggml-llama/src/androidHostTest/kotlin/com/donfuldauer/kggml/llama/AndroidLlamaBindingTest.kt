@@ -46,7 +46,7 @@ class AndroidLlamaBindingTest {
         }
         // Every entry point defined in C++ is declared in Kotlin, and vice versa.
         val cpp = java.io.File("native/jni/kggml_llama_jni.cpp").readText()
-        val defined = Regex("""KGGML_JNI\(\w+, (native\w+)\)""").findAll(cpp).map { it.groupValues[1] }.toSet()
+        val defined = Regex("""KGGML_JNI\((native\w+)\)""").findAll(cpp).map { it.groupValues[1] }.toSet()
         assertTrue("nativeMtmdTokenize" in defined && "nativeMtmdEvalChunks" in defined, "parsed ${defined.size} JNI entry points")
         assertEquals(defined, natives)
         assertTrue(

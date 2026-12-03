@@ -71,7 +71,7 @@ std::atomic<int64_t> g_live_states{0};
 struct kggml_whisper_state {
     const kggml_whisper_context * owner = nullptr; // identity check only, never dereferenced
     whisper_state * state = nullptr;
-    whisper_token eot = 0;  // first non-text token id of the owner's vocabulary
+    whisper_token eot = 0; // first non-text token id of the owner's vocabulary
     int32_t n_vocab = 0;
     int32_t n_segments = 0; // segments visible through the accessors
     std::vector<float> pad_scratch;
@@ -157,7 +157,8 @@ const char * backend_name(int32_t backend) {
 bool iequals_prefix(const char * s, const char * prefix) {
     if (s == nullptr) return false;
     for (; *prefix != '\0'; ++s, ++prefix) {
-        if (*s == '\0' || std::tolower(static_cast<unsigned char>(*s)) != std::tolower(static_cast<unsigned char>(*prefix))) {
+        if (*s == '\0' ||
+            std::tolower(static_cast<unsigned char>(*s)) != std::tolower(static_cast<unsigned char>(*prefix))) {
             return false;
         }
     }
@@ -339,9 +340,9 @@ kggml_status check_state(const kggml_whisper_state * state) {
 
 kggml_status check_segment_index(int32_t index, int32_t count) {
     if (index < 0 || index >= count) {
-        return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                    ("segment index " + std::to_string(index) + " out of range [0, " + std::to_string(count) + ")")
-                        .c_str());
+        return fail(
+            KGGML_STATUS_INVALID_ARGUMENT,
+            ("segment index " + std::to_string(index) + " out of range [0, " + std::to_string(count) + ")").c_str());
     }
     return KGGML_STATUS_OK;
 }
@@ -428,8 +429,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_context_default_params(kggml_whispe
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_path,
-                                                           const kggml_whisper_context_params * params,
-                                                           kggml_whisper_context ** out_context) {
+                                                            const kggml_whisper_context_params * params,
+                                                            kggml_whisper_context ** out_context) {
     return guarded(__func__, [&] {
         if (out_context == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_context is NULL");
@@ -440,8 +441,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
         }
         const kggml_whisper_context_params p = params != nullptr ? *params : kggml::whisper::default_context_params();
         if (!kggml::whisper::valid_backend(p.backend)) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                        ("unknown backend kind " + std::to_string(p.backend)).c_str());
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown backend kind " + std::to_string(p.backend)).c_str());
         }
         if (p.gpu_device < 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "gpu_device must be >= 0");
@@ -485,10 +485,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
             // gpu_device counts the devices of the requested backend; whisper.cpp counts every GPU device.
             const int index = kggml::whisper::whisper_gpu_index(p.backend, p.gpu_device);
             if (index < 0) {
-                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
-                            (std::string(kggml::whisper::backend_name(p.backend)) + " has no GPU device " +
-                             std::to_string(p.gpu_device))
-                                .c_str());
+                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, (std::string(kggml::whisper::backend_name(p.backend)) +
+                                                               " has no GPU device " + std::to_string(p.gpu_device))
+                                                                  .c_str());
             }
             cparams.gpu_device = index;
         }
@@ -599,8 +598,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_default_params(kggml_whi
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * context, const float * samples,
-                                                       size_t n_samples,
-                                                       const kggml_whisper_transcribe_params * params) {
+                                                        size_t n_samples,
+                                                        const kggml_whisper_transcribe_params * params) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         context->n_segments = 0;
@@ -649,7 +648,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_segment_count(const kggml_whisper_c
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_get_segment(const kggml_whisper_context * context, int32_t index,
-                                                        kggml_whisper_segment * out_segment) {
+                                                         kggml_whisper_segment * out_segment) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_segment == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_segment is NULL");
@@ -666,7 +665,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment(const kggml_whisper_con
 // ---------------------------------------------------------------------------------------------------------
 
 KGGML_WHISPER_API kggml_status kggml_whisper_state_create(kggml_whisper_context * context,
-                                                         kggml_whisper_state ** out_state) {
+                                                          kggml_whisper_state ** out_state) {
     return guarded(__func__, [&] {
         if (out_state == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_state is NULL");
         *out_state = nullptr;
@@ -699,7 +698,7 @@ KGGML_WHISPER_API void kggml_whisper_state_free(kggml_whisper_state * state) {
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_max_prompt_tokens(const kggml_whisper_context * context,
-                                                              int32_t * out_count) {
+                                                               int32_t * out_count) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
@@ -767,10 +766,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         }
         const int32_t callback_status = call.callback_status.load(std::memory_order_acquire);
         if (callback_status != KGGML_STATUS_OK) {
-            return fail(static_cast<kggml_status>(callback_status),
-                        ("new_segment_callback stopped the transcription with status " +
-                         std::to_string(callback_status))
-                            .c_str());
+            return fail(
+                static_cast<kggml_status>(callback_status),
+                ("new_segment_callback stopped the transcription with status " + std::to_string(callback_status))
+                    .c_str());
         }
         if (rc != 0) {
             return fail(KGGML_STATUS_NATIVE_FAILURE,
@@ -782,7 +781,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_state_segment_count(const kggml_whisper_state * state,
-                                                                int32_t * out_count) {
+                                                                 int32_t * out_count) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
         if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
@@ -792,7 +791,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_segment_count(const kggml_whi
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment(const kggml_whisper_state * state, int32_t index,
-                                                              kggml_whisper_segment * out_segment) {
+                                                               kggml_whisper_segment * out_segment) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
         if (out_segment == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_segment is NULL");
@@ -804,9 +803,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment(const kggml_whisp
     });
 }
 
-KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggml_whisper_state * state,
-                                                                     int32_t index, int32_t * out_tokens,
-                                                                     int32_t capacity, int32_t * out_count) {
+KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggml_whisper_state * state, int32_t index,
+                                                                      int32_t * out_tokens, int32_t capacity,
+                                                                      int32_t * out_count) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
         if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
@@ -833,7 +832,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggm
 
 #if defined(KGGML_WHISPER_TEST_HOOKS)
 KGGML_WHISPER_API kggml_status kggml_whisper_test_poll_callbacks(kggml_whisper_context * context, int32_t * out_abort,
-                                                                int32_t * out_encoder_continue) {
+                                                                 int32_t * out_encoder_continue) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_abort == nullptr || out_encoder_continue == nullptr) {
@@ -854,7 +853,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_abort_after_polls(kggml_whispe
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_test_abort_poll_count(const kggml_whisper_context * context,
-                                                                  int64_t * out_polls) {
+                                                                   int64_t * out_polls) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_polls == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_polls is NULL");
@@ -864,7 +863,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_abort_poll_count(const kggml_w
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_use_gpu(const kggml_whisper_context_params * params,
-                                                                 int32_t * out_use_gpu, int32_t * out_coreml_allowed) {
+                                                                  int32_t * out_use_gpu, int32_t * out_coreml_allowed) {
     return guarded(__func__, [&] {
         if (params == nullptr || out_use_gpu == nullptr || out_coreml_allowed == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "NULL argument");
@@ -884,8 +883,8 @@ KGGML_WHISPER_API int64_t kggml_whisper_test_live_state_count(void) {
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_test_state_last_prompt(const kggml_whisper_state * state,
-                                                                   int32_t * out_tokens, int32_t capacity,
-                                                                   int32_t * out_count) {
+                                                                    int32_t * out_tokens, int32_t capacity,
+                                                                    int32_t * out_count) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
         return kggml::whisper::copy_tokens(state->last_prompt, out_tokens, capacity, out_count);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the samples' Xcode host apps (samples/kggml-showcase/iosApp, samples/whisper-only-minimal/iosApp) with
 # xcodebuild, unsigned: for the simulator, for devices (generic iOS, arm64), or both. Each standalone sample
-# downloads the published Kggml v0.1.0 XCFrameworks and builds its static Kotlin framework during the Xcode build
+# downloads the published Kggml XCFrameworks of the version it pins and builds its static Kotlin framework during the Xcode build
 # phase. Products land in build/ios-apps/<sample>/Build/Products. Used by CI (macOS job) and locally (macOS only).
 #
 # Usage: scripts/ios/build-sample-apps.sh [simulator|device|all] [sample...]

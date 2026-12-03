@@ -21,7 +21,8 @@
 # key, a throwaway key is generated for this run only, so the signing path is exercised without any secret.
 #
 # Usage: scripts/ci/stage-release.sh [--dry-run] [--skip-targets <list>] [--expect-version <v>] [-- <gradle args>]
-#   --dry-run          allow an ephemeral signing key when none is configured
+#   --dry-run          allow an ephemeral signing key when none is configured, and stage a -SNAPSHOT VERSION_NAME (main
+#                      between releases) as the release it leads to (0.2.0-SNAPSHOT -> 0.2.0, -PVERSION_NAME)
 #   --skip-targets     comma-separated targets the host cannot build, skipped by the audit (e.g. `ios,macos` on Linux)
 #   --expect-version   fail unless VERSION_NAME equals this (release.yml passes the tag without its `v`)
 #   <gradle args>      extra Gradle arguments (e.g. -Pkggml.bundleNative=true)
@@ -40,7 +41,7 @@ while [[ $# -gt 0 ]]; do
     --skip-targets) skip_targets="${2:?--skip-targets needs a list}"; shift ;;
     --expect-version) expect_version="${2:?--expect-version needs a version}"; shift ;;
     --) shift; gradle_args=("$@"); break ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -54,8 +55,14 @@ if [[ -n "${expect_version}" && "${expect_version}" != "${version}" ]]; then
   exit 1
 fi
 if [[ "${version}" == *-SNAPSHOT ]]; then
-  echo "FAIL: ${version} is a SNAPSHOT; Maven Central releases need a fixed version" >&2
-  exit 1
+  if [[ ${dry_run} -eq 0 ]]; then
+    echo "FAIL: ${version} is a SNAPSHOT; Maven Central releases need a fixed version" >&2
+    exit 1
+  fi
+  # Rehearse the release this snapshot leads to; the native libraries already carry the numeric version.
+  version="${version%-SNAPSHOT}"
+  echo "==> Dry run of a -SNAPSHOT VERSION_NAME: staging it as ${version}"
+  gradle_args=(-PVERSION_NAME="${version}" ${gradle_args[@]+"${gradle_args[@]}"})
 fi
 
 echo "==> Auditing the SwiftPM manifest (Package.swift)"

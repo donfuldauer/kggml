@@ -109,6 +109,11 @@ val verifyBomPom = tasks.register("verifyBomPom") {
  *
  * Resolved on `rootProject` (whose identity is `:kggml`, not `com.donfuldauer:kggml-bom`) so
  * Gradle does not flag a project resolving its own published coordinates as a self-dependency.
+ *
+ * Needs the repository filled by an EARLIER Gradle invocation: the configuration cache resolves this graph while it
+ * stores the task graph, before this invocation's publish tasks run (an empty repository fails; a stale one would be
+ * checked instead). So it is not part of `check`; run it as CI and `scripts/ci-local.sh` (step `check`) do:
+ * `./gradlew publishAllPublicationsToKggmlVerificationRepository`, then `./gradlew :kggml-bom:verifyBomConsumerResolution`.
  */
 val bomConsumer = rootProject.configurations.create("kggmlBomConsumer") {
     isCanBeConsumed = false
@@ -173,6 +178,7 @@ val verifyBomConsumerResolution = tasks.register("verifyBomConsumerResolution") 
     dependsOn(rootVerifyBomConsumerResolution)
 }
 
+// verifyBomConsumerResolution is not here: it needs a separate, earlier publishing invocation (see bomConsumer).
 tasks.named("check") {
-    dependsOn(verifyBomPom, verifyBomConsumerResolution)
+    dependsOn(verifyBomPom)
 }

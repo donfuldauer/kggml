@@ -16,6 +16,8 @@ kotlin {
     sourceSets {
         all {
             languageSettings.optIn("kotlin.concurrent.atomics.ExperimentalAtomicApi")
+            // Engine plumbing (SerialDispatcherFactory, SerialExecutor) the lifecycle contract drives.
+            languageSettings.optIn("com.donfuldauer.kggml.core.InternalKggmlApi")
         }
         commonMain.dependencies {
             api(project(":kggml-core-api"))

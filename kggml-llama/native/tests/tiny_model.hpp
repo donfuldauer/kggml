@@ -17,11 +17,11 @@ constexpr int32_t kTinyEmbd = 32;
 constexpr int32_t kTinyCtxTrain = 512;
 constexpr int32_t kTinyBos = 1;
 constexpr int32_t kTinyEos = 2;
-constexpr int32_t kTinyByteBase = 3;      // <0x00> .. <0xFF> are ids 3 .. 258
-constexpr int32_t kTinySpace = 259;       // "▁"
-constexpr int32_t kTinyLetterBase = 260;  // "a" .. "z" are ids 260 .. 285
-constexpr int32_t kTinySpaceAb = 286;     // "▁ab"
-constexpr int32_t kTinySpaceZ = 287;      // "▁z"
+constexpr int32_t kTinyByteBase = 3;     // <0x00> .. <0xFF> are ids 3 .. 258
+constexpr int32_t kTinySpace = 259;      // "▁"
+constexpr int32_t kTinyLetterBase = 260; // "a" .. "z" are ids 260 .. 285
+constexpr int32_t kTinySpaceAb = 286;    // "▁ab"
+constexpr int32_t kTinySpaceZ = 287;     // "▁z"
 
 // Tiny LLaVA-style ("mlp") vision projector for the tiny model: a 2-block ViT with a 16-wide state over 28x28 images
 // in 14x14 patches (so every image becomes 4 embeddings of kTinyEmbd), deterministic weights, ~40 KB.

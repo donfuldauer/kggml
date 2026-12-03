@@ -1,7 +1,10 @@
 # Releasing Kggml to Maven Central
 
 Kggml is published to Maven Central under `com.donfuldauer` by [`release.yml`](../.github/workflows/release.yml).
-One release publishes all nine coordinates at the `VERSION_NAME` in [`gradle.properties`](../gradle.properties):
+One release publishes all nine coordinates at the `VERSION_NAME` in [`gradle.properties`](../gradle.properties).
+Between releases `main` keeps `VERSION_NAME` at the next release as a `-SNAPSHOT` (`0.2.0-SNAPSHOT` after `0.1.0`),
+which the [nightly snapshots](#nightly-snapshots) publish, and `LATEST_RELEASE` at the newest release, the version
+the README and samples document (the docs audit checks every documented coordinate against it):
 
 | Coordinate | Contents |
 | --- | --- |
@@ -46,7 +49,8 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    (`stage-release.sh`, also on pull requests) audits the committed `Package.swift`: generated form, one release, not
    newer than `VERSION_NAME`.
 4. On a real release, [`scripts/ci/upload-central-bundle.sh`](../scripts/ci/upload-central-bundle.sh) uploads the
-   bundle and waits until Central has validated it, and the job drafts the GitHub release. It then commits the new
+   bundle and waits until Central has validated it (and, for a tag push, started publishing it), and the job drafts
+   the GitHub release. It then commits the new
    `Package.swift` on top of the tag and pushes it as `swiftpm/v<version>` (the branch SwiftPM users pin; the tag
    itself cannot hold checksums of binaries built from it) and as `release/swiftpm-v<version>`, opened as a pull
    request into `main`.
@@ -91,7 +95,8 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
 Actions → **Release (Maven Central)** → Run workflow, with **dry run** checked (the default). The run builds,
 signs (with `SIGNING_KEY` if set, otherwise a throwaway key) and audits the full release and keeps
 `kggml-central-bundle.zip` and the xcframework zips as the `kggml-release-<sha>` workflow artifact. Nothing is
-uploaded. To check the bundle with Central's own validation, upload that zip by hand in the portal
+uploaded. On `main` (a `-SNAPSHOT` `VERSION_NAME`) it stages the release that snapshot leads to (`0.2.0-SNAPSHOT` ->
+`0.2.0`), as the release dry-run of every pull request does. To check the bundle with Central's own validation, upload that zip by hand in the portal
 (Publish → Publish Component) and drop the deployment afterwards.
 
 Every pull request already runs the full CI matrix (Ubuntu, macOS, Windows). To run it on `main` itself, use
@@ -151,22 +156,141 @@ together with `@JvmOverloads`; there, add a new overload or a member with a defa
 
 ## Releasing a version
 
-1. Set `VERSION_NAME` in `gradle.properties` (no `-SNAPSHOT`) and merge that change.
-2. Tag the merge commit and push the tag:
+A release from `main` is three changes: the release commit, its tag, and the move to the next snapshot. Here `0.2.0`
+is released while `main` is at `0.2.0-SNAPSHOT`.
+
+1. **Release commit:** a pull request into `main` that sets `VERSION_NAME=0.2.0` (drops `-SNAPSHOT`) and nothing
+   else. Merge it once CI passes. Until the next step lands, the nightly publishes no snapshot (the run summary says
+   why).
+2. **Tag** the release pull request's merge commit (by its SHA, not `origin/main`, which a later merge may have
+   moved) and push the tag:
 
    ```bash
-   git tag -s v0.1.0 -m "Kggml 0.1.0"
-   git push origin v0.1.0
+   git fetch origin
+   sha="$(gh api repos/donfuldauer/kggml/pulls/<release PR> --jq .merge_commit_sha)"
+   version="$(git show "${sha}:gradle.properties" | sed -n 's/^VERSION_NAME=//p')"   # 0.2.0
+   git tag -s "v${version}" -m "Kggml ${version}" "${sha}"
+   git push origin "v${version}"
    ```
 
-   The workflow fails if the tag and `VERSION_NAME` differ.
-3. The run uploads the bundle as a **user-managed** deployment. When it reports `VALIDATED`, review it under
-   <https://central.sonatype.com/publishing/deployments> and press **Publish**. Publishing to Maven Central is
-   permanent: a version can never be changed or deleted.
-4. Publish the draft GitHub release the workflow created (it holds the iOS xcframeworks). The `Package.swift`
-   URLs resolve only once it is published.
-5. Merge the `release: SwiftPM manifest for v<version>` pull request, so `main` names the new release. Keep the
-   `swiftpm/v<version>` branch: SwiftPM users pin it.
+   `release.yml` fails if the tag and `VERSION_NAME` differ. The run uploads the bundle as an **automatic**
+   deployment: Central publishes it as soon as validation passes, with no step in the portal (the pushed tag is the
+   approval). Publishing to Maven Central is permanent: a version can never be changed or deleted, so tag only a
+   commit you mean to release. The deployment shows under <https://central.sonatype.com/publishing/deployments>.
+3. Publish the draft GitHub release the workflow created (it holds the iOS xcframeworks). The `Package.swift`
+   URLs resolve only once it is published. Then merge the `release: SwiftPM manifest for v0.2.0` pull request, so
+   `main` names the new release. Keep the `swiftpm/v0.2.0` branch: SwiftPM users pin it.
+4. **Next development version:** a pull request into `main` that sets `VERSION_NAME=0.3.0-SNAPSHOT` and
+   `LATEST_RELEASE=0.2.0`, and moves the documented coordinates to `0.2.0` (README, module and sample READMEs, the
+   samples' `kggml` version in `gradle/libs.versions.toml`, the `kggmlVersion` README snippet in `docs-snippets/`):
+   `scripts/ci/verify-docs.sh` lists any that still name `0.1.0`. Merge it once `0.2.0` is on Maven Central, so the
+   README never names a version that cannot be downloaded yet. The next nightly publishes `0.3.0-SNAPSHOT`.
 
-A manual dispatch with **dry run** unchecked on a `v*` tag does the same and can choose `AUTOMATIC` publishing,
-which skips step 3.
+Pick the next version by what `main` will hold: `0.3.0-SNAPSHOT` for new features, `1.0.0-SNAPSHOT` before a major
+release. A fix for an older line is a [patch release](#patch-releases) instead.
+
+A manual dispatch with **dry run** unchecked on a `v*` tag does the same as the tag push, but publishes
+**user-managed** by default: when it reports `VALIDATED`, review the deployment under
+<https://central.sonatype.com/publishing/deployments> and press **Publish**. Choose `AUTOMATIC` to publish as a tag
+push does.
+
+## Patch releases
+
+`main` is already at the next minor version (`0.2.0-SNAPSHOT` after `0.1.1`), so a fix that must ship as `0.1.2` is
+released from a maintenance branch of the `0.1` line, cut from its latest tag. The `0.2.0-SNAPSHOT` already
+published does not get in the way: Maven orders `0.1.2` before it, and Central keeps snapshots and releases apart.
+
+1. Create the maintenance branch once per minor line, from its latest release tag (`v0.1.1` in this example; a
+   line with a single release starts from that tag, e.g. `v0.1.0`), and push it:
+
+   ```bash
+   git switch -c release/0.1.x v0.1.1
+   git push -u origin release/0.1.x
+   ```
+
+   Later patch releases of `0.1` reuse it. A tag runs the `release.yml` of the tagged commit, so the branch needs
+   the release tooling that knows maintenance releases (it pushes only `swiftpm/<tag>`, see step 3). If the starting
+   tag predates it (true of `v0.1.0`), the branch's first pull request takes `.github/workflows/release.yml`,
+   `.github/workflows/desktop-natives.yml` and the `scripts/ci/` helpers they call from `main`; a dry-run dispatch of
+   `release.yml` on the branch then shows the tooling works before anything is tagged.
+2. Open pull requests **into `release/0.1.x`** (CI runs on pull requests into any branch): cherry-pick the fix from
+   `main` (`git cherry-pick -x <sha>`), or, if `main` has moved on too far, write it on the branch and port it to
+   `main` separately. The last one sets `VERSION_NAME=0.1.2` (the branch publishes no snapshots, so it never needs
+   a `-SNAPSHOT`).
+3. Tag the last pull request's merge commit on `release/0.1.x` (by its SHA, as above) and push the tag:
+
+   ```bash
+   git fetch origin
+   sha="$(gh api repos/donfuldauer/kggml/pulls/<last PR> --jq .merge_commit_sha)"
+   git tag -s v0.1.2 -m "Kggml 0.1.2" "${sha}"
+   git push origin v0.1.2
+   ```
+
+   `release.yml` runs as for any release and publishes `0.1.2` to Maven Central automatically. Because the tag is
+   not on `main`, it pushes the SwiftPM manifest as `swiftpm/v0.1.2` only and opens no pull request into `main`
+   (that would merge the whole maintenance branch); the run summary says so. Publish the draft GitHub release as
+   usual.
+4. **Forward-port** to `main` when `0.1.2` is now the newest release (no `0.2.0` yet), so the README and SwiftPM
+   users on `main` get it. Open a pull request into `main` that sets `LATEST_RELEASE=0.1.2` with the documented
+   coordinates (as in step 4 of [Releasing a version](#releasing-a-version)), and takes the manifest from the
+   release:
+
+   ```bash
+   git fetch origin
+   git switch -c forward-port-v0.1.2 origin/main
+   git checkout origin/swiftpm/v0.1.2 -- Package.swift
+   ```
+
+   `VERSION_NAME` stays `0.2.0-SNAPSHOT`. Port the fix itself too if step 2 did not come from `main`. Skip this step
+   when a newer minor (`0.2.0`) is already released: `main` keeps documenting that one.
+
+Snapshots are published from `main` only, never from a maintenance branch.
+
+## Nightly snapshots
+
+[`snapshot.yml`](../.github/workflows/snapshot.yml) publishes every coordinate as a `-SNAPSHOT` to the Central
+Portal snapshot repository, `https://central.sonatype.com/repository/maven-snapshots/`, with
+[`scripts/ci/publish-snapshot.sh`](../scripts/ci/publish-snapshot.sh). It runs after each **successful** nightly
+`ci.yml` run on `main`, so a snapshot is always a commit that passed the full matrix (a failed nightly publishes
+nothing that night). Actions → **Snapshot** → Run workflow publishes one by hand from `main`; with **dry run** checked
+it runs on any branch and only keeps the build-local repository as a workflow artifact.
+
+- **Version:** `VERSION_NAME` on `main`, the next release as a `-SNAPSHOT` (`0.2.0-SNAPSHOT`). Between a release
+  commit and the next-development-version change (steps 1 and 4 of [Releasing a version](#releasing-a-version))
+  `VERSION_NAME` has no `-SNAPSHOT` and the nightly publishes nothing.
+- **Contents:** the same Maven artifacts as a release, with every native library bundled, Dokka source links pointing
+  at `main`, and PGP signatures when `SIGNING_KEY` is set. The iOS xcframeworks and the SwiftPM manifest are release
+  only.
+- **Setup:** snapshots must be enabled for the `com.donfuldauer` namespace (Central Portal → Namespaces → the
+  namespace's menu → **Enable SNAPSHOTs**). The workflow uses the same `MAVEN_CENTRAL_USERNAME` /
+  `MAVEN_CENTRAL_PASSWORD` token and optional signing secrets as `release.yml`.
+- **No changes, no publish:** each real publish uploads a `snapshot-published-<version>-<commit>` workflow artifact
+  (kept 90 days, like the snapshot). A nightly whose commit and version already have one skips the build and says so
+  in the run summary, so a quiet night costs one short Ubuntu job. A manual dispatch always publishes.
+- **Nothing to approve:** snapshots skip Central's release validation and the **Publish** step, and Central removes
+  them after about 90 days.
+
+Consumers add the repository, limited to Kggml, and use the snapshot version from the run's summary:
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven("https://central.sonatype.com/repository/maven-snapshots/") {
+            mavenContent { snapshotsOnly() }
+            content { includeGroup("com.donfuldauer") }
+        }
+    }
+}
+
+// build.gradle.kts
+val kggmlVersion = "0.2.0-SNAPSHOT"
+dependencies {
+    implementation(platform("com.donfuldauer:kggml-bom:$kggmlVersion"))
+    implementation("com.donfuldauer:kggml-whisper")
+}
+```
+
+Gradle checks a snapshot for updates at most once every 24 hours; `--refresh-dependencies` fetches the newest one at
+once.

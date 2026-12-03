@@ -200,7 +200,8 @@ const char * backend_name(int32_t backend) {
 bool iequals_prefix(const char * s, const char * prefix) {
     if (s == nullptr) return false;
     for (; *prefix != '\0'; ++s, ++prefix) {
-        if (*s == '\0' || std::tolower(static_cast<unsigned char>(*s)) != std::tolower(static_cast<unsigned char>(*prefix))) {
+        if (*s == '\0' ||
+            std::tolower(static_cast<unsigned char>(*s)) != std::tolower(static_cast<unsigned char>(*prefix))) {
             return false;
         }
     }
@@ -244,9 +245,10 @@ kggml_status resolve_devices(const kggml_llama_model_params & p, ResolvedDevices
     }
     int32_t available = 0;
     if (kggml_runtime_backend_available(p.backend, &available) != KGGML_STATUS_OK || available != 1) {
-        return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
-                    (std::string(backend_name(p.backend)) + " backend is not available in this kggml runtime / on this device")
-                        .c_str());
+        return fail(
+            KGGML_STATUS_BACKEND_UNAVAILABLE,
+            (std::string(backend_name(p.backend)) + " backend is not available in this kggml runtime / on this device")
+                .c_str());
     }
     int32_t seen = 0;
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
@@ -259,8 +261,8 @@ kggml_status resolve_devices(const kggml_llama_model_params & p, ResolvedDevices
     }
     if (out.devices.empty()) {
         return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
-                    (std::string(backend_name(p.backend)) + " device " + std::to_string(p.gpu_device) +
-                     " not found (" + std::to_string(seen) + " device(s) of that kind)")
+                    (std::string(backend_name(p.backend)) + " device " + std::to_string(p.gpu_device) + " not found (" +
+                     std::to_string(seen) + " device(s) of that kind)")
                         .c_str());
     }
     out.devices.push_back(nullptr);
@@ -376,7 +378,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_default_params(kggml_llama_model_
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, const kggml_llama_model_params * params,
-                                                   kggml_llama_model ** out_model) {
+                                                    kggml_llama_model ** out_model) {
     return guarded(__func__, [&] {
         if (out_model == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_model is NULL");
         *out_model = nullptr;
@@ -434,9 +436,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, con
             if (bridge.cancelled) {
                 return fail(KGGML_STATUS_CANCELLED, "model load cancelled by the progress callback");
             }
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                        (std::string("llama.cpp could not load model '") + model_path + "' (invalid or unsupported GGUF)")
-                            .c_str());
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("llama.cpp could not load model '") + model_path +
+                                                         "' (invalid or unsupported GGUF)")
+                                                            .c_str());
         }
         model->vocab = llama_model_get_vocab(model->model);
         if (model->vocab == nullptr) {
@@ -457,7 +459,8 @@ KGGML_LLAMA_API void kggml_llama_model_free(kggml_llama_model * model) {
     }
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_model_get_info(const kggml_llama_model * model, kggml_llama_model_info * out_info) {
+KGGML_LLAMA_API kggml_status kggml_llama_model_get_info(const kggml_llama_model * model,
+                                                        kggml_llama_model_info * out_info) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_model(model); s != KGGML_STATUS_OK) return s;
         if (out_info == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_info is NULL");
@@ -480,7 +483,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_get_info(const kggml_llama_model 
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_model_desc(const kggml_llama_model * model, char * buffer, size_t capacity,
-                                                   size_t * out_length) {
+                                                    size_t * out_length) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_model(model); s != KGGML_STATUS_OK) return s;
         if (out_length == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_length is NULL");
@@ -509,8 +512,9 @@ KGGML_LLAMA_API int32_t kggml_llama_token_is_eog(const kggml_llama_model * model
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_tokenize(const kggml_llama_model * model, const char * text, size_t text_len,
-                                                 int32_t add_special, int32_t parse_special,
-                                                 kggml_llama_token * out_tokens, int32_t capacity, int32_t * out_count) {
+                                                  int32_t add_special, int32_t parse_special,
+                                                  kggml_llama_token * out_tokens, int32_t capacity,
+                                                  int32_t * out_count) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_model(model); s != KGGML_STATUS_OK) return s;
         if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
@@ -519,9 +523,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_tokenize(const kggml_llama_model * mode
         if (text_len > static_cast<size_t>(INT32_MAX)) return fail(KGGML_STATUS_INVALID_ARGUMENT, "text too long");
         const char * t = text != nullptr ? text : "";
         // llama_tokenize returns -(required) when the buffer is too small.
-        const int32_t n = llama_tokenize(model->vocab, t, static_cast<int32_t>(text_len),
-                                         out_tokens, out_tokens != nullptr ? capacity : 0,
-                                         add_special != 0, parse_special != 0);
+        const int32_t n = llama_tokenize(model->vocab, t, static_cast<int32_t>(text_len), out_tokens,
+                                         out_tokens != nullptr ? capacity : 0, add_special != 0, parse_special != 0);
         if (n == INT32_MIN) return fail(KGGML_STATUS_NATIVE_FAILURE, "tokenization overflowed int32");
         if (n < 0) {
             *out_count = -n;
@@ -534,15 +537,15 @@ KGGML_LLAMA_API kggml_status kggml_llama_tokenize(const kggml_llama_model * mode
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_token_to_piece(const kggml_llama_model * model, kggml_llama_token token,
-                                                       int32_t special, char * buffer, int32_t capacity,
-                                                       int32_t * out_length) {
+                                                        int32_t special, char * buffer, int32_t capacity,
+                                                        int32_t * out_length) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_model(model); s != KGGML_STATUS_OK) return s;
         if (out_length == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_length is NULL");
         if (capacity < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "capacity must be >= 0");
         if (const auto s = kggml::llama::check_token(model, token); s != KGGML_STATUS_OK) return s;
-        const int32_t n = llama_token_to_piece(model->vocab, token, buffer, buffer != nullptr ? capacity : 0, 0,
-                                               special != 0);
+        const int32_t n =
+            llama_token_to_piece(model->vocab, token, buffer, buffer != nullptr ? capacity : 0, 0, special != 0);
         if (n < 0) {
             *out_length = -n;
             return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
@@ -566,8 +569,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * model,
-                                                       const kggml_llama_context_params * params,
-                                                       kggml_llama_context ** out_context) {
+                                                        const kggml_llama_context_params * params,
+                                                        kggml_llama_context ** out_context) {
     return guarded(__func__, [&] {
         if (out_context == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_context is NULL");
         *out_context = nullptr;
@@ -581,7 +584,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         if (p.n_threads < 0 || p.n_threads_batch < 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_threads and n_threads_batch must be >= 0");
         }
-        if (p.flash_attn < -1 || p.flash_attn > 1) return fail(KGGML_STATUS_INVALID_ARGUMENT, "flash_attn must be -1, 0 or 1");
+        if (p.flash_attn < -1 || p.flash_attn > 1)
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "flash_attn must be -1, 0 or 1");
         if (p.pooling < KGGML_LLAMA_POOLING_UNSPECIFIED || p.pooling > KGGML_LLAMA_POOLING_LAST) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown pooling " + std::to_string(p.pooling)).c_str());
         }
@@ -614,8 +618,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
 
         context->ctx = llama_init_from_model(model->model, cparams);
         if (context->ctx == nullptr) {
-            return fail(KGGML_STATUS_NATIVE_FAILURE,
-                        "llama_init_from_model failed (invalid context parameters or KV cache / compute buffer allocation)");
+            return fail(
+                KGGML_STATUS_NATIVE_FAILURE,
+                "llama_init_from_model failed (invalid context parameters or KV cache / compute buffer allocation)");
         }
         // Registered again explicitly so the abort hook does not depend on llama_context_params plumbing.
         llama_set_abort_callback(context->ctx, kggml::llama::abort_callback, context.get());
@@ -669,10 +674,11 @@ KGGML_LLAMA_API int32_t kggml_llama_abort_requested(const kggml_llama_context * 
 // ---------------------------------------------------------------------------------------------------------
 
 KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, const kggml_llama_token * tokens,
-                                               int32_t n_tokens, int32_t pos0, int32_t seq_id, int32_t logits_last) {
+                                                int32_t n_tokens, int32_t pos0, int32_t seq_id, int32_t logits_last) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
-        if (tokens == nullptr || n_tokens <= 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "tokens is NULL or n_tokens <= 0");
+        if (tokens == nullptr || n_tokens <= 0)
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "tokens is NULL or n_tokens <= 0");
         if (pos0 < 0 || n_tokens > INT32_MAX - pos0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "invalid pos0");
         if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
         for (int32_t i = 0; i < n_tokens; ++i) {
@@ -694,9 +700,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
                 if (idx < 0 || !llama_batch_ext_set_pos(batch, idx, &pos)) {
                     return fail(KGGML_STATUS_NATIVE_FAILURE,
                                 ("llama_batch_ext rejected token " + std::to_string(start + i) + " (" +
-                                 std::to_string(idx) + ")").c_str());
+                                 std::to_string(idx) + ")")
+                                    .c_str());
                 }
-                if (logits_last != 0 && start + i == n_tokens - 1 && !llama_batch_ext_set_output_logits(batch, idx, true)) {
+                if (logits_last != 0 && start + i == n_tokens - 1 &&
+                    !llama_batch_ext_set_output_logits(batch, idx, true)) {
                     return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_batch_ext_set_output_logits failed");
                 }
             }
@@ -713,7 +721,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
                 return fail(KGGML_STATUS_INVALID_ARGUMENT,
                             "llama_process rejected the batch (invalid positions / sequence, see llama.cpp log)");
             }
-            return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_process (decode) failed with " + std::to_string(ret)).c_str());
+            return fail(KGGML_STATUS_NATIVE_FAILURE,
+                        ("llama_process (decode) failed with " + std::to_string(ret)).c_str());
         }
         context->logits_valid = logits_last != 0;
         return KGGML_STATUS_OK;
@@ -721,7 +730,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_get_logits(kggml_llama_context * context, const float ** out_logits,
-                                                   int32_t * out_n_vocab) {
+                                                    int32_t * out_n_vocab) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_logits == nullptr || out_n_vocab == nullptr) {
@@ -741,7 +750,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_get_logits(kggml_llama_context * contex
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_rm(kggml_llama_context * context, int32_t seq_id, int32_t p0,
-                                                      int32_t p1) {
+                                                       int32_t p1) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (seq_id >= 0) {
@@ -749,7 +758,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_rm(kggml_llama_context * con
         }
         if (p0 < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "p0 must be >= 0");
         if (!llama_memory_seq_rm(llama_get_memory(context->ctx), seq_id < 0 ? -1 : seq_id, p0, p1 < 0 ? -1 : p1)) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "partial sequence removal is not supported by this model's memory");
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "partial sequence removal is not supported by this model's memory");
         }
         context->logits_valid = false;
         return KGGML_STATUS_OK;
@@ -766,7 +776,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_clear(kggml_llama_context * cont
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_pos_max(kggml_llama_context * context, int32_t seq_id,
-                                                           int32_t * out_pos) {
+                                                            int32_t * out_pos) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
@@ -781,8 +791,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_pos_max(kggml_llama_context 
 // ---------------------------------------------------------------------------------------------------------
 
 KGGML_LLAMA_API kggml_status kggml_llama_get_embeddings(kggml_llama_context * context, int32_t seq_id,
-                                                       int32_t normalize, float * out, int32_t capacity,
-                                                       int32_t * out_count) {
+                                                        int32_t normalize, float * out, int32_t capacity,
+                                                        int32_t * out_count) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
@@ -833,15 +843,15 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_size(kggml_llama_context * contex
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_state_save(kggml_llama_context * context, int32_t seq_id, uint8_t * buffer,
-                                                   size_t capacity, size_t * out_written) {
+                                                    size_t capacity, size_t * out_written) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_written == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_written is NULL");
         if (seq_id >= 0) {
             if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
         }
-        const size_t needed = seq_id < 0 ? llama_state_get_size(context->ctx)
-                                         : llama_state_seq_get_size(context->ctx, seq_id);
+        const size_t needed =
+            seq_id < 0 ? llama_state_get_size(context->ctx) : llama_state_seq_get_size(context->ctx, seq_id);
         *out_written = needed;
         if (buffer == nullptr || capacity < needed) {
             return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
@@ -855,8 +865,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_save(kggml_llama_context * contex
     });
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * context, int32_t seq_id,
-                                                   const uint8_t * data, size_t size) {
+KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * context, int32_t seq_id, const uint8_t * data,
+                                                    size_t size) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (data == nullptr || size == 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "data is NULL or empty");
@@ -869,8 +879,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * contex
             read = llama_state_seq_set_data(context->ctx, data, size, seq_id);
         }
         if (read == 0) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                        "llama.cpp rejected the state data (corrupt, truncated or from an incompatible model / context)");
+            return fail(
+                KGGML_STATUS_INVALID_ARGUMENT,
+                "llama.cpp rejected the state data (corrupt, truncated or from an incompatible model / context)");
         }
         return KGGML_STATUS_OK;
     });
@@ -889,8 +900,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_default_params(kggml_llama_samp
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model * model,
-                                                       const kggml_llama_sampler_params * params,
-                                                       kggml_llama_sampler ** out_sampler) {
+                                                        const kggml_llama_sampler_params * params,
+                                                        kggml_llama_sampler ** out_sampler) {
     return guarded(__func__, [&] {
         if (out_sampler == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_sampler is NULL");
         *out_sampler = nullptr;
@@ -919,10 +930,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
         sampler->chain = llama_sampler_chain_init(chain_params);
         if (sampler->chain == nullptr) return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_sampler_chain_init failed");
         if (p.repeat_penalty != 1.0f && p.repeat_last_n != 0) {
-            llama_sampler_chain_add(
-                sampler->chain,
-                llama_sampler_init_penalties(
-                    llama_vocab_n_tokens(model->vocab), p.repeat_last_n, p.repeat_penalty, 0.0f, 0.0f));
+            llama_sampler_chain_add(sampler->chain,
+                                    llama_sampler_init_penalties(llama_vocab_n_tokens(model->vocab), p.repeat_last_n,
+                                                                 p.repeat_penalty, 0.0f, 0.0f));
         }
         if (p.temperature <= 0.0f) {
             llama_sampler_chain_add(sampler->chain, llama_sampler_init_greedy());
@@ -947,7 +957,7 @@ KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler) {
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sampler, kggml_llama_context * context,
-                                                       int32_t idx, kggml_llama_token * out_token) {
+                                                        int32_t idx, kggml_llama_token * out_token) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
@@ -993,13 +1003,14 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sa
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_accept(kggml_llama_sampler * sampler, kggml_llama_token token,
-                                                       int32_t apply_grammar) {
+                                                        int32_t apply_grammar) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
         const int32_t n_vocab = llama_vocab_n_tokens(sampler->vocab);
         if (token < 0 || token >= n_vocab) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                        ("token " + std::to_string(token) + " out of range [0, " + std::to_string(n_vocab) + ")").c_str());
+            return fail(
+                KGGML_STATUS_INVALID_ARGUMENT,
+                ("token " + std::to_string(token) + " out of range [0, " + std::to_string(n_vocab) + ")").c_str());
         }
         if (apply_grammar != 0 && sampler->grammar != nullptr) {
             // Probe first: accepting a token the grammar rejects would throw (or abort for EOG) inside llama.cpp.
@@ -1050,7 +1061,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_abort_after_polls(kggml_llama_cont
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_test_abort_poll_count(const kggml_llama_context * context,
-                                                              int64_t * out_polls) {
+                                                               int64_t * out_polls) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_polls == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_polls is NULL");
@@ -1064,7 +1075,7 @@ KGGML_LLAMA_API int64_t kggml_llama_test_live_objects(void) {
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_model_params * params,
-                                                             int32_t * out_n_devices, int32_t * out_n_gpu_layers) {
+                                                              int32_t * out_n_devices, int32_t * out_n_gpu_layers) {
     return guarded(__func__, [&] {
         if (params == nullptr || out_n_devices == nullptr || out_n_gpu_layers == nullptr) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "NULL argument");

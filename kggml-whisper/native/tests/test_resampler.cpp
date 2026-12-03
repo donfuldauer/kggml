@@ -39,9 +39,9 @@ std::vector<float> convert(const void * in, int32_t format, size_t frames, int32
     EXPECT_EQ(kggml_whisper_resampled_length(frames, rate, 16000, &needed), KGGML_STATUS_OK);
     std::vector<float> out(needed);
     size_t written = 0;
-    EXPECT_EQ(kggml_whisper_pcm_to_whisper(in, format, frames, channels, rate, quality, out.data(), out.size(),
-                                           &written),
-              KGGML_STATUS_OK)
+    EXPECT_EQ(
+        kggml_whisper_pcm_to_whisper(in, format, frames, channels, rate, quality, out.data(), out.size(), &written),
+        KGGML_STATUS_OK)
         << kggml_whisper_last_error();
     EXPECT_EQ(written, needed);
     return out;
@@ -102,14 +102,15 @@ TEST_P(ResampleAccuracy, LinearIsReasonableForLowFrequencies) {
     EXPECT_LT(max_error(out, 440.0, 0.5, 4), 5e-3);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    CommonRates, ResampleAccuracy,
-    ::testing::Combine(::testing::Values(44100, 48000), ::testing::Values(1, 2),
-                       ::testing::Values(static_cast<int32_t>(KGGML_PCM_F32), static_cast<int32_t>(KGGML_PCM_S16))),
-    [](const auto & info) {
-        return std::to_string(std::get<0>(info.param)) + "Hz_" + std::to_string(std::get<1>(info.param)) + "ch_" +
-               (std::get<2>(info.param) == KGGML_PCM_F32 ? "f32" : "s16");
-    });
+INSTANTIATE_TEST_SUITE_P(CommonRates, ResampleAccuracy,
+                         ::testing::Combine(::testing::Values(44100, 48000), ::testing::Values(1, 2),
+                                            ::testing::Values(static_cast<int32_t>(KGGML_PCM_F32),
+                                                              static_cast<int32_t>(KGGML_PCM_S16))),
+                         [](const auto & info) {
+                             return std::to_string(std::get<0>(info.param)) + "Hz_" +
+                                    std::to_string(std::get<1>(info.param)) + "ch_" +
+                                    (std::get<2>(info.param) == KGGML_PCM_F32 ? "f32" : "s16");
+                         });
 
 TEST(Resampler, OutputLengthIsCeilOfRatio) {
     size_t n = 0;
@@ -253,7 +254,8 @@ TEST(Resampler, RejectsInvalidParameters) {
     EXPECT_NE(std::string(kggml_whisper_last_error()).find("sample rates"), std::string::npos);
     EXPECT_EQ(kggml_whisper_resampler_create(48000, 16000, 0, KGGML_PCM_F32, KGGML_RESAMPLE_SINC, &r),
               KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_whisper_resampler_create(48000, 16000, 1, 7, KGGML_RESAMPLE_SINC, &r), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_whisper_resampler_create(48000, 16000, 1, 7, KGGML_RESAMPLE_SINC, &r),
+              KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_whisper_resampler_create(48000, 16000, 1, KGGML_PCM_F32, 9, &r), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_whisper_resampler_create(48000, 16000, 1, KGGML_PCM_F32, KGGML_RESAMPLE_SINC, nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);

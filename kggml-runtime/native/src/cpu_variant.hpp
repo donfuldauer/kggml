@@ -18,7 +18,7 @@ struct cpu_variant_candidate {
 
 /// Result of choose_cpu_variant.
 struct cpu_variant_choice {
-    int index = -1;               ///< chosen candidate, or -1 when none is supported
+    int index = -1;                ///< chosen candidate, or -1 when none is supported
     bool override_ignored = false; ///< `override_substr` was set but matched no supported candidate
 };
 

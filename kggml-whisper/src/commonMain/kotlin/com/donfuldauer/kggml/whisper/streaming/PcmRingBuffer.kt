@@ -4,7 +4,7 @@ import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.plusAssign
 
 /** What [PcmRingBuffer.write] does when the samples being written do not fit in the free space. */
-public enum class OverflowPolicy {
+internal enum class OverflowPolicy {
     /**
      * Keep the newest audio: unread samples at the head of the buffer are discarded to make room (live
      * capture where a stalled consumer should resume with the latest audio). Every sample offered is accepted.
@@ -43,7 +43,7 @@ public enum class OverflowPolicy {
  * @property capacity maximum number of samples the buffer holds.
  * @property overflowPolicy what [write] does when the buffer is full.
  */
-public class PcmRingBuffer(
+internal class PcmRingBuffer(
     public val capacity: Int,
     public val overflowPolicy: OverflowPolicy = OverflowPolicy.DROP_OLDEST,
 ) {

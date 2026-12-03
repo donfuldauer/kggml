@@ -70,12 +70,12 @@ void RuntimeTag::maybe_throw_injected_fault() {
     const int32_t fault = g_injected_fault;
     g_injected_fault = KGGML_TEST_FAULT_NONE;
     switch (fault) {
-        case KGGML_TEST_FAULT_BAD_ALLOC:     throw std::bad_alloc();
+        case KGGML_TEST_FAULT_BAD_ALLOC: throw std::bad_alloc();
         case KGGML_TEST_FAULT_BAD_ARRAY_NEW: throw std::bad_array_new_length();
         case KGGML_TEST_FAULT_RUNTIME_ERROR: throw std::runtime_error("injected std::runtime_error");
-        case KGGML_TEST_FAULT_LOGIC_ERROR:   throw std::invalid_argument("injected std::invalid_argument");
-        case KGGML_TEST_FAULT_NON_STD:       throw 42;
-        default:                             return;
+        case KGGML_TEST_FAULT_LOGIC_ERROR: throw std::invalid_argument("injected std::invalid_argument");
+        case KGGML_TEST_FAULT_NON_STD: throw 42;
+        default: return;
     }
 }
 #endif
@@ -103,10 +103,10 @@ runtime_state & state() noexcept {
 void fill_info(kggml_backend_info & info, kggml_backend_kind kind, const char * name, bool compiled,
                int32_t device_count) noexcept {
     std::memset(&info, 0, sizeof(info));
-    info.kind         = kind;
-    info.compiled     = compiled ? 1 : 0;
+    info.kind = kind;
+    info.compiled = compiled ? 1 : 0;
     info.device_count = device_count < 0 ? 0 : device_count;
-    info.available    = (compiled && info.device_count > 0) ? 1 : 0;
+    info.available = (compiled && info.device_count > 0) ? 1 : 0;
     const size_t len = std::min(std::strlen(name), static_cast<size_t>(KGGML_BACKEND_NAME_MAX - 1));
     std::memcpy(info.name, name, len); // memset above already NUL-terminated the buffer
 }
@@ -244,8 +244,8 @@ void load_cpu_backend_locked(runtime_state & s) {
 // Entry points of the prelinked CPU variants (cmake/kggml-cpu-static-variants.cmake): ggml_backend_init and
 // ggml_backend_score of each variant's ggml-cpu copy, renamed.
 extern "C" {
-#    define KGGML_DECLARE_CPU_VARIANT(tag)                      \
-        ggml_backend_reg_t kggml_cpu_##tag##_backend_init(void); \
+#    define KGGML_DECLARE_CPU_VARIANT(tag)                                                                             \
+        ggml_backend_reg_t kggml_cpu_##tag##_backend_init(void);                                                       \
         int kggml_cpu_##tag##_backend_score(void);
 KGGML_CPU_STATIC_VARIANT_LIST(KGGML_DECLARE_CPU_VARIANT)
 #    undef KGGML_DECLARE_CPU_VARIANT
@@ -360,16 +360,16 @@ extern "C" {
 
 const char * kggml_status_name(kggml_status status) {
     switch (status) {
-        case KGGML_STATUS_OK:                  return "KGGML_STATUS_OK";
-        case KGGML_STATUS_MODEL_LOAD_FAILED:   return "KGGML_STATUS_MODEL_LOAD_FAILED";
-        case KGGML_STATUS_INVALID_ARGUMENT:    return "KGGML_STATUS_INVALID_ARGUMENT";
+        case KGGML_STATUS_OK: return "KGGML_STATUS_OK";
+        case KGGML_STATUS_MODEL_LOAD_FAILED: return "KGGML_STATUS_MODEL_LOAD_FAILED";
+        case KGGML_STATUS_INVALID_ARGUMENT: return "KGGML_STATUS_INVALID_ARGUMENT";
         case KGGML_STATUS_BACKEND_UNAVAILABLE: return "KGGML_STATUS_BACKEND_UNAVAILABLE";
-        case KGGML_STATUS_OUT_OF_MEMORY:       return "KGGML_STATUS_OUT_OF_MEMORY";
-        case KGGML_STATUS_CANCELLED:           return "KGGML_STATUS_CANCELLED";
-        case KGGML_STATUS_NATIVE_FAILURE:      return "KGGML_STATUS_NATIVE_FAILURE";
-        case KGGML_STATUS_NOT_INITIALIZED:     return "KGGML_STATUS_NOT_INITIALIZED";
-        case KGGML_STATUS_BUFFER_TOO_SMALL:    return "KGGML_STATUS_BUFFER_TOO_SMALL";
-        case KGGML_STATUS_UNKNOWN:             return "KGGML_STATUS_UNKNOWN";
+        case KGGML_STATUS_OUT_OF_MEMORY: return "KGGML_STATUS_OUT_OF_MEMORY";
+        case KGGML_STATUS_CANCELLED: return "KGGML_STATUS_CANCELLED";
+        case KGGML_STATUS_NATIVE_FAILURE: return "KGGML_STATUS_NATIVE_FAILURE";
+        case KGGML_STATUS_NOT_INITIALIZED: return "KGGML_STATUS_NOT_INITIALIZED";
+        case KGGML_STATUS_BUFFER_TOO_SMALL: return "KGGML_STATUS_BUFFER_TOO_SMALL";
+        case KGGML_STATUS_UNKNOWN: return "KGGML_STATUS_UNKNOWN";
     }
     return "KGGML_STATUS_<invalid>";
 }

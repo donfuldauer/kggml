@@ -1,3 +1,6 @@
+// Stable JVM facade (issue #187): Java callers use ModelPlatform.defaultModelFileSystem() etc., not Platform_jvmCommonKt.
+@file:JvmName("ModelPlatform")
+
 package com.donfuldauer.kggml.models
 
 import java.io.File

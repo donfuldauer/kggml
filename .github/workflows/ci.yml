@@ -47,6 +47,8 @@ on:
       - "!.git-blame-ignore-revs"
       - "!.coderabbit.yaml"
       - "!.gitleaks.toml"
+      - "!.clang-format"
+      - "!.git-blame-ignore-revs"
       - "!.githooks/**"
       - "!.github/ISSUE_TEMPLATE/**"
       - "!.github/dependabot.yml"
@@ -69,7 +71,9 @@ on:
       - "!scripts/ci/audit-history.sh"
       - "!scripts/ci/wait-pr-checks.sh"
       - "!scripts/ci/run-android-instrumented.sh"
+      - "!scripts/ci/check-clang-format.sh"
       - "!scripts/ci/upload-central-bundle.sh"
+      - "!scripts/ci/publish-snapshot.sh"
       - "!scripts/ci/drift_audit.py"
   schedule:
     # Nightly full cross-platform matrix (07:00 UTC) on main: verifies Windows, full native CTest, Android NDK + GPU
@@ -317,6 +321,14 @@ jobs:
       # klib part is taken from the dump here and checked for real in the macOS job.
       - name: Gradle check (commonTest, jvmTest, testAndroidHostTest, dual-engine coexistence, showcase UI tests, Kotlin ABI, BOM) with native tests required
         run: ./scripts/ci/gradle-strict.sh check $NATIVE_GRADLE_ARGS
+
+      # The BOM consumer check resolves what this build published to the build-local repository, so it needs the
+      # publications from an earlier invocation (the configuration cache resolves while configuring): publish, then
+      # verify (kggml-bom/build.gradle.kts, bomConsumer).
+      - name: BOM consumer resolution (published BOM + libraries, resolved as an external app)
+        run: |
+          ./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository $NATIVE_GRADLE_ARGS
+          ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution $NATIVE_GRADLE_ARGS
 
       # Issue #148: merged Kover report of the JVM tests `check` just ran (Kover instruments them, so the tests are
       # up to date and this only builds the report). Fails below the ratcheting floors in

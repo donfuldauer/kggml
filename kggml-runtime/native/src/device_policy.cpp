@@ -24,7 +24,8 @@ bool contains_ignore_case(const char * haystack, const char * needle) noexcept {
 
 bool vulkan_device_allowed(const char * description, const char * allow_env) noexcept {
     if (description == nullptr) return true;
-    const bool powervr = contains_ignore_case(description, "PowerVR") || contains_ignore_case(description, "Imagination");
+    const bool powervr =
+        contains_ignore_case(description, "PowerVR") || contains_ignore_case(description, "Imagination");
     if (!powervr) return true;
     return allow_env != nullptr && std::strcmp(allow_env, "1") == 0;
 }

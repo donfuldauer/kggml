@@ -4,7 +4,7 @@
 # Mirrors:
 #   .github/workflows/repo-hygiene.yml    -> agent parity, CI-waiter test, hosted-runner audit, release-audit test,
 #                                            license/NOTICE/fixture audit, docs audit (links, README snippets,
-#                                            coordinates, KDoc), gitleaks, full-history audit
+#                                            coordinates, KDoc), clang-format, gitleaks, full-history audit
 #   .github/workflows/ci.yml (Ubuntu)     -> Kotlin lint (ktlint via Spotless + Detekt, scripts/ci/lint.sh),
 #                                            ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
 #                                            CTest (runtime, whisper, llama and diffusion), host linkage audits,
@@ -93,7 +93,7 @@ sample_changed() {
     || [[ -n "$(git ls-files --others --exclude-standard -- "${sample_paths[@]}")" ]]
 }
 
-# Paths that affect the README snippet compile (:docs-snippets against the published library artifacts).
+# Paths that affect the README snippet compile (:docs-snippets, substituted with the library projects).
 snippet_paths=(docs-snippets README.md kggml-bom kggml-core-api kggml-runtime/src kggml-runtime/build.gradle.kts
   kggml-runtime-vulkan/src kggml-runtime-vulkan/build.gradle.kts kggml-runtime-opencl/src kggml-runtime-opencl/build.gradle.kts
   kggml-whisper/src kggml-whisper/build.gradle.kts kggml-llama/src kggml-llama/build.gradle.kts kggml-diffusion/src
@@ -186,9 +186,6 @@ fi
 # This gate mirrors the Ubuntu job, where iOS targets are disabled. On macOS `check` would also publish iOS
 # klibs to the BOM verification repo (which fails for modules without sources, e.g. :kggml-llama) and run the
 # simulator tests; both belong to the ci.yml macOS job, so leave them out here.
-# This gate mirrors the Ubuntu job, where iOS targets are disabled. On macOS `check` would also publish iOS
-# klibs to the BOM verification repo (which fails for modules without sources, e.g. :kggml-llama) and run the
-# simulator tests; both belong to the ci.yml macOS job, so leave them out here.
 mac_check_args=()
 sample_check_args=()
 if [[ "$(uname -s)" == Darwin ]]; then
@@ -235,6 +232,13 @@ for step in "${all_steps[@]}"; do
       run_step l-test ./scripts/tests/test-verify-licenses.sh
       run_step docs ./scripts/ci/verify-docs.sh
       run_step docs-test ./scripts/tests/test-verify-docs.sh
+      # First-party C/C++ formatting with the pinned clang-format (#142).
+      if ./scripts/ci/check-clang-format.sh --find >/dev/null 2>&1; then
+        run_step clang-fmt ./scripts/ci/check-clang-format.sh
+        run_step cf-test ./scripts/tests/test-check-clang-format.sh
+      else
+        missing clang-fmt "clang-format 18 not installed (scripts/ci/setup/linux.sh --clang-format)"
+      fi
       run_step h-test ./scripts/tests/test-audit-history.sh
       run_step cls-test ./scripts/tests/test-classify-changes.sh
       run_step gs-test ./scripts/tests/test-gradle-strict.sh
@@ -328,6 +332,8 @@ for step in "${all_steps[@]}"; do
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
         run_step g-check ./scripts/ci/gradle-strict.sh check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
+        # Publish first, in its own invocation: the configuration cache resolves the consumer graph while configuring.
+        run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository ${mac_check_args[*]:-} --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
         run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
         run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
       else

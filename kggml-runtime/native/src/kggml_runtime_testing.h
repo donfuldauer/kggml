@@ -15,12 +15,12 @@ extern "C" {
 #endif
 
 typedef enum kggml_test_fault {
-    KGGML_TEST_FAULT_NONE                = 0,
-    KGGML_TEST_FAULT_BAD_ALLOC           = 1, /* throw std::bad_alloc                 -> OUT_OF_MEMORY  */
-    KGGML_TEST_FAULT_BAD_ARRAY_NEW       = 2, /* throw std::bad_array_new_length      -> OUT_OF_MEMORY  */
-    KGGML_TEST_FAULT_RUNTIME_ERROR       = 3, /* throw std::runtime_error             -> NATIVE_FAILURE */
-    KGGML_TEST_FAULT_LOGIC_ERROR         = 4, /* throw std::invalid_argument          -> NATIVE_FAILURE */
-    KGGML_TEST_FAULT_NON_STD             = 5  /* throw 42 (not a std::exception)      -> UNKNOWN        */
+    KGGML_TEST_FAULT_NONE = 0,
+    KGGML_TEST_FAULT_BAD_ALLOC = 1,     /* throw std::bad_alloc                 -> OUT_OF_MEMORY  */
+    KGGML_TEST_FAULT_BAD_ARRAY_NEW = 2, /* throw std::bad_array_new_length      -> OUT_OF_MEMORY  */
+    KGGML_TEST_FAULT_RUNTIME_ERROR = 3, /* throw std::runtime_error             -> NATIVE_FAILURE */
+    KGGML_TEST_FAULT_LOGIC_ERROR = 4,   /* throw std::invalid_argument          -> NATIVE_FAILURE */
+    KGGML_TEST_FAULT_NON_STD = 5        /* throw 42 (not a std::exception)      -> UNKNOWN        */
 } kggml_test_fault;
 
 /**

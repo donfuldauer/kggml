@@ -6,10 +6,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // `// snippet:start <name>` ... `// snippet:end <name>` (scripts/ci/verify-docs.sh checks that the README text and
 // the region are identical). Compiling this module therefore compiles the documented quickstart code.
 //
-// The module consumes the SDK exactly like an external app: the published coordinates below resolve from the
-// build-local `kggmlVerification` Maven repository (filled by `publishAllPublicationsToKggmlVerificationRepository`,
-// the same repository `:kggml-bom:verifyBomConsumerResolution` uses), never through `project(...)` dependencies, so
-// a wrong artifact id or BOM version in the README fails the build.
+// The README writes the SDK as an external app does: Maven coordinates through the BOM, at LATEST_RELEASE (checked by
+// scripts/ci/verify-docs.sh). Here each of those coordinates is substituted with this build's project, so the
+// snippets compile against this commit's API (main builds a -SNAPSHOT that no repository holds while Gradle
+// configures). Only the real module names are substituted: a wrong artifact id in the README still fails to resolve.
+// The published POMs and Gradle module metadata are checked by :kggml-bom:verifyBomConsumerResolution and the
+// release dry-run (scripts/ci/stage-release.sh).
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
@@ -44,11 +46,8 @@ kotlin {
     // snippet:end gradle-dependencies
 }
 
-// The Kggml coordinates above resolve from the build-local verification repository: publish the BOM and the JVM
-// side of every library there (the root `kotlinMultiplatform` module that points at the `-jvm` variant, and that
-// variant) before anything resolves this module's classpaths. Only JVM publications are needed, so this also works
-// on macOS hosts without publishing iOS klibs.
-val kggmlLibraryModules = listOf(
+// The eight libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
+val kggmlProjects = listOf(
     ":kggml-core-api",
     ":kggml-runtime",
     ":kggml-runtime-vulkan",
@@ -58,11 +57,14 @@ val kggmlLibraryModules = listOf(
     ":kggml-diffusion",
     ":kggml-model-manager",
 )
-tasks.matching { it.name.startsWith("compile") }.configureEach {
-    dependsOn(":kggml-bom:publishMavenPublicationToKggmlVerificationRepository")
-    kggmlLibraryModules.forEach { module ->
-        dependsOn("$module:publishKotlinMultiplatformPublicationToKggmlVerificationRepository")
-        dependsOn("$module:publishJvmPublicationToKggmlVerificationRepository")
+configurations.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        val reason = "README snippets compile against this commit's code (VERSION_NAME), not a published release"
+        // The README imports the BOM as platform(...): substitute its platform variant.
+        substitute(platform(module("com.donfuldauer:kggml-bom"))).using(platform(project(":kggml-bom"))).because(reason)
+        kggmlProjects.forEach { path ->
+            substitute(module("com.donfuldauer:${path.removePrefix(":")}")).using(project(path)).because(reason)
+        }
     }
 }
 
