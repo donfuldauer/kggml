@@ -125,7 +125,9 @@ if (DEFINED ENV{KGGML_WERROR} AND NOT "$ENV{KGGML_WERROR}" STREQUAL "")
 endif()
 
 if (MSVC)
-    set(KGGML_WARNING_FLAGS /W4)
+    # The MSVC CRT deprecates standard C functions (getenv, fopen, ...) in favour of its own _s variants (C4996); Kggml
+    # uses the portable ones on every platform.
+    set(KGGML_WARNING_FLAGS /W4 /D_CRT_SECURE_NO_WARNINGS)
     if (KGGML_WERROR)
         list(APPEND KGGML_WARNING_FLAGS /WX)
     endif()
