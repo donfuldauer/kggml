@@ -106,10 +106,9 @@ stream owns its own:
   inside `kggml_whisper_transcribe_with_state()`. The new segments can be read from inside the callback. A
   non-`OK` return value stops decoding at the next abort poll and becomes the call's status (an abort request
   wins and gives `CANCELLED`). Segments of a stopped, cancelled, or failed run are discarded.
-- The JNI bridge calls `WhisperSegmentListener.onNewSegments(int, int)` from that callback. Because JNI calls are
-  illegal while a `GetPrimitiveArrayCritical` region is open, this path copies the PCM once with
-  `GetFloatArrayRegion` and pins nothing. A Java exception thrown by the listener is cleared and returned as
-  `NATIVE_FAILURE`. Without a listener, the PCM is pinned zero-copy as usual. On iOS the callback is a
+- The JNI bridge calls `WhisperSegmentListener.onNewSegments(int, int)` from that callback (the PCM is a native copy,
+  so no critical region is open). A Java exception thrown by the listener is cleared and returned as
+  `NATIVE_FAILURE`. On iOS the callback is a
   `staticCFunction`, and the listener travels as a `StableRef` that is disposed on every path.
   `consumer-rules.pro` keeps the callback method and the JNI natives from being renamed by R8.
 
@@ -118,8 +117,11 @@ stream owns its own:
 - **Android / JVM Desktop:** `jni/kggml_whisper_jni.cpp` builds `libkggml_whisper_jni` (`KGGML_WHISPER_BUILD_JNI`,
   on by default when JNI headers are found; never on iOS). It links `libkggml_whisper` dynamically, exports only
   `Java_*` symbols (checked by `audit-whisper-linkage.sh`), and runs every entry point behind a `try/catch` that
-  returns a `kggml_status`. `float[]` / `short[]` PCM is pinned with `GetPrimitiveArrayCritical` and read in place;
-  an RAII guard releases it on every path, and no other JNI call happens while it is held. Segment text is
+  returns a `kggml_status`. PCM to transcribe is copied once into native memory with
+  `GetFloatArrayRegion` (~1 ms per 10 s of audio), so no JNI critical region is held during inference: on Android
+  that would block garbage collection for the whole process (#218). Only the short, bounded resampler / downmixer
+  calls pin their `float[]` / `short[]` buffers with `GetPrimitiveArrayCritical`, through an RAII guard that
+  releases them on every path; no other JNI call happens while they are held. Segment text is
   returned as raw UTF-8 bytes and decoded leniently in Kotlin.
 - **iOS:** Kotlin/Native calls this C ABI directly through cinterop (`src/nativeInterop/cinterop/kggmlWhisper.def`),
   pinning arrays with `usePinned { it.addressOf(0) }`, and links `KggmlWhisper.framework` + `GgmlRuntime.framework`.

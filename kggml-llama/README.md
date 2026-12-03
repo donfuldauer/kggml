@@ -33,7 +33,7 @@ engine.close()
 | KV-cache sessions | `saveSession(): ByteArray`, `restoreSession(bytes)`, `clearSession()` | Token history + `llama_state_seq_*` data in a versioned, CRC-32-checked container with a model fingerprint. Restore on any engine with the same model. Only restore sessions from trusted storage. |
 | Embeddings | `embed(text, normalize = true): FloatArray` | Separate lazily created embedding context (pooling: `LlamaContextConfig.embeddingPooling`), never disturbs the generation session. |
 | Tokenizer | `tokenize()`, `detokenize()` | |
-| Vision-language models | `LlamaEngineOptions(projectorPath)`, `generate(prompt, images, options)` | libmtmd projector (`mmproj-*.gguf`) loaded next to the model on the same backend. `LlamaImage.Encoded` (PNG / JPEG / BMP / GIF / ... bytes) or `LlamaImage.Rgb` (packed RGB888) — in memory only, pinned zero-copy for preprocessing, never written to a temporary file. One `LlamaEngine.MEDIA_MARKER` per image in the prompt (prepended when absent). |
+| Vision-language models | `LlamaEngineOptions(projectorPath)`, `generate(prompt, images, options)` | libmtmd projector (`mmproj-*.gguf`) loaded next to the model on the same backend. `LlamaImage.Encoded` (PNG / JPEG / BMP / GIF / ... bytes) or `LlamaImage.Rgb` (packed RGB888) — in memory only, never written to a temporary file. One `LlamaEngine.MEDIA_MARKER` per image in the prompt (prepended when absent). |
 
 ## Images (VLM)
 

@@ -9,6 +9,10 @@
 # #146), which releases the pin on every path, including exceptions. While a
 # critical region is held the JNI spec forbids any other JNI call, any blocking and any callback into Java; clang-tidy
 # cannot see that, so this check makes sure nobody opens a region by hand outside the reviewed helper.
+#
+# It also fails when a PinnedArray is still in scope (from its declaration to the closing brace of the block that
+# declares it) at a call to a native inference / loading entry point (INFERENCE_CALLS below): on ART a held critical
+# region blocks garbage collection for the whole process, so inference must work on a native copy of its input (#218).
 # Comments are ignored (a comment may name the functions). Shared by CI (.github/workflows/ci.yml) and
 # ./scripts/ci-local.sh; tested by scripts/tests/test-check-jni-critical.sh.
 #
@@ -32,12 +36,15 @@ if [[ ${#files[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# C ABI entry points that run long, unbounded native work (inference, image preprocessing, model loading).
+INFERENCE_CALLS='kggml_whisper_(transcribe[a-z_]*|init_from_file)|kggml_llama_(decode|mtmd_(tokenize|eval[a-z_]*)|model_load|context_create|state_load)|kggml_diffusion_(generate|context_create)'
+
 status=0
 for f in "${files[@]}"; do
   case "$f" in *.c | *.cc | *.cpp | *.cxx | *.h | *.hh | *.hpp) ;; *) continue ;; esac
   # awk: strips // line comments and /* */ block comments, tracks the helper markers, and prints
   # "<line>:<problem>" for every critical-region call outside a helper block and for unbalanced markers.
-  out="$(awk '
+  out="$(awk -v calls="${INFERENCE_CALLS}" '
     function report(msg) { printf "%d:%s\n", FNR, msg }
     {
       line = $0
@@ -64,6 +71,33 @@ for f in "${files[@]}"; do
       if (!inside && code ~ /(Get|Release)(PrimitiveArray|String)Critical/) {
         report("JNI critical-region call outside the kggml:jni-critical-helper block: " $0)
       }
+      if (inside) next
+      # Scope tracking: string / char literals are blanked so their braces do not count; a PinnedArray stays live
+      # while the brace depth is >= the depth of its declaration (a stack, for nested scopes).
+      gsub(/"([^"\\]|\\.)*"/, "\"\"", code); gsub("\047([^\047\\\\]|\\\\.)*\047", "0", code)
+      if (code ~ /^[[:space:]]*using[[:space:]]/) next
+      rest = code
+      while (length(rest) > 0) {
+        pp = match(rest, /(^|[^A-Za-z0-9_])PinnedArray([^A-Za-z0-9_]|$)/); ppos = pp ? pp + (substr(rest, pp, 1) == "P" ? 0 : 1) : 0
+        cp = match(rest, "(^|[^A-Za-z0-9_])(" calls ")[[:space:]]*\\("); cpos = cp ? cp + (substr(rest, cp, 1) == "k" ? 0 : 1) : 0
+        ob = index(rest, "{"); cb = index(rest, "}")
+        next_pos = 0; kind = ""
+        if (ppos && (!next_pos || ppos < next_pos)) { next_pos = ppos; kind = "pin" }
+        if (cpos && (!next_pos || cpos < next_pos)) { next_pos = cpos; kind = "call" }
+        if (ob && (!next_pos || ob < next_pos)) { next_pos = ob; kind = "open" }
+        if (cb && (!next_pos || cb < next_pos)) { next_pos = cb; kind = "close" }
+        if (!next_pos) break
+        if (kind == "open") { depth++; rest = substr(rest, next_pos + 1); continue }
+        if (kind == "close") {
+          depth--
+          while (npins > 0 && pins[npins] > depth) npins--
+          rest = substr(rest, next_pos + 1); continue
+        }
+        if (kind == "pin") { pins[++npins] = depth; rest = substr(rest, next_pos + length("PinnedArray")); continue }
+        name = substr(rest, next_pos); sub(/[[:space:]]*\(.*/, "", name)
+        if (npins > 0) report("inference call " name "() while a PinnedArray (JNI critical region) is in scope: " $0)
+        rest = substr(rest, next_pos + length(name))
+      }
     }
     END { if (inside) printf "%d:%s\n", FNR, "kggml:jni-critical-helper begin without end" }
   ' "$f")"
@@ -75,7 +109,8 @@ done
 
 if [[ ${status} -ne 0 ]]; then
   echo "check-jni-critical: FAILED. Pin Java arrays with the RAII kggml::jni::PinnedArray helper instead of raw" >&2
-  echo "Get/Release*Critical calls (no JNI calls and no callbacks into Java while a pin is alive)." >&2
+  echo "Get/Release*Critical calls (no JNI calls and no callbacks into Java while a pin is alive), and never hold" >&2
+  echo "a pin across inference: copy the input with Get<Type>ArrayRegion first (#218)." >&2
   exit 1
 fi
 echo "check-jni-critical: OK (${#files[@]} file(s) under kggml-*/native/{jni,shared}/)"

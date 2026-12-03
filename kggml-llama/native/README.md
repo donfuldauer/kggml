@@ -65,10 +65,11 @@ The installed `kggml-llama` package exports `kggml::llama` (headers `kggml_llama
 The Kotlin `LlamaEngine` (see [`../README.md`](../README.md)) is built on this C ABI: through `libkggml_llama_jni`
 (`jni/kggml_llama_jni.cpp`, built when JNI headers are found or on Android; `-DKGGML_LLAMA_BUILD_JNI=OFF` skips it)
 on Android / JVM Desktop, and through Kotlin/Native cinterop (`src/nativeInterop/cinterop/kggmlLlama.def`) on iOS.
-The JNI bridge links `libkggml_llama` dynamically, pins token arrays with `GetPrimitiveArrayCritical` (zero-copy),
+The JNI bridge links `libkggml_llama` dynamically, copies token arrays into native memory before decoding,
 passes text as UTF-8 `byte[]`, runs every entry point behind a `try/catch` firewall and exports only `Java_*`
 symbols (version script on ELF; audited by `scripts/ci/audit-llama-linkage.sh`). Image `byte[]`s of `nativeMtmdTokenize` are
-pinned the same way, only for `kggml_llama_mtmd_tokenize()`: the (long) image encode runs with nothing pinned.
+copied the same way, only for `kggml_llama_mtmd_tokenize()`. No JNI critical region is ever held during a decode,
+image preprocessing or encode: on Android it would block garbage collection for the whole process (#218).
 
 ## Backend selection
 

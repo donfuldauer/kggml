@@ -13,8 +13,13 @@ namespace kggml::jni {
 /// (`release_mode`: 0, JNI_COMMIT or JNI_ABORT) on scope exit, on every path including exceptions.
 ///
 /// While pinned the thread is in a JNI critical region: make no JNI calls and no callbacks into Java (other than
-/// pinning / releasing further critical arrays) until every PinnedArray in scope is destroyed. The GC may be
-/// blocked meanwhile, so keep the region to the native call that reads the data.
+/// pinning / releasing further critical arrays) until every PinnedArray in scope is destroyed.
+///
+/// On ART a held critical region blocks garbage collection for the whole process, so a PinnedArray may only cover
+/// short, bounded, non-blocking work (resampling / downmixing a buffer, a memcpy into a Java array). Never keep one
+/// alive across inference (transcription, decode, image preprocessing / encode, generation, model loading): copy the
+/// input into native memory with Get<Type>ArrayRegion instead (#218). scripts/ci/check-jni-critical.sh fails when a
+/// PinnedArray is in scope at a call to one of those entry points.
 ///
 /// get() is NULL for a NULL array or when the JVM could not pin it (a pending OutOfMemoryError).
 class PinnedArray {

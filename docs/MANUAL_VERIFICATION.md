@@ -169,3 +169,7 @@ when it has been run; a failed check becomes a new issue.
   links — [RELEASING.md, "Before the first release"](RELEASING.md#before-the-first-release)
 - [ ] [#153] CI re-run on macOS (the macOS job of `ci.yml` first never got a runner, then hung in runner setup) —
   [PR #190](https://github.com/donfuldauer/kggml/pull/190)
+- [ ] [#218] No ART "JNI critical lock held" warning while transcribing and generating: on an Android device run the
+  showcase's Transcribe (an 11 s clip, `small` model) and Chat (a long prompt) screens with allocation pressure in the
+  app, then `adb logcat | grep -i "critical"` shows no `kggml-whisper-*` / `kggml-llama-*` thread holding a JNI
+  critical section — [kggml-whisper/native/README.md, "Kotlin bindings"](../kggml-whisper/native/README.md#kotlin-bindings-whisperengine)

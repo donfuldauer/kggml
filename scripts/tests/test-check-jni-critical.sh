@@ -80,6 +80,41 @@ echo 'inline void * pin(JNIEnv * env, jarray a) { return env->GetPrimitiveArrayC
   >"$T/shared-header/kggml-runtime/native/shared/include/kggml/x.hpp"
 expect shared-header 1 "$T/shared-header"
 
+# #218: a PinnedArray must not be in scope at an inference call (pinned input blocks the ART GC for the whole call).
+stage pin-across-inference 'jint f(JNIEnv * env, jfloatArray a, jint n) {
+    PinnedArray pinned(env, a, JNI_ABORT);
+    return kggml_whisper_transcribe(ctx, static_cast<const float *>(pinned.get()), n, nullptr);
+}'
+expect pin-across-inference 1 "$T/pin-across-inference"
+
+stage pin-across-decode 'jint f(JNIEnv * env, jintArray a) {
+    return jni_guard([&]() -> jint {
+        if (a == nullptr) { return 1; }
+        std::vector<std::unique_ptr<PinnedArray>> pins;
+        return kggml_llama_decode (ctx, nullptr, 1, 0, 0, 1);
+    });
+}'
+expect pin-across-decode-in-lambda 1 "$T/pin-across-decode"
+
+stage pin-across-generate 'void f(JNIEnv * env, jbyteArray a) { PinnedArray p(env, a, 0); kggml_diffusion_generate(c, nullptr, &o); }'
+expect pin-across-generate-one-line 1 "$T/pin-across-generate"
+
+# The pin is released (end of its block) before the inference call, braces in literals do not count, short bounded
+# work under a pin is fine, and names in comments or longer identifiers are not calls.
+stage pin-scoped 'jint f(JNIEnv * env, jfloatArray in, jfloatArray out) {
+    jint status;
+    {
+        PinnedArray src(env, in, JNI_ABORT);
+        PinnedArray dst(env, out, 0);
+        const char * s = "}}"; const char c = '"'"'}'"'"';
+        status = kggml_whisper_resampler_process(r, src.get(), 1, static_cast<float *>(dst.get()), 1, &n);
+    }
+    // kggml_whisper_transcribe() runs on a copy, never with PinnedArray held.
+    std::vector<float> pcm(4);
+    return my_kggml_whisper_transcribe_wrapper(pcm.data()) + kggml_whisper_transcribe(ctx, pcm.data(), 4, nullptr);
+}'
+expect pin-released-before-inference 0 "$T/pin-scoped"
+
 mkdir -p "$T/empty"
 expect no-jni-sources 1 "$T/empty"
 
