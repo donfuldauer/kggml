@@ -232,5 +232,5 @@ jobs:
           done
           (( ${#tags[@]} > 0 )) || { echo "No published release" >&2; exit 1; }
           highest="$(printf '%s\n' "${tags[@]}" | sort -V | tail -n 1)"
-          gh release edit "${highest}" --latest
+          gh release edit "${highest}" --latest --repo "${GITHUB_REPOSITORY}"   # no checkout in this job
           echo "GitHub's Latest release: ${highest}." >>"${GITHUB_STEP_SUMMARY}"
