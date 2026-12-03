@@ -116,7 +116,7 @@ internal class LittleEndianReader(private val source: ModelByteSource, start: Lo
             // Unknown size: make sure the skipped range really exists by reading its last byte.
             if (count > 0) {
                 position += count - 1
-                readByteUnchecked(what)
+                val _ = readByteUnchecked(what)
             }
         } else {
             position += count

@@ -93,6 +93,12 @@ abstract class NativeLlamaEngineContract {
     }
 
     @Test
+    fun modelDescriptionOfAnInvalidModelIsEmpty() {
+        // kggml_llama_model_desc fails before writing the length; the bridge must not read it anyway (#195).
+        assertEquals("", LlamaBridgeHolder.platform.get().modelDescription(0L))
+    }
+
+    @Test
     fun cpuOnlyLoadsTheTinyModelWithoutAnyGpu() = nativeTest {
         cpuEngine().use { engine ->
             assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)

@@ -56,7 +56,8 @@ internal object AndroidNativeLibraryLoader {
                 )
             }
             configureOpenClKernelCache()
-            registerBackendModules(
+            // A module that fails to load is reported through onFailure; the registered paths are not needed here.
+            val _ = registerBackendModules(
                 modules = BACKEND_MODULES,
                 findLibrary = ::findPackagedLibrary,
                 loadBackend = KggmlRuntimeJni::nativeLoadBackend,
@@ -78,7 +79,7 @@ internal object AndroidNativeLibraryLoader {
      */
     private fun configureOpenClKernelCache() {
         try {
-            configureOpenClKernelCache(
+            val _ = configureOpenClKernelCache(
                 getenv = Os::getenv,
                 setenv = { name, value -> Os.setenv(name, value, true) },
                 appCacheDir = System.getProperty("java.io.tmpdir"),

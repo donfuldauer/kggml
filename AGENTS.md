@@ -47,6 +47,7 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:<LAT
    - Zero temporary WAV files in Whisper streaming and zero temporary image files in VLM (`libmtmd`) inference.
    - Use `FloatArray.usePinned { it.addressOf(0) }` on Kotlin/Native and `GetPrimitiveArrayCritical` (with guaranteed release on all paths) or direct `ByteBuffer` on JNI.
    - Wrap all C++ FFI entry points in `extern "C"` `try/catch` returning structured error codes mapped to typed Kotlin `InferenceException` subclasses—never let C++ exceptions cross JNI or Kotlin/Native boundaries.
+   - Never drop a result. The published modules' main source sets compile with Kotlin's unused return value checker in `full` mode (`kggml.kmp.library`; tests: disabled), so an ignored non-`Unit` result is a warning and fails `-Pkggml.werror=true`, and every public declaration is must-use for SDK consumers too (warned when their checker is enabled, Kotlin's default). Check native status codes, use the value, or discard it explicitly with `val _ = …` and a comment saying why; mark a declaration `@IgnorableReturnValue` only when its result is purely informational (e.g. `abortActiveGeneration()`'s "was signalled", `Sha256.update`'s `this`). No suppressions.
    - Enforce a >= 1,000 ms floor in the Whisper ring buffer by zero-padding final flush slices below 1,000 ms before calling `whisper_full_with_state`.
 5. **Strict On-Device Focus:** No server/LAN inference modules.
 6. **Secret & Attribution Hygiene:**

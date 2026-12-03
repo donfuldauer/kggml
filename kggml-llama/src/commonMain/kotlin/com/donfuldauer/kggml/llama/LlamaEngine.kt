@@ -390,6 +390,7 @@ public class LlamaEngine internal constructor(
      *
      * @return `true` if a running call was signalled.
      */
+    @IgnorableReturnValue
     public fun abortActiveGeneration(): Boolean = abortGate.fire { bridges.get().requestAbort(it) }
 
     /**

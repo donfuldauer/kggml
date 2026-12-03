@@ -279,9 +279,11 @@ println("${info.parameterCount} params, ${info.quantization}, ~${info.estimatedP
 // Android: AndroidMemoryPressureObserver(context); iOS: IosMemoryPressureObserver(); desktop: manual.
 val observer = ManualMemoryPressureObserver()
 val resident = ResidentModelCache(budgetBytes = 3L shl 30)
-resident.attachTo(observer)
-resident.getOrPut(path, info.estimatedPeakRam.totalBytes) { LlamaEngine(modelPath = path) }.use { lease ->
-    println(lease.resource.generateText("Hello").text)
+// Closing the subscription stops the evictions.
+resident.attachTo(observer).use {
+    resident.getOrPut(path, info.estimatedPeakRam.totalBytes) { LlamaEngine(modelPath = path) }.use { lease ->
+        println(lease.resource.generateText("Hello").text)
+    }
 }
 ```
 

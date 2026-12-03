@@ -283,6 +283,7 @@ public class WhisperEngine internal constructor(
      * @return the new [activeBackend].
      * @throws IllegalStateException if the engine is closed.
      */
+    @IgnorableReturnValue
     public suspend fun reinitialize(backendConfig: BackendConfig): ComputeBackend = executor.execute {
         val previous = state.load().config
         freeModel()
@@ -306,6 +307,7 @@ public class WhisperEngine internal constructor(
      *
      * @return `true` if a running transcription was signalled.
      */
+    @IgnorableReturnValue
     public fun abortActiveTranscription(): Boolean = abortGate.fire { bridges.get().requestAbort(it) }
 
     /**
@@ -492,7 +494,7 @@ public class WhisperEngine internal constructor(
         val slot = StreamSlot(max.value.coerceAtLeast(0), onEngineClosed)
         register(slot)
         try {
-            slot.ensureState(bridge, current)
+            val _ = slot.ensureState(bridge, current) // created now so a failure surfaces at stream start
         } catch (failure: Throwable) {
             unregister(slot)
             slot.release(bridge)

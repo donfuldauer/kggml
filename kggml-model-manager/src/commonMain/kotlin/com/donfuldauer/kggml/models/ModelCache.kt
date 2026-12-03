@@ -110,6 +110,7 @@ public class ModelCache(
      *
      * @return the evicted file names, in eviction order.
      */
+    @IgnorableReturnValue
     public fun trimToSize(targetBytes: Long = maxBytes): List<String> {
         require(targetBytes >= 0) { "targetBytes must be >= 0" }
         val all = entries()
@@ -121,7 +122,7 @@ public class ModelCache(
             if (fileSystem.delete(entry.path)) {
                 total -= entry.sizeBytes
                 evicted += entry.fileName
-                lock.withLock { lastAccess.remove(entry.fileName) }
+                lock.withLock { lastAccess -= entry.fileName }
             }
         }
         return evicted
@@ -130,7 +131,7 @@ public class ModelCache(
     /** Deletes [fileName] unless it is pinned. Returns whether it was deleted. */
     public fun remove(fileName: String): Boolean {
         if (isPinned(fileName)) return false
-        lock.withLock { lastAccess.remove(fileName) }
+        lock.withLock { lastAccess -= fileName }
         return fileSystem.delete(joinPath(directory, fileName))
     }
 

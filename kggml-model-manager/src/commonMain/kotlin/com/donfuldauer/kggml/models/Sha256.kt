@@ -10,6 +10,7 @@ public class Sha256 {
     private var finished = false
 
     /** Feeds [length] bytes of [input] starting at [offset]. */
+    @IgnorableReturnValue
     public fun update(input: ByteArray, offset: Int = 0, length: Int = input.size - offset): Sha256 {
         check(!finished) { "digest() was already called" }
         require(offset >= 0 && length >= 0 && offset + length <= input.size) { "invalid range" }
