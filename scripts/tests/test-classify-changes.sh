@@ -195,6 +195,11 @@ expect_exact(
     set(),
 )
 expect_exact(
+    "cloud-session Gradle mirror (scripts/gradle/*.init.gradle.kts, install-gradle-mirror.sh) runs no CI",
+    ["scripts/gradle/maven-central-mirror.init.gradle.kts", "scripts/install-gradle-mirror.sh"],
+    set(),
+)
+expect_exact(
     "Kotlin lint config (.editorconfig, Detekt config/baselines, lint.sh) runs the Linux job only",
     [".editorconfig", "config/detekt/detekt.yml", "kggml-llama/detekt-baseline.xml", "scripts/ci/lint.sh"],
     {"ci_linux"},
@@ -740,6 +745,67 @@ if key_v4 != key_v3 and key_v4 != key_v1 and len(key_v4) == 16:
     ok(f"gradle.properties VERSION_NAME bump rotates native_cache_key ({key_v3} -> {key_v4})")
 else:
     ko("gradle.properties VERSION_NAME bump rotates native_cache_key", f"key_v3={key_v3} key_v4={key_v4}")
+
+# ci.yml: an edit confined to on.pull_request.paths (e.g. excluding a new non-CI script) runs no platform job; any
+# other edit, even next to the filter, keeps the full fail-safe matrix.
+CI_YML = """name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      # all files, minus docs
+      - "**"
+      - "!docs/**"
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo build
+"""
+(repo / ".github" / "workflows").mkdir(parents=True)
+(repo / ".github" / "workflows" / "ci.yml").write_text(CI_YML, encoding="utf-8")
+git("add", "-A")
+git("commit", "-q", "-m", "ci.yml")
+ci_base = git("rev-parse", "HEAD").stdout.strip()
+
+
+def classify_ci_edit(new_text: str) -> tuple[str, set[str]]:
+    git("checkout", "-q", "--detach", ci_base)
+    (repo / ".github" / "workflows" / "ci.yml").write_text(new_text, encoding="utf-8")
+    git("commit", "-q", "-am", "edit ci.yml")
+    head = git("rev-parse", "HEAD").stdout.strip()
+    report = run_classify("--repo", str(repo), "--base", ci_base, "--head", head)
+    category = next(f["category"] for f in report["files"] if f["path"] == ".github/workflows/ci.yml")
+    return category, {k for k, v in report["outputs"].items() if v}
+
+
+paths_only = CI_YML.replace('      - "!docs/**"\n', '      - "!docs/**"\n      # helper scripts\n      - "!scripts/x.sh"\n')
+category, outputs = classify_ci_edit(paths_only)
+expected_paths_only = {"workflow_audit", "test_classify_changes", "script_tests"}
+if category == "workflow-ci-paths-filter" and outputs == expected_paths_only:
+    ok("ci.yml edit confined to on.pull_request.paths runs no platform job (classifier tests + workflow audit only)")
+else:
+    ko("ci.yml paths-only edit", f"category={category} outputs={sorted(outputs)}")
+
+for name, edited in (
+    ("a job step", CI_YML.replace("echo build", "echo build2")),
+    ("the trigger types next to the filter", CI_YML.replace("[opened, synchronize]", "[opened]")),
+    ("a paths edit plus a job edit", paths_only.replace("ubuntu-latest", "ubuntu-24.04")),
+):
+    category, outputs = classify_ci_edit(edited)
+    full = {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_release_dry_run", "ci_samples_packaging"}
+    if category == "workflow-ci" and full <= outputs:
+        ok(f"ci.yml edit to {name} keeps the full matrix")
+    else:
+        ko(f"ci.yml edit to {name}", f"category={category} outputs={sorted(outputs)}")
+
+if run_classify("--paths", ".github/workflows/ci.yml")["files"][0]["category"] == "workflow-ci":
+    ok("ci.yml without a git base (--paths) keeps the full matrix (fail-safe)")
+else:
+    ko("ci.yml --paths fail-safe")
 
 # ------------------------------------------------------------------------------
 # 7. Negative --verify-repo checks (unclassified file, ci.yml paths drift, output typo)
