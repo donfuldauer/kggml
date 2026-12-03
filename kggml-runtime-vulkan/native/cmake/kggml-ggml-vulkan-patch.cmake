@@ -13,6 +13,14 @@
 # device's own pointers would be used for every device. If the device still has no vkGetBufferDeviceAddress,
 # buffer device addresses are turned off for that device (ggml then skips the BDA-only paths) instead of calling null.
 #
+# The fallback branch logs the device's Vulkan version, driver version and whether VK_KHR_buffer_device_address is
+# offered / enabled (#219): seen on Adreno 730 (Galaxy S22+), where the pointer stays null after init(device). The
+# likely cause is a device below Vulkan 1.2 (no core entry point) that reports bufferDeviceAddress in its Vulkan 1.2
+# feature struct while ggml never enables the KHR extension; the next device log confirms or rules it out.
+#
+# On the proprietary Qualcomm driver without cooperative-matrix support it keeps quantized matmuls on the small tile
+# (#219: the Adreno 730 driver fails to link the medium one, createComputePipeline: ErrorUnknown).
+#
 # It also marks one lambda [[maybe_unused]] (#197: -Wunused-variable when glslc has no cooperative-matrix support).
 #
 # Every replacement must match exactly once: if a ggml bump changes this code, configuring fails here instead of
@@ -24,12 +32,12 @@
 function(_kggml_vulkan_replace_once content_var old new label)
     string(FIND "${${content_var}}" "${old}" _first)
     if (_first EQUAL -1)
-        message(FATAL_ERROR "kggml Vulkan patch (#157): '${label}' not found in ggml-vulkan.cpp; ggml changed, update "
+        message(FATAL_ERROR "kggml Vulkan patch (#157, #219): '${label}' not found in ggml-vulkan.cpp; ggml changed, update "
                             "kggml-runtime-vulkan/native/cmake/kggml-ggml-vulkan-patch.cmake")
     endif()
     string(FIND "${${content_var}}" "${old}" _last REVERSE)
     if (NOT _first EQUAL _last)
-        message(FATAL_ERROR "kggml Vulkan patch (#157): '${label}' matches more than once in ggml-vulkan.cpp")
+        message(FATAL_ERROR "kggml Vulkan patch (#157, #219): '${label}' matches more than once in ggml-vulkan.cpp")
     endif()
     string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
     set(${content_var} "${_patched}" PARENT_SCOPE)
@@ -55,12 +63,68 @@ function(kggml_patch_ggml_vulkan src out)
         }
 #endif
         if (device->buffer_device_address && VULKAN_HPP_DEFAULT_DISPATCHER.vkGetBufferDeviceAddress == nullptr) {
-            GGML_LOG_WARN(\"ggml_vulkan: %s has no vkGetBufferDeviceAddress, disabling buffer device addresses\\n\",
-                          device->name.c_str());
+            // kggml #219: say why the entry point is missing. Vulkan-Hpp only aliases vkGetBufferDeviceAddress to
+            // the KHR entry point when VK_KHR_buffer_device_address is enabled, and a device below Vulkan 1.2 has
+            // no core entry point even when its Vulkan 1.2 feature struct reports bufferDeviceAddress.
+            bool kggml_bda_offered = false;
+            for (const auto & kggml_ext : device->physical_device.enumerateDeviceExtensionProperties()) {
+                if (strcmp(kggml_ext.extensionName.data(), \"VK_KHR_buffer_device_address\") == 0) {
+                    kggml_bda_offered = true;
+                }
+            }
+            bool kggml_bda_enabled = false;
+            for (const char * kggml_ext : device_extensions) {
+                if (strcmp(kggml_ext, \"VK_KHR_buffer_device_address\") == 0) {
+                    kggml_bda_enabled = true;
+                }
+            }
+            const uint32_t kggml_api = device->properties.apiVersion;
+            GGML_LOG_WARN(\"ggml_vulkan: %s has no vkGetBufferDeviceAddress, disabling buffer device addresses \"
+                          \"(device Vulkan %u.%u.%u, driver version 0x%08x, VK_KHR_buffer_device_address %s, %s)\\n\",
+                          device->name.c_str(), VK_API_VERSION_MAJOR(kggml_api), VK_API_VERSION_MINOR(kggml_api),
+                          VK_API_VERSION_PATCH(kggml_api), device->properties.driverVersion,
+                          kggml_bda_offered ? \"offered\" : \"not offered\",
+                          kggml_bda_enabled ? \"enabled\" : \"not enabled\");
             device->buffer_device_address = false;
         }
 "
         "createDevice")
+
+    # kggml #219: the Adreno 730 proprietary driver fails to link ggml's quantized matrix-matrix shader at the medium
+    # aligned tile (createComputePipeline: ErrorUnknown for matmul_quant_f32_f16acc_aligned_1 and, with
+    # GGML_VK_DISABLE_F16, matmul_quant_f32_aligned_1; the driver logs "Failed to link shaders"). ggml enables only the
+    # medium and (without cooperative matrices) small tiles on Qualcomm, so on the proprietary driver without
+    # cooperative-matrix support quantized matmuls keep only the small tile. Non-quantized types keep both tiles; a
+    # pipeline that still fails makes the engine's load-time warm-up fail, which falls back to the CPU.
+    _kggml_vulkan_replace_once(_content
+"            case VK_VENDOR_ID_QUALCOMM:
+                device->mul_mat_l[i] = false;
+                device->mul_mat_m[i] = true;
+                device->mul_mat_s[i] = !device->coopmat_support;
+                device->mul_mat_id_l[i] = false;
+                device->mul_mat_id_m[i] = true;
+                device->mul_mat_id_s[i] = !device->coopmat_support;
+                break;
+"
+"            case VK_VENDOR_ID_QUALCOMM: {
+                device->mul_mat_l[i] = false;
+                device->mul_mat_m[i] = true;
+                device->mul_mat_s[i] = !device->coopmat_support;
+                device->mul_mat_id_l[i] = false;
+                device->mul_mat_id_m[i] = true;
+                device->mul_mat_id_s[i] = !device->coopmat_support;
+                // kggml #219: the proprietary Adreno driver cannot link the medium quantized matmul tile.
+                const bool kggml_small_quant_tile_only = device->driver_id == vk::DriverId::eQualcommProprietary &&
+                                                         !device->coopmat_support &&
+                                                         ggml_is_quantized(static_cast<ggml_type>(i));
+                if (kggml_small_quant_tile_only) {
+                    device->mul_mat_m[i] = false;
+                    device->mul_mat_id_m[i] = false;
+                }
+                break;
+            }
+"
+        "Qualcomm matmul tiles")
 
     # kggml #197: add_narrow_n_cm1 is only called from the VK_KHR_cooperative_matrix branch, which is compiled out
     # when glslc lacks coopmat support (GGML_VULKAN_COOPMAT_GLSLC_SUPPORT unset, e.g. the Android NDK build), so clang

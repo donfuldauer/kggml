@@ -69,6 +69,13 @@ load the `.mlmodelc`, so the upstream loader is compiled under a different name 
 `whisper_coreml_init()`. That gate loads CoreML only for contexts created with `KGGML_BACKEND_COREML`.
 `kggml_whisper_get_backend()` reports the backend actually in use.
 
+Every context with `use_gpu` runs a load-time warm-up before `kggml_whisper_init_from_file()` returns (#219): 1 s of
+silence is converted, encoded and one start-of-transcript token decoded on the context's own state. ggml's GPU
+backends build compute pipelines lazily, so a pipeline the driver cannot build (Vulkan `createComputePipeline:
+ErrorUnknown` on Adreno 730) now fails the load with `BACKEND_UNAVAILABLE` and a logged reason, and `WhisperEngine`
+falls back along `ComputeBackend.fallback` to the CPU, instead of failing the first transcription. The warm-up adds
+one encoder pass to a GPU load; CPU contexts skip it.
+
 ## Abort, threading, and errors
 
 - `kggml_whisper_request_abort()` stores an atomic flag and is safe from any thread. The flag is polled by

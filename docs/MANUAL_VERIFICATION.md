@@ -179,3 +179,9 @@ when it has been run; a failed check becomes a new issue.
   `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device lines (`D/ggml`, ggml logger), and loading a model on
   the Chat screen shows llama.cpp's `llama_model_loader: ...` lines (`W/ggml`, forwarded stderr) —
   [kggml-runtime/native/README.md, "Native logs on Android"](../kggml-runtime/native/README.md#native-logs-on-android)
+- [ ] [#219] Vulkan Whisper on an Adreno 730 phone (Galaxy S22+): with `kggml-runtime-vulkan` in the showcase,
+  `WhisperEngine(model, BackendConfig(GPU_VULKAN))` with a quantized (`q8_0`) model either transcribes the sample on
+  the GPU (`engine.activeBackend == GPU_VULKAN`, no `createComputePipeline: ErrorUnknown`) or falls back to the CPU at
+  load (`activeBackend == CPU_ONLY`, logcat shows `kggml_whisper: Vulkan backend failed the load-time warm-up`). If
+  logcat shows `disabling buffer device addresses`, record the Vulkan / driver version and extension state it prints in
+  #219 — [kggml-runtime-vulkan/README.md, "How it is built"](../kggml-runtime-vulkan/README.md#how-it-is-built)
