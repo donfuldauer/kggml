@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs scripts/gradle/maven-central-mirror.init.gradle.kts into the Gradle user home so every Gradle build
-# in a Claude Code cloud session reads Maven Central through Google's mirror (Central answers the shared cloud
-# egress IPs with HTTP 429). Run by the .claude/settings.json SessionStart hook. Idempotent and quiet.
+# in a Claude Code cloud session reads Maven Central through a mirror (Central answers the shared cloud egress IPs
+# with HTTP 429): the self-hosted one in KGGML_GRADLE_MIRROR_URL while it answers, else Google's public mirror.
+# Run by the .claude/settings.json SessionStart hook. Idempotent and quiet.
 #
 # Does nothing outside cloud sessions (CLAUDE_CODE_REMOTE != true), so CI and contributors' machines keep
 # resolving from Maven Central directly. KGGML_GRADLE_MIRROR=1 forces the install, KGGML_GRADLE_MIRROR=0 skips it.
