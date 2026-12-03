@@ -21,7 +21,10 @@ class BackgroundTranscriptionTestTest {
         var calls = 0
         val seen = mutableListOf<BackgroundRun>()
         val summary = runBackgroundTranscriptionTest(
-            session, "a.bin", audio, ComputeBackend.CPU_ONLY,
+            session,
+            "a.bin",
+            audio,
+            ComputeBackend.CPU_ONLY,
             isInBackground = { ++calls > 2 },
             duration = 1.seconds,
             timeSource = time,
@@ -44,7 +47,12 @@ class BackgroundTranscriptionTestTest {
     fun failsWhenNeverBackgrounded() = runTest {
         val session = WhisperSampleSession(factory = { p, c -> FakeSpeechEngine(p, c) })
         val summary = runBackgroundTranscriptionTest(
-            session, "a.bin", audio, ComputeBackend.CPU_ONLY, isInBackground = { false }, maxRuns = 3,
+            session,
+            "a.bin",
+            audio,
+            ComputeBackend.CPU_ONLY,
+            isInBackground = { false },
+            maxRuns = 3,
         )
         assertEquals(3, summary.runs.size)
         assertFalse(summary.passed)
@@ -55,7 +63,12 @@ class BackgroundTranscriptionTestTest {
     fun failsWhenABackgroundRunUsesTheGpu() = runTest {
         val session = WhisperSampleSession(factory = { p, c -> FakeSpeechEngine(p, c) })
         val summary = runBackgroundTranscriptionTest(
-            session, "a.bin", audio, ComputeBackend.GPU_METAL, isInBackground = { true }, maxRuns = 2,
+            session,
+            "a.bin",
+            audio,
+            ComputeBackend.GPU_METAL,
+            isInBackground = { true },
+            maxRuns = 2,
         )
         assertFalse(summary.passed)
         assertTrue(summary.describe().endsWith("(a background run used the GPU)"))
@@ -67,7 +80,10 @@ class BackgroundTranscriptionTestTest {
         val session = WhisperSampleSession(factory = { p, c -> FakeSpeechEngine(p, c).also { engine = it } })
         var runs = 0
         val summary = runBackgroundTranscriptionTest(
-            session, "a.bin", audio, ComputeBackend.CPU_ONLY,
+            session,
+            "a.bin",
+            audio,
+            ComputeBackend.CPU_ONLY,
             isInBackground = { true },
             maxRuns = 3,
         ) {
@@ -87,7 +103,10 @@ class BackgroundTranscriptionTestTest {
         )
         var runs = 0
         val summary = runBackgroundTranscriptionTest(
-            session, "a.bin", audio, ComputeBackend.GPU_METAL,
+            session,
+            "a.bin",
+            audio,
+            ComputeBackend.GPU_METAL,
             isInBackground = { runs >= 1 },
             maxRuns = 3,
         ) {
@@ -106,7 +125,12 @@ class BackgroundTranscriptionTestTest {
     fun alwaysRunsAtLeastOnce() = runTest {
         val session = WhisperSampleSession(factory = { p, c -> FakeSpeechEngine(p, c) })
         val summary = runBackgroundTranscriptionTest(
-            session, "a.bin", audio, ComputeBackend.CPU_ONLY, isInBackground = { true }, duration = 0.milliseconds,
+            session,
+            "a.bin",
+            audio,
+            ComputeBackend.CPU_ONLY,
+            isInBackground = { true },
+            duration = 0.milliseconds,
         )
         assertEquals(1, summary.runs.size)
         assertTrue(summary.passed)

@@ -138,12 +138,16 @@ class ModelManagerUiTest : UiTestBase() {
         onNodeWithTag(ShowcaseDestination.MODEL_MANAGER.navTag).performClick()
         waitForTag(ModelManagerTags.residentEntry(0))
         onNodeWithTag(ModelManagerTags.residentEntry(0)).assertTextContains("llm:/models/qwen.gguf", substring = true)
-        onNodeWithTag(ModelManagerTags.RESIDENT_SUMMARY).assertTextContains("1 engine(s) resident · 1000 B of 9.77 KiB budget", substring = true)
+        onNodeWithTag(
+            ModelManagerTags.RESIDENT_SUMMARY,
+        ).assertTextContains("1 engine(s) resident · 1000 B of 9.77 KiB budget", substring = true)
 
         click(ModelManagerTags.SIMULATE_LOW_MEMORY)
         waitForTag(ModelManagerTags.EVICTION_LOG)
         onNodeWithTag(ModelManagerTags.residentEntry(0)).assertDoesNotExist()
-        onNodeWithTag(ModelManagerTags.EVICTION_LOG).assertTextContains("OS memory-pressure signal: CRITICAL → evicted llm:", substring = true)
+        onNodeWithTag(
+            ModelManagerTags.EVICTION_LOG,
+        ).assertTextContains("OS memory-pressure signal: CRITICAL → evicted llm:", substring = true)
         onNodeWithTag(ModelManagerTags.STATUS).assertTextContains("Simulated CRITICAL memory pressure: released 1000 B", substring = true)
         check(fakes.chatFactory.opened.single().closed) { "the idle engine was closed" }
 

@@ -175,11 +175,15 @@ private fun CatalogRowCard(
             row.metadata?.let { metadata ->
                 Column(Modifier.semantics(mergeDescendants = true) {}.testTag("$tag-metadata")) { MetadataLines(metadata) }
             }
-            row.metadataError?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("$tag-metadata-error")) }
+            row.metadataError?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("$tag-metadata-error"))
+            }
             row.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("$tag-error")) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
-                    row.isTransferring -> OutlinedButton(onClick = { onCancel(id) }, modifier = Modifier.testTag("$tag-cancel")) { Text("Pause") }
+                    row.isTransferring -> OutlinedButton(onClick = {
+                        onCancel(id)
+                    }, modifier = Modifier.testTag("$tag-cancel")) { Text("Pause") }
                     row.canDownload -> Button(onClick = { onDownload(id) }, modifier = Modifier.testTag("$tag-download")) {
                         Text(if (row.phase == DownloadPhase.PARTIAL) "Resume" else "Download")
                     }

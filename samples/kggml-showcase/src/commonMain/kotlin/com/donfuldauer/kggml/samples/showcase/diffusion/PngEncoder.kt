@@ -22,7 +22,13 @@ object PngEncoder {
             else -> 6
         }
         val ihdr = ByteBuilder(13).apply {
-            int(width); int(height); byte(8); byte(colorType); byte(0); byte(0); byte(0)
+            int(width)
+            int(height)
+            byte(8)
+            byte(colorType)
+            byte(0)
+            byte(0)
+            byte(0)
         }.toByteArray()
 
         val rowBytes = width * channels
@@ -44,14 +50,17 @@ object PngEncoder {
     private fun zlibStored(data: ByteArray): ByteArray {
         val blocks = maxOf(1, (data.size + MAX_STORED_BLOCK - 1) / MAX_STORED_BLOCK)
         val out = ByteBuilder(data.size + blocks * 5 + 6)
-        out.byte(0x78); out.byte(0x01) // deflate, 32 KiB window, no dictionary, fastest
+        out.byte(0x78)
+        out.byte(0x01) // deflate, 32 KiB window, no dictionary, fastest
         var offset = 0
         do {
             val length = minOf(MAX_STORED_BLOCK, data.size - offset)
             val last = offset + length >= data.size
             out.byte(if (last) 1 else 0)
-            out.byte(length and 0xFF); out.byte(length ushr 8)
-            out.byte(length.inv() and 0xFF); out.byte((length.inv() ushr 8) and 0xFF)
+            out.byte(length and 0xFF)
+            out.byte(length ushr 8)
+            out.byte(length.inv() and 0xFF)
+            out.byte((length.inv() ushr 8) and 0xFF)
             out.bytes(data, offset, length)
             offset += length
         } while (!last)
@@ -95,7 +104,10 @@ object PngEncoder {
         }
 
         fun int(v: Int) {
-            byte(v ushr 24); byte(v ushr 16); byte(v ushr 8); byte(v)
+            byte(v ushr 24)
+            byte(v ushr 16)
+            byte(v ushr 8)
+            byte(v)
         }
 
         fun bytes(src: ByteArray, offset: Int = 0, length: Int = src.size) {

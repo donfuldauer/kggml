@@ -10,8 +10,6 @@ import com.donfuldauer.kggml.models.defaultModelFileSystem
 import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
 import com.donfuldauer.kggml.samples.showcase.models.DiskModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ModelKind
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -23,6 +21,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 
 /** [DiskModelStore] over the real `java.io` file system of `:kggml-model-manager` in a temporary directory. */
 class DiskModelStoreDesktopTest {
@@ -140,10 +140,16 @@ class DiskModelStoreDesktopTest {
         // n_vocab, n_audio_ctx, n_audio_state, n_audio_head, n_audio_layer, n_text_ctx, n_text_state, n_text_head,
         // n_text_layer, n_mels, ftype (1 = F16)
         listOf(vocabularySize, 1500, 384, 6, audioLayers, 448, 384, 6, 4, 80, 1).forEach(::i32)
-        i32(80); i32(201); out.write(ByteArray(80 * 201 * 4)) // mel filters
-        i32(1); i32(1); out.write("a".encodeToByteArray()) // vocabulary
+        i32(80)
+        i32(201)
+        out.write(ByteArray(80 * 201 * 4)) // mel filters
+        i32(1)
+        i32(1)
+        out.write("a".encodeToByteArray()) // vocabulary
         val name = "decoder.ln.bias".encodeToByteArray()
-        i32(1); i32(name.size); i32(0) // dims, name length, type F32
+        i32(1)
+        i32(name.size)
+        i32(0) // dims, name length, type F32
         i32(16)
         out.write(name)
         out.write(ByteArray(16 * 4))
@@ -164,8 +170,12 @@ class DiskModelStoreDesktopTest {
         u32(3)
         u64(0) // tensors
         u64(2) // metadata entries
-        str("general.architecture"); u32(8); str("llama")
-        str("general.name"); u32(8); str("tiny-test")
+        str("general.architecture")
+        u32(8)
+        str("llama")
+        str("general.name")
+        u32(8)
+        str("tiny-test")
         return out.toByteArray()
     }
 }

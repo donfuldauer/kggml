@@ -8,14 +8,6 @@ import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.diffusion.DiffusionPhase
 import com.donfuldauer.kggml.samples.showcase.models.DiffusionPreset
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -25,6 +17,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiffusionStudioControllerTest {
@@ -79,7 +79,10 @@ class DiffusionStudioControllerTest {
 
         // Out-of-range presets are clamped like manual input.
         h.controller.useModel("/models/x.gguf", DiffusionPreset(steps = 500, cfgScale = 99f, size = 256))
-        assertEquals(Triple(DiffusionStudioController.MAX_STEPS, DiffusionStudioController.MAX_CFG, 256), Triple(h.state.steps, h.state.cfgScale, h.state.size))
+        assertEquals(
+            Triple(DiffusionStudioController.MAX_STEPS, DiffusionStudioController.MAX_CFG, 256),
+            Triple(h.state.steps, h.state.cfgScale, h.state.size),
+        )
     }
 
     @Test
@@ -183,7 +186,13 @@ class DiffusionStudioControllerTest {
 
     @Test
     fun inBandAndLoadErrorsAreShown() = runTest {
-        val h = Harness(this, FakeImageGeneratorFactory { it.failAtStep = 1; it.failure = OutOfMemoryException("VRAM") })
+        val h = Harness(
+            this,
+            FakeImageGeneratorFactory {
+                it.failAtStep = 1
+                it.failure = OutOfMemoryException("VRAM")
+            },
+        )
         h.controller.setSteps(3)
         h.controller.generate()
         advanceUntilIdle()

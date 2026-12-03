@@ -118,7 +118,15 @@ class ModelChoicesTest {
     fun otherFilesInTheModelFolderAreMatchedByExtensionAfterTheCatalogModels() {
         val s = state(
             rows = listOf(installed(llm), installed(projector)),
-            others = listOf("zeta.gguf", "ggml-base.en.bin", "mmproj-extra.GGUF", "alpha.gguf", "notes.txt", "sd-xl.ckpt", "v2.safetensors"),
+            others = listOf(
+                "zeta.gguf",
+                "ggml-base.en.bin",
+                "mmproj-extra.GGUF",
+                "alpha.gguf",
+                "notes.txt",
+                "sd-xl.ckpt",
+                "v2.safetensors",
+            ),
         )
         // Catalog first, then other files sorted by name; projectors (mmproj…) are kept apart from LLMs.
         assertEquals(listOf("llm", "alpha.gguf", "zeta.gguf"), s.choicesFor(ModelSlot.LLM).ids())

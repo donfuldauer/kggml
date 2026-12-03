@@ -13,13 +13,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.models.DownloadEvent
-import kotlinx.coroutines.Dispatchers
 import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.plusAssign
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.Dispatchers
 
 /** Compose UI smoke tests of the navigation shell and the Hardware Backend Inspector view state. */
 @OptIn(ExperimentalTestApi::class, ExperimentalAtomicApi::class)
@@ -91,7 +91,10 @@ class ShowcaseAppUiTest : UiTestBase() {
     fun refreshQueriesTheRuntimeAgain() = runComposeUiTest {
         val calls = AtomicInt(0)
         setContent {
-            ShowcaseApp(inspector = { calls += 1; fakeSnapshot() }, ioDispatcher = Dispatchers.Unconfined)
+            ShowcaseApp(inspector = {
+                calls += 1
+                fakeSnapshot()
+            }, ioDispatcher = Dispatchers.Unconfined)
         }
         waitUntil(timeoutMillis = 5_000) { calls.load() == 1 }
         waitForIdle()

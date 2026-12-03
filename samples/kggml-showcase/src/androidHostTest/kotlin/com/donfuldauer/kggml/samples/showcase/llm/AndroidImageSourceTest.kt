@@ -9,6 +9,13 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayInputStream
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -22,13 +29,6 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.GraphicsMode
-import java.io.ByteArrayInputStream
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * [AndroidImageSource] against the real activity-result machinery of a Robolectric `ComponentActivity`: the picker
@@ -110,7 +110,10 @@ class AndroidImageSourceTest {
         assertEquals(4, decoded.width)
         assertEquals(3, decoded.height)
         val center = decoded.getPixel(2, 1)
-        assertTrue(Color.red(center) > 200 && Color.green(center) < 60 && Color.blue(center) < 60, "still red after JPEG: ${Integer.toHexString(center)}")
+        assertTrue(
+            Color.red(center) > 200 && Color.green(center) < 60 && Color.blue(center) < 60,
+            "still red after JPEG: ${Integer.toHexString(center)}",
+        )
     }
 
     @Test

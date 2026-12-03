@@ -1,8 +1,5 @@
 package com.donfuldauer.kggml.samples.showcase.diffusion
 
-import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
-import com.donfuldauer.kggml.samples.showcase.models.ModelPathPicker
-import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +38,9 @@ import com.donfuldauer.kggml.samples.showcase.SectionTitle
 import com.donfuldauer.kggml.samples.showcase.ShowcaseDestination
 import com.donfuldauer.kggml.samples.showcase.displayName
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
+import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
+import com.donfuldauer.kggml.samples.showcase.models.ModelPathPicker
+import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import com.donfuldauer.kggml.samples.showcase.pixelsToImageBitmap
 
 /** Test tags of the Diffusion Image Studio controls. */
@@ -169,7 +169,7 @@ fun DiffusionStudioContent(
                     selected = state.size == size,
                     onClick = { actions.setSize(size) },
                     enabled = editable,
-                    label = { Text("${size}×$size") },
+                    label = { Text("$size×$size") },
                     modifier = Modifier.testTag(DiffusionStudioTags.size(size)),
                 )
             }
@@ -184,7 +184,11 @@ fun DiffusionStudioContent(
                 enabled = editable && !state.randomSeed,
                 modifier = Modifier.weight(1f).testTag(DiffusionStudioTags.SEED),
             )
-            OutlinedButton(onClick = actions::randomizeSeed, enabled = editable, modifier = Modifier.testTag(DiffusionStudioTags.RANDOMIZE)) {
+            OutlinedButton(
+                onClick = actions::randomizeSeed,
+                enabled = editable,
+                modifier = Modifier.testTag(DiffusionStudioTags.RANDOMIZE),
+            ) {
                 Text("Randomize")
             }
         }
@@ -208,9 +212,12 @@ fun DiffusionStudioContent(
         }
         Text(state.activity.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag(DiffusionStudioTags.ACTIVITY))
         state.progress?.let { progress ->
-            LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.PROGRESS))
+            LinearProgressIndicator(progress = {
+                progress.fraction
+            }, modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.PROGRESS))
             Text(
-                progress.label + if (progress.secondsPerStep > 0f) " · ${formatDecimal(progress.secondsPerStep.toDouble(), 2)} s/step" else "",
+                progress.label +
+                    if (progress.secondsPerStep > 0f) " · ${formatDecimal(progress.secondsPerStep.toDouble(), 2)} s/step" else "",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag(DiffusionStudioTags.PROGRESS_LABEL),
             )

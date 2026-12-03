@@ -169,7 +169,14 @@ class ModelManagerController(
         if (closed || !row.canDownload || downloads.containsKey(id)) return
         val model = row.model
         updateRow(id) {
-            it.copy(phase = DownloadPhase.DOWNLOADING, error = null, verification = null, sha256 = null, metadata = null, metadataError = null)
+            it.copy(
+                phase = DownloadPhase.DOWNLOADING,
+                error = null,
+                verification = null,
+                sha256 = null,
+                metadata = null,
+                metadataError = null,
+            )
         }
         mutableState.update { it.copy(error = null, status = null) }
         downloads[id] = scope.launch {
@@ -191,7 +198,18 @@ class ModelManagerController(
                     )
                 }
             } catch (t: Throwable) {
-                updateRow(id) { it.copy(phase = if (it.downloadedBytes > 0) DownloadPhase.PARTIAL else DownloadPhase.FAILED, error = t.describe()) }
+                updateRow(id) {
+                    it.copy(
+                        phase = if (it.downloadedBytes >
+                            0
+                        ) {
+                            DownloadPhase.PARTIAL
+                        } else {
+                            DownloadPhase.FAILED
+                        },
+                        error = t.describe(),
+                    )
+                }
             } finally {
                 downloads.remove(id)
             }
@@ -327,8 +345,11 @@ class ModelManagerController(
         val after = residents.state.value.residentBytes
         mutableState.update {
             it.copy(
-                status = if (delivered) "Simulated ${level.name} memory pressure: released ${formatBytes(before - after)}"
-                else "This platform's memory observer cannot be driven manually",
+                status = if (delivered) {
+                    "Simulated ${level.name} memory pressure: released ${formatBytes(before - after)}"
+                } else {
+                    "This platform's memory observer cannot be driven manually"
+                },
             )
         }
     }
@@ -365,9 +386,12 @@ class ModelManagerController(
                 }
                 mutableState.update {
                     it.copy(
-                        status = if (event.alreadyPresent) "${model.displayName} was already installed"
-                        else "Downloaded ${model.displayName} (${formatBytes(event.sizeBytes)}" +
-                            (if (event.resumedFromBytes > 0) ", resumed at ${formatBytes(event.resumedFromBytes)})" else ")"),
+                        status = if (event.alreadyPresent) {
+                            "${model.displayName} was already installed"
+                        } else {
+                            "Downloaded ${model.displayName} (${formatBytes(event.sizeBytes)}" +
+                                (if (event.resumedFromBytes > 0) ", resumed at ${formatBytes(event.resumedFromBytes)})" else ")")
+                        },
                     )
                 }
                 inspect(id)

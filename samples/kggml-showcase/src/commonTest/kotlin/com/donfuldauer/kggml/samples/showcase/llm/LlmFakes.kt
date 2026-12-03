@@ -6,10 +6,10 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.GenerationOptions
+import kotlin.math.sqrt
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlin.math.sqrt
 
 /** One recorded [FakeChatModel.generate] call. */
 class GenerateCall(val prompt: String, val images: List<ByteArray>, val options: GenerationOptions)
@@ -58,9 +58,11 @@ class FakeChatModel(
         pieces.forEachIndexed { i, piece ->
             tokenGate?.receive()
             emit(TokenEvent.Token(i, 100 + i, piece))
-            if (i == 0) streamError?.let {
-                emit(TokenEvent.Error(it))
-                return@flow
+            if (i == 0) {
+                streamError?.let {
+                    emit(TokenEvent.Error(it))
+                    return@flow
+                }
             }
         }
         stopReason?.let { emit(TokenEvent.Completed(pieces.size, it)) }

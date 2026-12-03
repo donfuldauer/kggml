@@ -3,8 +3,6 @@ package com.donfuldauer.kggml.samples.showcase
 import com.donfuldauer.kggml.samples.showcase.whisper.DesktopAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.defaultWhisperModelPath
 import com.donfuldauer.kggml.samples.showcase.whisper.readAudioFile
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -12,6 +10,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 /**
  * The desktop platform layer that needs no microphone or window: model / Whisper defaults from system properties

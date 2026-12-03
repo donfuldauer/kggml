@@ -10,10 +10,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.NoMatchingViewException
 import androidx.test.espresso.UiController
 import androidx.test.espresso.ViewAction
-import androidx.test.espresso.matcher.ViewMatchers.isEnabled
-import androidx.test.espresso.NoMatchingViewException
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.action.ViewActions.scrollTo
@@ -22,6 +21,7 @@ import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.isChecked
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.isNotChecked
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withTagValue
@@ -79,7 +79,10 @@ class MainActivityModelPickerTest {
     }
 
     private fun modelInFolder(name: String, bytes: ByteArray = byteArrayOf(0)): File =
-        File(folder, name).apply { parentFile?.mkdirs(); writeBytes(bytes) }.also { created += it }
+        File(folder, name).apply {
+            parentFile?.mkdirs()
+            writeBytes(bytes)
+        }.also { created += it }
 
     private fun launch(configure: Intent.() -> Unit = {}): ActivityScenario<MainActivity> {
         val intent = Intent(context, MainActivity::class.java).apply(configure)
@@ -231,11 +234,27 @@ class MainActivityModelPickerTest {
         val samples = seconds * 16_000
         val out = ByteArray(44 + samples * 2)
         fun ascii(at: Int, s: String) = s.forEachIndexed { i, c -> out[at + i] = c.code.toByte() }
-        fun le16(at: Int, v: Int) { out[at] = v.toByte(); out[at + 1] = (v shr 8).toByte() }
-        fun le32(at: Int, v: Int) { le16(at, v and 0xFFFF); le16(at + 2, v ushr 16) }
-        ascii(0, "RIFF"); le32(4, 36 + samples * 2); ascii(8, "WAVE")
-        ascii(12, "fmt "); le32(16, 16); le16(20, 1); le16(22, 1); le32(24, 16_000); le32(28, 32_000); le16(32, 2); le16(34, 16)
-        ascii(36, "data"); le32(40, samples * 2)
+        fun le16(at: Int, v: Int) {
+            out[at] = v.toByte()
+            out[at + 1] = (v shr 8).toByte()
+        }
+        fun le32(at: Int, v: Int) {
+            le16(at, v and 0xFFFF)
+            le16(at + 2, v ushr 16)
+        }
+        ascii(0, "RIFF")
+        le32(4, 36 + samples * 2)
+        ascii(8, "WAVE")
+        ascii(12, "fmt ")
+        le32(16, 16)
+        le16(20, 1)
+        le16(22, 1)
+        le32(24, 16_000)
+        le32(28, 32_000)
+        le16(32, 2)
+        le16(34, 16)
+        ascii(36, "data")
+        le32(40, samples * 2)
         for (i in 0 until samples) le16(44 + i * 2, if ((i / 8) % 2 == 0) 6_000 else -6_000)
         return out
     }

@@ -18,7 +18,9 @@ class AndroidImageSource(private val activity: ComponentActivity) : ImageSource 
     private var pending: CompletableDeferred<Any?>? = null
 
     private val gallery = activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> pending?.complete(uri) }
-    private val camera = activity.registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap -> pending?.complete(bitmap) }
+    private val camera = activity.registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        pending?.complete(bitmap)
+    }
 
     override val canPickFromGallery: Boolean = true
     override val canCapture: Boolean get() = activity.packageManager.hasSystemFeature("android.hardware.camera.any")

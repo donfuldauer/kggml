@@ -6,12 +6,12 @@ import com.donfuldauer.kggml.core.MemoryPressureListener
 import com.donfuldauer.kggml.core.MemoryPressureObserver
 import com.donfuldauer.kggml.models.ModelLease
 import com.donfuldauer.kggml.models.ResidentModelCache
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /** A loaded engine held by [ResidentModels]. */
 data class ResidentEntry(val key: String, val estimatedBytes: Long)

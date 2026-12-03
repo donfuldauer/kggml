@@ -26,7 +26,13 @@ import kotlinx.coroutines.withContext
  */
 class RealWhisperSampleTest {
     private fun tone(seconds: Int, sampleRate: Int = 16_000): PcmAudio.S16 =
-        PcmAudio.S16(ShortArray(seconds * sampleRate) { i -> (sin(2 * PI * 330 * i / sampleRate) * 6_000).toInt().toShort() }, sampleRate, 1)
+        PcmAudio.S16(
+            ShortArray(seconds * sampleRate) { i ->
+                (sin(2 * PI * 330 * i / sampleRate) * 6_000).toInt().toShort()
+            },
+            sampleRate,
+            1,
+        )
 
     private fun nativeTest(name: String, block: suspend () -> Unit) = runTest(timeout = 180.seconds) {
         if (!nativeWhisperAvailable(name)) return@runTest
@@ -122,12 +128,27 @@ class RealWhisperSampleTest {
         val data = samples.size * 2
         val out = ByteArray(44 + data)
         fun ascii(at: Int, s: String) = s.forEachIndexed { i, c -> out[at + i] = c.code.toByte() }
-        fun le16(at: Int, v: Int) { out[at] = v.toByte(); out[at + 1] = (v shr 8).toByte() }
-        fun le32(at: Int, v: Int) { le16(at, v and 0xFFFF); le16(at + 2, v ushr 16) }
-        ascii(0, "RIFF"); le32(4, 36 + data); ascii(8, "WAVE")
-        ascii(12, "fmt "); le32(16, 16); le16(20, 1); le16(22, channels); le32(24, sampleRate)
-        le32(28, sampleRate * channels * 2); le16(32, channels * 2); le16(34, 16)
-        ascii(36, "data"); le32(40, data)
+        fun le16(at: Int, v: Int) {
+            out[at] = v.toByte()
+            out[at + 1] = (v shr 8).toByte()
+        }
+        fun le32(at: Int, v: Int) {
+            le16(at, v and 0xFFFF)
+            le16(at + 2, v ushr 16)
+        }
+        ascii(0, "RIFF")
+        le32(4, 36 + data)
+        ascii(8, "WAVE")
+        ascii(12, "fmt ")
+        le32(16, 16)
+        le16(20, 1)
+        le16(22, channels)
+        le32(24, sampleRate)
+        le32(28, sampleRate * channels * 2)
+        le16(32, channels * 2)
+        le16(34, 16)
+        ascii(36, "data")
+        le32(40, data)
         samples.forEachIndexed { i, s -> le16(44 + i * 2, s.toInt()) }
         return out
     }
