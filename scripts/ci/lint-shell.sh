@@ -45,10 +45,25 @@ ROOT="${KGGML_SHELL_LINT_ROOT:-$(cd "${SCRIPT_DIR}/../.." && pwd)}"
 REQUIREMENTS="${SCRIPT_DIR}/requirements-shell-lint.txt"
 VENV="${KGGML_SHELL_LINT_VENV:-${HOME}/.cache/kggml/shell-lint}"
 
-# Prints the version pinned for the PyPI package $1 (e.g. 0.11.0 for shellcheck-py==0.11.0.1: the wheel's fourth
-# component is its own build number).
+# Prints the version of the tool the PyPI package $1 pins, or returns 3. shellcheck-py: the pin's first three
+# components (0.11.0 for shellcheck-py==0.11.0.1: the fourth is the wheel's own build number). shfmt-py versions itself
+# independently of shfmt, so its pin carries a `# shfmt-py <pin> bundles shfmt <version>` line, which must name the
+# current pin.
 pinned_version() {
-  sed -nE "s/^$1==([0-9]+\.[0-9]+\.[0-9]+).*/\1/p" "${REQUIREMENTS}"
+  local pin bundled
+  pin="$(sed -nE "s/^$1==([0-9][0-9a-zA-Z.]*).*/\1/p" "${REQUIREMENTS}")"
+  if [[ "$1" != shfmt-py ]]; then
+    sed -nE 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' <<<"${pin}"
+    return
+  fi
+  bundled="$(sed -nE "s/^# shfmt-py ${pin//./\\.} bundles shfmt ([0-9]+\.[0-9]+\.[0-9]+)\$/\1/p" "${REQUIREMENTS}")"
+  if [[ -z "${pin}" || -z "${bundled}" ]]; then
+    echo "lint-shell: ${REQUIREMENTS#"${ROOT}/"} has no '# shfmt-py ${pin:-<pin>} bundles shfmt <version>' line:" \
+      "install the pin (scripts/ci/setup/linux.sh --shell-lint), record its \`shfmt --version\` there, then run" \
+      "scripts/ci/lint-shell.sh --fix" >&2
+    return 3
+  fi
+  echo "${bundled}"
 }
 
 # Prints the version a shellcheck / shfmt binary reports, without a leading "v".
@@ -70,7 +85,7 @@ absolute_path() {
 # Prints the absolute path of the pinned $1 (shellcheck or shfmt), or returns 3.
 find_tool() {
   local tool="$1" override want candidate path
-  want="$(pinned_version "${tool}-py")"
+  want="$(pinned_version "${tool}-py")" || return 3
   if [[ "${tool}" == shellcheck ]]; then override="${KGGML_SHELLCHECK:-}"; else override="${KGGML_SHFMT:-}"; fi
   if [[ -n "${override}" ]]; then
     if [[ "$(version_of "${override}" "${tool}")" == "${want}" ]]; then

@@ -181,7 +181,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|lint-workflows\.sh|"
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|"
-            r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py))$"
+            r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
@@ -509,7 +509,11 @@ RE_PYTHON_LINT = re.compile(
 )
 
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
-    "test_wait_pr_checks": re.compile(r"^scripts/(?:ci/wait-pr-checks|tests/test-wait-pr-checks)\.sh$"),
+    # pr_workflows.py imports classify_changes.py's glob matcher, and its test reads every workflow of the repository.
+    "test_wait_pr_checks": re.compile(
+        r"^(?:scripts/(?:ci/wait-pr-checks\.sh|tests/test-wait-pr-checks\.sh|ci/pr_workflows\.py|"
+        r"tests/test_pr_workflows\.py|ci/classify_changes\.py)|\.github/workflows/[^/]+\.ya?ml)$"
+    ),
     "test_verify_release": re.compile(
         r"^scripts/(?:ci/verify_release\.py|ci/swift_package\.py|ci/python\.sh|tests/test-verify-release\.sh|"
         r"tests/test-swift-package\.sh|ci/release_versions\.py|ci/verify_docs\.py|tests/test-release-versions\.sh)$"

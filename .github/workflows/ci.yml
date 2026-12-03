@@ -76,6 +76,7 @@ on:
       - "!scripts/ci/verify-hosted-runners.sh"
       - "!scripts/ci/audit-history.sh"
       - "!scripts/ci/wait-pr-checks.sh"
+      - "!scripts/ci/pr_workflows.py"
       - "!scripts/ci/run-android-instrumented.sh"
       - "!scripts/ci/check-clang-format.sh"
       - "!scripts/ci/lint-shell.sh"
