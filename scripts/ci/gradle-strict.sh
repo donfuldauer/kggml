@@ -38,6 +38,14 @@ set -e
 # (`*.gradle.kts` scripts and the build-logic included build): that is where a deprecated Gradle API such as an
 # eager `tasks.create` shows up (Gradle 9 reports it only as a script compiler warning), and -Pkggml.werror does not
 # cover it. Warnings in library / sample sources are -Pkggml.werror's job.
+# Native toolchain output that Gradle tasks relay (CMake / Ninja builds of the engines) is not a Gradle deprecation
+# either: clang / GCC diagnostics (`<file>:<line>:<col>: warning: ... is deprecated [-Wdeprecated-...]`, e.g. from a
+# header bundled under third_party/), the source excerpt they print (`  24314 | ...`), MSVC diagnostics
+# (`<file>(<line>[,<col>]): warning C4996: The POSIX name for this item is deprecated`) and linker warnings. The
+# native builds' own warning policy covers those.
+native_re='^[^[:space:]].*:[0-9]+(:[0-9]+)?: (fatal )?(warning|note|remark|error): |'
+native_re+='^[^[:space:]].*\([0-9]+(,[0-9]+)?\) ?: (fatal )?(warning|note|error) [A-Z]+[0-9]+: |'
+native_re+='^[[:space:]]*[0-9]+ \| |^(ld|ld64|ld64\.lld|ld\.lld|lld-link|link|LINK)(\.exe)?: (warning|note)'
 deprecation_re='has been deprecated|is deprecated|scheduled to be removed in Gradle|will fail with an error in Gradle'
 patterns=()
 if [[ -f "${allowlist}" ]]; then
@@ -54,6 +62,8 @@ while IFS= read -r line; do
   line="${line%$'\r'}"
   if [[ "${line}" =~ ^[we]:\  ]]; then
     [[ "${line}" =~ ^w:\ .*(\.gradle\.kts:|build-logic/) ]] || continue
+  elif [[ "${line}" =~ ${native_re} ]]; then
+    continue
   fi
   matched=0
   for p in ${patterns[@]+"${patterns[@]}"}; do
