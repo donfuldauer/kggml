@@ -314,15 +314,15 @@ public class GgufModelHeader internal constructor(
                 val offset = r.readU64AsLong("tensor $name offset")
                 if (offset % alignment != 0L) throw ModelFormatException("tensor $name offset $offset is not aligned")
                 val info = GgufTensorInfo(name, dims, typeId, offset)
-                info.elementCount // validates overflow
-                info.byteSize // validates block multiple
+                val _ = info.elementCount // validates overflow
+                val _ = info.byteSize // validates block multiple
                 tensors += info
             }
             val dataOffset = (r.position + alignment - 1) / alignment * alignment
             return GgufModelHeader(version, metadata, tensors, alignment, dataOffset).also {
                 // The totals must fit a Long, so that the derived properties of a parsed header never throw.
-                it.parameterCount
-                it.tensorDataBytes
+                val _ = it.parameterCount
+                val _ = it.tensorDataBytes
             }
         }
     }

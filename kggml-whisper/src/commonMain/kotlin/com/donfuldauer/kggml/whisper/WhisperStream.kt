@@ -223,8 +223,7 @@ internal class WhisperStream(
                     continue
                 }
                 val n = minOf(free, count - offset)
-                ring.write(src, offset, n)
-                offset += n
+                offset += ring.write(src, offset, n)
                 dataSignal.trySend(Unit)
             }
         }

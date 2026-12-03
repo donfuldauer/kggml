@@ -8,8 +8,10 @@ import org.gradle.api.plugins.ExtensionAware
 import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.withType
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.ReturnValueCheckerMode
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 /**
@@ -23,6 +25,9 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
  * - `-Pkggml.werror=true` turns every Kotlin compiler warning into an error (`allWarningsAsErrors`, issue #140). CI
  *   and `scripts/ci-local.sh` pass it; it is off by default so a new Kotlin version's new warnings don't break a
  *   contributor's local build before the code is fixed.
+ * - Unused return value checker (issue #195): `Full` mode for main source sets (an ignored non-`Unit` result is a
+ *   warning, so an error under `-Pkggml.werror=true`; consumers are warned too unless the declaration is
+ *   `@IgnorableReturnValue`), `Disabled` for tests.
  * - `kotlin-test` wired into `commonTest`; JVM tests run on the JUnit Platform.
  * - Android host unit tests (`testAndroidHostTest`) and device instrumented tests (`connectedAndroidDeviceTest`)
  *   join the test source-set tree: `commonTest` (incl. the shared native-engine contracts) also runs on a device /
@@ -51,6 +56,7 @@ public class KggmlKmpLibraryPlugin : Plugin<Project> {
  * The Kotlin Multiplatform / Android setup shared by [KggmlKmpLibraryPlugin] (published SDK modules: explicit API,
  * `kggml.publishing`) and [KggmlKmpTestSupportPlugin] (unpublished shared test code: neither).
  */
+@OptIn(ExperimentalKotlinGradlePluginApi::class) // returnValueCheckerMode / returnValueCheckerModeForTests (2.5.0)
 internal fun Project.configureKmpLibrary(publish: Boolean) {
     pluginManager.apply("org.jetbrains.kotlin.multiplatform")
     pluginManager.apply("com.android.kotlin.multiplatform.library")
@@ -63,6 +69,12 @@ internal fun Project.configureKmpLibrary(publish: Boolean) {
         if (publish) {
             explicitApi()
             configureAbiValidation()
+            // Issue #195: an ignored return value of any non-Unit call is a warning in main code (an error under
+            // `-Pkggml.werror=true`), and every declaration not marked `@IgnorableReturnValue` is must-use for
+            // consumers too. Tests are exempt: they call APIs only to provoke a failure (`assertFailsWith { ... }`)
+            // or to drive a lifecycle contract, and discard the result on purpose.
+            returnValueCheckerMode.set(ReturnValueCheckerMode.Full)
+            returnValueCheckerModeForTests.set(ReturnValueCheckerMode.Disabled)
         }
 
         (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {

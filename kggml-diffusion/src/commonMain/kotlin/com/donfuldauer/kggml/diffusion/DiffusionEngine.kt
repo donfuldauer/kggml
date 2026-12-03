@@ -197,6 +197,7 @@ public class DiffusionEngine internal constructor(
      *
      * @return `true` if a running generation was signalled.
      */
+    @IgnorableReturnValue
     public fun abortActiveGeneration(): Boolean = abortGate.fire { bridges.get().requestAbort(it) }
 
     /**

@@ -204,6 +204,7 @@ internal class VadTurnDetector(
      * Drains every currently readable sample of [buffer] (as its consumer) through the detector, reading
      * straight into the frame buffer without intermediate copies. Returns the number of samples consumed.
      */
+    @IgnorableReturnValue
     public fun drain(buffer: PcmRingBuffer): Long {
         var total = 0L
         while (true) {
@@ -223,6 +224,7 @@ internal class VadTurnDetector(
      *
      * @return `true` if a turn was emitted.
      */
+    @IgnorableReturnValue
     public fun flush(): Boolean {
         val inTurn = state == VadState.SPEECH || state == VadState.TRAILING_PAUSE
         if (inTurn && frameFill > 0) {

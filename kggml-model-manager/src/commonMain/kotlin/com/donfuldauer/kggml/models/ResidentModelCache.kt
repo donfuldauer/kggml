@@ -105,6 +105,7 @@ public class ResidentModelCache(
      *
      * @return the evicted keys.
      */
+    @IgnorableReturnValue
     public fun evict(level: MemoryPressureLevel): List<String> {
         val evicted = ArrayList<Entry>()
         lock.withLock {

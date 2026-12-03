@@ -24,6 +24,7 @@ public interface ModelFileSystem {
     public fun list(directory: String): List<String>
 
     /** Deletes the file at [path]. Returns `false` if it did not exist. */
+    @IgnorableReturnValue
     public fun delete(path: String): Boolean
 
     /**

@@ -94,6 +94,7 @@ internal object JsonSchemaToGbnf {
 
         private fun fail(message: String): Nothing = throw SchemaException(message)
 
+        @IgnorableReturnValue
         private fun usePrimitive(name: String): String {
             if (name !in rules) {
                 rules[name] = PRIMITIVES.getValue(name)

@@ -139,7 +139,8 @@ internal object IosLlamaBridge : NativeLlamaBridge {
 
     override fun modelDescription(model: Long): String = memScoped {
         val length = alloc<size_tVar>()
-        kggml_llama_model_desc(modelPtr(model), null, 0u.convert(), length.ptr)
+        val probe = kggml_llama_model_desc(modelPtr(model), null, 0u.convert(), length.ptr).toInt()
+        if (probe != LlamaStatus.OK) return@memScoped ""
         val capacity = length.value.toInt() + 1
         val buffer = ByteArray(capacity)
         val status = buffer.usePinned { kggml_llama_model_desc(modelPtr(model), it.addressOf(0), capacity.convert(), length.ptr).toInt() }
