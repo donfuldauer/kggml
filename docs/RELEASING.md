@@ -56,7 +56,8 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
 5. **`api-docs`** (`ubuntu-latest`, real releases only): deploys the Dokka site, uploaded by `publish` as the GitHub
    Pages artifact, to <https://donfuldauer.github.io/kggml/>.
 6. **`post-release`** (`ubuntu-latest`, [`post-release.yml`](../.github/workflows/post-release.yml), automatic
-   releases only): waits until Maven Central serves the release, publishes the GitHub release, and opens the pull
+   releases only): waits until Maven Central serves the release, publishes the GitHub release (GitHub's Latest label
+   stays on the highest published version, so a patch of an older line never takes it), and opens the pull
    request that brings `main` up to date (step 4 of [Releasing a version](#releasing-a-version)).
 
 The same staging and audit run on pull requests as a dry run with a throwaway key: the Ubuntu job of `ci.yml`

@@ -3,7 +3,8 @@ name: Post-release
 # Step 4 of an automated release (docs/RELEASING.md), after release.yml has uploaded v<version> to Maven Central:
 #   1. waits until Maven Central serves every coordinate of the release (Central reports a deployment as publishing
 #      before its files are downloadable; the samples, which build against the documented version, need them);
-#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then);
+#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then) and
+#      gives GitHub's Latest label to the highest published release (a patch of an older line never takes it);
 #   3. opens a pull request into main, if this is now the newest release, that sets LATEST_RELEASE and every documented
 #      coordinate to it (scripts/ci/release_versions.py set-latest-release), takes Package.swift from swiftpm/<tag>, and,
 #      for a release made from main, moves VERSION_NAME to the next -SNAPSHOT (0.2.0 -> 0.3.0-SNAPSHOT). A patch release
@@ -114,27 +115,33 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          latest="$(python3 -I scripts/ci/release_versions.py get LATEST_RELEASE)"
-          rc=0
-          python3 -I scripts/ci/release_versions.py newer "${VERSION}" "${latest}" || rc=$?
-          (( rc <= 1 )) || exit "${rc}"
-          newest=false
-          [[ ${rc} == 0 || "${VERSION}" == "${latest}" ]] && newest=true
-          # main's LATEST_RELEASE lags while a newer release's post-release pull request is open: a published
-          # release newer than this one keeps GitHub's Latest label.
-          current="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null || true)"
-          if [[ "${newest}" == true && "${current}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "${current}" != "${TAG}" ]]; then
-            rc=0
-            python3 -I scripts/ci/release_versions.py newer "${current#v}" "${VERSION}" || rc=$?
-            (( rc <= 1 )) || exit "${rc}"
-            (( rc == 0 )) && newest=false
-          fi
+          set -euo pipefail
           draft="$(gh release view "${TAG}" --json isDraft --jq .isDraft)"   # fails the step if there is no release
           if [[ "${draft}" == true ]]; then
-            gh release edit "${TAG}" --draft=false --latest="${newest}"
-            echo "Published the GitHub release ${TAG} (latest: ${newest})." >>"${GITHUB_STEP_SUMMARY}"
+            gh release edit "${TAG}" --draft=false --latest=false
+            echo "Published the GitHub release ${TAG}." >>"${GITHUB_STEP_SUMMARY}"
           else
             echo "The GitHub release ${TAG} is already published." >>"${GITHUB_STEP_SUMMARY}"
+          fi
+          # GitHub's Latest label goes to the highest published vX.Y.Z release, worked out from the published releases
+          # after this one is published, never from main's LATEST_RELEASE (which lags while a post-release pull request
+          # is open). Every run, reruns included, reconciles it, and the last of two concurrent runs (different tags)
+          # sees both releases published, so it ends on the highest. Any API error fails the step.
+          highest=""
+          for ((page = 1; ; page++)); do
+            json="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100&page=${page}")"
+            [[ "$(jq length <<<"${json}")" == 0 ]] && break
+            while read -r tag; do
+              [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+              rc=0
+              [[ -z "${highest}" ]] || python3 -I scripts/ci/release_versions.py newer "${tag#v}" "${highest#v}" || rc=$?
+              (( rc <= 1 )) || exit "${rc}"
+              if (( rc == 0 )); then highest="${tag}"; fi
+            done < <(jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' <<<"${json}")
+          done
+          if [[ -n "${highest}" ]]; then
+            gh release edit "${highest}" --latest
+            echo "GitHub's Latest release: ${highest}." >>"${GITHUB_STEP_SUMMARY}"
           fi
 
       - name: Open the pull request that updates main
