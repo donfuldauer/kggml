@@ -88,6 +88,10 @@ Also run whichever of these apply to the modules your change touches:
 # iOS simulator tests (macOS runners / hosts)
 ./gradlew iosSimulatorArm64Test
 
+# Native-backed jvmTest tasks (runtime, engines, :integration-tests) run with CheckJNI (-Xcheck:jni, build-logic
+# CheckJni.kt): JNI misuse aborts the JVM, and a CheckJNI warning in a test's output fails the task (#204). Android
+# instrumented runs rely on ART's CheckJNI for debuggable apps (scripts/ci/run-android-instrumented.sh).
+
 # Native C++ CTest suites (after a host build, e.g. ./kggml-runtime/native/scripts/build-host.sh; engines use
 # build/native-whisper, build/native-llama, build/native-diffusion)
 ctest --test-dir build/native --output-on-failure
@@ -125,6 +129,12 @@ KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 # only when a finding cannot apply.
 ./scripts/ci/lint-python.sh
 ./scripts/ci/lint-python.sh --fix   # Ruff's safe fixes + reformat
+
+# gersemi on every first-party CMake file (CMakeLists.txt, *.cmake, *.cmake.in; never third_party/; root .gersemirc;
+# pinned in scripts/ci/requirements-cmake-format.txt, installed by scripts/ci/setup/linux.sh --cmake-format).
+# ci-local step: parity (cmake-fmt). Format before committing.
+./scripts/ci/check-cmake-format.sh
+./scripts/ci/check-cmake-format.sh --fix   # reformat
 
 # Android instrumented tests on a connected device / emulator (every library + both samples, real native libraries
 # bundled and required; KGGML_AVD=<avd> boots a headless emulator first). ci-local step: --only instrumented.

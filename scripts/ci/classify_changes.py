@@ -139,13 +139,13 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="repo-metadata-config",
         pattern=re.compile(
-            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.shellcheckrc|ruff\.toml|mypy\.ini|"
+            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.gersemirc|\.shellcheckrc|ruff\.toml|mypy\.ini|"
             r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml|"
             r"actionlint\.ya?ml|zizmor\.ya?ml))$"
         ),
         platforms=frozenset(),
         description=(
-            "Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, "
+            "Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, gersemi, "
             "ShellCheck, Ruff, mypy"
         ),
     ),
@@ -180,7 +180,8 @@ CI_RULES: tuple[CiRule, ...] = (
             r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|lint-shell\.sh|"
             r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|lint-workflows\.sh|"
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
-            r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|"
+            r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
+            r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
         ),
         platforms=frozenset(),
@@ -481,13 +482,16 @@ RE_DOCS_AUDIT = re.compile(
     r"^scripts/tests/test-verify-docs\.sh$)"
 )
 
-# First-party C/C++/Objective-C++ sources and the clang-format style/check (scripts/ci/check-clang-format.sh, #142).
+# First-party C/C++/Objective-C++ sources and the clang-format style/check (scripts/ci/check-clang-format.sh, #142),
+# plus first-party CMake files and the gersemi style/check (scripts/ci/check-cmake-format.sh, #204).
 RE_FORMAT_AUDIT = re.compile(
     r"(?:^kggml-[^/]+/native/(?:src|jni|include|tests|shared)/(?:.*/)?[^/]+\.(?:c|cc|cpp|h|hpp|m|mm)$|"
-    r"^\.clang-format$|"
-    r"^scripts/ci/check-clang-format\.sh$|"
-    r"^scripts/ci/setup/linux\.sh$|"
-    r"^scripts/tests/test-check-clang-format\.sh$)"
+    r"^(?!(?:.*/)?third_party/)(?:.*/)?(?:CMakeLists\.txt|[^/]+\.cmake|[^/]+\.cmake\.in)$|"
+    r"^\.(?:clang-format|gersemirc)$|"
+    r"^scripts/ci/check-(?:clang|cmake)-format\.sh$|"
+    r"^scripts/ci/requirements-cmake-format\.txt$|"
+    r"^scripts/ci/setup/(?:linux|macos|cmake-format-venv)\.sh$|"
+    r"^scripts/tests/test-check-(?:clang|cmake)-format\.sh$)"
 )
 
 # First-party shell scripts (every tracked *.sh outside third_party/ and the git hooks) and the ShellCheck/shfmt gate

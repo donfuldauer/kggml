@@ -312,6 +312,15 @@ for step in "${all_steps[@]}"; do
       else
         missing clang-fmt "clang-format 18 not installed (scripts/ci/setup/linux.sh --clang-format)"
       fi
+      # First-party CMake formatting with the pinned gersemi (#204).
+      if ! on format_audit; then
+        record cmake-fmt "skipped (no relevant changes)"
+      elif ./scripts/ci/check-cmake-format.sh --find >/dev/null 2>&1; then
+        run_step cmake-fmt ./scripts/ci/check-cmake-format.sh
+        run_step cmf-test ./scripts/tests/test-check-cmake-format.sh
+      else
+        missing cmake-fmt "pinned gersemi not installed (scripts/ci/setup/linux.sh --cmake-format)"
+      fi
       # ShellCheck + shfmt on first-party shell scripts with the pinned versions (#204).
       if ! on shell_lint; then
         record shell-lint "skipped (no relevant changes)"

@@ -155,7 +155,7 @@ jobs:
         run: ./scripts/tests/test-verify-docs.sh
 
   format-audit:
-    name: C/C++ clang-format Check
+    name: C/C++ clang-format & CMake gersemi Check
     needs: classify
     if: ${{ !github.event.pull_request.draft && needs.classify.outputs.format_audit == 'true' }}
     runs-on: ubuntu-latest
@@ -175,6 +175,16 @@ jobs:
 
       - name: Test the clang-format check (scripts/ci/check-clang-format.sh)
         run: ./scripts/tests/test-check-clang-format.sh
+
+      # Pinned gersemi (scripts/ci/requirements-cmake-format.txt) in a virtual environment (#204).
+      - name: Install the pinned CMake formatter (scripts/ci/setup/linux.sh)
+        run: ./scripts/ci/setup/linux.sh --cmake-format
+
+      - name: Check first-party CMake formatting against .gersemirc (third_party/ excluded)
+        run: ./scripts/ci/check-cmake-format.sh
+
+      - name: Test the CMake format check (scripts/ci/check-cmake-format.sh)
+        run: ./scripts/tests/test-check-cmake-format.sh
 
   shell-lint:
     name: Shell ShellCheck + shfmt Check

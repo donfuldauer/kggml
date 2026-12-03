@@ -337,7 +337,7 @@ expect_exact(
         "kggml-runtime/native/scripts/build-ios-xcframework.sh",
         "scripts/ci/setup/macos.sh",
     ],
-    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint"},
+    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint", "format_audit"},
 )
 expect_exact(
     "scripts/ios/build-sample-apps.sh -> macOS + samples_packaging (no native rebuild)",
@@ -360,7 +360,7 @@ expect_exact(
 expect_exact(
     "Windows arm64 toolchain cmake -> Windows + native + samples_packaging + license_audit",
     ["kggml-runtime/native/cmake/toolchains/arm64-windows-llvm.cmake"],
-    {"ci_windows", "ci_native", "ci_samples_packaging", "license_audit"},
+    {"ci_windows", "ci_native", "ci_samples_packaging", "license_audit", "format_audit"},
 )
 expect_exact(
     "Android sample + manifest + ProGuard -> Linux + samples_packaging (no native rebuild)",
@@ -407,7 +407,7 @@ expect_exact(
         "kggml-runtime-vulkan/native/CMakeLists.txt",
         "kggml-runtime-vulkan/native/third_party/Vulkan-Headers",
     ],
-    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "license_audit"},
+    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "license_audit", "format_audit"},
 )
 expect_exact(
     "docs-snippets Kotlin source -> Linux + docs_audit (no native rebuild)",
@@ -543,7 +543,16 @@ expect_exact(
 expect_exact(
     "core CMakeLists.txt + ggml submodule -> all 3 platforms + native + macos_jvm + samples_packaging + license_audit",
     ["kggml-runtime/native/CMakeLists.txt", "kggml-runtime/native/third_party/ggml"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+    {
+        "ci_linux",
+        "ci_macos",
+        "ci_windows",
+        "ci_native",
+        "ci_macos_jvm",
+        "ci_samples_packaging",
+        "license_audit",
+        "format_audit",
+    },
 )
 expect_exact(
     "shared native CMake include (kggml-common.cmake, #137) -> all 3 platforms + native + macos_jvm + samples_packaging + license_audit",
@@ -557,7 +566,18 @@ expect_exact(
         "ci_samples_packaging",
         "license_audit",
         "test_native_werror",
+        "format_audit",
     },
+)
+expect_exact(
+    "CMake formatter check, its pin and test (#204) -> format_audit only",
+    [
+        ".gersemirc",
+        "scripts/ci/check-cmake-format.sh",
+        "scripts/ci/requirements-cmake-format.txt",
+        "scripts/tests/test-check-cmake-format.sh",
+    ],
+    {"format_audit", "shell_lint"},
 )
 expect_exact(
     "test-native-werror.sh -> test_native_werror only",
