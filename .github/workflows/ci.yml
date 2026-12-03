@@ -63,6 +63,7 @@ on:
       - ".github/workflows/ci.yml"
       - "!scripts/tests/**"
       - "!scripts/*.sh"
+      - "!scripts/gradle/**"
       - "!scripts/ci/audit-minimal-sample.sh"
       - "!scripts/ci/verify-docs.sh"
       - "!scripts/ci/verify_docs.py"

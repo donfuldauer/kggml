@@ -45,6 +45,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml` | None |
 | `kotlin-lint-config` | `.editorconfig`, `config/detekt/**`, `kggml-*/detekt-baseline.xml`, `scripts/ci/lint.sh` | `linux` |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
+| `workflow-ci-paths-filter` | `ci.yml` when the diff (from the merge base, `--base`/`--head` only) touches nothing but its `on.pull_request.paths` list, e.g. excluding a new non-CI script; any other edit, or `--paths` input without a base, stays `workflow-ci` | None (classifier tests + workflow audit) |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
 | `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,run-android-instrumented.sh,upload-central-bundle.sh,publish-snapshot.sh,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
@@ -54,6 +55,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify-api-docs.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` (except `kggml-runtime-vulkan`) | `linux`, `macos` |
 | `scripts-ci-linux-windows` | `scripts/ci/check_native_arch.py`, `scripts/ci/audit_pe_linkage.py`, `scripts/ci/python.sh`, `scripts/ci/audit-gpu-addon.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` (desktop Vulkan add-on: Linux build, Windows staging; #92) | `linux`, `windows` |
 | `scripts-ci-all-platforms` | Any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
+| `scripts-cloud-session` | `^scripts/gradle/` (Gradle init scripts that `scripts/install-gradle-mirror.sh` installs only in cloud agent sessions; never used by CI) | None |
 | `scripts-dev-other` | `^scripts/[^/]+\.sh$` (other top-level helper scripts) | None |
 | `apple-ios-sources` | `^(.+/)?src/(ios\|apple\|macos)(Main\|Test)/` | `macos` |
 | `apple-cinterop-and-xcode` | `\.(def\|swift\|pbxproj\|plist\|xcscheme\|xcworkspacedata\|xib\|storyboard\|entitlements\|metal\|m\|mm)$` or `^samples/[^/]+/iosApp/` | `macos` |

@@ -84,6 +84,8 @@ class ChangedFile:
     path: str
     status: str = "M"  # A, M, D, T, ...
     is_binary: bool = False
+    # ci.yml only: the diff touches nothing but its on.pull_request.paths filter (set by git_changed_files).
+    paths_filter_only: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -247,6 +249,12 @@ CI_RULES: tuple[CiRule, ...] = (
         description="Fail-safe for cross-platform CI scripts under scripts/ci/",
     ),
     CiRule(
+        category="scripts-cloud-session",
+        pattern=re.compile(r"^scripts/gradle/"),
+        platforms=frozenset(),
+        description="Gradle init scripts installed only in cloud agent sessions (scripts/install-gradle-mirror.sh)",
+    ),
+    CiRule(
         category="scripts-dev-other",
         pattern=re.compile(r"^scripts/[^/]+\.sh$"),
         platforms=frozenset(),
@@ -396,6 +404,7 @@ RE_RELEASE_SCRIPT_ONLY = re.compile(
 # Layer 2: Repo-hygiene audit rules (additive: a file may require multiple hygiene checks)
 # --------------------------------------------------------------------------------------------------------------
 
+RE_CI_WORKFLOW = re.compile(r"^\.github/workflows/ci\.yml$")
 RE_REPO_HYGIENE_WF = re.compile(r"^\.github/workflows/repo-hygiene\.yml$")
 
 RE_AGENT_PARITY = re.compile(
@@ -495,6 +504,9 @@ def compute_native_cache_key(repo: Path, ref: str = "HEAD") -> str:
 
 def classify_file(change: ChangedFile) -> tuple[str, frozenset[str]]:
     """Returns (category, ci_platforms) for a single changed file."""
+    if change.paths_filter_only and RE_CI_WORKFLOW.search(change.path):
+        # Which pull requests start ci.yml changed, not what its jobs do: no platform job needs to run.
+        return "workflow-ci-paths-filter", frozenset()
     for rule in CI_RULES:
         if rule.pattern.search(change.path):
             return rule.category, rule.platforms
@@ -656,9 +668,38 @@ def git_changed_files(repo: Path, base: str, head: str) -> list[ChangedFile]:
             i += 1
             continue
         path = tokens[i + 1].decode("utf-8", errors="surrogateescape")
-        changes.append(ChangedFile(path=path, status=raw_status[0], is_binary=path in binary_paths))
+        status = raw_status[0]
+        paths_filter_only = (
+            status == "M" and bool(RE_CI_WORKFLOW.search(path)) and ci_workflow_paths_filter_only(repo, base, head, path)
+        )
+        changes.append(
+            ChangedFile(path=path, status=status, is_binary=path in binary_paths, paths_filter_only=paths_filter_only)
+        )
         i += 2
     return changes
+
+
+def git_show(repo: Path, ref: str, path: str) -> str | None:
+    proc = subprocess.run(["git", "-C", str(repo), "show", f"{ref}:{path}"], capture_output=True, check=False)
+    return proc.stdout.decode("utf-8", errors="surrogateescape") if proc.returncode == 0 else None
+
+
+def ci_workflow_paths_filter_only(repo: Path, base: str, head: str, path: str) -> bool:
+    """True when ci.yml differs between merge-base(base, head) and head only inside on.pull_request.paths.
+
+    Adding a non-CI script means excluding it there (--verify-repo), which must not run the whole matrix. Any other
+    difference, or a git error, returns False (the fail-safe full ci.yml classification).
+    """
+    merge_base = subprocess.run(
+        ["git", "-C", str(repo), "merge-base", base, head], capture_output=True, text=True, check=False
+    )
+    if merge_base.returncode != 0:
+        return False
+    old = git_show(repo, merge_base.stdout.strip(), path)
+    new = git_show(repo, head, path)
+    if old is None or new is None:
+        return False
+    return strip_pull_request_paths(old) == strip_pull_request_paths(new)
 
 
 def parse_path_specs(specs: Iterable[str]) -> list[ChangedFile]:
@@ -740,6 +781,44 @@ def matches_gha_paths(path: str, patterns: list[str]) -> bool:
             if gha_glob_to_regex(pat).match(path):
                 matched = True
     return matched
+
+
+def pull_request_paths_lines(lines: list[str]) -> set[int]:
+    """Indices of the `on.pull_request.paths:` line and every line of its list (items, comments, blank lines)."""
+    in_on = False
+    in_pr = False
+    in_block = False
+    block: set[int] = set()
+    for i, raw in enumerate(lines):
+        stripped = raw.strip()
+        indent = len(raw) - len(raw.lstrip(" "))
+        if in_block:
+            if not stripped or indent > 4:
+                block.add(i)
+                continue
+            in_block = False
+        if not stripped or stripped.startswith("#"):
+            continue
+        if indent == 0:
+            in_on = stripped == "on:"
+            in_pr = False
+            continue
+        if not in_on:
+            continue
+        if indent == 2:
+            in_pr = stripped == "pull_request:"
+            continue
+        if in_pr and indent == 4 and stripped == "paths:":
+            in_block = True
+            block.add(i)
+    return block
+
+
+def strip_pull_request_paths(text: str) -> str:
+    """The workflow text without its on.pull_request.paths list (empty-string-safe for a missing block)."""
+    lines = text.splitlines()
+    drop = pull_request_paths_lines(lines)
+    return "\n".join(line for i, line in enumerate(lines) if i not in drop)
 
 
 def extract_pull_request_paths(workflow_path: Path) -> list[str]:
