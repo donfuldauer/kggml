@@ -16,9 +16,11 @@ public:
     ~Scope();
     Scope(const Scope &) = delete;
     Scope & operator=(const Scope &) = delete;
+    Scope(Scope &&) = delete;
+    Scope & operator=(Scope &&) = delete;
 
     /// True if whisper.cpp successfully loaded a CoreML encoder inside this scope.
-    bool loaded() const noexcept;
+    [[nodiscard]] bool loaded() const noexcept;
 };
 
 } // namespace kggml::whisper::coreml

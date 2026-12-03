@@ -122,6 +122,7 @@ int32_t registry_device_count(const char * reg_name) {
 int32_t vulkan_device_count() {
     ggml_backend_reg_t reg = ggml_backend_reg_by_name("Vulkan");
     if (reg == nullptr) return 0;
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only lookup; Kggml never modifies the environment (no setenv).
     const char * allow = std::getenv(kggml::runtime::kAllowPowerVrEnv);
     int32_t usable = 0;
     for (size_t i = 0; i < ggml_backend_reg_dev_count(reg); ++i) {
@@ -220,6 +221,7 @@ void load_cpu_backend_locked(runtime_state & s) {
         paths.push_back(path);
     }
 
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only lookup; Kggml never modifies the environment (no setenv).
     const char * forced = std::getenv(kggml::runtime::kCpuVariantEnv);
     const kggml::runtime::cpu_variant_choice choice = kggml::runtime::choose_cpu_variant(candidates, forced);
     if (choice.override_ignored) {
@@ -285,6 +287,7 @@ void load_cpu_backend_locked(runtime_state & s) {
         candidates.push_back({v.tag, v.score()}); // the score code is compiled without the variant's CPU flags
     }
 
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only lookup; Kggml never modifies the environment (no setenv).
     const char * forced = std::getenv(kggml::runtime::kCpuVariantEnv);
     const kggml::runtime::cpu_variant_choice choice = kggml::runtime::choose_cpu_variant(candidates, forced);
     if (choice.override_ignored) {

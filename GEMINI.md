@@ -104,7 +104,8 @@ ctest --test-dir build/native --output-on-failure
 # cmake --warn-uninitialized -Werror=dev (uninitialized CMake variables / dev warnings fail the configure).
 KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 
-# clang-tidy on first-party C++ (root .clang-tidy, warnings as errors; uses the host builds' compile_commands.json,
+# clang-tidy on first-party C++ (root .clang-tidy: bugprone, cert, clang-analyzer, concurrency, cppcoreguidelines,
+# performance + selected misc/modernize/readability, each by-design opt-out documented there; warnings as errors; uses the host builds' compile_commands.json,
 # never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside kggml::jni::PinnedArray).
 # ci-local step: native. Fix findings; `// NOLINT(<check>): <reason>` only for true false positives.
 ./scripts/ci/clang-tidy.sh

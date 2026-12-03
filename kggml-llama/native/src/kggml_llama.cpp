@@ -67,6 +67,8 @@ struct kggml_llama_sampler {
     kggml_llama_sampler() = default;
     kggml_llama_sampler(const kggml_llama_sampler &) = delete;
     kggml_llama_sampler & operator=(const kggml_llama_sampler &) = delete;
+    kggml_llama_sampler(kggml_llama_sampler &&) = delete;
+    kggml_llama_sampler & operator=(kggml_llama_sampler &&) = delete;
     ~kggml_llama_sampler() {
         if (grammar != nullptr) {
             llama_sampler_free(grammar);
@@ -405,7 +407,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, con
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                             (std::string("cannot open model file '") + model_path + "'").c_str());
             }
-            std::fclose(f);
+            // Read-only existence probe: a failing fclose() cannot lose data.
+            static_cast<void>(std::fclose(f));
         }
 
         llama_model_params mparams = llama_model_default_params();
@@ -686,7 +689,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
         }
 
         context->logits_valid = false;
-        const int32_t n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+        const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
         llama_batch_ext * batch = context->batch;
         for (int32_t start = 0; start < n_tokens; start += n_batch) {
             if (context->abort.load(std::memory_order_acquire)) {

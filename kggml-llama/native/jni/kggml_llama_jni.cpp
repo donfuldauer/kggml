@@ -33,6 +33,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -61,7 +62,7 @@ constexpr jsize kChunksInfoCount = 3;   // n_tokens, n_pos, n_images
 template <typename Fn>
 jint jni_guard(Fn && body) noexcept {
     try {
-        return body();
+        return std::forward<Fn>(body)();
     } catch (const std::bad_alloc &) {
         return KGGML_STATUS_OUT_OF_MEMORY;
     } catch (const std::exception &) {
@@ -74,7 +75,7 @@ jint jni_guard(Fn && body) noexcept {
 template <typename Fn>
 jobject jni_guard_object(Fn && body) noexcept {
     try {
-        return body();
+        return std::forward<Fn>(body)();
     } catch (...) {
         return nullptr;
     }
@@ -117,7 +118,7 @@ struct Utf8Bytes {
         if (n > 0) env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(value.data()));
     }
 
-    const char * c_str() const { return present ? value.c_str() : nullptr; }
+    [[nodiscard]] const char * c_str() const { return present ? value.c_str() : nullptr; }
 };
 
 bool has_length(JNIEnv * env, jarray array, jsize n) {

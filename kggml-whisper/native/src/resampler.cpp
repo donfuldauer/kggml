@@ -92,7 +92,7 @@ double Resampler::kernel(double d) const {
     if (quality_ == Quality::Linear) {
         return ad >= 1.0 ? 0.0 : 1.0 - ad;
     }
-    const double h = static_cast<double>(half_width_);
+    const auto h = static_cast<double>(half_width_);
     if (ad >= h) {
         return 0.0;
     }
@@ -166,7 +166,7 @@ float Resampler::compute(uint64_t n) const {
 
 void Resampler::trim() {
     const uint64_t i_next = (next_out_ * down_) / up_;
-    const uint64_t h = static_cast<uint64_t>(half_width_);
+    const auto h = static_cast<uint64_t>(half_width_);
     const uint64_t keep_from = i_next + 1 > h ? i_next + 1 - h : 0;
     if (keep_from > base_) {
         const auto drop = static_cast<size_t>(std::min<uint64_t>(keep_from - base_, buffer_.size()));
@@ -184,7 +184,7 @@ size_t Resampler::process(const void * in, size_t in_frames, float * out) {
         // Same rate: format conversion + downmix straight into the caller buffer.
         buffer_.clear();
     }
-    float * dst;
+    float * dst = nullptr;
     if (passthrough_) {
         dst = out;
     } else {
@@ -219,7 +219,7 @@ size_t Resampler::process(const void * in, size_t in_frames, float * out) {
     }
 
     const uint64_t total_in = base_ + buffer_.size();
-    const uint64_t h = static_cast<uint64_t>(half_width_);
+    const auto h = static_cast<uint64_t>(half_width_);
     size_t written = 0;
     // Output n is final once its right-most tap (index i_n + H) has arrived.
     while (true) {

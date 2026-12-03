@@ -60,6 +60,11 @@ struct kggml_whisper_context {
             kggml_runtime_shutdown();
         }
     }
+    kggml_whisper_context() = default;
+    kggml_whisper_context(const kggml_whisper_context &) = delete;
+    kggml_whisper_context & operator=(const kggml_whisper_context &) = delete;
+    kggml_whisper_context(kggml_whisper_context &&) = delete;
+    kggml_whisper_context & operator=(kggml_whisper_context &&) = delete;
 };
 
 #if defined(KGGML_WHISPER_TEST_HOOKS)
@@ -86,6 +91,8 @@ struct kggml_whisper_state {
     }
     kggml_whisper_state(const kggml_whisper_state &) = delete;
     kggml_whisper_state & operator=(const kggml_whisper_state &) = delete;
+    kggml_whisper_state(kggml_whisper_state &&) = delete;
+    kggml_whisper_state & operator=(kggml_whisper_state &&) = delete;
 
     ~kggml_whisper_state() {
         if (state != nullptr) {
@@ -473,7 +480,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                             (std::string("cannot open model file '") + model_path + "'").c_str());
             }
-            std::fclose(f);
+            // Read-only existence probe: a failing fclose() cannot lose data.
+            static_cast<void>(std::fclose(f));
         }
 
         const auto resolved = kggml::whisper::resolve_backend(p.backend);

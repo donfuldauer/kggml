@@ -34,6 +34,8 @@
 #include <exception>
 #include <new>
 #include <string>
+#include <array>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -51,7 +53,7 @@ constexpr jsize kTranscribeIntCount = 6; // n_threads, translate, no_context, si
 template <typename Fn>
 jint jni_guard(Fn && body) noexcept {
     try {
-        return body();
+        return std::forward<Fn>(body)();
     } catch (const std::bad_alloc &) {
         return KGGML_STATUS_OUT_OF_MEMORY;
     } catch (const std::exception &) {
@@ -77,7 +79,7 @@ jstring to_ascii_jstring(JNIEnv * env, const char * text) {
 template <typename Fn>
 jobject jni_guard_object(Fn && body) noexcept {
     try {
-        return body();
+        return std::forward<Fn>(body)();
     } catch (...) {
         return nullptr;
     }
@@ -107,7 +109,7 @@ struct JavaUtf8 {
         env->ReleaseStringUTFChars(s, chars);
     }
 
-    const char * c_str() const { return present ? value.c_str() : nullptr; }
+    [[nodiscard]] const char * c_str() const { return present ? value.c_str() : nullptr; }
 };
 
 kggml_whisper_state * state_from_handle(jlong handle) {
@@ -136,8 +138,8 @@ struct TranscribeArgs {
             status = KGGML_STATUS_OUT_OF_MEMORY;
             return;
         }
-        jint flags[kTranscribeIntCount] = {};
-        env->GetIntArrayRegion(ints, 0, kTranscribeIntCount, flags);
+        std::array<jint, kTranscribeIntCount> flags{};
+        env->GetIntArrayRegion(ints, 0, kTranscribeIntCount, flags.data());
         if (const auto s = kggml_whisper_transcribe_default_params(&params); s != KGGML_STATUS_OK) {
             status = static_cast<jint>(s);
             return;
@@ -153,8 +155,11 @@ struct TranscribeArgs {
         params.temperature = temperature;
         params.temperature_inc = temperature_inc;
     }
+    ~TranscribeArgs() = default;
     TranscribeArgs(const TranscribeArgs &) = delete; // params points into language / prompt
     TranscribeArgs & operator=(const TranscribeArgs &) = delete;
+    TranscribeArgs(TranscribeArgs &&) = delete;
+    TranscribeArgs & operator=(TranscribeArgs &&) = delete;
 };
 
 /// user_data of the kggml_whisper_new_segment_callback that forwards to a Kotlin WhisperSegmentListener.
@@ -167,7 +172,7 @@ struct JavaSegmentListener {
 int32_t forward_new_segments(kggml_whisper_state *, int32_t first_index, int32_t n_new, void * user_data) {
     auto * l = static_cast<JavaSegmentListener *>(user_data);
     const jint status = l->env->CallIntMethod(l->listener, l->method, first_index, n_new);
-    if (l->env->ExceptionCheck()) {
+    if (l->env->ExceptionCheck() != JNI_FALSE) {
         // Never leave a Java exception pending inside native code: clear it and stop the decode instead.
         l->env->ExceptionClear();
         return KGGML_STATUS_NATIVE_FAILURE;
@@ -192,8 +197,8 @@ jint set_int_array_element(JNIEnv * env, jobjectArray out, const std::vector<int
 /// Writes one kggml_whisper_segment into the Kotlin out-arrays (see nativeGetSegment).
 jint write_segment(JNIEnv * env, const kggml_whisper_segment & segment, jlongArray times, jfloatArray probs,
                    jobjectArray text) {
-    const jlong t[2] = {static_cast<jlong>(segment.t0_ms), static_cast<jlong>(segment.t1_ms)};
-    env->SetLongArrayRegion(times, 0, 2, t);
+    const std::array<jlong, 2> t = {static_cast<jlong>(segment.t0_ms), static_cast<jlong>(segment.t1_ms)};
+    env->SetLongArrayRegion(times, 0, 2, t.data());
     const jfloat p = segment.no_speech_prob;
     env->SetFloatArrayRegion(probs, 0, 1, &p);
 
@@ -224,7 +229,7 @@ jint resampler_process(JNIEnv * env, jlong handle, jarray in, jint frames, jint 
     }
     const jsize capacity = env->GetArrayLength(out);
     size_t produced = 0;
-    kggml_status status;
+    kggml_status status = KGGML_STATUS_NATIVE_FAILURE;
     {
         PinnedArray src(env, in, JNI_ABORT);
         PinnedArray dst(env, out, 0);
@@ -249,7 +254,7 @@ jint pcm_to_whisper(JNIEnv * env, jarray in, jint format, jint frames, jint chan
     }
     const jsize capacity = env->GetArrayLength(out);
     size_t produced = 0;
-    kggml_status status;
+    kggml_status status = KGGML_STATUS_NATIVE_FAILURE;
     {
         PinnedArray src(env, in, JNI_ABORT);
         PinnedArray dst(env, out, 0);
@@ -316,7 +321,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeInitFromFile)(JNIEnv * env, jclass, jstri
         kggml_whisper_context * context = nullptr;
         const kggml_status status = kggml_whisper_init_from_file(path.c_str(), &params, &context);
         if (status == KGGML_STATUS_OK) {
-            const jlong handle = static_cast<jlong>(reinterpret_cast<intptr_t>(context));
+            const auto handle = static_cast<jlong>(reinterpret_cast<intptr_t>(context));
             env->SetLongArrayRegion(outHandle, 0, 1, &handle);
         }
         return static_cast<jint>(status);
@@ -611,7 +616,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeResamplerFlush)(JNIEnv * env, jclass, jlo
         }
         const jsize capacity = env->GetArrayLength(out);
         size_t produced = 0;
-        kggml_status status;
+        kggml_status status = KGGML_STATUS_NATIVE_FAILURE;
         {
             PinnedArray dst(env, out, 0);
             if (dst.get() == nullptr && capacity > 0) return KGGML_STATUS_OUT_OF_MEMORY;
