@@ -40,10 +40,9 @@ target_compile_definitions(kggml_diffusion_tests PRIVATE
     KGGML_TEST_EXPECT_UPSTREAM_COMMIT="${KGGML_DIFFUSION_UPSTREAM_COMMIT}"
     KGGML_DIFFUSION_TEST_HOOKS=1)
 if (MSVC)
-    target_compile_options(kggml_diffusion_tests PRIVATE /W4 /EHsc /utf-8)
-else()
-    target_compile_options(kggml_diffusion_tests PRIVATE -Wall -Wextra)
+    target_compile_options(kggml_diffusion_tests PRIVATE /EHsc /utf-8)
 endif()
+kggml_test_warnings(kggml_diffusion_tests)
 
 # Windows has no RPATH: put the runtime / ggml DLLs (imported from the kggml-runtime build) next to the tests.
 if (WIN32)

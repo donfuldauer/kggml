@@ -92,6 +92,13 @@ Also run whichever of these apply to the modules your change touches:
 # build/native-whisper, build/native-llama, build/native-diffusion)
 ctest --test-dir build/native --output-on-failure
 
+# First-party native warnings are errors in CI and ci-local.sh (KGGML_WERROR=1, read by kggml-common.cmake at every
+# configure; -Werror / /WX on KGGML_WARNING_FLAGS: -Wall -Wextra -Wpedantic -Wshadow -Wcast-qual -Wformat=2
+# -Wnull-dereference (Clang) -Wimplicit-fallthrough -Wnon-virtual-dtor, + -Wconversion -Wsign-conversion outside tests;
+# /W4 on MSVC). Never third_party/: upstream include directories are SYSTEM. Build with it before pushing native
+# changes; fix warnings, never add -Wno-* for own code.
+KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
+
 # clang-tidy on first-party C++ (root .clang-tidy, warnings as errors; uses the host builds' compile_commands.json,
 # never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside kggml::jni::PinnedArray).
 # ci-local step: native. Fix findings; `// NOLINT(<check>): <reason>` only for true false positives.

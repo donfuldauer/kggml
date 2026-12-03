@@ -193,6 +193,11 @@ find_sdk() {
   return 1
 }
 
+# Like ci.yml: warnings in Kggml's own C/C++ sources are errors in every native build this script starts (issue #204;
+# read by kggml-runtime/native/cmake/kggml-common.cmake at every configure). KGGML_WERROR=0 in the caller's environment
+# turns it off for a local experiment.
+export KGGML_WERROR="${KGGML_WERROR:-1}"
+
 # The Android audits call readelf, which macOS does not ship. Without one on PATH, use the NDK's
 # llvm-readelf (GNU-compatible output when invoked as `readelf`).
 if ! command -v readelf >/dev/null 2>&1 && ndk="$(find_ndk)"; then
@@ -292,6 +297,7 @@ for step in "${all_steps[@]}"; do
       run_when test_check_c_abi cabi-test ./scripts/tests/test-check-c-abi.sh
       run_when test_audit_pe_linkage pe-test ./scripts/tests/test-audit-pe-linkage.sh
       run_when test_check_jni_critical jc-test ./scripts/tests/test-check-jni-critical.sh
+      run_when test_native_werror werror-test ./scripts/tests/test-native-werror.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
       run_when license_audit license ./scripts/ci/verify-licenses.sh
       run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh

@@ -148,12 +148,14 @@ add_library(kggml::whisper ALIAS kggml_whisper)
 target_include_directories(kggml_whisper
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<BUILD_INTERFACE:${KGGML_WHISPER_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
-        ${KGGML_WHISPER_SOURCE_DIR}/src)
+        ${KGGML_SHARED_INCLUDE_DIR}) # kggml/ffi_guard.hpp (internal, never installed)
+# Upstream headers are third-party: SYSTEM keeps KGGML_WARNING_FLAGS / KGGML_WERROR on Kggml's own code (issue #204).
+target_include_directories(kggml_whisper SYSTEM
+    PUBLIC $<BUILD_INTERFACE:${KGGML_WHISPER_SOURCE_DIR}/include>
+    PRIVATE ${KGGML_WHISPER_SOURCE_DIR}/src)
 
 target_compile_definitions(kggml_whisper
     PRIVATE
@@ -191,10 +193,8 @@ endif()
 set(_kggml_own_sources src/kggml_whisper.cpp src/pcm.cpp src/resampler.cpp src/errors.cpp src/coreml_gate.cpp)
 if (MSVC)
     target_compile_options(kggml_whisper PRIVATE /EHsc /utf-8)
-    set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "/W4")
-else()
-    set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic")
 endif()
+set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
 # Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
 # GgmlRuntime.framework in the monolithic iOS layout.
@@ -271,10 +271,9 @@ if (KGGML_WHISPER_BUILD_JNI)
         set_property(TARGET kggml_whisper_jni APPEND PROPERTY LINK_DEPENDS "${_kggml_jni_map}")
     endif()
     if (MSVC)
-        target_compile_options(kggml_whisper_jni PRIVATE /W4 /EHsc)
-    else()
-        target_compile_options(kggml_whisper_jni PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(kggml_whisper_jni PRIVATE /EHsc)
     endif()
+    kggml_target_warnings(kggml_whisper_jni)
     # Installed next to kggml_whisper but not part of the exported CMake package (private to the Kotlin bindings).
     install(TARGETS kggml_whisper_jni
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

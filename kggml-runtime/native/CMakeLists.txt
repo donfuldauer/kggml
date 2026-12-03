@@ -228,6 +228,10 @@ foreach (_backend IN LISTS GGML_AVAILABLE_BACKENDS)
 endforeach()
 list(REMOVE_DUPLICATES KGGML_GGML_TARGETS)
 message(STATUS "kggml: ggml targets: ${KGGML_GGML_TARGETS}")
+# ggml's headers are third-party: consumers in this tree (kggml_runtime, its JNI library and tests) see them as system
+# headers, so KGGML_WARNING_FLAGS / KGGML_WERROR apply to Kggml's own code only (issue #204; CMake >= 3.25, older
+# versions ignore the property).
+set_target_properties(${KGGML_GGML_TARGETS} PROPERTIES SYSTEM ON)
 
 # The CPU backend module(s) of the KGGML_CPU_BACKEND_DL layout, in ggml's variant order: every ggml-cpu* target ggml
 # configured as a MODULE (or SHARED) library. Their file names are compiled into kggml_runtime
@@ -371,10 +375,9 @@ if (NOT ANDROID)
 endif()
 
 if (MSVC)
-    target_compile_options(kggml_runtime PRIVATE /W4 /EHsc)
-else()
-    target_compile_options(kggml_runtime PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(kggml_runtime PRIVATE /EHsc)
 endif()
+kggml_target_warnings(kggml_runtime)
 
 if (KGGML_RUNTIME_MONOLITHIC)
     # One binary carries ggml + kggml_runtime. ggml's public API stays exported (default visibility, not
@@ -392,7 +395,7 @@ if (KGGML_RUNTIME_MONOLITHIC)
         string(REPLACE ";" "," _kggml_whole_archive "${KGGML_GGML_TARGETS}")
         set_property(TARGET kggml_runtime PROPERTY LINK_LIBRARY_OVERRIDE "WHOLE_ARCHIVE,${_kggml_whole_archive}")
     endif()
-    target_include_directories(kggml_runtime PUBLIC
+    target_include_directories(kggml_runtime SYSTEM PUBLIC
         $<BUILD_INTERFACE:${KGGML_GGML_SOURCE_DIR}/include>)
     set_target_properties(kggml_runtime PROPERTIES OUTPUT_NAME GgmlRuntime)
     if (APPLE)
@@ -468,10 +471,9 @@ if (KGGML_RUNTIME_BUILD_JNI)
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON)
     if (MSVC)
-        target_compile_options(kggml_runtime_jni PRIVATE /W4 /EHsc)
-    else()
-        target_compile_options(kggml_runtime_jni PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(kggml_runtime_jni PRIVATE /EHsc)
     endif()
+    kggml_target_warnings(kggml_runtime_jni)
     # Installed next to kggml_runtime but deliberately not part of the exported CMake package: it is a
     # private implementation detail of the Kotlin bindings.
     install(TARGETS kggml_runtime_jni

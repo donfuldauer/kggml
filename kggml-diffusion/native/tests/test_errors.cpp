@@ -194,8 +194,8 @@ INSTANTIATE_TEST_SUITE_P(
         FaultCase{KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected runtime_error"},
         FaultCase{KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected out_of_range"},
         FaultCase{KGGML_DIFFUSION_TEST_FAULT_NON_STD, KGGML_STATUS_UNKNOWN, "unknown non-standard C++ exception"}),
-    [](const ::testing::TestParamInfo<FaultCase> & info) {
-        switch (info.param.fault) {
+    [](const ::testing::TestParamInfo<FaultCase> & param_info) {
+        switch (param_info.param.fault) {
             case KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC: return std::string("BadAlloc");
             case KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR: return std::string("RuntimeError");
             case KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR: return std::string("LogicError");

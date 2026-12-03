@@ -134,8 +134,8 @@ TEST_P(CpuBackendMatMulTest, MatchesFloatReference) {
 
 INSTANTIATE_TEST_SUITE_P(WeightTypes, CpuBackendMatMulTest,
                          ::testing::Values(GGML_TYPE_F16, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0),
-                         [](const ::testing::TestParamInfo<ggml_type> & info) {
-                             return std::string(ggml_type_name(info.param));
+                         [](const ::testing::TestParamInfo<ggml_type> & param_info) {
+                             return std::string(ggml_type_name(param_info.param));
                          });
 
 TEST(CpuBackendTest, CpuBackendComputes) {

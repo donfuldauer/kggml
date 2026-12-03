@@ -44,6 +44,7 @@ jobs:
       test_classify_changes: ${{ steps.classify.outputs.test_classify_changes }}
       test_gradle_strict: ${{ steps.classify.outputs.test_gradle_strict }}
       test_sync_session_checkout: ${{ steps.classify.outputs.test_sync_session_checkout }}
+      test_native_werror: ${{ steps.classify.outputs.test_native_werror }}
     steps:
       - name: Checkout repository (full history for diff)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -258,6 +259,10 @@ jobs:
       - name: Test the JNI critical-region check (scripts/ci/check-jni-critical.sh)
         if: ${{ needs.classify.outputs.test_check_jni_critical == 'true' }}
         run: ./scripts/tests/test-check-jni-critical.sh
+
+      - name: Test the native warnings-as-errors switch (KGGML_WERROR, kggml-common.cmake)
+        if: ${{ needs.classify.outputs.test_native_werror == 'true' }}
+        run: ./scripts/tests/test-native-werror.sh
 
       - name: Test the full-history audit (scripts/ci/audit-history.sh)
         if: ${{ needs.classify.outputs.test_audit_history == 'true' }}

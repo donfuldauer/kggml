@@ -572,14 +572,15 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong
         std::vector<jbyteArray> arrays(static_cast<size_t>(n), nullptr);
         std::vector<kggml_llama_image> descs(static_cast<size_t>(n));
         for (jsize i = 0; i < n; ++i) {
-            arrays[i] = static_cast<jbyteArray>(env->GetObjectArrayElement(images, i));
-            const jint w = m[static_cast<size_t>(i) * kImageMetaStride + 1];
-            const jint h = m[static_cast<size_t>(i) * kImageMetaStride + 2];
-            descs[i].format = m[static_cast<size_t>(i) * kImageMetaStride];
-            descs[i].width = w < 0 ? 0u : static_cast<uint32_t>(w);
-            descs[i].height = h < 0 ? 0u : static_cast<uint32_t>(h);
-            descs[i].size = arrays[i] != nullptr ? static_cast<size_t>(env->GetArrayLength(arrays[i])) : 0;
-            descs[i].data = nullptr;
+            const auto k = static_cast<size_t>(i);
+            arrays[k] = static_cast<jbyteArray>(env->GetObjectArrayElement(images, i));
+            const jint w = m[k * kImageMetaStride + 1];
+            const jint h = m[k * kImageMetaStride + 2];
+            descs[k].format = m[k * kImageMetaStride];
+            descs[k].width = w < 0 ? 0u : static_cast<uint32_t>(w);
+            descs[k].height = h < 0 ? 0u : static_cast<uint32_t>(h);
+            descs[k].size = arrays[k] != nullptr ? static_cast<size_t>(env->GetArrayLength(arrays[k])) : 0;
+            descs[k].data = nullptr;
         }
 
         kggml_llama_mtmd_chunks * chunks = nullptr;
@@ -588,11 +589,11 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong
             // Critical section: no JNI calls until every pin is released (end of scope).
             std::vector<std::unique_ptr<PinnedArray>> pins;
             pins.reserve(static_cast<size_t>(n));
-            for (jsize i = 0; i < n; ++i) {
-                if (arrays[i] == nullptr || descs[i].size == 0) continue; // reported by kggml_llama_mtmd_tokenize
-                pins.push_back(std::make_unique<PinnedArray>(env, arrays[i], JNI_ABORT));
-                descs[i].data = static_cast<const uint8_t *>(pins.back()->get());
-                if (descs[i].data == nullptr) s = KGGML_STATUS_OUT_OF_MEMORY;
+            for (size_t k = 0; k < arrays.size(); ++k) {
+                if (arrays[k] == nullptr || descs[k].size == 0) continue; // reported by kggml_llama_mtmd_tokenize
+                pins.push_back(std::make_unique<PinnedArray>(env, arrays[k], JNI_ABORT));
+                descs[k].data = static_cast<const uint8_t *>(pins.back()->get());
+                if (descs[k].data == nullptr) s = KGGML_STATUS_OUT_OF_MEMORY;
             }
             if (s == KGGML_STATUS_OK) {
                 s = kggml_llama_mtmd_tokenize(from_handle<kggml_llama_mtmd>(mtmd), prompt.c_str(), descs.data(),

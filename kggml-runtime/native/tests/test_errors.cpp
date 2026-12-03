@@ -222,8 +222,8 @@ INSTANTIATE_TEST_SUITE_P(
         FaultCase{KGGML_TEST_FAULT_RUNTIME_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected std::runtime_error"},
         FaultCase{KGGML_TEST_FAULT_LOGIC_ERROR, KGGML_STATUS_NATIVE_FAILURE, "injected std::invalid_argument"},
         FaultCase{KGGML_TEST_FAULT_NON_STD, KGGML_STATUS_UNKNOWN, "unknown non-standard C++ exception"}),
-    [](const ::testing::TestParamInfo<FaultCase> & info) {
-        switch (info.param.fault) {
+    [](const ::testing::TestParamInfo<FaultCase> & param_info) {
+        switch (param_info.param.fault) {
             case KGGML_TEST_FAULT_BAD_ALLOC: return std::string("BadAlloc");
             case KGGML_TEST_FAULT_BAD_ARRAY_NEW: return std::string("BadArrayNewLength");
             case KGGML_TEST_FAULT_RUNTIME_ERROR: return std::string("RuntimeError");

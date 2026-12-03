@@ -288,15 +288,19 @@ add_library(kggml::diffusion ALIAS kggml_diffusion)
 target_include_directories(kggml_diffusion
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<BUILD_INTERFACE:${KGGML_DIFFUSION_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
+        ${_kggml_ggml_shim}/include)
+# Upstream headers are third-party: SYSTEM keeps KGGML_WARNING_FLAGS / KGGML_WERROR on Kggml's own code (issue #204).
+target_include_directories(kggml_diffusion SYSTEM
+    PUBLIC
+        $<BUILD_INTERFACE:${KGGML_DIFFUSION_SOURCE_DIR}/include>
+    PRIVATE
         ${KGGML_DIFFUSION_SOURCE_DIR}/src
         ${KGGML_DIFFUSION_SOURCE_DIR}
-        ${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty
-        ${_kggml_ggml_shim}/include)
+        ${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty)
 
 target_compile_definitions(kggml_diffusion
     PRIVATE
@@ -338,10 +342,8 @@ if (MSVC)
     # to kggml_diffusion_generate(), passing generate_image(), which is declared extern "C". /EHsc lets MSVC assume
     # extern "C" functions never throw (and drop the handler), so use /EHs /EHc- for the whole library.
     target_compile_options(kggml_diffusion PRIVATE /EHs /EHc- /utf-8 /bigobj)
-    set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "/W4")
-else()
-    set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic")
 endif()
+set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
 # Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
 # GgmlRuntime.framework in the monolithic iOS layout. kggml::runtime also carries GGML_MAX_NAME=128.
@@ -449,10 +451,9 @@ if (KGGML_DIFFUSION_BUILD_JNI)
         set_property(TARGET kggml_diffusion_jni APPEND PROPERTY LINK_DEPENDS "${_kggml_jni_map}")
     endif()
     if (MSVC)
-        target_compile_options(kggml_diffusion_jni PRIVATE /W4 /EHsc)
-    else()
-        target_compile_options(kggml_diffusion_jni PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(kggml_diffusion_jni PRIVATE /EHsc)
     endif()
+    kggml_target_warnings(kggml_diffusion_jni)
     # Installed next to kggml_diffusion but not part of the exported CMake package (private to the Kotlin bindings).
     install(TARGETS kggml_diffusion_jni
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

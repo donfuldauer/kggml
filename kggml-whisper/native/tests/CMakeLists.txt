@@ -41,10 +41,9 @@ target_compile_definitions(kggml_whisper_tests PRIVATE
     KGGML_TEST_EXPECT_COREML=$<BOOL:${KGGML_WHISPER_COREML}>
     $<$<BOOL:${KGGML_WHISPER_TEST_HOOKS}>:KGGML_WHISPER_TEST_HOOKS=1>)
 if (MSVC)
-    target_compile_options(kggml_whisper_tests PRIVATE /W4 /EHsc /utf-8)
-else()
-    target_compile_options(kggml_whisper_tests PRIVATE -Wall -Wextra)
+    target_compile_options(kggml_whisper_tests PRIVATE /EHsc /utf-8)
 endif()
+kggml_test_warnings(kggml_whisper_tests)
 
 # Windows has no RPATH: put the runtime / ggml DLLs (imported from the kggml-runtime build) next to the tests.
 if (WIN32)
@@ -76,10 +75,9 @@ foreach(_target IN ITEMS resampler pcm)
     target_include_directories(kggml_whisper_fuzz_${_target}_replay PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(kggml_whisper_fuzz_${_target}_replay PRIVATE kggml::whisper)
     if (MSVC)
-        target_compile_options(kggml_whisper_fuzz_${_target}_replay PRIVATE /W4 /EHsc /utf-8)
-    else()
-        target_compile_options(kggml_whisper_fuzz_${_target}_replay PRIVATE -Wall -Wextra)
+        target_compile_options(kggml_whisper_fuzz_${_target}_replay PRIVATE /EHsc /utf-8)
     endif()
+    kggml_test_warnings(kggml_whisper_fuzz_${_target}_replay)
     add_test(NAME kggml_whisper_fuzz_${_target}_replay
         COMMAND kggml_whisper_fuzz_${_target}_replay ${_kggml_fuzz_corpus}/${_target})
     set_tests_properties(kggml_whisper_fuzz_${_target}_replay PROPERTIES

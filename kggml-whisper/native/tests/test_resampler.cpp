@@ -106,10 +106,10 @@ INSTANTIATE_TEST_SUITE_P(CommonRates, ResampleAccuracy,
                          ::testing::Combine(::testing::Values(44100, 48000), ::testing::Values(1, 2),
                                             ::testing::Values(static_cast<int32_t>(KGGML_PCM_F32),
                                                               static_cast<int32_t>(KGGML_PCM_S16))),
-                         [](const auto & info) {
-                             return std::to_string(std::get<0>(info.param)) + "Hz_" +
-                                    std::to_string(std::get<1>(info.param)) + "ch_" +
-                                    (std::get<2>(info.param) == KGGML_PCM_F32 ? "f32" : "s16");
+                         [](const auto & param_info) {
+                             return std::to_string(std::get<0>(param_info.param)) + "Hz_" +
+                                    std::to_string(std::get<1>(param_info.param)) + "ch_" +
+                                    (std::get<2>(param_info.param) == KGGML_PCM_F32 ? "f32" : "s16");
                          });
 
 TEST(Resampler, OutputLengthIsCeilOfRatio) {
