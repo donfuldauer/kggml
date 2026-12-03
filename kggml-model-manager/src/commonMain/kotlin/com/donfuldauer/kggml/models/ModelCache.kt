@@ -129,7 +129,6 @@ public class ModelCache(
     }
 
     /** Deletes [fileName] unless it is pinned. Returns whether it was deleted. */
-    @IgnorableReturnValue
     public fun remove(fileName: String): Boolean {
         if (isPinned(fileName)) return false
         lock.withLock { lastAccess -= fileName }

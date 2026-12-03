@@ -26,8 +26,8 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
  *   and `scripts/ci-local.sh` pass it; it is off by default so a new Kotlin version's new warnings don't break a
  *   contributor's local build before the code is fixed.
  * - Unused return value checker (issue #195): `Full` mode for main source sets (an ignored non-`Unit` result is a
- *   warning, so an error under `-Pkggml.werror=true`; consumers are warned too unless the declaration is
- *   `@IgnorableReturnValue`), `Disabled` for tests.
+ *   warning, so an error under `-Pkggml.werror=true`; consumers with the checker enabled, its default, are warned
+ *   too unless the declaration is `@IgnorableReturnValue`), `Disabled` for tests.
  * - `kotlin-test` wired into `commonTest`; JVM tests run on the JUnit Platform.
  * - Android host unit tests (`testAndroidHostTest`) and device instrumented tests (`connectedAndroidDeviceTest`)
  *   join the test source-set tree: `commonTest` (incl. the shared native-engine contracts) also runs on a device /
@@ -71,8 +71,9 @@ internal fun Project.configureKmpLibrary(publish: Boolean) {
             configureAbiValidation()
             // Issue #195: an ignored return value of any non-Unit call is a warning in main code (an error under
             // `-Pkggml.werror=true`), and every declaration not marked `@IgnorableReturnValue` is must-use for
-            // consumers too. Tests are exempt: they call APIs only to provoke a failure (`assertFailsWith { ... }`)
-            // or to drive a lifecycle contract, and discard the result on purpose.
+            // consumers too (when their checker is enabled, its default). Tests are exempt: they call APIs only to
+            // provoke a failure (`assertFailsWith { ... }`) or to drive a lifecycle contract, and discard the result
+            // on purpose.
             returnValueCheckerMode.set(ReturnValueCheckerMode.Full)
             returnValueCheckerModeForTests.set(ReturnValueCheckerMode.Disabled)
         }
