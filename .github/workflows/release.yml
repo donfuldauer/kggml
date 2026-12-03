@@ -4,14 +4,15 @@ name: Release (Maven Central)
 #   kggml-bom, kggml-core-api, kggml-runtime, kggml-runtime-vulkan, kggml-runtime-opencl, kggml-whisper, kggml-llama, kggml-diffusion, kggml-model-manager
 # (each Kotlin Multiplatform library with its android, jvm, iosArm64 and iosSimulatorArm64 components).
 #
-#   desktop-natives  ubuntu-latest + windows-latest build the release ggml runtime for linux-x86_64,
-#                    windows-x86_64 and (cross-compiled, issue #91) linux-aarch64 and windows-aarch64, and stage it as
-#                    JVM resources (kggml/native/<platform>/).
+#   desktop-natives  desktop-natives.yml (shared with snapshot.yml): ubuntu-latest + windows-latest build the release
+#                    ggml runtime for linux-x86_64, windows-x86_64 and (cross-compiled, issue #91) linux-aarch64 and
+#                    windows-aarch64, and stage it as JVM resources (kggml/native/<platform>/).
 #   publish          macos-latest (the only host that builds every KMP target) builds the iOS xcframeworks, then
 #                    scripts/ci/stage-release.sh publishes every publication signed into build/kggml-staging-repo
 #                    with the macOS + Android runtimes bundled and the two desktop runtimes above added to the
 #                    kggml-runtime jar, audits it (scripts/ci/verify_release.py) and zips the Central bundle.
-#                    A real release then uploads it with scripts/ci/upload-central-bundle.sh, drafts the GitHub
+#                    A real release then uploads it with scripts/ci/upload-central-bundle.sh (a tag push publishes
+#                    AUTOMATIC: the tag is the approval; a dispatch chooses, USER_MANAGED by default), drafts the GitHub
 #                    release with the xcframework zips, and pushes the regenerated SwiftPM manifest (Package.swift,
 #                    scripts/ci/swift_package.py) as branch swiftpm/<tag> plus a PR into main (issue #162).
 #                    stage-release.sh also builds the Dokka API reference (scripts/ci/verify-api-docs.sh); a real
@@ -39,7 +40,7 @@ on:
         type: boolean
         default: true
       publishing_type:
-        description: "USER_MANAGED: Central validates, the owner presses Publish in the portal. AUTOMATIC: publish after validation (permanent)."
+        description: "USER_MANAGED: Central validates, the owner presses Publish in the portal. AUTOMATIC: publish after validation (permanent; what a tag push does)."
         type: choice
         options: [USER_MANAGED, AUTOMATIC]
         default: USER_MANAGED
@@ -57,119 +58,8 @@ env:
 
 jobs:
   desktop-natives:
-    name: Desktop runtime (${{ matrix.platform }})
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux-x86_64
-          - os: windows-latest
-            platform: windows-x86_64
-          - os: ubuntu-latest
-            platform: linux-aarch64
-          - os: windows-latest
-            platform: windows-aarch64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout repository (with first-level submodules)
-        uses: actions/checkout@v7
-        with:
-          submodules: true
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Runner setup (Linux; installs missing build tools)
-        if: runner.os == 'Linux'
-        run: ./scripts/ci/setup/linux.sh ${{ matrix.platform == 'linux-aarch64' && '--arm64-cross' || '' }}
-
-      - name: Runner setup (Windows; installs missing build tools, ARM64 + clang for windows-aarch64, Vulkan SDK for x86_64)
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 ${{ matrix.platform == 'windows-aarch64' && '-Arm64' || '-Vulkan' }}
-
-      - name: Set up MSVC developer environment (Windows)
-        if: matrix.platform == 'windows-x86_64'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      # Windows: build in cmd so MSVC wins over Git Bash's `link`, exactly as ci.yml does; Gradle then only stages.
-      - name: Release runtime build (Windows arm64, LLVM clang)
-        if: matrix.platform == 'windows-aarch64'
-        shell: cmd
-        timeout-minutes: 30
-        run: |
-          call kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-release-install
-
-      - name: Release runtime build (Windows, MSVC)
-        if: matrix.platform == 'windows-x86_64'
-        shell: cmd
-        timeout-minutes: 30
-        run: |
-          cmake -S kggml-runtime/native --preset windows-x64 -B build/native-release -DKGGML_RUNTIME_BUILD_TESTS=OFF || exit /b 1
-          cmake --build build/native-release --config Release -j 4 || exit /b 1
-          cmake --install build/native-release --config Release --prefix build/native-release-install
-
-      - name: Stage the runtime as JVM resources
-        timeout-minutes: 30
-        run: |
-          skip=()
-          [[ "${RUNNER_OS}" == Windows ]] && skip=(-x :kggml-runtime:buildNativeHostRelease)
-          ./gradlew :kggml-runtime:stageJvmNativeResources --console=plain "${skip[@]}" \
-            -Pkggml.nativePlatform=${{ matrix.platform }}
-          index="kggml-runtime/build/generated/kggml-native/jvm/kggml/native/${{ matrix.platform }}/index.txt"
-          test -f "${index}" || { echo "missing ${index}" >&2; exit 1; }
-          cat "${index}"
-          source scripts/ci/python.sh && kggml_require_python 3.9
-          kggml_python scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm ${{ matrix.platform }}
-
-      - name: Upload staged runtime
-        uses: actions/upload-artifact@v7
-        with:
-          name: jvm-natives-${{ matrix.platform }}
-          path: kggml-runtime/build/generated/kggml-native/jvm/
-          if-no-files-found: error
-          retention-days: 7
-
-      # Issue #92: the desktop Vulkan add-on modules for the kggml-runtime-vulkan jar (Linux and Windows x86_64).
-      - name: Desktop Vulkan add-on module (linux-x86_64)
-        if: matrix.platform == 'linux-x86_64'
-        run: |
-          ./scripts/ci/setup/linux.sh --vulkan
-          ./kggml-runtime-vulkan/native/scripts/build-host.sh
-          ./scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64
-
-      # Windows: in cmd with MSVC (as the runtime build above), against the Vulkan SDK installed by the runner setup.
-      - name: Desktop Vulkan add-on module (windows-x86_64, MSVC)
-        if: matrix.platform == 'windows-x86_64'
-        shell: cmd
-        timeout-minutes: 30
-        run: call kggml-runtime-vulkan\native\scripts\build-windows-x64.cmd
-
-      - name: Desktop Vulkan add-on audit (windows-x86_64)
-        if: matrix.platform == 'windows-x86_64'
-        run: ./scripts/ci/audit-gpu-addon.sh vulkan --desktop windows-x86_64
-
-      - name: Upload the desktop Vulkan add-on module
-        if: matrix.platform == 'linux-x86_64' || matrix.platform == 'windows-x86_64'
-        uses: actions/upload-artifact@v7
-        with:
-          name: jvm-addons-${{ matrix.platform }}
-          path: build/native-vulkan-jvm/
-          if-no-files-found: error
-          retention-days: 7
+    name: Desktop runtimes
+    uses: ./.github/workflows/desktop-natives.yml
 
   publish:
     name: Stage, sign, audit and ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'keep (dry run)' || 'upload' }}
@@ -185,6 +75,20 @@ jobs:
         run: |
           echo "A real release must run on a v<VERSION_NAME> tag (got ${GITHUB_REF}); dispatch with dry_run for branches." >&2
           exit 1
+
+      # Before any side effect (Central upload, draft release): a failed lookup here stops the job while a re-run is
+      # still clean. The push step below then pushes swiftpm/<tag> only for a tag that is not on main.
+      - name: Is the tagged commit on main?
+        id: ancestry
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # identical / behind: the tagged commit is on main. Asked of the API (the checkout is shallow).
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
+          echo "compare main...${GITHUB_SHA}: ${status}"
+          [[ "${status}" == identical || "${status}" == behind ]] && on_main=true || on_main=false
+          echo "on_main=${on_main}" >>"${GITHUB_OUTPUT}"
 
       - name: Checkout repository (with first-level submodules)
         uses: actions/checkout@v7
@@ -243,6 +147,7 @@ jobs:
       - name: Check the kggml-runtime jar ships every desktop runtime
         run: |
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
+          version="${version%-SNAPSHOT}"   # a dry run of main stages the release it leads to (stage-release.sh)
           jar="build/kggml-staging-repo/com/donfuldauer/kggml-runtime-jvm/${version}/kggml-runtime-jvm-${version}.jar"
           for platform in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-aarch64; do
             unzip -l "${jar}" "kggml/native/${platform}/index.txt" >/dev/null \
@@ -279,6 +184,7 @@ jobs:
       - name: Regenerate and audit the SwiftPM manifest (Package.swift)
         run: |
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
+          version="${version%-SNAPSHOT}"   # a dry run of main stages the release it leads to (stage-release.sh)
           python3 -I scripts/ci/swift_package.py render --version "${version}" --sums build/release-ios/SHA256SUMS
           python3 -I scripts/ci/swift_package.py check --version "${version}" --sums build/release-ios/SHA256SUMS
           swift package dump-package >/dev/null
@@ -303,7 +209,7 @@ jobs:
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: >
           ./scripts/ci/upload-central-bundle.sh build/kggml-central-bundle.zip
-          "kggml ${GITHUB_REF_NAME}" "${{ github.event_name == 'workflow_dispatch' && inputs.publishing_type || 'USER_MANAGED' }}"
+          "kggml ${GITHUB_REF_NAME}" "${{ github.event_name == 'workflow_dispatch' && inputs.publishing_type || 'AUTOMATIC' }}"
 
       - name: Draft a GitHub release with the iOS xcframeworks
         if: env.DRY_RUN != 'true'
@@ -316,11 +222,14 @@ jobs:
 
       # The tag cannot hold its own checksums (they exist only after this build), so the manifest goes out as one
       # commit on top of the tag: branch swiftpm/<tag> (what SwiftPM consumers pin, kept) and the same commit as
-      # release/swiftpm-<tag>, opened as a PR into main so main's Package.swift names the latest release.
+      # release/swiftpm-<tag>, opened as a PR into main so main's Package.swift names the latest release. A patch
+      # release tagged on a maintenance branch (release/<major>.<minor>.x, not on main) pushes swiftpm/<tag> only:
+      # a PR would merge the whole maintenance branch into main (docs/RELEASING.md, "Patch releases").
       - name: Push the SwiftPM manifest (swiftpm/<tag> branch + PR into main)
         if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          ON_MAIN: ${{ steps.ancestry.outputs.on_main }}
         run: |
           if git diff --quiet -- Package.swift; then
             echo "Package.swift at ${GITHUB_REF_NAME} already names this release's xcframeworks"
@@ -330,6 +239,16 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Package.swift
           git commit -m "release: SwiftPM manifest for ${GITHUB_REF_NAME}"
+          if [[ "${ON_MAIN}" != true ]]; then
+            git push origin "HEAD:refs/heads/swiftpm/${GITHUB_REF_NAME}"
+            {
+              echo "### ${GITHUB_REF_NAME} is a maintenance release (not on main)"
+              echo
+              echo "Pushed swiftpm/${GITHUB_REF_NAME}; no PR into main. If it is the newest release, forward-port it"
+              echo "(docs/RELEASING.md, \"Patch releases\")."
+            } >>"${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
           git push origin "HEAD:refs/heads/swiftpm/${GITHUB_REF_NAME}" "HEAD:refs/heads/release/swiftpm-${GITHUB_REF_NAME}"
           gh api "repos/${GITHUB_REPOSITORY}/pulls" -f base=main -f head="release/swiftpm-${GITHUB_REF_NAME}" \
             -f title="release: SwiftPM manifest for ${GITHUB_REF_NAME}" \

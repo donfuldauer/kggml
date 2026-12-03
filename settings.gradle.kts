@@ -23,15 +23,20 @@ dependencyResolutionManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        mavenCentral()
-        // Build-local repository populated by `publishAllPublicationsToKggmlVerificationRepository`.
-        // Used only by `:kggml-bom:verifyBomConsumerResolution` to resolve Kggml coordinates
-        // exactly as an external consumer would.
-        maven {
-            name = "kggmlVerification"
-            url = uri(rootDir.resolve("build/kggml-verification-repo"))
-            content { includeGroup("com.donfuldauer") }
+        // Build-local repository populated by `publishAllPublicationsToKggmlVerificationRepository`, used by
+        // `:kggml-bom:verifyBomConsumerResolution` and `:docs-snippets` to resolve Kggml coordinates exactly as an
+        // external consumer would. Exclusive: this build's own coordinates never resolve from Maven Central (the
+        // published release would hide the code under test, and a -SNAPSHOT lookup there only costs a request).
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "kggmlVerification"
+                    url = uri(rootDir.resolve("build/kggml-verification-repo"))
+                }
+            }
+            filter { includeGroup("com.donfuldauer") }
         }
+        mavenCentral()
     }
 }
 

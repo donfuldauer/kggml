@@ -158,7 +158,7 @@ CI_RULES: tuple[CiRule, ...] = (
         category="workflow-non-ci",
         pattern=re.compile(r"^\.github/workflows/.*\.ya?ml$"),
         platforms=frozenset(),
-        description="Non-ci.yml GitHub Actions workflows (repo-hygiene, release, label, stale)",
+        description="Non-ci.yml GitHub Actions workflows (repo-hygiene, release, snapshot, desktop-natives, label, stale)",
     ),
     CiRule(
         category="scripts-hygiene-and-local",
@@ -167,7 +167,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
             r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|"
-            r"upload-central-bundle\.sh|drift_audit\.py))$"
+            r"upload-central-bundle\.sh|publish-snapshot\.sh|drift_audit\.py))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
