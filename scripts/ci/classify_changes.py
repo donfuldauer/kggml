@@ -356,6 +356,12 @@ CI_RULES: tuple[CiRule, ...] = (
         ),
     ),
     CiRule(
+        category="architecture-tests",
+        pattern=re.compile(r"^architecture-tests/src/"),
+        platforms=frozenset({"linux"}),
+        description="Konsist architecture tests (source-only rules; the Linux job's `check` runs them)",
+    ),
+    CiRule(
         category="kotlin-jvm-jni-desktop",
         pattern=re.compile(
             r"(?:^(?:.+/)?src/(?:jvm|jvmCommon|jni|desktop)(?:Main|Test)/|"

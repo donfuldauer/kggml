@@ -526,6 +526,11 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit"},
 )
 expect_exact(
+    "architecture-tests Kotlin (Konsist, #204) -> Linux only",
+    ["architecture-tests/src/jvmTest/kotlin/com/donfuldauer/kggml/architecture/ArchitectureTest.kt"],
+    {"ci_linux"},
+)
+expect_exact(
     "integration-tests Kotlin -> all 3 platforms + macos_jvm (skips native/release/packaging)",
     ["integration-tests/src/jvmTest/kotlin/com/donfuldauer/kggml/integration/EngineCoexistenceTest.kt"],
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm"},

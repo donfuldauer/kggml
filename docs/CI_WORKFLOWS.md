@@ -69,6 +69,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `docs-snippets-sources` | `^docs-snippets/src/` (compiled in Linux `./gradlew check`) | `linux` |
 | `kotlin-abi-dumps` | `^kggml-[^/]+/api/` (Kotlin ABI reference dumps: `checkKotlinAbi` in Linux `./gradlew check`, full klib check in the macOS job) | `linux`, `macos` |
 | `gradle-build-system` | `\.(kts\|gradle\|groovy\|properties\|xml\|toml)$`, `(?:^\|/)gradle/**`, `build-logic/**` (incl. convention plugin `.kt`), `(?:^\|/)gradlew` | `linux`, `macos`, `windows` |
+| `architecture-tests` | `architecture-tests/src/` (Konsist rules over the sources; the Linux job's `check` runs them) | `linux` |
 | `kotlin-jvm-jni-desktop` | `src/(jvm\|jvmCommon\|jni\|desktop)(Main\|Test)/`, `integration-tests/src/`, `\.java$` | `linux`, `macos`, `windows` |
 | `kotlin-common` | `src/common(Main\|Test)/`, other `\.kt$` (Linux JVM/Android + macOS K/N & iOS; Windows deferred to nightly) | `linux`, `macos` |
 | `native-cpp-cmake-submodules` | `\.(c\|cc\|cpp\|cxx\|h\|hh\|hpp\|hxx\|inl\|cl\|comp\|glsl\|s\|S\|asm\|cmake)$`, `*.cmake.in`, `CMakeLists.txt`, `CMakePresets.json`, `.gitmodules`, `kggml-*/native/**` | `linux`, `macos`, `windows` |
