@@ -11,13 +11,22 @@
 #                                          [--running-deadline MIN] [--no-fail-fast]
 #
 # Exit codes:
-#   0  every check finished green (pass / skipped)
+#   0  every check finished green (pass / skipped), and every workflow the push starts has a run
 #   1  a check failed or was cancelled (with fail-fast, as soon as the first one does); a cancelled copy of a job
-#      that also passed in another run on the same head (a duplicate) does not count
-#   2  deadline hit: a check stayed queued past --queued-deadline after this script started (run it
-#      right after the push) or ran past --running-deadline since it started = infrastructure failure
+#      that also passed in another run on the same head (a duplicate) does not count. Also: the PR has a merge
+#      conflict while a workflow it should start has no run (GitHub starts no pull_request run until it is resolved)
+#   2  deadline hit: a check stayed queued, or a workflow the push starts had no run, past --queued-deadline after
+#      this script started (run it right after the push), or a check ran past --running-deadline since it started =
+#      infrastructure failure
 #   3  cannot query checks (no `gh`, not authenticated, PR not found): poll the check runs another way
 #      (e.g. GitHub MCP `pull_request_read` method `get_check_runs`) on a short tracked timer instead
+#
+# GitHub creates a push's workflow runs one by one, seconds apart, so the checks listed at first can all be green
+# while others do not exist yet. The script therefore works out which workflows the push starts, from their
+# `on.pull_request` triggers at the PR head (types, branches, paths filters, `[skip ci]`; scripts/ci/pr_workflows.py),
+# and reports green only once each of them has a run on the head and every check is done. A workflow whose trigger
+# it cannot predict is not waited for; the green verdict names it. When the head commit message carries a skip-CI
+# marker, GitHub starts no workflow, and the green verdict says that CI did not run.
 #
 # Reads the PR with `gh pr view` / `gh pr checks` (GraphQL); when GraphQL is refused, as in Claude Code cloud
 # sessions, it reads the same over the REST API (`gh api`) for the repository in $GH_REPO or the `origin` remote.
@@ -66,20 +75,26 @@ if ! command -v gh >/dev/null 2>&1; then
   exit 3
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 START_EPOCH="$(date +%s)"
 ERR="$(mktemp)"
-trap 'rm -f "$ERR"' EXIT
+WAIT_CACHE="$(mktemp -d)"
+trap 'rm -rf "$ERR" "$WAIT_CACHE"' EXIT
 
-# collect_checks: prints the PR head's checks as JSON [{name, bucket, state, startedAt, link}], exit 3 if they cannot
-# be read. GitHub Actions jobs come from the Actions API for every run on the head commit, not from `gh pr checks`:
+# collect_checks: prints JSON {checks: [{name, bucket, state, startedAt, link}], missing: [workflow paths the push
+# starts that have no run on the head yet], unpredictable: {workflow path: why}, conflict: bool}, exit 3 if the PR
+# cannot be read. Which workflows the push starts is worked out once per head and base (cached in $WAIT_CACHE). GitHub Actions jobs come from the Actions API for every run on the head commit, not from `gh pr checks`:
 # that keeps only the newest check per name, so when two runs share a job name (a `labeled` run next to the push's
 # run, a re-run, a duplicate) a skipped copy in one run can hide the same job still running in the other. A job name
 # is decided by its non-skipped copies: pending while any runs, failed if any failed, and a cancelled copy only counts
 # when no other copy passed (a superseded or hand-cancelled duplicate does not fail the PR). Checks from apps that are
 # not Actions jobs are taken from `gh pr checks` as they are.
 collect_checks() {
-  PR="$PR" python3 - <<'PY'
+  PR="$PR" SCRIPT_DIR="$SCRIPT_DIR" WAIT_CACHE="$WAIT_CACHE" python3 - <<'PY'
 import json, os, re, subprocess, sys
+
+sys.path.insert(0, os.environ["SCRIPT_DIR"])
+import pr_workflows
 
 def gh(*args, ok=(0,)):
     p = subprocess.run(["gh", *args], capture_output=True, text=True)
@@ -113,6 +128,8 @@ if view.returncode == 0:
     sha, url = pr["headRefOid"], pr["url"]
     repo = "/".join(url.split("/")[3:5])
 
+    pull = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}"))
+
     # gh exits 8 while checks are pending.
     other = json.loads(gh("pr", "checks", os.environ["PR"], "--json", "name,bucket,state,startedAt,link", ok=(0, 8)) or "[]")
     checks = [c for c in other if "/actions/runs/" not in (c.get("link") or "")]
@@ -122,7 +139,8 @@ else:
         sys.stderr.write(view.stderr + "wait-pr-checks: gh pr view failed and no GitHub repository for the REST fallback\n")
         sys.exit(3)
     sys.stderr.write(f"wait-pr-checks: gh pr view failed; reading {repo} over REST\n")
-    sha = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}"))["head"]["sha"]
+    pull = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}"))
+    sha = pull["head"]["sha"]
     checks = []
     for page in range(1, 11):
         batch = json.loads(gh("api", f"repos/{repo}/commits/{sha}/check-runs?per_page=100&page={page}"))["check_runs"]
@@ -156,7 +174,9 @@ for page in range(1, 11):
         break
 
 def bucket(job):
-    if job["status"] != "completed":
+    # The jobs API can keep a finished job at status in_progress after giving it a conclusion and completed_at
+    # (seen on a completed run): those two decide.
+    if job["status"] != "completed" and not (job.get("conclusion") and job.get("completed_at")):
         return "pending"
     return {"success": "pass", "neutral": "pass", "skipped": "skipping", "cancelled": "cancel"}.get(job["conclusion"], "fail")
 
@@ -172,6 +192,41 @@ for run in runs:
             "link": job.get("html_url") or "",
         })
 
+def expectations(base):
+    """(workflow paths a push to the PR starts, {path: why unpredictable}, whether the head commit message skips CI),
+    from the workflows at the head."""
+    cache = os.path.join(os.environ["WAIT_CACHE"], f"expected-{sha}-{re.sub(r'[^A-Za-z0-9._-]', '_', base)}.json")
+    if os.path.exists(cache):
+        with open(cache) as f:
+            saved = json.load(f)
+        return saved["expected"], saved["unpredictable"], saved["skip_ci"]
+    changed = []
+    for page in range(1, 31):  # the API lists at most 3000 files
+        batch = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}/files?per_page=100&page={page}"))
+        changed += [f["filename"] for f in batch]
+        if len(batch) < 100:
+            break
+    message = json.loads(gh("api", f"repos/{repo}/commits/{sha}"))["commit"]["message"]
+    p = subprocess.run(["gh", "api", f"repos/{repo}/contents/.github/workflows?ref={sha}"], capture_output=True, text=True)
+    if p.returncode != 0 and "404" not in p.stderr:
+        sys.stderr.write(p.stderr)
+        sys.exit(3)
+    listing = json.loads(p.stdout) if p.returncode == 0 else []
+    workflows = {}
+    for entry in listing:
+        if entry.get("type") == "file" and entry["name"].endswith((".yml", ".yaml")):
+            workflows[entry["path"]] = gh("api", f"repos/{repo}/contents/{entry['path']}?ref={sha}",
+                                          "-H", "Accept: application/vnd.github.raw+json")
+    expected, unpredictable = pr_workflows.expected_workflows(workflows, base, changed, message)
+    skip_ci = pr_workflows.skips_ci(message)
+    with open(cache, "w") as f:
+        json.dump({"expected": expected, "unpredictable": unpredictable, "skip_ci": skip_ci}, f)
+    return expected, unpredictable, skip_ci
+
+expected, unpredictable, skip_ci = expectations(pull["base"]["ref"])
+started = {(run.get("path") or "").split("@")[0] for run in runs}
+missing = [path for path in expected if path not in started]
+
 for (_, name), cs in sorted(copies.items()):
     live = [c for c in cs if c["bucket"] != "skipping"] or cs
     if any(c["bucket"] == "pending" for c in live):
@@ -183,7 +238,8 @@ for (_, name), cs in sorted(copies.items()):
     else:
         pick = live
     checks.append(pick[0])
-print(json.dumps(checks))
+print(json.dumps({"checks": checks, "missing": missing, "unpredictable": unpredictable, "skip_ci": skip_ci,
+                  "conflict": pull.get("mergeable") is False}))
 PY
 }
 
@@ -205,7 +261,8 @@ while :; do
 import json, os, sys, time
 from datetime import datetime
 
-checks = json.loads(os.environ["CHECKS_JSON"] or "[]")
+state = json.loads(os.environ["CHECKS_JSON"])
+checks, missing = state["checks"], state["missing"]
 now = time.time()
 waited_min = (now - int(os.environ["START_EPOCH"])) / 60
 queued_deadline = float(os.environ["QUEUED_DEADLINE"])
@@ -239,13 +296,25 @@ for c in checks:
             stale.append(f"running {run_min:.0f} min >= {running_deadline:.0f} min: {label}")
 
 stamp = time.strftime("%H:%M:%S")
-print(f"[{stamp}] {len(checks)} checks: {len(pending)} pending, {len(failed)} failed", file=sys.stderr)
-if failed and (fail_fast or not pending):
+not_started = f", {len(missing)} workflow(s) not started" if missing else ""
+print(f"[{stamp}] {len(checks)} checks: {len(pending)} pending, {len(failed)} failed{not_started}", file=sys.stderr)
+if failed and (fail_fast or (not pending and not missing)):
     print("FAILED\n" + "\n".join(failed)); sys.exit(1)
+if missing and state["conflict"]:
+    print("FAILED\nmerge conflict: GitHub starts no pull_request workflow until it is resolved; no run yet of "
+          + ", ".join(missing)); sys.exit(1)
+if missing and waited_min >= queued_deadline:
+    stale += [f"no run {queued_deadline:.0f} min after start: {path}" for path in missing]
 if stale:
     print("DEADLINE\n" + "\n".join(stale)); sys.exit(2)
-if not pending and checks:
-    print("GREEN"); sys.exit(0)
+if not pending and not missing and checks:
+    print("GREEN")
+    if state["skip_ci"]:
+        print("the head commit message has a skip-CI marker: GitHub started no pull_request workflow for this push, "
+              "so CI did not run (a marker quoted in the message counts too)")
+    for path, why in sorted(state["unpredictable"].items()):
+        print(f"not waited for: {path}: {why}")
+    sys.exit(0)
 if not checks and waited_min >= queued_deadline:
     print(f"DEADLINE\nno checks reported {queued_deadline:.0f} min after start"); sys.exit(2)
 sys.exit(10)  # keep waiting

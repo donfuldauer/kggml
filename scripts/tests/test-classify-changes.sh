@@ -148,9 +148,9 @@ expect_exact(
     {"shell_lint"},
 )
 expect_exact(
-    "non-ci workflow edit (stale.yml, label.yml, release.yml)",
+    "non-ci workflow edit (stale.yml, label.yml, release.yml) -> workflow audit + the CI waiter's trigger tests",
     [".github/workflows/stale.yml", ".github/workflows/label.yml", ".github/workflows/release.yml"],
-    {"workflow_audit"},
+    {"workflow_audit", "script_tests", "test_wait_pr_checks"},
 )
 expect_exact(
     "repo-hygiene.yml edit runs all hygiene audits & script tests, not ci.yml",
@@ -240,6 +240,11 @@ expect_exact(
     "wait-pr-checks.sh triggers only test_wait_pr_checks",
     ["scripts/ci/wait-pr-checks.sh"],
     {"test_wait_pr_checks", "shell_lint"},
+)
+expect_exact(
+    "pr_workflows.py and its unit test trigger only test_wait_pr_checks (+ python_lint), not ci.yml",
+    ["scripts/ci/pr_workflows.py", "scripts/tests/test_pr_workflows.py"],
+    {"test_wait_pr_checks", "python_lint"},
 )
 expect_exact(
     "audit-history.sh triggers only test_audit_history",
@@ -488,9 +493,9 @@ expect_exact(
     {"test_check_jni_critical", "shell_lint"},
 )
 expect_exact(
-    "classify_changes.py -> Linux + test_classify_changes (no native rebuild)",
+    "classify_changes.py -> Linux + test_classify_changes + the CI waiter's tests (pr_workflows.py imports it)",
     ["scripts/ci/classify_changes.py"],
-    {"ci_linux", "test_classify_changes", "python_lint"},
+    {"ci_linux", "test_classify_changes", "test_wait_pr_checks", "python_lint"},
 )
 
 # ------------------------------------------------------------------------------
@@ -586,6 +591,7 @@ expect_exact(
         "ci_samples_packaging",
         "workflow_audit",
         "test_classify_changes",
+        "test_wait_pr_checks",
     },
 )
 expect_exact(
@@ -872,7 +878,7 @@ def classify_ci_edit(new_text: str) -> tuple[str, set[str]]:
 
 paths_only = CI_YML.replace('      - "!docs/**"\n', '      - "!docs/**"\n      # helper scripts\n      - "!scripts/x.sh"\n')
 category, outputs = classify_ci_edit(paths_only)
-expected_paths_only = {"workflow_audit", "test_classify_changes", "script_tests"}
+expected_paths_only = {"workflow_audit", "test_classify_changes", "test_wait_pr_checks", "script_tests"}
 if category == "workflow-ci-paths-filter" and outputs == expected_paths_only:
     ok("ci.yml edit confined to on.pull_request.paths runs no platform job (classifier tests + workflow audit only)")
 else:
