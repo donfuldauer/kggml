@@ -37,7 +37,7 @@ callbacks (`get_alignment`, `get_max_size`, `get_alloc_size`) and `supports_op` 
 on first use. Upstream reads it only after a backend exists, but the engines allocate model weights before they create
 one, which crashed every model load on OpenCL (#156). The patch fails the configure step if a ggml bump changes those
 functions, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The same patch turns
-upstream's informational `#pragma message` TODO in `supports_op` into a comment, so the module builds without warnings
+upstream's informational to-do `#pragma message` in `supports_op` into a comment, so the module builds without warnings
 (#197).
 
 The link-time ICD loader's `loader/linux/icd_linux_envvars.c` prints a `#pragma message` on Android because bionic has
