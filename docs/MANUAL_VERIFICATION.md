@@ -169,3 +169,13 @@ when it has been run; a failed check becomes a new issue.
   links — [RELEASING.md, "Before the first release"](RELEASING.md#before-the-first-release)
 - [ ] [#153] CI re-run on macOS (the macOS job of `ci.yml` first never got a runner, then hung in runner setup) —
   [PR #190](https://github.com/donfuldauer/kggml/pull/190)
+- [ ] [#218] No ART "JNI critical lock held" warning while transcribing and generating: on an Android device run the
+  showcase's Transcribe (an 11 s clip, `small` model) and Chat (a long prompt) screens with allocation pressure in the
+  app, then `adb logcat | grep -i "critical"` shows no `kggml-whisper-*` / `kggml-llama-*` thread holding a JNI
+  critical section — [kggml-whisper/native/README.md, "Kotlin bindings"](../kggml-whisper/native/README.md#kotlin-bindings-whisperengine)
+- [ ] [#218] CI re-run on macOS (the macOS job of `ci.yml` was never acquired by a hosted runner: "capacity
+  constraints") — [PR #221](https://github.com/donfuldauer/kggml/pull/221)
+- [ ] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
+  `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device lines (`D/ggml`, ggml logger), and loading a model on
+  the Chat screen shows llama.cpp's `llama_model_loader: ...` lines (`W/ggml`, forwarded stderr) —
+  [kggml-runtime/native/README.md, "Native logs on Android"](../kggml-runtime/native/README.md#native-logs-on-android)

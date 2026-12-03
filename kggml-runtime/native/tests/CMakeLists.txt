@@ -39,6 +39,8 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/src/cpu_topology.cpp
     ${PROJECT_SOURCE_DIR}/src/cpu_variant.cpp
     ${PROJECT_SOURCE_DIR}/src/device_policy.cpp
+    ${PROJECT_SOURCE_DIR}/src/native_log.cpp
+    test_native_log.cpp
     test_cpu_variant.cpp
     test_cpu_backend.cpp
     test_device_policy.cpp

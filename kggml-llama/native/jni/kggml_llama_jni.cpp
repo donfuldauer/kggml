@@ -5,11 +5,9 @@
 //  * Every JNI entry point is extern "C" and runs its body behind jni_guard(), so no C++ exception ever crosses
 //    into the JVM. Failures are reported as kggml_status codes, which Kotlin maps onto the typed
 //    InferenceException hierarchy of :kggml-core-api.
-//  * Token arrays cross the boundary zero-copy: int[] is pinned with GetPrimitiveArrayCritical and read in place
-//    by llama_decode(). PinnedArray releases it on every path (RAII, including exceptions). No other JNI
-//    function is called on the same thread while an array is held.
-//  * Image byte[]s for multimodal prompts are pinned the same way, but only for kggml_llama_mtmd_tokenize(), which
-//    wraps / decodes them into preprocessed chunks; the (long) image encode then runs with nothing pinned.
+//  * Token ids and image bytes are copied into native memory (Get<Type>ArrayRegion) before llama.cpp / libmtmd run,
+//    never pinned: a JNI critical region blocks the GC of the whole process on ART, so it is never held across a
+//    decode, an image decode / preprocess or an encode (#218). scripts/ci/check-jni-critical.sh enforces it.
 //  * Text (prompts, grammars, model paths) crosses as raw UTF-8 byte[] rather than jstring, so supplementary
 //    characters and embedded bytes are never mangled by JNI's modified UTF-8.
 //  * Models, contexts and samplers cross as opaque jlong handles; Kotlin serializes every call on one engine
@@ -17,8 +15,6 @@
 //  * This library links kggml_llama (and through it the runtime's shared ggml) dynamically.
 
 #include <jni.h>
-
-#include <kggml/jni_pinned_array.hpp>
 
 #include "kggml_llama.h"
 
@@ -30,7 +26,6 @@
 #include <cstdint>
 #include <cstring>
 #include <exception>
-#include <memory>
 #include <new>
 #include <string>
 #include <utility>
@@ -102,8 +97,6 @@ T * from_handle(jlong handle) {
 jlong to_handle(const void * p) {
     return static_cast<jlong>(reinterpret_cast<intptr_t>(p));
 }
-
-using kggml::jni::PinnedArray; // RAII GetPrimitiveArrayCritical pin (kggml/jni_pinned_array.hpp)
 
 /// Copies a Java byte[] holding UTF-8 into a NUL-terminated std::string; `present` is false for null.
 struct Utf8Bytes {
@@ -351,17 +344,18 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
     return kggml_llama_abort_requested(from_handle<const kggml_llama_context>(handle));
 }
 
-/// Decodes tokens[offset, offset + count) zero-copy (the int[] is pinned for the duration of the call).
+/// Decodes tokens[offset, offset + count), copied into native memory first so no JNI critical region is held during
+/// the (possibly seconds-long) decode (#218).
 JNIEXPORT jint JNICALL KGGML_JNI(nativeDecode)(JNIEnv * env, jclass, jlong handle, jintArray tokens, jint offset,
                                                jint count, jint pos0, jint seq_id, jint logits_last) {
     return jni_guard([&]() -> jint {
         if (tokens == nullptr || offset < 0 || count <= 0) return KGGML_STATUS_INVALID_ARGUMENT;
         if (static_cast<int64_t>(offset) + count > env->GetArrayLength(tokens)) return KGGML_STATUS_INVALID_ARGUMENT;
         static_assert(sizeof(jint) == sizeof(kggml_llama_token), "token ids are int32");
-        PinnedArray pinned(env, tokens, JNI_ABORT);
-        if (pinned.get() == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
-        const auto * ids = static_cast<const kggml_llama_token *>(pinned.get()) + offset;
-        return kggml_llama_decode(from_handle<kggml_llama_context>(handle), ids, count, pos0, seq_id, logits_last);
+        std::vector<kggml_llama_token> ids(static_cast<size_t>(count));
+        env->GetIntArrayRegion(tokens, offset, count, reinterpret_cast<jint *>(ids.data()));
+        return kggml_llama_decode(from_handle<kggml_llama_context>(handle), ids.data(), count, pos0, seq_id,
+                                  logits_last);
     });
 }
 
@@ -552,9 +546,8 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeMtmdDefaultMarker)(JNIEnv * env, jclas
 
 /**
  * Tokenizes a multimodal prompt. `images` is a byte[][] and `meta` holds (format, width, height) per image. The
- * image arrays are pinned with GetPrimitiveArrayCritical (zero-copy) only for the duration of
- * kggml_llama_mtmd_tokenize(): every array reference and length is fetched first, so no JNI call happens while
- * any of them is held, and all are released before `out_handle` is written.
+ * image bytes are copied into native memory (no temporary files, no JNI critical region: #218) and only live for
+ * the duration of kggml_llama_mtmd_tokenize(), which decodes and preprocesses them into the chunks.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong mtmd, jbyteArray prompt_utf8,
                                                      jobjectArray images, jintArray meta, jint add_special,
@@ -584,26 +577,23 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong
             descs[k].data = nullptr;
         }
 
-        kggml_llama_mtmd_chunks * chunks = nullptr;
-        kggml_status s = KGGML_STATUS_OK;
-        {
-            // Critical section: no JNI calls until every pin is released (end of scope).
-            std::vector<std::unique_ptr<PinnedArray>> pins;
-            pins.reserve(static_cast<size_t>(n));
-            for (size_t k = 0; k < arrays.size(); ++k) {
-                if (arrays[k] == nullptr || descs[k].size == 0) continue; // reported by kggml_llama_mtmd_tokenize
-                pins.push_back(std::make_unique<PinnedArray>(env, arrays[k], JNI_ABORT));
-                descs[k].data = static_cast<const uint8_t *>(pins.back()->get());
-                if (descs[k].data == nullptr) s = KGGML_STATUS_OUT_OF_MEMORY;
-            }
-            if (s == KGGML_STATUS_OK) {
-                s = kggml_llama_mtmd_tokenize(from_handle<kggml_llama_mtmd>(mtmd), prompt.c_str(), descs.data(),
-                                              static_cast<int32_t>(n), add_special, parse_special, &chunks);
-            }
+        // Copied, not pinned: decoding and preprocessing an image can take far longer than a JNI critical region
+        // may last (#218). The copies only live for this call (the chunks hold preprocessed data).
+        std::vector<std::vector<uint8_t>> bytes(static_cast<size_t>(n));
+        for (size_t k = 0; k < arrays.size(); ++k) {
+            if (arrays[k] == nullptr || descs[k].size == 0) continue; // reported by kggml_llama_mtmd_tokenize
+            bytes[k].resize(descs[k].size);
+            env->GetByteArrayRegion(arrays[k], 0, static_cast<jsize>(descs[k].size),
+                                    reinterpret_cast<jbyte *>(bytes[k].data()));
+            descs[k].data = bytes[k].data();
         }
         for (jbyteArray a : arrays) {
             if (a != nullptr) env->DeleteLocalRef(a);
         }
+        kggml_llama_mtmd_chunks * chunks = nullptr;
+        const kggml_status s =
+            kggml_llama_mtmd_tokenize(from_handle<kggml_llama_mtmd>(mtmd), prompt.c_str(), descs.data(),
+                                      static_cast<int32_t>(n), add_special, parse_special, &chunks);
         set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(chunks) : 0);
         return s;
     });

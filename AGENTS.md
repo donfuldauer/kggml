@@ -46,7 +46,7 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:<LAT
    - Every inference call registers a native abort callback (`abort_callback`, `llama_set_abort_callback`, etc.) tied to the active `CoroutineContext.job`.
 4. **Zero-Copy Streaming & FFI Boundary Safety:**
    - Zero temporary WAV files in Whisper streaming and zero temporary image files in VLM (`libmtmd`) inference.
-   - Use `FloatArray.usePinned { it.addressOf(0) }` on Kotlin/Native and `GetPrimitiveArrayCritical` (with guaranteed release on all paths) or direct `ByteBuffer` on JNI.
+   - "Zero-copy" means no temporary files and no extra Kotlin-side copies. Use `FloatArray.usePinned { it.addressOf(0) }` on Kotlin/Native (it does not block a GC). On JNI a critical region (`GetPrimitiveArrayCritical`, only through the RAII `kggml::jni::PinnedArray`, released on all paths) blocks the whole process's GC on ART, so it may only cover short, bounded work (resampling, a copy out) and is never held across native inference: inference reads a native copy of its input (`Get<Type>ArrayRegion`) or a direct `ByteBuffer` (#218). `scripts/ci/check-jni-critical.sh` rejects raw critical calls outside `PinnedArray` and a `PinnedArray` in scope at a direct call to a listed inference entry point; inference reached through a helper, and other JNI calls under a pin, are for review to catch.
    - Wrap all C++ FFI entry points in `extern "C"` `try/catch` returning structured error codes mapped to typed Kotlin `InferenceException` subclasses—never let C++ exceptions cross JNI or Kotlin/Native boundaries.
    - Never drop a result. The published modules' main source sets compile with Kotlin's unused return value checker in `full` mode (`kggml.kmp.library`; tests: disabled), so an ignored non-`Unit` result is a warning and fails `-Pkggml.werror=true`, and every public declaration is must-use for SDK consumers too (warned when their checker is enabled, Kotlin's default). Check native status codes, use the value, or discard it explicitly with `val _ = …` and a comment saying why; mark a declaration `@IgnorableReturnValue` only when its result is purely informational (e.g. `abortActiveGeneration()`'s "was signalled", `Sha256.update`'s `this`). No suppressions.
    - Enforce a >= 1,000 ms floor in the Whisper ring buffer by zero-padding final flush slices below 1,000 ms before calling `whisper_full_with_state`.
@@ -121,7 +121,7 @@ KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 
 # clang-tidy on first-party C++ (root .clang-tidy: bugprone, cert, clang-analyzer, concurrency, cppcoreguidelines,
 # performance + selected misc/modernize/readability, each by-design opt-out documented there; warnings as errors; uses the host builds' compile_commands.json,
-# never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside kggml::jni::PinnedArray).
+# never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside kggml::jni::PinnedArray, and no PinnedArray in scope at an inference call).
 # ci-local step: native. Fix findings; `// NOLINT(<check>): <reason>` only for true false positives.
 ./scripts/ci/clang-tidy.sh
 ./scripts/ci/check-jni-critical.sh

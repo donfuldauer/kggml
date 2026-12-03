@@ -19,7 +19,7 @@ You implement production code for **Kggml** (`com.donfuldauer.kggml`) according 
    - Honor `BackendConfig` (`AUTO`, `CPU_ONLY`, `GPU_METAL`, `GPU_VULKAN`, `GPU_OPENCL`, `NPU_COREML`) at runtime.
    - In `:kggml-whisper` on iOS, `ComputeBackend.CPU_ONLY` must explicitly set `whisper_context_params.use_gpu = false`.
 4. **Zero-Copy Memory & FFI Safety:**
-   - Use `FloatArray.usePinned` / `ShortArray.usePinned` on Kotlin/Native and `GetPrimitiveArrayCritical` (paired with guaranteed release on every exit path) or direct `ByteBuffer` on JNI.
+   - Use `FloatArray.usePinned` / `ShortArray.usePinned` on Kotlin/Native. On JNI, `GetPrimitiveArrayCritical` (only through `kggml::jni::PinnedArray`, released on every exit path) may cover only short, bounded work and is never held across inference (it blocks the ART GC): copy inference input into native memory with `Get<Type>ArrayRegion`, or use a direct `ByteBuffer` (#218).
    - Wrap every C++ FFI entry point in `extern "C"` `try/catch` returning structured error codes mapped to typed `InferenceException` subclasses.
    - Never write temporary WAV files for Whisper streaming or temporary image files for `libmtmd` VLM inference.
    - Enforce the >= 1,000 ms floor (with zero-padding on final flush) before calling `whisper_full_with_state`.
