@@ -13,6 +13,8 @@
 # device's own pointers would be used for every device. If the device still has no vkGetBufferDeviceAddress,
 # buffer device addresses are turned off for that device (ggml then skips the BDA-only paths) instead of calling null.
 #
+# It also marks one lambda [[maybe_unused]] (#197: -Wunused-variable when glslc has no cooperative-matrix support).
+#
 # Every replacement must match exactly once: if a ggml bump changes this code, configuring fails here instead of
 # silently shipping an unpatched module. Drop the patch once upstream ggml initializes the dispatcher with the device.
 #
@@ -59,6 +61,14 @@ function(kggml_patch_ggml_vulkan src out)
         }
 "
         "createDevice")
+
+    # kggml #197: add_narrow_n_cm1 is only called from the VK_KHR_cooperative_matrix branch, which is compiled out
+    # when glslc lacks coopmat support (GGML_VULKAN_COOPMAT_GLSLC_SUPPORT unset, e.g. the Android NDK build), so clang
+    # reports -Wunused-variable for the lambda. [[maybe_unused]] silences exactly that, without a flag on the target.
+    _kggml_vulkan_replace_once(_content
+"    auto add_narrow_n_cm1 = [&](std::vector<vk_tile_config>& configs, ggml_type type, bool is_id) {"
+"    [[maybe_unused]] auto add_narrow_n_cm1 = [&](std::vector<vk_tile_config>& configs, ggml_type type, bool is_id) {"
+        "add_narrow_n_cm1")
 
     # Write only when the content changed, so reconfiguring does not force a rebuild of the (large) backend.
     set(_existing "")

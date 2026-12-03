@@ -36,7 +36,13 @@ The build compiles a patched copy of ggml's `src/ggml-opencl/ggml-opencl.cpp` (t
 callbacks (`get_alignment`, `get_max_size`, `get_alloc_size`) and `supports_op` initialize the device's OpenCL context
 on first use. Upstream reads it only after a backend exists, but the engines allocate model weights before they create
 one, which crashed every model load on OpenCL (#156). The patch fails the configure step if a ggml bump changes those
-functions, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml.
+functions, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The same patch turns
+upstream's informational `#pragma message` TODO in `supports_op` into a comment, so the module builds without warnings
+(#197).
+
+The link-time ICD loader's `loader/linux/icd_linux_envvars.c` prints a `#pragma message` on Android because bionic has
+no `secure_getenv`, so it falls back to `getenv`. That loader is never packaged (the device's own `libOpenCL.so` is
+loaded at run time), so `native/CMakeLists.txt` silences `-W#pragma-messages` on that one file only (#197).
 
 ```bash
 ./kggml-runtime-opencl/native/scripts/build-android.sh arm64-v8a x86_64   # -> build/native-android-opencl-jniLibs

@@ -253,7 +253,33 @@ if (MSVC)
     set_source_files_properties(${_kggml_sd_src} PROPERTIES COMPILE_OPTIONS "/FI${_kggml_ggml_shim}/sd_ggml_compat.h")
 else()
     list(TRANSFORM _kggml_sd_force_includes PREPEND "-include;")
+    # Third-party warnings of the pinned stable-diffusion.cpp (#197), silenced on its own sources only (never on
+    # Kggml's: _kggml_own_sources keeps -Wall -Wextra -Wpedantic below). The pin cannot move (every newer commit
+    # targets leejet's ggml fork, not upstream ggml), and patching ~25 sites spread over seven headers that the sources
+    # include relative to themselves would mean shadowing most of src/, so these are scoped suppressions
+    # (README.md, "Compiler warnings"):
+    # - clang's -Winconsistent-missing-override: upstream marks some virtual overrides `override` and not others
+    #   (GGMLBlock::forward, get_desc, init_params, ...). Harmless: the functions do override.
+    if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        list(APPEND _kggml_sd_force_includes "-Wno-inconsistent-missing-override")
+    endif()
     set_source_files_properties(${_kggml_sd_src} PROPERTIES COMPILE_OPTIONS "${_kggml_sd_force_includes}")
+    # - -Wdeprecated-declarations in src/util.cpp only: utf8_to_utf32() / utf32_to_utf8() use std::wstring_convert
+    #   with std::codecvt_utf8<char32_t> (deprecated in C++17, still provided by libc++ / libstdc++). MSVC gets the same
+    #   via _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING below.
+    set_property(SOURCE "${KGGML_DIFFUSION_SOURCE_DIR}/src/util.cpp" APPEND PROPERTY COMPILE_OPTIONS
+        "-Wno-deprecated-declarations")
+endif()
+# thirdparty/miniz.h (via zip.c) picks its large-file I/O by platform and emits a `#pragma message` when it falls back
+# to plain fopen / ftello / fseeko (#197):
+# - glibc: _LARGEFILE64_SOURCE selects miniz's fopen64 / ftello64 path (what miniz's own docs ask for); no message.
+# - Android: bionic declares no __USE_LARGEFILE64, so miniz always takes the fallback. Every shipped ABI (arm64-v8a,
+#   x86_64) is LP64 with a 64-bit off_t, so that path does support large files; the informational message is
+#   silenced on zip.c only.
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_property(SOURCE ${_kggml_sd_zip_src} APPEND PROPERTY COMPILE_DEFINITIONS _LARGEFILE64_SOURCE=1)
+elseif (ANDROID)
+    set_property(SOURCE ${_kggml_sd_zip_src} APPEND PROPERTY COMPILE_OPTIONS "-Wno-#pragma-messages")
 endif()
 
 add_library(kggml_diffusion SHARED ${_kggml_own_sources} ${_kggml_sd_src} ${_kggml_sd_zip_src})

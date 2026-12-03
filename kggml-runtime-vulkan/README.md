@@ -46,7 +46,9 @@ instance-level lookup left `vkGetBufferDeviceAddress` null, since the dispatcher
 device functions through the instance only, which on Android returned a null `vkGetBufferDeviceAddress` and crashed the
 first weight allocation on an Adreno 730 (#157). A device that still has no `vkGetBufferDeviceAddress` runs with buffer
 device addresses turned off instead of calling null. The patch fails the configure step if a ggml bump changes that
-code, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml.
+code, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The patch also marks the
+`add_narrow_n_cm1` lambda `[[maybe_unused]]`: it is only called when glslc supports cooperative matrices, which the
+Android NDK's does not, and clang reported it as an unused variable (#197).
 
 Desktop (Linux) uses the same pinned headers with the machine's Vulkan loader (`libvulkan-dev`) and `glslc` (the
 `glslc` package, or the NDK's when `ANDROID_NDK_HOME` is set); the module links the runtime's `libggml-base.so.1` and the
