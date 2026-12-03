@@ -71,8 +71,9 @@ Also run whichever of these apply to the modules your change touches:
 # Agent & harness parity check (always run if .agents/ or AGENTS.md changed)
 ./scripts/verify-agent-parity.sh
 
-# Kotlin formatting + static analysis (ktlint via Spotless, rules in .editorconfig; Detekt, config/detekt/detekt.yml and
-# each module's detekt-baseline.xml). Both are part of `check`; ci-local step `lint` runs them whenever the Linux CI job would.
+# Kotlin formatting + static analysis (ktlint via Spotless, rules in .editorconfig; Detekt on every source set incl. tests,
+# config/detekt/detekt.yml and each module's detekt-baseline.xml, plus type-resolved detektMainJvm with
+# detekt-baseline-main.xml; the sample builds run the same in their own `check`, kggml-showcase with the Compose rules). Both are part of `check`; ci-local step `lint` runs them whenever the Linux CI job would.
 # Format before committing; never add new findings to a baseline. After editing .editorconfig run `./gradlew --stop`.
 ./gradlew spotlessApply
 ./scripts/ci/lint.sh

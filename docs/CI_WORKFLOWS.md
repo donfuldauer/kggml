@@ -91,12 +91,17 @@ Within each selected OS job, `classify_changes.py` emits four step flags plus a 
 
 ### Kotlin lint (ktlint + Detekt)
 
-The Linux job runs [`scripts/ci/lint.sh`](../scripts/ci/lint.sh) (`./gradlew spotlessCheck detekt`) right after Gradle
+The Linux job runs [`scripts/ci/lint.sh`](../scripts/ci/lint.sh) (`./gradlew spotlessCheck detekt detektMainJvm`) right after Gradle
 is set up, before any native build, so a formatting error or a new Detekt finding fails within minutes; `./gradlew
 check` runs both again. Spotless formats the SDK modules, `:integration-tests`, `:docs-snippets`, the root scripts and
-`build-logic` with ktlint ([`.editorconfig`](../.editorconfig)); Detekt checks the published modules' main source sets
-with [`config/detekt/detekt.yml`](../config/detekt/detekt.yml) and each module's `detekt-baseline.xml`. The one-time
-reformat commit is listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
+`build-logic` with ktlint ([`.editorconfig`](../.editorconfig)); Detekt checks every source set (tests included) of
+the SDK modules, `:kggml-test-support`, `:integration-tests`, `:architecture-tests` and `:docs-snippets` with
+[`config/detekt/detekt.yml`](../config/detekt/detekt.yml) and each module's `detekt-baseline.xml`, and `detektMainJvm`
+re-runs it on the JVM main compilation with type resolution (the rules that need types: `IgnoredReturnValue`,
+`UnsafeCallOnNullableType`, `InjectDispatcher`, ...; baseline `detekt-baseline-main.xml`). The two standalone sample
+builds apply the same Spotless and Detekt setup in their own `check`, and `kggml-showcase` adds the
+[Compose rules](https://mrmans0n.github.io/compose-rules/) with [`config/detekt/compose.yml`](../config/detekt/compose.yml).
+The one-time reformat commits are listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
 .git-blame-ignore-revs`). Locally: `./scripts/ci-local.sh --only lint`; fix formatting with `./gradlew spotlessApply`.
 
 ### Native warnings as errors (`KGGML_WERROR`)
