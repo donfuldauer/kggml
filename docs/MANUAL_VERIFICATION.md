@@ -184,4 +184,5 @@ when it has been run; a failed check becomes a new issue.
   the GPU (`engine.activeBackend == GPU_VULKAN`, no `createComputePipeline: ErrorUnknown`) or falls back to the CPU at
   load (`activeBackend == CPU_ONLY`, logcat shows `kggml_whisper: Vulkan backend failed the load-time warm-up`). If
   logcat shows `disabling buffer device addresses`, record the Vulkan / driver version and extension state it prints in
-  #219 — [kggml-runtime-vulkan/README.md, "How it is built"](../kggml-runtime-vulkan/README.md#how-it-is-built)
+  #219; a second load on Vulkan does not hang —
+  [kggml-whisper/native/README.md, "Manual check: Vulkan on an Adreno phone"](../kggml-whisper/native/README.md#manual-check-vulkan-on-an-adreno-phone)

@@ -14,6 +14,7 @@
 #include "ggml-backend.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <climits>
@@ -224,10 +225,14 @@ void log_warn(const std::string & message) {
     }
 }
 
-/// Load-time warm-up of a GPU context (#219): converts 1 s of silence, encodes it and decodes the start-of-transcript
-/// token, so the backend builds the encoder's and decoder's compute pipelines now. ggml's GPU backends create
-/// pipelines lazily on first use, and one the driver cannot build (Vulkan createComputePipeline on Adreno) otherwise
-/// fails the first transcription instead of the load. Returns an empty string on success, else why it failed. The
+/// Decoder batch widths the load-time warm-up runs (see warm_up()).
+constexpr std::array<int, 9> kWarmupDecodeWidths = {1, 2, 3, 4, 5, 6, 7, 8, 32};
+constexpr int kWarmupMaxTokens = 32;
+
+/// Load-time warm-up of a GPU context (#219): converts 1 s of silence, encodes it and decodes start-of-transcript
+/// tokens at several batch widths, so the backend builds the encoder's and decoder's compute pipelines now. ggml's GPU
+/// backends create pipelines lazily on first use, and one the driver cannot build (Vulkan createComputePipeline on
+/// Adreno) otherwise fails the first transcription instead of the load. Returns an empty string on success, else why it failed. The
 /// state is reusable afterwards: whisper_full_with_state() recomputes the mel and clears the KV cache.
 std::string warm_up(kggml_whisper_context * context) {
 #if defined(KGGML_WHISPER_TEST_HOOKS)
@@ -248,9 +253,15 @@ std::string warm_up(kggml_whisper_context * context) {
         if (whisper_encode_with_state(context->ctx, context->state, 0, n_threads) != 0) {
             return "encoder failed";
         }
-        const whisper_token sot = whisper_token_sot(context->ctx);
-        if (whisper_decode_with_state(context->ctx, context->state, &sot, 1, 0, n_threads) != 0) {
-            return "decoder failed";
+        // ggml's GPU backends pick different kernels by batch width: matrix-vector variants per column count up to
+        // 8 (prompt prefill of 3-4 tokens, best-of / beam decoders decoding together) and matrix-matrix beyond that
+        // (initial prompts). Decode each width once; positions start at 0, so every pass replaces the previous one.
+        const std::vector<whisper_token> tokens(kWarmupMaxTokens, whisper_token_sot(context->ctx));
+        for (const int n : kWarmupDecodeWidths) {
+            if (n > whisper_n_text_ctx(context->ctx)) continue;
+            if (whisper_decode_with_state(context->ctx, context->state, tokens.data(), n, 0, n_threads) != 0) {
+                return "decoder failed (" + std::to_string(n) + " tokens)";
+            }
         }
     } catch (const std::exception & e) {
         return e.what();

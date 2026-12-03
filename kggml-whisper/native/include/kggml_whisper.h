@@ -190,8 +190,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_context_default_params(kggml_whispe
  * Loads a whisper ggml model (.bin) from `model_path`. Returns KGGML_STATUS_MODEL_LOAD_FAILED when the file
  * is missing or invalid, KGGML_STATUS_BACKEND_UNAVAILABLE when the requested backend is not compiled into
  * the runtime / not present on this device (CoreML: not compiled into this module), or when a GPU backend
- * fails the load-time warm-up (1 s of silence encoded and one token decoded, so a compute pipeline the driver
- * cannot build fails here instead of in the first transcription; the reason is logged). `params` may be NULL
+ * fails the load-time warm-up (1 s of silence encoded, the decoder run at its batch widths, so a compute
+ * pipeline the driver cannot build fails here instead of in the first transcription; the reason is logged). `params` may be NULL
  * for defaults. Holds one kggml_runtime_init() reference until kggml_whisper_free().
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_path,

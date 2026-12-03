@@ -21,6 +21,9 @@
 # On the proprietary Qualcomm driver without cooperative-matrix support it keeps quantized matmuls on the small tile
 # (#219: the Adreno 730 driver fails to link the medium one, createComputePipeline: ErrorUnknown).
 #
+# A pipeline whose compilation throws no longer leaves later requests for it waiting forever (#219): the claim is
+# released, waiters throw, and the next request retries the compile.
+#
 # It also marks one lambda [[maybe_unused]] (#197: -Wunused-variable when glslc has no cooperative-matrix support).
 #
 # Every replacement must match exactly once: if a ggml bump changes this code, configuring fails here instead of
@@ -125,6 +128,55 @@ function(kggml_patch_ggml_vulkan src out)
             }
 "
         "Qualcomm matmul tiles")
+
+    # kggml #219: a pipeline whose creation throws (createComputePipeline: ErrorUnknown) stayed compile_pending forever,
+    # and the vk_device is cached for the process, so the next request for it (a second load, e.g. after the engine fell
+    # back to the CPU and is reinitialized on Vulkan) waited on compile_cv indefinitely. On failure the claim is
+    # released and waiters are woken; a waiter whose pipeline is neither compiled nor pending throws instead of
+    # sleeping, and a later request claims and retries the compile, which throws again on the same driver.
+    _kggml_vulkan_replace_once(_content
+"    if (has_claimed_task) {
+        auto & task = claimed_task;
+        ggml_vk_create_pipeline_func(device, task.pipeline, task.spv_size, task.spv_data,
+                                     task.entrypoint, task.parameter_count, task.wg_denoms,
+                                     task.specialization_constants, task.disable_robustness,
+                                     task.require_full_subgroups, task.required_subgroup_size);
+    }
+"
+"    if (has_claimed_task) {
+        auto & task = claimed_task;
+        try {
+            ggml_vk_create_pipeline_func(device, task.pipeline, task.spv_size, task.spv_data,
+                                         task.entrypoint, task.parameter_count, task.wg_denoms,
+                                         task.specialization_constants, task.disable_robustness,
+                                         task.require_full_subgroups, task.required_subgroup_size);
+        } catch (...) {
+            // kggml #219: release the claim so no request waits forever on a pipeline that failed to compile.
+            {
+                std::lock_guard<std::mutex> kggml_guard(device->compile_mutex);
+                task.pipeline->compile_pending = false;
+            }
+            device->compile_cv.notify_all();
+            throw;
+        }
+    }
+"
+        "pipeline compile claim")
+
+    _kggml_vulkan_replace_once(_content
+"        device->compile_cv.wait(wait_lock, [&] {
+            return wait_pipeline->compiled.load();
+        });
+"
+"        device->compile_cv.wait(wait_lock, [&] {
+            return wait_pipeline->compiled.load() || !wait_pipeline->compile_pending;
+        });
+        if (!wait_pipeline->compiled.load()) {
+            // kggml #219: the thread compiling it failed (and threw); fail this request too instead of waiting.
+            throw std::runtime_error(\"ggml_vulkan: compute pipeline \" + wait_pipeline->name + \" failed to compile\");
+        }
+"
+        "pipeline compile wait")
 
     # kggml #197: add_narrow_n_cm1 is only called from the VK_KHR_cooperative_matrix branch, which is compiled out
     # when glslc lacks coopmat support (GGML_VULKAN_COOPMAT_GLSLC_SUPPORT unset, e.g. the Android NDK build), so clang
