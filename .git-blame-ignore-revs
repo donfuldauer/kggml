@@ -21,3 +21,6 @@ df0c41baa7b45184613b3e090bd233983c885d38
 
 # style(scripts): reformat first-party Python scripts with Ruff (#204)
 d5804fda786838736ae19822424fd26edaa8eae2
+
+# style(native): reformat first-party CMake files with gersemi (#204)
+63a2a44053995b0fbcbac3adaf82923ad53ebcb0
