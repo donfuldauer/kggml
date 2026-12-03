@@ -68,7 +68,11 @@ if [[ ${build} -eq 1 ]]; then
       extra+=("-DVulkan_GLSLC_EXECUTABLE=${ndk_glslc}")
     }
   fi
-  cmake -S "${NATIVE_DIR}" --preset "${preset}" ${extra[@]+"${extra[@]}"}
+  # KGGML_WERROR=1 (CI, scripts/ci-local.sh) also configures with CMake's developer checks as errors: an uninitialized
+  # variable or a deprecated / dev-warning construct in the CMake code fails the configure (#204).
+  cmake_dev_checks=()
+  case "${KGGML_WERROR:-0}" in 1 | ON | on | true | TRUE | yes) cmake_dev_checks=(--warn-uninitialized -Werror=dev) ;; esac
+  cmake -S "${NATIVE_DIR}" --preset "${preset}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} ${extra[@]+"${extra[@]}"}
   cmake --build "${build_dir}" -j "${jobs}"
 fi
 

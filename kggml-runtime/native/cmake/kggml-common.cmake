@@ -131,12 +131,16 @@ endif()
 # environment variable KGGML_WERROR=1, which every configure reads (it overrides a cached value, so a reused build
 # tree follows it; KGGML_WERROR=0 forces it off).
 option(KGGML_WERROR "Treat compiler warnings in Kggml's own sources as errors" OFF)
-if(DEFINED ENV{KGGML_WERROR} AND NOT "$ENV{KGGML_WERROR}" STREQUAL "")
-    if("$ENV{KGGML_WERROR}")
+# $ENV{} is read only when the variable is set: an unset one is an uninitialized-variable error under the native
+# step's --warn-uninitialized -Werror=dev configure.
+if(DEFINED ENV{KGGML_WERROR})
+    set(_kggml_werror_env "$ENV{KGGML_WERROR}")
+    if(_kggml_werror_env)
         set(KGGML_WERROR ON CACHE BOOL "Treat compiler warnings in Kggml's own sources as errors" FORCE)
-    else()
+    elseif(NOT _kggml_werror_env STREQUAL "")
         set(KGGML_WERROR OFF CACHE BOOL "Treat compiler warnings in Kggml's own sources as errors" FORCE)
     endif()
+    unset(_kggml_werror_env)
 endif()
 
 if(MSVC)

@@ -115,6 +115,11 @@ whisper.cpp, llama.cpp + `mtmd`, stable-diffusion.cpp) are `SYSTEM`, so their he
 [`scripts/tests/test-native-werror.sh`](../scripts/tests/test-native-werror.sh) (script test `test_native_werror`)
 proves a seeded warning fails only with the switch on and that upstream sources and `SYSTEM` headers stay silent.
 
+With `KGGML_WERROR=1` the host build scripts (`kggml-*/native/scripts/build-host.sh`, the `native` step and the CI
+host builds) also configure with `cmake --warn-uninitialized -Werror=dev`: an uninitialized variable or a CMake
+developer warning anywhere in the configured tree (ggml's and the engines' upstream CMake included, which pass
+today) fails the configure.
+
 ### Kover coverage gate
 
 The Linux job runs [`scripts/ci/coverage.sh`](../scripts/ci/coverage.sh) right after `./gradlew check` on **every** run

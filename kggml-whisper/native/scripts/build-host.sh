@@ -104,7 +104,11 @@ tests_flag="ON"
 [[ ${build_tests} -eq 1 ]] || tests_flag="OFF"
 
 echo "==> Configuring preset ${preset} -> ${BUILD_DIR}"
-cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" -DKGGML_WHISPER_BUILD_TESTS="${tests_flag}"
+# KGGML_WERROR=1 (CI, scripts/ci-local.sh) also configures with CMake's developer checks as errors: an uninitialized
+# variable or a deprecated / dev-warning construct in the CMake code fails the configure (#204).
+cmake_dev_checks=()
+case "${KGGML_WERROR:-0}" in 1 | ON | on | true | TRUE | yes) cmake_dev_checks=(--warn-uninitialized -Werror=dev) ;; esac
+cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} -DKGGML_WHISPER_BUILD_TESTS="${tests_flag}"
 
 echo "==> Building (-j${jobs})"
 cmake --build "${BUILD_DIR}" --config "${config}" -j "${jobs}"

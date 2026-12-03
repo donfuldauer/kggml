@@ -100,7 +100,8 @@ ctest --test-dir build/native --output-on-failure
 # configure; -Werror / /WX on KGGML_WARNING_FLAGS: -Wall -Wextra -Wpedantic -Wshadow -Wcast-qual -Wformat=2
 # -Wnull-dereference (Clang) -Wimplicit-fallthrough -Wnon-virtual-dtor, + -Wconversion -Wsign-conversion outside tests;
 # /W4 on MSVC). Never third_party/: upstream include directories are SYSTEM. Build with it before pushing native
-# changes; fix warnings, never add -Wno-* for own code.
+# changes; fix warnings, never add -Wno-* for own code. The host build scripts then also configure with
+# cmake --warn-uninitialized -Werror=dev (uninitialized CMake variables / dev warnings fail the configure).
 KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 
 # clang-tidy on first-party C++ (root .clang-tidy, warnings as errors; uses the host builds' compile_commands.json,
