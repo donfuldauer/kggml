@@ -103,6 +103,20 @@ expect_grep "sample catalog other entry untouched" '^other = "0.1.0"' "${repo}/s
 expect_grep "sample README moved" 'published v0.2.0 XCFrameworks' "${repo}/samples/app/README.md"
 expect_rc "the result passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
 
+# post-release.yml reads the artifact list from the released tag, whose gradle.properties may predate LATEST_RELEASE.
+make_repo 0.1.0 0.1.0
+sed -i '/^LATEST_RELEASE=/d' "${repo}/gradle.properties"
+expect_out "artifacts needs only the BOM (an older tag)" "kggml-bom kggml-core-api kggml-whisper" \
+  bash -c "python3 -I '${TOOL}' artifacts | tr '\n' ' ' | sed 's/ \$//'"
+
+make_repo 0.2.0 0.1.0
+printf 'val unrelated = 1\n' >"${repo}/kggml-bom/build.gradle.kts"
+expect_rc "artifacts refuses an unreadable BOM" 2 tool artifacts
+expect_rc "set-latest-release refuses an unreadable BOM" 2 tool set-latest-release 0.2.0
+expect_out "...without moving LATEST_RELEASE" 0.1.0 tool get LATEST_RELEASE
+expect_grep "...or touching the documents" 'kggml-bom:0.1.0`' "${repo}/README.md"
+expect_grep "...or the version pins" 'kggmlVersion = "0.1.0"' "${repo}/docs-snippets/Snippets.kts"
+
 echo
 echo "release_versions.py: ${passed} passed, ${failed} failed"
 (( failed == 0 ))

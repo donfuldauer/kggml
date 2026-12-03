@@ -13,8 +13,9 @@ name: Post-release
 # Triggers:
 #   - workflow_call from release.yml after a real release that publishes AUTOMATIC (a tag push).
 #   - manual dispatch with the tag: after a USER_MANAGED release once it is published in the Central Portal, or to
-#     re-run a timed-out wait. Every step is idempotent: a published release stays published, and an existing
-#     post-release/<tag> branch stops the run instead of opening a second pull request.
+#     re-run a timed-out wait. A re-run skips what is done (a published GitHub release stays published), but an
+#     existing post-release/<tag> branch stops it rather than opening a second pull request: if that branch's pull
+#     request was closed unmerged, delete the branch first (docs/RELEASING.md).
 # Uses the release GitHub App (RELEASE_APP_CLIENT_ID / RELEASE_APP_PRIVATE_KEY), so the pull request runs CI.
 
 on:
@@ -54,24 +55,29 @@ jobs:
           [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "'${TAG}' is not a release tag v<major>.<minor>.<patch>" >&2; exit 1; }
           echo "VERSION=${TAG#v}" >>"${GITHUB_ENV}"
 
-      - name: Create a release App token
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
+      # Read-only until Maven Central serves the release: the wait may take up to two hours, longer than an App
+      # installation token lives (one hour), so the App token is created after it.
       - name: Checkout main
         uses: actions/checkout@v7
         with:
           ref: main
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       - name: Wait until Maven Central serves every coordinate
         timeout-minutes: 120
+        env:
+          READ_TOKEN: ${{ github.token }}
         run: |
+          # The artifacts the release published come from the released tag's BOM, not main's: main may list a library
+          # that an older maintenance line never had, and Central would never serve it at this version.
+          auth="$(printf 'x-access-token:%s' "${READ_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          git worktree add --detach "${RUNNER_TEMP}/released" "${TAG}"
+          list="$(KGGML_DOCS_AUDIT_ROOT="${RUNNER_TEMP}/released" python3 -I scripts/ci/release_versions.py artifacts)"
+          git worktree remove --force "${RUNNER_TEMP}/released"
           base="https://repo1.maven.org/maven2/com/donfuldauer"
-          list="$(python3 -I scripts/ci/release_versions.py artifacts)"
           mapfile -t artifacts <<<"${list}"
           (( ${#artifacts[@]} > 1 )) || { echo "No published artifacts found" >&2; exit 1; }
           while :; do
@@ -87,6 +93,21 @@ jobs:
             echo "$(date -u +%H:%M:%S) not on Maven Central yet: ${missing[*]}"
             sleep 60
           done
+
+      - name: Create a release App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Use the App token for git
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${auth}"
 
       - name: Publish the GitHub release
         env:

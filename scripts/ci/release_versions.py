@@ -17,7 +17,8 @@ rules it reuses so the two never disagree on what "the documented version" is).
   set-latest-release X.Y.Z Set LATEST_RELEASE and move every documented Kggml version to X.Y.Z: the com.donfuldauer
                            coordinates and version pins verify_docs.py checks, and plain mentions of the previous
                            release (`0.1.0`, v0.1.0) in the user-facing documents. Prints each changed file.
-  artifacts                Print every published artifact id (the BOM's libraries and the BOM itself).
+  artifacts                Print every published artifact id (the BOM's libraries and the BOM itself), read from
+                           kggml-bom/build.gradle.kts alone, so it also works on an older tag's checkout.
 """
 
 from __future__ import annotations
@@ -90,6 +91,14 @@ def next_snapshot(version: str) -> str:
     return f"{major}.{minor + 1}.0-SNAPSHOT"
 
 
+def bom_artifacts() -> set[str]:
+    """The published artifact ids from the BOM alone (not gradle.properties, which an older tag may lack values in)."""
+    artifacts = verify_docs.bom_artifacts()
+    if not artifacts or artifacts == {"kggml-bom"}:
+        raise ReleaseError("kggml-bom/build.gradle.kts: cannot read the published libraries (kggmlLibraryModules)")
+    return artifacts
+
+
 def documented_files() -> list[str]:
     files = verify_docs.public_docs() + verify_docs.tracked(verify_docs.SNIPPET_SOURCE_DIR)
     files += verify_docs.tracked("samples/*/gradle/libs.versions.toml")
@@ -99,7 +108,7 @@ def documented_files() -> list[str]:
 def set_latest_release(version: str) -> list[str]:
     parse(version)
     previous = get_property("LATEST_RELEASE")
-    artifacts, _ = verify_docs.published_artifacts()
+    artifacts = bom_artifacts()  # before any file is written: an unreadable BOM must not half-update the docs
     coordinate = re.compile(r"(com\.donfuldauer:([\w.-]+?)):\d+\.\d+\.\d+(?![\w.:+-])")
     pins = [re.compile(r'(\bval kggmlVersion\s*=\s*")[^"]+(")'), re.compile(r'(^kggml\s*=\s*")[^"]+(")', re.MULTILINE)]
     # A bare prose mention of the previous release (`0.1.0`, v0.1.0, /v0.1.0/), not part of another coordinate
@@ -156,10 +165,7 @@ def main(argv: list[str]) -> int:
             for rel in set_latest_release(args.version):
                 print(rel)
         elif args.command == "artifacts":
-            artifacts, _ = verify_docs.published_artifacts()
-            if verify_docs.errors:
-                raise ReleaseError("; ".join(verify_docs.errors))
-            print("\n".join(sorted(artifacts)))
+            print("\n".join(sorted(bom_artifacts())))
     except ReleaseError as e:
         print(f"FAIL: {e}", file=sys.stderr)
         return 2
