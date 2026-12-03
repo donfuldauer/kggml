@@ -139,6 +139,13 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 
 ## 5. Verifying Locally
 
+`./scripts/ci-local.sh` uses the same classifier to choose its steps: it classifies every file that differs from the
+merge base with `origin/main` (commits plus staged, unstaged and untracked changes) and runs a step or hygiene sub-check
+only when the matching `ci.yml` / `repo-hygiene.yml` job or step would run (`--full` or `--only` runs everything named;
+no `origin/main` runs everything). One difference: an edit to `ci.yml` inside `on.pull_request.paths` alone is treated
+as a full `ci.yml` change, so locally it runs more than CI. `./scripts/ci-local.sh --plan` prints the classification and
+the steps it would run.
+
 ```bash
 # Inspect what workflows, platforms, step flags, and native cache key your branch changes would run
 python3 scripts/ci/classify_changes.py --base origin/main --head HEAD --json
