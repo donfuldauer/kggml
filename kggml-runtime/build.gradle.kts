@@ -1,5 +1,6 @@
 import com.android.build.api.dsl.KotlinMultiplatformAndroidDeviceTestCompilation
 import com.android.build.api.withAndroid
+import com.donfuldauer.kggml.buildlogic.enableCheckJni
 import com.donfuldauer.kggml.buildlogic.wireAndroidJniLibs
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
@@ -248,6 +249,8 @@ if (bundleNative) {
 
 tasks.named<Test>("jvmTest") {
     if (requireNative) dependsOn(buildNativeHost)
+    // CheckJNI on every JNI call of the tests; a CheckJNI warning fails the task (issue #204).
+    enableCheckJni()
     val libDir = hostNativeLibDir.asFile
     val jniLibraryName = System.mapLibraryName("kggml_runtime_jni")
     systemProperty("kggml.test.requireNative", requireNative.toString())

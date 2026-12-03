@@ -185,6 +185,7 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
 
         tasks.named<Test>("jvmTest") {
             if (requireNative) dependsOn(buildNativeHost)
+            enableCheckJni()
             systemProperty("kggml.test.requireNative", requireNative.toString())
             inputs.property("kggml.requireNative", requireNative)
             // The native-backed tests' results depend on the host libraries they load: track them, so a native-only
