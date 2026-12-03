@@ -239,14 +239,22 @@ def check_internal_references() -> None:
 # 3. Maven coordinates
 
 
-def published_artifacts() -> tuple[set[str], str]:
+def bom_artifacts() -> set[str] | None:
+    """The published artifact ids (the BOM's kggmlLibraryModules and the BOM itself), or None (and an error)."""
     bom = read("kggml-bom/build.gradle.kts")
     m = re.search(r"kggmlLibraryModules[^=]*=\s*listOf\((.*?)\)", bom, re.DOTALL)
     if not m:
         err("kggml-bom/build.gradle.kts: cannot find kggmlLibraryModules")
-        return set(), ""
+        return None
     modules = {name.lstrip(":") for name in re.findall(r"\"(:[\w-]+)\"", m.group(1))}
     modules.add("kggml-bom")
+    return modules
+
+
+def published_artifacts() -> tuple[set[str], str]:
+    modules = bom_artifacts()
+    if modules is None:
+        return set(), ""
     # Documentation names the newest release, not the -SNAPSHOT main builds (VERSION_NAME).
     version = re.search(r"^LATEST_RELEASE=(\S+)", read("gradle.properties"), re.MULTILINE)
     group = re.search(r"^GROUP=(\S+)", read("gradle.properties"), re.MULTILINE)

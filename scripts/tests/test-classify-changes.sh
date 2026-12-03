@@ -214,9 +214,14 @@ expect_exact(
     {"ci_linux"},
 )
 expect_exact(
-    "hygiene audit scripts trigger only their own audit",
+    "verify_docs.py -> docs audit + the release version helper's tests (release_versions.py imports it)",
     ["scripts/ci/verify_docs.py"],
-    {"docs_audit"},
+    {"docs_audit", "script_tests", "test_verify_release"},
+)
+expect_exact(
+    "release_versions.py and its test run no CI job, only the release script tests",
+    ["scripts/ci/release_versions.py", "scripts/tests/test-release-versions.sh"],
+    {"script_tests", "test_verify_release"},
 )
 expect_exact(
     "verify-licenses.sh triggers only license_audit",

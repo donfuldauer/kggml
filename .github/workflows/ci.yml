@@ -75,6 +75,7 @@ on:
       - "!scripts/ci/check-clang-format.sh"
       - "!scripts/ci/upload-central-bundle.sh"
       - "!scripts/ci/publish-snapshot.sh"
+      - "!scripts/ci/release_versions.py"
       - "!scripts/ci/drift_audit.py"
   schedule:
     # Nightly full cross-platform matrix (07:00 UTC) on main: verifies Windows, full native CTest, Android NDK + GPU

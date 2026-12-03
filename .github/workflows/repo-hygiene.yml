@@ -172,6 +172,10 @@ jobs:
         if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
         run: ./scripts/tests/test-swift-package.sh
 
+      - name: Test the release version helper (scripts/ci/release_versions.py)
+        if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
+        run: ./scripts/tests/test-release-versions.sh
+
       - name: Test the desktop runtime architecture check (scripts/ci/check_native_arch.py)
         if: ${{ needs.classify.outputs.test_check_native_arch == 'true' }}
         run: ./scripts/tests/test-check-native-arch.sh
