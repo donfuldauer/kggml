@@ -90,9 +90,9 @@ do {
 }
 ```
 
-`FloatArray` stays a Kotlin object (`kotlin.FloatArray`, `_get` / `_set`), not `[Float]`: passing PCM from Swift
-still needs a Kotlin-side helper (e.g. taking `UnsafePointer<Float>` through an `NSData`, as the sample's
-`readFileBytes` does) to stay zero-copy (rule 4).
+`FloatArray` stays a Kotlin object (`kotlin.FloatArray`, `_get` / `_set`), not `[Float]`. Handing PCM from
+Swift to the engine without a per-sample copy (rule 4) would need a dedicated Swift-facing entry point; its design is
+left to a migration issue.
 
 ## Constraints
 
@@ -101,7 +101,8 @@ still needs a Kotlin-side helper (e.g. taking `UnsafePointer<Float>` through an 
 | Single shared `:kggml-runtime` ggml (rule 1) | Holds. The consumer test binary links `@rpath/GgmlRuntime.framework` and `@rpath/KggmlWhisper.framework` dynamically (`otool -L`); see the symbol audit below. The Kotlin static library only references the native frameworks, exactly like the static Objective-C framework does today. |
 | `whisper-only-minimal` audit (no llama / stable-diffusion) | Holds: zero `llama_` / `sd_` symbols in the consumer binary. Swift export only exports what the app depends on. A migrated sample would need `audit-binary-symbols.sh` pointed at the app binary (it already audits the app, not the Kotlin framework). |
 | CPU-only routing for background whisper (rule 2) | Unchanged: `BackendConfig(backend: .CPU_ONLY, …)` reaches the same Kotlin code, which sets `use_gpu = false`; `observeAppLifecycle` is exported (`whisper.observeAppLifecycle(_:scope:abortInFlightOnBackground:onError:)`, but it takes a `CoroutineScope`, so Swift callers need a Kotlin helper or a Swift-friendly overload). |
-| `scripts/ios/build-xcframeworks.sh`, `build-sample-apps.sh` | Unaffected: they build the native xcframeworks, which Swift export does not touch. A migrated sample would replace `embedAndSignAppleFrameworkForXcode` with Swift export's Xcode integration (`xcodeIntegration()`, task `embedSwiftExportForXcode`) and raise `IPHONEOS_DEPLOYMENT_TARGET` to 18.0. |
+| `scripts/ios/build-xcframeworks.sh` | Unaffected: it builds the native xcframeworks, which Swift export does not touch. |
+| `scripts/ios/build-sample-apps.sh` | Affected by a sample migration: it fetches the published xcframeworks (`fetchKggmlXcframeworks`) and runs `xcodebuild` on each sample, whose build phase builds the Kotlin framework. A migrated sample would replace `embedAndSignAppleFrameworkForXcode` with Swift export's Xcode integration (`xcodeIntegration()`, task `embedSwiftExportForXcode`) and raise `IPHONEOS_DEPLOYMENT_TARGET` to 18.0, so the script's build path changes with it. |
 | Release staging, `release.yml` | Unaffected while Swift export stays in the app's build. Publishing a ready-made **Swift-only** package (Kotlin API pre-compiled, for apps with no Kotlin at all) would be new release work: one more xcframework zip plus the generated Swift sources in `Package.swift` (`scripts/ci/swift_package.py`), and it fixes the Kotlin / coroutines versions inside the binary. |
 | Existing Swift package (`spm-test`, `Package.swift`) | Compatible: the consumer used the generated package and our published binary targets side by side in one SwiftPM graph. The generated package declares `.iOS("18.0")`, so the app's floor rises, not ours. `swiftPackageIntegration` + SwiftPM import cannot be combined before 2.5.20 (KT-90005); we use no SwiftPM import, so this does not block us. |
 
@@ -141,9 +142,37 @@ cannot be combined with `swiftPackageIntegration`.
   constants already exist: `BackendConfig.DEFAULT`, `BackendConfig.CPU`).
 - Keep public `CoroutineScope` / `Flow<FloatArray>` parameters to a minimum on Apple-facing entry points.
 
+## Reproducing the prototype
+
+The prototype branch is throwaway and may be deleted. To rebuild it on a macOS host (Xcode 26 or newer, JDK 17):
+
+1. Create a stand-alone Gradle build (no project dependency on this repository) with the Kotlin Multiplatform plugin,
+   `iosArm64()` + `iosSimulatorArm64()`, and `commonMain` depending on
+   `api(platform("com.donfuldauer:kggml-bom:<version>"))` and `api("com.donfuldauer:kggml-whisper")`.
+2. Add one public Kotlin class that uses the engine API (`suspend` open, a `Flow` return, `close()`).
+3. Configure Swift export:
+   ```kotlin
+   kotlin {
+       export {
+           swift {
+               moduleName.set("KggmlSpike")
+               rootPackage.set("com.donfuldauer.kggml.spike")
+               swiftPackageIntegration { outputDirectory.set(layout.buildDirectory.dir("swift-package")) }
+           }
+       }
+   }
+   ```
+4. Run `./gradlew exportDebugSwiftPackage`; the package lands in `build/swift-package/Debug`.
+5. Create a Swift package (platform `.iOS("18.0")`) that depends on that package by path and on the `GgmlRuntime` /
+   `KggmlWhisper` binary targets from the release's `Package.swift`, with one XCTest that opens a missing model and
+   expects `ModelLoadException`. Run it with `xcodebuild test` on an iPhone simulator, then check the test binary with
+   `otool -L` (the two frameworks linked dynamically) and `nm` (no `_ggml_` / `_whisper_` definitions).
+
+For comparison with the Objective-C export, give the same build `binaries.framework { isStatic = true }` instead
+and read the header from `linkDebugFrameworkIosSimulatorArm64`'s output.
+
 ## When to revisit
 
-When Kotlin declares Swift export Stable, re-run the prototype (`swift-export-spike.yml` on the prototype branch,
-about 6 minutes on `macos-latest`) against the then-current Kotlin, and check the minimum deployment target. If the
+When Kotlin declares Swift export Stable, re-run the prototype (above; about 6 minutes on `macos-latest`) against the then-current Kotlin, and check the minimum deployment target. If the
 floor still exceeds Kggml's supported iOS version, Swift export can be offered as an opt-in path documented in the
 README (apps targeting iOS 18+ configure it in their own module), without changing the default.
