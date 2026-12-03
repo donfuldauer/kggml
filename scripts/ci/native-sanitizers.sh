@@ -7,7 +7,10 @@
 #         with -fsanitize=fuzzer,address,undefined (KGGML_FUZZ=ON) into build/native-whisper-fuzz, each run for
 #         KGGML_FUZZ_SECONDS (default 60) from a generated seed corpus (issue #151). Needs Clang with libFuzzer
 #         (KGGML_FUZZ_CXX, else clang++; Linux: scripts/ci/setup/linux.sh --fuzz; macOS: Homebrew llvm). Crashing
-#         inputs land in build/native-whisper-fuzz/artifacts/.
+#         inputs land in build/native-whisper-fuzz/artifacts/. Then the kggml-llama targets (kggml-llama/native/tests/fuzz:
+#         fuzz_llama_grammar, fuzz_llama_state, fuzz_llama_image; issue #204), which drive the real library on the
+#         generated tiny model: a Clang ASan + UBSan runtime in build/native-fuzz, then kggml-llama with
+#         KGGML_LLAMA_FUZZ=ON in build/native-llama-fuzz (crashing inputs in build/native-llama-fuzz/artifacts/).
 #   all   asan, tsan, then fuzz; a failing run does not stop the next one (the exit code reports all of them)
 # The regular build trees (build/native, build/native-<engine>) are never touched. Runtime options come from
 # scripts/ci/sanitizers/env.sh, suppressions from scripts/ci/sanitizers/*.supp (upstream code only, each one commented).
@@ -28,7 +31,7 @@ while [[ $# -gt 0 ]]; do
     asan | tsan | fuzz | all) mode="$1" ;;
     --clean) clean=(--clean) ;;
     -h | --help)
-      sed -n '2,19p' "$0"
+      sed -n '2,22p' "$0"
       exit 0
       ;;
     *)
@@ -86,11 +89,68 @@ run_fuzz() {
   return "${status}"
 }
 
+# Builds a Clang ASan + UBSan runtime and kggml-llama with KGGML_LLAMA_FUZZ=ON, then runs each llama fuzz target for
+# KGGML_FUZZ_SECONDS from its generated seeds plus the corpus kept from earlier runs.
+run_fuzz_llama() {
+  local cxx="${KGGML_FUZZ_CXX:-clang++}"
+  local cc="${KGGML_FUZZ_CC:-${cxx/%clang++/clang}}"
+  local seconds="${KGGML_FUZZ_SECONDS:-60}"
+  local runtime="${REPO_ROOT}/build/native-fuzz"
+  local dir="${REPO_ROOT}/build/native-llama-fuzz"
+  local preset=linux-x64-asan
+  [[ "$(uname -s)" == Darwin ]] && preset=macos-arm64-asan
+  [[ ${#clean[@]} -eq 0 ]] || rm -rf "${runtime}" "${dir}"
+  local compilers=(-DCMAKE_C_COMPILER="${cc}" -DCMAKE_CXX_COMPILER="${cxx}")
+  cmake -S kggml-runtime/native --preset "${preset}" -B "${runtime}" "${compilers[@]}" \
+    -DKGGML_RUNTIME_BUILD_TESTS=OFF || return 1
+  cmake --build "${runtime}" || return 1
+  cmake -S kggml-llama/native --preset "${preset}" -B "${dir}" "${compilers[@]}" -Dkggml-runtime_DIR="${runtime}" \
+    -DKGGML_LLAMA_FUZZ=ON || return 1
+  cmake --build "${dir}" --target kggml_llama_fuzz_corpus fuzz_llama_grammar fuzz_llama_state fuzz_llama_image \
+    || return 1
+  # shellcheck source=sanitizers/env.sh
+  source "${REPO_ROOT}/scripts/ci/sanitizers/env.sh"
+  kggml_sanitizer_env asan
+  # The targets keep one model / context for every input, by design; leak checks belong to the asan CTest run.
+  export ASAN_OPTIONS="${ASAN_OPTIONS:+${ASAN_OPTIONS}:}detect_leaks=0"
+  local bin="${dir}/bin"
+  rm -rf "${dir}/seeds"
+  "${bin}/kggml_llama_fuzz_corpus" "${dir}/seeds" || return 1
+  mkdir -p "${dir}/artifacts"
+  local target status=0
+  # Fork mode: a timeout or out-of-memory input is saved (artifacts/<target>-timeout-* / -oom-*) and reported, and
+  # fuzzing continues. Those are upstream llama.cpp resource limits (e.g. nested GBNF repetitions such as `.++++`
+  # grow the grammar stacks exponentially), not memory-safety bugs; a crash, a sanitizer report or a violated
+  # invariant still fails the run.
+  for target in grammar state image; do
+    mkdir -p "${dir}/corpus/${target}"
+    echo "==> [fuzz] fuzz_llama_${target} for ${seconds} s"
+    "${bin}/fuzz_llama_${target}" -fork=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time="${seconds}" -timeout=10 \
+      -rss_limit_mb=4096 -print_final_stats=1 -artifact_prefix="${dir}/artifacts/${target}-" \
+      "${dir}/corpus/${target}" "${dir}/seeds/${target}" \
+      || {
+        echo "native-sanitizers: fuzz_llama_${target} found a failing input (${dir}/artifacts/)" >&2
+        status=1
+      }
+  done
+  local resource
+  for resource in "${dir}"/artifacts/*-timeout-* "${dir}"/artifacts/*-oom-*; do
+    [[ -e "${resource}" ]] || continue
+    echo "native-sanitizers: warning: resource limit (not failing): ${resource#"${REPO_ROOT}/"}" >&2
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+      echo "- llama fuzz resource limit (not failing): \`${resource##*/}\`" >>"${GITHUB_STEP_SUMMARY}"
+    fi
+  done
+  return "${status}"
+}
+
 failed=()
 for kind in "${kinds[@]}"; do
   if [[ "${kind}" == fuzz ]]; then
     echo "==> [fuzz] :kggml-whisper PCM fuzz targets"
     run_fuzz || failed+=("fuzz:whisper-pcm")
+    echo "==> [fuzz] :kggml-llama grammar / state / image fuzz targets"
+    (run_fuzz_llama) || failed+=("fuzz:llama")
     continue
   fi
   echo "==> [${kind}] :kggml-runtime"

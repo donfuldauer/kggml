@@ -51,6 +51,16 @@ cmake_dependent_option(
     "KGGML_LLAMA_BUILD_TESTS"
     OFF
 )
+# libFuzzer builds of the fuzz targets in tests/fuzz (scripts/ci/native-sanitizers.sh fuzz; issue #204): every target
+# of this project is instrumented for libFuzzer's coverage feedback. Combine with KGGML_SANITIZE=address,undefined
+# (the *-asan presets) and a Clang ASan :kggml-runtime build.
+option(KGGML_LLAMA_FUZZ "kggml-llama: build tests/fuzz as libFuzzer targets (Clang only, needs the tests)" OFF)
+if(KGGML_LLAMA_FUZZ)
+    if(NOT KGGML_LLAMA_BUILD_TESTS OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR MSVC)
+        message(FATAL_ERROR "KGGML_LLAMA_FUZZ=ON needs KGGML_LLAMA_BUILD_TESTS=ON and Clang (libFuzzer)")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
 
 # ---------------------------------------------------------------------------------------------------------
 # Build settings specific to this engine (the shared ones come from kggml-common.cmake above)
@@ -150,6 +160,21 @@ set(LLAMA_VERSION "${KGGML_LLAMA_UPSTREAM_VERSION}")
 string(SUBSTRING "${KGGML_LLAMA_UPSTREAM_COMMIT}" 0 9 LLAMA_BUILD_COMMIT)
 configure_file("${KGGML_LLAMA_SOURCE_DIR}/src/llama-version.h.in" "${CMAKE_CURRENT_BINARY_DIR}/llama-version.h" @ONLY)
 
+# UBSan builds (KGGML_SANITIZE, the llama fuzz targets of #204): two upstream files memcpy() zero bytes into an empty
+# std::vector's data(), i.e. memcpy(NULL, p, 0): llama_io_read_host::read (src/llama-context.cpp) for a zero-length
+# string field of a restored KV-cache state, and the mtmd_bitmap constructor (tools/mtmd/mtmd.cpp) for a decoded image
+# with a zero width or height (which mtmd_bridge.cpp then rejects). Harmless, but UBSan's nonnull-attribute check
+# aborts on it under -fno-sanitize-recover, and runtime suppressions are never consulted then. That one check is off
+# for those two upstream files in sanitizer builds only; release builds are unchanged.
+# (APPEND: the mtmd sources also get a warning option below, appended too.)
+if(KGGML_SANITIZE MATCHES "undefined")
+    set_property(
+        SOURCE "${KGGML_LLAMA_SOURCE_DIR}/src/llama-context.cpp" "${KGGML_LLAMA_SOURCE_DIR}/tools/mtmd/mtmd.cpp"
+        APPEND
+        PROPERTY COMPILE_OPTIONS -fno-sanitize=nonnull-attribute
+    )
+endif()
+
 set(_kggml_own_sources src/kggml_llama.cpp src/mtmd_bridge.cpp src/errors.cpp)
 
 add_library(kggml_llama SHARED ${_kggml_own_sources} ${_kggml_llama_src} ${_kggml_mtmd_src})
@@ -204,7 +229,7 @@ if(MSVC)
     target_compile_options(kggml_llama PRIVATE /EHsc /utf-8 /bigobj)
 else()
     # Upstream sets this for stb_image.h / miniaudio.h (tools/mtmd/CMakeLists.txt).
-    set_source_files_properties(${_kggml_mtmd_src} PROPERTIES COMPILE_OPTIONS "-Wno-cast-qual")
+    set_property(SOURCE ${_kggml_mtmd_src} APPEND PROPERTY COMPILE_OPTIONS -Wno-cast-qual)
 endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 

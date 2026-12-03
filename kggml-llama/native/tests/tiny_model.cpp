@@ -4,7 +4,11 @@
 #include "ggml.h"
 #include "gguf.h"
 
-#include <gtest/gtest.h>
+#if defined(KGGML_TINY_MODEL_STANDALONE)
+#    include <filesystem>
+#else
+#    include <gtest/gtest.h>
+#endif
 
 #include <cstdio>
 #include <cstring>
@@ -36,7 +40,12 @@ constexpr int32_t kTypeControl = 3;
 constexpr int32_t kTypeByte = 6;
 
 std::string temp_path(const char * stem, const char * ext) {
-    return ::testing::TempDir() + stem + std::to_string(KGGML_GETPID()) + ext;
+#if defined(KGGML_TINY_MODEL_STANDALONE) // the fuzz targets (tests/fuzz), which do not link GoogleTest
+    const std::string dir = (std::filesystem::temp_directory_path() / "").string();
+#else
+    const std::string dir = ::testing::TempDir();
+#endif
+    return dir + stem + std::to_string(KGGML_GETPID()) + ext;
 }
 
 /// Deterministic xorshift weights in [-scale, scale].

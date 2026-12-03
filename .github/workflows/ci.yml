@@ -507,6 +507,19 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/ci/native-sanitizers.sh fuzz
 
+      # Timeout / out-of-memory inputs of the llama targets do not fail the step (upstream resource limits), so they
+      # are kept here even when the job passes.
+      - name: Upload llama fuzz resource-limit inputs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: llama-fuzz-resource-limits
+          path: |
+            build/native-llama-fuzz/artifacts/*-timeout-*
+            build/native-llama-fuzz/artifacts/*-oom-*
+          retention-days: 14
+          if-no-files-found: ignore
+
       # Report-only llvm-cov line / branch coverage of the first-party C/C++ by the CTest suites (issue #204).
       - name: Native coverage report (llvm-cov, CTest)
         if: ${{ !cancelled() }}

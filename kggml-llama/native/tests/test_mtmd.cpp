@@ -270,6 +270,9 @@ TEST(LlamaMtmd, InvalidImagesAreRejectedWithErrorCodes) {
     const std::vector<uint8_t> garbage{'n', 'o', 't', ' ', 'a', 'n', ' ', 'i', 'm', 'a', 'g', 'e'};
     auto bmp = bmp_from_rgb(px, 8, 8);
     bmp[28] = 13; // corrupt header: 13 bits per pixel
+    // fuzz_llama_image regression (#204): a BMP header declaring height 0 decodes to a 0-row bitmap.
+    auto flat = bmp_from_rgb(px, 8, 8);
+    for (int i = 22; i < 26; ++i) flat[static_cast<size_t>(i)] = 0;
 
     struct Case {
         kggml_llama_image image;
@@ -283,6 +286,7 @@ TEST(LlamaMtmd, InvalidImagesAreRejectedWithErrorCodes) {
         {{px.data(), px.size(), 7, 8, 8}, "unknown format"},
         {{garbage.data(), garbage.size(), KGGML_LLAMA_IMAGE_ENCODED, 0, 0}, "could not decode"},
         {{bmp.data(), bmp.size(), KGGML_LLAMA_IMAGE_ENCODED, 0, 0}, "could not decode"},
+        {{flat.data(), flat.size(), KGGML_LLAMA_IMAGE_ENCODED, 0, 0}, "zero width or height"},
     };
     for (const auto & c : cases) {
         kggml_llama_mtmd_chunks * chunks = reinterpret_cast<kggml_llama_mtmd_chunks *>(0x1);

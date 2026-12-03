@@ -112,6 +112,12 @@ if(KGGML_SANITIZE)
         message(FATAL_ERROR "KGGML_SANITIZE: 'thread' cannot be combined with 'address'")
     endif()
     add_compile_options("-fsanitize=${KGGML_SANITIZE}" -fno-omit-frame-pointer -g)
+    # Clang's UBSan includes -fsanitize=function (GCC's has no such check): ggml-cpu.c calls its vec_dot kernels
+    # through a pointer type that differs from their definitions (upstream ggml, e.g. ggml_vec_dot_f32), which aborts
+    # every matmul under -fno-sanitize-recover. The upstream finding is worked around here, not suppressed.
+    if("undefined" IN_LIST _kggml_sanitizers AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options(-fno-sanitize=function)
+    endif()
     add_link_options("-fsanitize=${KGGML_SANITIZE}")
     if("undefined" IN_LIST _kggml_sanitizers)
         add_compile_options(-fno-sanitize-recover=undefined)

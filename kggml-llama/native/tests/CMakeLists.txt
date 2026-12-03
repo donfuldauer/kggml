@@ -62,3 +62,7 @@ if(WIN32)
 endif()
 
 gtest_discover_tests(kggml_llama_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-llama")
+
+# Fuzz targets (GBNF grammars, KV-cache snapshots, libmtmd images): replayed over their seed corpus here, or built for
+# libFuzzer with KGGML_LLAMA_FUZZ=ON (tests/fuzz/CMakeLists.txt).
+add_subdirectory(fuzz)

@@ -99,6 +99,13 @@ kggml_status make_bitmap(mtmd_context * ctx, const kggml_llama_image & image, in
                 return fail(KGGML_STATUS_INVALID_ARGUMENT,
                             (where + "could not decode the encoded image / audio bytes").c_str());
             }
+            // A header can declare a zero width or height that the decoder accepts (fuzz_llama_image, #204);
+            // libmtmd's preprocessing has nothing to resize then.
+            if (!mtmd_bitmap_is_audio(out.get()) &&
+                (mtmd_bitmap_get_nx(out.get()) == 0 || mtmd_bitmap_get_ny(out.get()) == 0)) {
+                return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                            (where + "decoded image has a zero width or height").c_str());
+            }
             break;
         }
         default:
