@@ -86,7 +86,9 @@ expect no-jni-sources 1 "$T/empty"
 # The repository itself passes.
 expect repository 0
 
-[[ $fails -eq 0 ]] && echo "check-jni-critical: all tests passed" || {
+if [[ $fails -eq 0 ]]; then
+  echo "check-jni-critical: all tests passed"
+else
   echo "check-jni-critical: $fails failure(s)"
   exit 1
-}
+fi

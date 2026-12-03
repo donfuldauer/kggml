@@ -89,7 +89,7 @@ forbidden_in() { grep -Ev "${GGML_SYMBOL_RE}" | grep -Eiv "${ALLOWED_SYMBOL_RE}"
 #   $1 label, $2 file listing the binaries (one path per line), $3 linkage dump command (readelf | otool).
 audit_set() {
   local label="$1" list="$2" mode="$3"
-  local f base defs exported bad
+  local f base defs bad
   local -a bins=()
   local line
   while IFS= read -r line; do

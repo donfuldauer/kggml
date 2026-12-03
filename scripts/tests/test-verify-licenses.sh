@@ -94,6 +94,7 @@ expect() {
     return
   fi
   ko "${name} (expected ${want}, rc=${rc})"
+  # shellcheck disable=SC2001 # indents every line; ${var//} cannot anchor at each line start
   echo "${out}" | sed 's/^/       /' >&2
 }
 

@@ -134,11 +134,13 @@ while IFS= read -r row; do
     err "fixture row has a license that is not MIT or CC0 (${license}): ${fixture}"
   fi
   if [[ "${fixture}" != *"generated at test time"* ]]; then
+    # shellcheck disable=SC2016 # literal backticks: the Markdown code spans of the NOTICE row
     while IFS= read -r path; do
       git ls-files --error-unmatch -- "${path}" >/dev/null 2>&1 || err "committed fixture ${path} in NOTICE is not tracked"
     done < <(grep -oE '`[^`]+`' <<<"${fixture}" | tr -d '`')
   fi
   # Generator sources: backticked repo-relative paths with a file extension.
+  # shellcheck disable=SC2016 # literal backticks: the Markdown code spans of the NOTICE row
   while IFS= read -r path; do
     [[ -n "${path}" ]] || continue
     git ls-files --error-unmatch -- "${path}" >/dev/null 2>&1 || err "fixture source ${path} in NOTICE does not exist"

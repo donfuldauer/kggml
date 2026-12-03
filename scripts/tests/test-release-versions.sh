@@ -114,6 +114,7 @@ expect_rc "set-latest-release 0.2.0" 0 tool set-latest-release 0.2.0
 expect_out "LATEST_RELEASE moved" 0.2.0 tool get LATEST_RELEASE
 expect_out "VERSION_NAME untouched" 0.2.0 tool get VERSION_NAME
 expect_grep "README coordinate moved" 'com.donfuldauer:kggml-bom:0.2.0`' "${repo}/README.md"
+# shellcheck disable=SC2016 # literal backticks: Markdown code spans in the README
 expect_grep "README prose and tag mentions moved" 'Release `0.2.0` (tag v0.2.0,' "${repo}/README.md"
 expect_grep "README release URL moved" 'download/v0.2.0/GgmlRuntime' "${repo}/README.md"
 expect_grep "other group untouched" 'org.example:lib:0.1.0' "${repo}/README.md"

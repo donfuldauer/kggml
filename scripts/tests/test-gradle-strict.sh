@@ -29,6 +29,7 @@ expect() {
   shift 2
   printf '%s\n' "> Task :help" "$@" "BUILD SUCCESSFUL" >"$T/output"
   set +e
+  # shellcheck disable=SC2086 # ARGS is a word list on purpose (several Gradle arguments)
   "${STRICT}" ${ARGS:-help} >"$T/out" 2>&1
   local got=$?
   set -e
@@ -45,10 +46,10 @@ grep -q "4 allowlisted" "$T/out" || {
   echo "FAIL allowlisted count not reported"
   fails=$((fails + 1))
 }
-grep -qx -- "--warning-mode" "$T/args" && grep -qx "all" "$T/args" || {
+if ! grep -qx -- "--warning-mode" "$T/args" || ! grep -qx "all" "$T/args"; then
   echo "FAIL --warning-mode all not passed"
   fails=$((fails + 1))
-}
+fi
 expect eager-tasks-create 1 "$HOTRELOAD" "$EAGER"
 grep -q "TaskContainer.create" "$T/out" || {
   echo "FAIL unlisted deprecation not reported"
@@ -85,7 +86,9 @@ while IFS= read -r p; do
   }
 done <"${REPO_ROOT}/scripts/ci/gradle-deprecations-allowlist.txt"
 
-[[ $fails -eq 0 ]] && echo "gradle-strict: all tests passed" || {
+if [[ $fails -eq 0 ]]; then
+  echo "gradle-strict: all tests passed"
+else
   echo "gradle-strict: $fails failure(s)"
   exit 1
-}
+fi

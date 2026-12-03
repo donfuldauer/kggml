@@ -65,7 +65,7 @@ runtime() { # <dir> <arch>
   dll "$1/ggml-cpu.dll" "$2" ggml_backend_cpu_reg ggml-base.dll=ggml_init
   dll "$1/kggml_runtime.dll" "$2" kggml_runtime_init ggml.dll=ggml_backend_dev_count
 }
-RUNTIME_IMPORTS=(ggml-base.dll=ggml_init,ggml_free ggml.dll=ggml_backend_dev_count kggml_runtime.dll=kggml_runtime_init
+RUNTIME_IMPORTS=("ggml-base.dll=ggml_init,ggml_free" ggml.dll=ggml_backend_dev_count kggml_runtime.dll=kggml_runtime_init
   KERNEL32.dll=GetProcAddress)
 WHISPER_EXPORTS=whisper_full_with_state,whisper_init_from_file_with_params_no_state,kggml_whisper_transcribe,kggml_whisper_request_abort,kggml_whisper_pcm_to_whisper
 JNI_WHISPER=Java_com_donfuldauer_kggml_whisper_KggmlWhisperJni_nativeTranscribe,JNI_OnLoad
@@ -153,7 +153,7 @@ expect missing-args 2 whisper "$T/good/bin"
 expect bad-arch 2 whisper "$T/good/bin" "$T/rt-arm64" --arch riscv64
 
 # gpu-addon (issue #92): the desktop ggml-vulkan.dll module.
-VK_IMPORTS=(ggml-base.dll=ggml_backend_reg_dev_get,ggml_new_tensor vulkan-1.dll=vkGetInstanceProcAddr KERNEL32.dll=Sleep)
+VK_IMPORTS=("ggml-base.dll=ggml_backend_reg_dev_get,ggml_new_tensor" vulkan-1.dll=vkGetInstanceProcAddr KERNEL32.dll=Sleep)
 mkdir -p "$T/vk"
 dll "$T/vk/good.dll" x86_64 ggml_backend_init,ggml_backend_vk_reg "${VK_IMPORTS[@]}"
 expect addon-good 0 gpu-addon "$T/vk/good.dll" vulkan-1.dll --arch x86_64
@@ -171,7 +171,9 @@ EXPECT_MSG="embedded ggml copy" expect addon-ggml-copy 1 gpu-addon "$T/vk/copy.d
 EXPECT_MSG="not found" expect addon-missing 1 gpu-addon "$T/vk/absent.dll" vulkan-1.dll --arch x86_64
 expect addon-missing-args 2 gpu-addon "$T/vk/good.dll"
 
-[[ $fails -eq 0 ]] && echo "audit-pe-linkage: all tests passed" || {
+if [[ $fails -eq 0 ]]; then
+  echo "audit-pe-linkage: all tests passed"
+else
   echo "audit-pe-linkage: $fails failure(s)"
   exit 1
-}
+fi

@@ -70,7 +70,9 @@ mkdir -p "$T/empty"
 expect nothing-staged 1 "$T/empty"
 expect unstaged-platform 1 "$T/good" linux-x86_64
 
-[[ $fails -eq 0 ]] && echo "check-native-arch: all tests passed" || {
+if [[ $fails -eq 0 ]]; then
+  echo "check-native-arch: all tests passed"
+else
   echo "check-native-arch: $fails failure(s)"
   exit 1
-}
+fi

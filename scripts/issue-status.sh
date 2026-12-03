@@ -42,8 +42,10 @@ case "$1" in
       # The REST field takes no duplicate-of issue, so this one still goes through GraphQL.
       dup_id="$(gh api "repos/${repo}/issues/$4" --jq .node_id)"
       issue_id="$(gh api "repos/${repo}/issues/$2" --jq .node_id)"
+      # shellcheck disable=SC2016 # $o, $n, $i, $s, $d are GraphQL variables, not shell ones
       status_id="$(gh api graphql -f query='query($o:String!,$n:String!){repository(owner:$o,name:$n){planningStatuses(first:50){nodes{id name}}}}' \
         -f o="${owner}" -f n="${name}" --jq '.data.repository.planningStatuses.nodes[] | select(.name == "Duplicate") | .id')"
+      # shellcheck disable=SC2016 # GraphQL variables, as above
       gh api graphql -f query='mutation($i:ID!,$s:ID!,$d:ID!){setIssueStatus(input:{issueId:$i,statusId:$s,duplicateIssueId:$d}){clientMutationId}}' \
         -f i="${issue_id}" -f s="${status_id}" -f d="${dup_id}" >/dev/null
     else

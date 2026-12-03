@@ -25,7 +25,7 @@ mode=check
 case "${1:-}" in
   "") ;;
   --fix) mode=fix ;;
-  --find) mode=find ;;
+  --find) mode="find" ;;
   --list) mode=list ;;
   -h | --help)
     sed -n '2,20p' "$0"

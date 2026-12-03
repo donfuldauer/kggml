@@ -60,6 +60,7 @@ for wf in .github/workflows/*.yml .github/workflows/*.yaml; do
 
   # Matrix runner entries (e.g. `- os: windows-latest` / `os: [ubuntu-latest, ...]`) must be hosted images.
   while IFS= read -r line; do
+    # shellcheck disable=SC2013 # splits the runner list of one matrix line into words on purpose
     for value in $(sed -E 's/^[^:]*:[[:space:]]*-?[[:space:]]*(os|runner):[[:space:]]*//; s/[][,"'\'']/ /g' <<<"${line}"); do
       if ! [[ "${value}" =~ ${hosted_images} ]]; then
         fail "${wf}: matrix runner '${value}' is not a GitHub-hosted image"

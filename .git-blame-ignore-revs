@@ -15,3 +15,6 @@ f2c75ead340e54ba53820c44a2a3cb2b8dbefe5f
 
 # style(native): clang-format the code merged from main (#151 fuzz harnesses) (#142)
 467038fb8d9e53b92a23453cc4f435992ac32a13
+
+# style(scripts): reformat first-party shell scripts with shfmt (#204)
+df0c41baa7b45184613b3e090bd233983c885d38

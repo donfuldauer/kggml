@@ -6,7 +6,7 @@
 # (hosted runners have it). Without it the script fails and names the missing packages instead of hanging on a
 # password prompt.
 #
-# Usage: scripts/ci/setup/linux.sh [--arm64-cross] [--vulkan] [--clang-tidy] [--fuzz] [--clang-format]
+# Usage: scripts/ci/setup/linux.sh [--arm64-cross] [--vulkan] [--clang-tidy] [--fuzz] [--clang-format] [--shell-lint]
 #   (always)       ninja-build, cmake, python3
 #   --arm64-cross  g++-aarch64-linux-gnu, qemu-user: the linux-aarch64 cross build and its CTest under qemu (#91)
 #   --vulkan       libvulkan-dev, glslc, mesa-vulkan-drivers: the desktop Vulkan add-on module and its test on Mesa's
@@ -15,9 +15,12 @@
 #   --fuzz         clang, libclang-rt-dev: Clang with libFuzzer + sanitizer runtimes for
 #                  `scripts/ci/native-sanitizers.sh fuzz` (#151)
 #   --clang-format clang-format-18: the pinned formatter of scripts/ci/check-clang-format.sh (#142)
+#   --shell-lint   python3-venv, then the pinned ShellCheck + shfmt of scripts/ci/lint-shell.sh in a virtual environment
+#                  (scripts/ci/setup/shell-lint-venv.sh, scripts/ci/requirements-shell-lint.txt; #204)
 set -euo pipefail
 
 want=(ninja-build cmake python3)
+shell_lint=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --arm64-cross) want+=(g++-aarch64-linux-gnu qemu-user) ;;
@@ -25,8 +28,12 @@ while [[ $# -gt 0 ]]; do
     --clang-tidy) want+=(clang-tidy) ;;
     --fuzz) want+=(clang libclang-rt-dev) ;;
     --clang-format) want+=(clang-format-18) ;;
+    --shell-lint)
+      want+=(python3-venv)
+      shell_lint=1
+      ;;
     -h | --help)
-      sed -n '2,17p' "$0"
+      sed -n '2,19p' "$0"
       exit 0
       ;;
     *)
@@ -41,8 +48,12 @@ missing=()
 for pkg in "${want[@]}"; do
   dpkg-query -W -f='${Status}' "${pkg}" 2>/dev/null | grep -q 'install ok installed' || missing+=("${pkg}")
 done
+install_shell_lint() {
+  [[ ${shell_lint} -eq 0 ]] || "$(dirname "${BASH_SOURCE[0]}")/shell-lint-venv.sh"
+}
 if [[ ${#missing[@]} -eq 0 ]]; then
   echo "runner setup (linux): everything present (${want[*]})"
+  install_shell_lint
   exit 0
 fi
 
@@ -58,3 +69,4 @@ fi
 echo "runner setup (linux): installing ${missing[*]}"
 "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update -q
 "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${missing[@]}"
+install_shell_lint

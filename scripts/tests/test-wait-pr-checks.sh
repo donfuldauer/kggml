@@ -196,7 +196,9 @@ popd >/dev/null
 mk wrongrepo last "\"CI\": [$(pass a)]"
 rest wrongrepo 3 GH_REPO=x/y
 
-[[ $fails -eq 0 ]] && echo "wait-pr-checks: all tests passed" || {
+if [[ $fails -eq 0 ]]; then
+  echo "wait-pr-checks: all tests passed"
+else
   echo "wait-pr-checks: $fails failure(s)"
   exit 1
-}
+fi

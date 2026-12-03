@@ -50,6 +50,7 @@ fi
 echo "Android NDK: ${ANDROID_NDK_HOME}"
 
 booted_pid=""
+# shellcheck disable=SC2329 # invoked by the EXIT trap below
 cleanup() {
   if [[ -n "${booted_pid}" ]]; then
     "${adb}" emu kill >/dev/null 2>&1 || true

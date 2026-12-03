@@ -62,12 +62,15 @@ echo "==> swift_package.py"
 repo="${WORK}/repo"
 make_repo "${repo}" 1.2.0
 expect_pass "render writes Package.swift" tool --repo "${repo}" render --version 1.1.0 --sums "${SUMS}"
-grep -q 'url: "https://github.com/donfuldauer/kggml/releases/download/v1.1.0/KggmlWhisper.xcframework.zip"' \
-  "${repo}/Package.swift" && ok "binaryTarget URL names the release asset" || ko "binaryTarget URL names the release asset"
-grep -q "checksum: \"$(sha KggmlWhisper)\"" "${repo}/Package.swift" \
-  && ok "checksum is the zip's SHA-256 from SHA256SUMS" || ko "checksum is the zip's SHA-256 from SHA256SUMS"
-grep -q '.library(name: "KggmlWhisper", targets: \["KggmlWhisper", "GgmlRuntime"\])' "${repo}/Package.swift" \
-  && ok "engine product brings GgmlRuntime" || ko "engine product brings GgmlRuntime"
+# Prints ok/FAIL for the description $1 depending on whether `grep -q "$2" "$3"` matches.
+expect_grep() {
+  if grep -q -- "$2" "$3"; then ok "$1"; else ko "$1"; fi
+}
+expect_grep "binaryTarget URL names the release asset" \
+  'url: "https://github.com/donfuldauer/kggml/releases/download/v1.1.0/KggmlWhisper.xcframework.zip"' "${repo}/Package.swift"
+expect_grep "checksum is the zip's SHA-256 from SHA256SUMS" "checksum: \"$(sha KggmlWhisper)\"" "${repo}/Package.swift"
+expect_grep "engine product brings GgmlRuntime" \
+  '.library(name: "KggmlWhisper", targets: \["KggmlWhisper", "GgmlRuntime"\])' "${repo}/Package.swift"
 expect_pass "check passes for the rendered manifest" tool --repo "${repo}" check
 expect_pass "check passes with matching --version and --sums" tool --repo "${repo}" check --version 1.1.0 --sums "${SUMS}"
 expect_fail "check rejects a wrong expected version" "expected v1.2.0" tool --repo "${repo}" check --version 1.2.0

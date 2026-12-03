@@ -4,7 +4,8 @@
 # Mirrors:
 #   .github/workflows/repo-hygiene.yml    -> agent parity, CI-waiter test, hosted-runner audit, release-audit test,
 #                                            license/NOTICE/fixture audit, docs audit (links, README snippets,
-#                                            coordinates, KDoc), clang-format, gitleaks, full-history audit
+#                                            coordinates, KDoc), clang-format, ShellCheck + shfmt, gitleaks,
+#                                            full-history audit
 #   .github/workflows/ci.yml (Ubuntu)     -> Kotlin lint (ktlint via Spotless + Detekt, scripts/ci/lint.sh),
 #                                            ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
 #                                            CTest (runtime, whisper, llama and diffusion), host linkage audits,
@@ -295,6 +296,15 @@ for step in "${all_steps[@]}"; do
       else
         missing clang-fmt "clang-format 18 not installed (scripts/ci/setup/linux.sh --clang-format)"
       fi
+      # ShellCheck + shfmt on first-party shell scripts with the pinned versions (#204).
+      if ! on shell_lint; then
+        record shell-lint "skipped (no relevant changes)"
+      elif ./scripts/ci/lint-shell.sh --find >/dev/null 2>&1; then
+        run_step shell-lint ./scripts/ci/lint-shell.sh
+        run_step sl-test ./scripts/tests/test-lint-shell.sh
+      else
+        missing shell-lint "pinned ShellCheck/shfmt not installed (scripts/ci/setup/linux.sh --shell-lint)"
+      fi
       run_when test_audit_history h-test ./scripts/tests/test-audit-history.sh
       run_when test_classify_changes cls-test ./scripts/tests/test-classify-changes.sh
       run_when test_gradle_strict gs-test ./scripts/tests/test-gradle-strict.sh
@@ -391,7 +401,7 @@ for step in "${all_steps[@]}"; do
       ;;
     release)
       # On Linux the iOS components cannot be built; the ci.yml macOS job stages them.
-      release_skip=(--skip-targets ios,macos)
+      release_skip=(--skip-targets "ios,macos")
       [[ "$(uname -s)" == Darwin ]] && release_skip=()
       run_step release ./scripts/ci/stage-release.sh --dry-run ${release_skip[@]+"${release_skip[@]}"} -- -Pkggml.werror=true
       ;;

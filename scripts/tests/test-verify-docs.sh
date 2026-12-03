@@ -154,6 +154,7 @@ echo "TODO: write this section." >>"${d}/README.md" && git -C "${d}" add -A
 expect "TODO placeholder fails" fail "${d}" "unfinished placeholder"
 
 d="$(case_repo unknown-artifact)"
+# shellcheck disable=SC2016 # literal backticks: a Markdown code span
 echo 'Add `com.donfuldauer:kggml-server` to your build.' >>"${d}/README.md" && git -C "${d}" add -A
 expect "unpublished artifact fails" fail "${d}" "kggml-server is not a published artifact"
 
@@ -172,6 +173,7 @@ printf '\nval kggmlVersion = "1.2.3"\n' >>"${d}/docs-snippets/src/Hello.kt" && g
 expect "version pins at LATEST_RELEASE pass" pass "${d}" ""
 
 d="$(case_repo no-marker)"
+# shellcheck disable=SC2016 # literal backticks: a Markdown code fence
 printf '\n```kotlin\nprintln("unchecked")\n```\n' >>"${d}/README.md" && git -C "${d}" add -A
 expect "README block without snippet marker fails" fail "${d}" "has no <!-- snippet"
 

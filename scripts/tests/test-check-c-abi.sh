@@ -93,12 +93,12 @@ if grep -q 'JNI_OnLoad' "$T/abi/kggml-runtime/native/abi/libkggml_runtime_jni.sy
 else
   echo "ok   JNI snapshot keeps only Java_com_donfuldauer_* exports"
 fi
-grep -q 'nativeTestHooksAvailable' "$T/abi/kggml-whisper/native/abi/libkggml_whisper_jni.symbols" \
-  && echo "ok   JNI test entry points (always exported) stay in the snapshot" \
-  || {
-    echo "FAIL JNI test entry point dropped"
-    fails=$((fails + 1))
-  }
+if grep -q 'nativeTestHooksAvailable' "$T/abi/kggml-whisper/native/abi/libkggml_whisper_jni.symbols"; then
+  echo "ok   JNI test entry points (always exported) stay in the snapshot"
+else
+  echo "FAIL JNI test entry point dropped"
+  fails=$((fails + 1))
+fi
 expect "unchanged build passes" 0
 
 lib native-whisper kggml_whisper kggml_whisper_transcribe kggml_whisper_new_function
@@ -121,7 +121,9 @@ expect_out "missing library is named" "libkggml_diffusion\.${ext} not found"
 expect "partial --update fails" 1 --update
 expect_out "partial --update says so" '--update was partial: 1 snapshot'
 
-[[ $fails -eq 0 ]] && echo "check-c-abi tests: all passed" || {
+if [[ $fails -eq 0 ]]; then
+  echo "check-c-abi tests: all passed"
+else
   echo "check-c-abi tests: ${fails} failed"
   exit 1
-}
+fi

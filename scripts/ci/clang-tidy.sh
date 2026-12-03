@@ -77,6 +77,7 @@ PY
   )"
   if [[ -n "${missing}" ]]; then
     echo "clang-tidy.sh: ${module}: not in ${dir}/compile_commands.json (not built on this host?):" >&2
+    # shellcheck disable=SC2001 # indents every line; ${var//} cannot anchor at each line start
     echo "${missing}" | sed 's/^/  /' >&2
     status=1
     continue

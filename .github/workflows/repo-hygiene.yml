@@ -30,6 +30,7 @@ jobs:
       license_audit: ${{ steps.classify.outputs.license_audit }}
       docs_audit: ${{ steps.classify.outputs.docs_audit }}
       format_audit: ${{ steps.classify.outputs.format_audit }}
+      shell_lint: ${{ steps.classify.outputs.shell_lint }}
       script_tests: ${{ steps.classify.outputs.script_tests }}
       test_wait_pr_checks: ${{ steps.classify.outputs.test_wait_pr_checks }}
       test_verify_release: ${{ steps.classify.outputs.test_verify_release }}
@@ -150,6 +151,26 @@ jobs:
 
       - name: Test the clang-format check (scripts/ci/check-clang-format.sh)
         run: ./scripts/tests/test-check-clang-format.sh
+
+  shell-lint:
+    name: Shell ShellCheck + shfmt Check
+    needs: classify
+    if: ${{ !github.event.pull_request.draft && needs.classify.outputs.shell_lint == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Pinned ShellCheck + shfmt (scripts/ci/requirements-shell-lint.txt) in a virtual environment.
+      - name: Install the pinned shell linters (scripts/ci/setup/linux.sh)
+        run: ./scripts/ci/setup/linux.sh --shell-lint
+
+      - name: Lint and format-check first-party shell scripts (third_party/ excluded)
+        run: ./scripts/ci/lint-shell.sh
+
+      - name: Test the shell lint gate (scripts/ci/lint-shell.sh)
+        run: ./scripts/tests/test-lint-shell.sh
 
   script-tests:
     name: CI Script Unit Tests

@@ -48,6 +48,7 @@ expect() {
   else
     ko "${name}: expected ${want}, exit code ${rc}"
   fi
+  # shellcheck disable=SC2001 # prefixes every line; ${var//} cannot anchor at each line start
   sed 's/^/       | /' <<<"${out}" >&2
 }
 
@@ -175,7 +176,7 @@ macho() {
 }
 # The Mach-O cases need clang targeting iOS and an nm that reads Mach-O (llvm-nm, or Apple's nm on macOS).
 macho_nm=""
-if command -v llvm-nm >/dev/null 2>&1; then macho_nm=llvm-nm; elif [[ "$(uname -s)" == Darwin ]]; then macho_nm=nm; fi
+if command -v llvm-nm >/dev/null 2>&1; then macho_nm=llvm-nm; elif [[ "$(uname -s)" == Darwin ]]; then macho_nm="nm"; fi
 if [[ -n "${NM:-}" ]]; then macho_nm="${NM}"; fi
 if command -v clang >/dev/null 2>&1 && macho "${WORK}/probe.o" 'int f(void){return 0;}' 2>/dev/null \
   && [[ -n "${macho_nm}" ]] && "${macho_nm}" --defined-only "${WORK}/probe.o" >/dev/null 2>&1; then
@@ -200,7 +201,7 @@ else
     # With an ELF-only nm the audit must refuse Mach-O input instead of passing it with no symbols.
     mkdir -p "${WORK}/ios-elfnm/App.framework" && cp "${WORK}/probe.o" "${WORK}/ios-elfnm/App.framework/App"
     if nm --defined-only "${WORK}/probe.o" >/dev/null 2>&1; then :; else
-      NM=nm expect fail "ELF-only nm refuses Mach-O input" 'cannot read App' ios "${WORK}/ios-elfnm/App.framework"
+      NM="nm" expect fail "ELF-only nm refuses Mach-O input" 'cannot read App' ios "${WORK}/ios-elfnm/App.framework"
     fi
   fi
 fi

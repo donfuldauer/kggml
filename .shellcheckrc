@@ -1,0 +1,4 @@
+# ShellCheck settings for every first-party script (scripts/ci/lint-shell.sh).
+# Resolve `source` paths relative to the sourcing script, and follow them.
+source-path=SCRIPTDIR
+external-sources=true
