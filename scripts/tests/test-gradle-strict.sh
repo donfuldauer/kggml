@@ -62,6 +62,25 @@ expect build-script-eager-create 1 "w: file:///x/docs-snippets/build.gradle.kts:
 expect build-logic-deprecation 1 "w: file:///x/build-logic/convention/src/main/kotlin/P.kt:9:1: 'getter for buildDir: File' is deprecated."
 expect build-script-other-warning 0 "w: file:///x/build.gradle.kts:3:5: Unused variable 'a'."
 expect crlf-output 0 "${VIS}"$'\r'
+# Native toolchain output relayed by the engines' CMake tasks is not a Gradle deprecation (the nightly snapshot
+# publish failed on these json.hpp warnings from stable-diffusion.cpp, compiled by Apple clang for iOS).
+JSONHPP='/Users/runner/work/kggml/kggml/kggml-diffusion/native/third_party/stable-diffusion.cpp/thirdparty/json.hpp'
+expect clang-deprecated-warning 0 \
+  "${JSONHPP}:24314:35: warning: identifier '_json' preceded by whitespace in a literal operator declaration is deprecated [-Wdeprecated-literal-operator]" \
+  " 24314 | JSON_HEDLEY_NON_NULL(1) inline nlohmann::json operator \"\" _json(const char* s, std::size_t n) // is deprecated" \
+  "/src/a.cpp:7: warning: 'auto_ptr' is deprecated" \
+  "C:/a/kggml/x.cpp:12:5: note: 'f' has been deprecated here" \
+  'D:\a\kggml\x.cpp(42,9): warning C4996: '"'"'strdup'"'"': The POSIX name for this item is deprecated.' \
+  'D:\a\kggml\y.cpp(43): warning C4996: '"'"'fopen'"'"' is deprecated' \
+  "ld: warning: -bitcode_bundle is deprecated" \
+  "lld-link: warning: /DEBUG:FASTLINK is deprecated"
+# ...while a real Gradle deprecation next to them still fails.
+expect native-noise-plus-gradle 1 "${JSONHPP}:24322:49: warning: identifier '_json_pointer' is deprecated" "$EAGER"
+report="$(sed -n '/not in the allowlist/,$p' "$T/out")"
+if ! grep -q "TaskContainer.create" <<<"$report" || grep -q "json.hpp" <<<"$report"; then
+  echo "FAIL native-noise-plus-gradle reports the wrong lines"
+  fails=$((fails + 1))
+fi
 FAKE_EXIT=1 expect gradle-failure-kept 1 "$VIS"
 FAKE_EXIT=3 expect gradle-exit-code-kept 3 "$EAGER"
 KGGML_GRADLE_DEPRECATIONS=warn expect warn-mode 0 "$EAGER"
