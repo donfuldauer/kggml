@@ -24,6 +24,10 @@ repository by [`scripts/tests/test-classify-changes.sh`](../scripts/tests/test-c
 | [`.github/workflows/desktop-natives.yml`](../.github/workflows/desktop-natives.yml) | `workflow_call` | Reusable: builds the Linux and Windows desktop runtimes and Vulkan add-on modules that `release.yml` and `snapshot.yml` bundle into the JVM jars. Never runs on its own. |
 | [`.github/workflows/kggml-drift-audit.yml`](../.github/workflows/kggml-drift-audit.yml) | `schedule` (Mon + Thu 09:00 UTC) + `workflow_dispatch` | Upstream & KMP/Xcode drift audit through the Claude Messages API (workload identity federation). [`scripts/ci/drift_audit.py`](../scripts/ci/drift_audit.py) fixes actionable drift the way the `work-on-issue` skill works an issue, without creating one: branch `chore/drift-audit-<date>`, `./scripts/ci-local.sh` gate, ready PR labelled `drift-audit` with the report, `scripts/ci/wait-pr-checks.sh`, bounded model fixes for CI failures and CodeRabbit threads, admin merge when CodeRabbit is rate-limited, merge commit. With nothing actionable the report only goes to the job summary. Needs the `DRIFT_AUDIT_PAT` secret (owner's PAT) so the PR triggers CI and can be merged; the job fails when the run stops `blocked`. |
 | [`.github/workflows/stale.yml`](../.github/workflows/stale.yml) | `schedule` (daily cron) | Marks inactive issues and PRs as stale. Never triggered by file changes. |
+| [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) | `pull_request` + `schedule` (weekly) + `workflow_dispatch` | CodeQL code scanning: `c-cpp`, `python`, `actions` (no build) on every ready PR and weekly; `java-kotlin` (Gradle JVM compile) weekly / on dispatch. Alerts in Security > Code scanning. |
+| [`.github/workflows/dependency-review.yml`](../.github/workflows/dependency-review.yml) | `pull_request` (dependency manifests: version catalogs, Gradle scripts and wrappers, workflows, `scripts/ci/requirements-*.txt`) | Fails a PR that adds a dependency with a known high / critical vulnerability (`actions/dependency-review-action`). |
+| [`.github/workflows/osv-scanner.yml`](../.github/workflows/osv-scanner.yml) | `schedule` (nightly) + `workflow_dispatch` | Report-only OSV lookup of the pinned native submodule commits ([`scripts/ci/osv-scan.sh`](../scripts/ci/osv-scan.sh)); advisories in the job summary. |
+| [`.github/workflows/scorecard.yml`](../.github/workflows/scorecard.yml) | `schedule` (weekly) + `branch_protection_rule` + `workflow_dispatch` | OpenSSF Scorecard: publishes the README badge's score and uploads the findings to code scanning. |
 
 Full-matrix runs (`--all`, enabling every platform and step) run automatically on:
 - Nightly `schedule` (`0 7 * * *` UTC on `main`), which keeps Windows, full native CTest, Android NDK + GPU add-ons, release dry-runs, sample packaging, and `main`-branch native caches warm for PRs.
@@ -117,6 +121,18 @@ Android test runner's transitives). `:kggml-runtime` stays `api` in the engines 
 depending on one engine also reaches the runtime's API, as `whisper-only-minimal` does), so that one advice is
 excluded in the root `build.gradle.kts`.
 
+### Security scanning (CodeQL, dependency review, OSV, Scorecard)
+
+Four workflows look for security problems rather than code quality, none of them a merge gate by design except
+dependency review: [`codeql.yml`](../.github/workflows/codeql.yml) (code scanning alerts, `security-and-quality`
+queries; the Kotlin analysis needs a Gradle compile, so it runs weekly), [`dependency-review.yml`](../.github/workflows/dependency-review.yml)
+(fails a PR that adds a dependency with a known high / critical vulnerability), [`osv-scanner.yml`](../.github/workflows/osv-scanner.yml)
+and [`scorecard.yml`](../.github/workflows/scorecard.yml). Dependabot deliberately does not track the git submodules,
+so [`scripts/ci/osv-scan.sh`](../scripts/ci/osv-scan.sh) asks [OSV](https://osv.dev) about each pinned submodule commit
+every night (report-only; `--fail` to fail; `./scripts/ci-local.sh` step `pin` runs it too, and
+`scripts/tests/test-osv-scan.sh` tests it without the network). A reported advisory is fixed by updating that pin.
+CodeQL and Scorecard need GitHub's services, so they have no local equivalent.
+
 ### Android Lint
 
 [`scripts/ci/android-lint.sh`](../scripts/ci/android-lint.sh) runs Android Lint on every library module of the root
@@ -206,7 +222,7 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | `format-audit` | First-party C/C++/Objective-C++ sources (`kggml-*/native/{src,jni,include,tests,shared}/**/*.{c,cc,cpp,h,hpp,m,mm}`; never `third_party/`), `.clang-format`, `scripts/ci/check-clang-format.sh`, `scripts/tests/test-check-clang-format.sh`; first-party CMake files (`CMakeLists.txt`, `*.cmake`, `*.cmake.in` outside `third_party/`), `.gersemirc`, `scripts/ci/check-cmake-format.sh`, `scripts/ci/requirements-cmake-format.txt`, `scripts/ci/setup/cmake-format-venv.sh`, `scripts/tests/test-check-cmake-format.sh`; `scripts/ci/setup/{linux,macos}.sh` (install the pinned tools), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `shell-lint` | Any tracked `*.sh` outside `third_party/`, `.githooks/**`, `.shellcheckrc`, `scripts/ci/requirements-shell-lint.txt` (the pinned ShellCheck + shfmt), `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-shell.sh`](../scripts/ci/lint-shell.sh) and its test |
 | `python-lint` | Any tracked `*.py` outside `third_party/`, `ruff.toml`, `mypy.ini`, `scripts/ci/{lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh}`, `scripts/tests/test-lint-python.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-python.sh`](../scripts/ci/lint-python.sh) and its test |
-| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks` (+ `pr_workflows`; also on `classify_changes.py` and any workflow edit, since its test reads every workflow's trigger), `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `native-werror` (`kggml-common.cmake`), `audit-history`, `audit-binary-symbols`, `check-c-abi`, `gradle-strict`, `sync-session-checkout`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
+| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks` (+ `pr_workflows`; also on `classify_changes.py` and any workflow edit, since its test reads every workflow's trigger), `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `native-werror` (`kggml-common.cmake`), `osv_scan`, `audit-history`, `audit-binary-symbols`, `check-c-abi`, `gradle-strict`, `sync-session-checkout`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
 | `secret-scan` | Every ready PR (runs in parallel with `classify`) and `workflow_dispatch` |
 
 ---

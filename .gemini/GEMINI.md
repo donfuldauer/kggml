@@ -82,6 +82,10 @@ Also run whichever of these apply to the modules your change touches:
 # ci-local step: android.
 ./scripts/ci/android-lint.sh
 
+# Known OSV advisories for the pinned native submodule commits (report-only; nightly osv-scanner.yml; ci-local step pin).
+# CodeQL (codeql.yml), dependency review (dependency-review.yml) and OpenSSF Scorecard (scorecard.yml) run in CI only.
+./scripts/ci/osv-scan.sh
+
 # Docs audit + README snippet compile (always run if README.md, docs-snippets/ or public API changed)
 ./scripts/ci/verify-docs.sh
 ./gradlew :docs-snippets:build

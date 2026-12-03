@@ -173,6 +173,7 @@ expect_exact(
         "test_gradle_strict",
         "test_sync_session_checkout",
         "test_native_werror",
+        "test_osv_scan",
         "shell_lint",
         "python_lint",
     },
@@ -474,9 +475,18 @@ expect_exact(
     {"ci_windows", "ci_native", "ci_samples_packaging"},
 )
 expect_exact(
-    "python.sh -> Linux + Windows + agent_parity + test_verify_release + test_check_native_arch + test_audit_pe_linkage",
+    "python.sh -> Linux + Windows + agent_parity + the Python-script tests",
     ["scripts/ci/python.sh"],
-    {"ci_linux", "ci_windows", "agent_parity", "test_verify_release", "test_check_native_arch", "test_audit_pe_linkage", "shell_lint"},
+    {
+        "ci_linux",
+        "ci_windows",
+        "agent_parity",
+        "test_verify_release",
+        "test_check_native_arch",
+        "test_audit_pe_linkage",
+        "test_osv_scan",
+        "shell_lint",
+    },
 )
 expect_exact(
     "clang-tidy config + script -> Linux + native + samples_packaging",
@@ -524,6 +534,11 @@ expect_exact(
         "kggml-runtime/src/jniMain/kotlin/com/donfuldauer/kggml/runtime/JniRuntimeBridge.kt",
     ],
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit"},
+)
+expect_exact(
+    "OSV submodule lookup (#204) -> its script test only",
+    ["scripts/ci/osv_scan.py", "scripts/ci/osv-scan.sh", "scripts/tests/test-osv-scan.sh"],
+    {"test_osv_scan", "shell_lint", "python_lint"},
 )
 expect_exact(
     "Android Lint script (#204) -> Linux only",

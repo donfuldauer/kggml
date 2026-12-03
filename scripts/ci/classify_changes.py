@@ -49,6 +49,7 @@ SCRIPT_TEST_KEYS = (
     "test_gradle_strict",
     "test_sync_session_checkout",
     "test_native_werror",
+    "test_osv_scan",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -181,7 +182,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|lint-workflows\.sh|"
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
-            r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|"
+            r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
         ),
         platforms=frozenset(),
@@ -546,6 +547,7 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_sync_session_checkout": re.compile(
         r"^scripts/(?:sync-session-checkout|tests/test-sync-session-checkout)\.sh$"
     ),
+    "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
     "test_native_werror": re.compile(
         r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"
     ),

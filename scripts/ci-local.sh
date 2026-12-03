@@ -298,6 +298,7 @@ for step in "${all_steps[@]}"; do
       run_when test_audit_pe_linkage pe-test ./scripts/tests/test-audit-pe-linkage.sh
       run_when test_check_jni_critical jc-test ./scripts/tests/test-check-jni-critical.sh
       run_when test_native_werror werror-test ./scripts/tests/test-native-werror.sh
+      run_when test_osv_scan osv-test ./scripts/tests/test-osv-scan.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
       run_when license_audit license ./scripts/ci/verify-licenses.sh
       run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh
@@ -359,6 +360,8 @@ for step in "${all_steps[@]}"; do
       ;;
     pin)
       run_step pin ./scripts/ci/verify-ggml-pin.sh
+      # Known OSV advisories for the pinned submodule commits (#204): report-only, needs the network.
+      run_step osv ./scripts/ci/osv-scan.sh
       run_step w-pin ./scripts/ci/verify-whisper-pin.sh
       run_step l-pin ./scripts/ci/verify-llama-pin.sh
       run_step d-pin ./scripts/ci/verify-diffusion-pin.sh

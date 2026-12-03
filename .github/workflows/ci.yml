@@ -92,6 +92,8 @@ on:
       - "!scripts/ci/setup/python-lint-venv.sh"
       - "!scripts/ci/requirements-cmake-format.txt"
       - "!scripts/ci/setup/cmake-format-venv.sh"
+      - "!scripts/ci/osv-scan.sh"
+      - "!scripts/ci/osv_scan.py"
       - "!scripts/ci/upload-central-bundle.sh"
       - "!scripts/ci/publish-snapshot.sh"
       - "!scripts/ci/release_versions.py"
