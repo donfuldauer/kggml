@@ -22,6 +22,8 @@
 #   cppcoreguidelines-pro-type-static-cast-downcast   jni.h's handle types (jobject -> jstring, jarray, ...) form a
 #                                          class hierarchy the JNI specification requires downcasting along.
 #   cppcoreguidelines-macro-usage          the C ABI headers are C: export / version macros cannot be constexpr.
+#   cppcoreguidelines-use-enum-class       (clang-tidy 21+) the C ABI headers are C: kggml_status, kggml_pcm_format
+#                                          and the *_test_fault enums must stay plain enums to compile as C.
 #   cppcoreguidelines-avoid-magic-numbers  numeric constants (sample rates, PCM scales, image strides) are named where
 #                                          they carry meaning; the check also flags every literal 2, 3, 16000 ...
 #   cppcoreguidelines-avoid-non-const-global-variables   each module's test-hook fault injector and the runtime's
@@ -42,6 +44,7 @@ Checks: >
   -cppcoreguidelines-pro-type-vararg,
   -cppcoreguidelines-pro-type-static-cast-downcast,
   -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-use-enum-class,
   -cppcoreguidelines-avoid-magic-numbers,
   -cppcoreguidelines-avoid-non-const-global-variables,
   misc-redundant-expression,misc-unused-using-decls,
