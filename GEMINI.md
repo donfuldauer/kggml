@@ -104,10 +104,11 @@ ctest --test-dir build/native --output-on-failure
 ./scripts/ci/lint-shell.sh
 ./scripts/ci/lint-shell.sh --fix   # reformat with shfmt
 
-# actionlint (syntax, expressions, ShellCheck on every `run:` block) + zizmor (offline workflow security audit: template
-# injection, persisted credentials, actions not pinned by commit SHA, token permissions) on .github/workflows/ and
-# dependabot.yml (configs .github/actionlint.yaml, .github/zizmor.yml; pinned in scripts/ci/requirements-workflow-lint.txt,
-# installed by scripts/ci/setup/linux.sh --workflow-lint). ci-local step: parity. Fix findings; reasoned inline
+# actionlint on .github/workflows/ (syntax, expressions, ShellCheck on every bash/sh `run:` block; not cmd/pwsh steps)
+# + zizmor on .github/workflows/ and .github/dependabot.yml (offline security audit: template injection, persisted
+# credentials, actions not pinned by commit SHA, token permissions, Dependabot cooldown). Configs .github/actionlint.yaml,
+# .github/zizmor.yml; pinned in scripts/ci/requirements-workflow-lint.txt, installed by scripts/ci/setup/linux.sh
+# --workflow-lint (actionlint + zizmor in ~/.cache/kggml/workflow-lint, ShellCheck in ~/.cache/kggml/shell-lint). ci-local step: parity. Fix findings; reasoned inline
 # `# shellcheck disable=SCxxxx # <why>` / `# zizmor: ignore[<audit>] <why>` only when a finding cannot apply.
 ./scripts/ci/lint-workflows.sh
 

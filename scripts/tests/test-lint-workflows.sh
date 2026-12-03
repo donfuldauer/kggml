@@ -136,7 +136,9 @@ if run >/dev/null 2>&1; then ok "a reasoned zizmor ignore comment silences the f
 workflow '        run: echo "hello"' >"${repo}/.github/workflows/demo.yml"
 
 # zizmor also audits .github/dependabot.yml.
-sed -i '/cooldown:/d; /default-days:/d' "${repo}/.github/dependabot.yml"
+# grep -v and a rename, not `sed -i`: BSD (macOS) and GNU sed take different -i arguments.
+grep -v -e 'cooldown:' -e 'default-days:' "${repo}/.github/dependabot.yml" >"${WORK}/dependabot.yml"
+mv "${WORK}/dependabot.yml" "${repo}/.github/dependabot.yml"
 if fails_with 'dependabot-cooldown' 'dependabot.yml'; then
   ok "a Dependabot update without a cooldown fails (zizmor)"
 else

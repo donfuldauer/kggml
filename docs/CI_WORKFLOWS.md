@@ -154,11 +154,12 @@ the pinned tools); reformat with `./scripts/ci/lint-shell.sh --fix`. The one-tim
 
 ### Workflow lint (actionlint + zizmor)
 
-The `workflow-audit` job of `repo-hygiene.yml` also runs [`scripts/ci/lint-workflows.sh`](../scripts/ci/lint-workflows.sh)
-on every tracked workflow under `.github/workflows/` and on `.github/dependabot.yml`:
+The `workflow-audit` job of `repo-hygiene.yml` also runs [`scripts/ci/lint-workflows.sh`](../scripts/ci/lint-workflows.sh):
+actionlint on every tracked workflow under `.github/workflows/`, zizmor on those workflows and `.github/dependabot.yml`.
 
 - **actionlint** checks workflow syntax, `${{ }}` expressions, `needs` / `steps` references, runner labels and the
-  inputs of known actions, and runs the pinned ShellCheck of the shell lint on every `run:` block. Settings:
+  inputs of known actions, and runs the pinned ShellCheck of the shell lint on every `bash` / `sh` `run:` block (not
+  on `cmd` or `pwsh` steps, which actionlint does not shell-check). Settings:
   [`.github/actionlint.yaml`](../.github/actionlint.yaml) (each ignore says why and when to drop it).
 - **zizmor** audits workflow security offline (no GitHub API, so the result does not depend on a token): template
   injection of `${{ }}` into scripts (pass values through `env:` instead), checkouts that persist credentials
@@ -173,7 +174,8 @@ reasoned `# shellcheck disable=SCxxxx # <why>` before the command in a `run:` bl
 on the line zizmor reports when the finding cannot apply. actionlint and zizmor are pinned as PyPI wheels in
 [`scripts/ci/requirements-workflow-lint.txt`](../scripts/ci/requirements-workflow-lint.txt) (Dependabot `pip` bumps
 them); `scripts/ci/setup/linux.sh --workflow-lint` (or `macos.sh --workflow-lint`) installs them into
-`~/.cache/kggml/workflow-lint` together with the pinned ShellCheck, and the gate rejects any other version. Locally:
+`~/.cache/kggml/workflow-lint` and the pinned ShellCheck into the shell lint's `~/.cache/kggml/shell-lint`, and the gate
+rejects any other version. Locally:
 `./scripts/ci-local.sh --only parity` (step `wf-lint`, reported as `SKIPPED` without the pinned tools).
 
 ## 5. Verifying Locally

@@ -13,7 +13,7 @@ REQUIREMENTS="${REPO_ROOT}/scripts/ci/requirements-workflow-lint.txt"
 VENV="${KGGML_WORKFLOW_LINT_VENV:-${HOME}/.cache/kggml/workflow-lint}"
 # shellcheck source=../python.sh
 source "${REPO_ROOT}/scripts/ci/python.sh"
-kggml_require_python 3.9
+kggml_require_python 3.11 # zizmor 1.33 requires Python >= 3.11
 
 # Succeeds when the environment holds every pinned requirement at exactly its pinned version.
 up_to_date() {
