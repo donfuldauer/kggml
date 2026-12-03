@@ -9,6 +9,7 @@
 #include "cpu_variant.hpp"
 #include "device_policy.hpp"
 #include "guard.hpp"
+#include "native_log.hpp"
 #include "kggml_cpu_variants.h" // generated: KGGML_CPU_BACKEND_DL, KGGML_CPU_VARIANT_LIBS
 
 #if defined(KGGML_RUNTIME_TEST_HOOKS)
@@ -377,6 +378,7 @@ const char * kggml_status_name(kggml_status status) {
 // ----- lifecycle ------------------------------------------------------------------------------------------
 
 kggml_status kggml_runtime_init(void) {
+    kggml::runtime::install_native_logging(); // Android: ggml log + stderr to logcat, before any module loads
     return guarded("kggml_runtime_init", []() -> kggml_status {
         runtime_state & s = state();
         std::lock_guard<std::mutex> lock(s.mutex);
@@ -427,6 +429,7 @@ int32_t kggml_runtime_ref_count(void) {
 // ----- backends -------------------------------------------------------------------------------------------
 
 kggml_status kggml_runtime_load_backend(const char * path) {
+    kggml::runtime::install_native_logging();
     return guarded("kggml_runtime_load_backend", [&]() -> kggml_status {
         if (path == nullptr || *path == '\0') {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "kggml_runtime_load_backend: path is NULL or empty");
@@ -451,6 +454,7 @@ kggml_status kggml_runtime_load_backend(const char * path) {
 }
 
 kggml_status kggml_runtime_load_cpu_backend(void) {
+    kggml::runtime::install_native_logging(); // Android: ggml log + stderr to logcat, before any module loads
     return guarded("kggml_runtime_load_cpu_backend", []() -> kggml_status {
         runtime_state & s = state();
         std::lock_guard<std::mutex> lock(s.mutex);

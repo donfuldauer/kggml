@@ -19,6 +19,7 @@
 #include <climits>
 #include <cstdio>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -453,6 +454,19 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
             return fail(rt, (std::string("kggml_runtime_init failed: ") + kggml_runtime_last_error()).c_str());
         }
         context->holds_runtime_ref = true;
+#if defined(__ANDROID__)
+        {
+            // whisper.cpp puts its own logger (stderr) back into ggml whenever it creates a backend; give it the
+            // runtime's logcat logger instead, installed by kggml_runtime_init (#220).
+            static std::once_flag log_once;
+            std::call_once(log_once, [] {
+                ggml_log_callback callback = nullptr;
+                void * user_data = nullptr;
+                ggml_log_get(&callback, &user_data);
+                whisper_log_set(callback, user_data);
+            });
+        }
+#endif
 
         if (p.backend == KGGML_BACKEND_COREML) {
             if (kggml_whisper_has_coreml() == 0) {
