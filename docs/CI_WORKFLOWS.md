@@ -12,7 +12,7 @@ repository by [`scripts/tests/test-classify-changes.sh`](../scripts/tests/test-c
 | Workflow | Trigger | When It Runs |
 | --- | --- | --- |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `pull_request` (`paths:` filter) + `schedule` (nightly 07:00 UTC) + `workflow_dispatch` | Cross-platform native/JVM/Android/iOS/Windows builds, CTest, Gradle tests, symbol audits, and release dry-run. Skipped completely (0 runners) when no build/code/native/CI files change. When triggered on a PR, its `classify` job gates `linux`, `macos`, and `windows` **and** heavy step groups (`ci_native`, `ci_macos_jvm`, `ci_release_dry_run`, `ci_samples_packaging`) independently, restoring prebuilt native binaries/XCFrameworks via `actions/cache@v6` when native files did not change. Draft PRs run nothing. |
-| [`.github/workflows/repo-hygiene.yml`](../.github/workflows/repo-hygiene.yml) | `pull_request` + `workflow_dispatch` | Cheap Ubuntu repository audits. Its `classify` job gates `agent-parity`, `workflow-audit`, `license-audit`, `docs-audit`, `format-audit` (first-party C/C++ `clang-format` check), `shell-lint` (ShellCheck + shfmt on first-party shell scripts), and `script-tests` (and individual script tests inside `script-tests`). `secret-scan` runs in parallel on every ready PR because any commit, file, or commit message can introduce secrets, private keys, oversized blobs, or developer-machine paths. Draft PRs run nothing. |
+| [`.github/workflows/repo-hygiene.yml`](../.github/workflows/repo-hygiene.yml) | `pull_request` + `workflow_dispatch` | Cheap Ubuntu repository audits. Its `classify` job gates `agent-parity`, `workflow-audit` (hosted-runner audit, actionlint + zizmor), `license-audit`, `docs-audit`, `format-audit` (first-party C/C++ `clang-format` check), `shell-lint` (ShellCheck + shfmt on first-party shell scripts), and `script-tests` (and individual script tests inside `script-tests`). `secret-scan` runs in parallel on every ready PR because any commit, file, or commit message can introduce secrets, private keys, oversized blobs, or developer-machine paths. Draft PRs run nothing. |
 | [`.github/workflows/label.yml`](../.github/workflows/label.yml) | `pull_request_target` | Applies module, CI, and documentation labels using [`.github/labeler.yml`](../.github/labeler.yml). |
 | [`.github/workflows/auto-assign-pr.yml`](../.github/workflows/auto-assign-pr.yml) | `pull_request_target` (`opened`) | Automatically assigns newly opened PRs (both ready and draft) to the PR author when assignable. Never checks out PR code. |
 | [`.github/workflows/coderabbit-auto-trigger.yml`](../.github/workflows/coderabbit-auto-trigger.yml) | `issue_comment` (`created`, `edited`) | Detects CodeRabbit's `< 10 stars` skip comment on open, non-draft PRs opened from this repository and checks its `Trigger review` checkbox using the repo-scoped `CODERABBIT_TRIGGER_PAT` secret. Never checks out PR code. |
@@ -45,12 +45,12 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `docs-tree` | `^docs/` | None |
 | `agent-harness-config` | `^\.(?:agents\|antigravity\|claude\|codex\|gemini)/` | None |
 | `license-notice` | `^(?:LICENSE\|NOTICE)$` | None |
-| `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml` | None |
+| `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml`, `.github/actionlint.y(a)ml`, `.github/zizmor.y(a)ml` | None |
 | `kotlin-lint-config` | `.editorconfig`, `config/detekt/**`, `kggml-*/detekt-baseline.xml`, `scripts/ci/lint.sh` | `linux` |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
 | `workflow-ci-paths-filter` | `ci.yml` when the diff (from the merge base, `--base`/`--head` only) touches nothing but its `on.pull_request.paths` list, e.g. excluding a new non-CI script; any other edit, or `--paths` input without a base, stays `workflow-ci` | None (classifier tests + workflow audit) |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
-| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,run-android-instrumented.sh,upload-central-bundle.sh,publish-snapshot.sh,drift_audit.py}` | None |
+| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,run-android-instrumented.sh,check-clang-format.sh,lint-shell.sh,lint-workflows.sh,requirements-shell-lint.txt,requirements-workflow-lint.txt,setup/shell-lint-venv.sh,setup/workflow-lint-venv.sh,upload-central-bundle.sh,publish-snapshot.sh,release_versions.py,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
 | `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `.clang-tidy`, `scripts/ci/{clang-tidy,check-jni-critical}.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/native-sanitizers.sh`, `scripts/ci/sanitizers/*`, `scripts/ci/audit-android-linkage.sh`, `scripts/ci/check-c-abi.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ci/check-kotlin-abi.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
@@ -128,7 +128,7 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | Job | Triggered By |
 | --- | --- |
 | `agent-parity` | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.agents/**`, `.antigravity/**`, `.claude/**`, `.codex/**`, `.gemini/**`, `scripts/verify-agent-parity.sh`, `scripts/sync-agent-mirrors.sh`, `scripts/ci/python.sh`, `.github/workflows/repo-hygiene.yml` |
-| `workflow-audit` | `.github/workflows/*.y(a)ml`, `scripts/ci/verify-hosted-runners.sh`, `scripts/tests/test-verify-hosted-runners.sh` |
+| `workflow-audit` | `.github/workflows/*.y(a)ml`, `.github/{actionlint,zizmor,dependabot}.y(a)ml`, `.shellcheckrc`, `scripts/ci/{verify-hosted-runners,lint-workflows,lint-shell}.sh`, `scripts/ci/requirements-{workflow,shell}-lint.txt`, `scripts/ci/setup/{workflow-lint-venv,linux}.sh`, `scripts/tests/test-{verify-hosted-runners,lint-workflows}.sh`. Runs [`scripts/ci/verify-hosted-runners.sh`](../scripts/ci/verify-hosted-runners.sh), [`scripts/ci/lint-workflows.sh`](../scripts/ci/lint-workflows.sh) and their tests |
 | `license-audit` | `LICENSE`, `NOTICE`, `.gitmodules`, `kggml-*/native/third_party/**`, `CMakeLists.txt`, `*.cmake`, binary/model/audio/image/archive extensions, any git-detected binary file, any deleted/renamed file (guards `NOTICE` fixture paths), `scripts/ci/verify-licenses.sh`, `scripts/tests/test-verify-licenses.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `docs-audit` | `*.md`, `NOTICE`, `docs-snippets/**`, `kggml-bom/build.gradle.kts`, `gradle.properties`, library main Kotlin sources (`kggml-*/src/*Main/**/*.kt`, for KDoc), any deleted/renamed file (guards Markdown relative links), `scripts/ci/verify-docs.sh`, `scripts/ci/verify_docs.py`, `scripts/tests/test-verify-docs.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `format-audit` | First-party C/C++/Objective-C++ sources (`kggml-*/native/{src,jni,include,tests,shared}/**/*.{c,cc,cpp,h,hpp,m,mm}`; never `third_party/`), `.clang-format`, `scripts/ci/check-clang-format.sh`, `scripts/tests/test-check-clang-format.sh`, `scripts/ci/setup/linux.sh` (installs the pinned `clang-format-18`), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
@@ -151,6 +151,32 @@ in front of the command when it is a false positive. ShellCheck and shfmt are pi
 and the gate rejects any other version. Locally: `./scripts/ci-local.sh --only parity` (reported as `SKIPPED` without
 the pinned tools); reformat with `./scripts/ci/lint-shell.sh --fix`. The one-time reformat commit is listed in
 [`.git-blame-ignore-revs`](../.git-blame-ignore-revs).
+
+### Workflow lint (actionlint + zizmor)
+
+The `workflow-audit` job of `repo-hygiene.yml` also runs [`scripts/ci/lint-workflows.sh`](../scripts/ci/lint-workflows.sh):
+actionlint on every tracked workflow under `.github/workflows/`, zizmor on those workflows and `.github/dependabot.yml`.
+
+- **actionlint** checks workflow syntax, `${{ }}` expressions, `needs` / `steps` references, runner labels and the
+  inputs of known actions, and runs the pinned ShellCheck of the shell lint on every `bash` / `sh` `run:` block (not
+  on `cmd` or `pwsh` steps, which actionlint does not shell-check). Settings:
+  [`.github/actionlint.yaml`](../.github/actionlint.yaml) (each ignore says why and when to drop it).
+- **zizmor** audits workflow security offline (no GitHub API, so the result does not depend on a token): template
+  injection of `${{ }}` into scripts (pass values through `env:` instead), checkouts that persist credentials
+  (`persist-credentials: false` unless a later step pushes), actions not pinned by commit SHA, App tokens without
+  `permission-*` inputs, dangerous triggers (`pull_request_target`, `issue_comment`, `workflow_run`), cache poisoning
+  of release builds (`release.yml` and `snapshot.yml` run `setup-gradle` with `cache-disabled: true`), and Dependabot
+  updates without a cooldown. Settings: [`.github/zizmor.yml`](../.github/zizmor.yml).
+
+Every action is pinned by its full commit SHA with the release as a comment (`uses: actions/checkout@<sha> # v7.0.1`);
+Dependabot (`github-actions`) updates the SHA and the comment together. There is no baseline: fix a finding, or add a
+reasoned `# shellcheck disable=SCxxxx # <why>` before the command in a `run:` block or `# zizmor: ignore[<audit>] <why>`
+on the line zizmor reports when the finding cannot apply. actionlint and zizmor are pinned as PyPI wheels in
+[`scripts/ci/requirements-workflow-lint.txt`](../scripts/ci/requirements-workflow-lint.txt) (Dependabot `pip` bumps
+them); `scripts/ci/setup/linux.sh --workflow-lint` (or `macos.sh --workflow-lint`) installs them into
+`~/.cache/kggml/workflow-lint` and the pinned ShellCheck into the shell lint's `~/.cache/kggml/shell-lint`, and the gate
+rejects any other version. Locally:
+`./scripts/ci-local.sh --only parity` (step `wf-lint`, reported as `SKIPPED` without the pinned tools).
 
 ## 5. Verifying Locally
 

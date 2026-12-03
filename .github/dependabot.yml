@@ -4,7 +4,8 @@
 #   - gradle: every version in gradle/libs.versions.toml (shared by the root build and build-logic) and the Gradle
 #     wrapper. A wrapper update must also update the "Gradle Wrapper" row of NOTICE.
 #   - github-actions: the actions used by .github/workflows/.
-#   - pip: the pinned shell linters of scripts/ci/lint-shell.sh (scripts/ci/requirements-shell-lint.txt).
+#   - pip: the pinned shell linters of scripts/ci/lint-shell.sh (scripts/ci/requirements-shell-lint.txt) and workflow
+#     linters of scripts/ci/lint-workflows.sh (scripts/ci/requirements-workflow-lint.txt).
 # Not covered, on purpose:
 #   - The upstream C/C++ libraries (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp) are git submodules pinned in
 #     CMakeLists.txt and NOTICE and checked by scripts/ci/verify-*-pin.sh. They have to move together (every engine
@@ -25,6 +26,10 @@ updates:
       day: monday
       time: "06:00"
       timezone: Etc/UTC
+    # Version updates wait a week after a release (zizmor dependabot-cooldown, #204), so a compromised or broken
+    # release is usually yanked before a PR proposes it. Security updates are not delayed.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
       prefix: "build(deps)"
@@ -77,6 +82,10 @@ updates:
       day: monday
       time: "06:00"
       timezone: Etc/UTC
+    # Version updates wait a week after a release (zizmor dependabot-cooldown, #204), so a compromised or broken
+    # release is usually yanked before a PR proposes it. Security updates are not delayed.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
       prefix: "ci(deps)"
@@ -99,6 +108,10 @@ updates:
       day: monday
       time: "06:00"
       timezone: Etc/UTC
+    # Version updates wait a week after a release (zizmor dependabot-cooldown, #204), so a compromised or broken
+    # release is usually yanked before a PR proposes it. Security updates are not delayed.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     commit-message:
       prefix: "ci(deps)"
@@ -106,6 +119,6 @@ updates:
       - dependencies
       - infra:ci
     groups:
-      shell-linters:
+      ci-linters:
         patterns:
           - "*"

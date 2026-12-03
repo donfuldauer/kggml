@@ -1,0 +1,6 @@
+# Pinned GitHub Actions workflow linters of scripts/ci/lint-workflows.sh (#204), installed by scripts/ci/setup/linux.sh
+# --workflow-lint (or macos.sh --workflow-lint) into a virtual environment. Dependabot (pip) bumps them;
+# lint-workflows.sh accepts only these versions. actionlint runs the pinned ShellCheck of
+# scripts/ci/requirements-shell-lint.txt on every `run:` block.
+actionlint-py==1.7.12.25
+zizmor==1.33.1

@@ -80,7 +80,7 @@ jobs:
           exit 1
 
       - name: Checkout repository (with first-level submodules)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1  # zizmor: ignore[artipacked] the SwiftPM manifest step pushes swiftpm/<tag> with these credentials
         with:
           submodules: true
 
@@ -88,23 +88,27 @@ jobs:
         run: ./scripts/ci/setup/macos.sh
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
 
+      # No Gradle cache: the release is built only from what this run downloads, never from a cache another run wrote
+      # (zizmor cache-poisoning, #204).
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
 
       - name: Download the desktop runtimes
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: jvm-natives-*
           merge-multiple: true
           path: build/release-natives
 
       - name: Download the desktop GPU add-on modules
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: jvm-addons-*
           merge-multiple: true
@@ -156,7 +160,7 @@ jobs:
       # Issue #153: the aggregated Dokka site stage-release.sh built (scripts/ci/verify-api-docs.sh), for api-docs.
       - name: Upload the API reference (GitHub Pages artifact)
         if: env.DRY_RUN != 'true'
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: build/dokka/html
 
@@ -166,7 +170,7 @@ jobs:
           for fw in GgmlRuntime KggmlWhisper KggmlLlama KggmlDiffusion; do
             (cd build/native-ios && ditto -c -k --keepParent "${fw}.xcframework" "../release-ios/${fw}.xcframework.zip")
           done
-          (cd build/release-ios && shasum -a 256 *.zip > SHA256SUMS)
+          (cd build/release-ios && shasum -a 256 -- *.zip > SHA256SUMS)
 
       # Issue #162: Package.swift (repository root) gives SwiftPM one binaryTarget per xcframework zip of this release;
       # its checksums are the zips' SHA-256 from SHA256SUMS. Regenerated for every run (dry runs too) and audited.
@@ -181,7 +185,7 @@ jobs:
           git diff --stat -- Package.swift
 
       - name: Keep the bundle and xcframeworks
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kggml-release-${{ github.sha }}
           path: |
@@ -255,4 +259,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

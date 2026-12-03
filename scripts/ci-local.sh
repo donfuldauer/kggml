@@ -4,7 +4,8 @@
 # Mirrors:
 #   .github/workflows/repo-hygiene.yml    -> agent parity, CI-waiter test, hosted-runner audit, release-audit test,
 #                                            license/NOTICE/fixture audit, docs audit (links, README snippets,
-#                                            coordinates, KDoc), clang-format, ShellCheck + shfmt, gitleaks,
+#                                            coordinates, KDoc), clang-format, ShellCheck + shfmt, actionlint +
+#                                            zizmor (workflows), gitleaks,
 #                                            full-history audit
 #   .github/workflows/ci.yml (Ubuntu)     -> Kotlin lint (ktlint via Spotless + Detekt, scripts/ci/lint.sh),
 #                                            ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
@@ -275,6 +276,15 @@ for step in "${all_steps[@]}"; do
       run_when test_wait_pr_checks waiter ./scripts/tests/test-wait-pr-checks.sh
       run_when workflow_audit runners ./scripts/ci/verify-hosted-runners.sh
       run_when workflow_audit rn-test ./scripts/tests/test-verify-hosted-runners.sh
+      # actionlint + zizmor on the workflows and dependabot.yml with the pinned versions (#204).
+      if ! on workflow_audit; then
+        record wf-lint "skipped (no relevant changes)"
+      elif ./scripts/ci/lint-workflows.sh --find >/dev/null 2>&1; then
+        run_step wf-lint ./scripts/ci/lint-workflows.sh
+        run_step wl-test ./scripts/tests/test-lint-workflows.sh
+      else
+        missing wf-lint "pinned actionlint/zizmor/ShellCheck not installed (scripts/ci/setup/linux.sh --workflow-lint)"
+      fi
       run_when test_verify_release rel-test ./scripts/tests/test-verify-release.sh
       run_when test_verify_release spm-test ./scripts/tests/test-swift-package.sh
       run_when test_verify_release rv-test ./scripts/tests/test-release-versions.sh

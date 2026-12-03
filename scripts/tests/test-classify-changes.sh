@@ -130,9 +130,9 @@ expect_exact(
     {"agent_parity", "docs_audit"},
 )
 expect_exact(
-    "dependabot.yml only (PR #108 scenario)",
+    "dependabot.yml only (PR #108 scenario) -> workflow_audit only (zizmor audits it; no ci.yml)",
     ["A\t.github/dependabot.yml"],
-    set(),
+    {"workflow_audit"},
 )
 expect_exact(
     "repo metadata (.coderabbit.yaml, .gitignore, .gitleaks.toml, .github/labeler.yml, .githooks)",
@@ -372,7 +372,7 @@ expect_exact(
         "scripts/ci/audit-android-linkage.sh",
         "kggml-llama/native/jni/kggml_llama_jni.map",
     ],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "format_audit", "shell_lint"},
+    {"ci_linux", "ci_native", "ci_samples_packaging", "format_audit", "shell_lint", "workflow_audit"},
 )
 expect_exact(
     "GPU add-on audit + desktop Vulkan staging scripts (#92) -> Linux + Windows + native + samples_packaging",
@@ -652,7 +652,8 @@ expect_exact(
 )
 
 expect_exact(
-    ".shellcheckrc / lint-shell.sh / its pins, venv installer and test -> shell_lint only (no ci.yml)",
+    ".shellcheckrc / lint-shell.sh / its pins, venv installer and test -> shell_lint (+ workflow_audit: actionlint runs"
+    " that ShellCheck on run: blocks; no ci.yml)",
     [
         ".shellcheckrc",
         "scripts/ci/lint-shell.sh",
@@ -660,7 +661,32 @@ expect_exact(
         "scripts/ci/setup/shell-lint-venv.sh",
         "scripts/tests/test-lint-shell.sh",
     ],
+    {"shell_lint", "workflow_audit"},
+)
+expect_exact(
+    "test-lint-shell.sh alone -> shell_lint only",
+    ["scripts/tests/test-lint-shell.sh"],
     {"shell_lint"},
+)
+expect_exact(
+    "actionlint/zizmor configs -> workflow_audit only (no ci.yml)",
+    [".github/actionlint.yaml", ".github/zizmor.yml"],
+    {"workflow_audit"},
+)
+expect_exact(
+    "lint-workflows.sh / its pins, venv installer and test -> workflow_audit (+ shell_lint for scripts; no ci.yml)",
+    [
+        "scripts/ci/lint-workflows.sh",
+        "scripts/ci/requirements-workflow-lint.txt",
+        "scripts/ci/setup/workflow-lint-venv.sh",
+        "scripts/tests/test-lint-workflows.sh",
+    ],
+    {"workflow_audit", "shell_lint"},
+)
+expect_exact(
+    "requirements-workflow-lint.txt alone -> workflow_audit only",
+    ["scripts/ci/requirements-workflow-lint.txt"],
+    {"workflow_audit"},
 )
 expect_exact(
     "git hooks without an extension trigger shell_lint",

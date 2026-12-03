@@ -6,17 +6,24 @@
 # user. Xcode itself cannot be installed unattended (App Store / Apple ID), so it is only checked: a missing Xcode or
 # iOS simulator runtime fails here with the fix instead of deep inside a build.
 #
-# Usage: scripts/ci/setup/macos.sh [--shell-lint]
+# Usage: scripts/ci/setup/macos.sh [--shell-lint] [--workflow-lint]
 #   --shell-lint  also install the pinned ShellCheck + shfmt of scripts/ci/lint-shell.sh into a virtual environment
 #                 (scripts/ci/setup/shell-lint-venv.sh; #204)
+#   --workflow-lint also --shell-lint, then the pinned actionlint + zizmor of scripts/ci/lint-workflows.sh
+#                 (scripts/ci/setup/workflow-lint-venv.sh; #204)
 set -euo pipefail
 
 shell_lint=0
+workflow_lint=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --shell-lint) shell_lint=1 ;;
+    --workflow-lint)
+      shell_lint=1
+      workflow_lint=1
+      ;;
     -h | --help)
-      sed -n '2,12p' "$0"
+      sed -n '2,14p' "$0"
       exit 0
       ;;
     *)
@@ -53,3 +60,4 @@ xcrun simctl list runtimes 2>/dev/null | grep -q '^iOS ' || {
 }
 echo "runner setup (macos): ninja $(ninja --version), $(cmake --version | head -n1), $(xcodebuild -version | head -n1)"
 [[ ${shell_lint} -eq 0 ]] || "$(dirname "${BASH_SOURCE[0]}")/shell-lint-venv.sh"
+[[ ${workflow_lint} -eq 0 ]] || "$(dirname "${BASH_SOURCE[0]}")/workflow-lint-venv.sh"
