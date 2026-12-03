@@ -1,0 +1,34 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:BackgroundTranscriptionTest.kt:currentCoroutineContext().isActive &amp;&amp; runs.size &lt; maxRuns &amp;&amp; (runs.isEmpty() || deadline.hasNotPassedNow())</ID>
+    <ID>CyclomaticComplexMethod:PcmAudio.kt:private fun parseWav: PcmAudio</ID>
+    <ID>MagicNumber:IosEntryPoint.kt:WhisperSampleScreen$12.0</ID>
+    <ID>MagicNumber:IosEntryPoint.kt:WhisperSampleScreen$32.0</ID>
+    <ID>MagicNumber:IosEntryPoint.kt:WhisperSampleScreen$36.0</ID>
+    <ID>MagicNumber:IosEntryPoint.kt:WhisperSampleScreen$40.0</ID>
+    <ID>MagicNumber:IosEntryPoint.kt:WhisperSampleScreen$8.0</ID>
+    <ID>MagicNumber:IosEntryPoint.kt:WhisperSampleScreen$88.0</ID>
+    <ID>MagicNumber:Main.kt:640</ID>
+    <ID>MagicNumber:Main.kt:860</ID>
+    <ID>MagicNumber:PcmAudio.kt:0xFF</ID>
+    <ID>MagicNumber:PcmAudio.kt:12</ID>
+    <ID>MagicNumber:PcmAudio.kt:14</ID>
+    <ID>MagicNumber:PcmAudio.kt:16</ID>
+    <ID>MagicNumber:PcmAudio.kt:24</ID>
+    <ID>MagicNumber:PcmAudio.kt:32</ID>
+    <ID>MagicNumber:PcmAudio.kt:4</ID>
+    <ID>MagicNumber:PcmAudio.kt:40</ID>
+    <ID>MagicNumber:PcmAudio.kt:8</ID>
+    <ID>MagicNumber:WhisperSamplePanel.kt:WhisperSamplePanel.Companion$10</ID>
+    <ID>MagicNumber:WhisperSamplePanel.kt:WhisperSamplePanel.Companion$8</ID>
+    <ID>MatchingDeclarationName:ModelFolder.kt:FolderModel</ID>
+    <ID>MatchingDeclarationName:NativeTestEnvironment.desktop.kt:NativeTestEnvironment</ID>
+    <ID>ThrowsCount:PcmAudio.kt:private fun parseWav: PcmAudio</ID>
+    <ID>TooGenericExceptionCaught:BackgroundTranscriptionTest.kt:t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:IosEntryPoint.kt:WhisperSampleScreen$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:RuntimeSummary.kt:t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WhisperSamplePanel.kt:WhisperSamplePanel$t: Throwable</ID>
+  </CurrentIssues>
+</SmellBaseline>

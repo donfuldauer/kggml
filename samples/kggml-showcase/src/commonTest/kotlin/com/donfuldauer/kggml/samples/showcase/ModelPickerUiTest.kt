@@ -1,19 +1,19 @@
 package com.donfuldauer.kggml.samples.showcase
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.AnnotatedString
 import com.donfuldauer.kggml.models.DownloadEvent
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioTags
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
@@ -41,7 +41,13 @@ class ModelPickerUiTest : UiTestBase() {
         model("turbo", ModelKind.DIFFUSION, "turbo.gguf", preset = DiffusionPreset(steps = 4, cfgScale = 1f, size = 512)),
     )
 
-    private fun model(id: String, kind: ModelKind, fileName: String, projectorId: String? = null, preset: DiffusionPreset? = null) = CatalogModel(
+    private fun model(
+        id: String,
+        kind: ModelKind,
+        fileName: String,
+        projectorId: String? = null,
+        preset: DiffusionPreset? = null,
+    ) = CatalogModel(
         id = id,
         displayName = "Test $id",
         kind = kind,
@@ -78,7 +84,9 @@ class ModelPickerUiTest : UiTestBase() {
         waitForTag(ModelPickerTags.choice(field, "ggml-base.en.bin"))
         onNodeWithTag(ModelPickerTags.choice(field, "whisper")).assertTextContains("Test whisper")
         onNodeWithTag(ModelPickerTags.choice(field, "ggml-base.en.bin")).assertTextContains("Other file in the model folder")
-        listOf("vlm", "sd", "vlm.gguf").forEach { assertEquals(0, onAllNodes(hasTestTag(ModelPickerTags.choice(field, it))).fetchSemanticsNodes().size, it) }
+        listOf("vlm", "sd", "vlm.gguf").forEach {
+            assertEquals(0, onAllNodes(hasTestTag(ModelPickerTags.choice(field, it))).fetchSemanticsNodes().size, it)
+        }
         onAllNodes(hasTestTag(ModelPickerTags.empty(field))).fetchSemanticsNodes().let { assertEquals(0, it.size) }
         // No model yet: "Custom path" is the selection.
         assertChosen(field, null, "whisper", "ggml-base.en.bin")
@@ -184,7 +192,9 @@ class ModelPickerUiTest : UiTestBase() {
     fun withNothingDownloadedEachScreenPointsToTheModelsTabAndKeepsTheCustomPath() = runComposeUiTest {
         showFakeShowcase(fakes(), ShowcaseDestination.WHISPER_STUDIO)
         waitForTag(ModelPickerTags.empty(WhisperStudioTags.MODEL_PATH))
-        onNodeWithTag(ModelPickerTags.empty(WhisperStudioTags.MODEL_PATH)).assertTextContains("No downloaded speech models yet", substring = true)
+        onNodeWithTag(
+            ModelPickerTags.empty(WhisperStudioTags.MODEL_PATH),
+        ).assertTextContains("No downloaded speech models yet", substring = true)
         onNodeWithTag(ModelPickerTags.custom(WhisperStudioTags.MODEL_PATH)).assertIsSelected()
         typeInto(WhisperStudioTags.MODEL_PATH, "/sdcard/ggml-tiny.bin")
         assertPath(WhisperStudioTags.MODEL_PATH, "/sdcard/ggml-tiny.bin")
@@ -192,11 +202,15 @@ class ModelPickerUiTest : UiTestBase() {
         onNodeWithTag(ShowcaseDestination.LLM_CHAT.navTag).performClick()
         waitForTag(ModelPickerTags.empty(LlmChatTags.MODEL_PATH))
         onNodeWithTag(ModelPickerTags.empty(LlmChatTags.MODEL_PATH)).assertTextContains("No downloaded LLM models yet", substring = true)
-        onNodeWithTag(ModelPickerTags.empty(LlmChatTags.PROJECTOR_PATH)).assertTextContains("No downloaded vision projector models yet", substring = true)
+        onNodeWithTag(
+            ModelPickerTags.empty(LlmChatTags.PROJECTOR_PATH),
+        ).assertTextContains("No downloaded vision projector models yet", substring = true)
 
         onNodeWithTag(ShowcaseDestination.DIFFUSION_STUDIO.navTag).performClick()
         waitForTag(ModelPickerTags.empty(DiffusionStudioTags.MODEL_PATH))
-        onNodeWithTag(ModelPickerTags.empty(DiffusionStudioTags.MODEL_PATH)).assertTextContains("No downloaded image generation models yet", substring = true)
+        onNodeWithTag(
+            ModelPickerTags.empty(DiffusionStudioTags.MODEL_PATH),
+        ).assertTextContains("No downloaded image generation models yet", substring = true)
     }
 
     @Test

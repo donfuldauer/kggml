@@ -19,6 +19,11 @@ androidx-test-ext-junit = "1.3.0"
 androidx-test-espresso = "3.7.0"
 junit4 = "4.13.2"
 
+# Lint (issue #204): the SDK build's ktlint (Spotless) and Detekt versions (root gradle/libs.versions.toml).
+spotless = "8.12.0"
+ktlint = "1.8.0"
+detekt = "2.0.0-alpha.7"
+
 [libraries]
 kggml-bom = { module = "com.donfuldauer:kggml-bom", version.ref = "kggml" }
 kggml-whisper = { module = "com.donfuldauer:kggml-whisper" }
@@ -34,7 +39,12 @@ androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "a
 androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidx-test-espresso" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 
+# Not a build dependency: lets Dependabot see the ktlint version Spotless runs (libs.versions.ktlint).
+ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 android-application = { id = "com.android.application", version.ref = "agp" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
