@@ -13,6 +13,7 @@ Usage: check_native_arch.py <staged-root-or-platform-dir> [<platform> ...]
   With a root (holding kggml/native/<platform>/), every listed platform is checked, or every staged one if none is
   given. With a platform directory itself, its name is the platform.
 """
+
 import os
 import struct
 import sys
@@ -34,8 +35,8 @@ def binary_arch(path):
         return "elf", next((a for a, m in ELF_MACHINES.items() if m == machine), f"e_machine={machine}")
     if head[:2] == b"MZ" and len(head) >= 0x40:
         pe = struct.unpack("<I", head[0x3C:0x40])[0]
-        if head[pe:pe + 4] == b"PE\0\0":
-            machine = struct.unpack("<H", head[pe + 4:pe + 6])[0]
+        if head[pe : pe + 4] == b"PE\0\0":
+            machine = struct.unpack("<H", head[pe + 4 : pe + 6])[0]
             return "pe", next((a for a, m in PE_MACHINES.items() if m == machine), f"machine=0x{machine:04x}")
     if len(head) >= 8:
         magic_le = struct.unpack("<I", head[:4])[0]
@@ -85,8 +86,11 @@ def main(argv):
     else:
         base = os.path.join(root, "kggml", "native")
         if not platforms:
-            platforms = sorted(p for p in os.listdir(base) if os.path.isfile(os.path.join(base, p, "index.txt"))) \
-                if os.path.isdir(base) else []
+            platforms = (
+                sorted(p for p in os.listdir(base) if os.path.isfile(os.path.join(base, p, "index.txt")))
+                if os.path.isdir(base)
+                else []
+            )
         if not platforms:
             print(f"FAIL: no kggml/native/<platform>/index.txt under {root}", file=sys.stderr)
             return 1

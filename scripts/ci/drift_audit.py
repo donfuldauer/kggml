@@ -25,6 +25,7 @@ outlive it). Everything around the model calls is deterministic and follows the 
 The final state is written to `<state-dir>/state`: `no-drift`, `audit-only`, `merged <PR>` or
 `blocked <PR|-> <reason>`; the report to `<state-dir>/report.md`.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -37,6 +38,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from typing import Any
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CODERABBIT = "coderabbitai"
@@ -58,16 +60,29 @@ class Blocked(Exception):
 # Shell helpers
 # ----------------------------------------------------------------------------------------------------------------
 
+
 def log(msg: str) -> None:
     print(f"[drift-audit] {msg}", flush=True)
 
 
-def run(cmd: list[str], *, check: bool = True, capture: bool = True, cwd: pathlib.Path = REPO_ROOT,
-        input_text: str | None = None) -> subprocess.CompletedProcess:
+def run(
+    cmd: list[str],
+    *,
+    check: bool = True,
+    capture: bool = True,
+    cwd: pathlib.Path = REPO_ROOT,
+    input_text: str | None = None,
+) -> subprocess.CompletedProcess:
     log("$ " + " ".join(cmd))
-    proc = subprocess.run(cmd, cwd=cwd, text=True, input=input_text,
-                          stdout=subprocess.PIPE if capture else None,
-                          stderr=subprocess.STDOUT if capture else None)
+    proc = subprocess.run(
+        cmd,
+        cwd=cwd,
+        text=True,
+        input=input_text,
+        check=False,  # the caller's `check` decides, with the output in the error
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.STDOUT if capture else None,
+    )
     if check and proc.returncode != 0:
         raise RuntimeError(f"command failed ({proc.returncode}): {' '.join(cmd)}\n{proc.stdout or ''}")
     return proc
@@ -77,7 +92,7 @@ def git(*args: str, check: bool = True) -> str:
     return run(["git", *args], check=check).stdout.strip()
 
 
-def gh_api(path: str, *fields: str, method: str = "GET") -> object:
+def gh_api(path: str, *fields: str, method: str = "GET") -> Any:
     cmd = ["gh", "api", "-X", method, path]
     for field in fields:
         cmd += ["-f", field]
@@ -103,6 +118,7 @@ def read(path: pathlib.Path, limit: int) -> str:
 # Claude Messages API (workload identity federation)
 # ----------------------------------------------------------------------------------------------------------------
 
+
 def mint_token() -> str:
     """Exchanges the job's GitHub OIDC token for an Anthropic workload-identity access token."""
     req = urllib.request.Request(
@@ -111,29 +127,33 @@ def mint_token() -> str:
     )
     with urllib.request.urlopen(req, timeout=60) as resp:
         oidc = json.load(resp)["value"]
-    body = json.dumps({
-        "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        "assertion": oidc,
-        "federation_rule_id": os.environ["FEDERATION_RULE_ID"],
-        "organization_id": os.environ["ORGANIZATION_ID"],
-        "service_account_id": os.environ["SERVICE_ACCOUNT_ID"],
-        "workspace_id": os.environ["WORKSPACE_ID"],
-    }).encode()
-    req = urllib.request.Request("https://api.anthropic.com/v1/oauth/token", data=body,
-                                 headers={"content-type": "application/json"})
+    body = json.dumps(
+        {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": oidc,
+            "federation_rule_id": os.environ["FEDERATION_RULE_ID"],
+            "organization_id": os.environ["ORGANIZATION_ID"],
+            "service_account_id": os.environ["SERVICE_ACCOUNT_ID"],
+            "workspace_id": os.environ["WORKSPACE_ID"],
+        }
+    ).encode()
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/oauth/token", data=body, headers={"content-type": "application/json"}
+    )
     with urllib.request.urlopen(req, timeout=60) as resp:
         data = json.load(resp)
     token = data.get("access_token")
     if not token:
-        raise RuntimeError("WIF token exchange failed: " + json.dumps({k: v for k, v in data.items()
-                                                                     if k != "access_token"}))
+        raise RuntimeError(
+            "WIF token exchange failed: " + json.dumps({k: v for k, v in data.items() if k != "access_token"})
+        )
     print(f"::add-mask::{token}", flush=True)
     return token
 
 
 def ask_model(static_context: str, task: str) -> dict:
     """Sends the cached repository context plus a task and returns the model's JSON answer."""
-    import anthropic
+    import anthropic  # noqa: PLC0415  # installed only in the drift-audit job (pip), not needed by --help or tests
 
     client = anthropic.Anthropic(auth_token=mint_token())
     model = os.environ["ANTHROPIC_MODEL"]
@@ -141,13 +161,15 @@ def ask_model(static_context: str, task: str) -> dict:
     with client.messages.stream(
         model=model,
         max_tokens=32000,
-        messages=[{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": static_context, "cache_control": {"type": "ephemeral"}},
-                {"type": "text", "text": task},
-            ],
-        }],
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": static_context, "cache_control": {"type": "ephemeral"}},
+                    {"type": "text", "text": task},
+                ],
+            }
+        ],
     ) as stream:
         msg = stream.get_final_message()
     log(f"usage: {msg.usage}")
@@ -171,6 +193,7 @@ EDIT_RULES = """Edit rules:
 # ----------------------------------------------------------------------------------------------------------------
 # Repository context
 # ----------------------------------------------------------------------------------------------------------------
+
 
 def surface_files() -> list[str]:
     tracked = git("ls-files").splitlines()
@@ -217,8 +240,12 @@ CMake and Xcode projects (.pbxproj) for native/iOS builds rather than Swift Pack
 
 def changed_files_context() -> str:
     """The branch's diff against origin/main plus the full content of each changed file."""
-    names = [n for n in git("diff", "--name-only", "origin/main", "HEAD").splitlines()
-             + git("diff", "--name-only").splitlines() if n]
+    names = [
+        n
+        for n in git("diff", "--name-only", "origin/main", "HEAD").splitlines()
+        + git("diff", "--name-only").splitlines()
+        if n
+    ]
     parts = [f"=== DIFF vs origin/main ===\n{git('diff', 'origin/main')[:80_000]}"]
     for name in sorted(set(names)):
         path = REPO_ROOT / name
@@ -231,6 +258,7 @@ def changed_files_context() -> str:
 # Applying edits and the local gate
 # ----------------------------------------------------------------------------------------------------------------
 
+
 def submodule_paths() -> set[str]:
     out = git("config", "--file", ".gitmodules", "--get-regexp", r"submodule\..*\.path", check=False)
     return {line.split()[1] for line in out.splitlines() if line.strip()}
@@ -241,8 +269,13 @@ def apply_edits(answer: dict) -> list[str]:
     for edit in answer.get("file_edits") or []:
         rel = pathlib.PurePosixPath(edit["path"])
         target = (REPO_ROOT / rel).resolve()
-        if (rel.is_absolute() or ".." in rel.parts or REPO_ROOT not in target.parents
-                or rel.parts[0] == ".github" or any(str(rel).startswith(s + "/") for s in subs)):
+        if (
+            rel.is_absolute()
+            or ".." in rel.parts
+            or REPO_ROOT not in target.parents
+            or rel.parts[0] == ".github"
+            or any(str(rel).startswith(s + "/") for s in subs)
+        ):
             log(f"refusing edit outside the allowed tree: {rel}")
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -272,7 +305,9 @@ def summary_block(output: str) -> str:
 
 
 def repair(context: str, failure: str, what: str) -> list[str]:
-    answer = ask_model(context, f"""{what}
+    answer = ask_model(
+        context,
+        f"""{what}
 
 The current changes of this drift-fix branch:
 {changed_files_context()}
@@ -287,7 +322,8 @@ Fix the failure without weakening, skipping or deleting tests or audits. Return 
   "explanation": "one paragraph",
 {EDIT_SCHEMA}
 }}
-{EDIT_RULES}""")
+{EDIT_RULES}""",
+    )
     log("repair: " + answer.get("explanation", ""))
     return apply_edits(answer)
 
@@ -299,8 +335,10 @@ def local_gate(context: str) -> str:
         if ok:
             return summary_block(out)
         if attempt == MAX_LOCAL_REPAIRS or not repair(context, out, "./scripts/ci-local.sh failed on the branch."):
-            raise Blocked(f"./scripts/ci-local.sh still fails after {attempt} repair(s): "
-                          + " ".join(l for l in summary_block(out).splitlines() if "FAIL" in l))
+            raise Blocked(
+                f"./scripts/ci-local.sh still fails after {attempt} repair(s): "
+                + " ".join(line for line in summary_block(out).splitlines() if "FAIL" in line)
+            )
     raise AssertionError("unreachable")
 
 
@@ -316,6 +354,7 @@ def commit_and_push(branch: str, message: str) -> bool:
 # ----------------------------------------------------------------------------------------------------------------
 # PR handling
 # ----------------------------------------------------------------------------------------------------------------
+
 
 def pr_body(report: str, verification: str, files: list[str], notes: list[str]) -> str:
     changes = "\n".join(f"- `{f}`" for f in files) or "- (see previous commits)"
@@ -371,27 +410,41 @@ def reviews(pr: int) -> list[dict]:
 
 def coderabbit_rate_limited(pr: int, since: str) -> bool:
     comments = gh_api(f"repos/{REPO}/issues/{pr}/comments?per_page=100") or []
-    texts = [c.get("body") or "" for c in comments
-             if (c["user"]["login"].startswith(CODERABBIT)) and (c.get("updated_at") or "") >= since]
-    texts += [r.get("body") or "" for r in reviews(pr)
-              if r["user"]["login"].startswith(CODERABBIT) and (r.get("submitted_at") or "") >= since]
+    texts = [
+        c.get("body") or ""
+        for c in comments
+        if (c["user"]["login"].startswith(CODERABBIT)) and (c.get("updated_at") or "") >= since
+    ]
+    texts += [
+        r.get("body") or ""
+        for r in reviews(pr)
+        if r["user"]["login"].startswith(CODERABBIT) and (r.get("submitted_at") or "") >= since
+    ]
     return any(RATE_LIMIT_RE.search(t) for t in texts)
 
 
 def review_threads(pr: int) -> list[dict]:
     owner, name = REPO.split("/")
-    data = graphql("""query($owner: String!, $name: String!, $pr: Int!) {
+    data = graphql(
+        """query($owner: String!, $name: String!, $pr: Int!) {
       repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
         reviewThreads(first: 100) { nodes { id isResolved path line
-          comments(first: 20) { nodes { author { login } body } } } } } } }""", owner=owner, name=name, pr=pr)
+          comments(first: 20) { nodes { author { login } body } } } } } } }""",
+        owner=owner,
+        name=name,
+        pr=pr,
+    )
     return data["repository"]["pullRequest"]["reviewThreads"]["nodes"]
 
 
 def reply_and_resolve(thread_id: str, body: str) -> None:
-    graphql("""mutation($threadId: ID!, $body: String!) {
+    graphql(
+        """mutation($threadId: ID!, $body: String!) {
       addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $threadId, body: $body}) { comment { id } }
       resolveReviewThread(input: {threadId: $threadId}) { thread { id isResolved } } }""",
-            threadId=thread_id, body=body + "\n\n---\n_Generated by the Kggml drift audit workflow (Claude)._")
+        threadId=thread_id,
+        body=body + "\n\n---\n_Generated by the Kggml drift audit workflow (Claude)._",
+    )
 
 
 def human_blockers(pr: int) -> list[str]:
@@ -412,14 +465,21 @@ def human_blockers(pr: int) -> list[str]:
 
 def address_coderabbit_threads(pr: int, context: str, branch: str) -> bool:
     """Applies or declines every unresolved coderabbitai thread; returns True when a fix was pushed."""
-    threads = [t for t in review_threads(pr) if not t["isResolved"]
-               and ((t["comments"]["nodes"] or [{}])[0].get("author") or {}).get("login", "").startswith(CODERABBIT)]
+    threads = [
+        t
+        for t in review_threads(pr)
+        if not t["isResolved"]
+        and ((t["comments"]["nodes"] or [{}])[0].get("author") or {}).get("login", "").startswith(CODERABBIT)
+    ]
     if not threads:
         return False
     listing = "\n\n".join(
         f"THREAD {t['id']} ({t['path']}:{t.get('line')}):\n" + "\n---\n".join(c["body"] for c in t["comments"]["nodes"])
-        for t in threads)
-    answer = ask_model(context, f"""CodeRabbit left these unresolved review threads on the drift-fix PR:
+        for t in threads
+    )
+    answer = ask_model(
+        context,
+        f"""CodeRabbit left these unresolved review threads on the drift-fix PR:
 
 {listing}
 
@@ -432,7 +492,8 @@ Return ONLY valid JSON:
   "threads": [{{"id": "thread id", "decision": "applied" or "declined", "reply": "short reply text"}}],
 {EDIT_SCHEMA}
 }}
-{EDIT_RULES}""")
+{EDIT_RULES}""",
+    )
     pushed = False
     if apply_edits(answer):
         local_gate(context)
@@ -440,8 +501,9 @@ Return ONLY valid JSON:
     sha = git("rev-parse", "--short", "HEAD")
     decided = {d["id"]: d for d in answer.get("threads") or []}
     for thread in threads:
-        decision = decided.get(thread["id"], {"decision": "declined",
-                                              "reply": "Declined: out of scope for this automated drift fix."})
+        decision = decided.get(
+            thread["id"], {"decision": "declined", "reply": "Declined: out of scope for this automated drift fix."}
+        )
         prefix = f"Applied in {sha}." if decision["decision"] == "applied" and pushed else "Declined."
         reply_and_resolve(thread["id"], f"{prefix} {decision.get('reply', '')}".strip())
     return pushed
@@ -452,8 +514,17 @@ def merge(pr: int, admin_reason: str | None) -> None:
         body = gh_api(f"repos/{REPO}/pulls/{pr}")["body"] or ""
         note = f"CodeRabbit review unavailable ({admin_reason}): merged on CI gates via admin bypass"
         if note not in body:
-            run(["gh", "api", "-X", "PATCH", f"repos/{REPO}/pulls/{pr}", "-f",
-                 f"body={body.replace('## Phase Gate', note + chr(10) + chr(10) + '## Phase Gate', 1)}"])
+            run(
+                [
+                    "gh",
+                    "api",
+                    "-X",
+                    "PATCH",
+                    f"repos/{REPO}/pulls/{pr}",
+                    "-f",
+                    f"body={body.replace('## Phase Gate', note + chr(10) + chr(10) + '## Phase Gate', 1)}",
+                ]
+            )
     cmd = ["gh", "pr", "merge", str(pr), "--merge", "--repo", REPO] + (["--admin"] if admin_reason else [])
     proc = run(cmd, check=False)
     if proc.returncode != 0:
@@ -475,15 +546,29 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
                 raise Blocked("CI failed and the fix changed nothing")
             ci_fix_pushes += 1
             continue
-        admin_reason = None
         if rc == 2:
             ok, out = ci_local("--full")
             if not ok:
                 raise Blocked("CI runner failure and ./scripts/ci-local.sh --full fails")
             body = gh_api(f"repos/{REPO}/pulls/{pr}")["body"] or ""
-            run(["gh", "api", "-X", "PATCH", f"repos/{REPO}/pulls/{pr}", "-f", "body=" + body.replace(
-                "## Phase Gate", "CI unavailable (runner deadline hit): local gate\n\n```text\n"
-                + summary_block(out) + "\n```\n\n## Phase Gate", 1)])
+            run(
+                [
+                    "gh",
+                    "api",
+                    "-X",
+                    "PATCH",
+                    f"repos/{REPO}/pulls/{pr}",
+                    "-f",
+                    "body="
+                    + body.replace(
+                        "## Phase Gate",
+                        "CI unavailable (runner deadline hit): local gate\n\n```text\n"
+                        + summary_block(out)
+                        + "\n```\n\n## Phase Gate",
+                        1,
+                    ),
+                ]
+            )
         elif rc != 0:
             raise Blocked(f"cannot query PR checks (wait-pr-checks.sh exit {rc})")
 
@@ -492,12 +577,17 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
             raise Blocked("; ".join(blockers))
 
         # CodeRabbit: up to 15 minutes for a review of the head, unless it reports a rate limit.
-        sha, since = head_sha(pr), dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        sha = head_sha(pr)
         commit_time = gh_api(f"repos/{REPO}/commits/{sha}")["commit"]["committer"]["date"]
         deadline, cr_review, limited = time.time() + CODERABBIT_GRACE_S, None, False
         while time.time() < deadline:
-            cr = [r for r in reviews(pr) if r["user"]["login"].startswith(CODERABBIT) and r.get("commit_id") == sha
-                  and r["state"] in ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")]
+            cr = [
+                r
+                for r in reviews(pr)
+                if r["user"]["login"].startswith(CODERABBIT)
+                and r.get("commit_id") == sha
+                and r["state"] in ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")
+            ]
             if cr:
                 cr_review = cr[-1]
                 break
@@ -510,8 +600,13 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
         if review_rounds < MAX_REVIEW_ROUNDS and address_coderabbit_threads(pr, context, branch):
             review_rounds += 1
             continue  # new head: wait for CI again
-        if cr_review and cr_review["state"] == "CHANGES_REQUESTED" and not limited and sha not in rerequested \
-                and review_rounds < MAX_REVIEW_ROUNDS:
+        if (
+            cr_review
+            and cr_review["state"] == "CHANGES_REQUESTED"
+            and not limited
+            and sha not in rerequested
+            and review_rounds < MAX_REVIEW_ROUNDS
+        ):
             rerequested.add(sha)
             review_rounds += 1
             run(["gh", "api", f"repos/{REPO}/issues/{pr}/comments", "-f", "body=@coderabbitai review"])
@@ -519,8 +614,13 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
         if cr_review and cr_review["state"] == "APPROVED":
             merge(pr, None)
         else:
-            reason = "rate limit" if limited else (
-                "no review after 15 min" if not cr_review else "no approval of the head after addressing its review")
+            reason = (
+                "rate limit"
+                if limited
+                else (
+                    "no review after 15 min" if not cr_review else "no approval of the head after addressing its review"
+                )
+            )
             merge(pr, reason)
         return
 
@@ -549,7 +649,7 @@ Return ONLY valid JSON with this exact schema:
 {EDIT_SCHEMA}
 }}
 {EDIT_RULES}
-If nothing is actionable set actionable to false and both lists to []."""
+If nothing is actionable set actionable to false and both lists to []."""  # noqa: E501  # the schema line shows the model its exact headings
 
 
 def write_state(state_dir: pathlib.Path, state: str) -> None:
@@ -573,8 +673,12 @@ def main() -> int:
     pr_number: int | None = None
     try:
         context = static_context(state_dir)
-        audit = ask_model(context, AUDIT_TASK.format(upstream_ref=os.environ.get("UPSTREAM_REF") or "(none)",
-                                                     EDIT_SCHEMA=EDIT_SCHEMA, EDIT_RULES=EDIT_RULES))
+        audit = ask_model(
+            context,
+            AUDIT_TASK.format(
+                upstream_ref=os.environ.get("UPSTREAM_REF") or "(none)", EDIT_SCHEMA=EDIT_SCHEMA, EDIT_RULES=EDIT_RULES
+            ),
+        )
         report = audit.get("audit_report_markdown", "")
         (state_dir / "report.md").write_text(report)
         actionable = bool(audit.get("actionable")) and bool(audit.get("file_edits") or audit.get("submodule_bumps"))
@@ -594,7 +698,7 @@ def main() -> int:
             git("checkout", "-B", branch, f"origin/{branch}")
             run(["git", "submodule", "update", "--init", "--recursive"])
         else:
-            branch = "chore/drift-audit-" + dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+            branch = "chore/drift-audit-" + dt.datetime.now(dt.UTC).strftime("%Y-%m-%d")
             git("checkout", "-B", branch, "origin/main")
 
         files = apply_edits(audit) if actionable else []
@@ -611,8 +715,9 @@ def main() -> int:
             if not pushed:
                 write_state(state_dir, "no-drift")
                 return 0
-            created = gh_api(f"repos/{REPO}/pulls", f"title={title}", f"head={branch}", "base=main",
-                             f"body={body}", method="POST")
+            created = gh_api(
+                f"repos/{REPO}/pulls", f"title={title}", f"head={branch}", "base=main", f"body={body}", method="POST"
+            )
             pr_number = created["number"]
             gh_api(f"repos/{REPO}/issues/{pr_number}/labels", "labels[]=drift-audit", method="POST")
             log(f"opened PR #{pr_number}: {created['html_url']}")

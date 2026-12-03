@@ -24,6 +24,7 @@ import re
 import sys
 import urllib.request
 from pathlib import Path
+from typing import NoReturn
 
 REPOSITORY_URL = "https://github.com/donfuldauer/kggml"
 # Every xcframework a release attaches, in manifest order. GgmlRuntime is the shared ggml runtime each engine links.
@@ -42,7 +43,7 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     print(f"FAIL: {message}", file=sys.stderr)
     sys.exit(1)
 
@@ -119,7 +120,10 @@ def read_sums(source: str) -> dict[str, str]:
 
 
 def version_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in re.match(r"^(\d+)\.(\d+)\.(\d+)", version).groups())
+    match = re.match(r"^(\d+)\.(\d+)\.(\d+)", version)
+    if not match:
+        fail(f"{version!r} is not a <major>.<minor>.<patch> version")
+    return tuple(int(part) for part in match.groups())
 
 
 def gradle_version(repo: Path) -> str:
@@ -148,11 +152,13 @@ def cmd_check(args: argparse.Namespace, repo: Path) -> None:
     expected = render(version, checksums)
     if text != expected:
         diff = next(
-            (i for i, (a, b) in enumerate(zip(text.splitlines(), expected.splitlines())) if a != b),
+            (i for i, (a, b) in enumerate(zip(text.splitlines(), expected.splitlines(), strict=False)) if a != b),
             min(len(text.splitlines()), len(expected.splitlines())),
         )
-        fail(f"Package.swift:{diff + 1}: differs from the generated manifest; regenerate it with "
-             f"`scripts/ci/swift_package.py render --version {version} --sums <SHA256SUMS>`")
+        fail(
+            f"Package.swift:{diff + 1}: differs from the generated manifest; regenerate it with "
+            f"`scripts/ci/swift_package.py render --version {version} --sums <SHA256SUMS>`"
+        )
     max_version = args.max_version or gradle_version(repo)
     if version_key(version) > version_key(max_version):
         fail(f"Package.swift points at v{version}, newer than {max_version} (it must name a published release)")
@@ -163,8 +169,10 @@ def cmd_check(args: argparse.Namespace, repo: Path) -> None:
         for name in FRAMEWORKS:
             if sums.get(name) != checksums[name]:
                 fail(f"Package.swift: {name} checksum {checksums[name]} != {sums.get(name)} in {args.sums}")
-    print(f"Package.swift OK: v{version}, {len(FRAMEWORKS)} binary targets"
-          + (f", checksums match {args.sums}" if args.sums else ""))
+    print(
+        f"Package.swift OK: v{version}, {len(FRAMEWORKS)} binary targets"
+        + (f", checksums match {args.sums}" if args.sums else "")
+    )
 
 
 def main() -> None:

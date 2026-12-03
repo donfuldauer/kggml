@@ -31,6 +31,7 @@ jobs:
       docs_audit: ${{ steps.classify.outputs.docs_audit }}
       format_audit: ${{ steps.classify.outputs.format_audit }}
       shell_lint: ${{ steps.classify.outputs.shell_lint }}
+      python_lint: ${{ steps.classify.outputs.python_lint }}
       script_tests: ${{ steps.classify.outputs.script_tests }}
       test_wait_pr_checks: ${{ steps.classify.outputs.test_wait_pr_checks }}
       test_verify_release: ${{ steps.classify.outputs.test_verify_release }}
@@ -195,6 +196,28 @@ jobs:
 
       - name: Test the shell lint gate (scripts/ci/lint-shell.sh)
         run: ./scripts/tests/test-lint-shell.sh
+
+  python-lint:
+    name: Python Ruff + mypy Check
+    needs: classify
+    if: ${{ !github.event.pull_request.draft && needs.classify.outputs.python_lint == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned Ruff + mypy (scripts/ci/requirements-python-lint.txt) in a virtual environment.
+      - name: Install the pinned Python linters (scripts/ci/setup/linux.sh)
+        run: ./scripts/ci/setup/linux.sh --python-lint
+
+      - name: Lint, format-check and type-check first-party Python scripts (third_party/ excluded)
+        run: ./scripts/ci/lint-python.sh
+
+      - name: Test the Python lint gate (scripts/ci/lint-python.sh)
+        run: ./scripts/tests/test-lint-python.sh
 
   script-tests:
     name: CI Script Unit Tests

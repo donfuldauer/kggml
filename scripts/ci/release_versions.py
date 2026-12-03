@@ -120,9 +120,7 @@ def set_latest_release(version: str) -> list[str]:
     for rel in documented_files():
         path = verify_docs.ROOT / rel
         text = path.read_text(encoding="utf-8")
-        updated = coordinate.sub(
-            lambda m: f"{m.group(1)}:{version}" if m.group(2) in artifacts else m.group(0), text
-        )
+        updated = coordinate.sub(lambda m: f"{m.group(1)}:{version}" if m.group(2) in artifacts else m.group(0), text)
         for pin in pins:
             updated = pin.sub(rf"\g<1>{version}\g<2>", updated)
         if rel != "NOTICE" and not rel.endswith(".toml") and previous != version:

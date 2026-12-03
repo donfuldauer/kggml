@@ -1,0 +1,44 @@
+# Ruff (lint + format) for the first-party Python scripts (scripts/ci/*.py), run by scripts/ci/lint-python.sh (#204).
+# Every finding is fixed or carries an inline reasoned `# noqa: <code>  # <why>`; there is no baseline.
+# Fix with: scripts/ci/lint-python.sh --fix
+
+# The scripts run with the Python scripts/ci/python.sh resolves: 3.11 or newer (tomllib), except the two Windows /
+# desktop-jar audits below, whose test wrappers accept 3.9.
+target-version = "py311"
+per-file-target-version = { "scripts/ci/audit_pe_linkage.py" = "py39", "scripts/ci/check_native_arch.py" = "py39" }
+# The column the code is written to (as the Kotlin code, .editorconfig).
+line-length = 120
+cache-dir = "build/python-lint/ruff"
+# Only the first-party scripts: never vendored third_party/ code.
+include = ["scripts/**/*.py"]
+extend-exclude = ["**/third_party/**"]
+
+[lint]
+select = [
+  "E",   # pycodestyle errors
+  "W",   # pycodestyle warnings
+  "F",   # Pyflakes
+  "I",   # isort
+  "B",   # flake8-bugbear
+  "UP",  # pyupgrade (to target-version)
+  "SIM", # flake8-simplify
+  "PL",  # Pylint
+]
+ignore = [
+  # Magic values in comparisons: these scripts compare against PE / ELF format constants, exit codes and CLI
+  # strings, where a named constant per value reads worse.
+  "PLR2004",
+  # Size heuristics (branches, statements, arguments): the CLI entry points and audits are long, linear checklists;
+  # splitting them only to satisfy a count would scatter one audit across helpers.
+  "PLR0911",
+  "PLR0912",
+  "PLR0913",
+  "PLR0915",
+  "PLR0917",
+]
+
+[lint.isort]
+known-first-party = []
+
+[format]
+# Ruff's defaults (Black style: double quotes, magic trailing comma).

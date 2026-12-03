@@ -173,6 +173,7 @@ expect_exact(
         "test_gradle_strict",
         "test_sync_session_checkout",
         "shell_lint",
+        "python_lint",
     },
 )
 expect_exact(
@@ -218,12 +219,12 @@ expect_exact(
 expect_exact(
     "verify_docs.py -> docs audit + the release version helper's tests (release_versions.py imports it)",
     ["scripts/ci/verify_docs.py"],
-    {"docs_audit", "script_tests", "test_verify_release"},
+    {"docs_audit", "script_tests", "test_verify_release", "python_lint"},
 )
 expect_exact(
     "release_versions.py and its test run no CI job, only the release script tests",
     ["scripts/ci/release_versions.py", "scripts/tests/test-release-versions.sh"],
-    {"script_tests", "test_verify_release", "shell_lint"},
+    {"script_tests", "test_verify_release", "shell_lint", "python_lint"},
 )
 expect_exact(
     "verify-licenses.sh triggers only license_audit",
@@ -434,12 +435,12 @@ expect_exact(
 expect_exact(
     "verify_release.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
     ["scripts/ci/verify_release.py"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release"},
+    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release", "python_lint"},
 )
 expect_exact(
     "swift_package.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
     ["scripts/ci/swift_package.py"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release"},
+    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release", "python_lint"},
 )
 expect_exact(
     "Package.swift -> macOS + release_dry_run + samples_packaging",
@@ -449,12 +450,12 @@ expect_exact(
 expect_exact(
     "check_native_arch.py -> Linux + Windows + native + samples_packaging + test_check_native_arch",
     ["scripts/ci/check_native_arch.py"],
-    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_check_native_arch"},
+    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_check_native_arch", "python_lint"},
 )
 expect_exact(
     "audit_pe_linkage.py -> Linux + Windows + native + samples_packaging + test_audit_pe_linkage",
     ["scripts/ci/audit_pe_linkage.py"],
-    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_audit_pe_linkage"},
+    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_audit_pe_linkage", "python_lint"},
 )
 expect_exact(
     "test-audit-pe-linkage.sh -> test_audit_pe_linkage only",
@@ -489,7 +490,7 @@ expect_exact(
 expect_exact(
     "classify_changes.py -> Linux + test_classify_changes (no native rebuild)",
     ["scripts/ci/classify_changes.py"],
-    {"ci_linux", "test_classify_changes"},
+    {"ci_linux", "test_classify_changes", "python_lint"},
 )
 
 # ------------------------------------------------------------------------------
@@ -625,6 +626,7 @@ expect_exact(
         "license_audit",
         "docs_audit",
         "format_audit",
+        "python_lint",
         "shell_lint",
     },
 )
@@ -687,6 +689,36 @@ expect_exact(
     "requirements-workflow-lint.txt alone -> workflow_audit only",
     ["scripts/ci/requirements-workflow-lint.txt"],
     {"workflow_audit"},
+)
+expect_exact(
+    "Ruff/mypy configs -> python_lint only (no ci.yml)",
+    ["ruff.toml", "mypy.ini"],
+    {"python_lint"},
+)
+expect_exact(
+    "lint-python.sh / its pins, venv installer and test -> python_lint (+ shell_lint for scripts; no ci.yml)",
+    [
+        "scripts/ci/lint-python.sh",
+        "scripts/ci/requirements-python-lint.txt",
+        "scripts/ci/setup/python-lint-venv.sh",
+        "scripts/tests/test-lint-python.sh",
+    ],
+    {"python_lint", "shell_lint"},
+)
+expect_exact(
+    "requirements-python-lint.txt alone -> python_lint only",
+    ["scripts/ci/requirements-python-lint.txt"],
+    {"python_lint"},
+)
+expect_exact(
+    "drift_audit.py -> python_lint only (no ci.yml)",
+    ["scripts/ci/drift_audit.py"],
+    {"python_lint"},
+)
+expect_exact(
+    "third_party/ Python scripts never trigger python_lint",
+    ["kggml-llama/native/third_party/llama.cpp/convert_hf_to_gguf.py"],
+    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
 )
 expect_exact(
     "git hooks without an extension trigger shell_lint",

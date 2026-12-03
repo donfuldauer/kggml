@@ -20,12 +20,12 @@ For every published root coordinate (default: the 9 Kggml coordinates under com.
 
 Exit status 0 when everything passes, 1 with one line per problem otherwise.
 """
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -105,6 +105,7 @@ def check_files(audit: Audit, comp: Path, gnupg_home: str | None) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
+                check=False,  # reported as an audit failure below
             )
             if result.returncode != 0:
                 audit.fail(f"{rel}.asc: signature does not verify: {result.stderr.strip().splitlines()[-1:]}")
@@ -134,12 +135,21 @@ def check_pom(audit: Audit, pom: Path, group: str, artifact: str, version: str) 
         audit.fail(f"{rel}: missing <scm> with <url> and <connection>")
     for dep in root.findall("m:dependencies/m:dependency", NS):
         if text(dep, "groupId") == group and text(dep, "version") != version:
-            audit.fail(f"{rel}: dependency {group}:{text(dep, 'artifactId')} is at '{text(dep, 'version')}', expected {version}")
+            audit.fail(
+                f"{rel}: dependency {group}:{text(dep, 'artifactId')} is at '{text(dep, 'version')}', "
+                f"expected {version}"
+            )
     return root
 
 
 def check_component(
-    audit: Audit, repo: Path, group: str, artifact: str, version: str, gnupg_home: str | None, root_artifact: str | None = None
+    audit: Audit,
+    repo: Path,
+    group: str,
+    artifact: str,
+    version: str,
+    gnupg_home: str | None,
+    root_artifact: str | None = None,
 ) -> dict | None:
     """Checks one component directory; returns its parsed .module (if any).
 
@@ -225,7 +235,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--version", required=True, help="expected release version (VERSION_NAME)")
     parser.add_argument("--group", default=DEFAULT_GROUP)
     parser.add_argument("--bom", default=DEFAULT_BOM)
-    parser.add_argument("--libraries", default=",".join(DEFAULT_LIBRARIES), help="comma-separated root library artifactIds")
+    parser.add_argument(
+        "--libraries", default=",".join(DEFAULT_LIBRARIES), help="comma-separated root library artifactIds"
+    )
     parser.add_argument("--skip-targets", default="", help="comma-separated target name fragments to skip (e.g. ios)")
     parser.add_argument("--gnupg-home", default=None, help="verify every .asc with gpg using this GNUPGHOME")
     args = parser.parse_args(argv)
@@ -251,14 +263,19 @@ def main(argv: list[str]) -> int:
                 continue
             target = at.get("module", "")
             if at.get("group") != args.group or at.get("version") != args.version:
-                audit.fail(f"{artifact}.module: variant {variant.get('name')} points at {at}, expected {args.group}:*:{args.version}")
+                audit.fail(
+                    f"{artifact}.module: variant {variant.get('name')} points at {at}, "
+                    f"expected {args.group}:*:{args.version}"
+                )
             if any(s in target.lower() for s in skip):
                 skipped.add(target)
                 continue
             if target in checked:
                 continue
             checked.add(target)
-            target_module = check_component(audit, repo, args.group, target, args.version, args.gnupg_home, root_artifact=artifact)
+            target_module = check_component(
+                audit, repo, args.group, target, args.version, args.gnupg_home, root_artifact=artifact
+            )
             if target_module is None:
                 audit.fail(f"{artifact}.module: available-at {target} has no module metadata in the staging repository")
     check_bom(audit, repo, args.group, args.bom, libraries, args.version)
