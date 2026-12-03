@@ -19,7 +19,7 @@ namespace kggml::jni {
 /// short, bounded, non-blocking work (resampling / downmixing a buffer, a memcpy into a Java array). Never keep one
 /// alive across inference (transcription, decode, image preprocessing / encode, generation, model loading): copy the
 /// input into native memory with Get<Type>ArrayRegion instead (#218). scripts/ci/check-jni-critical.sh fails when a
-/// PinnedArray is in scope at a call to one of those entry points.
+/// PinnedArray is in scope at a direct call to one of those entry points (not one reached through a helper).
 ///
 /// get() is NULL for a NULL array or when the JVM could not pin it (a pending OutOfMemoryError).
 class PinnedArray {

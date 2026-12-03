@@ -13,6 +13,8 @@
 # It also fails when a PinnedArray is still in scope (from its declaration to the closing brace of the block that
 # declares it) at a call to a native inference / loading entry point (INFERENCE_CALLS below): on ART a held critical
 # region blocks garbage collection for the whole process, so inference must work on a native copy of its input (#218).
+# This is a lexical check of direct calls to those entry points in the same scope as the pin: inference reached
+# through a helper function, and braces inside multi-line raw string literals, are left to review.
 # Comments are ignored (a comment may name the functions). Shared by CI (.github/workflows/ci.yml) and
 # ./scripts/ci-local.sh; tested by scripts/tests/test-check-jni-critical.sh.
 #
@@ -78,8 +80,12 @@ for f in "${files[@]}"; do
       if (code ~ /^[[:space:]]*using[[:space:]]/) next
       rest = code
       while (length(rest) > 0) {
-        pp = match(rest, /(^|[^A-Za-z0-9_])PinnedArray([^A-Za-z0-9_]|$)/); ppos = pp ? pp + (substr(rest, pp, 1) == "P" ? 0 : 1) : 0
-        cp = match(rest, "(^|[^A-Za-z0-9_])(" calls ")[[:space:]]*\\("); cpos = cp ? cp + (substr(rest, cp, 1) == "k" ? 0 : 1) : 0
+        # A PinnedArray reference / pointer (a parameter, say) owns no pin; `PinnedArray x(...)`, `PinnedArray>` (in a
+        # container of pins) and the like do.
+        pp = match(rest, /(^|[^A-Za-z0-9_])PinnedArray([[:space:]]*[^[:space:]&*A-Za-z0-9_]|[[:space:]]+[A-Za-z_]|$)/)
+        ppos = pp ? pp + (substr(rest, pp, 1) == "P" ? 0 : 1) : 0
+        # A call: the name, then `(` on the same line or the name ending the line (`(` on the next one).
+        cp = match(rest, "(^|[^A-Za-z0-9_])(" calls ")[[:space:]]*(\\(|$)"); cpos = cp ? cp + (substr(rest, cp, 1) == "k" ? 0 : 1) : 0
         ob = index(rest, "{"); cb = index(rest, "}")
         next_pos = 0; kind = ""
         if (ppos && (!next_pos || ppos < next_pos)) { next_pos = ppos; kind = "pin" }
@@ -94,7 +100,7 @@ for f in "${files[@]}"; do
           rest = substr(rest, next_pos + 1); continue
         }
         if (kind == "pin") { pins[++npins] = depth; rest = substr(rest, next_pos + length("PinnedArray")); continue }
-        name = substr(rest, next_pos); sub(/[[:space:]]*\(.*/, "", name)
+        name = substr(rest, next_pos); sub(/[[:space:]]*(\(.*)?$/, "", name)
         if (npins > 0) report("inference call " name "() while a PinnedArray (JNI critical region) is in scope: " $0)
         rest = substr(rest, next_pos + length(name))
       }

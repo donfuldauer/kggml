@@ -99,6 +99,18 @@ expect pin-across-decode-in-lambda 1 "$T/pin-across-decode"
 stage pin-across-generate 'void f(JNIEnv * env, jbyteArray a) { PinnedArray p(env, a, 0); kggml_diffusion_generate(c, nullptr, &o); }'
 expect pin-across-generate-one-line 1 "$T/pin-across-generate"
 
+stage pin-call-next-line 'jint f(JNIEnv * env, jfloatArray a, jint n) {
+    PinnedArray p(env, a, JNI_ABORT);
+    return kggml_whisper_transcribe
+        (ctx, static_cast<const float *>(p.get()), n, nullptr);
+}'
+expect pin-across-inference-paren-next-line 1 "$T/pin-call-next-line"
+
+# A PinnedArray reference / pointer parameter is no pin: it must not leak into a later function.
+stage pin-param 'void copy_out(const PinnedArray & p, PinnedArray* q) { bounded_work(p, q); }
+jint f(const std::vector<float> & pcm) { return kggml_whisper_transcribe(ctx, pcm.data(), pcm.size(), nullptr); }'
+expect pin-reference-parameter 0 "$T/pin-param"
+
 # The pin is released (end of its block) before the inference call, braces in literals do not count, short bounded
 # work under a pin is fine, and names in comments or longer identifiers are not calls.
 stage pin-scoped 'jint f(JNIEnv * env, jfloatArray in, jfloatArray out) {

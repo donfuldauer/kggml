@@ -9,8 +9,8 @@
 //    pinned: a JNI critical region blocks the GC of the whole process on ART, so it is never held across an
 //    inference (#218). PinnedArray (GetPrimitiveArrayCritical, released on every path by RAII) is used only for
 //    short, bounded work: the resampler / downmixer and copying their output into a Java array. No other JNI
-//    function is called on the same thread while an array is pinned; scripts/ci/check-jni-critical.sh enforces
-//    both rules.
+//    function is called on the same thread while an array is pinned (a review rule).
+//    scripts/ci/check-jni-critical.sh rejects a PinnedArray in scope at a direct inference call.
 //  * Streaming transcriptions call back into Kotlin (WhisperSegmentListener.onNewSegments) on the calling
 //    thread; pending Java exceptions raised by the listener are cleared and turned into an error status that
 //    stops decoding.
