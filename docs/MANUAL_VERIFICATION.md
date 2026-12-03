@@ -173,3 +173,5 @@ when it has been run; a failed check becomes a new issue.
   showcase's Transcribe (an 11 s clip, `small` model) and Chat (a long prompt) screens with allocation pressure in the
   app, then `adb logcat | grep -i "critical"` shows no `kggml-whisper-*` / `kggml-llama-*` thread holding a JNI
   critical section — [kggml-whisper/native/README.md, "Kotlin bindings"](../kggml-whisper/native/README.md#kotlin-bindings-whisperengine)
+- [ ] [#218] CI re-run on macOS (the macOS job of `ci.yml` was never acquired by a hosted runner: "capacity
+  constraints") — [PR #221](https://github.com/donfuldauer/kggml/pull/221)
