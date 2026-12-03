@@ -8,6 +8,9 @@
 # exactly as ggml_backend_opencl_buffer_type_alloc_buffer already does. get_max_size also loses its function-level
 # static cache, which was shared across devices.
 #
+# It also turns upstream's informational `#pragma message` TODO in supports_op into a comment (#197: it printed as a
+# compiler warning in every build).
+#
 # Every replacement must match exactly once: if a ggml bump changes these functions, configuring fails here instead of
 # silently shipping an unpatched module. Drop the patch once upstream ggml initializes backend_ctx lazily itself.
 #
@@ -73,6 +76,13 @@ function(kggml_patch_ggml_opencl src out)
     // kggml #156: lazy ggml_cl_init (see get_alignment); llama.cpp probes supports_op while choosing weight buffers.
     ggml_backend_opencl_context *        backend_ctx = ggml_cl_init(dev);"
         "supports_op")
+
+    # kggml #197: upstream's `#pragma message("TODO: ...")` in supports_op (SET_ROWS) prints as a compiler warning
+    # (-W#pragma-messages) in every build; it is a note for ggml developers, not about this build. Keep it as a comment.
+    _kggml_opencl_replace_once(_content
+"#pragma message(\"TODO: implement BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL support (https://github.com/ggml-org/llama.cpp/pull/14661)\")"
+"// kggml #197 (was a #pragma message): TODO: implement BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL support (https://github.com/ggml-org/llama.cpp/pull/14661)"
+        "set_rows_pragma_message")
 
     # Write only when the content changed, so reconfiguring does not force a rebuild of the (large) backend.
     set(_existing "")

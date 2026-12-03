@@ -41,6 +41,13 @@ set(OPENCL_ICD_LOADER_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(ENABLE_OPENCL_LAYERS OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 add_subdirectory("${KGGML_OPENCL_LOADER_DIR}" opencl-icd-loader EXCLUDE_FROM_ALL)
+# #197: bionic has neither secure_getenv nor __secure_getenv, so the loader's khrIcd_secure_getenv falls back to getenv
+# and says so with a `#pragma message` (printed as a -W#pragma-messages warning). This loader is only linked against,
+# never packaged (the device's own libOpenCL.so is used at run time), so the message is silenced on that one file.
+if (ANDROID AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+    set_property(SOURCE "${KGGML_OPENCL_LOADER_DIR}/loader/linux/icd_linux_envvars.c" TARGET_DIRECTORY OpenCL
+        APPEND PROPERTY COMPILE_OPTIONS "-Wno-#pragma-messages")
+endif()
 
 # FindOpenCL (ggml-opencl's find_package(OpenCL)): the pinned headers and the loader target (a target name, so the
 # module links it with a build dependency).

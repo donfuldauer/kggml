@@ -56,6 +56,23 @@ tree: rebuild the runtime with `--clean`). The test `DiffusionContext.HundredCha
 proves the agreement end to end (a 100-character tensor name written and parsed by the shared `libggml-base` reaches
 stable-diffusion.cpp's model detection).
 
+### Compiler warnings
+
+Kggml's own sources (`src/`, `jni/`) build with `-Wall -Wextra -Wpedantic` (`/W4` on MSVC) and no warnings. The pinned
+stable-diffusion.cpp is compiled warning-free too, through these scoped measures in `CMakeLists.txt` (#197), each
+applied to upstream files only:
+
+| Upstream source | Diagnostic | Handling |
+| --- | --- | --- |
+| `src/*.cpp` (overrides in `ggml_extend.hpp`, `vae.hpp`, `tae.hpp`, `wan.hpp`, `auto_encoder_kl.hpp`, `conditioner.hpp`, `diffusion_model.hpp`) | clang `-Winconsistent-missing-override` | Suppressed with `-Wno-inconsistent-missing-override` on the upstream sources (clang only; GCC and MSVC do not report it) |
+| `src/util.cpp` (`std::wstring_convert` / `std::codecvt_utf8<char32_t>`) | `-Wdeprecated-declarations` (C++17 deprecation) | Suppressed on that file only; MSVC already uses `_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING` |
+| `thirdparty/miniz.h` via `zip.c` (large-file I/O fallback) | `#pragma message` (clang `-W#pragma-messages`) | Linux: `_LARGEFILE64_SOURCE=1` selects miniz's `fopen64` path, no message. Android: bionic has no `__USE_LARGEFILE64`, so miniz always falls back to `fopen` / `ftello`, which is 64-bit on every shipped (LP64) ABI; `-Wno-#pragma-messages` on `zip.c` only |
+
+The pin cannot simply move to a fixed upstream: every newer stable-diffusion.cpp commit targets leejet's ggml fork
+rather than upstream ggml (see the pin comment in `CMakeLists.txt`). The overrides are spread over seven headers that
+the sources include relative to themselves, so a build-time patch would have to shadow most of `src/`. Revisit these
+suppressions whenever the pin changes.
+
 ## Build
 
 ```bash
