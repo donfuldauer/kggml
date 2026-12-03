@@ -112,16 +112,17 @@ TEST(NativeLogTest, ChunksNeverSplitUtf8Characters) {
     recorder r;
     line_splitter s(4, r.sink());
     s.write(log_priority::info, "ab\xC3\xA9\xE2\x82\xAC\n"); // "abé€": a 4-byte cut would split é / €
-    EXPECT_EQ(r.lines,
-              (std::vector<entry>{{log_priority::info, "ab\xC3\xA9"}, {log_priority::info, "\xE2\x82\xAC"}}));
+    EXPECT_EQ(r.lines, (std::vector<entry>{{log_priority::info, "ab\xC3\xA9"}, {log_priority::info, "\xE2\x82\xAC"}}));
 
     r.lines.clear();
-    s.write(log_priority::info, "a\xE2\x82\xAC" "bc\n"); // "a€bc": 4 bytes "a€" fit exactly
+    s.write(log_priority::info, "a\xE2\x82\xAC"
+                                "bc\n"); // "a€bc": 4 bytes "a€" fit exactly
     EXPECT_EQ(r.lines, (std::vector<entry>{{log_priority::info, "a\xE2\x82\xAC"}, {log_priority::info, "bc"}}));
 
     r.lines.clear();
     s.write(log_priority::info, "\x80\x80\x80\x80\x80\x80\n"); // not UTF-8: plain byte chunks
-    EXPECT_EQ(r.lines, (std::vector<entry>{{log_priority::info, "\x80\x80\x80\x80"}, {log_priority::info, "\x80\x80"}}));
+    EXPECT_EQ(r.lines,
+              (std::vector<entry>{{log_priority::info, "\x80\x80\x80\x80"}, {log_priority::info, "\x80\x80"}}));
 }
 
 TEST(NativeLogTest, GgmlLoggerFollowsContinuations) {

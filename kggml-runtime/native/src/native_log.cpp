@@ -114,8 +114,8 @@ void ggml_line_logger::callback(ggml_log_level level, const char * text, void * 
 
 #if !defined(_WIN32)
 bool fd_is_dev_null(int fd) noexcept {
-    struct stat fd_stat{};
-    struct stat null_stat{};
+    struct stat fd_stat {};
+    struct stat null_stat {};
     if (fstat(fd, &fd_stat) != 0 || stat("/dev/null", &null_stat) != 0) return false;
     if (fd_stat.st_dev == null_stat.st_dev && fd_stat.st_ino == null_stat.st_ino) return true;
     return S_ISCHR(fd_stat.st_mode) && S_ISCHR(null_stat.st_mode) && fd_stat.st_rdev == null_stat.st_rdev;
