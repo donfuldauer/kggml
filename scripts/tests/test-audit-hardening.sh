@@ -47,6 +47,7 @@ if [[ "$(uname -m)" == x86_64 ]]; then
   cet_flags=(-fcf-protection=full)
   cet_arg=(--cet)
 fi
+# shellcheck disable=SC2054 # the commas belong to the -Wl,-z,... linker flags
 hardened=(-fstack-protector-all ${cet_flags[@]+"${cet_flags[@]}"} -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack)
 
 build() { # <name> <flags...>
