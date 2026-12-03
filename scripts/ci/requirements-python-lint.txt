@@ -1,0 +1,4 @@
+# Pinned Python linters of scripts/ci/lint-python.sh (#204), installed by scripts/ci/setup/{linux,macos}.sh
+# --python-lint into a virtual environment. Dependabot (pip) bumps them; lint-python.sh accepts only these versions.
+ruff==0.17.6
+mypy==2.4.1

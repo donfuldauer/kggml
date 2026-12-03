@@ -38,6 +38,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from typing import Any
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CODERABBIT = "coderabbitai"
@@ -78,6 +79,7 @@ def run(
         cwd=cwd,
         text=True,
         input=input_text,
+        check=False,  # the caller's `check` decides, with the output in the error
         stdout=subprocess.PIPE if capture else None,
         stderr=subprocess.STDOUT if capture else None,
     )
@@ -90,7 +92,7 @@ def git(*args: str, check: bool = True) -> str:
     return run(["git", *args], check=check).stdout.strip()
 
 
-def gh_api(path: str, *fields: str, method: str = "GET") -> object:
+def gh_api(path: str, *fields: str, method: str = "GET") -> Any:
     cmd = ["gh", "api", "-X", method, path]
     for field in fields:
         cmd += ["-f", field]
@@ -151,7 +153,7 @@ def mint_token() -> str:
 
 def ask_model(static_context: str, task: str) -> dict:
     """Sends the cached repository context plus a task and returns the model's JSON answer."""
-    import anthropic
+    import anthropic  # noqa: PLC0415  # installed only in the drift-audit job (pip), not needed by --help or tests
 
     client = anthropic.Anthropic(auth_token=mint_token())
     model = os.environ["ANTHROPIC_MODEL"]
@@ -335,7 +337,7 @@ def local_gate(context: str) -> str:
         if attempt == MAX_LOCAL_REPAIRS or not repair(context, out, "./scripts/ci-local.sh failed on the branch."):
             raise Blocked(
                 f"./scripts/ci-local.sh still fails after {attempt} repair(s): "
-                + " ".join(l for l in summary_block(out).splitlines() if "FAIL" in l)
+                + " ".join(line for line in summary_block(out).splitlines() if "FAIL" in line)
             )
     raise AssertionError("unreachable")
 
@@ -544,7 +546,6 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
                 raise Blocked("CI failed and the fix changed nothing")
             ci_fix_pushes += 1
             continue
-        admin_reason = None
         if rc == 2:
             ok, out = ci_local("--full")
             if not ok:
@@ -576,7 +577,7 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
             raise Blocked("; ".join(blockers))
 
         # CodeRabbit: up to 15 minutes for a review of the head, unless it reports a rate limit.
-        sha, since = head_sha(pr), dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        sha = head_sha(pr)
         commit_time = gh_api(f"repos/{REPO}/commits/{sha}")["commit"]["committer"]["date"]
         deadline, cr_review, limited = time.time() + CODERABBIT_GRACE_S, None, False
         while time.time() < deadline:
@@ -648,7 +649,7 @@ Return ONLY valid JSON with this exact schema:
 {EDIT_SCHEMA}
 }}
 {EDIT_RULES}
-If nothing is actionable set actionable to false and both lists to []."""
+If nothing is actionable set actionable to false and both lists to []."""  # noqa: E501  # the schema line shows the model its exact headings
 
 
 def write_state(state_dir: pathlib.Path, state: str) -> None:
@@ -697,7 +698,7 @@ def main() -> int:
             git("checkout", "-B", branch, f"origin/{branch}")
             run(["git", "submodule", "update", "--init", "--recursive"])
         else:
-            branch = "chore/drift-audit-" + dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+            branch = "chore/drift-audit-" + dt.datetime.now(dt.UTC).strftime("%Y-%m-%d")
             git("checkout", "-B", branch, "origin/main")
 
         files = apply_edits(audit) if actionable else []

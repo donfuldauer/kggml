@@ -160,7 +160,7 @@ class PeImage:
         return {self._cstr(self._u32(names_off + 4 * i)) for i in range(n_names)}
 
     def _read_imports(self):
-        imports = {}
+        imports: dict[str, list[str]] = {}
         rva, size = self._dir(1)
         if not rva or not size:
             return imports
@@ -314,8 +314,8 @@ def main(argv):
             errors = [str(e)]
         except (OSError, struct.error) as e:
             errors = [f"cannot read PE image: {e}"]
-        for e in errors:
-            print(f"FAIL gpu-addon: {e}", file=sys.stderr)
+        for message in errors:
+            print(f"FAIL gpu-addon: {message}", file=sys.stderr)
         if not errors:
             print(f"audit-pe-linkage: gpu-addon {os.path.basename(args[1])} ({arch}) OK")
         return 1 if errors else 0
@@ -329,8 +329,8 @@ def main(argv):
         errors = [str(e)]
     except (OSError, struct.error) as e:
         errors = [f"cannot read PE image: {e}"]
-    for e in errors:
-        print(f"FAIL {engine}: {e}", file=sys.stderr)
+    for message in errors:
+        print(f"FAIL {engine}: {message}", file=sys.stderr)
     if not errors:
         print(f"audit-pe-linkage: {engine} ({arch}) OK")
     return 1 if errors else 0

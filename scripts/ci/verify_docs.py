@@ -189,9 +189,13 @@ def check_links(online: bool) -> None:
                     continue
             else:
                 resolved = rel
-            if anchor and resolved.endswith(".md") and resolved in files:
-                if anchor not in anchors_of(resolved, anchor_cache):
-                    err(f"{where}: broken anchor '#{anchor}' in {resolved}")
+            if (
+                anchor
+                and resolved.endswith(".md")
+                and resolved in files
+                and anchor not in anchors_of(resolved, anchor_cache)
+            ):
+                err(f"{where}: broken anchor '#{anchor}' in {resolved}")
     if online:
         check_external(external)
 
@@ -341,7 +345,8 @@ def check_snippets() -> None:
             marker = MARKER.match(lines[j]) if j >= 0 else None
             if not marker:
                 err(
-                    f"{where}: ```{block['lang']} block has no <!-- snippet: <name> --> marker (README code must be compiled)"
+                    f"{where}: ```{block['lang']} block has no <!-- snippet: <name> --> marker "
+                    "(README code must be compiled)"
                 )
                 continue
             name = marker.group(1)
@@ -352,9 +357,10 @@ def check_snippets() -> None:
             source, expected = regions[name][0]
             actual = textwrap.dedent(block["body"]).strip("\n")
             if actual != expected:
+                actual_lines, expected_lines = actual.split("\n"), expected.split("\n")
                 diff = next(
-                    (k for k, (a, b) in enumerate(zip(actual.split("\n"), expected.split("\n"))) if a != b),
-                    min(len(actual.split("\n")), len(expected.split("\n"))),
+                    (k for k, (a, b) in enumerate(zip(actual_lines, expected_lines, strict=False)) if a != b),
+                    min(len(actual_lines), len(expected_lines)),
                 )
                 err(f"{where}: block differs from snippet '{name}' ({source}) at block line {diff + 1}")
     for name, places in regions.items():
@@ -405,7 +411,7 @@ def enclosing_class_doc(lines: list[str], i: int, indent: int) -> str | None:
 
 def documented_by_class(lines: list[str], i: int, name: str, indent: int) -> bool:
     doc = enclosing_class_doc(lines, i, indent)
-    return bool(doc) and re.search(rf"@(?:property|param)\s+{re.escape(name)}\b", doc) is not None
+    return doc is not None and re.search(rf"@(?:property|param)\s+{re.escape(name)}\b", doc) is not None
 
 
 def in_primary_constructor(lines: list[str], i: int) -> bool:

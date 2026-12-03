@@ -21,12 +21,11 @@ import argparse
 import dataclasses
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 PLATFORMS = ("linux", "macos", "windows")
 
@@ -63,6 +62,7 @@ ALL_OUTPUT_KEYS = (
     "docs_audit",
     "format_audit",
     "shell_lint",
+    "python_lint",
     "script_tests",
     *SCRIPT_TEST_KEYS,
 )
@@ -138,12 +138,15 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="repo-metadata-config",
         pattern=re.compile(
-            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.shellcheckrc|"
+            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.shellcheckrc|ruff\.toml|mypy\.ini|"
             r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml|"
             r"actionlint\.ya?ml|zizmor\.ya?ml))$"
         ),
         platforms=frozenset(),
-        description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, ShellCheck",
+        description=(
+            "Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, "
+            "ShellCheck, Ruff, mypy"
+        ),
     ),
     CiRule(
         category="kotlin-lint-config",
@@ -163,7 +166,9 @@ CI_RULES: tuple[CiRule, ...] = (
         category="workflow-non-ci",
         pattern=re.compile(r"^\.github/workflows/.*\.ya?ml$"),
         platforms=frozenset(),
-        description="Non-ci.yml GitHub Actions workflows (repo-hygiene, release, snapshot, desktop-natives, label, stale, ...)",
+        description=(
+            "Non-ci.yml GitHub Actions workflows (repo-hygiene, release, snapshot, desktop-natives, label, stale, ...)"
+        ),
     ),
     CiRule(
         category="scripts-hygiene-and-local",
@@ -173,7 +178,8 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
             r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|lint-shell\.sh|"
             r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|lint-workflows\.sh|"
-            r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|"
+            r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
+            r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py))$"
         ),
         platforms=frozenset(),
@@ -199,7 +205,10 @@ CI_RULES: tuple[CiRule, ...] = (
             r"kggml-[^/]+/native/scripts/build-android\.sh)$"
         ),
         platforms=frozenset({"linux"}),
-        description="Linux/Android-only CI setup, audit, pin, C ABI snapshot, clang-tidy / JNI critical checks, Kover coverage, sanitizer, and native build scripts",
+        description=(
+            "Linux/Android-only CI setup, audit, pin, C ABI snapshot, clang-tidy / JNI critical checks, Kover "
+            "coverage, sanitizer, and native build scripts"
+        ),
     ),
     CiRule(
         category="scripts-ci-macos-only",
@@ -236,7 +245,9 @@ CI_RULES: tuple[CiRule, ...] = (
             r"kggml-(?!runtime-vulkan/)[^/]+/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux", "macos"}),
-        description="Linux + macOS CI scripts (host builds, linkage audits, CPU static variants, ggml pin, release dry-run)",
+        description=(
+            "Linux + macOS CI scripts (host builds, linkage audits, CPU static variants, ggml pin, release dry-run)"
+        ),
     ),
     CiRule(
         category="scripts-ci-linux-windows",
@@ -290,7 +301,10 @@ CI_RULES: tuple[CiRule, ...] = (
             r"(?:^|/)robolectric\.properties$)"
         ),
         platforms=frozenset({"linux"}),
-        description="Android-only Kotlin sources, tests, sample androidApp modules, manifests, ProGuard rules, and Robolectric config",
+        description=(
+            "Android-only Kotlin sources, tests, sample androidApp modules, manifests, ProGuard rules, and Robolectric "
+            "config"
+        ),
     ),
     CiRule(
         category="linux-android-native-only",
@@ -306,7 +320,9 @@ CI_RULES: tuple[CiRule, ...] = (
         category="vulkan-addon-native",
         pattern=re.compile(r"^kggml-runtime-vulkan/native/"),
         platforms=frozenset({"linux", "windows"}),
-        description="Vulkan GPU add-on native build (Android + desktop Linux on Ubuntu, desktop Windows x64 on Windows)",
+        description=(
+            "Vulkan GPU add-on native build (Android + desktop Linux on Ubuntu, desktop Windows x64 on Windows)"
+        ),
     ),
     CiRule(
         category="windows-native-toolchain",
@@ -332,7 +348,10 @@ CI_RULES: tuple[CiRule, ...] = (
             r"(?:\.(?:kts|gradle|groovy|properties|xml|toml)$|(?:^|/)gradle/|^build-logic/|(?:^|/)gradlew$)"
         ),
         platforms=frozenset(PLATFORMS),
-        description="Gradle build scripts, convention plugins (incl. build-logic/*.kt), version catalogs, wrappers, and properties",
+        description=(
+            "Gradle build scripts, convention plugins (incl. build-logic/*.kt), version catalogs, wrappers, and "
+            "properties"
+        ),
     ),
     CiRule(
         category="kotlin-jvm-jni-desktop",
@@ -348,7 +367,10 @@ CI_RULES: tuple[CiRule, ...] = (
         category="kotlin-common",
         pattern=re.compile(r"(?:^(?:.+/)?src/common(?:Main|Test)/|\.kt$)"),
         platforms=frozenset({"linux", "macos"}),
-        description="Shared KMP commonMain/commonTest Kotlin sources (Linux JVM/Android + macOS K/N & iOS; Windows deferred to nightly)",
+        description=(
+            "Shared KMP commonMain/commonTest Kotlin sources (Linux JVM/Android + macOS K/N & iOS; Windows deferred to "
+            "nightly)"
+        ),
     ),
     CiRule(
         category="native-cpp-cmake-submodules",
@@ -474,6 +496,15 @@ RE_SHELL_LINT = re.compile(
     r"^\.githooks/|"
     r"^\.shellcheckrc$|"
     r"^scripts/ci/requirements-shell-lint\.txt$)"
+)
+
+# First-party Python scripts (every tracked *.py outside third_party/) and the Ruff + mypy gate
+# (scripts/ci/lint-python.sh, #204) with its configuration and pins.
+RE_PYTHON_LINT = re.compile(
+    r"(?:^(?!(?:.*/)?third_party/).*\.py$|"
+    r"^(?:ruff\.toml|mypy\.ini)$|"
+    r"^scripts/ci/(?:lint-python\.sh|requirements-python-lint\.txt|setup/python-lint-venv\.sh)$|"
+    r"^scripts/tests/test-lint-python\.sh$)"
 )
 
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
@@ -637,6 +668,10 @@ def classify_changes(
         if is_hygiene_wf or is_unclassified or RE_SHELL_LINT.search(change.path):
             outputs["shell_lint"] = True
             triggers.append("shell-lint")
+
+        if is_hygiene_wf or is_unclassified or RE_PYTHON_LINT.search(change.path):
+            outputs["python_lint"] = True
+            triggers.append("python-lint")
 
         for test_key, pattern in SCRIPT_TEST_PATTERNS.items():
             if is_hygiene_wf or pattern.search(change.path):
@@ -812,9 +847,8 @@ def matches_gha_paths(path: str, patterns: list[str]) -> bool:
         if pat.startswith("!"):
             if gha_glob_to_regex(pat[1:]).match(path):
                 matched = False
-        else:
-            if gha_glob_to_regex(pat).match(path):
-                matched = True
+        elif gha_glob_to_regex(pat).match(path):
+            matched = True
     return matched
 
 
@@ -942,8 +976,8 @@ def verify_repo(repo: Path) -> int:
         )
     if extra_in_ci_paths:
         errors.append(
-            "tracked file(s) do NOT need ci.yml per classify_changes.py but ARE matched by ci.yml on.pull_request.paths: "
-            + ", ".join(extra_in_ci_paths[:10])
+            "tracked file(s) do NOT need ci.yml per classify_changes.py but ARE matched by ci.yml "
+            "on.pull_request.paths: " + ", ".join(extra_in_ci_paths[:10])
         )
 
     # Verify every `needs.classify.outputs.<key>` referenced in workflows is emitted by this classifier.
@@ -989,7 +1023,8 @@ def write_summary(path: Path, report: dict) -> None:
     lines = ["### Change Classification", ""]
     if report["forced_all"]:
         lines.append(
-            "Full matrix (`--all`: schedule, manual dispatch, or `ci:full` label): all CI platforms, steps, and repo-hygiene checks enabled."
+            "Full matrix (`--all`: schedule, manual dispatch, or `ci:full` label): all CI platforms, steps, and "
+            "repo-hygiene checks enabled."
         )
         lines.append("")
     else:

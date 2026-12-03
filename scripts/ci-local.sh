@@ -315,6 +315,15 @@ for step in "${all_steps[@]}"; do
       else
         missing shell-lint "pinned ShellCheck/shfmt not installed (scripts/ci/setup/linux.sh --shell-lint)"
       fi
+      # Ruff (lint + format) + mypy on first-party Python scripts with the pinned versions (#204).
+      if ! on python_lint; then
+        record py-lint "skipped (no relevant changes)"
+      elif ./scripts/ci/lint-python.sh --find >/dev/null 2>&1; then
+        run_step py-lint ./scripts/ci/lint-python.sh
+        run_step pl-test ./scripts/tests/test-lint-python.sh
+      else
+        missing py-lint "pinned Ruff/mypy not installed (scripts/ci/setup/linux.sh --python-lint)"
+      fi
       run_when test_audit_history h-test ./scripts/tests/test-audit-history.sh
       run_when test_classify_changes cls-test ./scripts/tests/test-classify-changes.sh
       run_when test_gradle_strict gs-test ./scripts/tests/test-gradle-strict.sh

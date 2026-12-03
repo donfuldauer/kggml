@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -106,6 +105,7 @@ def check_files(audit: Audit, comp: Path, gnupg_home: str | None) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
+                check=False,  # reported as an audit failure below
             )
             if result.returncode != 0:
                 audit.fail(f"{rel}.asc: signature does not verify: {result.stderr.strip().splitlines()[-1:]}")
@@ -136,7 +136,8 @@ def check_pom(audit: Audit, pom: Path, group: str, artifact: str, version: str) 
     for dep in root.findall("m:dependencies/m:dependency", NS):
         if text(dep, "groupId") == group and text(dep, "version") != version:
             audit.fail(
-                f"{rel}: dependency {group}:{text(dep, 'artifactId')} is at '{text(dep, 'version')}', expected {version}"
+                f"{rel}: dependency {group}:{text(dep, 'artifactId')} is at '{text(dep, 'version')}', "
+                f"expected {version}"
             )
     return root
 
@@ -263,7 +264,8 @@ def main(argv: list[str]) -> int:
             target = at.get("module", "")
             if at.get("group") != args.group or at.get("version") != args.version:
                 audit.fail(
-                    f"{artifact}.module: variant {variant.get('name')} points at {at}, expected {args.group}:*:{args.version}"
+                    f"{artifact}.module: variant {variant.get('name')} points at {at}, "
+                    f"expected {args.group}:*:{args.version}"
                 )
             if any(s in target.lower() for s in skip):
                 skipped.add(target)

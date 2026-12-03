@@ -18,3 +18,6 @@ f2c75ead340e54ba53820c44a2a3cb2b8dbefe5f
 
 # style(scripts): reformat first-party shell scripts with shfmt (#204)
 df0c41baa7b45184613b3e090bd233983c885d38
+
+# style(scripts): reformat first-party Python scripts with Ruff (#204)
+d5804fda786838736ae19822424fd26edaa8eae2

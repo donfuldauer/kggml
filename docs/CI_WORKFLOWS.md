@@ -12,7 +12,7 @@ repository by [`scripts/tests/test-classify-changes.sh`](../scripts/tests/test-c
 | Workflow | Trigger | When It Runs |
 | --- | --- | --- |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `pull_request` (`paths:` filter) + `schedule` (nightly 07:00 UTC) + `workflow_dispatch` | Cross-platform native/JVM/Android/iOS/Windows builds, CTest, Gradle tests, symbol audits, and release dry-run. Skipped completely (0 runners) when no build/code/native/CI files change. When triggered on a PR, its `classify` job gates `linux`, `macos`, and `windows` **and** heavy step groups (`ci_native`, `ci_macos_jvm`, `ci_release_dry_run`, `ci_samples_packaging`) independently, restoring prebuilt native binaries/XCFrameworks via `actions/cache@v6` when native files did not change. Draft PRs run nothing. |
-| [`.github/workflows/repo-hygiene.yml`](../.github/workflows/repo-hygiene.yml) | `pull_request` + `workflow_dispatch` | Cheap Ubuntu repository audits. Its `classify` job gates `agent-parity`, `workflow-audit` (hosted-runner audit, actionlint + zizmor), `license-audit`, `docs-audit`, `format-audit` (first-party C/C++ `clang-format` check), `shell-lint` (ShellCheck + shfmt on first-party shell scripts), and `script-tests` (and individual script tests inside `script-tests`). `secret-scan` runs in parallel on every ready PR because any commit, file, or commit message can introduce secrets, private keys, oversized blobs, or developer-machine paths. Draft PRs run nothing. |
+| [`.github/workflows/repo-hygiene.yml`](../.github/workflows/repo-hygiene.yml) | `pull_request` + `workflow_dispatch` | Cheap Ubuntu repository audits. Its `classify` job gates `agent-parity`, `workflow-audit` (hosted-runner audit, actionlint + zizmor), `license-audit`, `docs-audit`, `format-audit` (first-party C/C++ `clang-format` check), `shell-lint` (ShellCheck + shfmt on first-party shell scripts), `python-lint` (Ruff + mypy on first-party Python scripts), and `script-tests` (and individual script tests inside `script-tests`). `secret-scan` runs in parallel on every ready PR because any commit, file, or commit message can introduce secrets, private keys, oversized blobs, or developer-machine paths. Draft PRs run nothing. |
 | [`.github/workflows/label.yml`](../.github/workflows/label.yml) | `pull_request_target` | Applies module, CI, and documentation labels using [`.github/labeler.yml`](../.github/labeler.yml). |
 | [`.github/workflows/auto-assign-pr.yml`](../.github/workflows/auto-assign-pr.yml) | `pull_request_target` (`opened`) | Automatically assigns newly opened PRs (both ready and draft) to the PR author when assignable. Never checks out PR code. |
 | [`.github/workflows/coderabbit-auto-trigger.yml`](../.github/workflows/coderabbit-auto-trigger.yml) | `issue_comment` (`created`, `edited`) | Detects CodeRabbit's `< 10 stars` skip comment on open, non-draft PRs opened from this repository and checks its `Trigger review` checkbox using the repo-scoped `CODERABBIT_TRIGGER_PAT` secret. Never checks out PR code. |
@@ -45,12 +45,12 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `docs-tree` | `^docs/` | None |
 | `agent-harness-config` | `^\.(?:agents\|antigravity\|claude\|codex\|gemini)/` | None |
 | `license-notice` | `^(?:LICENSE\|NOTICE)$` | None |
-| `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml`, `.github/actionlint.y(a)ml`, `.github/zizmor.y(a)ml` | None |
+| `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml`, `.github/actionlint.y(a)ml`, `.github/zizmor.y(a)ml`, `.clang-format`, `.shellcheckrc`, `ruff.toml`, `mypy.ini` | None |
 | `kotlin-lint-config` | `.editorconfig`, `config/detekt/**`, `kggml-*/detekt-baseline.xml`, `scripts/ci/lint.sh` | `linux` |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
 | `workflow-ci-paths-filter` | `ci.yml` when the diff (from the merge base, `--base`/`--head` only) touches nothing but its `on.pull_request.paths` list, e.g. excluding a new non-CI script; any other edit, or `--paths` input without a base, stays `workflow-ci` | None (classifier tests + workflow audit) |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
-| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,run-android-instrumented.sh,check-clang-format.sh,lint-shell.sh,lint-workflows.sh,requirements-shell-lint.txt,requirements-workflow-lint.txt,setup/shell-lint-venv.sh,setup/workflow-lint-venv.sh,upload-central-bundle.sh,publish-snapshot.sh,release_versions.py,drift_audit.py}` | None |
+| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,run-android-instrumented.sh,check-clang-format.sh,lint-shell.sh,lint-workflows.sh,requirements-shell-lint.txt,requirements-workflow-lint.txt,setup/shell-lint-venv.sh,setup/workflow-lint-venv.sh,lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh,upload-central-bundle.sh,publish-snapshot.sh,release_versions.py,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
 | `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `.clang-tidy`, `scripts/ci/{clang-tidy,check-jni-critical}.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/native-sanitizers.sh`, `scripts/ci/sanitizers/*`, `scripts/ci/audit-android-linkage.sh`, `scripts/ci/check-c-abi.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ci/check-kotlin-abi.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
@@ -133,6 +133,7 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | `docs-audit` | `*.md`, `NOTICE`, `docs-snippets/**`, `kggml-bom/build.gradle.kts`, `gradle.properties`, library main Kotlin sources (`kggml-*/src/*Main/**/*.kt`, for KDoc), any deleted/renamed file (guards Markdown relative links), `scripts/ci/verify-docs.sh`, `scripts/ci/verify_docs.py`, `scripts/tests/test-verify-docs.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `format-audit` | First-party C/C++/Objective-C++ sources (`kggml-*/native/{src,jni,include,tests,shared}/**/*.{c,cc,cpp,h,hpp,m,mm}`; never `third_party/`), `.clang-format`, `scripts/ci/check-clang-format.sh`, `scripts/tests/test-check-clang-format.sh`, `scripts/ci/setup/linux.sh` (installs the pinned `clang-format-18`), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `shell-lint` | Any tracked `*.sh` outside `third_party/`, `.githooks/**`, `.shellcheckrc`, `scripts/ci/requirements-shell-lint.txt` (the pinned ShellCheck + shfmt), `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-shell.sh`](../scripts/ci/lint-shell.sh) and its test |
+| `python-lint` | Any tracked `*.py` outside `third_party/`, `ruff.toml`, `mypy.ini`, `scripts/ci/{lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh}`, `scripts/tests/test-lint-python.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-python.sh`](../scripts/ci/lint-python.sh) and its test |
 | `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks`, `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `audit-history`, `audit-binary-symbols`, `check-c-abi`, `gradle-strict`, `sync-session-checkout`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
 | `secret-scan` | Every ready PR (runs in parallel with `classify`) and `workflow_dispatch` |
 
@@ -177,6 +178,28 @@ them); `scripts/ci/setup/linux.sh --workflow-lint` (or `macos.sh --workflow-lint
 `~/.cache/kggml/workflow-lint` and the pinned ShellCheck into the shell lint's `~/.cache/kggml/shell-lint`, and the gate
 rejects any other version. Locally:
 `./scripts/ci-local.sh --only parity` (step `wf-lint`, reported as `SKIPPED` without the pinned tools).
+
+### Python lint (Ruff + mypy)
+
+The `python-lint` job of `repo-hygiene.yml` runs [`scripts/ci/lint-python.sh`](../scripts/ci/lint-python.sh) on every
+first-party Python script (tracked `*.py` files, today the CI and release tooling in `scripts/ci/`; never
+`third_party/`):
+
+- **Ruff** lints with the rule sets of the root [`ruff.toml`](../ruff.toml) (pycodestyle, Pyflakes, isort, bugbear,
+  pyupgrade, simplify, Pylint; the Pylint size and magic-value heuristics are off, each with its reason) and checks the
+  formatting (Ruff's Black-style formatter, 120 columns). The scripts target Python 3.11 (`tomllib`), except
+  `audit_pe_linkage.py` and `check_native_arch.py`, whose test wrappers accept 3.9 (`per-file-target-version`).
+- **mypy** type-checks every script with the root [`mypy.ini`](../mypy.ini): non-strict, but the bodies of unannotated
+  functions are checked too (`check_untyped_defs`), so a `None` result used as a match, or a JSON value indexed as the
+  wrong type, fails before it can break a release or skip CI.
+
+There is no baseline: fix a finding, or add a reasoned `# noqa: <code>  # <why>` (Ruff) or
+`# type: ignore[<code>]  # <why>` (mypy) when it cannot apply. Ruff and mypy are pinned in
+[`scripts/ci/requirements-python-lint.txt`](../scripts/ci/requirements-python-lint.txt) (Dependabot `pip` bumps them);
+`scripts/ci/setup/linux.sh --python-lint` (or `macos.sh --python-lint`) installs them into
+`~/.cache/kggml/python-lint`, and the gate rejects any other version. Locally: `./scripts/ci-local.sh --only parity`
+(step `py-lint`, reported as `SKIPPED` without the pinned tools); `./scripts/ci/lint-python.sh --fix` applies Ruff's
+safe fixes and reformats. The one-time reformat commit is listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs).
 
 ## 5. Verifying Locally
 
