@@ -28,8 +28,7 @@ internal class RuntimeClient(private val bridgeFactory: () -> NativeRuntimeBridg
             )
         }
         // Racing first calls may both create a bridge; they are stateless views of the same native library.
-        bridgeRef.compareAndSet(null, created)
-        return bridgeRef.load() ?: created
+        return if (bridgeRef.compareAndSet(null, created)) created else bridgeRef.load() ?: created
     }
 
     fun acquire(): RuntimeHandle {

@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.testing.NativeWorkGate
 import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.plusAssign
 
 /** Opens a [DiffusionEngine] on [bridge]: the common entry point of the engine tests. */
 internal suspend fun openTestEngine(
@@ -114,7 +115,7 @@ internal class FakeDiffusionBridge(
     override fun requestAbort(context: Long) = aborts.add(context)
 
     override fun clearAbort(context: Long) {
-        clears.addAndFetch(1)
+        clears += 1
         aborts.remove(context)
     }
 
@@ -151,11 +152,11 @@ internal class FakeDiffusionBridge(
             return RawImageResult(generateStatus)
         }
         val (w, h, c) = imageDims?.invoke(params) ?: Triple(params.width, params.height, 3)
-        imagesAllocated.addAndFetch(1)
+        imagesAllocated += 1
         try {
             return RawImageResult(DiffusionStatus.OK, w, h, c, gradient(w, h, c, params.seed))
         } finally {
-            imagesFreed.addAndFetch(1) // kggml_diffusion_image_free()
+            imagesFreed += 1 // kggml_diffusion_image_free()
         }
     }
 

@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.testing
 
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -38,7 +39,7 @@ public class NativeLikeDispatcher : CoroutineDispatcher(), AutoCloseable {
     public val lateDispatches: Int get() = late.load()
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
-        if (isClosed) late.addAndFetch(1)
+        if (isClosed) late += 1
         delegate.dispatch(context, block)
     }
 

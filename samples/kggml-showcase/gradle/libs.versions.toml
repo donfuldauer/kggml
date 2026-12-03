@@ -1,14 +1,14 @@
 [versions]
 kggml = "0.1.0"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 agp = "9.5.3"
 android-compileSdk = "37"
 android-compileSdkMinor = "2"
 android-minSdk = "26"
 jvmTarget = "17"
 kotlinx-coroutines = "1.11.0"
-compose-multiplatform = "1.12.2"
-compose-material3 = "1.13.0-rc01"
+compose-multiplatform = "1.13.0"
+compose-material3 = "1.13.0"
 androidx-activity = "1.13.0"
 # Test-only: Android local (Robolectric) and instrumented tests.
 robolectric = "4.18.1"
@@ -25,6 +25,7 @@ junit4 = "4.13.2"
 
 [libraries]
 kggml-bom = { module = "com.donfuldauer:kggml-bom", version.ref = "kggml" }
+kggml-core-api = { module = "com.donfuldauer:kggml-core-api" }
 kggml-runtime = { module = "com.donfuldauer:kggml-runtime" }
 kggml-runtime-vulkan = { module = "com.donfuldauer:kggml-runtime-vulkan" }
 kggml-runtime-opencl = { module = "com.donfuldauer:kggml-runtime-opencl" }

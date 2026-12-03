@@ -153,8 +153,11 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // Published Kggml SDK from Maven Central: versions come from the BOM only.
-            implementation(project.dependencies.platform(libs.kggml.bom))
+            // Published Kggml SDK from Maven Central: versions come from the BOM only. The BOM and kggml-core-api are
+            // `api` because this module's public API (e.g. LlmChatEnvironment.initialBackend) uses core-api types that
+            // the Android app module compiles against.
+            api(project.dependencies.platform(libs.kggml.bom))
+            api(libs.kggml.core.api)
             implementation(libs.kggml.runtime)
             implementation(libs.kggml.whisper)
             implementation(libs.kggml.llama)
@@ -204,13 +207,11 @@ kotlin {
         }
         getByName("desktopMain") {
             dependencies {
-                implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
             }
         }
         getByName("desktopTest") {
             dependencies {
-                implementation(compose.desktop.currentOs)
                 implementation(libs.compose.ui.test)
             }
         }

@@ -159,7 +159,8 @@ class EngineCoexistenceTest {
             llamaEngine().use { llama ->
                 whisper.run(1)
                 llama.run("ab")
-                runCatching { DiffusionEngine(File(tempDir, "missing.gguf").absolutePath, CPU) }
+                // Loads the diffusion native library; the missing model makes construction itself fail, which is expected.
+                val _ = runCatching { DiffusionEngine(File(tempDir, "missing.gguf").absolutePath, CPU) }
                 assertTrue(KggmlRuntime.isInitialized())
 
                 val mapped: Map<String, Set<String>> = maps.readLines()

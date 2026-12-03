@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.testing.NativeWorkGate
 import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.plusAssign
 
 /** Opens a [LlamaEngine] on [bridge]: the common entry point of the engine tests. */
 internal suspend fun openTestEngine(
@@ -94,7 +95,7 @@ internal class FakeLlamaBridge(
         check(m[h] == kind) { "freeing $kind $h which is not live (${m[h]})" }
         if (kind == "model") check(m.values.none { it != "model" }) { "model freed before its children" }
         if (kind == "mtmd") check(m.values.none { it == "chunks" }) { "projector freed before its chunks" }
-        liveRef.compareAndSet(m, m - h)
+        liveRef.update { it - h }
         frees.add(kind)
     }
 
@@ -193,7 +194,7 @@ internal class FakeLlamaBridge(
 
     override fun memoryClear(context: Long): Int {
         checkLive(context, "context")
-        clears.addAndFetch(1)
+        clears += 1
         kv[context] = 0
         return LlamaStatus.OK
     }

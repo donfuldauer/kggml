@@ -13,12 +13,7 @@
 # https://docs.gradle.org/9.9.3/userguide/upgrading_version_9.html#deprecated_ant_builder
 ^The Task\.getAnt\(\) method has been deprecated\.
 
-# Kotlin Gradle Plugin 2.0.0 - 2.4.x registers the plain enum KotlinNativeBundleArtifactsTypes as an attribute value
-# type; fixed in KGP 2.5.0 (only 2.5.0-RC2 is out, we use 2.4.21). Fails in Gradle 10.
-# https://docs.gradle.org/9.9.3/userguide/upgrading_version_9.html#kgp_native_bundle_attribute_enum
-^Using the enum type KotlinNativeBundleArtifactsTypes as an attribute value type has been deprecated\.
-
-# Compose Hot Reload 1.2.0 (applied by the Compose Multiplatform 1.12.2 plugin in samples/kggml-showcase) uses the
+# Compose Hot Reload 1.2.0 (applied by the Compose Multiplatform 1.13.0 plugin in samples/kggml-showcase) uses the
 # plain type HotReloadUsageType as an attribute value type; fails in Gradle 10. Remove once the showcase's Compose
 # Multiplatform plugin brings a Hot Reload release that no longer prints this (1.3.0 is out; not yet bundled).
 # https://docs.gradle.org/9.9.3/userguide/upgrading_version_9.html#unsupported_attribute_value_type

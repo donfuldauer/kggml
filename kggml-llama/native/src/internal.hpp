@@ -63,8 +63,8 @@ struct kggml_llama_context {
     std::atomic<int64_t> abort_after_polls{-1};
 #endif
 
-    llama_batch batch{};
-    bool batch_allocated = false;
+    // Reused by kggml_llama_decode (capacity llama_n_batch); NULL until the context is initialised.
+    llama_batch_ext * batch = nullptr;
 
     kggml_llama_context() = default;
     kggml_llama_context(const kggml_llama_context &) = delete;

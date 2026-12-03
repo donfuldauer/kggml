@@ -16,6 +16,7 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.plusAssign
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -241,7 +242,7 @@ public class LlamaEngine internal constructor(
             // A generation suspends on the engine thread (in send()) while the collector is slow. close() must not shut
             // that thread down underneath it: on Kotlin/Native the terminated worker would never resume the producer
             // and the flow would hang. So the last generation to leave shuts the executor down instead (see close()).
-            activeGenerations.addAndFetch(1)
+            activeGenerations += 1
             try {
                 serial { runGeneration(prompt, images, options, this@channelFlow) }
             } finally {
@@ -374,7 +375,7 @@ public class LlamaEngine internal constructor(
             }
             setSession(decoded.tokens, decoded.tokens.size)
         } catch (failure: Throwable) {
-            runCatching { clearSessionOnThread(bridge) }
+            runCatching { clearSessionOnThread(bridge) }.onFailure(failure::addSuppressed)
             throw failure
         }
     }
@@ -689,7 +690,7 @@ public class LlamaEngine internal constructor(
             bridge.mtmdChunksFree(chunks)
         }
         if (result.status != LlamaStatus.OK) {
-            runCatching { clearSessionOnThread(bridge) } // drop partially evaluated chunks
+            bestEffort { clearSessionOnThread(bridge) } // drop partially evaluated chunks
             throwOnFailure(bridge, result.status, "kggml_llama_mtmd_eval_chunks")
         }
         setSession(IntArray(maxOf(result.value, 16)) { IMAGE_POSITION }, result.value)
@@ -711,7 +712,7 @@ public class LlamaEngine internal constructor(
         }
         val status = bridge.decode(context, tokens, keep, tokens.size - keep, keep, SEQ, true)
         if (status != LlamaStatus.OK) {
-            runCatching { truncateSession(bridge, keep) } // drop a partially evaluated batch
+            bestEffort { truncateSession(bridge, keep) } // drop a partially evaluated batch
             throwOnFailure(bridge, status, "kggml_llama_decode")
         }
         appendSession(tokens, keep, tokens.size - keep)
@@ -757,11 +758,11 @@ public class LlamaEngine internal constructor(
             one[0] = token
             val status = bridge.decode(context, one, 0, 1, sessionLength, SEQ, true)
             if (status == LlamaStatus.BUFFER_TOO_SMALL) {
-                runCatching { truncateSession(bridge, sessionLength) }
+                bestEffort { truncateSession(bridge, sessionLength) }
                 return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
             }
             if (status != LlamaStatus.OK) {
-                runCatching { truncateSession(bridge, sessionLength) }
+                bestEffort { truncateSession(bridge, sessionLength) }
                 throwOnFailure(bridge, status, "kggml_llama_decode")
             }
             appendSession(one, 0, 1)
@@ -837,4 +838,12 @@ public class LlamaEngine internal constructor(
             return engine
         }
     }
+}
+
+/**
+ * Runs a best-effort cleanup step (dropping a partially evaluated batch from the KV cache) whose own failure must not
+ * replace the outcome being reported to the caller.
+ */
+private inline fun bestEffort(cleanup: () -> Unit) {
+    val _ = runCatching(cleanup)
 }

@@ -13,6 +13,7 @@ import org.gradle.kotlin.dsl.withType
 import org.gradle.plugins.signing.Sign
 import org.gradle.plugins.signing.SigningExtension
 import org.jetbrains.dokka.gradle.DokkaExtension
+import org.jetbrains.dokka.gradle.engine.parameters.KotlinPlatform
 import org.jetbrains.dokka.gradle.tasks.DokkaGenerateTask
 
 /**
@@ -187,6 +188,17 @@ public class KggmlPublishingPlugin : Plugin<Project> {
                 if (moduleDoc.isFile) includes.from(moduleDoc)
                 reportUndocumented.set(true)
                 suppressAnnotatedWith.add(INTERNAL_API_ANNOTATION)
+                // Intermediate source sets shared by the JVM and Android targets only: analyse them as JVM against the
+                // JVM target's compile classpath, so JVM-only declarations (@JvmStatic, java.*) and dependencies
+                // resolve instead of being reported as unknown.
+                if (name in JVM_SHARED_SOURCE_SETS) {
+                    analysisPlatform.set(KotlinPlatform.JVM)
+                    classpath.from(configurations.named(JVM_COMPILE_CLASSPATH))
+                }
+                // The Apple platform libraries and the engines' cinterop bindings exist only on macOS: elsewhere Dokka
+                // cannot resolve Apple source sets (every Apple type is reported unresolved and the pages are broken),
+                // so they are left out. Releases build the published API reference on macOS (release.yml).
+                if (!isMacHost && APPLE_SOURCE_SET_PREFIXES.any(name::startsWith)) suppress.set(true)
                 sourceLink {
                     localDirectory.set(rootDir)
                     remoteUrl("$pomUrl/blob/$sourceRef")
@@ -241,6 +253,15 @@ public class KggmlPublishingPlugin : Plugin<Project> {
 
         /** Gradle property (`-Pkggml.dokkaVerify=true`) that re-runs every Dokka task so its warnings are logged. */
         public const val DOKKA_VERIFY_PROPERTY: String = "kggml.dokkaVerify"
+
+        /** Intermediate source sets shared by the JVM and Android targets only (analysed by Dokka as JVM). */
+        private val JVM_SHARED_SOURCE_SETS: Set<String> = setOf("jniMain", "jvmCommonMain")
+
+        /** Compile classpath of the `jvm()` target, used to analyse [JVM_SHARED_SOURCE_SETS]. */
+        private const val JVM_COMPILE_CLASSPATH: String = "jvmCompileClasspath"
+
+        /** Name prefixes of Apple-only source sets (Dokka analyses them only on a macOS host). */
+        private val APPLE_SOURCE_SET_PREFIXES: List<String> = listOf("apple", "ios", "macos")
 
         /** Gradle property (`-Pkggml.release=true`) that makes signing mandatory. */
         public const val RELEASE_PROPERTY: String = "kggml.release"

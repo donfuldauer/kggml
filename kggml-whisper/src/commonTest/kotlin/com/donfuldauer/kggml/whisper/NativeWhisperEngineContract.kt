@@ -164,7 +164,7 @@ abstract class NativeWhisperEngineContract {
         val engine = WhisperEngine(modelPath, BackendConfig.CPU.copy(cpuThreads = 1))
         val endless = flow { while (true) emit(speech(100)) }
         val first = AtomicReference<TranscriptionEvent?>(null)
-        val job = launch(Dispatchers.Default) { engine.transcribeStream(endless).collect { first.compareAndSet(null, it) } }
+        val job = launch(Dispatchers.Default) { engine.transcribeStream(endless).collect { val _ = first.compareAndSet(null, it) } }
         withTimeout(60.seconds) { while (first.load() == null) delay(1) }
         withTimeout(30.seconds) { job.cancelAndJoin() }
 

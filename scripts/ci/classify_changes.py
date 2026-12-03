@@ -48,6 +48,7 @@ SCRIPT_TEST_KEYS = (
     "test_check_c_abi",
     "test_classify_changes",
     "test_gradle_strict",
+    "test_sync_session_checkout",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -474,6 +475,9 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_check_c_abi": re.compile(r"^scripts/(?:ci/check-c-abi|tests/test-check-c-abi)\.sh$"),
     "test_gradle_strict": re.compile(
         r"^scripts/(?:ci/gradle-strict\.sh|ci/gradle-deprecations-allowlist\.txt|tests/test-gradle-strict\.sh)$"
+    ),
+    "test_sync_session_checkout": re.compile(
+        r"^scripts/(?:sync-session-checkout|tests/test-sync-session-checkout)\.sh$"
     ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"
