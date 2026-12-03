@@ -3,13 +3,15 @@ name: Post-release
 # Step 4 of an automated release (docs/RELEASING.md), after release.yml has uploaded v<version> to Maven Central:
 #   1. waits until Maven Central serves every coordinate of the release (Central reports a deployment as publishing
 #      before its files are downloadable; the samples, which build against the documented version, need them);
-#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then) and
-#      gives GitHub's Latest label to the highest published release (a patch of an older line never takes it);
+#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then);
 #   3. opens a pull request into main, if this is now the newest release, that sets LATEST_RELEASE and every documented
 #      coordinate to it (scripts/ci/release_versions.py set-latest-release), takes Package.swift from swiftpm/<tag>, and,
 #      for a release made from main, moves VERSION_NAME to the next -SNAPSHOT (0.2.0 -> 0.3.0-SNAPSHOT). A patch release
 #      of an older line (VERSION_NAME on main is already past it) changes only the documentation and Package.swift.
 #      Auto-merge is requested when the repository allows it, so the pull request merges once CI and review pass.
+#   4. gives GitHub's Latest label to the highest published release (job latest-label, serialized across tags), so a
+#      patch of an older line never takes it. A run whose latest-label job waited behind another tag's can show as
+#      cancelled when a third release replaced it in the queue: the replacing run sets the label, nothing to re-run.
 #
 # Triggers:
 #   - workflow_call from release.yml after a real release that publishes AUTOMATIC (a tag push).
@@ -49,6 +51,8 @@ jobs:
     name: Publish ${{ inputs.tag }} and update main
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     env:
       TAG: ${{ inputs.tag }}
     steps:
@@ -112,37 +116,20 @@ jobs:
           git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${auth}"
 
       - name: Publish the GitHub release
+        id: publish
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           draft="$(gh release view "${TAG}" --json isDraft --jq .isDraft)"   # fails the step if there is no release
           if [[ "${draft}" == true ]]; then
+            # The Latest label is the latest-label job's: it is set there, serialized across tags.
             gh release edit "${TAG}" --draft=false --latest=false
             echo "Published the GitHub release ${TAG}." >>"${GITHUB_STEP_SUMMARY}"
           else
             echo "The GitHub release ${TAG} is already published." >>"${GITHUB_STEP_SUMMARY}"
           fi
-          # GitHub's Latest label goes to the highest published vX.Y.Z release, worked out from the published releases
-          # after this one is published, never from main's LATEST_RELEASE (which lags while a post-release pull request
-          # is open). Every run, reruns included, reconciles it, and the last of two concurrent runs (different tags)
-          # sees both releases published, so it ends on the highest. Any API error fails the step.
-          highest=""
-          for ((page = 1; ; page++)); do
-            json="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100&page=${page}")"
-            [[ "$(jq length <<<"${json}")" == 0 ]] && break
-            while read -r tag; do
-              [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-              rc=0
-              [[ -z "${highest}" ]] || python3 -I scripts/ci/release_versions.py newer "${tag#v}" "${highest#v}" || rc=$?
-              (( rc <= 1 )) || exit "${rc}"
-              if (( rc == 0 )); then highest="${tag}"; fi
-            done < <(jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' <<<"${json}")
-          done
-          if [[ -n "${highest}" ]]; then
-            gh release edit "${highest}" --latest
-            echo "GitHub's Latest release: ${highest}." >>"${GITHUB_STEP_SUMMARY}"
-          fi
+          echo "published=true" >>"${GITHUB_OUTPUT}"
 
       - name: Open the pull request that updates main
         env:
@@ -208,3 +195,42 @@ jobs:
             echo "Pull request #${number} (auto-merge ${auto}):"
             printf -- '- %s\n' "${changes[@]}"
           } >>"${GITHUB_STEP_SUMMARY}"
+
+  # GitHub's Latest label goes to the highest published vX.Y.Z release, worked out from every published release, never
+  # from main's LATEST_RELEASE (which lags while a post-release pull request is open), so a patch of an older line never
+  # takes it from a newer one. One repository-wide concurrency group serializes the list-and-edit across tags: a run
+  # cannot set a stale choice over a newer one. GitHub keeps one pending run per group and cancels an older pending
+  # one, which loses nothing: the run that replaces it lists every release published by then. Runs on reruns too.
+  latest-label:
+    name: Give GitHub's Latest label to the highest release
+    needs: post-release
+    if: ${{ !cancelled() && needs.post-release.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-latest-label
+      cancel-in-progress: false
+    steps:
+      - name: Create a release App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Set the Latest label
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          tags=()
+          for ((page = 1; ; page++)); do
+            json="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100&page=${page}")"   # any API error fails
+            [[ "$(jq length <<<"${json}")" == 0 ]] && break
+            mapfile -t -O "${#tags[@]}" tags < <(jq -r '.[] | select(.draft == false and .prerelease == false)
+              | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<<"${json}")
+          done
+          (( ${#tags[@]} > 0 )) || { echo "No published release" >&2; exit 1; }
+          highest="$(printf '%s\n' "${tags[@]}" | sort -V | tail -n 1)"
+          gh release edit "${highest}" --latest
+          echo "GitHub's Latest release: ${highest}." >>"${GITHUB_STEP_SUMMARY}"
