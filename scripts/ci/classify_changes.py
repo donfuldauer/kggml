@@ -145,8 +145,8 @@ CI_RULES: tuple[CiRule, ...] = (
         ),
         platforms=frozenset(),
         description=(
-            "Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, gersemi, "
-            "ShellCheck, Ruff, mypy"
+            "Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, "
+            "gersemi, ShellCheck, Ruff, mypy"
         ),
     ),
     CiRule(
