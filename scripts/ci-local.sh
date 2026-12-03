@@ -299,6 +299,7 @@ for step in "${all_steps[@]}"; do
       run_when test_check_jni_critical jc-test ./scripts/tests/test-check-jni-critical.sh
       run_when test_native_werror werror-test ./scripts/tests/test-native-werror.sh
       run_when test_osv_scan osv-test ./scripts/tests/test-osv-scan.sh
+      run_when test_sbom sbom-test ./scripts/tests/test-sbom.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
       run_when license_audit license ./scripts/ci/verify-licenses.sh
       run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh

@@ -50,6 +50,7 @@ SCRIPT_TEST_KEYS = (
     "test_sync_session_checkout",
     "test_native_werror",
     "test_osv_scan",
+    "test_sbom",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -247,6 +248,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/verify-api-docs\.sh|"
             r"scripts/ci/verify_release\.py|"
             r"scripts/ci/swift_package\.py|"
+            r"scripts/ci/sbom\.py|"
             r"kggml-(?!runtime-vulkan/)[^/]+/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux", "macos"}),
@@ -425,7 +427,7 @@ RE_CI_RELEASE_DRY_RUN = re.compile(
     r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
     r"scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
-    r"scripts/ci/swift_package\.py|Package\.swift|kggml-[^/]+/Module\.md|docs/api/.*)$"
+    r"scripts/ci/swift_package\.py|scripts/ci/sbom\.py|Package\.swift|kggml-[^/]+/Module\.md|docs/api/.*)$"
 )
 
 # Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
@@ -437,7 +439,7 @@ RE_CI_SAMPLES_PACKAGING = re.compile(
 
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
 RE_RELEASE_SCRIPT_ONLY = re.compile(
-    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|swift_package\.py)$"
+    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|swift_package\.py|sbom\.py)$"
 )
 
 # --------------------------------------------------------------------------------------------------------------
@@ -547,6 +549,7 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_sync_session_checkout": re.compile(
         r"^scripts/(?:sync-session-checkout|tests/test-sync-session-checkout)\.sh$"
     ),
+    "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
     "test_native_werror": re.compile(
         r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"

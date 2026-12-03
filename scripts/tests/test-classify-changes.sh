@@ -174,6 +174,7 @@ expect_exact(
         "test_sync_session_checkout",
         "test_native_werror",
         "test_osv_scan",
+        "test_sbom",
         "shell_lint",
         "python_lint",
     },
@@ -485,6 +486,7 @@ expect_exact(
         "test_check_native_arch",
         "test_audit_pe_linkage",
         "test_osv_scan",
+        "test_sbom",
         "shell_lint",
     },
 )
@@ -534,6 +536,11 @@ expect_exact(
         "kggml-runtime/src/jniMain/kotlin/com/donfuldauer/kggml/runtime/JniRuntimeBridge.kt",
     ],
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit"},
+)
+expect_exact(
+    "SBOM finisher (#204) -> Linux + macOS release dry-run + its script test",
+    ["scripts/ci/sbom.py"],
+    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_sbom", "python_lint"},
 )
 expect_exact(
     "OSV submodule lookup (#204) -> its script test only",

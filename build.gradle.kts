@@ -12,6 +12,8 @@ plugins {
     alias(libs.plugins.dokka)
     // Dependency hygiene (issue #204): `./gradlew buildHealth`.
     alias(libs.plugins.dependency.analysis)
+    // SBOM of every published module (issue #204).
+    alias(libs.plugins.cyclonedx) apply false
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -214,6 +216,27 @@ dependencyAnalysis {
             onUsedTransitiveDependencies {
                 exclude("org.jetbrains.kotlin:kotlin-test-junit", "androidx.test:monitor", ":kggml-test-support")
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// SBOM (issue #204): a CycloneDX bill of materials per published module (`./gradlew cyclonedxDirectBom` ->
+// <module>/build/reports/cyclonedx-direct/bom.json) from the runtime classpaths of the published JVM and Android
+// variants (the Kotlin/Native klibs depend only on the Kotlin and coroutines libraries already listed there).
+// scripts/ci/sbom.py adds the module's pinned native submodules (ggml, whisper.cpp, ...) as components and validates
+// it; stage-release.sh writes build/kggml-sbom/<artifact>-<version>.cdx.json, which release.yml attaches to the
+// GitHub release.
+// ---------------------------------------------------------------------------------------------------------
+subprojects {
+    if (path in dependencyAnalysedProjects) {
+        pluginManager.apply("org.cyclonedx.bom")
+        tasks.withType<org.cyclonedx.gradle.CyclonedxDirectTask>().configureEach {
+            includeConfigs.set(listOf("jvmRuntimeClasspath", "androidRuntimeClasspath"))
+            projectType.set(org.cyclonedx.model.Component.Type.LIBRARY)
+            // Reproducible output: no random serial number, no build-environment details.
+            includeBomSerialNumber.set(false)
+            includeBuildSystem.set(false)
         }
     }
 }

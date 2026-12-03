@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stages a signed Maven Central release of every Kggml coordinate, audits it, and zips it as a Central Portal
-# upload bundle. Shared by .github/workflows/release.yml (real release), the release dry-run steps of ci.yml
+# upload bundle (plus the CycloneDX SBOMs in build/kggml-sbom). Shared by .github/workflows/release.yml (real
+# release), the release dry-run steps of ci.yml
 # (Ubuntu: JVM + Android + metadata; macOS: every target incl. iOS) and ./scripts/ci-local.sh (`release`).
 #
 #   0. scripts/ci/verify-api-docs.sh: the Dokka API reference (build/dokka/html) builds for every published module
@@ -133,6 +134,14 @@ done
 echo "==> Auditing the staged release"
 python3 -I "${REPO_ROOT}/scripts/ci/verify_release.py" "${STAGING}" --version "${version}" --group "${group}" \
   --skip-targets "${skip_targets}" --gnupg-home "${GNUPGHOME_DIR}"
+
+echo "==> SBOMs (CycloneDX) of every published module -> build/kggml-sbom (issue #204)"
+# Maven dependencies from the published variants' runtime classpaths, plus each module's pinned native submodules;
+# sbom.py validates them (a dry run fails on an invalid SBOM). release.yml attaches them to the GitHub release.
+"${REPO_ROOT}/scripts/ci/gradle-strict.sh" cyclonedxDirectBom \
+  ${console_args[@]+"${console_args[@]}"} ${gradle_args[@]+"${gradle_args[@]}"}
+rm -rf "${REPO_ROOT}/build/kggml-sbom"
+python3 -I "${REPO_ROOT}/scripts/ci/sbom.py" --version "${version}" --out "${REPO_ROOT}/build/kggml-sbom" --repo "${REPO_ROOT}"
 
 echo "==> Bundling for the Central Portal"
 (cd "${STAGING}" && find . -type f ! -name 'maven-metadata*' ! -name '*.asc.*' | LC_ALL=C sort | sed 's|^\./||' | zip -q -X "${BUNDLE}" -@)

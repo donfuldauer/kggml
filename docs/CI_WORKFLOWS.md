@@ -121,6 +121,11 @@ Android test runner's transitives). `:kggml-runtime` stays `api` in the engines 
 depending on one engine also reaches the runtime's API, as `whisper-only-minimal` does), so that one advice is
 excluded in the root `build.gradle.kts`.
 
+### SBOM
+
+The release dry-run (`ci_release_dry_run`) also builds and validates a CycloneDX SBOM per published module
+(`build/kggml-sbom/`); see [RELEASING.md](RELEASING.md#sbom).
+
 ### Security scanning (CodeQL, dependency review, OSV, Scorecard)
 
 Four workflows look for security problems rather than code quality, none of them a merge gate by design except
