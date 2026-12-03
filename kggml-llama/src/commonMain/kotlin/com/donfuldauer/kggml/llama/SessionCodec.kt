@@ -41,7 +41,7 @@ internal object SessionCodec {
 
     fun encode(fingerprint: Fingerprint, tokens: IntArray, nativeState: ByteArray): ByteArray {
         val size = HEADER_SIZE.toLong() + 4L * tokens.size + 8L + nativeState.size
-        if (size > Int.MAX_VALUE - 8) throw IllegalStateException("session state is too large to serialize ($size bytes)")
+        check(size <= Int.MAX_VALUE - 8) { "session state is too large to serialize ($size bytes)" }
         val out = ByteArray(size.toInt())
         var p = 0
         fun i32(v: Int) {

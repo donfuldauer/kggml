@@ -98,7 +98,9 @@ subprojects {
 // in each module's detekt-baseline.xml (regenerate with `./gradlew detektBaseline` only to drop fixed entries, never to
 // accept a new finding). Both are wired into `check`, so the Linux CI job's `./gradlew check` enforces them;
 // scripts/ci/lint.sh runs just these two (ci-local.sh step `lint`).
-// The standalone sample builds (samples/) are not covered yet.
+// Since issue #204 Detekt covers every source set (tests included), the unpublished modules, and the JVM main
+// compilation with type resolution (detektMainJvm); the standalone sample builds (samples/) run their own Spotless and
+// Detekt (with the Compose rules in kggml-showcase).
 // ---------------------------------------------------------------------------------------------------------
 val ktlintVersion: String = libs.versions.ktlint.get()
 val lintedProjects = coveredProjects + listOf(
@@ -106,6 +108,7 @@ val lintedProjects = coveredProjects + listOf(
     ":kggml-runtime-vulkan",
     ":kggml-runtime-opencl",
     ":kggml-test-support",
+    ":architecture-tests",
     ":docs-snippets",
 )
 val detektedProjects = listOf(
@@ -117,6 +120,10 @@ val detektedProjects = listOf(
     ":kggml-llama",
     ":kggml-diffusion",
     ":kggml-model-manager",
+    ":kggml-test-support",
+    ":integration-tests",
+    ":architecture-tests",
+    ":docs-snippets",
 )
 
 spotless {
@@ -153,11 +160,15 @@ subprojects {
             buildUponDefaultConfig.set(true)
             config.setFrom(rootProject.file("config/detekt/detekt.yml"))
             baseline.set(file("detekt-baseline.xml"))
-            // Production code only: commonMain, jvmMain, androidMain, the Apple source sets, ...
+            // Every source set, production and test (issue #204): commonMain, jvmMain, ..., commonTest, jvmTest, ...
+            // Detekt's default config already relaxes the test-only rules (MagicNumber, ...) for *Test source sets.
             source.setFrom(
-                file("src").listFiles { dir -> dir.isDirectory && dir.name.endsWith("Main") }.orEmpty()
-                    .map { it.resolve("kotlin") },
+                file("src").listFiles { dir -> dir.isDirectory }.orEmpty().map { it.resolve("kotlin") },
             )
         }
+        // Type-resolved Detekt on the JVM main compilation (issue #204): the rules that need types
+        // (IgnoredReturnValue, UnsafeCallOnNullableType, InjectDispatcher, RedundantSuspendModifier, ...) only run
+        // here. Findings that predate #204 are in detekt-baseline-main.xml (same rules as detekt-baseline.xml).
+        tasks.named("check") { dependsOn(tasks.matching { it.name == "detektMainJvm" }) }
     }
 }

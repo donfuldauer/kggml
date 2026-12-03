@@ -35,7 +35,7 @@ public object JavaModelFileSystem : ModelFileSystem {
     }
 
     override fun list(directory: String): List<String> =
-        File(directory).listFiles()?.filter { it.isFile }?.map { it.name }?.sorted() ?: emptyList()
+        File(directory).listFiles()?.filter { it.isFile }?.map { it.name }?.sorted().orEmpty()
 
     override fun delete(path: String): Boolean = File(path).let { it.isFile && it.delete() }
 

@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ReturnCount:JvmNativeLibraryLoader.kt:JvmNativeLibraryLoader$fun findAddon: File?</ID>
+    <ID>ReturnCount:JvmNativeLibraryLoader.kt:JvmNativeLibraryLoader$private fun loadRuntime: Pair&lt;String, List&lt;String>></ID>
+    <ID>ThrowsCount:JvmNativeLibraryLoader.kt:JvmNativeLibraryLoader$private fun loadFromResources</ID>
+    <ID>TooGenericExceptionCaught:RuntimeClient.kt:RuntimeClient$closeFailure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:RuntimeClient.kt:RuntimeClient$t: Throwable</ID>
+    <ID>TooManyFunctions:JniRuntimeBridge.kt:JniRuntimeBridge : NativeRuntimeBridge</ID>
+    <ID>TooManyFunctions:JvmNativeLibraryLoader.kt:JvmNativeLibraryLoader</ID>
+    <ID>TooManyFunctions:KggmlRuntimeJni.kt:KggmlRuntimeJni</ID>
+    <ID>TooManyFunctions:NativeRuntimeBridge.kt:NativeRuntimeBridge</ID>
+    <ID>TooManyFunctions:RuntimeClient.kt:RuntimeClient</ID>
+  </CurrentIssues>
+</SmellBaseline>
