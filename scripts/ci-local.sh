@@ -30,12 +30,14 @@
 #   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
 #                            ios-apps,sample-audit,sanitizers
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
-#   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh)
+#   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh),
+#                 then (Linux) the llvm-cov report of the native CTest suites (scripts/ci/native-coverage.sh, report-only)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
 #                 with the real native libraries (scripts/ci/run-android-instrumented.sh)
 #   sanitizers    (only with --only, Linux x86_64 / macOS arm64) ASan+UBSan and TSan builds of the runtime and
-#                 engine CTest suites, then 60 s per whisper PCM libFuzzer target (scripts/ci/native-sanitizers.sh all;
-#                 build/native*-asan, build/native*-tsan, build/native-whisper-fuzz; fuzzing needs Clang + libFuzzer)
+#                 engine CTest suites, then 60 s per libFuzzer target (whisper PCM; llama grammar / state / image)
+#                 (scripts/ci/native-sanitizers.sh all; build/native*-asan, build/native*-tsan, build/native*-fuzz;
+#                 fuzzing needs Clang + libFuzzer)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
 #                 (scripts/ios/build-xcframeworks.sh + scripts/ios/build-sample-apps.sh)
 #   --full     run every non-opt-in step and sub-check regardless of what changed (like the ci:full label). Stands in
@@ -465,6 +467,12 @@ for step in "${all_steps[@]}"; do
     coverage)
       # Same floors as CI (scripts/ci/coverage-floor.env), which are measured with the native-backed tests.
       run_step coverage ./scripts/ci/coverage.sh -Pkggml.requireNative=true -Pkggml.werror=true
+      # llvm-cov report of the native CTest suites (report-only; CI: the nightly `sanitizers` job).
+      if [[ "$(uname -s)" == Linux ]] && command -v clang++ >/dev/null 2>&1 && command -v llvm-cov >/dev/null 2>&1; then
+        run_step n-cov ./scripts/ci/native-coverage.sh ${clean_flag[@]+"${clean_flag[@]}"}
+      else
+        missing n-cov "native coverage needs a Linux host with clang++ and llvm-cov (scripts/ci/setup/linux.sh --fuzz)"
+      fi
       ;;
     sanitizers)
       case "$(uname -s)/$(uname -m)" in

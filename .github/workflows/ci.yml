@@ -468,13 +468,13 @@ jobs:
           if-no-files-found: ignore
 
   sanitizers:
-    name: Ubuntu native sanitizers (ASan+UBSan, TSan CTest, PCM fuzzing)
+    name: Ubuntu native sanitizers (ASan+UBSan, TSan CTest, fuzzing, native coverage)
     needs: classify
     # Nightly / manual / `ci:full` only (issue #138): two sanitized rebuilds of every native project are too slow for
     # every PR. Same script as `./scripts/ci-local.sh --only sanitizers`.
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90 # two sanitized rebuilds, two fuzz builds, a coverage build
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
@@ -503,9 +503,23 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/ci/native-sanitizers.sh tsan
 
-      - name: libFuzzer PCM targets, 60 s each under ASan + UBSan (issue #151)
+      - name: libFuzzer targets (whisper PCM, llama grammar / state / image), 60 s each under ASan + UBSan
         if: ${{ !cancelled() }}
         run: ./scripts/ci/native-sanitizers.sh fuzz
+
+      # Report-only llvm-cov line / branch coverage of the first-party C/C++ by the CTest suites (issue #204).
+      - name: Native coverage report (llvm-cov, CTest)
+        if: ${{ !cancelled() }}
+        run: ./scripts/ci/native-coverage.sh
+
+      - name: Upload the native coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-coverage
+          path: build/reports/native-coverage/
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload sanitizer CTest logs and fuzz crash inputs on failure
         if: ${{ failure() }}
@@ -515,6 +529,7 @@ jobs:
           path: |
             build/native*-[at]san/Testing/Temporary/
             build/native-whisper-fuzz/artifacts/
+            build/native-llama-fuzz/artifacts/
           if-no-files-found: ignore
 
   macos:

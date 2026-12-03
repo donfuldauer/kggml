@@ -120,6 +120,19 @@ if(KGGML_SANITIZE)
     message(STATUS "Kggml: sanitizers enabled: ${KGGML_SANITIZE}")
 endif()
 
+# Source-based code coverage of the host CTest suites (issue #204; scripts/ci/native-coverage.sh): Clang's
+# -fprofile-instr-generate -fcoverage-mapping on the whole tree (the report keeps Kggml's own sources only). Never
+# for shipped builds.
+option(KGGML_COVERAGE "Instrument the build for llvm-cov source-based coverage (host test builds, Clang only)" OFF)
+if(KGGML_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR MSVC)
+        message(FATAL_ERROR "KGGML_COVERAGE needs Clang with the GNU driver (compiler: ${CMAKE_CXX_COMPILER_ID})")
+    endif()
+    add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+    add_link_options(-fprofile-instr-generate)
+    message(STATUS "Kggml: llvm-cov source-based coverage enabled")
+endif()
+
 # Hardening of every shipped binary (issue #204), applied to the whole tree: ggml and the upstream libraries are
 # compiled into the libraries Kggml ships, so they get it too. KGGML_HARDENING=OFF builds without (e.g. to measure).
 #   stack protector    -fstack-protector-strong (MSVC: /GS, on by default)

@@ -202,7 +202,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"\.clang-tidy|"
             r"scripts/ci/(?:clang-tidy|check-jni-critical)\.sh|"
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
-            r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
+            r"scripts/ci/native-(?:sanitizers|coverage)\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-android-linkage\.sh|"
             r"scripts/ci/android-lint\.sh|"
             r"scripts/ci/check-c-abi\.sh|"

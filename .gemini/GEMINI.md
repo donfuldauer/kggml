@@ -159,7 +159,8 @@ KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 ./scripts/ci/run-android-instrumented.sh
 
 # ASan+UBSan and TSan builds of the runtime + engine CTest suites (Linux x86_64 / macOS arm64; build/native*-asan,
-# build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers)
+# build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers), then the libFuzzer
+# targets (whisper PCM; llama GBNF grammars, KV-cache state restore, libmtmd images; KGGML_FUZZ_SECONDS each)
 ./scripts/ci/native-sanitizers.sh all
 
 # Public API compatibility (docs/RELEASING.md, "API compatibility"): Kotlin ABI dumps in kggml-<module>/api/ (checked by
@@ -173,6 +174,11 @@ KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 # CI: Linux job, every run). Fails below the line/branch floors in scripts/ci/coverage-floor.env: never lower a floor,
 # raise it (measured - 1, rounded down) when coverage goes up by >= 1 point (docs/CI_WORKFLOWS.md)
 ./scripts/ci/coverage.sh -Pkggml.requireNative=true
+
+# llvm-cov line / branch coverage of the first-party C/C++ by the CTest suites (Linux, Clang; KGGML_COVERAGE=ON builds in
+# build/native*-coverage) -> build/reports/native-coverage/{index.html,summary.txt}. Report-only, no floor (ci-local:
+# --only coverage, sub-step n-cov; CI: `sanitizers` job, artifact native-coverage)
+./scripts/ci/native-coverage.sh
 
 # iOS apps of both samples (samples/*/iosApp/iosApp.xcodeproj, macOS): build the xcframeworks once, then open the
 # project in Xcode, or build both apps unsigned for the simulator and devices (ci-local step: --only ios-apps; CI:
