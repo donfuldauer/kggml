@@ -18,11 +18,14 @@
 #      right after the push) or ran past --running-deadline since it started = infrastructure failure
 #   3  cannot query checks (no `gh`, not authenticated, PR not found): poll the check runs another way
 #      (e.g. GitHub MCP `pull_request_read` method `get_check_runs`) on a short tracked timer instead
+#
+# Reads the PR with `gh pr view` / `gh pr checks` (GraphQL); when GraphQL is refused, as in Claude Code cloud
+# sessions, it reads the same over the REST API (`gh api`) for the repository in $GH_REPO or the `origin` remote.
 set -euo pipefail
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 3; }
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 3; }
 
-[[ $# -ge 1 ]] || usage
+[[ $# -ge 1 && "$1" != -h && "$1" != --help ]] || usage
 PR="$1"; shift
 POLL=60
 QUEUED_DEADLINE=20
@@ -57,7 +60,7 @@ trap 'rm -f "$ERR"' EXIT
 # not Actions jobs are taken from `gh pr checks` as they are.
 collect_checks() {
   PR="$PR" python3 - <<'PY'
-import json, os, subprocess, sys
+import json, os, re, subprocess, sys
 
 def gh(*args, ok=(0,)):
     p = subprocess.run(["gh", *args], capture_output=True, text=True)
@@ -68,13 +71,63 @@ def gh(*args, ok=(0,)):
         sys.exit(3)
     return p.stdout
 
-pr = json.loads(gh("pr", "view", os.environ["PR"], "--json", "headRefOid,url"))
-sha, url = pr["headRefOid"], pr["url"]
-repo = "/".join(url.split("/")[3:5])
+def rest_repo():
+    """owner/name for the REST fallback: $GH_REPO, else the origin remote (any URL ending in <owner>/<name>[.git])."""
+    if os.environ.get("GH_REPO"):
+        return os.environ["GH_REPO"].split("github.com/")[-1].strip("/")
+    p = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True)
+    m = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", p.stdout.strip()) if p.returncode == 0 else None
+    return f"{m.group(1)}/{m.group(2)}" if m else None
 
-# gh exits 8 while checks are pending.
-other = json.loads(gh("pr", "checks", os.environ["PR"], "--json", "name,bucket,state,startedAt,link", ok=(0, 8)) or "[]")
-checks = [c for c in other if "/actions/runs/" not in (c.get("link") or "")]
+def rest_bucket(status, conclusion):
+    if status != "completed":
+        return "pending"
+    return {"success": "pass", "neutral": "pass", "skipped": "skipping", "stale": "skipping",
+            "cancelled": "cancel"}.get(conclusion, "fail")
+
+# `gh pr view` / `gh pr checks` use GraphQL. Where GraphQL is refused (Claude Code cloud sessions answer it with
+# HTTP 403) the same data comes from REST: the head from pulls/<n>, the app checks from the head's check runs (minus
+# github-actions ones, which the Actions jobs below cover) and its commit statuses.
+view = subprocess.run(["gh", "pr", "view", os.environ["PR"], "--json", "headRefOid,url"], capture_output=True, text=True)
+if view.returncode == 0:
+    pr = json.loads(view.stdout)
+    sha, url = pr["headRefOid"], pr["url"]
+    repo = "/".join(url.split("/")[3:5])
+
+    # gh exits 8 while checks are pending.
+    other = json.loads(gh("pr", "checks", os.environ["PR"], "--json", "name,bucket,state,startedAt,link", ok=(0, 8)) or "[]")
+    checks = [c for c in other if "/actions/runs/" not in (c.get("link") or "")]
+else:
+    repo = rest_repo()
+    if not repo:
+        sys.stderr.write(view.stderr + "wait-pr-checks: gh pr view failed and no GitHub repository for the REST fallback\n")
+        sys.exit(3)
+    sys.stderr.write(f"wait-pr-checks: gh pr view failed; reading {repo} over REST\n")
+    sha = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}"))["head"]["sha"]
+    checks = []
+    for page in range(1, 11):
+        batch = json.loads(gh("api", f"repos/{repo}/commits/{sha}/check-runs?per_page=100&page={page}"))["check_runs"]
+        for run in batch:
+            if (run.get("app") or {}).get("slug") == "github-actions":
+                continue
+            checks.append({
+                "name": run["name"],
+                "bucket": rest_bucket(run["status"], run.get("conclusion")),
+                "state": (run.get("conclusion") or run["status"] or "").upper(),
+                "startedAt": run.get("started_at") or "",
+                "link": run.get("html_url") or "",
+            })
+        if len(batch) < 100:
+            break
+    for st in json.loads(gh("api", f"repos/{repo}/commits/{sha}/status?per_page=100"))["statuses"]:
+        state = st["state"]
+        checks.append({
+            "name": st["context"],
+            "bucket": {"pending": "pending", "success": "pass"}.get(state, "fail"),
+            "state": state.upper(),
+            "startedAt": st.get("created_at") or "",
+            "link": st.get("target_url") or "",
+        })
 
 runs = []
 for page in range(1, 11):

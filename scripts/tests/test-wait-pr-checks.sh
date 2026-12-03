@@ -5,6 +5,10 @@
 # JSON object {"runs": {"<run name>": [job, ...], ...}, "checks": [non-Actions check, ...]}. The fake answers
 # `gh pr view` (and counts the poll), `gh pr checks`, and the Actions API calls for runs and jobs from it; a file
 # resp.<n>.rc makes `gh pr view` fail with that exit code instead.
+# With NO_GRAPHQL=1 the fake refuses `gh pr view` / `gh pr checks` like a Claude Code cloud session (HTTP 403) and
+# answers the REST fallback instead: pulls/<n>, the head's check runs ("check_runs" in the fixture, plus one
+# github-actions check run per Actions job, marked failed so a script that did not skip them fails the green case)
+# and its commit statuses ("statuses").
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WAIT="$REPO_ROOT/scripts/ci/wait-pr-checks.sh"
@@ -29,6 +33,23 @@ if os.path.exists(f + ".rc"):
     sys.exit(int(open(f + ".rc").read()))
 data = json.load(open(f))
 runs = list(data.get("runs", {}).items())
+if os.environ.get("NO_GRAPHQL") == "1":
+    if args[0] == "pr":
+        sys.stderr.write("HTTP 403: GitHub GraphQL is not available\n")
+        sys.exit(1)
+    if args[0] == "api" and args[1] == "repos/o/r/pulls/1":
+        print(json.dumps({"head": {"sha": "abc123"}}))
+        sys.exit(0)
+    if args[0] == "api" and args[1].startswith("repos/o/r/commits/abc123/check-runs"):
+        page = int(args[1].split("page=")[-1])
+        actions = [dict(j, status="completed", conclusion="failure", app={"slug": "github-actions"}) for _, js in runs for j in js]
+        print(json.dumps({"check_runs": (data.get("check_runs", []) + actions) if page == 1 else []}))
+        sys.exit(0)
+    if args[0] == "api" and args[1].startswith("repos/o/r/commits/abc123/status"):
+        print(json.dumps({"statuses": data.get("statuses", [])}))
+        sys.exit(0)
+    if args[0] == "api" and "/pulls/" in args[1]:
+        sys.exit(1)
 if args[:2] == ["pr", "view"]:
     print(json.dumps({"headRefOid": "abc123", "url": "https://github.com/o/r/pull/1"}))
 elif args[:2] == ["pr", "checks"]:
@@ -108,5 +129,39 @@ expect dupfail 1
 mkdir -p "$T/app"
 echo "{\"runs\": {\"CI\": [$(pass a)]}, \"checks\": [{\"name\":\"app\",\"bucket\":\"fail\",\"state\":\"FAILURE\",\"startedAt\":\"$NOW\",\"link\":\"https://example.invalid/app\"}]}" > "$T/app/resp.last"
 expect app 1
+
+# REST fallback (GraphQL refused, as in Claude Code cloud sessions): the same verdicts from the REST API, with the
+# repository taken from $GH_REPO or the origin remote, and exit 3 when neither names one.
+rest() { # name expected-exit [env...]: run case <name> with GraphQL refused
+  local name="$1" want="$2"; shift 2
+  set +e; env "$@" NO_GRAPHQL=1 STATE_DIR="$T/$name" PATH="$T/bin:$PATH" "$WAIT" 1 --poll 0 >/dev/null 2>&1; local got=$?; set -e
+  if [[ $got -eq $want ]]; then echo "ok   rest-$name (exit $got)"; else echo "FAIL rest-$name: want $want got $got"; fails=$((fails+1)); fi
+}
+rest green 0 GH_REPO=o/r
+rest failfast 1 GH_REPO=o/r
+rest pending 0 GH_REPO=o/r
+rest hidden 1 GH_REPO=o/r
+rest split 0 GH_REPO=o/r
+rest dupcancel 0 GH_REPO=o/r
+run() { printf '{"name":"%s","status":"%s","conclusion":%s,"started_at":"%s","html_url":"https://example.invalid/%s","app":{"slug":"%s"}}' "$@"; }
+mkdir -p "$T/restapp" "$T/restapppending" "$T/reststatus" "$T/reststatuspending"
+echo "{\"runs\": {\"CI\": [$(pass a)]}, \"check_runs\": [$(run app completed '"failure"' "$NOW" app some-app)]}" > "$T/restapp/resp.last"
+rest restapp 1 GH_REPO=o/r
+echo "{\"runs\": {\"CI\": [$(pass a)]}, \"check_runs\": [$(run app in_progress null "$NOW" app some-app)]}" > "$T/restapppending/resp.0"
+echo "{\"runs\": {\"CI\": [$(pass a)]}, \"check_runs\": [$(run app completed '"neutral"' "$NOW" app some-app)]}" > "$T/restapppending/resp.last"
+rest restapppending 0 GH_REPO=o/r
+echo "{\"runs\": {\"CI\": [$(pass a)]}, \"statuses\": [{\"context\":\"ext\",\"state\":\"error\",\"created_at\":\"$NOW\"}]}" > "$T/reststatus/resp.last"
+rest reststatus 1 GH_REPO=o/r
+echo "{\"runs\": {\"CI\": [$(pass a)]}, \"statuses\": [{\"context\":\"ext\",\"state\":\"pending\",\"created_at\":\"$NOW\"}]}" > "$T/reststatuspending/resp.0"
+echo "{\"runs\": {\"CI\": [$(pass a)]}, \"statuses\": [{\"context\":\"ext\",\"state\":\"success\",\"created_at\":\"$NOW\"}]}" > "$T/reststatuspending/resp.last"
+rest reststatuspending 0 GH_REPO=o/r
+# Repository from the origin remote of the current directory, or none at all.
+git init -q "$T/clone"
+git -C "$T/clone" remote add origin https://github.com/o/r.git
+git init -q "$T/noremote"
+pushd "$T/clone" >/dev/null; rest green 0 -u GH_REPO; popd >/dev/null
+pushd "$T/noremote" >/dev/null; rest green 3 -u GH_REPO; popd >/dev/null
+mk wrongrepo last "\"CI\": [$(pass a)]"
+rest wrongrepo 3 GH_REPO=x/y
 
 [[ $fails -eq 0 ]] && echo "wait-pr-checks: all tests passed" || { echo "wait-pr-checks: $fails failure(s)"; exit 1; }
