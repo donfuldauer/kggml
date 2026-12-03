@@ -197,6 +197,11 @@ expect early 1
 wf earlygreen 0 "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(pass dep)]}"
 wf earlygreen last "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(pass dep)], \"Hygiene\": [$(pass audit)], \"Ci\": [$(pass linux)]}"
 expect earlygreen 0
+# A pending job while another workflow has no run yet (the first poll after a push) keeps waiting; the loop's
+# per-check state must not clobber the parsed response (it crashed on `state["conflict"]`, PR #221).
+wf pendingearly 0 "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(job dep in_progress null "$NOW")]}"
+wf pendingearly last "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(pass dep)], \"Hygiene\": [$(pass audit)], \"Ci\": [$(pass linux)]}"
+expect pendingearly 0
 # A workflow that never gets a run hits the queued deadline (no green, no hang).
 wf never last "\"files\": [\"a.kt\"], \"runs\": {\"Hygiene\": [$(pass audit)]}"
 expect never 2 --queued-deadline 0

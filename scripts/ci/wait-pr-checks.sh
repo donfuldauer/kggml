@@ -287,9 +287,9 @@ for c in checks:
         failed.append(label)
     elif bucket == "pending":
         pending.append(label)
-        state = (c.get("state") or "").upper()
+        check_state = (c.get("state") or "").upper()  # not `state`: that is the parsed CHECKS_JSON
         run_min = started_min(c)
-        if state in ("QUEUED", "PENDING", "WAITING", "REQUESTED", "EXPECTED") or run_min is None:
+        if check_state in ("QUEUED", "PENDING", "WAITING", "REQUESTED", "EXPECTED") or run_min is None:
             if waited_min >= queued_deadline:
                 stale.append(f"queued >= {queued_deadline:.0f} min: {label}")
         elif run_min >= running_deadline:
