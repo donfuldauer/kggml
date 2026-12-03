@@ -5,6 +5,9 @@
 # JSON object {"runs": {"<run name>": [job, ...], ...}, "checks": [non-Actions check, ...]}. The fake answers
 # `gh pr view` (and counts the poll), `gh pr checks`, and the Actions API calls for runs and jobs from it; a file
 # resp.<n>.rc makes `gh pr view` fail with that exit code instead.
+# Optional fixture keys for the workflows a push starts: "workflows" {file name: workflow text} (absent: the
+# repository has no .github/workflows, HTTP 404), "files" [changed file], "base" (default main), "message" (head
+# commit message), "mergeable" (default true). A run "<Name>" is the workflow .github/workflows/<name>.yml.
 # With NO_GRAPHQL=1 the fake refuses `gh pr view` / `gh pr checks` like a Claude Code cloud session (HTTP 403) and
 # answers the REST fallback instead: pulls/<n>, the head's check runs ("check_runs" in the fixture, plus one
 # github-actions check run per Actions job, marked failed so a script that did not skip them fails the green case)
@@ -34,13 +37,33 @@ if os.path.exists(f + ".rc"):
     sys.exit(int(open(f + ".rc").read()))
 data = json.load(open(f))
 runs = list(data.get("runs", {}).items())
+workflows = data.get("workflows")
+if args[0] == "api":
+    path = args[1]
+    if path == "repos/o/r/pulls/1":
+        print(json.dumps({"head": {"sha": "abc123"}, "base": {"ref": data.get("base", "main")},
+                          "mergeable": data.get("mergeable", True)}))
+        sys.exit(0)
+    if path.startswith("repos/o/r/pulls/1/files?"):
+        page = int(path.split("page=")[-1])
+        print(json.dumps([{"filename": n} for n in data.get("files", [])] if page == 1 else []))
+        sys.exit(0)
+    if path == "repos/o/r/commits/abc123":
+        print(json.dumps({"commit": {"message": data.get("message", "")}}))
+        sys.exit(0)
+    if path == "repos/o/r/contents/.github/workflows?ref=abc123":
+        if workflows is None:
+            sys.stderr.write("gh: Not Found (HTTP 404)\n")
+            sys.exit(1)
+        print(json.dumps([{"type": "file", "name": n, "path": f".github/workflows/{n}"} for n in workflows]))
+        sys.exit(0)
+    if path.startswith("repos/o/r/contents/.github/workflows/") and path.endswith("?ref=abc123"):
+        print(workflows[path.split("/")[-1].split("?")[0]], end="")
+        sys.exit(0)
 if os.environ.get("NO_GRAPHQL") == "1":
     if args[0] == "pr":
         sys.stderr.write("HTTP 403: GitHub GraphQL is not available\n")
         sys.exit(1)
-    if args[0] == "api" and args[1] == "repos/o/r/pulls/1":
-        print(json.dumps({"head": {"sha": "abc123"}}))
-        sys.exit(0)
     if args[0] == "api" and args[1].startswith("repos/o/r/commits/abc123/check-runs"):
         page = int(args[1].split("page=")[-1])
         actions = [dict(j, status="completed", conclusion="failure", app={"slug": "github-actions"}) for _, js in runs for j in js]
@@ -61,7 +84,8 @@ elif args[0] == "api" and "/jobs" in args[1]:
 elif args[0] == "api":
     page = int(args[1].split("page=")[-1])
     # Run names are stripped: fixtures tell two runs of one workflow apart by trailing spaces ("CI", "CI ").
-    listed = [{"id": i, "name": name.strip()} for i, (name, _) in enumerate(runs)] if page == 1 else []
+    listed = [{"id": i, "name": name.strip(), "path": f".github/workflows/{name.strip().lower()}.yml"}
+              for i, (name, _) in enumerate(runs)] if page == 1 else []
     print(json.dumps({"workflow_runs": listed}))
 else:
     sys.exit(2)
@@ -151,6 +175,50 @@ mkdir -p "$T/app"
 echo "{\"runs\": {\"CI\": [$(pass a)]}, \"checks\": [{\"name\":\"app\",\"bucket\":\"fail\",\"state\":\"FAILURE\",\"startedAt\":\"$NOW\",\"link\":\"https://example.invalid/app\"}]}" >"$T/app/resp.last"
 expect app 1
 
+# The workflows a push starts are waited for: GitHub creates their runs one by one, so the first poll can see only
+# a fast run (here "Dep") finished while "Ci" and "Hygiene" do not exist yet. That is not green.
+# wf <case> <poll|last> <extra JSON object members>: a fixture with the workflows below plus the given members.
+WORKFLOWS='"workflows": {
+  "ci.yml": "name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, labeled]\n    paths:\n      - \"**\"\n      - \"!**/*.md\"\n",
+  "hygiene.yml": "name: Hygiene\n\"on\":\n  pull_request:\n  workflow_dispatch:\n",
+  "release.yml": "on:\n  pull_request:\n    branches: [\"release/*\"]\n",
+  "tag.yml": "on:\n  pull_request:\n    types: [closed]\n",
+  "target.yml": "on: pull_request_target\n",
+  "flow.yml": "on: { pull_request: null }\n"
+}'
+wf() {
+  mkdir -p "$T/$1"
+  echo "{${WORKFLOWS}, $3}" >"$T/$1/resp.$2"
+}
+wf early 0 "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(pass dep)]}"
+wf early 1 "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(pass dep)], \"Hygiene\": [$(pass audit)]}"
+wf early last "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(pass dep)], \"Hygiene\": [$(pass audit)], \"Ci\": [$(job linux completed failure "$NOW")]}"
+expect early 1
+wf earlygreen 0 "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(pass dep)]}"
+wf earlygreen last "\"files\": [\"a.kt\"], \"runs\": {\"Dep\": [$(pass dep)], \"Hygiene\": [$(pass audit)], \"Ci\": [$(pass linux)]}"
+expect earlygreen 0
+# A workflow that never gets a run hits the queued deadline (no green, no hang).
+wf never last "\"files\": [\"a.kt\"], \"runs\": {\"Hygiene\": [$(pass audit)]}"
+expect never 2 --queued-deadline 0
+# Path filters: a docs-only change does not start Ci, so only Hygiene is waited for (with a zero deadline, waiting
+# for Ci would exit 2). Branch filters (release.yml on release/* only), other types (tag.yml: closed),
+# pull_request_target and a trigger the parser cannot read (flow.yml, reported, not waited for) start nothing here.
+wf filtered last "\"files\": [\"docs/a.md\"], \"runs\": {\"Hygiene\": [$(pass audit)]}"
+expect filtered 0 --queued-deadline 0
+wf released last "\"files\": [\"docs/a.md\"], \"base\": \"release/1.0.x\", \"runs\": {\"Hygiene\": [$(pass audit)]}"
+expect released 2 --queued-deadline 0
+wf releasedgreen last "\"files\": [\"docs/a.md\"], \"base\": \"release/1.0.x\", \"runs\": {\"Hygiene\": [$(pass audit)], \"Release\": [$(pass build)]}"
+expect releasedgreen 0 --queued-deadline 0
+# [skip ci] in the head commit message starts no workflow.
+wf skipci last "\"files\": [\"a.kt\"], \"message\": \"wip [skip ci]\", \"runs\": {\"Dep\": [$(pass dep)]}"
+expect skipci 0 --queued-deadline 0
+# A merge conflict: GitHub starts no pull_request run, so say so at once instead of waiting for the deadline.
+wf conflict last "\"files\": [\"a.kt\"], \"mergeable\": false, \"runs\": {\"Dep\": [$(pass dep)]}"
+expect conflict 1
+# A job the API leaves at in_progress after giving it a conclusion and completed_at is finished.
+mk concluded last "\"CI\": [{\"name\":\"a\",\"status\":\"in_progress\",\"conclusion\":\"success\",\"started_at\":\"$NOW\",\"completed_at\":\"$NOW\",\"html_url\":\"https://github.com/o/r/actions/runs/1/job/2\"}]"
+expect concluded 0
+
 # REST fallback (GraphQL refused, as in Claude Code cloud sessions): the same verdicts from the REST API, with the
 # repository taken from $GH_REPO or the origin remote, and exit 3 when neither names one.
 rest() { # name expected-exit [env...]: run case <name> with GraphQL refused
@@ -171,6 +239,8 @@ rest pending 0 GH_REPO=o/r
 rest hidden 1 GH_REPO=o/r
 rest split 0 GH_REPO=o/r
 rest dupcancel 0 GH_REPO=o/r
+rest early 1 GH_REPO=o/r
+rest earlygreen 0 GH_REPO=o/r
 run() { printf '{"name":"%s","status":"%s","conclusion":%s,"started_at":"%s","html_url":"https://example.invalid/%s","app":{"slug":"%s"}}' "$@"; }
 mkdir -p "$T/restapp" "$T/restapppending" "$T/reststatus" "$T/reststatuspending"
 echo "{\"runs\": {\"CI\": [$(pass a)]}, \"check_runs\": [$(run app completed '"failure"' "$NOW" app some-app)]}" >"$T/restapp/resp.last"
@@ -195,6 +265,12 @@ rest green 3 -u GH_REPO
 popd >/dev/null
 mk wrongrepo last "\"CI\": [$(pass a)]"
 rest wrongrepo 3 GH_REPO=x/y
+
+# The trigger parser and filter rules of scripts/ci/pr_workflows.py.
+if python3 "$REPO_ROOT/scripts/tests/test_pr_workflows.py"; then echo "ok   pr_workflows unit tests"; else
+  echo "FAIL pr_workflows unit tests"
+  fails=$((fails + 1))
+fi
 
 if [[ $fails -eq 0 ]]; then
   echo "wait-pr-checks: all tests passed"
