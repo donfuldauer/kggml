@@ -1,6 +1,7 @@
 // native_log.cpp - ggml log / native stderr routing (native_log.hpp, issue #220).
 #include "native_log.hpp"
 
+#include <array>
 #include <optional>
 #include <utility>
 
@@ -130,14 +131,14 @@ void forward_fd_lines(int fd, log_priority priority, std::size_t max_line, const
         splitter = &owned.emplace(max_line, out);
     } catch (...) { // NOLINT(bugprone-empty-catch): splitter stays null, the fd is only drained
     }
-    char buffer[4096];
+    std::array<char, 4096> buffer{};
     for (;;) {
-        const ssize_t n = read(fd, buffer, sizeof(buffer));
+        const ssize_t n = read(fd, buffer.data(), buffer.size());
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
         if (splitter == nullptr) continue;
         try {
-            splitter->write(priority, std::string_view(buffer, static_cast<std::size_t>(n)));
+            splitter->write(priority, std::string_view(buffer.data(), static_cast<std::size_t>(n)));
         } catch (...) {
             splitter->discard(); // out of memory or a failing sink: drop the partial line, keep draining
         }
