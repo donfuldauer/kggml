@@ -97,8 +97,11 @@ class ArchitectureTest {
 
     @Test
     fun noGlobalScope() {
-        // This file names GlobalScope to look for it.
-        val files = Konsist.scopeFromProject().files.filterNot { it.path.contains("/architecture-tests/") }
+        // This file names GlobalScope to look for it. Paths use the host's separator (backslashes on Windows).
+        val files =
+            Konsist.scopeFromProject().files.filterNot {
+                it.path.replace('\\', '/').contains("/architecture-tests/")
+            }
         files.assertFalse(additionalMessage = "launch work in a scoped CoroutineScope") {
             it.hasImport { import -> import.name == "kotlinx.coroutines.GlobalScope" } ||
                 it.text.contains("GlobalScope.")
