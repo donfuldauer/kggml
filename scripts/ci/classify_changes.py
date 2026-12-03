@@ -328,7 +328,9 @@ CI_RULES: tuple[CiRule, ...] = (
     ),
     CiRule(
         category="gradle-build-system",
-        pattern=re.compile(r"(?:\.(?:kts|gradle|groovy|properties|xml|toml)$|(?:^|/)gradle/|^build-logic/|(?:^|/)gradlew$)"),
+        pattern=re.compile(
+            r"(?:\.(?:kts|gradle|groovy|properties|xml|toml)$|(?:^|/)gradle/|^build-logic/|(?:^|/)gradlew$)"
+        ),
         platforms=frozenset(PLATFORMS),
         description="Gradle build scripts, convention plugins (incl. build-logic/*.kt), version catalogs, wrappers, and properties",
     ),
@@ -488,9 +490,7 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_check_jni_critical": re.compile(r"^scripts/(?:ci/check-jni-critical|tests/test-check-jni-critical)\.sh$"),
     "test_audit_history": re.compile(r"^scripts/(?:ci/audit-history|tests/test-audit-history)\.sh$"),
-    "test_audit_binary_symbols": re.compile(
-        r"^scripts/(?:audit-binary-symbols|tests/test-audit-binary-symbols)\.sh$"
-    ),
+    "test_audit_binary_symbols": re.compile(r"^scripts/(?:audit-binary-symbols|tests/test-audit-binary-symbols)\.sh$"),
     "test_check_c_abi": re.compile(r"^scripts/(?:ci/check-c-abi|tests/test-check-c-abi)\.sh$"),
     "test_gradle_strict": re.compile(
         r"^scripts/(?:ci/gradle-strict\.sh|ci/gradle-deprecations-allowlist\.txt|tests/test-gradle-strict\.sh)$"
@@ -570,7 +570,8 @@ def classify_changes(
             file_native = (
                 is_ci_wf
                 or is_unclassified
-                or category in (
+                or category
+                in (
                     "native-cpp-cmake-submodules",
                     "linux-android-native-only",
                     "vulkan-addon-native",
@@ -579,14 +580,17 @@ def classify_changes(
                 or bool(RE_CI_NATIVE_EXTRA.search(change.path))
             )
             file_release = is_ci_wf or is_unclassified or bool(RE_CI_RELEASE_DRY_RUN.search(change.path))
-            file_samples = (
-                file_native
-                or file_release
-                or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
-            )
+            file_samples = file_native or file_release or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
             file_macos_jvm = "macos" in platforms and (
                 file_native
-                or category in ("workflow-ci", "unclassified-failsafe", "kotlin-jvm-jni-desktop", "gradle-build-system", "scripts-ci-all-platforms")
+                or category
+                in (
+                    "workflow-ci",
+                    "unclassified-failsafe",
+                    "kotlin-jvm-jni-desktop",
+                    "gradle-build-system",
+                    "scripts-ci-all-platforms",
+                )
                 or (category == "scripts-ci-linux-macos" and not RE_RELEASE_SCRIPT_ONLY.search(change.path))
             )
 
@@ -697,7 +701,9 @@ def git_changed_files(repo: Path, base: str, head: str) -> list[ChangedFile]:
         path = tokens[i + 1].decode("utf-8", errors="surrogateescape")
         status = raw_status[0]
         paths_filter_only = (
-            status == "M" and bool(RE_CI_WORKFLOW.search(path)) and ci_workflow_paths_filter_only(repo, base, head, path)
+            status == "M"
+            and bool(RE_CI_WORKFLOW.search(path))
+            and ci_workflow_paths_filter_only(repo, base, head, path)
         )
         changes.append(
             ChangedFile(path=path, status=status, is_binary=path in binary_paths, paths_filter_only=paths_filter_only)
@@ -742,7 +748,9 @@ def parse_path_specs(specs: Iterable[str]) -> list[ChangedFile]:
         elif len(parts) == 2:
             changes.append(ChangedFile(path=parts[1], status=parts[0]))
         else:
-            changes.append(ChangedFile(path=parts[1], status=parts[0], is_binary=parts[2].lower() in ("1", "true", "binary")))
+            changes.append(
+                ChangedFile(path=parts[1], status=parts[0], is_binary=parts[2].lower() in ("1", "true", "binary"))
+            )
     return changes
 
 
@@ -895,9 +903,9 @@ def verify_repo(repo: Path) -> int:
 
     tracked = [
         line
-        for line in subprocess.run(
-            ["git", "-C", str(repo), "ls-files", "-z"], check=True, capture_output=True
-        ).stdout.decode("utf-8", errors="surrogateescape").split("\0")
+        for line in subprocess.run(["git", "-C", str(repo), "ls-files", "-z"], check=True, capture_output=True)
+        .stdout.decode("utf-8", errors="surrogateescape")
+        .split("\0")
         if line
     ]
     if not tracked:
@@ -980,7 +988,9 @@ def write_summary(path: Path, report: dict) -> None:
     outputs = report["outputs"]
     lines = ["### Change Classification", ""]
     if report["forced_all"]:
-        lines.append("Full matrix (`--all`: schedule, manual dispatch, or `ci:full` label): all CI platforms, steps, and repo-hygiene checks enabled.")
+        lines.append(
+            "Full matrix (`--all`: schedule, manual dispatch, or `ci:full` label): all CI platforms, steps, and repo-hygiene checks enabled."
+        )
         lines.append("")
     else:
         lines.extend(
@@ -1019,7 +1029,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--head", help="head git ref/SHA (used with --base)")
     parser.add_argument("--paths", nargs="*", help="explicit changed file paths (or STATUS\\tpath[\\tbinary])")
     parser.add_argument("--paths-stdin", action="store_true", help="read path specs from stdin (one per line)")
-    parser.add_argument("--all", action="store_true", dest="force_all", help="enable every output (workflow_dispatch/schedule/ci:full)")
+    parser.add_argument(
+        "--all", action="store_true", dest="force_all", help="enable every output (workflow_dispatch/schedule/ci:full)"
+    )
     parser.add_argument("--github-output", help="append key=value lines to this file ($GITHUB_OUTPUT)")
     parser.add_argument("--summary", help="append Markdown classification table to this file ($GITHUB_STEP_SUMMARY)")
     parser.add_argument("--json", action="store_true", dest="as_json", help="print JSON report to stdout")

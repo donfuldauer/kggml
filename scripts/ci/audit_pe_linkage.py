@@ -20,6 +20,7 @@ for the expected architecture that exports ggml_backend_init (GGML_BACKEND_DL), 
 ggml-base.dll (the runtime's, already loaded in the process) and the API loader (vulkan-1.dll), imports no ggml.dll /
 ggml-cpu*.dll, and exports no ggml core / CPU backend / registry symbol (no second ggml inside the module).
 """
+
 import glob
 import os
 import struct
@@ -29,21 +30,46 @@ PE_MACHINES = {0x8664: "x86_64", 0xAA64: "aarch64"}
 
 REQUIRED_EXPORTS = {
     "whisper": [
-        "whisper_full_with_state", "whisper_init_from_file_with_params_no_state", "kggml_whisper_transcribe",
-        "kggml_whisper_request_abort", "kggml_whisper_pcm_to_whisper",
+        "whisper_full_with_state",
+        "whisper_init_from_file_with_params_no_state",
+        "kggml_whisper_transcribe",
+        "kggml_whisper_request_abort",
+        "kggml_whisper_pcm_to_whisper",
     ],
     "llama": [
-        "llama_decode", "llama_model_load_from_file", "llama_set_abort_callback", "llama_sampler_init_grammar",
-        "llama_state_seq_get_data", "mtmd_init_from_file", "mtmd_tokenize", "mtmd_helper_bitmap_init_from_buf",
-        "kggml_llama_model_load", "kggml_llama_decode", "kggml_llama_request_abort", "kggml_llama_state_save",
-        "kggml_llama_sampler_create", "kggml_llama_get_embeddings", "kggml_llama_mtmd_eval",
-        "kggml_llama_mtmd_tokenize", "kggml_llama_mtmd_eval_chunks", "kggml_llama_mtmd_chunks_free",
+        "llama_decode",
+        "llama_model_load_from_file",
+        "llama_set_abort_callback",
+        "llama_sampler_init_grammar",
+        "llama_state_seq_get_data",
+        "mtmd_init_from_file",
+        "mtmd_tokenize",
+        "mtmd_helper_bitmap_init_from_buf",
+        "kggml_llama_model_load",
+        "kggml_llama_decode",
+        "kggml_llama_request_abort",
+        "kggml_llama_state_save",
+        "kggml_llama_sampler_create",
+        "kggml_llama_get_embeddings",
+        "kggml_llama_mtmd_eval",
+        "kggml_llama_mtmd_tokenize",
+        "kggml_llama_mtmd_eval_chunks",
+        "kggml_llama_mtmd_chunks_free",
     ],
     "diffusion": [
-        "new_sd_ctx", "free_sd_ctx", "generate_image", "sd_set_progress_callback", "sd_get_system_info",
-        "kggml_diffusion_context_create", "kggml_diffusion_context_free", "kggml_diffusion_generate",
-        "kggml_diffusion_image_free", "kggml_diffusion_request_abort", "kggml_diffusion_clear_abort",
-        "kggml_diffusion_last_error", "kggml_diffusion_upstream_commit",
+        "new_sd_ctx",
+        "free_sd_ctx",
+        "generate_image",
+        "sd_set_progress_callback",
+        "sd_get_system_info",
+        "kggml_diffusion_context_create",
+        "kggml_diffusion_context_free",
+        "kggml_diffusion_generate",
+        "kggml_diffusion_image_free",
+        "kggml_diffusion_request_abort",
+        "kggml_diffusion_clear_abort",
+        "kggml_diffusion_last_error",
+        "kggml_diffusion_upstream_commit",
     ],
 }
 
@@ -77,7 +103,7 @@ class PeImage:
         if len(d) < 0x40 or d[:2] != b"MZ":
             raise PeError(f"{path}: not a PE image (no MZ header)")
         pe = self._u32(0x3C)
-        if d[pe:pe + 4] != b"PE\0\0":
+        if d[pe : pe + 4] != b"PE\0\0":
             raise PeError(f"{path}: not a PE image (no PE signature)")
         machine, n_sections = struct.unpack_from("<HH", d, pe + 4)
         opt_size = struct.unpack_from("<H", d, pe + 20)[0]
@@ -194,15 +220,18 @@ def audit(engine, engine_dir, runtime_dir, arch):
     for dll in RUNTIME_DLLS:
         if dll not in lib.imports:
             errors.append(f"{lib_name} does not import {dll} (not linked dynamically against :kggml-runtime)")
-    ggml_imported = [f for dll, funcs in lib.imports.items() if dll.startswith("ggml") for f in funcs
-                     if is_ggml_name(f)]
+    ggml_imported = [
+        f for dll, funcs in lib.imports.items() if dll.startswith("ggml") for f in funcs if is_ggml_name(f)
+    ]
     if not ggml_imported:
         errors.append(f"{lib_name} imports no ggml_* / gguf_* function from the runtime's ggml DLLs")
     dups = sorted(n for n in lib.exports if is_ggml_name(n))
     if dups:
         shared = sorted(set(dups) & ggml_exports)
-        errors.append(f"{lib_name} exports {len(dups)} ggml_* / gguf_* name(s) ({len(shared)} also exported by the "
-                      f"runtime; embedded ggml copy): {', '.join(dups[:10])}")
+        errors.append(
+            f"{lib_name} exports {len(dups)} ggml_* / gguf_* name(s) ({len(shared)} also exported by the "
+            f"runtime; embedded ggml copy): {', '.join(dups[:10])}"
+        )
     foreign = sorted(n for n in lib.exports if n.startswith(FOREIGN_PREFIXES[engine]))
     if foreign:
         errors.append(f"{lib_name} exports another engine's API: {', '.join(foreign[:10])}")
@@ -225,8 +254,10 @@ def audit(engine, engine_dir, runtime_dir, arch):
         errors.append(f"{jni_name} exports non-JNI symbols: {', '.join(non_jni[:10])}")
 
     if not errors:
-        print(f"ok   {lib_name} ({arch}): imports {', '.join(RUNTIME_DLLS)} ({len(ggml_imported)} ggml functions), "
-              f"{len(lib.exports)} exports, no ggml copy")
+        print(
+            f"ok   {lib_name} ({arch}): imports {', '.join(RUNTIME_DLLS)} ({len(ggml_imported)} ggml functions), "
+            f"{len(lib.exports)} exports, no ggml copy"
+        )
         print(f"ok   {jni_name} ({arch}): imports {lib_name}, {len(jni.exports)} JNI exports")
     return errors
 
@@ -255,10 +286,14 @@ def audit_gpu_addon(path, loader, arch):
         errors.append(f"{name} imports {', '.join(linked)} (the registry and CPU backend belong to :kggml-runtime)")
     core = sorted(n for n in img.exports if n in GGML_CORE_EXPORTS)
     if core:
-        errors.append(f"{name} exports ggml core / CPU backend / registry symbols (embedded ggml copy): {', '.join(core)}")
+        errors.append(
+            f"{name} exports ggml core / CPU backend / registry symbols (embedded ggml copy): {', '.join(core)}"
+        )
     if not errors:
-        print(f"ok   {name} ({arch}): exports ggml_backend_init, imports ggml-base.dll ({len(base)} ggml functions) "
-              f"and {loader.lower()}; imports: {', '.join(sorted(img.imports))}")
+        print(
+            f"ok   {name} ({arch}): exports ggml_backend_init, imports ggml-base.dll ({len(base)} ggml functions) "
+            f"and {loader.lower()}; imports: {', '.join(sorted(img.imports))}"
+        )
     return errors
 
 
@@ -271,7 +306,7 @@ def main(argv):
             print(__doc__.strip(), file=sys.stderr)
             return 2
         arch = args[i + 1]
-        del args[i:i + 2]
+        del args[i : i + 2]
     if len(args) == 3 and args[0] == "gpu-addon" and arch in PE_MACHINES.values():
         try:
             errors = audit_gpu_addon(args[1], args[2], arch)

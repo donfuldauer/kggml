@@ -94,7 +94,7 @@ def split_markdown(text: str) -> tuple[list[tuple[int, str]], list[dict]]:
             while i < len(lines) and not (
                 lines[i].strip().startswith(marker[0] * len(marker)) and lines[i].strip().strip(marker[0]) == ""
             ):
-                body.append(lines[i][len(indent):] if lines[i].startswith(indent) else lines[i].lstrip())
+                body.append(lines[i][len(indent) :] if lines[i].startswith(indent) else lines[i].lstrip())
                 i += 1
             blocks.append({"line": start + 1, "lang": info.split()[0] if info else "", "body": "\n".join(body)})
             i += 1
@@ -311,7 +311,7 @@ def snippet_regions() -> dict[str, list[tuple[str, str]]]:
                 if name not in open_regions:
                     err(f"{rel}:{i + 1}: snippet:end '{name}' without snippet:start")
                     continue
-                body = lines[open_regions.pop(name) + 1:i]
+                body = lines[open_regions.pop(name) + 1 : i]
                 body = [line for line in body if not re.match(r"^\s*//\s*snippet:(?:start|end)\s", line)]
                 regions.setdefault(name, []).append((f"{rel}:{i + 1}", textwrap.dedent("\n".join(body)).strip("\n")))
         for name, i in open_regions.items():
@@ -340,7 +340,9 @@ def check_snippets() -> None:
                 j -= 1
             marker = MARKER.match(lines[j]) if j >= 0 else None
             if not marker:
-                err(f"{where}: ```{block['lang']} block has no <!-- snippet: <name> --> marker (README code must be compiled)")
+                err(
+                    f"{where}: ```{block['lang']} block has no <!-- snippet: <name> --> marker (README code must be compiled)"
+                )
                 continue
             name = marker.group(1)
             used.add(name)
@@ -369,7 +371,9 @@ DECL = re.compile(
     r"(?P<kind>class|interface|object|fun|val|var|typealias|constructor)\b(?P<rest>.*)$"
 )
 DATA_PARAM = re.compile(r"^(?P<indent>\s+)(?:@[\w.]+(?:\([^)]*\))?\s+)*(?:override\s+)?va[lr]\s+(?P<name>\w+)\s*:")
-CLASS_START = re.compile(r"^\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*(?:public\s+)?(?:[a-z]+\s+)*(?:class|interface|object)\s+(\w+)")
+CLASS_START = re.compile(
+    r"^\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*(?:public\s+)?(?:[a-z]+\s+)*(?:class|interface|object)\s+(\w+)"
+)
 
 
 def kdoc_above(lines: list[str], i: int) -> str | None:
@@ -383,7 +387,7 @@ def kdoc_above(lines: list[str], i: int) -> str | None:
         if "/*" in lines[j] and "/**" not in lines[j]:
             return None
         j -= 1
-    return "\n".join(lines[j:end + 1]) if j >= 0 else None
+    return "\n".join(lines[j : end + 1]) if j >= 0 else None
 
 
 def enclosing_class_doc(lines: list[str], i: int, indent: int) -> str | None:
@@ -410,7 +414,10 @@ def in_primary_constructor(lines: list[str], i: int) -> bool:
         stripped = strip_code_spans(lines[j])
         depth += stripped.count(")") - stripped.count("(")
         if depth < 0:
-            return CLASS_START.match(lines[j]) is not None or re.search(r"\bconstructor\s*\($", lines[j].strip()) is not None
+            return (
+                CLASS_START.match(lines[j]) is not None
+                or re.search(r"\bconstructor\s*\($", lines[j].strip()) is not None
+            )
         if lines[j].rstrip().endswith("{") and depth == 0:
             return False
     return False

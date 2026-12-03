@@ -151,8 +151,10 @@ def cmd_check(args: argparse.Namespace, repo: Path) -> None:
             (i for i, (a, b) in enumerate(zip(text.splitlines(), expected.splitlines())) if a != b),
             min(len(text.splitlines()), len(expected.splitlines())),
         )
-        fail(f"Package.swift:{diff + 1}: differs from the generated manifest; regenerate it with "
-             f"`scripts/ci/swift_package.py render --version {version} --sums <SHA256SUMS>`")
+        fail(
+            f"Package.swift:{diff + 1}: differs from the generated manifest; regenerate it with "
+            f"`scripts/ci/swift_package.py render --version {version} --sums <SHA256SUMS>`"
+        )
     max_version = args.max_version or gradle_version(repo)
     if version_key(version) > version_key(max_version):
         fail(f"Package.swift points at v{version}, newer than {max_version} (it must name a published release)")
@@ -163,8 +165,10 @@ def cmd_check(args: argparse.Namespace, repo: Path) -> None:
         for name in FRAMEWORKS:
             if sums.get(name) != checksums[name]:
                 fail(f"Package.swift: {name} checksum {checksums[name]} != {sums.get(name)} in {args.sums}")
-    print(f"Package.swift OK: v{version}, {len(FRAMEWORKS)} binary targets"
-          + (f", checksums match {args.sums}" if args.sums else ""))
+    print(
+        f"Package.swift OK: v{version}, {len(FRAMEWORKS)} binary targets"
+        + (f", checksums match {args.sums}" if args.sums else "")
+    )
 
 
 def main() -> None:
