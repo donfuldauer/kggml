@@ -22,7 +22,7 @@
 # (#219: the Adreno 730 driver fails to link the medium one, createComputePipeline: ErrorUnknown).
 #
 # A pipeline whose compilation throws no longer leaves later requests for it waiting forever (#219): the claim is
-# released, waiters throw, and the next request retries the compile.
+# released (after freeing the attempt's shader module and layout), waiters throw, and the next request retries.
 #
 # It also marks one lambda [[maybe_unused]] (#197: -Wunused-variable when glslc has no cooperative-matrix support).
 #
@@ -151,7 +151,16 @@ function(kggml_patch_ggml_vulkan src out)
                                          task.specialization_constants, task.disable_robustness,
                                          task.require_full_subgroups, task.required_subgroup_size);
         } catch (...) {
-            // kggml #219: release the claim so no request waits forever on a pipeline that failed to compile.
+            // kggml #219: free what the failed attempt created (shader module, layout; a retry would overwrite the
+            // handles), then release the claim so no request waits forever on a pipeline that failed to compile.
+            if (task.pipeline->layout) {
+                device->device.destroyPipelineLayout(task.pipeline->layout);
+                task.pipeline->layout = vk::PipelineLayout{};
+            }
+            if (task.pipeline->shader_module) {
+                device->device.destroyShaderModule(task.pipeline->shader_module);
+                task.pipeline->shader_module = vk::ShaderModule{};
+            }
             {
                 std::lock_guard<std::mutex> kggml_guard(device->compile_mutex);
                 task.pipeline->compile_pending = false;
