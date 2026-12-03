@@ -62,6 +62,7 @@ ALL_OUTPUT_KEYS = (
     "license_audit",
     "docs_audit",
     "format_audit",
+    "shell_lint",
     "script_tests",
     *SCRIPT_TEST_KEYS,
 )
@@ -137,11 +138,11 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="repo-metadata-config",
         pattern=re.compile(
-            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|"
+            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.shellcheckrc|"
             r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml))$"
         ),
         platforms=frozenset(),
-        description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format",
+        description="Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, ShellCheck",
     ),
     CiRule(
         category="kotlin-lint-config",
@@ -169,7 +170,8 @@ CI_RULES: tuple[CiRule, ...] = (
             r"^(?:scripts/tests/.*|"
             r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
-            r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|"
+            r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|lint-shell\.sh|"
+            r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py))$"
         ),
         platforms=frozenset(),
@@ -455,6 +457,15 @@ RE_FORMAT_AUDIT = re.compile(
     r"^scripts/tests/test-check-clang-format\.sh$)"
 )
 
+# First-party shell scripts (every tracked *.sh outside third_party/ and the git hooks) and the ShellCheck/shfmt gate
+# (scripts/ci/lint-shell.sh, #204).
+RE_SHELL_LINT = re.compile(
+    r"(?:^(?!(?:.*/)?third_party/).*\.sh$|"
+    r"^\.githooks/|"
+    r"^\.shellcheckrc$|"
+    r"^scripts/ci/requirements-shell-lint\.txt$)"
+)
+
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_wait_pr_checks": re.compile(r"^scripts/(?:ci/wait-pr-checks|tests/test-wait-pr-checks)\.sh$"),
     "test_verify_release": re.compile(
@@ -610,6 +621,10 @@ def classify_changes(
         if is_hygiene_wf or is_unclassified or RE_FORMAT_AUDIT.search(change.path):
             outputs["format_audit"] = True
             triggers.append("format-audit")
+
+        if is_hygiene_wf or is_unclassified or RE_SHELL_LINT.search(change.path):
+            outputs["shell_lint"] = True
+            triggers.append("shell-lint")
 
         for test_key, pattern in SCRIPT_TEST_PATTERNS.items():
             if is_hygiene_wf or pattern.search(change.path):

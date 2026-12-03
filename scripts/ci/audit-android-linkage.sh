@@ -11,7 +11,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 abis=("$@")
 [[ ${#abis[@]} -gt 0 ]] || abis=(arm64-v8a x86_64)
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
 contains() { grep -Eq -- "$2" <<<"$1"; }
 
 # ggml CPU backend modules (GGML_BACKEND_DL, issue #159): every variant on arm64-v8a (the runtime loads the best one
@@ -21,7 +24,8 @@ cpu_modules() {
     arm64-v8a)
       for v in armv8.0_1 armv8.2_1 armv8.2_2 armv8.6_1 armv9.0_1 armv9.2_1 armv9.2_2; do
         echo "libggml-cpu-android_${v}.so"
-      done ;;
+      done
+      ;;
     *) echo libggml-cpu.so ;;
   esac
 }

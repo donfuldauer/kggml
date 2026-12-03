@@ -11,7 +11,10 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 lib="${1:-${REPO_ROOT}/build/native/lib}"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
 # Outputs are captured first so `grep -q` exiting early can never SIGPIPE a producer under pipefail.
 contains() { grep -Eq -- "$2" <<<"$1"; }
 READELF="${READELF:-readelf}"
@@ -36,7 +39,10 @@ case "$(uname -s)" in
     # The JNI bridge exports only Java_* entry points.
     stray="$("${NM}" -D --defined-only "${lib}/libkggml_runtime_jni.so" | awk '$2 ~ /[TDB]/ {print $3}' \
       | grep -v '^Java_com_donfuldauer_kggml_runtime_KggmlRuntimeJni_' || true)"
-    [[ -z "${stray}" ]] || { echo "${stray}" >&2; fail "libkggml_runtime_jni.so exports non-JNI symbols"; }
+    [[ -z "${stray}" ]] || {
+      echo "${stray}" >&2
+      fail "libkggml_runtime_jni.so exports non-JNI symbols"
+    }
     contains "$("${NM}" -D --defined-only "${lib}/libggml-base.so")" ' ggml_init$' \
       || fail "libggml-base.so does not export ggml_init"
     contains "$("${NM}" -D --defined-only "${lib}/libggml.so")" ' ggml_backend_reg_by_name$' \

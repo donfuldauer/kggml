@@ -21,9 +21,19 @@ gradle_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --update) update=true ;;
-    --) shift; gradle_args=("$@"); break ;;
-    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    --)
+      shift
+      gradle_args=("$@")
+      break
+      ;;
+    -h | --help)
+      sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
   esac
   shift
 done

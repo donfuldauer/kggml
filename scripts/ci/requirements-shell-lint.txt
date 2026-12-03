@@ -1,0 +1,4 @@
+# Pinned shell-script linters of scripts/ci/lint-shell.sh (#204), installed by scripts/ci/setup/{linux,macos}.sh
+# --shell-lint into a virtual environment. Dependabot (pip) bumps them; lint-shell.sh accepts only these versions.
+shellcheck-py==0.11.0.1
+shfmt-py==3.13.0.3

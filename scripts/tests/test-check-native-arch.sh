@@ -4,7 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "${REPO_ROOT}/scripts/ci/python.sh"
 kggml_require_python 3.9
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
 
 # fake <out> <elf|pe|macho> <x86_64|aarch64>: a file with just enough header for the checker.
 fake() {
@@ -24,15 +25,29 @@ PY
 }
 # stage <case> <platform> <fmt> <arch> <names...>: kggml/native/<platform>/ with an index and fake binaries.
 stage() {
-  local c="$1" p="$2" fmt="$3" arch="$4"; shift 4
-  local d="$T/$c/kggml/native/$p"; mkdir -p "$d"; : > "$d/index.txt"
-  for n in "$@"; do echo "$n" >> "$d/index.txt"; fake "$d/$n" "$fmt" "$arch"; done
+  local c="$1" p="$2" fmt="$3" arch="$4"
+  shift 4
+  local d="$T/$c/kggml/native/$p"
+  mkdir -p "$d"
+  : >"$d/index.txt"
+  for n in "$@"; do
+    echo "$n" >>"$d/index.txt"
+    fake "$d/$n" "$fmt" "$arch"
+  done
 }
 fails=0
 expect() { # name want args...
-  local name="$1" want="$2"; shift 2
-  set +e; kggml_python "${REPO_ROOT}/scripts/ci/check_native_arch.py" "$@" >"$T/out" 2>&1; local got=$?; set -e
-  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else echo "FAIL $name: want $want got $got"; cat "$T/out"; fails=$((fails+1)); fi
+  local name="$1" want="$2"
+  shift 2
+  set +e
+  kggml_python "${REPO_ROOT}/scripts/ci/check_native_arch.py" "$@" >"$T/out" 2>&1
+  local got=$?
+  set -e
+  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else
+    echo "FAIL $name: want $want got $got"
+    cat "$T/out"
+    fails=$((fails + 1))
+  fi
 }
 
 stage good linux-aarch64 elf aarch64 libggml-base.so.0 libkggml_runtime_jni.so
@@ -49,10 +64,15 @@ expect wrong-format 1 "$T/wrongfmt"
 stage nojni linux-aarch64 elf aarch64 libggml-base.so.0
 expect no-jni 1 "$T/nojni"
 stage missing linux-aarch64 elf aarch64 libkggml_runtime_jni.so
-echo "libggml.so.0" >> "$T/missing/kggml/native/linux-aarch64/index.txt"
+echo "libggml.so.0" >>"$T/missing/kggml/native/linux-aarch64/index.txt"
 expect missing-file 1 "$T/missing"
 mkdir -p "$T/empty"
 expect nothing-staged 1 "$T/empty"
 expect unstaged-platform 1 "$T/good" linux-x86_64
 
-[[ $fails -eq 0 ]] && echo "check-native-arch: all tests passed" || { echo "check-native-arch: $fails failure(s)"; exit 1; }
+if [[ $fails -eq 0 ]]; then
+  echo "check-native-arch: all tests passed"
+else
+  echo "check-native-arch: $fails failure(s)"
+  exit 1
+fi

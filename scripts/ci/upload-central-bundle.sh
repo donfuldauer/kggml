@@ -17,8 +17,15 @@ name="${2:?deployment name required}"
 publishing_type="${3:-USER_MANAGED}"
 api="${KGGML_CENTRAL_API:-https://central.sonatype.com/api/v1/publisher}"
 
-case "${publishing_type}" in USER_MANAGED|AUTOMATIC) ;; *) echo "FAIL: unknown publishing type ${publishing_type}" >&2; exit 1 ;; esac
-[[ -f "${bundle}" ]] || { echo "FAIL: bundle ${bundle} not found" >&2; exit 1; }
+case "${publishing_type}" in USER_MANAGED | AUTOMATIC) ;; *)
+  echo "FAIL: unknown publishing type ${publishing_type}" >&2
+  exit 1
+  ;;
+esac
+[[ -f "${bundle}" ]] || {
+  echo "FAIL: bundle ${bundle} not found" >&2
+  exit 1
+}
 : "${MAVEN_CENTRAL_USERNAME:?MAVEN_CENTRAL_USERNAME (Central Portal user token name) is not set}"
 : "${MAVEN_CENTRAL_PASSWORD:?MAVEN_CENTRAL_PASSWORD (Central Portal user token password) is not set}"
 
@@ -35,11 +42,14 @@ deployment_id="$(curl --fail-with-body --silent --show-error --retry 3 --retry-a
   --form "bundle=@${bundle};type=application/zip" \
   "${api}/upload?publishingType=${publishing_type}")"
 deployment_id="$(tr -d '[:space:]"' <<<"${deployment_id}")"
-[[ "${deployment_id}" =~ ^[A-Za-z0-9-]+$ ]] || { echo "FAIL: unexpected upload response: ${deployment_id}" >&2; exit 1; }
+[[ "${deployment_id}" =~ ^[A-Za-z0-9-]+$ ]] || {
+  echo "FAIL: unexpected upload response: ${deployment_id}" >&2
+  exit 1
+}
 echo "Deployment id: ${deployment_id}"
 [[ -n "${GITHUB_OUTPUT:-}" ]] && echo "deployment_id=${deployment_id}" >>"${GITHUB_OUTPUT}"
 
-deadline=$(( $(date +%s) + 30 * 60 ))
+deadline=$(($(date +%s) + 30 * 60))
 while :; do
   status_json="$(curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors -X POST \
     -H @"${header_file}" "${api}/status?id=${deployment_id}")"
@@ -50,14 +60,19 @@ while :; do
       if [[ "${publishing_type}" == USER_MANAGED ]]; then
         echo "Validated. Publish it from https://central.sonatype.com/publishing/deployments"
         exit 0
-      fi ;;
-    PUBLISHING|PUBLISHED) echo "Central is publishing deployment ${deployment_id}."; exit 0 ;;
+      fi
+      ;;
+    PUBLISHING | PUBLISHED)
+      echo "Central is publishing deployment ${deployment_id}."
+      exit 0
+      ;;
     FAILED)
       echo "FAIL: Central rejected the deployment:" >&2
       python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("errors", {}), indent=2))' <<<"${status_json}" >&2
-      exit 1 ;;
+      exit 1
+      ;;
   esac
-  if (( $(date +%s) > deadline )); then
+  if (($(date +%s) > deadline)); then
     echo "FAIL: deployment ${deployment_id} still ${state} after 30 minutes" >&2
     exit 2
   fi

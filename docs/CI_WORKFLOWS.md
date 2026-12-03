@@ -12,7 +12,7 @@ repository by [`scripts/tests/test-classify-changes.sh`](../scripts/tests/test-c
 | Workflow | Trigger | When It Runs |
 | --- | --- | --- |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `pull_request` (`paths:` filter) + `schedule` (nightly 07:00 UTC) + `workflow_dispatch` | Cross-platform native/JVM/Android/iOS/Windows builds, CTest, Gradle tests, symbol audits, and release dry-run. Skipped completely (0 runners) when no build/code/native/CI files change. When triggered on a PR, its `classify` job gates `linux`, `macos`, and `windows` **and** heavy step groups (`ci_native`, `ci_macos_jvm`, `ci_release_dry_run`, `ci_samples_packaging`) independently, restoring prebuilt native binaries/XCFrameworks via `actions/cache@v6` when native files did not change. Draft PRs run nothing. |
-| [`.github/workflows/repo-hygiene.yml`](../.github/workflows/repo-hygiene.yml) | `pull_request` + `workflow_dispatch` | Cheap Ubuntu repository audits. Its `classify` job gates `agent-parity`, `workflow-audit`, `license-audit`, `docs-audit`, `format-audit` (first-party C/C++ `clang-format` check), and `script-tests` (and individual script tests inside `script-tests`). `secret-scan` runs in parallel on every ready PR because any commit, file, or commit message can introduce secrets, private keys, oversized blobs, or developer-machine paths. Draft PRs run nothing. |
+| [`.github/workflows/repo-hygiene.yml`](../.github/workflows/repo-hygiene.yml) | `pull_request` + `workflow_dispatch` | Cheap Ubuntu repository audits. Its `classify` job gates `agent-parity`, `workflow-audit`, `license-audit`, `docs-audit`, `format-audit` (first-party C/C++ `clang-format` check), `shell-lint` (ShellCheck + shfmt on first-party shell scripts), and `script-tests` (and individual script tests inside `script-tests`). `secret-scan` runs in parallel on every ready PR because any commit, file, or commit message can introduce secrets, private keys, oversized blobs, or developer-machine paths. Draft PRs run nothing. |
 | [`.github/workflows/label.yml`](../.github/workflows/label.yml) | `pull_request_target` | Applies module, CI, and documentation labels using [`.github/labeler.yml`](../.github/labeler.yml). |
 | [`.github/workflows/auto-assign-pr.yml`](../.github/workflows/auto-assign-pr.yml) | `pull_request_target` (`opened`) | Automatically assigns newly opened PRs (both ready and draft) to the PR author when assignable. Never checks out PR code. |
 | [`.github/workflows/coderabbit-auto-trigger.yml`](../.github/workflows/coderabbit-auto-trigger.yml) | `issue_comment` (`created`, `edited`) | Detects CodeRabbit's `< 10 stars` skip comment on open, non-draft PRs opened from this repository and checks its `Trigger review` checkbox using the repo-scoped `CODERABBIT_TRIGGER_PAT` secret. Never checks out PR code. |
@@ -132,10 +132,25 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | `license-audit` | `LICENSE`, `NOTICE`, `.gitmodules`, `kggml-*/native/third_party/**`, `CMakeLists.txt`, `*.cmake`, binary/model/audio/image/archive extensions, any git-detected binary file, any deleted/renamed file (guards `NOTICE` fixture paths), `scripts/ci/verify-licenses.sh`, `scripts/tests/test-verify-licenses.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `docs-audit` | `*.md`, `NOTICE`, `docs-snippets/**`, `kggml-bom/build.gradle.kts`, `gradle.properties`, library main Kotlin sources (`kggml-*/src/*Main/**/*.kt`, for KDoc), any deleted/renamed file (guards Markdown relative links), `scripts/ci/verify-docs.sh`, `scripts/ci/verify_docs.py`, `scripts/tests/test-verify-docs.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `format-audit` | First-party C/C++/Objective-C++ sources (`kggml-*/native/{src,jni,include,tests,shared}/**/*.{c,cc,cpp,h,hpp,m,mm}`; never `third_party/`), `.clang-format`, `scripts/ci/check-clang-format.sh`, `scripts/tests/test-check-clang-format.sh`, `scripts/ci/setup/linux.sh` (installs the pinned `clang-format-18`), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
+| `shell-lint` | Any tracked `*.sh` outside `third_party/`, `.githooks/**`, `.shellcheckrc`, `scripts/ci/requirements-shell-lint.txt` (the pinned ShellCheck + shfmt), `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-shell.sh`](../scripts/ci/lint-shell.sh) and its test |
 | `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks`, `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `audit-history`, `audit-binary-symbols`, `check-c-abi`, `gradle-strict`, `sync-session-checkout`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
 | `secret-scan` | Every ready PR (runs in parallel with `classify`) and `workflow_dispatch` |
 
 ---
+
+### Shell lint (ShellCheck + shfmt)
+
+The `shell-lint` job of `repo-hygiene.yml` runs [`scripts/ci/lint-shell.sh`](../scripts/ci/lint-shell.sh) on every
+first-party shell script: tracked `*.sh` files and the git hooks in `.githooks/`, never `third_party/`. ShellCheck runs
+at severity `style` with the root [`.shellcheckrc`](../.shellcheckrc) (sourced files are followed relative to the
+sourcing script) and shfmt checks the formatting (`-i 2 -ci -bn`: 2-space indent, indented `case` arms, `&&` / `||` /
+`|` at the start of a continued line). There is no baseline: fix a finding, or add `# shellcheck disable=SCxxxx # <why>`
+in front of the command when it is a false positive. ShellCheck and shfmt are pinned as PyPI wheels in
+[`scripts/ci/requirements-shell-lint.txt`](../scripts/ci/requirements-shell-lint.txt) (Dependabot `pip` bumps them);
+`scripts/ci/setup/linux.sh --shell-lint` (or `macos.sh --shell-lint`) installs them into `~/.cache/kggml/shell-lint`,
+and the gate rejects any other version. Locally: `./scripts/ci-local.sh --only parity` (reported as `SKIPPED` without
+the pinned tools); reformat with `./scripts/ci/lint-shell.sh --fix`. The one-time reformat commit is listed in
+[`.git-blame-ignore-revs`](../.git-blame-ignore-revs).
 
 ## 5. Verifying Locally
 

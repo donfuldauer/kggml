@@ -6,16 +6,39 @@
 # user. Xcode itself cannot be installed unattended (App Store / Apple ID), so it is only checked: a missing Xcode or
 # iOS simulator runtime fails here with the fix instead of deep inside a build.
 #
-# Usage: scripts/ci/setup/macos.sh
+# Usage: scripts/ci/setup/macos.sh [--shell-lint]
+#   --shell-lint  also install the pinned ShellCheck + shfmt of scripts/ci/lint-shell.sh into a virtual environment
+#                 (scripts/ci/setup/shell-lint-venv.sh; #204)
 set -euo pipefail
 
-[[ "$(id -u)" -ne 0 ]] || { echo "runner setup (macos): do not run as root (Homebrew refuses root)" >&2; exit 1; }
+shell_lint=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --shell-lint) shell_lint=1 ;;
+    -h | --help)
+      sed -n '2,12p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+[[ "$(id -u)" -ne 0 ]] || {
+  echo "runner setup (macos): do not run as root (Homebrew refuses root)" >&2
+  exit 1
+}
 
 missing=()
 for tool in ninja cmake; do command -v "${tool}" >/dev/null 2>&1 || missing+=("${tool}"); done
 if [[ ${#missing[@]} -gt 0 ]]; then
   command -v brew >/dev/null 2>&1 || {
-    echo "runner setup (macos): missing ${missing[*]} and Homebrew is not installed (https://brew.sh)" >&2; exit 1; }
+    echo "runner setup (macos): missing ${missing[*]} and Homebrew is not installed (https://brew.sh)" >&2
+    exit 1
+  }
   echo "runner setup (macos): installing ${missing[*]} with Homebrew"
   HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
 fi
@@ -29,3 +52,4 @@ xcrun simctl list runtimes 2>/dev/null | grep -q '^iOS ' || {
   exit 1
 }
 echo "runner setup (macos): ninja $(ninja --version), $(cmake --version | head -n1), $(xcodebuild -version | head -n1)"
+[[ ${shell_lint} -eq 0 ]] || "$(dirname "${BASH_SOURCE[0]}")/shell-lint-venv.sh"

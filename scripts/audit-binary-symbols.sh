@@ -41,14 +41,26 @@ GGML_SYMBOL_RE='^_?(ggml|gguf)_'
 ALLOWED_SYMBOL_RE='llamafile'
 
 failures=0
-fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
-die() { echo "FAIL: $*" >&2; exit 1; }
-usage() { sed -n '2,29p' "$0" >&2; exit 2; }
+fail() {
+  echo "FAIL: $*" >&2
+  failures=$((failures + 1))
+}
+die() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+usage() {
+  sed -n '2,29p' "$0" >&2
+  exit 2
+}
 
 pick_tool() {
   local t
   for t in "$@"; do
-    if command -v "${t}" >/dev/null 2>&1; then echo "${t}"; return 0; fi
+    if command -v "${t}" >/dev/null 2>&1; then
+      echo "${t}"
+      return 0
+    fi
   done
   return 1
 }
@@ -77,13 +89,16 @@ forbidden_in() { grep -Ev "${GGML_SYMBOL_RE}" | grep -Eiv "${ALLOWED_SYMBOL_RE}"
 #   $1 label, $2 file listing the binaries (one path per line), $3 linkage dump command (readelf | otool).
 audit_set() {
   local label="$1" list="$2" mode="$3"
-  local f base defs exported bad
+  local f base defs bad
   local -a bins=()
   local line
   while IFS= read -r line; do
     if [[ -n "${line}" ]]; then bins+=("${line}"); fi
   done <"${list}"
-  [[ ${#bins[@]} -gt 0 ]] || { fail "${label}: no native binaries found"; return; }
+  [[ ${#bins[@]} -gt 0 ]] || {
+    fail "${label}: no native binaries found"
+    return
+  }
 
   local ggml_owners="" have_ggml=0 have_whisper=0 tmp_exports="${WORK}/ggml-defs.tsv"
   : >"${tmp_exports}"
@@ -102,7 +117,10 @@ audit_set() {
     local owner="${base}"
     if [[ "${base}" =~ ^libggml-cpu-.+\.so$ ]]; then owner="libggml-cpu-<variants>"; fi
     grep -E "${GGML_SYMBOL_RE}" <<<"${defs}" | sed "s|\$|	${owner}|" >>"${tmp_exports}" || true
-    if grep -Eq '^_?ggml_init$' <<<"${defs}"; then ggml_owners+="${base} "; have_ggml=1; fi
+    if grep -Eq '^_?ggml_init$' <<<"${defs}"; then
+      ggml_owners+="${base} "
+      have_ggml=1
+    fi
   done
 
   # Single-symbol ggml linkage: each ggml/gguf symbol name is defined by exactly one binary.
@@ -119,11 +137,12 @@ audit_set() {
   for f in "${bins[@]}"; do
     base="$(basename "${f}")"
     case "${base}" in
-      libkggml_whisper.so|libkggml_whisper.so.*|libkggml_whisper*.dylib|KggmlWhisper)
+      libkggml_whisper.so | libkggml_whisper.so.* | libkggml_whisper*.dylib | KggmlWhisper)
         local deps
         deps="$(linked_libraries "${f}" "${mode}")"
         grep -Eq '(^|/)(lib)?ggml(\.|$)|GgmlRuntime' <<<"${deps}" \
-          || fail "${label}: ${base} does not link the :kggml-runtime ggml library dynamically" ;;
+          || fail "${label}: ${base} does not link the :kggml-runtime ggml library dynamically"
+        ;;
     esac
   done
   echo "${label}: $(echo "${ggml_owners}" | xargs) own ggml; ${#bins[@]} binaries checked"
@@ -147,7 +166,8 @@ linked_libraries() {
 is_elf() { [[ "$(head -c 4 "$1" | od -An -c | tr -d ' ')" == '177ELF' ]]; }
 
 audit_apk() {
-  local apk="$1"; shift
+  local apk="$1"
+  shift
   [[ -f "${apk}" ]] || die "APK not found: ${apk}"
   local work="${WORK}"
 
@@ -176,7 +196,10 @@ audit_apk() {
   unzip -q -o "${apk}" 'lib/*' 'classes*.dex' -d "${work}" 2>/dev/null || unzip -q -o "${apk}" 'lib/*' -d "${work}"
   local abi
   for abi in "${abis[@]}"; do
-    [[ -d "${work}/lib/${abi}" ]] || { fail "apk: no lib/${abi}/ in ${apk}"; continue; }
+    [[ -d "${work}/lib/${abi}" ]] || {
+      fail "apk: no lib/${abi}/ in ${apk}"
+      continue
+    }
     find "${work}/lib/${abi}" -maxdepth 1 -name '*.so' | sort >"${work}/${abi}.list"
     audit_set "apk/${abi}" "${work}/${abi}.list" elf
   done
@@ -212,13 +235,16 @@ ios_binaries() {
         for lib in "${dir}"*.a "${dir}"*.dylib; do
           if [[ -f "${lib}" ]]; then printf '%s\t%s\n' "${slice}" "${lib}"; fi
         done
-      done ;;
+      done
+      ;;
     *.framework)
       name="$(basename "${path}" .framework)"
-      printf '%s\t%s\n' "all" "${path}/${name}" ;;
+      printf '%s\t%s\n' "all" "${path}/${name}"
+      ;;
     *)
       [[ -f "${path}" ]] || die "not found: ${path}"
-      printf '%s\t%s\n' "all" "${path}" ;;
+      printf '%s\t%s\n' "all" "${path}"
+      ;;
   esac
 }
 
@@ -286,12 +312,18 @@ mode="${1:-}"
 [[ -n "${mode}" ]] || usage
 shift
 case "${mode}" in
-  apk) [[ $# -ge 1 ]] || usage; audit_apk "$@" ;;
+  apk)
+    [[ $# -ge 1 ]] || usage
+    audit_apk "$@"
+    ;;
   ios) audit_ios "$@" ;;
   elf) audit_elf_dirs "$@" ;;
   jars) audit_jars "$@" ;;
-  -h|--help) usage ;;
-  *) echo "unknown mode '${mode}'" >&2; usage ;;
+  -h | --help) usage ;;
+  *)
+    echo "unknown mode '${mode}'" >&2
+    usage
+    ;;
 esac
 
 if [[ ${failures} -gt 0 ]]; then

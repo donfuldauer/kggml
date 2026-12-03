@@ -13,9 +13,12 @@ set_name="all"
 rebuild=false
 for arg in "$@"; do
   case "${arg}" in
-    all|whisper) set_name="${arg}" ;;
+    all | whisper) set_name="${arg}" ;;
     --rebuild) rebuild=true ;;
-    *) echo "usage: $0 [all|whisper] [--rebuild]" >&2; exit 2 ;;
+    *)
+      echo "usage: $0 [all|whisper] [--rebuild]" >&2
+      exit 2
+      ;;
   esac
 done
 

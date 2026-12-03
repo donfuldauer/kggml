@@ -31,11 +31,20 @@ skip_gitleaks=0
 strict_identity=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --repo) ROOT="$(cd "${2:?--repo needs a directory}" && pwd)"; shift ;;
+    --repo)
+      ROOT="$(cd "${2:?--repo needs a directory}" && pwd)"
+      shift
+      ;;
     --skip-gitleaks) skip_gitleaks=1 ;;
     --strict-identity) strict_identity=1 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    -h | --help)
+      sed -n '2,25p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
   esac
   shift
 done
@@ -45,7 +54,10 @@ max_blob="${KGGML_HISTORY_MAX_BLOB_BYTES:-1048576}"
 path_allow="${KGGML_HISTORY_PATH_ALLOW:-someone|example|runner|username}"
 
 errors=0
-err() { echo "history audit: FAIL: $*" >&2; errors=$((errors + 1)); }
+err() {
+  echo "history audit: FAIL: $*" >&2
+  errors=$((errors + 1))
+}
 note() { echo "history audit: $*"; }
 
 if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
@@ -126,14 +138,22 @@ grep_trees() {
     while IFS= read -r rev; do
       batch+=("${rev}")
       if [[ ${#batch[@]} -eq 64 ]]; then
-        rc=0; git grep -I "$@" "${batch[@]}" || rc=$?
-        [[ ${rc} -le 1 ]] || { echo "history audit: git grep failed (exit ${rc})" >&2; return 2; }
+        rc=0
+        git grep -I "$@" "${batch[@]}" || rc=$?
+        [[ ${rc} -le 1 ]] || {
+          echo "history audit: git grep failed (exit ${rc})" >&2
+          return 2
+        }
         batch=()
       fi
     done <"${revs_file}"
     if [[ ${#batch[@]} -gt 0 ]]; then
-      rc=0; git grep -I "$@" "${batch[@]}" || rc=$?
-      [[ ${rc} -le 1 ]] || { echo "history audit: git grep failed (exit ${rc})" >&2; return 2; }
+      rc=0
+      git grep -I "$@" "${batch[@]}" || rc=$?
+      [[ ${rc} -le 1 ]] || {
+        echo "history audit: git grep failed (exit ${rc})" >&2
+        return 2
+      }
     fi
   } | sed -E 's/^[0-9a-f]{40}://' | sort -u
   return "${PIPESTATUS[0]}"
@@ -147,13 +167,19 @@ dev_path_ok() {
   [[ "${name}" =~ ^(${path_allow})$ ]]
 }
 
-key_hits="$(grep_trees -l -E -e "${key_re}")" || { echo "history audit: content scan failed" >&2; exit 2; }
+key_hits="$(grep_trees -l -E -e "${key_re}")" || {
+  echo "history audit: content scan failed" >&2
+  exit 2
+}
 while IFS= read -r hit; do
   [[ -n "${hit}" ]] || continue
   err "private key block in history: ${hit}"
 done <<<"${key_hits}"
 
-path_hits="$(grep_trees -o -E -e "${home_re}")" || { echo "history audit: content scan failed" >&2; exit 2; }
+path_hits="$(grep_trees -o -E -e "${home_re}")" || {
+  echo "history audit: content scan failed" >&2
+  exit 2
+}
 while IFS= read -r hit; do
   [[ -n "${hit}" ]] || continue
   match="${hit#*:}"

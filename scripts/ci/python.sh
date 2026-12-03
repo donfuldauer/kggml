@@ -26,7 +26,7 @@ kggml_require_python() {
     return 1
   fi
   for candidate in python3 python3.14 python3.13 python3.12 python3.11 python \
-      /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+    /opt/homebrew/bin/python3 /usr/local/bin/python3; do
     command -v "${candidate}" >/dev/null 2>&1 || [[ -x "${candidate}" ]] || continue
     if kggml_python_ok "${candidate}" "${major}" "${minor}"; then
       KGGML_PYTHON="${candidate}"

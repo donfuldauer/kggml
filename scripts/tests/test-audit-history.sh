@@ -18,8 +18,14 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 export GIT_AUTHOR_NAME="Test" GIT_AUTHOR_EMAIL="1+test@users.noreply.github.com"
 export GIT_COMMITTER_NAME="Test" GIT_COMMITTER_EMAIL="1+test@users.noreply.github.com"
@@ -35,6 +41,7 @@ make_repo() {
   echo '# Demo' >"${dir}/README.md"
   echo 'echo "Built in /home/someone/demo."' >"${dir}/build.sh"
   printf '\x00\x01\x02' >"${dir}/fixtures/tone.wav"
+  # shellcheck disable=SC2016 # literal backticks: a Markdown code span in the fixture NOTICE
   printf '| Fixture | License |\n| `fixtures/tone.wav` | CC0-1.0 |\n' >"${dir}/NOTICE"
   commit "${dir}" "initial"
 }
@@ -103,6 +110,7 @@ commit "${WORK}/linuxpath" "path"
 expect_fail "Linux home path" "${WORK}/linuxpath"
 
 make_repo "${WORK}/winpath"
+# shellcheck disable=SC1003 # the backslashes are literal Windows separators; '' only splits the path
 echo 'set P=C:\Users\''carol\src' >>"${WORK}/winpath/build.sh"
 commit "${WORK}/winpath" "path"
 expect_fail "Windows home path" "${WORK}/winpath"
@@ -122,6 +130,7 @@ git -C "${WORK}/msgkey" commit -q --allow-empty -m "$(printf -- '-----BEGIN RSA 
 expect_fail "private key block in a commit message" "${WORK}/msgkey"
 
 make_repo "${WORK}/msgwin"
+# shellcheck disable=SC1003 # literal Windows separators, as above
 git -C "${WORK}/msgwin" commit -q --allow-empty -m 'build in C:\Users\''erin\src'
 expect_fail "Windows path in a commit message" "${WORK}/msgwin"
 

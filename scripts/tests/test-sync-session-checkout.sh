@@ -5,7 +5,8 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SYNC="${REPO_ROOT}/scripts/sync-session-checkout.sh"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
 
 # Local file:// submodule URLs need protocol.file.allow; keep the user's git config out of the test.
 export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
@@ -19,8 +20,10 @@ q() { git "$@" >/dev/null 2>&1; }
 
 # Upstream dependency with two commits; the project pins the first, then bumps the pin to the second.
 q init "$T/dep"
-q -C "$T/dep" commit --allow-empty -m one; dep_old="$(git -C "$T/dep" rev-parse HEAD)"
-q -C "$T/dep" commit --allow-empty -m two; dep_new="$(git -C "$T/dep" rev-parse HEAD)"
+q -C "$T/dep" commit --allow-empty -m one
+dep_old="$(git -C "$T/dep" rev-parse HEAD)"
+q -C "$T/dep" commit --allow-empty -m two
+dep_new="$(git -C "$T/dep" rev-parse HEAD)"
 
 q init "$T/origin"
 mkdir -p "$T/origin/scripts"
@@ -34,7 +37,10 @@ q -C "$T/origin" add third_party/dep
 q -C "$T/origin" commit -m "bump dep to two"
 
 fails=0
-check() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: want '$3' got '$2'"; fails=$((fails+1)); fi; }
+check() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else
+  echo "FAIL $1: want '$3' got '$2'"
+  fails=$((fails + 1))
+fi; }
 
 # A session clone as the container leaves it: shallow, submodule checked out at the older pin.
 fresh_clone() {
@@ -67,10 +73,16 @@ CLAUDE_CODE_REMOTE=true KGGML_SESSION_SYNC=0 "$T/work/scripts/sync-session-check
 check "KGGML_SESSION_SYNC=0 skips" "$(git -C "$T/work/third_party/dep" rev-parse HEAD)" "${dep_old}"
 
 # 5. A submodule with local changes is left where it is (and the run still exits 0).
-echo edit > "$T/work/third_party/dep/local.txt"
-set +e; KGGML_SESSION_SYNC=1 "$T/work/scripts/sync-session-checkout.sh" >"$T/out" 2>&1; rc=$?; set -e
+echo edit >"$T/work/third_party/dep/local.txt"
+set +e
+KGGML_SESSION_SYNC=1 "$T/work/scripts/sync-session-checkout.sh" >"$T/out" 2>&1
+rc=$?
+set -e
 check "local changes: exit 0" "${rc}" "0"
 check "local changes: submodule untouched" "$(git -C "$T/work/third_party/dep" rev-parse HEAD)" "${dep_old}"
 check "local changes: reported" "$(grep -c 'has local changes' "$T/out")" "1"
 
-if [[ ${fails} -eq 0 ]]; then echo "sync-session-checkout: all tests passed"; else echo "sync-session-checkout: ${fails} failure(s)"; exit 1; fi
+if [[ ${fails} -eq 0 ]]; then echo "sync-session-checkout: all tests passed"; else
+  echo "sync-session-checkout: ${fails} failure(s)"
+  exit 1
+fi

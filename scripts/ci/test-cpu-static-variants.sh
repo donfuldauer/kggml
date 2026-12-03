@@ -14,8 +14,11 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
 case "$(uname -s)/$(uname -m)" in
-  Darwin/arm64|Linux/x86_64) ;;
-  *) echo "test-cpu-static-variants.sh: $(uname -s)/$(uname -m) has no CPU static variant list; skipped"; exit 0 ;;
+  Darwin/arm64 | Linux/x86_64) ;;
+  *)
+    echo "test-cpu-static-variants.sh: $(uname -s)/$(uname -m) has no CPU static variant list; skipped"
+    exit 0
+    ;;
 esac
 
 build_dir="build/native-cpu-static"

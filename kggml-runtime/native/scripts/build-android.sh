@@ -30,7 +30,8 @@ fi
 abis=("$@")
 [[ ${#abis[@]} -gt 0 ]] || abis=(arm64-v8a x86_64)
 jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
-host_tag="$(ls "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt" | head -n 1)"
+prebuilt_hosts=("${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt"/*)
+host_tag="$(basename "${prebuilt_hosts[0]}")"
 sysroot_lib="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/${host_tag}/sysroot/usr/lib"
 
 for abi in "${abis[@]}"; do
@@ -44,8 +45,11 @@ for abi in "${abis[@]}"; do
   cp "${REPO_ROOT}/build/native-${preset}/lib/"*.so "${out}/"
   case "${abi}" in
     arm64-v8a) triple="aarch64-linux-android" ;;
-    x86_64)    triple="x86_64-linux-android" ;;
-    *) echo "unsupported ABI ${abi}" >&2; exit 1 ;;
+    x86_64) triple="x86_64-linux-android" ;;
+    *)
+      echo "unsupported ABI ${abi}" >&2
+      exit 1
+      ;;
   esac
   cp "${sysroot_lib}/${triple}/libc++_shared.so" "${out}/"
 done

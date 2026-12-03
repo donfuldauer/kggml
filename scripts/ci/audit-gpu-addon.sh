@@ -25,9 +25,15 @@ cd "${REPO_ROOT}"
 source scripts/ci/python.sh
 kggml_require_python 3.9
 max_name="$(sed -n 's/^set(KGGML_GGML_MAX_NAME \([0-9]*\)).*/\1/p' kggml-runtime/native/cmake/kggml-ggml-abi.cmake)"
-[[ -n "${max_name}" ]] || { echo "FAIL: KGGML_GGML_MAX_NAME not found in kggml-runtime/native/cmake/kggml-ggml-abi.cmake" >&2; exit 1; }
+[[ -n "${max_name}" ]] || {
+  echo "FAIL: KGGML_GGML_MAX_NAME not found in kggml-runtime/native/cmake/kggml-ggml-abi.cmake" >&2
+  exit 1
+}
 readelf_bin="$(command -v readelf || command -v llvm-readelf || true)"
-require_readelf() { [[ -n "${readelf_bin}" ]] || { echo "FAIL: readelf not found" >&2; exit 1; }; }
+require_readelf() { [[ -n "${readelf_bin}" ]] || {
+  echo "FAIL: readelf not found" >&2
+  exit 1
+}; }
 
 # check_max_name <compile_commands.json>: every ggml source of the module was compiled with the runtime's GGML_MAX_NAME.
 check_max_name() {
@@ -50,23 +56,31 @@ kind="${1:-}"
 case "${kind}" in
   vulkan) api_loader=libvulkan.so ;;
   opencl) api_loader=libOpenCL.so ;;
-  *) echo "usage: $0 <vulkan|opencl> [abi ...]" >&2; exit 2 ;;
+  *)
+    echo "usage: $0 <vulkan|opencl> [abi ...]" >&2
+    exit 2
+    ;;
 esac
 shift
 module_name="libggml-${kind}.so"
 if [[ "${1:-}" == --desktop ]]; then
   platform="${2:?--desktop needs a platform, e.g. linux-x86_64}"
   [[ "${kind}" == vulkan && "${platform}" =~ ^(linux|windows)-x86_64$ ]] \
-    || { echo "--desktop audits the Vulkan module of linux-x86_64 / windows-x86_64" >&2; exit 2; }
+    || {
+      echo "--desktop audits the Vulkan module of linux-x86_64 / windows-x86_64" >&2
+      exit 2
+    }
   commands="build/native-vulkan-${platform/x86_64/x64}/compile_commands.json"
   if [[ "${platform}" == windows-* ]]; then
     dll="build/native-vulkan-jvm/kggml/native-addons/${platform}/ggml-vulkan/ggml-vulkan.dll"
     bad=0
     kggml_python scripts/ci/audit_pe_linkage.py gpu-addon "${dll}" vulkan-1.dll --arch x86_64 || bad=1
     if [[ ! -f "${commands}" ]]; then
-      echo "FAIL: ${commands} missing (the preset exports compile commands)" >&2; bad=1
+      echo "FAIL: ${commands} missing (the preset exports compile commands)" >&2
+      bad=1
     elif ! abi_report="$(check_max_name "${commands}")"; then
-      echo "FAIL: ${abi_report}" >&2; bad=1
+      echo "FAIL: ${abi_report}" >&2
+      bad=1
     fi
     [[ ${bad} -eq 0 ]] || exit 1
     echo "kggml-runtime-vulkan desktop ${platform} audit: OK (${abi_report})"
@@ -74,23 +88,44 @@ if [[ "${1:-}" == --desktop ]]; then
   fi
   require_readelf
   so="build/native-vulkan-jvm/kggml/native-addons/${platform}/ggml-vulkan/${module_name}"
-  [[ -f "${so}" ]] || { echo "FAIL: ${so} missing" >&2; exit 1; }
+  [[ -f "${so}" ]] || {
+    echo "FAIL: ${so} missing" >&2
+    exit 1
+  }
   ggml_major="$(sed -n 's/^set(KGGML_GGML_PINNED_VERSION "\([0-9]*\)\..*")$/\1/p' kggml-runtime/native/CMakeLists.txt)"
-  [[ -n "${ggml_major}" ]] || { echo "FAIL: KGGML_GGML_PINNED_VERSION not found in kggml-runtime/native/CMakeLists.txt" >&2; exit 1; }
+  [[ -n "${ggml_major}" ]] || {
+    echo "FAIL: KGGML_GGML_PINNED_VERSION not found in kggml-runtime/native/CMakeLists.txt" >&2
+    exit 1
+  }
   needed="$("${readelf_bin}" -d "${so}" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')"
   bad=0
-  grep -qx "libggml-base.so.${ggml_major}" <<<"${needed}" || { echo "FAIL: ${so} does not link libggml-base.so.${ggml_major}" >&2; bad=1; }
-  grep -qx 'libvulkan.so.1' <<<"${needed}" || { echo "FAIL: ${so} does not link the Vulkan loader libvulkan.so.1" >&2; bad=1; }
-  if grep -Eq '^libggml(-cpu)?\.so' <<<"${needed}"; then echo "FAIL: ${so} links libggml / ggml-cpu" >&2; bad=1; fi
+  grep -qx "libggml-base.so.${ggml_major}" <<<"${needed}" || {
+    echo "FAIL: ${so} does not link libggml-base.so.${ggml_major}" >&2
+    bad=1
+  }
+  grep -qx 'libvulkan.so.1' <<<"${needed}" || {
+    echo "FAIL: ${so} does not link the Vulkan loader libvulkan.so.1" >&2
+    bad=1
+  }
+  if grep -Eq '^libggml(-cpu)?\.so' <<<"${needed}"; then
+    echo "FAIL: ${so} links libggml / ggml-cpu" >&2
+    bad=1
+  fi
   symbols="$("${readelf_bin}" -Ws --dyn-syms "${so}")"
-  grep -Eq ' FUNC +GLOBAL +DEFAULT +[0-9]+ ggml_backend_init$' <<<"${symbols}" || { echo "FAIL: ggml_backend_init not exported" >&2; bad=1; }
+  grep -Eq ' FUNC +GLOBAL +DEFAULT +[0-9]+ ggml_backend_init$' <<<"${symbols}" || {
+    echo "FAIL: ggml_backend_init not exported" >&2
+    bad=1
+  }
   if grep -Eq ' (FUNC|OBJECT) +GLOBAL +DEFAULT +[0-9]+ (ggml_init|ggml_backend_cpu_init|ggml_backend_reg_count)$' <<<"${symbols}"; then
-    echo "FAIL: ${so} defines ggml core / CPU backend / registry symbols" >&2; bad=1
+    echo "FAIL: ${so} defines ggml core / CPU backend / registry symbols" >&2
+    bad=1
   fi
   if [[ ! -f "${commands}" ]]; then
-    echo "FAIL: ${commands} missing (the preset exports compile commands)" >&2; bad=1
+    echo "FAIL: ${commands} missing (the preset exports compile commands)" >&2
+    bad=1
   elif ! abi_report="$(check_max_name "${commands}")"; then
-    echo "FAIL: ${abi_report}" >&2; bad=1
+    echo "FAIL: ${abi_report}" >&2
+    bad=1
   fi
   [[ ${bad} -eq 0 ]] || exit 1
   echo "kggml-runtime-vulkan desktop ${platform} audit: OK (needs: $(tr '\n' ' ' <<<"${needed}"); ${abi_report})"
@@ -101,11 +136,17 @@ abis=("$@")
 [[ ${#abis[@]} -gt 0 ]] || abis=(arm64-v8a x86_64)
 allowed_needed=(libggml-base.so "${api_loader}" libc++_shared.so libc.so libm.so libdl.so liblog.so)
 problems=0
-fail() { echo "FAIL: $*" >&2; problems=$((problems + 1)); }
+fail() {
+  echo "FAIL: $*" >&2
+  problems=$((problems + 1))
+}
 
 for abi in "${abis[@]}"; do
   so="build/native-android-${kind}-jniLibs/${abi}/${module_name}"
-  if [[ ! -f "${so}" ]]; then fail "${abi}: ${so} missing"; continue; fi
+  if [[ ! -f "${so}" ]]; then
+    fail "${abi}: ${so} missing"
+    continue
+  fi
   dynamic="$("${readelf_bin}" -d "${so}")"
   needed="$(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' <<<"${dynamic}")"
   # A CMake MODULE has no SONAME (it is dlopen()ed by path, never linked against); any SONAME must be unversioned.

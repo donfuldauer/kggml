@@ -19,8 +19,14 @@ trap 'gpgconf --homedir "${GNUPG}" --kill all >/dev/null 2>&1 || true; rm -rf "$
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 gpg --homedir "${GNUPG}" --batch --quiet --passphrase '' --pinentry-mode loopback \
   --quick-generate-key "verify-release test <test@example.invalid>" rsa2048 sign 1d
@@ -106,7 +112,7 @@ PY
 finalize() {
   local f
   while IFS= read -r -d '' f; do
-    case "${f}" in *.asc|*.md5|*.sha1|*.sha256|*.sha512) continue ;; esac
+    case "${f}" in *.asc | *.md5 | *.sha1 | *.sha256 | *.sha512) continue ;; esac
     rm -f "${f}.asc"
     gpg --homedir "${GNUPG}" --batch --quiet --armor --detach-sign --output "${f}.asc" "${f}"
     python3 -I - "${f}" <<'PY'
@@ -121,11 +127,16 @@ PY
 
 audit() { python3 -I "${AUDIT}" "$1" --version "${2:-2.0.0}" --group com.example --bom x-bom --libraries x-lib --gnupg-home "${GNUPG}" "${@:3}"; }
 expect_pass() {
-  local name="$1"; shift
-  if audit "$@" >/dev/null 2>&1; then ok "${name}"; else ko "${name} (expected pass)"; audit "$@" || true; fi
+  local name="$1"
+  shift
+  if audit "$@" >/dev/null 2>&1; then ok "${name}"; else
+    ko "${name} (expected pass)"
+    audit "$@" || true
+  fi
 }
 expect_fail() {
-  local name="$1"; shift
+  local name="$1"
+  shift
   if audit "$@" >/dev/null 2>&1; then ko "${name} (expected failure)"; else ok "${name}"; fi
 }
 lib() { echo "$1/com/example/$2/2.0.0"; }

@@ -14,7 +14,10 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
 contains() { grep -Eq -- "$2" <<<"$1"; }
 
 # ggml C API names (ggml_* / gguf_*) exported by the runtime's ggml libraries vs names defined anywhere in the
@@ -118,10 +121,10 @@ shift || true
 case "${mode}" in
   host)
     case "$(uname -s)" in
-      Linux)  elf_audit "linux-x64" "${REPO_ROOT}/build/native-llama/lib/libkggml_llama.so" \
-                "${REPO_ROOT}/build/native/lib" "yes" ;;
+      Linux) elf_audit "linux-x64" "${REPO_ROOT}/build/native-llama/lib/libkggml_llama.so" \
+        "${REPO_ROOT}/build/native/lib" "yes" ;;
       Darwin) macho_audit "macos-arm64" "${REPO_ROOT}/build/native-llama/lib/libkggml_llama.dylib" \
-                "${REPO_ROOT}/build/native/lib" ;;
+        "${REPO_ROOT}/build/native/lib" ;;
       *) fail "unsupported host for llama linkage audit: $(uname -s)" ;;
     esac
     ;;

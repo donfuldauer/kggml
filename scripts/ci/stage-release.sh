@@ -38,18 +38,37 @@ gradle_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) dry_run=1 ;;
-    --skip-targets) skip_targets="${2:?--skip-targets needs a list}"; shift ;;
-    --expect-version) expect_version="${2:?--expect-version needs a version}"; shift ;;
-    --) shift; gradle_args=("$@"); break ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    --skip-targets)
+      skip_targets="${2:?--skip-targets needs a list}"
+      shift
+      ;;
+    --expect-version)
+      expect_version="${2:?--expect-version needs a version}"
+      shift
+      ;;
+    --)
+      shift
+      gradle_args=("$@")
+      break
+      ;;
+    -h | --help)
+      sed -n '2,28p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
   esac
   shift
 done
 
 version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties | tail -n 1)"
 group="$(sed -n 's/^GROUP=//p' gradle.properties | tail -n 1)"
-[[ -n "${version}" && -n "${group}" ]] || { echo "FAIL: GROUP / VERSION_NAME missing from gradle.properties" >&2; exit 1; }
+[[ -n "${version}" && -n "${group}" ]] || {
+  echo "FAIL: GROUP / VERSION_NAME missing from gradle.properties" >&2
+  exit 1
+}
 if [[ -n "${expect_version}" && "${expect_version}" != "${version}" ]]; then
   echo "FAIL: release tag version ${expect_version} != VERSION_NAME ${version} in gradle.properties" >&2
   exit 1

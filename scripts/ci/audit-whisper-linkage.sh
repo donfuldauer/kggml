@@ -12,7 +12,10 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
 contains() { grep -Eq -- "$2" <<<"$1"; }
 
 # ggml C API names (ggml_* / gguf_*) exported by the runtime's ggml libraries vs names defined anywhere in the
@@ -49,7 +52,7 @@ elf_audit() {
   check_no_duplicate_ggml "${label}" "${whisper_defs}" "${ggml_exports}"
   exports="$(nm -D --defined-only "${whisper_so}" | awk '{print $3}')"
   for sym in whisper_full_with_state whisper_init_from_file_with_params_no_state kggml_whisper_transcribe \
-             kggml_whisper_request_abort kggml_whisper_pcm_to_whisper; do
+    kggml_whisper_request_abort kggml_whisper_pcm_to_whisper; do
     contains "${exports}" "^${sym}$" || fail "${label}: ${sym} is not exported"
   done
   if [[ "${expect_versioned}" == "no" ]] && contains "${exports}" '^kggml_whisper_test_'; then
@@ -105,10 +108,10 @@ shift || true
 case "${mode}" in
   host)
     case "$(uname -s)" in
-      Linux)  elf_audit "linux-x64" "${REPO_ROOT}/build/native-whisper/lib/libkggml_whisper.so" \
-                "${REPO_ROOT}/build/native/lib" "yes" ;;
+      Linux) elf_audit "linux-x64" "${REPO_ROOT}/build/native-whisper/lib/libkggml_whisper.so" \
+        "${REPO_ROOT}/build/native/lib" "yes" ;;
       Darwin) macho_audit "macos-arm64" "${REPO_ROOT}/build/native-whisper/lib/libkggml_whisper.dylib" \
-                "${REPO_ROOT}/build/native/lib" ;;
+        "${REPO_ROOT}/build/native/lib" ;;
       *) fail "unsupported host for whisper linkage audit: $(uname -s)" ;;
     esac
     ;;

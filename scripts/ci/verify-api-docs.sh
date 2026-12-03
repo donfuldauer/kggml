@@ -29,7 +29,10 @@ set +e
 "${REPO_ROOT}/scripts/ci/gradle-strict.sh" dokkaGenerate -Pkggml.dokkaVerify=true ${console_args[@]+"${console_args[@]}"} "$@" 2>&1 | tee "${log}"
 status=${PIPESTATUS[0]}
 set -e
-[[ ${status} -eq 0 ]] || { echo "FAIL: dokkaGenerate (gradle-strict.sh) exited with ${status}" >&2; exit "${status}"; }
+[[ ${status} -eq 0 ]] || {
+  echo "FAIL: dokkaGenerate (gradle-strict.sh) exited with ${status}" >&2
+  exit "${status}"
+}
 
 errors=0
 undocumented="$(grep -F '] Undocumented: ' "${log}" | sed 's/^.*] Undocumented: //' | LC_ALL=C sort -u || true)"
@@ -43,7 +46,10 @@ for module in "${MODULES[@]}"; do
     echo "FAIL: the aggregated API reference has no ${module} (build/dokka/html/${module}/index.html)" >&2
     errors=$((errors + 1))
   }
-  [[ -f "${module}/Module.md" ]] || { echo "FAIL: ${module}/Module.md (the module's overview page) is missing" >&2; errors=$((errors + 1)); }
+  [[ -f "${module}/Module.md" ]] || {
+    echo "FAIL: ${module}/Module.md (the module's overview page) is missing" >&2
+    errors=$((errors + 1))
+  }
 done
 [[ ${errors} -eq 0 ]] || exit 1
 echo "API reference: build/dokka/html (${#MODULES[@]} modules, no undocumented public declarations)"

@@ -21,20 +21,40 @@ build=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --stage-only) build=0 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    -h | --help)
+      sed -n '2,13p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      exit 2
+      ;;
   esac
   shift
 done
 
 case "$(uname -s)" in
-  Linux) preset="linux-x64"; os="linux"; module="libggml-vulkan.so" ;;
-  MINGW*|MSYS*|CYGWIN*) preset="windows-x64"; os="windows"; module="ggml-vulkan.dll" ;;
-  *) echo "kggml-runtime-vulkan desktop module: Linux and Windows only (macOS uses Metal)" >&2; exit 1 ;;
+  Linux)
+    preset="linux-x64"
+    os="linux"
+    module="libggml-vulkan.so"
+    ;;
+  MINGW* | MSYS* | CYGWIN*)
+    preset="windows-x64"
+    os="windows"
+    module="ggml-vulkan.dll"
+    ;;
+  *)
+    echo "kggml-runtime-vulkan desktop module: Linux and Windows only (macOS uses Metal)" >&2
+    exit 1
+    ;;
 esac
 case "$(uname -m)" in
-  x86_64|amd64) arch="x86_64" ;;
-  *) echo "unsupported host architecture $(uname -m) (the desktop Vulkan add-on is built for x86_64)" >&2; exit 1 ;;
+  x86_64 | amd64) arch="x86_64" ;;
+  *)
+    echo "unsupported host architecture $(uname -m) (the desktop Vulkan add-on is built for x86_64)" >&2
+    exit 1
+    ;;
 esac
 build_dir="${REPO_ROOT}/build/native-vulkan-${preset}"
 
@@ -43,14 +63,20 @@ if [[ ${build} -eq 1 ]]; then
   extra=()
   if ! command -v glslc >/dev/null 2>&1 && [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
     ndk_glslc="$(find "${ANDROID_NDK_HOME}/shader-tools" -maxdepth 2 -name 'glslc*' -type f 2>/dev/null | head -n 1)"
-    [[ -z "${ndk_glslc}" ]] || { echo "==> glslc from the NDK: ${ndk_glslc}"; extra+=("-DVulkan_GLSLC_EXECUTABLE=${ndk_glslc}"); }
+    [[ -z "${ndk_glslc}" ]] || {
+      echo "==> glslc from the NDK: ${ndk_glslc}"
+      extra+=("-DVulkan_GLSLC_EXECUTABLE=${ndk_glslc}")
+    }
   fi
   cmake -S "${NATIVE_DIR}" --preset "${preset}" ${extra[@]+"${extra[@]}"}
   cmake --build "${build_dir}" -j "${jobs}"
 fi
 
 built="${build_dir}/bin/${module}"
-[[ -f "${built}" ]] || { echo "${built} was not built" >&2; exit 1; }
+[[ -f "${built}" ]] || {
+  echo "${built} was not built" >&2
+  exit 1
+}
 out="${REPO_ROOT}/build/native-vulkan-jvm/kggml/native-addons/${os}-${arch}/ggml-vulkan"
 rm -rf "${out}"
 mkdir -p "${out}"

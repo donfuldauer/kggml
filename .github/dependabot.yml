@@ -4,6 +4,7 @@
 #   - gradle: every version in gradle/libs.versions.toml (shared by the root build and build-logic) and the Gradle
 #     wrapper. A wrapper update must also update the "Gradle Wrapper" row of NOTICE.
 #   - github-actions: the actions used by .github/workflows/.
+#   - pip: the pinned shell linters of scripts/ci/lint-shell.sh (scripts/ci/requirements-shell-lint.txt).
 # Not covered, on purpose:
 #   - The upstream C/C++ libraries (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp) are git submodules pinned in
 #     CMakeLists.txt and NOTICE and checked by scripts/ci/verify-*-pin.sh. They have to move together (every engine
@@ -88,5 +89,23 @@ updates:
           - "*"
       github-actions-security:
         applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: "/scripts/ci"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "ci(deps)"
+    labels:
+      - dependencies
+      - infra:ci
+    groups:
+      shell-linters:
         patterns:
           - "*"

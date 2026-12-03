@@ -112,7 +112,7 @@ expect_exact(
         ".github/ISSUE_TEMPLATE/engineering-task.md",
         "A\tscripts/issue-status.sh",
     ],
-    {"agent_parity", "docs_audit"},
+    {"agent_parity", "docs_audit", "shell_lint"},
 )
 expect_exact(
     "single .gemini/GEMINI.md mirror triggers agent_parity + docs_audit",
@@ -145,7 +145,7 @@ expect_exact(
         ".github/ISSUE_TEMPLATE/config.yml",
         ".githooks/commit-msg",
     ],
-    set(),
+    {"shell_lint"},
 )
 expect_exact(
     "non-ci workflow edit (stale.yml, label.yml, release.yml)",
@@ -172,6 +172,7 @@ expect_exact(
         "test_classify_changes",
         "test_gradle_strict",
         "test_sync_session_checkout",
+        "shell_lint",
     },
 )
 expect_exact(
@@ -192,27 +193,27 @@ expect_exact(
         "scripts/ci/run-android-instrumented.sh",
         "scripts/ci/upload-central-bundle.sh",
     ],
-    set(),
+    {"shell_lint"},
 )
 expect_exact(
     "cloud-session Gradle mirror (scripts/gradle/*.init.gradle.kts, install-gradle-mirror.sh) runs no CI",
     ["scripts/gradle/maven-central-mirror.init.gradle.kts", "scripts/install-gradle-mirror.sh"],
-    set(),
+    {"shell_lint"},
 )
 expect_exact(
     "Kotlin lint config (.editorconfig, Detekt config/baselines, lint.sh) runs the Linux job only",
     [".editorconfig", "config/detekt/detekt.yml", "kggml-llama/detekt-baseline.xml", "scripts/ci/lint.sh"],
-    {"ci_linux"},
+    {"ci_linux", "shell_lint"},
 )
 expect_exact(
     "Kover coverage script and its floor file run the Linux job (coverage step) only",
     ["scripts/ci/coverage.sh", "scripts/ci/coverage-floor.env"],
-    {"ci_linux"},
+    {"ci_linux", "shell_lint"},
 )
 expect_exact(
     "sanitizer scripts run the Linux job only (the sanitizers job itself is nightly / ci:full)",
     ["scripts/ci/native-sanitizers.sh", "scripts/ci/sanitizers/env.sh", "scripts/ci/sanitizers/tsan.supp"],
-    {"ci_linux"},
+    {"ci_linux", "shell_lint"},
 )
 expect_exact(
     "verify_docs.py -> docs audit + the release version helper's tests (release_versions.py imports it)",
@@ -222,42 +223,42 @@ expect_exact(
 expect_exact(
     "release_versions.py and its test run no CI job, only the release script tests",
     ["scripts/ci/release_versions.py", "scripts/tests/test-release-versions.sh"],
-    {"script_tests", "test_verify_release"},
+    {"script_tests", "test_verify_release", "shell_lint"},
 )
 expect_exact(
     "verify-licenses.sh triggers only license_audit",
     ["scripts/ci/verify-licenses.sh"],
-    {"license_audit"},
+    {"license_audit", "shell_lint"},
 )
 expect_exact(
     "verify-hosted-runners.sh triggers only workflow_audit",
     ["scripts/ci/verify-hosted-runners.sh"],
-    {"workflow_audit"},
+    {"workflow_audit", "shell_lint"},
 )
 expect_exact(
     "wait-pr-checks.sh triggers only test_wait_pr_checks",
     ["scripts/ci/wait-pr-checks.sh"],
-    {"test_wait_pr_checks"},
+    {"test_wait_pr_checks", "shell_lint"},
 )
 expect_exact(
     "audit-history.sh triggers only test_audit_history",
     ["scripts/ci/audit-history.sh"],
-    {"test_audit_history"},
+    {"test_audit_history", "shell_lint"},
 )
 expect_exact(
     "check-c-abi.sh test triggers only test_check_c_abi",
     ["scripts/tests/test-check-c-abi.sh"],
-    {"test_check_c_abi"},
+    {"test_check_c_abi", "shell_lint"},
 )
 expect_exact(
     "check-c-abi.sh -> Linux native step (C ABI snapshot check) + its script test",
     ["scripts/ci/check-c-abi.sh"],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_c_abi"},
+    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_c_abi", "shell_lint"},
 )
 expect_exact(
     "check-kotlin-abi.sh -> macOS job only (full klib ABI check)",
     ["scripts/ci/check-kotlin-abi.sh"],
-    {"ci_macos"},
+    {"ci_macos", "shell_lint"},
 )
 expect_exact(
     "committed Kotlin ABI dumps -> Linux (check) + macOS (klib check), no native rebuild",
@@ -267,12 +268,12 @@ expect_exact(
 expect_exact(
     "SessionStart checkout sync script or its test triggers only test_sync_session_checkout",
     ["scripts/sync-session-checkout.sh", "scripts/tests/test-sync-session-checkout.sh"],
-    {"test_sync_session_checkout"},
+    {"test_sync_session_checkout", "shell_lint"},
 )
 expect_exact(
     "test-gradle-strict.sh triggers only test_gradle_strict",
     ["scripts/tests/test-gradle-strict.sh"],
-    {"test_gradle_strict"},
+    {"test_gradle_strict", "shell_lint"},
 )
 expect_exact(
     "gradle-strict.sh -> every OS + macos_jvm + release dry-run + samples + test_gradle_strict",
@@ -285,6 +286,7 @@ expect_exact(
         "ci_release_dry_run",
         "ci_samples_packaging",
         "test_gradle_strict",
+        "shell_lint",
     },
 )
 expect_exact(
@@ -328,12 +330,12 @@ expect_exact(
         "kggml-runtime/native/scripts/build-ios-xcframework.sh",
         "scripts/ci/setup/macos.sh",
     ],
-    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging"},
+    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "scripts/ios/build-sample-apps.sh -> macOS + samples_packaging (no native rebuild)",
     ["scripts/ios/build-sample-apps.sh"],
-    {"ci_macos", "ci_samples_packaging"},
+    {"ci_macos", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "Windows setup + arm64 cmd -> Windows + native + samples_packaging",
@@ -370,12 +372,12 @@ expect_exact(
         "scripts/ci/audit-android-linkage.sh",
         "kggml-llama/native/jni/kggml_llama_jni.map",
     ],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "format_audit"},
+    {"ci_linux", "ci_native", "ci_samples_packaging", "format_audit", "shell_lint"},
 )
 expect_exact(
     "GPU add-on audit + desktop Vulkan staging scripts (#92) -> Linux + Windows + native + samples_packaging",
     ["scripts/ci/audit-gpu-addon.sh", "kggml-runtime-vulkan/native/scripts/build-host.sh"],
-    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging"},
+    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "Windows desktop Vulkan add-on build script (#92) -> Windows + native + samples_packaging",
@@ -412,17 +414,17 @@ expect_exact(
         "scripts/ci/audit-host-linkage.sh",
         "scripts/ci/test-cpu-static-variants.sh",
     ],
-    {"ci_linux", "ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging"},
+    {"ci_linux", "ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "stage-release.sh only -> Linux + macOS + release_dry_run + samples_packaging (no native rebuild, no macos_jvm)",
     ["scripts/ci/stage-release.sh"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging"},
+    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "verify-api-docs.sh -> Linux + macOS + release_dry_run + samples_packaging (no native rebuild, no macos_jvm)",
     ["scripts/ci/verify-api-docs.sh"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging"},
+    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "Dokka overview pages (Module.md, docs/api/) -> Linux + release_dry_run + samples_packaging + docs_audit",
@@ -457,7 +459,7 @@ expect_exact(
 expect_exact(
     "test-audit-pe-linkage.sh -> test_audit_pe_linkage only",
     ["scripts/tests/test-audit-pe-linkage.sh"],
-    {"test_audit_pe_linkage"},
+    {"test_audit_pe_linkage", "shell_lint"},
 )
 expect_exact(
     "engine build-windows-arm64.cmd -> Windows + native + samples_packaging",
@@ -467,22 +469,22 @@ expect_exact(
 expect_exact(
     "python.sh -> Linux + Windows + agent_parity + test_verify_release + test_check_native_arch + test_audit_pe_linkage",
     ["scripts/ci/python.sh"],
-    {"ci_linux", "ci_windows", "agent_parity", "test_verify_release", "test_check_native_arch", "test_audit_pe_linkage"},
+    {"ci_linux", "ci_windows", "agent_parity", "test_verify_release", "test_check_native_arch", "test_audit_pe_linkage", "shell_lint"},
 )
 expect_exact(
     "clang-tidy config + script -> Linux + native + samples_packaging",
     [".clang-tidy", "scripts/ci/clang-tidy.sh"],
-    {"ci_linux", "ci_native", "ci_samples_packaging"},
+    {"ci_linux", "ci_native", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "check-jni-critical.sh -> Linux + native + samples_packaging + test_check_jni_critical",
     ["scripts/ci/check-jni-critical.sh"],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_jni_critical"},
+    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_jni_critical", "shell_lint"},
 )
 expect_exact(
     "test-check-jni-critical.sh -> test_check_jni_critical only",
     ["scripts/tests/test-check-jni-critical.sh"],
-    {"test_check_jni_critical"},
+    {"test_check_jni_critical", "shell_lint"},
 )
 expect_exact(
     "classify_changes.py -> Linux + test_classify_changes (no native rebuild)",
@@ -568,7 +570,7 @@ expect_exact(
 expect_exact(
     "standalone sample Xcode Kotlin script -> macos + samples_packaging only",
     ["samples/kggml-showcase/iosApp/scripts/xcode-kotlin-framework.sh"],
-    {"ci_macos", "ci_samples_packaging"},
+    {"ci_macos", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "ci.yml edit -> all 3 platforms + all CI step flags + workflow_audit + test_classify_changes",
@@ -588,12 +590,12 @@ expect_exact(
 expect_exact(
     "scripts/audit-binary-symbols.sh -> test_audit_binary_symbols only (one-off local script, not ci.yml)",
     ["scripts/audit-binary-symbols.sh"],
-    {"test_audit_binary_symbols"},
+    {"test_audit_binary_symbols", "shell_lint"},
 )
 expect_exact(
     "scripts/ci/audit-minimal-sample.sh -> one-off local script only (no CI platforms)",
     ["scripts/ci/audit-minimal-sample.sh"],
-    set(),
+    {"shell_lint"},
 )
 
 # ------------------------------------------------------------------------------
@@ -623,6 +625,7 @@ expect_exact(
         "license_audit",
         "docs_audit",
         "format_audit",
+        "shell_lint",
     },
 )
 
@@ -645,7 +648,29 @@ expect_exact(
 expect_exact(
     ".clang-format / .git-blame-ignore-revs / check-clang-format.sh -> format_audit only (no ci.yml)",
     [".clang-format", ".git-blame-ignore-revs", "scripts/ci/check-clang-format.sh", "scripts/tests/test-check-clang-format.sh"],
-    {"format_audit"},
+    {"format_audit", "shell_lint"},
+)
+
+expect_exact(
+    ".shellcheckrc / lint-shell.sh / its pins, venv installer and test -> shell_lint only (no ci.yml)",
+    [
+        ".shellcheckrc",
+        "scripts/ci/lint-shell.sh",
+        "scripts/ci/requirements-shell-lint.txt",
+        "scripts/ci/setup/shell-lint-venv.sh",
+        "scripts/tests/test-lint-shell.sh",
+    ],
+    {"shell_lint"},
+)
+expect_exact(
+    "git hooks without an extension trigger shell_lint",
+    [".githooks/commit-msg"],
+    {"shell_lint"},
+)
+expect_exact(
+    "third_party/ shell scripts never trigger shell_lint",
+    ["kggml-llama/native/third_party/llama.cpp/scripts/sync-ggml.sh"],
+    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
 )
 
 all_report = run_classify("--all")

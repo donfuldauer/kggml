@@ -25,17 +25,26 @@ mode="all"
 clean=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    asan|tsan|fuzz|all) mode="$1" ;;
+    asan | tsan | fuzz | all) mode="$1" ;;
     --clean) clean=(--clean) ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $1 (usage: $0 [asan|tsan|fuzz|all] [--clean])" >&2; exit 2 ;;
+    -h | --help)
+      sed -n '2,19p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1 (usage: $0 [asan|tsan|fuzz|all] [--clean])" >&2
+      exit 2
+      ;;
   esac
   shift
 done
 
 case "$(uname -s)/$(uname -m)" in
-  Linux/x86_64|Darwin/arm64) ;;
-  *) echo "native-sanitizers: unsupported host $(uname -s)/$(uname -m) (Linux x86_64 or macOS arm64)" >&2; exit 2 ;;
+  Linux/x86_64 | Darwin/arm64) ;;
+  *)
+    echo "native-sanitizers: unsupported host $(uname -s)/$(uname -m) (Linux x86_64 or macOS arm64)" >&2
+    exit 2
+    ;;
 esac
 
 kinds=("${mode}")
@@ -69,7 +78,10 @@ run_fuzz() {
     echo "==> [fuzz] fuzz_${target} for ${seconds} s"
     "${dir}/fuzz_${target}" -max_total_time="${seconds}" -timeout=10 -rss_limit_mb=4096 -print_final_stats=1 \
       -artifact_prefix="${dir}/artifacts/${target}-" "${dir}/corpus/${target}" "${dir}/seeds/${target}" \
-      || { echo "native-sanitizers: fuzz_${target} found a failing input (${dir}/artifacts/)" >&2; status=1; }
+      || {
+        echo "native-sanitizers: fuzz_${target} found a failing input (${dir}/artifacts/)" >&2
+        status=1
+      }
   done
   return "${status}"
 }
@@ -84,7 +96,7 @@ for kind in "${kinds[@]}"; do
   echo "==> [${kind}] :kggml-runtime"
   if ! ./kggml-runtime/native/scripts/build-host.sh --sanitize="${kind}" ${clean[@]+"${clean[@]}"}; then
     failed+=("${kind}:runtime")
-    continue   # the engines link this runtime
+    continue # the engines link this runtime
   fi
   for engine in whisper llama diffusion; do
     echo "==> [${kind}] :kggml-${engine}"

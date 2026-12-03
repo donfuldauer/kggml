@@ -25,10 +25,16 @@ mode=check
 case "${1:-}" in
   "") ;;
   --fix) mode=fix ;;
-  --find) mode=find ;;
+  --find) mode="find" ;;
   --list) mode=list ;;
-  -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
-  *) echo "unknown argument: $1" >&2; exit 2 ;;
+  -h | --help)
+    sed -n '2,20p' "$0"
+    exit 0
+    ;;
+  *)
+    echo "unknown argument: $1" >&2
+    exit 2
+    ;;
 esac
 
 ROOT="${KGGML_CLANG_FORMAT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -57,9 +63,9 @@ find_clang_format() {
     return 3
   fi
   for candidate in "clang-format-${CLANG_FORMAT_MAJOR}" clang-format \
-      "/usr/lib/llvm-${CLANG_FORMAT_MAJOR}/bin/clang-format" \
-      "/opt/homebrew/opt/llvm@${CLANG_FORMAT_MAJOR}/bin/clang-format" \
-      "/usr/local/opt/llvm@${CLANG_FORMAT_MAJOR}/bin/clang-format"; do
+    "/usr/lib/llvm-${CLANG_FORMAT_MAJOR}/bin/clang-format" \
+    "/opt/homebrew/opt/llvm@${CLANG_FORMAT_MAJOR}/bin/clang-format" \
+    "/usr/local/opt/llvm@${CLANG_FORMAT_MAJOR}/bin/clang-format"; do
     command -v "${candidate}" >/dev/null 2>&1 || continue
     if [[ "$(major_of "${candidate}")" == "${CLANG_FORMAT_MAJOR}" ]]; then
       absolute_path "${candidate}"
@@ -75,10 +81,10 @@ find_clang_format() {
 list_files() {
   local file
   git -C "${ROOT}" ls-files -z -- \
-      'kggml-*/native/src/*' 'kggml-*/native/jni/*' 'kggml-*/native/include/*' 'kggml-*/native/tests/*' \
-      'kggml-*/native/shared/*' \
-      ':(exclude,glob)**/third_party/**' |
-    while IFS= read -r -d '' file; do
+    'kggml-*/native/src/*' 'kggml-*/native/jni/*' 'kggml-*/native/include/*' 'kggml-*/native/tests/*' \
+    'kggml-*/native/shared/*' \
+    ':(exclude,glob)**/third_party/**' \
+    | while IFS= read -r -d '' file; do
       case "${file}" in
         *.c | *.cc | *.cpp | *.h | *.hpp | *.m | *.mm) printf '%s\0' "${file}" ;;
       esac

@@ -11,7 +11,11 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 kind="${1:-all}"
-case "${kind}" in simulator|device|all) ;; *) echo "usage: $0 [simulator|device|all] [sample...]" >&2; exit 2 ;; esac
+case "${kind}" in simulator | device | all) ;; *)
+  echo "usage: $0 [simulator|device|all] [sample...]" >&2
+  exit 2
+  ;;
+esac
 shift $(($# > 0 ? 1 : 0))
 samples=("$@")
 ((${#samples[@]})) || samples=(kggml-showcase whisper-only-minimal)
@@ -41,7 +45,10 @@ fi
 
 for sample in "${samples[@]}"; do
   project="samples/${sample}/iosApp/iosApp.xcodeproj"
-  [[ -d "${project}" ]] || { echo "no Xcode project at ${project}" >&2; exit 2; }
+  [[ -d "${project}" ]] || {
+    echo "no Xcode project at ${project}" >&2
+    exit 2
+  }
   (cd "samples/${sample}" && ./gradlew --console=plain fetchKggmlXcframeworks)
   for destination in "${destinations[@]}"; do
     echo "==== ${sample}: ${destination} ===="

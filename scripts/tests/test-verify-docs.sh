@@ -17,8 +17,14 @@ trap 'rm -rf "${WORK}"' EXIT
 
 passed=0
 failed=0
-ok() { echo "  ok   $1"; passed=$((passed + 1)); }
-ko() { echo "  FAIL $1" >&2; failed=$((failed + 1)); }
+ok() {
+  echo "  ok   $1"
+  passed=$((passed + 1))
+}
+ko() {
+  echo "  FAIL $1" >&2
+  failed=$((failed + 1))
+}
 
 # make_repo <dir>: a clean repository the audit accepts.
 make_repo() {
@@ -102,12 +108,20 @@ expect() {
   local name="$1" want="$2" dir="$3" pattern="${4:-}" out rc=0
   out="$(KGGML_DOCS_AUDIT_ROOT="${dir}" "${AUDIT}" 2>&1)" || rc=$?
   if [[ "${want}" == pass ]]; then
-    if [[ ${rc} -eq 0 ]]; then ok "${name}"; else ko "${name}: expected pass, got:"; echo "${out}" >&2; fi
+    if [[ ${rc} -eq 0 ]]; then ok "${name}"; else
+      ko "${name}: expected pass, got:"
+      echo "${out}" >&2
+    fi
     return
   fi
-  if [[ ${rc} -eq 0 ]]; then ko "${name}: expected failure, audit passed"; return; fi
+  if [[ ${rc} -eq 0 ]]; then
+    ko "${name}: expected failure, audit passed"
+    return
+  fi
   if [[ -n "${pattern}" ]] && ! grep -qE -- "${pattern}" <<<"${out}"; then
-    ko "${name}: failed without '${pattern}':"; echo "${out}" >&2; return
+    ko "${name}: failed without '${pattern}':"
+    echo "${out}" >&2
+    return
   fi
   ok "${name}"
 }
@@ -140,6 +154,7 @@ echo "TODO: write this section." >>"${d}/README.md" && git -C "${d}" add -A
 expect "TODO placeholder fails" fail "${d}" "unfinished placeholder"
 
 d="$(case_repo unknown-artifact)"
+# shellcheck disable=SC2016 # literal backticks: a Markdown code span
 echo 'Add `com.donfuldauer:kggml-server` to your build.' >>"${d}/README.md" && git -C "${d}" add -A
 expect "unpublished artifact fails" fail "${d}" "kggml-server is not a published artifact"
 
@@ -158,6 +173,7 @@ printf '\nval kggmlVersion = "1.2.3"\n' >>"${d}/docs-snippets/src/Hello.kt" && g
 expect "version pins at LATEST_RELEASE pass" pass "${d}" ""
 
 d="$(case_repo no-marker)"
+# shellcheck disable=SC2016 # literal backticks: a Markdown code fence
 printf '\n```kotlin\nprintln("unchecked")\n```\n' >>"${d}/README.md" && git -C "${d}" add -A
 expect "README block without snippet marker fails" fail "${d}" "has no <!-- snippet"
 

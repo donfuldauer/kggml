@@ -5,12 +5,22 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="${REPO_ROOT}/scripts/ci/check-c-abi.sh"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
 
 case "$(uname -s)" in
-  Linux) ext=so; prefix="" ;;
-  Darwin) ext=dylib; prefix="_" ;;
-  *) echo "skip: unsupported host"; exit 0 ;;
+  Linux)
+    ext=so
+    prefix=""
+    ;;
+  Darwin)
+    ext=dylib
+    prefix="_"
+    ;;
+  *)
+    echo "skip: unsupported host"
+    exit 0
+    ;;
 esac
 
 # The fake nm prints "<addr> T <symbol>" for every line of <library>.exports (the "library" file is never read).
@@ -25,8 +35,11 @@ export NM="$T/bin/nm" KGGML_FAKE_PREFIX="${prefix}"
 
 # lib <build-dir> <name> <symbols...>
 lib() {
-  local dir="$T/build/$1/lib" name="$2"; shift 2
-  mkdir -p "$dir"; : >"$dir/lib${name}.${ext}"; printf '%s\n' "$@" >"$dir/lib${name}.${ext}.exports"
+  local dir="$T/build/$1/lib" name="$2"
+  shift 2
+  mkdir -p "$dir"
+  : >"$dir/lib${name}.${ext}"
+  printf '%s\n' "$@" >"$dir/lib${name}.${ext}.exports"
 }
 reset_build() {
   rm -rf "$T/build"
@@ -42,12 +55,24 @@ reset_build() {
 
 fails=0
 expect() { # name want args...
-  local name="$1" want="$2"; shift 2
-  set +e; "${SCRIPT}" --build-root "$T/build" --abi-root "$T/abi" "$@" >"$T/out" 2>&1; local got=$?; set -e
-  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else echo "FAIL $name: want $want got $got"; cat "$T/out"; fails=$((fails+1)); fi
+  local name="$1" want="$2"
+  shift 2
+  set +e
+  "${SCRIPT}" --build-root "$T/build" --abi-root "$T/abi" "$@" >"$T/out" 2>&1
+  local got=$?
+  set -e
+  if [[ $got -eq $want ]]; then echo "ok   $name (exit $got)"; else
+    echo "FAIL $name: want $want got $got"
+    cat "$T/out"
+    fails=$((fails + 1))
+  fi
 }
 expect_out() { # name pattern
-  if grep -Eq -- "$2" "$T/out"; then echo "ok   $1"; else echo "FAIL $1: output lacks /$2/"; cat "$T/out"; fails=$((fails+1)); fi
+  if grep -Eq -- "$2" "$T/out"; then echo "ok   $1"; else
+    echo "FAIL $1: output lacks /$2/"
+    cat "$T/out"
+    fails=$((fails + 1))
+  fi
 }
 
 reset_build
@@ -58,16 +83,22 @@ runtime_snap="$T/abi/kggml-runtime/native/abi/libkggml_runtime.symbols"
 if [[ "$(cat "${runtime_snap}")" == $'kggml_runtime_ggml_version\nkggml_runtime_init' ]]; then
   echo "ok   snapshot is sorted, filtered (no ggml_*, no _test_ hooks)"
 else
-  echo "FAIL snapshot content:"; cat "${runtime_snap}"; fails=$((fails+1))
+  echo "FAIL snapshot content:"
+  cat "${runtime_snap}"
+  fails=$((fails + 1))
 fi
 if grep -q 'JNI_OnLoad' "$T/abi/kggml-runtime/native/abi/libkggml_runtime_jni.symbols"; then
-  echo "FAIL JNI_OnLoad leaked into the JNI snapshot"; fails=$((fails+1))
+  echo "FAIL JNI_OnLoad leaked into the JNI snapshot"
+  fails=$((fails + 1))
 else
   echo "ok   JNI snapshot keeps only Java_com_donfuldauer_* exports"
 fi
-grep -q 'nativeTestHooksAvailable' "$T/abi/kggml-whisper/native/abi/libkggml_whisper_jni.symbols" \
-  && echo "ok   JNI test entry points (always exported) stay in the snapshot" \
-  || { echo "FAIL JNI test entry point dropped"; fails=$((fails+1)); }
+if grep -q 'nativeTestHooksAvailable' "$T/abi/kggml-whisper/native/abi/libkggml_whisper_jni.symbols"; then
+  echo "ok   JNI test entry points (always exported) stay in the snapshot"
+else
+  echo "FAIL JNI test entry point dropped"
+  fails=$((fails + 1))
+fi
 expect "unchanged build passes" 0
 
 lib native-whisper kggml_whisper kggml_whisper_transcribe kggml_whisper_new_function
@@ -90,4 +121,9 @@ expect_out "missing library is named" "libkggml_diffusion\.${ext} not found"
 expect "partial --update fails" 1 --update
 expect_out "partial --update says so" '--update was partial: 1 snapshot'
 
-[[ $fails -eq 0 ]] && echo "check-c-abi tests: all passed" || { echo "check-c-abi tests: ${fails} failed"; exit 1; }
+if [[ $fails -eq 0 ]]; then
+  echo "check-c-abi tests: all passed"
+else
+  echo "check-c-abi tests: ${fails} failed"
+  exit 1
+fi
