@@ -176,5 +176,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#218] CI re-run on macOS (the macOS job of `ci.yml` was never acquired by a hosted runner: "capacity
   constraints") — [PR #221](https://github.com/donfuldauer/kggml/pull/221)
 - [ ] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
-  `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device / pipeline lines —
+  `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device lines (`D/ggml`, ggml logger), and loading a model on
+  the Chat screen shows llama.cpp's `llama_model_loader: ...` lines (`W/ggml`, forwarded stderr) —
   [kggml-runtime/native/README.md, "Native logs on Android"](../kggml-runtime/native/README.md#native-logs-on-android)

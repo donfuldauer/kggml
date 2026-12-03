@@ -91,9 +91,16 @@ any backend module loads; `src/native_log.cpp`):
 Any failure in this setup just skips it; it never fails runtime initialization. Read the logs with
 `adb logcat -s ggml kggml` (`kggml` carries the runtime's own messages, such as the chosen CPU variant).
 
-Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): on an Android device with Vulkan, run any showcase screen with
-`GPU_VULKAN` and check that `adb logcat -s ggml` shows ggml-vulkan's device lines (`ggml_vulkan: Found 1 Vulkan
-devices`, `ggml_vulkan: 0 = ...`).
+Manual check (deferred, `docs/MANUAL_VERIFICATION.md`), on an Android device with Vulkan and nothing redirecting
+stderr, with `adb logcat -s ggml` running:
+
+1. ggml logger: run any showcase screen with `GPU_VULKAN`. ggml-vulkan's device lines appear at priority `D`
+   (`ggml_vulkan: Found 1 Vulkan devices:`, `ggml_vulkan: 0 = ...`).
+2. stderr forwarding: load a model on the Chat screen. llama.cpp's default logger prints to stderr, so its
+   `llama_model_loader: ...` lines appear at priority `W`.
+
+A successful run prints no `compute pipeline creation failed for ...` line: ggml-vulkan writes that (to stderr, so
+`W/ggml`) only when a pipeline fails to build, as in #219.
 
 ## CPU variants (iOS)
 

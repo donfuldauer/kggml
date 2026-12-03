@@ -1,6 +1,7 @@
 // native_log.cpp - ggml log / native stderr routing (native_log.hpp, issue #220).
 #include "native_log.hpp"
 
+#include <optional>
 #include <utility>
 
 #if !defined(_WIN32)
@@ -63,6 +64,10 @@ void line_splitter::write(log_priority priority, std::string_view text) {
     }
 }
 
+void line_splitter::discard() noexcept {
+    pending_.clear(); // keeps the capacity: never allocates
+}
+
 void line_splitter::flush() {
     emit(pending_priority_, pending_);
     pending_.clear();
@@ -116,16 +121,33 @@ bool fd_is_dev_null(int fd) noexcept {
     return S_ISCHR(fd_stat.st_mode) && S_ISCHR(null_stat.st_mode) && fd_stat.st_rdev == null_stat.st_rdev;
 }
 
-void forward_fd_lines(int fd, log_priority priority, std::size_t max_line, const line_splitter::sink & out) {
-    line_splitter splitter(max_line, out);
+void forward_fd_lines(int fd, log_priority priority, std::size_t max_line, const line_splitter::sink & out) noexcept {
+    // Constructing the splitter copies `out` and may throw; without a splitter, still drain the fd so writers never
+    // block on a full pipe (and never get EPIPE from a closed one).
+    std::optional<line_splitter> owned;
+    line_splitter * splitter = nullptr;
+    try {
+        splitter = &owned.emplace(max_line, out);
+    } catch (...) { // NOLINT(bugprone-empty-catch): splitter stays null, the fd is only drained
+    }
     char buffer[4096];
     for (;;) {
         const ssize_t n = read(fd, buffer, sizeof(buffer));
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
-        splitter.write(priority, std::string_view(buffer, static_cast<std::size_t>(n)));
+        if (splitter == nullptr) continue;
+        try {
+            splitter->write(priority, std::string_view(buffer, static_cast<std::size_t>(n)));
+        } catch (...) {
+            splitter->discard(); // out of memory or a failing sink: drop the partial line, keep draining
+        }
     }
-    splitter.flush();
+    if (splitter == nullptr) return;
+    try {
+        splitter->flush();
+    } catch (...) {
+        splitter->discard();
+    }
 }
 #endif
 

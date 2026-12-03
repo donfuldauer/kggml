@@ -43,6 +43,9 @@ public:
     /// Emits the pending partial line, if any (end of stream).
     void flush();
 
+    /// Drops the pending partial line without emitting it (after a failed write()). Never allocates.
+    void discard() noexcept;
+
 private:
     void emit(log_priority priority, std::string_view line);
     void drain_overlong();
@@ -75,8 +78,9 @@ private:
 bool fd_is_dev_null(int fd) noexcept;
 
 /// Reads `fd` until end of file or a read error, splitting what it reads into lines for `out` at `priority`, and
-/// flushes the last partial line. Does not close `fd`.
-void forward_fd_lines(int fd, log_priority priority, std::size_t max_line, const line_splitter::sink & out);
+/// flushes the last partial line. Does not close `fd`. Never throws: when splitting or the sink fails (out of memory),
+/// the line in progress is dropped and reading goes on, so writers to the other end never block or get EPIPE.
+void forward_fd_lines(int fd, log_priority priority, std::size_t max_line, const line_splitter::sink & out) noexcept;
 #endif
 
 /// Android: once per process, sends ggml's log to logcat (tag kNativeLogTag) through ggml_log_set and, if fd 2 still

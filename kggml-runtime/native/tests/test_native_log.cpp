@@ -3,9 +3,12 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -179,5 +182,46 @@ TEST(NativeLogTest, RecognizesDevNull) {
     std::fclose(file);
 
     EXPECT_FALSE(kggml::runtime::fd_is_dev_null(-1));
+}
+
+TEST(NativeLogTest, ForwardingSurvivesAFailingSink) {
+    int fds[2] = {-1, -1};
+    ASSERT_EQ(pipe(fds), 0);
+    const std::string text = "boom\nkept\n";
+    ASSERT_EQ(write(fds[1], text.data(), text.size()), static_cast<ssize_t>(text.size()));
+    close(fds[1]);
+    std::vector<std::string> lines;
+    kggml::runtime::forward_fd_lines(fds[0], log_priority::warn, 100, [&lines](log_priority, std::string_view line) {
+        if (line == "boom") throw std::bad_alloc();
+        lines.emplace_back(line);
+    });
+    close(fds[0]);
+    // Nothing escapes; the rest of the failing read ("kept", same chunk) is dropped with the failed line.
+    EXPECT_TRUE(lines.empty());
+}
+
+TEST(NativeLogTest, ForwardingKeepsDrainingAfterAFailure) {
+    int fds[2] = {-1, -1};
+    ASSERT_EQ(pipe(fds), 0);
+    std::atomic<bool> failed{false};
+    std::vector<std::string> lines;
+    const kggml::runtime::line_splitter::sink sink = [&](log_priority, std::string_view line) {
+        if (!failed.load() && line == "boom") {
+            failed.store(true);
+            throw std::bad_alloc();
+        }
+        lines.emplace_back(line);
+    };
+    std::thread reader([&] { kggml::runtime::forward_fd_lines(fds[0], log_priority::warn, 100, sink); });
+    const std::string first = "boom\n";
+    ASSERT_EQ(write(fds[1], first.data(), first.size()), static_cast<ssize_t>(first.size()));
+    for (int i = 0; i < 5000 && !failed.load(); ++i) usleep(1000); // the reader consumed the failing chunk alone
+    const std::string second = "after\n";
+    ASSERT_EQ(write(fds[1], second.data(), second.size()), static_cast<ssize_t>(second.size()));
+    close(fds[1]);
+    reader.join();
+    close(fds[0]);
+    EXPECT_TRUE(failed);
+    EXPECT_EQ(lines, (std::vector<std::string>{"after"}));
 }
 #endif
