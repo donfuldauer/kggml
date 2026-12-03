@@ -120,6 +120,54 @@ if(KGGML_SANITIZE)
     message(STATUS "Kggml: sanitizers enabled: ${KGGML_SANITIZE}")
 endif()
 
+# Hardening of every shipped binary (issue #204), applied to the whole tree: ggml and the upstream libraries are
+# compiled into the libraries Kggml ships, so they get it too. KGGML_HARDENING=OFF builds without (e.g. to measure).
+#   stack protector    -fstack-protector-strong (MSVC: /GS, on by default)
+#   FORTIFY            -D_FORTIFY_SOURCE=3 (2 on Apple and Android) in optimised builds; not with sanitizers, which
+#                      intercept the same libc calls
+#   ELF (Linux,        -z relro -z now (full RELRO: the GOT is read-only after loading) and -z noexecstack
+#   Android)
+#   control flow       -fcf-protection=full on x86_64 (CET IBT + shadow stack markers), -mbranch-protection=standard
+#                      on arm64 Linux / Android (PAC + BTI); MSVC: /guard:cf, plus /CETCOMPAT on x64
+# The audits check the result: scripts/ci/audit-host-linkage.sh, audit-android-linkage.sh, audit_pe_linkage.py.
+option(KGGML_HARDENING "Build every binary with stack protector, FORTIFY, full RELRO / noexecstack and CFI flags" ON)
+if(KGGML_HARDENING)
+    if(MSVC)
+        add_compile_options(/guard:cf)
+        add_link_options(/guard:cf)
+        if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64|amd64)$")
+            add_link_options(/CETCOMPAT)
+        endif()
+    elseif(NOT WIN32)
+        # (The windows-arm64 preset's clang driver targets the MSVC ABI with lld-link, whose defaults already give
+        # /DYNAMICBASE + /NXCOMPAT; GNU-style stack protector / CFG flags do not apply there.)
+        add_compile_options(-fstack-protector-strong)
+        if(NOT KGGML_SANITIZE)
+            if(APPLE OR ANDROID)
+                set(_kggml_fortify 2)
+            else()
+                set(_kggml_fortify 3)
+            endif()
+            # -U first: some toolchains (Ubuntu's GCC) predefine a level, and a redefinition is a warning.
+            add_compile_options(
+                "$<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE>"
+                "$<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=${_kggml_fortify}>"
+            )
+            unset(_kggml_fortify)
+        endif()
+        if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
+            add_link_options("LINKER:-z,relro" "LINKER:-z,now" "LINKER:-z,noexecstack")
+            if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+                add_compile_options(-fcf-protection=full)
+            elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+                add_compile_options(-mbranch-protection=standard)
+            endif()
+        elseif(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64)$")
+            add_compile_options(-fcf-protection=full)
+        endif()
+    endif()
+endif()
+
 # Compiler warnings for Kggml's own sources (issue #204). KGGML_WARNING_FLAGS is never applied globally, so ggml and
 # the upstream libraries built in the same tree keep their own flags; each project adds them to its first-party targets
 # with kggml_target_warnings(<target>) (libraries, JNI) / kggml_test_warnings(<target>) (tests), or to its first-party

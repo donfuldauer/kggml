@@ -8,10 +8,12 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
 # dll <out> <x86_64|aarch64> <exports comma-separated|-> [<import.dll>=<f1>,<f2> ...]: a PE32+ image with one
-# .rdata section holding the export directory, the import descriptors, their thunks and the name strings.
+# .rdata section holding the export directory, the import descriptors, their thunks and the name strings. It is
+# hardened like a KGGML_HARDENING build (ASLR, DEP, /guard:cf, /CETCOMPAT, #204) unless PE_HARDENING is "none",
+# "no-cfg" (no /guard:cf) or "no-cet" (no /CETCOMPAT debug entry).
 dll() {
-  kggml_python - "$@" <<'PY'
-import struct, sys
+  PE_HARDENING="${PE_HARDENING:-full}" kggml_python - "$@" <<'PY'
+import os, struct, sys
 out, arch, exports = sys.argv[1:4]
 imports = [(a.split("=", 1)[0], [f for f in a.split("=", 1)[1].split(",") if f]) for a in sys.argv[4:]]
 exports = [] if exports == "-" else sorted(exports.split(","))
@@ -40,6 +42,14 @@ if imports:
         descs.append((thunks, cstr(name)))
     import_rva = put(b"".join(struct.pack("<IIIII", t, 0, 0, n, t) for t, n in descs) + bytes(20))
     import_size = 20 * (len(descs) + 1)
+hardening = os.environ["PE_HARDENING"]
+debug_rva = debug_size = 0
+if hardening not in ("none", "no-cet"):
+    data_rva = put(struct.pack("<I", 1))  # IMAGE_DLLCHARACTERISTICS_EX_CET_COMPAT
+    data_raw = SEC_RAW + (data_rva - SEC_RVA)
+    debug_rva = put(struct.pack("<IIHHIIII", 0, 0, 0, 0, 20, 4, data_rva, data_raw))
+    debug_size = 28
+dll_chars = 0 if hardening == "none" else 0x0040 | 0x0020 | 0x0100 | (0 if hardening == "no-cfg" else 0x4000)
 pe = 0x80
 opt_size = 112 + 16 * 8
 head = bytearray(SEC_RAW)
@@ -49,6 +59,8 @@ machine = {"x86_64": 0x8664, "aarch64": 0xAA64}[arch]
 head[pe + 4:pe + 24] = struct.pack("<HHIIIHH", machine, 1, 0, 0, 0, opt_size, 0x2022)
 opt = pe + 24
 head[opt:opt + 2] = struct.pack("<H", 0x20B)
+head[opt + 70:opt + 72] = struct.pack("<H", dll_chars)
+head[opt + 112 + 6 * 8:opt + 112 + 7 * 8] = struct.pack("<II", debug_rva, debug_size)
 head[opt + 108:opt + 112] = struct.pack("<I", 16)
 head[opt + 112:opt + 120] = struct.pack("<II", export_rva, export_size)
 head[opt + 120:opt + 128] = struct.pack("<II", import_rva, import_size)
@@ -134,6 +146,22 @@ EXPECT_MSG="exports non-JNI symbols" expect jni-non-jni-export 1 whisper "$T/jni
 
 engine jnientry aarch64 "$WHISPER_EXPORTS" "JNI_OnLoad" "${RUNTIME_IMPORTS[@]}"
 EXPECT_MSG="does not export Java_com_donfuldauer_kggml_whisper" expect jni-entry-missing 1 whisper "$T/jnientry/bin" "$T/rt-arm64"
+
+# Hardening (#204): ASLR + DEP everywhere, plus /guard:cf and /CETCOMPAT on x86_64.
+PE_HARDENING=none engine soft aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+EXPECT_MSG="missing DYNAMIC_BASE, HIGH_ENTROPY_VA, NX_COMPAT" expect unhardened-engine 1 whisper "$T/soft/bin" "$T/rt-arm64"
+PE_HARDENING=no-cfg engine nocfg aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
+expect arm64-without-cfg 0 whisper "$T/nocfg/bin" "$T/rt-arm64"
+mkdir -p "$T/hard"
+dll "$T/hard/good.dll" x86_64 ggml_x
+PE_HARDENING=no-cfg dll "$T/hard/nocfg.dll" x86_64 ggml_x
+PE_HARDENING=no-cet dll "$T/hard/nocet.dll" x86_64 ggml_x
+expect hardening-good 0 hardening "$T/hard/good.dll" --arch x86_64
+EXPECT_MSG="GUARD_CF (/guard:cf)" expect hardening-no-cfg 1 hardening "$T/hard/nocfg.dll" --arch x86_64
+EXPECT_MSG="CET_COMPAT (/CETCOMPAT)" expect hardening-no-cet 1 hardening "$T/hard/nocet.dll" --arch x86_64
+EXPECT_MSG="nocet.dll is not hardened" expect hardening-dir 1 hardening "$T/hard" --arch x86_64
+mkdir -p "$T/empty"
+EXPECT_MSG="no DLLs found" expect hardening-empty 1 hardening "$T/empty" --arch x86_64
 
 engine jniimport aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER" "${RUNTIME_IMPORTS[@]}"
 dll "$T/jniimport/bin/kggml_whisper_jni.dll" aarch64 "$JNI_WHISPER" KERNEL32.dll=Sleep

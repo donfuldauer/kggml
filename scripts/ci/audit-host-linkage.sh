@@ -17,6 +17,7 @@ fail() {
 }
 # Outputs are captured first so `grep -q` exiting early can never SIGPIPE a producer under pipefail.
 contains() { grep -Eq -- "$2" <<<"$1"; }
+READELF_SET="${READELF:-}"
 READELF="${READELF:-readelf}"
 NM="${NM:-nm}"
 
@@ -65,4 +66,9 @@ case "$(uname -s)" in
     ;;
   *) fail "unsupported host for linkage audit: $(uname -s)" ;;
 esac
+# Hardening of the shipped runtime libraries (#204; scripts/ci/audit-hardening.sh). The CET note is checked on a
+# native Linux x86_64 build only (not with a cross toolchain's READELF).
+cet=()
+[[ "$(uname -s)-$(uname -m)" != Linux-x86_64 || -n "${READELF_SET:-}" ]] || cet=(--cet)
+READELF="${READELF}" NM="${NM}" "${REPO_ROOT}/scripts/ci/audit-hardening.sh" ${cet[@]+"${cet[@]}"} "${lib}"
 echo "host linkage audit: OK"

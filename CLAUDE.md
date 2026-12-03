@@ -105,6 +105,11 @@ ctest --test-dir build/native --output-on-failure
 # cmake --warn-uninitialized -Werror=dev (uninitialized CMake variables / dev warnings fail the configure).
 KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 
+# Shipped binaries are hardened (KGGML_HARDENING, kggml-common.cmake: stack protector, FORTIFY, full RELRO,
+# noexecstack, CET / PAC+BTI; MSVC /guard:cf + /CETCOMPAT) and audited by scripts/ci/audit-hardening.sh (ELF/Mach-O,
+# from the linkage audits) and scripts/ci/audit_pe_linkage.py hardening (Windows).
+./scripts/ci/audit-hardening.sh --cet build/native/lib
+
 # clang-tidy on first-party C++ (root .clang-tidy: bugprone, cert, clang-analyzer, concurrency, cppcoreguidelines,
 # performance + selected misc/modernize/readability, each by-design opt-out documented there; warnings as errors; uses the host builds' compile_commands.json,
 # never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside kggml::jni::PinnedArray).

@@ -937,6 +937,14 @@ jobs:
             ctest --test-dir build/native-diffusion --build-config Release --output-on-failure -j 4 || exit /b 1
           )
 
+      # Issue #204: KGGML_HARDENING's MSVC flags reached every shipped DLL (ASLR, DEP, /guard:cf, /CETCOMPAT).
+      - name: Windows x64 binary hardening audit (runtime + engines)
+        if: ${{ steps.native-plan.outputs.build_host == 'true' }}
+        run: |
+          source scripts/ci/python.sh && kggml_require_python 3.9
+          kggml_python scripts/ci/audit_pe_linkage.py hardening build/native/bin build/native-whisper/bin \
+            build/native-llama/bin build/native-diffusion/bin --arch x86_64
+
       - name: JVM tests (incl. dual-engine coexistence) against the Windows native runtime
         run: |
           # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose

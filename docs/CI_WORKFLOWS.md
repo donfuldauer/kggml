@@ -121,6 +121,24 @@ host builds) also configure with `cmake --warn-uninitialized -Werror=dev`: an un
 developer warning anywhere in the configured tree (ggml's and the engines' upstream CMake included, which pass
 today) fails the configure.
 
+### Binary hardening (`KGGML_HARDENING`)
+
+Every native build hardens every binary it produces, ggml and the upstream engines included (they are compiled into
+the shipped libraries): `KGGML_HARDENING` in
+[`kggml-runtime/native/cmake/kggml-common.cmake`](../kggml-runtime/native/cmake/kggml-common.cmake), on by default.
+GCC / Clang: `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=3` (2 on Apple and Android; optimised builds, never with
+sanitizers), on Linux and Android `-z relro -z now -z noexecstack` and `-fcf-protection=full` (x86_64) /
+`-mbranch-protection=standard` (arm64). MSVC: `/guard:cf`, plus `/CETCOMPAT` on x64. The windows-arm64 preset (clang
+driver for the MSVC ABI, `lld-link`) keeps lld-link's ASLR / DEP defaults.
+
+The audits check the binaries: [`scripts/ci/audit-hardening.sh`](../scripts/ci/audit-hardening.sh) (ELF: full RELRO,
+BIND_NOW, non-executable stack, `__stack_chk_fail` import, and on Linux x86_64 the IBT + SHSTK note; Mach-O: stack
+protector), run by `audit-host-linkage.sh`, `audit-android-linkage.sh` and the engines' linkage audits; and
+`audit_pe_linkage.py hardening` (ASLR, high-entropy VA, DEP everywhere, `/guard:cf` + `/CETCOMPAT` on x86_64), run
+in the Windows job and inside the windows-arm64 and GPU add-on audits. Measured cost on the Linux x86_64 host (ggml
+CPU mat-mul, 2048x2048 weights x 32 columns, median of 6 alternating runs per build): F16 +0.8%, Q4_0 +3.4%, Q8_0
+-2.5%, within the run-to-run noise of the measurement.
+
 ### Kover coverage gate
 
 The Linux job runs [`scripts/ci/coverage.sh`](../scripts/ci/coverage.sh) right after `./gradlew check` on **every** run
