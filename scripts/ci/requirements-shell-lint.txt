@@ -1,4 +1,7 @@
 # Pinned shell-script linters of scripts/ci/lint-shell.sh (#204), installed by scripts/ci/setup/{linux,macos}.sh
 # --shell-lint into a virtual environment. Dependabot (pip) bumps them; lint-shell.sh accepts only these versions.
+# shfmt-py's own version is not shfmt's (since 4.0.0), so the line below records which shfmt the pin bundles; when a
+# bump changes it, lint-shell.sh fails until the line is updated (`shfmt --version` of the new pin, then --fix).
+# shfmt-py 4.2.0 bundles shfmt 3.14.1
 shellcheck-py==0.11.0.1
 shfmt-py==4.2.0
