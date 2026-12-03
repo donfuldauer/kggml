@@ -25,7 +25,8 @@
 # while others do not exist yet. The script therefore works out which workflows the push starts, from their
 # `on.pull_request` triggers at the PR head (types, branches, paths filters, `[skip ci]`; scripts/ci/pr_workflows.py),
 # and reports green only once each of them has a run on the head and every check is done. A workflow whose trigger
-# it cannot predict is not waited for; the green verdict names it.
+# it cannot predict is not waited for; the green verdict names it. When the head commit message carries a skip-CI
+# marker, GitHub starts no workflow, and the green verdict says that CI did not run.
 #
 # Reads the PR with `gh pr view` / `gh pr checks` (GraphQL); when GraphQL is refused, as in Claude Code cloud
 # sessions, it reads the same over the REST API (`gh api`) for the repository in $GH_REPO or the `origin` remote.
@@ -192,12 +193,13 @@ for run in runs:
         })
 
 def expectations(base):
-    """(workflow paths a push to the PR starts, {path: why unpredictable}), from the workflows at the head."""
+    """(workflow paths a push to the PR starts, {path: why unpredictable}, whether the head commit message skips CI),
+    from the workflows at the head."""
     cache = os.path.join(os.environ["WAIT_CACHE"], f"expected-{sha}-{re.sub(r'[^A-Za-z0-9._-]', '_', base)}.json")
     if os.path.exists(cache):
         with open(cache) as f:
             saved = json.load(f)
-        return saved["expected"], saved["unpredictable"]
+        return saved["expected"], saved["unpredictable"], saved["skip_ci"]
     changed = []
     for page in range(1, 31):  # the API lists at most 3000 files
         batch = json.loads(gh("api", f"repos/{repo}/pulls/{os.environ['PR']}/files?per_page=100&page={page}"))
@@ -216,11 +218,12 @@ def expectations(base):
             workflows[entry["path"]] = gh("api", f"repos/{repo}/contents/{entry['path']}?ref={sha}",
                                           "-H", "Accept: application/vnd.github.raw+json")
     expected, unpredictable = pr_workflows.expected_workflows(workflows, base, changed, message)
+    skip_ci = pr_workflows.skips_ci(message)
     with open(cache, "w") as f:
-        json.dump({"expected": expected, "unpredictable": unpredictable}, f)
-    return expected, unpredictable
+        json.dump({"expected": expected, "unpredictable": unpredictable, "skip_ci": skip_ci}, f)
+    return expected, unpredictable, skip_ci
 
-expected, unpredictable = expectations(pull["base"]["ref"])
+expected, unpredictable, skip_ci = expectations(pull["base"]["ref"])
 started = {(run.get("path") or "").split("@")[0] for run in runs}
 missing = [path for path in expected if path not in started]
 
@@ -235,7 +238,7 @@ for (_, name), cs in sorted(copies.items()):
     else:
         pick = live
     checks.append(pick[0])
-print(json.dumps({"checks": checks, "missing": missing, "unpredictable": unpredictable,
+print(json.dumps({"checks": checks, "missing": missing, "unpredictable": unpredictable, "skip_ci": skip_ci,
                   "conflict": pull.get("mergeable") is False}))
 PY
 }
@@ -306,6 +309,9 @@ if stale:
     print("DEADLINE\n" + "\n".join(stale)); sys.exit(2)
 if not pending and not missing and checks:
     print("GREEN")
+    if state["skip_ci"]:
+        print("the head commit message has a skip-CI marker: GitHub started no pull_request workflow for this push, "
+              "so CI did not run (a marker quoted in the message counts too)")
     for path, why in sorted(state["unpredictable"].items()):
         print(f"not waited for: {path}: {why}")
     sys.exit(0)

@@ -212,6 +212,11 @@ expect releasedgreen 0 --queued-deadline 0
 # [skip ci] in the head commit message starts no workflow.
 wf skipci last "\"files\": [\"a.kt\"], \"message\": \"wip [skip ci]\", \"runs\": {\"Dep\": [$(pass dep)]}"
 expect skipci 0 --queued-deadline 0
+out="$(STATE_DIR="$T/skipci" PATH="$T/bin:$PATH" "$WAIT" 1 --poll 0 --queued-deadline 0 2>/dev/null || true)"
+if [[ "$out" == *"CI did not run"* ]]; then echo "ok   skipci verdict says CI did not run"; else
+  echo "FAIL skipci verdict does not say CI did not run (got: $out)"
+  fails=$((fails + 1))
+fi
 # A merge conflict: GitHub starts no pull_request run, so say so at once instead of waiting for the deadline.
 wf conflict last "\"files\": [\"a.kt\"], \"mergeable\": false, \"runs\": {\"Dep\": [$(pass dep)]}"
 expect conflict 1
