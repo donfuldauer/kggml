@@ -11,4 +11,4 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-exec "$(dirname "${BASH_SOURCE[0]}")/gradle-strict.sh" spotlessCheck detekt detektMainJvm --console=plain "$@"
+exec "$(dirname "${BASH_SOURCE[0]}")/gradle-strict.sh" spotlessCheck detekt detektMainJvm buildHealth --console=plain "$@"

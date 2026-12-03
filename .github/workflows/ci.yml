@@ -256,7 +256,7 @@ jobs:
 
       # Issue #141: ktlint (Spotless) formatting + Detekt, before the native builds so lint failures surface in seconds.
       # `./gradlew check` below runs them again (up to date by then).
-      - name: Kotlin lint (spotlessCheck, detekt)
+      - name: Kotlin lint (spotlessCheck, detekt, detektMainJvm, buildHealth)
         timeout-minutes: 15
         run: ./scripts/ci/lint.sh
 

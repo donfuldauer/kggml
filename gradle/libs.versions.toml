@@ -13,6 +13,8 @@ ktlint = "1.8.0"
 detekt = "2.0.0-alpha.7"
 # API reference (issue #153): Dokka 2.x (`dokkaGenerate`), the first line analysing Kotlin 2.4 sources.
 dokka = "2.3.0"
+# Dependency hygiene (issue #204): unused / mis-scoped (api vs implementation) / undeclared dependencies.
+dependency-analysis = "3.21.0"
 # Test-only: Android instrumented test runner and JUnit4.
 androidx-test-core = "1.7.0"
 androidx-test-runner = "1.7.0"
@@ -48,6 +50,7 @@ kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 detekt = { id = "dev.detekt", version.ref = "detekt" }
 dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
+dependency-analysis = { id = "com.autonomousapps.dependency-analysis", version.ref = "dependency-analysis" }
 # Kggml convention plugins (provided by the included build `build-logic`)
 kggml-kmp-library = { id = "kggml.kmp.library" }
 kggml-kmp-engine = { id = "kggml.kmp.engine" }

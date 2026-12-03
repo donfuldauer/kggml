@@ -111,7 +111,10 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
                 }
             }
             sourceSets.getByName("commonMain").dependencies {
-                // BackendConfig / InferenceEngine / InferenceException (via :kggml-runtime's api) are public API.
+                // BackendConfig / InferenceEngine / InferenceException are public API (declared directly, issue #204).
+                api(project(":kggml-core-api"))
+                // Re-exported on purpose: an app depending on one engine also reaches the runtime's API (the
+                // whisper-only-minimal sample reads KggmlRuntime with only kggml-whisper declared).
                 api(project(":kggml-runtime"))
                 api(catalog.findLibrary("kotlinx-coroutines-core").get())
             }

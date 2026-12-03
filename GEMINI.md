@@ -76,7 +76,7 @@ Also run whichever of these apply to the modules your change touches:
 # detekt-baseline-main.xml; the sample builds run the same in their own `check`, kggml-showcase with the Compose rules). Both are part of `check`; ci-local step `lint` runs them whenever the Linux CI job would.
 # Format before committing; never add new findings to a baseline. After editing .editorconfig run `./gradlew --stop`.
 ./gradlew spotlessApply
-./scripts/ci/lint.sh
+./scripts/ci/lint.sh   # also ./gradlew buildHealth (dependency hygiene of the published modules, #204)
 
 # Android Lint on every library module and both samples (#204; warnings are errors; `check` runs it too).
 # ci-local step: android.

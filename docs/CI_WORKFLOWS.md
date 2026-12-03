@@ -104,6 +104,19 @@ builds apply the same Spotless and Detekt setup in their own `check`, and `kggml
 The one-time reformat commits are listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
 .git-blame-ignore-revs`). Locally: `./scripts/ci-local.sh --only lint`; fix formatting with `./gradlew spotlessApply`.
 
+### Dependency hygiene (`buildHealth`)
+
+`scripts/ci/lint.sh` also runs `./gradlew buildHealth`: the
+[Dependency Analysis Gradle Plugin](https://github.com/autonomousapps/dependency-analysis-gradle-plugin) fails on an
+unused dependency, an `implementation` dependency that should be `api` (or the reverse) and a used-but-undeclared
+transitive one, in the published modules' main source sets (what reaches the POMs). Scope and gaps (DAGP 3.21 with
+Kotlin Multiplatform): only the JVM and Android variants are analysed (bytecode), not the Kotlin/Native klibs (the
+klib ABI dumps cover their public API); a `commonMain` dependency that only the module's tests use counts as used;
+KMP test source sets are not checked (their advice is unreliable: kotlin-test's per-platform JUnit capability, the
+Android test runner's transitives). `:kggml-runtime` stays `api` in the engines and GPU add-ons on purpose (an app
+depending on one engine also reaches the runtime's API, as `whisper-only-minimal` does), so that one advice is
+excluded in the root `build.gradle.kts`.
+
 ### Android Lint
 
 [`scripts/ci/android-lint.sh`](../scripts/ci/android-lint.sh) runs Android Lint on every library module of the root

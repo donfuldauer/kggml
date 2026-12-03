@@ -10,6 +10,8 @@ plugins {
     alias(libs.plugins.detekt) apply false
     // API reference (issue #153): the library modules apply Dokka through `kggml.publishing`; the root aggregates them.
     alias(libs.plugins.dokka)
+    // Dependency hygiene (issue #204): `./gradlew buildHealth`.
+    alias(libs.plugins.dependency.analysis)
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -170,5 +172,48 @@ subprojects {
         // (IgnoredReturnValue, UnsafeCallOnNullableType, InjectDispatcher, RedundantSuspendModifier, ...) only run
         // here. Findings that predate #204 are in detekt-baseline-main.xml (same rules as detekt-baseline.xml).
         tasks.named("check") { dependsOn(tasks.matching { it.name == "detektMainJvm" }) }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Dependency hygiene (issue #204): the Dependency Analysis Gradle Plugin reports unused dependencies, `implementation`
+// dependencies that should be `api` (and the reverse) and used-but-undeclared transitives, all of which would leak into
+// the published POMs / Gradle module metadata. `./gradlew buildHealth` fails on any of them (scripts/ci/lint.sh, CI).
+// ---------------------------------------------------------------------------------------------------------
+// Scope (KMP support, DAGP 3.21): the plugin analyses the JVM and Android variants (bytecode); Kotlin/Native (iOS,
+// macOS) klibs are not analysed, so the iOS-only source sets rely on the klib ABI dumps (check-kotlin-abi.sh) instead.
+// Only the published modules' main source sets are checked, which is what reaches the POMs: KMP test source sets
+// (commonTest -> kotlin-test-junit capability, androidDeviceTest's runner wiring) are reported inconsistently by the
+// plugin today, and the unpublished modules publish nothing. :kggml-runtime stays `api` in the engines and GPU add-ons
+// on purpose (see KggmlKmpEnginePlugin), so that one advice is excluded.
+val dependencyAnalysedProjects = listOf(
+    ":kggml-core-api",
+    ":kggml-runtime",
+    ":kggml-runtime-vulkan",
+    ":kggml-runtime-opencl",
+    ":kggml-whisper",
+    ":kggml-llama",
+    ":kggml-diffusion",
+    ":kggml-model-manager",
+)
+subprojects {
+    if (path in dependencyAnalysedProjects) pluginManager.apply("com.autonomousapps.dependency-analysis")
+}
+dependencyAnalysis {
+    issues {
+        all {
+            onAny { severity("fail") }
+            ignoreSourceSet(
+                "commonTest", "jvmTest", "androidHostTest", "androidDeviceTest", "appleTest", "iosTest", "nativeTest",
+                "test", "androidTest", "androidUnitTest",
+            )
+            onIncorrectConfiguration { exclude(":kggml-runtime") }
+            // Test-classpath advice that ignoreSourceSet does not catch for KMP test source sets (DAGP 3.21): kotlin-test
+            // resolves to its JUnit capability per platform, androidx.test:monitor comes with the runner, and
+            // :kggml-test-support *is* declared in the engines' commonTest (KggmlKmpEnginePlugin).
+            onUsedTransitiveDependencies {
+                exclude("org.jetbrains.kotlin:kotlin-test-junit", "androidx.test:monitor", ":kggml-test-support")
+            }
+        }
     }
 }
