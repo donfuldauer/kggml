@@ -84,8 +84,8 @@ build() {
   done
   shift
   {
-    env -u KGGML_WERROR ${envs[@]+"${envs[@]}"} cmake -S "${src}" -B "${tree}" ${generator[@]+"${generator[@]}"} "$@" &&
-      env -u KGGML_WERROR ${envs[@]+"${envs[@]}"} cmake --build "${tree}"
+    env -u KGGML_WERROR ${envs[@]+"${envs[@]}"} cmake -S "${src}" -B "${tree}" ${generator[@]+"${generator[@]}"} "$@" \
+      && env -u KGGML_WERROR ${envs[@]+"${envs[@]}"} cmake --build "${tree}"
   } >"${tree}.log" 2>&1
 }
 
