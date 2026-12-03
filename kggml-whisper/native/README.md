@@ -69,6 +69,31 @@ load the `.mlmodelc`, so the upstream loader is compiled under a different name 
 `whisper_coreml_init()`. That gate loads CoreML only for contexts created with `KGGML_BACKEND_COREML`.
 `kggml_whisper_get_backend()` reports the backend actually in use.
 
+Every context with `use_gpu` runs a load-time warm-up before `kggml_whisper_init_from_file()` returns (#219): 1 s of
+silence is converted and encoded, and the decoder runs once at each batch width transcription uses (1-8 tokens for
+prompt prefill and best-of / beam decoders, 32 for initial prompts) on the context's own state. ggml's GPU
+backends build compute pipelines lazily, so a pipeline the driver cannot build (Vulkan `createComputePipeline:
+ErrorUnknown` on Adreno 730) now fails the load with `BACKEND_UNAVAILABLE` and a logged reason, and `WhisperEngine`
+falls back along `ComputeBackend.fallback` to the CPU, instead of failing the first transcription. The warm-up adds
+one encoder pass to a GPU load; CPU contexts skip it.
+
+### Manual check: Vulkan on an Adreno phone
+
+Deferred device check for #219 (`docs/MANUAL_VERIFICATION.md`), on an Adreno 730 phone (Galaxy S22+) or another
+Snapdragon device:
+
+1. Build the showcase with `kggml-runtime-vulkan` (and without `kggml-runtime-opencl`, or select Vulkan explicitly), as
+   in [kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md#how-it-is-built), and install it.
+2. Use a quantized Whisper model (`ggml-base.en-q8_0.bin` or `ggml-small-q8_0.bin`) and open the Transcribe screen with
+   the Vulkan backend (`BackendConfig(GPU_VULKAN)`).
+3. Run `adb logcat -s ggml kggml` while the model loads and the sample transcribes.
+4. Pass: either the transcript appears and the screen reports `GPU_VULKAN` with no `createComputePipeline: ErrorUnknown`
+   in logcat, or the load falls back (the screen reports `CPU_ONLY`, logcat shows `kggml_whisper: Vulkan backend
+   failed the load-time warm-up: ...`) and the transcript still appears. Load the model a second time (switch backends
+   and back): it must not hang.
+5. If logcat shows `disabling buffer device addresses`, copy that line (device Vulkan version, driver version,
+   `VK_KHR_buffer_device_address` state) into #219.
+
 ## Abort, threading, and errors
 
 - `kggml_whisper_request_abort()` stores an atomic flag and is safe from any thread. The flag is polled by

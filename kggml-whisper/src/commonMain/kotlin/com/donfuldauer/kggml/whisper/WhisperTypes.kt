@@ -12,7 +12,8 @@ import com.donfuldauer.kggml.whisper.streaming.WindowFloor
  * @property gpuDevice ggml GPU device index used by accelerated backends.
  * @property allowBackendFallback when `true` (default), an unavailable requested backend falls back along
  *   [ComputeBackend.fallback] (CoreML → Metal → CPU, Vulkan → CPU); when `false`, it fails with
- *   [com.donfuldauer.kggml.core.BackendUnavailableException].
+ *   [com.donfuldauer.kggml.core.BackendUnavailableException]. A GPU backend counts as unavailable when it fails the
+ *   load-time warm-up (1 s of silence encoded on it), e.g. a compute pipeline the GPU driver cannot build.
  */
 public data class WhisperEngineOptions(
     val gpuDevice: Int = 0,

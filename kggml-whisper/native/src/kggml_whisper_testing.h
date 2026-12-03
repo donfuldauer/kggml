@@ -46,6 +46,12 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_abort_poll_count(const kggml_w
 KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_use_gpu(const kggml_whisper_context_params * params,
                                                                   int32_t * out_use_gpu, int32_t * out_coreml_allowed);
 
+/**
+ * Load-time warm-up (#219) of kggml_whisper_init_from_file(): 0 (default) warms up GPU contexts only, 1 warms up
+ * every context (CPU included), 2 also makes the warm-up fail so the init returns BACKEND_UNAVAILABLE.
+ */
+KGGML_WHISPER_API void kggml_whisper_test_warmup_mode(int32_t mode);
+
 /** Number of kggml_whisper_state objects currently alive in this process (leak / deterministic-free checks). */
 KGGML_WHISPER_API int64_t kggml_whisper_test_live_state_count(void);
 

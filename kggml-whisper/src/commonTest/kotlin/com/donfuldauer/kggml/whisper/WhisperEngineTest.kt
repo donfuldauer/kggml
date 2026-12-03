@@ -198,6 +198,21 @@ class WhisperEngineTest {
     }
 
     @Test
+    fun vulkanFailingTheLoadTimeWarmUpFallsBackToTheCpu() = runTest {
+        // #219: a Vulkan driver that cannot build a compute pipeline fails kggml_whisper_init_from_file's warm-up
+        // with BACKEND_UNAVAILABLE, so the engine loads on the CPU instead of failing the first transcription.
+        val bridge = FakeWhisperBridge(initStatus = {
+            if (it == WhisperBackendKind.VULKAN) WhisperStatus.BACKEND_UNAVAILABLE else WhisperStatus.OK
+        })
+        val engine =
+            openTestEngine(bridge, config = BackendConfig(backend = ComputeBackend.GPU_VULKAN), available = gpuDevices)
+        assertEquals(listOf(WhisperBackendKind.VULKAN, WhisperBackendKind.CPU), bridge.inits.items.map { it.backendKind })
+        assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+        assertFalse(engine.usesGpu)
+        engine.close()
+    }
+
+    @Test
     fun nativeBackendUnavailableWithoutFallbackIsTyped() = runTest {
         val bridge = FakeWhisperBridge(initStatus = { WhisperStatus.BACKEND_UNAVAILABLE })
         val e = assertFailsWith<BackendUnavailableException> {

@@ -239,6 +239,68 @@ TEST(Transcribe, ShortAndEmptyInputArePaddedTo1000Ms) {
     EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), nullptr, 0, &p), KGGML_STATUS_OK) << kggml_whisper_last_error();
 }
 
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+namespace {
+
+/// Restores the default warm-up mode (GPU contexts only) when a test ends, pass or fail.
+struct WarmupModeScope {
+    explicit WarmupModeScope(int32_t mode) { kggml_whisper_test_warmup_mode(mode); }
+    ~WarmupModeScope() { kggml_whisper_test_warmup_mode(0); }
+    WarmupModeScope(const WarmupModeScope &) = delete;
+    WarmupModeScope & operator=(const WarmupModeScope &) = delete;
+};
+
+/// Segment texts of one transcription of a fixed 2 s signal.
+std::vector<std::string> transcribe_texts(kggml_whisper_context * ctx) {
+    std::vector<float> pcm(16000 * 2, 0.0f);
+    for (size_t i = 0; i < pcm.size(); ++i) pcm[i] = 0.1f * static_cast<float>((i % 100) / 50.0 - 1.0);
+    const auto p = fast_params();
+    EXPECT_EQ(kggml_whisper_transcribe(ctx, pcm.data(), pcm.size(), &p), KGGML_STATUS_OK) << kggml_whisper_last_error();
+    int32_t n = 0;
+    EXPECT_EQ(kggml_whisper_segment_count(ctx, &n), KGGML_STATUS_OK);
+    std::vector<std::string> texts;
+    for (int32_t i = 0; i < n; ++i) {
+        kggml_whisper_segment seg{};
+        EXPECT_EQ(kggml_whisper_get_segment(ctx, i, &seg), KGGML_STATUS_OK);
+        texts.emplace_back(seg.text != nullptr ? seg.text : "");
+    }
+    return texts;
+}
+
+} // namespace
+
+TEST(Warmup, FailedWarmupIsBackendUnavailableAndLeavesNothingBehind) {
+    // Stands in for a GPU backend whose compute pipeline the driver cannot build (#219): the load reports
+    // BACKEND_UNAVAILABLE, which WhisperEngine answers by falling back along ComputeBackend.fallback.
+    const WarmupModeScope scope(2);
+    const int32_t refs = kggml_runtime_ref_count();
+    kggml_whisper_context_params p{};
+    ASSERT_EQ(kggml_whisper_context_default_params(&p), KGGML_STATUS_OK);
+    kggml_whisper_context * ctx = reinterpret_cast<kggml_whisper_context *>(0x1);
+    EXPECT_EQ(kggml_whisper_init_from_file(kggml::test::tiny_model_path().c_str(), &p, &ctx),
+              KGGML_STATUS_BACKEND_UNAVAILABLE);
+    EXPECT_EQ(ctx, nullptr);
+    const std::string error = kggml_whisper_last_error();
+    EXPECT_NE(error.find("warm-up"), std::string::npos) << error;
+    EXPECT_NE(error.find("CPU"), std::string::npos) << error;
+    EXPECT_EQ(kggml_runtime_ref_count(), refs) << "a failed warm-up must release the runtime reference";
+}
+
+TEST(Warmup, WarmedUpContextTranscribesLikeAColdOne) {
+    // The warm-up runs on the context's own state; the next transcription must not see any of it.
+    std::vector<std::string> cold;
+    {
+        auto ctx = make_context();
+        ASSERT_NE(ctx, nullptr);
+        cold = transcribe_texts(ctx.get());
+    }
+    const WarmupModeScope scope(1);
+    auto warm = make_context();
+    ASSERT_NE(warm, nullptr);
+    EXPECT_EQ(transcribe_texts(warm.get()), cold);
+}
+#endif
+
 TEST(Transcribe, RejectsInvalidParameters) {
     auto ctx = make_context();
     ASSERT_NE(ctx, nullptr);

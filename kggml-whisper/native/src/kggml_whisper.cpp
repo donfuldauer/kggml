@@ -14,10 +14,12 @@
 #include "ggml-backend.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <climits>
 #include <cstdio>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -206,6 +208,74 @@ int whisper_gpu_index(int32_t kind, int32_t index_in_backend) {
 bool runtime_backend_available(int32_t kind) {
     int32_t available = 0;
     return kggml_runtime_backend_available(kind, &available) == KGGML_STATUS_OK && available == 1;
+}
+
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+/// kggml_whisper_test_warmup_mode(): 0 = warm up GPU contexts only, 1 = every context, 2 = every context and fail.
+std::atomic<int32_t> g_warmup_mode{0};
+#endif
+
+/// Logs `message` at warning level through ggml's logger (logcat on Android, #220; stderr elsewhere).
+void log_warn(const std::string & message) {
+    ggml_log_callback callback = nullptr;
+    void * user_data = nullptr;
+    ggml_log_get(&callback, &user_data);
+    if (callback != nullptr) {
+        callback(GGML_LOG_LEVEL_WARN, message.c_str(), user_data);
+    }
+}
+
+/// Decoder batch widths the load-time warm-up runs (see warm_up()).
+constexpr std::array<int, 9> kWarmupDecodeWidths = {1, 2, 3, 4, 5, 6, 7, 8, 32};
+constexpr int kWarmupMaxTokens = 32;
+
+/// Load-time warm-up of a GPU context (#219): converts 1 s of silence, encodes it and decodes start-of-transcript
+/// tokens at several batch widths, so the backend builds the encoder's and decoder's compute pipelines now. ggml's GPU
+/// backends create pipelines lazily on first use, and one the driver cannot build (Vulkan createComputePipeline on
+/// Adreno) otherwise fails the first transcription instead of the load. Returns an empty string on success, else why it failed. The
+/// state is reusable afterwards: whisper_full_with_state() recomputes the mel and clears the KV cache.
+std::string warm_up(kggml_whisper_context * context) {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    if (g_warmup_mode.load(std::memory_order_relaxed) == 2) {
+        return "injected warm-up failure (test hook)";
+    }
+#endif
+    int32_t n_threads = 0;
+    if (kggml_runtime_performance_thread_count(&n_threads) != KGGML_STATUS_OK || n_threads <= 0) {
+        n_threads = 4;
+    }
+    try {
+        const std::vector<float> silence(WHISPER_SAMPLE_RATE, 0.0f);
+        if (whisper_pcm_to_mel_with_state(context->ctx, context->state, silence.data(),
+                                          static_cast<int>(silence.size()), n_threads) != 0) {
+            return "mel spectrogram failed";
+        }
+        if (whisper_encode_with_state(context->ctx, context->state, 0, n_threads) != 0) {
+            return "encoder failed";
+        }
+        // ggml's GPU backends pick different kernels by batch width: matrix-vector variants per column count up to
+        // 8 (prompt prefill of 3-4 tokens, best-of / beam decoders decoding together) and matrix-matrix beyond that
+        // (initial prompts). Decode each width once; positions start at 0, so every pass replaces the previous one.
+        const std::vector<whisper_token> tokens(kWarmupMaxTokens, whisper_token_sot(context->ctx));
+        for (const int n : kWarmupDecodeWidths) {
+            if (n > whisper_n_text_ctx(context->ctx)) continue;
+            if (whisper_decode_with_state(context->ctx, context->state, tokens.data(), n, 0, n_threads) != 0) {
+                return "decoder failed (" + std::to_string(n) + " tokens)";
+            }
+        }
+    } catch (const std::exception & e) {
+        return e.what();
+    } catch (...) {
+        return "unknown exception";
+    }
+    return {};
+}
+
+bool should_warm_up(bool use_gpu) {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    if (g_warmup_mode.load(std::memory_order_relaxed) != 0) return true;
+#endif
+    return use_gpu;
 }
 
 kggml_status check_context(const kggml_whisper_context * context) {
@@ -522,6 +592,18 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
         if (context->state == nullptr) {
             return fail(KGGML_STATUS_NATIVE_FAILURE,
                         "whisper_init_state failed (compute backend or KV cache allocation)");
+        }
+
+        if (kggml::whisper::should_warm_up(resolved.use_gpu)) {
+            // Fail the load (and let the caller fall back along ComputeBackend.fallback) rather than the first
+            // transcription when the backend cannot run this model (#219).
+            const std::string why = kggml::whisper::warm_up(context.get());
+            if (!why.empty()) {
+                const std::string message = std::string(kggml::whisper::backend_name(p.backend)) +
+                                            " backend failed the load-time warm-up: " + why;
+                kggml::whisper::log_warn("kggml_whisper: " + message + "\n");
+                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
+            }
         }
 
         context->use_gpu = resolved.use_gpu;
@@ -890,6 +972,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_use_gpu(const kggml_wh
         *out_coreml_allowed = r.coreml_allowed ? 1 : 0;
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_WHISPER_API void kggml_whisper_test_warmup_mode(int32_t mode) {
+    kggml::whisper::g_warmup_mode.store(mode, std::memory_order_relaxed);
 }
 
 KGGML_WHISPER_API int64_t kggml_whisper_test_live_state_count(void) {
