@@ -23,12 +23,15 @@
 
 function(_kggml_vulkan_replace_once content_var old new label)
     string(FIND "${${content_var}}" "${old}" _first)
-    if (_first EQUAL -1)
-        message(FATAL_ERROR "kggml Vulkan patch (#157): '${label}' not found in ggml-vulkan.cpp; ggml changed, update "
-                            "kggml-runtime-vulkan/native/cmake/kggml-ggml-vulkan-patch.cmake")
+    if(_first EQUAL -1)
+        message(
+            FATAL_ERROR
+            "kggml Vulkan patch (#157): '${label}' not found in ggml-vulkan.cpp; ggml changed, update "
+            "kggml-runtime-vulkan/native/cmake/kggml-ggml-vulkan-patch.cmake"
+        )
     endif()
     string(FIND "${${content_var}}" "${old}" _last REVERSE)
-    if (NOT _first EQUAL _last)
+    if(NOT _first EQUAL _last)
         message(FATAL_ERROR "kggml Vulkan patch (#157): '${label}' matches more than once in ggml-vulkan.cpp")
     endif()
     string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
@@ -60,7 +63,8 @@ function(kggml_patch_ggml_vulkan src out)
             device->buffer_device_address = false;
         }
 "
-        "createDevice")
+        "createDevice"
+    )
 
     # kggml #197: add_narrow_n_cm1 is only called from the VK_KHR_cooperative_matrix branch, which is compiled out
     # when glslc lacks coopmat support (GGML_VULKAN_COOPMAT_GLSLC_SUPPORT unset, e.g. the Android NDK build), so clang
@@ -68,21 +72,25 @@ function(kggml_patch_ggml_vulkan src out)
     _kggml_vulkan_replace_once(_content
 "    auto add_narrow_n_cm1 = [&](std::vector<vk_tile_config>& configs, ggml_type type, bool is_id) {"
 "    [[maybe_unused]] auto add_narrow_n_cm1 = [&](std::vector<vk_tile_config>& configs, ggml_type type, bool is_id) {"
-        "add_narrow_n_cm1")
+        "add_narrow_n_cm1"
+    )
 
     # Write only when the content changed, so reconfiguring does not force a rebuild of the (large) backend.
     set(_existing "")
-    if (EXISTS "${out}")
+    if(EXISTS "${out}")
         file(READ "${out}" _existing)
     endif()
-    if (NOT _existing STREQUAL _content)
+    if(NOT _existing STREQUAL _content)
         file(WRITE "${out}" "${_content}")
     endif()
 endfunction()
 
-if (CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
-    if (NOT DEFINED KGGML_VULKAN_SRC OR NOT DEFINED KGGML_VULKAN_OUT)
-        message(FATAL_ERROR "usage: cmake -DKGGML_VULKAN_SRC=<ggml-vulkan.cpp> -DKGGML_VULKAN_OUT=<out> -P ${CMAKE_CURRENT_LIST_FILE}")
+if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+    if(NOT DEFINED KGGML_VULKAN_SRC OR NOT DEFINED KGGML_VULKAN_OUT)
+        message(
+            FATAL_ERROR
+            "usage: cmake -DKGGML_VULKAN_SRC=<ggml-vulkan.cpp> -DKGGML_VULKAN_OUT=<out> -P ${CMAKE_CURRENT_LIST_FILE}"
+        )
     endif()
     kggml_patch_ggml_vulkan("${KGGML_VULKAN_SRC}" "${KGGML_VULKAN_OUT}")
 endif()

@@ -14,28 +14,28 @@ include_guard(GLOBAL)
 # msvcp140.dll when the host process (e.g. a JVM that bundles its own, older copy) loads msvcp140 < 14.40.
 # Keep the runtime-compatible constructor for every target in the including tree, ggml included (issue #65).
 # clang targeting the MSVC ABI (the windows-arm64 preset) uses the same STL, so it needs it too.
-if (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
     add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 endif()
 
 # Android packages jniLibs by plain file name, so sonames must never be versioned (libggml.so, not .so.0).
 # Android 15+ devices may use 16 KB pages; NDK r27 still defaults to 4 KB ELF segment alignment.
-if (ANDROID)
+if(ANDROID)
     set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)
     add_link_options("LINKER:-z,max-page-size=16384")
 endif()
 
-if (NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-if (NOT DEFINED CMAKE_CXX_STANDARD)
+if(NOT DEFINED CMAKE_CXX_STANDARD)
     set(CMAKE_CXX_STANDARD 17)
 endif()
-if (NOT DEFINED CMAKE_CXX_STANDARD_REQUIRED)
+if(NOT DEFINED CMAKE_CXX_STANDARD_REQUIRED)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
-if (NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
@@ -53,23 +53,23 @@ cmake_path(NORMAL_PATH KGGML_SHARED_INCLUDE_DIR)
 
 # Installed / relocated shared libraries find their siblings next to themselves. Projects append their own entries
 # (e.g. the engines' Apple framework paths) with list(APPEND CMAKE_INSTALL_RPATH ...).
-if (NOT DEFINED CMAKE_INSTALL_RPATH)
-    if (APPLE)
+if(NOT DEFINED CMAKE_INSTALL_RPATH)
+    if(APPLE)
         set(CMAKE_MACOSX_RPATH ON)
         set(CMAKE_INSTALL_RPATH "@loader_path;@loader_path/../${CMAKE_INSTALL_LIBDIR}")
-    elseif (UNIX)
+    elseif(UNIX)
         set(CMAKE_INSTALL_RPATH "$ORIGIN;$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
     endif()
 endif()
 
 # Put every runtime artifact in one directory so tests (and Windows DLL lookup) find them without RPATH games.
-if (NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+if(NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
-if (NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
+if(NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
     set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 endif()
-if (NOT CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
+if(NOT CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 endif()
 
@@ -79,26 +79,41 @@ endif()
 # same tree are instrumented too and reports carry full stacks. A sanitized engine must link a runtime built with the
 # same KGGML_SANITIZE value: the sanitizer presets give each one its own build directory.
 set(KGGML_SANITIZE "" CACHE STRING "Sanitizers for host test builds: empty (off), address,undefined or thread")
-set_property(CACHE KGGML_SANITIZE PROPERTY STRINGS "" "address,undefined" "address" "undefined" "thread")
-if (KGGML_SANITIZE)
-    if (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR WIN32 OR ANDROID OR IOS
-        OR NOT (CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"))
-        message(FATAL_ERROR "KGGML_SANITIZE='${KGGML_SANITIZE}' needs Clang or GCC on a Linux or macOS host "
-                            "(compiler: ${CMAKE_CXX_COMPILER_ID}, system: ${CMAKE_SYSTEM_NAME})")
+set_property(
+    CACHE KGGML_SANITIZE
+    PROPERTY STRINGS "" "address,undefined" "address" "undefined" "thread"
+)
+if(KGGML_SANITIZE)
+    if(
+        MSVC
+        OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC"
+        OR WIN32
+        OR ANDROID
+        OR IOS
+        OR NOT (CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    )
+        message(
+            FATAL_ERROR
+            "KGGML_SANITIZE='${KGGML_SANITIZE}' needs Clang or GCC on a Linux or macOS host "
+            "(compiler: ${CMAKE_CXX_COMPILER_ID}, system: ${CMAKE_SYSTEM_NAME})"
+        )
     endif()
     string(REPLACE "," ";" _kggml_sanitizers "${KGGML_SANITIZE}")
     foreach(_kggml_sanitizer IN LISTS _kggml_sanitizers)
-        if (NOT _kggml_sanitizer MATCHES "^(address|undefined|thread)$")
-            message(FATAL_ERROR "KGGML_SANITIZE: unsupported sanitizer '${_kggml_sanitizer}' "
-                                "(supported: address,undefined or thread)")
+        if(NOT _kggml_sanitizer MATCHES "^(address|undefined|thread)$")
+            message(
+                FATAL_ERROR
+                "KGGML_SANITIZE: unsupported sanitizer '${_kggml_sanitizer}' "
+                "(supported: address,undefined or thread)"
+            )
         endif()
     endforeach()
-    if ("thread" IN_LIST _kggml_sanitizers AND "address" IN_LIST _kggml_sanitizers)
+    if("thread" IN_LIST _kggml_sanitizers AND "address" IN_LIST _kggml_sanitizers)
         message(FATAL_ERROR "KGGML_SANITIZE: 'thread' cannot be combined with 'address'")
     endif()
     add_compile_options("-fsanitize=${KGGML_SANITIZE}" -fno-omit-frame-pointer -g)
     add_link_options("-fsanitize=${KGGML_SANITIZE}")
-    if ("undefined" IN_LIST _kggml_sanitizers)
+    if("undefined" IN_LIST _kggml_sanitizers)
         add_compile_options(-fno-sanitize-recover=undefined)
         add_link_options(-fno-sanitize-recover=undefined)
     endif()
@@ -116,17 +131,17 @@ endif()
 # environment variable KGGML_WERROR=1, which every configure reads (it overrides a cached value, so a reused build
 # tree follows it; KGGML_WERROR=0 forces it off).
 option(KGGML_WERROR "Treat compiler warnings in Kggml's own sources as errors" OFF)
-if (DEFINED ENV{KGGML_WERROR} AND NOT "$ENV{KGGML_WERROR}" STREQUAL "")
-    if ("$ENV{KGGML_WERROR}")
+if(DEFINED ENV{KGGML_WERROR} AND NOT "$ENV{KGGML_WERROR}" STREQUAL "")
+    if("$ENV{KGGML_WERROR}")
         set(KGGML_WERROR ON CACHE BOOL "Treat compiler warnings in Kggml's own sources as errors" FORCE)
     else()
         set(KGGML_WERROR OFF CACHE BOOL "Treat compiler warnings in Kggml's own sources as errors" FORCE)
     endif()
 endif()
 
-if (MSVC)
+if(MSVC)
     set(KGGML_WARNING_FLAGS /W4)
-    if (KGGML_WERROR)
+    if(KGGML_WERROR)
         list(APPEND KGGML_WARNING_FLAGS /WX)
     endif()
 else()
@@ -141,23 +156,24 @@ else()
         # (std::basic_streambuf::gptr() at -O3), which SYSTEM headers cannot hide; Clang's is a frontend check.
         "$<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wnull-dereference>"
         -Wimplicit-fallthrough
-        "$<$<COMPILE_LANGUAGE:CXX>:-Wnon-virtual-dtor>")
-    if (KGGML_WERROR)
+        "$<$<COMPILE_LANGUAGE:CXX>:-Wnon-virtual-dtor>"
+    )
+    if(KGGML_WERROR)
         list(APPEND KGGML_WARNING_FLAGS -Werror)
     endif()
 endif()
 # The Microsoft CRT deprecates standard C functions (getenv, fopen, ...) in favour of its own _s variants (C4996, or
 # -Wdeprecated-declarations with the clang driver of the windows-arm64 preset); Kggml uses the portable ones everywhere.
-if (WIN32)
+if(WIN32)
     list(APPEND KGGML_WARNING_FLAGS -D_CRT_SECURE_NO_WARNINGS)
 endif()
 # Shipped code (libraries and JNI bridges) also gets implicit-conversion warnings; the test suites, which index vectors
 # with int loop counters throughout, keep KGGML_WARNING_FLAGS (MSVC's /W4 already covers both, as C4244 / C4267).
 set(KGGML_LIBRARY_WARNING_FLAGS ${KGGML_WARNING_FLAGS})
-if (NOT MSVC)
+if(NOT MSVC)
     list(APPEND KGGML_LIBRARY_WARNING_FLAGS -Wconversion -Wsign-conversion)
 endif()
-if (KGGML_WERROR)
+if(KGGML_WERROR)
     message(STATUS "Kggml: warnings in Kggml's own sources are errors (KGGML_WERROR)")
 endif()
 

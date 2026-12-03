@@ -4,14 +4,16 @@ include(FetchContent)
 
 option(KGGML_LLAMA_USE_SYSTEM_GTEST "kggml-llama: use an installed GTest package instead of FetchContent" OFF)
 
-if (KGGML_LLAMA_USE_SYSTEM_GTEST)
+if(KGGML_LLAMA_USE_SYSTEM_GTEST)
     find_package(GTest 1.15 REQUIRED)
 else()
     # googletest v1.18.0, pinned by commit SHA (test-only dependency, never shipped). Same pin as kggml-runtime.
-    FetchContent_Declare(googletest
+    FetchContent_Declare(
+        googletest
         GIT_REPOSITORY https://github.com/google/googletest.git
-        GIT_TAG        063de7e9578f82b369302001269680b4b1553359 # v1.18.0
-        EXCLUDE_FROM_ALL)
+        GIT_TAG 063de7e9578f82b369302001269680b4b1553359 # v1.18.0
+        EXCLUDE_FROM_ALL
+    )
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
@@ -21,35 +23,42 @@ endif()
 
 include(GoogleTest)
 
-add_executable(kggml_llama_tests
+add_executable(
+    kggml_llama_tests
     test_errors.cpp
     test_model.cpp
     test_context.cpp
     test_abort.cpp
     test_sampler.cpp
     test_mtmd.cpp
-    tiny_model.cpp)
+    tiny_model.cpp
+)
 
 target_include_directories(kggml_llama_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR})
 target_link_libraries(kggml_llama_tests PRIVATE kggml::llama GTest::gtest_main Threads::Threads)
-target_compile_definitions(kggml_llama_tests PRIVATE
-    KGGML_TEST_EXPECT_LLAMA_VERSION="${PROJECT_VERSION}"
-    KGGML_TEST_EXPECT_UPSTREAM_VERSION="${KGGML_LLAMA_UPSTREAM_VERSION}"
-    KGGML_TEST_EXPECT_UPSTREAM_COMMIT="${KGGML_LLAMA_UPSTREAM_COMMIT}"
-    $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>)
-if (MSVC)
+target_compile_definitions(
+    kggml_llama_tests
+    PRIVATE
+        KGGML_TEST_EXPECT_LLAMA_VERSION="${PROJECT_VERSION}"
+        KGGML_TEST_EXPECT_UPSTREAM_VERSION="${KGGML_LLAMA_UPSTREAM_VERSION}"
+        KGGML_TEST_EXPECT_UPSTREAM_COMMIT="${KGGML_LLAMA_UPSTREAM_COMMIT}"
+        $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>
+)
+if(MSVC)
     target_compile_options(kggml_llama_tests PRIVATE /EHsc /utf-8)
 endif()
 kggml_test_warnings(kggml_llama_tests)
 
 # Windows has no RPATH: put the runtime / ggml DLLs (imported from the kggml-runtime build) next to the tests.
-if (WIN32)
-    add_custom_command(TARGET kggml_llama_tests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_RUNTIME_DLLS:kggml_llama_tests> $<TARGET_FILE_DIR:kggml_llama_tests>
-        COMMAND_EXPAND_LISTS)
+if(WIN32)
+    add_custom_command(
+        TARGET kggml_llama_tests
+        POST_BUILD
+        COMMAND
+            ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:kggml_llama_tests>
+            $<TARGET_FILE_DIR:kggml_llama_tests>
+        COMMAND_EXPAND_LISTS
+    )
 endif()
 
-gtest_discover_tests(kggml_llama_tests
-    DISCOVERY_MODE PRE_TEST
-    PROPERTIES LABELS "kggml-llama")
+gtest_discover_tests(kggml_llama_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-llama")
