@@ -14,12 +14,17 @@
 #                                            Android cross-compile + audits, standalone sample checks (incl.
 #                                            verifyMinimalDependencies), :docs-snippets compile (README code
 #                                            against the published artifacts), Maven Central release dry-run
-#                                            (signed staging + audit; iOS components only on macOS); with --full
-#                                            also `./gradlew check` and the sample assemble tasks
+#                                            (signed staging + audit; iOS components only on macOS), `./gradlew
+#                                            check` + BOM consumer resolution + the sample assemble tasks
 # The macOS/iOS job (ci.yml macOS) cannot run on a Linux host;
 # on a macOS host the host build, CTest, linkage audit and jvmTest steps below cover the macOS job.
 #
-# Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full]
+# What runs is decided like on a PR: scripts/ci/classify_changes.py (the classifier of ci.yml and repo-hygiene.yml)
+# classifies every file that differs from the merge base with origin/main (commits, staged, unstaged and untracked
+# changes), and each step or hygiene sub-check runs only when the matching CI job/step would. No origin/main means
+# everything runs. Steps CI does not run on a PR (coverage aside, which ci.yml runs after `check`) are opt-in.
+#
+# Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full] [--plan]
 #   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
 #                            ios-apps,sample-audit,sanitizers
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
@@ -31,14 +36,14 @@
 #                 build/native*-asan, build/native*-tsan, build/native-whisper-fuzz; fuzzing needs Clang + libFuzzer)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
 #                 (scripts/ios/build-xcframeworks.sh + scripts/ios/build-sample-apps.sh)
-#   --full     run every step regardless of what changed, including `check` (./gradlew check + sample
-#              assembles, which need an Android SDK). Stands in for the Linux CI job when a runner fails or hangs
-#              (AGENTS.md "When a runner fails or hangs").
+#   --full     run every non-opt-in step and sub-check regardless of what changed (like the ci:full label). Stands in
+#              for the Linux CI job when a runner fails or hangs (AGENTS.md "When a runner fails or hangs").
+#   --plan     print the classification and which steps would run, then exit without running anything
 #   --strict   fail instead of skipping when a tool (gitleaks, clang-tidy, Android NDK/SDK) is missing
 #   --clean    pass --clean to the host native build
 #   The Android NDK comes from ANDROID_NDK_HOME / ANDROID_NDK_ROOT, else the newest NDK under
 #   ANDROID_HOME, ANDROID_SDK_ROOT, local.properties sdk.dir, or /opt/android-sdk.
-# Native steps only run when files they cover changed vs origin/main, unless named with --only.
+#   Steps named with --only always run, with every sub-check.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,6 +59,7 @@ skip=""
 strict=0
 clean_flag=()
 full=0
+plan=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -62,7 +68,8 @@ while [[ $# -gt 0 ]]; do
     --strict) strict=1 ;;
     --clean) clean_flag=(--clean) ;;
     --full) full=1 ;;
-    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    --plan) plan=1 ;;
+    -h|--help) sed -n '2,46p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -70,54 +77,42 @@ done
 
 in_list() { [[ ",$2," == *",$1,"* ]]; }
 
-# Native-relevant paths.
-native_paths=(kggml-runtime kggml-test-support kggml-whisper/native kggml-whisper/src kggml-whisper/build.gradle.kts kggml-llama/native kggml-llama/src kggml-llama/build.gradle.kts kggml-diffusion/native kggml-diffusion/src kggml-diffusion/build.gradle.kts kggml-core-api/src/commonMain integration-tests build-logic gradle gradle.properties .gitmodules NOTICE
-  scripts/ci .github/workflows/ci.yml .clang-tidy)
-native_changed() {
-  local base
+# Which checks run: the same scripts/ci/classify_changes.py rules that gate the PR workflows (ci.yml jobs and steps,
+# repo-hygiene.yml jobs and script tests), applied to everything that differs from the merge base with origin/main:
+# commits, staged and unstaged edits, and untracked files. --full (like the ci:full label) or --only enables
+# everything; no origin/main or a classifier error fails safe the same way (--all).
+ci_on=" "
+classify() {
+  local base specs out
+  local -a args=(--all)
   base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
-  [[ -n "${base}" ]] || return 0   # no origin/main: assume changed
-  # Committed changes since the merge base, plus staged/unstaged/untracked changes.
-  [[ -n "$(git diff --name-only "${base}" -- "${native_paths[@]}")" ]] \
-    || [[ -n "$(git ls-files --others --exclude-standard -- "${native_paths[@]}")" ]]
+  if [[ ${full} -eq 0 && -z "${only}" ]]; then
+    if [[ -n "${base}" ]]; then
+      # STATUS<TAB>path[<TAB>binary] specs: working tree vs the merge base, then untracked files.
+      specs="$(
+        binaries="$(git -c core.quotePath=false diff --numstat --no-renames "${base}" | awk -F'\t' '$1 == "-" && $2 == "-" { print $3 }')"
+        git -c core.quotePath=false diff --name-status --no-renames "${base}" | while IFS=$'\t' read -r status path; do
+          if grep -qxF -- "${path}" <<<"${binaries}"; then printf '%s\t%s\tbinary\n' "${status:0:1}" "${path}"
+          else printf '%s\t%s\n' "${status:0:1}" "${path}"; fi
+        done
+        git -c core.quotePath=false ls-files --others --exclude-standard | sed $'s/^/A\t/'
+      )"
+      args=(--paths-stdin)
+    else
+      echo "classify: no merge base with origin/main; running every check (--all)" >&2
+    fi
+  fi
+  if ! out="$(python3 scripts/ci/classify_changes.py "${args[@]}" <<<"${specs:-}")"; then
+    echo "classify: scripts/ci/classify_changes.py failed; running every check (--all)" >&2
+    out="$(python3 scripts/ci/classify_changes.py --all)"
+  fi
+  ci_on=" $(sed -n 's/^\([a-z_]*\)=true$/\1/p' <<<"${out}" | tr '\n' ' ')"
 }
+on() { [[ "${ci_on}" == *" $1 "* ]]; }
 
-# Paths that affect the standalone samples.
-sample_paths=(samples/kggml-showcase samples/whisper-only-minimal .github/workflows/ci.yml)
-sample_changed() {
-  native_changed && return 0
-  local base
-  base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
-  [[ -n "${base}" ]] || return 0
-  [[ -n "$(git diff --name-only "${base}" -- "${sample_paths[@]}")" ]] \
-    || [[ -n "$(git ls-files --others --exclude-standard -- "${sample_paths[@]}")" ]]
-}
-
-# Paths that affect the README snippet compile (:docs-snippets, substituted with the library projects).
-snippet_paths=(docs-snippets README.md kggml-bom kggml-core-api kggml-runtime/src kggml-runtime/build.gradle.kts
-  kggml-runtime-vulkan/src kggml-runtime-vulkan/build.gradle.kts kggml-runtime-opencl/src kggml-runtime-opencl/build.gradle.kts
-  kggml-whisper/src kggml-whisper/build.gradle.kts kggml-llama/src kggml-llama/build.gradle.kts kggml-diffusion/src
-  kggml-diffusion/build.gradle.kts kggml-model-manager settings.gradle.kts build-logic gradle gradle.properties)
-snippets_changed() {
-  local base
-  base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
-  [[ -n "${base}" ]] || return 0
-  [[ -n "$(git diff --name-only "${base}" -- "${snippet_paths[@]}")" ]] \
-    || [[ -n "$(git ls-files --others --exclude-standard -- "${snippet_paths[@]}")" ]]
-}
-
-# Paths that affect the published artifacts or the release staging/audit.
-release_paths=(build-logic gradle gradle.properties settings.gradle.kts kggml-bom kggml-core-api/build.gradle.kts
-  kggml-runtime/build.gradle.kts kggml-runtime-vulkan/build.gradle.kts kggml-runtime-opencl/build.gradle.kts kggml-whisper/build.gradle.kts kggml-llama/build.gradle.kts
-  kggml-diffusion/build.gradle.kts kggml-model-manager/build.gradle.kts scripts/ci/stage-release.sh
-  scripts/ci/verify_release.py scripts/ci/swift_package.py Package.swift .github/workflows/release.yml)
-release_changed() {
-  local base
-  base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
-  [[ -n "${base}" ]] || return 0
-  [[ -n "$(git diff --name-only "${base}" -- "${release_paths[@]}")" ]] \
-    || [[ -n "$(git ls-files --others --exclude-standard -- "${release_paths[@]}")" ]]
-}
+# The CI job this host stands in for: the Ubuntu job, and on a macOS host also the macOS job (host build, CTest,
+# linkage audits, jvmTest; ci.yml gates those on the same outputs).
+job_on() { on ci_linux || { [[ "$(uname -s)" == Darwin ]] && on ci_macos; }; }
 
 selected() {
   local step="$1"
@@ -127,13 +122,13 @@ selected() {
   # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
   # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI.
   case "${step}" in coverage|instrumented|ios-apps|sample-audit|sanitizers) return 1 ;; esac
-  [[ ${full} -eq 1 ]] && return 0
   case "${step}" in
-    check) return 1 ;;   # full Gradle check only with --full or --only check
-    pin|native|jvm|android) native_changed ;;
-    sample) sample_changed ;;
-    snippets) snippets_changed ;;
-    release) release_changed ;;
+    parity|gitleaks) return 0 ;;   # repo-hygiene.yml: each sub-check is gated below; secret-scan runs on every PR
+    lint|check|snippets) job_on ;;   # Ubuntu job: lint, then `./gradlew check` (incl. :docs-snippets)
+    pin|native|android) job_on && on ci_native ;;
+    jvm) job_on && { on ci_native || { [[ "$(uname -s)" == Darwin ]] && on ci_macos_jvm; }; } ;;
+    sample) job_on && on ci_samples_packaging ;;
+    release) job_on && on ci_release_dry_run ;;
     *) return 0 ;;
   esac
 }
@@ -213,39 +208,57 @@ run_step() {
   echo "==== [${step}] $* ===="
   if "$@"; then record "${step}" "PASS"; else record "${step}" "FAIL"; summary; exit 1; fi
 }
+# run_when <classifier output> <step> <command...>: a check that CI runs only when that output is set.
+run_when() {
+  local key="$1"; shift
+  if on "${key}"; then run_step "$@"; else record "$1" "skipped (no relevant changes)"; fi
+}
+
+classify
+ci_list="${ci_on# }"; ci_list="${ci_list% }"; echo "==== classification (scripts/ci/classify_changes.py): ${ci_list:-(none: secret scan only)}"
+if [[ ${plan} -eq 1 ]]; then
+  for step in "${all_steps[@]}"; do
+    if selected "${step}"; then echo "run   ${step}"; else echo "skip  ${step}"; fi
+  done
+  exit 0
+fi
 
 for step in "${all_steps[@]}"; do
   if ! selected "${step}"; then record "${step}" "skipped (not selected / no relevant changes)"; continue; fi
   case "${step}" in
     parity)
-      run_step parity ./scripts/verify-agent-parity.sh
-      run_step waiter ./scripts/tests/test-wait-pr-checks.sh
-      run_step runners ./scripts/ci/verify-hosted-runners.sh
-      run_step rn-test ./scripts/tests/test-verify-hosted-runners.sh
-      run_step rel-test ./scripts/tests/test-verify-release.sh
-      run_step spm-test ./scripts/tests/test-swift-package.sh
-      run_step rv-test ./scripts/tests/test-release-versions.sh
-      run_step arch-test ./scripts/tests/test-check-native-arch.sh
-      run_step cabi-test ./scripts/tests/test-check-c-abi.sh
-      run_step pe-test ./scripts/tests/test-audit-pe-linkage.sh
-      run_step jc-test ./scripts/tests/test-check-jni-critical.sh
-      run_step license ./scripts/ci/verify-licenses.sh
-      run_step l-test ./scripts/tests/test-verify-licenses.sh
-      run_step docs ./scripts/ci/verify-docs.sh
-      run_step docs-test ./scripts/tests/test-verify-docs.sh
+      # repo-hygiene.yml: one job (or script-tests step) per classifier output.
+      run_when agent_parity parity ./scripts/verify-agent-parity.sh
+      run_when test_wait_pr_checks waiter ./scripts/tests/test-wait-pr-checks.sh
+      run_when workflow_audit runners ./scripts/ci/verify-hosted-runners.sh
+      run_when workflow_audit rn-test ./scripts/tests/test-verify-hosted-runners.sh
+      run_when test_verify_release rel-test ./scripts/tests/test-verify-release.sh
+      run_when test_verify_release spm-test ./scripts/tests/test-swift-package.sh
+      run_when test_verify_release rv-test ./scripts/tests/test-release-versions.sh
+      run_when test_check_native_arch arch-test ./scripts/tests/test-check-native-arch.sh
+      run_when test_check_c_abi cabi-test ./scripts/tests/test-check-c-abi.sh
+      run_when test_audit_pe_linkage pe-test ./scripts/tests/test-audit-pe-linkage.sh
+      run_when test_check_jni_critical jc-test ./scripts/tests/test-check-jni-critical.sh
+      run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
+      run_when license_audit license ./scripts/ci/verify-licenses.sh
+      run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh
+      run_when docs_audit docs ./scripts/ci/verify-docs.sh
+      run_when docs_audit docs-test ./scripts/tests/test-verify-docs.sh
       # First-party C/C++ formatting with the pinned clang-format (#142).
-      if ./scripts/ci/check-clang-format.sh --find >/dev/null 2>&1; then
+      if ! on format_audit; then
+        record clang-fmt "skipped (no relevant changes)"
+      elif ./scripts/ci/check-clang-format.sh --find >/dev/null 2>&1; then
         run_step clang-fmt ./scripts/ci/check-clang-format.sh
         run_step cf-test ./scripts/tests/test-check-clang-format.sh
       else
         missing clang-fmt "clang-format 18 not installed (scripts/ci/setup/linux.sh --clang-format)"
       fi
-      run_step h-test ./scripts/tests/test-audit-history.sh
-      run_step cls-test ./scripts/tests/test-classify-changes.sh
-      run_step gs-test ./scripts/tests/test-gradle-strict.sh
-      run_step ss-test ./scripts/tests/test-sync-session-checkout.sh ;;
+      run_when test_audit_history h-test ./scripts/tests/test-audit-history.sh
+      run_when test_classify_changes cls-test ./scripts/tests/test-classify-changes.sh
+      run_when test_gradle_strict gs-test ./scripts/tests/test-gradle-strict.sh
+      run_when test_sync_session_checkout ss-test ./scripts/tests/test-sync-session-checkout.sh ;;
     lint)
-      # ktlint (Spotless) + Detekt; fast, so it runs on every invocation (`./gradlew spotlessApply` fixes formatting).
+      # ktlint (Spotless) + Detekt, as in the Ubuntu job (`./gradlew spotlessApply` fixes formatting).
       run_step lint ./scripts/ci/lint.sh ;;
     gitleaks)
       if command -v gitleaks >/dev/null 2>&1; then
