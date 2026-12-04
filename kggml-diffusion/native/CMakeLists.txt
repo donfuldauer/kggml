@@ -160,6 +160,30 @@ file(
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/*.cpp"
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/vocab/*.cpp"
 )
+# #238: compile a patched copy of src/stable-diffusion.cpp (with copies of the headers that lead to conditioner.hpp)
+# whose `GGML_ASSERT(!result.empty())` after a graph compute throw instead of aborting the process; see
+# cmake/kggml-sd-patch.cmake. The submodule stays pristine.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake")
+set(_kggml_sd_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/stable-diffusion.cpp")
+kggml_patch_stable_diffusion("${KGGML_DIFFUSION_SOURCE_DIR}/src" "${_kggml_sd_patched_dir}")
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY
+        CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/conditioner.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/diffusion_model.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/hidream_o1.hpp"
+)
+list(FIND _kggml_sd_src "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp" _kggml_sd_main_index)
+if(_kggml_sd_main_index EQUAL -1)
+    message(FATAL_ERROR "src/stable-diffusion.cpp is not among the stable-diffusion.cpp sources: ${_kggml_sd_src}")
+endif()
+list(REMOVE_AT _kggml_sd_src ${_kggml_sd_main_index})
+list(INSERT _kggml_sd_src ${_kggml_sd_main_index} "${_kggml_sd_patched_dir}/stable-diffusion.cpp")
+
 set(_kggml_sd_zip_src "${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty/zip.c")
 # UBSan builds (KGGML_SANITIZE, issue #138): miniz.h deliberately reads unaligned 32-bit words on x86/arm64
 # (MINIZ_USE_UNALIGNED_LOADS_AND_STORES, e.g. MZ_READ_LE32 in mz_zip_reader_locate_header_sig), which UBSan's

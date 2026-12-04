@@ -105,8 +105,8 @@ when it has been run; a failed check becomes a new issue.
 - [ ] Android OpenCL add-on on a Qualcomm Adreno phone (Snapdragon): the showcase Backends screen lists OpenCL as
   available and `AUTO` resolves to it for llama (whisper's `AUTO` is `CPU_ONLY` on Android since #160, diffusion's never
   picks OpenCL there since #238);
-  whisper, llama and diffusion (SD-Turbo) produce correct output on `GPU_OPENCL`
-  (diffusion op coverage of ggml-opencl is the open question). On a phone without OpenCL (Pixel) the logcat
+  whisper and llama produce correct output on `GPU_OPENCL` (diffusion on `GPU_OPENCL` may instead fail the generation
+  with `NativeFailureException`: see the #238 item). On a phone without OpenCL (Pixel) the logcat
   warning appears and Vulkan / the CPU are used.
 - [ ] [#156] OpenCL model load on an Adreno phone (same device as the item above; #156 was seen on an Adreno 730): with
   `kggml-runtime-opencl` in the showcase, `WhisperEngine(model, BackendConfig(GPU_OPENCL))` loads and transcribes the
