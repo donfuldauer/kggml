@@ -164,13 +164,9 @@ jobs:
         with:
           path: build/dokka/html
 
+      # Shared with snapshot.yml's rolling pre-release (issue #235).
       - name: Zip the iOS xcframeworks
-        run: |
-          mkdir -p build/release-ios
-          for fw in GgmlRuntime KggmlWhisper KggmlLlama KggmlDiffusion; do
-            (cd build/native-ios && ditto -c -k --keepParent "${fw}.xcframework" "../release-ios/${fw}.xcframework.zip")
-          done
-          (cd build/release-ios && shasum -a 256 -- *.zip > SHA256SUMS)
+        run: ./scripts/ci/package-xcframeworks.sh --out build/release-ios
 
       # Issue #162: Package.swift (repository root) gives SwiftPM one binaryTarget per xcframework zip of this release;
       # its checksums are the zips' SHA-256 from SHA256SUMS. Regenerated for every run (dry runs too) and audited.

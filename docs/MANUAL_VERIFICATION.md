@@ -205,3 +205,8 @@ when it has been run; a failed check becomes a new issue.
   264 ms, transcription 395 / 391 / 401 ms). Buffer device addresses: `device Vulkan 1.1.128, driver version
   0x80267062, VK_KHR_buffer_device_address offered, not enabled`. Llama on Vulkan also fails
   (`mul_mat_vec_q8_0_f32_f32`) and falls back to the CPU at load (#223).
+- [ ] [#235] A consumer project on `0.2.0-SNAPSHOT` (the snapshot repository from docs/RELEASING.md, "Nightly
+  snapshots") links and runs `iosSimulatorArm64Test` with the README's `downloadKggmlXcframeworks` helper, which logs
+  the snapshot version of the `snapshot-0.2.0` pre-release; check that pre-release holds the four zips, `SHA256SUMS`
+  and `snapshot.properties` naming the snapshot the nightly published —
+  [README](../README.md#ios-swift-package-manager-and-kotlin-test-executables)

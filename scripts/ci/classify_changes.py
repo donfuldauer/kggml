@@ -53,6 +53,7 @@ SCRIPT_TEST_KEYS = (
     "test_sbom",
     "test_audit_hardening",
     "test_cmake_dev_checks",
+    "test_publish_snapshot",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -187,7 +188,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
-            r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
+            r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
@@ -557,6 +558,11 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
     "test_audit_hardening": re.compile(r"^scripts/(?:ci/audit-hardening\.sh|tests/test-audit-hardening\.sh)$"),
+    # Its test also checks the concurrency group snapshot.yml and post-release.yml share.
+    "test_publish_snapshot": re.compile(
+        r"^(?:scripts/(?:ci/publish-snapshot\.sh|ci/package-xcframeworks\.sh|tests/test-publish-snapshot\.sh)|"
+        r"\.github/workflows/(?:snapshot|post-release)\.yml)$"
+    ),
     "test_cmake_dev_checks": re.compile(r"^scripts/(?:ci/cmake-dev-checks\.sh|tests/test-cmake-dev-checks\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
     "test_native_werror": re.compile(

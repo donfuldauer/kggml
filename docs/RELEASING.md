@@ -304,14 +304,30 @@ it runs on any branch and only keeps the build-local repository as a workflow ar
   commit and the next-development-version change (steps 1 and 4 of [Releasing a version](#releasing-a-version))
   `VERSION_NAME` has no `-SNAPSHOT` and the nightly publishes nothing.
 - **Contents:** the same Maven artifacts as a release, with every native library bundled, Dokka source links pointing
-  at `main`, and PGP signatures when `SIGNING_KEY` is set. The iOS xcframeworks and the SwiftPM manifest are release
-  only.
+  at `main`, and PGP signatures when `SIGNING_KEY` is set. The SwiftPM manifest (`Package.swift`) is release only.
+- **iOS xcframeworks:** after a successful publish, job `prerelease` puts the four xcframework zips (zipped by
+  [`scripts/ci/package-xcframeworks.sh`](../scripts/ci/package-xcframeworks.sh), as for a release), `SHA256SUMS` and
+  `snapshot.properties` (`version`: the exact timestamped version of `kggml-bom`, e.g. `0.2.0-20261204.151432-2`;
+  `baseVersion`; `commit`) on one rolling GitHub **pre-release** per snapshot line, `snapshot-<VERSION_NAME without
+  -SNAPSHOT>` (`snapshot-0.2.0`): its tag moves to the published commit and every asset is replaced, so it holds the
+  newest snapshot only. It is never marked latest, and its tag never matches `v*`, so it cannot start `release.yml`.
+  The job is the workflow's only one with `contents: write`. **Immutable releases must stay disabled** in the
+  repository settings. A pre-release published while they are on is immutable: its assets cannot be replaced, and its
+  tag stays reserved even after the release is deleted or the setting is turned off. The job then fails before
+  changing anything, and `snapshot-<x.y.z>` keeps the snapshot it was created with until that line is released (do
+  not delete it: the tag could not be used again). Turning the setting off makes the next line's pre-release mutable
+  again. A snapshot of a newer line deletes the pre-releases of
+  older lines, and `post-release.yml` deletes `snapshot-<version>` and its tag as soon as `v<version>` is published
+  (a nightly that reaches the job after that publishes no pre-release for the released line).
+  A dry run zips and checksums the xcframeworks into the `kggml-snapshot-ios-<commit>` artifact and changes no
+  release. The README's `downloadKggmlXcframeworks` helper downloads them when `kggmlVersion` is a snapshot.
 - **Setup:** snapshots must be enabled for the `com.donfuldauer` namespace (Central Portal → Namespaces → the
   namespace's menu → **Enable SNAPSHOTs**). The workflow uses the same `MAVEN_CENTRAL_USERNAME` /
   `MAVEN_CENTRAL_PASSWORD` token and optional signing secrets as `release.yml`.
-- **No changes, no publish:** each real publish uploads a `snapshot-published-<version>-<commit>` workflow artifact
-  (kept 90 days, like the snapshot). A nightly whose commit and version already have one skips the build and says so
-  in the run summary, so a quiet night costs one short Ubuntu job. A manual dispatch always publishes.
+- **No changes, no publish:** each real publish uploads, once its iOS pre-release is updated too, a
+  `snapshot-published-<version>-<commit>` workflow artifact (kept 90 days, like the snapshot). A nightly whose commit
+  and version already have one skips the build and says so in the run summary, so a quiet night costs one short
+  Ubuntu job. A manual dispatch always publishes.
 - **Nothing to approve:** snapshots skip Central's release validation and the **Publish** step, and Central removes
   them after about 90 days.
 

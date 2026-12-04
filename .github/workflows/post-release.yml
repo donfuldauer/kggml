@@ -3,7 +3,9 @@ name: Post-release
 # Step 4 of an automated release (docs/RELEASING.md), after release.yml has uploaded v<version> to Maven Central:
 #   1. waits until Maven Central serves every coordinate of the release (Central reports a deployment as publishing
 #      before its files are downloadable; the samples, which build against the documented version, need them);
-#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then);
+#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then), and
+#      then (job retire-snapshot, serialized with snapshot.yml's prerelease job) deletes the nightly snapshots'
+#      pre-release of this line, snapshot-<version>, with its tag (issue #235);
 #   3. opens a pull request into main, if this is now the newest release, that sets LATEST_RELEASE and every documented
 #      coordinate to it (scripts/ci/release_versions.py set-latest-release), takes Package.swift from swiftpm/<tag>, and,
 #      for a release made from main, moves VERSION_NAME to the next -SNAPSHOT (0.2.0 -> 0.3.0-SNAPSHOT). A patch release
@@ -197,6 +199,43 @@ jobs:
             echo "Pull request #${number} (auto-merge ${auto}):"
             printf -- '- %s\n' "${changes[@]}"
           } >>"${GITHUB_STEP_SUMMARY}"
+
+  # Issue #235: the nightly snapshots' rolling pre-release of this line (snapshot-<version>) would otherwise keep looking
+  # current next to the release. Nothing to do for a line that never had one (a maintenance patch). Shares its
+  # concurrency group with snapshot.yml's prerelease job, which publishes nothing for a released line: whichever runs
+  # second sees the other's result, so a nightly cannot bring the pre-release back. GitHub keeps one pending job per
+  # group: a pending one replaced by the other loses nothing (a cancelled prerelease uploads no published marker, so the
+  # next nightly runs it again and finds the line released; a cancelled retire is redone by the next prerelease job,
+  # which deletes every other line's pre-release, or, for a line already released, every released line's).
+  retire-snapshot:
+    name: Delete the snapshot pre-release of ${{ inputs.tag }}
+    needs: post-release
+    if: ${{ !cancelled() && needs.post-release.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: kggml-snapshot-prerelease
+      cancel-in-progress: false
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Create a release App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Delete snapshot-<version> and its tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ inputs.tag }}
+        run: ./scripts/ci/publish-snapshot.sh retire "${TAG#v}"
 
   # GitHub's Latest label goes to the highest published vX.Y.Z release, worked out from every published release, never
   # from main's LATEST_RELEASE (which lags while a post-release pull request is open), so a patch of an older line never
