@@ -81,7 +81,9 @@ class ModelRoutingUiTest : UiTestBase() {
         waitForTag(use)
         click(use)
         onNodeWithTag(LlmChatTags.MODEL_PATH).assertTextContains("/data/models/vlm.gguf")
-        onNodeWithTag(LlmChatTags.PROJECTOR_PATH).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        onNodeWithTag(
+            LlmChatTags.PROJECTOR_PATH,
+        ).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
     }
 
     @Test

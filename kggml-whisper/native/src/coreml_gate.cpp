@@ -21,6 +21,9 @@ Scope::~Scope() {
     t_allowed = false;
 }
 
+// The answer belongs to this scope (the calling thread's gate between its constructor and destructor), so it is
+// asked of the scope, not of the class.
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 bool Scope::loaded() const noexcept {
     return t_loaded;
 }

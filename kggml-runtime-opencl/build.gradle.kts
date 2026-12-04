@@ -27,7 +27,9 @@ kotlin {
     }
     sourceSets {
         commonMain.dependencies {
+            // Re-exported on purpose: depending on the add-on alone also brings the runtime's API.
             api(project(":kggml-runtime"))
+            implementation(project(":kggml-core-api"))
         }
     }
 }

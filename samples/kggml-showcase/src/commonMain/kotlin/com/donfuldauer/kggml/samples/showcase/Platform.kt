@@ -43,11 +43,15 @@ fun toRgba(width: Int, height: Int, channels: Int, pixels: ByteArray): ByteArray
         val dst = i * 4
         when (channels) {
             1, 2 -> {
-                out[dst] = pixels[src]; out[dst + 1] = pixels[src]; out[dst + 2] = pixels[src]
+                out[dst] = pixels[src]
+                out[dst + 1] = pixels[src]
+                out[dst + 2] = pixels[src]
                 out[dst + 3] = if (channels == 2) pixels[src + 1] else 0xFF.toByte()
             }
             else -> {
-                out[dst] = pixels[src]; out[dst + 1] = pixels[src + 1]; out[dst + 2] = pixels[src + 2]
+                out[dst] = pixels[src]
+                out[dst + 1] = pixels[src + 1]
+                out[dst + 2] = pixels[src + 2]
                 out[dst + 3] = if (channels == 4) pixels[src + 3] else 0xFF.toByte()
             }
         }

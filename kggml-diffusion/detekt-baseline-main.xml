@@ -1,0 +1,44 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:DiffusionProgressTracker.kt:DiffusionProgressTracker$phase == DiffusionPhase.DENOISING &amp;&amp; denoisingCompleted &amp;&amp; (current &lt; lastStep || total != lastTotal)</ID>
+    <ID>LongParameterList:DiffusionEngine.kt:DiffusionEngine.Companion$internal suspend fun open: DiffusionEngine</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionImage$4</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.DDIM_TRAILING$10</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.DPM2$3</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.DPMPP_2M$5</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.DPMPP_2M_V2$6</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.DPMPP_2S_A$4</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.ER_SDE$14</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.EULER_A_CFG_PP$16</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.EULER_CFG_PP$15</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.IPNDM$7</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.IPNDM_V$8</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.LCM$9</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.RES_2S$13</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.RES_MULTISTEP$12</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionSampler.TCD$11</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionScheduler.AYS$3</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionScheduler.BONG_TANGENT$10</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionScheduler.GITS$4</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionScheduler.KL_OPTIMAL$8</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionScheduler.LCM$9</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionScheduler.SGM_UNIFORM$5</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionScheduler.SIMPLE$6</ID>
+    <ID>MagicNumber:DiffusionTypes.kt:DiffusionScheduler.SMOOTHSTEP$7</ID>
+    <ID>MagicNumber:JniDiffusionBridge.kt:JniDiffusionBridge$3</ID>
+    <ID>MagicNumber:JniDiffusionBridge.kt:JniDiffusionBridge$4</ID>
+    <ID>MagicNumber:JniDiffusionBridge.kt:JniDiffusionBridge$5</ID>
+    <ID>MagicNumber:JniDiffusionBridge.kt:JniDiffusionBridge$6</ID>
+    <ID>MagicNumber:JniDiffusionBridge.kt:JniDiffusionBridge$7</ID>
+    <ID>MagicNumber:JniDiffusionBridge.kt:JniDiffusionBridge$8</ID>
+    <ID>MagicNumber:JniDiffusionBridge.kt:JniDiffusionBridge$9</ID>
+    <ID>TooGenericExceptionCaught:DiffusionEngine.kt:DiffusionEngine$failure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:NativeDiffusionBridge.kt:DiffusionBridgeHolder$t: Throwable</ID>
+    <ID>TooManyFunctions:DiffusionEngine.kt:DiffusionEngine : InferenceEngine</ID>
+    <ID>TooManyFunctions:JniDiffusionBridge.kt:JniDiffusionBridge : NativeDiffusionBridge</ID>
+    <ID>TooManyFunctions:KggmlDiffusionJni.kt:KggmlDiffusionJni</ID>
+    <ID>TooManyFunctions:NativeDiffusionBridge.kt:NativeDiffusionBridge</ID>
+  </CurrentIssues>
+</SmellBaseline>

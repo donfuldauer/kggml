@@ -25,6 +25,7 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:<LAT
 | `:samples:whisper-only-minimal` | `com.donfuldauer.kggml.samples.whisper` | Android + iOS + JVM desktop | Minimal sample depending **only** on `kggml-bom` + `kggml-whisper` for CI binary symbol leakage audits (APK, iOS frameworks, desktop jars + Linux / macOS host libraries). Platform UI toolkits only: `android.widget`, UIKit, Swing. |
 | `:kggml-test-support` | `com.donfuldauer.kggml.testing` | KMP tests (unpublished) | Test code shared by the engines' `commonTest` (added by `kggml.kmp.engine`): `EngineLifecycleContract` (rule 3 lifecycle suite each `*EngineLifecycleTest` subclasses), `NativeWorkGate`, `ConcurrentLog`, `awaitCondition`, `RecordingDispatcherFactory`. Plugin `kggml.kmp.test-support`: no publishing, not in `kggml-bom`, the release staging or any sample. |
 | `:integration-tests` | `com.donfuldauer.kggml.integration` | JVM tests (unpublished) | Cross-engine integration tests: whisper + llama (+ diffusion) loaded into one process on the single shared `:kggml-runtime`, inferring concurrently. |
+| `:architecture-tests` | `com.donfuldauer.kggml.architecture` | JVM tests (unpublished) | Konsist rules over the repository's Kotlin sources (#204): each module's code under its root package (this table), no `external` functions in `:kggml-core-api`, engines are `InferenceEngine` (`AutoCloseable`) classes and never `object`s (rule 3), every `InferenceException` subclass in `core`, no `GlobalScope`. A new Kotlin module must be added to its root-package table. |
 | `:docs-snippets` | `com.donfuldauer.kggml.docs` | JVM (unpublished) | Every Kotlin/Gradle block of the root `README.md`, as `// snippet:start/end <name>` regions written with the published `com.donfuldauer` coordinates at `LATEST_RELEASE` (through the BOM) and compiled against this build's projects by dependency substitution, so a wrong artifact id still fails. |
 
 ---
@@ -70,11 +71,20 @@ Also run whichever of these apply to the modules your change touches:
 # Agent & harness parity check (always run if .agents/ or AGENTS.md changed)
 ./scripts/verify-agent-parity.sh
 
-# Kotlin formatting + static analysis (ktlint via Spotless, rules in .editorconfig; Detekt, config/detekt/detekt.yml and
-# each module's detekt-baseline.xml). Both are part of `check`; ci-local step `lint` runs them whenever the Linux CI job would.
+# Kotlin formatting + static analysis (ktlint via Spotless, rules in .editorconfig; Detekt on every source set incl. tests,
+# config/detekt/detekt.yml and each module's detekt-baseline.xml, plus type-resolved detektMainJvm with
+# detekt-baseline-main.xml; the sample builds run the same in their own `check`, kggml-showcase with the Compose rules). Both are part of `check`; ci-local step `lint` runs them whenever the Linux CI job would.
 # Format before committing; never add new findings to a baseline. After editing .editorconfig run `./gradlew --stop`.
 ./gradlew spotlessApply
-./scripts/ci/lint.sh
+./scripts/ci/lint.sh   # also ./gradlew buildHealth (dependency hygiene of the published modules, #204)
+
+# Android Lint on every library module and both samples (#204; warnings are errors; `check` runs it too).
+# ci-local step: android.
+./scripts/ci/android-lint.sh
+
+# Known OSV advisories for the pinned native submodule commits (report-only; nightly osv-scanner.yml; ci-local step pin).
+# CodeQL (codeql.yml), dependency review (dependency-review.yml) and OpenSSF Scorecard (scorecard.yml) run in CI only.
+./scripts/ci/osv-scan.sh
 
 # Docs audit + README snippet compile (always run if README.md, docs-snippets/ or public API changed)
 ./scripts/ci/verify-docs.sh
@@ -88,6 +98,10 @@ Also run whichever of these apply to the modules your change touches:
 # iOS simulator tests (macOS runners / hosts)
 ./gradlew iosSimulatorArm64Test
 
+# Native-backed jvmTest tasks (runtime, engines, :integration-tests) run with CheckJNI (-Xcheck:jni, build-logic
+# CheckJni.kt): JNI misuse aborts the JVM, and a CheckJNI warning in a test's output fails the task (#204). Android
+# instrumented runs rely on ART's CheckJNI for debuggable apps (scripts/ci/run-android-instrumented.sh).
+
 # Native C++ CTest suites (after a host build, e.g. ./kggml-runtime/native/scripts/build-host.sh; engines use
 # build/native-whisper, build/native-llama, build/native-diffusion)
 ctest --test-dir build/native --output-on-failure
@@ -96,10 +110,18 @@ ctest --test-dir build/native --output-on-failure
 # configure; -Werror / /WX on KGGML_WARNING_FLAGS: -Wall -Wextra -Wpedantic -Wshadow -Wcast-qual -Wformat=2
 # -Wnull-dereference (Clang) -Wimplicit-fallthrough -Wnon-virtual-dtor, + -Wconversion -Wsign-conversion outside tests;
 # /W4 on MSVC). Never third_party/: upstream include directories are SYSTEM. Build with it before pushing native
-# changes; fix warnings, never add -Wno-* for own code.
+# changes; fix warnings, never add -Wno-* for own code. The host build scripts then also configure with CMake's
+# developer warnings as errors and uninitialized variables reported (scripts/ci/cmake-dev-checks.sh: -Werror=author
+# -Wuninitialized on CMake >= 4.5, --warn-uninitialized -Werror=dev before; non-target-directive stays a warning).
 KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 
-# clang-tidy on first-party C++ (root .clang-tidy, warnings as errors; uses the host builds' compile_commands.json,
+# Shipped binaries are hardened (KGGML_HARDENING, kggml-common.cmake: stack protector, FORTIFY, full RELRO,
+# noexecstack, CET / PAC+BTI; MSVC /guard:cf + /CETCOMPAT) and audited by scripts/ci/audit-hardening.sh (ELF/Mach-O,
+# from the linkage audits) and scripts/ci/audit_pe_linkage.py hardening (Windows).
+./scripts/ci/audit-hardening.sh --cet build/native/lib
+
+# clang-tidy on first-party C++ (root .clang-tidy: bugprone, cert, clang-analyzer, concurrency, cppcoreguidelines,
+# performance + selected misc/modernize/readability, each by-design opt-out documented there; warnings as errors; uses the host builds' compile_commands.json,
 # never third_party/) and the JNI critical-region guard (raw Get/Release*Critical only inside kggml::jni::PinnedArray, and no PinnedArray in scope at an inference call).
 # ci-local step: native. Fix findings; `// NOLINT(<check>): <reason>` only for true false positives.
 ./scripts/ci/clang-tidy.sh
@@ -126,13 +148,20 @@ KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 ./scripts/ci/lint-python.sh
 ./scripts/ci/lint-python.sh --fix   # Ruff's safe fixes + reformat
 
+# gersemi on every first-party CMake file (CMakeLists.txt, *.cmake, *.cmake.in; never third_party/; root .gersemirc;
+# pinned in scripts/ci/requirements-cmake-format.txt, installed by scripts/ci/setup/linux.sh --cmake-format).
+# ci-local step: parity (cmake-fmt). Format before committing.
+./scripts/ci/check-cmake-format.sh
+./scripts/ci/check-cmake-format.sh --fix   # reformat
+
 # Android instrumented tests on a connected device / emulator (every library + both samples, real native libraries
 # bundled and required; KGGML_AVD=<avd> boots a headless emulator first). ci-local step: --only instrumented.
 # Not run in CI (needs an emulator); run it by hand when a change touches Android device behaviour.
 ./scripts/ci/run-android-instrumented.sh
 
 # ASan+UBSan and TSan builds of the runtime + engine CTest suites (Linux x86_64 / macOS arm64; build/native*-asan,
-# build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers)
+# build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers), then the libFuzzer
+# targets (whisper PCM; llama GBNF grammars, KV-cache state restore, libmtmd images; KGGML_FUZZ_SECONDS each)
 ./scripts/ci/native-sanitizers.sh all
 
 # Public API compatibility (docs/RELEASING.md, "API compatibility"): Kotlin ABI dumps in kggml-<module>/api/ (checked by
@@ -146,6 +175,11 @@ KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 # CI: Linux job, every run). Fails below the line/branch floors in scripts/ci/coverage-floor.env: never lower a floor,
 # raise it (measured - 1, rounded down) when coverage goes up by >= 1 point (docs/CI_WORKFLOWS.md)
 ./scripts/ci/coverage.sh -Pkggml.requireNative=true
+
+# llvm-cov line / branch coverage of the first-party C/C++ by the CTest suites (Linux, Clang; KGGML_COVERAGE=ON builds in
+# build/native*-coverage) -> build/reports/native-coverage/{index.html,summary.txt}. Report-only, no floor (ci-local:
+# --only coverage, sub-step n-cov; CI: `sanitizers` job, artifact native-coverage)
+./scripts/ci/native-coverage.sh
 
 # iOS apps of both samples (samples/*/iosApp/iosApp.xcodeproj, macOS): build the xcframeworks once, then open the
 # project in Xcode, or build both apps unsigned for the simulator and devices (ci-local step: --only ios-apps; CI:

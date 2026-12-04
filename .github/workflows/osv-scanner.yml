@@ -1,0 +1,29 @@
+# OSV advisories for the pinned native submodules (issue #204): scripts/ci/osv-scan.sh looks up each submodule commit
+# (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp, the Vulkan / SPIR-V / OpenCL headers and loader) in the OSV
+# database, which Dependabot cannot do for git submodules. Report-only: the advisories land in the job summary; a pin
+# update is the fix. Nightly and on manual dispatch.
+name: OSV Scan (native submodules)
+
+on:
+  schedule:
+    - cron: "37 6 * * *" # daily 06:37 UTC, before the nightly ci.yml run
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  osv-scan:
+    name: OSV advisories for the pinned submodules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # The pins are read from HEAD's tree (gitlinks); the submodules themselves are not checked out.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look up the submodule commits in OSV (report-only)
+        run: ./scripts/ci/osv-scan.sh

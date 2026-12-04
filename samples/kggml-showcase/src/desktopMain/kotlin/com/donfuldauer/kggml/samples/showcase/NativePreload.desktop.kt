@@ -2,7 +2,12 @@ package com.donfuldauer.kggml.samples.showcase
 
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 
-private val nativeRuntimePreload: Result<Unit> by lazy { runCatching { KggmlRuntime.info(); Unit } }
+private val nativeRuntimePreload: Result<Unit> by lazy {
+    runCatching {
+        KggmlRuntime.info()
+        Unit
+    }
+}
 
 /**
  * Loads the kggml native runtime, and with it the system C++ library (`libstdc++.so.6` on Linux), before Compose

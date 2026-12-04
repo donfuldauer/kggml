@@ -1,8 +1,5 @@
 package com.donfuldauer.kggml.samples.showcase.whisper
 
-import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
-import com.donfuldauer.kggml.samples.showcase.models.ModelPathPicker
-import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.samples.showcase.ShowcaseDestination
 import com.donfuldauer.kggml.samples.showcase.displayName
+import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
+import com.donfuldauer.kggml.samples.showcase.models.ModelPathPicker
+import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 
 /** Test tags of the Whisper Studio controls. */
 object WhisperStudioTags {

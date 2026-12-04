@@ -12,7 +12,7 @@ repository by [`scripts/tests/test-classify-changes.sh`](../scripts/tests/test-c
 | Workflow | Trigger | When It Runs |
 | --- | --- | --- |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `pull_request` (`paths:` filter) + `schedule` (nightly 07:00 UTC) + `workflow_dispatch` | Cross-platform native/JVM/Android/iOS/Windows builds, CTest, Gradle tests, symbol audits, and release dry-run. Skipped completely (0 runners) when no build/code/native/CI files change. When triggered on a PR, its `classify` job gates `linux`, `macos`, and `windows` **and** heavy step groups (`ci_native`, `ci_macos_jvm`, `ci_release_dry_run`, `ci_samples_packaging`) independently, restoring prebuilt native binaries/XCFrameworks via `actions/cache@v6` when native files did not change. Draft PRs run nothing. |
-| [`.github/workflows/repo-hygiene.yml`](../.github/workflows/repo-hygiene.yml) | `pull_request` + `workflow_dispatch` | Cheap Ubuntu repository audits. Its `classify` job gates `agent-parity`, `workflow-audit` (hosted-runner audit, actionlint + zizmor), `license-audit`, `docs-audit`, `format-audit` (first-party C/C++ `clang-format` check), `shell-lint` (ShellCheck + shfmt on first-party shell scripts), `python-lint` (Ruff + mypy on first-party Python scripts), and `script-tests` (and individual script tests inside `script-tests`). `secret-scan` runs in parallel on every ready PR because any commit, file, or commit message can introduce secrets, private keys, oversized blobs, or developer-machine paths. Draft PRs run nothing. |
+| [`.github/workflows/repo-hygiene.yml`](../.github/workflows/repo-hygiene.yml) | `pull_request` + `workflow_dispatch` | Cheap Ubuntu repository audits. Its `classify` job gates `agent-parity`, `workflow-audit` (hosted-runner audit, actionlint + zizmor), `license-audit`, `docs-audit`, `format-audit` (first-party C/C++ `clang-format` and CMake `gersemi` checks), `shell-lint` (ShellCheck + shfmt on first-party shell scripts), `python-lint` (Ruff + mypy on first-party Python scripts), and `script-tests` (and individual script tests inside `script-tests`). `secret-scan` runs in parallel on every ready PR because any commit, file, or commit message can introduce secrets, private keys, oversized blobs, or developer-machine paths. Draft PRs run nothing. |
 | [`.github/workflows/label.yml`](../.github/workflows/label.yml) | `pull_request_target` | Applies module, CI, and documentation labels using [`.github/labeler.yml`](../.github/labeler.yml). |
 | [`.github/workflows/auto-assign-pr.yml`](../.github/workflows/auto-assign-pr.yml) | `pull_request_target` (`opened`) | Automatically assigns newly opened PRs (both ready and draft) to the PR author when assignable. Never checks out PR code. |
 | [`.github/workflows/coderabbit-auto-trigger.yml`](../.github/workflows/coderabbit-auto-trigger.yml) | `issue_comment` (`created`, `edited`) | Detects CodeRabbit's `< 10 stars` skip comment on open, non-draft PRs opened from this repository and checks its `Trigger review` checkbox using the repo-scoped `CODERABBIT_TRIGGER_PAT` secret. Never checks out PR code. |
@@ -24,6 +24,10 @@ repository by [`scripts/tests/test-classify-changes.sh`](../scripts/tests/test-c
 | [`.github/workflows/desktop-natives.yml`](../.github/workflows/desktop-natives.yml) | `workflow_call` | Reusable: builds the Linux and Windows desktop runtimes and Vulkan add-on modules that `release.yml` and `snapshot.yml` bundle into the JVM jars. Never runs on its own. |
 | [`.github/workflows/kggml-drift-audit.yml`](../.github/workflows/kggml-drift-audit.yml) | `schedule` (Mon + Thu 09:00 UTC) + `workflow_dispatch` | Upstream & KMP/Xcode drift audit through the Claude Messages API (workload identity federation). [`scripts/ci/drift_audit.py`](../scripts/ci/drift_audit.py) fixes actionable drift the way the `work-on-issue` skill works an issue, without creating one: branch `chore/drift-audit-<date>`, `./scripts/ci-local.sh` gate, ready PR labelled `drift-audit` with the report, `scripts/ci/wait-pr-checks.sh`, bounded model fixes for CI failures and CodeRabbit threads, admin merge when CodeRabbit is rate-limited, merge commit. With nothing actionable the report only goes to the job summary. Needs the `DRIFT_AUDIT_PAT` secret (owner's PAT) so the PR triggers CI and can be merged; the job fails when the run stops `blocked`. |
 | [`.github/workflows/stale.yml`](../.github/workflows/stale.yml) | `schedule` (daily cron) | Marks inactive issues and PRs as stale. Never triggered by file changes. |
+| [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) | `pull_request` + `schedule` (weekly) + `workflow_dispatch` | CodeQL code scanning: `c-cpp`, `python`, `actions` (no build) on every ready PR and weekly; `java-kotlin` (Gradle JVM compile) weekly / on dispatch. Alerts in Security > Code scanning. |
+| [`.github/workflows/dependency-review.yml`](../.github/workflows/dependency-review.yml) | `pull_request` (dependency manifests: version catalogs, Gradle scripts and wrappers, workflows, `scripts/ci/requirements-*.txt`) | Fails a PR that adds a dependency with a known high / critical vulnerability (`actions/dependency-review-action`). |
+| [`.github/workflows/osv-scanner.yml`](../.github/workflows/osv-scanner.yml) | `schedule` (nightly) + `workflow_dispatch` | Report-only OSV lookup of the pinned native submodule commits ([`scripts/ci/osv-scan.sh`](../scripts/ci/osv-scan.sh)); advisories in the job summary. |
+| [`.github/workflows/scorecard.yml`](../.github/workflows/scorecard.yml) | `schedule` (weekly) + `branch_protection_rule` + `workflow_dispatch` | OpenSSF Scorecard: publishes the README badge's score and uploads the findings to code scanning. |
 
 Full-matrix runs (`--all`, enabling every platform and step) run automatically on:
 - Nightly `schedule` (`0 7 * * *` UTC on `main`), which keeps Windows, full native CTest, Android NDK + GPU add-ons, release dry-runs, sample packaging, and `main`-branch native caches warm for PRs.
@@ -45,17 +49,17 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `docs-tree` | `^docs/` | None |
 | `agent-harness-config` | `^\.(?:agents\|antigravity\|claude\|codex\|gemini)/` | None |
 | `license-notice` | `^(?:LICENSE\|NOTICE)$` | None |
-| `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml`, `.github/actionlint.y(a)ml`, `.github/zizmor.y(a)ml`, `.clang-format`, `.shellcheckrc`, `ruff.toml`, `mypy.ini` | None |
+| `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml`, `.github/actionlint.y(a)ml`, `.github/zizmor.y(a)ml`, `.clang-format`, `.gersemirc`, `.shellcheckrc`, `ruff.toml`, `mypy.ini` | None |
 | `kotlin-lint-config` | `.editorconfig`, `config/detekt/**`, `kggml-*/detekt-baseline.xml`, `scripts/ci/lint.sh` | `linux` |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
 | `workflow-ci-paths-filter` | `ci.yml` when the diff (from the merge base, `--base`/`--head` only) touches nothing but its `on.pull_request.paths` list, e.g. excluding a new non-CI script; any other edit, or `--paths` input without a base, stays `workflow-ci` | None (classifier tests + workflow audit) |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
-| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,pr_workflows.py,run-android-instrumented.sh,check-clang-format.sh,lint-shell.sh,lint-workflows.sh,requirements-shell-lint.txt,requirements-workflow-lint.txt,setup/shell-lint-venv.sh,setup/workflow-lint-venv.sh,lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh,upload-central-bundle.sh,publish-snapshot.sh,release_versions.py,drift_audit.py}` | None |
+| `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,pr_workflows.py,run-android-instrumented.sh,check-clang-format.sh,lint-shell.sh,lint-workflows.sh,requirements-shell-lint.txt,requirements-workflow-lint.txt,setup/shell-lint-venv.sh,setup/workflow-lint-venv.sh,lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh,check-cmake-format.sh,requirements-cmake-format.txt,setup/cmake-format-venv.sh,upload-central-bundle.sh,publish-snapshot.sh,release_versions.py,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
-| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `.clang-tidy`, `scripts/ci/{clang-tidy,check-jni-critical}.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/native-sanitizers.sh`, `scripts/ci/sanitizers/*`, `scripts/ci/audit-android-linkage.sh`, `scripts/ci/check-c-abi.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh` | `linux` |
+| `scripts-ci-linux-only` | `scripts/ci/setup/linux.sh`, `.clang-tidy`, `scripts/ci/{clang-tidy,check-jni-critical}.sh`, `scripts/ci/coverage.sh`, `scripts/ci/coverage-floor.env`, `scripts/ci/native-{sanitizers,coverage}.sh`, `scripts/ci/sanitizers/*`, `scripts/ci/audit-android-linkage.sh`, `scripts/ci/android-lint.sh`, `scripts/ci/check-c-abi.sh`, `scripts/ci/verify-{whisper,llama,diffusion}-pin.sh`, `kggml-*/native/scripts/build-android.sh` | `linux` |
 | `scripts-ci-macos-only` | `scripts/ci/setup/macos.sh`, `scripts/ci/check-kotlin-abi.sh`, `scripts/ios/*.sh`, `kggml-*/native/scripts/build-ios-xcframework.sh` | `macos` |
 | `scripts-ci-windows-only` | `scripts/ci/setup/windows.ps1`, `kggml-runtime/native/scripts/build-windows-arm64.cmd`, `gradlew.bat`, `.*\.(ps1\|cmd\|bat)$` | `windows` |
-| `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify-api-docs.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` (except `kggml-runtime-vulkan`) | `linux`, `macos` |
+| `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/audit-hardening.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify-api-docs.sh`, `scripts/ci/verify_release.py`, `scripts/ci/swift_package.py`, `kggml-*/native/scripts/build-host.sh` (except `kggml-runtime-vulkan`) | `linux`, `macos` |
 | `scripts-ci-linux-windows` | `scripts/ci/check_native_arch.py`, `scripts/ci/audit_pe_linkage.py`, `scripts/ci/python.sh`, `scripts/ci/audit-gpu-addon.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` (desktop Vulkan add-on: Linux build, Windows staging; #92) | `linux`, `windows` |
 | `scripts-ci-all-platforms` | Any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
 | `scripts-cloud-session` | `^scripts/gradle/` (Gradle init scripts that `scripts/install-gradle-mirror.sh` installs only in cloud agent sessions; never used by CI) | None |
@@ -69,6 +73,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `docs-snippets-sources` | `^docs-snippets/src/` (compiled in Linux `./gradlew check`) | `linux` |
 | `kotlin-abi-dumps` | `^kggml-[^/]+/api/` (Kotlin ABI reference dumps: `checkKotlinAbi` in Linux `./gradlew check`, full klib check in the macOS job) | `linux`, `macos` |
 | `gradle-build-system` | `\.(kts\|gradle\|groovy\|properties\|xml\|toml)$`, `(?:^\|/)gradle/**`, `build-logic/**` (incl. convention plugin `.kt`), `(?:^\|/)gradlew` | `linux`, `macos`, `windows` |
+| `architecture-tests` | `architecture-tests/src/` (Konsist rules over the sources; the Linux job's `check` runs them) | `linux` |
 | `kotlin-jvm-jni-desktop` | `src/(jvm\|jvmCommon\|jni\|desktop)(Main\|Test)/`, `integration-tests/src/`, `\.java$` | `linux`, `macos`, `windows` |
 | `kotlin-common` | `src/common(Main\|Test)/`, other `\.kt$` (Linux JVM/Android + macOS K/N & iOS; Windows deferred to nightly) | `linux`, `macos` |
 | `native-cpp-cmake-submodules` | `\.(c\|cc\|cpp\|cxx\|h\|hh\|hpp\|hxx\|inl\|cl\|comp\|glsl\|s\|S\|asm\|cmake)$`, `*.cmake.in`, `CMakeLists.txt`, `CMakePresets.json`, `.gitmodules`, `kggml-*/native/**` | `linux`, `macos`, `windows` |
@@ -90,13 +95,61 @@ Within each selected OS job, `classify_changes.py` emits four step flags plus a 
 
 ### Kotlin lint (ktlint + Detekt)
 
-The Linux job runs [`scripts/ci/lint.sh`](../scripts/ci/lint.sh) (`./gradlew spotlessCheck detekt`) right after Gradle
+The Linux job runs [`scripts/ci/lint.sh`](../scripts/ci/lint.sh) (`./gradlew spotlessCheck detekt detektMainJvm`) right after Gradle
 is set up, before any native build, so a formatting error or a new Detekt finding fails within minutes; `./gradlew
 check` runs both again. Spotless formats the SDK modules, `:integration-tests`, `:docs-snippets`, the root scripts and
-`build-logic` with ktlint ([`.editorconfig`](../.editorconfig)); Detekt checks the published modules' main source sets
-with [`config/detekt/detekt.yml`](../config/detekt/detekt.yml) and each module's `detekt-baseline.xml`. The one-time
-reformat commit is listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
+`build-logic` with ktlint ([`.editorconfig`](../.editorconfig)); Detekt checks every source set (tests included) of
+the SDK modules, `:kggml-test-support`, `:integration-tests`, `:architecture-tests` and `:docs-snippets` with
+[`config/detekt/detekt.yml`](../config/detekt/detekt.yml) and each module's `detekt-baseline.xml`, and `detektMainJvm`
+re-runs it on the JVM main compilation with type resolution (the rules that need types: `IgnoredReturnValue`,
+`UnsafeCallOnNullableType`, `InjectDispatcher`, ...; baseline `detekt-baseline-main.xml`). The two standalone sample
+builds apply the same Spotless and Detekt setup in their own `check`, and `kggml-showcase` adds the
+[Compose rules](https://mrmans0n.github.io/compose-rules/) with [`config/detekt/compose.yml`](../config/detekt/compose.yml).
+The one-time reformat commits are listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs) (`git config blame.ignoreRevsFile
 .git-blame-ignore-revs`). Locally: `./scripts/ci-local.sh --only lint`; fix formatting with `./gradlew spotlessApply`.
+
+### Dependency hygiene (`buildHealth`)
+
+`scripts/ci/lint.sh` also runs `./gradlew buildHealth`: the
+[Dependency Analysis Gradle Plugin](https://github.com/autonomousapps/dependency-analysis-gradle-plugin) fails on an
+unused dependency, an `implementation` dependency that should be `api` (or the reverse) and a used-but-undeclared
+transitive one, in the published modules' main source sets (what reaches the POMs). Scope and gaps (DAGP 3.21 with
+Kotlin Multiplatform): only the JVM and Android variants are analysed (bytecode), not the Kotlin/Native klibs (the
+klib ABI dumps cover their public API); a `commonMain` dependency that only the module's tests use counts as used;
+KMP test source sets are not checked (their advice is unreliable: kotlin-test's per-platform JUnit capability, the
+Android test runner's transitives). `:kggml-runtime` stays `api` in the engines and GPU add-ons on purpose (an app
+depending on one engine also reaches the runtime's API, as `whisper-only-minimal` does), so that one advice is
+excluded in the root `build.gradle.kts`.
+
+### SBOM
+
+The release dry-run (`ci_release_dry_run`) also builds and validates a CycloneDX SBOM per published module
+(`build/kggml-sbom/`); see [RELEASING.md](RELEASING.md#sbom).
+
+### Security scanning (CodeQL, dependency review, OSV, Scorecard)
+
+Four workflows look for security problems rather than code quality, none of them a merge gate by design except
+dependency review: [`codeql.yml`](../.github/workflows/codeql.yml) (code scanning alerts, `security-and-quality`
+queries; the Kotlin analysis needs a Gradle compile, so it runs weekly), [`dependency-review.yml`](../.github/workflows/dependency-review.yml)
+(fails a PR that adds a dependency with a known high / critical vulnerability), [`osv-scanner.yml`](../.github/workflows/osv-scanner.yml)
+and [`scorecard.yml`](../.github/workflows/scorecard.yml). Dependabot deliberately does not track the git submodules,
+so [`scripts/ci/osv-scan.sh`](../scripts/ci/osv-scan.sh) asks [OSV](https://osv.dev) about each pinned submodule commit
+every night (report-only; `--fail` to fail; `./scripts/ci-local.sh` step `pin` runs it too, and
+`scripts/tests/test-osv-scan.sh` tests it without the network). A reported advisory is fixed by updating that pin.
+CodeQL and Scorecard need GitHub's services, so they have no local equivalent.
+
+### Android Lint
+
+[`scripts/ci/android-lint.sh`](../scripts/ci/android-lint.sh) runs Android Lint on every library module of the root
+build (the KMP Android library plugin runs lint only with `com.android.lint` applied, which
+`KggmlKmpLibraryPlugin.kt` does: the `androidMain` variant and the JVM target) and on both standalone sample builds
+(shared module and `:androidApp`), with every warning an error. It runs early in the Ubuntu job and in
+`./scripts/ci-local.sh` step `android`; `check` runs lint too. The library modules had no finding when lint was
+enabled; the only baseline is `samples/whisper-only-minimal/androidApp/lint-baseline.xml` (literal strings set on
+`android.widget` views by the platform-UI-only sample). The checks that matter most here: `NewApi` (minSdk 26 against
+the API 28+ GPU add-ons), manifest / `uses-native-library`, and the JNI / `UnsafeDynamicallyLoadedCode` checks on the
+native loaders. Version-currency checks (`GradleDependency`, `NewerVersionAvailable`, ...) are off: Dependabot owns
+those.
 
 ### Native warnings as errors (`KGGML_WERROR`)
 
@@ -114,6 +167,36 @@ never affected: the flags are set per first-party target or source file, and the
 whisper.cpp, llama.cpp + `mtmd`, stable-diffusion.cpp) are `SYSTEM`, so their headers do not warn in our sources.
 [`scripts/tests/test-native-werror.sh`](../scripts/tests/test-native-werror.sh) (script test `test_native_werror`)
 proves a seeded warning fails only with the switch on and that upstream sources and `SYSTEM` headers stay silent.
+
+With `KGGML_WERROR=1` the host build scripts (`kggml-*/native/scripts/build-host.sh`, the `native` step and the CI
+host builds) also configure with CMake's developer checks, chosen by
+[`scripts/ci/cmake-dev-checks.sh`](../scripts/ci/cmake-dev-checks.sh) for the CMake on `PATH`: `-Wuninitialized
+-Werror=author -Wno-error=non-target-directive` on CMake 4.5 and later, which renamed the options and deprecates the
+old spellings (a deprecation `gradle-strict.sh` fails on), `--warn-uninitialized -Werror=dev` before. A CMake
+developer warning anywhere in the configured tree (ggml's and the engines' upstream CMake included, which pass today)
+fails the configure, and uninitialized variables are reported. CMake 4.5's `non-target-directive` warning (any
+`add_compile_options()` / `include_directories()`, which ggml, GoogleTest and `kggml-common.cmake` use on purpose)
+stays a warning. `scripts/tests/test-cmake-dev-checks.sh` (ci-local `cdc-test`) checks the choice per version.
+
+### Binary hardening (`KGGML_HARDENING`)
+
+Every native build hardens every binary it produces, ggml and the upstream engines included (they are compiled into
+the shipped libraries): `KGGML_HARDENING` in
+[`kggml-runtime/native/cmake/kggml-common.cmake`](../kggml-runtime/native/cmake/kggml-common.cmake), on by default.
+GCC / Clang: `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=3` (2 on Apple and Android; optimised builds, never with
+sanitizers), on Linux and Android `-z relro -z now -z noexecstack` and `-fcf-protection=full` (x86_64) /
+`-mbranch-protection=standard` (arm64). MSVC: `/guard:cf`, plus `/CETCOMPAT` on x64. The windows-arm64 preset (clang
+driver for the MSVC ABI, `lld-link`) keeps lld-link's ASLR / DEP defaults.
+
+The audits check the binaries: [`scripts/ci/audit-hardening.sh`](../scripts/ci/audit-hardening.sh) (ELF: full RELRO,
+BIND_NOW, non-executable stack, `__stack_chk_fail` import, and on Linux x86_64 the IBT + SHSTK note; Mach-O: stack
+protector), run by `audit-host-linkage.sh`, `audit-android-linkage.sh` and the engines' linkage audits; and
+`audit_pe_linkage.py hardening` (ASLR, high-entropy VA, DEP everywhere, `/guard:cf` + `/CETCOMPAT` on x86_64), run
+in the Windows job and inside the windows-arm64 and GPU add-on audits. `scripts/tests/test-audit-hardening.sh`
+(repo-hygiene `script-tests`, ci-local `hard-test`) builds throwaway libraries with each protection missing and proves
+the ELF audit fails on every one. Measured cost on the Linux x86_64 host (ggml
+CPU mat-mul, 2048x2048 weights x 32 columns, median of 6 alternating runs per build): F16 +0.8%, Q4_0 +3.4%, Q8_0
+-2.5%, within the run-to-run noise of the measurement.
 
 ### Kover coverage gate
 
@@ -133,7 +216,7 @@ Jobs outside the classifier's step flags:
 
 | Job | Runs | What |
 | --- | --- | --- |
-| `sanitizers` (`ubuntu-latest`, 60 min) | Only on `schedule` (nightly), `workflow_dispatch` and PRs labelled `ci:full`; never on a regular PR | `scripts/ci/native-sanitizers.sh asan`, then `tsan`, then `fuzz` (separate steps, so one failure does not hide the others): the runtime + whisper + llama + diffusion CTest suites built with `KGGML_SANITIZE` (`*-asan` / `*-tsan` presets, `build/native*-asan` / `-tsan`), options from `scripts/ci/sanitizers/env.sh`, upstream-only suppressions in `scripts/ci/sanitizers/*.supp`; then the whisper PCM libFuzzer targets (`kggml-whisper/native/tests/fuzz`, 60 s each under ASan + UBSan, `build/native-whisper-fuzz`; runner setup `linux.sh --fuzz` adds Clang's libFuzzer runtime). Crashing fuzz inputs are uploaded with the CTest logs. Locally: `./scripts/ci-local.sh --only sanitizers` |
+| `sanitizers` (`ubuntu-latest`, 90 min) | Only on `schedule` (nightly), `workflow_dispatch` and PRs labelled `ci:full`; never on a regular PR | `scripts/ci/native-sanitizers.sh asan`, then `tsan`, then `fuzz` (separate steps, so one failure does not hide the others): the runtime + whisper + llama + diffusion CTest suites built with `KGGML_SANITIZE` (`*-asan` / `*-tsan` presets, `build/native*-asan` / `-tsan`), options from `scripts/ci/sanitizers/env.sh`, upstream-only suppressions in `scripts/ci/sanitizers/*.supp`; then the whisper PCM libFuzzer targets (`kggml-whisper/native/tests/fuzz`, 60 s each under ASan + UBSan, `build/native-whisper-fuzz`; runner setup `linux.sh --fuzz` adds Clang's libFuzzer runtime) and the llama targets (`kggml-llama/native/tests/fuzz`: `fuzz_llama_grammar` GBNF constraints, `fuzz_llama_state` KV-cache snapshot restore, `fuzz_llama_image` in-memory images handed to libmtmd; the real library on the generated tiny model and projector, built with `KGGML_LLAMA_FUZZ=ON` against a Clang ASan runtime in `build/native-fuzz` / `build/native-llama-fuzz`; their seed corpus is also replayed by the regular llama CTest suite on every PR). The llama targets run in libFuzzer fork mode: a timeout or out-of-memory input is an upstream llama.cpp resource limit (nested GBNF repetitions grow the grammar stacks exponentially), so it is saved, listed in the job summary and uploaded as `llama-fuzz-resource-limits` without failing the job; a crash, sanitizer report or violated invariant fails it. Crashing fuzz inputs are uploaded with the CTest logs. Last, `scripts/ci/native-coverage.sh` (#204): the runtime and engines built with Clang and `KGGML_COVERAGE=ON` (`-fprofile-instr-generate -fcoverage-mapping`, `build/native*-coverage`), their CTest suites, and an llvm-cov report of the first-party sources only (no `third_party/`, tests or build trees), uploaded as the `native-coverage` artifact with its totals in the job summary. Report-only: there is no native floor yet. Locally: `./scripts/ci-local.sh --only sanitizers` |
 
 ---
 
@@ -148,10 +231,10 @@ triggers Linux + macOS in `ci.yml` plus `docs-audit` for public KDoc; `NOTICE` t
 | `workflow-audit` | `.github/workflows/*.y(a)ml`, `.github/{actionlint,zizmor,dependabot}.y(a)ml`, `.shellcheckrc`, `scripts/ci/{verify-hosted-runners,lint-workflows,lint-shell}.sh`, `scripts/ci/requirements-{workflow,shell}-lint.txt`, `scripts/ci/setup/{workflow-lint-venv,linux}.sh`, `scripts/tests/test-{verify-hosted-runners,lint-workflows}.sh`. Runs [`scripts/ci/verify-hosted-runners.sh`](../scripts/ci/verify-hosted-runners.sh), [`scripts/ci/lint-workflows.sh`](../scripts/ci/lint-workflows.sh) and their tests |
 | `license-audit` | `LICENSE`, `NOTICE`, `.gitmodules`, `kggml-*/native/third_party/**`, `CMakeLists.txt`, `*.cmake`, binary/model/audio/image/archive extensions, any git-detected binary file, any deleted/renamed file (guards `NOTICE` fixture paths), `scripts/ci/verify-licenses.sh`, `scripts/tests/test-verify-licenses.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `docs-audit` | `*.md`, `NOTICE`, `docs-snippets/**`, `kggml-bom/build.gradle.kts`, `gradle.properties`, library main Kotlin sources (`kggml-*/src/*Main/**/*.kt`, for KDoc), any deleted/renamed file (guards Markdown relative links), `scripts/ci/verify-docs.sh`, `scripts/ci/verify_docs.py`, `scripts/tests/test-verify-docs.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file |
-| `format-audit` | First-party C/C++/Objective-C++ sources (`kggml-*/native/{src,jni,include,tests,shared}/**/*.{c,cc,cpp,h,hpp,m,mm}`; never `third_party/`), `.clang-format`, `scripts/ci/check-clang-format.sh`, `scripts/tests/test-check-clang-format.sh`, `scripts/ci/setup/linux.sh` (installs the pinned `clang-format-18`), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
+| `format-audit` | First-party C/C++/Objective-C++ sources (`kggml-*/native/{src,jni,include,tests,shared}/**/*.{c,cc,cpp,h,hpp,m,mm}`; never `third_party/`), `.clang-format`, `scripts/ci/check-clang-format.sh`, `scripts/tests/test-check-clang-format.sh`; first-party CMake files (`CMakeLists.txt`, `*.cmake`, `*.cmake.in` outside `third_party/`), `.gersemirc`, `scripts/ci/check-cmake-format.sh`, `scripts/ci/requirements-cmake-format.txt`, `scripts/ci/setup/cmake-format-venv.sh`, `scripts/tests/test-check-cmake-format.sh`; `scripts/ci/setup/{linux,macos}.sh` (install the pinned tools), `.github/workflows/repo-hygiene.yml`, or any unclassified file |
 | `shell-lint` | Any tracked `*.sh` outside `third_party/`, `.githooks/**`, `.shellcheckrc`, `scripts/ci/requirements-shell-lint.txt` (the pinned ShellCheck + shfmt), `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-shell.sh`](../scripts/ci/lint-shell.sh) and its test |
 | `python-lint` | Any tracked `*.py` outside `third_party/`, `ruff.toml`, `mypy.ini`, `scripts/ci/{lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh}`, `scripts/tests/test-lint-python.sh`, `.github/workflows/repo-hygiene.yml`, or any unclassified file. Runs [`scripts/ci/lint-python.sh`](../scripts/ci/lint-python.sh) and its test |
-| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks` (+ `pr_workflows`; also on `classify_changes.py` and any workflow edit, since its test reads every workflow's trigger), `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `native-werror` (`kggml-common.cmake`), `audit-history`, `audit-binary-symbols`, `check-c-abi`, `gradle-strict`, `sync-session-checkout`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
+| `script-tests` | Only the unit test(s) under `scripts/tests/` whose subject script or test file changed (`wait-pr-checks` (+ `pr_workflows`; also on `classify_changes.py` and any workflow edit, since its test reads every workflow's trigger), `verify_release` (+ `swift_package`), `check_native_arch`, `audit_pe_linkage`, `check-jni-critical`, `native-werror` (`kggml-common.cmake`), `osv_scan`, `audit-history`, `audit-binary-symbols`, `check-c-abi`, `gradle-strict`, `sync-session-checkout`, `classify_changes`), plus `test-classify-changes.sh` on `.github/workflows/ci.yml` edits and all tests on `.github/workflows/repo-hygiene.yml` edits |
 | `secret-scan` | Every ready PR (runs in parallel with `classify`) and `workflow_dispatch` |
 
 ---
@@ -195,6 +278,18 @@ them); `scripts/ci/setup/linux.sh --workflow-lint` (or `macos.sh --workflow-lint
 `~/.cache/kggml/workflow-lint` and the pinned ShellCheck into the shell lint's `~/.cache/kggml/shell-lint`, and the gate
 rejects any other version. Locally:
 `./scripts/ci-local.sh --only parity` (step `wf-lint`, reported as `SKIPPED` without the pinned tools).
+
+### CMake format (gersemi)
+
+The `format-audit` job of `repo-hygiene.yml` also runs [`scripts/ci/check-cmake-format.sh`](../scripts/ci/check-cmake-format.sh)
+on every first-party CMake file (tracked `CMakeLists.txt`, `*.cmake` and `*.cmake.in`, never `third_party/`) against
+the root [`.gersemirc`](../.gersemirc) (4-space indent, 120 columns). gersemi is pinned in
+[`scripts/ci/requirements-cmake-format.txt`](../scripts/ci/requirements-cmake-format.txt) (Dependabot `pip` bumps it);
+`scripts/ci/setup/linux.sh --cmake-format` (or `macos.sh --cmake-format`) installs it into
+`~/.cache/kggml/cmake-format`, and the check rejects any other version. Locally: `./scripts/ci-local.sh --only parity`
+(step `cmake-fmt`, `SKIPPED` without the pinned tool); `./scripts/ci/check-cmake-format.sh --fix` reformats (with
+gersemi's `--safe`, which verifies that the reformatted code parses to the same commands). The one-time reformat
+commit is listed in [`.git-blame-ignore-revs`](../.git-blame-ignore-revs).
 
 ### Python lint (Ruff + mypy)
 

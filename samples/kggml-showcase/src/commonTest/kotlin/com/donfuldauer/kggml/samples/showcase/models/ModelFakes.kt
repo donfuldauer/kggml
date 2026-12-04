@@ -45,7 +45,13 @@ val TEST_METADATA = ModelMetadata(
     parameterCount = 494_000_000,
     quantization = "Q4_K_M",
     contextLength = 32_768,
-    estimatedPeakRam = RamBreakdown(weightsBytes = 400L shl 20, kvCacheBytes = 48L shl 20, computeBytes = 300L shl 20, overheadBytes = 64L shl 20),
+    estimatedPeakRam = RamBreakdown(
+        weightsBytes = 400L shl 20,
+        kvCacheBytes = 48L shl 20,
+        computeBytes = 300L shl 20,
+        overheadBytes =
+        64L shl 20,
+    ),
 )
 
 /**
@@ -65,7 +71,8 @@ class FakeModelStore(override val directory: String = "/data/models") : ModelSto
 
     fun script(fileName: String): Channel<Any> = scripts.getOrPut(fileName) { Channel(Channel.UNLIMITED) }
 
-    override fun files(): List<StoredFile> = failures["files"]?.let { throw it } ?: files.map { (name, size) -> StoredFile(name, pathFor(name), size) }
+    override fun files(): List<StoredFile> =
+        failures["files"]?.let { throw it } ?: files.map { (name, size) -> StoredFile(name, pathFor(name), size) }
 
     override fun partialBytes(fileName: String): Long = partials[fileName] ?: 0L
 
@@ -103,7 +110,8 @@ class FakeModelStore(override val directory: String = "/data/models") : ModelSto
 
     override fun delete(fileName: String): Boolean = failures["delete"]?.let { throw it } ?: (files.remove(fileName) != null)
 
-    override fun clearPartialDownloads(): List<String> = failures["clearPartialDownloads"]?.let { throw it } ?: partials.keys.map { "$it.part" }.also { partials.clear() }
+    override fun clearPartialDownloads(): List<String> =
+        failures["clearPartialDownloads"]?.let { throw it } ?: partials.keys.map { "$it.part" }.also { partials.clear() }
 }
 
 /** A [ResidentModels] driven by a manual observer (the test "OS"). */

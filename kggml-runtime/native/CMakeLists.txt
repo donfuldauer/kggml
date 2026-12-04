@@ -14,10 +14,7 @@ cmake_minimum_required(VERSION 3.24) # $<LINK_LIBRARY:WHOLE_ARCHIVE,...> for the
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-version.cmake") # KGGML_VERSION from gradle.properties
 
-project(kggml_runtime
-    VERSION ${KGGML_VERSION}
-    DESCRIPTION "Kggml shared ggml runtime"
-    LANGUAGES C CXX)
+project(kggml_runtime VERSION ${KGGML_VERSION} DESCRIPTION "Kggml shared ggml runtime" LANGUAGES C CXX)
 
 # MSVC STL mutex guard (issue #65), Android 16 KB pages + unversioned sonames, C++17, PIC, default build type,
 # GNUInstallDirs, install RPATH and output directories: shared with every Kggml native project (issue #137).
@@ -28,10 +25,12 @@ set(KGGML_GGML_PINNED_COMMIT "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4")
 set(KGGML_GGML_PINNED_VERSION "1.1.1")
 set(KGGML_GGML_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ggml")
 
-if (NOT EXISTS "${KGGML_GGML_SOURCE_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR
+if(NOT EXISTS "${KGGML_GGML_SOURCE_DIR}/CMakeLists.txt")
+    message(
+        FATAL_ERROR
         "ggml sources not found at ${KGGML_GGML_SOURCE_DIR}.\n"
-        "Run: git submodule update --init --recursive")
+        "Run: git submodule update --init --recursive"
+    )
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
@@ -40,99 +39,120 @@ endif()
 
 include(CMakeDependentOption)
 
-if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_monolithic_default ON)
 else()
     set(_kggml_monolithic_default OFF)
 endif()
 
-option(KGGML_RUNTIME_BUILD_TESTS  "kggml: build the GoogleTest/CTest suite"                         OFF)
-cmake_dependent_option(KGGML_RUNTIME_TEST_HOOKS
-    "kggml: compile fault-injection test hooks into kggml_runtime (never ship)" ON
-    "KGGML_RUNTIME_BUILD_TESTS" OFF)
-option(KGGML_RUNTIME_MONOLITHIC
+option(KGGML_RUNTIME_BUILD_TESTS "kggml: build the GoogleTest/CTest suite" OFF)
+cmake_dependent_option(
+    KGGML_RUNTIME_TEST_HOOKS
+    "kggml: compile fault-injection test hooks into kggml_runtime (never ship)"
+    ON
+    "KGGML_RUNTIME_BUILD_TESTS"
+    OFF
+)
+option(
+    KGGML_RUNTIME_MONOLITHIC
     "kggml: link ggml statically into ONE shared kggml_runtime binary (GgmlRuntime framework on Apple)"
-    ${_kggml_monolithic_default})
-option(KGGML_RUNTIME_PORTABLE_CPU "kggml: portable CPU flags instead of -march=native"              ON)
-option(KGGML_ENABLE_METAL         "kggml: build ggml-metal (Apple only, embedded .metallib)"         ${APPLE})
-option(KGGML_ENABLE_VULKAN        "kggml: build ggml-vulkan (needs Vulkan headers/loader + glslc)"   OFF)
-option(KGGML_ENABLE_BLAS          "kggml: build ggml-blas (Accelerate BLAS on Apple)"                ${APPLE})
-option(KGGML_ENABLE_COREML        "kggml: advertise the CoreML capability flag (Apple only)"         OFF)
-option(KGGML_ARM_I8MM             "kggml: add +i8mm to the arm64 -march (SIGILL on cores without it)" OFF)
-set(KGGML_ARM_ARCH "" CACHE STRING
-    "kggml: arm64 -march baseline for portable builds (empty = compiler default, e.g. apple-m1 on macOS)")
+    ${_kggml_monolithic_default}
+)
+option(KGGML_RUNTIME_PORTABLE_CPU "kggml: portable CPU flags instead of -march=native" ON)
+option(KGGML_ENABLE_METAL "kggml: build ggml-metal (Apple only, embedded .metallib)" ${APPLE})
+option(KGGML_ENABLE_VULKAN "kggml: build ggml-vulkan (needs Vulkan headers/loader + glslc)" OFF)
+option(KGGML_ENABLE_BLAS "kggml: build ggml-blas (Accelerate BLAS on Apple)" ${APPLE})
+option(KGGML_ENABLE_COREML "kggml: advertise the CoreML capability flag (Apple only)" OFF)
+option(KGGML_ARM_I8MM "kggml: add +i8mm to the arm64 -march (SIGILL on cores without it)" OFF)
+set(KGGML_ARM_ARCH
+    ""
+    CACHE STRING
+    "kggml: arm64 -march baseline for portable builds (empty = compiler default, e.g. apple-m1 on macOS)"
+)
 # Android (issue #159): the CPU backend is a GGML_BACKEND_DL module, not linked. arm64 builds every ggml CPU variant
 # (libggml-cpu-android_armv8.0_1.so ... armv9.2_2) and kggml_runtime_load_cpu_backend() picks the best one the device
 # supports at run time; x86_64 builds one baseline module. Other platforms link a single CPU backend. ON elsewhere
 # (e.g. a Linux host) exercises the same loader in CTest.
-if (ANDROID)
+if(ANDROID)
     set(_kggml_cpu_dl_default ON)
 else()
     set(_kggml_cpu_dl_default OFF)
 endif()
-option(KGGML_CPU_BACKEND_DL
+option(
+    KGGML_CPU_BACKEND_DL
     "kggml: build the ggml CPU backend as runtime-loaded module(s) (GGML_BACKEND_DL) instead of linking it"
-    ${_kggml_cpu_dl_default})
-cmake_dependent_option(KGGML_CPU_ALL_VARIANTS
-    "kggml: with KGGML_CPU_BACKEND_DL, build every ggml CPU variant and load the best at run time" ON
-    "KGGML_CPU_BACKEND_DL" OFF)
+    ${_kggml_cpu_dl_default}
+)
+cmake_dependent_option(
+    KGGML_CPU_ALL_VARIANTS
+    "kggml: with KGGML_CPU_BACKEND_DL, build every ggml CPU variant and load the best at run time"
+    ON
+    "KGGML_CPU_BACKEND_DL"
+    OFF
+)
 # iOS (issue #161): the linked CPU backend stays ARMv8.0 (A9/A10 iPads run iPadOS 16.4) and newer-CPU copies of it
 # are linked in too; kggml_runtime_load_cpu_backend() switches to the best one this device supports
 # (cmake/kggml-cpu-static-variants.cmake). Also buildable on a macOS arm64 or Linux x86_64 host, for CTest.
-if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_cpu_static_default ON)
 else()
     set(_kggml_cpu_static_default OFF)
 endif()
-option(KGGML_CPU_STATIC_VARIANTS
+option(
+    KGGML_CPU_STATIC_VARIANTS
     "kggml: link newer-CPU variants of the ggml CPU backend and switch to the best one at run time (iOS)"
-    ${_kggml_cpu_static_default})
+    ${_kggml_cpu_static_default}
+)
 set(KGGML_X86_LEVEL "AVX2" CACHE STRING "kggml: x86 portable ISA level (AVX2 or SSE42)")
 set_property(CACHE KGGML_X86_LEVEL PROPERTY STRINGS AVX2 SSE42)
 
-if (KGGML_ENABLE_METAL AND NOT APPLE)
+if(KGGML_ENABLE_METAL AND NOT APPLE)
     message(WARNING "KGGML_ENABLE_METAL is only supported on Apple platforms; disabling")
     set(KGGML_ENABLE_METAL OFF CACHE BOOL "" FORCE)
 endif()
-if (KGGML_ENABLE_COREML AND NOT APPLE)
+if(KGGML_ENABLE_COREML AND NOT APPLE)
     message(WARNING "KGGML_ENABLE_COREML is only meaningful on Apple platforms; disabling")
     set(KGGML_ENABLE_COREML OFF CACHE BOOL "" FORCE)
 endif()
 
-if (KGGML_CPU_BACKEND_DL AND WIN32)
+if(KGGML_CPU_BACKEND_DL AND WIN32)
     message(FATAL_ERROR "KGGML_CPU_BACKEND_DL is only implemented for dlopen() platforms (Android, Linux, macOS)")
 endif()
-if (KGGML_CPU_BACKEND_DL AND KGGML_RUNTIME_MONOLITHIC)
+if(KGGML_CPU_BACKEND_DL AND KGGML_RUNTIME_MONOLITHIC)
     message(FATAL_ERROR "KGGML_CPU_BACKEND_DL needs the split (shared ggml) layout, not KGGML_RUNTIME_MONOLITHIC")
 endif()
-if (KGGML_CPU_STATIC_VARIANTS AND KGGML_CPU_BACKEND_DL)
+if(KGGML_CPU_STATIC_VARIANTS AND KGGML_CPU_BACKEND_DL)
     message(FATAL_ERROR "KGGML_CPU_STATIC_VARIANTS and KGGML_CPU_BACKEND_DL are alternatives; enable one")
 endif()
-if (KGGML_CPU_BACKEND_DL AND KGGML_ENABLE_VULKAN)
+if(KGGML_CPU_BACKEND_DL AND KGGML_ENABLE_VULKAN)
     # A linked ggml-vulkan needs GGML_BACKEND_DL OFF; the Android Vulkan backend is the kggml-runtime-vulkan add-on.
     message(WARNING "KGGML_ENABLE_VULKAN is not supported with KGGML_CPU_BACKEND_DL; disabling")
     set(KGGML_ENABLE_VULKAN OFF CACHE BOOL "" FORCE)
 endif()
 
-if (KGGML_ENABLE_VULKAN)
+if(KGGML_ENABLE_VULKAN)
     find_package(Vulkan QUIET)
     find_program(KGGML_GLSLC_EXECUTABLE glslc HINTS "$ENV{VULKAN_SDK}/bin")
-    if (NOT Vulkan_FOUND OR NOT KGGML_GLSLC_EXECUTABLE)
+    if(NOT Vulkan_FOUND OR NOT KGGML_GLSLC_EXECUTABLE)
         message(WARNING "KGGML_ENABLE_VULKAN=ON but Vulkan SDK/glslc not found; building without ggml-vulkan")
         set(KGGML_ENABLE_VULKAN OFF CACHE BOOL "" FORCE)
-    elseif (NOT SPIRV-Headers_DIR)
+    elseif(NOT SPIRV-Headers_DIR)
         set(_kggml_spirv_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime-vulkan/native/third_party/SPIRV-Headers")
-        if (EXISTS "${_kggml_spirv_dir}/include/spirv/unified1/spirv.hpp")
+        if(EXISTS "${_kggml_spirv_dir}/include/spirv/unified1/spirv.hpp")
             set(_kggml_spirv_cmake_dir "${CMAKE_CURRENT_BINARY_DIR}/spirv-headers-cmake")
             file(MAKE_DIRECTORY "${_kggml_spirv_cmake_dir}")
-            file(CONFIGURE OUTPUT "${_kggml_spirv_cmake_dir}/SPIRV-HeadersConfig.cmake" CONTENT
-"if (NOT TARGET SPIRV-Headers::SPIRV-Headers)
+            file(
+                CONFIGURE
+                OUTPUT "${_kggml_spirv_cmake_dir}/SPIRV-HeadersConfig.cmake"
+                CONTENT
+                    "if (NOT TARGET SPIRV-Headers::SPIRV-Headers)
     add_library(SPIRV-Headers::SPIRV-Headers INTERFACE IMPORTED)
     set_target_properties(SPIRV-Headers::SPIRV-Headers PROPERTIES
         INTERFACE_INCLUDE_DIRECTORIES \"${_kggml_spirv_dir}/include\")
 endif()
 set(SPIRV-Headers_FOUND TRUE)
-")
+"
+            )
             set(SPIRV-Headers_DIR "${_kggml_spirv_cmake_dir}" CACHE PATH "" FORCE)
         endif()
     endif()
@@ -142,7 +162,7 @@ endif()
 # Upstream ggml configuration
 # ---------------------------------------------------------------------------------------------------------
 
-if (KGGML_RUNTIME_MONOLITHIC)
+if(KGGML_RUNTIME_MONOLITHIC)
     # ggml objects are whole-archived into the single kggml_runtime shared binary below.
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "ggml: build shared libraries" FORCE)
 else()
@@ -151,55 +171,59 @@ endif()
 
 # Backends are linked directly (GGML_BACKEND_DL OFF), except with KGGML_CPU_BACKEND_DL, where the CPU backend is a
 # module loaded by kggml_runtime_load_cpu_backend() (GPU backends are never linked in that layout).
-set(GGML_BACKEND_DL       ${KGGML_CPU_BACKEND_DL} CACHE BOOL "" FORCE)
-set(GGML_BUILD_TESTS      OFF CACHE BOOL "" FORCE)
-set(GGML_BUILD_EXAMPLES   OFF CACHE BOOL "" FORCE)
-set(GGML_CPU              ON  CACHE BOOL "" FORCE)
-set(GGML_OPENMP           OFF CACHE BOOL "" FORCE) # ggml's own threadpool; avoids shipping libomp on Android
-set(GGML_CCACHE           OFF CACHE BOOL "" FORCE)
-set(GGML_ACCELERATE       ${APPLE}               CACHE BOOL "" FORCE)
-set(GGML_BLAS             ${KGGML_ENABLE_BLAS}   CACHE BOOL "" FORCE)
-set(GGML_METAL            ${KGGML_ENABLE_METAL}  CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL ${KGGML_CPU_BACKEND_DL} CACHE BOOL "" FORCE)
+set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GGML_CPU ON CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE) # ggml's own threadpool; avoids shipping libomp on Android
+set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
+set(GGML_ACCELERATE ${APPLE} CACHE BOOL "" FORCE)
+set(GGML_BLAS ${KGGML_ENABLE_BLAS} CACHE BOOL "" FORCE)
+set(GGML_METAL ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE)
 set(GGML_METAL_EMBED_LIBRARY ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE) # .metallib embedded in ggml-metal
-set(GGML_VULKAN           ${KGGML_ENABLE_VULKAN} CACHE BOOL "" FORCE)
+set(GGML_VULKAN ${KGGML_ENABLE_VULKAN} CACHE BOOL "" FORCE)
 
 # All variants: only for architectures ggml has a variant list for on this OS (Android arm64; x86 everywhere).
 set(_kggml_cpu_all_variants OFF)
-if (KGGML_CPU_ALL_VARIANTS)
-    if ((ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
-            OR (NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64)$"))
+if(KGGML_CPU_ALL_VARIANTS)
+    if(
+        (ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+        OR (NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64)$")
+    )
         set(_kggml_cpu_all_variants ON)
     endif()
 endif()
 set(GGML_CPU_ALL_VARIANTS ${_kggml_cpu_all_variants} CACHE BOOL "" FORCE)
 
-if (_kggml_cpu_all_variants)
+if(_kggml_cpu_all_variants)
     # Every variant sets its own ISA flags; ggml refuses GGML_CPU_ARM_ARCH together with GGML_CPU_ALL_VARIANTS.
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
     set(GGML_CPU_ARM_ARCH "" CACHE STRING "" FORCE)
-elseif (KGGML_RUNTIME_PORTABLE_CPU)
+elseif(KGGML_RUNTIME_PORTABLE_CPU)
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 
-    if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64|i[3-6]86)$"
-            OR CMAKE_OSX_ARCHITECTURES MATCHES "x86_64"
-            OR CMAKE_ANDROID_ARCH_ABI STREQUAL "x86_64")
-        if (KGGML_X86_LEVEL STREQUAL "AVX2")
+    if(
+        CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64|i[3-6]86)$"
+        OR CMAKE_OSX_ARCHITECTURES MATCHES "x86_64"
+        OR CMAKE_ANDROID_ARCH_ABI STREQUAL "x86_64"
+    )
+        if(KGGML_X86_LEVEL STREQUAL "AVX2")
             set(_kggml_avx2 ON)
         else()
             set(_kggml_avx2 OFF) # x86_64 Android ABI only guarantees SSE4.2 + POPCNT
         endif()
-        set(GGML_SSE42 ON            CACHE BOOL "" FORCE)
-        set(GGML_AVX   ${_kggml_avx2} CACHE BOOL "" FORCE)
-        set(GGML_AVX2  ${_kggml_avx2} CACHE BOOL "" FORCE)
-        set(GGML_FMA   ${_kggml_avx2} CACHE BOOL "" FORCE)
-        set(GGML_F16C  ${_kggml_avx2} CACHE BOOL "" FORCE)
-        set(GGML_BMI2  ${_kggml_avx2} CACHE BOOL "" FORCE)
+        set(GGML_SSE42 ON CACHE BOOL "" FORCE)
+        set(GGML_AVX ${_kggml_avx2} CACHE BOOL "" FORCE)
+        set(GGML_AVX2 ${_kggml_avx2} CACHE BOOL "" FORCE)
+        set(GGML_FMA ${_kggml_avx2} CACHE BOOL "" FORCE)
+        set(GGML_F16C ${_kggml_avx2} CACHE BOOL "" FORCE)
+        set(GGML_BMI2 ${_kggml_avx2} CACHE BOOL "" FORCE)
     else()
         set(_kggml_arm_arch "${KGGML_ARM_ARCH}")
-        if (KGGML_ARM_I8MM)
-            if (_kggml_arm_arch STREQUAL "")
+        if(KGGML_ARM_I8MM)
+            if(_kggml_arm_arch STREQUAL "")
                 set(_kggml_arm_arch "armv8.6-a+dotprod+fp16+i8mm")
-            elseif (NOT _kggml_arm_arch MATCHES "\\+i8mm")
+            elseif(NOT _kggml_arm_arch MATCHES "\\+i8mm")
                 string(APPEND _kggml_arm_arch "+i8mm")
             endif()
         endif()
@@ -212,7 +236,7 @@ endif()
 # Split layout: keep ggml's own install rules too, so its upstream `ggml-config.cmake` (ggml::ggml) is
 # installed next to ours for engines whose upstream CMake expects find_package(ggml) (e.g. whisper.cpp's
 # WHISPER_USE_SYSTEM_GGML). Monolithic layout: ggml archives are internal and must not be installed.
-if (KGGML_RUNTIME_MONOLITHIC)
+if(KGGML_RUNTIME_MONOLITHIC)
     set(_kggml_ggml_exclude EXCLUDE_FROM_ALL)
 else()
     set(_kggml_ggml_exclude "")
@@ -221,8 +245,8 @@ add_subdirectory("${KGGML_GGML_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/ggml" ${_kggml_
 
 # Every ggml library target that actually got configured (backend list is maintained by ggml itself).
 set(KGGML_GGML_TARGETS ggml-base ggml)
-foreach (_backend IN LISTS GGML_AVAILABLE_BACKENDS)
-    if (TARGET ${_backend})
+foreach(_backend IN LISTS GGML_AVAILABLE_BACKENDS)
+    if(TARGET ${_backend})
         list(APPEND KGGML_GGML_TARGETS ${_backend})
     endif()
 endforeach()
@@ -238,27 +262,33 @@ set_target_properties(${KGGML_GGML_TARGETS} PROPERTIES SYSTEM ON)
 # (kggml_cpu_variants.h), which dlopen()s them by name, so they must sit next to it: lib/ in the build tree (ggml
 # writes backend modules to the RUNTIME directory, bin/), and every jniLibs / install directory.
 set(KGGML_CPU_MODULE_TARGETS "")
-if (KGGML_CPU_BACKEND_DL)
+if(KGGML_CPU_BACKEND_DL)
     get_property(_kggml_ggml_src_targets DIRECTORY "${KGGML_GGML_SOURCE_DIR}/src" PROPERTY BUILDSYSTEM_TARGETS)
-    foreach (_t IN LISTS _kggml_ggml_src_targets)
-        if (_t MATCHES "^ggml-cpu")
+    foreach(_t IN LISTS _kggml_ggml_src_targets)
+        if(_t MATCHES "^ggml-cpu")
             get_target_property(_kggml_type ${_t} TYPE)
-            if (_kggml_type STREQUAL "MODULE_LIBRARY" OR _kggml_type STREQUAL "SHARED_LIBRARY")
+            if(_kggml_type STREQUAL "MODULE_LIBRARY" OR _kggml_type STREQUAL "SHARED_LIBRARY")
                 list(APPEND KGGML_CPU_MODULE_TARGETS ${_t})
             endif()
         endif()
     endforeach()
-    if (NOT KGGML_CPU_MODULE_TARGETS)
+    if(NOT KGGML_CPU_MODULE_TARGETS)
         message(FATAL_ERROR "KGGML_CPU_BACKEND_DL: ggml configured no ggml-cpu* module target")
     endif()
     set(_kggml_cpu_names "")
-    foreach (_t IN LISTS KGGML_CPU_MODULE_TARGETS)
-        set_target_properties(${_t} PROPERTIES
-            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}"
-            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
-        if (ANDROID)
+    foreach(_t IN LISTS KGGML_CPU_MODULE_TARGETS)
+        set_target_properties(
+            ${_t}
+            PROPERTIES
+                LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}"
+                RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+        )
+        if(ANDROID)
             # Packaged as jniLibs by plain file name (the Android linker never loads libX.so.0).
-            set_target_properties(${_t} PROPERTIES VERSION "" SOVERSION "" NO_SONAME ON)
+            set_target_properties(
+                ${_t}
+                PROPERTIES VERSION "" SOVERSION "" NO_SONAME ON
+            )
         endif()
         list(APPEND _kggml_cpu_names "\"$<TARGET_FILE_NAME:${_t}>\"")
     endforeach()
@@ -269,15 +299,17 @@ else()
 endif()
 set(_kggml_cpu_static_list "")
 set(_kggml_cpu_static_baseline "")
-if (KGGML_CPU_STATIC_VARIANTS)
+if(KGGML_CPU_STATIC_VARIANTS)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-cpu-static-variants.cmake")
-    foreach (_tag IN LISTS KGGML_CPU_STATIC_VARIANT_SPECS)
+    foreach(_tag IN LISTS KGGML_CPU_STATIC_VARIANT_SPECS)
         string(APPEND _kggml_cpu_static_list " X(${_tag})")
     endforeach()
     set(_kggml_cpu_static_baseline "${KGGML_CPU_STATIC_BASELINE}")
 endif()
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/kggml_cpu_variants.h" CONTENT
-"// Generated by kggml-runtime/native/CMakeLists.txt: ggml CPU backend modules (KGGML_CPU_BACKEND_DL), by file name,
+file(
+    GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/kggml_cpu_variants.h"
+    CONTENT
+        "// Generated by kggml-runtime/native/CMakeLists.txt: ggml CPU backend modules (KGGML_CPU_BACKEND_DL), by file name,
 // and the CPU variants linked in (KGGML_CPU_STATIC_VARIANTS), by tag, worst first.
 #pragma once
 #define KGGML_CPU_BACKEND_DL $<IF:$<BOOL:${KGGML_CPU_BACKEND_DL}>,1,0>
@@ -285,7 +317,8 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/kggml_cpu_variants.h
 #define KGGML_CPU_STATIC_VARIANTS $<IF:$<BOOL:${KGGML_CPU_STATIC_VARIANTS}>,1,0>
 #define KGGML_CPU_STATIC_BASELINE \"${_kggml_cpu_static_baseline}\"
 #define KGGML_CPU_STATIC_VARIANT_LIST(X)${_kggml_cpu_static_list}
-")
+"
+)
 
 # ABI: GGML_MAX_NAME sizes `char name[GGML_MAX_NAME]` inside `struct ggml_tensor`, so ggml itself and EVERY
 # translation unit that includes ggml.h (whisper.cpp, llama.cpp, stable-diffusion.cpp, the Kggml wrappers, JNI
@@ -295,23 +328,26 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/kggml_cpu_variants.h
 # Consumers that link kggml::ggml / kggml::runtime inherit it automatically; anything compiling against ggml.h
 # without these targets must pass -DGGML_MAX_NAME=128 itself (see README.md, "ggml ABI: GGML_MAX_NAME").
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-ggml-abi.cmake") # KGGML_GGML_MAX_NAME, shared with the GPU add-ons
-foreach (_t IN LISTS KGGML_GGML_TARGETS)
+foreach(_t IN LISTS KGGML_GGML_TARGETS)
     target_compile_definitions(${_t} PUBLIC GGML_MAX_NAME=${KGGML_GGML_MAX_NAME})
 endforeach()
 
 # Warn when the checked-out submodule does not match the pin recorded above / in NOTICE.
 find_package(Git QUIET)
-if (GIT_FOUND AND EXISTS "${KGGML_GGML_SOURCE_DIR}/.git")
+if(GIT_FOUND AND EXISTS "${KGGML_GGML_SOURCE_DIR}/.git")
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
         WORKING_DIRECTORY "${KGGML_GGML_SOURCE_DIR}"
         OUTPUT_VARIABLE _kggml_ggml_head
         OUTPUT_STRIP_TRAILING_WHITESPACE
-        ERROR_QUIET)
-    if (_kggml_ggml_head AND NOT _kggml_ggml_head STREQUAL KGGML_GGML_PINNED_COMMIT)
-        message(WARNING
+        ERROR_QUIET
+    )
+    if(_kggml_ggml_head AND NOT _kggml_ggml_head STREQUAL KGGML_GGML_PINNED_COMMIT)
+        message(
+            WARNING
             "third_party/ggml is at ${_kggml_ggml_head}, expected pinned ${KGGML_GGML_PINNED_COMMIT}. "
-            "Run: git submodule update --init --recursive")
+            "Run: git submodule update --init --recursive"
+        )
     endif()
 endif()
 
@@ -319,39 +355,42 @@ endif()
 # kggml_runtime C ABI library
 # ---------------------------------------------------------------------------------------------------------
 
-add_library(kggml_runtime SHARED
+add_library(
+    kggml_runtime
+    SHARED
     src/kggml_runtime.cpp
     src/cpu_topology.cpp
     src/cpu_variant.cpp
     src/device_policy.cpp
-    src/native_log.cpp)
+    src/native_log.cpp
+)
 add_library(kggml::runtime ALIAS kggml_runtime)
 
-target_include_directories(kggml_runtime
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_BINARY_DIR}/generated
-        ${KGGML_SHARED_INCLUDE_DIR}) # kggml/ffi_guard.hpp (internal, never installed)
-if (KGGML_CPU_MODULE_TARGETS)
+target_include_directories(
+    kggml_runtime
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR}/generated ${KGGML_SHARED_INCLUDE_DIR}
+) # kggml/ffi_guard.hpp (internal, never installed)
+if(KGGML_CPU_MODULE_TARGETS)
     add_dependencies(kggml_runtime ${KGGML_CPU_MODULE_TARGETS}) # built (and staged next to it) with the runtime
     target_link_libraries(kggml_runtime PRIVATE ${CMAKE_DL_LIBS})
 endif()
-if (ANDROID)
+if(ANDROID)
     target_link_libraries(kggml_runtime PRIVATE log) # __android_log_*: the chosen CPU variant, ggml log + stderr (#220)
 endif()
 
-if (KGGML_CPU_STATIC_VARIANTS)
+if(KGGML_CPU_STATIC_VARIANTS)
     # Prelinked variant archives (POST_BUILD of each kggml-cpu-<tag> target); kggml_runtime.cpp references their
     # entry points, so the linker pulls each one in.
     add_dependencies(kggml_runtime ${KGGML_CPU_STATIC_VARIANT_TARGETS})
-    target_link_libraries(kggml_runtime PRIVATE ${KGGML_CPU_STATIC_VARIANT_ARCHIVES}
-        ${KGGML_CPU_STATIC_VARIANT_LINK_LIBRARIES})
+    target_link_libraries(
+        kggml_runtime
+        PRIVATE ${KGGML_CPU_STATIC_VARIANT_ARCHIVES} ${KGGML_CPU_STATIC_VARIANT_LINK_LIBRARIES}
+    )
 endif()
 
-target_compile_definitions(kggml_runtime
+target_compile_definitions(
+    kggml_runtime
     PRIVATE
         KGGML_RUNTIME_BUILD
         KGGML_RUNTIME_VERSION_STRING="${PROJECT_VERSION}"
@@ -359,58 +398,56 @@ target_compile_definitions(kggml_runtime
         KGGML_GGML_PINNED_VERSION="${KGGML_GGML_PINNED_VERSION}"
         $<$<BOOL:${KGGML_ENABLE_COREML}>:KGGML_HAS_COREML=1>
         $<$<BOOL:${KGGML_RUNTIME_TEST_HOOKS}>:KGGML_RUNTIME_TEST_HOOKS=1>
-    PUBLIC
-        KGGML_RUNTIME_SHARED
-        GGML_MAX_NAME=${KGGML_GGML_MAX_NAME}) # ggml ABI, see KGGML_GGML_MAX_NAME above
+    PUBLIC KGGML_RUNTIME_SHARED GGML_MAX_NAME=${KGGML_GGML_MAX_NAME}
+) # ggml ABI, see KGGML_GGML_MAX_NAME above
 
-set_target_properties(kggml_runtime PROPERTIES
-    C_VISIBILITY_PRESET hidden
-    CXX_VISIBILITY_PRESET hidden
-    VISIBILITY_INLINES_HIDDEN ON
-    EXPORT_NAME runtime)
+set_target_properties(
+    kggml_runtime
+    PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON EXPORT_NAME runtime
+)
 
-if (NOT ANDROID)
-    set_target_properties(kggml_runtime PROPERTIES
-        VERSION ${PROJECT_VERSION}
-        SOVERSION ${PROJECT_VERSION_MAJOR})
+if(NOT ANDROID)
+    set_target_properties(kggml_runtime PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
 endif()
 
-if (MSVC)
+if(MSVC)
     target_compile_options(kggml_runtime PRIVATE /EHsc)
 endif()
 kggml_target_warnings(kggml_runtime)
 
-if (KGGML_RUNTIME_MONOLITHIC)
+if(KGGML_RUNTIME_MONOLITHIC)
     # One binary carries ggml + kggml_runtime. ggml's public API stays exported (default visibility, not
     # affected by kggml_runtime's hidden preset because it is compiled in ggml's own targets).
     # Every ggml archive (including the ones pulled in transitively through `ggml`) is linked whole, so
     # the full ggml API is exported and no backend object is dropped by the linker. The regular link
     # item still carries the transitive system deps (Accelerate, Metal, Foundation, Threads, ...).
     target_link_libraries(kggml_runtime PRIVATE "$<BUILD_INTERFACE:ggml>")
-    if (APPLE)
+    if(APPLE)
         # ld64 -force_load works with every generator, including Xcode (used for the iOS presets).
-        foreach (_t IN LISTS KGGML_GGML_TARGETS)
+        foreach(_t IN LISTS KGGML_GGML_TARGETS)
             target_link_options(kggml_runtime PRIVATE "LINKER:-force_load,$<TARGET_FILE:${_t}>")
         endforeach()
     else()
         string(REPLACE ";" "," _kggml_whole_archive "${KGGML_GGML_TARGETS}")
         set_property(TARGET kggml_runtime PROPERTY LINK_LIBRARY_OVERRIDE "WHOLE_ARCHIVE,${_kggml_whole_archive}")
     endif()
-    target_include_directories(kggml_runtime SYSTEM PUBLIC
-        $<BUILD_INTERFACE:${KGGML_GGML_SOURCE_DIR}/include>)
+    target_include_directories(kggml_runtime SYSTEM PUBLIC $<BUILD_INTERFACE:${KGGML_GGML_SOURCE_DIR}/include>)
     set_target_properties(kggml_runtime PROPERTIES OUTPUT_NAME GgmlRuntime)
-    if (APPLE)
+    if(APPLE)
         # Framework Headers/ carry the kggml C ABI plus ggml's public headers, so engine frameworks
         # (whisper / llama / diffusion) compile against exactly the ggml they link to.
         file(GLOB _kggml_ggml_public_headers "${KGGML_GGML_SOURCE_DIR}/include/*.h")
-        set_target_properties(kggml_runtime PROPERTIES
-            FRAMEWORK TRUE
-            MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.runtime
-            MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-            MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_runtime.h;${_kggml_ggml_public_headers}"
-            XCODE_ATTRIBUTE_SKIP_INSTALL NO
-            XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES)
+        set_target_properties(
+            kggml_runtime
+            PROPERTIES
+                FRAMEWORK TRUE
+                MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.runtime
+                MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
+                MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
+                PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_runtime.h;${_kggml_ggml_public_headers}"
+                XCODE_ATTRIBUTE_SKIP_INSTALL NO
+                XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
+        )
     endif()
 
     # Downstream consumers see the same logical targets in both layouts.
@@ -418,17 +455,17 @@ if (KGGML_RUNTIME_MONOLITHIC)
 else()
     target_link_libraries(kggml_runtime PUBLIC ggml) # dynamic NEEDED on libggml / libggml-base
 
-    foreach (_t IN LISTS KGGML_GGML_TARGETS)
+    foreach(_t IN LISTS KGGML_GGML_TARGETS)
         set_target_properties(${_t} PROPERTIES EXPORT_NAME ${_t})
     endforeach()
     # ggml lists its PUBLIC_HEADER files relative to its own source dir; make them absolute so the
     # install(TARGETS ...) below (issued from this directory) can find them.
     get_target_property(_kggml_ggml_headers ggml PUBLIC_HEADER)
-    if (_kggml_ggml_headers)
+    if(_kggml_ggml_headers)
         list(TRANSFORM _kggml_ggml_headers PREPEND "${KGGML_GGML_SOURCE_DIR}/" REGEX "^[^/]")
         set_target_properties(ggml PROPERTIES PUBLIC_HEADER "${_kggml_ggml_headers}")
     endif()
-    add_library(kggml::ggml      ALIAS ggml)
+    add_library(kggml::ggml ALIAS ggml)
     add_library(kggml::ggml-base ALIAS ggml-base)
 endif()
 
@@ -438,48 +475,57 @@ endif()
 # ---------------------------------------------------------------------------------------------------------
 
 set(KGGML_JNI_INCLUDE_DIRS "")
-if (ANDROID)
+if(ANDROID)
     set(_kggml_jni_default ON) # jni.h ships in the NDK sysroot
-elseif (KGGML_RUNTIME_MONOLITHIC OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif(KGGML_RUNTIME_MONOLITHIC OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time), so do not require JNI_FOUND
     # (which also demands libjawt / libjvm on some CMake versions).
     find_package(JNI QUIET)
-    if (JAVA_INCLUDE_PATH AND JAVA_INCLUDE_PATH2)
+    if(JAVA_INCLUDE_PATH AND JAVA_INCLUDE_PATH2)
         set(_kggml_jni_default ON)
         set(KGGML_JNI_INCLUDE_DIRS "${JAVA_INCLUDE_PATH}" "${JAVA_INCLUDE_PATH2}")
     else()
         set(_kggml_jni_default OFF)
     endif()
 endif()
-option(KGGML_RUNTIME_BUILD_JNI "kggml: build the kggml_runtime_jni JNI bridge (Android / JVM Desktop)"
-    ${_kggml_jni_default})
+option(
+    KGGML_RUNTIME_BUILD_JNI
+    "kggml: build the kggml_runtime_jni JNI bridge (Android / JVM Desktop)"
+    ${_kggml_jni_default}
+)
 
-if (KGGML_RUNTIME_BUILD_JNI)
-    if (NOT ANDROID AND NOT KGGML_JNI_INCLUDE_DIRS)
+if(KGGML_RUNTIME_BUILD_JNI)
+    if(NOT ANDROID AND NOT KGGML_JNI_INCLUDE_DIRS)
         message(FATAL_ERROR "KGGML_RUNTIME_BUILD_JNI=ON but JNI headers were not found (set JAVA_HOME)")
     endif()
     add_library(kggml_runtime_jni SHARED jni/kggml_runtime_jni.cpp)
-    target_include_directories(kggml_runtime_jni PRIVATE ${KGGML_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${KGGML_SHARED_INCLUDE_DIR})
+    target_include_directories(
+        kggml_runtime_jni
+        PRIVATE ${KGGML_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR}
+    )
     target_link_libraries(kggml_runtime_jni PRIVATE kggml_runtime)
-    target_compile_definitions(kggml_runtime_jni PRIVATE
-        $<$<BOOL:${KGGML_RUNTIME_TEST_HOOKS}>:KGGML_RUNTIME_TEST_HOOKS=1>)
+    target_compile_definitions(
+        kggml_runtime_jni
+        PRIVATE $<$<BOOL:${KGGML_RUNTIME_TEST_HOOKS}>:KGGML_RUNTIME_TEST_HOOKS=1>
+    )
     # Exports only the Java_* entry points. Unversioned (loaded by file name from Java), like on Android.
-    set_target_properties(kggml_runtime_jni PROPERTIES
-        C_VISIBILITY_PRESET hidden
-        CXX_VISIBILITY_PRESET hidden
-        VISIBILITY_INLINES_HIDDEN ON)
-    if (MSVC)
+    set_target_properties(
+        kggml_runtime_jni
+        PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+    )
+    if(MSVC)
         target_compile_options(kggml_runtime_jni PRIVATE /EHsc)
     endif()
     kggml_target_warnings(kggml_runtime_jni)
     # Installed next to kggml_runtime but deliberately not part of the exported CMake package: it is a
     # private implementation detail of the Kotlin bindings.
-    install(TARGETS kggml_runtime_jni
+    install(
+        TARGETS kggml_runtime_jni
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
@@ -490,62 +536,75 @@ include(CMakePackageConfigHelpers)
 
 set(KGGML_RUNTIME_CMAKE_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/kggml-runtime")
 
-if (KGGML_RUNTIME_MONOLITHIC)
+if(KGGML_RUNTIME_MONOLITHIC)
     set(_kggml_install_targets kggml_runtime)
 else()
     set(_kggml_install_targets kggml_runtime ${KGGML_GGML_TARGETS})
 endif()
 
-install(TARGETS ${_kggml_install_targets}
+install(
+    TARGETS ${_kggml_install_targets}
     EXPORT kggmlRuntimeTargets
-    RUNTIME   DESTINATION ${CMAKE_INSTALL_BINDIR}
-    LIBRARY   DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    ARCHIVE   DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     FRAMEWORK DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
 
 install(FILES include/kggml_runtime.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-if (KGGML_RUNTIME_MONOLITHIC)
+if(KGGML_RUNTIME_MONOLITHIC)
     # Split layout installs ggml headers through ggml's PUBLIC_HEADER property above.
-    install(DIRECTORY "${KGGML_GGML_SOURCE_DIR}/include/" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-        FILES_MATCHING PATTERN "*.h")
+    install(
+        DIRECTORY "${KGGML_GGML_SOURCE_DIR}/include/"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        FILES_MATCHING
+        PATTERN "*.h"
+    )
 endif()
 
-install(EXPORT kggmlRuntimeTargets
+install(
+    EXPORT kggmlRuntimeTargets
     NAMESPACE kggml::
     FILE kggml-runtime-targets.cmake
-    DESTINATION ${KGGML_RUNTIME_CMAKE_DIR})
+    DESTINATION ${KGGML_RUNTIME_CMAKE_DIR}
+)
 
 configure_package_config_file(
     cmake/kggml-runtime-config.cmake.in
     "${CMAKE_CURRENT_BINARY_DIR}/kggml-runtime-config.cmake"
-    INSTALL_DESTINATION ${KGGML_RUNTIME_CMAKE_DIR})
+    INSTALL_DESTINATION ${KGGML_RUNTIME_CMAKE_DIR}
+)
 write_basic_package_version_file(
     "${CMAKE_CURRENT_BINARY_DIR}/kggml-runtime-config-version.cmake"
     VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMajorVersion)
-install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/kggml-runtime-config.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/kggml-runtime-config-version.cmake"
-    DESTINATION ${KGGML_RUNTIME_CMAKE_DIR})
+    COMPATIBILITY SameMajorVersion
+)
+install(
+    FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/kggml-runtime-config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/kggml-runtime-config-version.cmake"
+    DESTINATION ${KGGML_RUNTIME_CMAKE_DIR}
+)
 
 # Build-tree export so sibling builds can find_package(kggml-runtime) without installing.
-export(EXPORT kggmlRuntimeTargets
-    NAMESPACE kggml::
-    FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-runtime-targets.cmake")
+export(EXPORT kggmlRuntimeTargets NAMESPACE kggml:: FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-runtime-targets.cmake")
 
 # ---------------------------------------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------------------------------------
 
-if (KGGML_RUNTIME_BUILD_TESTS)
+if(KGGML_RUNTIME_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
 
 message(STATUS "kggml: runtime ${PROJECT_VERSION}, ggml ${KGGML_GGML_PINNED_VERSION} @ ${KGGML_GGML_PINNED_COMMIT}")
-message(STATUS "kggml: monolithic=${KGGML_RUNTIME_MONOLITHIC} metal=${GGML_METAL} vulkan=${GGML_VULKAN} "
-               "blas=${GGML_BLAS} coreml=${KGGML_ENABLE_COREML} jni=${KGGML_RUNTIME_BUILD_JNI} native=${GGML_NATIVE} "
-               "arm_arch='${GGML_CPU_ARM_ARCH}' cpu_dl=${KGGML_CPU_BACKEND_DL} cpu_all_variants=${GGML_CPU_ALL_VARIANTS} "
-               "cpu_static_variants=${KGGML_CPU_STATIC_VARIANTS} "
-               "tests=${KGGML_RUNTIME_BUILD_TESTS}")
+message(
+    STATUS
+    "kggml: monolithic=${KGGML_RUNTIME_MONOLITHIC} metal=${GGML_METAL} vulkan=${GGML_VULKAN} "
+    "blas=${GGML_BLAS} coreml=${KGGML_ENABLE_COREML} jni=${KGGML_RUNTIME_BUILD_JNI} native=${GGML_NATIVE} "
+    "arm_arch='${GGML_CPU_ARM_ARCH}' cpu_dl=${KGGML_CPU_BACKEND_DL} cpu_all_variants=${GGML_CPU_ALL_VARIANTS} "
+    "cpu_static_variants=${KGGML_CPU_STATIC_VARIANTS} "
+    "tests=${KGGML_RUNTIME_BUILD_TESTS}"
+)

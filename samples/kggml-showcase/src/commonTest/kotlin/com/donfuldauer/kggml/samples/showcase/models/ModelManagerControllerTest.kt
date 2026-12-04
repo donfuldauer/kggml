@@ -7,13 +7,6 @@ import com.donfuldauer.kggml.core.MemoryPressureObserver
 import com.donfuldauer.kggml.models.ChecksumMismatchException
 import com.donfuldauer.kggml.models.DownloadEvent
 import com.donfuldauer.kggml.models.DownloadHttpException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -21,6 +14,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModelManagerControllerTest {
@@ -484,10 +484,18 @@ class ModelManagerControllerTest {
     fun residentLeaseReusesTheLoadedEngine() = runTest {
         val h = Harness(this)
         var loads = 0
-        repeat(3) { h.residents.lease("k") { loads++; FakeResource("k") to 10L }.close() }
+        repeat(3) {
+            h.residents.lease("k") {
+                loads++
+                FakeResource("k") to 10L
+            }.close()
+        }
         assertEquals(1, loads)
         assertTrue(h.residents.remove("k"))
-        h.residents.lease("k") { loads++; FakeResource("k") to 10L }.close()
+        h.residents.lease("k") {
+            loads++
+            FakeResource("k") to 10L
+        }.close()
         assertEquals(2, loads)
     }
 }

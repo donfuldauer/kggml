@@ -53,8 +53,9 @@ internal data class FakeSegment(val startMs: Long, val endMs: Long, val text: St
  * Deterministic in-memory stand-in for the native whisper library.
  *
  * Contexts are numbered handles. [initStatus] decides the status per requested backend kind; GPU kinds report
- * `use_gpu = 1`. Every decode passes through [gate]; [NativeWorkGate.blocking] makes `transcribe` spin (on the engine's own thread) until an abort is
- * requested for that context, exactly like whisper.cpp polling its abort callback.
+ * `use_gpu = 1`. Every decode passes through [gate]; [NativeWorkGate.blocking] makes `transcribe` spin (on the
+ * engine's own thread) until an abort is requested for that context, exactly like whisper.cpp polling its abort
+ * callback.
  */
 internal class FakeWhisperBridge(
     var coreMl: Boolean = false,

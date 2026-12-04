@@ -30,6 +30,8 @@
 #include <exception>
 #include <new>
 #include <string>
+#include <array>
+#include <utility>
 
 namespace {
 
@@ -53,7 +55,7 @@ constexpr jsize kImageDimsCount = 3;     // width, height, channels
 template <typename Fn>
 jint jni_guard(Fn && body) noexcept {
     try {
-        return body();
+        return std::forward<Fn>(body)();
     } catch (const std::bad_alloc &) {
         return KGGML_STATUS_OUT_OF_MEMORY;
     } catch (const std::exception &) {
@@ -66,7 +68,7 @@ jint jni_guard(Fn && body) noexcept {
 template <typename Fn>
 jobject jni_guard_object(Fn && body) noexcept {
     try {
-        return body();
+        return std::forward<Fn>(body)();
     } catch (...) {
         return nullptr;
     }
@@ -107,7 +109,7 @@ struct Utf8Bytes {
         if (n > 0) env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(value.data()));
     }
 
-    const char * c_str() const { return present ? value.c_str() : nullptr; }
+    [[nodiscard]] const char * c_str() const { return present ? value.c_str() : nullptr; }
 };
 
 bool has_length(JNIEnv * env, jarray array, jsize n) {
@@ -120,6 +122,8 @@ struct ImageGuard {
     ImageGuard() = default;
     ImageGuard(const ImageGuard &) = delete;
     ImageGuard & operator=(const ImageGuard &) = delete;
+    ImageGuard(ImageGuard &&) = delete;
+    ImageGuard & operator=(ImageGuard &&) = delete;
     ~ImageGuard() { kggml_diffusion_image_free(&image); }
 };
 
@@ -137,7 +141,7 @@ void forward_progress(int32_t step, int32_t total_steps, float seconds_per_step,
     if (l == nullptr || l->failed) return;
     l->env->CallVoidMethod(l->listener, l->method, static_cast<jint>(step), static_cast<jint>(total_steps),
                            static_cast<jfloat>(seconds_per_step));
-    if (l->env->ExceptionCheck()) {
+    if (l->env->ExceptionCheck() != JNI_FALSE) {
         // Never leave a Java exception pending inside native code: clear it and stop at the next step boundary.
         l->env->ExceptionClear();
         l->failed = true;
@@ -177,9 +181,9 @@ jint hand_over_image(JNIEnv * env, const kggml_diffusion_image & image, jintArra
     env->SetByteArrayRegion(array, 0, static_cast<jsize>(n), reinterpret_cast<const jbyte *>(image.data));
     env->SetObjectArrayElement(out_pixels, 0, array);
     env->DeleteLocalRef(array);
-    const jint dims[kImageDimsCount] = {static_cast<jint>(image.width), static_cast<jint>(image.height),
-                                        static_cast<jint>(image.channels)};
-    env->SetIntArrayRegion(out_dims, 0, kImageDimsCount, dims);
+    const std::array<jint, kImageDimsCount> dims = {static_cast<jint>(image.width), static_cast<jint>(image.height),
+                                                    static_cast<jint>(image.channels)};
+    env->SetIntArrayRegion(out_dims, 0, kImageDimsCount, dims.data());
     return KGGML_STATUS_OK;
 }
 
@@ -192,13 +196,13 @@ template <typename Generate>
 jint generate_with_listener(JNIEnv * env, kggml_diffusion_context * context, jobject listener, jintArray out_dims,
                             jobjectArray out_pixels, Generate && generate) {
     ImageGuard guard;
-    kggml_status status;
+    kggml_status status = KGGML_STATUS_NATIVE_FAILURE;
     if (listener == nullptr) {
-        status = generate(nullptr, nullptr, &guard.image);
+        status = std::forward<Generate>(generate)(nullptr, nullptr, &guard.image);
     } else {
         JavaProgressListener forward{env, listener, nullptr, context};
         if (!resolve_listener(env, listener, &forward.method)) return KGGML_STATUS_NATIVE_FAILURE;
-        status = generate(forward_progress, &forward, &guard.image);
+        status = std::forward<Generate>(generate)(forward_progress, &forward, &guard.image);
     }
     if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
     return hand_over_image(env, guard.image, out_dims, out_pixels);
@@ -252,7 +256,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jobj
         }
         Utf8Bytes path[kModelPathCount];
         for (jsize i = 0; i < kModelPathCount; ++i) {
-            auto element = static_cast<jbyteArray>(env->GetObjectArrayElement(paths, i));
+            auto * element = static_cast<jbyteArray>(env->GetObjectArrayElement(paths, i));
             path[i] = Utf8Bytes(env, element);
             if (element != nullptr) env->DeleteLocalRef(element);
         }

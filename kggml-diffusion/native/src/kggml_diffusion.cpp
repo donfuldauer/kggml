@@ -30,6 +30,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #ifndef KGGML_DIFFUSION_VERSION_STRING
 #    define KGGML_DIFFUSION_VERSION_STRING "0.0.0"
@@ -82,7 +83,7 @@ struct Generation {
 #endif
 
     /// Latched context flag or the per-call abort callback (a throwing callback counts as "abort").
-    bool abort_requested() const noexcept {
+    [[nodiscard]] bool abort_requested() const noexcept {
         if (context != nullptr && context->abort.load(std::memory_order_acquire)) {
             return true;
         }
@@ -106,6 +107,8 @@ public:
     ~GenerationScope() { t_generation = previous_; }
     GenerationScope(const GenerationScope &) = delete;
     GenerationScope & operator=(const GenerationScope &) = delete;
+    GenerationScope(GenerationScope &&) = delete;
+    GenerationScope & operator=(GenerationScope &&) = delete;
 
 private:
     Generation * previous_;
@@ -142,6 +145,7 @@ void progress_dispatch(int step, int steps, float time, void * /*data*/) {
 /// Optional stderr echo of stable-diffusion.cpp's log (KGGML_DIFFUSION_LOG=1|debug), off by default.
 int log_echo_level() noexcept {
     static const int level = [] {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): read once; Kggml never modifies the environment (no setenv).
         const char * env = std::getenv("KGGML_DIFFUSION_LOG");
         if (env == nullptr || env[0] == '\0' || std::strcmp(env, "0") == 0) return -1;
         if (std::strcmp(env, "debug") == 0) return static_cast<int>(SD_LOG_DEBUG);
@@ -160,7 +164,7 @@ void log_dispatch(enum sd_log_level_t level, const char * text, void * /*data*/)
         }
         const int echo = log_echo_level();
         if (echo >= 0 && static_cast<int>(level) >= echo) {
-            std::fputs(text, stderr);
+            static_cast<void>(std::fputs(text, stderr)); // best-effort debug echo
         }
     } catch (...) { // NOLINT(bugprone-empty-catch): a logger callback must never unwind into stable-diffusion.cpp
         // never unwind into stable-diffusion.cpp's logger
@@ -293,7 +297,7 @@ kggml_status check_model_file(const char * what, const char * path) {
     }
     unsigned char probe = 0;
     const size_t n = std::fread(&probe, 1, 1, f);
-    std::fclose(f);
+    static_cast<void>(std::fclose(f)); // read-only probe: a failing fclose() cannot lose data
     if (n != 1) {
         return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string(what) + " '" + path + "' is empty").c_str());
     }
@@ -399,6 +403,11 @@ struct SdImages {
         }
         std::free(images);
     }
+    SdImages() = default;
+    SdImages(const SdImages &) = delete;
+    SdImages & operator=(const SdImages &) = delete;
+    SdImages(SdImages &&) = delete;
+    SdImages & operator=(SdImages &&) = delete;
 };
 
 /// Shared by kggml_diffusion_generate() and the simulation test hook: latched-abort / re-entrancy checks, the
@@ -422,7 +431,7 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     SdImages result;
     try {
         GenerationScope scope(&g);
-        result.images = body();
+        result.images = std::forward<Body>(body)();
         result.count = result.images != nullptr ? 1 : 0;
     } catch (const AbortSignal &) {
         return fail(KGGML_STATUS_CANCELLED, ("generation aborted at progress step " + std::to_string(g.last_step) +
@@ -797,7 +806,12 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_resolve_backend(const kggm
         const kggml_status rt = kggml_runtime_init();
         if (rt != KGGML_STATUS_OK) return fail(rt, "kggml_runtime_init failed");
         struct RuntimeRef {
+            RuntimeRef() = default;
             ~RuntimeRef() { kggml_runtime_shutdown(); }
+            RuntimeRef(const RuntimeRef &) = delete;
+            RuntimeRef & operator=(const RuntimeRef &) = delete;
+            RuntimeRef(RuntimeRef &&) = delete;
+            RuntimeRef & operator=(RuntimeRef &&) = delete;
         } ref;
         d::ResolvedBackend resolved;
         if (const auto s = d::resolve_backend(p, resolved); s != KGGML_STATUS_OK) return s;

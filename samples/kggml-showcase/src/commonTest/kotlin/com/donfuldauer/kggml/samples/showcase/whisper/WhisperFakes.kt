@@ -128,15 +128,27 @@ fun wavBytes(samples: ShortArray, sampleRate: Int = 16_000): ByteArray {
     val out = ArrayList<Byte>()
     fun ascii(s: String) = s.forEach { out += it.code.toByte() }
     fun le16(v: Int) {
-        out += (v and 0xFF).toByte(); out += ((v shr 8) and 0xFF).toByte()
+        out += (v and 0xFF).toByte()
+        out += ((v shr 8) and 0xFF).toByte()
     }
     fun le32(v: Int) {
-        le16(v and 0xFFFF); le16((v ushr 16) and 0xFFFF)
+        le16(v and 0xFFFF)
+        le16((v ushr 16) and 0xFFFF)
     }
     val dataBytes = samples.size * 2
-    ascii("RIFF"); le32(36 + dataBytes); ascii("WAVE")
-    ascii("fmt "); le32(16); le16(1); le16(1); le32(sampleRate); le32(sampleRate * 2); le16(2); le16(16)
-    ascii("data"); le32(dataBytes)
+    ascii("RIFF")
+    le32(36 + dataBytes)
+    ascii("WAVE")
+    ascii("fmt ")
+    le32(16)
+    le16(1)
+    le16(1)
+    le32(sampleRate)
+    le32(sampleRate * 2)
+    le16(2)
+    le16(16)
+    ascii("data")
+    le32(dataBytes)
     samples.forEach { le16(it.toInt()) }
     return out.toByteArray()
 }

@@ -24,36 +24,46 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 get_filename_component(_whisper_native "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 get_filename_component(_runtime_native "${_whisper_native}/../../kggml-runtime/native" ABSOLUTE)
 
-if (KGGML_FUZZ)
-    if (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+if(KGGML_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "KGGML_FUZZ=ON needs Clang (libFuzzer); got ${CMAKE_CXX_COMPILER_ID}")
     endif()
-    set(_fuzz_flags -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined
-        -fno-omit-frame-pointer -g)
+    set(_fuzz_flags
+        -fsanitize=fuzzer-no-link,address,undefined
+        -fno-sanitize-recover=undefined
+        -fno-omit-frame-pointer
+        -g
+    )
     add_compile_options(${_fuzz_flags})
     add_link_options(-fsanitize=address,undefined)
 endif()
 
 # The PCM code under test, built once for both targets.
-add_library(kggml_whisper_pcm_fuzz STATIC
+add_library(
+    kggml_whisper_pcm_fuzz
+    STATIC
     ${_whisper_native}/src/pcm.cpp
     ${_whisper_native}/src/resampler.cpp
-    ${_whisper_native}/src/errors.cpp)
-target_include_directories(kggml_whisper_pcm_fuzz PUBLIC
-    ${_whisper_native}/include
-    ${_whisper_native}/src
-    ${_runtime_native}/include
-    ${_runtime_native}/shared/include)
+    ${_whisper_native}/src/errors.cpp
+)
+target_include_directories(
+    kggml_whisper_pcm_fuzz
+    PUBLIC
+        ${_whisper_native}/include
+        ${_whisper_native}/src
+        ${_runtime_native}/include
+        ${_runtime_native}/shared/include
+)
 
 foreach(_target IN ITEMS resampler pcm)
-    if (KGGML_FUZZ)
+    if(KGGML_FUZZ)
         add_executable(fuzz_${_target} fuzz_${_target}.cpp)
         target_link_options(fuzz_${_target} PRIVATE -fsanitize=fuzzer)
     else()
         add_executable(fuzz_${_target} fuzz_${_target}.cpp replay_main.cpp)
     endif()
     target_link_libraries(fuzz_${_target} PRIVATE kggml_whisper_pcm_fuzz)
-    if (NOT MSVC)
+    if(NOT MSVC)
         target_compile_options(fuzz_${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
@@ -61,7 +71,7 @@ endforeach()
 # Seed corpus generator (no binary fixtures are committed): kggml_whisper_fuzz_corpus <dir>.
 add_executable(kggml_whisper_fuzz_corpus make_corpus.cpp)
 
-if (NOT KGGML_FUZZ)
+if(NOT KGGML_FUZZ)
     enable_testing()
     set(_corpus "${CMAKE_CURRENT_BINARY_DIR}/corpus")
     add_test(NAME fuzz_corpus COMMAND kggml_whisper_fuzz_corpus "${_corpus}")

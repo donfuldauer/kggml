@@ -78,6 +78,22 @@ tasks.named<Test>("jvmTest") {
         )
     }
     hostLibDirs.values.forEach { (dir, _) -> inputs.files(fileTree(dir)).withPropertyName("nativeLibs-${dir.parentFile.name}").optional() }
+    // CheckJNI on every JNI call of the tests; a CheckJNI warning fails the task (issue #204). Same as build-logic's
+    // Test.enableCheckJni() (CheckJni.kt), which this project, applying no Kggml convention plugin, cannot see.
+    jvmArgs("-Xcheck:jni")
+    val checkJniReports = reports.junitXml.outputLocation
+    doLast("failOnCheckJniWarnings") {
+        val markers = listOf("WARNING in native method", "FATAL ERROR in native method")
+        val findings = checkJniReports.get().asFile.walkTopDown()
+            .filter { it.isFile && it.extension == "xml" }
+            .flatMap { report ->
+                report.readLines().filter { line -> markers.any { it in line } }.map { "${report.name}: ${it.trim()}" }
+            }
+            .toList()
+        if (findings.isNotEmpty()) {
+            throw GradleException("CheckJNI (-Xcheck:jni) reported JNI misuse:\n" + findings.joinToString("\n"))
+        }
+    }
     // One test JVM loads every engine: one process == the one shared ggml runtime under test.
     maxParallelForks = 1
     // Cap glibc per-thread malloc arenas on Linux: each EngineCoexistenceTest cycle spawns fresh single-threaded

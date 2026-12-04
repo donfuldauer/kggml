@@ -62,10 +62,15 @@ class WhisperSamplePanel(
     private val modelChoices = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
     private val modelGroup = ButtonGroup()
     private val customChoice = JRadioButton("Custom path").apply { name = Names.MODEL_CUSTOM }
+
     /** Set while the picker and the path field update each other, so neither reacts to the other's change. */
     private var syncing = false
 
-    val status = JTextArea("Loading Kggml runtime…").apply { name = Names.STATUS; isEditable = false; isOpaque = false }
+    val status = JTextArea("Loading Kggml runtime…").apply {
+        name = Names.STATUS
+        isEditable = false
+        isOpaque = false
+    }
     val noModels = JLabel(noModelsHint(modelFolder)).apply { name = Names.NO_MODELS }
     val modelPath = JTextField(initialModelPath(requestedModel, File(modelFolder, DEFAULT_MODEL).path, folderModels), 48)
         .apply { name = Names.MODEL_PATH }
@@ -88,12 +93,27 @@ class WhisperSamplePanel(
             add(section("Model (.bin)"))
             add(noModels.left())
             add(modelChoices.left())
-            add(row(modelPath, JButton("Rescan folder").apply { name = Names.RESCAN; addActionListener { rescan() } }))
+            add(
+                row(
+                    modelPath,
+                    JButton("Rescan folder").apply {
+                        name = Names.RESCAN
+                        addActionListener { rescan() }
+                    },
+                ),
+            )
             add(section("Audio (WAV or 16 kHz mono s16le .pcm)"))
             add(audioPath.left())
             add(section("Compute backend"))
             val group = ButtonGroup()
-            add(JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { backendButtons.values.forEach { group.add(it); add(it) } }.left())
+            add(
+                JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
+                    backendButtons.values.forEach {
+                        group.add(it)
+                        add(it)
+                    }
+                }.left(),
+            )
             add(transcribeButton.left())
         }
         add(form, BorderLayout.NORTH)
@@ -200,8 +220,12 @@ class WhisperSamplePanel(
     private fun syncPickerToPath() {
         if (syncing) return
         val index = chosenModelIndex(folderModels, modelPath.text)
-        val target = if (index == null) customChoice else modelChoices.components
-            .filterIsInstance<JRadioButton>().first { it.name == Names.modelChoice(folderModels[index].fileName) }
+        val target = if (index == null) {
+            customChoice
+        } else {
+            modelChoices.components
+                .filterIsInstance<JRadioButton>().first { it.name == Names.modelChoice(folderModels[index].fileName) }
+        }
         if (!target.isSelected) target.isSelected = true
     }
 
@@ -222,7 +246,10 @@ class WhisperSamplePanel(
         }
         fun row(vararg components: JComponent) = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.X_AXIS)
-            components.forEachIndexed { i, c -> if (i > 0) add(Box.createHorizontalStrut(8)); add(c) }
+            components.forEachIndexed { i, c ->
+                if (i > 0) add(Box.createHorizontalStrut(8))
+                add(c)
+            }
             alignmentX = LEFT_ALIGNMENT
         }
     }

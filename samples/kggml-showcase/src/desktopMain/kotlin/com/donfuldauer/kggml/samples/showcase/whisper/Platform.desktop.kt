@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import java.io.File
+import javax.sound.sampled.AudioFormat as JavaAudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
 import javax.sound.sampled.LineUnavailableException
@@ -13,7 +14,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
-import javax.sound.sampled.AudioFormat as JavaAudioFormat
 
 /**
  * Desktop microphone through `javax.sound.sampled`: 44.1 kHz, signed 16-bit little-endian, converted to float in

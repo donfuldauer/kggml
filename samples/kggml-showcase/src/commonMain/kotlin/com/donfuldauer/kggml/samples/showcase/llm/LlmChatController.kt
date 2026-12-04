@@ -1,9 +1,9 @@
 package com.donfuldauer.kggml.samples.showcase.llm
 
-import com.donfuldauer.kggml.core.InvalidInputException
-import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.GenerationOptions
@@ -11,6 +11,7 @@ import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatBytes
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +22,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.sqrt
 
 /** What the chat screen is currently doing. */
 enum class ChatActivity(val label: String) {
@@ -183,7 +183,9 @@ class LlmChatController(
     fun setExtractionInput(text: String) = mutableState.update { it.copy(extractionInput = text) }
 
     /** Edits the extraction output by hand; it is validated live like streamed output. */
-    fun setExtractionOutput(text: String) = mutableState.update { it.copy(extractionOutput = text, validation = validateJson(text, it.schema)) }
+    fun setExtractionOutput(
+        text: String,
+    ) = mutableState.update { it.copy(extractionOutput = text, validation = validateJson(text, it.schema)) }
 
     fun setEmbedTextA(text: String) = mutableState.update { it.copy(embedTextA = text, similarity = null) }
     fun setEmbedTextB(text: String) = mutableState.update { it.copy(embedTextB = text, similarity = null) }
@@ -488,9 +490,23 @@ class LlmChatController(
             val model = lease.resource
             mutableState.update {
                 it.copy(
-                    loaded = LoadedChatModel(spec.key, model.activeBackend, model.usesGpu, model.supportsVision, model.contextLength, model.description, spec.config),
+                    loaded = LoadedChatModel(
+                        spec.key,
+                        model.activeBackend,
+                        model.usesGpu,
+                        model.supportsVision,
+                        model.contextLength,
+                        model.description,
+                        spec.config,
+                    ),
                     status = if (reloaded) {
-                        if (previous?.key == spec.key) "Model was evicted from memory and has been reloaded" else "Loaded ${model.description}"
+                        if (previous?.key ==
+                            spec.key
+                        ) {
+                            "Model was evicted from memory and has been reloaded"
+                        } else {
+                            "Loaded ${model.description}"
+                        }
                     } else {
                         it.status
                     },

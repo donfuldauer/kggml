@@ -190,6 +190,7 @@ jobs:
           name: kggml-release-${{ github.sha }}
           path: |
             build/kggml-central-bundle.zip
+            build/kggml-sbom/
             build/release-ios/
           if-no-files-found: error
           retention-days: 14
@@ -210,8 +211,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "Kggml ${GITHUB_REF_NAME}"
-          --notes "Maven Central: com.donfuldauer:kggml-bom:${GITHUB_REF_NAME#v}. iOS xcframeworks attached (see SHA256SUMS)."
-          build/release-ios/*.zip build/release-ios/SHA256SUMS build/release-ios/Package.swift
+          --notes "Maven Central: com.donfuldauer:kggml-bom:${GITHUB_REF_NAME#v}. iOS xcframeworks attached (see SHA256SUMS); CycloneDX SBOM per module (*.cdx.json)."
+          build/release-ios/*.zip build/release-ios/SHA256SUMS build/release-ios/Package.swift build/kggml-sbom/*.cdx.json
 
       # The tag cannot hold its own checksums (they exist only after this build), so the manifest goes out as one
       # commit on top of the tag, branch swiftpm/<tag>: what SwiftPM consumers pin, kept. main takes the same

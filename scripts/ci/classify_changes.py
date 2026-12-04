@@ -49,6 +49,10 @@ SCRIPT_TEST_KEYS = (
     "test_gradle_strict",
     "test_sync_session_checkout",
     "test_native_werror",
+    "test_osv_scan",
+    "test_sbom",
+    "test_audit_hardening",
+    "test_cmake_dev_checks",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -139,14 +143,14 @@ CI_RULES: tuple[CiRule, ...] = (
     CiRule(
         category="repo-metadata-config",
         pattern=re.compile(
-            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.shellcheckrc|ruff\.toml|mypy\.ini|"
+            r"^(?:\.gitignore|\.git-blame-ignore-revs|\.coderabbit\.yaml|\.gitleaks\.toml|\.githooks/.*|\.clang-format|\.gersemirc|\.shellcheckrc|ruff\.toml|mypy\.ini|"
             r"\.github/(?:ISSUE_TEMPLATE/.*|dependabot\.ya?ml|labeler\.ya?ml|CODEOWNERS|FUNDING\.ya?ml|"
             r"actionlint\.ya?ml|zizmor\.ya?ml))$"
         ),
         platforms=frozenset(),
         description=(
             "Repository metadata, git hooks, templates, Dependabot, Labeler, CodeRabbit, Gitleaks, clang-format, "
-            "ShellCheck, Ruff, mypy"
+            "gersemi, ShellCheck, Ruff, mypy"
         ),
     ),
     CiRule(
@@ -180,7 +184,8 @@ CI_RULES: tuple[CiRule, ...] = (
             r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|lint-shell\.sh|"
             r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|lint-workflows\.sh|"
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
-            r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|"
+            r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
+            r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
         ),
         platforms=frozenset(),
@@ -199,8 +204,9 @@ CI_RULES: tuple[CiRule, ...] = (
             r"\.clang-tidy|"
             r"scripts/ci/(?:clang-tidy|check-jni-critical)\.sh|"
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
-            r"scripts/ci/native-sanitizers\.sh|scripts/ci/sanitizers/[^/]+|"
+            r"scripts/ci/native-(?:sanitizers|coverage)\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-android-linkage\.sh|"
+            r"scripts/ci/android-lint\.sh|"
             r"scripts/ci/check-c-abi\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
             r"kggml-[^/]+/native/scripts/build-android\.sh)$"
@@ -238,11 +244,13 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(
             r"^(?:scripts/ci/verify-ggml-pin\.sh|"
             r"scripts/ci/audit-(?:host|whisper|llama|diffusion)-linkage\.sh|"
+            r"scripts/ci/audit-hardening\.sh|"
             r"scripts/ci/test-cpu-static-variants\.sh|"
             r"scripts/ci/stage-release\.sh|"
             r"scripts/ci/verify-api-docs\.sh|"
             r"scripts/ci/verify_release\.py|"
             r"scripts/ci/swift_package\.py|"
+            r"scripts/ci/sbom\.py|"
             r"kggml-(?!runtime-vulkan/)[^/]+/native/scripts/build-host\.sh)$"
         ),
         platforms=frozenset({"linux", "macos"}),
@@ -355,6 +363,12 @@ CI_RULES: tuple[CiRule, ...] = (
         ),
     ),
     CiRule(
+        category="architecture-tests",
+        pattern=re.compile(r"^architecture-tests/src/"),
+        platforms=frozenset({"linux"}),
+        description="Konsist architecture tests (source-only rules; the Linux job's `check` runs them)",
+    ),
+    CiRule(
         category="kotlin-jvm-jni-desktop",
         pattern=re.compile(
             r"(?:^(?:.+/)?src/(?:jvm|jvmCommon|jni|desktop)(?:Main|Test)/|"
@@ -401,6 +415,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/audit-gpu-addon\.sh$|"
     r"^scripts/ci/check-c-abi\.sh$|"
     r"^scripts/ci/test-cpu-static-variants\.sh$|"
+    r"^scripts/ci/cmake-dev-checks\.sh$|"
     r"^\.clang-tidy$|"
     r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
     r"^scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py$|"
@@ -415,7 +430,7 @@ RE_CI_RELEASE_DRY_RUN = re.compile(
     r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
     r"scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
-    r"scripts/ci/swift_package\.py|Package\.swift|kggml-[^/]+/Module\.md|docs/api/.*)$"
+    r"scripts/ci/swift_package\.py|scripts/ci/sbom\.py|Package\.swift|kggml-[^/]+/Module\.md|docs/api/.*)$"
 )
 
 # Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
@@ -427,7 +442,7 @@ RE_CI_SAMPLES_PACKAGING = re.compile(
 
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
 RE_RELEASE_SCRIPT_ONLY = re.compile(
-    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|swift_package\.py)$"
+    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|swift_package\.py|sbom\.py)$"
 )
 
 # --------------------------------------------------------------------------------------------------------------
@@ -481,13 +496,16 @@ RE_DOCS_AUDIT = re.compile(
     r"^scripts/tests/test-verify-docs\.sh$)"
 )
 
-# First-party C/C++/Objective-C++ sources and the clang-format style/check (scripts/ci/check-clang-format.sh, #142).
+# First-party C/C++/Objective-C++ sources and the clang-format style/check (scripts/ci/check-clang-format.sh, #142),
+# plus first-party CMake files and the gersemi style/check (scripts/ci/check-cmake-format.sh, #204).
 RE_FORMAT_AUDIT = re.compile(
     r"(?:^kggml-[^/]+/native/(?:src|jni|include|tests|shared)/(?:.*/)?[^/]+\.(?:c|cc|cpp|h|hpp|m|mm)$|"
-    r"^\.clang-format$|"
-    r"^scripts/ci/check-clang-format\.sh$|"
-    r"^scripts/ci/setup/linux\.sh$|"
-    r"^scripts/tests/test-check-clang-format\.sh$)"
+    r"^(?!(?:.*/)?third_party/)(?:.*/)?(?:CMakeLists\.txt|[^/]+\.cmake|[^/]+\.cmake\.in)$|"
+    r"^\.(?:clang-format|gersemirc)$|"
+    r"^scripts/ci/check-(?:clang|cmake)-format\.sh$|"
+    r"^scripts/ci/requirements-cmake-format\.txt$|"
+    r"^scripts/ci/setup/(?:linux|macos|cmake-format-venv)\.sh$|"
+    r"^scripts/tests/test-check-(?:clang|cmake)-format\.sh$)"
 )
 
 # First-party shell scripts (every tracked *.sh outside third_party/ and the git hooks) and the ShellCheck/shfmt gate
@@ -534,6 +552,10 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_sync_session_checkout": re.compile(
         r"^scripts/(?:sync-session-checkout|tests/test-sync-session-checkout)\.sh$"
     ),
+    "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
+    "test_audit_hardening": re.compile(r"^scripts/(?:ci/audit-hardening\.sh|tests/test-audit-hardening\.sh)$"),
+    "test_cmake_dev_checks": re.compile(r"^scripts/(?:ci/cmake-dev-checks\.sh|tests/test-cmake-dev-checks\.sh)$"),
+    "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
     "test_native_werror": re.compile(
         r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"
     ),

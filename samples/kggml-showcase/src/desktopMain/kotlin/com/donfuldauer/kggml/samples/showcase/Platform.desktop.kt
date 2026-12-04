@@ -9,8 +9,8 @@ import com.donfuldauer.kggml.samples.showcase.llm.NoImageSource
 import java.io.File
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
-import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.ImageInfo
 
 actual fun defaultModelDirectory(): String =
     System.getProperty("kggml.models.dir")?.takeIf { it.isNotBlank() }

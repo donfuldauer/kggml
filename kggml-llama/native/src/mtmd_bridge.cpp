@@ -23,6 +23,8 @@ struct kggml_llama_mtmd {
     kggml_llama_mtmd() = default;
     kggml_llama_mtmd(const kggml_llama_mtmd &) = delete;
     kggml_llama_mtmd & operator=(const kggml_llama_mtmd &) = delete;
+    kggml_llama_mtmd(kggml_llama_mtmd &&) = delete;
+    kggml_llama_mtmd & operator=(kggml_llama_mtmd &&) = delete;
     ~kggml_llama_mtmd() {
         if (ctx != nullptr) {
             mtmd_free(ctx);
@@ -97,6 +99,13 @@ kggml_status make_bitmap(mtmd_context * ctx, const kggml_llama_image & image, in
                 return fail(KGGML_STATUS_INVALID_ARGUMENT,
                             (where + "could not decode the encoded image / audio bytes").c_str());
             }
+            // A header can declare a zero width or height that the decoder accepts (fuzz_llama_image, #204);
+            // libmtmd's preprocessing has nothing to resize then.
+            if (!mtmd_bitmap_is_audio(out.get()) &&
+                (mtmd_bitmap_get_nx(out.get()) == 0 || mtmd_bitmap_get_ny(out.get()) == 0)) {
+                return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                            (where + "decoded image has a zero width or height").c_str());
+            }
             break;
         }
         default:
@@ -163,7 +172,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, co
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                             (std::string("cannot open mmproj file '") + mmproj_path + "'").c_str());
             }
-            std::fclose(f);
+            // Read-only existence probe: a failing fclose() cannot lose data.
+            static_cast<void>(std::fclose(f));
         }
 
         mtmd_context_params mparams = mtmd_context_params_default();
@@ -306,7 +316,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
         if (out_n_past == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_n_past is NULL");
         *out_n_past = n_past;
 
-        const int64_t n_ctx = static_cast<int64_t>(llama_n_ctx(context->ctx));
+        const auto n_ctx = static_cast<int64_t>(llama_n_ctx(context->ctx));
         const int64_t n_pos = mtmd_helper_get_n_pos(chunks->chunks.get());
         if (static_cast<int64_t>(n_past) + n_pos > n_ctx) {
             return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
@@ -317,7 +327,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
 
         context->logits_valid = false;
         const size_t n_chunks = mtmd_input_chunks_size(chunks->chunks.get());
-        const int32_t n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+        const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
         llama_pos pos = n_past;
         for (size_t i = 0; i < n_chunks; ++i) {
             // Checked between chunks too: an image encode (clip) is not interruptible by the llama abort callback.

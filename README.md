@@ -1,5 +1,7 @@
 # Kggml
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/donfuldauer/kggml/badge)](https://scorecard.dev/viewer/?uri=github.com/donfuldauer/kggml)
+
 Kggml is a Kotlin Multiplatform SDK for running AI models locally on **Android**, **iOS**, **macOS** and **JVM
 desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from the
 [ggml](https://github.com/ggml-org/ggml) ecosystem behind one Kotlin API:

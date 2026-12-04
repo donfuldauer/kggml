@@ -20,7 +20,13 @@ class KggmlRuntimeInspectorDesktopTest {
 
     @Test
     fun inspectorReflectsTheHostRuntime() {
-        if (requireRuntime && !nativeAvailable) fail("native runtime is required (-Pkggml.requireRuntime=true / -Pkggml.requireNative=true) but KggmlRuntime failed to load")
+        if (requireRuntime &&
+            !nativeAvailable
+        ) {
+            fail(
+                "native runtime is required (-Pkggml.requireRuntime=true / -Pkggml.requireNative=true) but KggmlRuntime failed to load",
+            )
+        }
         val state = loadInspectorState(KggmlRuntimeInspector)
         if (nativeAvailable) {
             assertIs<BackendInspectorState.Ready>(state, "unexpected state: $state")

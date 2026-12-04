@@ -10,6 +10,7 @@ import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatBytes
 import com.donfuldauer.kggml.samples.showcase.models.DiffusionPreset
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.random.Random
 
 enum class DiffusionActivity(val label: String) {
     IDLE("Idle"),
@@ -148,7 +148,9 @@ class DiffusionStudioController(
             mutableState.update { it.copy(error = "Invalid parameters: ${e.message}") }
             return
         }
-        mutableState.update { it.copy(seedText = seed.toString(), activity = DiffusionActivity.LOADING_MODEL, progress = null, error = null, status = null) }
+        mutableState.update {
+            it.copy(seedText = seed.toString(), activity = DiffusionActivity.LOADING_MODEL, progress = null, error = null, status = null)
+        }
         job = scope.launch {
             try {
                 val config = if (current.backend == ComputeBackend.CPU_ONLY) BackendConfig.CPU else BackendConfig(backend = current.backend)
@@ -173,7 +175,11 @@ class DiffusionStudioController(
                 try {
                     val generator = lease.resource
                     mutableState.update {
-                        it.copy(activity = DiffusionActivity.GENERATING, loadedBackend = generator.activeBackend, usesGpu = generator.usesGpu)
+                        it.copy(
+                            activity = DiffusionActivity.GENERATING,
+                            loadedBackend = generator.activeBackend,
+                            usesGpu = generator.usesGpu,
+                        )
                     }
                     generator.generate(params).collect { event ->
                         when (event) {
@@ -262,4 +268,10 @@ class DiffusionStudioController(
 fun DiffusionImage.toPng(): ByteArray = PngEncoder.encode(width, height, channels, pixels)
 
 private fun joinExportPath(directory: String, name: String): String =
-    if (directory.isEmpty()) name else if (directory.endsWith("/") || directory.endsWith("\\")) directory + name else "$directory/$name"
+    if (directory.isEmpty()) {
+        name
+    } else if (directory.endsWith("/") || directory.endsWith("\\")) {
+        directory + name
+    } else {
+        "$directory/$name"
+    }

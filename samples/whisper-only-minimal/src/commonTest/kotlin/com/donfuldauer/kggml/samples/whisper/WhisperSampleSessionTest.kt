@@ -45,7 +45,10 @@ class FakeSpeechEngine(
 
     override suspend fun transcribe(audio: PcmAudio): TranscriptionResult {
         log += "transcribe ${audio.sampleCount}"
-        failNext?.let { failNext = null; throw it }
+        failNext?.let {
+            failNext = null
+            throw it
+        }
         timeSource?.let { it += 120.milliseconds }
         return TranscriptionResult(
             segments = listOf(WhisperSegment(0, " And so", 0, 500, 0.1f), WhisperSegment(1, " my fellow", 500, 900, 0.1f)),

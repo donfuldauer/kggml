@@ -101,9 +101,13 @@ val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
             visit(root.get())
             val offenders = seen.filter { id -> forbidden.any { id.contains(it) } }
             check(offenders.isEmpty()) { "whisper-only-minimal:androidApp must not depend on $forbidden: $offenders" }
-            check(sawExternalWhisper) { "whisper-only-minimal:androidApp did not resolve com.donfuldauer:kggml-whisper:$expectedWhisperVersion" }
+            check(sawExternalWhisper) {
+                "whisper-only-minimal:androidApp did not resolve com.donfuldauer:kggml-whisper:$expectedWhisperVersion"
+            }
         }
-        logger.lifecycle("whisper-only-minimal:androidApp dependency audit OK (Maven Central $expectedWhisperVersion, no llama / diffusion / GPU add-on modules)")
+        logger.lifecycle(
+            "whisper-only-minimal:androidApp dependency audit OK (Maven Central $expectedWhisperVersion, no llama / diffusion / GPU add-on modules)",
+        )
     }
 }
 tasks.named("check") { dependsOn(verifyMinimalDependencies) }

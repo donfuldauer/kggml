@@ -10,8 +10,14 @@ class PcmAudioTest {
     private class Wav {
         val bytes = mutableListOf<Byte>()
         fun ascii(s: String) = apply { s.forEach { bytes += it.code.toByte() } }
-        fun u16(v: Int) = apply { bytes += (v and 0xFF).toByte(); bytes += ((v shr 8) and 0xFF).toByte() }
-        fun u32(v: Int) = apply { u16(v and 0xFFFF); u16((v ushr 16) and 0xFFFF) }
+        fun u16(v: Int) = apply {
+            bytes += (v and 0xFF).toByte()
+            bytes += ((v shr 8) and 0xFF).toByte()
+        }
+        fun u32(v: Int) = apply {
+            u16(v and 0xFFFF)
+            u16((v ushr 16) and 0xFFFF)
+        }
         fun raw(vararg b: Byte) = apply { bytes.addAll(b.toList()) }
         fun build() = bytes.toByteArray()
     }

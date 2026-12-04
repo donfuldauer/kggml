@@ -12,10 +12,6 @@ import com.donfuldauer.kggml.samples.showcase.whisper.defaultWhisperModelPath
 import com.donfuldauer.kggml.samples.showcase.whisper.platformAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.readAudioFile
 import com.donfuldauer.kggml.samples.showcase.whisper.supportsBackgroundStress
-import org.junit.After
-import org.junit.Before
-import org.junit.Test
-import org.junit.runner.RunWith
 import java.io.File
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -24,6 +20,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * The Android platform layer of the showcase (Robolectric locally, also on a device): app-private directories,

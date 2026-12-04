@@ -54,8 +54,11 @@ enum class PromptTemplate(val label: String, val stopSequences: List<String>) {
                 append("<|im_start|>")
                 if (system.isNotBlank()) append("System: $system<end_of_utterance>\n")
                 messages.forEachIndexed { i, m ->
-                    if (m.role == ChatRole.USER) append("User: ${content(i, m)}<end_of_utterance>\n")
-                    else append("Assistant: ${content(i, m)}<end_of_utterance>\n")
+                    if (m.role == ChatRole.USER) {
+                        append("User: ${content(i, m)}<end_of_utterance>\n")
+                    } else {
+                        append("Assistant: ${content(i, m)}<end_of_utterance>\n")
+                    }
                 }
                 append("Assistant:")
             }

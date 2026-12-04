@@ -18,7 +18,10 @@ data class DiffusionPreset(val steps: Int, val cfgScale: Float, val size: Int) {
         require(steps >= 1 && cfgScale >= 1f && size > 0) { "invalid preset $this" }
     }
 
-    val label: String get() = "$steps steps, CFG ${if (cfgScale % 1f == 0f) cfgScale.toInt().toString() else cfgScale.toString()}, ${size}x$size"
+    val label: String get() {
+        val cfg = if (cfgScale % 1f == 0f) cfgScale.toInt().toString() else cfgScale.toString()
+        return "$steps steps, CFG $cfg, ${size}x$size"
+    }
 }
 
 /**

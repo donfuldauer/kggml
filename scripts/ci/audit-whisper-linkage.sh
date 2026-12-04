@@ -125,4 +125,14 @@ case "${mode}" in
     ;;
   *) fail "unknown mode '${mode}' (host | android [abi ...])" ;;
 esac
+# Hardening of the engine's shipped libraries (#204; scripts/ci/audit-hardening.sh).
+if [[ "${mode}" == host ]]; then
+  cet=()
+  [[ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]] || cet=(--cet)
+  "${REPO_ROOT}/scripts/ci/audit-hardening.sh" ${cet[@]+"${cet[@]}"} "${REPO_ROOT}/build/native-whisper/lib"
+else
+  for abi in "${abis[@]}"; do
+    "${REPO_ROOT}/scripts/ci/audit-hardening.sh" "${REPO_ROOT}/build/native-whisper-android-${abi}/lib"
+  done
+fi
 echo "whisper linkage audit: OK"
