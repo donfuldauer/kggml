@@ -24,7 +24,7 @@ Stop and report to the user instead of merging **only** when:
 - a phase-final PR lacks `APPROVED` from `phase-reviewer`; or
 - a human reviewer has requested changes that are still unresolved.
 
-A missing CodeRabbit review (rate limit, review/plan limit, outage, skipped review, or no review of the head within 15 minutes of green CI) is **never** a reason to stop or wait for a review: follow AGENTS.md "When CodeRabbit is rate-limited or unavailable": once every thread is resolved and every other gate passes, comment `@coderabbitai approve` and merge after the approval arrives. Never merge with `--admin`; if the approval does not arrive within 15 minutes, escalate to the user as an approval gate.
+A missing CodeRabbit review (rate limit, review/plan limit, outage, skipped review, or no review of the head within 15 minutes of green CI) is **never** a reason to stop or wait for a review: follow AGENTS.md "When CodeRabbit is rate-limited or unavailable": once every thread is resolved and every other gate passes, comment `@coderabbitai approve` and merge after the approval arrives (not needed when another approving review already satisfies the ruleset for the head). Never merge with `--admin`; if the approval does not arrive within 15 minutes, escalate to the user as an approval gate.
 
 Never stop, wait, or leave a PR open for manual or physical-device testing (AGENTS.md Section 3, "Deferred Manual & Physical Verification"). Those checks are deferred to the owner's final acceptance pass after all phases: document the procedure, add a line to `docs/MANUAL_VERIFICATION.md`, and merge on the automated gates.
 
