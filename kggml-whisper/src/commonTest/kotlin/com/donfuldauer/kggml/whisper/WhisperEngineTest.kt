@@ -138,6 +138,29 @@ class WhisperEngineTest {
     }
 
     @Test
+    fun coreMlIsOfferedOnlyWhenCompiledInAndMetalIsUsable() {
+        val apple = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL)
+        assertEquals(apple + ComputeBackend.NPU_COREML, whisperBackends(apple, hasCoreMl = true))
+        assertEquals(apple, whisperBackends(apple, hasCoreMl = false))
+        // The runtime's own CoreML flag never counts: only whisper's encoder does.
+        assertEquals(apple, whisperBackends(apple + ComputeBackend.NPU_COREML, hasCoreMl = false))
+        // iOS simulator (#242): the runtime offers no Metal, so CoreML (which runs whisper's decoder on Metal) goes too.
+        val simulator = setOf(ComputeBackend.CPU_ONLY)
+        assertEquals(simulator, whisperBackends(simulator, hasCoreMl = true))
+        assertEquals(simulator, whisperBackends(simulator + ComputeBackend.NPU_COREML, hasCoreMl = true))
+    }
+
+    @Test
+    fun autoResolvesToTheCpuWhenTheRuntimeOffersNoMetal() = runTest {
+        val bridge = FakeWhisperBridge()
+        val available = whisperBackends(setOf(ComputeBackend.CPU_ONLY), hasCoreMl = true)
+        val engine = openTestEngine(bridge, config = BackendConfig.DEFAULT, available = available)
+        assertEquals(WhisperBackendKind.CPU, bridge.inits.items.single().backendKind)
+        assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+        engine.close()
+    }
+
+    @Test
     fun cpuAutoPolicyOffersOnlyTheCpuAndBestAvailableOffersEverything() {
         val all = ComputeBackend.entries.toSet() - ComputeBackend.AUTO
         assertEquals(setOf(ComputeBackend.CPU_ONLY), WhisperAutoPolicy.CPU.autoCandidates(all))

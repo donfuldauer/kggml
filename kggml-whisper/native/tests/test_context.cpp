@@ -198,7 +198,15 @@ TEST(Context, UnavailableBackendsAreRejected) {
     p.backend = KGGML_BACKEND_COREML;
     kggml_whisper_context * ctx = nullptr;
     const auto s = kggml_whisper_init_from_file(kggml::test::tiny_model_path().c_str(), &p, &ctx);
-    if (kggml_whisper_has_coreml() == 1) {
+    int32_t metal = 0;
+    ASSERT_EQ(kggml_runtime_backend_available(KGGML_BACKEND_METAL, &metal), KGGML_STATUS_OK);
+    if (kggml_whisper_has_coreml() == 1 && metal != 1) {
+        // CoreML runs whisper.cpp's decoder on Metal, so without a usable Metal device (the iOS simulator, #242) it
+        // is unavailable too.
+        EXPECT_EQ(s, KGGML_STATUS_BACKEND_UNAVAILABLE);
+        EXPECT_EQ(ctx, nullptr);
+        EXPECT_NE(std::string(kggml_whisper_last_error()).find("Metal"), std::string::npos);
+    } else if (kggml_whisper_has_coreml() == 1) {
         // No .mlmodelc next to the tiny model: whisper.cpp must fall back to the GPU / CPU encoder.
         ASSERT_EQ(s, KGGML_STATUS_OK) << kggml_whisper_last_error();
         int32_t backend = -1;

@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -29,9 +30,6 @@
 #include <string>
 #include <vector>
 
-#if KGGML_CPU_BACKEND_DL || KGGML_CPU_STATIC_VARIANTS
-#    include <cstdio>
-#endif
 #if KGGML_CPU_BACKEND_DL
 #    include <dlfcn.h>
 #    if defined(__ANDROID__)
@@ -132,6 +130,50 @@ int32_t vulkan_device_count() {
     }
     return usable;
 }
+
+#if defined(GGML_USE_METAL)
+// TARGET_OS_SIMULATOR: <TargetConditionals.h>, included above for every Apple build (GGML_USE_METAL is Apple-only).
+#    if TARGET_OS_SIMULATOR
+constexpr bool kSimulator = true;
+#    else
+constexpr bool kSimulator = false;
+#    endif
+
+// Usable Metal devices: those metal_device_exclusion keeps (none on the iOS simulator, none reporting a zero
+// recommendedMaxWorkingSetSize; see device_policy.hpp, #242). The first exclusion in the process is logged once.
+int32_t metal_device_count() {
+    ggml_backend_reg_t reg = ggml_backend_reg_by_name("MTL");
+    if (reg == nullptr) return 0;
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only lookup; Kggml never modifies the environment (no setenv).
+    const char * allow = std::getenv(kggml::runtime::kAllowMetalSimulatorEnv);
+    int32_t usable = 0;
+    for (size_t i = 0; i < ggml_backend_reg_dev_count(reg); ++i) {
+        ggml_backend_dev_t dev = ggml_backend_reg_dev_get(reg, i);
+        size_t free_bytes = 0;
+        size_t total_bytes = 0; // ggml-metal: recommendedMaxWorkingSetSize
+        ggml_backend_dev_memory(dev, &free_bytes, &total_bytes);
+        const char * why = kggml::runtime::metal_device_exclusion(kSimulator, total_bytes, allow);
+        if (why == nullptr) {
+            ++usable;
+            continue;
+        }
+        static std::once_flag logged;
+        std::call_once(logged, [why]() {
+            std::fprintf(stderr, "kggml: warning: Metal is unavailable: %s; AUTO uses the CPU (set %s=1 to offer it)\n",
+                         why, kggml::runtime::kAllowMetalSimulatorEnv);
+        });
+    }
+    return usable;
+}
+
+int32_t probe_metal_devices() noexcept {
+    try {
+        return metal_device_count();
+    } catch (...) {
+        return 0;
+    }
+}
+#endif
 
 // Probes one optional GPU backend; a failing driver means "unavailable", never an error.
 [[maybe_unused]] int32_t probe_devices(const char * reg_name) noexcept {
@@ -326,7 +368,7 @@ void probe_backends(std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> & o
 
     // GGML_USE_<BACKEND> is a PUBLIC compile definition of libggml when GGML_BACKEND_DL is OFF.
 #if defined(GGML_USE_METAL)
-    fill_info(out[KGGML_BACKEND_METAL], KGGML_BACKEND_METAL, "Metal", true, probe_devices("MTL"));
+    fill_info(out[KGGML_BACKEND_METAL], KGGML_BACKEND_METAL, "Metal", true, probe_metal_devices());
 #else
     fill_info(out[KGGML_BACKEND_METAL], KGGML_BACKEND_METAL, "Metal", false, 0);
 #endif
@@ -342,10 +384,11 @@ void probe_backends(std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> & o
     fill_info(out[KGGML_BACKEND_OPENCL], KGGML_BACKEND_OPENCL, "OpenCL", opencl_registered,
               opencl_registered ? probe_devices("OpenCL") : 0);
 
-    // CoreML is a compile-time capability flag; the engine (whisper.cpp encoder) owns the actual model.
+    // CoreML is a compile-time capability flag; the engine (whisper.cpp encoder) owns the actual model. It runs next
+    // to Metal (whisper.cpp's decoder), so it is only offered where Metal is (not on the iOS simulator, #242).
 #if defined(KGGML_HAS_COREML)
     fill_info(out[KGGML_BACKEND_COREML], KGGML_BACKEND_COREML, "CoreML", true, 0);
-    out[KGGML_BACKEND_COREML].available = 1;
+    out[KGGML_BACKEND_COREML].available = out[KGGML_BACKEND_METAL].available;
 #else
     fill_info(out[KGGML_BACKEND_COREML], KGGML_BACKEND_COREML, "CoreML", false, 0);
 #endif

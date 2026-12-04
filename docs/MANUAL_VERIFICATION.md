@@ -220,3 +220,7 @@ when it has been run; a failed check becomes a new issue.
   correct image on Metal, or the load falls back to `CPU_ONLY` with the `Metal backend skipped` warning; a generation that
   hits a nil Metal buffer throws `NativeFailureException` and a second one throws again without aborting the app —
   [kggml-diffusion/README.md, "Manual check: Metal on an iPhone with little GPU memory"](../kggml-diffusion/README.md#manual-check-metal-on-an-iphone-with-little-gpu-memory)
+- [ ] [#242] Metal on the iOS simulator and on an iPhone: in the simulator `Auto` and `Metal` load Whisper and llama on
+  `CPU_ONLY` (no crash, readable llama output, one `Metal is unavailable` warning); on a physical iPhone Metal stays
+  available and `Auto` still picks Core ML / Metal —
+  [samples/kggml-showcase/README.md, "Metal on the iOS simulator and on an iPhone"](../samples/kggml-showcase/README.md#metal-on-the-ios-simulator-and-on-an-iphone)
