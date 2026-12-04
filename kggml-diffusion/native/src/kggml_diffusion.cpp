@@ -460,8 +460,8 @@ uint64_t gpu_weight_bytes(const kggml_diffusion_context_params & p) {
     }
     uint64_t total = file_bytes(p.model_path) + file_bytes(p.diffusion_model_path);
     if (p.keep_clip_on_cpu == 0) {
-        total += file_bytes(p.clip_l_path) + file_bytes(p.clip_g_path) + file_bytes(p.t5xxl_path) +
-                 file_bytes(p.llm_path);
+        total +=
+            file_bytes(p.clip_l_path) + file_bytes(p.clip_g_path) + file_bytes(p.t5xxl_path) + file_bytes(p.llm_path);
     }
     if (p.keep_vae_on_cpu == 0) {
         total += file_bytes(p.vae_path) + file_bytes(p.taesd_path);
@@ -989,8 +989,8 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_resolve_backend(const kggm
 }
 
 KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t weight_bytes, uint64_t free_bytes,
-                                                                     uint64_t total_bytes, char * buffer,
-                                                                     size_t capacity) {
+                                                                      uint64_t total_bytes, char * buffer,
+                                                                      size_t capacity) {
     try {
         const std::string reason = kggml::diffusion::gpu_budget_shortfall(weight_bytes, free_bytes, total_bytes);
         if (buffer != nullptr && capacity > 0) {

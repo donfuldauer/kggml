@@ -67,8 +67,8 @@ KGGML_DIFFUSION_API const char * kggml_diffusion_test_captured_sd_error(void);
  * reserve does not fit in `free_bytes`; returns 0 (and writes "") when it fits or `total_bytes` is 0 (unknown).
  */
 KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t weight_bytes, uint64_t free_bytes,
-                                                                     uint64_t total_bytes, char * buffer,
-                                                                     size_t capacity);
+                                                                      uint64_t total_bytes, char * buffer,
+                                                                      size_t capacity);
 
 /** Number of kggml_diffusion contexts currently alive in this process. */
 KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);
