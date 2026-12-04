@@ -1,4 +1,4 @@
-name: CI (Phase 1 cross-platform matrix)
+name: CI
 
 # Pull requests run only the platforms and steps affected by the diff (classified by scripts/ci/classify_changes.py;
 # see docs/CI_WORKFLOWS.md). Workflow-level `paths:` skips this workflow altogether (0 runners) when only
