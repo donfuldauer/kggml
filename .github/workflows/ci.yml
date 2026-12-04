@@ -99,9 +99,10 @@ on:
       - "!scripts/ci/release_versions.py"
       - "!scripts/ci/drift_audit.py"
   schedule:
-    # Nightly full cross-platform matrix (07:00 UTC) on main: verifies Windows, full native CTest, Android NDK + GPU
-    # add-ons, release dry-runs, and sample packaging, and keeps main-branch native caches warm for PRs.
-    - cron: "0 7 * * *"
+    # Nightly full cross-platform matrix (07:17 UTC) on main: verifies Windows, full native CTest, Android NDK + GPU
+    # add-ons, release dry-runs, and sample packaging, and keeps main-branch native caches warm for PRs. Minute 17, not
+    # 0: GitHub delays and drops scheduled runs most on the hour, and a missed nightly also skips snapshot.yml.
+    - cron: "17 7 * * *"
   workflow_dispatch:
 
 permissions:
