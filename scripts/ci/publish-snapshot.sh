@@ -7,7 +7,7 @@
 #                    release.yml publishes: no snapshot).
 #   published <version> <sha>
 #                    exits 0 when snapshot <version> of commit <sha> was already published (snapshot.yml uploads a
-#                    `snapshot-published-<version>-<sha>` workflow artifact after each real publish), 1 when not.
+#                    `snapshot-published-<version>-<sha>` workflow artifact once a real publish and its iOS pre-release succeeded), 1 when not.
 #                    Needs gh with GH_TOKEN (actions: read) and GITHUB_REPOSITORY. A failed lookup prints a warning
 #                    and exits 1, so the nightly publishes rather than silently skipping.
 #   publish [--dry-run] [-- <gradle args>]
@@ -26,9 +26,12 @@
 #   prerelease <dir> needs <dir> with the four <Name>.xcframework.zip, SHA256SUMS (scripts/ci/package-xcframeworks.sh)
 #                    and snapshot.properties. Checks the zips against SHA256SUMS, then makes the GitHub pre-release
 #                    snapshot-<baseVersion without -SNAPSHOT> (never a v* tag, never "latest") hold exactly these files
-#                    with its tag on `commit`: an existing one is updated in place (tag moved, assets replaced), or
-#                    deleted and created again when it is immutable. Then deletes the pre-releases (and tags) of every
-#                    other snapshot-<x.y.z> line. Needs gh with GH_TOKEN (contents: write) and GITHUB_REPOSITORY.
+#                    with its tag on `commit`: an existing one is updated in place (tag moved, assets replaced). An
+#                    immutable one fails the command before anything changes: GitHub never lets the tag of a deleted
+#                    immutable release be used again, so it cannot be replaced (immutable releases must stay off).
+#                    Publishes nothing, and deletes snapshot-<x.y.z>, once v<x.y.z> is released (a nightly that
+#                    started before the release). Then deletes the pre-releases (and tags) of every other
+#                    snapshot-<x.y.z> line. Needs gh with GH_TOKEN (contents: write) and GITHUB_REPOSITORY.
 #   retire <version> deletes the pre-release snapshot-<version> and its tag, if there is one (post-release.yml, once
 #                    v<version> is released). Same credentials as prerelease.
 set -euo pipefail
@@ -36,7 +39,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-usage() { sed -n '2,33p' "$0"; }
+usage() { sed -n '2,36p' "$0"; }
 
 version_name() { sed -n 's/^VERSION_NAME=//p' gradle.properties | tail -n 1; }
 
@@ -267,12 +270,20 @@ Replaced by every nightly snapshot of ${base} and deleted once ${line} is releas
 snapshot.properties names the snapshot. Not a release: consumers on releases use v<version> (docs/RELEASING.md, \
 \"Nightly snapshots\")."
 
+    # A nightly that started before v<line> was released must not bring back the pre-release post-release.yml
+    # retired.
+    if api_get "repos/${repo}/releases/tags/v${line}"; then
+      echo "v${line} is released: no snapshot pre-release for its line"
+      delete_prerelease "${tag}"
+      exit 0
+    fi
     release=""
     api_get "repos/${repo}/releases/tags/${tag}" && release="${API_BODY}"
     if [[ -n "${release}" && "$(jq -r '.immutable // false' <<<"${release}")" == true ]]; then
-      echo "The pre-release ${tag} is immutable: deleting it to publish it again"
-      delete_prerelease "${tag}"
-      release=""
+      echo "FAIL: the pre-release ${tag} is immutable (immutable releases are enabled), so its assets cannot be" \
+        "replaced, and GitHub never lets the tag of a deleted immutable release be used again. Nothing was changed." \
+        "Disable immutable releases, then delete ${tag} by hand (docs/RELEASING.md, \"Nightly snapshots\")." >&2
+      exit 1
     fi
     set_tag "${tag}" "${commit}"
     if [[ -n "${release}" ]]; then
@@ -292,15 +303,18 @@ snapshot.properties names the snapshot. Not a release: consumers on releases use
       echo "Created the pre-release ${tag} for ${resolved} (${commit})"
     fi
 
-    # Retention: only the current snapshot line keeps a pre-release.
+    # Retention: only the current snapshot line keeps a pre-release. Every page is listed before anything is
+    # deleted, so a deletion cannot shift a later release onto a page already read.
+    stale=()
     for ((page = 1; ; page++)); do
       json="$(gh api "repos/${repo}/releases?per_page=100&page=${page}")"
       [[ "$(jq length <<<"${json}")" == 0 ]] && break
       while IFS= read -r other; do
-        [[ -n "${other}" && "${other}" != "${tag}" ]] && delete_prerelease "${other}"
+        [[ -n "${other}" && "${other}" != "${tag}" ]] && stale+=("${other}")
       done < <(jq -r --arg re "${SNAPSHOT_TAG_RE}" '.[] | select(.prerelease) | .tag_name | select(test($re))' \
         <<<"${json}")
     done
+    for other in ${stale[@]+"${stale[@]}"}; do delete_prerelease "${other}"; done
     ;;
   retire)
     version="${2:?usage: publish-snapshot.sh retire <version>}"

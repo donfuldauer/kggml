@@ -311,17 +311,21 @@ it runs on any branch and only keeps the build-local repository as a workflow ar
   `baseVersion`; `commit`) on one rolling GitHub **pre-release** per snapshot line, `snapshot-<VERSION_NAME without
   -SNAPSHOT>` (`snapshot-0.2.0`): its tag moves to the published commit and every asset is replaced, so it holds the
   newest snapshot only. It is never marked latest, and its tag never matches `v*`, so it cannot start `release.yml`.
-  The job is the workflow's only one with `contents: write`. When the repository has immutable releases enabled, the
-  pre-release is deleted and created again instead of updated. A snapshot of a newer line deletes the pre-releases of
-  older lines, and `post-release.yml` deletes `snapshot-<version>` and its tag as soon as `v<version>` is published.
+  The job is the workflow's only one with `contents: write`. **Immutable releases must stay disabled** in the
+  repository settings: an immutable pre-release cannot have its assets replaced, and GitHub never lets the tag of a
+  deleted immutable release be used again, so the job fails before changing anything when it finds one (disable the
+  setting, delete `snapshot-<x.y.z>` by hand, and re-run). A snapshot of a newer line deletes the pre-releases of
+  older lines, and `post-release.yml` deletes `snapshot-<version>` and its tag as soon as `v<version>` is published
+  (a nightly that reaches the job after that publishes no pre-release for the released line).
   A dry run zips and checksums the xcframeworks into the `kggml-snapshot-ios-<commit>` artifact and changes no
   release. The README's `downloadKggmlXcframeworks` helper downloads them when `kggmlVersion` is a snapshot.
 - **Setup:** snapshots must be enabled for the `com.donfuldauer` namespace (Central Portal → Namespaces → the
   namespace's menu → **Enable SNAPSHOTs**). The workflow uses the same `MAVEN_CENTRAL_USERNAME` /
   `MAVEN_CENTRAL_PASSWORD` token and optional signing secrets as `release.yml`.
-- **No changes, no publish:** each real publish uploads a `snapshot-published-<version>-<commit>` workflow artifact
-  (kept 90 days, like the snapshot). A nightly whose commit and version already have one skips the build and says so
-  in the run summary, so a quiet night costs one short Ubuntu job. A manual dispatch always publishes.
+- **No changes, no publish:** each real publish uploads, once its iOS pre-release is updated too, a
+  `snapshot-published-<version>-<commit>` workflow artifact (kept 90 days, like the snapshot). A nightly whose commit
+  and version already have one skips the build and says so in the run summary, so a quiet night costs one short
+  Ubuntu job. A manual dispatch always publishes.
 - **Nothing to approve:** snapshots skip Central's release validation and the **Publish** step, and Central removes
   them after about 90 days.
 

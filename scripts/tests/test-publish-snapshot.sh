@@ -3,9 +3,10 @@
 #   - scripts/ci/package-xcframeworks.sh with a stub `ditto`: four zips and a SHA256SUMS that `shasum -c` accepts;
 #   - scripts/ci/publish-snapshot.sh properties: the timestamped kggml-bom version from a local maven-metadata.xml;
 #   - publish-snapshot.sh prerelease / retire against a stub `gh` that records every write: a new pre-release, an
-#     existing one updated in place (tag moved, stale asset deleted), an immutable one recreated, older snapshot lines
-#     deleted, never a v* release touched; a checksum mismatch, a malformed snapshot.properties or a GitHub API error
-#     fail before or instead of any write.
+#     existing one updated in place (tag moved, stale asset deleted), an immutable one refused before any change, a
+#     released line skipped (its stale pre-release retired), older snapshot lines deleted, never a v* release
+#     touched; a checksum mismatch, a malformed snapshot.properties or a GitHub API error fail before or instead of
+#     any write.
 #
 # Usage: scripts/tests/test-publish-snapshot.sh
 set -euo pipefail
@@ -188,16 +189,26 @@ new_state immutable
 printf '{"id": 88, "immutable": true}\n' >"${FAKE_GH}/release-snapshot-0.3.0"
 touch "${FAKE_GH}/tag-snapshot-0.3.0"
 if prerelease; then
+  ko "prerelease: an immutable pre-release must fail"
+elif [[ -z "$(writes)" ]] && grep -q "immutable" "${WORK}/log"; then
+  ok "prerelease: an immutable pre-release fails before any change (its tag could never be used again)"
+else
+  ko "prerelease immutable: $(writes)"
+fi
+
+new_state released
+printf '{"id": 90}\n' >"${FAKE_GH}/release-v0.3.0"
+printf '{"id": 91}\n' >"${FAKE_GH}/release-snapshot-0.3.0"
+touch "${FAKE_GH}/tag-snapshot-0.3.0"
+if prerelease; then
   w="$(writes)"
-  if grep -q '^api -X DELETE repos/owner/kggml/releases/88' <<<"${w}" \
-    && grep -q '^api -X DELETE repos/owner/kggml/git/refs/tags/snapshot-0.3.0' <<<"${w}" \
-    && grep -q '^release create snapshot-0.3.0 ' <<<"${w}" && ! grep -q '^release upload' <<<"${w}"; then
-    ok "prerelease: an immutable pre-release is deleted and created again"
+  if [[ "${w}" == $'api -X DELETE repos/owner/kggml/releases/91\napi -X DELETE repos/owner/kggml/git/refs/tags/snapshot-0.3.0' ]]; then
+    ok "prerelease: a line already released gets no pre-release (a stale one is retired)"
   else
-    ko "prerelease immutable: ${w}"
+    ko "prerelease released line: ${w}"
   fi
 else
-  ko "prerelease immutable failed: $(cat "${WORK}/log")"
+  ko "prerelease released line failed: $(cat "${WORK}/log")"
 fi
 
 new_state apierror

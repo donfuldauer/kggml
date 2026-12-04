@@ -7,7 +7,7 @@ name: Snapshot (Maven Central snapshots)
 #   version          scripts/ci/publish-snapshot.sh version: VERSION_NAME, which main keeps at the next release as
 #                    a -SNAPSHOT (0.2.0-SNAPSHOT after v0.1.0). A release commit (no -SNAPSHOT) publishes nothing:
 #                    release.yml publishes it once tagged. A nightly whose commit already has a published snapshot of
-#                    the same version (`snapshot-published-<version>-<sha>` artifact, uploaded by publish) skips the
+#                    the same version (`snapshot-published-<version>-<sha>` artifact, uploaded by prerelease) skips the
 #                    other jobs: no changes since the last snapshot. A manual dispatch always publishes.
 #   desktop-natives  desktop-natives.yml (shared with release.yml): the Linux and Windows desktop runtimes and the
 #                    desktop Vulkan add-on modules.
@@ -19,8 +19,9 @@ name: Snapshot (Maven Central snapshots)
 #   prerelease       issue #235, real publishes only: puts that artifact on the rolling GitHub pre-release
 #                    snapshot-<VERSION_NAME without -SNAPSHOT> (e.g. snapshot-0.2.0), tag moved to the published
 #                    commit, every asset replaced; never a v* tag (release.yml / tag-release.yml), never "latest". It
-#                    deletes the pre-releases of older snapshot lines; post-release.yml deletes a line's pre-release
-#                    once it is released. The only job with contents: write. iOS consumers of a snapshot download the
+#                    deletes the pre-releases of older snapshot lines (and publishes none for a line already
+#                    released); post-release.yml deletes a line's pre-release once it is released. Then uploads the
+#                    published marker. The only job with contents: write. iOS consumers of a snapshot download the
 #                    xcframeworks from it with the README's downloadKggmlXcframeworks helper.
 #
 # Triggers:
@@ -244,26 +245,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Marks the commit as published, so a nightly with no new commit skips (version job). Kept as long as Central
-      # keeps snapshots; after that the next nightly publishes the commit again.
-      - name: Mark the commit as published
-        if: env.DRY_RUN != 'true'
-        env:
-          REF: ${{ needs.version.outputs.ref }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          mkdir -p build/snapshot-marker
-          printf '%s %s\n' "${REF}" "${VERSION}" >build/snapshot-marker/published.txt
-
-      - name: Upload the published marker
-        if: env.DRY_RUN != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: snapshot-published-${{ needs.version.outputs.version }}-${{ needs.version.outputs.ref }}
-          path: build/snapshot-marker/published.txt
-          if-no-files-found: error
-          retention-days: 90
-
       - name: Summary
         if: env.DRY_RUN != 'true'
         env:
@@ -313,3 +294,22 @@ jobs:
             echo
             echo "On the pre-release \`snapshot-${base%-SNAPSHOT}\` (README, \"iOS: Swift Package Manager and Kotlin test executables\")."
           } >>"${GITHUB_STEP_SUMMARY}"
+
+      # Marks the commit as published, so a nightly with no new commit skips (version job). Only once the pre-release
+      # holds its xcframeworks too: if this job fails, re-run it (the kggml-snapshot-ios artifact is kept 7 days) or
+      # let the next nightly publish the commit again. Kept as long as Central keeps snapshots.
+      - name: Mark the commit as published
+        env:
+          REF: ${{ needs.version.outputs.ref }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p build/snapshot-marker
+          printf '%s %s\n' "${REF}" "${VERSION}" >build/snapshot-marker/published.txt
+
+      - name: Upload the published marker
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot-published-${{ needs.version.outputs.version }}-${{ needs.version.outputs.ref }}
+          path: build/snapshot-marker/published.txt
+          if-no-files-found: error
+          retention-days: 90
