@@ -7,13 +7,13 @@ name: Kggml Upstream & KMP/Xcode Drift Audit
 # `work-on-issue` skill works an issue, except that no issue is created or touched: branch `chore/drift-audit-<date>`
 # from `main` (or the open `drift-audit` PR's branch), `./scripts/ci-local.sh` gate, a ready PR labelled `drift-audit`
 # with the report as its body, `scripts/ci/wait-pr-checks.sh`, bounded model fixes for CI failures and CodeRabbit
-# threads, CodeRabbit rate limits never blocking (admin merge), and a merge commit. With nothing actionable the run
-# only writes the report to the job summary.
+# threads, a rate-limited CodeRabbit asked once for `@coderabbitai approve` (never an admin merge; no approval stops
+# the run), and a merge commit of exactly the approved head. With nothing actionable the run only writes the
+# report to the job summary.
 #
 # `DRIFT_AUDIT_PAT` (secret, the owner's fine-grained PAT for this repository: Contents, Pull requests and Issues
 # read/write, Actions read, Commit statuses read) pushes and opens the PR: GITHUB_TOKEN pushes do not trigger `ci.yml`
-# or `repo-hygiene.yml`, and only the owner's token can `gh pr merge --admin`. Without it the PR stays open and the
-# job fails.
+# or `repo-hygiene.yml`. Without it the PR stays open and the job fails.
 
 on:
   schedule:
