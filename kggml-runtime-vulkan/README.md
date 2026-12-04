@@ -51,8 +51,11 @@ so a later request for it retries (and fails again) instead of waiting forever (
 driver 0615.98) ggml's quantized shaders fail to link (`createComputePipeline: ErrorUnknown`, #231): the
 matrix-matrix ones at every tile size, with and without FP16 accumulation (`matmul_quant_f32[_f16acc]_aligned_0/1`,
 Whisper), and the matrix-vector one (`mul_mat_vec_q8_0_f32_f32`, llama). Whisper and llama run a short warm-up at load
-on every GPU backend, so such a pipeline fails the load and both fall back to the CPU there instead of failing the
-first transcription or generation. That device is also Vulkan 1.1, so it runs with buffer device addresses off (ggml
+on every GPU backend, so such a pipeline fails the load with `BACKEND_UNAVAILABLE` instead of failing the first
+transcription or generation; with backend fallback allowed (the default) and a next backend in
+`ComputeBackend.fallback`, the engine then loads on the CPU, otherwise the load throws `BackendUnavailableException`.
+Llama encoder-decoder models skip the warm-up (their decoder needs an encoder output first), so for them the failure
+surfaces from the first generation instead. That device is also Vulkan 1.1, so it runs with buffer device addresses off (ggml
 does not enable `VK_KHR_buffer_device_address`, #231). The patch fails the configure step if a ggml bump changes that
 code, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The patch also marks the
 `add_narrow_n_cm1` lambda `[[maybe_unused]]`: it is only called when glslc supports cooperative matrices, which the
