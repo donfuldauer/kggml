@@ -1,5 +1,11 @@
 # Kggml
 
+[![Maven Central](https://img.shields.io/maven-central/v/com.donfuldauer/kggml-bom)](https://central.sonatype.com/artifact/com.donfuldauer/kggml-bom)
+[![CI](https://github.com/donfuldauer/kggml/actions/workflows/ci.yml/badge.svg?branch=main&event=schedule)](https://github.com/donfuldauer/kggml/actions/workflows/ci.yml?query=event%3Aschedule+branch%3Amain)
+[![License: MIT](https://img.shields.io/github/license/donfuldauer/kggml)](LICENSE)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/docs/multiplatform.html)
+![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20JVM%20desktop%20%7C%20macOS-blue)
+![Android API](https://img.shields.io/badge/API-26%2B-brightgreen?logo=android)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/donfuldauer/kggml/badge)](https://scorecard.dev/viewer/?uri=github.com/donfuldauer/kggml)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17485/badge)](https://www.bestpractices.dev/projects/17485)
 

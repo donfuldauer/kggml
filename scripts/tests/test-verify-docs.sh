@@ -3,7 +3,7 @@
 #
 # Asserts the audit passes for a clean repository (and for this repository), and FAILS for: a broken relative link,
 # a broken heading anchor, a local machine path and a TODO in a user-facing document, an unpublished artifact id, a
-# wrong BOM version, a README Kotlin block without a snippet marker, a README block that drifted from its compiled
+# wrong BOM version, a Kotlin / Android API badge that disagrees with the version catalog, a README Kotlin block without a snippet marker, a README block that drifted from its compiled
 # snippet, an unused snippet region, and public declarations (function, property, constructor property) without
 # KDoc.
 #
@@ -171,6 +171,18 @@ d="$(case_repo right-sample-version)"
 mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.2.3"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
 printf '\nval kggmlVersion = "1.2.3"\n' >>"${d}/docs-snippets/src/Hello.kt" && git -C "${d}" add -A
 expect "version pins at LATEST_RELEASE pass" pass "${d}" ""
+
+d="$(case_repo badges)"
+mkdir -p "${d}/gradle" && printf '[versions]\nkotlin = "2.5.0"\nandroid-minSdk = "26"\n' >"${d}/gradle/libs.versions.toml"
+sed -i.bak '1a\
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF) ![API](https://img.shields.io/badge/API-26%2B-green)
+' "${d}/README.md" && git -C "${d}" add -A
+expect "badges matching the version catalog pass" pass "${d}" ""
+sed -i.bak 's/kotlin = "2.5.0"/kotlin = "2.6.0"/' "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
+expect "stale Kotlin badge fails" fail "${d}" "Kotlin badge says 2.5.0, gradle/libs.versions.toml kotlin = 2.6.0"
+sed -i.bak 's/kotlin = "2.6.0"/kotlin = "2.5.0"/; s/android-minSdk = "26"/android-minSdk = "28"/' \
+  "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
+expect "stale Android API badge fails" fail "${d}" "Android API badge says 26"
 
 d="$(case_repo no-marker)"
 # shellcheck disable=SC2016 # literal backticks: a Markdown code fence

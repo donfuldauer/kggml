@@ -287,6 +287,31 @@ def check_coordinates() -> None:
             m = pattern.search(line)
             if m and version and m.group(1) != version:
                 err(f"{rel}:{number}: Kggml version {m.group(1)} does not match LATEST_RELEASE={version}")
+    check_badges()
+
+
+# README badges that spell out a toolchain version, and the version catalog entry each must match.
+BADGES = [
+    (re.compile(r"img\.shields\.io/badge/Kotlin-([\w.]+)-"), "kotlin", "Kotlin badge"),
+    (re.compile(r"img\.shields\.io/badge/API-(\d+)%2B"), "android-minSdk", "Android API badge"),
+]
+
+
+def check_badges() -> None:
+    """Static README badges must name the versions the build uses (gradle/libs.versions.toml)."""
+    if "gradle/libs.versions.toml" not in tracked("gradle/libs.versions.toml"):
+        return
+    catalog = read("gradle/libs.versions.toml")
+    for number, line in enumerate(read("README.md").split("\n"), start=1):
+        for pattern, key, what in BADGES:
+            m = pattern.search(line)
+            if not m:
+                continue
+            want = re.search(rf'^{re.escape(key)}\s*=\s*"([^"]+)"', catalog, re.MULTILINE)
+            if not want:
+                err(f"README.md:{number}: {what} has no '{key}' entry in gradle/libs.versions.toml to match")
+            elif m.group(1) != want.group(1):
+                err(f"README.md:{number}: {what} says {m.group(1)}, gradle/libs.versions.toml {key} = {want.group(1)}")
 
 
 # --------------------------------------------------------------------------------------------------------------
