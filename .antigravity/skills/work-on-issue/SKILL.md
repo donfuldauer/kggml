@@ -52,9 +52,10 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
    ```
    If any blocker is still `OPEN`, skip the issue (for `"work on next issue"`, try the next one) or stop and report the blocker, without changing its status.
 
-3. **Claim the issue:** first re-read its status; if it is no longer Todo, another session claimed it meanwhile, so pick the next issue (or, for `#X`, stop and report). Moving the issue to In progress is what keeps other sessions off it, so do it before anything else. If `set` fails, stop and report instead of working on the issue unclaimed.
+3. **Claim the issue:** first re-read its status and labels; if it is no longer Todo, another session claimed it meanwhile, and if it now has `human-action`, the owner reserved it. In either case pick the next issue (or, for `#X`, stop and report). Moving the issue to In progress is what keeps other sessions off it, so do it before anything else. If `set` fails, stop and report instead of working on the issue unclaimed.
    ```bash
    ./scripts/issue-status.sh get <N>   # must still print Todo
+   gh api repos/donfuldauer/kggml/issues/<N> --jq '[.labels[].name] | index("human-action")'   # must print null
    ./scripts/issue-status.sh set <N> "In progress"
    gh api -X POST repos/donfuldauer/kggml/issues/<N>/assignees -f "assignees[]=$(gh api user --jq .login)" >/dev/null
    gh api repos/donfuldauer/kggml/issues/<N>/comments \
