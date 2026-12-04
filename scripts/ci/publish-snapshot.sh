@@ -84,14 +84,17 @@ delete_prerelease() {
 }
 
 # snapshot_prereleases: prints the tag of every snapshot-<x.y.z> pre-release. Every page is listed before the caller
-# deletes anything, so a deletion cannot shift a later release onto a page already read.
+# deletes anything, so a deletion cannot shift a later release onto a page already read. Returns 1 on any failed
+# request: callers run it in a command substitution, where set -e does not apply, so errors are returned explicitly.
 snapshot_prereleases() {
-  local repo json page
-  repo="$(github_repo)"
+  local repo json page count
+  repo="$(github_repo)" || return 1
   for ((page = 1; ; page++)); do
-    json="$(gh api "repos/${repo}/releases?per_page=100&page=${page}")"
-    [[ "$(jq length <<<"${json}")" == 0 ]] && break
-    jq -r --arg re "${SNAPSHOT_TAG_RE}" '.[] | select(.prerelease) | .tag_name | select(test($re))' <<<"${json}"
+    json="$(gh api "repos/${repo}/releases?per_page=100&page=${page}")" || return 1
+    count="$(jq length <<<"${json}")" || return 1
+    [[ "${count}" == 0 ]] && break
+    jq -r --arg re "${SNAPSHOT_TAG_RE}" '.[] | select(.prerelease) | .tag_name | select(test($re))' \
+      <<<"${json}" || return 1
   done
 }
 

@@ -61,6 +61,7 @@ if [[ "$1" == api && "$2" != -X ]]; then
     */releases/tags/*) f="${state}/release-${path##*/}"; [[ -f "${f}" ]] && cat "${f}" || not_found ;;
     */git/ref/tags/*) [[ -f "${state}/tag-${path##*/}" ]] && echo '{}' || not_found ;;
     */releases\?per_page=100\&page=1) cat "${state}/releases.json" 2>/dev/null || echo '[]' ;;
+    */releases\?per_page=100\&page=2) [[ -f "${state}/fail-page2" ]] && { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }; echo '[]' ;;
     */releases\?per_page=100\&page=*) echo '[]' ;;
     */assets\?per_page=100) cat "${state}/assets" 2>/dev/null || true ;;
     *) echo "fake gh: unexpected GET ${path}" >&2; exit 2 ;;
@@ -234,6 +235,22 @@ if prerelease; then
 else
   ko "prerelease released (other lines) failed: $(cat "${WORK}/log")"
 fi
+
+for case in update released; do
+  new_state "page2-${case}"
+  touch "${FAKE_GH}/fail-page2"
+  echo '[{"tag_name":"snapshot-0.2.0","prerelease":true}]' >"${FAKE_GH}/releases.json"
+  printf '{"id": 81}\n' >"${FAKE_GH}/release-snapshot-0.2.0"
+  touch "${FAKE_GH}/tag-snapshot-0.2.0"
+  [[ "${case}" == released ]] && printf '{"id": 90}\n' >"${FAKE_GH}/release-v0.3.0"
+  if prerelease; then
+    ko "prerelease (${case}): a failed page of the release list must fail the command"
+  elif ! grep -q 'DELETE' <<<"$(writes)"; then
+    ok "prerelease (${case}): a failed page of the release list fails before any deletion"
+  else
+    ko "prerelease (${case}) deleted from a partial list: $(writes)"
+  fi
+done
 
 new_state apierror
 touch "${FAKE_GH}/fail"
