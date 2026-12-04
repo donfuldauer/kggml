@@ -177,6 +177,7 @@ expect_exact(
         "test_sbom",
         "test_audit_hardening",
         "test_cmake_dev_checks",
+        "test_publish_snapshot",
         "shell_lint",
         "python_lint",
     },
@@ -200,6 +201,11 @@ expect_exact(
         "scripts/ci/upload-central-bundle.sh",
     ],
     {"shell_lint"},
+)
+expect_exact(
+    "snapshot pre-release scripts (#235) -> their script test only",
+    ["scripts/ci/publish-snapshot.sh", "scripts/ci/package-xcframeworks.sh", "scripts/tests/test-publish-snapshot.sh"],
+    {"test_publish_snapshot", "shell_lint"},
 )
 expect_exact(
     "cloud-session Gradle mirror (scripts/gradle/*.init.gradle.kts, install-gradle-mirror.sh) runs no CI",

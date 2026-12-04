@@ -96,6 +96,7 @@ on:
       - "!scripts/ci/osv_scan.py"
       - "!scripts/ci/upload-central-bundle.sh"
       - "!scripts/ci/publish-snapshot.sh"
+      - "!scripts/ci/package-xcframeworks.sh"
       - "!scripts/ci/release_versions.py"
       - "!scripts/ci/drift_audit.py"
   schedule:

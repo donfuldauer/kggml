@@ -3,7 +3,8 @@ name: Post-release
 # Step 4 of an automated release (docs/RELEASING.md), after release.yml has uploaded v<version> to Maven Central:
 #   1. waits until Maven Central serves every coordinate of the release (Central reports a deployment as publishing
 #      before its files are downloadable; the samples, which build against the documented version, need them);
-#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then);
+#   2. publishes the draft GitHub release release.yml created (Package.swift's xcframework URLs resolve only then), and
+#      deletes the nightly snapshots' pre-release of this line, snapshot-<version>, with its tag (issue #235);
 #   3. opens a pull request into main, if this is now the newest release, that sets LATEST_RELEASE and every documented
 #      coordinate to it (scripts/ci/release_versions.py set-latest-release), takes Package.swift from swiftpm/<tag>, and,
 #      for a release made from main, moves VERSION_NAME to the next -SNAPSHOT (0.2.0 -> 0.3.0-SNAPSHOT). A patch release
@@ -132,6 +133,13 @@ jobs:
             echo "The GitHub release ${TAG} is already published." >>"${GITHUB_STEP_SUMMARY}"
           fi
           echo "published=true" >>"${GITHUB_OUTPUT}"
+
+      # Issue #235: the nightly snapshots' rolling pre-release of this line (snapshot-<version>) would otherwise keep
+      # looking current next to the release. Nothing to do for a line that never had one (a maintenance patch).
+      - name: Delete the snapshot pre-release of this version
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: ./scripts/ci/publish-snapshot.sh retire "${VERSION}"
 
       - name: Open the pull request that updates main
         env:

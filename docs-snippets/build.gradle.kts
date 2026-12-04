@@ -75,16 +75,25 @@ configurations.configureEach {
 val kggmlVersion = "0.1.0"
 val kggmlFrameworks = listOf("GgmlRuntime", "KggmlWhisper") // add "KggmlLlama" / "KggmlDiffusion" if you use them
 val kggmlXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks/$kggmlVersion")
+// A snapshot (x.y.z-SNAPSHOT, or a timestamped x.y.z-yyyyMMdd.HHmmss-n) downloads from the pre-release snapshot-x.y.z,
+// which holds the xcframeworks of the newest nightly snapshot of that line only; a release from v<version>.
+val kggmlSnapshotLine = Regex("""^(\d+\.\d+\.\d+)-(?:SNAPSHOT|\d{8}\.\d{6}-\d+)$""")
+    .find(kggmlVersion)?.groupValues?.get(1)
 
 val downloadKggmlXcframeworks = tasks.register("downloadKggmlXcframeworks") {
     description = "Downloads the Kggml $kggmlVersion xcframeworks and checks them against the release's SHA256SUMS."
-    val baseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
+    val releaseTag = kggmlSnapshotLine?.let { "snapshot-$it" } ?: "v$kggmlVersion"
+    val baseUrl = "https://github.com/donfuldauer/kggml/releases/download/$releaseTag"
     val sumsUrl = uri("$baseUrl/SHA256SUMS").toURL()
     val zipUrls = kggmlFrameworks.associateWith { uri("$baseUrl/$it.xcframework.zip").toURL() }
+    val snapshotUrl = uri("$baseUrl/snapshot.properties").toURL()
+    val isSnapshot = kggmlSnapshotLine != null
+    val requestedVersion = kggmlVersion
     val outputDir = kggmlXcframeworksDir
     inputs.property("baseUrl", baseUrl)
     inputs.property("frameworks", kggmlFrameworks)
     outputs.dir(outputDir)
+    outputs.upToDateWhen { !isSnapshot } // the snapshot pre-release changes every night: download it on every build
     doLast {
         val dest = outputDir.get().asFile.apply { mkdirs() }
         fun run(vararg command: String): String {
@@ -92,6 +101,14 @@ val downloadKggmlXcframeworks = tasks.register("downloadKggmlXcframeworks") {
             val output = process.inputStream.bufferedReader().readText()
             check(process.waitFor() == 0) { "${command.joinToString(" ")} failed: $output" }
             return output
+        }
+        if (isSnapshot) {
+            val snapshot = snapshotUrl.readText().lines().map { it.split("=", limit = 2) }
+                .filter { it.size == 2 }.associate { (key, value) -> key.trim() to value.trim() }
+            logger.lifecycle("Kggml xcframeworks of snapshot ${snapshot["version"]} (commit ${snapshot["commit"]})")
+            if (!requestedVersion.endsWith("-SNAPSHOT") && requestedVersion != snapshot["version"]) {
+                logger.warn("Kggml $requestedVersion requested, but only ${snapshot["version"]} has xcframeworks")
+            }
         }
         val sums = sumsUrl.readText().lines()
             .mapNotNull { line -> line.trim().split(Regex("\\s+")).takeIf { it.size == 2 } }
