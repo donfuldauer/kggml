@@ -17,7 +17,8 @@ yet; the work is planned as Phase 5 in [PHASE_5_ISSUES.md](PHASE_5_ISSUES.md).
    `llama.cpp` / `stable-diffusion.cpp` commits can never drift. The same GGUF files (checked by SHA-256) run on
    both sides.
 4. **Deploy anywhere with a GPU container.** One OCI image and a thin deployment file per target: Cloud Run, Azure
-   Container Apps, GKE / EKS / AKS (Helm), Modal, Baseten, RunPod.
+   Container Apps, GKE / EKS / AKS (Helm), Modal, Baseten, RunPod. For machines where a container cannot use the GPU
+   (a Mac with Metal) or is not wanted, the same server ships as a standalone download for macOS, Windows and Linux.
 
 Non-goals (for now): multi-tenant model fine-tuning, training, a hosted Kggml service run by the project, and
 bit-identical outputs across CPU and CUDA (seeded sampling is honoured on both sides, but floating-point results
@@ -424,6 +425,8 @@ com.donfuldauer.kggml.server
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `8080` | Listen port (Cloud Run, ACA and Modal set it). |
+| `KGGML_BIND` | `0.0.0.0` in images, `127.0.0.1` in standalone distributions | Listen address. A standalone server is not reachable from other machines until this is set. |
+| `KGGML_TLS_CERT_FILE`, `KGGML_TLS_KEY_FILE` | — | Serve HTTPS directly (PEM). Needed by standalone servers reached over a network; on the cloud targets the platform terminates TLS and these stay unset. |
 | `KGGML_CONFIG` | — | Path to a JSON config file (Kubernetes ConfigMap, mounted secret) for multi-model setups. |
 | `KGGML_MODELS` | — | Short form: `id=kind:uri#sha256[;...]`, e.g. `qwen3b=llama:file:///models/qwen.gguf#9f1c…`. |
 | `KGGML_MODEL_CACHE` | `/models-cache` | Where downloaded models are stored and verified. |
@@ -493,20 +496,67 @@ The server is stateless as far as correctness goes:
 
 ### 6.6 Container images
 
-Multi-stage `docker/Dockerfile.cuda`:
+| Image | Platforms | Base | Backends |
+| --- | --- | --- | --- |
+| `kggml-server:<VERSION_NAME>-cpu` | `linux/amd64`, `linux/arm64` (one multi-arch manifest) | JRE 21 | CPU (+ Vulkan add-on, unused without a GPU driver) |
+| `kggml-server:<VERSION_NAME>-cuda12` | `linux/amd64` | `nvidia/cuda:12.4.1-runtime-ubuntu22.04` + JRE 21 | CUDA, CPU fallback |
 
-1. **Build stage** — `nvidia/cuda:12.4.1-devel-ubuntu22.04` + JDK 21: build `:kggml-runtime` and the engines'
-   Linux natives with the existing scripts (`KGGML_WERROR=1`, hardening on), the CUDA add-on with
-   `CMAKE_CUDA_ARCHITECTURES=75;80;86;89;90` (T4, A100, A10, L4, H100), then `:kggml-server:installDist`.
-2. **Runtime stage** — `nvidia/cuda:12.4.1-runtime-ubuntu22.04` + a JRE 21, non-root user, no build tools.
-   Entrypoint `kggml-server`. CUDA 12.4 keeps the image compatible with the drivers on every target listed.
+`docker/Dockerfile.cpu`:
 
-`docker/Dockerfile.cpu` — the same without CUDA, on a JRE base image, for CPU-only deployments (whisper, small
-models), local development and CI smoke tests.
+1. **Build stage** on the build machine's own architecture (`FROM --platform=$BUILDPLATFORM`): builds the native
+   libraries with the existing host scripts (`KGGML_WERROR=1`, hardening on), natively for `amd64` and with the
+   existing cross-compile (`build-host.sh --target linux-aarch64`) for `arm64`, so no part of the build runs under
+   emulation; then `:kggml-server:installDist` (architecture-independent JVM code).
+2. **Runtime stage** per target platform: JRE 21, non-root user, no build tools; it only copies files, so building
+   the `arm64` image on an `x86_64` machine needs no emulator. Entrypoint `kggml-server`.
 
-Tags: `ghcr.io/donfuldauer/kggml-server:<VERSION_NAME>-cuda12` and `...-cpu`, built and published by
-`release.yml` next to the Maven artifacts (same version, same commit). Images are scanned and carry an SBOM;
-`NOTICE` gains the CUDA runtime redistribution note.
+The `arm64` image runs at full speed on Apple Silicon inside Docker Desktop (CPU only), on ARM cloud CPUs (AWS
+Graviton, Google Axion, Azure Cobalt) and on ARM Linux machines.
+
+`docker/Dockerfile.cuda`: build stage `nvidia/cuda:12.4.1-devel-ubuntu22.04` + JDK 21 with the CUDA add-on built for
+`CMAKE_CUDA_ARCHITECTURES=75;80;86;89;90` (T4, A100, A10, L4, H100); runtime stage as above on the CUDA runtime image.
+CUDA 12.4 keeps the image compatible with the drivers on every target listed. `amd64` only: ARM64 NVIDIA servers
+are rare and can be added later as a second platform of the same tag.
+
+Both images are published to `ghcr.io/donfuldauer/kggml-server` by `release.yml` next to the Maven artifacts (same
+version, same commit), scanned and with an SBOM; `NOTICE` gains the CUDA runtime redistribution note.
+
+Where the images run:
+
+| Host | `-cpu` | `-cuda12` |
+| --- | --- | --- |
+| Linux x86_64 | native | native, with an NVIDIA GPU and the NVIDIA Container Toolkit |
+| Linux ARM64 | native (`arm64` image) | — |
+| Windows (Docker Desktop, WSL 2) | in the WSL 2 VM | with an NVIDIA GPU (WSL 2 GPU passthrough) |
+| macOS (Docker Desktop) | in Docker's Linux VM (`arm64` image on Apple Silicon); no Metal | — |
+| Every cloud target of section 9 | yes | yes |
+
+Native Windows containers are not planned: GPU inference in them is rare and their GPU support is limited.
+
+### 6.7 Standalone server distributions
+
+The server is a JVM application on the same desktop native libraries the SDK already ships, so it also runs
+without a container, which is the only way to serve from a Mac's GPU (Metal) or to run it as an ordinary program on
+a workstation or home server.
+
+| Download | Contents | Backends (`AUTO`) |
+| --- | --- | --- |
+| `kggml-server-<VERSION_NAME>.zip` | `installDist` output: launch scripts for every OS, the server jars with the desktop natives of every platform | needs a Java 21 runtime on the machine |
+| `kggml-server-<VERSION_NAME>-macos-aarch64.tar.gz` | the same with a `jlink`ed Java runtime | Metal, CPU |
+| `kggml-server-<VERSION_NAME>-windows-x86_64.zip` | the same with a `jlink`ed Java runtime and the Vulkan add-on | Vulkan, CPU |
+| `kggml-server-<VERSION_NAME>-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` | the same with a `jlink`ed Java runtime and the Vulkan add-on | Vulkan, CPU |
+
+- Configuration is identical to the images (section 6.2), except that a standalone server listens on `127.0.0.1`
+  until `KGGML_BIND` says otherwise, and serves HTTPS itself when `KGGML_TLS_CERT_FILE` / `KGGML_TLS_KEY_FILE` are
+  set (clients refuse plain HTTP except to loopback in debug builds).
+- CUDA is not part of the distributions (the add-on is server-image only, decision 6); Linux NVIDIA machines use the
+  `-cuda12` image.
+- The server guide documents running it as a service: a `launchd` property list (macOS), a Windows service, a
+  `systemd` unit (Linux).
+- The first version is unsigned. The macOS download is not notarized, so the guide explains the Gatekeeper prompt;
+  signing and notarization follow once a Developer ID certificate is available to the release workflow.
+- Each archive is smoke-tested in CI on its own OS (start, `/readyz`, one call per modality on CPU) and attached to
+  the GitHub release with checksums and an SBOM.
 
 ## 7. Client: seamless local ↔ remote
 
@@ -644,7 +694,8 @@ and `abortActiveGeneration()` / `abortActiveTranscription()` do the same.
 
 Three independent layers (decision 5); a deployment turns on the ones it needs.
 
-1. **Transport:** TLS only. The client refuses `http://` except to loopback in debug builds.
+1. **Transport:** TLS only, terminated by the platform on the cloud targets or by the server itself in a
+   standalone distribution (section 6.7). The client refuses `http://` except to loopback in debug builds.
 2. **Caller identity:** `ApiKeyAuth` (hashed static keys from a mounted secret; for development, internal apps and
    server-to-server use, because a key shipped inside an app can be extracted) or `BearerAuth` with a `suspend`
    token provider (refreshed on `401`) verified as a JWT (JWKS, issuer, audience, expiry) from the app's identity
@@ -707,6 +758,9 @@ All of them run the same image with the same environment variables. Probes are a
 | Baseten | `baseten/config.yaml` (Truss `docker_server`) | per Truss `resources` | download at start into the cache, or Baseten's model cache | Baseten autoscaling | `start_command`, `server_port`, `readiness_endpoint: /readyz`, `liveness_endpoint: /healthz`. |
 | RunPod | `runpod/` | per endpoint config | network volume at `/models` | RunPod workers | Prefer a load-balancing endpoint that runs the HTTP server directly; otherwise `runpod/handler.py` starts `kggml-server` in the container and forwards each job to it (streaming via a generator handler). |
 
+**Self-hosted machines** use the `-cpu` image (any OS with Docker), the `-cuda12` image (Linux or Windows with an
+NVIDIA GPU) or a standalone distribution (section 6.7; the only way to use a Mac's GPU).
+
 `terraform/` holds one module per target (`cloudrun`, `aca`, `gke`, `eks`, `aks`) with the same inputs: `image`,
 `models` (id, kind, URI, SHA-256), `gpu`, `min_instances`, `max_instances`, `concurrency`, `auth`. A small
 `scripts/deploy.sh <target> <env-file>` wraps the per-target CLI for people who do not use Terraform.
@@ -725,7 +779,8 @@ All of them run the same image with the same environment variables. Probes are a
 | Remote-only audit | `:samples:remote-only-minimal` (Android APK, iOS framework, desktop jar) contains no `.so` / `.dylib` / `.dll`, no `ggml` / `llama` symbol, and only the expected modules | `scripts/ci/audit-remote-only.sh` (CI + `ci-local.sh`) |
 | Attestation | JWT attestation with a local JWKS; native verifiers against recorded Play Integrity / App Attest fixtures; challenge expiry and replay | `:kggml-server` `jvmTest` |
 | Native | `LlamaEngine.prefill` and continuation in the shared native contract (`jvmTest`, iOS simulator, Android); later `LlamaBatchEngine` (new native batch-decode entry point) CTest under ASan / TSan | `:kggml-llama` |
-| Image | build `Dockerfile.cpu`, start it, run the smoke subset of the contract suite against it; build (not run) `Dockerfile.cuda` on nightly | `ci.yml` Linux job + `scripts/ci/server-image.sh` (also a `ci-local.sh` step) |
+| Image | build `Dockerfile.cpu` for `amd64` and `arm64`, start each (the `arm64` one on a GitHub-hosted ARM64 runner), run the smoke subset of the contract suite against it; build (not run) `Dockerfile.cuda` on nightly | `ci.yml` Linux jobs + `scripts/ci/server-image.sh` (also a `ci-local.sh` step; `arm64` under QEMU when installed) |
+| Distributions | build each standalone archive and run the same smoke subset on its own OS | `ci.yml` Linux, macOS and Windows jobs + `scripts/ci/server-dist-smoke.sh` |
 | Deploy files | `helm lint` + `helm template` + kubeconform, `terraform validate`, `az bicep build`, YAML schema for Cloud Run, Ruff + mypy for the Modal / RunPod Python | `scripts/ci/verify-deploy.sh` (CI + `ci-local.sh` step) |
 | Load | k6 scripts per modality against a real deployment (TTFT, tokens/s, p95, scaling behaviour) | manual; entries in `docs/MANUAL_VERIFICATION.md` |
 
@@ -741,7 +796,7 @@ Phase 5, **Remote & Hybrid Inference**, with every issue (title, labels, descrip
 | Stage | Content |
 | --- | --- |
 | A — Foundations | labels and phase gate, `core-api` additions, the three `-api` splits with the interfaces, `prefill` / continuation, `SessionCodec` v2, the protocol module |
-| B — Server | skeleton, model store, pools, llama / whisper / diffusion routes, WebSocket streaming, auth, attestation, observability, CPU image |
+| B — Server | skeleton, model store, pools, llama / whisper / diffusion routes, WebSocket streaming, auth, attestation, observability, multi-arch CPU image, standalone distributions |
 | C — Remote client | transport, test server fixture and equivalence contract, the three remote engines, remote-only sample and audit, attestation providers |
 | D — Hybrid | connectivity, circuit breaker, catalog and provisioning, placements and opt-ins, the three hybrid engines, failover suite, showcase, docs |
 | E — GPU and deployment | CUDA add-on, CUDA image and GHCR publishing, the six deployment targets, deploy checks, deployment guide |

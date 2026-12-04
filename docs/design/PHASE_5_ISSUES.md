@@ -9,7 +9,7 @@ Instructions for the person or model creating the issues:
 
 1. **Labels.** Create the labels in [Labels](#labels) that do not exist yet (`gh api repos/donfuldauer/kggml/labels`).
 2. **Milestone.** Create the milestone in [Milestone](#milestone) with its title and description.
-3. **Issues, in ID order.** Create `P5-01` to `P5-52` in ascending order, so every blocker already exists when an issue
+3. **Issues, in ID order.** Create `P5-01` to `P5-53` in ascending order, so every blocker already exists when an issue
    that depends on it is created. For each issue:
    - Title: the text after `P5-NN ·` in its heading.
    - Labels: the **Labels** line. Milestone: Phase 5.
@@ -53,10 +53,11 @@ Instructions for the person or model creating the issues:
 > Engines split into pure-Kotlin `-api` modules (`WhisperInference`, `LlamaInference`, `DiffusionInference`) and
 > native modules; `kggml-*-remote` clients speak the Kggml Remote Protocol v1 to `kggml-server`, a Ktor server
 > hosting the same engines with continuous batching; hybrid engines pick device or cloud per call (default
-> `PREFER_REMOTE`, opt-in placements) and fail over mid-stream. One CUDA/CPU image deploys to Cloud Run, Azure
-> Container Apps, GKE/EKS/AKS, Modal, Baseten and RunPod. Design: `docs/design/REMOTE_INFERENCE.md`.
+> `PREFER_REMOTE`, opt-in placements) and fail over mid-stream. One CUDA image and one multi-arch CPU image deploy
+> to Cloud Run, Azure Container Apps, GKE/EKS/AKS, Modal, Baseten and RunPod; standalone downloads run the server
+> on macOS (Metal), Windows and Linux. Design: `docs/design/REMOTE_INFERENCE.md`.
 
-**Phase 5 Exit Criteria** (added to `phase-reviewer` by P5-01, audited by P5-52):
+**Phase 5 Exit Criteria** (added to `phase-reviewer` by P5-01, audited by P5-53):
 
 1. The equivalence contract passes for every modality against the local, remote and hybrid engines, and the
    protocol golden fixtures and Kotlin ABI dumps are current.
@@ -64,8 +65,9 @@ Instructions for the person or model creating the issues:
    library and no `ggml` / `llama` / `stable-diffusion` symbol; `:samples:whisper-only-minimal`'s audit still passes.
 3. The failover fault-injection suite passes: llama continuation, whisper audio replay, diffusion restart, no
    duplicated committed segments or token indices.
-4. `kggml-server` passes its `jvmTest` suite, the CPU image passes the CI smoke test, the CUDA image builds, and the
-   linkage / hardening audits cover `:kggml-runtime-cuda`.
+4. `kggml-server` passes its `jvmTest` suite, the CPU image passes the CI smoke test on `amd64` and `arm64`, the
+   standalone distributions pass it on macOS, Windows and Linux, the CUDA image builds, and the linkage / hardening
+   audits cover `:kggml-runtime-cuda` and the `arm64` image.
 5. API keys, JWT and device attestation (JWT and native) are enforced and tested.
 6. `LlamaBatchEngine` serves concurrent llama requests with shared weights, passes CTest under ASan/UBSan and TSan,
    and a recorded benchmark shows higher aggregate throughput than the engine pool.
@@ -73,7 +75,7 @@ Instructions for the person or model creating the issues:
    per target are listed in `docs/MANUAL_VERIFICATION.md` (never merge blockers).
 8. The root `README.md` documents the client setup with compiled snippets, and `AGENTS.md` lists every new module.
 
-P5-50 and P5-51 are optional (`priority:low`) and not part of the exit criteria.
+P5-51 and P5-52 are optional (`priority:low`) and not part of the exit criteria.
 
 ## Issue index
 
@@ -98,39 +100,40 @@ P5-50 and P5-51 are optional (`priority:low`) and not part of the exit criteria.
 | P5-17 | feat(server): device attestation with JWT attestation tokens (Firebase App Check) | medium | P5-16 |
 | P5-18 | feat(server): native attestation — challenges, Play Integrity and App Attest exchange | medium | P5-17 |
 | P5-19 | feat(server): metrics, tracing and privacy-safe logging | medium | P5-11 |
-| P5-20 | build(server): CPU container image, image script and CI smoke test | high | P5-12, P5-14, P5-15, P5-16 |
-| P5-21 | feat(remote): :kggml-remote transport core and credentials | high | P5-08 |
-| P5-22 | test(remote): in-process server fixture and equivalence contract framework | high | P5-09, P5-21 |
-| P5-23 | feat(whisper-remote): RemoteWhisperEngine | high | P5-03, P5-14, P5-22 |
-| P5-24 | feat(llama-remote): RemoteLlamaEngine | high | P5-04, P5-07, P5-12, P5-22 |
-| P5-25 | feat(diffusion-remote): RemoteDiffusionEngine | high | P5-05, P5-15, P5-22 |
-| P5-26 | feat(samples): remote-only-minimal sample and native-free audit | medium | P5-23, P5-24, P5-25 |
-| P5-27 | feat(remote): :kggml-remote-attestation — Play Integrity and App Attest providers | medium | P5-18, P5-21 |
-| P5-28 | feat(remote): ConnectivityMonitor for Android, Apple and JVM | high | P5-21 |
-| P5-29 | feat(remote): RemoteHealthTracker circuit breaker | high | P5-21 |
-| P5-30 | feat(remote): ModelCatalog, ModelSpec and local provisioning | high | P5-21 |
-| P5-31 | feat(remote): placements, opt-in grants and the routing decision | high | P5-28, P5-29, P5-30 |
-| P5-32 | feat(llama-remote): HybridLlamaEngine with continuation failover and portable sessions | high | P5-07, P5-24, P5-31 |
-| P5-33 | feat(whisper-remote): HybridWhisperEngine with audio replay failover | high | P5-23, P5-31 |
-| P5-34 | feat(diffusion-remote): HybridDiffusionEngine | high | P5-25, P5-31 |
-| P5-35 | test(integration): failover fault-injection suite | high | P5-32, P5-33, P5-34 |
-| P5-36 | feat(samples): showcase remote settings, placement and opt-in UI | medium | P5-32, P5-33, P5-34 |
-| P5-37 | docs: client setup, remote modules and server usage | medium | P5-27, P5-32, P5-33, P5-34 |
-| P5-38 | feat(runtime): :kggml-runtime-cuda add-on and ComputeBackend.GPU_CUDA | high | P5-01 |
-| P5-39 | build(server): CUDA image and GHCR publishing in release.yml | high | P5-20, P5-38 |
-| P5-40 | deploy: Google Cloud Run target, Terraform module and deploy checks | medium | P5-39 |
-| P5-41 | deploy: Azure Container Apps target and Terraform module | medium | P5-40 |
-| P5-42 | deploy: Helm chart for GKE, EKS and AKS with KEDA and Terraform modules | medium | P5-19, P5-40 |
-| P5-43 | deploy: Modal, Baseten and RunPod targets | medium | P5-40 |
-| P5-44 | docs: deployment guide | medium | P5-41, P5-42, P5-43 |
-| P5-45 | feat(llama): native multi-sequence batch decode | high | P5-04 |
-| P5-46 | feat(llama): LlamaBatchEngine — continuous batching with per-slot prefix cache | high | P5-06, P5-45 |
-| P5-47 | feat(server): serve llama through LlamaBatchEngine | high | P5-12, P5-46 |
-| P5-48 | feat(whisper): shared whisper context with per-request state on the server | medium | P5-13 |
-| P5-49 | test(server): load tests and per-target verification entries | medium | P5-44, P5-47, P5-48 |
-| P5-50 | feat(server): asynchronous jobs API | low | P5-15, P5-25 |
-| P5-51 | feat(server): OpenAI-compatible adapter | low | P5-12, P5-13 |
-| P5-52 | chore(phase-5): Phase 5 exit gate | high | P5-26, P5-35, P5-36, P5-37, P5-44, P5-47, P5-49 |
+| P5-20 | build(server): multi-arch CPU container image, image script and CI smoke test | high | P5-12, P5-14, P5-15, P5-16 |
+| P5-21 | build(server): standalone server distributions for macOS, Windows and Linux | medium | P5-20 |
+| P5-22 | feat(remote): :kggml-remote transport core and credentials | high | P5-08 |
+| P5-23 | test(remote): in-process server fixture and equivalence contract framework | high | P5-09, P5-22 |
+| P5-24 | feat(whisper-remote): RemoteWhisperEngine | high | P5-03, P5-14, P5-23 |
+| P5-25 | feat(llama-remote): RemoteLlamaEngine | high | P5-04, P5-07, P5-12, P5-23 |
+| P5-26 | feat(diffusion-remote): RemoteDiffusionEngine | high | P5-05, P5-15, P5-23 |
+| P5-27 | feat(samples): remote-only-minimal sample and native-free audit | medium | P5-24, P5-25, P5-26 |
+| P5-28 | feat(remote): :kggml-remote-attestation — Play Integrity and App Attest providers | medium | P5-18, P5-22 |
+| P5-29 | feat(remote): ConnectivityMonitor for Android, Apple and JVM | high | P5-22 |
+| P5-30 | feat(remote): RemoteHealthTracker circuit breaker | high | P5-22 |
+| P5-31 | feat(remote): ModelCatalog, ModelSpec and local provisioning | high | P5-22 |
+| P5-32 | feat(remote): placements, opt-in grants and the routing decision | high | P5-29, P5-30, P5-31 |
+| P5-33 | feat(llama-remote): HybridLlamaEngine with continuation failover and portable sessions | high | P5-07, P5-25, P5-32 |
+| P5-34 | feat(whisper-remote): HybridWhisperEngine with audio replay failover | high | P5-24, P5-32 |
+| P5-35 | feat(diffusion-remote): HybridDiffusionEngine | high | P5-26, P5-32 |
+| P5-36 | test(integration): failover fault-injection suite | high | P5-33, P5-34, P5-35 |
+| P5-37 | feat(samples): showcase remote settings, placement and opt-in UI | medium | P5-33, P5-34, P5-35 |
+| P5-38 | docs: client setup, remote modules and server usage | medium | P5-28, P5-33, P5-34, P5-35 |
+| P5-39 | feat(runtime): :kggml-runtime-cuda add-on and ComputeBackend.GPU_CUDA | high | P5-01 |
+| P5-40 | build(server): CUDA image, GHCR publishing and release downloads in release.yml | high | P5-21, P5-39 |
+| P5-41 | deploy: Google Cloud Run target, Terraform module and deploy checks | medium | P5-40 |
+| P5-42 | deploy: Azure Container Apps target and Terraform module | medium | P5-41 |
+| P5-43 | deploy: Helm chart for GKE, EKS and AKS with KEDA and Terraform modules | medium | P5-19, P5-41 |
+| P5-44 | deploy: Modal, Baseten and RunPod targets | medium | P5-41 |
+| P5-45 | docs: deployment guide | medium | P5-21, P5-42, P5-43, P5-44 |
+| P5-46 | feat(llama): native multi-sequence batch decode | high | P5-04 |
+| P5-47 | feat(llama): LlamaBatchEngine — continuous batching with per-slot prefix cache | high | P5-06, P5-46 |
+| P5-48 | feat(server): serve llama through LlamaBatchEngine | high | P5-12, P5-47 |
+| P5-49 | feat(whisper): shared whisper context with per-request state on the server | medium | P5-13 |
+| P5-50 | test(server): load tests and per-target verification entries | medium | P5-45, P5-48, P5-49 |
+| P5-51 | feat(server): asynchronous jobs API | low | P5-15, P5-26 |
+| P5-52 | feat(server): OpenAI-compatible adapter | low | P5-12, P5-13 |
+| P5-53 | chore(phase-5): Phase 5 exit gate | high | P5-27, P5-36, P5-37, P5-38, P5-45, P5-48, P5-50 |
 
 ---
 
@@ -169,7 +172,7 @@ directory names.
 #### Dependencies
 
 - Blocked by: None
-- Blocks: P5-02, P5-03, P5-38
+- Blocks: P5-02, P5-03, P5-39
 
 ---
 
@@ -250,7 +253,7 @@ libraries. This is the first split and also introduces the shared build conventi
 #### Dependencies
 
 - Blocked by: P5-01
-- Blocks: P5-04, P5-05, P5-08, P5-23
+- Blocks: P5-04, P5-05, P5-08, P5-24
 
 ---
 
@@ -287,7 +290,7 @@ Same split as P5-03 for llama: move the pure-Kotlin surface into `:kggml-llama-a
 #### Dependencies
 
 - Blocked by: P5-03
-- Blocks: P5-06, P5-08, P5-24, P5-45
+- Blocks: P5-06, P5-08, P5-25, P5-46
 
 ---
 
@@ -319,7 +322,7 @@ Same split as P5-03 for diffusion: `:kggml-diffusion-api` with `DiffusionInferen
 #### Dependencies
 
 - Blocked by: P5-03
-- Blocks: P5-08, P5-25
+- Blocks: P5-08, P5-26
 
 ---
 
@@ -358,7 +361,7 @@ elsewhere without breaking grammars, stop sequences or token numbering.
 #### Dependencies
 
 - Blocked by: P5-04
-- Blocks: P5-07, P5-12, P5-46
+- Blocks: P5-07, P5-12, P5-47
 
 ---
 
@@ -394,7 +397,7 @@ used.
 #### Dependencies
 
 - Blocked by: P5-06
-- Blocks: P5-24, P5-32
+- Blocks: P5-25, P5-33
 
 ---
 
@@ -433,7 +436,7 @@ frozen by golden JSON fixtures.
 #### Dependencies
 
 - Blocked by: P5-02, P5-03, P5-04, P5-05
-- Blocks: P5-09, P5-21
+- Blocks: P5-09, P5-22
 
 ---
 
@@ -472,7 +475,7 @@ every later server issue builds on.
 #### Dependencies
 
 - Blocked by: P5-08
-- Blocks: P5-10, P5-11, P5-16, P5-22
+- Blocks: P5-10, P5-11, P5-16, P5-23
 
 ---
 
@@ -577,7 +580,7 @@ Serve the whole `LlamaInference` surface over the protocol (§5.3).
 #### Dependencies
 
 - Blocked by: P5-06, P5-10, P5-11
-- Blocks: P5-20, P5-24, P5-47, P5-51
+- Blocks: P5-20, P5-25, P5-48, P5-52
 
 ---
 
@@ -607,7 +610,7 @@ native code as on the device.
 #### Dependencies
 
 - Blocked by: P5-10, P5-11
-- Blocks: P5-14, P5-48, P5-51
+- Blocks: P5-14, P5-49, P5-52
 
 ---
 
@@ -640,7 +643,7 @@ Serve `transcribeStream` over a WebSocket (§5.5) with server-side VAD, partial 
 #### Dependencies
 
 - Blocked by: P5-13
-- Blocks: P5-20, P5-23
+- Blocks: P5-20, P5-24
 
 ---
 
@@ -670,7 +673,7 @@ Serve `generate` / `generateImage` over the protocol (§5.6).
 #### Dependencies
 
 - Blocked by: P5-10, P5-11
-- Blocks: P5-20, P5-25, P5-50
+- Blocks: P5-20, P5-26, P5-51
 
 ---
 
@@ -769,7 +772,7 @@ without Firebase can still prove device integrity.
 #### Dependencies
 
 - Blocked by: P5-17
-- Blocks: P5-27
+- Blocks: P5-28
 
 ---
 
@@ -799,30 +802,37 @@ Make the server observable and scalable on every target (§8.2, §8.4, §8.6) wi
 #### Dependencies
 
 - Blocked by: P5-11
-- Blocks: P5-42
+- Blocks: P5-43
 
 ---
 
-### P5-20 · build(server): CPU container image, image script and CI smoke test
+### P5-20 · build(server): multi-arch CPU container image, image script and CI smoke test
 
 **Labels:** `phase-5`, `mod:server`, `infra:ci`, `priority:high`
 
 #### Objective
 
-Package the server as an OCI image (§6.6, CPU variant) and test the image itself in CI.
+Package the server as a CPU OCI image for `linux/amd64` and `linux/arm64` (§6.6) and test both images in CI.
 
 #### Scope & Deliverables
 
-- [ ] `docker/Dockerfile.cpu`: multi-stage, builds natives with the existing host scripts (`KGGML_WERROR=1`,
-      hardening) and `:kggml-server:installDist`; JRE 21 runtime, non-root user, no build tools.
-- [ ] `scripts/ci/server-image.sh`: builds the image, starts it with the tiny fixtures mounted, waits for `/readyz`,
-      runs a smoke subset of the protocol (one call per modality), stops it. Called from `ci.yml` (Linux) and as a
-      `ci-local.sh` step (skipped when Docker is missing).
-- [ ] Setup scripts install what the step needs (`scripts/ci/setup/linux.sh`).
+- [ ] `docker/Dockerfile.cpu`: build stage on `$BUILDPLATFORM` that builds the natives with the existing host
+      scripts (`KGGML_WERROR=1`, hardening), natively for `amd64` and with `build-host.sh --target linux-aarch64`
+      for `arm64`, then `:kggml-server:installDist`; runtime stage per `$TARGETPLATFORM` (JRE 21, non-root, no build
+      tools) that only copies files, so no build step runs under emulation.
+- [ ] `docker buildx` produces one multi-arch manifest (`-cpu` tag) from an `x86_64` machine.
+- [ ] `scripts/ci/server-image.sh`: builds the image for a given platform, starts it with the tiny fixtures mounted,
+      waits for `/readyz`, runs a smoke subset of the protocol (one call per modality), stops it. Called from
+      `ci.yml`: `amd64` on `ubuntu-latest`, `arm64` on a GitHub-hosted ARM64 Ubuntu runner (accepted by
+      `verify-hosted-runners.sh`). `ci-local.sh` step: `amd64`, plus `arm64` under QEMU when `qemu-user-static` /
+      binfmt is installed (otherwise `SKIPPED`).
+- [ ] Setup scripts install what the steps need (`scripts/ci/setup/linux.sh`: buildx, the `aarch64` cross
+      toolchain already used for `linux-aarch64`, optional QEMU).
 
 #### Acceptance Criteria
 
-- [ ] The smoke test passes in CI; the runtime image contains no compiler or Gradle.
+- [ ] The smoke test passes for both platforms in CI; the runtime images contain no compiler or Gradle.
+- [ ] The `arm64` image's native libraries pass the existing `linux-aarch64` linkage and hardening audits.
 
 #### Testing Requirements
 
@@ -831,13 +841,56 @@ Package the server as an OCI image (§6.6, CPU variant) and test the image itsel
 #### Dependencies
 
 - Blocked by: P5-12, P5-14, P5-15, P5-16
-- Blocks: P5-39
+- Blocks: P5-21
+
+---
+
+### P5-21 · build(server): standalone server distributions for macOS, Windows and Linux
+
+**Labels:** `phase-5`, `mod:server`, `infra:ci`, `priority:medium`
+
+#### Objective
+
+Ship `kggml-server` as a download that runs without a container (§6.7): the only way to serve from a Mac's GPU
+(Metal), and a simple way to run it on a workstation or home server on any OS.
+
+#### Scope & Deliverables
+
+- [ ] A universal `kggml-server-<VERSION_NAME>.zip` (`distZip`: launch scripts for every OS, server jars with the
+      desktop natives of every platform; needs Java 21).
+- [ ] Per-OS archives with a `jlink`ed Java 21 runtime, each built on its own OS: `macos-aarch64` (Metal),
+      `windows-x86_64` and `linux-x86_64` / `linux-aarch64` (with the Vulkan add-on). No CUDA (decision 6).
+- [ ] `KGGML_BIND` (default `127.0.0.1` in distributions, `0.0.0.0` in images) and HTTPS served by the server from
+      `KGGML_TLS_CERT_FILE` / `KGGML_TLS_KEY_FILE` (PEM), for standalone servers reached over a network.
+- [ ] `scripts/ci/server-dist-smoke.sh`: unpack an archive, start it with the tiny fixtures, wait for `/readyz`, run
+      the smoke subset (CPU), stop it; also over HTTPS with a generated self-signed certificate. Run in `ci.yml` on
+      `ubuntu-latest`, `macos-latest` and `windows-latest` (Git Bash), and as a `ci-local.sh` step for the Linux
+      archive.
+- [ ] Server README: running as a service (`launchd` property list, Windows service, `systemd` unit), the default
+      loopback binding, TLS setup, and the Gatekeeper prompt of the unsigned macOS download.
+
+#### Acceptance Criteria
+
+- [ ] Each archive starts and passes the smoke test on its own OS in CI; on macOS, `AUTO` selects Metal when the
+      runner exposes it, otherwise the CPU, and `/v1/info` reports which.
+- [ ] A distribution started without `KGGML_BIND` is not reachable from another address (test binds and probes a
+      non-loopback interface).
+
+#### Testing Requirements
+
+- [ ] `jvmTest` for the bind default and TLS configuration (valid, missing, mismatched key); the smoke script on
+      all three OSes; `docs/MANUAL_VERIFICATION.md`: a Mac with Metal serving a phone on the same network over HTTPS.
+
+#### Dependencies
+
+- Blocked by: P5-20
+- Blocks: P5-40, P5-45
 
 ---
 
 ## Stage C — Remote client
 
-### P5-21 · feat(remote): :kggml-remote transport core and credentials
+### P5-22 · feat(remote): :kggml-remote transport core and credentials
 
 **Labels:** `phase-5`, `mod:remote`, `priority:high`
 
@@ -854,7 +907,7 @@ engines use (§3, §5, §8.1).
       header negotiation; mapping of HTTP errors and transport failures to `RemoteUnavailableException` /
       `RemoteRejectedException` and the domain exceptions (§5.7).
 - [ ] Credentials: `ApiKeyAuth`, `BearerAuth(suspend provider)` with one refresh on `401`; `AttestationProvider`
-      interface and header handling, with the native challenge / exchange flow and token caching (used by P5-27).
+      interface and header handling, with the native challenge / exchange flow and token caching (used by P5-28).
 - [ ] Retries with jittered backoff for idempotent calls only; `Retry-After`.
 - [ ] `KggmlClient` and `RemoteConfig` (endpoint, credentials, timeouts); TLS-only rule with the debug loopback
       exception.
@@ -873,11 +926,11 @@ engines use (§3, §5, §8.1).
 #### Dependencies
 
 - Blocked by: P5-08
-- Blocks: P5-22, P5-27, P5-28, P5-29, P5-30
+- Blocks: P5-23, P5-28, P5-29, P5-30, P5-31
 
 ---
 
-### P5-22 · test(remote): in-process server fixture and equivalence contract framework
+### P5-23 · test(remote): in-process server fixture and equivalence contract framework
 
 **Labels:** `phase-5`, `mod:remote`, `mod:server`, `priority:high`
 
@@ -900,16 +953,16 @@ implementation of its interface (§10).
 
 #### Testing Requirements
 
-- [ ] The fixture is reused by P5-23 to P5-25 and P5-32 to P5-35.
+- [ ] The fixture is reused by P5-24 to P5-26 and P5-33 to P5-36.
 
 #### Dependencies
 
-- Blocked by: P5-09, P5-21
-- Blocks: P5-23, P5-24, P5-25
+- Blocked by: P5-09, P5-22
+- Blocks: P5-24, P5-25, P5-26
 
 ---
 
-### P5-23 · feat(whisper-remote): RemoteWhisperEngine
+### P5-24 · feat(whisper-remote): RemoteWhisperEngine
 
 **Labels:** `phase-5`, `mod:remote`, `mod:whisper`, `priority:high`
 
@@ -925,7 +978,7 @@ Implement `WhisperInference` against a Kggml server (§5.4, §5.5) in the new `:
       WebSocket, and the HTTP-only fallback (local VAD turn detector from `-api`, one unary call per turn) when the
       server lacks `whisper.websocket` or WebSockets fail.
 - [ ] `activeBackend` from the server; `abortActiveTranscription()` closes the active stream.
-- [ ] `KggmlClient.whisper(modelId)` returning it (hybrid comes in P5-33).
+- [ ] `KggmlClient.whisper(modelId)` returning it (hybrid comes in P5-34).
 
 #### Acceptance Criteria
 
@@ -937,12 +990,12 @@ Implement `WhisperInference` against a Kggml server (§5.4, §5.5) in the new `:
 
 #### Dependencies
 
-- Blocked by: P5-03, P5-14, P5-22
-- Blocks: P5-26, P5-33
+- Blocked by: P5-03, P5-14, P5-23
+- Blocks: P5-27, P5-34
 
 ---
 
-### P5-24 · feat(llama-remote): RemoteLlamaEngine
+### P5-25 · feat(llama-remote): RemoteLlamaEngine
 
 **Labels:** `phase-5`, `mod:remote`, `mod:llama`, `priority:high`
 
@@ -972,12 +1025,12 @@ Implement `LlamaInference` against a Kggml server (§5.3) in `:kggml-llama-remot
 
 #### Dependencies
 
-- Blocked by: P5-04, P5-07, P5-12, P5-22
-- Blocks: P5-26, P5-32
+- Blocked by: P5-04, P5-07, P5-12, P5-23
+- Blocks: P5-27, P5-33
 
 ---
 
-### P5-25 · feat(diffusion-remote): RemoteDiffusionEngine
+### P5-26 · feat(diffusion-remote): RemoteDiffusionEngine
 
 **Labels:** `phase-5`, `mod:remote`, `mod:diffusion`, `priority:high`
 
@@ -1003,12 +1056,12 @@ Implement `DiffusionInference` against a Kggml server (§5.6) in `:kggml-diffusi
 
 #### Dependencies
 
-- Blocked by: P5-05, P5-15, P5-22
-- Blocks: P5-26, P5-34, P5-50
+- Blocked by: P5-05, P5-15, P5-23
+- Blocks: P5-27, P5-35, P5-51
 
 ---
 
-### P5-26 · feat(samples): remote-only-minimal sample and native-free audit
+### P5-27 · feat(samples): remote-only-minimal sample and native-free audit
 
 **Labels:** `phase-5`, `mod:samples`, `infra:ci`, `priority:medium`
 
@@ -1035,12 +1088,12 @@ Prove decision 2 continuously: an app that uses only the remote clients ships no
 
 #### Dependencies
 
-- Blocked by: P5-23, P5-24, P5-25
-- Blocks: P5-52
+- Blocked by: P5-24, P5-25, P5-26
+- Blocks: P5-53
 
 ---
 
-### P5-27 · feat(remote): :kggml-remote-attestation — Play Integrity and App Attest providers
+### P5-28 · feat(remote): :kggml-remote-attestation — Play Integrity and App Attest providers
 
 **Labels:** `phase-5`, `mod:remote`, `priority:medium`
 
@@ -1054,7 +1107,7 @@ using Firebase App Check (or no attestation) do not pull Play services or Device
 - [ ] `:kggml-remote-attestation` (package `com.donfuldauer.kggml.remote.attestation`): Android
       `PlayIntegrityAttestation` (standard integrity requests, challenge as `requestHash`), iOS
       `AppAttestAttestation` (DeviceCheck `DCAppAttestService`: key generation, attestation, key id persisted in the
-      keychain), both performing the challenge / exchange of P5-21.
+      keychain), both performing the challenge / exchange of P5-22.
 - [ ] Documentation of the App Check path (`AttestationProvider { appCheck.token() }`) without this module.
 - [ ] Module tables, BOM, release staging, ABI dumps; not a dependency of either minimal sample.
 
@@ -1071,14 +1124,14 @@ using Firebase App Check (or no attestation) do not pull Play services or Device
 
 #### Dependencies
 
-- Blocked by: P5-18, P5-21
-- Blocks: P5-37
+- Blocked by: P5-18, P5-22
+- Blocks: P5-38
 
 ---
 
 ## Stage D — Hybrid routing
 
-### P5-28 · feat(remote): ConnectivityMonitor for Android, Apple and JVM
+### P5-29 · feat(remote): ConnectivityMonitor for Android, Apple and JVM
 
 **Labels:** `phase-5`, `mod:remote`, `priority:high`
 
@@ -1107,12 +1160,12 @@ the router (§7.3).
 
 #### Dependencies
 
-- Blocked by: P5-21
-- Blocks: P5-31
+- Blocked by: P5-22
+- Blocks: P5-32
 
 ---
 
-### P5-29 · feat(remote): RemoteHealthTracker circuit breaker
+### P5-30 · feat(remote): RemoteHealthTracker circuit breaker
 
 **Labels:** `phase-5`, `mod:remote`, `priority:high`
 
@@ -1140,12 +1193,12 @@ on-demand probes (§7.3).
 
 #### Dependencies
 
-- Blocked by: P5-21
-- Blocks: P5-31
+- Blocked by: P5-22
+- Blocks: P5-32
 
 ---
 
-### P5-30 · feat(remote): ModelCatalog, ModelSpec and local provisioning
+### P5-31 · feat(remote): ModelCatalog, ModelSpec and local provisioning
 
 **Labels:** `phase-5`, `mod:remote`, `mod:model-manager`, `priority:high`
 
@@ -1174,12 +1227,12 @@ Name each model once for both sides and know whether it is ready on the device (
 
 #### Dependencies
 
-- Blocked by: P5-21
-- Blocks: P5-31
+- Blocked by: P5-22
+- Blocks: P5-32
 
 ---
 
-### P5-31 · feat(remote): placements, opt-in grants and the routing decision
+### P5-32 · feat(remote): placements, opt-in grants and the routing decision
 
 **Labels:** `phase-5`, `mod:remote`, `priority:high`
 
@@ -1196,7 +1249,7 @@ default, per-model opt-in grants, and the per-call override.
 - [ ] `OptInStore` (app-supplied persistence; in-memory implementation), `kggml.optIns.grant` / `revoke` /
       `state(modelId): StateFlow<OptInState>`; a local opt-in triggers provisioning; revocations cancel running
       calls on the revoked side (and delete files with `deleteOnRevoke`).
-- [ ] `decide(policy, signals)` as a pure function, signals combined from P5-28, P5-29, P5-30, memory pressure and
+- [ ] `decide(policy, signals)` as a pure function, signals combined from P5-29, P5-30, P5-31, memory pressure and
       app lifecycle (Android `ProcessLifecycleOwner`, iOS application notifications).
 - [ ] `withPlacement(placement) { ... }` coroutine context element.
 
@@ -1211,12 +1264,12 @@ default, per-model opt-in grants, and the per-call override.
 
 #### Dependencies
 
-- Blocked by: P5-28, P5-29, P5-30
-- Blocks: P5-32, P5-33, P5-34
+- Blocked by: P5-29, P5-30, P5-31
+- Blocks: P5-33, P5-34, P5-35
 
 ---
 
-### P5-32 · feat(llama-remote): HybridLlamaEngine with continuation failover and portable sessions
+### P5-33 · feat(llama-remote): HybridLlamaEngine with continuation failover and portable sessions
 
 **Labels:** `phase-5`, `mod:remote`, `mod:llama`, `priority:high`
 
@@ -1247,12 +1300,12 @@ Implement the hybrid llama engine (§7.1, §7.4): per-call placement, a lazily c
 
 #### Dependencies
 
-- Blocked by: P5-07, P5-24, P5-31
-- Blocks: P5-35, P5-36, P5-37
+- Blocked by: P5-07, P5-25, P5-32
+- Blocks: P5-36, P5-37, P5-38
 
 ---
 
-### P5-33 · feat(whisper-remote): HybridWhisperEngine with audio replay failover
+### P5-34 · feat(whisper-remote): HybridWhisperEngine with audio replay failover
 
 **Labels:** `phase-5`, `mod:remote`, `mod:whisper`, `priority:high`
 
@@ -1279,12 +1332,12 @@ last committed segment.
 
 #### Dependencies
 
-- Blocked by: P5-23, P5-31
-- Blocks: P5-35, P5-36, P5-37
+- Blocked by: P5-24, P5-32
+- Blocks: P5-36, P5-37, P5-38
 
 ---
 
-### P5-34 · feat(diffusion-remote): HybridDiffusionEngine
+### P5-35 · feat(diffusion-remote): HybridDiffusionEngine
 
 **Labels:** `phase-5`, `mod:remote`, `mod:diffusion`, `priority:high`
 
@@ -1309,12 +1362,12 @@ seed.
 
 #### Dependencies
 
-- Blocked by: P5-25, P5-31
-- Blocks: P5-35, P5-36, P5-37
+- Blocked by: P5-26, P5-32
+- Blocks: P5-36, P5-37, P5-38
 
 ---
 
-### P5-35 · test(integration): failover fault-injection suite
+### P5-36 · test(integration): failover fault-injection suite
 
 **Labels:** `phase-5`, `mod:remote`, `infra:ci`, `priority:high`
 
@@ -1340,12 +1393,12 @@ Prove failover end to end (§10) by injecting faults between the hybrid engines 
 
 #### Dependencies
 
-- Blocked by: P5-32, P5-33, P5-34
-- Blocks: P5-52
+- Blocked by: P5-33, P5-34, P5-35
+- Blocks: P5-53
 
 ---
 
-### P5-36 · feat(samples): showcase remote settings, placement and opt-in UI
+### P5-37 · feat(samples): showcase remote settings, placement and opt-in UI
 
 **Labels:** `phase-5`, `mod:samples`, `priority:medium`
 
@@ -1372,12 +1425,12 @@ where each call ran.
 
 #### Dependencies
 
-- Blocked by: P5-32, P5-33, P5-34
-- Blocks: P5-52
+- Blocked by: P5-33, P5-34, P5-35
+- Blocks: P5-53
 
 ---
 
-### P5-37 · docs: client setup, remote modules and server usage
+### P5-38 · docs: client setup, remote modules and server usage
 
 **Labels:** `phase-5`, `documentation`, `mod:remote`, `priority:medium`
 
@@ -1403,14 +1456,14 @@ Document remote and hybrid inference for SDK users, with compiled snippets (rule
 
 #### Dependencies
 
-- Blocked by: P5-27, P5-32, P5-33, P5-34
-- Blocks: P5-52
+- Blocked by: P5-28, P5-33, P5-34, P5-35
+- Blocks: P5-53
 
 ---
 
 ## Stage E — GPU image and deployment
 
-### P5-38 · feat(runtime): :kggml-runtime-cuda add-on and ComputeBackend.GPU_CUDA
+### P5-39 · feat(runtime): :kggml-runtime-cuda add-on and ComputeBackend.GPU_CUDA
 
 **Labels:** `phase-5`, `mod:runtime`, `mod:core-api`, `priority:high`
 
@@ -1443,25 +1496,29 @@ published (decision 6).
 #### Dependencies
 
 - Blocked by: P5-01
-- Blocks: P5-39
+- Blocks: P5-40
 
 ---
 
-### P5-39 · build(server): CUDA image and GHCR publishing in release.yml
+### P5-40 · build(server): CUDA image, GHCR publishing and release downloads in release.yml
 
 **Labels:** `phase-5`, `mod:server`, `infra:ci`, `priority:high`
 
 #### Objective
 
-Build the CUDA image (§6.6) and publish both images to GHCR with every release (decision 7).
+Build the CUDA image (§6.6), publish both images to GHCR and attach the standalone distributions (§6.7) to every
+release (decision 7).
 
 #### Scope & Deliverables
 
 - [ ] `docker/Dockerfile.cuda`: CUDA 12.4 devel build stage with the CUDA add-on, CUDA runtime stage with JRE 21,
       non-root.
-- [ ] `release.yml`: build and push `ghcr.io/donfuldauer/kggml-server:<VERSION_NAME>-cuda12` and `-cpu` (and
-      `latest-*` tags), SBOM attached, image scan, provenance attestation; least-privilege `packages: write` only on
-      that job. Nightly CI builds (does not push) the CUDA image.
+- [ ] `release.yml`: build and push `ghcr.io/donfuldauer/kggml-server:<VERSION_NAME>-cuda12` (`amd64`) and the
+      multi-arch `-cpu` manifest (`amd64` + `arm64`), plus `latest-*` tags, SBOM attached, image scan, provenance
+      attestation; least-privilege `packages: write` only on that job. Nightly CI builds (does not push) the CUDA
+      image.
+- [ ] `release.yml` builds the standalone distributions of P5-21 on their OS runners and attaches them to the
+      GitHub release with SHA-256 checksums and SBOMs.
 - [ ] `docs/RELEASING.md`: images in the release checklist; `NOTICE` CUDA redistribution note.
 
 #### Acceptance Criteria
@@ -1475,12 +1532,12 @@ Build the CUDA image (§6.6) and publish both images to GHCR with every release 
 
 #### Dependencies
 
-- Blocked by: P5-20, P5-38
-- Blocks: P5-40
+- Blocked by: P5-21, P5-39
+- Blocks: P5-41
 
 ---
 
-### P5-40 · deploy: Google Cloud Run target, Terraform module and deploy checks
+### P5-41 · deploy: Google Cloud Run target, Terraform module and deploy checks
 
 **Labels:** `phase-5`, `infra:deploy`, `infra:ci`, `priority:medium`
 
@@ -1508,12 +1565,12 @@ First deployment target (§9) and the shared deploy validation script every late
 
 #### Dependencies
 
-- Blocked by: P5-39
-- Blocks: P5-41, P5-42, P5-43
+- Blocked by: P5-40
+- Blocks: P5-42, P5-43, P5-44
 
 ---
 
-### P5-41 · deploy: Azure Container Apps target and Terraform module
+### P5-42 · deploy: Azure Container Apps target and Terraform module
 
 **Labels:** `phase-5`, `infra:deploy`, `priority:medium`
 
@@ -1537,12 +1594,12 @@ Deployment files for Azure Container Apps with serverless GPUs (§9).
 
 #### Dependencies
 
-- Blocked by: P5-40
-- Blocks: P5-44
+- Blocked by: P5-41
+- Blocks: P5-45
 
 ---
 
-### P5-42 · deploy: Helm chart for GKE, EKS and AKS with KEDA and Terraform modules
+### P5-43 · deploy: Helm chart for GKE, EKS and AKS with KEDA and Terraform modules
 
 **Labels:** `phase-5`, `infra:deploy`, `priority:medium`
 
@@ -1569,12 +1626,12 @@ One Helm chart for the three managed Kubernetes services (§9).
 
 #### Dependencies
 
-- Blocked by: P5-19, P5-40
-- Blocks: P5-44
+- Blocked by: P5-19, P5-41
+- Blocks: P5-45
 
 ---
 
-### P5-43 · deploy: Modal, Baseten and RunPod targets
+### P5-44 · deploy: Modal, Baseten and RunPod targets
 
 **Labels:** `phase-5`, `infra:deploy`, `priority:medium`
 
@@ -1600,12 +1657,12 @@ Deployment files for the three inference platforms (§9).
 
 #### Dependencies
 
-- Blocked by: P5-40
-- Blocks: P5-44
+- Blocked by: P5-41
+- Blocks: P5-45
 
 ---
 
-### P5-44 · docs: deployment guide
+### P5-45 · docs: deployment guide
 
 **Labels:** `phase-5`, `documentation`, `infra:deploy`, `priority:medium`
 
@@ -1616,7 +1673,8 @@ One guide that takes a user from a model file to a running, secured deployment o
 #### Scope & Deliverables
 
 - [ ] `docs/DEPLOYMENT.md`: choosing a target, sizing GPUs per model, model storage options, credentials and
-      attestation setup, scaling settings, cost guards, observability, upgrades (image version = SDK version).
+      attestation setup, scaling settings, cost guards, observability, upgrades (image version = SDK version), and
+      self-hosting (which image or standalone distribution fits which machine, per the tables of §6.6 and §6.7).
 - [ ] Links from the root `README.md` and every `deploy/*/README.md`.
 
 #### Acceptance Criteria
@@ -1629,14 +1687,14 @@ One guide that takes a user from a model file to a running, secured deployment o
 
 #### Dependencies
 
-- Blocked by: P5-41, P5-42, P5-43
-- Blocks: P5-49, P5-52
+- Blocked by: P5-21, P5-42, P5-43, P5-44
+- Blocks: P5-50, P5-53
 
 ---
 
 ## Stage F — Throughput
 
-### P5-45 · feat(llama): native multi-sequence batch decode
+### P5-46 · feat(llama): native multi-sequence batch decode
 
 **Labels:** `phase-5`, `mod:llama`, `priority:high`
 
@@ -1666,11 +1724,11 @@ sequences, with per-sequence logits.
 #### Dependencies
 
 - Blocked by: P5-04
-- Blocks: P5-46
+- Blocks: P5-47
 
 ---
 
-### P5-46 · feat(llama): LlamaBatchEngine — continuous batching with per-slot prefix cache
+### P5-47 · feat(llama): LlamaBatchEngine — continuous batching with per-slot prefix cache
 
 **Labels:** `phase-5`, `mod:llama`, `priority:high`
 
@@ -1700,12 +1758,12 @@ batches the next token of every active sequence.
 
 #### Dependencies
 
-- Blocked by: P5-06, P5-45
-- Blocks: P5-47
+- Blocked by: P5-06, P5-46
+- Blocks: P5-48
 
 ---
 
-### P5-47 · feat(server): serve llama through LlamaBatchEngine
+### P5-48 · feat(server): serve llama through LlamaBatchEngine
 
 **Labels:** `phase-5`, `mod:server`, `mod:llama`, `priority:high`
 
@@ -1730,12 +1788,12 @@ Switch the server's llama models from engine pools to `LlamaBatchEngine` (§6.3)
 
 #### Dependencies
 
-- Blocked by: P5-12, P5-46
-- Blocks: P5-49, P5-52
+- Blocked by: P5-12, P5-47
+- Blocks: P5-50, P5-53
 
 ---
 
-### P5-48 · feat(whisper): shared whisper context with per-request state on the server
+### P5-49 · feat(whisper): shared whisper context with per-request state on the server
 
 **Labels:** `phase-5`, `mod:whisper`, `mod:server`, `priority:medium`
 
@@ -1761,11 +1819,11 @@ Serve concurrent transcriptions from one model copy: one `whisper_context`, one 
 #### Dependencies
 
 - Blocked by: P5-13
-- Blocks: P5-49
+- Blocks: P5-50
 
 ---
 
-### P5-49 · test(server): load tests and per-target verification entries
+### P5-50 · test(server): load tests and per-target verification entries
 
 **Labels:** `phase-5`, `mod:server`, `infra:deploy`, `priority:medium`
 
@@ -1788,14 +1846,14 @@ Measure real deployments: time to first token, tokens/s, p95 latency and scaling
 
 #### Dependencies
 
-- Blocked by: P5-44, P5-47, P5-48
-- Blocks: P5-52
+- Blocked by: P5-45, P5-48, P5-49
+- Blocks: P5-53
 
 ---
 
 ## Stage G — Optional
 
-### P5-50 · feat(server): asynchronous jobs API
+### P5-51 · feat(server): asynchronous jobs API
 
 **Labels:** `phase-5`, `mod:server`, `mod:remote`, `priority:low`
 
@@ -1820,12 +1878,12 @@ fetch.
 
 #### Dependencies
 
-- Blocked by: P5-15, P5-25
+- Blocked by: P5-15, P5-26
 - Blocks: None
 
 ---
 
-### P5-51 · feat(server): OpenAI-compatible adapter
+### P5-52 · feat(server): OpenAI-compatible adapter
 
 **Labels:** `phase-5`, `mod:server`, `priority:low`
 
@@ -1857,7 +1915,7 @@ engines.
 
 ## Phase gate
 
-### P5-52 · chore(phase-5): Phase 5 exit gate
+### P5-53 · chore(phase-5): Phase 5 exit gate
 
 **Labels:** `phase-5`, `infra:ci`, `priority:high`
 
@@ -1884,5 +1942,5 @@ Verify the Phase 5 Exit Criteria across the full matrix and obtain the `phase-re
 
 #### Dependencies
 
-- Blocked by: P5-26, P5-35, P5-36, P5-37, P5-44, P5-47, P5-49
+- Blocked by: P5-27, P5-36, P5-37, P5-38, P5-45, P5-48, P5-50
 - Blocks: None
