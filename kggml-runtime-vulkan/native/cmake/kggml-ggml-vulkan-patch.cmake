@@ -15,8 +15,10 @@
 #
 # The fallback branch logs the device's Vulkan version, driver version and whether VK_KHR_buffer_device_address is
 # offered / enabled (#219): seen on Adreno 730 (Galaxy S22+), where the pointer stays null after init(device). The
-# likely cause is a device below Vulkan 1.2 (no core entry point) that reports bufferDeviceAddress in its Vulkan 1.2
-# feature struct while ggml never enables the KHR extension; the next device log confirms or rules it out.
+# cause is confirmed (#231): the device is Vulkan 1.1 (log: device Vulkan 1.1.128, driver version 0x80267062,
+# VK_KHR_buffer_device_address offered, not enabled), so vkGetBufferDeviceAddress is not core, and ggml never enables
+# the KHR extension although it reads bufferDeviceAddress from its Vulkan 1.2 feature struct. Enabling the extension on
+# Vulkan 1.1 devices would be the real fix (a deeper ggml patch, out of scope); buffer device addresses stay off there.
 #
 # A pipeline whose compilation throws no longer leaves later requests for it waiting forever (#219): the claim is
 # released (after freeing what the attempt created), waiters throw, and the next request retries.
@@ -68,7 +70,8 @@ function(kggml_patch_ggml_vulkan src out)
         if (device->buffer_device_address && VULKAN_HPP_DEFAULT_DISPATCHER.vkGetBufferDeviceAddress == nullptr) {
             // kggml #219: say why the entry point is missing. Vulkan-Hpp only aliases vkGetBufferDeviceAddress to
             // the KHR entry point when VK_KHR_buffer_device_address is enabled, and a device below Vulkan 1.2 has
-            // no core entry point even when its Vulkan 1.2 feature struct reports bufferDeviceAddress.
+            // no core entry point even when its Vulkan 1.2 feature struct reports bufferDeviceAddress. Confirmed on
+            // the Adreno 730 (#231): Vulkan 1.1.128, VK_KHR_buffer_device_address offered but not enabled by ggml.
             bool kggml_bda_offered = false;
             for (const auto & kggml_ext : device->physical_device.enumerateDeviceExtensionProperties()) {
                 if (strcmp(kggml_ext.extensionName.data(), \"VK_KHR_buffer_device_address\") == 0) {

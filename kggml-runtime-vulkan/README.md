@@ -48,10 +48,12 @@ first weight allocation on an Adreno 730 (#157). A device that still has no `vkG
 device addresses turned off instead of calling null, and logs why (its Vulkan version, driver version and whether
 `VK_KHR_buffer_device_address` is offered and enabled, #219). A compute pipeline whose compilation fails is released,
 so a later request for it retries (and fails again) instead of waiting forever (#219). On the Adreno 730 (proprietary
-driver 0615.98) ggml's quantized matmul shaders fail to link at every tile size, with and without FP16 accumulation
-(`createComputePipeline: ErrorUnknown`, #231), so Vulkan cannot run quantized models there: Whisper runs a short
-warm-up at load on every GPU backend, so such a pipeline fails the load and falls back to the CPU instead of failing
-the first transcription. The patch fails the configure step if a ggml bump changes that
+driver 0615.98) ggml's quantized shaders fail to link (`createComputePipeline: ErrorUnknown`, #231): the
+matrix-matrix ones at every tile size, with and without FP16 accumulation (`matmul_quant_f32[_f16acc]_aligned_0/1`,
+Whisper), and the matrix-vector one (`mul_mat_vec_q8_0_f32_f32`, llama). Whisper and llama run a short warm-up at load
+on every GPU backend, so such a pipeline fails the load and both fall back to the CPU there instead of failing the
+first transcription or generation. That device is also Vulkan 1.1, so it runs with buffer device addresses off (ggml
+does not enable `VK_KHR_buffer_device_address`, #231). The patch fails the configure step if a ggml bump changes that
 code, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The patch also marks the
 `add_narrow_n_cm1` lambda `[[maybe_unused]]`: it is only called when glslc supports cooperative matrices, which the
 Android NDK's does not, and clang reported it as an unused variable (#197).
