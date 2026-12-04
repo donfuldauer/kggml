@@ -81,6 +81,13 @@ KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t w
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_diffusion_context * context,
                                                                         int32_t watch);
 
+/**
+ * Opens (`open` != 0) or closes the logger swap window kggml_diffusion_context_create() puts around new_sd_ctx(),
+ * replacing ggml's logger with ggml's default while it is open (as new_sd_ctx() does) and restoring it on close, so a
+ * test can start or end a generation at any point of a context creation (#239). Opening an open window is a no-op.
+ */
+KGGML_DIFFUSION_API void kggml_diffusion_test_logger_swap_window(int32_t open);
+
 /** The logger the nil-buffer log tap forwards every ggml log line to (NULL: stderr). Either out-pointer may be NULL. */
 KGGML_DIFFUSION_API void kggml_diffusion_test_get_ggml_log_tap_target(ggml_log_callback * callback, void ** user_data);
 

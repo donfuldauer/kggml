@@ -227,6 +227,42 @@ TEST(DiffusionGpuFailure, WatchedGenerationFailsWhenAContextCreateThrowsMidRun) 
     EXPECT_TRUE(contains(kggml_diffusion_last_error(), "unallocated (nil) GPU buffer")) << kggml_diffusion_last_error();
 }
 
+/// Closes the test swap window at progress step 1 (the generation then ends with the logger restored).
+static void close_window_at_step_1(int32_t step, int32_t, float, void *) {
+    if (step == 1) kggml_diffusion_test_logger_swap_window(0);
+}
+
+TEST(DiffusionGpuFailure, WatchedGenerationThatStartsInsideACreateWindowFails) {
+    // The interleaving: the window opens, a generation starts (and installs the tap over the replaced logger), the
+    // window closes (restoring the logger) before the generation ends. Nothing about the epoch changes during the
+    // generation except the close; a generation must not vouch for a log it may have missed at its start.
+    ContextPtr watched = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(watched.get(), 1), KGGML_STATUS_OK);
+    Image warm;
+    ASSERT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, warm), KGGML_STATUS_OK);
+
+    kggml_diffusion_test_logger_swap_window(1);
+    Image img;
+    const kggml_status s = kggml_diffusion_test_simulate_generate(watched.get(), 4, 8, 8, &close_window_at_step_1,
+                                                                  nullptr, nullptr, -1, 0, img.out());
+    kggml_diffusion_test_logger_swap_window(0); // already closed at step 1; keeps a failed assertion from leaking it
+    ASSERT_EQ(s, KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_EQ(img.img.data, nullptr);
+    EXPECT_TRUE(contains(kggml_diffusion_last_error(), "logger was replaced")) << kggml_diffusion_last_error();
+
+    // Starting and ending inside an open window fails too.
+    kggml_diffusion_test_logger_swap_window(1);
+    Image inside;
+    const kggml_status s2 = simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, inside);
+    kggml_diffusion_test_logger_swap_window(0);
+    EXPECT_EQ(s2, KGGML_STATUS_NATIVE_FAILURE);
+
+    // Once the window has closed, generations succeed again.
+    Image after;
+    EXPECT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, after), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+}
+
 TEST(DiffusionGpuFailure, ContextCreateBetweenGenerationsDoesNotFailTheNextOne) {
     const std::string not_a_model = write_gguf("kggml-diffusion-between-", "kggml.test.weight", 64);
     const kggml_diffusion_context_params params = cpu_params(not_a_model);

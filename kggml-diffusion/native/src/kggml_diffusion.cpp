@@ -135,8 +135,11 @@ private:
 // two contexts generate concurrently fails both (a spurious failure, never a garbage image).
 
 std::atomic<uint64_t> g_gpu_nil_buffer_lines{0};
-/// Bumped whenever the tap re-enters ggml's logger after something replaced it (another engine's backend creation,
-/// stable-diffusion.cpp's new_sd_ctx()), i.e. after a window in which ggml log lines bypassed the count.
+/// A seqlock over "the tap has been ggml's logger": ODD while a LoggerSwapWindow is open (new_sd_ctx() may have
+/// replaced the logger; windows never nest, create_mutex() serializes them), +1 when one opens and +1 when it closes,
+/// and +2 whenever ensure_ggml_log_tap() puts the tap back after something else replaced it (another engine's backend
+/// creation), which keeps the parity. A generation can vouch for its log only if the epoch was even when it started
+/// and is unchanged when it ends.
 std::atomic<uint64_t> g_tap_epoch{0};
 std::mutex g_tap_mutex;
 ggml_log_callback g_tap_next = nullptr; // guarded by g_tap_mutex
@@ -172,11 +175,15 @@ void ensure_ggml_log_tap() {
     g_tap_next = current;
     g_tap_next_user_data = current_user_data;
     ggml_log_set(&ggml_log_tap, nullptr);
-    g_tap_epoch.fetch_add(1, std::memory_order_acq_rel);
+    g_tap_epoch.fetch_add(2, std::memory_order_acq_rel);
 }
 
-/// True when the tap is ggml's logger now and has been since `epoch` was read (no line can have bypassed it).
+/// True when the tap is ggml's logger now and has been since `epoch` was read (no line can have bypassed it): no swap
+/// window was open then (even epoch), none opened or closed since and the tap was never put back (unchanged epoch).
 bool tap_watched_since(uint64_t epoch) {
+    if (epoch % 2 != 0) {
+        return false;
+    }
     ggml_log_callback current = nullptr;
     void * current_user_data = nullptr;
     ggml_log_get(&current, &current_user_data);
@@ -184,9 +191,9 @@ bool tap_watched_since(uint64_t epoch) {
 }
 
 /// Brackets a call that replaces ggml's process-wide logger (new_sd_ctx() installs ggml's stderr default): saves the
-/// logger, restores it on every exit path, and bumps g_tap_epoch both BEFORE the logger can be replaced and after it
-/// is restored, so every generation that overlaps the window in any way sees the epoch move and cannot vouch for its
-/// result (no interleaving lets it check between the restore and the bump).
+/// logger and makes g_tap_epoch odd BEFORE the logger can be replaced, restores it on every exit path and only then
+/// makes the epoch even again. A generation that started before the window sees the epoch move; one that starts
+/// inside it reads an odd epoch; so neither can vouch for its result, whatever the interleaving.
 class LoggerSwapWindow {
 public:
     LoggerSwapWindow() {
@@ -1073,6 +1080,19 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_di
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void) {
     kggml::diffusion::t_throw_in_next_sd_ctx = true;
+}
+
+KGGML_DIFFUSION_API void kggml_diffusion_test_logger_swap_window(int32_t open) {
+    namespace d = kggml::diffusion;
+    static std::unique_ptr<d::LoggerSwapWindow> window;
+    if (open != 0) {
+        if (window == nullptr) {
+            window = std::make_unique<d::LoggerSwapWindow>();
+            ggml_log_set(nullptr, nullptr); // as new_sd_ctx() does
+        }
+    } else {
+        window.reset();
+    }
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_get_ggml_log_tap_target(ggml_log_callback * callback, void ** user_data) {
