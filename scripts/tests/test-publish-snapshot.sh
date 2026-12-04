@@ -211,6 +211,30 @@ else
   ko "prerelease released line failed: $(cat "${WORK}/log")"
 fi
 
+new_state released-others
+# This line (0.3.0) and 0.2.0 are released; 0.4.0 (main's next line) is not: a replaced retire of 0.2.0 is redone,
+# 0.4.0 is kept.
+printf '{"id": 90}\n' >"${FAKE_GH}/release-v0.3.0"
+printf '{"id": 80}\n' >"${FAKE_GH}/release-v0.2.0"
+printf '{"id": 91}\n' >"${FAKE_GH}/release-snapshot-0.3.0"
+printf '{"id": 81}\n' >"${FAKE_GH}/release-snapshot-0.2.0"
+printf '{"id": 92}\n' >"${FAKE_GH}/release-snapshot-0.4.0"
+touch "${FAKE_GH}/tag-snapshot-0.3.0" "${FAKE_GH}/tag-snapshot-0.2.0" "${FAKE_GH}/tag-snapshot-0.4.0"
+echo '[{"tag_name":"snapshot-0.4.0","prerelease":true},{"tag_name":"snapshot-0.3.0","prerelease":true},
+  {"tag_name":"v0.3.0","prerelease":false},{"tag_name":"snapshot-0.2.0","prerelease":true}]' >"${FAKE_GH}/releases.json"
+if prerelease; then
+  w="$(writes)"
+  if grep -q 'releases/81$' <<<"${w}" && grep -q 'tags/snapshot-0.2.0$' <<<"${w}" \
+    && grep -q 'releases/91$' <<<"${w}" && grep -q 'tags/snapshot-0.3.0$' <<<"${w}" \
+    && ! grep -q '92\|snapshot-0.4.0\|release create\|POST' <<<"${w}"; then
+    ok "prerelease: a released line retires every released line's pre-release, keeps an unreleased line's"
+  else
+    ko "prerelease released (other lines): ${w}"
+  fi
+else
+  ko "prerelease released (other lines) failed: $(cat "${WORK}/log")"
+fi
+
 new_state apierror
 touch "${FAKE_GH}/fail"
 if prerelease; then ko "prerelease: a GitHub API error must fail"; else ok "prerelease: a GitHub API error fails"; fi

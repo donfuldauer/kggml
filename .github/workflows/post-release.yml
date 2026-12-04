@@ -205,8 +205,8 @@ jobs:
   # concurrency group with snapshot.yml's prerelease job, which publishes nothing for a released line: whichever runs
   # second sees the other's result, so a nightly cannot bring the pre-release back. GitHub keeps one pending job per
   # group: a pending one replaced by the other loses nothing (a cancelled prerelease uploads no published marker, so the
-  # next nightly runs it again and finds the line released; a cancelled retire is redone by the next snapshot's
-  # retention, which deletes every other line's pre-release).
+  # next nightly runs it again and finds the line released; a cancelled retire is redone by the next prerelease job,
+  # which deletes every other line's pre-release, or, for a line already released, every released line's).
   retire-snapshot:
     name: Delete the snapshot pre-release of ${{ inputs.tag }}
     needs: post-release

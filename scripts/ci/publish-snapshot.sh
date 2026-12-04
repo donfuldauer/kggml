@@ -29,8 +29,8 @@
 #                    with its tag on `commit`: an existing one is updated in place (tag moved, assets replaced). An
 #                    immutable one fails the command before anything changes: GitHub never lets the tag of a deleted
 #                    immutable release be used again, so it cannot be replaced (immutable releases must stay off).
-#                    Publishes nothing, and deletes snapshot-<x.y.z>, once v<x.y.z> is released (a nightly that
-#                    started before the release). Then deletes the pre-releases (and tags) of every other
+#                    Publishes nothing once v<x.y.z> is released (a nightly that started before the release), and
+#                    deletes the pre-release of every released line instead. Then deletes the pre-releases (and tags) of every other
 #                    snapshot-<x.y.z> line. Needs gh with GH_TOKEN (contents: write) and GITHUB_REPOSITORY.
 #   retire <version> deletes the pre-release snapshot-<version> and its tag, if there is one (post-release.yml, once
 #                    v<version> is released). Same credentials as prerelease.
@@ -81,6 +81,18 @@ delete_prerelease() {
     gh api -X DELETE "repos/${repo}/git/refs/tags/$1" >/dev/null
     echo "Deleted the tag $1"
   fi
+}
+
+# snapshot_prereleases: prints the tag of every snapshot-<x.y.z> pre-release. Every page is listed before the caller
+# deletes anything, so a deletion cannot shift a later release onto a page already read.
+snapshot_prereleases() {
+  local repo json page
+  repo="$(github_repo)"
+  for ((page = 1; ; page++)); do
+    json="$(gh api "repos/${repo}/releases?per_page=100&page=${page}")"
+    [[ "$(jq length <<<"${json}")" == 0 ]] && break
+    jq -r --arg re "${SNAPSHOT_TAG_RE}" '.[] | select(.prerelease) | .tag_name | select(test($re))' <<<"${json}"
+  done
 }
 
 # set_tag <tag> <commit>: creates the lightweight tag, or moves it to <commit>.
@@ -274,7 +286,16 @@ snapshot.properties names the snapshot. Not a release: consumers on releases use
     # retired.
     if api_get "repos/${repo}/releases/tags/v${line}"; then
       echo "v${line} is released: no snapshot pre-release for its line"
-      delete_prerelease "${tag}"
+      # Retires every released line's pre-release (post-release.yml's retire-snapshot of another line may have
+      # replaced the pending one of this or an earlier line), never one of a line not released yet (main's next).
+      released=()
+      list="$(snapshot_prereleases)" # a failed listing fails the command (set -e)
+      mapfile -t snapshots <<<"${list}"
+      for other in "${snapshots[@]}"; do
+        [[ -n "${other}" && "${other}" != "${tag}" ]] || continue
+        api_get "repos/${repo}/releases/tags/v${other#snapshot-}" && released+=("${other}")
+      done
+      for other in ${released[@]+"${released[@]}"} "${tag}"; do delete_prerelease "${other}"; done
       exit 0
     fi
     release=""
@@ -304,18 +325,12 @@ snapshot.properties names the snapshot. Not a release: consumers on releases use
       echo "Created the pre-release ${tag} for ${resolved} (${commit})"
     fi
 
-    # Retention: only the current snapshot line keeps a pre-release. Every page is listed before anything is
-    # deleted, so a deletion cannot shift a later release onto a page already read.
-    stale=()
-    for ((page = 1; ; page++)); do
-      json="$(gh api "repos/${repo}/releases?per_page=100&page=${page}")"
-      [[ "$(jq length <<<"${json}")" == 0 ]] && break
-      while IFS= read -r other; do
-        [[ -n "${other}" && "${other}" != "${tag}" ]] && stale+=("${other}")
-      done < <(jq -r --arg re "${SNAPSHOT_TAG_RE}" '.[] | select(.prerelease) | .tag_name | select(test($re))' \
-        <<<"${json}")
+    # Retention: only the current snapshot line keeps a pre-release.
+    list="$(snapshot_prereleases)"
+    mapfile -t snapshots <<<"${list}"
+    for other in "${snapshots[@]}"; do
+      if [[ -n "${other}" && "${other}" != "${tag}" ]]; then delete_prerelease "${other}"; fi
     done
-    for other in ${stale[@]+"${stale[@]}"}; do delete_prerelease "${other}"; done
     ;;
   retire)
     version="${2:?usage: publish-snapshot.sh retire <version>}"
