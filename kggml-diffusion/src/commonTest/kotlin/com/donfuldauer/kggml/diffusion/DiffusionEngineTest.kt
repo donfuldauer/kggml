@@ -133,6 +133,47 @@ class DiffusionEngineTest {
     }
 
     @Test
+    fun autoSkipsTheExcludedOpenClBackend() = runTest {
+        // Android (#238): OpenCL lacks kernels some diffusion graph ops need, so AUTO leaves it out.
+        val android = setOf(ComputeBackend.GPU_OPENCL, ComputeBackend.GPU_VULKAN, ComputeBackend.CPU_ONLY)
+        val excluded = setOf(ComputeBackend.GPU_OPENCL)
+        val withVulkan = FakeDiffusionBridge()
+        openTestEngine(withVulkan, BackendConfig.DEFAULT, available = android, autoExcluded = excluded).use { engine ->
+            assertEquals(listOf(DiffusionBackendKind.VULKAN), withVulkan.creates.items.map { it.backend })
+            assertEquals(ComputeBackend.GPU_VULKAN, engine.activeBackend)
+        }
+        val openClOnly = FakeDiffusionBridge()
+        val adreno = setOf(ComputeBackend.GPU_OPENCL, ComputeBackend.CPU_ONLY)
+        openTestEngine(openClOnly, BackendConfig.DEFAULT, available = adreno, autoExcluded = excluded).use { engine ->
+            assertEquals(listOf(DiffusionBackendKind.CPU), openClOnly.creates.items.map { it.backend })
+            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+        }
+        // Without the exclusion (desktop, iOS) AUTO keeps OpenCL ahead of Vulkan.
+        val unrestricted = FakeDiffusionBridge()
+        openTestEngine(unrestricted, BackendConfig.DEFAULT, available = android).use { engine ->
+            assertEquals(ComputeBackend.GPU_OPENCL, engine.activeBackend)
+        }
+    }
+
+    @Test
+    fun explicitOpenClIgnoresTheAutoExclusionAndAnUnsupportedOpIsATypedFailure() = runTest {
+        val bridge = FakeDiffusionBridge()
+        val adreno = setOf(ComputeBackend.GPU_OPENCL, ComputeBackend.CPU_ONLY)
+        val excluded = setOf(ComputeBackend.GPU_OPENCL)
+        openTestEngine(bridge, BackendConfig(ComputeBackend.GPU_OPENCL), available = adreno, autoExcluded = excluded).use { engine ->
+            assertEquals(listOf(DiffusionBackendKind.OPENCL), bridge.creates.items.map { it.backend })
+            assertEquals(ComputeBackend.GPU_OPENCL, engine.activeBackend)
+            // The patched OpenCL backend fails a graph with an op it cannot run (GGML_STATUS_FAILED, no abort), which
+            // the native layer reports as NATIVE_FAILURE; the engine stays usable.
+            bridge.generateStatus = DiffusionStatus.NATIVE_FAILURE
+            val params = DiffusionGenerationParams(prompt = "fox", width = 64, height = 64, sampleSteps = 1)
+            assertFailsWith<NativeFailureException> { engine.generateImage(params) }
+            bridge.generateStatus = DiffusionStatus.OK
+            assertEquals(64, engine.generateImage(params).width)
+        }
+    }
+
+    @Test
     fun unavailableNativeBackendFallsBackToCpuWhenAllowed() = runTest {
         val bridge = FakeDiffusionBridge(createStatus = {
             if (it ==

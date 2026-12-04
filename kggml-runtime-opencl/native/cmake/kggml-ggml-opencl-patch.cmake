@@ -8,6 +8,9 @@
 # exactly as ggml_backend_opencl_buffer_type_alloc_buffer already does. get_max_size also loses its function-level
 # static cache, which was shared across devices.
 #
+# It also makes graph_compute fail an op the backend cannot run instead of aborting and logs the node in front of
+# every remaining "not implemented" abort (#238, see below).
+#
 # It also turns upstream's informational `#pragma message` TODO in supports_op into a comment (#197: it printed as a
 # compiler warning in every build).
 #
@@ -29,6 +32,20 @@ function(_kggml_opencl_replace_once content_var old new label)
     string(FIND "${${content_var}}" "${old}" _last REVERSE)
     if(NOT _first EQUAL _last)
         message(FATAL_ERROR "kggml OpenCL patch (#156): '${label}' matches more than once in ggml-opencl.cpp")
+    endif()
+    string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
+    set(${content_var} "${_patched}" PARENT_SCOPE)
+endfunction()
+
+# Replaces every occurrence of `old`; fails when there is none (a ggml bump removed them: update the patch).
+function(_kggml_opencl_replace_all content_var old new label)
+    string(FIND "${${content_var}}" "${old}" _first)
+    if(_first EQUAL -1)
+        message(
+            FATAL_ERROR
+            "kggml OpenCL patch (#238): '${label}' not found in ggml-opencl.cpp; ggml changed, update "
+            "kggml-runtime-opencl/native/cmake/kggml-ggml-opencl-patch.cmake"
+        )
     endif()
     string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
     set(${content_var} "${_patched}" PARENT_SCOPE)
@@ -90,6 +107,118 @@ function(kggml_patch_ggml_opencl src out)
 "#pragma message(\"TODO: implement BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL support (https://github.com/ggml-org/llama.cpp/pull/14661)\")"
 "// kggml #197 (was a #pragma message): TODO: implement BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL support (https://github.com/ggml-org/llama.cpp/pull/14661)"
         "set_rows_pragma_message"
+    )
+
+    # kggml #238: an op the OpenCL backend cannot run must fail the graph, never abort the process.
+    # stable-diffusion.cpp computes each whole graph on one backend with ggml_backend_graph_compute (no
+    # ggml_backend_sched, so supports_op is never asked), and SD-Turbo's Q8_0 token embedding reached GET_ROWS, whose
+    # OpenCL kernel only exists for F32 / F16 / I32 / Q4_0: GGML_ASSERT(false && "not implemented") killed the app.
+    # graph_compute now checks every node it would run against supports_op before enqueueing anything and returns
+    # GGML_STATUS_FAILED (logging the op and its types) instead; stable-diffusion.cpp reports that as a failed
+    # generation. A node compute_forward does not handle also returns GGML_STATUS_FAILED instead of GGML_ASSERT(ok).
+    # Every remaining "not implemented" abort (a type / shape combination supports_op accepted) first logs the node
+    # being computed, so logcat names the missing kernel.
+    _kggml_opencl_replace_all(_content
+        "GGML_ABORT(\"not implemented\")"
+        "KGGML_CL_NOT_IMPLEMENTED()"
+        "abort_not_implemented"
+    )
+    _kggml_opencl_replace_all(_content
+        "GGML_ASSERT(false && \"not implemented\")"
+        "KGGML_CL_NOT_IMPLEMENTED()"
+        "assert_not_implemented"
+    )
+
+    _kggml_opencl_replace_once(_content
+"#define UNUSED(x) (void)(x)
+"
+"#define UNUSED(x) (void)(x)
+
+// kggml #238: the node ggml_backend_opencl_graph_compute is computing on this thread (null outside it), named by the
+// log line in front of every \"not implemented\" abort.
+static thread_local const ggml_tensor * kggml_cl_current_node = nullptr;
+
+// kggml #238: logs `node`'s op and the types of its sources and result through GGML_LOG_ERROR.
+static void kggml_cl_log_node(const char * what, const ggml_tensor * node) {
+    if (node == nullptr) {
+        GGML_LOG_ERROR(\"ggml_opencl: %s (no graph node being computed)\\n\", what);
+        return;
+    }
+    const ggml_tensor * src0 = node->src[0];
+    const ggml_tensor * src1 = node->src[1];
+    GGML_LOG_ERROR(\"ggml_opencl: %s: op %s, node '%s', src0 %s, src1 %s, dst %s\\n\", what, ggml_op_desc(node),
+        node->name, src0 != nullptr ? ggml_type_name(src0->type) : \"-\",
+        src1 != nullptr ? ggml_type_name(src1->type) : \"-\", ggml_type_name(node->type));
+}
+
+#define KGGML_CL_NOT_IMPLEMENTED()                                              \\
+    do {                                                                        \\
+        kggml_cl_log_node(\"not implemented\", kggml_cl_current_node);          \\
+        GGML_ABORT(\"not implemented\");                                        \\
+    } while (0)
+"
+        "not_implemented_logging"
+    )
+
+    _kggml_opencl_replace_once(_content
+"static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
+    ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
+
+    for (int i = 0; i < cgraph->n_nodes; i++) {
+        ggml_tensor * node = cgraph->nodes[i];
+"
+"static bool ggml_opencl_supports_op(ggml_backend_dev_t dev, const struct ggml_tensor * op);
+
+// kggml #238: true if graph_compute would skip `node` (no kernel runs for it).
+static bool kggml_cl_skips_node(const ggml_tensor * node) {
+    return ggml_is_empty(node) || node->op == GGML_OP_RESHAPE || node->op == GGML_OP_TRANSPOSE ||
+           node->op == GGML_OP_VIEW || node->op == GGML_OP_PERMUTE || node->op == GGML_OP_NONE ||
+           (node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0;
+}
+
+static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
+    ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
+
+    // kggml #238: callers that compute a whole graph here without ggml_backend_sched (stable-diffusion.cpp) never
+    // asked supports_op; reject the graph before enqueueing anything instead of aborting on the first such node.
+    for (int i = 0; i < cgraph->n_nodes; i++) {
+        const ggml_tensor * node = cgraph->nodes[i];
+        if (!kggml_cl_skips_node(node) && !ggml_opencl_supports_op(backend->device, node)) {
+            kggml_cl_log_node(\"op not supported, graph not computed\", node);
+            return GGML_STATUS_FAILED;
+        }
+    }
+
+    for (int i = 0; i < cgraph->n_nodes; i++) {
+        ggml_tensor * node = cgraph->nodes[i];
+        kggml_cl_current_node = node;
+"
+        "graph_compute_supports_op"
+    )
+
+    _kggml_opencl_replace_once(_content
+"        bool ok = ggml_cl_compute_forward(backend, node);
+        if (!ok) {
+            GGML_LOG_ERROR(\"%s: error: op not supported %s (%s)\\n\", __func__, node->name, ggml_op_name(node->op));
+        }
+        GGML_ASSERT(ok);
+    }
+
+    return GGML_STATUS_SUCCESS;
+}"
+"        bool ok = ggml_cl_compute_forward(backend, node);
+        if (!ok) {
+            // kggml #238: a failed graph, not an abort.
+            kggml_cl_log_node(\"op not supported\", node);
+            kggml_cl_current_node = nullptr;
+            return GGML_STATUS_FAILED;
+        }
+    }
+
+    kggml_cl_current_node = nullptr;
+    return GGML_STATUS_SUCCESS;
+}"
+        "graph_compute_failed_status"
     )
 
     # Write only when the content changed, so reconfiguring does not force a rebuild of the (large) backend.

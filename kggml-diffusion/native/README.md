@@ -172,6 +172,17 @@ model, which skips the warm-up); the caller can reload with `ComputeBackend.CPU_
   until the next generation reuses them or the context is freed. The flag stays latched until
   `kggml_diffusion_clear_abort()`. On MSVC the library is compiled with `/EHs /EHc-` because the unwind passes
   `generate_image()`, which is declared `extern "C"`.
+- A graph compute that fails (e.g. ggml's OpenCL backend rejecting an op it has no kernel for, which the patched
+  backend reports as `GGML_STATUS_FAILED` instead of aborting, #238) makes stable-diffusion.cpp's runner return an
+  empty tensor. The denoising loop and the VAE decode return failure on that, but the pinned commit
+  `GGML_ASSERT(!result.empty())`s after every text-encoder pass (`src/conditioner.hpp`) and at three sites in
+  `src/stable-diffusion.cpp`, which would kill the process. The build compiles a patched copy instead
+  ([`cmake/kggml-sd-patch.cmake`](cmake/kggml-sd-patch.cmake): `conditioner.hpp` and `stable-diffusion.cpp` patched,
+  `diffusion_model.hpp` and `hidream_o1.hpp` copied verbatim so their quoted includes resolve to the patched
+  conditioner; the submodule stays untouched) where each of those asserts throws `std::runtime_error`, so
+  `kggml_diffusion_generate()` returns `KGGML_STATUS_NATIVE_FAILURE` and the context stays usable. Configuring fails if
+  a stable-diffusion.cpp bump changes the number of those asserts, and `scripts/ci/verify-diffusion-pin.sh` checks that
+  the patch still applies.
 - Logging: stable-diffusion.cpp is silent by default (`KGGML_DIFFUSION_LOG=1` or `=debug` echoes it to stderr).
   `new_sd_ctx()` resets the process-wide ggml logger to ggml's stderr default; `kggml_diffusion_context_create()`
   saves and restores the previous ggml logger around it (context creation is serialized by a mutex for that).

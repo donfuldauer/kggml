@@ -11,7 +11,8 @@ implementation("com.donfuldauer:kggml-runtime-opencl")
 Nothing to call. When `:kggml-runtime` loads, it finds `libggml-opencl.so` in the app and registers it
 (`kggml_runtime_load_backend`). The module links the device vendor's `libOpenCL.so`, which the add-on's manifest
 declares (`<uses-native-library android:name="libOpenCL.so" android:required="false"/>`, needed from Android 12 on).
-`ComputeBackend.GPU_OPENCL` targets it, and `AUTO` prefers it over Vulkan. `KggmlRuntimeOpenCL.isRegistered` /
+`ComputeBackend.GPU_OPENCL` targets it, and `AUTO` prefers it over Vulkan for llama (Whisper's `AUTO` is the CPU on
+Android, #160, and diffusion's never picks OpenCL, #238). `KggmlRuntimeOpenCL.isRegistered` /
 `isAvailable` report the outcome.
 
 | Situation | Result |
@@ -39,6 +40,17 @@ one, which crashed every model load on OpenCL (#156). The patch fails the config
 functions, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The same patch turns
 upstream's informational to-do `#pragma message` in `supports_op` into a comment, so the module builds without warnings
 (#197).
+
+The patch also keeps an op the backend cannot run from aborting the app (#238). stable-diffusion.cpp computes each
+graph on one backend without `ggml_backend_sched`, so nothing asked `supports_op`, and SD-Turbo's Q8_0 `GET_ROWS` hit
+`GGML_ASSERT(false && "not implemented")` on an Adreno 730. `graph_compute` now checks every node it would run against
+`supports_op` before enqueueing anything and returns `GGML_STATUS_FAILED` (the diffusion engine reports a failed
+generation as `NativeFailureException`), a node `compute_forward` does not handle fails the graph the same way instead
+of `GGML_ASSERT(ok)`, and every remaining `not implemented` abort first logs the node being computed:
+
+```text
+ggml_opencl: op not supported, graph not computed: op GET_ROWS, node '...', src0 q8_0, src1 i32, dst f32
+```
 
 The link-time ICD loader's `loader/linux/icd_linux_envvars.c` prints a `#pragma message` on Android because bionic has
 no `secure_getenv`, so it falls back to `getenv`. That loader is never packaged (the device's own `libOpenCL.so` is
