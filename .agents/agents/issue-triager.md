@@ -25,7 +25,6 @@ You analyze a target GitHub issue for **Kggml** (`com.donfuldauer.kggml`) before
    - Flag binary modularity risks (e.g., duplicate `ggml` symbols, leaky transitive dependencies).
    - Flag thread-safety / lifecycle risks (singletons, non-serialized native calls, missing `AutoCloseable` cleanup or abort callbacks).
    - Flag FFI safety risks (unhandled C++ exceptions across `extern "C"`, missing `ReleasePrimitiveArrayCritical`, sub-1000ms Whisper audio slices, iOS background Metal `accessRevoked` paths).
-   - Check whether this issue is the **final open issue** in its Phase/Milestone (which requires `phase-reviewer` before merge).
 4. **Produce an Execution Blueprint:**
    - Concrete file-by-file plan for `implementer`.
    - Required test matrix for `tester` (`commonTest`, CTest/GoogleTest, `androidUnitTest`, `iosSimulatorArm64Test`, `jvmTest`, binary symbol audit, Compose UI tests).

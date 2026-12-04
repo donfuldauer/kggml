@@ -129,12 +129,15 @@ class MergeTest(TestCase):
     def test_note_goes_into_the_pr_body_before_the_merge(self) -> None:
         calls: list[list[str]] = []
         with (
-            mock.patch.object(da, "gh_api", return_value={"body": "x\n\n## Phase Gate\n"}),
+            mock.patch.object(da, "gh_api", return_value={"body": f"x\n\n{da.NOTES_ANCHOR}\n"}),
             mock.patch.object(da, "run", side_effect=recorder(calls)),
         ):
             da.merge(7, HEAD, "NOTE")
-        self.assertEqual(calls[0][-1], "body=x\n\nNOTE\n\n## Phase Gate\n")
+        self.assertEqual(calls[0][-1], f"body=x\n\nNOTE\n\n{da.NOTES_ANCHOR}\n")
         self.assertIn("--match-head-commit", calls[1])
+
+    def test_note_without_anchor_is_appended(self) -> None:
+        self.assertEqual(da.with_note("x\n", "NOTE"), "x\n\nNOTE\n")
 
     def test_refused_merge_blocks(self) -> None:
         with (
