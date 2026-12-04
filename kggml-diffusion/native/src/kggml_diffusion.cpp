@@ -1075,17 +1075,18 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void) {
     kggml::diffusion::t_throw_in_next_sd_ctx = true;
 }
 
-KGGML_DIFFUSION_API void kggml_diffusion_test_detach_ggml_log_tap(void) {
+KGGML_DIFFUSION_API void kggml_diffusion_test_get_ggml_log_tap_target(ggml_log_callback * callback, void ** user_data) {
     namespace d = kggml::diffusion;
     std::lock_guard<std::mutex> lock(d::g_tap_mutex);
-    ggml_log_callback current = nullptr;
-    void * current_user_data = nullptr;
-    ggml_log_get(&current, &current_user_data);
-    if (current == &d::ggml_log_tap) {
-        ggml_log_set(d::g_tap_next, d::g_tap_next_user_data);
-    }
-    d::g_tap_next = nullptr;
-    d::g_tap_next_user_data = nullptr;
+    if (callback != nullptr) *callback = d::g_tap_next;
+    if (user_data != nullptr) *user_data = d::g_tap_next_user_data;
+}
+
+KGGML_DIFFUSION_API void kggml_diffusion_test_set_ggml_log_tap_target(ggml_log_callback callback, void * user_data) {
+    namespace d = kggml::diffusion;
+    std::lock_guard<std::mutex> lock(d::g_tap_mutex);
+    d::g_tap_next = callback;
+    d::g_tap_next_user_data = user_data;
 }
 
 #endif // KGGML_DIFFUSION_TEST_HOOKS

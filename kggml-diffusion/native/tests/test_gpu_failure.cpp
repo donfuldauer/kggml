@@ -20,16 +20,17 @@ kggml_status simulate_with_fault(kggml_diffusion_context * c, int32_t fault, int
                                                   img.out());
 }
 
-/// Records every line ggml logs while installed; puts the previous logger back when destroyed.
+/// Records every line ggml logs while installed. Destroying it puts back both ggml's logger and the tap's forwarding
+/// target as they were when it was created, so nothing refers to the recorder afterwards.
 class RecordingGgmlLogger {
 public:
     RecordingGgmlLogger() {
         ggml_log_get(&previous_, &previous_user_data_);
+        kggml_diffusion_test_get_ggml_log_tap_target(&previous_target_, &previous_target_user_data_);
         ggml_log_set(&RecordingGgmlLogger::callback, this);
     }
     ~RecordingGgmlLogger() {
-        // The tap may forward to this recorder: detach it first, so nothing refers to the recorder afterwards.
-        kggml_diffusion_test_detach_ggml_log_tap();
+        kggml_diffusion_test_set_ggml_log_tap_target(previous_target_, previous_target_user_data_);
         ggml_log_set(previous_, previous_user_data_);
     }
     RecordingGgmlLogger(const RecordingGgmlLogger &) = delete;
@@ -51,6 +52,8 @@ private:
 
     ggml_log_callback previous_ = nullptr;
     void * previous_user_data_ = nullptr;
+    ggml_log_callback previous_target_ = nullptr;
+    void * previous_target_user_data_ = nullptr;
     std::mutex mutex_;
     std::vector<std::string> lines_;
 };
@@ -281,25 +284,38 @@ TEST(DiffusionGpuFailure, LogTapForwardsEveryLineToTheLoggerItReplaced) {
     EXPECT_EQ(simulate_with_fault(fresh.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, still_ok), KGGML_STATUS_OK);
 }
 
-TEST(DiffusionGpuFailure, NothingForwardsToATestLoggerAfterItIsDestroyed) {
+TEST(DiffusionGpuFailure, DestroyedTestLoggerHandsForwardingBackToTheTapsPreviousTarget) {
+    // A long-lived sentinel behind the tap, installed by a first generation.
+    RecordingGgmlLogger sentinel;
+    ContextPtr c = make_stub();
+    Image first;
+    ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, first), KGGML_STATUS_OK);
+    ggml_log_callback target = nullptr;
+    void * target_user_data = nullptr;
+    kggml_diffusion_test_get_ggml_log_tap_target(&target, &target_user_data);
+    ASSERT_EQ(target_user_data, static_cast<void *>(&sentinel)) << "the tap forwards to the sentinel";
+
     {
-        RecordingGgmlLogger recorder;
-        ContextPtr c = make_stub();
+        RecordingGgmlLogger recorder; // replaces the tap; the next generation puts the tap in front of it
         Image img;
         ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, img), KGGML_STATUS_OK);
-        // The tap forwards to the recorder now; a second generation keeps it so.
-        Image again;
-        ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, again), KGGML_STATUS_OK);
+        kggml_diffusion_test_get_ggml_log_tap_target(&target, &target_user_data);
+        ASSERT_EQ(target_user_data, static_cast<void *>(&recorder));
     }
-    // The tap is installed again and must not reach the destroyed recorder (ASan / a crash would show it).
-    ContextPtr c = make_stub();
-    Image img;
-    ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, img), KGGML_STATUS_OK);
+
+    // The tap is ggml's logger again and forwards to the sentinel, never to the destroyed recorder.
+    kggml_diffusion_test_get_ggml_log_tap_target(&target, &target_user_data);
+    EXPECT_EQ(target_user_data, static_cast<void *>(&sentinel));
+    const size_t before = sentinel.lines().size();
     ggml_log_callback current = nullptr;
     void * user_data = nullptr;
     ggml_log_get(&current, &user_data);
     ASSERT_NE(current, nullptr);
-    current(GGML_LOG_LEVEL_DEBUG, "", user_data);
+    current(GGML_LOG_LEVEL_WARN, "after the recorder\n", user_data);
+    ASSERT_EQ(sentinel.lines().size(), before + 1);
+    EXPECT_EQ(sentinel.lines().back(), "after the recorder\n");
+    Image again;
+    EXPECT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, again), KGGML_STATUS_OK);
 }
 
 TEST(DiffusionGpuBudget, FitsWhenWeightsPlusComputeReserveFit) {

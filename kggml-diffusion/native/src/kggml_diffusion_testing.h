@@ -9,6 +9,8 @@
 
 #include "kggml_diffusion.h"
 
+#include "ggml.h" /* ggml_log_callback */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -79,11 +81,11 @@ KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t w
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_diffusion_context * context,
                                                                         int32_t watch);
 
-/**
- * Takes the nil-buffer log tap out of ggml's logger (restoring the logger it forwards to) and clears its forwarding
- * target, so a test logger that the tap forwarded to can be destroyed. The next generation installs the tap again.
- */
-KGGML_DIFFUSION_API void kggml_diffusion_test_detach_ggml_log_tap(void);
+/** The logger the nil-buffer log tap forwards every ggml log line to (NULL: stderr). Either out-pointer may be NULL. */
+KGGML_DIFFUSION_API void kggml_diffusion_test_get_ggml_log_tap_target(ggml_log_callback * callback, void ** user_data);
+
+/** Sets the logger the tap forwards to, e.g. to put back the target a test logger replaced before it is destroyed. */
+KGGML_DIFFUSION_API void kggml_diffusion_test_set_ggml_log_tap_target(ggml_log_callback callback, void * user_data);
 
 /**
  * Makes the next kggml_diffusion_context_create() on this thread that reaches new_sd_ctx() replace ggml's logger (as
