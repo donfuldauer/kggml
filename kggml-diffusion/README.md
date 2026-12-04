@@ -57,7 +57,7 @@ diffusion model, naming the file), `BackendUnavailableException`, `OutOfMemoryEx
 | `CPU_ONLY` | Every module on the ggml CPU device; no GPU backend is ever created (safe in the iOS background). |
 | `GPU_METAL` / `GPU_OPENCL` / `GPU_VULKAN` | The `DiffusionEngineOptions.gpuDevice`-th device of that kind (OpenCL and Vulkan need the `:kggml-runtime-opencl` / `:kggml-runtime-vulkan` add-ons). `BACKEND_UNAVAILABLE` from native falls back along `ComputeBackend.fallback` (to CPU) unless `allowBackendFallback = false`. |
 | `NPU_COREML` | Not supported by stable-diffusion.cpp: falls back to Metal / CPU, or fails with `BackendUnavailableException`. |
-| `AUTO` | Metal, then OpenCL, then Vulkan, then CPU. |
+| `AUTO` | Metal, then OpenCL, then Vulkan, then CPU, but never OpenCL on Android: ggml's OpenCL backend has no kernel for some ops of the diffusion graphs (SD-Turbo's Q8_0 `GET_ROWS` aborted an Adreno 730, #238), so `AUTO` resolves to Vulkan or the CPU there. An explicit `GPU_OPENCL` still uses OpenCL; a graph with an op it cannot run then fails the generation with `NativeFailureException` (logcat names the op) instead of aborting the process. |
 | `gpuLayers = 0` with a GPU backend | `offload_params_to_cpu`: weights stay in host memory and stream to the GPU per graph (stable-diffusion.cpp has no per-layer offload; any other value keeps the weights on the GPU). |
 | `cpuThreads`, `useFlashAttention`, `useMmap` | `n_threads` (`AUTO_THREADS` = performance cores), flash attention in every module, mmap of the weight files. |
 
@@ -121,8 +121,8 @@ Automated tests cannot generate a real image, so this is checked by hand during 
 1. Download a small SD 1.5-class checkpoint (e.g. a q8_0 SD 1.5 GGUF, ~1.6 GB) to the desktop and to a physical
    Android device and iPhone (app sandbox).
 2. Create `DiffusionEngine(modelPath, BackendConfig.DEFAULT)` and `DiffusionEngine(modelPath, BackendConfig.CPU)`;
-   check `activeBackend` / `usesGpu` (Metal on iPhone / Apple Silicon, OpenCL or Vulkan on a supported Android GPU or
-   Vulkan on desktop Linux with the matching add-on, CPU otherwise).
+   check `activeBackend` / `usesGpu` (Metal on iPhone / Apple Silicon, Vulkan on a supported Android GPU (`AUTO` never
+   picks OpenCL for diffusion on Android, #238) or on desktop Linux with the matching add-on, CPU otherwise).
 3. `generate(DiffusionGenerationParams(prompt = "a lighthouse on a cliff at sunset", sampleSteps = 20, seed = 42))`:
    `Progress` steps `0..20` arrive in order, then a 512×512 `Completed` image that shows the prompt (convert the RGB8
    pixels to a platform bitmap or write a PPM: `P6 512 512 255\n` + `pixels`).
@@ -135,3 +135,16 @@ Automated tests cannot generate a real image, so this is checked by hand during 
    `accessRevoked` abort.
 7. Run 10 generations in a row and watch the process memory (Android Studio profiler / Xcode memory gauge / `top`): it
    returns to the same level after each image (no leaked native image buffers), and drops after `close()`.
+
+### Manual check: OpenCL on an Adreno phone
+
+ggml's OpenCL backend has no kernel for some ops of the diffusion graphs, and an Adreno 730 aborted the whole app on
+SD-Turbo's Q8_0 `GET_ROWS` (#238). On a Snapdragon phone (Galaxy S22+) with `kggml-runtime-opencl` in the showcase and
+`Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf` (512×512, `sampleSteps = 4`, `cfgScale = 1f`, `seed = 42`):
+
+1. `DiffusionEngine(model, BackendConfig.DEFAULT)` reports `activeBackend` `CPU_ONLY` (or `GPU_VULKAN` with the Vulkan
+   add-on) and generates the image.
+2. `DiffusionEngine(model, BackendConfig(ComputeBackend.GPU_OPENCL))` loads on `GPU_OPENCL`; `generateImage` either
+   returns the image or throws `NativeFailureException`, and the process keeps running (a CPU engine generates
+   afterwards). `adb logcat | grep ggml_opencl` names the op the backend could not run, e.g.
+   `ggml_opencl: op not supported, graph not computed: op GET_ROWS, node '...', src0 q8_0, src1 i32, dst f32`.

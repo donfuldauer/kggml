@@ -48,7 +48,11 @@ public suspend fun DiffusionEngine(
  * - [ComputeBackend.NPU_COREML] is not supported by stable-diffusion.cpp; with
  *   [DiffusionEngineOptions.allowBackendFallback] it falls back to Metal / CPU, otherwise loading fails with
  *   [com.donfuldauer.kggml.core.BackendUnavailableException].
- * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU.
+ * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU, except that on Android it never
+ *   picks OpenCL: ggml's OpenCL backend has no kernels for some of the diffusion graphs' ops (e.g. `GET_ROWS` on a
+ *   Q8_0 text-encoder embedding), so it resolves to Vulkan or the CPU there. An explicit
+ *   [ComputeBackend.GPU_OPENCL] request still uses OpenCL; a graph with an op it cannot run then fails the generation
+ *   with [com.donfuldauer.kggml.core.NativeFailureException] instead of aborting the process.
  *
  * [BackendConfig.cpuThreads] sets the CPU threads ([BackendConfig.AUTO_THREADS] = performance cores),
  * [BackendConfig.useFlashAttention] flash attention in every module (off when `null`), and [BackendConfig.useMmap] whether the weight
@@ -70,10 +74,18 @@ public suspend fun DiffusionEngine(
     bridges = DiffusionBridgeHolder.platform,
     availableBackends = { platformAvailableBackends() },
     dispatcherFactory = SerialDispatcherFactory.Default,
+    autoExcludedBackends = platformDiffusionAutoExcludedBackends(),
 )
 
 /** Backends stable-diffusion.cpp can use on this device: the runtime's GPU backends (no Core ML path). */
 internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.availableBackends() - ComputeBackend.NPU_COREML
+
+/**
+ * Backends [ComputeBackend.AUTO] never picks for diffusion on this platform (explicit requests are not affected):
+ * [ComputeBackend.GPU_OPENCL] on Android, where ggml's OpenCL backend lacks kernels the diffusion graphs need (#238);
+ * none elsewhere.
+ */
+internal expect fun platformDiffusionAutoExcludedBackends(): Set<ComputeBackend>
 
 /**
  * stable-diffusion.cpp text-to-image engine with streamed progress and cooperative cancellation.
@@ -98,6 +110,7 @@ public class DiffusionEngine internal constructor(
     private val bridges: DiffusionBridgeHolder,
     private val availableBackends: () -> Set<ComputeBackend>,
     dispatcherFactory: SerialDispatcherFactory,
+    private val autoExcludedBackends: Set<ComputeBackend>,
 ) : InferenceEngine {
 
     private class Loaded(val backend: ComputeBackend, val usesGpu: Boolean, val info: DiffusionModelInfo)
@@ -239,7 +252,9 @@ public class DiffusionEngine internal constructor(
 
     private fun load() {
         val bridge = bridges.get()
-        var backend = ComputeBackend.resolve(backendConfig.backend, availableBackends(), options.allowBackendFallback)
+        val available = availableBackends()
+        val candidates = if (backendConfig.backend == ComputeBackend.AUTO) available - autoExcludedBackends else available
+        var backend = ComputeBackend.resolve(backendConfig.backend, candidates, options.allowBackendFallback)
         while (true) {
             val result = bridge.contextCreate(contextParams(backend))
             if (result.status == DiffusionStatus.OK) {
@@ -384,8 +399,17 @@ public class DiffusionEngine internal constructor(
             bridges: DiffusionBridgeHolder,
             availableBackends: () -> Set<ComputeBackend>,
             dispatcherFactory: SerialDispatcherFactory,
+            autoExcludedBackends: Set<ComputeBackend> = emptySet(),
         ): DiffusionEngine {
-            val engine = DiffusionEngine(model, backendConfig, options, bridges, availableBackends, dispatcherFactory)
+            val engine = DiffusionEngine(
+                model,
+                backendConfig,
+                options,
+                bridges,
+                availableBackends,
+                dispatcherFactory,
+                autoExcludedBackends,
+            )
             engine.start()
             return engine
         }
