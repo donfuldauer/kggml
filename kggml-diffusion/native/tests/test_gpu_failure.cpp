@@ -201,6 +201,47 @@ TEST(DiffusionGpuFailure, WatchedGenerationFailsWhenAnotherContextIsCreatedMidRu
         << kggml_diffusion_last_error();
 }
 
+TEST(DiffusionGpuFailure, WatchedGenerationFailsWhenAContextCreateThrowsMidRun) {
+    // new_sd_ctx() replaced the logger and then threw: the logger is restored on that path too, and the epoch moves.
+    const std::string not_a_model = write_gguf("kggml-diffusion-midrun-throw-", "kggml.test.weight", 64);
+    const kggml_diffusion_context_params params = cpu_params(not_a_model);
+    ContextPtr watched = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(watched.get(), 1), KGGML_STATUS_OK);
+    MidRun run;
+    run.create_at_step_1 = &params;
+    kggml_diffusion_test_throw_in_next_sd_ctx();
+    Image img;
+    ASSERT_EQ(simulate_mid_run(watched.get(), run, KGGML_DIFFUSION_TEST_FAULT_NONE, -1, img),
+              KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_EQ(run.create_status, KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(img.img.data, nullptr);
+    EXPECT_TRUE(contains(kggml_diffusion_last_error(), "logger was replaced")) << kggml_diffusion_last_error();
+
+    // The throwing create put the logger back: a nil buffer in the next generation is still caught.
+    Image nil;
+    EXPECT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER, 1, nil),
+              KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_TRUE(contains(kggml_diffusion_last_error(), "unallocated (nil) GPU buffer")) << kggml_diffusion_last_error();
+}
+
+TEST(DiffusionGpuFailure, ContextCreateBetweenGenerationsDoesNotFailTheNextOne) {
+    const std::string not_a_model = write_gguf("kggml-diffusion-between-", "kggml.test.weight", 64);
+    const kggml_diffusion_context_params params = cpu_params(not_a_model);
+    ContextPtr watched = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(watched.get(), 1), KGGML_STATUS_OK);
+    Image first;
+    ASSERT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, first), KGGML_STATUS_OK);
+    kggml_diffusion_context * created = nullptr;
+    EXPECT_EQ(kggml_diffusion_context_create(&params, &created), KGGML_STATUS_MODEL_LOAD_FAILED);
+    kggml_diffusion_context_free(created);
+    kggml_diffusion_test_throw_in_next_sd_ctx();
+    EXPECT_EQ(kggml_diffusion_context_create(&params, &created), KGGML_STATUS_MODEL_LOAD_FAILED);
+    kggml_diffusion_context_free(created);
+    Image next;
+    EXPECT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, next), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+}
+
 TEST(DiffusionGpuFailure, OrdinaryFailuresLeaveTheContextUsable) {
     ContextPtr c = make_stub();
     const int32_t faults[] = {KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC, KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR,

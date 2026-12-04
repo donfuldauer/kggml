@@ -32,6 +32,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -181,6 +182,35 @@ bool tap_watched_since(uint64_t epoch) {
     ggml_log_get(&current, &current_user_data);
     return current == &ggml_log_tap && g_tap_epoch.load(std::memory_order_acquire) == epoch;
 }
+
+/// Brackets a call that replaces ggml's process-wide logger (new_sd_ctx() installs ggml's stderr default): saves the
+/// logger, restores it on every exit path, and bumps g_tap_epoch both BEFORE the logger can be replaced and after it
+/// is restored, so every generation that overlaps the window in any way sees the epoch move and cannot vouch for its
+/// result (no interleaving lets it check between the restore and the bump).
+class LoggerSwapWindow {
+public:
+    LoggerSwapWindow() {
+        ggml_log_get(&saved_, &saved_user_data_);
+        g_tap_epoch.fetch_add(1, std::memory_order_acq_rel);
+    }
+    ~LoggerSwapWindow() {
+        ggml_log_set(saved_, saved_user_data_);
+        g_tap_epoch.fetch_add(1, std::memory_order_acq_rel);
+    }
+    LoggerSwapWindow(const LoggerSwapWindow &) = delete;
+    LoggerSwapWindow & operator=(const LoggerSwapWindow &) = delete;
+    LoggerSwapWindow(LoggerSwapWindow &&) = delete;
+    LoggerSwapWindow & operator=(LoggerSwapWindow &&) = delete;
+
+private:
+    ggml_log_callback saved_ = nullptr;
+    void * saved_user_data_ = nullptr;
+};
+
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+/// kggml_diffusion_test_throw_in_next_sd_ctx(): the next create on this thread replaces the logger and throws.
+thread_local bool t_throw_in_next_sd_ctx = false;
+#endif
 
 /// Sends `text` to ggml's current logger (the tap, logcat on Android, stderr elsewhere).
 void emit_ggml_log(enum ggml_log_level level, const char * text) {
@@ -772,24 +802,21 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
             // installed before (other engines' routing). Serialized so concurrent creates cannot interleave the
             // save / restore.
             std::lock_guard<std::mutex> lock(d::create_mutex());
-            ggml_log_callback saved_cb = nullptr;
-            void * saved_ud = nullptr;
-            ggml_log_get(&saved_cb, &saved_ud);
+            const d::LoggerSwapWindow window;
             try {
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+                if (std::exchange(d::t_throw_in_next_sd_ctx, false)) {
+                    ggml_log_set(nullptr, nullptr); // as new_sd_ctx() does before it can throw
+                    throw std::runtime_error("injected new_sd_ctx() failure (test hook)");
+                }
+#endif
                 context->sd = new_sd_ctx(&sp);
             } catch (const std::bad_alloc &) {
-                ggml_log_set(saved_cb, saved_ud);
-                throw;
+                throw; // the window restores the logger
             } catch (const std::exception & e) {
                 // e.g. a malformed safetensors JSON header (nlohmann::json) inside the model loader.
-                ggml_log_set(saved_cb, saved_ud);
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                             (std::string("stable-diffusion.cpp could not parse the model: ") + e.what()).c_str());
-            }
-            ggml_log_set(saved_cb, saved_ud);
-            if (saved_cb == &d::ggml_log_tap) {
-                // new_sd_ctx() had replaced the tap: lines a concurrent generation logged meanwhile went uncounted.
-                d::g_tap_epoch.fetch_add(1, std::memory_order_acq_rel);
             }
         }
         if (context->sd == nullptr) {
@@ -1042,6 +1069,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_di
         context->watch_gpu_log = watch != 0;
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void) {
+    kggml::diffusion::t_throw_in_next_sd_ctx = true;
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_detach_ggml_log_tap(void) {

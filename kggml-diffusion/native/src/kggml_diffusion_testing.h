@@ -85,6 +85,12 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_di
  */
 KGGML_DIFFUSION_API void kggml_diffusion_test_detach_ggml_log_tap(void);
 
+/**
+ * Makes the next kggml_diffusion_context_create() on this thread that reaches new_sd_ctx() replace ggml's logger (as
+ * new_sd_ctx() does) and then throw std::runtime_error from where new_sd_ctx() would run (-> MODEL_LOAD_FAILED).
+ */
+KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void);
+
 /** Number of kggml_diffusion contexts currently alive in this process. */
 KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);
 
