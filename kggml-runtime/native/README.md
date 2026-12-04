@@ -73,6 +73,28 @@ Galaxy S22+, Snapdragon 8 Gen 1) and on an ARMv8.0 device (Cortex-A53, e.g. a lo
 Android), open any engine screen and run `adb logcat -s kggml`. The S22+ logs `libggml-cpu-android_armv8.6_1.so`, the
 ARMv8.0 device logs `libggml-cpu-android_armv8.0_1.so` and transcribes without crashing.
 
+## Default thread count (`AUTO_THREADS`)
+
+`kggml_runtime_performance_thread_count()` (`src/cpu_topology.cpp`) is the thread count every engine uses for
+`BackendConfig.AUTO_THREADS`. On Android and Linux it reads sysfs: when the cores report differing `cpu_capacity`
+(phones), it counts the physical cores with at least 75% of the highest capacity, fastest first, at most 4 of them;
+otherwise the cores at the highest `cpuinfo_max_freq`. The 75% tier rule and the cap replaced "at least half the
+fastest core" (#241): a Tensor G6 (capacities 627 x2, 800 x4, 1024 x1, no little cores) passed that test with every
+core, and 7 threads were the slowest setting measured there. CTest covers the rule with fake sysfs trees
+(`tests/test_cpu_topology.cpp`: Tensor G4, G5, G6, Snapdragon 8 Gen 1, x86 hybrid and SMT layouts). ggml's
+threadpool is not pinned to the chosen cores (`cpumask` / `strict_cpu`) and keeps its default polling: neither has
+been measured on a device yet.
+
+Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): on a Pixel 11 Pro (Tensor G6) and a Galaxy S22+ (Snapdragon
+8 Gen 1), install the showcase and note "Recommended threads" on the Backends screen (4 on both). The showcase has no thread
+setting, so time the rest in a small app (or a debug build of the showcase): transcribe the 11 s JFK clip with
+`tiny.en-q8_0` through `WhisperEngine` with `BackendConfig(backend = ComputeBackend.CPU_ONLY, gpuLayers = 0,
+cpuThreads = n)`, three runs each with `n` = `BackendConfig.AUTO_THREADS` and every fixed count from 1 to the core
+count, and compare the median times. Auto should be within about 20%
+of the best fixed count on the Pixel, and no slower than before #241 on the S22+ (it picks the same 4 cores). If the
+Pixel is still far off, record the timings in a new issue: pinning the threadpool or lowering the cap is the next
+step.
+
 ## Native logs on Android
 
 An Android app's stderr goes to `/dev/null`, which would lose every native diagnostic. So on Android the runtime, the

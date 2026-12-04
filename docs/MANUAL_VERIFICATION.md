@@ -216,3 +216,7 @@ when it has been run; a failed check becomes a new issue.
   image or fails the generation with `NativeFailureException` without killing the process, and logcat names the
   unsupported op (`ggml_opencl: op not supported, graph not computed: op ...`) —
   [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone)
+- [ ] [#241] `AUTO_THREADS` on three-tier phones: on a Pixel 11 Pro (Tensor G6) Whisper `tiny.en-q8_0` on `CPU_ONLY`
+  with Auto threads (4) is within about 20% of the best fixed thread count, and a Galaxy S22+ is no slower than before
+  #241 — [kggml-runtime/native/README.md, "Default thread count
+  (`AUTO_THREADS`)"](../kggml-runtime/native/README.md#default-thread-count-auto_threads)
