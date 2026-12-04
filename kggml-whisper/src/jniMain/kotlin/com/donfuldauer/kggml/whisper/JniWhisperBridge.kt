@@ -3,8 +3,10 @@ package com.donfuldauer.kggml.whisper
 /**
  * [NativeWhisperBridge] over the `kggml_whisper_jni` JNI library (Android + JVM Desktop).
  *
- * PCM arrays are passed by reference; the native side pins them with `GetPrimitiveArrayCritical` (zero-copy) and
- * releases them on every path.
+ * PCM arrays are passed by reference, never copied on the Kotlin side. Inference (`transcribe`, streaming decodes)
+ * reads a native copy of the samples, so no JNI critical region is held while whisper.cpp runs; a critical region
+ * (`kggml::jni::PinnedArray`, released on every path) only covers short, bounded work such as resampling and format
+ * conversion (AGENTS.md rule 4, #218).
  *
  * @param loadLibraries loads `kggml_whisper_jni` and its dependencies; invoked once, before any native call.
  */
