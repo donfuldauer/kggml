@@ -27,7 +27,11 @@ public:
         ggml_log_get(&previous_, &previous_user_data_);
         ggml_log_set(&RecordingGgmlLogger::callback, this);
     }
-    ~RecordingGgmlLogger() { ggml_log_set(previous_, previous_user_data_); }
+    ~RecordingGgmlLogger() {
+        // The tap may forward to this recorder: detach it first, so nothing refers to the recorder afterwards.
+        kggml_diffusion_test_detach_ggml_log_tap();
+        ggml_log_set(previous_, previous_user_data_);
+    }
     RecordingGgmlLogger(const RecordingGgmlLogger &) = delete;
     RecordingGgmlLogger & operator=(const RecordingGgmlLogger &) = delete;
     RecordingGgmlLogger(RecordingGgmlLogger &&) = delete;
@@ -53,6 +57,34 @@ private:
 
 bool contains(const std::string & haystack, const char * needle) {
     return haystack.find(needle) != std::string::npos;
+}
+
+/// Progress / abort callbacks: abort once `abort_from` has been reported; optionally create a context mid-run.
+struct MidRun {
+    int32_t abort_from = -1;
+    int32_t last_step = -1;
+    const kggml_diffusion_context_params * create_at_step_1 = nullptr;
+    kggml_status create_status = KGGML_STATUS_OK;
+
+    static void progress(int32_t step, int32_t, float, void * user_data) {
+        auto * self = static_cast<MidRun *>(user_data);
+        self->last_step = step;
+        if (step == 1 && self->create_at_step_1 != nullptr) {
+            kggml_diffusion_context * created = nullptr;
+            self->create_status = kggml_diffusion_context_create(self->create_at_step_1, &created);
+            kggml_diffusion_context_free(created);
+        }
+    }
+    static int32_t abort(void * user_data) {
+        const auto * self = static_cast<const MidRun *>(user_data);
+        return self->abort_from >= 0 && self->last_step >= self->abort_from ? 1 : 0;
+    }
+};
+
+kggml_status simulate_mid_run(kggml_diffusion_context * c, MidRun & run, int32_t fault, int32_t fault_at_step,
+                              Image & img) {
+    return kggml_diffusion_test_simulate_generate(c, 4, 8, 8, &MidRun::progress, &MidRun::abort, &run, fault_at_step,
+                                                  fault, img.out());
 }
 
 } // namespace
@@ -103,6 +135,72 @@ TEST(DiffusionGpuFailure, NilBufferBeforeAThrownFailureStillRetiresTheContext) {
     EXPECT_TRUE(contains(kggml_diffusion_last_error(), "can no longer generate")) << kggml_diffusion_last_error();
 }
 
+TEST(DiffusionGpuFailure, CancellationAfterANilBufferStillRetiresTheContext) {
+    ContextPtr c = make_stub();
+    MidRun run;
+    run.abort_from = 2;
+    Image img;
+    ASSERT_EQ(simulate_mid_run(c.get(), run, KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER, 1, img),
+              KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(img.img.data, nullptr);
+    Image again;
+    EXPECT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, again), KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_TRUE(contains(kggml_diffusion_last_error(), "can no longer generate")) << kggml_diffusion_last_error();
+
+    // A plain cancellation leaves the context usable.
+    ContextPtr fine = make_stub();
+    MidRun plain;
+    plain.abort_from = 2;
+    Image cancelled;
+    ASSERT_EQ(simulate_mid_run(fine.get(), plain, KGGML_DIFFUSION_TEST_FAULT_NONE, -1, cancelled),
+              KGGML_STATUS_CANCELLED);
+    Image next;
+    EXPECT_EQ(simulate_with_fault(fine.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, next), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+}
+
+TEST(DiffusionGpuFailure, WatchedGenerationFailsWhenGgmlsLoggerIsReplacedMidRun) {
+    ContextPtr watched = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(watched.get(), 1), KGGML_STATUS_OK);
+    Image img;
+    ASSERT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_REPLACE_GGML_LOGGER, 1, img),
+              KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_EQ(img.img.data, nullptr);
+    EXPECT_TRUE(contains(kggml_diffusion_last_error(), "logger was replaced")) << kggml_diffusion_last_error();
+    // Not retired: the next generation re-installs the tap and succeeds.
+    Image next;
+    EXPECT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, next), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+
+    // A context that does not watch (CPU, Vulkan, OpenCL) is unaffected.
+    ContextPtr unwatched = make_stub();
+    Image ok;
+    EXPECT_EQ(simulate_with_fault(unwatched.get(), KGGML_DIFFUSION_TEST_FAULT_REPLACE_GGML_LOGGER, 1, ok),
+              KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+}
+
+TEST(DiffusionGpuFailure, WatchedGenerationFailsWhenAnotherContextIsCreatedMidRun) {
+    // new_sd_ctx() swaps ggml's logger out (and the wrapper puts it back) while it loads: the generation running
+    // meanwhile cannot vouch that no nil-buffer line was missed.
+    const std::string not_a_model = write_gguf("kggml-diffusion-midrun-", "kggml.test.weight", 64);
+    const kggml_diffusion_context_params params = cpu_params(not_a_model);
+    ContextPtr watched = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(watched.get(), 1), KGGML_STATUS_OK);
+    MidRun run;
+    run.create_at_step_1 = &params;
+    Image img;
+    ASSERT_EQ(simulate_mid_run(watched.get(), run, KGGML_DIFFUSION_TEST_FAULT_NONE, -1, img),
+              KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_EQ(run.create_status, KGGML_STATUS_MODEL_LOAD_FAILED) << "the create reached new_sd_ctx()";
+    EXPECT_EQ(img.img.data, nullptr);
+    EXPECT_TRUE(contains(kggml_diffusion_last_error(), "logger was replaced")) << kggml_diffusion_last_error();
+
+    Image next;
+    EXPECT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, next), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+}
+
 TEST(DiffusionGpuFailure, OrdinaryFailuresLeaveTheContextUsable) {
     ContextPtr c = make_stub();
     const int32_t faults[] = {KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC, KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR,
@@ -140,6 +238,27 @@ TEST(DiffusionGpuFailure, LogTapForwardsEveryLineToTheLoggerItReplaced) {
     EXPECT_EQ(recorder.lines().size(), 2u);
     Image still_ok;
     EXPECT_EQ(simulate_with_fault(fresh.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, still_ok), KGGML_STATUS_OK);
+}
+
+TEST(DiffusionGpuFailure, NothingForwardsToATestLoggerAfterItIsDestroyed) {
+    {
+        RecordingGgmlLogger recorder;
+        ContextPtr c = make_stub();
+        Image img;
+        ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, img), KGGML_STATUS_OK);
+        // The tap forwards to the recorder now; a second generation keeps it so.
+        Image again;
+        ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, again), KGGML_STATUS_OK);
+    }
+    // The tap is installed again and must not reach the destroyed recorder (ASan / a crash would show it).
+    ContextPtr c = make_stub();
+    Image img;
+    ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, img), KGGML_STATUS_OK);
+    ggml_log_callback current = nullptr;
+    void * user_data = nullptr;
+    ggml_log_get(&current, &user_data);
+    ASSERT_NE(current, nullptr);
+    current(GGML_LOG_LEVEL_DEBUG, "", user_data);
 }
 
 TEST(DiffusionGpuBudget, FitsWhenWeightsPlusComputeReserveFit) {

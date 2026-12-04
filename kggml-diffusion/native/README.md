@@ -167,7 +167,12 @@ and the context is left in a state that broke the next generation. Two guards:
   generation runs, the image is discarded and the call returns `KGGML_STATUS_NATIVE_FAILURE`
   (`NativeFailureException`), even when stable-diffusion.cpp reported success, and the context is retired: every later
   generation on it fails at once with `NATIVE_FAILURE` ("can no longer generate ... load the model again"), never an
-  abort. Other failures (an allocation stable-diffusion.cpp reports, a failed compute, #238) leave the context usable.
+  abort; a generation cancelled after a nil buffer was reported retires it too. Other failures (an allocation
+  stable-diffusion.cpp reports, a failed compute, #238, an ordinary cancellation) leave the context usable. On a Metal
+  context the tap must also have been ggml's logger for the whole generation: when something replaced it meanwhile
+  (another model loading: whisper.cpp's backend init, or `new_sd_ctx()` of a second diffusion context), a nil-buffer
+  line may have gone uncounted, so that generation fails with `NATIVE_FAILURE` ("ggml's logger was replaced") without
+  retiring the context; generating again works.
   Metal encodes graphs on GCD worker threads, so the count is process-wide: a nil buffer seen while two contexts
   generate at the same time fails both (spuriously for one, never a garbage image).
 

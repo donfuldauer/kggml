@@ -128,10 +128,15 @@ private:
 // forwards every line to the logger it replaced (another engine's routing, logcat on Android, or ggml's stderr
 // default). It is (re)installed at the start of every generation, since whisper.cpp / llama.cpp / stable-diffusion.cpp
 // reset ggml's logger when they create a backend; a reset in the middle of a generation only loses the detection for
-// that generation. Metal encodes graphs on GCD worker threads, so the count is process-wide, not per thread: a nil
-// buffer seen while two contexts generate concurrently fails both (a spurious failure, never a garbage image).
+// that generation; a Metal generation therefore also fails when the tap was out of ggml's logger at any point while
+// it ran (g_tap_epoch moved, or the tap is not installed at the end), since a nil-buffer line may have gone uncounted.
+// Metal encodes graphs on GCD worker threads, so the count is process-wide, not per thread: a nil buffer seen while
+// two contexts generate concurrently fails both (a spurious failure, never a garbage image).
 
 std::atomic<uint64_t> g_gpu_nil_buffer_lines{0};
+/// Bumped whenever the tap re-enters ggml's logger after something replaced it (another engine's backend creation,
+/// stable-diffusion.cpp's new_sd_ctx()), i.e. after a window in which ggml log lines bypassed the count.
+std::atomic<uint64_t> g_tap_epoch{0};
 std::mutex g_tap_mutex;
 ggml_log_callback g_tap_next = nullptr; // guarded by g_tap_mutex
 void * g_tap_next_user_data = nullptr;  // guarded by g_tap_mutex
@@ -166,6 +171,15 @@ void ensure_ggml_log_tap() {
     g_tap_next = current;
     g_tap_next_user_data = current_user_data;
     ggml_log_set(&ggml_log_tap, nullptr);
+    g_tap_epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+/// True when the tap is ggml's logger now and has been since `epoch` was read (no line can have bypassed it).
+bool tap_watched_since(uint64_t epoch) {
+    ggml_log_callback current = nullptr;
+    void * current_user_data = nullptr;
+    ggml_log_get(&current, &current_user_data);
+    return current == &ggml_log_tap && g_tap_epoch.load(std::memory_order_acquire) == epoch;
 }
 
 /// Sends `text` to ggml's current logger (the tap, logcat on Android, stderr elsewhere).
@@ -198,6 +212,8 @@ void progress_dispatch(int step, int steps, float time, void * /*data*/) {
             if (g->fault == KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW) {
                 throw_fault(KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR);
             }
+        } else if (g->fault == KGGML_DIFFUSION_TEST_FAULT_REPLACE_GGML_LOGGER) {
+            ggml_log_set(nullptr, nullptr); // ggml's stderr default, as a backend init elsewhere would install
         } else {
             throw_fault(g->fault);
         }
@@ -569,6 +585,7 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     }
 
     ensure_ggml_log_tap();
+    const uint64_t tap_epoch = g_tap_epoch.load(std::memory_order_acquire);
     const uint64_t nil_lines_before = g_gpu_nil_buffer_lines.load(std::memory_order_acquire);
     SdImages result;
     try {
@@ -576,6 +593,8 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
         result.images = std::forward<Body>(body)();
         result.count = result.images != nullptr ? 1 : 0;
     } catch (const AbortSignal &) {
+        // Still cancelled, but a context whose backend computed on nil buffers is retired all the same.
+        static_cast<void>(poison_on_nil_buffers(*g.context, nil_lines_before));
         return fail(KGGML_STATUS_CANCELLED, ("generation aborted at progress step " + std::to_string(g.last_step) +
                                              "/" + std::to_string(g.last_total))
                                                 .c_str());
@@ -591,6 +610,13 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     if (poison_on_nil_buffers(*g.context, nil_lines_before)) {
         return fail(KGGML_STATUS_NATIVE_FAILURE,
                     ("generation failed: " + g.context->failed_reason + "; the result was discarded").c_str());
+    }
+    if (g.context->watch_gpu_log && !tap_watched_since(tap_epoch)) {
+        // Not a retirement: nothing is known to be wrong, the result just cannot be vouched for.
+        return fail(KGGML_STATUS_NATIVE_FAILURE,
+                    "generation failed: ggml's logger was replaced while it ran (another model loading?), so the "
+                    "Metal backend could not be checked for unallocated (nil) buffers; the result was discarded, "
+                    "generate again");
     }
     if (result.images == nullptr) {
         return fail_with_sd_log(KGGML_STATUS_NATIVE_FAILURE, "stable-diffusion.cpp failed to generate an image");
@@ -712,6 +738,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
         }
         context->backend = p.backend;
         context->uses_gpu = resolved.uses_gpu;
+        context->watch_gpu_log = p.backend == KGGML_BACKEND_METAL && resolved.uses_gpu;
         context->backend_spec = resolved.spec;
         context->n_threads = d::resolve_threads(p.n_threads);
 
@@ -760,6 +787,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                             (std::string("stable-diffusion.cpp could not parse the model: ") + e.what()).c_str());
             }
             ggml_log_set(saved_cb, saved_ud);
+            if (saved_cb == &d::ggml_log_tap) {
+                // new_sd_ctx() had replaced the tap: lines a concurrent generation logged meanwhile went uncounted.
+                d::g_tap_epoch.fetch_add(1, std::memory_order_acq_rel);
+            }
         }
         if (context->sd == nullptr) {
             const char * path = d::is_set(p.model_path) ? p.model_path : p.diffusion_model_path;
@@ -1002,6 +1033,28 @@ KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t w
     } catch (...) {
         return -1;
     }
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_diffusion_context * context,
+                                                                        int32_t watch) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::diffusion::check_context(context); s != KGGML_STATUS_OK) return s;
+        context->watch_gpu_log = watch != 0;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API void kggml_diffusion_test_detach_ggml_log_tap(void) {
+    namespace d = kggml::diffusion;
+    std::lock_guard<std::mutex> lock(d::g_tap_mutex);
+    ggml_log_callback current = nullptr;
+    void * current_user_data = nullptr;
+    ggml_log_get(&current, &current_user_data);
+    if (current == &d::ggml_log_tap) {
+        ggml_log_set(d::g_tap_next, d::g_tap_next_user_data);
+    }
+    d::g_tap_next = nullptr;
+    d::g_tap_next_user_data = nullptr;
 }
 
 #endif // KGGML_DIFFUSION_TEST_HOOKS

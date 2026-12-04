@@ -24,7 +24,9 @@ typedef enum kggml_diffusion_test_fault {
      * `fault` of kggml_diffusion_test_simulate_generate(): the generation then fails with NATIVE_FAILURE. */
     KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER = 5,
     /* The nil-buffer line, then std::runtime_error (a graph that ran on nil buffers and then failed, #238). */
-    KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW = 6
+    KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW = 6,
+    /* ggml_log_set(NULL, NULL) (ggml's stderr default), as another engine's backend creation does (no throw). */
+    KGGML_DIFFUSION_TEST_FAULT_REPLACE_GGML_LOGGER = 7
 } kggml_diffusion_test_fault;
 
 /** Arms a one-shot fault: the next guarded kggml_diffusion_* call on this thread throws it inside its guard. */
@@ -69,6 +71,19 @@ KGGML_DIFFUSION_API const char * kggml_diffusion_test_captured_sd_error(void);
 KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t weight_bytes, uint64_t free_bytes,
                                                                       uint64_t total_bytes, char * buffer,
                                                                       size_t capacity);
+
+/**
+ * Makes `context` watch ggml's log for its whole generation as a Metal context does (#239): a generation during which
+ * the nil-buffer log tap was out of ggml's logger then fails with NATIVE_FAILURE (without retiring the context).
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_diffusion_context * context,
+                                                                        int32_t watch);
+
+/**
+ * Takes the nil-buffer log tap out of ggml's logger (restoring the logger it forwards to) and clears its forwarding
+ * target, so a test logger that the tap forwarded to can be destroyed. The next generation installs the tap again.
+ */
+KGGML_DIFFUSION_API void kggml_diffusion_test_detach_ggml_log_tap(void);
 
 /** Number of kggml_diffusion contexts currently alive in this process. */
 KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);
