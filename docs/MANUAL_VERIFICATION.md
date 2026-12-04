@@ -216,6 +216,10 @@ when it has been run; a failed check becomes a new issue.
   image or fails the generation with `NativeFailureException` without killing the process, and logcat names the
   unsupported op (`ggml_opencl: op not supported, graph not computed: op ...`) —
   [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone)
+- [ ] [#239] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on an iPhone 13 with `GPU_METAL` and `AUTO`: either a
+  correct image on Metal, or the load falls back to `CPU_ONLY` with the `Metal backend skipped` warning; a generation that
+  hits a nil Metal buffer throws `NativeFailureException` and a second one throws again without aborting the app —
+  [kggml-diffusion/README.md, "Manual check: Metal on an iPhone with little GPU memory"](../kggml-diffusion/README.md#manual-check-metal-on-an-iphone-with-little-gpu-memory)
 - [ ] [#241] `AUTO_THREADS` on three-tier phones: on a Pixel 11 Pro (Tensor G6) Whisper `tiny.en-q8_0` on `CPU_ONLY`
   with Auto threads (4) is within about 20% of the best fixed thread count, and a Galaxy S22+ is no slower than before
   #241 — [kggml-runtime/native/README.md, "Default thread count

@@ -27,7 +27,14 @@ if(NOT KGGML_DIFFUSION_TEST_HOOKS)
     message(FATAL_ERROR "the kggml-diffusion tests need KGGML_DIFFUSION_TEST_HOOKS=ON")
 endif()
 
-add_executable(kggml_diffusion_tests test_errors.cpp test_context.cpp test_progress_abort.cpp fixtures.cpp)
+add_executable(
+    kggml_diffusion_tests
+    test_errors.cpp
+    test_context.cpp
+    test_progress_abort.cpp
+    test_gpu_failure.cpp
+    fixtures.cpp
+)
 
 target_include_directories(kggml_diffusion_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR})
 # kggml::diffusion carries kggml::runtime / kggml::ggml (and GGML_MAX_NAME=128) for the gguf_* fixture writer.

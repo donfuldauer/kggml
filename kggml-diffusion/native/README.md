@@ -146,6 +146,36 @@ quantized matmul shaders fail to link at every tile size, #231,
 [kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md)) surfaces as a `NativeFailureException` from that generation (as it can for a llama encoder-decoder
 model, which skips the warm-up); the caller can reload with `ComputeBackend.CPU_ONLY`.
 
+### GPU memory and nil Metal buffers (#239)
+
+ggml-metal does not fail a graph that reads a tensor lying outside every Metal buffer: `ggml_metal_buffer_get_id()` logs
+`tensor '<name>' buffer is nil` and encodes the kernel anyway, so the generation "succeeds" with garbage (a solid-gray
+image from SD-Turbo Q8_0 on an iPhone 13, whose ~2 GB of weights leave too little of its 2.86 GB Metal working set),
+and the context is left in a state that broke the next generation. Two guards:
+
+- **Load-time budget (Metal only):** `kggml_diffusion_context_create()` compares the weights the GPU will hold (the
+  size of every model file whose module runs on the GPU: the whole `model_path` checkpoint, the separate text encoders
+  unless `keep_clip_on_cpu`, the VAE / TAESD unless `keep_vae_on_cpu`; nothing with `offload_params_to_cpu`) plus a
+  1 GiB compute reserve (SD 1.x / 2.x at 512x512 peak around that in the VAE decode) with the free memory the Metal
+  device reports (`recommendedMaxWorkingSetSize` minus what is already allocated). When it does not fit, the create
+  logs a warning through ggml's logger and returns `KGGML_STATUS_BACKEND_UNAVAILABLE` with the numbers, so
+  `DiffusionEngine` (backend fallback on, the default) loads on the CPU instead; with fallback off it throws
+  `BackendUnavailableException`. Devices that report no memory figures are never refused.
+- **Nil-buffer detection during a generation:** every generation puts a tap in front of ggml's process-wide logger
+  (re-installed each time, since whisper.cpp, llama.cpp and stable-diffusion.cpp reset that logger when they create a
+  backend; it forwards every line to the logger it replaced) and counts `buffer is nil` lines. If any appear while the
+  generation runs, the image is discarded and the call returns `KGGML_STATUS_NATIVE_FAILURE`
+  (`NativeFailureException`), even when stable-diffusion.cpp reported success, and the context is retired: every later
+  generation on it fails at once with `NATIVE_FAILURE` ("can no longer generate ... load the model again"), never an
+  abort; a generation cancelled after a nil buffer was reported retires it too. Other failures (an allocation
+  stable-diffusion.cpp reports, a failed compute, #238, an ordinary cancellation) leave the context usable. On a Metal
+  context the tap must also have been ggml's logger for the whole generation: when something replaced it meanwhile
+  (another model loading: whisper.cpp's backend init, or `new_sd_ctx()` of a second diffusion context), a nil-buffer
+  line may have gone uncounted, so that generation fails with `NATIVE_FAILURE` ("ggml's logger was replaced") without
+  retiring the context; generating again works.
+  Metal encodes graphs on GCD worker threads, so the count is process-wide: a nil buffer seen while two contexts
+  generate at the same time fails both (spuriously for one, never a garbage image).
+
 ## Error handling, threading and cancellation
 
 - Every `kggml_status`-returning entry point runs behind `kggml::diffusion::guarded()` (`src/guard.hpp`):
