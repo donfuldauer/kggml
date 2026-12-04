@@ -272,15 +272,19 @@ Then, without waiting for the quota to reset:
 - Send **at most one** `@coderabbitai review` per head commit, and none at all after a rate-limit notice (it only consumes more quota). Never poll, loop or schedule check-ins waiting for a CodeRabbit *review*.
 - Address every unresolved `coderabbitai` thread that already exists (apply or decline, reply, resolve) as above.
 - Once every other gate passes (green CI or the local gate, no conflicts, every `coderabbitai` thread resolved, no unresolved **human** requested changes or human review threads, and `phase-reviewer` `APPROVED` on phase-final PRs), ask CodeRabbit for its approval, **once per head commit**: `gh pr comment <PR> --body "@coderabbitai approve"`. The command approves without running a review, so it also works while the review quota is used up.
-- Wait for the approval with a tracked background poll of at most 15 minutes (Claude Code: Bash with `run_in_background: true`), then merge without any bypass: `gh pr merge <PR> --merge`.
+- Wait for the approval with a tracked background poll of at most 15 minutes (Claude Code: Bash with `run_in_background: true`). It checks at minutes 0 to 15, the last one at the deadline, and fails closed: a reviews request that fails or returns no number counts as not approved. Then merge exactly the approved commit, without any bypass: `gh pr merge <PR> --merge --match-head-commit <approved-sha>`. If a push moved the head during the wait, that merge fails; start this sequence again for the new head.
   ```bash
-  # Exits 0 once coderabbitai[bot] has approved the PR's current head, 1 after 15 minutes without it
-  head=$(gh api repos/donfuldauer/kggml/pulls/<PR> --jq .head.sha)
-  for _ in $(seq 15); do
-    approved=$(gh api "repos/donfuldauer/kggml/pulls/<PR>/reviews?per_page=100" --jq \
-      "[.[] | select(.user.login == \"coderabbitai[bot]\" and .state == \"APPROVED\" and .commit_id == \"${head}\")] | length")
-    [[ "${approved}" != 0 ]] && exit 0
-    sleep 60
+  # Prints the head commit and exits 0 once coderabbitai[bot] has approved it; exits 1 when it has not approved
+  # that commit by minute 15 or the PR cannot be read. Merge only the printed commit (--match-head-commit).
+  head=$(gh api repos/donfuldauer/kggml/pulls/<PR> --jq .head.sha) || exit 1
+  for minute in $(seq 0 15); do
+    if ((minute > 0)); then sleep 60; fi
+    if approved=$(gh api "repos/donfuldauer/kggml/pulls/<PR>/reviews?per_page=100" --jq \
+        "[.[] | select(.user.login == \"coderabbitai[bot]\" and .state == \"APPROVED\" and .commit_id == \"${head}\")] | length") \
+        && [[ "${approved}" =~ ^[1-9][0-9]*$ ]]; then
+      echo "${head}"
+      exit 0
+    fi
   done
   exit 1
   ```

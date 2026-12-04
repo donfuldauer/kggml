@@ -161,7 +161,8 @@ Once all required checks pass (or the `AGENTS.md` runner-failure local gate appl
 gh pr checks <PR_NUMBER>
 # Only when CodeRabbit is rate-limited/unavailable and its missing approval is the sole blocker, first:
 #   gh pr comment <PR_NUMBER> --body "@coderabbitai approve"
-#   then wait (<= 15 min) for coderabbitai[bot]'s APPROVED review of the head (AGENTS.md poll)
+#   then wait (<= 15 min) for coderabbitai[bot]'s APPROVED review of the head (AGENTS.md poll prints its SHA)
+#   and merge exactly that commit: gh pr merge <PR_NUMBER> --merge --match-head-commit <approved-sha>
 gh pr merge <PR_NUMBER> --merge   # never --admin
 git checkout main
 git pull --ff-only origin main
@@ -169,7 +170,7 @@ git branch -D chore/update-dependencies 2>/dev/null || true
 ```
 
 - Always use `--merge` (squash merges are disabled on the repository).
-- Never merge with `--admin`. When CodeRabbit is rate-limited or unavailable and its missing approval is the sole blocker, comment `@coderabbitai approve` once every `coderabbitai` thread is resolved (once per head commit), merge after its approval arrives, and note `CodeRabbit review unavailable (<reason>): approved with @coderabbitai approve once every thread was resolved` in the PR body. If the approval does not arrive within 15 minutes, leave the PR open and escalate to the user.
+- Never merge with `--admin`. When CodeRabbit is rate-limited or unavailable and its missing approval is the sole blocker, comment `@coderabbitai approve` once every `coderabbitai` thread is resolved (once per head commit), merge exactly the approved commit after its approval arrives (`--match-head-commit <approved-sha>`), and note `CodeRabbit review unavailable (<reason>): approved with @coderabbitai approve once every thread was resolved` in the PR body. If the approval does not arrive within 15 minutes, leave the PR open and escalate to the user.
 - Never pass `--delete-branch` or delete the remote branch manually (GitHub deletes head branches automatically on merge).
 - On Claude Code, call `unsubscribe_pr_activity` after the PR merges.
 - Report the final dependency table, PR URL, and merge commit SHA to the user.

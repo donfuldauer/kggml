@@ -155,11 +155,12 @@ Perform this step autonomously (see **Standing Authorization**): once the gates 
    gh pr checks <PR_NUMBER>
    ```
    If a check is queued past its deadline, lost its runner, was cancelled or timed out, or fails only on macOS/iOS or Windows after two fix pushes, follow AGENTS.md "When a runner fails or hangs": merge on `./scripts/ci-local.sh --full` with the deferred re-run (and, for a platform-only code failure, a follow-up issue) recorded. Never leave the PR waiting on a runner.
-2. **Merge with a merge commit** (squash merges are disabled on the repository). If the only thing blocking the merge is the ruleset's required approving review because CodeRabbit is rate-limited or unavailable, comment `@coderabbitai approve` (once per head commit, only after every `coderabbitai` thread is resolved), wait up to 15 minutes for its approval of the head commit, then merge normally and record `CodeRabbit review unavailable (<reason>): approved with @coderabbitai approve once every thread was resolved` in the PR's Verification section (AGENTS.md "When CodeRabbit is rate-limited or unavailable"). Never merge with `--admin`: if the approval does not arrive, leave the PR open and escalate to the user as an approval gate. Do not delete the remote branch or pass `--delete-branch`: the repository deletes head branches automatically on merge.
+2. **Merge with a merge commit** (squash merges are disabled on the repository). If the only thing blocking the merge is the ruleset's required approving review because CodeRabbit is rate-limited or unavailable, comment `@coderabbitai approve` (once per head commit, only after every `coderabbitai` thread is resolved), wait up to 15 minutes for its approval of the head commit (AGENTS.md poll, which prints the approved SHA), then merge exactly that commit with `--match-head-commit` and record `CodeRabbit review unavailable (<reason>): approved with @coderabbitai approve once every thread was resolved` in the PR's Verification section (AGENTS.md "When CodeRabbit is rate-limited or unavailable"). Never merge with `--admin`: if the approval does not arrive, leave the PR open and escalate to the user as an approval gate. Do not delete the remote branch or pass `--delete-branch`: the repository deletes head branches automatically on merge.
    ```bash
    # Only when CodeRabbit is rate-limited/unavailable and its missing approval is the sole blocker, first:
    #   gh pr comment <PR_NUMBER> --body "@coderabbitai approve"
-   #   then wait (<= 15 min) for coderabbitai[bot]'s APPROVED review of the head (AGENTS.md poll)
+   #   then wait (<= 15 min) for coderabbitai[bot]'s APPROVED review of the head (AGENTS.md poll prints its SHA)
+   #   and merge exactly that commit: gh pr merge <PR_NUMBER> --merge --match-head-commit <approved-sha>
    gh pr merge <PR_NUMBER> --merge   # never --admin
    git checkout main
    git pull --ff-only origin main
