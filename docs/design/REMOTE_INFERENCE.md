@@ -1,6 +1,7 @@
 # Remote & Hybrid Inference — Design and Plan
 
-Status: **proposal**, for owner review. Nothing here is implemented yet.
+Status: **accepted** (owner decisions recorded in [section 12](#12-owner-decisions)). Nothing here is implemented
+yet; the work is planned as Phase 5 in [PHASE_5_ISSUES.md](PHASE_5_ISSUES.md).
 
 ## 1. Goals
 
@@ -48,29 +49,63 @@ grammar support, error mapping, VAD and resampling on both sides.
 
 ## 3. Module plan
 
+Each engine is split into a pure-Kotlin **`-api`** module (interfaces, options, events, results, pure-Kotlin helpers)
+and the existing native module, which keeps its coordinates and re-exports its `-api` module. The packages do not
+change, so imports keep working. The remote modules depend only on the `-api` modules, which is what lets a
+remote-only app ship **without any native library** (decision 2).
+
 | Module | Package | Kind | Published | Responsibility |
 | --- | --- | --- | --- | --- |
+| `:kggml-whisper-api` | `com.donfuldauer.kggml.whisper` | Pure KMP | yes | `WhisperInference`, `WhisperEngineFactory`, `TranscriptionOptions`, `StreamingOptions`, `VadConfig`, `WhisperEngineOptions`, `WhisperSegment`, `TranscriptionResult`, audio-format constants, and the pure-Kotlin VAD turn detector, PCM ring buffer and window floor (also used by the client's HTTP-only streaming fallback). |
+| `:kggml-llama-api` | `com.donfuldauer.kggml.llama` | Pure KMP | yes | `LlamaInference`, `LlamaEngineFactory`, `GenerationOptions`, `GenerationResult`, `LlamaGrammar` (with the JSON Schema → GBNF converter), `LlamaImage`, `LlamaContextConfig`, `LlamaEngineOptions`, `LlamaModelInfo`, `LlamaPooling`, and `SessionCodec` / `Utf8StreamDecoder` as `@InternalKggmlApi`. |
+| `:kggml-diffusion-api` | `com.donfuldauer.kggml.diffusion` | Pure KMP | yes | `DiffusionInference`, `DiffusionEngineFactory`, `DiffusionGenerationParams`, `DiffusionEvent`, `DiffusionImage`, `DiffusionModelFiles`, `DiffusionEngineOptions`, `DiffusionModelInfo`, the sampler / scheduler / phase enums, the progress tracker. |
+| `:kggml-whisper`, `:kggml-llama`, `:kggml-diffusion` | unchanged | KMP Native | yes | `api(...)` their `-api` module (exported in the iOS frameworks) and keep the `*Engine` classes, the native bridges and `*Engine.factory` (the engine's `*EngineFactory`). |
 | `:kggml-remote-protocol` | `com.donfuldauer.kggml.remote.protocol` | Pure KMP (kotlinx.serialization) | yes | Wire DTOs, route constants, protocol version, error-code ↔ HTTP mapping. No Ktor, no engines. Used by client and server. |
-| `:kggml-remote` | `com.donfuldauer.kggml.remote` | Pure KMP (Ktor client) | yes | `KggmlClient`, transport (SSE, WebSocket, multipart), auth, retry and circuit breaker, `ConnectivityMonitor` (Android / Apple / JVM), `ModelCatalog`, `RoutingPolicy` and the router. Depends on `:kggml-core-api`, `:kggml-remote-protocol`, `:kggml-model-manager`. |
-| `:kggml-whisper-remote` | `com.donfuldauer.kggml.whisper.remote` | KMP | yes | `RemoteWhisperEngine`, `HybridWhisperEngine`, `KggmlClient.whisper(...)`. |
-| `:kggml-llama-remote` | `com.donfuldauer.kggml.llama.remote` | KMP | yes | `RemoteLlamaEngine`, `HybridLlamaEngine`, `KggmlClient.llama(...)`. |
-| `:kggml-diffusion-remote` | `com.donfuldauer.kggml.diffusion.remote` | KMP | yes | `RemoteDiffusionEngine`, `HybridDiffusionEngine`, `KggmlClient.diffusion(...)`. |
-| `:kggml-runtime-cuda` | `com.donfuldauer.kggml.runtime.cuda` | KMP (JVM desktop native) | yes | ggml's CUDA backend as a `GGML_BACKEND_DL` add-on linking `:kggml-runtime`'s `libggml-base` (Linux x86_64 first, Windows x86_64 later), like `:kggml-runtime-vulkan`. Adds `ComputeBackend.GPU_CUDA`. Also usable by desktop apps on NVIDIA GPUs. |
-| `:kggml-server` | `com.donfuldauer.kggml.server` | JVM application (Ktor server) | image only | HTTP server, engine pools, model store, auth, metrics, lifecycle. Shipped as an OCI image, not as a Maven artifact. |
+| `:kggml-remote` | `com.donfuldauer.kggml.remote` | Pure KMP (Ktor client) | yes | `KggmlClient`, transport (SSE, WebSocket, multipart), API-key / bearer / attestation credentials, retry and circuit breaker, `ConnectivityMonitor` (Android / Apple / JVM), `ModelCatalog`, `RoutingPolicy`, opt-in grants and the router. Depends on `:kggml-core-api`, `:kggml-remote-protocol`, `:kggml-model-manager`. |
+| `:kggml-whisper-remote` | `com.donfuldauer.kggml.whisper.remote` | Pure KMP | yes | `RemoteWhisperEngine`, `HybridWhisperEngine`, `KggmlClient.whisper(...)`. Depends on `:kggml-whisper-api` + `:kggml-remote`, never on `:kggml-whisper`. |
+| `:kggml-llama-remote` | `com.donfuldauer.kggml.llama.remote` | Pure KMP | yes | `RemoteLlamaEngine`, `HybridLlamaEngine`, `KggmlClient.llama(...)`. Depends on `:kggml-llama-api` + `:kggml-remote`. |
+| `:kggml-diffusion-remote` | `com.donfuldauer.kggml.diffusion.remote` | Pure KMP | yes | `RemoteDiffusionEngine`, `HybridDiffusionEngine`, `KggmlClient.diffusion(...)`. Depends on `:kggml-diffusion-api` + `:kggml-remote`. |
+| `:kggml-remote-attestation` | `com.donfuldauer.kggml.remote.attestation` | KMP (Android + Apple) | yes | Optional `AttestationProvider`s: Play Integrity (standard requests) on Android, App Attest on iOS. Apps using Firebase App Check plug its token in instead and do not need this module. |
+| `:kggml-runtime-cuda` | `com.donfuldauer.kggml.runtime.cuda` | KMP (JVM desktop native) | **no** (server image only, decision 6) | ggml's CUDA backend as a `GGML_BACKEND_DL` add-on linking `:kggml-runtime`'s `libggml-base` (Linux x86_64), like `:kggml-runtime-vulkan`. Adds `ComputeBackend.GPU_CUDA`. |
+| `:kggml-server` | `com.donfuldauer.kggml.server` | JVM application (Ktor server) | image only | HTTP server, engine pools and batch engines, model store, auth and attestation, metrics, lifecycle. Shipped as an OCI image, not as a Maven artifact. |
+| `:samples:remote-only-minimal` | `com.donfuldauer.kggml.samples.remote` | Android + iOS + JVM desktop | — | Depends only on `kggml-bom` + `kggml-llama-remote`; its audit proves a remote-only app contains no native library and no `ggml` / `llama` symbol. |
 | `deploy/` | — | config | — | One directory per target plus `terraform/` modules (section 9). |
 
-Why per-modality `-remote` modules: binary modularity (rule 1) still holds. A whisper-only app adds
-`kggml-whisper-remote` and never pulls llama or diffusion code. `:samples:whisper-only-minimal` does not depend on
-any remote module, and its audit is unchanged.
+**How a hybrid engine gets its local side without depending on the native module:** each `-api` module declares a
+factory interface, and the native module provides the implementation. The app passes it in, so the dependency on
+native code is the app's choice:
+
+```kotlin
+// :kggml-llama-api
+public fun interface LlamaEngineFactory {
+    public suspend fun create(
+        modelPath: String,
+        backendConfig: BackendConfig,
+        contextConfig: LlamaContextConfig,
+        options: LlamaEngineOptions,
+    ): LlamaInference
+}
+
+// :kggml-llama (native) — a stateless factory, not an engine singleton (rule 3 is about engines)
+public val LlamaEngine.Companion.factory: LlamaEngineFactory
+
+// App: hybrid (local + remote)                         // App: remote only (no kggml-llama dependency)
+kggml.llama("qwen", local = LlamaEngine.factory)         kggml.llama("qwen")
+```
+
+Binary modularity (rule 1) holds: a whisper-only app adds `kggml-whisper-remote` and never pulls llama or diffusion
+code. `:samples:whisper-only-minimal` does not depend on any remote module, and its audit is unchanged (it now also
+contains `kggml-whisper-api`, which is whisper-only by construction).
 
 Every new module goes into the `CLAUDE.md` / `AGENTS.md` module table, the `:architecture-tests` root-package
 table, `kggml-bom` (published ones), release staging and the API dump checks (`api/` + `*.symbols` for the CUDA
-add-on).
+add-on). The architecture tests gain one rule: no `-api` or `-remote` module depends on a native module.
 
 ## 4. Shared API surface: engine interfaces
 
 Today app code depends on the concrete `final` classes. To let a remote or hybrid implementation stand in, each
-engine module gets an interface holding its **whole inference surface**, and the existing class implements it.
+engine's `-api` module holds an interface with its **whole inference surface**, and the existing class implements
+it.
 Existing callers keep compiling (source-compatible). It is not fully binary-compatible on the JVM: default arguments
 move from the class to the interface (Kotlin does not let an override declare them), so the synthetic
 `LlamaEngine.generate$default`-style bridges disappear from the ABI dump, and code compiled against 0.1.0 that relied
@@ -78,7 +113,7 @@ on a default must be recompiled. That is acceptable before 1.0 and is noted in t
 requires for every API change.
 
 ```kotlin
-// :kggml-llama, commonMain
+// :kggml-llama-api, commonMain
 public interface LlamaInference : InferenceEngine {
     public val contextLength: Int
     public val modelInfo: LlamaModelInfo
@@ -97,13 +132,17 @@ public interface LlamaInference : InferenceEngine {
     public suspend fun restoreSession(session: ByteArray)
     public suspend fun clearSession()
     @IgnorableReturnValue public fun abortActiveGeneration(): Boolean
+
+    // Failover support (section 4.2), implemented by every LlamaInference, hidden from the public ABI.
+    @InternalKggmlApi public suspend fun prefill(tokens: IntArray)
+    @InternalKggmlApi public fun generate(prompt: String, images: List<LlamaImage>, options: GenerationOptions, continuation: IntArray): Flow<TokenEvent>
 }
 
 public class LlamaEngine /* unchanged */ : LlamaInference { /* modelPath, options, usesGpu stay class-only */ }
 ```
 
 ```kotlin
-// :kggml-whisper, commonMain
+// :kggml-whisper-api, commonMain
 public interface WhisperInference : InferenceEngine {
     public val isTranscribing: Boolean
     public suspend fun transcribe(samples: FloatArray, sampleRate: Int = SAMPLE_RATE, channels: Int = 1, options: TranscriptionOptions = TranscriptionOptions.DEFAULT): TranscriptionResult
@@ -113,7 +152,7 @@ public interface WhisperInference : InferenceEngine {
     @IgnorableReturnValue public fun abortActiveTranscription(): Boolean
 }
 
-// :kggml-diffusion, commonMain
+// :kggml-diffusion-api, commonMain
 public interface DiffusionInference : InferenceEngine {
     public val modelInfo: DiffusionModelInfo
     public val isGenerating: Boolean
@@ -135,8 +174,9 @@ public interface DiffusionInference : InferenceEngine {
   - `RemoteUnavailableException(reason: RemoteFailure, retryAfterMs: Long?)`: network down, timeout, TLS failure,
     `429`, `5xx`, server draining. Retryable. The hybrid engine catches it and fails over; an app only sees it when
     no placement can serve the call.
-  - `RemoteRejectedException(reason: RemoteRejection)`: `401` / `403`, unknown model, model SHA-256 mismatch,
-    protocol major mismatch, request too large for the server. Not retryable against the same server; the router
+  - `RemoteRejectedException(reason: RemoteRejection)`: `401` / `403` (`AUTH`, `ATTESTATION`), unknown model, model
+    SHA-256 mismatch, protocol major mismatch, request too large for the server, remote use without the model's
+    opt-in (`NOT_OPTED_IN`, raised by the client before any request). Not retryable against the same server; the router
     marks remote ineligible for that model.
 - `ExecutionLocation { LOCAL, REMOTE }`. It is exposed only by the hybrid engines (`HybridEngine.location:
   StateFlow<ExecutionLocation?>`) for apps that want a "running in the cloud" badge. Nothing else in the API
@@ -185,6 +225,8 @@ native code: the generation loop already runs in Kotlin over `NativeLlamaBridge`
 | `GET /v1/info` | Server and protocol capabilities. | `ServerInfo` |
 | `GET /v1/models` | Models this server serves. | `ModelList` |
 | `GET /v1/models/{id}` | One model, with engine-specific info. | `ModelDescriptor` |
+| `GET /v1/attest/challenge` | A fresh, signed, expiring nonce (stateless HMAC) for native attestation. | `{"challenge": "...", "expiresAt": ...}` |
+| `POST /v1/attest` | Exchange a Play Integrity or App Attest result bound to a challenge for a short-lived Kggml attestation token. | `{"token": "...", "expiresAt": ...}` |
 
 ```json
 // GET /v1/info
@@ -390,8 +432,12 @@ com.donfuldauer.kggml.server
 | `KGGML_LLAMA_CONTEXT`, `KGGML_LLAMA_SLOTS` | `8192`, `2` | `LlamaContextConfig.contextLength`, engines (later: batch slots) per model. |
 | `KGGML_WHISPER_INSTANCES`, `KGGML_DIFFUSION_INSTANCES` | `2`, `1` | Engines per model. |
 | `KGGML_MAX_QUEUE`, `KGGML_QUEUE_TIMEOUT_MS` | `64`, `30000` | Admission control: queue beyond this answers `429`. |
-| `KGGML_AUTH` | `apikey` | `none` (local development only, refused unless `KGGML_ALLOW_INSECURE=1`), `apikey`, `jwt`. |
-| `KGGML_API_KEYS_FILE` / `KGGML_JWKS_URL`, `KGGML_JWT_AUDIENCE` | — | Credentials source (a mounted secret, never an image layer). |
+| `KGGML_AUTH` | `apikey` | Comma list of accepted caller credentials: `apikey`, `jwt`; `none` for local development only, refused unless `KGGML_ALLOW_INSECURE=1`. |
+| `KGGML_API_KEYS_FILE` / `KGGML_JWKS_URL`, `KGGML_JWT_ISSUER`, `KGGML_JWT_AUDIENCE` | — | Credentials source (a mounted secret, never an image layer). |
+| `KGGML_ATTESTATION` | `off` | `off`, `optional` (verified when present) or `required`, plus the accepted kinds: `jwt` (Firebase App Check or any JWT-issuing attestation broker), `play-integrity`, `app-attest`. |
+| `KGGML_ATTESTATION_JWKS_URL`, `..._ISSUER`, `..._AUDIENCE` | — | Verifier for JWT attestation tokens. |
+| `KGGML_PLAY_INTEGRITY_PACKAGES`, `KGGML_APP_ATTEST_APP_IDS` | — | Allowed Android package names / Apple `TEAMID.bundle.id`s for native attestation. |
+| `KGGML_ATTESTATION_SIGNING_KEY_FILE` | — | Key that signs challenges and the server's own short-lived attestation tokens. |
 | `KGGML_DRAIN_SECONDS` | `8` | Grace for in-flight streams after `SIGTERM` (Cloud Run allows 10 s). |
 | `KGGML_LOG_PROMPTS` | `0` | Never log prompts, audio or images unless set. |
 
@@ -409,11 +455,13 @@ Every file is SHA-256 verified before it is loaded; a mismatch keeps `/readyz` a
   instance, so `N` is 1–3 depending on model and GPU memory. The server checks
   `model-manager`'s `PeakRamEstimate` against device memory at startup and refuses a configuration that cannot
   fit.
-- **v2 (shared weights + continuous batching):** a `LlamaBatchEngine` (native, in `:kggml-llama`): one
+- **Shared weights + continuous batching (in Phase 5, decision 4):** a `LlamaBatchEngine` (native, in `:kggml-llama`): one
   `llama_model`, one context with `n_seq_max = slots`, and a scheduler on one dedicated dispatcher that batches the
   next token of every active sequence into a single `llama_decode` (continuous batching, as in upstream
   `llama-server`), with per-slot prefix caching. Whisper gets the equivalent through one shared `whisper_context`
-  and a `whisper_state` per request. Both are internal server-side types; the public engines are unchanged.
+  and a `whisper_state` per request. Both are `@InternalKggmlApi` types used by the server; the public engines are
+  unchanged. Simple pools ship first and stay the configuration for diffusion; llama and whisper move to the batch
+  engines once they land.
 - **Admission:** a bounded queue per model. Requests beyond `KGGML_MAX_QUEUE`, or waiting longer than
   `KGGML_QUEUE_TIMEOUT_MS`, get `429` with `Retry-After`. The platform's concurrency limit is set to
   `instances + queue` so the platform scales out before the queue fills.
@@ -469,8 +517,9 @@ Tags: `ghcr.io/donfuldauer/kggml-server:<VERSION_NAME>-cuda12` and `...-cpu`, bu
 val kggml = KggmlClient(
     remote = RemoteConfig(
         endpoint = "https://inference.example.com",
-        auth = BearerAuth { tokenStore.freshToken() },          // suspend; called again after a 401
-    ),
+        auth = BearerAuth { tokenStore.freshToken() },          // or ApiKeyAuth(key) for development / internal apps
+        attestation = PlayIntegrityAttestation(androidContext, cloudProjectNumber),  // optional; App Attest on iOS,
+    ),                                                        // or AttestationProvider { appCheck.token() }
     connectivity = ConnectivityMonitor(androidContext),       // ConnectivityMonitor() on iOS / macOS / JVM
     catalog = ModelCatalog(
         ModelSpec.llama(
@@ -480,22 +529,23 @@ val kggml = KggmlClient(
         ModelSpec.whisper(id = "whisper-base-q5", model = ModelFile(url = "...", sha256 = "…")),
     ),
     policy = RoutingPolicy(
-        placement = Placement.PREFER_LOCAL,
+        placement = Placement.PREFER_REMOTE,                  // the default; per-model overrides in ModelSpec
         remoteOnMetered = true,
-        provisionLocalModels = LocalProvisioning.ON_UNMETERED,  // download in the background, use remote meanwhile
+        provisionLocalModels = LocalProvisioning.MANUAL,      // the default: the app decides when to download
     ),
+    optIns = OptInStore.inMemory(),                           // the app persists consent; the SDK shows no UI
     modelDirectory = appModelDir,
 )
 
 // Everywhere else, the app only sees the interfaces:
-val llama: LlamaInference = kggml.llama("qwen2.5-3b-instruct-q4km", BackendConfig.DEFAULT)
-val whisper: WhisperInference = kggml.whisper("whisper-base-q5")
+val llama: LlamaInference = kggml.llama("qwen2.5-3b-instruct-q4km", BackendConfig.DEFAULT, local = LlamaEngine.factory)
+val whisper: WhisperInference = kggml.whisper("whisper-base-q5", local = WhisperEngine.factory)
 
 llama.generate(prompt).collect { event -> /* identical to the local engine */ }
 ```
 
-`kggml.llama(...)` returns a `HybridLlamaEngine` (or a plain `LlamaEngine` / `RemoteLlamaEngine` when the policy is
-`LOCAL_ONLY` / `REMOTE_ONLY`). Its lifecycle is the normal `InferenceEngine` one: `close()` closes whatever local
+`kggml.llama(...)` returns a `HybridLlamaEngine`; with no `local` factory it returns a `RemoteLlamaEngine`, and with
+`LOCAL_ONLY` a plain `LlamaEngine`. Its lifecycle is the normal `InferenceEngine` one: `close()` closes whatever local
 engine it created and cancels remote streams. Factories that take a model path stay as they are for apps that never
 go remote.
 
@@ -507,9 +557,11 @@ settings (`LlamaContextConfig`, projector file, diffusion component files). The 
 - **Local ready:** every file is in `modelDirectory` and verified (`model-manager` `ModelCache` / `Sha256`), and the
   `PeakRamEstimate` fits the device's memory budget.
 - **Remote eligible:** the server's `/v1/models` lists the id with matching SHA-256 values and `status: READY`.
-- **Provisioning:** with `LocalProvisioning.ON_UNMETERED` (or `ALWAYS`), a missing local model is downloaded in the
-  background (resumable, verified) while calls go remote. Once verified, the next call runs locally. Downloads
-  pause on metered networks and under `MemoryPressureLevel.CRITICAL`.
+- **Provisioning:** `LocalProvisioning.MANUAL` (default) downloads only when the app calls
+  `kggml.models.download(id)` or grants a local opt-in; `ON_UNMETERED` and `ALWAYS` download missing models in the
+  background (resumable, verified) while calls go remote. Downloads pause on metered networks (except `ALWAYS`) and
+  under `MemoryPressureLevel.CRITICAL`. `MANUAL` is the default because `PREFER_REMOTE` should not silently use
+  gigabytes of the user's storage.
 
 ### 7.3 The routing decision
 
@@ -528,12 +580,20 @@ data class RoutingSignals(
 )
 ```
 
-| Placement | Order |
-| --- | --- |
-| `LOCAL_ONLY` | local, else the local error (no network use at all) |
-| `REMOTE_ONLY` | remote, else `RemoteUnavailableException` / `RemoteRejectedException` |
-| `PREFER_LOCAL` (default) | local if `READY` and not `CRITICAL` memory pressure and not (backgrounded on Metal), else remote if online and healthy and allowed on this network, else wait for the local download if one is running and `waitForLocal` is set, else fail |
-| `PREFER_REMOTE` | remote if online and healthy and allowed on this network, else local if `READY` |
+| Placement | Before opt-in | After opt-in |
+| --- | --- | --- |
+| `PREFER_REMOTE` (**default**) | remote if online, healthy and allowed on this network; else local if `READY` (offline fallback) | — |
+| `PREFER_LOCAL` | local if `READY`, not `CRITICAL` memory pressure and not backgrounded on Metal; else remote if online, healthy and allowed on this network; else wait for a running download if `waitForLocal`; else fail | — |
+| `LOCAL_UNTIL_REMOTE_OPT_IN` | local only; no request leaves the device | behaves as `PREFER_LOCAL` |
+| `REMOTE_UNTIL_LOCAL_OPT_IN` | remote only; no model is downloaded | the model is provisioned, then behaves as `PREFER_REMOTE` (local becomes the offline fallback) |
+| `LOCAL_ONLY` | local, else the local error; never changes (also the per-call privacy override) | — |
+| `REMOTE_ONLY` | remote, else `RemoteUnavailableException` / `RemoteRejectedException`; never changes | — |
+
+Opt-ins are per model and revocable: `kggml.optIns.grant(modelId, ExecutionLocation.REMOTE)` / `revoke(...)`, with
+`optIns.state(modelId): StateFlow<OptInState>` for the app's UI. The app supplies the `OptInStore` that persists them
+(an in-memory store is provided for tests). What each gated placement becomes after its opt-in is configurable
+(`RoutingPolicy.afterOptIn`); the table shows the defaults. Revoking a remote opt-in cancels running remote calls of
+that model; revoking a local opt-in closes the local engine and, with `deleteOnRevoke`, deletes the model files.
 
 Signals come from:
 
@@ -582,11 +642,28 @@ and `abortActiveGeneration()` / `abortActiveTranscription()` do the same.
 
 ### 8.1 Security
 
-TLS only; the client refuses `http://` except to loopback in debug builds. Bearer tokens come from an app
-`suspend` provider (refreshed on `401`). The server verifies JWTs (JWKS, audience, expiry) or hashed static API keys
-from a mounted secret, with per-key rate limits and request size limits. Optional device attestation (Play
-Integrity / App Attest) can be added as a token-provider concern later. Session files restored from remote clients
-are size-checked and CRC-checked by `SessionCodec` before native parsing (as today).
+Three independent layers (decision 5); a deployment turns on the ones it needs.
+
+1. **Transport:** TLS only. The client refuses `http://` except to loopback in debug builds.
+2. **Caller identity:** `ApiKeyAuth` (hashed static keys from a mounted secret; for development, internal apps and
+   server-to-server use, because a key shipped inside an app can be extracted) or `BearerAuth` with a `suspend`
+   token provider (refreshed on `401`) verified as a JWT (JWKS, issuer, audience, expiry) from the app's identity
+   provider. Per-key / per-subject rate limits, `maxTokens` caps and request size limits.
+3. **Device attestation** (`Kggml-Attestation` header), proving the call comes from the genuine app on a genuine
+   device:
+   - **JWT attestation**: a Firebase App Check token (or any broker that issues JWTs), verified against its JWKS.
+     Stateless, the recommended path.
+   - **Native**: the client asks `GET /v1/attest/challenge`, gets a Play Integrity (standard request, challenge as
+     `requestHash`) or App Attest result bound to it, and exchanges it at `POST /v1/attest` for a short-lived
+     server-signed attestation token. The server verifies Play Integrity verdicts through Google's Play Integrity
+     API and App Attest objects against Apple's root certificate. The challenge is HMAC-signed and expiring, and the
+     token is self-contained, so no server state is needed and any instance can verify it.
+
+   `KGGML_ATTESTATION=optional` verifies tokens when present (rollout); `required` rejects calls without one
+   (`401`, code `REMOTE_REJECTED`, reason `ATTESTATION`).
+
+Session files restored from remote clients are size-checked and CRC-checked by `SessionCodec` before native parsing
+(as today).
 
 ### 8.2 Privacy
 
@@ -645,6 +722,8 @@ All of them run the same image with the same environment variables. Probes are a
 | Server | Ktor `testApplication` with real engines on the existing tiny CC0/MIT fixtures, CPU only: every endpoint, cancellation → native abort, admission `429`, drain on shutdown, readiness gating | `:kggml-server` `jvmTest` |
 | **Equivalence contract** | one shared suite per modality run against `LlamaEngine`, `RemoteLlamaEngine` (in-process server on loopback) and `HybridLlamaEngine`: same events, same exceptions, same lifecycle (`EngineLifecycleContract`). This is the test that proves "the API does not know". | `:integration-tests` |
 | Failover | fault injection between client and in-process server (drop connection after *k* tokens / *n* audio ms, stall, `503`): llama continuation, whisper replay, diffusion restart, no duplicate committed segments | `:integration-tests` |
+| Remote-only audit | `:samples:remote-only-minimal` (Android APK, iOS framework, desktop jar) contains no `.so` / `.dylib` / `.dll`, no `ggml` / `llama` symbol, and only the expected modules | `scripts/ci/audit-remote-only.sh` (CI + `ci-local.sh`) |
+| Attestation | JWT attestation with a local JWKS; native verifiers against recorded Play Integrity / App Attest fixtures; challenge expiry and replay | `:kggml-server` `jvmTest` |
 | Native | `LlamaEngine.prefill` and continuation in the shared native contract (`jvmTest`, iOS simulator, Android); later `LlamaBatchEngine` (new native batch-decode entry point) CTest under ASan / TSan | `:kggml-llama` |
 | Image | build `Dockerfile.cpu`, start it, run the smoke subset of the contract suite against it; build (not run) `Dockerfile.cuda` on nightly | `ci.yml` Linux job + `scripts/ci/server-image.sh` (also a `ci-local.sh` step) |
 | Deploy files | `helm lint` + `helm template` + kubeconform, `terraform validate`, `az bicep build`, YAML schema for Cloud Run, Ruff + mypy for the Modal / RunPod Python | `scripts/ci/verify-deploy.sh` (CI + `ci-local.sh` step) |
@@ -656,77 +735,34 @@ never merge blockers.
 
 ## 11. Delivery plan
 
-Proposed as **Phase 5: Remote & Hybrid Inference** (`phase-5`) with new labels `mod:remote`, `mod:server`,
-`infra:deploy`. Each line is one issue; "after" lists its `Blocked by` dependencies.
+Phase 5, **Remote & Hybrid Inference**, with every issue (title, labels, description, dependencies) in
+[PHASE_5_ISSUES.md](PHASE_5_ISSUES.md). Stages:
 
-### R1 — Shared surface
+| Stage | Content |
+| --- | --- |
+| A — Foundations | labels and phase gate, `core-api` additions, the three `-api` splits with the interfaces, `prefill` / continuation, `SessionCodec` v2, the protocol module |
+| B — Server | skeleton, model store, pools, llama / whisper / diffusion routes, WebSocket streaming, auth, attestation, observability, CPU image |
+| C — Remote client | transport, test server fixture and equivalence contract, the three remote engines, remote-only sample and audit, attestation providers |
+| D — Hybrid | connectivity, circuit breaker, catalog and provisioning, placements and opt-ins, the three hybrid engines, failover suite, showcase, docs |
+| E — GPU and deployment | CUDA add-on, CUDA image and GHCR publishing, the six deployment targets, deploy checks, deployment guide |
+| F — Throughput | llama continuous batching, shared whisper context, load tests |
+| G — Optional | asynchronous jobs API, OpenAI-compatible adapter (low priority, not part of the exit criteria) |
 
-1. ADR + this document approved; update `CLAUDE.md` / `AGENTS.md` module table and architecture rules for the new modules.
-2. `LlamaInference`, `WhisperInference`, `DiffusionInference` interfaces; engines implement them; `WhisperBackgroundFallback` takes the interface; ABI dumps. (after 1)
-3. `core-api`: `RemoteUnavailableException`, `RemoteRejectedException`, `NativeErrorCode` entries, `ExecutionLocation`. (after 1)
-4. `:kggml-remote-protocol`: DTOs, routes, versioning, error mapping, golden fixtures. (after 2, 3)
-5. `LlamaEngine.prefill` + generation continuation (Kotlin over the existing bridge, internal API; `jvmTest` + the shared native contract). (after 1)
-6. `SessionCodec` v2: producer tag, empty native state = token-only session. (after 5)
+## 12. Owner decisions
 
-### R2 — Server MVP (CPU)
+| # | Question | Decision | Consequences in this design |
+| --- | --- | --- | --- |
+| 1 | Interfaces or delegation inside the engines | **Interfaces** (`*Inference`) | Section 4. Source-compatible; the JVM `$default` bridges of the engine classes leave the ABI (acceptable before 1.0, noted in the PR). |
+| 2 | Remote clients without native libraries | **Split now** into `-api` + native modules | Section 3: three `-api` modules, `-remote` modules depend only on them, hybrid engines take an `*EngineFactory`, `:samples:remote-only-minimal` audits it. Opens the way to a future browser (WASM) client. |
+| 3 | Default placement | **`PREFER_REMOTE`**, with `PREFER_LOCAL`, `LOCAL_UNTIL_REMOTE_OPT_IN` and `REMOTE_UNTIL_LOCAL_OPT_IN` as options (plus the strict `LOCAL_ONLY` / `REMOTE_ONLY`) | Section 7.3: placement table and per-model opt-in grants; provisioning defaults to `MANUAL` so the default never downloads models unasked. |
+| 4 | Server stack | **Kotlin/JVM (Ktor) on Kggml's engines, with continuous batching in this phase** | Section 6.3: `LlamaBatchEngine` and the shared whisper context are Phase 5 issues, not a later phase. |
+| 5 | Authentication | **API keys, JWT and device attestation** | Section 8.1: three layers; attestation through JWT (Firebase App Check) or native Play Integrity / App Attest exchanged for a stateless server token; `:kggml-remote-attestation` client module. |
+| 6 | CUDA add-on scope | **Server image only** | `:kggml-runtime-cuda` is a full module (audits, ABI checks) but unpublished; publishing for desktop apps can follow later without restructuring. |
+| 7 | Image registry | **GHCR + pull-through mirrors per cloud** | Images published by `release.yml` to GHCR; the Terraform modules create an Artifact Registry remote repository, an ECR pull-through cache or an ACR cache rule. |
 
-7. `:kggml-server` skeleton: config, Ktor, `/healthz` `/readyz` `/metrics` `/v1/info` `/v1/models`, lifecycle and drain. (after 4)
-8. `ModelStore`: `file://` + `https://`, SHA-256 verify, cache, readiness gating. (after 7)
-9. `EnginePool` + admission control + cancellation → native abort. (after 7)
-10. Llama routes (generate SSE/JSON, embed, tokenize, detokenize, prefill, continuation). (after 5, 8, 9)
-11. Whisper routes (unary + SSE) and the WebSocket stream. (after 8, 9)
-12. Diffusion routes (SSE + multipart). (after 8, 9)
-13. Auth (API keys, JWT), rate limits, size limits, privacy-safe logging, OpenTelemetry. (after 7)
-14. `Dockerfile.cpu`, `scripts/ci/server-image.sh`, CI smoke test. (after 10, 11, 12)
+Defaults chosen while recording these decisions, to confirm or change when the issues are created:
 
-### R3 — Remote client engines
-
-15. `:kggml-remote` transport: Ktor client (OkHttp / Darwin), SSE, WebSocket, multipart, auth, retries. (after 4)
-16. `RemoteLlamaEngine`, `RemoteWhisperEngine`, `RemoteDiffusionEngine` + equivalence contract suite against the in-process server. (after 10, 11, 12, 15)
-
-### R4 — Hybrid routing
-
-17. `ConnectivityMonitor` (Android, Apple, JVM) + `RemoteHealthTracker` (circuit breaker). (after 15)
-18. `ModelCatalog` / `ModelSpec` + local readiness and background provisioning on `model-manager`. (after 15)
-19. `RoutingPolicy` + decision function + per-call placement override. (after 17, 18)
-20. `HybridLlamaEngine` with continuation failover and portable sessions. (after 6, 16, 19)
-21. `HybridWhisperEngine` with audio replay failover. (after 16, 19)
-22. `HybridDiffusionEngine`. (after 16, 19)
-23. Failover fault-injection suite in `:integration-tests`. (after 20, 21, 22)
-24. Showcase: "Remote" settings (endpoint, placement, live location badge); README + `docs-snippets` for the client setup. (after 20, 21, 22)
-
-### R5 — GPU image and deployment
-
-25. `:kggml-runtime-cuda` add-on + `ComputeBackend.GPU_CUDA` + linkage / hardening audits + `NOTICE`. (after 1)
-26. `Dockerfile.cuda`, image publishing in `release.yml` (same version as Maven), SBOM and scan. (after 14, 25)
-27. `deploy/cloudrun` + Terraform module. (after 26)
-28. `deploy/aca` + Terraform module. (after 26)
-29. `deploy/helm` with GKE / EKS / AKS values + KEDA + Terraform modules. (after 26)
-30. `deploy/modal`, `deploy/baseten`, `deploy/runpod`. (after 26)
-31. `scripts/ci/verify-deploy.sh` (lint / validate every target) in CI and `ci-local.sh`; deployment guide in `docs/`. (after 27–30)
-
-### R6 — Scale and ecosystem (after the MVP is in use)
-
-32. `LlamaBatchEngine`: shared weights + continuous batching + per-slot prefix cache, under sanitizers. (after 10)
-33. Whisper shared context + per-request state. (after 11)
-34. Asynchronous jobs API (`POST /v1/jobs`, poll, fetch) for work beyond platform request timeouts. (after 12)
-35. Optional OpenAI-compatible adapter (`/openai/v1/chat/completions`, `/embeddings`, `/audio/transcriptions`) so existing tools can use a Kggml server. (after 10, 11)
-36. k6 load-test scripts + per-target manual verification entries. (after 31)
-
-Suggested order: R1 → R2 and R3 in parallel → R4 → R5. R5's CUDA add-on (issue 25) can start right after R1,
-because CUDA builds are slow and benefit from early CI caching work.
-
-## 12. Decisions for the owner
-
-1. **Interfaces vs. hidden delegation.** Recommended: public `*Inference` interfaces (section 4). The alternative,
-   making `LlamaEngine` itself delegate to local or remote internally, keeps one type but pulls networking into the
-   engine modules and makes local-only properties (`modelPath`, `usesGpu`) ambiguous.
-2. **Thin clients without native libraries.** The `-remote` modules depend on the engine modules (for the option and
-   event types), so a remote-only app still ships the native libraries. Splitting each engine into `-api` (pure
-   Kotlin types) and the native module would fix that; recommended only if a remote-only use case appears.
-3. **Default placement:** `PREFER_LOCAL`, with remote only after explicit app configuration.
-4. **Server language:** Kotlin/JVM on our engines (recommended, guarantees parity) vs. upstream C++ servers (less
-   code, but semantics drift — the problem this design exists to avoid).
-5. **Auth default:** API keys for the MVP, JWT for production deployments.
-6. **CUDA add-on scope:** server image only at first, or also published for desktop apps on NVIDIA GPUs.
-7. **Image registry:** GHCR under the repository, published by `release.yml` alongside Maven Central.
+- After the opt-in, `LOCAL_UNTIL_REMOTE_OPT_IN` behaves as `PREFER_LOCAL` and `REMOTE_UNTIL_LOCAL_OPT_IN` as
+  `PREFER_REMOTE` (the side allowed from the start stays preferred). Configurable per policy.
+- `LocalProvisioning.MANUAL` is the default.
+- `KGGML_ATTESTATION=off` is the server default, so a first deployment works with API keys alone.
