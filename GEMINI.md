@@ -304,7 +304,8 @@ CI is a gate the agent checks, never something it waits on open-endedly. Every `
 
 ### Issue Labels
 - **Phase:** `phase-1`, `phase-2`, `phase-3`, `phase-4`, `phase-oss`
-- **Priority:** `priority:high`, `priority:medium`, `priority:low` (no label counts as `priority:medium`). `"work on next issue"` takes the lowest-numbered unblocked Todo issue from the highest priority group that has one.
+- **Priority:** `priority:high`, `priority:medium`, `priority:low` (no label counts as `priority:medium`). `"work on next issue"` takes the lowest-numbered unblocked Todo issue without `human-action` from the highest priority group that has one.
+- **Owner action:** `human-action` marks an issue whose remaining work only the owner can do (repository settings, accounts and credentials, decisions, external forms). Agents never pick one up, for `"work on next issue"` or `"work on issue #X"`, whatever its status; an issue that also has agent work (docs, scripts) stays unlabelled or is split.
 - **Module:** `mod:bom`, `mod:core-api`, `mod:runtime`, `mod:whisper`, `mod:llama`, `mod:diffusion`, `mod:model-manager`, `mod:samples`, `infra:ci`
 - **Status:** the issue's GitHub status field, not a label: **Backlog** (planned, not scheduled; agents never pick it up), **Todo** (eligible for `"work on next issue"`), **In progress**, **In review**, **Done**, **Not planned**, **Duplicate**. Only the owner moves issues between Backlog and Todo. Never assign anyone to a Backlog issue: GitHub moves an assigned Backlog issue to Todo by itself. `scripts/issue-status.sh` reads, sets and lists it (`list Todo`) over the REST API, so it works in every harness, including those without GraphQL. Setting In progress is the claim that keeps concurrent sessions off an issue. Unresolved `Blocked by #<N>` dependencies are checked at selection time. The old `status:*` labels are no longer used.
 
