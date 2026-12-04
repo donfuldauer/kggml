@@ -180,6 +180,10 @@ when it has been run; a failed check becomes a new issue.
   no `JNI critical lock held` line.
 - [ ] [#218] CI re-run on macOS (the macOS job of `ci.yml` was never acquired by a hosted runner: "capacity
   constraints") — [PR #221](https://github.com/donfuldauer/kggml/pull/221)
+- [x] [#230] CI re-run on macOS (the macOS job of `ci.yml` never got a hosted runner and was cancelled after 16 min,
+  before any step) — [PR #230](https://github.com/donfuldauer/kggml/pull/230)
+  Verified on 2026-12-04: the macOS job got a runner and passed on the PR's next head (`3a21614`,
+  [run 47370472404](https://github.com/donfuldauer/kggml/actions/runs/47370472404/job/145171952572)).
 - [x] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
   `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device lines (`D/ggml`, ggml logger), and loading a model on
   the Chat screen shows llama.cpp's `llama_model_loader: ...` lines (`W/ggml`, forwarded stderr) —
