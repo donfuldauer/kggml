@@ -796,9 +796,9 @@ expect_exact(
     {"python_lint"},
 )
 expect_exact(
-    "drift_audit.py -> python_lint only (no ci.yml)",
-    ["scripts/ci/drift_audit.py"],
-    {"python_lint"},
+    "drift_audit.py and its unit test -> test_wait_pr_checks (+ python_lint), no ci.yml",
+    ["scripts/ci/drift_audit.py", "scripts/tests/test_drift_audit.py"],
+    {"test_wait_pr_checks", "python_lint"},
 )
 expect_exact(
     "third_party/ Python scripts never trigger python_lint",

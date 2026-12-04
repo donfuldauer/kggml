@@ -169,22 +169,39 @@ when it has been run; a failed check becomes a new issue.
   links — [RELEASING.md, "Before the first release"](RELEASING.md#before-the-first-release)
 - [ ] [#153] CI re-run on macOS (the macOS job of `ci.yml` first never got a runner, then hung in runner setup) —
   [PR #190](https://github.com/donfuldauer/kggml/pull/190)
-- [ ] [#218] No ART "JNI critical lock held" warning while transcribing and generating: on an Android device run the
+- [x] [#218] No ART "JNI critical lock held" warning while transcribing and generating: on an Android device run the
   showcase's Transcribe (an 11 s clip, `small` model) and Chat (a long prompt) screens with allocation pressure in the
   app, then `adb logcat | grep -i "critical"` shows no `kggml-whisper-*` / `kggml-llama-*` thread holding a JNI
   critical section — [kggml-whisper/native/README.md, "Kotlin bindings"](../kggml-whisper/native/README.md#kotlin-bindings-whisperengine)
+  Verified on 2026-12-04 on a Galaxy S22+ (SM-S906U1, Adreno 730, Android 16) in a consumer app (not the showcase)
+  against `0.2.0-20261204.151432-2`: passed. Whisper: 11 runs, no warning (the previous snapshot logged a 161 ms hold).
+  Llama: `qwen2.5-0.5b-instruct-q4_k_m`, 1,180-token prompt, 128 max tokens, a background thread allocating 256 KB
+  arrays; `CPU_ONLY`, `GPU_VULKAN`, `GPU_OPENCL` and `AUTO` each in a fresh process, 750 to 8,407 GC lines per run and
+  no `JNI critical lock held` line.
 - [ ] [#218] CI re-run on macOS (the macOS job of `ci.yml` was never acquired by a hosted runner: "capacity
   constraints") — [PR #221](https://github.com/donfuldauer/kggml/pull/221)
-- [ ] [#230] CI re-run on macOS (the macOS job of `ci.yml` never got a hosted runner and was cancelled after 16 min,
+- [x] [#230] CI re-run on macOS (the macOS job of `ci.yml` never got a hosted runner and was cancelled after 16 min,
   before any step) — [PR #230](https://github.com/donfuldauer/kggml/pull/230)
-- [ ] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
+  Verified on 2026-12-04: the macOS job got a runner and passed on the PR's next head (`3a21614`,
+  [run 47370472404](https://github.com/donfuldauer/kggml/actions/runs/47370472404/job/145171952572)).
+- [x] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
   `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device lines (`D/ggml`, ggml logger), and loading a model on
   the Chat screen shows llama.cpp's `llama_model_loader: ...` lines (`W/ggml`, forwarded stderr) —
   [kggml-runtime/native/README.md, "Native logs on Android"](../kggml-runtime/native/README.md#native-logs-on-android)
-- [ ] [#219] Vulkan Whisper on an Adreno 730 phone (Galaxy S22+): with `kggml-runtime-vulkan` in the showcase,
+  Verified on 2026-12-04 on the same Galaxy S22+ and snapshot, with no stderr redirect in the app: passed. ggml and
+  kggml lines appear under tags `ggml` / `kggml`, including ggml-vulkan's pipeline-failure lines, and llama.cpp's
+  `llama_model_loader: ...` lines arrive as `W/ggml`.
+- [x] [#219] Vulkan Whisper on an Adreno 730 phone (Galaxy S22+): with `kggml-runtime-vulkan` in the showcase,
   `WhisperEngine(model, BackendConfig(GPU_VULKAN))` with a quantized (`q8_0`) model either transcribes the sample on
   the GPU (`engine.activeBackend == GPU_VULKAN`, no `createComputePipeline: ErrorUnknown`) or falls back to the CPU at
   load (`activeBackend == CPU_ONLY`, logcat shows `kggml_whisper: Vulkan backend failed the load-time warm-up`). If
   logcat shows `disabling buffer device addresses`, record the Vulkan / driver version and extension state it prints in
   #219; a second load on Vulkan does not hang —
   [kggml-whisper/native/README.md, "Manual check: Vulkan on an Adreno phone"](../kggml-whisper/native/README.md#manual-check-vulkan-on-an-adreno-phone)
+  Verified on 2026-12-04 on the same Galaxy S22+ (driver 0615.98) and snapshot: passed via the CPU fallback. Vulkan
+  still fails to link quantized shaders (`matmul_quant_f32_f16acc_aligned_0`, also `matmul_quant_f32_aligned_0` with
+  `GGML_VK_DISABLE_F16=1`), so the small tile did not help (#231 removes it); the warm-up fails at load and the
+  engine reloads on `CPU_ONLY` with a correct transcript. Three Vulkan loads in one process: no hang (load 509 / 273 /
+  264 ms, transcription 395 / 391 / 401 ms). Buffer device addresses: `device Vulkan 1.1.128, driver version
+  0x80267062, VK_KHR_buffer_device_address offered, not enabled`. Llama on Vulkan also fails
+  (`mul_mat_vec_q8_0_f32_f32`) and falls back to the CPU at load (#223).
