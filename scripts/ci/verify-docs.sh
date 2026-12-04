@@ -8,7 +8,8 @@
 #   3. a `com.donfuldauer:<artifact>[:<version>]` coordinate in those documents or in docs-snippets/ names an artifact
 #      that is not published (kggml-bom + the BOM's library list) or a version other than LATEST_RELEASE (the newest
 #      release; VERSION_NAME is main's -SNAPSHOT), as must `val kggmlVersion = "..."` there and the samples'
-#      `kggml = "..."` version catalog entries;
+#      `kggml = "..."` version catalog entries; and the README's Kotlin and Android API badges must name the
+#      `kotlin` and `android-minSdk` versions of gradle/libs.versions.toml;
 #   4. a Kotlin code block in README.md is not preceded by `<!-- snippet: <name> -->`, or differs from the region
 #      `// snippet:start <name>` ... `// snippet:end <name>` in docs-snippets/ (which :docs-snippets compiles against
 #      the published artifacts), or a region is unused;
