@@ -44,8 +44,8 @@ public:
     }
 
 private:
-    static void callback(enum ggml_log_level, const char * text, void * user_data) {
-        auto * self = static_cast<RecordingGgmlLogger *>(user_data);
+    static void callback(enum ggml_log_level, const char * text, void * ud) {
+        auto * self = static_cast<RecordingGgmlLogger *>(ud);
         std::lock_guard<std::mutex> lock(self->mutex_);
         self->lines_.emplace_back(text != nullptr ? text : "");
     }
@@ -69,8 +69,8 @@ struct MidRun {
     const kggml_diffusion_context_params * create_at_step_1 = nullptr;
     kggml_status create_status = KGGML_STATUS_OK;
 
-    static void progress(int32_t step, int32_t, float, void * user_data) {
-        auto * self = static_cast<MidRun *>(user_data);
+    static void progress(int32_t step, int32_t, float, void * ud) {
+        auto * self = static_cast<MidRun *>(ud);
         self->last_step = step;
         if (step == 1 && self->create_at_step_1 != nullptr) {
             kggml_diffusion_context * created = nullptr;
@@ -78,8 +78,8 @@ struct MidRun {
             kggml_diffusion_context_free(created);
         }
     }
-    static int32_t abort(void * user_data) {
-        const auto * self = static_cast<const MidRun *>(user_data);
+    static int32_t abort(void * ud) {
+        const auto * self = static_cast<const MidRun *>(ud);
         return self->abort_from >= 0 && self->last_step >= self->abort_from ? 1 : 0;
     }
 };
@@ -311,10 +311,10 @@ TEST(DiffusionGpuFailure, LogTapForwardsEveryLineToTheLoggerItReplaced) {
     Image ok;
     EXPECT_EQ(simulate_with_fault(fresh.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, ok), KGGML_STATUS_OK);
     ggml_log_callback current = nullptr;
-    void * user_data = nullptr;
-    ggml_log_get(&current, &user_data);
+    void * ud = nullptr;
+    ggml_log_get(&current, &ud);
     ASSERT_NE(current, nullptr);
-    current(GGML_LOG_LEVEL_WARN, "unrelated warning\n", user_data);
+    current(GGML_LOG_LEVEL_WARN, "unrelated warning\n", ud);
     EXPECT_EQ(recorder.lines().size(), 2u);
     Image still_ok;
     EXPECT_EQ(simulate_with_fault(fresh.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, still_ok), KGGML_STATUS_OK);
@@ -344,10 +344,10 @@ TEST(DiffusionGpuFailure, DestroyedTestLoggerHandsForwardingBackToTheTapsPreviou
     EXPECT_EQ(target_user_data, static_cast<void *>(&sentinel));
     const size_t before = sentinel.lines().size();
     ggml_log_callback current = nullptr;
-    void * user_data = nullptr;
-    ggml_log_get(&current, &user_data);
+    void * ud = nullptr;
+    ggml_log_get(&current, &ud);
     ASSERT_NE(current, nullptr);
-    current(GGML_LOG_LEVEL_WARN, "after the recorder\n", user_data);
+    current(GGML_LOG_LEVEL_WARN, "after the recorder\n", ud);
     ASSERT_EQ(sentinel.lines().size(), before + 1);
     EXPECT_EQ(sentinel.lines().back(), "after the recorder\n");
     Image again;
