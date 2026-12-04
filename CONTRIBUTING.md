@@ -65,7 +65,6 @@ every platform.
   (`usePinned` on Kotlin/Native; on JNI a native copy or direct buffer for inference input, and a
   `GetPrimitiveArrayCritical` pin only around short, bounded work, since it blocks the Android GC). Never write
   temporary audio or image files.
-- **On-device only.** No server or network inference.
 - **Formatting and lint.** ktlint (through Spotless, rules in [.editorconfig](.editorconfig)) formats every Kotlin
   file and Gradle script; run `./gradlew spotlessApply` before committing. Detekt
   ([config/detekt/detekt.yml](config/detekt/detekt.yml)) must report no new findings; each module's

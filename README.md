@@ -13,8 +13,8 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` |
 
 Models run on the device's CPU or GPU (Metal, Vulkan, OpenCL) and, for Whisper on iOS, the Neural Engine through
-Core ML. Nothing is sent to a server. Model files are not bundled: your app downloads them (the optional
-`kggml-model-manager` module does this) or ships them itself.
+Core ML. Model files are not bundled: your app downloads them (the optional `kggml-model-manager` module does
+this) or ships them itself.
 
 The API reference (KDoc of every module, rendered with Dokka) is published with each release at
 <https://donfuldauer.github.io/kggml/>; build it locally with `./gradlew dokkaGenerate` (`build/dokka/html`).

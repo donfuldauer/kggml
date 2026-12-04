@@ -50,12 +50,11 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:<LAT
    - Wrap all C++ FFI entry points in `extern "C"` `try/catch` returning structured error codes mapped to typed Kotlin `InferenceException` subclasses—never let C++ exceptions cross JNI or Kotlin/Native boundaries.
    - Never drop a result. The published modules' main source sets compile with Kotlin's unused return value checker in `full` mode (`kggml.kmp.library`; tests: disabled), so an ignored non-`Unit` result is a warning and fails `-Pkggml.werror=true`, and every public declaration is must-use for SDK consumers too (warned when their checker is enabled, Kotlin's default). Check native status codes, use the value, or discard it explicitly with `val _ = …` and a comment saying why; mark a declaration `@IgnorableReturnValue` only when its result is purely informational (e.g. `abortActiveGeneration()`'s "was signalled", `Sha256.update`'s `this`). No suppressions.
    - Enforce a >= 1,000 ms floor in the Whisper ring buffer by zero-padding final flush slices below 1,000 ms before calling `whisper_full_with_state`.
-5. **Strict On-Device Focus:** No server/LAN inference modules.
-6. **Secret & Attribution Hygiene:**
+5. **Secret & Attribution Hygiene:**
    - Never commit secrets, signing keys, local machine paths, or large/unlicensed model binaries.
    - Record every pinned upstream C/C++ commit hash and every bundled CC0/MIT test fixture in `NOTICE`. `scripts/ci/verify-licenses.sh` (every PR, `repo-hygiene.yml`) fails on an unrecorded or stale pin, a tracked binary/model/audio/image file missing from `NOTICE`, or a fixture that is not MIT/CC0.
    - `scripts/ci/audit-history.sh` (every PR, `repo-hygiene.yml` `secret-scan`; `ci-local.sh` step `gitleaks`) audits the full history of every branch (every PR head on a manual dispatch): gitleaks, blobs over 1 MiB, credential/key/`local.properties` files, private-key blocks and developer-machine paths (files and commit messages), and binaries missing from `NOTICE`. A finding can only be removed by an owner-run `git filter-repo` rewrite (`docs/HISTORY_AUDIT.md`); report it instead of rewriting history.
-7. **Verified Public Documentation:**
+6. **Verified Public Documentation:**
    - Every public declaration in a library module's main source sets has KDoc (its own `/** */` or an `@property`/`@param` line in its class KDoc).
    - Every Kotlin/Gradle block in the root `README.md` is preceded by `<!-- snippet: <name> -->` and is identical to that region in `docs-snippets/`; change both together. `scripts/ci/verify-docs.sh` (every PR, `repo-hygiene.yml`) enforces this plus Markdown links/anchors, published Maven coordinates and their version (`LATEST_RELEASE`), and no local paths, session links or TODOs in user-facing docs.
 

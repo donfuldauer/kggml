@@ -20,5 +20,4 @@ assignees: ""
 
 ## Platforms and modules
 
-<!-- Which platforms (Android, iOS, JVM Desktop) and modules does this affect? Kggml only does on-device inference,
-     so server or network inference is out of scope. -->
+<!-- Which platforms (Android, iOS, JVM Desktop) and modules does this affect? -->
