@@ -70,8 +70,12 @@ add-on).
 ## 4. Shared API surface: engine interfaces
 
 Today app code depends on the concrete `final` classes. To let a remote or hybrid implementation stand in, each
-engine module gets an interface holding its **whole inference surface**, and the existing class implements it. This
-is an additive, source- and binary-compatible change: existing callers keep compiling.
+engine module gets an interface holding its **whole inference surface**, and the existing class implements it.
+Existing callers keep compiling (source-compatible). It is not fully binary-compatible on the JVM: default arguments
+move from the class to the interface (Kotlin does not let an override declare them), so the synthetic
+`LlamaEngine.generate$default`-style bridges disappear from the ABI dump, and code compiled against 0.1.0 that relied
+on a default must be recompiled. That is acceptable before 1.0 and is noted in the PR, as `docs/RELEASING.md`
+requires for every API change.
 
 ```kotlin
 // :kggml-llama, commonMain
@@ -140,7 +144,9 @@ public interface DiffusionInference : InferenceEngine {
 
 ### 4.2 Internal engine additions (needed for failover)
 
-Both are `@InternalKggmlApi` on the local engines and exposed as protocol fields on the server:
+Both are `@InternalKggmlApi` on the local engines and exposed as protocol fields on the server. Neither needs new
+native code: the generation loop already runs in Kotlin over `NativeLlamaBridge` primitives (`decode`,
+`samplerAccept(token, applyGrammar)`, `samplerSample`), so both are Kotlin changes in `LlamaEngine`:
 
 - **`LlamaEngine.prefill(tokens: IntArray)`**: evaluate a token history into the KV cache without sampling. It
   restores a session whose native KV blob is unusable on this side, by re-evaluating the token list the session
@@ -639,7 +645,7 @@ All of them run the same image with the same environment variables. Probes are a
 | Server | Ktor `testApplication` with real engines on the existing tiny CC0/MIT fixtures, CPU only: every endpoint, cancellation → native abort, admission `429`, drain on shutdown, readiness gating | `:kggml-server` `jvmTest` |
 | **Equivalence contract** | one shared suite per modality run against `LlamaEngine`, `RemoteLlamaEngine` (in-process server on loopback) and `HybridLlamaEngine`: same events, same exceptions, same lifecycle (`EngineLifecycleContract`). This is the test that proves "the API does not know". | `:integration-tests` |
 | Failover | fault injection between client and in-process server (drop connection after *k* tokens / *n* audio ms, stall, `503`): llama continuation, whisper replay, diffusion restart, no duplicate committed segments | `:integration-tests` |
-| Native | `LlamaEngine.prefill` and continuation CTest + `jvmTest`; later `LlamaBatchEngine` CTest under ASan / TSan; libFuzzer target for continuation input | `:kggml-llama` |
+| Native | `LlamaEngine.prefill` and continuation in the shared native contract (`jvmTest`, iOS simulator, Android); later `LlamaBatchEngine` (new native batch-decode entry point) CTest under ASan / TSan | `:kggml-llama` |
 | Image | build `Dockerfile.cpu`, start it, run the smoke subset of the contract suite against it; build (not run) `Dockerfile.cuda` on nightly | `ci.yml` Linux job + `scripts/ci/server-image.sh` (also a `ci-local.sh` step) |
 | Deploy files | `helm lint` + `helm template` + kubeconform, `terraform validate`, `az bicep build`, YAML schema for Cloud Run, Ruff + mypy for the Modal / RunPod Python | `scripts/ci/verify-deploy.sh` (CI + `ci-local.sh` step) |
 | Load | k6 scripts per modality against a real deployment (TTFT, tokens/s, p95, scaling behaviour) | manual; entries in `docs/MANUAL_VERIFICATION.md` |
@@ -659,7 +665,7 @@ Proposed as **Phase 5: Remote & Hybrid Inference** (`phase-5`) with new labels `
 2. `LlamaInference`, `WhisperInference`, `DiffusionInference` interfaces; engines implement them; `WhisperBackgroundFallback` takes the interface; ABI dumps. (after 1)
 3. `core-api`: `RemoteUnavailableException`, `RemoteRejectedException`, `NativeErrorCode` entries, `ExecutionLocation`. (after 1)
 4. `:kggml-remote-protocol`: DTOs, routes, versioning, error mapping, golden fixtures. (after 2, 3)
-5. `LlamaEngine.prefill` + generation continuation (native + Kotlin, internal API, CTest + fuzz). (after 1)
+5. `LlamaEngine.prefill` + generation continuation (Kotlin over the existing bridge, internal API; `jvmTest` + the shared native contract). (after 1)
 6. `SessionCodec` v2: producer tag, empty native state = token-only session. (after 5)
 
 ### R2 — Server MVP (CPU)
