@@ -108,9 +108,9 @@ public class DiffusionEngine internal constructor(
     /** Diffusion-specific construction options. */
     public val options: DiffusionEngineOptions,
     private val bridges: DiffusionBridgeHolder,
-    private val availableBackends: () -> Set<ComputeBackend>,
+    /** The backends the requested backend may resolve to (for [ComputeBackend.AUTO], without the excluded ones). */
+    private val candidateBackends: (requested: ComputeBackend) -> Set<ComputeBackend>,
     dispatcherFactory: SerialDispatcherFactory,
-    private val autoExcludedBackends: Set<ComputeBackend>,
 ) : InferenceEngine {
 
     private class Loaded(val backend: ComputeBackend, val usesGpu: Boolean, val info: DiffusionModelInfo)
@@ -252,8 +252,7 @@ public class DiffusionEngine internal constructor(
 
     private fun load() {
         val bridge = bridges.get()
-        val available = availableBackends()
-        val candidates = if (backendConfig.backend == ComputeBackend.AUTO) available - autoExcludedBackends else available
+        val candidates = candidateBackends(backendConfig.backend)
         var backend = ComputeBackend.resolve(backendConfig.backend, candidates, options.allowBackendFallback)
         while (true) {
             val result = bridge.contextCreate(contextParams(backend))
@@ -401,15 +400,11 @@ public class DiffusionEngine internal constructor(
             dispatcherFactory: SerialDispatcherFactory,
             autoExcludedBackends: Set<ComputeBackend> = emptySet(),
         ): DiffusionEngine {
-            val engine = DiffusionEngine(
-                model,
-                backendConfig,
-                options,
-                bridges,
-                availableBackends,
-                dispatcherFactory,
-                autoExcludedBackends,
-            )
+            val candidateBackends = { requested: ComputeBackend ->
+                val available = availableBackends()
+                if (requested == ComputeBackend.AUTO) available - autoExcludedBackends else available
+            }
+            val engine = DiffusionEngine(model, backendConfig, options, bridges, candidateBackends, dispatcherFactory)
             engine.start()
             return engine
         }
