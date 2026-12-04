@@ -9,9 +9,8 @@ on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] assigns the author over the API, never checks out or runs PR code
     types: [opened]
 
-permissions:
-  issues: write
-  pull-requests: write
+# No token permissions by default; the job below gets only what it needs (OpenSSF Scorecard Token-Permissions).
+permissions: {}
 
 concurrency:
   group: auto-assign-pr-${{ github.event.pull_request.number }}
@@ -22,6 +21,9 @@ jobs:
     name: Assign PR author
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
     steps:
       - name: Assign pull request to author
         env:

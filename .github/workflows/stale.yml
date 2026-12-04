@@ -9,12 +9,15 @@ on:
   schedule:
   - cron: '42 7 * * *'
 
+# No token permissions by default; the job below gets only what it needs (OpenSSF Scorecard Token-Permissions).
+permissions: {}
+
 jobs:
   stale:
 
     runs-on: ubuntu-latest
     permissions:
-      actions: write
+      actions: write # actions/stale keeps its processing state in an Actions cache, which it deletes and rewrites
       issues: write
       pull-requests: write
 
