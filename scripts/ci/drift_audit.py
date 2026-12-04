@@ -17,10 +17,13 @@ outlive it). Everything around the model calls is deterministic and follows the 
    `./scripts/ci-local.sh --full`.
 5. CodeRabbit (AGENTS.md "Responding to CodeRabbit review feedback" / "When CodeRabbit is rate-limited or
    unavailable"): every `coderabbitai` thread is applied or declined by the model, replied to and resolved; one
-   `@coderabbitai review` per head after CHANGES_REQUESTED (never after a rate-limit notice); no review of the head
-   within 15 minutes of green CI, or a rate-limit notice, means unavailable: merge with `--admin`.
-6. Merge with a merge commit (`gh pr merge --merge`, never deleting the branch). Unresolved human requested changes,
-   red CI after the fix budget or a refused merge stop the run with state `blocked` (the job fails).
+   `@coderabbitai review` per head after CHANGES_REQUESTED (never after a rate-limit notice). No review of the head
+   within 15 minutes of green CI, a rate-limit notice, or no approval once its review is addressed means unavailable:
+   with every `coderabbitai` thread resolved, comment `@coderabbitai approve` once for the head and wait up to
+   15 minutes for its APPROVED review of that commit (fail closed). Never `--admin`: no approval stops the run.
+6. Merge exactly the approved commit with a merge commit (`gh pr merge --merge --match-head-commit <sha>`, never
+   deleting the branch). Unresolved human requested changes, red CI after the fix budget, unresolved CodeRabbit
+   threads, no CodeRabbit approval or a refused merge stop the run with state `blocked` (the job fails).
 
 The final state is written to `<state-dir>/state`: `no-drift`, `audit-only`, `merged <PR>` or
 `blocked <PR|-> <reason>`; the report to `<state-dir>/report.md`.
@@ -38,6 +41,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -49,6 +53,7 @@ MAX_LOCAL_REPAIRS = 2
 MAX_CI_FIX_PUSHES = 2
 MAX_REVIEW_ROUNDS = 3
 CODERABBIT_GRACE_S = 15 * 60
+APPROVAL_POLL_MINUTES = 15  # @coderabbitai approve: checks at minutes 0..15, the last one at the deadline
 SUMMARY_RE = re.compile(r"^==== ci-local summary.*?(?=\Z)", re.MULTILINE | re.DOTALL)
 
 
@@ -509,10 +514,67 @@ Return ONLY valid JSON:
     return pushed
 
 
-def merge(pr: int, admin_reason: str | None) -> None:
-    if admin_reason:
+def is_coderabbit(login: str) -> bool:
+    return login.startswith(CODERABBIT)
+
+
+def coderabbit_approved(pr: int, sha: str) -> bool:
+    """True only when coderabbitai[bot] has an APPROVED review of exactly `sha`. Fails closed: a review list that cannot
+    be read counts as not approved."""
+    try:
+        found = reviews(pr)
+    except (RuntimeError, ValueError, KeyError, TypeError):
+        return False
+    return any(
+        is_coderabbit((r.get("user") or {}).get("login") or "")
+        and r.get("state") == "APPROVED"
+        and r.get("commit_id") == sha
+        for r in found
+    )
+
+
+def other_approval(pr: int, sha: str) -> bool:
+    """True when someone other than CodeRabbit approved `sha`, which already meets the ruleset's required review."""
+    latest: dict[str, dict] = {}
+    for review in reviews(pr):
+        login = (review.get("user") or {}).get("login") or ""
+        if not is_coderabbit(login) and review.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[login] = review
+    return any(r["state"] == "APPROVED" and r.get("commit_id") == sha for r in latest.values())
+
+
+def unresolved_coderabbit_threads(pr: int) -> int:
+    return sum(
+        1
+        for t in review_threads(pr)
+        if not t["isResolved"]
+        and is_coderabbit((((t["comments"]["nodes"] or [{}])[0].get("author")) or {}).get("login") or "")
+    )
+
+
+def request_coderabbit_approval(
+    pr: int,
+    sha: str,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    minutes: int = APPROVAL_POLL_MINUTES,
+) -> bool:
+    """Comments `@coderabbitai approve` (the caller sends it once per head) and waits for CodeRabbit's APPROVED
+    review of exactly `sha`, checking at minutes 0..`minutes` (the last check at the deadline). AGENTS.md "When
+    CodeRabbit is rate-limited or unavailable"."""
+    run(["gh", "api", f"repos/{REPO}/issues/{pr}/comments", "-f", "body=@coderabbitai approve"])
+    for minute in range(minutes + 1):
+        if minute:
+            sleep(60)
+        if coderabbit_approved(pr, sha):
+            return True
+    return False
+
+
+def merge(pr: int, sha: str, note: str | None) -> None:
+    """Merges exactly `sha` (`--match-head-commit`: a head that moved makes the merge fail), never with `--admin`."""
+    if note:
         body = gh_api(f"repos/{REPO}/pulls/{pr}")["body"] or ""
-        note = f"CodeRabbit review unavailable ({admin_reason}): merged on CI gates via admin bypass"
         if note not in body:
             run(
                 [
@@ -525,10 +587,9 @@ def merge(pr: int, admin_reason: str | None) -> None:
                     f"body={body.replace('## Phase Gate', note + chr(10) + chr(10) + '## Phase Gate', 1)}",
                 ]
             )
-    cmd = ["gh", "pr", "merge", str(pr), "--merge", "--repo", REPO] + (["--admin"] if admin_reason else [])
-    proc = run(cmd, check=False)
+    proc = run(["gh", "pr", "merge", str(pr), "--merge", "--match-head-commit", sha, "--repo", REPO], check=False)
     if proc.returncode != 0:
-        raise Blocked(f"merge refused: {(proc.stdout or '').strip()[-300:]}")
+        raise Blocked(f"merge of {sha[:7]} refused: {(proc.stdout or '').strip()[-300:]}")
 
 
 def drive_pr(pr: int, branch: str, context: str) -> None:
@@ -612,16 +673,30 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
             run(["gh", "api", f"repos/{REPO}/issues/{pr}/comments", "-f", "body=@coderabbitai review"])
             continue
         if cr_review and cr_review["state"] == "APPROVED":
-            merge(pr, None)
-        else:
-            reason = (
-                "rate limit"
-                if limited
-                else (
-                    "no review after 15 min" if not cr_review else "no approval of the head after addressing its review"
-                )
+            merge(pr, sha, None)
+            return
+        open_threads = unresolved_coderabbit_threads(pr)
+        if open_threads:
+            raise Blocked(f"{open_threads} CodeRabbit thread(s) still unresolved after {review_rounds} review round(s)")
+        if other_approval(pr, sha):
+            merge(pr, sha, None)  # another approval already meets the ruleset: no @coderabbitai approve needed
+            return
+        reason = (
+            "rate limit"
+            if limited
+            else ("no review after 15 min" if not cr_review else "no approval of the head after addressing its review")
+        )
+        if not request_coderabbit_approval(pr, sha):
+            raise Blocked(
+                f"CodeRabbit unavailable ({reason}) and no approval of {sha[:7]} within "
+                f"{APPROVAL_POLL_MINUTES} min of @coderabbitai approve: never merged with --admin"
             )
-            merge(pr, reason)
+        merge(
+            pr,
+            sha,
+            f"CodeRabbit review unavailable ({reason}): "
+            "approved with @coderabbitai approve once every thread was resolved",
+        )
         return
 
 

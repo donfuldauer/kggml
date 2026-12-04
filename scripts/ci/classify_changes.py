@@ -528,9 +528,11 @@ RE_PYTHON_LINT = re.compile(
 
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     # pr_workflows.py imports classify_changes.py's glob matcher, and its test reads every workflow of the repository.
+    # test-wait-pr-checks.sh also runs the unit tests of drift_audit.py's CodeRabbit approval and merge flow.
     "test_wait_pr_checks": re.compile(
         r"^(?:scripts/(?:ci/wait-pr-checks\.sh|tests/test-wait-pr-checks\.sh|ci/pr_workflows\.py|"
-        r"tests/test_pr_workflows\.py|ci/classify_changes\.py)|\.github/workflows/[^/]+\.ya?ml)$"
+        r"tests/test_pr_workflows\.py|ci/drift_audit\.py|tests/test_drift_audit\.py|ci/classify_changes\.py)|"
+        r"\.github/workflows/[^/]+\.ya?ml)$"
     ),
     "test_verify_release": re.compile(
         r"^scripts/(?:ci/verify_release\.py|ci/swift_package\.py|ci/python\.sh|tests/test-verify-release\.sh|"
