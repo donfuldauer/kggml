@@ -19,7 +19,16 @@ internal suspend fun openTestEngine(
     options: DiffusionEngineOptions = DiffusionEngineOptions(),
     model: DiffusionModelFiles = DiffusionModelFiles(modelPath = "/models/sd15.gguf"),
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
-): DiffusionEngine = DiffusionEngine.open(model, config, options, DiffusionBridgeHolder { bridge }, { available }, dispatcherFactory)
+    autoExcluded: Set<ComputeBackend> = emptySet(),
+): DiffusionEngine = DiffusionEngine.open(
+    model,
+    config,
+    options,
+    DiffusionBridgeHolder { bridge },
+    { available },
+    dispatcherFactory,
+    autoExcluded,
+)
 
 internal data class GenerateCall(val context: Long, val params: RawGenerateParams, val hadListener: Boolean)
 

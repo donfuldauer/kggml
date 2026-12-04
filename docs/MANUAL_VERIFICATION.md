@@ -103,9 +103,10 @@ when it has been run; a failed check becomes a new issue.
   Verified by the owner on 2026-11-27 on a Pixel 11 Pro with a build containing #102 and #103: passed, Vulkan falls
   back to the CPU.
 - [ ] Android OpenCL add-on on a Qualcomm Adreno phone (Snapdragon): the showcase Backends screen lists OpenCL as
-  available and `AUTO` resolves to it for llama and diffusion (whisper's `AUTO` is `CPU_ONLY` on Android since #160);
-  whisper, llama and diffusion (SD-Turbo) produce correct output on `GPU_OPENCL`
-  (diffusion op coverage of ggml-opencl is the open question). On a phone without OpenCL (Pixel) the logcat
+  available and `AUTO` resolves to it for llama (whisper's `AUTO` is `CPU_ONLY` on Android since #160, diffusion's never
+  picks OpenCL there since #238);
+  whisper and llama produce correct output on `GPU_OPENCL` (diffusion on `GPU_OPENCL` may instead fail the generation
+  with `NativeFailureException`: see the #238 item). On a phone without OpenCL (Pixel) the logcat
   warning appears and Vulkan / the CPU are used.
 - [ ] [#156] OpenCL model load on an Adreno phone (same device as the item above; #156 was seen on an Adreno 730): with
   `kggml-runtime-opencl` in the showcase, `WhisperEngine(model, BackendConfig(GPU_OPENCL))` loads and transcribes the
@@ -210,3 +211,8 @@ when it has been run; a failed check becomes a new issue.
   the snapshot version of the `snapshot-0.2.0` pre-release; check that pre-release holds the four zips, `SHA256SUMS`
   and `snapshot.properties` naming the snapshot the nightly published —
   [README](../README.md#ios-swift-package-manager-and-kotlin-test-executables)
+- [ ] [#238] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on a Galaxy S22+ (Adreno 730) with the OpenCL add-on:
+  on `Auto` the engine reports `CPU_ONLY` (or `GPU_VULKAN`) and generates the image; on `OpenCL` it either generates the
+  image or fails the generation with `NativeFailureException` without killing the process, and logcat names the
+  unsupported op (`ggml_opencl: op not supported, graph not computed: op ...`) —
+  [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone)

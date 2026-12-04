@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.diffusion
 
 import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.NativeFailureException
 import java.lang.reflect.Modifier
 import kotlin.test.Test
@@ -20,6 +21,12 @@ class AndroidDiffusionBindingTest {
     @Test
     fun androidLoaderTargetsTheDiffusionJniBridge() {
         assertEquals("kggml_diffusion_jni", AndroidDiffusionLibraryLoader.JNI_LIBRARY)
+    }
+
+    @Test
+    fun autoNeverPicksOpenClForDiffusionOnAndroid() {
+        // ggml's OpenCL backend lacks kernels the diffusion graphs need and aborted on Adreno (issue #238).
+        assertEquals(setOf(ComputeBackend.GPU_OPENCL), platformDiffusionAutoExcludedBackends())
     }
 
     @Test
