@@ -34,14 +34,8 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: write
-  pull-requests: write
-  issues: read
-  actions: read
-  checks: read
-  statuses: read
-  id-token: write
+# No token permissions by default; the job gets only what it needs (OpenSSF Scorecard Token-Permissions).
+permissions: {}
 
 concurrency:
   group: kggml-drift-audit
@@ -52,6 +46,14 @@ jobs:
   audit-drift:
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    permissions:
+      contents: write # push the chore/drift-audit-<date> branch (without DRIFT_AUDIT_PAT)
+      pull-requests: write
+      issues: read
+      actions: read
+      checks: read
+      statuses: read
+      id-token: write # GitHub OIDC token exchanged for the Anthropic workload-identity token
     env:
       GH_TOKEN: ${{ secrets.DRIFT_AUDIT_PAT || secrets.GITHUB_TOKEN }}
       HAS_DRIFT_AUDIT_PAT: ${{ secrets.DRIFT_AUDIT_PAT != '' }}
