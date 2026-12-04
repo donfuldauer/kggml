@@ -175,6 +175,8 @@ when it has been run; a failed check becomes a new issue.
   critical section — [kggml-whisper/native/README.md, "Kotlin bindings"](../kggml-whisper/native/README.md#kotlin-bindings-whisperengine)
 - [ ] [#218] CI re-run on macOS (the macOS job of `ci.yml` was never acquired by a hosted runner: "capacity
   constraints") — [PR #221](https://github.com/donfuldauer/kggml/pull/221)
+- [ ] [#230] CI re-run on macOS (the macOS job of `ci.yml` never got a hosted runner and was cancelled after 16 min,
+  before any step) — [PR #230](https://github.com/donfuldauer/kggml/pull/230)
 - [ ] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
   `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device lines (`D/ggml`, ggml logger), and loading a model on
   the Chat screen shows llama.cpp's `llama_model_loader: ...` lines (`W/ggml`, forwarded stderr) —
