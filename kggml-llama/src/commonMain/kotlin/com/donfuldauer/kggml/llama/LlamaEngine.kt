@@ -445,11 +445,15 @@ public class LlamaEngine internal constructor(
                     useMlock = options.useMlock,
                 ),
             )
-            if (result.status == LlamaStatus.OK) {
-                adopt(bridge, result.handle, backend)
-                return
-            }
             val next = backend.fallback
+            if (result.status == LlamaStatus.OK) {
+                if (adopt(bridge, result.handle, backend, mayFallBack = options.allowBackendFallback && next != null)) {
+                    return
+                }
+                // The context failed its load-time GPU warm-up (#223): try the next backend.
+                backend = next ?: error("adopt() falls back only when a next backend exists")
+                continue
+            }
             if (result.status != LlamaStatus.BACKEND_UNAVAILABLE || !options.allowBackendFallback || next == null) {
                 throw bridge.nativeError(result.status, "kggml_llama_model_load", backend)
             }
@@ -457,7 +461,12 @@ public class LlamaEngine internal constructor(
         }
     }
 
-    private fun adopt(bridge: NativeLlamaBridge, newModel: Long, requested: ComputeBackend) {
+    /**
+     * Takes ownership of [newModel], creates its context (and projector) and publishes the loaded state. Returns
+     * `false`, with everything freed, when [mayFallBack] and the context create reports `BACKEND_UNAVAILABLE`: a GPU
+     * context whose load-time warm-up failed (#223), e.g. a compute pipeline the driver cannot build.
+     */
+    private fun adopt(bridge: NativeLlamaBridge, newModel: Long, requested: ComputeBackend, mayFallBack: Boolean): Boolean {
         model = newModel
         try {
             val raw = bridge.modelInfo(newModel)
@@ -479,6 +488,10 @@ public class LlamaEngine internal constructor(
                 newModel,
                 contextParams(contextConfig.contextLength, contextConfig.batchSize, embeddings = false),
             )
+            if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && mayFallBack) {
+                freeAll()
+                return false
+            }
             bridge.check(created.status, "kggml_llama_context_create", requested)
             context = created.handle
             val nCtx = bridge.contextSize(context)
@@ -487,6 +500,7 @@ public class LlamaEngine internal constructor(
             val backend = LlamaBackendKind.toComputeBackend(raw.backend) ?: requested
             val vision = options.projectorPath?.let { loadProjector(bridge, it, backend) } ?: false
             loaded.store(Loaded(backend, raw.usesGpu, info, nCtx.value, vision))
+            return true
         } catch (failure: Throwable) {
             freeAll()
             throw failure

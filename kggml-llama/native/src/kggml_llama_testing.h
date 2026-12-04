@@ -51,6 +51,12 @@ KGGML_LLAMA_API int64_t kggml_llama_test_live_objects(void);
 KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_model_params * params,
                                                               int32_t * out_n_devices, int32_t * out_n_gpu_layers);
 
+/**
+ * Load-time warm-up (#223) of kggml_llama_context_create(): 0 (default) warms up contexts of GPU models only, 1 warms
+ * up every context (CPU included), 2 also makes the warm-up fail so the create returns BACKEND_UNAVAILABLE.
+ */
+KGGML_LLAMA_API void kggml_llama_test_warmup_mode(int32_t mode);
+
 #ifdef __cplusplus
 }
 #endif

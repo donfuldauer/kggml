@@ -47,6 +47,8 @@ internal class FakeLlamaBridge(
     val layers: Int = 1,
     /** Status returned by modelLoad per requested backend kind (default OK). */
     val loadStatus: (backendKind: Int) -> Int = { LlamaStatus.OK },
+    /** Status returned by contextCreate per backend kind of the model (default OK; e.g. a failed GPU warm-up). */
+    val contextStatus: (backendKind: Int) -> Int = { LlamaStatus.OK },
     /** Status returned by samplerCreate (e.g. INVALID_ARGUMENT for a bad grammar). */
     var samplerStatus: Int = LlamaStatus.OK,
     /** Invoked inside every decode before it completes (may block, e.g. until an abort is requested). */
@@ -149,6 +151,11 @@ internal class FakeLlamaBridge(
     override fun contextCreate(model: Long, params: RawContextParams): RawHandleResult {
         checkLive(model, "model")
         contexts.add(params)
+        val status = contextStatus(loads.items.last().second.backend)
+        if (status != LlamaStatus.OK) {
+            lastErrorText = "warm-up failed"
+            return RawHandleResult(status, 0L)
+        }
         val h = alloc("context")
         kv[h] = 0
         return RawHandleResult(LlamaStatus.OK, h)

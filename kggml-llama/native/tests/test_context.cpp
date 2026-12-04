@@ -268,3 +268,66 @@ TEST_F(LlamaContextTest, LastTokenEmbeddingWithoutPooling) {
         << kggml_llama_last_error();
     EXPECT_EQ(n, kTinyEmbd);
 }
+
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+namespace {
+
+/// Restores the default warm-up mode (GPU models only) when a test ends, pass or fail.
+struct WarmupModeScope {
+    explicit WarmupModeScope(int32_t mode) { kggml_llama_test_warmup_mode(mode); }
+    ~WarmupModeScope() { kggml_llama_test_warmup_mode(0); }
+    WarmupModeScope(const WarmupModeScope &) = delete;
+    WarmupModeScope & operator=(const WarmupModeScope &) = delete;
+};
+
+} // namespace
+
+TEST_F(LlamaContextTest, FailedWarmupIsBackendUnavailableAndLeavesNothingBehind) {
+    // Stands in for a GPU backend whose compute pipeline the driver cannot build (#223): the context create reports
+    // BACKEND_UNAVAILABLE, which LlamaEngine answers by falling back along ComputeBackend.fallback.
+    const WarmupModeScope scope(2);
+    const int64_t live = kggml_llama_test_live_objects();
+    kggml_llama_context * c = reinterpret_cast<kggml_llama_context *>(0x1);
+    const kggml_llama_context_params p = small_context_params();
+    EXPECT_EQ(kggml_llama_context_create(model_.get(), &p, &c), KGGML_STATUS_BACKEND_UNAVAILABLE);
+    EXPECT_EQ(c, nullptr);
+    const std::string error = kggml_llama_last_error();
+    EXPECT_NE(error.find("warm-up"), std::string::npos) << error;
+    EXPECT_NE(error.find("CPU"), std::string::npos) << error;
+    EXPECT_EQ(kggml_llama_test_live_objects(), live) << "a failed warm-up must free the context";
+}
+
+TEST_F(LlamaContextTest, WarmedUpContextDecodesLikeAColdOne) {
+    // The warm-up decodes on the context itself; it must leave an empty KV cache, no logits and no abort polls.
+    const auto prompt = letter_prompt(40);
+    std::vector<float> cold;
+    {
+        auto ctx = make_context(model_.get(), small_context_params());
+        ASSERT_TRUE(ctx);
+        ASSERT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), 40, 0, 0, 1), KGGML_STATUS_OK);
+        cold = last_logits(ctx.get());
+    }
+    const WarmupModeScope scope(1);
+    for (const int32_t embeddings : {0, 1}) {
+        kggml_llama_context_params p = small_context_params();
+        p.embeddings = embeddings;
+        auto warm = make_context(model_.get(), p);
+        ASSERT_TRUE(warm) << "embeddings " << embeddings;
+        int32_t pos_max = -2;
+        ASSERT_EQ(kggml_llama_memory_seq_pos_max(warm.get(), 0, &pos_max), KGGML_STATUS_OK);
+        EXPECT_EQ(pos_max, -1) << "the warm-up must clear the KV cache";
+        int64_t polls = -1;
+        ASSERT_EQ(kggml_llama_test_abort_poll_count(warm.get(), &polls), KGGML_STATUS_OK);
+        EXPECT_EQ(polls, 0);
+        const float * logits = nullptr;
+        int32_t n_vocab = 0;
+        EXPECT_EQ(kggml_llama_get_logits(warm.get(), &logits, &n_vocab), KGGML_STATUS_INVALID_ARGUMENT);
+        if (embeddings != 0) continue;
+        ASSERT_EQ(kggml_llama_decode(warm.get(), prompt.data(), 40, 0, 0, 1), KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        const auto second = last_logits(warm.get());
+        ASSERT_EQ(second.size(), cold.size());
+        for (size_t i = 0; i < cold.size(); ++i) EXPECT_NEAR(cold[i], second[i], 1e-3f) << i;
+    }
+}
+#endif // KGGML_LLAMA_TEST_HOOKS
