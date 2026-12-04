@@ -172,10 +172,12 @@ void ensure_ggml_log_tap() {
     if (current == &ggml_log_tap) {
         return;
     }
+    // Bumped before the tap goes in (and under g_tap_mutex, like tap_watched_since()): a generation can never see the
+    // re-installed tap together with the old epoch.
+    g_tap_epoch.fetch_add(2, std::memory_order_acq_rel);
     g_tap_next = current;
     g_tap_next_user_data = current_user_data;
     ggml_log_set(&ggml_log_tap, nullptr);
-    g_tap_epoch.fetch_add(2, std::memory_order_acq_rel);
 }
 
 /// True when the tap is ggml's logger now and has been since `epoch` was read (no line can have bypassed it): no swap
@@ -184,6 +186,7 @@ bool tap_watched_since(uint64_t epoch) {
     if (epoch % 2 != 0) {
         return false;
     }
+    std::lock_guard<std::mutex> lock(g_tap_mutex); // atomic with respect to ensure_ggml_log_tap()
     ggml_log_callback current = nullptr;
     void * current_user_data = nullptr;
     ggml_log_get(&current, &current_user_data);

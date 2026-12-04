@@ -9,6 +9,7 @@
 
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace kggml::test;
@@ -276,6 +277,43 @@ TEST(DiffusionGpuFailure, ContextCreateBetweenGenerationsDoesNotFailTheNextOne) 
     kggml_diffusion_test_throw_in_next_sd_ctx();
     EXPECT_EQ(kggml_diffusion_context_create(&params, &created), KGGML_STATUS_MODEL_LOAD_FAILED);
     kggml_diffusion_context_free(created);
+    Image next;
+    EXPECT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, next), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+}
+
+TEST(DiffusionGpuFailure, WatchedGenerationFailsWhenAnotherGenerationReinstallsTheTapMidRun) {
+    // Another engine replaces the logger (a nil-buffer line could bypass the tap now), then a generation on another
+    // context and thread puts the tap back, all while the watched generation runs: it ends with the tap installed,
+    // but must not vouch for the gap.
+    struct Interleave {
+        kggml_diffusion_context * other = nullptr;
+        kggml_status other_status = KGGML_STATUS_UNKNOWN;
+        static void progress(int32_t step, int32_t, float, void * ud) {
+            auto * self = static_cast<Interleave *>(ud);
+            if (step == 1) {
+                ggml_log_set(nullptr, nullptr);
+            } else if (step == 2) {
+                std::thread t([self] {
+                    Image img;
+                    self->other_status = simulate_with_fault(self->other, KGGML_DIFFUSION_TEST_FAULT_NONE, -1, img);
+                });
+                t.join();
+            }
+        }
+    };
+    ContextPtr watched = make_stub();
+    ContextPtr other = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(watched.get(), 1), KGGML_STATUS_OK);
+    Interleave run;
+    run.other = other.get();
+    Image img;
+    ASSERT_EQ(kggml_diffusion_test_simulate_generate(watched.get(), 4, 8, 8, &Interleave::progress, nullptr, &run, -1,
+                                                     0, img.out()),
+              KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_EQ(run.other_status, KGGML_STATUS_OK) << "the other (unwatched) generation re-installed the tap";
+    EXPECT_EQ(img.img.data, nullptr);
+    EXPECT_TRUE(contains(kggml_diffusion_last_error(), "logger was replaced")) << kggml_diffusion_last_error();
     Image next;
     EXPECT_EQ(simulate_with_fault(watched.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, next), KGGML_STATUS_OK)
         << kggml_diffusion_last_error();
