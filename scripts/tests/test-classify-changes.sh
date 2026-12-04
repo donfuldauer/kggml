@@ -919,8 +919,9 @@ if key_v4 != key_v3 and key_v4 != key_v1 and len(key_v4) == 16:
 else:
     ko("gradle.properties VERSION_NAME bump rotates native_cache_key", f"key_v3={key_v3} key_v4={key_v4}")
 
-# ci.yml: an edit confined to on.pull_request.paths (e.g. excluding a new non-CI script) runs no platform job; any
-# other edit, even next to the filter, keeps the full fail-safe matrix.
+# ci.yml: an edit confined to trigger-only lines (on.pull_request.paths, e.g. excluding a new non-CI script;
+# on.schedule; on.workflow_dispatch; comments inside on:) runs no platform job; any other edit, even next to them
+# (on.pull_request.types, a job), keeps the full fail-safe matrix.
 CI_YML = """name: CI
 
 on:
@@ -930,6 +931,9 @@ on:
       # all files, minus docs
       - "**"
       - "!docs/**"
+  schedule:
+    # nightly
+    - cron: "0 7 * * *"
   workflow_dispatch:
 
 jobs:
@@ -958,15 +962,36 @@ def classify_ci_edit(new_text: str) -> tuple[str, set[str]]:
 paths_only = CI_YML.replace('      - "!docs/**"\n', '      - "!docs/**"\n      # helper scripts\n      - "!scripts/x.sh"\n')
 category, outputs = classify_ci_edit(paths_only)
 expected_paths_only = {"workflow_audit", "test_classify_changes", "test_wait_pr_checks", "script_tests"}
-if category == "workflow-ci-paths-filter" and outputs == expected_paths_only:
+if category == "workflow-ci-triggers" and outputs == expected_paths_only:
     ok("ci.yml edit confined to on.pull_request.paths runs no platform job (classifier tests + workflow audit only)")
 else:
     ko("ci.yml paths-only edit", f"category={category} outputs={sorted(outputs)}")
 
 for name, edited in (
+    ("the nightly cron", CI_YML.replace('"0 7 * * *"', '"17 7 * * *"')),
+    ("the schedule comment", CI_YML.replace("    # nightly\n", "    # nightly, off minute 0\n    # (delays)\n")),
+    ("a second schedule entry", CI_YML.replace('"0 7 * * *"\n', '"0 7 * * *"\n    - cron: "0 19 * * *"\n')),
+    ("the removed schedule", CI_YML.replace('  schedule:\n    # nightly\n    - cron: "0 7 * * *"\n', "")),
+    (
+        "workflow_dispatch inputs",
+        CI_YML.replace("  workflow_dispatch:\n", "  workflow_dispatch:  # by hand\n    inputs:\n      x:\n        type: string\n"),
+    ),
+    ("a comment under pull_request", CI_YML.replace("    types:", "    # which events\n    types:")),
+    ("paths, cron and comment together", paths_only.replace('"0 7 * * *"', '"17 7 * * *"')),
+):
+    category, outputs = classify_ci_edit(edited)
+    if category == "workflow-ci-triggers" and outputs == expected_paths_only:
+        ok(f"ci.yml edit to {name} runs no platform job")
+    else:
+        ko(f"ci.yml edit to {name}", f"category={category} outputs={sorted(outputs)}")
+
+for name, edited in (
     ("a job step", CI_YML.replace("echo build", "echo build2")),
     ("the trigger types next to the filter", CI_YML.replace("[opened, synchronize]", "[opened]")),
     ("a paths edit plus a job edit", paths_only.replace("ubuntu-latest", "ubuntu-24.04")),
+    ("a cron edit plus a job edit", CI_YML.replace('"0 7 * * *"', '"17 7 * * *"').replace("echo build", "echo b2")),
+    ("a comment outside on:", CI_YML.replace("jobs:\n", "# jobs\njobs:\n")),
+    ("a new push trigger", CI_YML.replace("  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n")),
 ):
     category, outputs = classify_ci_edit(edited)
     full = {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_release_dry_run", "ci_samples_packaging"}

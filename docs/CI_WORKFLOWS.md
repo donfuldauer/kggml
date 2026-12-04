@@ -52,7 +52,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `repo-metadata-config` | `.gitignore`, `.git-blame-ignore-revs`, `.coderabbit.yaml`, `.gitleaks.toml`, `.githooks/**`, `.github/ISSUE_TEMPLATE/**`, `.github/dependabot.y(a)ml`, `.github/labeler.y(a)ml`, `.github/CODEOWNERS`, `.github/FUNDING.y(a)ml`, `.github/actionlint.y(a)ml`, `.github/zizmor.y(a)ml`, `.clang-format`, `.gersemirc`, `.shellcheckrc`, `ruff.toml`, `mypy.ini` | None |
 | `kotlin-lint-config` | `.editorconfig`, `config/detekt/**`, `kggml-*/detekt-baseline.xml`, `scripts/ci/lint.sh` | `linux` |
 | `workflow-ci` | `^\.github/workflows/ci\.yml$` | `linux`, `macos`, `windows` |
-| `workflow-ci-paths-filter` | `ci.yml` when the diff (from the merge base, `--base`/`--head` only) touches nothing but its `on.pull_request.paths` list, e.g. excluding a new non-CI script; any other edit, or `--paths` input without a base, stays `workflow-ci` | None (classifier tests + workflow audit) |
+| `workflow-ci-triggers` | `ci.yml` when the diff (from the merge base, `--base`/`--head` only) touches nothing but trigger settings that never change what a pull request's jobs do: the `on.pull_request.paths` list (e.g. excluding a new non-CI script), the `on.schedule` and `on.workflow_dispatch` blocks (e.g. moving the nightly cron), and comment lines inside `on:`; any other edit (jobs, `on.pull_request.types`, a new trigger, comments outside `on:`), or `--paths` input without a base, stays `workflow-ci` | None (classifier tests + workflow audit) |
 | `workflow-non-ci` | `^\.github/workflows/.*\.ya?ml$` (all other workflows) | None |
 | `scripts-hygiene-and-local` | `scripts/tests/**`, `scripts/{ci-local,install-git-hooks,sync-agent-mirrors,verify-agent-parity,issue-status}.sh`, `scripts/ci/{audit-minimal-sample.sh,verify-docs.sh,verify_docs.py,verify-licenses.sh,verify-hosted-runners.sh,audit-history.sh,wait-pr-checks.sh,pr_workflows.py,run-android-instrumented.sh,check-clang-format.sh,lint-shell.sh,lint-workflows.sh,requirements-shell-lint.txt,requirements-workflow-lint.txt,setup/shell-lint-venv.sh,setup/workflow-lint-venv.sh,lint-python.sh,requirements-python-lint.txt,setup/python-lint-venv.sh,check-cmake-format.sh,requirements-cmake-format.txt,setup/cmake-format-venv.sh,upload-central-bundle.sh,publish-snapshot.sh,release_versions.py,drift_audit.py}` | None |
 | `scripts-ci-classifier` | `^scripts/ci/classify_changes\.py$` | `linux` |
@@ -318,8 +318,8 @@ safe fixes and reformats. The one-time reformat commit is listed in [`.git-blame
 `./scripts/ci-local.sh` uses the same classifier to choose its steps: it classifies every file that differs from the
 merge base with `origin/main` (commits plus staged, unstaged and untracked changes) and runs a step or hygiene sub-check
 only when the matching `ci.yml` / `repo-hygiene.yml` job or step would run (`--full` or `--only` runs everything named;
-no `origin/main` runs everything). One difference: an edit to `ci.yml` inside `on.pull_request.paths` alone is treated
-as a full `ci.yml` change, so locally it runs more than CI. `./scripts/ci-local.sh --plan` prints the classification and
+no `origin/main` runs everything). One difference: an edit to `ci.yml` confined to its trigger settings (`workflow-ci-triggers`) is
+treated as a full `ci.yml` change, so locally it runs more than CI. `./scripts/ci-local.sh --plan` prints the classification and
 the steps it would run.
 
 ```bash

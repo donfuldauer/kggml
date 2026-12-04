@@ -91,8 +91,9 @@ class ChangedFile:
     path: str
     status: str = "M"  # A, M, D, T, ...
     is_binary: bool = False
-    # ci.yml only: the diff touches nothing but its on.pull_request.paths filter (set by git_changed_files).
-    paths_filter_only: bool = False
+    # ci.yml only: the diff touches nothing but trigger settings that never change what a pull request's jobs do
+    # (on.pull_request.paths, on.schedule, on.workflow_dispatch, comments inside on:; set by git_changed_files).
+    trigger_only: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -590,9 +591,10 @@ def compute_native_cache_key(repo: Path, ref: str = "HEAD") -> str:
 
 def classify_file(change: ChangedFile) -> tuple[str, frozenset[str]]:
     """Returns (category, ci_platforms) for a single changed file."""
-    if change.paths_filter_only and RE_CI_WORKFLOW.search(change.path):
-        # Which pull requests start ci.yml changed, not what its jobs do: no platform job needs to run.
-        return "workflow-ci-paths-filter", frozenset()
+    if change.trigger_only and RE_CI_WORKFLOW.search(change.path):
+        # Which pull requests start ci.yml, or when it runs on main, changed, not what its jobs do on a pull request:
+        # no platform job needs to run.
+        return "workflow-ci-triggers", frozenset()
     for rule in CI_RULES:
         if rule.pattern.search(change.path):
             return rule.category, rule.platforms
@@ -767,14 +769,10 @@ def git_changed_files(repo: Path, base: str, head: str) -> list[ChangedFile]:
             continue
         path = tokens[i + 1].decode("utf-8", errors="surrogateescape")
         status = raw_status[0]
-        paths_filter_only = (
-            status == "M"
-            and bool(RE_CI_WORKFLOW.search(path))
-            and ci_workflow_paths_filter_only(repo, base, head, path)
+        trigger_only = (
+            status == "M" and bool(RE_CI_WORKFLOW.search(path)) and ci_workflow_trigger_only(repo, base, head, path)
         )
-        changes.append(
-            ChangedFile(path=path, status=status, is_binary=path in binary_paths, paths_filter_only=paths_filter_only)
-        )
+        changes.append(ChangedFile(path=path, status=status, is_binary=path in binary_paths, trigger_only=trigger_only))
         i += 2
     return changes
 
@@ -784,11 +782,14 @@ def git_show(repo: Path, ref: str, path: str) -> str | None:
     return proc.stdout.decode("utf-8", errors="surrogateescape") if proc.returncode == 0 else None
 
 
-def ci_workflow_paths_filter_only(repo: Path, base: str, head: str, path: str) -> bool:
-    """True when ci.yml differs between merge-base(base, head) and head only inside on.pull_request.paths.
+def ci_workflow_trigger_only(repo: Path, base: str, head: str, path: str) -> bool:
+    """True when ci.yml differs between merge-base(base, head) and head only in trigger-only lines.
 
-    Adding a non-CI script means excluding it there (--verify-repo), which must not run the whole matrix. Any other
-    difference, or a git error, returns False (the fail-safe full ci.yml classification).
+    Those are on.pull_request.paths (adding a non-CI script means excluding it there, --verify-repo), on.schedule and
+    on.workflow_dispatch (when the workflow runs on main or by hand) and comments inside on: (trigger_only_lines). None
+    of them changes what the jobs do on a pull request, so none must run the whole matrix. Any other difference (the
+    jobs, on.pull_request.types / branches, env, ...), or a git error, returns False (the fail-safe full ci.yml
+    classification).
     """
     merge_base = subprocess.run(
         ["git", "-C", str(repo), "merge-base", base, head], capture_output=True, text=True, check=False
@@ -799,7 +800,7 @@ def ci_workflow_paths_filter_only(repo: Path, base: str, head: str, path: str) -
     new = git_show(repo, head, path)
     if old is None or new is None:
         return False
-    return strip_pull_request_paths(old) == strip_pull_request_paths(new)
+    return strip_trigger_only_lines(old) == strip_trigger_only_lines(new)
 
 
 def parse_path_specs(specs: Iterable[str]) -> list[ChangedFile]:
@@ -884,41 +885,63 @@ def matches_gha_paths(path: str, patterns: list[str]) -> bool:
     return matched
 
 
-def pull_request_paths_lines(lines: list[str]) -> set[int]:
-    """Indices of the `on.pull_request.paths:` line and every line of its list (items, comments, blank lines)."""
+# on: triggers whose whole block (key line and everything nested under it) never changes what a pull request's jobs do.
+TRIGGER_ONLY_ON_KEYS = frozenset({"schedule:", "workflow_dispatch:"})
+
+
+def yaml_key(stripped: str) -> str:
+    """A stripped YAML line without its trailing ` # comment` (keys here never contain ` #`)."""
+    return stripped.split(" #", 1)[0].rstrip()
+
+
+def trigger_only_lines(lines: list[str]) -> set[int]:
+    """Indices of the lines of a workflow's on: block that never change what its jobs do on a pull request.
+
+    The `on.pull_request.paths:` line and its list, the `on.schedule:` and `on.workflow_dispatch:` blocks (key line and
+    every deeper-indented or blank line), and every comment line inside on:. Everything else, on.pull_request.types /
+    branches included, is kept: it decides which pull requests run the jobs.
+    """
     in_on = False
     in_pr = False
-    in_block = False
-    block: set[int] = set()
+    block_indent: int | None = None  # set while inside a dropped block: the indent of its key line
+    drop: set[int] = set()
     for i, raw in enumerate(lines):
         stripped = raw.strip()
         indent = len(raw) - len(raw.lstrip(" "))
-        if in_block:
-            if not stripped or indent > 4:
-                block.add(i)
+        if block_indent is not None:
+            if not stripped or indent > block_indent:
+                drop.add(i)
                 continue
-            in_block = False
-        if not stripped or stripped.startswith("#"):
+            block_indent = None
+        if not stripped:
             continue
+        if stripped.startswith("#"):
+            if in_on and indent > 0:
+                drop.add(i)
+            continue
+        key = yaml_key(stripped)
         if indent == 0:
-            in_on = stripped == "on:"
+            in_on = key == "on:"
             in_pr = False
             continue
         if not in_on:
             continue
         if indent == 2:
-            in_pr = stripped == "pull_request:"
+            in_pr = key == "pull_request:"
+            if key in TRIGGER_ONLY_ON_KEYS:
+                block_indent = indent
+                drop.add(i)
             continue
-        if in_pr and indent == 4 and stripped == "paths:":
-            in_block = True
-            block.add(i)
-    return block
+        if in_pr and indent == 4 and key == "paths:":
+            block_indent = indent
+            drop.add(i)
+    return drop
 
 
-def strip_pull_request_paths(text: str) -> str:
-    """The workflow text without its on.pull_request.paths list (empty-string-safe for a missing block)."""
+def strip_trigger_only_lines(text: str) -> str:
+    """The workflow text without its trigger-only lines (trigger_only_lines); empty-string-safe for a missing block."""
     lines = text.splitlines()
-    drop = pull_request_paths_lines(lines)
+    drop = trigger_only_lines(lines)
     return "\n".join(line for i, line in enumerate(lines) if i not in drop)
 
 
