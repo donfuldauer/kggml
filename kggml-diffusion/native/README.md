@@ -141,10 +141,9 @@ otherwise the load throws `BackendUnavailableException`. The diffusion context d
 no cheaper entry point than a whole generation, and reaching the pipelines that matter means a text-encoder pass, at
 least one UNet / DiT step and a VAE decode at the requested resolution, several seconds to minutes on a phone GPU and as
 much memory as a real generation, at every load. A smaller warm-up image would build different pipeline variants (matmul
-tile sizes depend on the shapes) and so prove little. Instead the known failing pipeline is avoided at its source: on the
-proprietary Qualcomm driver without cooperative-matrix support, the `:kggml-runtime-vulkan` patch keeps quantized
-matmuls on the small tile (#219, [kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md)). A pipeline
-that still fails surfaces as a `NativeFailureException` from that generation (as it can for a llama encoder-decoder
+tile sizes depend on the shapes) and so prove little. A pipeline the driver cannot build (on the Adreno 730, ggml's
+quantized matmul shaders fail to link at every tile size, #231,
+[kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md)) surfaces as a `NativeFailureException` from that generation (as it can for a llama encoder-decoder
 model, which skips the warm-up); the caller can reload with `ComputeBackend.CPU_ONLY`.
 
 ## Error handling, threading and cancellation

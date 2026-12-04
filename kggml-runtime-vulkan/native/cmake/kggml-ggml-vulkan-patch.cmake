@@ -18,9 +18,6 @@
 # likely cause is a device below Vulkan 1.2 (no core entry point) that reports bufferDeviceAddress in its Vulkan 1.2
 # feature struct while ggml never enables the KHR extension; the next device log confirms or rules it out.
 #
-# On the proprietary Qualcomm driver without cooperative-matrix support it keeps quantized matmuls on the small tile
-# (#219: the Adreno 730 driver fails to link the medium one, createComputePipeline: ErrorUnknown).
-#
 # A pipeline whose compilation throws no longer leaves later requests for it waiting forever (#219): the claim is
 # released (after freeing what the attempt created), waiters throw, and the next request retries.
 #
@@ -95,43 +92,6 @@ function(kggml_patch_ggml_vulkan src out)
         }
 "
         "createDevice"
-    )
-
-    # kggml #219: the Adreno 730 proprietary driver fails to link ggml's quantized matrix-matrix shader at the medium
-    # aligned tile (createComputePipeline: ErrorUnknown for matmul_quant_f32_f16acc_aligned_1 and, with
-    # GGML_VK_DISABLE_F16, matmul_quant_f32_aligned_1; the driver logs "Failed to link shaders"). ggml enables only the
-    # medium and (without cooperative matrices) small tiles on Qualcomm, so on the proprietary driver without
-    # cooperative-matrix support quantized matmuls keep only the small tile. Non-quantized types keep both tiles; a
-    # pipeline that still fails makes the engine's load-time warm-up fail, which falls back to the CPU.
-    _kggml_vulkan_replace_once(_content
-"            case VK_VENDOR_ID_QUALCOMM:
-                device->mul_mat_l[i] = false;
-                device->mul_mat_m[i] = true;
-                device->mul_mat_s[i] = !device->coopmat_support;
-                device->mul_mat_id_l[i] = false;
-                device->mul_mat_id_m[i] = true;
-                device->mul_mat_id_s[i] = !device->coopmat_support;
-                break;
-"
-"            case VK_VENDOR_ID_QUALCOMM: {
-                device->mul_mat_l[i] = false;
-                device->mul_mat_m[i] = true;
-                device->mul_mat_s[i] = !device->coopmat_support;
-                device->mul_mat_id_l[i] = false;
-                device->mul_mat_id_m[i] = true;
-                device->mul_mat_id_s[i] = !device->coopmat_support;
-                // kggml #219: the proprietary Adreno driver cannot link the medium quantized matmul tile.
-                const bool kggml_small_quant_tile_only = device->driver_id == vk::DriverId::eQualcommProprietary &&
-                                                         !device->coopmat_support &&
-                                                         ggml_is_quantized(static_cast<ggml_type>(i));
-                if (kggml_small_quant_tile_only) {
-                    device->mul_mat_m[i] = false;
-                    device->mul_mat_id_m[i] = false;
-                }
-                break;
-            }
-"
-        "Qualcomm matmul tiles"
     )
 
     # kggml #219: a pipeline whose creation throws (createComputePipeline: ErrorUnknown) stayed compile_pending forever,

@@ -46,11 +46,12 @@ instance-level lookup left `vkGetBufferDeviceAddress` null, since the dispatcher
 device functions through the instance only, which on Android returned a null `vkGetBufferDeviceAddress` and crashed the
 first weight allocation on an Adreno 730 (#157). A device that still has no `vkGetBufferDeviceAddress` runs with buffer
 device addresses turned off instead of calling null, and logs why (its Vulkan version, driver version and whether
-`VK_KHR_buffer_device_address` is offered and enabled, #219). On the proprietary Qualcomm driver without
-cooperative-matrix support, quantized matmuls use only ggml's small tile: the Adreno 730 driver fails to link the
-medium one (`createComputePipeline: ErrorUnknown`, #219). Whisper also runs a short warm-up at load on every GPU
-backend, so a compute pipeline the driver still cannot build fails the load and falls back to the CPU instead of
-failing the first transcription. The patch fails the configure step if a ggml bump changes that
+`VK_KHR_buffer_device_address` is offered and enabled, #219). A compute pipeline whose compilation fails is released,
+so a later request for it retries (and fails again) instead of waiting forever (#219). On the Adreno 730 (proprietary
+driver 0615.98) ggml's quantized matmul shaders fail to link at every tile size, with and without FP16 accumulation
+(`createComputePipeline: ErrorUnknown`, #231), so Vulkan cannot run quantized models there: Whisper runs a short
+warm-up at load on every GPU backend, so such a pipeline fails the load and falls back to the CPU instead of failing
+the first transcription. The patch fails the configure step if a ggml bump changes that
 code, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The patch also marks the
 `add_narrow_n_cm1` lambda `[[maybe_unused]]`: it is only called when glslc supports cooperative matrices, which the
 Android NDK's does not, and clang reported it as an unused variable (#197).
