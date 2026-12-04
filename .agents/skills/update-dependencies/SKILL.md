@@ -159,11 +159,12 @@ Once all required checks pass (or the `AGENTS.md` runner-failure local gate appl
 
 ```bash
 gh pr checks <PR_NUMBER>
-# Only when CodeRabbit is rate-limited/unavailable and its missing approval is the sole blocker, first:
+# The commit every gate was checked on (CI, threads, review). Merge exactly it, never with --admin.
+sha=$(gh api repos/donfuldauer/kggml/pulls/<PR_NUMBER> --jq .head.sha)
+# Only when CodeRabbit is rate-limited/unavailable and its missing approval is the sole blocker, instead:
 #   gh pr comment <PR_NUMBER> --body "@coderabbitai approve"
-#   then wait (<= 15 min) for coderabbitai[bot]'s APPROVED review of the head (AGENTS.md poll prints its SHA)
-#   and merge exactly that commit: gh pr merge <PR_NUMBER> --merge --match-head-commit <approved-sha>
-gh pr merge <PR_NUMBER> --merge   # never --admin
+#   sha=$(<AGENTS.md approval poll>) || stop   # no approval within 15 min: no merge; escalate to the user
+gh pr merge <PR_NUMBER> --merge --match-head-commit "${sha}"   # fails if the head moved: re-check the gates
 git checkout main
 git pull --ff-only origin main
 git branch -D chore/update-dependencies 2>/dev/null || true
