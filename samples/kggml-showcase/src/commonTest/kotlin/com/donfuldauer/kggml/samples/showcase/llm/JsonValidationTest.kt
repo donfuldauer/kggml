@@ -12,9 +12,19 @@ import kotlin.test.assertTrue
 class JsonValidationTest {
     @Test
     fun parsesAllValueKinds() {
-        val value = MiniJson.parse(""" { "s": "a\"b\u00e9\n", "i": -12, "d": 1.5e2, "t": true, "f": false, "n": null, "a": [1, [], {}] } """)
+        val value = MiniJson.parse(
+            """ { "s": "a\"b\u00e9\n", "i": -12, "d": 1.5e2, "t": true, "f": false, "n": null, "a": [1, [], {}] } """,
+        )
         assertEquals(
-            mapOf("s" to "a\"bé\n", "i" to -12L, "d" to 150.0, "t" to true, "f" to false, "n" to null, "a" to listOf(1L, emptyList<Any?>(), emptyMap<String, Any?>())),
+            mapOf(
+                "s" to "a\"bé\n",
+                "i" to -12L,
+                "d" to 150.0,
+                "t" to true,
+                "f" to false,
+                "n" to null,
+                "a" to listOf(1L, emptyList<Any?>(), emptyMap<String, Any?>()),
+            ),
             value,
         )
     }
@@ -136,7 +146,10 @@ class JsonValidationTest {
         assertIs<JsonValidation.Valid>(validateJson("""{"list": [1, "a", null], "count": 2.0, "level": 1.0, "id": 5}""", schema))
         val violation = assertIs<JsonValidation.SchemaViolation>(validateJson("""{"list": {}, "count": 2.5, "level": 3}""", schema))
         assertEquals(listOf("$.list must be an array", "$.count must be an integer", "$.level is not one of 1, 2"), violation.problems)
-        assertEquals("Schema violations: $.list must be an array; $.count must be an integer; $.level is not one of 1, 2", violation.message)
+        assertEquals(
+            "Schema violations: $.list must be an array; $.count must be an integer; $.level is not one of 1, 2",
+            violation.message,
+        )
     }
 
     @Test

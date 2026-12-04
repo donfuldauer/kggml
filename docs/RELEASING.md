@@ -114,6 +114,17 @@ uploaded. On `main` (a `-SNAPSHOT` `VERSION_NAME`) it stages the release that sn
 Every pull request already runs the full CI matrix (Ubuntu, macOS, Windows). To run it on `main` itself, use
 Actions → **CI** → Run workflow.
 
+## SBOM
+
+Every release carries a [CycloneDX](https://cyclonedx.org/) bill of materials per published module,
+`<artifact>-<version>.cdx.json`, attached to the GitHub release (and kept in the `kggml-release-<sha>` artifact of a
+dry run). [`scripts/ci/stage-release.sh`](../scripts/ci/stage-release.sh) builds them: `./gradlew cyclonedxDirectBom`
+(the `org.cyclonedx.bom` plugin, root `build.gradle.kts`) lists the Maven dependencies of the published JVM and
+Android variants, and [`scripts/ci/sbom.py`](../scripts/ci/sbom.py) adds the C/C++ libraries compiled into the
+module's native code (the git submodules pinned under `<module>/native/third_party/`, the same pins `NOTICE` records)
+as `pkg:github/<owner>/<repo>@<commit>` components, then validates each file; an invalid SBOM fails the release and
+its dry run. `scripts/tests/test-sbom.sh` tests the script.
+
 ## API compatibility
 
 Every public API change is explicit in the pull request that makes it (issue #150):

@@ -192,6 +192,29 @@ TEST_F(LlamaContextTest, SequenceStateRoundTripAndCorruptDataIsRejected) {
     EXPECT_EQ(kggml_llama_state_load(ctx.get(), 0, nullptr, 4), KGGML_STATUS_INVALID_ARGUMENT);
 }
 
+// fuzz_llama_state regressions (#204): a whole-context state whose leading fields are all zero (so a zero-length string
+// field is read, memcpy(NULL, p, 0) inside llama.cpp) followed by junk, and one whose model-info length exceeds the
+// data, are rejected, and the context stays usable.
+TEST_F(LlamaContextTest, ZeroedStateWithEmptyStringFieldIsRejected) {
+    auto ctx = make_context(model_.get(), small_context_params());
+    ASSERT_TRUE(ctx);
+    std::vector<uint8_t> state(53, 0);
+    for (const char c : std::string("\x01not a state")) state.push_back(static_cast<uint8_t>(c));
+    EXPECT_EQ(kggml_llama_state_load(ctx.get(), -1, state.data(), state.size()), KGGML_STATUS_INVALID_ARGUMENT);
+    // A model-info length beyond the data is rejected before llama.cpp allocates it (it would allocate ~4 GiB here).
+    const std::vector<uint8_t> huge_arch{0xFF, 0xFF, 0xFF, 0xF0, 'l', 'l', 'a', 'm', 'a'};
+    EXPECT_EQ(kggml_llama_state_load(ctx.get(), -1, huge_arch.data(), huge_arch.size()), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_last_error()).find("model info"), std::string::npos) << kggml_llama_last_error();
+    EXPECT_EQ(kggml_llama_state_load(ctx.get(), -1, huge_arch.data(), 3), KGGML_STATUS_INVALID_ARGUMENT);
+
+    ASSERT_EQ(kggml_llama_memory_clear(ctx.get()), KGGML_STATUS_OK);
+    const auto prompt = letter_prompt(3);
+    EXPECT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), static_cast<int32_t>(prompt.size()), 0, 0, 1),
+              KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    EXPECT_EQ(last_logits(ctx.get()).size(), static_cast<size_t>(kTinyVocab));
+}
+
 TEST_F(LlamaContextTest, EmbeddingsArePooledAndNormalized) {
     kggml_llama_context_params p = small_context_params();
     p.embeddings = 1;

@@ -40,7 +40,7 @@ public:
     static uint64_t output_length(uint64_t in_frames, int32_t in_rate, int32_t out_rate);
 
     /// Upper bound of frames emitted by process(in_frames) or flush() (in_frames = 0) from the current state.
-    size_t max_output(size_t in_frames) const;
+    [[nodiscard]] size_t max_output(size_t in_frames) const;
 
     /// Consumes interleaved frames, writes the newly determined outputs; returns the number written.
     /// `out` must hold max_output(in_frames) samples.
@@ -51,15 +51,15 @@ public:
 
     void reset();
 
-    int32_t half_width() const { return half_width_; }
-    int32_t in_rate() const { return in_rate_; }
-    int32_t out_rate() const { return out_rate_; }
+    [[nodiscard]] int32_t half_width() const { return half_width_; }
+    [[nodiscard]] int32_t in_rate() const { return in_rate_; }
+    [[nodiscard]] int32_t out_rate() const { return out_rate_; }
 
 private:
-    double kernel(double d) const;
-    float compute(uint64_t n) const;
+    [[nodiscard]] double kernel(double d) const;
+    [[nodiscard]] float compute(uint64_t n) const;
     void trim();
-    float sample_at(uint64_t index) const; // 0 outside [base_, base_ + buffer_.size())
+    [[nodiscard]] float sample_at(uint64_t index) const; // 0 outside [base_, base_ + buffer_.size())
 
     int32_t in_rate_;
     int32_t out_rate_;

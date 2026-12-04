@@ -79,7 +79,14 @@ fun ModelManagerState.choicesFor(slot: ModelSlot): List<ModelChoice> {
             projector != null -> " · with its vision projector"
             else -> " · vision projector not downloaded"
         }
-        ModelChoice(row.model.id, row.model.displayName, row.model.fileName + note, row.installedPath!!, projector, row.model.diffusionPreset)
+        ModelChoice(
+            row.model.id,
+            row.model.displayName,
+            row.model.fileName + note,
+            row.installedPath!!,
+            projector,
+            row.model.diffusionPreset,
+        )
     }
     val others = otherFiles.filter { slot.accepts(it.fileName) }.sortedBy { it.fileName }.map { file ->
         ModelChoice(file.fileName, file.fileName, "Other file in the model folder", file.path)

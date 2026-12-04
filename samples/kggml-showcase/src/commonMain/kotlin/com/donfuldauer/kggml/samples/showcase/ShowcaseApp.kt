@@ -20,11 +20,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,9 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.collectAsState
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.MemoryPressureObserver
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionImageGeneratorFactory
@@ -54,8 +54,8 @@ import com.donfuldauer.kggml.samples.showcase.models.ModelManagerController
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerScreen
 import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import com.donfuldauer.kggml.samples.showcase.models.ModelStore
-import com.donfuldauer.kggml.samples.showcase.models.choicesFor
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
+import com.donfuldauer.kggml.samples.showcase.models.choicesFor
 import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.TranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioController
@@ -65,10 +65,10 @@ import com.donfuldauer.kggml.samples.showcase.whisper.defaultWhisperModelPath
 import com.donfuldauer.kggml.samples.showcase.whisper.platformAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.readAudioFile
 import com.donfuldauer.kggml.samples.showcase.whisper.supportsBackgroundStress
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.random.Random
 
 /** Platform services used by the Whisper Studio; replaced by deterministic fakes in UI tests. */
 data class WhisperStudioEnvironment(
@@ -203,7 +203,9 @@ fun ShowcaseApp(
                     }
 
                     ModelKind.LLM, ModelKind.VISION_LLM -> {
-                        val projector = model.projectorId?.let { id -> manager.state.value.rows.firstOrNull { it.model.id == id }?.installedPath }
+                        val projector = model.projectorId?.let { id ->
+                            manager.state.value.rows.firstOrNull { it.model.id == id }?.installedPath
+                        }
                         llmChat.useModel(path, projector)
                         selectedName = ShowcaseDestination.LLM_CHAT.name
                     }

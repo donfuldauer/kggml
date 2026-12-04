@@ -5,13 +5,13 @@
 #
 # Sets KGGML_VERSION to the numeric MAJOR.MINOR.PATCH part (a "-SNAPSHOT" suffix is dropped, since CMake versions are
 # numeric). A build outside the repository can pass -DKGGML_VERSION=<x.y.z> instead.
-if (NOT DEFINED KGGML_VERSION)
+if(NOT DEFINED KGGML_VERSION)
     get_filename_component(_kggml_properties "${CMAKE_CURRENT_LIST_DIR}/../../../gradle.properties" ABSOLUTE)
-    if (NOT EXISTS "${_kggml_properties}")
+    if(NOT EXISTS "${_kggml_properties}")
         message(FATAL_ERROR "kggml-version.cmake: ${_kggml_properties} not found; pass -DKGGML_VERSION=<x.y.z>")
     endif()
     file(STRINGS "${_kggml_properties}" _kggml_version_line REGEX "^VERSION_NAME=")
-    if (NOT _kggml_version_line MATCHES "^VERSION_NAME=([0-9]+\\.[0-9]+\\.[0-9]+)")
+    if(NOT _kggml_version_line MATCHES "^VERSION_NAME=([0-9]+\\.[0-9]+\\.[0-9]+)")
         message(FATAL_ERROR "kggml-version.cmake: no VERSION_NAME=<x.y.z> line in ${_kggml_properties}")
     endif()
     set(KGGML_VERSION "${CMAKE_MATCH_1}")

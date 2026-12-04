@@ -1,8 +1,5 @@
 package com.donfuldauer.kggml.samples.showcase.llm
 
-import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
-import com.donfuldauer.kggml.samples.showcase.models.ModelPathPicker
-import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -44,6 +41,9 @@ import com.donfuldauer.kggml.samples.showcase.ShowcaseDestination
 import com.donfuldauer.kggml.samples.showcase.Stepper
 import com.donfuldauer.kggml.samples.showcase.displayName
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
+import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
+import com.donfuldauer.kggml.samples.showcase.models.ModelPathPicker
+import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import com.donfuldauer.kggml.samples.showcase.models.ResidentState
 
 /** Panels of the LLM screen below the model controls. */
@@ -145,7 +145,9 @@ fun LlmChatContent(
         ModelControls(state, residentKeys, modelChoices, projectorChoices, actions)
 
         Text(state.activity.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag(LlmChatTags.ACTIVITY))
-        OutlinedButton(onClick = actions::cancel, enabled = state.isBusy, modifier = Modifier.testTag(LlmChatTags.CANCEL)) { Text("Cancel") }
+        OutlinedButton(onClick = actions::cancel, enabled = state.isBusy, modifier = Modifier.testTag(LlmChatTags.CANCEL)) {
+            Text("Cancel")
+        }
         state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag(LlmChatTags.STATUS)) }
         state.error?.let { ErrorCard(it, LlmChatTags.ERROR) }
 
@@ -249,11 +251,25 @@ private fun ModelControls(
         enabled = editable && state.backend != ComputeBackend.CPU_ONLY,
         onDecrement = {
             actions.setGpuLayers(
-                if (state.gpuLayers == BackendConfig.ALL_GPU_LAYERS) GPU_LAYER_STEP * 8 else (state.gpuLayers - GPU_LAYER_STEP).coerceAtLeast(0),
+                if (state.gpuLayers ==
+                    BackendConfig.ALL_GPU_LAYERS
+                ) {
+                    GPU_LAYER_STEP * 8
+                } else {
+                    (state.gpuLayers - GPU_LAYER_STEP).coerceAtLeast(0)
+                },
             )
         },
         onIncrement = {
-            actions.setGpuLayers(if (state.gpuLayers == BackendConfig.ALL_GPU_LAYERS) BackendConfig.ALL_GPU_LAYERS else state.gpuLayers + GPU_LAYER_STEP)
+            actions.setGpuLayers(
+                if (state.gpuLayers ==
+                    BackendConfig.ALL_GPU_LAYERS
+                ) {
+                    BackendConfig.ALL_GPU_LAYERS
+                } else {
+                    state.gpuLayers + GPU_LAYER_STEP
+                },
+            )
         },
     )
     Stepper(
@@ -274,7 +290,10 @@ private fun ModelControls(
         } else {
             val threads = if (loaded.config.cpuThreads == BackendConfig.AUTO_THREADS) "auto" else loaded.config.cpuThreads.toString()
             val layers = if (loaded.config.gpuLayers == BackendConfig.ALL_GPU_LAYERS) "all" else loaded.config.gpuLayers.toString()
-            Text("${loaded.description} · ${loaded.backend.displayName()} (GPU ${if (loaded.usesGpu) "on" else "off"})", fontWeight = FontWeight.Medium)
+            Text(
+                "${loaded.description} · ${loaded.backend.displayName()} (GPU ${if (loaded.usesGpu) "on" else "off"})",
+                fontWeight = FontWeight.Medium,
+            )
             Text(
                 "threads $threads · GPU layers $layers · context ${loaded.contextLength} · vision ${if (loaded.supportsVision) "yes" else "no"}",
                 style = MaterialTheme.typography.bodySmall,
@@ -322,7 +341,11 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
         OutlinedButton(onClick = actions::clearConversation, enabled = !state.isBusy, modifier = Modifier.testTag(LlmChatTags.CLEAR)) {
             Text("Clear")
         }
-        OutlinedButton(onClick = actions::saveSnapshot, enabled = state.canSaveSnapshot, modifier = Modifier.testTag(LlmChatTags.SAVE_SNAPSHOT)) {
+        OutlinedButton(
+            onClick = actions::saveSnapshot,
+            enabled = state.canSaveSnapshot,
+            modifier = Modifier.testTag(LlmChatTags.SAVE_SNAPSHOT),
+        ) {
             Text("Save KV snapshot")
         }
     }
@@ -337,7 +360,9 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
                         enabled = !state.isBusy,
                         modifier = Modifier.testTag(LlmChatTags.snapshotRestore(snapshot.id)),
                     ) { Text("Restore") }
-                    OutlinedButton(onClick = { actions.deleteSnapshot(snapshot.id) }, modifier = Modifier.testTag(LlmChatTags.snapshotDelete(snapshot.id))) {
+                    OutlinedButton(onClick = {
+                        actions.deleteSnapshot(snapshot.id)
+                    }, modifier = Modifier.testTag(LlmChatTags.snapshotDelete(snapshot.id))) {
                         Text("Delete")
                     }
                 }
@@ -383,7 +408,11 @@ private fun StructuredPanel(state: LlmChatState, actions: LlmChatController) {
         label = { Text("Text to extract from") },
         modifier = Modifier.fillMaxWidth().testTag(LlmChatTags.EXTRACT_INPUT),
     )
-    Button(onClick = actions::extract, enabled = state.canExtract && state.schemaError == null, modifier = Modifier.testTag(LlmChatTags.EXTRACT)) {
+    Button(
+        onClick = actions::extract,
+        enabled = state.canExtract && state.schemaError == null,
+        modifier = Modifier.testTag(LlmChatTags.EXTRACT),
+    ) {
         Text("Extract JSON")
     }
     OutlinedTextField(
@@ -441,12 +470,20 @@ private fun VisionPanel(state: LlmChatState, canPickFromGallery: Boolean, canCap
     if (canPickFromGallery || canCapture) {
         FlowRowButtons {
             if (canPickFromGallery) {
-                OutlinedButton(onClick = actions::pickFromGallery, enabled = !state.isBusy, modifier = Modifier.testTag(LlmChatTags.GALLERY)) {
+                OutlinedButton(
+                    onClick = actions::pickFromGallery,
+                    enabled = !state.isBusy,
+                    modifier = Modifier.testTag(LlmChatTags.GALLERY),
+                ) {
                     Text("Photo library")
                 }
             }
             if (canCapture) {
-                OutlinedButton(onClick = actions::captureFromCamera, enabled = !state.isBusy, modifier = Modifier.testTag(LlmChatTags.CAMERA)) {
+                OutlinedButton(
+                    onClick = actions::captureFromCamera,
+                    enabled = !state.isBusy,
+                    modifier = Modifier.testTag(LlmChatTags.CAMERA),
+                ) {
                     Text("Camera")
                 }
             }

@@ -16,10 +16,10 @@ import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioTags
 import com.donfuldauer.kggml.samples.showcase.diffusion.FakeImageGeneratorFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.PngEncoderTest
 import com.donfuldauer.kggml.samples.showcase.diffusion.fakeImage
-import kotlinx.coroutines.channels.Channel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.channels.Channel
 
 /**
  * Compose UI tests of the Diffusion Image Studio with a deterministic generator (`DiffusionFakes.kt`): parameter
@@ -101,7 +101,13 @@ class DiffusionStudioUiTest : UiTestBase() {
 
     @Test
     fun randomSeedAndErrors() = runComposeUiTest {
-        val fakes = FakeShowcase(generatorFactory = FakeImageGeneratorFactory { it.failAtStep = 1; it.failure = OutOfMemoryException("VRAM") })
+        val fakes =
+            FakeShowcase(
+                generatorFactory = FakeImageGeneratorFactory {
+                    it.failAtStep = 1
+                    it.failure = OutOfMemoryException("VRAM")
+                },
+            )
         showFakeShowcase(fakes, ShowcaseDestination.DIFFUSION_STUDIO)
         setSlider(DiffusionStudioTags.STEPS, 2f)
         click(DiffusionStudioTags.RANDOM_SEED)

@@ -69,6 +69,8 @@ struct kggml_llama_sampler {
     kggml_llama_sampler() = default;
     kggml_llama_sampler(const kggml_llama_sampler &) = delete;
     kggml_llama_sampler & operator=(const kggml_llama_sampler &) = delete;
+    kggml_llama_sampler(kggml_llama_sampler &&) = delete;
+    kggml_llama_sampler & operator=(kggml_llama_sampler &&) = delete;
     ~kggml_llama_sampler() {
         if (grammar != nullptr) {
             llama_sampler_free(grammar);
@@ -337,7 +339,7 @@ bool any_admissible(const llama_token_data_array & arr) {
 kggml_status decode_tokens(kggml_llama_context * context, const kggml_llama_token * tokens, int32_t n_tokens,
                            int32_t pos0, int32_t seq_id, int32_t logits_last) {
     context->logits_valid = false;
-    const int32_t n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+    const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
     llama_batch_ext * batch = context->batch;
     for (int32_t start = 0; start < n_tokens; start += n_batch) {
         if (context->abort.load(std::memory_order_acquire)) {
@@ -522,7 +524,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, con
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                             (std::string("cannot open model file '") + model_path + "'").c_str());
             }
-            std::fclose(f);
+            // Read-only existence probe: a failing fclose() cannot lose data.
+            static_cast<void>(std::fclose(f));
         }
 
         llama_model_params mparams = llama_model_default_params();
@@ -962,6 +965,18 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * contex
         context->logits_valid = false;
         size_t read = 0;
         if (seq_id < 0) {
+            // A whole-context state starts with the model architecture as a u32 length + bytes. llama.cpp
+            // (llama_io_read_i::read_string) allocates that length before checking it against the data, so a corrupt
+            // length up to 4 GiB would be allocated first (fuzz_llama_state, #204): reject it here instead.
+            uint32_t arch_len = 0;
+            if (size < sizeof arch_len) {
+                return fail(KGGML_STATUS_INVALID_ARGUMENT, "state data is truncated (no model info)");
+            }
+            std::memcpy(&arch_len, data, sizeof arch_len);
+            if (arch_len > size - sizeof arch_len) {
+                return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                            "state data is corrupt or truncated (model info longer than the data)");
+            }
             read = llama_state_set_data(context->ctx, data, size);
         } else {
             if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;

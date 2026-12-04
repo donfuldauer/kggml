@@ -48,6 +48,7 @@ on:
       - "!.coderabbit.yaml"
       - "!.gitleaks.toml"
       - "!.clang-format"
+      - "!.gersemirc"
       - "!.shellcheckrc"
       - "!ruff.toml"
       - "!mypy.ini"
@@ -79,6 +80,7 @@ on:
       - "!scripts/ci/pr_workflows.py"
       - "!scripts/ci/run-android-instrumented.sh"
       - "!scripts/ci/check-clang-format.sh"
+      - "!scripts/ci/check-cmake-format.sh"
       - "!scripts/ci/lint-shell.sh"
       - "!scripts/ci/requirements-shell-lint.txt"
       - "!scripts/ci/setup/shell-lint-venv.sh"
@@ -88,6 +90,10 @@ on:
       - "!scripts/ci/lint-python.sh"
       - "!scripts/ci/requirements-python-lint.txt"
       - "!scripts/ci/setup/python-lint-venv.sh"
+      - "!scripts/ci/requirements-cmake-format.txt"
+      - "!scripts/ci/setup/cmake-format-venv.sh"
+      - "!scripts/ci/osv-scan.sh"
+      - "!scripts/ci/osv_scan.py"
       - "!scripts/ci/upload-central-bundle.sh"
       - "!scripts/ci/publish-snapshot.sh"
       - "!scripts/ci/release_versions.py"
@@ -252,9 +258,14 @@ jobs:
 
       # Issue #141: ktlint (Spotless) formatting + Detekt, before the native builds so lint failures surface in seconds.
       # `./gradlew check` below runs them again (up to date by then).
-      - name: Kotlin lint (spotlessCheck, detekt)
+      - name: Kotlin lint (spotlessCheck, detekt, detektMainJvm, buildHealth)
         timeout-minutes: 15
         run: ./scripts/ci/lint.sh
+
+      # Issue #204: Android Lint on every library module and both standalone samples (warnings are errors).
+      - name: Android Lint (scripts/ci/android-lint.sh)
+        timeout-minutes: 20
+        run: ./scripts/ci/android-lint.sh
 
       - name: Native runtime (linux-x64) build (+ CTest, pin & linkage audit when ci_native)
         if: ${{ steps.native-plan.outputs.build_host == 'true' }}
@@ -457,13 +468,13 @@ jobs:
           if-no-files-found: ignore
 
   sanitizers:
-    name: Ubuntu native sanitizers (ASan+UBSan, TSan CTest, PCM fuzzing)
+    name: Ubuntu native sanitizers (ASan+UBSan, TSan CTest, fuzzing, native coverage)
     needs: classify
     # Nightly / manual / `ci:full` only (issue #138): two sanitized rebuilds of every native project are too slow for
     # every PR. Same script as `./scripts/ci-local.sh --only sanitizers`.
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90 # two sanitized rebuilds, two fuzz builds, a coverage build
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
@@ -492,9 +503,36 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/ci/native-sanitizers.sh tsan
 
-      - name: libFuzzer PCM targets, 60 s each under ASan + UBSan (issue #151)
+      - name: libFuzzer targets (whisper PCM, llama grammar / state / image), 60 s each under ASan + UBSan
         if: ${{ !cancelled() }}
         run: ./scripts/ci/native-sanitizers.sh fuzz
+
+      # Timeout / out-of-memory inputs of the llama targets do not fail the step (upstream resource limits), so they
+      # are kept here even when the job passes.
+      - name: Upload llama fuzz resource-limit inputs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: llama-fuzz-resource-limits
+          path: |
+            build/native-llama-fuzz/artifacts/*-timeout-*
+            build/native-llama-fuzz/artifacts/*-oom-*
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # Report-only llvm-cov line / branch coverage of the first-party C/C++ by the CTest suites (issue #204).
+      - name: Native coverage report (llvm-cov, CTest)
+        if: ${{ !cancelled() }}
+        run: ./scripts/ci/native-coverage.sh
+
+      - name: Upload the native coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-coverage
+          path: build/reports/native-coverage/
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload sanitizer CTest logs and fuzz crash inputs on failure
         if: ${{ failure() }}
@@ -504,6 +542,7 @@ jobs:
           path: |
             build/native*-[at]san/Testing/Temporary/
             build/native-whisper-fuzz/artifacts/
+            build/native-llama-fuzz/artifacts/
           if-no-files-found: ignore
 
   macos:
@@ -932,6 +971,14 @@ jobs:
           if "%CI_NATIVE%"=="true" (
             ctest --test-dir build/native-diffusion --build-config Release --output-on-failure -j 4 || exit /b 1
           )
+
+      # Issue #204: KGGML_HARDENING's MSVC flags reached every shipped DLL (ASLR, DEP, /guard:cf, /CETCOMPAT).
+      - name: Windows x64 binary hardening audit (runtime + engines)
+        if: ${{ steps.native-plan.outputs.build_host == 'true' }}
+        run: |
+          source scripts/ci/python.sh && kggml_require_python 3.9
+          kggml_python scripts/ci/audit_pe_linkage.py hardening build/native/bin build/native-whisper/bin \
+            build/native-llama/bin build/native-diffusion/bin --arch x86_64
 
       - name: JVM tests (incl. dual-engine coexistence) against the Windows native runtime
         run: |

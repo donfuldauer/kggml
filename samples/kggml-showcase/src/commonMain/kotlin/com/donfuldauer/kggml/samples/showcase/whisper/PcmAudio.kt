@@ -43,7 +43,9 @@ private const val WAVE_FORMAT_EXTENSIBLE = 0xFFFE
 fun parsePcmFile(bytes: ByteArray, rawSampleRate: Int = 16_000, rawChannels: Int = 1): PcmAudio {
     if (bytes.size >= 12 && bytes.ascii(0, 4) == "RIFF" && bytes.ascii(8, 4) == "WAVE") return parseWav(bytes)
     if (bytes.size % (2 * rawChannels) != 0) {
-        throw UnsupportedAudioException("Raw PCM must be 16-bit with $rawChannels channel(s); ${bytes.size} bytes is not a whole frame count")
+        throw UnsupportedAudioException(
+            "Raw PCM must be 16-bit with $rawChannels channel(s); ${bytes.size} bytes is not a whole frame count",
+        )
     }
     return PcmAudio.S16(decodeS16(bytes, 0, bytes.size), rawSampleRate, rawChannels)
 }

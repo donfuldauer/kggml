@@ -1,0 +1,40 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>InjectDispatcher:WhisperStream.kt:WhisperStream$Default</ID>
+    <ID>LongParameterList:NativeWhisperBridge.kt:NativeWhisperBridge$fun transcribeWithState: Int</ID>
+    <ID>LongParameterList:WhisperEngine.kt:WhisperEngine</ID>
+    <ID>LongParameterList:WhisperEngine.kt:WhisperEngine$internal suspend fun decodeStream: List&lt;StreamedSegment></ID>
+    <ID>LongParameterList:WhisperEngine.kt:WhisperEngine.Companion$internal suspend fun open: WhisperEngine</ID>
+    <ID>LoopWithTooManyJumpStatements:PcmRingBuffer.kt:PcmRingBuffer$while</ID>
+    <ID>MagicNumber:JniWhisperBridge.kt:JniWhisperBridge$3</ID>
+    <ID>MagicNumber:JniWhisperBridge.kt:JniWhisperBridge$4</ID>
+    <ID>MagicNumber:JniWhisperBridge.kt:JniWhisperBridge$5</ID>
+    <ID>MagicNumber:VadTurnDetector.kt:VadConfig$10</ID>
+    <ID>MagicNumber:VadTurnDetector.kt:VadConfig$100</ID>
+    <ID>MagicNumber:VadTurnDetector.kt:VadConfig$30_000</ID>
+    <ID>MagicNumber:WhisperStream.kt:WhisperStream.Collection$1_000L</ID>
+    <ID>MagicNumber:WhisperTypes.kt:StreamingOptions$30_000</ID>
+    <ID>MagicNumber:WindowFloor.kt:WindowFloor$1_000</ID>
+    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun peek: Int</ID>
+    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun peekLatest: Int</ID>
+    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun read: Int</ID>
+    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun skip: Int</ID>
+    <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun write: Int</ID>
+    <ID>ReturnCount:VadTurnDetector.kt:VadTurnDetector$private fun processFrame</ID>
+    <ID>ReturnCount:WhisperBackgroundFallback.kt:WhisperBackgroundFallback$private suspend fun apply</ID>
+    <ID>ReturnCount:WhisperStream.kt:WhisperStream.Collection$private suspend fun maybeDecodePartial</ID>
+    <ID>ThrowsCount:WhisperStream.kt:WhisperStream.Collection$suspend fun run</ID>
+    <ID>TooGenericExceptionCaught:NativeWhisperBridge.kt:WhisperBridgeHolder$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WhisperBackgroundFallback.kt:WhisperBackgroundFallback$failure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WhisperEngine.kt:WhisperEngine$failure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WhisperEngine.kt:WhisperEngine$restoreFailure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WhisperEngine.kt:WhisperEngine$t: Throwable</ID>
+    <ID>TooManyFunctions:JniWhisperBridge.kt:JniWhisperBridge : NativeWhisperBridge</ID>
+    <ID>TooManyFunctions:KggmlWhisperJni.kt:KggmlWhisperJni</ID>
+    <ID>TooManyFunctions:NativeWhisperBridge.kt:NativeWhisperBridge</ID>
+    <ID>TooManyFunctions:VadTurnDetector.kt:VadTurnDetector</ID>
+    <ID>TooManyFunctions:WhisperEngine.kt:WhisperEngine : InferenceEngine</ID>
+  </CurrentIssues>
+</SmellBaseline>

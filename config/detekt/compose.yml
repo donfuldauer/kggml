@@ -1,0 +1,14 @@
+# Detekt configuration for Compose code (issue #204), layered on config/detekt/detekt.yml by the kggml-showcase
+# sample build together with the Compose rules (io.nlopez.compose.rules:detekt, https://mrmans0n.github.io/compose-rules/).
+
+Compose:
+  active: true
+
+naming:
+  FunctionNaming:
+    # @Composable functions are PascalCase by convention (they are UI nodes, not actions).
+    ignoreAnnotated:
+      - 'Composable'
+  TopLevelPropertyNaming:
+    # CompositionLocals are named Local<Name> by convention.
+    constantPattern: '[A-Z][A-Za-z0-9]*'

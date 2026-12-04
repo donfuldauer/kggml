@@ -23,7 +23,9 @@ class IosImageSource : ImageSource {
     private var activeDelegate: PickerDelegate? = null
 
     override val canPickFromGallery: Boolean
-        get() = UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypePhotoLibrary)
+        get() = UIImagePickerController.isSourceTypeAvailable(
+            UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypePhotoLibrary,
+        )
 
     override val canCapture: Boolean
         get() = UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera)

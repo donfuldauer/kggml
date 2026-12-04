@@ -21,6 +21,7 @@
 #include <exception>
 #include <new>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -36,7 +37,7 @@ constexpr jint kVersionGgmlBuildCommit = 3;
 template <typename Fn>
 jint jni_guard(Fn && body) noexcept {
     try {
-        return body();
+        return std::forward<Fn>(body)();
     } catch (const std::bad_alloc &) {
         return KGGML_STATUS_OUT_OF_MEMORY;
     } catch (const std::exception &) {
@@ -64,7 +65,7 @@ jstring to_jstring(JNIEnv * env, const char * text) {
 template <typename Fn>
 jstring jni_guard_string(Fn && body) noexcept {
     try {
-        return body();
+        return std::forward<Fn>(body)();
     } catch (...) {
         return nullptr;
     }

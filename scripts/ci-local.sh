@@ -30,12 +30,14 @@
 #   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
 #                            ios-apps,sample-audit,sanitizers
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
-#   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh)
+#   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh),
+#                 then (Linux) the llvm-cov report of the native CTest suites (scripts/ci/native-coverage.sh, report-only)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
 #                 with the real native libraries (scripts/ci/run-android-instrumented.sh)
 #   sanitizers    (only with --only, Linux x86_64 / macOS arm64) ASan+UBSan and TSan builds of the runtime and
-#                 engine CTest suites, then 60 s per whisper PCM libFuzzer target (scripts/ci/native-sanitizers.sh all;
-#                 build/native*-asan, build/native*-tsan, build/native-whisper-fuzz; fuzzing needs Clang + libFuzzer)
+#                 engine CTest suites, then 60 s per libFuzzer target (whisper PCM; llama grammar / state / image)
+#                 (scripts/ci/native-sanitizers.sh all; build/native*-asan, build/native*-tsan, build/native*-fuzz;
+#                 fuzzing needs Clang + libFuzzer)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
 #                 (scripts/ios/build-xcframeworks.sh + scripts/ios/build-sample-apps.sh)
 #   --full     run every non-opt-in step and sub-check regardless of what changed (like the ci:full label). Stands in
@@ -298,6 +300,10 @@ for step in "${all_steps[@]}"; do
       run_when test_audit_pe_linkage pe-test ./scripts/tests/test-audit-pe-linkage.sh
       run_when test_check_jni_critical jc-test ./scripts/tests/test-check-jni-critical.sh
       run_when test_native_werror werror-test ./scripts/tests/test-native-werror.sh
+      run_when test_osv_scan osv-test ./scripts/tests/test-osv-scan.sh
+      run_when test_sbom sbom-test ./scripts/tests/test-sbom.sh
+      run_when test_audit_hardening hard-test ./scripts/tests/test-audit-hardening.sh
+      run_when test_cmake_dev_checks cdc-test ./scripts/tests/test-cmake-dev-checks.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
       run_when license_audit license ./scripts/ci/verify-licenses.sh
       run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh
@@ -311,6 +317,15 @@ for step in "${all_steps[@]}"; do
         run_step cf-test ./scripts/tests/test-check-clang-format.sh
       else
         missing clang-fmt "clang-format 18 not installed (scripts/ci/setup/linux.sh --clang-format)"
+      fi
+      # First-party CMake formatting with the pinned gersemi (#204).
+      if ! on format_audit; then
+        record cmake-fmt "skipped (no relevant changes)"
+      elif ./scripts/ci/check-cmake-format.sh --find >/dev/null 2>&1; then
+        run_step cmake-fmt ./scripts/ci/check-cmake-format.sh
+        run_step cmf-test ./scripts/tests/test-check-cmake-format.sh
+      else
+        missing cmake-fmt "pinned gersemi not installed (scripts/ci/setup/linux.sh --cmake-format)"
       fi
       # ShellCheck + shfmt on first-party shell scripts with the pinned versions (#204).
       if ! on shell_lint; then
@@ -350,6 +365,8 @@ for step in "${all_steps[@]}"; do
       ;;
     pin)
       run_step pin ./scripts/ci/verify-ggml-pin.sh
+      # Known OSV advisories for the pinned submodule commits (#204): report-only, needs the network.
+      run_step osv ./scripts/ci/osv-scan.sh
       run_step w-pin ./scripts/ci/verify-whisper-pin.sh
       run_step l-pin ./scripts/ci/verify-llama-pin.sh
       run_step d-pin ./scripts/ci/verify-diffusion-pin.sh
@@ -376,6 +393,13 @@ for step in "${all_steps[@]}"; do
       run_step jvm ./scripts/ci/gradle-strict.sh :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true -Pkggml.werror=true --console=plain
       ;;
     android)
+      # Android Lint on the library modules and both samples (#204): needs only the SDK.
+      if sdk="$(find_sdk)"; then
+        export ANDROID_HOME="${sdk}"
+        run_step a-lint ./scripts/ci/android-lint.sh
+      else
+        missing a-lint "Android SDK not found (set ANDROID_HOME)"
+      fi
       if ndk="$(find_ndk)"; then
         echo "Using Android NDK: ${ndk}"
         export ANDROID_NDK_HOME="${ndk}"
@@ -445,6 +469,12 @@ for step in "${all_steps[@]}"; do
     coverage)
       # Same floors as CI (scripts/ci/coverage-floor.env), which are measured with the native-backed tests.
       run_step coverage ./scripts/ci/coverage.sh -Pkggml.requireNative=true -Pkggml.werror=true
+      # llvm-cov report of the native CTest suites (report-only; CI: the nightly `sanitizers` job).
+      if [[ "$(uname -s)" == Linux ]] && command -v clang++ >/dev/null 2>&1 && command -v llvm-cov >/dev/null 2>&1; then
+        run_step n-cov ./scripts/ci/native-coverage.sh ${clean_flag[@]+"${clean_flag[@]}"}
+      else
+        missing n-cov "native coverage needs a Linux host with clang++ and llvm-cov (scripts/ci/setup/linux.sh --fuzz)"
+      fi
       ;;
     sanitizers)
       case "$(uname -s)/$(uname -m)" in

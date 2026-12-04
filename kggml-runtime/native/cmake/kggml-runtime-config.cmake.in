@@ -29,14 +29,14 @@ find_dependency(Threads)
 
 include("${CMAKE_CURRENT_LIST_DIR}/kggml-runtime-targets.cmake")
 
-if (NOT TARGET kggml::ggml)
+if(NOT TARGET kggml::ggml)
     add_library(kggml::ggml INTERFACE IMPORTED)
     set_target_properties(kggml::ggml PROPERTIES INTERFACE_LINK_LIBRARIES kggml::runtime)
 endif()
 
 # Fail fast if an exported target lost the ABI definition (it must reach every TU that includes ggml.h).
 get_target_property(_kggml_runtime_defs kggml::runtime INTERFACE_COMPILE_DEFINITIONS)
-if (NOT "GGML_MAX_NAME=${KGGML_GGML_MAX_NAME}" IN_LIST _kggml_runtime_defs)
+if(NOT "GGML_MAX_NAME=${KGGML_GGML_MAX_NAME}" IN_LIST _kggml_runtime_defs)
     message(FATAL_ERROR "kggml::runtime does not export GGML_MAX_NAME=${KGGML_GGML_MAX_NAME} (ggml ABI)")
 endif()
 unset(_kggml_runtime_defs)

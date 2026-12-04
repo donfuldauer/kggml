@@ -40,6 +40,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
     private var scenario: ActivityScenario<MainActivity>? = null
+
     /** Probed, not skipped: these tests assert the right outcome for both cases (a required library must load). */
     private val nativeLoads: Boolean by lazy {
         val failure = nativeWhisperLoadFailure()
@@ -86,11 +87,27 @@ class MainActivityTest {
         val samples = seconds * 16_000
         val out = ByteArray(44 + samples * 2)
         fun ascii(at: Int, s: String) = s.forEachIndexed { i, c -> out[at + i] = c.code.toByte() }
-        fun le16(at: Int, v: Int) { out[at] = v.toByte(); out[at + 1] = (v shr 8).toByte() }
-        fun le32(at: Int, v: Int) { le16(at, v and 0xFFFF); le16(at + 2, v ushr 16) }
-        ascii(0, "RIFF"); le32(4, 36 + samples * 2); ascii(8, "WAVE")
-        ascii(12, "fmt "); le32(16, 16); le16(20, 1); le16(22, 1); le32(24, 16_000); le32(28, 32_000); le16(32, 2); le16(34, 16)
-        ascii(36, "data"); le32(40, samples * 2)
+        fun le16(at: Int, v: Int) {
+            out[at] = v.toByte()
+            out[at + 1] = (v shr 8).toByte()
+        }
+        fun le32(at: Int, v: Int) {
+            le16(at, v and 0xFFFF)
+            le16(at + 2, v ushr 16)
+        }
+        ascii(0, "RIFF")
+        le32(4, 36 + samples * 2)
+        ascii(8, "WAVE")
+        ascii(12, "fmt ")
+        le32(16, 16)
+        le16(20, 1)
+        le16(22, 1)
+        le32(24, 16_000)
+        le32(28, 32_000)
+        le16(32, 2)
+        le16(34, 16)
+        ascii(36, "data")
+        le32(40, samples * 2)
         for (i in 0 until samples) le16(44 + i * 2, (sin(2 * PI * 330 * i / 16_000) * 6_000).toInt())
         return out
     }
@@ -154,7 +171,9 @@ class MainActivityTest {
 
     @Test
     fun manualTranscribeAfterEditingThePaths() {
-        val dir = File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "minimal-ui-test-2").apply { mkdirs() }
+        val dir = File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "minimal-ui-test-2").apply {
+            mkdirs()
+        }
         val model = File(dir, "ggml-tiny-synthetic.bin").apply { writeBytes(TinyWhisperModel.bytes()) }
         val audio = File(dir, "tone.wav").apply { writeBytes(toneWav(1)) }
         launch()

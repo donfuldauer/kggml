@@ -137,8 +137,8 @@ public class GgufModelHeader internal constructor(
 
     /** The tensor type that holds the most bytes (for example `Q4_K` in a `Q4_K_M` file). */
     public val dominantTensorType: GgmlType?
-        get() = tensors.filter { it.type != null }
-            .groupBy { it.type!! }
+        get() = tensors.mapNotNull { tensor -> tensor.type?.let { it to tensor } }
+            .groupBy({ it.first }, { it.second })
             .maxByOrNull { (_, list) -> list.sumOf { it.byteSize ?: 0L } }?.key
 
     /**

@@ -1,0 +1,6 @@
+# gersemi configuration for Kggml's first-party CMake files (scripts/ci/check-cmake-format.sh, issue #204).
+# third_party/ is never formatted: the check passes only first-party files.
+line_length: 120
+indent: 4
+list_expansion: favour-inlining
+warn_about_unknown_commands: false

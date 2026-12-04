@@ -14,12 +14,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerTags
+import java.io.File
+import kotlin.test.assertSame
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import kotlin.test.assertSame
 
 /**
  * Launches the real [MainActivity] (Robolectric locally, also on a device): it initialises the platform layer and

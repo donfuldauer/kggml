@@ -14,11 +14,18 @@ directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
 
 Usage: audit_pe_linkage.py <whisper|llama|diffusion> <engine-bin-dir> <runtime-bin-dir> [--arch x86_64|aarch64]
        audit_pe_linkage.py gpu-addon <module.dll> <api-loader.dll> [--arch x86_64|aarch64]
+       audit_pe_linkage.py hardening <dll-or-dir> [...] [--arch x86_64|aarch64]
 
 gpu-addon audits a desktop GPU backend add-on module (kggml-runtime-vulkan's ggml-vulkan.dll, issue #92): a PE image
 for the expected architecture that exports ggml_backend_init (GGML_BACKEND_DL), imports ggml_* functions from
 ggml-base.dll (the runtime's, already loaded in the process) and the API loader (vulkan-1.dll), imports no ggml.dll /
 ggml-cpu*.dll, and exports no ggml core / CPU backend / registry symbol (no second ggml inside the module).
+
+hardening (issue #204; also part of the two audits above) checks every given DLL (or every *.dll in a given
+directory): ASLR with high-entropy addresses (DYNAMIC_BASE, HIGH_ENTROPY_VA) and DEP (NX_COMPAT) everywhere, and on
+x86_64, which MSVC builds with kggml-common.cmake's KGGML_HARDENING flags, Control Flow Guard (/guard:cf: GUARD_CF)
+and CET shadow-stack compatibility (/CETCOMPAT: the extended DLL characteristics debug entry). The windows-arm64
+preset links with lld-link, whose defaults give the first three.
 """
 
 import glob
@@ -124,8 +131,10 @@ class PeImage:
             self.sections.append((va, max(vsize, raw_size), raw_ptr, raw_size))
         self.path = path
         self.arch = PE_MACHINES.get(machine, f"machine=0x{machine:04x}")
+        self.dll_characteristics = struct.unpack_from("<H", d, opt + 70)[0]
         self.exports = self._read_exports()
         self.imports = self._read_imports()
+        self.ex_dll_characteristics = self._read_ex_dll_characteristics()
 
     def _u32(self, off):
         if off + 4 > len(self.data):
@@ -186,6 +195,58 @@ class PeImage:
             imports.setdefault(self._cstr(name_rva).lower(), []).extend(funcs)
             off += 20
         return imports
+
+    def _read_ex_dll_characteristics(self):
+        """IMAGE_DLLCHARACTERISTICS_EX_* from the debug directory (type 20), or 0 when absent."""
+        rva, size = self._dir(6)
+        if not rva or not size:
+            return 0
+        off = self._off(rva)
+        for i in range(size // 28):
+            entry = off + 28 * i
+            kind, data_size = struct.unpack_from("<II", self.data, entry + 12)
+            raw = self._u32(entry + 24)
+            if kind == DEBUG_TYPE_EX_DLLCHARACTERISTICS and data_size >= 4:
+                return self._u32(raw)
+        return 0
+
+
+DEBUG_TYPE_EX_DLLCHARACTERISTICS = 20
+HARDENING_FLAGS = {"DYNAMIC_BASE": 0x0040, "HIGH_ENTROPY_VA": 0x0020, "NX_COMPAT": 0x0100}
+GUARD_CF = 0x4000
+EX_CET_COMPAT = 0x0001
+
+
+def hardening_errors(img, arch):
+    """Missing hardening flags of one PE image (see the module docstring)."""
+    name = os.path.basename(img.path)
+    missing = [flag for flag, bit in HARDENING_FLAGS.items() if not img.dll_characteristics & bit]
+    if arch == "x86_64":
+        if not img.dll_characteristics & GUARD_CF:
+            missing.append("GUARD_CF (/guard:cf)")
+        if not img.ex_dll_characteristics & EX_CET_COMPAT:
+            missing.append("CET_COMPAT (/CETCOMPAT)")
+    return [f"{name} is not hardened: missing {', '.join(missing)}"] if missing else []
+
+
+def audit_hardening(paths, arch):
+    dlls = []
+    for path in paths:
+        if os.path.isdir(path):
+            dlls += sorted(glob.glob(os.path.join(path, "*.dll")))
+        else:
+            dlls.append(path)
+    if not dlls:
+        return [f"no DLLs found in {', '.join(paths)}"]
+    errors = []
+    for path in dlls:
+        img = PeImage(path)
+        if img.arch != arch:
+            errors.append(f"{os.path.basename(path)} is built for {img.arch}, expected {arch}")
+        errors += hardening_errors(img, arch)
+    if not errors:
+        print(f"ok   hardening ({arch}): {len(dlls)} DLL(s)")
+    return errors
 
 
 def is_ggml_name(name):
@@ -253,6 +314,8 @@ def audit(engine, engine_dir, runtime_dir, arch):
     if non_jni:
         errors.append(f"{jni_name} exports non-JNI symbols: {', '.join(non_jni[:10])}")
 
+    errors += hardening_errors(lib, arch) + hardening_errors(jni, arch)
+
     if not errors:
         print(
             f"ok   {lib_name} ({arch}): imports {', '.join(RUNTIME_DLLS)} ({len(ggml_imported)} ggml functions), "
@@ -284,6 +347,7 @@ def audit_gpu_addon(path, loader, arch):
     linked = sorted(d for d in img.imports if d == "ggml.dll" or d.startswith("ggml-cpu"))
     if linked:
         errors.append(f"{name} imports {', '.join(linked)} (the registry and CPU backend belong to :kggml-runtime)")
+    errors += hardening_errors(img, arch)
     core = sorted(n for n in img.exports if n in GGML_CORE_EXPORTS)
     if core:
         errors.append(
@@ -307,6 +371,18 @@ def main(argv):
             return 2
         arch = args[i + 1]
         del args[i : i + 2]
+    if len(args) >= 2 and args[0] == "hardening" and arch in PE_MACHINES.values():
+        try:
+            errors = audit_hardening(args[1:], arch)
+        except PeError as e:
+            errors = [str(e)]
+        except (OSError, struct.error) as e:
+            errors = [f"cannot read PE image: {e}"]
+        for message in errors:
+            print(f"FAIL hardening: {message}", file=sys.stderr)
+        if not errors:
+            print(f"audit-pe-linkage: hardening ({arch}) OK")
+        return 1 if errors else 0
     if len(args) == 3 and args[0] == "gpu-addon" and arch in PE_MACHINES.values():
         try:
             errors = audit_gpu_addon(args[1], args[2], arch)

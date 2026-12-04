@@ -36,7 +36,7 @@ public:
     PinnedArray & operator=(PinnedArray &&) = delete;
 
     /// The pinned elements, or NULL (see the class comment).
-    void * get() const { return data_; }
+    [[nodiscard]] void * get() const { return data_; }
 
 private:
     JNIEnv * env_;

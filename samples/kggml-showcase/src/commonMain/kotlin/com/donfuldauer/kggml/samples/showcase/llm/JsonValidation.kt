@@ -219,7 +219,13 @@ fun validateJson(json: String, schema: String?): JsonValidation {
     val value = try {
         MiniJson.parse(json)
     } catch (e: MiniJson.ParseException) {
-        return if (e.atEnd) JsonValidation.Incomplete("Incomplete JSON: ${e.message}") else JsonValidation.Invalid("Invalid JSON: ${e.message}")
+        return if (e.atEnd) {
+            JsonValidation.Incomplete(
+                "Incomplete JSON: ${e.message}",
+            )
+        } else {
+            JsonValidation.Invalid("Invalid JSON: ${e.message}")
+        }
     }
     val schemaValue = schema?.takeIf { it.isNotBlank() }?.let { runCatching { MiniJson.parse(it) }.getOrNull() }
     val problems = ArrayList<String>()

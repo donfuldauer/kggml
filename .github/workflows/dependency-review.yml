@@ -1,0 +1,45 @@
+# Dependency review (issue #204): on pull requests that change dependency manifests, compares the dependency graph of
+# the base and head (Gradle from GitHub's automatic dependency submission, GitHub Actions, pip requirements) and fails
+# when the change adds a dependency with a known high or critical vulnerability. Runs only when a manifest changes.
+# The pinned native submodules (ggml, whisper.cpp, ...) are not in the dependency graph; osv-scanner.yml covers them.
+name: Dependency Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "gradle/libs.versions.toml"
+      - "gradle/wrapper/**"
+      - "**/build.gradle.kts"
+      - "**/settings.gradle.kts"
+      - "samples/*/gradle/libs.versions.toml"
+      - "samples/*/gradle/wrapper/**"
+      - "build-logic/**/*.gradle.kts"
+      - ".github/workflows/**"
+      - "scripts/ci/requirements-*.txt"
+
+permissions: {}
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Dependency Review
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never

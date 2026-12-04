@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var modelChoices: RadioGroup
     private lateinit var noModels: TextView
     private lateinit var modelPath: EditText
+
     /** Set while the picker and the path field update each other, so neither reacts to the other's change. */
     private var syncingModel = false
     private lateinit var audioPath: EditText
@@ -72,7 +73,10 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) = syncPickerToPath()
         })
-        noModels = TextView(this).apply { text = noModelsHint(modelFolder); tag = TAG_NO_MODELS }
+        noModels = TextView(this).apply {
+            text = noModelsHint(modelFolder)
+            tag = TAG_NO_MODELS
+        }
         modelChoices = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
             setOnCheckedChangeListener { group, checkedId -> if (checkedId != -1) onModelChosen(group.findViewById(checkedId)) }
@@ -84,12 +88,14 @@ class MainActivity : Activity() {
         backends = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
             BackendChoice.entries.forEach { choice ->
-                addView(RadioButton(this@MainActivity).apply {
-                    id = View.generateViewId()
-                    tag = choice
-                    text = choice.label()
-                    isChecked = choice == initial
-                })
+                addView(
+                    RadioButton(this@MainActivity).apply {
+                        id = View.generateViewId()
+                        tag = choice
+                        text = choice.label()
+                        isChecked = choice == initial
+                    },
+                )
             }
         }
         transcribeButton = Button(this).apply {
@@ -139,17 +145,21 @@ class MainActivity : Activity() {
             modelChoices.clearCheck()
             modelChoices.removeAllViews()
             folderModels.forEach { model ->
-                modelChoices.addView(RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = model.fileName
-                    tag = TAG_MODEL_CHOICE_PREFIX + model.fileName
-                })
+                modelChoices.addView(
+                    RadioButton(this).apply {
+                        id = View.generateViewId()
+                        text = model.fileName
+                        tag = TAG_MODEL_CHOICE_PREFIX + model.fileName
+                    },
+                )
             }
-            modelChoices.addView(RadioButton(this).apply {
-                id = View.generateViewId()
-                text = "Custom path"
-                tag = TAG_MODEL_CUSTOM
-            })
+            modelChoices.addView(
+                RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = "Custom path"
+                    tag = TAG_MODEL_CUSTOM
+                },
+            )
             noModels.visibility = if (folderModels.isEmpty()) View.VISIBLE else View.GONE
         } finally {
             syncingModel = false

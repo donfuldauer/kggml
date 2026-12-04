@@ -30,6 +30,8 @@ struct LiveCounter {
     }
     LiveCounter(const LiveCounter &) = delete;
     LiveCounter & operator=(const LiveCounter &) = delete;
+    LiveCounter(LiveCounter &&) = delete;
+    LiveCounter & operator=(LiveCounter &&) = delete;
 };
 
 int32_t resolve_threads(int32_t requested) noexcept;
@@ -47,6 +49,8 @@ struct kggml_llama_model {
     kggml_llama_model() = default;
     kggml_llama_model(const kggml_llama_model &) = delete;
     kggml_llama_model & operator=(const kggml_llama_model &) = delete;
+    kggml_llama_model(kggml_llama_model &&) = delete;
+    kggml_llama_model & operator=(kggml_llama_model &&) = delete;
     ~kggml_llama_model();
 };
 
@@ -69,6 +73,8 @@ struct kggml_llama_context {
     kggml_llama_context() = default;
     kggml_llama_context(const kggml_llama_context &) = delete;
     kggml_llama_context & operator=(const kggml_llama_context &) = delete;
+    kggml_llama_context(kggml_llama_context &&) = delete;
+    kggml_llama_context & operator=(kggml_llama_context &&) = delete;
     ~kggml_llama_context();
 };
 

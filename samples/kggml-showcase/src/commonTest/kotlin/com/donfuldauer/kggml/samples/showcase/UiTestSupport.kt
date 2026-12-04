@@ -17,8 +17,8 @@ import com.donfuldauer.kggml.samples.showcase.models.FakeModelStore
 import com.donfuldauer.kggml.samples.showcase.models.TEST_CATALOG
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeTranscriberFactory
-import kotlinx.coroutines.Dispatchers
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
 
 /** Fakes for every screen of the showcase: no native libraries, no network, no file system. */
 class FakeShowcase(

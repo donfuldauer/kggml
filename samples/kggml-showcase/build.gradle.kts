@@ -15,6 +15,9 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.lint)
+    alias(libs.plugins.spotless)
+    alias(libs.plugins.detekt)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
 }
@@ -98,9 +101,11 @@ val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKg
     artifacts.set(
         mapOf(
             "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|1dc62c32a4a082873ef24ad0d0100a9425420e7491319750db3a3b2db30f8c4f",
-            "KggmlWhisper" to "$releaseBaseUrl/KggmlWhisper.xcframework.zip|1331728879a9a07de51df80aea63df5fac56265fa640839b5d81dd000713ace7",
+            "KggmlWhisper" to
+                "$releaseBaseUrl/KggmlWhisper.xcframework.zip|1331728879a9a07de51df80aea63df5fac56265fa640839b5d81dd000713ace7",
             "KggmlLlama" to "$releaseBaseUrl/KggmlLlama.xcframework.zip|ce7b0ca0a768f79e30e5f95a92c0b8246df63dd414f39ac04c7ca4aff14f34e9",
-            "KggmlDiffusion" to "$releaseBaseUrl/KggmlDiffusion.xcframework.zip|13698b1a799396f5844bd0e5db83c136eb7fbce319ba203d7c7de2d8b2bd58fb",
+            "KggmlDiffusion" to
+                "$releaseBaseUrl/KggmlDiffusion.xcframework.zip|13698b1a799396f5844bd0e5db83c136eb7fbce319ba203d7c7de2d8b2bd58fb",
         ),
     )
     outputDir.set(iosXcframeworksDir)
@@ -303,4 +308,49 @@ tasks.matching {
         it.name.startsWith("embedAndSignAppleFrameworkForXcode")
 }.configureEach {
     dependsOn(fetchKggmlXcframeworks)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Lint (issue #204): the SDK build's ktlint (Spotless; rules: the repository's .editorconfig) and Detekt (the
+// repository's config/detekt/detekt.yml, plus the Compose rules with config/detekt/compose.yml) for this standalone
+// build and its :androidApp, every source set. Both run in `check`; findings that predate #204 are in each project's
+// detekt-baseline.xml. `./gradlew spotlessApply` formats.
+// ---------------------------------------------------------------------------------------------------------
+val ktlintVersion: String = libs.versions.ktlint.get()
+val composeRules = libs.compose.rules.detekt
+allprojects {
+    pluginManager.apply("com.diffplug.spotless")
+    extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
+        // The repository's .editorconfig: Spotless only looks in this standalone build's root otherwise.
+        val editorConfig = rootProject.file("../../.editorconfig")
+        kotlin {
+            target("src/**/*.kt")
+            ktlint(ktlintVersion).setEditorConfigPath(editorConfig)
+        }
+        kotlinGradle {
+            target("*.gradle.kts")
+            ktlint(ktlintVersion).setEditorConfigPath(editorConfig)
+        }
+    }
+    // Android Lint (issue #204): every warning is an error (the SDK build's options, KggmlKmpLibraryPlugin.kt); the
+    // shared module runs it through com.android.lint (KMP library), :androidApp through AGP's application plugin.
+    val lintOptions: com.android.build.api.dsl.Lint.() -> Unit = {
+        warningsAsErrors = true
+        abortOnError = true
+        checkDependencies = false
+        // A newer AGP / SDK / library than the pinned ones is Dependabot's job, not a lint finding.
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable", "OldTargetApi")
+    }
+    plugins.withId("com.android.lint") { extensions.configure<com.android.build.api.dsl.Lint>("lint", lintOptions) }
+    plugins.withId("com.android.application") {
+        extensions.configure<com.android.build.api.dsl.ApplicationExtension> { lint(lintOptions) }
+    }
+    pluginManager.apply("dev.detekt")
+    extensions.configure<dev.detekt.gradle.extensions.DetektExtension> {
+        buildUponDefaultConfig.set(true)
+        config.setFrom(rootProject.file("../../config/detekt/detekt.yml"), rootProject.file("../../config/detekt/compose.yml"))
+        baseline.set(file("detekt-baseline.xml"))
+        source.setFrom(file("src").listFiles { dir -> dir.isDirectory }.orEmpty().map { it.resolve("kotlin") })
+    }
+    dependencies { "detektPlugins"(composeRules) }
 }

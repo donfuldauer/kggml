@@ -19,12 +19,15 @@
 
 function(_kggml_opencl_replace_once content_var old new label)
     string(FIND "${${content_var}}" "${old}" _first)
-    if (_first EQUAL -1)
-        message(FATAL_ERROR "kggml OpenCL patch (#156): '${label}' not found in ggml-opencl.cpp; ggml changed, update "
-                            "kggml-runtime-opencl/native/cmake/kggml-ggml-opencl-patch.cmake")
+    if(_first EQUAL -1)
+        message(
+            FATAL_ERROR
+            "kggml OpenCL patch (#156): '${label}' not found in ggml-opencl.cpp; ggml changed, update "
+            "kggml-runtime-opencl/native/cmake/kggml-ggml-opencl-patch.cmake"
+        )
     endif()
     string(FIND "${${content_var}}" "${old}" _last REVERSE)
-    if (NOT _first EQUAL _last)
+    if(NOT _first EQUAL _last)
         message(FATAL_ERROR "kggml OpenCL patch (#156): '${label}' matches more than once in ggml-opencl.cpp")
     endif()
     string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
@@ -43,7 +46,8 @@ function(kggml_patch_ggml_opencl src out)
     // kggml #156: backend_ctx is null until ggml_cl_init runs; weights can be allocated before any backend exists.
     return ggml_cl_init(buffer_type->device)->alignment;
 }"
-        "buffer_type_get_alignment")
+        "buffer_type_get_alignment"
+    )
 
     _kggml_opencl_replace_once(_content
 "static size_t ggml_backend_opencl_buffer_type_get_max_size(ggml_backend_buffer_type_t buffer_type) {
@@ -58,14 +62,16 @@ function(kggml_patch_ggml_opencl src out)
     // kggml #156: lazy ggml_cl_init (see get_alignment); no static cache, it was shared across devices.
     return ggml_cl_init(buffer_type->device)->max_alloc_size;
 }"
-        "buffer_type_get_max_size")
+        "buffer_type_get_max_size"
+    )
 
     _kggml_opencl_replace_once(_content
 "        ggml_backend_opencl_device_context * dev_ctx = (ggml_backend_opencl_device_context *) buft->device->context;
         size += 4 * dev_ctx->backend_ctx->alignment;"
 "        // kggml #156: lazy ggml_cl_init (see get_alignment).
         size += 4 * ggml_cl_init(buft->device)->alignment;"
-        "buffer_type_get_alloc_size")
+        "buffer_type_get_alloc_size"
+    )
 
     _kggml_opencl_replace_once(_content
 "static bool ggml_opencl_supports_op(ggml_backend_dev_t dev, const struct ggml_tensor * op) {
@@ -75,28 +81,33 @@ function(kggml_patch_ggml_opencl src out)
     ggml_backend_opencl_device_context * dev_ctx     = (ggml_backend_opencl_device_context *)dev->context;
     // kggml #156: lazy ggml_cl_init (see get_alignment); llama.cpp probes supports_op while choosing weight buffers.
     ggml_backend_opencl_context *        backend_ctx = ggml_cl_init(dev);"
-        "supports_op")
+        "supports_op"
+    )
 
     # kggml #197: upstream's `#pragma message("TODO: ...")` in supports_op (SET_ROWS) prints as a compiler warning
     # (-W#pragma-messages) in every build; it is a note for ggml developers, not about this build. Keep it as a comment.
     _kggml_opencl_replace_once(_content
 "#pragma message(\"TODO: implement BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL support (https://github.com/ggml-org/llama.cpp/pull/14661)\")"
 "// kggml #197 (was a #pragma message): TODO: implement BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL support (https://github.com/ggml-org/llama.cpp/pull/14661)"
-        "set_rows_pragma_message")
+        "set_rows_pragma_message"
+    )
 
     # Write only when the content changed, so reconfiguring does not force a rebuild of the (large) backend.
     set(_existing "")
-    if (EXISTS "${out}")
+    if(EXISTS "${out}")
         file(READ "${out}" _existing)
     endif()
-    if (NOT _existing STREQUAL _content)
+    if(NOT _existing STREQUAL _content)
         file(WRITE "${out}" "${_content}")
     endif()
 endfunction()
 
-if (CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
-    if (NOT DEFINED KGGML_OPENCL_SRC OR NOT DEFINED KGGML_OPENCL_OUT)
-        message(FATAL_ERROR "usage: cmake -DKGGML_OPENCL_SRC=<ggml-opencl.cpp> -DKGGML_OPENCL_OUT=<out> -P ${CMAKE_CURRENT_LIST_FILE}")
+if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+    if(NOT DEFINED KGGML_OPENCL_SRC OR NOT DEFINED KGGML_OPENCL_OUT)
+        message(
+            FATAL_ERROR
+            "usage: cmake -DKGGML_OPENCL_SRC=<ggml-opencl.cpp> -DKGGML_OPENCL_OUT=<out> -P ${CMAKE_CURRENT_LIST_FILE}"
+        )
     endif()
     kggml_patch_ggml_opencl("${KGGML_OPENCL_SRC}" "${KGGML_OPENCL_OUT}")
 endif()

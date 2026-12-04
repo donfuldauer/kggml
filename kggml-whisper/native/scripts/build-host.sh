@@ -104,7 +104,12 @@ tests_flag="ON"
 [[ ${build_tests} -eq 1 ]] || tests_flag="OFF"
 
 echo "==> Configuring preset ${preset} -> ${BUILD_DIR}"
-cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" -DKGGML_WHISPER_BUILD_TESTS="${tests_flag}"
+# KGGML_WERROR=1 (CI, scripts/ci-local.sh) also configures with CMake's developer warnings as errors and reports
+# uninitialized variables (#204; arguments per CMake version: scripts/ci/cmake-dev-checks.sh).
+# shellcheck source=../../../scripts/ci/cmake-dev-checks.sh
+source "${REPO_ROOT}/scripts/ci/cmake-dev-checks.sh"
+kggml_cmake_dev_checks
+cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} -DKGGML_WHISPER_BUILD_TESTS="${tests_flag}"
 
 echo "==> Building (-j${jobs})"
 cmake --build "${BUILD_DIR}" --config "${config}" -j "${jobs}"

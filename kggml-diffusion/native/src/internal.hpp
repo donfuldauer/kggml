@@ -30,6 +30,8 @@ struct LiveCounter {
     }
     LiveCounter(const LiveCounter &) = delete;
     LiveCounter & operator=(const LiveCounter &) = delete;
+    LiveCounter(LiveCounter &&) = delete;
+    LiveCounter & operator=(LiveCounter &&) = delete;
 };
 
 } // namespace kggml::diffusion
@@ -48,5 +50,7 @@ struct kggml_diffusion_context {
     kggml_diffusion_context() = default;
     kggml_diffusion_context(const kggml_diffusion_context &) = delete;
     kggml_diffusion_context & operator=(const kggml_diffusion_context &) = delete;
+    kggml_diffusion_context(kggml_diffusion_context &&) = delete;
+    kggml_diffusion_context & operator=(kggml_diffusion_context &&) = delete;
     ~kggml_diffusion_context();
 };

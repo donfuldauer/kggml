@@ -1,0 +1,149 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComposableParamOrder:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun LlmChatContent</ID>
+    <ID>CyclomaticComplexMethod:DiffusionStudioController.kt:DiffusionStudioController$fun generate</ID>
+    <ID>CyclomaticComplexMethod:ImageSource.kt:fun imageFormatOf: String</ID>
+    <ID>CyclomaticComplexMethod:JsonValidation.kt:MiniJson.Parser$private fun number: Any</ID>
+    <ID>CyclomaticComplexMethod:JsonValidation.kt:MiniJson.Parser$private fun string: String</ID>
+    <ID>CyclomaticComplexMethod:JsonValidation.kt:private fun checkSchema</ID>
+    <ID>CyclomaticComplexMethod:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun ModelControls</ID>
+    <ID>CyclomaticComplexMethod:ModelManagerScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun CatalogRowCard</ID>
+    <ID>CyclomaticComplexMethod:PcmAudio.kt:private fun parseWav: PcmAudio</ID>
+    <ID>LongMethod:DiffusionStudioController.kt:DiffusionStudioController$fun generate</ID>
+    <ID>LongMethod:DiffusionStudioScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun DiffusionStudioContent</ID>
+    <ID>LongMethod:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun ModelControls</ID>
+    <ID>LongMethod:ShowcaseApp.kt:@Composable fun ShowcaseApp</ID>
+    <ID>LongMethod:WhisperStudioScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun WhisperStudioContent</ID>
+    <ID>MagicNumber:AndroidImageSource.kt:AndroidImageSource$92</ID>
+    <ID>MagicNumber:AudioCapture.kt:CaptureFormat$1000</ID>
+    <ID>MagicNumber:AudioCapture.kt:CaptureFormat$8</ID>
+    <ID>MagicNumber:DiffusionStudioController.kt:DiffusionStudioController$10</ID>
+    <ID>MagicNumber:Format.kt:10</ID>
+    <ID>MagicNumber:Format.kt:1024</ID>
+    <ID>MagicNumber:Format.kt:1_000</ID>
+    <ID>MagicNumber:Format.kt:1_000_000</ID>
+    <ID>MagicNumber:Format.kt:1_000_000_000</ID>
+    <ID>MagicNumber:Format.kt:1e3</ID>
+    <ID>MagicNumber:Format.kt:1e6</ID>
+    <ID>MagicNumber:Format.kt:1e9</ID>
+    <ID>MagicNumber:ImageSource.kt:0x42</ID>
+    <ID>MagicNumber:ImageSource.kt:0x45</ID>
+    <ID>MagicNumber:ImageSource.kt:0x46</ID>
+    <ID>MagicNumber:ImageSource.kt:0x47</ID>
+    <ID>MagicNumber:ImageSource.kt:0x49</ID>
+    <ID>MagicNumber:ImageSource.kt:0x4D</ID>
+    <ID>MagicNumber:ImageSource.kt:0x4E</ID>
+    <ID>MagicNumber:ImageSource.kt:0x50</ID>
+    <ID>MagicNumber:ImageSource.kt:0x52</ID>
+    <ID>MagicNumber:ImageSource.kt:0x57</ID>
+    <ID>MagicNumber:ImageSource.kt:0x89</ID>
+    <ID>MagicNumber:ImageSource.kt:0xD8</ID>
+    <ID>MagicNumber:ImageSource.kt:0xFF</ID>
+    <ID>MagicNumber:ImageSource.kt:3</ID>
+    <ID>MagicNumber:ImageSource.kt:8</ID>
+    <ID>MagicNumber:ImageSource.kt:9</ID>
+    <ID>MagicNumber:JsonValidation.kt:MiniJson.Parser$4</ID>
+    <ID>MagicNumber:LlmChatController.kt:LlmChatController$16</ID>
+    <ID>MagicNumber:LlmChatController.kt:LlmChatController$4096</ID>
+    <ID>MagicNumber:LlmChatScreen.kt:4</ID>
+    <ID>MagicNumber:LlmChatScreen.kt:8</ID>
+    <ID>MagicNumber:ModelManagerController.kt:ModelManagerController$12</ID>
+    <ID>MagicNumber:ModelManagerScreen.kt:16</ID>
+    <ID>MagicNumber:PcmAudio.kt:0xFF</ID>
+    <ID>MagicNumber:PcmAudio.kt:12</ID>
+    <ID>MagicNumber:PcmAudio.kt:14</ID>
+    <ID>MagicNumber:PcmAudio.kt:16</ID>
+    <ID>MagicNumber:PcmAudio.kt:24</ID>
+    <ID>MagicNumber:PcmAudio.kt:32</ID>
+    <ID>MagicNumber:PcmAudio.kt:4</ID>
+    <ID>MagicNumber:PcmAudio.kt:40</ID>
+    <ID>MagicNumber:PcmAudio.kt:8</ID>
+    <ID>MagicNumber:Platform.android.kt:20</ID>
+    <ID>MagicNumber:Platform.android.kt:512L</ID>
+    <ID>MagicNumber:Platform.desktop.kt:30</ID>
+    <ID>MagicNumber:Platform.desktop.kt:4</ID>
+    <ID>MagicNumber:Platform.desktop.kt:DesktopAudioCapture$0xFF</ID>
+    <ID>MagicNumber:Platform.desktop.kt:DesktopAudioCapture$16</ID>
+    <ID>MagicNumber:Platform.desktop.kt:DesktopAudioCapture$32768f</ID>
+    <ID>MagicNumber:Platform.desktop.kt:DesktopAudioCapture$4</ID>
+    <ID>MagicNumber:Platform.desktop.kt:DesktopAudioCapture$8</ID>
+    <ID>MagicNumber:Platform.ios.kt:20</ID>
+    <ID>MagicNumber:Platform.ios.kt:4</ID>
+    <ID>MagicNumber:Platform.ios.kt:512L</ID>
+    <ID>MagicNumber:Platform.kt:3</ID>
+    <ID>MagicNumber:Platform.kt:4</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder$0x78</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder$0xFF</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder$16</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder$3</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder$4</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder$65_521</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder$8</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder.ByteBuilder$16</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder.ByteBuilder$24</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder.ByteBuilder$4</ID>
+    <ID>MagicNumber:PngEncoder.kt:PngEncoder.ByteBuilder$8</ID>
+    <ID>MagicNumber:ShowcaseApp.kt:12</ID>
+    <ID>MagicNumber:WhisperStudioController.kt:100</ID>
+    <ID>MagicNumber:WhisperStudioController.kt:1000</ID>
+    <ID>MatchingDeclarationName:DiffusionStudioScreen.kt:DiffusionStudioTags</ID>
+    <ID>MatchingDeclarationName:ModelManagerScreen.kt:ModelManagerTags</ID>
+    <ID>MatchingDeclarationName:NativeTestEnvironment.desktop.kt:NativeTestEnvironment</ID>
+    <ID>MatchingDeclarationName:Platform.android.kt:AndroidAudioCapture : AudioCapture</ID>
+    <ID>MatchingDeclarationName:Platform.android.kt:ShowcaseAndroid</ID>
+    <ID>MatchingDeclarationName:Platform.desktop.kt:DesktopAudioCapture : AudioCapture</ID>
+    <ID>MatchingDeclarationName:Platform.ios.kt:IosAudioCapture : AudioCapture</ID>
+    <ID>MatchingDeclarationName:UiTestBase.desktop.kt:UiTestBase</ID>
+    <ID>MatchingDeclarationName:UiTestSupport.kt:FakeShowcase</ID>
+    <ID>MatchingDeclarationName:WhisperStudioScreen.kt:WhisperStudioTags</ID>
+    <ID>MaxLineLength:LlmChatScreen.kt:"threads $threads · GPU layers $layers · context ${loaded.contextLength} · vision ${if (loaded.supportsVision) "yes" else "no"}"</ID>
+    <ID>ModifierMissing:DiffusionStudioScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun DiffusionStudioContent</ID>
+    <ID>ModifierMissing:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun LlmChatContent</ID>
+    <ID>ModifierMissing:ModelManagerScreen.kt:@Composable fun ModelManagerContent</ID>
+    <ID>ModifierMissing:ModelPicker.kt:@Composable fun ModelPathPicker</ID>
+    <ID>ModifierMissing:ShowcaseApp.kt:@Composable fun BackendInspectorContent</ID>
+    <ID>ModifierMissing:ShowcaseApp.kt:@Composable fun ShowcaseApp</ID>
+    <ID>ModifierMissing:WhisperStudioScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun WhisperStudioContent</ID>
+    <ID>ModifierMissing:Widgets.kt:@Composable fun ErrorCard</ID>
+    <ID>ModifierMissing:Widgets.kt:@Composable fun InfoCard</ID>
+    <ID>ModifierMissing:Widgets.kt:@Composable fun SectionTitle</ID>
+    <ID>ModifierMissing:Widgets.kt:@Composable fun Stepper</ID>
+    <ID>ModifierMissing:Widgets.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun BackendChips</ID>
+    <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun ChatPanel</ID>
+    <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun EmbeddingsPanel</ID>
+    <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun StructuredPanel</ID>
+    <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun VisionPanel</ID>
+    <ID>MultipleEmitters:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun ModelControls</ID>
+    <ID>MultipleEmitters:ModelManagerScreen.kt:@Composable private fun MetadataLines</ID>
+    <ID>MultipleEmitters:ModelManagerScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun ResidentPanel</ID>
+    <ID>ReturnCount:DiffusionStudioController.kt:DiffusionStudioController$fun generate</ID>
+    <ID>ReturnCount:JsonValidation.kt:fun validateJson: JsonValidation</ID>
+    <ID>ReturnCount:JsonValidation.kt:private fun checkSchema</ID>
+    <ID>ReturnCount:LlmChatController.kt:LlmChatController$fun extract</ID>
+    <ID>ReturnCount:ResidentModels.kt:ResidentModels$suspend fun &lt;T : AutoCloseable&gt; lease: ModelLease&lt;T&gt;</ID>
+    <ID>ReturnCount:WhisperStudioController.kt:WhisperStudioController$fun selectBackend</ID>
+    <ID>StringShouldBeRawString:LlmChatController.kt:LlmChatController$"Extract the data described by this JSON schema from the text. Reply with JSON only.\n\n" + "Schema:\n${current.schema}\n\nText:\n${current.extractionInput}"</ID>
+    <ID>ThrowsCount:DiffusionStudioController.kt:DiffusionStudioController$fun generate</ID>
+    <ID>ThrowsCount:PcmAudio.kt:private fun parseWav: PcmAudio</ID>
+    <ID>TooGenericExceptionCaught:BackendInspector.kt:t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:DiffusionStudioController.kt:DiffusionStudioController$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:LlmChatController.kt:LlmChatController$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:ModelManagerController.kt:ModelManagerController$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WhisperStudioController.kt:WhisperStudioController$t: Throwable</ID>
+    <ID>TooManyFunctions:DiffusionStudioController.kt:DiffusionStudioController : AutoCloseable</ID>
+    <ID>TooManyFunctions:LlmChatController.kt:LlmChatController : AutoCloseable</ID>
+    <ID>TooManyFunctions:ModelManagerController.kt:ModelManagerController : AutoCloseable</ID>
+    <ID>TooManyFunctions:WhisperStudioController.kt:WhisperStudioController : AutoCloseable</ID>
+    <ID>TopLevelPropertyNaming:LlmChatController.kt:/** Repetition penalty of chat and vision replies; structured extraction runs without one (JSON repeats quotes). */ internal const val CHAT_REPEAT_PENALTY = 1.1f</ID>
+    <ID>TopLevelPropertyNaming:LlmChatController.kt:const val DEFAULT_EXTRACTION_INPUT: String = "Maria is 34 years old and lives in Lisbon, where she works as an architect."</ID>
+    <ID>TopLevelPropertyNaming:LlmChatController.kt:const val DEFAULT_SCHEMA: String = """{ "type": "object", "properties": { "name": { "type": "string" }, "age": { "type": "integer" }, "city": { "type": "string" } }, "required": ["name", "age", "city"] }"""</ID>
+    <ID>TopLevelPropertyNaming:LlmChatController.kt:const val DEFAULT_SYSTEM_PROMPT: String = "You are a concise, helpful assistant running fully on-device."</ID>
+    <ID>TopLevelPropertyNaming:LlmChatScreen.kt:private const val GPU_LAYER_STEP = 4</ID>
+    <ID>TopLevelPropertyNaming:PcmAudio.kt:private const val WAVE_FORMAT_EXTENSIBLE = 0xFFFE</ID>
+    <ID>TopLevelPropertyNaming:PcmAudio.kt:private const val WAVE_FORMAT_IEEE_FLOAT = 3</ID>
+    <ID>TopLevelPropertyNaming:PcmAudio.kt:private const val WAVE_FORMAT_PCM = 1</ID>
+    <ID>UtilityClassWithPublicConstructor:UiTestBase.desktop.kt:UiTestBase</ID>
+  </CurrentIssues>
+</SmellBaseline>

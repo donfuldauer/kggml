@@ -1,21 +1,66 @@
-# clang-tidy configuration for first-party Kggml C/C++ (issue #139). Run by scripts/ci/clang-tidy.sh (CI + ci-local.sh)
-# on kggml-*/native/{src,jni}/*.cpp only. Vendored third_party/ code is never analysed: its sources are never passed
-# to clang-tidy, and HeaderFilterRegex limits header diagnostics to first-party src/, jni/, include/ and shared/.
+# clang-tidy configuration for first-party Kggml C/C++ (issues #139, #204). Run by scripts/ci/clang-tidy.sh (CI +
+# ci-local.sh) on kggml-*/native/{src,jni}/*.cpp only. Vendored third_party/ code is never analysed: its sources are
+# never passed to clang-tidy, and HeaderFilterRegex limits header diagnostics to first-party src/, jni/, include/ and
+# shared/.
 #
-# Two checks are off by design, not to hide findings:
-#   performance-enum-size    every C ABI enum (kggml_status, kggml_pcm_format, ...) is int-sized on purpose: the
-#                            values cross JNI / cinterop as int32 and shrinking them would change the exported ABI.
-#   performance-no-int-to-ptr native objects cross JNI as opaque jlong handles; turning a handle back into a
-#                            pointer is the JNI handle contract itself.
+# Groups: bugprone, cert, clang-analyzer, concurrency, cppcoreguidelines, performance, plus selected misc, modernize
+# and readability checks. Checks that are off by design, not to hide findings:
+#   bugprone-easily-swappable-parameters   the C ABI takes (pointer, size, ...) runs by convention; renaming or
+#                                          wrapping every parameter pair would change the exported ABI.
+#   performance-enum-size                  every C ABI enum (kggml_status, kggml_pcm_format, ...) is int-sized on
+#                                          purpose: the values cross JNI / cinterop as int32.
+#   performance-no-int-to-ptr              native objects cross JNI as opaque jlong handles; turning a handle back
+#   cppcoreguidelines-pro-type-reinterpret-cast   into a pointer (and back) is the JNI handle contract itself.
+#   cppcoreguidelines-owning-memory        the C ABI hands out raw owning pointers (contexts, buffers) that the
+#                                          caller releases through the matching *_free function; there is no GSL.
+#   cppcoreguidelines-no-malloc            buffers returned through the C ABI are malloc'ed so C, Kotlin/Native and
+#                                          JNI callers can free() them.
+#   cppcoreguidelines-pro-bounds-pointer-arithmetic, -pro-bounds-array-to-pointer-decay,
+#   -pro-bounds-constant-array-index      PCM / token / pixel buffers arrive as (pointer, count) pairs from JNI and
+#                                          C callers; indexing them is the API (sizes are validated at the boundary).
+#   cppcoreguidelines-pro-type-vararg      ggml / whisper / llama log callbacks and vsnprintf are C varargs APIs.
+#   cppcoreguidelines-pro-type-static-cast-downcast   jni.h's handle types (jobject -> jstring, jarray, ...) form a
+#                                          class hierarchy the JNI specification requires downcasting along.
+#   cppcoreguidelines-macro-usage          the C ABI headers are C: export / version macros cannot be constexpr.
+#   cppcoreguidelines-use-enum-class       (clang-tidy 21+) the C ABI headers are C: kggml_status, kggml_pcm_format
+#                                          and the *_test_fault enums must stay plain enums to compile as C.
+#   cppcoreguidelines-avoid-magic-numbers  numeric constants (sample rates, PCM scales, image strides) are named where
+#                                          they carry meaning; the check also flags every literal 2, 3, 16000 ...
+#   cppcoreguidelines-avoid-non-const-global-variables   each module's test-hook fault injector and the runtime's
+#                                          registration state are process-wide by design (atomics / mutex-guarded).
 Checks: >
   -*,
   bugprone-*,-bugprone-easily-swappable-parameters,
+  cert-*,
   clang-analyzer-*,
-  cppcoreguidelines-pro-type-member-init,cppcoreguidelines-slicing,
+  concurrency-*,
+  cppcoreguidelines-*,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-no-malloc,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-pro-type-static-cast-downcast,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-use-enum-class,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-avoid-non-const-global-variables,
   misc-redundant-expression,misc-unused-using-decls,
+  modernize-avoid-c-arrays,modernize-deprecated-headers,modernize-loop-convert,modernize-make-shared,
+  modernize-make-unique,modernize-redundant-void-arg,modernize-use-auto,modernize-use-bool-literals,
+  modernize-use-emplace,modernize-use-equals-default,modernize-use-equals-delete,modernize-use-nodiscard,
   modernize-use-nullptr,modernize-use-override,
   performance-*,-performance-enum-size,-performance-no-int-to-ptr,
-  readability-misleading-indentation
+  readability-container-size-empty,readability-convert-member-functions-to-static,readability-delete-null-pointer,
+  readability-duplicate-include,readability-else-after-return,readability-implicit-bool-conversion,
+  readability-inconsistent-declaration-parameter-name,readability-make-member-function-const,
+  readability-misleading-indentation,readability-qualified-auto,readability-redundant-access-specifiers,
+  readability-redundant-casting,readability-redundant-control-flow,readability-redundant-declaration,
+  readability-redundant-function-ptr-dereference,readability-redundant-member-init,
+  readability-redundant-preprocessor,readability-redundant-smartptr-get,readability-redundant-string-cstr,
+  readability-redundant-string-init,readability-simplify-boolean-expr,readability-static-accessed-through-instance
 WarningsAsErrors: '*'
 HeaderFilterRegex: '.*/kggml-[a-z-]+/native/(src|jni|include|shared)/.*'
 FormatStyle: none

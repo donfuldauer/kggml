@@ -59,5 +59,7 @@ for abi in "${abis[@]}"; do
       fail "${abi}: ${so} embeds ggml symbols"
     fi
   done
+  # Hardening of every shipped library and CPU backend module (#204; scripts/ci/audit-hardening.sh).
+  READELF="${READELF:-readelf}" "${REPO_ROOT}/scripts/ci/audit-hardening.sh" "${REPO_ROOT}/build/native-android-${abi}/lib"
   echo "${abi}: OK"
 done

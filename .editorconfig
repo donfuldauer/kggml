@@ -23,6 +23,8 @@ ktlint_standard_function-expression-body = disabled
 ktlint_standard_multiline-expression-wrapping = disabled
 ktlint_standard_chain-method-continuation = disabled
 ktlint_standard_blank-line-between-when-conditions = disabled
+# @Composable functions are PascalCase by Compose convention (the kggml-showcase sample, #204).
+ktlint_function_naming_ignore_when_annotated_with = Composable
 
 [*.{sh,py}]
 indent_style = space

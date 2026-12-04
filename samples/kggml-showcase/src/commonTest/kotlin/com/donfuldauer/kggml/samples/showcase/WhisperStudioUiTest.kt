@@ -5,10 +5,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -30,9 +30,9 @@ import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioContent
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioState
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioTags
 import com.donfuldauer.kggml.samples.showcase.whisper.wavBytes
-import kotlinx.coroutines.Dispatchers
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.Dispatchers
 
 /**
  * Compose UI tests of the Live Whisper Dictation & Audio Studio, driven by a deterministic microphone and

@@ -1,0 +1,15 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>LongMethod:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$12</ID>
+    <ID>MatchingDeclarationName:AndroidAppTestSupport.kt:NativeTestEnvironment</ID>
+    <ID>ReturnCount:MainActivity.kt:MainActivity$private fun syncPickerToPath</ID>
+    <ID>TooGenericExceptionCaught:AndroidAppTestSupport.kt:t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt:MainActivity$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:MainActivityModelPickerTest.kt:MainActivityModelPickerTest$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:MainActivityTest.kt:MainActivityTest$e: Throwable</ID>
+  </CurrentIssues>
+</SmellBaseline>

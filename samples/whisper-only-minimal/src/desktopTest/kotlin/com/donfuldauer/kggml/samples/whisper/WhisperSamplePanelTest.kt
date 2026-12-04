@@ -108,7 +108,9 @@ class WhisperSamplePanelTest {
 
     @Test
     fun folderModelsAreListedAndTheDefaultIsPreselected() {
-        file("ggml-tiny.en.bin"); file("ggml-base.en.bin"); file("jfk.wav")
+        file("ggml-tiny.en.bin")
+        file("ggml-base.en.bin")
+        file("jfk.wav")
         val p = open()
         assertFalse(onEdt { p.noModels.isVisible })
         assertTrue(p.selected(names.modelChoice("ggml-tiny.en.bin")))
@@ -119,7 +121,8 @@ class WhisperSamplePanelTest {
 
     @Test
     fun withoutTheDefaultModelTheFirstFolderModelIsPreselected() {
-        file("ggml-small.bin"); file("ggml-base.en.bin")
+        file("ggml-small.bin")
+        file("ggml-base.en.bin")
         val p = open()
         assertTrue(p.selected(names.modelChoice("ggml-base.en.bin")))
         assertEquals(File(folder, "ggml-base.en.bin").path, p.path())
@@ -127,7 +130,8 @@ class WhisperSamplePanelTest {
 
     @Test
     fun choosingTypingAndCustomPathKeepThePickerAndTheFieldInSync() {
-        file("ggml-base.en.bin"); file("ggml-small.bin")
+        file("ggml-base.en.bin")
+        file("ggml-small.bin")
         val p = open(model = "/elsewhere/other.bin")
         assertTrue(p.selected(names.MODEL_CUSTOM), "a requested path outside the folder is a custom path")
 
@@ -191,11 +195,27 @@ class WhisperSamplePanelTest {
         val samples = seconds * 16_000
         val out = ByteArray(44 + samples * 2)
         fun ascii(at: Int, s: String) = s.forEachIndexed { i, c -> out[at + i] = c.code.toByte() }
-        fun le16(at: Int, v: Int) { out[at] = v.toByte(); out[at + 1] = (v shr 8).toByte() }
-        fun le32(at: Int, v: Int) { le16(at, v and 0xFFFF); le16(at + 2, v ushr 16) }
-        ascii(0, "RIFF"); le32(4, 36 + samples * 2); ascii(8, "WAVE")
-        ascii(12, "fmt "); le32(16, 16); le16(20, 1); le16(22, 1); le32(24, 16_000); le32(28, 32_000); le16(32, 2); le16(34, 16)
-        ascii(36, "data"); le32(40, samples * 2)
+        fun le16(at: Int, v: Int) {
+            out[at] = v.toByte()
+            out[at + 1] = (v shr 8).toByte()
+        }
+        fun le32(at: Int, v: Int) {
+            le16(at, v and 0xFFFF)
+            le16(at + 2, v ushr 16)
+        }
+        ascii(0, "RIFF")
+        le32(4, 36 + samples * 2)
+        ascii(8, "WAVE")
+        ascii(12, "fmt ")
+        le32(16, 16)
+        le16(20, 1)
+        le16(22, 1)
+        le32(24, 16_000)
+        le32(28, 32_000)
+        le16(32, 2)
+        le16(34, 16)
+        ascii(36, "data")
+        le32(40, samples * 2)
         for (i in 0 until samples) le16(44 + i * 2, (sin(2 * PI * 330 * i / 16_000) * 6_000).toInt())
         return out
     }

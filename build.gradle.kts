@@ -10,6 +10,10 @@ plugins {
     alias(libs.plugins.detekt) apply false
     // API reference (issue #153): the library modules apply Dokka through `kggml.publishing`; the root aggregates them.
     alias(libs.plugins.dokka)
+    // Dependency hygiene (issue #204): `./gradlew buildHealth`.
+    alias(libs.plugins.dependency.analysis)
+    // SBOM of every published module (issue #204).
+    alias(libs.plugins.cyclonedx) apply false
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -98,7 +102,9 @@ subprojects {
 // in each module's detekt-baseline.xml (regenerate with `./gradlew detektBaseline` only to drop fixed entries, never to
 // accept a new finding). Both are wired into `check`, so the Linux CI job's `./gradlew check` enforces them;
 // scripts/ci/lint.sh runs just these two (ci-local.sh step `lint`).
-// The standalone sample builds (samples/) are not covered yet.
+// Since issue #204 Detekt covers every source set (tests included), the unpublished modules, and the JVM main
+// compilation with type resolution (detektMainJvm); the standalone sample builds (samples/) run their own Spotless and
+// Detekt (with the Compose rules in kggml-showcase).
 // ---------------------------------------------------------------------------------------------------------
 val ktlintVersion: String = libs.versions.ktlint.get()
 val lintedProjects = coveredProjects + listOf(
@@ -106,6 +112,7 @@ val lintedProjects = coveredProjects + listOf(
     ":kggml-runtime-vulkan",
     ":kggml-runtime-opencl",
     ":kggml-test-support",
+    ":architecture-tests",
     ":docs-snippets",
 )
 val detektedProjects = listOf(
@@ -117,6 +124,10 @@ val detektedProjects = listOf(
     ":kggml-llama",
     ":kggml-diffusion",
     ":kggml-model-manager",
+    ":kggml-test-support",
+    ":integration-tests",
+    ":architecture-tests",
+    ":docs-snippets",
 )
 
 spotless {
@@ -153,11 +164,79 @@ subprojects {
             buildUponDefaultConfig.set(true)
             config.setFrom(rootProject.file("config/detekt/detekt.yml"))
             baseline.set(file("detekt-baseline.xml"))
-            // Production code only: commonMain, jvmMain, androidMain, the Apple source sets, ...
+            // Every source set, production and test (issue #204): commonMain, jvmMain, ..., commonTest, jvmTest, ...
+            // Detekt's default config already relaxes the test-only rules (MagicNumber, ...) for *Test source sets.
             source.setFrom(
-                file("src").listFiles { dir -> dir.isDirectory && dir.name.endsWith("Main") }.orEmpty()
-                    .map { it.resolve("kotlin") },
+                file("src").listFiles { dir -> dir.isDirectory }.orEmpty().map { it.resolve("kotlin") },
             )
+        }
+        // Type-resolved Detekt on the JVM main compilation (issue #204): the rules that need types
+        // (IgnoredReturnValue, UnsafeCallOnNullableType, InjectDispatcher, RedundantSuspendModifier, ...) only run
+        // here. Findings that predate #204 are in detekt-baseline-main.xml (same rules as detekt-baseline.xml).
+        tasks.named("check") { dependsOn(tasks.matching { it.name == "detektMainJvm" }) }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Dependency hygiene (issue #204): the Dependency Analysis Gradle Plugin reports unused dependencies, `implementation`
+// dependencies that should be `api` (and the reverse) and used-but-undeclared transitives, all of which would leak into
+// the published POMs / Gradle module metadata. `./gradlew buildHealth` fails on any of them (scripts/ci/lint.sh, CI).
+// ---------------------------------------------------------------------------------------------------------
+// Scope (KMP support, DAGP 3.21): the plugin analyses the JVM and Android variants (bytecode); Kotlin/Native (iOS,
+// macOS) klibs are not analysed, so the iOS-only source sets rely on the klib ABI dumps (check-kotlin-abi.sh) instead.
+// Only the published modules' main source sets are checked, which is what reaches the POMs: KMP test source sets
+// (commonTest -> kotlin-test-junit capability, androidDeviceTest's runner wiring) are reported inconsistently by the
+// plugin today, and the unpublished modules publish nothing. :kggml-runtime stays `api` in the engines and GPU add-ons
+// on purpose (see KggmlKmpEnginePlugin), so that one advice is excluded.
+val dependencyAnalysedProjects = listOf(
+    ":kggml-core-api",
+    ":kggml-runtime",
+    ":kggml-runtime-vulkan",
+    ":kggml-runtime-opencl",
+    ":kggml-whisper",
+    ":kggml-llama",
+    ":kggml-diffusion",
+    ":kggml-model-manager",
+)
+subprojects {
+    if (path in dependencyAnalysedProjects) pluginManager.apply("com.autonomousapps.dependency-analysis")
+}
+dependencyAnalysis {
+    issues {
+        all {
+            onAny { severity("fail") }
+            ignoreSourceSet(
+                "commonTest", "jvmTest", "androidHostTest", "androidDeviceTest", "appleTest", "iosTest", "nativeTest",
+                "test", "androidTest", "androidUnitTest",
+            )
+            onIncorrectConfiguration { exclude(":kggml-runtime") }
+            // Test-classpath advice that ignoreSourceSet does not catch for KMP test source sets (DAGP 3.21): kotlin-test
+            // resolves to its JUnit capability per platform, androidx.test:monitor comes with the runner, and
+            // :kggml-test-support *is* declared in the engines' commonTest (KggmlKmpEnginePlugin).
+            onUsedTransitiveDependencies {
+                exclude("org.jetbrains.kotlin:kotlin-test-junit", "androidx.test:monitor", ":kggml-test-support")
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// SBOM (issue #204): a CycloneDX bill of materials per published module (`./gradlew cyclonedxDirectBom` ->
+// <module>/build/reports/cyclonedx-direct/bom.json) from the runtime classpaths of the published JVM and Android
+// variants (the Kotlin/Native klibs depend only on the Kotlin and coroutines libraries already listed there).
+// scripts/ci/sbom.py adds the module's pinned native submodules (ggml, whisper.cpp, ...) as components and validates
+// it; stage-release.sh writes build/kggml-sbom/<artifact>-<version>.cdx.json, which release.yml attaches to the
+// GitHub release.
+// ---------------------------------------------------------------------------------------------------------
+subprojects {
+    if (path in dependencyAnalysedProjects) {
+        pluginManager.apply("org.cyclonedx.bom")
+        tasks.withType<org.cyclonedx.gradle.CyclonedxDirectTask>().configureEach {
+            includeConfigs.set(listOf("jvmRuntimeClasspath", "androidRuntimeClasspath"))
+            projectType.set(org.cyclonedx.model.Component.Type.LIBRARY)
+            // Reproducible output: no random serial number, no build-environment details.
+            includeBomSerialNumber.set(false)
+            includeBuildSystem.set(false)
         }
     }
 }

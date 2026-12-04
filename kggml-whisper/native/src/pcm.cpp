@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 struct kggml_whisper_resampler {
     explicit kggml_whisper_resampler(kggml::whisper::Resampler r) : impl(std::move(r)) {}
@@ -23,7 +24,7 @@ namespace {
 template <typename Fn>
 kggml_status with_invalid_argument(Fn && fn) {
     try {
-        return fn();
+        return std::forward<Fn>(fn)();
     } catch (const std::invalid_argument & e) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, e.what());
     }

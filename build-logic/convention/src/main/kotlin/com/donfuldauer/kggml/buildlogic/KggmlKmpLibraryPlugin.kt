@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.buildlogic
 
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+import com.android.build.api.dsl.Lint
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.plugins.ExtensionAware
@@ -60,6 +61,11 @@ public class KggmlKmpLibraryPlugin : Plugin<Project> {
 internal fun Project.configureKmpLibrary(publish: Boolean) {
     pluginManager.apply("org.jetbrains.kotlin.multiplatform")
     pluginManager.apply("com.android.kotlin.multiplatform.library")
+    // Android Lint (issue #204): the KMP library plugin only runs lint with com.android.lint applied (`lint` covers
+    // the androidMain variant and the JVM target). NewApi, manifest / uses-native-library and the JNI /
+    // UnsafeDynamicallyLoadedCode checks matter most here; warnings are errors.
+    pluginManager.apply("com.android.lint")
+    extensions.configure<Lint>("lint") { configureKggmlLint() }
     if (publish) pluginManager.apply("kggml.publishing")
 
     val catalog = libs
@@ -81,6 +87,7 @@ internal fun Project.configureKmpLibrary(publish: Boolean) {
         (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryExtension>("android") {
             compileSdk = catalog.versionOf("android-compileSdk").toInt()
             minSdk = catalog.versionOf("android-minSdk").toInt()
+            lint { configureKggmlLint() }
             withHostTest {
                 isReturnDefaultValues = true
             }
@@ -158,3 +165,15 @@ private fun Project.keepCommittedKlibDump() {
 
 /** Opt-in marker of public-but-internal SDK plumbing (#144); kept out of the committed ABI dumps. */
 private const val INTERNAL_API_ANNOTATION = "com.donfuldauer.kggml.core.InternalKggmlApi"
+
+/**
+ * Shared Android Lint options (issue #204): every warning is an error. The modules had no finding when lint was
+ * enabled, so there is no baseline; fix a new finding, or suppress it with `@SuppressLint("<Id>")` and a comment.
+ */
+internal fun Lint.configureKggmlLint() {
+    warningsAsErrors = true
+    abortOnError = true
+    checkDependencies = false
+    // A newer AGP / SDK than the pinned ones is Dependabot's job, not a lint finding.
+    disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable", "OldTargetApi")
+}

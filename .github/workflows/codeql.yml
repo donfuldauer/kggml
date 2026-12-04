@@ -1,0 +1,97 @@
+# CodeQL code scanning (issue #204): data-flow and security queries on Kggml's own code, results in the repository's
+# Security > Code scanning tab (free for public repositories).
+#
+#   c-cpp, python, actions   build-mode none (CodeQL extracts the sources without a build): every ready pull request
+#                            (a few minutes) and the weekly run.
+#   java-kotlin              build-mode manual (Kotlin needs a compiler run): the JVM main compilations of the SDK
+#                            modules, weekly and on manual dispatch only, because the Gradle build takes ~15 min.
+#
+# third_party/ (git submodules) is never checked out, so only first-party code is analysed. Findings do not fail the
+# pull request check by themselves; they appear as code scanning alerts on the PR.
+name: CodeQL
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [c-cpp, python, actions]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-and-quality
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+
+  analyze-kotlin:
+    name: CodeQL (java-kotlin)
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-and-quality
+
+      # Compiles the JVM main code of every SDK module (no native build: the Exec tasks are excluded). No build or
+      # configuration cache: CodeQL must observe every compiler invocation.
+      - name: Build the JVM code for CodeQL
+        run: >-
+          ./gradlew jvmMainClasses --no-build-cache --no-configuration-cache --console=plain
+          -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost
+          -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:java-kotlin

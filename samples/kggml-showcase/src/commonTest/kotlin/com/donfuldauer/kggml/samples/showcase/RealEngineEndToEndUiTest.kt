@@ -1,5 +1,7 @@
 package com.donfuldauer.kggml.samples.showcase
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -10,8 +12,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.llama.LlamaContextConfig
@@ -24,12 +24,11 @@ import com.donfuldauer.kggml.samples.showcase.llm.NoImageSource
 import com.donfuldauer.kggml.samples.showcase.models.DiskModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerTags
 import com.donfuldauer.kggml.samples.showcase.models.TEST_CATALOG
-import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
+import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioTags
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.wavBytes
-import kotlinx.coroutines.Dispatchers
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
@@ -37,6 +36,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.Dispatchers
 
 /**
  * End-to-end UI tests of the showcase against the REAL SDK: the production engine factories ([WhisperTranscriberFactory],
@@ -125,8 +125,10 @@ class RealEngineEndToEndUiTest : UiTestBase() {
     }
 
     private fun androidx.compose.ui.semantics.SemanticsConfiguration.texts(): String =
-        (getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
-            listOfNotNull(getOrNull(SemanticsProperties.EditableText)?.text)).joinToString(" ")
+        (
+            getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                listOfNotNull(getOrNull(SemanticsProperties.EditableText)?.text)
+            ).joinToString(" ")
 
     private fun SemanticsNodeInteraction.text(): String = fetchSemanticsNode().config.texts()
 
@@ -150,7 +152,9 @@ class RealEngineEndToEndUiTest : UiTestBase() {
         typeInto(WhisperStudioTags.FILE_PATH, files.wav)
         click(WhisperStudioTags.TRANSCRIBE_FILE)
         waitUntil(timeoutMillis = 120_000) {
-            onAllNodes(hasTestTag(WhisperStudioTags.STATUS) and hasText("Transcribed", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+            onAllNodes(
+                hasTestTag(WhisperStudioTags.STATUS) and hasText("Transcribed", substring = true),
+            ).fetchSemanticsNodes().isNotEmpty() ||
                 onAllNodes(hasTestTag(WhisperStudioTags.ERROR)).fetchSemanticsNodes().isNotEmpty()
         }
         failOnError(WhisperStudioTags.ERROR)
@@ -172,7 +176,9 @@ class RealEngineEndToEndUiTest : UiTestBase() {
         repeat(15) { mic.sendMs(200, amplitude = if (it % 2 == 0) 0.4f else -0.4f) }
         mic.finish()
         waitUntil(timeoutMillis = 120_000) {
-            onAllNodes(hasTestTag(WhisperStudioTags.STATUS) and hasText("Completed:", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+            onAllNodes(
+                hasTestTag(WhisperStudioTags.STATUS) and hasText("Completed:", substring = true),
+            ).fetchSemanticsNodes().isNotEmpty() ||
                 onAllNodes(hasTestTag(WhisperStudioTags.ERROR)).fetchSemanticsNodes().isNotEmpty()
         }
         failOnError(WhisperStudioTags.ERROR)
@@ -198,7 +204,9 @@ class RealEngineEndToEndUiTest : UiTestBase() {
         typeInto(LlmChatTags.DRAFT, "ab ab")
         click(LlmChatTags.SEND)
         waitUntil(timeoutMillis = 120_000) {
-            onAllNodes(hasTestTag(LlmChatTags.STATUS) and hasText("token(s), stopped:", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+            onAllNodes(
+                hasTestTag(LlmChatTags.STATUS) and hasText("token(s), stopped:", substring = true),
+            ).fetchSemanticsNodes().isNotEmpty() ||
                 onAllNodes(hasTestTag(LlmChatTags.ERROR)).fetchSemanticsNodes().isNotEmpty()
         }
         failOnError(LlmChatTags.ERROR)
@@ -232,7 +240,9 @@ class RealEngineEndToEndUiTest : UiTestBase() {
         click(LlmChatTags.panel(LlmPanel.STRUCTURED))
         click(LlmChatTags.EXTRACT)
         waitUntil(timeoutMillis = 120_000) {
-            onAllNodes(hasTestTag(LlmChatTags.STATUS) and hasText("Extraction finished", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+            onAllNodes(
+                hasTestTag(LlmChatTags.STATUS) and hasText("Extraction finished", substring = true),
+            ).fetchSemanticsNodes().isNotEmpty() ||
                 onAllNodes(hasTestTag(LlmChatTags.ERROR)).fetchSemanticsNodes().isNotEmpty()
         }
         failOnError(LlmChatTags.ERROR)

@@ -61,6 +61,9 @@ include(":kggml-test-support")
 // Unpublished cross-engine integration tests (several engines in one process).
 include(":integration-tests")
 
+// Unpublished architecture tests: the AGENTS.md module / package / engine rules, checked with Konsist (issue #204).
+include(":architecture-tests")
+
 // Unpublished README snippet compile check: consumes the SDK through the BOM like an external app.
 include(":docs-snippets")
 

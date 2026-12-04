@@ -1,8 +1,58 @@
 # Detekt configuration (issue #141), applied on top of Detekt's default rule set (`buildUponDefaultConfig`).
 # Only deviations from the defaults belong here, each with the reason. Existing findings are in each module's
 # detekt-baseline.xml; new code must not add findings.
+#
+# Test code (issue #204: Detekt checks every source set, tests included) keeps every rule except the ones below,
+# which flag what tests do on purpose: literal expected values (MagicNumber), escaped JSON / path fixtures written
+# exactly as the parser under test receives them (StringShouldBeRawString), early returns in fake bridges that mirror
+# the native status codes (ReturnCount), byte-by-byte synthetic model builders (LongMethod, CyclomaticComplexMethod)
+# and scan loops in stream tests (LoopWithTooManyJumpStatements). Detekt's defaults name only some test source sets
+# (commonTest, jvmTest, ...); this list adds this repository's (androidHostTest, androidDeviceTest, appleTest, ...)
+# and :kggml-test-support, the shared test code that lives in a main source set. The list is written out once
+# (StringShouldBeRawString) and reused through the YAML anchor &test-sources.
 
 style:
   MaxLineLength:
     # Same limit as ktlint (.editorconfig max_line_length).
     maxLineLength: 140
+  MagicNumber:
+    # Also the README examples (:docs-snippets), which show literal values (sizes, sample rates) to the reader.
+    excludes:
+      - '**/test/**'
+      - '**/*Test/**'
+      - '**/kggml-test-support/**'
+      - '**/integration-tests/**'
+      - '**/architecture-tests/**'
+      - '**/docs-snippets/**'
+  StringShouldBeRawString:
+    excludes: &test-sources
+      - '**/test/**'
+      - '**/*Test/**'
+      - '**/kggml-test-support/**'
+      - '**/integration-tests/**'
+      - '**/architecture-tests/**'
+  ReturnCount:
+    excludes: *test-sources
+  LoopWithTooManyJumpStatements:
+    excludes: *test-sources
+
+complexity:
+  LongMethod:
+    excludes: *test-sources
+  CyclomaticComplexMethod:
+    excludes: *test-sources
+  TooManyFunctions:
+    # EngineLifecycleContract (:kggml-test-support) is one test per lifecycle rule.
+    excludes: *test-sources
+  LongParameterList:
+    # The JNI bindings (jniMain) declare `external fun`s whose parameters mirror the C ABI one-to-one.
+    excludes:
+      - '**/jniMain/**'
+      - '**/test/**'
+      - '**/*Test/**'
+      - '**/kggml-test-support/**'
+
+coroutines:
+  InjectDispatcher:
+    # Test helpers (awaitCondition, EngineLifecycleContract) poll on Dispatchers.Default on purpose.
+    excludes: *test-sources

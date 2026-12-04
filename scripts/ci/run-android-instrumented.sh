@@ -12,6 +12,11 @@
 #   A device must be connected (adb devices), or set KGGML_AVD=<avd name> to boot that emulator headless first
 #   (it is shut down again at the end). The Android NDK is found like ci-local.sh does (ANDROID_NDK_HOME, else the
 #   newest NDK under the SDK). The device ABI must be arm64-v8a or x86_64 (the ABIs build-android.sh produces).
+#
+# JNI misuse: the test APKs are debuggable, so ART runs them with CheckJNI on, the Android counterpart of the
+# -Xcheck:jni the JVM test tasks use (#204): a JNI call with a pending exception, a wrong reference type or a JNI
+# call inside a Get/Release*Critical region aborts the app with "JNI DETECTED ERROR IN APPLICATION", failing the run.
+# Emulators enable CheckJNI for every app; on a physical device it applies to debuggable apps.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

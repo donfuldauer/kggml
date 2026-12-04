@@ -16,10 +16,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSData
 import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSLog
@@ -53,7 +54,6 @@ import platform.UIKit.secondarySystemBackgroundColor
 import platform.UIKit.systemBackgroundColor
 import platform.UIKit.systemBlueColor
 import platform.UIKit.systemGrayColor
-import platform.CoreGraphics.CGRectMake
 import platform.posix.memcpy
 
 /**
@@ -86,13 +86,19 @@ private class WhisperSampleScreen {
     private var lifecycleHandle: AutoCloseable? = null
     private val session = WhisperSampleSession(
         onEngineOpened = { engine -> lifecycleHandle = engine.whisperEngine?.observeAppLifecycle(scope) },
-        onEngineClosing = { lifecycleHandle?.close(); lifecycleHandle = null },
+        onEngineClosing = {
+            lifecycleHandle?.close()
+            lifecycleHandle = null
+        },
     )
     private var job: Job? = null
 
     val controller = UIViewController(nibName = null, bundle = null)
     private val documents = NSHomeDirectory() + "/Documents"
-    private val status = UILabel().apply { numberOfLines = 0; text = "Loading Kggml runtime…" }
+    private val status = UILabel().apply {
+        numberOfLines = 0
+        text = "Loading Kggml runtime…"
+    }
     private var folderModels: List<FolderModel> = scanWhisperModels(documents)
     private val modelField = textField(initialModelPath(null, "$documents/ggml-tiny.en.bin", folderModels)).apply {
         addAction(UIAction.actionWithHandler { refreshModelPicker() }, forControlEvents = UIControlEventEditingChanged)
@@ -108,6 +114,7 @@ private class WhisperSampleScreen {
     }
     private val transcribeButton = button("Transcribe") { transcribeOnce() }
     private val backgroundButton = button("Background test (20 s)") { backgroundTest() }
+
     // Left editable: `editable` is read-only in the Kotlin/Native UIKit mapping, and every update replaces the text.
     private val output = UITextView().apply {
         font = UIFont.systemFontOfSize(13.0)

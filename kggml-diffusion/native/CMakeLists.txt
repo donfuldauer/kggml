@@ -22,10 +22,7 @@ cmake_minimum_required(VERSION 3.24)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/cmake/kggml-version.cmake") # KGGML_VERSION
 
-project(kggml_diffusion
-    VERSION ${KGGML_VERSION}
-    DESCRIPTION "Kggml stable-diffusion.cpp engine"
-    LANGUAGES C CXX)
+project(kggml_diffusion VERSION ${KGGML_VERSION} DESCRIPTION "Kggml stable-diffusion.cpp engine" LANGUAGES C CXX)
 
 # MSVC STL mutex guard (issue #65), Android 16 KB pages + unversioned sonames, C++17, PIC, default build type,
 # GNUInstallDirs, install RPATH and output directories: shared with every Kggml native project (issue #137).
@@ -38,11 +35,15 @@ set(KGGML_DIFFUSION_UPSTREAM_COMMIT "3b4d26f3d92c8db0199d7326f66260f4c18f4b41")
 set(KGGML_DIFFUSION_UPSTREAM_VERSION "master-612-d7ecbe1-2-g3b4d26f")
 set(KGGML_DIFFUSION_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stable-diffusion.cpp")
 
-if (NOT EXISTS "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp"
-        OR NOT EXISTS "${KGGML_DIFFUSION_SOURCE_DIR}/include/stable-diffusion.h")
-    message(FATAL_ERROR
+if(
+    NOT EXISTS "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp"
+    OR NOT EXISTS "${KGGML_DIFFUSION_SOURCE_DIR}/include/stable-diffusion.h"
+)
+    message(
+        FATAL_ERROR
         "stable-diffusion.cpp sources not found at ${KGGML_DIFFUSION_SOURCE_DIR}.\n"
-        "Run: git submodule update --init kggml-diffusion/native/third_party/stable-diffusion.cpp")
+        "Run: git submodule update --init kggml-diffusion/native/third_party/stable-diffusion.cpp"
+    )
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
@@ -52,9 +53,13 @@ endif()
 include(CMakeDependentOption)
 
 option(KGGML_DIFFUSION_BUILD_TESTS "kggml-diffusion: build the GoogleTest/CTest suite" OFF)
-cmake_dependent_option(KGGML_DIFFUSION_TEST_HOOKS
-    "kggml-diffusion: compile test hooks into kggml_diffusion (never ship)" ON
-    "KGGML_DIFFUSION_BUILD_TESTS" OFF)
+cmake_dependent_option(
+    KGGML_DIFFUSION_TEST_HOOKS
+    "kggml-diffusion: compile test hooks into kggml_diffusion (never ship)"
+    ON
+    "KGGML_DIFFUSION_BUILD_TESTS"
+    OFF
+)
 
 # ---------------------------------------------------------------------------------------------------------
 # Build settings specific to this engine (the shared ones come from kggml-common.cmake above)
@@ -64,7 +69,7 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 # The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
-if (APPLE)
+if(APPLE)
     list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
 endif()
 
@@ -75,49 +80,67 @@ endif()
 find_package(Threads REQUIRED)
 find_package(kggml-runtime ${KGGML_VERSION} CONFIG REQUIRED)
 
-if (NOT TARGET kggml::runtime OR NOT TARGET kggml::ggml)
+if(NOT TARGET kggml::runtime OR NOT TARGET kggml::ggml)
     message(FATAL_ERROR "kggml-runtime package does not provide kggml::runtime / kggml::ggml")
 endif()
-foreach (_t ggml ggml-base ggml-cpu stable-diffusion zip)
-    if (TARGET ${_t})
-        message(FATAL_ERROR "A local '${_t}' target exists: kggml-diffusion must link the runtime's shared ggml only "
-                            "and compile stable-diffusion.cpp into kggml_diffusion itself")
+foreach(
+    _t
+    ggml
+    ggml-base
+    ggml-cpu
+    stable-diffusion
+    zip
+)
+    if(TARGET ${_t})
+        message(
+            FATAL_ERROR
+            "A local '${_t}' target exists: kggml-diffusion must link the runtime's shared ggml only "
+            "and compile stable-diffusion.cpp into kggml_diffusion itself"
+        )
     endif()
 endforeach()
 
 # stable-diffusion.cpp static_asserts GGML_MAX_NAME >= 128; the runtime must export a matching ABI value.
-if (NOT DEFINED KGGML_GGML_MAX_NAME OR KGGML_GGML_MAX_NAME LESS 128)
-    message(FATAL_ERROR
+if(NOT DEFINED KGGML_GGML_MAX_NAME OR KGGML_GGML_MAX_NAME LESS 128)
+    message(
+        FATAL_ERROR
         "kggml-runtime at ${kggml-runtime_DIR} was built with GGML_MAX_NAME=${KGGML_GGML_MAX_NAME} (< 128 or unknown); "
-        "stable-diffusion.cpp needs 128. Rebuild :kggml-runtime (kggml-runtime/native/scripts/build-host.sh --clean).")
+        "stable-diffusion.cpp needs 128. Rebuild :kggml-runtime (kggml-runtime/native/scripts/build-host.sh --clean)."
+    )
 endif()
 
-if (NOT DEFINED KGGML_RUNTIME_MONOLITHIC)
+if(NOT DEFINED KGGML_RUNTIME_MONOLITHIC)
     set(KGGML_RUNTIME_MONOLITHIC OFF)
 endif()
-if (NOT DEFINED KGGML_CPU_BACKEND_DL)
+if(NOT DEFINED KGGML_CPU_BACKEND_DL)
     set(KGGML_CPU_BACKEND_DL OFF) # runtime packages from before issue #159 always link the CPU backend
 endif()
-if (NOT DEFINED KGGML_CPU_STATIC_VARIANTS)
+if(NOT DEFINED KGGML_CPU_STATIC_VARIANTS)
     set(KGGML_CPU_STATIC_VARIANTS OFF) # runtime packages from before issue #161
 endif()
-message(STATUS "kggml-diffusion: using kggml-runtime from ${kggml-runtime_DIR} (monolithic=${KGGML_RUNTIME_MONOLITHIC}, "
-               "cpu_dl=${KGGML_CPU_BACKEND_DL}, cpu_static_variants=${KGGML_CPU_STATIC_VARIANTS}, "
-               "ggml ${KGGML_GGML_PINNED_VERSION} @ ${KGGML_GGML_PINNED_COMMIT}, GGML_MAX_NAME=${KGGML_GGML_MAX_NAME})")
+message(
+    STATUS
+    "kggml-diffusion: using kggml-runtime from ${kggml-runtime_DIR} (monolithic=${KGGML_RUNTIME_MONOLITHIC}, "
+    "cpu_dl=${KGGML_CPU_BACKEND_DL}, cpu_static_variants=${KGGML_CPU_STATIC_VARIANTS}, "
+    "ggml ${KGGML_GGML_PINNED_VERSION} @ ${KGGML_GGML_PINNED_COMMIT}, GGML_MAX_NAME=${KGGML_GGML_MAX_NAME})"
+)
 
 # Warn when the checked-out submodule does not match the pin recorded above / in NOTICE.
 find_package(Git QUIET)
-if (GIT_FOUND AND EXISTS "${KGGML_DIFFUSION_SOURCE_DIR}/.git")
+if(GIT_FOUND AND EXISTS "${KGGML_DIFFUSION_SOURCE_DIR}/.git")
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
         WORKING_DIRECTORY "${KGGML_DIFFUSION_SOURCE_DIR}"
         OUTPUT_VARIABLE _kggml_sd_head
         OUTPUT_STRIP_TRAILING_WHITESPACE
-        ERROR_QUIET)
-    if (_kggml_sd_head AND NOT _kggml_sd_head STREQUAL KGGML_DIFFUSION_UPSTREAM_COMMIT)
-        message(WARNING
+        ERROR_QUIET
+    )
+    if(_kggml_sd_head AND NOT _kggml_sd_head STREQUAL KGGML_DIFFUSION_UPSTREAM_COMMIT)
+        message(
+            WARNING
             "third_party/stable-diffusion.cpp is at ${_kggml_sd_head}, expected pinned ${KGGML_DIFFUSION_UPSTREAM_COMMIT}. "
-            "Run: git submodule update --init kggml-diffusion/native/third_party/stable-diffusion.cpp")
+            "Run: git submodule update --init kggml-diffusion/native/third_party/stable-diffusion.cpp"
+        )
     endif()
 endif()
 
@@ -129,61 +152,82 @@ endif()
 # pinned commit) plus its `zip` object library (thirdparty/zip.c, which includes miniz.h). The vendored json.hpp
 # and darts.h are header-only and compiled as part of these sources; stb_image* / httplib.h are only used by the
 # upstream examples and are not compiled.
-file(GLOB _kggml_sd_src CONFIGURE_DEPENDS
+file(
+    GLOB _kggml_sd_src
+    CONFIGURE_DEPENDS
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/*.cpp"
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/model_io/*.cpp"
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/*.cpp"
-    "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/vocab/*.cpp")
+    "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/vocab/*.cpp"
+)
 set(_kggml_sd_zip_src "${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty/zip.c")
 # UBSan builds (KGGML_SANITIZE, issue #138): miniz.h deliberately reads unaligned 32-bit words on x86/arm64
 # (MINIZ_USE_UNALIGNED_LOADS_AND_STORES, e.g. MZ_READ_LE32 in mz_zip_reader_locate_header_sig), which UBSan's
 # alignment check reports. Runtime suppressions cannot help: -fno-sanitize-recover=undefined aborts in the handler.
 # Build miniz with its portable byte-wise loads in those builds only; release builds are unchanged.
-if (KGGML_SANITIZE MATCHES "undefined")
-    set_source_files_properties(${_kggml_sd_zip_src} PROPERTIES COMPILE_DEFINITIONS MINIZ_USE_UNALIGNED_LOADS_AND_STORES=0)
+if(KGGML_SANITIZE MATCHES "undefined")
+    set_source_files_properties(
+        ${_kggml_sd_zip_src}
+        PROPERTIES COMPILE_DEFINITIONS MINIZ_USE_UNALIGNED_LOADS_AND_STORES=0
+    )
 endif()
 
-set(_kggml_own_sources
-    src/kggml_diffusion.cpp
-    src/errors.cpp)
+set(_kggml_own_sources src/kggml_diffusion.cpp src/errors.cpp)
 
 # src/ggml_graph_cut.cpp does `#include "../ggml/src/ggml-impl.h"` (the vendored ggml submodule, never initialised
 # here) for struct ggml_cgraph's internals. Those internals must be the ones of the ggml we actually link, so a
 # generated shim resolves that include to :kggml-runtime's pinned ggml (same repository, same commit as the shared
 # libggml-base). An include directory <shim>/include makes "../ggml/src/ggml-impl.h" -> <shim>/ggml/src/ggml-impl.h.
-set(KGGML_DIFFUSION_GGML_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/third_party/ggml"
-    CACHE PATH "kggml-diffusion: source tree of the :kggml-runtime ggml (for ggml-impl.h)")
+set(KGGML_DIFFUSION_GGML_SOURCE_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../kggml-runtime/native/third_party/ggml"
+    CACHE PATH
+    "kggml-diffusion: source tree of the :kggml-runtime ggml (for ggml-impl.h)"
+)
 get_filename_component(KGGML_DIFFUSION_GGML_SOURCE_DIR "${KGGML_DIFFUSION_GGML_SOURCE_DIR}" ABSOLUTE)
-if (NOT EXISTS "${KGGML_DIFFUSION_GGML_SOURCE_DIR}/src/ggml-impl.h")
-    message(FATAL_ERROR "ggml-impl.h not found under ${KGGML_DIFFUSION_GGML_SOURCE_DIR}/src (the :kggml-runtime ggml "
-                        "submodule). Run: git submodule update --init kggml-runtime/native/third_party/ggml")
+if(NOT EXISTS "${KGGML_DIFFUSION_GGML_SOURCE_DIR}/src/ggml-impl.h")
+    message(
+        FATAL_ERROR
+        "ggml-impl.h not found under ${KGGML_DIFFUSION_GGML_SOURCE_DIR}/src (the :kggml-runtime ggml "
+        "submodule). Run: git submodule update --init kggml-runtime/native/third_party/ggml"
+    )
 endif()
-if (GIT_FOUND AND EXISTS "${KGGML_DIFFUSION_GGML_SOURCE_DIR}/.git" AND KGGML_GGML_PINNED_COMMIT)
+if(GIT_FOUND AND EXISTS "${KGGML_DIFFUSION_GGML_SOURCE_DIR}/.git" AND KGGML_GGML_PINNED_COMMIT)
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
         WORKING_DIRECTORY "${KGGML_DIFFUSION_GGML_SOURCE_DIR}"
         OUTPUT_VARIABLE _kggml_ggml_src_head
         OUTPUT_STRIP_TRAILING_WHITESPACE
-        ERROR_QUIET)
-    if (_kggml_ggml_src_head AND NOT _kggml_ggml_src_head STREQUAL KGGML_GGML_PINNED_COMMIT)
-        message(FATAL_ERROR "${KGGML_DIFFUSION_GGML_SOURCE_DIR} is at ${_kggml_ggml_src_head} but the linked "
-                            "kggml-runtime was built from ${KGGML_GGML_PINNED_COMMIT} (ggml-impl.h must match)")
+        ERROR_QUIET
+    )
+    if(_kggml_ggml_src_head AND NOT _kggml_ggml_src_head STREQUAL KGGML_GGML_PINNED_COMMIT)
+        message(
+            FATAL_ERROR
+            "${KGGML_DIFFUSION_GGML_SOURCE_DIR} is at ${_kggml_ggml_src_head} but the linked "
+            "kggml-runtime was built from ${KGGML_GGML_PINNED_COMMIT} (ggml-impl.h must match)"
+        )
     endif()
 endif()
 set(_kggml_ggml_shim "${CMAKE_CURRENT_BINARY_DIR}/sd-ggml-shim")
 file(MAKE_DIRECTORY "${_kggml_ggml_shim}/include")
-file(CONFIGURE OUTPUT "${_kggml_ggml_shim}/ggml/src/ggml-impl.h" CONTENT
-"// Generated by kggml-diffusion/native/CMakeLists.txt: stable-diffusion.cpp's \"../ggml/src/ggml-impl.h\" -> the
+file(
+    CONFIGURE
+    OUTPUT "${_kggml_ggml_shim}/ggml/src/ggml-impl.h"
+    CONTENT
+        "// Generated by kggml-diffusion/native/CMakeLists.txt: stable-diffusion.cpp's \"../ggml/src/ggml-impl.h\" -> the
 // :kggml-runtime ggml it links against.
 #pragma once
 #include \"${KGGML_DIFFUSION_GGML_SOURCE_DIR}/src/ggml-impl.h\"
-")
+"
+)
 # ggml v1.0.0+ unified ggml_mul_mat_set_prec() and ggml_flash_attn_ext_set_prec() into ggml_prec_set_acc().
 # stable-diffusion.cpp 3b4d26f (the last commit targeting upstream ggml rather than leejet/ggml's fork) still calls
 # the older helper names; a static inline shim keeps it building cleanly against the shared runtime ggml without
 # patching the submodule or emitting any symbols.
-file(CONFIGURE OUTPUT "${_kggml_ggml_shim}/sd_ggml_compat.h" CONTENT
-"// Generated by kggml-diffusion/native/CMakeLists.txt: ggml v1.1+ compatibility shim for stable-diffusion.cpp 3b4d26f.
+file(
+    CONFIGURE
+    OUTPUT "${_kggml_ggml_shim}/sd_ggml_compat.h"
+    CONTENT
+        "// Generated by kggml-diffusion/native/CMakeLists.txt: ggml v1.1+ compatibility shim for stable-diffusion.cpp 3b4d26f.
 #pragma once
 #include \"ggml.h\"
 static inline void ggml_mul_mat_set_prec(struct ggml_tensor * a, enum ggml_prec prec) {
@@ -192,22 +236,53 @@ static inline void ggml_mul_mat_set_prec(struct ggml_tensor * a, enum ggml_prec 
 static inline void ggml_flash_attn_ext_set_prec(struct ggml_tensor * a, enum ggml_prec prec) {
     ggml_prec_set_acc(a, prec);
 }
-")
+"
+)
 # Android (issue #159): the runtime ships the ggml CPU backend as runtime-loaded modules (KGGML_CPU_BACKEND_DL), so
 # kggml::ggml does not link it and the ggml-cpu.h functions stable-diffusion.cpp calls directly (ggml_backend_cpu_init,
 # ggml_backend_is_cpu, ggml_backend_cpu_set_n_threads, ggml_cpu_has_*) are not linkable. This shim includes ggml-cpu.h
 # once (its declarations stay intact) and then maps every such call onto the backend registry, which reaches the CPU
 # module the runtime registered. iOS (issue #161, KGGML_CPU_STATIC_VARIANTS) uses the same shim: the CPU backend is
 # linked there, but the direct calls would reach the ARMv8.0 baseline instead of the variant the runtime registered.
-if (KGGML_CPU_BACKEND_DL OR KGGML_CPU_STATIC_VARIANTS)
+if(KGGML_CPU_BACKEND_DL OR KGGML_CPU_STATIC_VARIANTS)
     set(_kggml_cpu_has "")
-    foreach (_feat SSE3 SSSE3 AVX AVX_VNNI AVX2 BMI2 F16C FMA AVX512 AVX512_VBMI AVX512_VNNI AVX512_BF16 AMX_INT8 NEON
-                   ARM_FMA FP16_VA DOTPROD MATMUL_INT8 SVE SME SME2 RISCV_V VSX VXE WASM_SIMD LLAMAFILE)
+    foreach(
+        _feat
+        SSE3
+        SSSE3
+        AVX
+        AVX_VNNI
+        AVX2
+        BMI2
+        F16C
+        FMA
+        AVX512
+        AVX512_VBMI
+        AVX512_VNNI
+        AVX512_BF16
+        AMX_INT8
+        NEON
+        ARM_FMA
+        FP16_VA
+        DOTPROD
+        MATMUL_INT8
+        SVE
+        SME
+        SME2
+        RISCV_V
+        VSX
+        VXE
+        WASM_SIMD
+        LLAMAFILE
+    )
         string(TOLOWER "${_feat}" _feat_lower)
         string(APPEND _kggml_cpu_has "#define ggml_cpu_has_${_feat_lower}() kggml_sd_cpu_has(\"${_feat}\")\n")
     endforeach()
-    file(CONFIGURE OUTPUT "${_kggml_ggml_shim}/sd_ggml_cpu_dl.h" CONTENT
-"// Generated by kggml-diffusion/native/CMakeLists.txt: ggml-cpu.h calls of stable-diffusion.cpp -> the backend registry
+    file(
+        CONFIGURE
+        OUTPUT "${_kggml_ggml_shim}/sd_ggml_cpu_dl.h"
+        CONTENT
+            "// Generated by kggml-diffusion/native/CMakeLists.txt: ggml-cpu.h calls of stable-diffusion.cpp -> the backend registry
 // (the runtime registers the CPU backend module (issue #159) or CPU variant (issue #161) it chose for this CPU).
 #pragma once
 #include \"ggml-backend.h\"
@@ -244,12 +319,13 @@ static inline int kggml_sd_cpu_has(const char * feature) {
 #define ggml_backend_cpu_init() kggml_sd_cpu_init()
 #define ggml_backend_is_cpu(backend) kggml_sd_is_cpu(backend)
 #define ggml_backend_cpu_set_n_threads(backend, n_threads) kggml_sd_cpu_set_n_threads(backend, n_threads)
-${_kggml_cpu_has}")
+${_kggml_cpu_has}"
+    )
     set(_kggml_sd_force_includes "${_kggml_ggml_shim}/sd_ggml_compat.h" "${_kggml_ggml_shim}/sd_ggml_cpu_dl.h")
 else()
     set(_kggml_sd_force_includes "${_kggml_ggml_shim}/sd_ggml_compat.h")
 endif()
-if (MSVC)
+if(MSVC)
     set_source_files_properties(${_kggml_sd_src} PROPERTIES COMPILE_OPTIONS "/FI${_kggml_ggml_shim}/sd_ggml_compat.h")
 else()
     list(TRANSFORM _kggml_sd_force_includes PREPEND "-include;")
@@ -260,15 +336,18 @@ else()
     # (README.md, "Compiler warnings"):
     # - clang's -Winconsistent-missing-override: upstream marks some virtual overrides `override` and not others
     #   (GGMLBlock::forward, get_desc, init_params, ...). Harmless: the functions do override.
-    if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         list(APPEND _kggml_sd_force_includes "-Wno-inconsistent-missing-override")
     endif()
     set_source_files_properties(${_kggml_sd_src} PROPERTIES COMPILE_OPTIONS "${_kggml_sd_force_includes}")
     # - -Wdeprecated-declarations in src/util.cpp only: utf8_to_utf32() / utf32_to_utf8() use std::wstring_convert
     #   with std::codecvt_utf8<char32_t> (deprecated in C++17, still provided by libc++ / libstdc++). MSVC gets the same
     #   via _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING below.
-    set_property(SOURCE "${KGGML_DIFFUSION_SOURCE_DIR}/src/util.cpp" APPEND PROPERTY COMPILE_OPTIONS
-        "-Wno-deprecated-declarations")
+    set_property(
+        SOURCE "${KGGML_DIFFUSION_SOURCE_DIR}/src/util.cpp"
+        APPEND
+        PROPERTY COMPILE_OPTIONS "-Wno-deprecated-declarations"
+    )
 endif()
 # thirdparty/miniz.h (via zip.c) picks its large-file I/O by platform and emits a `#pragma message` when it falls back
 # to plain fopen / ftello / fseeko (#197):
@@ -276,33 +355,33 @@ endif()
 # - Android: bionic declares no __USE_LARGEFILE64, so miniz always takes the fallback. Every shipped ABI (arm64-v8a,
 #   x86_64) is LP64 with a 64-bit off_t, so that path does support large files; the informational message is
 #   silenced on zip.c only.
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_property(SOURCE ${_kggml_sd_zip_src} APPEND PROPERTY COMPILE_DEFINITIONS _LARGEFILE64_SOURCE=1)
-elseif (ANDROID)
+elseif(ANDROID)
     set_property(SOURCE ${_kggml_sd_zip_src} APPEND PROPERTY COMPILE_OPTIONS "-Wno-#pragma-messages")
 endif()
 
 add_library(kggml_diffusion SHARED ${_kggml_own_sources} ${_kggml_sd_src} ${_kggml_sd_zip_src})
 add_library(kggml::diffusion ALIAS kggml_diffusion)
 
-target_include_directories(kggml_diffusion
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+target_include_directories(
+    kggml_diffusion
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
-        ${_kggml_ggml_shim}/include)
+        ${_kggml_ggml_shim}/include
+)
 # Upstream headers are third-party: SYSTEM keeps KGGML_WARNING_FLAGS / KGGML_WERROR on Kggml's own code (issue #204).
-target_include_directories(kggml_diffusion SYSTEM
-    PUBLIC
-        $<BUILD_INTERFACE:${KGGML_DIFFUSION_SOURCE_DIR}/include>
-    PRIVATE
-        ${KGGML_DIFFUSION_SOURCE_DIR}/src
-        ${KGGML_DIFFUSION_SOURCE_DIR}
-        ${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty)
+target_include_directories(
+    kggml_diffusion
+    SYSTEM
+    PUBLIC $<BUILD_INTERFACE:${KGGML_DIFFUSION_SOURCE_DIR}/include>
+    PRIVATE ${KGGML_DIFFUSION_SOURCE_DIR}/src ${KGGML_DIFFUSION_SOURCE_DIR} ${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty
+)
 
-target_compile_definitions(kggml_diffusion
+target_compile_definitions(
+    kggml_diffusion
     PRIVATE
         KGGML_DIFFUSION_BUILD
         SD_BUILD_DLL
@@ -312,32 +391,37 @@ target_compile_definitions(kggml_diffusion
         $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>
         $<$<BOOL:${WIN32}>:_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING>
         $<$<BOOL:${KGGML_DIFFUSION_TEST_HOOKS}>:KGGML_DIFFUSION_TEST_HOOKS=1>
-    PUBLIC
-        KGGML_DIFFUSION_SHARED
-        SD_BUILD_SHARED_LIB) # SD_API = dllexport here (SD_BUILD_DLL), dllimport for consumers on Windows
+    PUBLIC KGGML_DIFFUSION_SHARED SD_BUILD_SHARED_LIB
+) # SD_API = dllexport here (SD_BUILD_DLL), dllimport for consumers on Windows
 
 # Upstream bakes `git describe` / short SHA into sd_version() / sd_commit(); use the recorded pin instead so the
 # result does not depend on the checkout (shallow CI clones, source tarballs).
 string(SUBSTRING "${KGGML_DIFFUSION_UPSTREAM_COMMIT}" 0 7 _kggml_sd_short_commit)
-set_property(SOURCE "${KGGML_DIFFUSION_SOURCE_DIR}/src/version.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
-    SDCPP_BUILD_COMMIT=${_kggml_sd_short_commit}
-    SDCPP_BUILD_VERSION=${KGGML_DIFFUSION_UPSTREAM_VERSION})
+set_property(
+    SOURCE "${KGGML_DIFFUSION_SOURCE_DIR}/src/version.cpp"
+    APPEND
+    PROPERTY
+        COMPILE_DEFINITIONS
+            SDCPP_BUILD_COMMIT=${_kggml_sd_short_commit}
+            SDCPP_BUILD_VERSION=${KGGML_DIFFUSION_UPSTREAM_VERSION}
+)
 
 # Exported: the kggml_diffusion_* C ABI and stable-diffusion.cpp's own SD_API. Everything else stays hidden.
-set_target_properties(kggml_diffusion PROPERTIES
-    C_VISIBILITY_PRESET hidden
-    CXX_VISIBILITY_PRESET hidden
-    VISIBILITY_INLINES_HIDDEN ON
-    EXPORT_NAME diffusion)
+set_target_properties(
+    kggml_diffusion
+    PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME diffusion
+)
 
-if (NOT ANDROID)
-    set_target_properties(kggml_diffusion PROPERTIES
-        VERSION ${PROJECT_VERSION}
-        SOVERSION ${PROJECT_VERSION_MAJOR})
+if(NOT ANDROID)
+    set_target_properties(kggml_diffusion PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
 endif()
 
 # Warnings for Kggml's own sources only; upstream stable-diffusion.cpp is compiled with its defaults.
-if (MSVC)
+if(MSVC)
     # Abort unwinds a private C++ exception from the progress callback through stable-diffusion.cpp's C++ frames up
     # to kggml_diffusion_generate(), passing generate_image(), which is declared extern "C". /EHsc lets MSVC assume
     # extern "C" functions never throw (and drop the handler), so use /EHs /EHc- for the whole library.
@@ -347,24 +431,23 @@ set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${
 
 # Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
 # GgmlRuntime.framework in the monolithic iOS layout. kggml::runtime also carries GGML_MAX_NAME=128.
-target_link_libraries(kggml_diffusion
-    PUBLIC
-        kggml::runtime
-        kggml::ggml
-    PRIVATE
-        Threads::Threads)
+target_link_libraries(kggml_diffusion PUBLIC kggml::runtime kggml::ggml PRIVATE Threads::Threads)
 
-if (APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    set_target_properties(kggml_diffusion PROPERTIES
-        OUTPUT_NAME KggmlDiffusion
-        FRAMEWORK TRUE
-        MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.diffusion
-        MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-        MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-        PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_diffusion.h"
-        XCODE_ATTRIBUTE_SKIP_INSTALL NO
-        XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
-        XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/Frameworks @loader_path/Frameworks @loader_path/..")
+if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set_target_properties(
+        kggml_diffusion
+        PROPERTIES
+            OUTPUT_NAME KggmlDiffusion
+            FRAMEWORK TRUE
+            MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.diffusion
+            MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
+            MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
+            PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_diffusion.h"
+            XCODE_ATTRIBUTE_SKIP_INSTALL NO
+            XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
+            XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS
+                "@executable_path/Frameworks @loader_path/Frameworks @loader_path/.."
+    )
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
@@ -374,36 +457,42 @@ endif()
 include(CMakePackageConfigHelpers)
 set(KGGML_DIFFUSION_CMAKE_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/kggml-diffusion")
 
-install(TARGETS kggml_diffusion
+install(
+    TARGETS kggml_diffusion
     EXPORT kggmlDiffusionTargets
-    RUNTIME   DESTINATION ${CMAKE_INSTALL_BINDIR}
-    LIBRARY   DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    ARCHIVE   DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     FRAMEWORK DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(FILES
-    include/kggml_diffusion.h
-    "${KGGML_DIFFUSION_SOURCE_DIR}/include/stable-diffusion.h"
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(EXPORT kggmlDiffusionTargets
+    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(
+    FILES include/kggml_diffusion.h "${KGGML_DIFFUSION_SOURCE_DIR}/include/stable-diffusion.h"
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(
+    EXPORT kggmlDiffusionTargets
     NAMESPACE kggml::
     FILE kggml-diffusion-targets.cmake
-    DESTINATION ${KGGML_DIFFUSION_CMAKE_DIR})
+    DESTINATION ${KGGML_DIFFUSION_CMAKE_DIR}
+)
 configure_package_config_file(
     cmake/kggml-diffusion-config.cmake.in
     "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-config.cmake"
-    INSTALL_DESTINATION ${KGGML_DIFFUSION_CMAKE_DIR})
+    INSTALL_DESTINATION ${KGGML_DIFFUSION_CMAKE_DIR}
+)
 write_basic_package_version_file(
     "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-config-version.cmake"
     VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMajorVersion)
-install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-config.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-config-version.cmake"
-    DESTINATION ${KGGML_DIFFUSION_CMAKE_DIR})
-export(EXPORT kggmlDiffusionTargets
-    NAMESPACE kggml::
-    FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-targets.cmake")
+    COMPATIBILITY SameMajorVersion
+)
+install(
+    FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-config-version.cmake"
+    DESTINATION ${KGGML_DIFFUSION_CMAKE_DIR}
+)
+export(EXPORT kggmlDiffusionTargets NAMESPACE kggml:: FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-targets.cmake")
 
 # ---------------------------------------------------------------------------------------------------------
 # kggml_diffusion_jni: JNI bridge for the Kotlin DiffusionEngine on Android + JVM Desktop (not used on iOS, where
@@ -411,63 +500,78 @@ export(EXPORT kggmlDiffusionTargets
 # ---------------------------------------------------------------------------------------------------------
 
 set(KGGML_DIFFUSION_JNI_INCLUDE_DIRS "")
-if (ANDROID)
+if(ANDROID)
     set(_kggml_diffusion_jni_default ON) # jni.h ships in the NDK sysroot
-elseif (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_diffusion_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time).
     find_package(JNI QUIET)
-    if (JAVA_INCLUDE_PATH AND JAVA_INCLUDE_PATH2)
+    if(JAVA_INCLUDE_PATH AND JAVA_INCLUDE_PATH2)
         set(_kggml_diffusion_jni_default ON)
         set(KGGML_DIFFUSION_JNI_INCLUDE_DIRS "${JAVA_INCLUDE_PATH}" "${JAVA_INCLUDE_PATH2}")
     else()
         set(_kggml_diffusion_jni_default OFF)
     endif()
 endif()
-option(KGGML_DIFFUSION_BUILD_JNI "kggml-diffusion: build the kggml_diffusion_jni JNI bridge (Android / JVM Desktop)"
-    ${_kggml_diffusion_jni_default})
+option(
+    KGGML_DIFFUSION_BUILD_JNI
+    "kggml-diffusion: build the kggml_diffusion_jni JNI bridge (Android / JVM Desktop)"
+    ${_kggml_diffusion_jni_default}
+)
 
-if (KGGML_DIFFUSION_BUILD_JNI)
-    if (NOT ANDROID AND NOT KGGML_DIFFUSION_JNI_INCLUDE_DIRS)
+if(KGGML_DIFFUSION_BUILD_JNI)
+    if(NOT ANDROID AND NOT KGGML_DIFFUSION_JNI_INCLUDE_DIRS)
         message(FATAL_ERROR "KGGML_DIFFUSION_BUILD_JNI=ON but JNI headers were not found (set JAVA_HOME)")
     endif()
     add_library(kggml_diffusion_jni SHARED jni/kggml_diffusion_jni.cpp)
-    target_include_directories(kggml_diffusion_jni PRIVATE ${KGGML_DIFFUSION_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${KGGML_SHARED_INCLUDE_DIR})
+    target_include_directories(
+        kggml_diffusion_jni
+        PRIVATE ${KGGML_DIFFUSION_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR}
+    )
     target_link_libraries(kggml_diffusion_jni PRIVATE kggml_diffusion kggml::runtime)
-    target_compile_definitions(kggml_diffusion_jni PRIVATE
-        $<$<BOOL:${KGGML_DIFFUSION_TEST_HOOKS}>:KGGML_DIFFUSION_TEST_HOOKS=1>)
+    target_compile_definitions(
+        kggml_diffusion_jni
+        PRIVATE $<$<BOOL:${KGGML_DIFFUSION_TEST_HOOKS}>:KGGML_DIFFUSION_TEST_HOOKS=1>
+    )
     # Exports only the Java_* entry points. Unversioned (loaded by file name from Java), like on Android.
-    set_target_properties(kggml_diffusion_jni PROPERTIES
-        C_VISIBILITY_PRESET hidden
-        CXX_VISIBILITY_PRESET hidden
-        VISIBILITY_INLINES_HIDDEN ON)
-    if (NOT APPLE AND NOT WIN32)
+    set_target_properties(
+        kggml_diffusion_jni
+        PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+    )
+    if(NOT APPLE AND NOT WIN32)
         # ELF: hidden visibility does not cover std:: template instantiations, so an explicit version script keeps
         # every non-JNI symbol local.
         set(_kggml_jni_map "${CMAKE_CURRENT_SOURCE_DIR}/jni/kggml_diffusion_jni.map")
         target_link_options(kggml_diffusion_jni PRIVATE "LINKER:--version-script=${_kggml_jni_map}")
         set_property(TARGET kggml_diffusion_jni APPEND PROPERTY LINK_DEPENDS "${_kggml_jni_map}")
     endif()
-    if (MSVC)
+    if(MSVC)
         target_compile_options(kggml_diffusion_jni PRIVATE /EHsc)
     endif()
     kggml_target_warnings(kggml_diffusion_jni)
     # Installed next to kggml_diffusion but not part of the exported CMake package (private to the Kotlin bindings).
-    install(TARGETS kggml_diffusion_jni
+    install(
+        TARGETS kggml_diffusion_jni
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------------------------------------
 
-if (KGGML_DIFFUSION_BUILD_TESTS)
+if(KGGML_DIFFUSION_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
 
-message(STATUS "kggml-diffusion: ${PROJECT_VERSION}, stable-diffusion.cpp ${KGGML_DIFFUSION_UPSTREAM_VERSION} @ ${KGGML_DIFFUSION_UPSTREAM_COMMIT}")
-message(STATUS "kggml-diffusion: jni=${KGGML_DIFFUSION_BUILD_JNI} tests=${KGGML_DIFFUSION_BUILD_TESTS} hooks=${KGGML_DIFFUSION_TEST_HOOKS}")
+message(
+    STATUS
+    "kggml-diffusion: ${PROJECT_VERSION}, stable-diffusion.cpp ${KGGML_DIFFUSION_UPSTREAM_VERSION} @ ${KGGML_DIFFUSION_UPSTREAM_COMMIT}"
+)
+message(
+    STATUS
+    "kggml-diffusion: jni=${KGGML_DIFFUSION_BUILD_JNI} tests=${KGGML_DIFFUSION_BUILD_TESTS} hooks=${KGGML_DIFFUSION_TEST_HOOKS}"
+)

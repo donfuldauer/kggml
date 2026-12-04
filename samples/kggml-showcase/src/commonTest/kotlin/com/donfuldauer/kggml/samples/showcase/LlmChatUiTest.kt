@@ -13,10 +13,10 @@ import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
 import com.donfuldauer.kggml.samples.showcase.llm.LlmPanel
-import kotlinx.coroutines.channels.Channel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.channels.Channel
 
 /**
  * Compose UI tests of the LLM Chat, Structured Output & Vision screen with a deterministic LLM (`LlmFakes.kt`):
@@ -51,7 +51,12 @@ class LlmChatUiTest : UiTestBase() {
     @Test
     fun streamingTextIsShownAndCancelStopsIt() = runComposeUiTest {
         val gate = Channel<Unit>(Channel.UNLIMITED)
-        val fakes = FakeShowcase(chatFactory = FakeChatModelFactory { it.tokenGate = gate; it.reply = { "one two three" } })
+        val fakes = FakeShowcase(
+            chatFactory = FakeChatModelFactory {
+                it.tokenGate = gate
+                it.reply = { "one two three" }
+            },
+        )
         showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
         send("count")
         waitForTag(LlmChatTags.STREAMING)

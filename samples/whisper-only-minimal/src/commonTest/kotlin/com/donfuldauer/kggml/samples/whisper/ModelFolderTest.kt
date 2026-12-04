@@ -16,7 +16,10 @@ class ModelFolderTest {
             listOf("jfk.wav", "ggml-tiny.en.bin", ".hidden.bin", "Ggml-Base.BIN", "notes.txt", ".bin", "model.bin.part", "a.gguf"),
         )
         assertEquals(
-            listOf(FolderModel("Ggml-Base.BIN", "/data/files/Ggml-Base.BIN"), FolderModel("ggml-tiny.en.bin", "/data/files/ggml-tiny.en.bin")),
+            listOf(
+                FolderModel("Ggml-Base.BIN", "/data/files/Ggml-Base.BIN"),
+                FolderModel("ggml-tiny.en.bin", "/data/files/ggml-tiny.en.bin"),
+            ),
             models,
         )
     }

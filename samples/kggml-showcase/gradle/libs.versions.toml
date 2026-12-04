@@ -23,6 +23,13 @@ androidx-test-ext-junit = "1.3.0"
 androidx-compose-ui = "1.13.0"
 junit4 = "4.13.2"
 
+# Lint (issue #204): the SDK build's ktlint (Spotless) and Detekt versions (root gradle/libs.versions.toml).
+spotless = "8.12.0"
+ktlint = "1.8.0"
+detekt = "2.0.0-alpha.7"
+# Compose rules for Detekt (the release built for Detekt 2.0.0-alpha.7).
+compose-rules = "0.6.10"
+
 [libraries]
 kggml-bom = { module = "com.donfuldauer:kggml-bom", version.ref = "kggml" }
 kggml-core-api = { module = "com.donfuldauer:kggml-core-api" }
@@ -55,9 +62,16 @@ androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4
 androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "androidx-compose-ui" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 
+compose-rules-detekt = { module = "io.nlopez.compose.rules:detekt", version.ref = "compose-rules" }
+# Not a build dependency: lets Dependabot see the ktlint version Spotless runs (libs.versions.ktlint).
+ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-lint = { id = "com.android.lint", version.ref = "agp" }
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }

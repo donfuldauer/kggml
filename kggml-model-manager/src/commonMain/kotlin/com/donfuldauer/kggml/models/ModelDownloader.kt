@@ -222,7 +222,9 @@ public class ModelDownloader(
                 }
                 val total = range.total ?: knownTotal
                 checkAnnouncedSize(request, total)
-                val expected = range.last!! - range.first + 1
+                // The pattern yields first and last together, and first == position, so last is present.
+                val last = range.last ?: throw DownloadProtocolException("206 Content-Range without a byte range")
+                val expected = last - position + 1
                 val written = copyBody(response, request.partialPath, truncate = false, position, total, buffer, expected)
                 if (written == 0L) throw DownloadTransportException("empty 206 body at offset $position")
                 val newPosition = position + written
