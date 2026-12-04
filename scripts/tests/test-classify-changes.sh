@@ -203,6 +203,11 @@ expect_exact(
     {"shell_lint"},
 )
 expect_exact(
+    "snapshot.yml / post-release.yml -> workflow audit + CI waiter + snapshot pre-release test (#235)",
+    [".github/workflows/snapshot.yml", ".github/workflows/post-release.yml"],
+    {"workflow_audit", "script_tests", "test_wait_pr_checks", "test_publish_snapshot"},
+)
+expect_exact(
     "snapshot pre-release scripts (#235) -> their script test only",
     ["scripts/ci/publish-snapshot.sh", "scripts/ci/package-xcframeworks.sh", "scripts/tests/test-publish-snapshot.sh"],
     {"test_publish_snapshot", "shell_lint"},

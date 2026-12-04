@@ -558,8 +558,10 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
     "test_audit_hardening": re.compile(r"^scripts/(?:ci/audit-hardening\.sh|tests/test-audit-hardening\.sh)$"),
+    # Its test also checks the concurrency group snapshot.yml and post-release.yml share.
     "test_publish_snapshot": re.compile(
-        r"^scripts/(?:ci/publish-snapshot\.sh|ci/package-xcframeworks\.sh|tests/test-publish-snapshot\.sh)$"
+        r"^(?:scripts/(?:ci/publish-snapshot\.sh|ci/package-xcframeworks\.sh|tests/test-publish-snapshot\.sh)|"
+        r"\.github/workflows/(?:snapshot|post-release)\.yml)$"
     ),
     "test_cmake_dev_checks": re.compile(r"^scripts/(?:ci/cmake-dev-checks\.sh|tests/test-cmake-dev-checks\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),

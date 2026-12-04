@@ -256,5 +256,25 @@ else
   ok "retire: rejects anything but MAJOR.MINOR.PATCH"
 fi
 
+# --- workflows ------------------------------------------------------------------------------------------------------
+# snapshot.yml's prerelease job checks for v<line> and publishes in one step; post-release.yml's retire-snapshot job
+# retires after the GitHub release is published. Only a shared concurrency group keeps a nightly from publishing
+# between the two, so both jobs must declare it.
+job_group() { # <workflow> <job>: the concurrency group of that job
+  awk -v job="  $2:" '
+    $0 == job { in_job = 1; next }
+    in_job && /^  [A-Za-z0-9_-]+:$/ { exit }
+    in_job && /^ +group: / { sub(/^ +group: /, ""); print; exit }
+  ' "${REPO_ROOT}/.github/workflows/$1"
+}
+snapshot_group="$(job_group snapshot.yml prerelease)"
+retire_group="$(job_group post-release.yml retire-snapshot)"
+if [[ -n "${snapshot_group}" && "${snapshot_group}" == "${retire_group}" ]] \
+  && grep -q 'publish-snapshot.sh retire' "${REPO_ROOT}/.github/workflows/post-release.yml"; then
+  ok "workflows: prerelease and retire-snapshot share the concurrency group ${snapshot_group}"
+else
+  ko "workflows: prerelease (${snapshot_group:-none}) and retire-snapshot (${retire_group:-none}) must share a group"
+fi
+
 echo "publish-snapshot tests: ${passed} passed, ${failed} failed"
 ((failed == 0))

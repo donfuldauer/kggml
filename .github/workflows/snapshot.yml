@@ -267,6 +267,11 @@ jobs:
       needs.version.outputs.publish == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Shared with post-release.yml's retire-snapshot job: the released-line check and the publication run as one step
+    # that never overlaps a retirement (scripts/ci/publish-snapshot.sh prerelease).
+    concurrency:
+      group: kggml-snapshot-prerelease
+      cancel-in-progress: false
     permissions:
       contents: write   # the snapshot-<x.y.z> pre-release and its tag
     steps:
