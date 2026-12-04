@@ -9,6 +9,8 @@
 
 #include "kggml_diffusion.h"
 
+#include "ggml.h" /* ggml_log_callback */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -18,7 +20,15 @@ typedef enum kggml_diffusion_test_fault {
     KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC = 1,     /* std::bad_alloc     -> OUT_OF_MEMORY  */
     KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR = 2, /* std::runtime_error -> NATIVE_FAILURE */
     KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR = 3,   /* std::out_of_range  -> NATIVE_FAILURE */
-    KGGML_DIFFUSION_TEST_FAULT_NON_STD = 4        /* throw 42           -> UNKNOWN        */
+    KGGML_DIFFUSION_TEST_FAULT_NON_STD = 4,       /* throw 42           -> UNKNOWN        */
+    /* Emits ggml-metal's "tensor '...' buffer is nil" ERROR line through ggml's process-wide logger (no throw), as
+     * ggml_metal_buffer_get_id() does when a graph reads an unallocated tensor (#239). Only meaningful as the
+     * `fault` of kggml_diffusion_test_simulate_generate(): the generation then fails with NATIVE_FAILURE. */
+    KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER = 5,
+    /* The nil-buffer line, then std::runtime_error (a graph that ran on nil buffers and then failed, #238). */
+    KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW = 6,
+    /* ggml_log_set(NULL, NULL) (ggml's stderr default), as another engine's backend creation does (no throw). */
+    KGGML_DIFFUSION_TEST_FAULT_REPLACE_GGML_LOGGER = 7
 } kggml_diffusion_test_fault;
 
 /** Arms a one-shot fault: the next guarded kggml_diffusion_* call on this thread throws it inside its guard. */
@@ -54,6 +64,41 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_emit_sd_log(int32_t level, const c
 
 /** The first stable-diffusion.cpp ERROR line captured on this thread since the last guarded kggml_diffusion_* call ("" if none). */
 KGGML_DIFFUSION_API const char * kggml_diffusion_test_captured_sd_error(void);
+
+/**
+ * The load-time GPU memory budget check of kggml_diffusion_context_create() (#239), on given numbers: returns 1 and
+ * writes the reason into `buffer` (NUL-terminated, truncated to `capacity`) when `weight_bytes` plus the compute
+ * reserve does not fit in `free_bytes`; returns 0 (and writes "") when it fits or `total_bytes` is 0 (unknown).
+ */
+KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t weight_bytes, uint64_t free_bytes,
+                                                                      uint64_t total_bytes, char * buffer,
+                                                                      size_t capacity);
+
+/**
+ * Makes `context` watch ggml's log for its whole generation as a Metal context does (#239): a generation during which
+ * the nil-buffer log tap was out of ggml's logger then fails with NATIVE_FAILURE (without retiring the context).
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_diffusion_context * context,
+                                                                        int32_t watch);
+
+/**
+ * Opens (`open` != 0) or closes the logger swap window kggml_diffusion_context_create() puts around new_sd_ctx(),
+ * replacing ggml's logger with ggml's default while it is open (as new_sd_ctx() does) and restoring it on close, so a
+ * test can start or end a generation at any point of a context creation (#239). Opening an open window is a no-op.
+ */
+KGGML_DIFFUSION_API void kggml_diffusion_test_logger_swap_window(int32_t open);
+
+/** The logger the nil-buffer log tap forwards every ggml log line to (NULL: stderr). Either out-pointer may be NULL. */
+KGGML_DIFFUSION_API void kggml_diffusion_test_get_ggml_log_tap_target(ggml_log_callback * callback, void ** user_data);
+
+/** Sets the logger the tap forwards to, e.g. to put back the target a test logger replaced before it is destroyed. */
+KGGML_DIFFUSION_API void kggml_diffusion_test_set_ggml_log_tap_target(ggml_log_callback callback, void * user_data);
+
+/**
+ * Makes the next kggml_diffusion_context_create() on this thread that reaches new_sd_ctx() replace ggml's logger (as
+ * new_sd_ctx() does) and then throw std::runtime_error from where new_sd_ctx() would run (-> MODEL_LOAD_FAILED).
+ */
+KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void);
 
 /** Number of kggml_diffusion contexts currently alive in this process. */
 KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);

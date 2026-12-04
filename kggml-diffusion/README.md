@@ -64,6 +64,14 @@ diffusion model, naming the file), `BackendUnavailableException`, `OutOfMemoryEx
 `DiffusionEngineOptions.keepTextEncoderOnCpu` / `keepVaeOnCpu` save GPU memory; `weightType` converts the weights at
 load time (`sd_type_t`).
 
+On Metal the load also checks memory (#239): when the model files the GPU would hold plus a 1 GiB compute reserve do not
+fit in the device's free working set (`recommendedMaxWorkingSetSize`), Metal is refused with `BACKEND_UNAVAILABLE`, so
+`GPU_METAL` / `AUTO` load on the CPU (or throw `BackendUnavailableException` with `allowBackendFallback = false`), with
+the reason in the warning log. A generation during which ggml-metal reports an unallocated (`nil`) buffer throws
+`NativeFailureException` instead of returning the image, and that engine then fails every later generation the same way
+(close it and load again, e.g. on `CPU_ONLY`); details in
+[native/README.md](native/README.md#gpu-memory-and-nil-metal-buffers-239).
+
 ## Cancellation
 
 Cancellation is cooperative at **denoising-step granularity**. Cancelling the collecting coroutine (or calling
@@ -148,3 +156,16 @@ SD-Turbo's Q8_0 `GET_ROWS` (#238). On a Snapdragon phone (Galaxy S22+) with `kgg
    returns the image or throws `NativeFailureException`, and the process keeps running (a CPU engine generates
    afterwards). `adb logcat | grep ggml_opencl` names the op the backend could not run, e.g.
    `ggml_opencl: op not supported, graph not computed: op GET_ROWS, node '...', src0 q8_0, src1 i32, dst f32`.
+
+### Manual check: Metal on an iPhone with little GPU memory
+
+SD-Turbo Q8_0 on an iPhone 13 (A15, 2.86 GB Metal working set) returned a solid-gray image on Metal and aborted on the
+next generation (#239). On that phone (or another iPhone with at most 4 GB of RAM), with the showcase and
+`Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf` (512×512, `sampleSteps = 4`, `cfgScale = 1f`, `seed = 42`):
+
+1. `DiffusionEngine(model, BackendConfig(ComputeBackend.GPU_METAL))` and `BackendConfig.DEFAULT` (`AUTO`) either load on
+   `GPU_METAL` and generate a correct (not uniform gray) image, or report `activeBackend == CPU_ONLY` with the Xcode
+   console showing `kggml_diffusion: Metal backend skipped: the model needs about ... MiB of GPU memory` and generate on
+   the CPU.
+2. If an engine loaded on Metal and a generation throws `NativeFailureException` (`unallocated (nil) GPU buffer`), a
+   second `generateImage` on it throws again without the app terminating, and a new `CPU_ONLY` engine generates.
