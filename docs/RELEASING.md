@@ -312,9 +312,11 @@ it runs on any branch and only keeps the build-local repository as a workflow ar
   -SNAPSHOT>` (`snapshot-0.2.0`): its tag moves to the published commit and every asset is replaced, so it holds the
   newest snapshot only. It is never marked latest, and its tag never matches `v*`, so it cannot start `release.yml`.
   The job is the workflow's only one with `contents: write`. **Immutable releases must stay disabled** in the
-  repository settings: an immutable pre-release cannot have its assets replaced, and GitHub never lets the tag of a
-  deleted immutable release be used again, so the job fails before changing anything when it finds one (disable the
-  setting, delete `snapshot-<x.y.z>` by hand, and re-run). A snapshot of a newer line deletes the pre-releases of
+  repository settings. A pre-release published while they are on is immutable: its assets cannot be replaced, and its
+  tag stays reserved even after the release is deleted or the setting is turned off. The job then fails before
+  changing anything, and `snapshot-<x.y.z>` keeps the snapshot it was created with until that line is released (do
+  not delete it: the tag could not be used again). Turning the setting off makes the next line's pre-release mutable
+  again. A snapshot of a newer line deletes the pre-releases of
   older lines, and `post-release.yml` deletes `snapshot-<version>` and its tag as soon as `v<version>` is published
   (a nightly that reaches the job after that publishes no pre-release for the released line).
   A dry run zips and checksums the xcframeworks into the `kggml-snapshot-ios-<commit>` artifact and changes no

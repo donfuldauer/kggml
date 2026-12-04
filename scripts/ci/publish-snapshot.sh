@@ -280,9 +280,10 @@ snapshot.properties names the snapshot. Not a release: consumers on releases use
     release=""
     api_get "repos/${repo}/releases/tags/${tag}" && release="${API_BODY}"
     if [[ -n "${release}" && "$(jq -r '.immutable // false' <<<"${release}")" == true ]]; then
-      echo "FAIL: the pre-release ${tag} is immutable (immutable releases are enabled), so its assets cannot be" \
-        "replaced, and GitHub never lets the tag of a deleted immutable release be used again. Nothing was changed." \
-        "Disable immutable releases, then delete ${tag} by hand (docs/RELEASING.md, \"Nightly snapshots\")." >&2
+      echo "FAIL: the pre-release ${tag} is immutable (published while immutable releases were enabled): its assets" \
+        "cannot be replaced, and its tag stays reserved even if it is deleted or the setting is turned off. Nothing" \
+        "was changed. It keeps its snapshot until ${line} is released; disable immutable releases so the next line's" \
+        "pre-release stays mutable (docs/RELEASING.md, \"Nightly snapshots\")." >&2
       exit 1
     fi
     set_tag "${tag}" "${commit}"
