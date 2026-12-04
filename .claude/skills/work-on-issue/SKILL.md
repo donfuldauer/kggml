@@ -173,4 +173,4 @@ Perform this step autonomously (see **Standing Authorization**): once the gates 
    gh issue view <N> --json state --jq .state
    ./scripts/issue-status.sh get <N>   # closing the issue moves it to Done; if not, set it: set <N> Done
    ```
-4. **Downstream issues:** nothing to relabel. Issues that list `Blocked by #<N>` become eligible on their own once all their blockers are closed, because Step 1 checks the blockers of every Todo issue. If one of them is in Backlog only because it waited for `#<N>`, mention that in the completion summary instead of moving it; the owner decides what goes into Todo.
+4. **Downstream issues:** nothing to relabel. Issues that list `Blocked by #<N>` become eligible on their own once all their blockers are closed, because Step 1 checks the blockers of every Todo issue (except those labelled `human-action`, which stay with the owner). If one of them is in Backlog only because it waited for `#<N>`, mention that in the completion summary instead of moving it; the owner decides what goes into Todo.
