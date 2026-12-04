@@ -3,8 +3,9 @@ package com.donfuldauer.kggml.llama
 /**
  * [NativeLlamaBridge] over the `kggml_llama_jni` JNI library (Android + JVM Desktop).
  *
- * Token arrays and image bytes are passed by reference; the native side pins them with `GetPrimitiveArrayCritical`
- * (zero-copy) and releases them on every path (images only for the duration of [mtmdTokenize]).
+ * Token arrays and image bytes are passed by reference, never copied on the Kotlin side. Decodes read a native copy of
+ * the tokens, so no JNI critical region is held while llama.cpp runs (AGENTS.md rule 4, #218); image bytes are only
+ * read for the duration of [mtmdTokenize]. Every native access is released on every path.
  *
  * @param loadLibraries loads `kggml_llama_jni` and its dependencies; invoked once, before any native call.
  */
