@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import unittest
 from pathlib import Path
 from typing import Any
-from unittest import mock
+from unittest import TestCase, main, mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "ci"))
@@ -45,7 +44,7 @@ def recorder(calls: list[list[str]]) -> Any:
     return fake_run
 
 
-class CodeRabbitApprovedTest(unittest.TestCase):
+class CodeRabbitApprovedTest(TestCase):
     def check(self, found: list[dict[str, Any]]) -> bool:
         with mock.patch.object(da, "reviews", return_value=found):
             return da.coderabbit_approved(1, HEAD)
@@ -63,7 +62,7 @@ class CodeRabbitApprovedTest(unittest.TestCase):
                 self.assertFalse(da.coderabbit_approved(1, HEAD), error)
 
 
-class OtherApprovalTest(unittest.TestCase):
+class OtherApprovalTest(TestCase):
     def check(self, found: list[dict[str, Any]]) -> bool:
         with mock.patch.object(da, "reviews", return_value=found):
             return da.other_approval(1, HEAD)
@@ -76,14 +75,14 @@ class OtherApprovalTest(unittest.TestCase):
         self.assertFalse(self.check([review("maintainer", "COMMENTED")]))
 
 
-class UnresolvedThreadsTest(unittest.TestCase):
+class UnresolvedThreadsTest(TestCase):
     def test_counts_only_unresolved_coderabbit_threads(self) -> None:
         threads = [thread(BOT, False), thread(BOT, True), thread("maintainer", False), thread(BOT, False)]
         with mock.patch.object(da, "review_threads", return_value=threads):
             self.assertEqual(da.unresolved_coderabbit_threads(1), 2)
 
 
-class RequestApprovalTest(unittest.TestCase):
+class RequestApprovalTest(TestCase):
     def poll(self, approved_at: int | None) -> tuple[bool, list[list[str]], int, int]:
         """Runs request_coderabbit_approval with CodeRabbit approving at check `approved_at` (None: never)."""
         calls: list[list[str]] = []
@@ -120,7 +119,7 @@ class RequestApprovalTest(unittest.TestCase):
         self.assertEqual((checks, sleeps), (da.APPROVAL_POLL_MINUTES + 1, da.APPROVAL_POLL_MINUTES))
 
 
-class MergeTest(unittest.TestCase):
+class MergeTest(TestCase):
     def test_merges_exactly_the_sha_and_never_with_admin(self) -> None:
         calls: list[list[str]] = []
         with mock.patch.object(da, "run", side_effect=recorder(calls)):
@@ -145,7 +144,7 @@ class MergeTest(unittest.TestCase):
             da.merge(7, HEAD, None)
 
 
-class DrivePrTest(unittest.TestCase):
+class DrivePrTest(TestCase):
     """The end of drive_pr with green CI and a rate-limited CodeRabbit that never reviews the head."""
 
     def drive(
@@ -198,4 +197,4 @@ class DrivePrTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=1)
+    main(verbosity=1)
