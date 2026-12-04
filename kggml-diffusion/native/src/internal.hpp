@@ -47,6 +47,11 @@ struct kggml_diffusion_context {
 
     std::atomic<bool> abort{false}; // latched by kggml_diffusion_request_abort() (any thread)
 
+    /// Non-empty once a generation detected that the GPU backend computed on unallocated (nil) buffers (#239): the
+    /// backend state is no longer trustworthy, so every later generation on this context fails with this reason
+    /// instead of running. Only touched by generations, which callers serialize per context.
+    std::string failed_reason;
+
     kggml_diffusion_context() = default;
     kggml_diffusion_context(const kggml_diffusion_context &) = delete;
     kggml_diffusion_context & operator=(const kggml_diffusion_context &) = delete;

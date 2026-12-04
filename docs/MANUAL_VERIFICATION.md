@@ -216,3 +216,7 @@ when it has been run; a failed check becomes a new issue.
   image or fails the generation with `NativeFailureException` without killing the process, and logcat names the
   unsupported op (`ggml_opencl: op not supported, graph not computed: op ...`) —
   [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone)
+- [ ] [#239] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on an iPhone 13 with `GPU_METAL` and `AUTO`: either a
+  correct image on Metal, or the load falls back to `CPU_ONLY` with the `Metal backend skipped` warning; a generation that
+  hits a nil Metal buffer throws `NativeFailureException` and a second one throws again without aborting the app —
+  [kggml-diffusion/README.md, "Manual check: Metal on an iPhone with little GPU memory"](../kggml-diffusion/README.md#manual-check-metal-on-an-iphone-with-little-gpu-memory)

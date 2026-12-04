@@ -18,7 +18,13 @@ typedef enum kggml_diffusion_test_fault {
     KGGML_DIFFUSION_TEST_FAULT_BAD_ALLOC = 1,     /* std::bad_alloc     -> OUT_OF_MEMORY  */
     KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR = 2, /* std::runtime_error -> NATIVE_FAILURE */
     KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR = 3,   /* std::out_of_range  -> NATIVE_FAILURE */
-    KGGML_DIFFUSION_TEST_FAULT_NON_STD = 4        /* throw 42           -> UNKNOWN        */
+    KGGML_DIFFUSION_TEST_FAULT_NON_STD = 4,       /* throw 42           -> UNKNOWN        */
+    /* Emits ggml-metal's "tensor '...' buffer is nil" ERROR line through ggml's process-wide logger (no throw), as
+     * ggml_metal_buffer_get_id() does when a graph reads an unallocated tensor (#239). Only meaningful as the
+     * `fault` of kggml_diffusion_test_simulate_generate(): the generation then fails with NATIVE_FAILURE. */
+    KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER = 5,
+    /* The nil-buffer line, then std::runtime_error (a graph that ran on nil buffers and then failed, #238). */
+    KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW = 6
 } kggml_diffusion_test_fault;
 
 /** Arms a one-shot fault: the next guarded kggml_diffusion_* call on this thread throws it inside its guard. */
@@ -54,6 +60,15 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_emit_sd_log(int32_t level, const c
 
 /** The first stable-diffusion.cpp ERROR line captured on this thread since the last guarded kggml_diffusion_* call ("" if none). */
 KGGML_DIFFUSION_API const char * kggml_diffusion_test_captured_sd_error(void);
+
+/**
+ * The load-time GPU memory budget check of kggml_diffusion_context_create() (#239), on given numbers: returns 1 and
+ * writes the reason into `buffer` (NUL-terminated, truncated to `capacity`) when `weight_bytes` plus the compute
+ * reserve does not fit in `free_bytes`; returns 0 (and writes "") when it fits or `total_bytes` is 0 (unknown).
+ */
+KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t weight_bytes, uint64_t free_bytes,
+                                                                     uint64_t total_bytes, char * buffer,
+                                                                     size_t capacity);
 
 /** Number of kggml_diffusion contexts currently alive in this process. */
 KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);

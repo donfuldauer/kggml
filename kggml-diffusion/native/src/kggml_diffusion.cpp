@@ -23,13 +23,17 @@
 #include "ggml.h"
 #include "stable-diffusion.h"
 
+#include <atomic>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #ifndef KGGML_DIFFUSION_VERSION_STRING
@@ -114,6 +118,66 @@ private:
     Generation * previous_;
 };
 
+// ---------------------------------------------------------------------------------------------------------
+// ggml log tap (#239)
+// ---------------------------------------------------------------------------------------------------------
+//
+// ggml-metal does not fail a graph that reads a tensor outside every Metal buffer: ggml_metal_buffer_get_id() logs
+// "tensor '<name>' buffer is nil" through ggml's process-wide logger and encodes the kernel with a nil buffer, so the
+// generation completes and returns garbage (a solid-gray image on an iPhone 13). The tap counts those lines and
+// forwards every line to the logger it replaced (another engine's routing, logcat on Android, or ggml's stderr
+// default). It is (re)installed at the start of every generation, since whisper.cpp / llama.cpp / stable-diffusion.cpp
+// reset ggml's logger when they create a backend; a reset in the middle of a generation only loses the detection for
+// that generation. Metal encodes graphs on GCD worker threads, so the count is process-wide, not per thread: a nil
+// buffer seen while two contexts generate concurrently fails both (a spurious failure, never a garbage image).
+
+std::atomic<uint64_t> g_gpu_nil_buffer_lines{0};
+std::mutex g_tap_mutex;
+ggml_log_callback g_tap_next = nullptr; // guarded by g_tap_mutex
+void * g_tap_next_user_data = nullptr;  // guarded by g_tap_mutex
+
+void ggml_log_tap(enum ggml_log_level level, const char * text, void * /*user_data*/) {
+    if (text != nullptr && std::strstr(text, "buffer is nil") != nullptr) {
+        g_gpu_nil_buffer_lines.fetch_add(1, std::memory_order_acq_rel);
+    }
+    ggml_log_callback next = nullptr;
+    void * next_user_data = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_tap_mutex);
+        next = g_tap_next;
+        next_user_data = g_tap_next_user_data;
+    }
+    if (next != nullptr) {
+        next(level, text, next_user_data);
+    } else if (text != nullptr) {
+        static_cast<void>(std::fputs(text, stderr)); // best effort, like ggml's default logger
+    }
+}
+
+/// Puts the tap in front of ggml's current logger unless it already is.
+void ensure_ggml_log_tap() {
+    std::lock_guard<std::mutex> lock(g_tap_mutex);
+    ggml_log_callback current = nullptr;
+    void * current_user_data = nullptr;
+    ggml_log_get(&current, &current_user_data);
+    if (current == &ggml_log_tap) {
+        return;
+    }
+    g_tap_next = current;
+    g_tap_next_user_data = current_user_data;
+    ggml_log_set(&ggml_log_tap, nullptr);
+}
+
+/// Sends `text` to ggml's current logger (the tap, logcat on Android, stderr elsewhere).
+void emit_ggml_log(enum ggml_log_level level, const char * text) {
+    ggml_log_callback callback = nullptr;
+    void * user_data = nullptr;
+    ggml_log_get(&callback, &user_data);
+    if (callback != nullptr) {
+        callback(level, text, user_data);
+    }
+}
+
 /// The process-wide sd_progress_cb_t. Called by upstream's pretty_progress() / pretty_bytes_progress() on the thread
 /// that runs the sampler / model loader. Outside kggml_diffusion_generate() (e.g. weight loading inside
 /// new_sd_ctx(), where the loader's worker threads are still joinable) there is no active generation and the call
@@ -127,7 +191,16 @@ void progress_dispatch(int step, int steps, float time, void * /*data*/) {
     g->last_total = steps;
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
     if (g->fault != 0 && step == g->fault_at_step) {
-        throw_fault(g->fault);
+        if (g->fault == KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER ||
+            g->fault == KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW) {
+            emit_ggml_log(GGML_LOG_LEVEL_ERROR, "ggml_metal_buffer_get_id: error: tensor 'leaf_0 (reshaped)' buffer "
+                                                "is nil\n");
+            if (g->fault == KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW) {
+                throw_fault(KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR);
+            }
+        } else {
+            throw_fault(g->fault);
+        }
     }
 #endif
     if (g->progress_cb != nullptr) {
@@ -307,6 +380,7 @@ kggml_status check_model_file(const char * what, const char * path) {
 struct ResolvedBackend {
     std::string spec; // stable-diffusion.cpp backend assignment (applies to every module)
     bool uses_gpu = false;
+    ggml_backend_dev_t device = nullptr; // the GPU device (NULL for the CPU)
 };
 
 /// The single place that maps kggml_backend_kind to stable-diffusion.cpp's backend spec. CPU pins every module to
@@ -338,6 +412,7 @@ kggml_status resolve_backend(const kggml_diffusion_context_params & p, ResolvedB
         if (seen++ == p.gpu_device) {
             out.spec = ggml_backend_dev_name(dev);
             out.uses_gpu = true;
+            out.device = dev;
             return KGGML_STATUS_OK;
         }
     }
@@ -345,6 +420,53 @@ kggml_status resolve_backend(const kggml_diffusion_context_params & p, ResolvedB
                 (std::string(backend_name(p.backend)) + " device " + std::to_string(p.gpu_device) + " not found (" +
                  std::to_string(seen) + " device(s) of that kind)")
                     .c_str());
+}
+
+/// GPU memory a generation needs on top of the weights (compute buffers). Heuristic: SD 1.x / 2.x / SD-Turbo at
+/// 512x512 peak at roughly 1 GiB (the VAE decode); larger images need more, so this only catches clear misfits.
+constexpr uint64_t kGpuComputeReserveBytes = uint64_t{1} << 30;
+
+/// Why `weight_bytes` + kGpuComputeReserveBytes does not fit in `free_bytes`, or "" when it does or `total_bytes` is 0
+/// (the device reports no memory figures).
+std::string gpu_budget_shortfall(uint64_t weight_bytes, uint64_t free_bytes, uint64_t total_bytes) {
+    if (total_bytes == 0) {
+        return {};
+    }
+    const uint64_t need = weight_bytes + kGpuComputeReserveBytes;
+    if (need >= weight_bytes && need <= free_bytes) { // need < weight_bytes: overflow, never fits
+        return {};
+    }
+    const auto mib = [](uint64_t bytes) { return std::to_string(bytes / (uint64_t{1} << 20)); };
+    return "the model needs about " + mib(need) + " MiB of GPU memory (" + mib(weight_bytes) + " MiB of weights + " +
+           mib(kGpuComputeReserveBytes) + " MiB of compute buffers) but the GPU has " + mib(free_bytes) +
+           " MiB available of " + mib(total_bytes) + " MiB (recommendedMaxWorkingSetSize on Apple GPUs)";
+}
+
+/// Size of the file at `path` in bytes (0 when unset or unreadable).
+uint64_t file_bytes(const char * path) {
+    if (!is_set(path)) {
+        return 0;
+    }
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(std::filesystem::path(path), ec);
+    return ec ? 0 : static_cast<uint64_t>(size);
+}
+
+/// Estimated bytes of weights the GPU backend holds: every file whose module runs on the GPU (a full checkpoint in
+/// model_path counts whole). Zero when the weights stay on the CPU between computes (offload_params_to_cpu).
+uint64_t gpu_weight_bytes(const kggml_diffusion_context_params & p) {
+    if (p.offload_params_to_cpu != 0) {
+        return 0;
+    }
+    uint64_t total = file_bytes(p.model_path) + file_bytes(p.diffusion_model_path);
+    if (p.keep_clip_on_cpu == 0) {
+        total += file_bytes(p.clip_l_path) + file_bytes(p.clip_g_path) + file_bytes(p.t5xxl_path) +
+                 file_bytes(p.llm_path);
+    }
+    if (p.keep_vae_on_cpu == 0) {
+        total += file_bytes(p.vae_path) + file_bytes(p.taesd_path);
+    }
+    return total;
 }
 
 int32_t resolve_threads(int32_t requested) noexcept {
@@ -410,6 +532,18 @@ struct SdImages {
     SdImages & operator=(SdImages &&) = delete;
 };
 
+/// Marks `context` unusable when ggml logged a nil GPU buffer since `nil_lines_before` (#239). Returns true if it did.
+bool poison_on_nil_buffers(kggml_diffusion_context & context, uint64_t nil_lines_before) {
+    const uint64_t nil_lines = g_gpu_nil_buffer_lines.load(std::memory_order_acquire) - nil_lines_before;
+    if (nil_lines == 0) {
+        return false;
+    }
+    context.failed_reason = "the " + std::string(backend_name(context.backend)) + " backend computed on " +
+                            std::to_string(nil_lines) +
+                            " unallocated (nil) GPU buffer(s) during a generation (out of GPU memory?)";
+    return true;
+}
+
 /// Shared by kggml_diffusion_generate() and the simulation test hook: latched-abort / re-entrancy checks, the
 /// per-thread dispatch scope, AbortSignal -> CANCELLED, and the hand-over of the first RGB8 image to the caller.
 /// `body` returns the generate_image()-style malloc'd array (one image) or NULL on failure.
@@ -427,7 +561,15 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     if (g.abort_requested()) {
         return fail(KGGML_STATUS_CANCELLED, "the abort callback requested an abort before generation started");
     }
+    if (!g.context->failed_reason.empty()) {
+        return fail(KGGML_STATUS_NATIVE_FAILURE,
+                    ("this diffusion context can no longer generate: " + g.context->failed_reason +
+                     "; close it and load the model again, e.g. with the CPU backend")
+                        .c_str());
+    }
 
+    ensure_ggml_log_tap();
+    const uint64_t nil_lines_before = g_gpu_nil_buffer_lines.load(std::memory_order_acquire);
     SdImages result;
     try {
         GenerationScope scope(&g);
@@ -437,8 +579,19 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
         return fail(KGGML_STATUS_CANCELLED, ("generation aborted at progress step " + std::to_string(g.last_step) +
                                              "/" + std::to_string(g.last_total))
                                                 .c_str());
+    } catch (...) {
+        // e.g. #238's "a graph compute failed" from a conditioner that ran on nil buffers: still reported as thrown
+        // (guarded() maps it), but the context is no longer used.
+        static_cast<void>(poison_on_nil_buffers(*g.context, nil_lines_before));
+        throw;
     }
 
+    // Checked before the result, which may look complete: the graph ran on unbacked buffers, so the pixels are
+    // garbage, and the backend state cannot be trusted for another generation (#239).
+    if (poison_on_nil_buffers(*g.context, nil_lines_before)) {
+        return fail(KGGML_STATUS_NATIVE_FAILURE,
+                    ("generation failed: " + g.context->failed_reason + "; the result was discarded").c_str());
+    }
     if (result.images == nullptr) {
         return fail_with_sd_log(KGGML_STATUS_NATIVE_FAILURE, "stable-diffusion.cpp failed to generate an image");
     }
@@ -544,6 +697,19 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
 
         d::ResolvedBackend resolved;
         if (const auto s = d::resolve_backend(p, resolved); s != KGGML_STATUS_OK) return s;
+        if (p.backend == KGGML_BACKEND_METAL && resolved.device != nullptr) {
+            // A model that does not fit the Metal working set makes ggml-metal compute on nil buffers instead of
+            // failing (#239); refuse the backend so the engine falls back (ComputeBackend.fallback -> CPU).
+            size_t free_bytes = 0;
+            size_t total_bytes = 0;
+            ggml_backend_dev_memory(resolved.device, &free_bytes, &total_bytes);
+            const std::string shortfall = d::gpu_budget_shortfall(d::gpu_weight_bytes(p), free_bytes, total_bytes);
+            if (!shortfall.empty()) {
+                const std::string message = "kggml_diffusion: Metal backend skipped: " + shortfall;
+                d::emit_ggml_log(GGML_LOG_LEVEL_WARN, (message + "\n").c_str());
+                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
+            }
+        }
         context->backend = p.backend;
         context->uses_gpu = resolved.uses_gpu;
         context->backend_spec = resolved.spec;
@@ -820,6 +986,22 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_resolve_backend(const kggm
         if (out_uses_gpu != nullptr) *out_uses_gpu = resolved.uses_gpu ? 1 : 0;
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_DIFFUSION_API int32_t kggml_diffusion_test_gpu_budget_shortfall(uint64_t weight_bytes, uint64_t free_bytes,
+                                                                     uint64_t total_bytes, char * buffer,
+                                                                     size_t capacity) {
+    try {
+        const std::string reason = kggml::diffusion::gpu_budget_shortfall(weight_bytes, free_bytes, total_bytes);
+        if (buffer != nullptr && capacity > 0) {
+            const size_t n = reason.size() < capacity - 1 ? reason.size() : capacity - 1;
+            std::memcpy(buffer, reason.data(), n);
+            buffer[n] = '\0';
+        }
+        return reason.empty() ? 0 : 1;
+    } catch (...) {
+        return -1;
+    }
 }
 
 #endif // KGGML_DIFFUSION_TEST_HOOKS
