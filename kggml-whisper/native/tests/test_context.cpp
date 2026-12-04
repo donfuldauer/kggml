@@ -173,7 +173,17 @@ TEST(Context, UnavailableBackendsAreRejected) {
         kggml_whisper_context * ctx = nullptr;
         const auto s = kggml_whisper_init_from_file(kggml::test::tiny_model_path().c_str(), &p, &ctx);
         if (available == 1) {
-            EXPECT_EQ(s, KGGML_STATUS_OK) << kggml_whisper_last_error();
+            if (s == KGGML_STATUS_BACKEND_UNAVAILABLE) {
+                // The backend exists but its device failed the load-time warm-up (#219), e.g. a hosted macOS
+                // runner's Paravirtual Metal GPU hanging (#236). That is the designed fallback signal, not a defect:
+                // the load must have freed everything and named the warm-up.
+                const std::string error = kggml_whisper_last_error();
+                EXPECT_NE(error.find("load-time warm-up"), std::string::npos) << error;
+                EXPECT_EQ(ctx, nullptr);
+                continue;
+            }
+            ASSERT_EQ(s, KGGML_STATUS_OK) << kggml_whisper_last_error();
+            ASSERT_NE(ctx, nullptr);
             int32_t uses_gpu = 0;
             ASSERT_EQ(kggml_whisper_uses_gpu(ctx, &uses_gpu), KGGML_STATUS_OK);
             EXPECT_EQ(uses_gpu, 1);
