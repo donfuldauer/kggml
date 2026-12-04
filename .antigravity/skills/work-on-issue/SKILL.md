@@ -9,8 +9,8 @@ Execute a Kggml GitHub issue from selection through implementation, verification
 
 ## Trigger Forms
 
-- `"work on next issue"` — select the open issue whose status is **Todo** that comes first by priority label, then lowest number (Step 1), with zero unresolved `Blocked by` dependencies. Issues in **Backlog** (or any other status) are ignored.
-- `"work on issue #X"` — verify issue `#X` is open, in **Todo**, and has all `Blocked by` prerequisites closed.
+- `"work on next issue"` — select the open issue whose status is **Todo** that comes first by priority label, then lowest number (Step 1), with zero unresolved `Blocked by` dependencies and no `human-action` label. Issues in **Backlog** (or any other status) are ignored, and so are issues labelled `human-action` (work only the owner can do: settings, accounts, decisions, external forms).
+- `"work on issue #X"` — verify issue `#X` is open, in **Todo**, has no `human-action` label, and has all `Blocked by` prerequisites closed.
 
 The status is the issue's GitHub status field (Backlog, Todo, In progress, In review, Done, Not planned, Duplicate), not a label. Read and set it with `scripts/issue-status.sh` (`get <N>`, `set <N> "<status>"`, `list "<status>"`).
 
@@ -40,7 +40,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
    # For "work on issue #X": it must be in Todo
    ./scripts/issue-status.sh get <N>
    ```
-   If `#X` is not in Todo, stop and report its status instead of working on it. Group the candidates by their priority label: `priority:high`, `priority:medium`, `priority:low`; an issue with no `priority:*` label counts as `priority:medium`. Pick the lowest-numbered issue with zero open `Blocked by #Y` dependencies from the highest non-empty group: any eligible `priority:high` issue wins, otherwise the lowest-numbered eligible `priority:medium` (or unlabelled) issue, otherwise the lowest-numbered eligible `priority:low` issue. Phase labels do not affect the order. An issue skipped for an open blocker does not stop the search: take the next issue in the same group before moving to a lower one.
+   Drop every candidate labelled `human-action`: only the owner can do it. If `#X` is not in Todo or is labelled `human-action`, stop and report that instead of working on it. Group the candidates by their priority label: `priority:high`, `priority:medium`, `priority:low`; an issue with no `priority:*` label counts as `priority:medium`. Pick the lowest-numbered issue with zero open `Blocked by #Y` dependencies from the highest non-empty group: any eligible `priority:high` issue wins, otherwise the lowest-numbered eligible `priority:medium` (or unlabelled) issue, otherwise the lowest-numbered eligible `priority:low` issue. Phase labels do not affect the order. An issue skipped for an open blocker does not stop the search: take the next issue in the same group before moving to a lower one.
 
 2. **Verify dependencies:**
    ```bash

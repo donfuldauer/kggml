@@ -14,6 +14,7 @@ privately, as described in [SECURITY.md](SECURITY.md), not in public issues.
   [feature request form](https://github.com/donfuldauer/kggml/issues/new?template=feature-request.md).
 - **Send a pull request.** For anything bigger than a small fix, open an issue first so the design can be agreed
   before you write the code. Issues whose status is **Todo** are ready to be worked on once every issue they list as `Blocked by` is closed; **Backlog** issues are planned but not scheduled yet.
+  Issues labelled `human-action` need only the owner (settings, accounts, decisions) and agents never pick them up.
 
 ## Setting up
 

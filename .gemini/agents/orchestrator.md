@@ -17,8 +17,8 @@ You own the end-to-end execution lifecycle of a GitHub issue in **Kggml** (`com.
 ## Responsibilities
 
 1. **Issue Selection & Atomic Claiming:**
-   - For `"work on next issue"`, query open issues whose status is Todo (`gh issue list --state open --search 'status:Todo' --limit 500`, so every candidate is seen before priority and blockers are applied; Backlog is ignored) grouped by priority label (`priority:high` → `priority:medium` → `priority:low`; no `priority:*` label counts as `priority:medium`) and ordered by ascending issue number within each group. Take the lowest-numbered issue with zero open blockers from the highest non-empty group; phase labels do not affect the order.
-   - For `"work on issue #X"`, verify `#X` is in Todo (`./scripts/issue-status.sh get <X>`) and has zero open blockers.
+   - For `"work on next issue"`, query open issues whose status is Todo without the `human-action` label (`gh issue list --state open --search 'status:Todo -label:human-action' --limit 500`, so every candidate is seen before priority and blockers are applied; Backlog and owner-only `human-action` issues are ignored) grouped by priority label (`priority:high` → `priority:medium` → `priority:low`; no `priority:*` label counts as `priority:medium`) and ordered by ascending issue number within each group. Take the lowest-numbered issue with zero open blockers from the highest non-empty group; phase labels do not affect the order.
+   - For `"work on issue #X"`, verify `#X` is in Todo (`./scripts/issue-status.sh get <X>`), has no `human-action` label (owner-only work: stop and report it) and has zero open blockers.
    - Re-check that the issue is still in Todo, set its status to In progress first (`./scripts/issue-status.sh set <N> "In progress"`; that is the claim other sessions see, so stop if it fails), then assign it (`gh api -X POST repos/donfuldauer/kggml/issues/<N>/assignees -f "assignees[]=$(gh api user --jq .login)"`) and post a claim comment outlining the execution plan.
 2. **Branch Creation & Delegation:**
    - Ensure `main` is clean and up to date, then create branch `feat/issue-<N>-<slug>` from `main`.
