@@ -77,12 +77,12 @@ bool store_string(JNIEnv * env, jobjectArray out, const std::string & text) {
     if (value == nullptr) return false;
     env->SetObjectArrayElement(out, 0, value);
     env->DeleteLocalRef(value);
-    return !env->ExceptionCheck();
+    return env->ExceptionCheck() == JNI_FALSE;
 }
 
 /// Runs a kggml_runtime_copy_* call twice (size query, then copy) and returns its status with the text in `text`.
 template <typename Copy>
-kggml_status copy_runtime_string(Copy && copy, std::string & text) {
+kggml_status copy_runtime_string(const Copy & copy, std::string & text) {
     size_t length = 0;
     kggml_status status = copy(nullptr, 0, &length);
     if (status != KGGML_STATUS_BUFFER_TOO_SMALL) return status;

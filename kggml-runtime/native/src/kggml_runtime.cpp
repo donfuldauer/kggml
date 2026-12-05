@@ -106,7 +106,7 @@ void log_info(const std::string & message) noexcept {
 #if defined(__ANDROID__)
     __android_log_print(ANDROID_LOG_INFO, "kggml", "%s", message.c_str());
 #else
-    std::fprintf(stderr, "kggml: %s\n", message.c_str());
+    static_cast<void>(std::fprintf(stderr, "kggml: %s\n", message.c_str())); // best-effort diagnostics
 #endif
 }
 
@@ -114,7 +114,7 @@ void log_warning(const std::string & message) noexcept {
 #if defined(__ANDROID__)
     __android_log_print(ANDROID_LOG_WARN, "kggml", "%s", message.c_str());
 #else
-    std::fprintf(stderr, "kggml: warning: %s\n", message.c_str());
+    static_cast<void>(std::fprintf(stderr, "kggml: warning: %s\n", message.c_str())); // best-effort diagnostics
 #endif
 }
 
@@ -464,7 +464,7 @@ void probe_backends(probe_result & r) {
     }
 }
 
-void store_probe(runtime_state & s, probe_result && r) noexcept {
+void store_probe(runtime_state & s, probe_result r) noexcept {
     s.backends = r.backends;
     s.reasons = std::move(r.reasons);
     s.device_names = std::move(r.device_names);
@@ -757,8 +757,7 @@ void kggml_runtime_log(int32_t priority, const char * message) {
         } else {
             log_warning(message);
         }
-    } catch (
-        ...) { // NOLINT(bugprone-empty-catch): building the std::string may throw bad_alloc; logging is best-effort
+    } catch (...) { // NOLINT(bugprone-empty-catch): std::string may throw bad_alloc; logging is best-effort
     }
 }
 
