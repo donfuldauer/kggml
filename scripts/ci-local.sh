@@ -424,8 +424,8 @@ for step in "${all_steps[@]}"; do
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
         run_step s-sdk ./scripts/ci/samples-sdk.sh publish --console=plain
-        run_step sc-check bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check --console=plain ${sample_check_args[*]:-} \$(../../scripts/ci/samples-sdk.sh gradle-args)"
-        run_step s-check bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check --console=plain ${sample_check_args[*]:-} \$(../../scripts/ci/samples-sdk.sh gradle-args)"
+        run_step sc-check ./scripts/ci/samples-sdk.sh gradle kggml-showcase check --console=plain ${sample_check_args[@]+"${sample_check_args[@]}"}
+        run_step s-check ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal check --console=plain ${sample_check_args[@]+"${sample_check_args[@]}"}
       else
         missing s-check "Android SDK not found (sample checks need ANDROID_HOME)"
       fi
@@ -464,8 +464,8 @@ for step in "${all_steps[@]}"; do
         run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository ${mac_check_args[*]:-} --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
         # The samples' Kggml version, while it is the release in preparation, comes from Maven local.
         run_step g-samples-sdk ./scripts/ci/samples-sdk.sh publish --console=plain
-        run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar \$(../../scripts/ci/samples-sdk.sh gradle-args)"
-        run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug \$(../../scripts/ci/samples-sdk.sh gradle-args)"
+        run_step g-assemble-showcase ./scripts/ci/samples-sdk.sh gradle kggml-showcase --console=plain check ${sample_check_args[@]+"${sample_check_args[@]}"} :androidApp:assembleDebug desktopJar
+        run_step g-assemble-minimal ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal --console=plain check ${sample_check_args[@]+"${sample_check_args[@]}"} :androidApp:assembleDebug
       else
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
       fi

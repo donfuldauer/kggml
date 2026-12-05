@@ -287,7 +287,14 @@ class WhisperStudioController(
             current
         } else {
             releaseTranscriber()
-            mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL, activeBackend = null) }
+            mutableState.update {
+                it.copy(
+                    activity = StudioActivity.LOADING_MODEL,
+                    activeBackend = null,
+                    fallbackReason = null,
+                    activeDevice = null,
+                )
+            }
             // If the job is cancelled after the model loaded but before withContext resumes, the result would be
             // discarded; keep a handle so it is closed instead of leaked.
             var opened: Transcriber? = null

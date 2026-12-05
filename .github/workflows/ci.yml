@@ -441,15 +441,14 @@ jobs:
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
           ./scripts/ci/samples-sdk.sh publish --console=plain
-          mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
-          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
+          ./scripts/ci/samples-sdk.sh gradle kggml-showcase check -Pkggml.requireRuntime=true --console=plain
+          ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal check -Pkggml.requireRuntime=true --console=plain
 
       - name: Assemble standalone samples (Android APKs, desktop jar) via kggml-bom
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain :androidApp:assembleDebug desktopJar)
-          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain :androidApp:assembleDebug)
+          ./scripts/ci/samples-sdk.sh gradle kggml-showcase --console=plain :androidApp:assembleDebug desktopJar
+          ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal --console=plain :androidApp:assembleDebug
 
       - name: Print JVM crash reports on failure
         if: failure()
@@ -575,7 +574,7 @@ jobs:
 
       - name: Cache prebuilt macOS host dylibs (for JVM / desktop tests)
         id: macos-host-cache
-        if: ${{ needs.classify.outputs.ci_native == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
+        if: ${{ needs.classify.outputs.ci_native == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' || needs.classify.outputs.ci_samples_packaging == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -590,6 +589,8 @@ jobs:
         env:
           CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
           CI_MACOS_JVM: ${{ needs.classify.outputs.ci_macos_jvm }}
+          # The sample desktop tests load the host libraries too (a Maven local SDK bundles none, samples-sdk.sh).
+          CI_SAMPLES_PACKAGING: ${{ needs.classify.outputs.ci_samples_packaging }}
           XCF_HIT: ${{ steps.xcframework-cache.outputs.cache-hit }}
           HOST_HIT: ${{ steps.macos-host-cache.outputs.cache-hit }}
         run: |
@@ -598,7 +599,7 @@ jobs:
           if [[ "${CI_NATIVE}" == "true" || "${XCF_HIT}" != "true" ]]; then
             build_xcframeworks=true
           fi
-          if [[ "${CI_NATIVE}" == "true" || ( "${CI_MACOS_JVM}" == "true" && "${HOST_HIT}" != "true" ) ]]; then
+          if [[ "${CI_NATIVE}" == "true" || ( ( "${CI_MACOS_JVM}" == "true" || "${CI_SAMPLES_PACKAGING}" == "true" ) && "${HOST_HIT}" != "true" ) ]]; then
             build_host=true
           fi
           need_native_tools=false
@@ -758,9 +759,8 @@ jobs:
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
         timeout-minutes: 20
         run: |
-          mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
-          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
+          ./scripts/ci/samples-sdk.sh gradle kggml-showcase desktopTest -Pkggml.requireRuntime=true --console=plain
+          ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal desktopTest -Pkggml.requireRuntime=true --console=plain
 
       # A simulator left booted or wedged (e.g. by the image's own setup) can stall the test run, so start
       # from a clean slate.
@@ -798,11 +798,10 @@ jobs:
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
         run: |
-          mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh iosSimulatorArm64Test --console=plain --continue \
-            -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12 ${sdk_args[@]+"${sdk_args[@]}"})
-          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh iosSimulatorArm64Test --console=plain --continue \
-            -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12 ${sdk_args[@]+"${sdk_args[@]}"})
+          ./scripts/ci/samples-sdk.sh gradle kggml-showcase iosSimulatorArm64Test --console=plain --continue \
+            -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12
+          ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal iosSimulatorArm64Test --console=plain --continue \
+            -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12
 
       - name: Link iOS frameworks (SDK modules + standalone samples, iosArm64 + iosSimulatorArm64)
         timeout-minutes: 20
@@ -811,9 +810,8 @@ jobs:
         run: |
           ./scripts/ci/gradle-strict.sh -Pkggml.werror=true --console=plain :kggml-runtime:compileKotlinIosArm64 :kggml-whisper:compileKotlinIosArm64
           if [[ "${CI_SAMPLES_PACKAGING}" == "true" ]]; then
-            mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
-            (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64 ${sdk_args[@]+"${sdk_args[@]}"})
-            (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64 ${sdk_args[@]+"${sdk_args[@]}"})
+            ./scripts/ci/samples-sdk.sh gradle kggml-showcase --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64
+            ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64
           fi
 
       # The Xcode host apps of both samples (samples/*/iosApp), unsigned: they compile the Kotlin frameworks through
@@ -1032,9 +1030,8 @@ jobs:
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
           ./scripts/ci/samples-sdk.sh publish --console=plain
-          mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
-          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
+          ./scripts/ci/samples-sdk.sh gradle kggml-showcase desktopTest -Pkggml.requireRuntime=true --console=plain
+          ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal desktopTest -Pkggml.requireRuntime=true --console=plain
 
       # Issue #91: the JVM jar also ships windows-aarch64 (Windows on ARM). Cross-compiled with LLVM clang for the
       # MSVC ABI (ggml rejects cl.exe for ARM); there is no arm64 Windows runner to run it, so the staged DLLs are

@@ -444,7 +444,7 @@ RE_CI_SAMPLES_PACKAGING = re.compile(
 
 # Published library modules' main sources. While the samples pin the release in preparation they build against this
 # checkout, published to Maven local (scripts/ci/samples-sdk.sh), so these changes run the sample steps too.
-RE_LIBRARY_MAIN_SOURCES = re.compile(r"^kggml-(?!test-support/)[^/]+/src/[A-Za-z]+Main/")
+RE_LIBRARY_MAIN_SOURCES = re.compile(r"^kggml-(?!test-support/)[^/]+/src/[A-Za-z0-9]+Main/")
 
 
 def samples_build_from_checkout(repo: Path) -> bool:

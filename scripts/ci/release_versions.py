@@ -93,6 +93,14 @@ def release_version(requested: str | None, branch: str) -> str:
     return text
 
 
+def is_at_least(pinned: str, version: str) -> bool:
+    """Whether release version `pinned` is `version` or newer (an unparseable pin is not)."""
+    try:
+        return parse(pinned) >= parse(version)
+    except ReleaseError:
+        return False
+
+
 def next_snapshot(version: str) -> str:
     major, minor, _ = parse(version)
     return f"{major}.{minor + 1}.0-SNAPSHOT"
@@ -117,7 +125,10 @@ def set_latest_release(version: str) -> list[str]:
     previous = get_property("LATEST_RELEASE")
     artifacts = bom_artifacts()  # before any file is written: an unreadable BOM must not half-update the docs
     coordinate = re.compile(r"(com\.donfuldauer:([\w.-]+?)):\d+\.\d+\.\d+(?![\w.:+-])")
-    pins = [re.compile(r'(\bval kggmlVersion\s*=\s*")[^"]+(")'), re.compile(r'(^kggml\s*=\s*")[^"]+(")', re.MULTILINE)]
+    pins = [re.compile(r'(\bval kggmlVersion\s*=\s*")[^"]+(")')]
+    # The samples' catalog pin moves only forward: a pin already at (or past) the new release, which the release
+    # pull request sets (set-sample-version), stays.
+    sample_pin = re.compile(r'(^kggml\s*=\s*")([^"]+)(")', re.MULTILINE)
     # A bare prose mention of the previous release (`0.1.0`, v0.1.0, /v0.1.0/), not part of another coordinate
     # (org.example:lib:0.1.0) or a quoted value (other = "0.1.0"). NOTICE (third-party versions) and the version
     # catalogs (only their kggml pin is ours) are skipped.
@@ -129,6 +140,9 @@ def set_latest_release(version: str) -> list[str]:
         updated = coordinate.sub(lambda m: f"{m.group(1)}:{version}" if m.group(2) in artifacts else m.group(0), text)
         for pin in pins:
             updated = pin.sub(rf"\g<1>{version}\g<2>", updated)
+        updated = sample_pin.sub(
+            lambda m: m.group(0) if is_at_least(m.group(2), version) else f"{m.group(1)}{version}{m.group(3)}", updated
+        )
         if rel != "NOTICE" and not rel.endswith(".toml") and previous != version:
             updated = mention.sub(rf"\g<1>{version}", updated)
         if updated != text:
@@ -173,7 +187,8 @@ def set_sample_xcframeworks() -> list[str]:
         if missing:
             raise ReleaseError(f"{rel}: Package.swift has no {', '.join(sorted(missing))} XCFramework")
         updated = verify_docs.SAMPLE_XCFRAMEWORK_PIN.sub(
-            lambda m: m.group(0).replace(m.group(2), checksums[m.group(1)]), updated
+            lambda m: f"{m.string[m.start(0) : m.start(2)]}{checksums[m.group(1)]}{m.string[m.end(2) : m.end(0)]}",
+            updated,
         )
         if updated != text:
             path.write_text(updated, encoding="utf-8")

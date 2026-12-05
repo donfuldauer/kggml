@@ -47,11 +47,15 @@ fi
 # XCFrameworks: take this checkout's (scripts/ios/build-xcframeworks.sh). The variable reaches the Xcode build phase.
 if ./scripts/ci/samples-sdk.sh needs-local; then
   ./scripts/ci/samples-sdk.sh publish --console=plain
-  [[ -d build/native-ios ]] || {
-    echo "error: Kggml $(./scripts/ci/samples-sdk.sh version) is not released: run scripts/ios/build-xcframeworks.sh first" >&2
+  # A directory the caller chose (KGGML_XCFRAMEWORKS_DIR) wins over this checkout's build/native-ios.
+  if [[ -z "${KGGML_XCFRAMEWORKS_DIR:-}" && -d build/native-ios ]]; then
+    export KGGML_XCFRAMEWORKS_DIR="${REPO_ROOT}/build/native-ios"
+  fi
+  [[ -n "${KGGML_XCFRAMEWORKS_DIR:-}" && -d "${KGGML_XCFRAMEWORKS_DIR}" ]] || {
+    echo "error: Kggml $(./scripts/ci/samples-sdk.sh version) is not released: run scripts/ios/build-xcframeworks.sh" \
+      "first, or set KGGML_XCFRAMEWORKS_DIR to a directory with its XCFrameworks" >&2
     exit 1
   }
-  export KGGML_XCFRAMEWORKS_DIR="${REPO_ROOT}/build/native-ios"
 fi
 
 for sample in "${samples[@]}"; do

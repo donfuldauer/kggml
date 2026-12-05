@@ -555,6 +555,14 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit", "ci_samples_packaging"},
     samples_sdk="local",
 )
+MACOS_MAIN = "kggml-runtime/src/macosArm64Main/kotlin/com/donfuldauer/kggml/runtime/Platform.kt"
+macos_main_central = {k for k, v in run_classify("--paths", MACOS_MAIN)["outputs"].items() if v}
+expect_exact(
+    "library source set with digits (macosArm64Main) while the samples build the release in preparation",
+    [MACOS_MAIN],
+    (macos_main_central - {"ci_any", "script_tests"}) | {"ci_samples_packaging"},
+    samples_sdk="local",
+)
 expect_exact(
     "library commonTest Kotlin while the samples build the release in preparation -> no samples_packaging",
     ["kggml-core-api/src/commonTest/kotlin/com/donfuldauer/kggml/core/BackendConfigTest.kt"],

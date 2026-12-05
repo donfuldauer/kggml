@@ -264,6 +264,37 @@ class WhisperStudioControllerTest {
     }
 
     @Test
+    fun loadingAnotherModelClearsTheOldModelsBackendDetails() = runTest {
+        val h = Harness(this)
+        h.controller.startLive()
+        advanceUntilIdle()
+        h.controller.stop()
+        advanceUntilIdle()
+        assertEquals("Fake GPU", h.state.activeDevice)
+        // The next model fails to load: neither the device nor the fallback reason of the unloaded one remains.
+        h.factory.failure = ModelLoadException("not a whisper model")
+        h.controller.setModelPath("/models/other.bin")
+        h.controller.startLive()
+        advanceUntilIdle()
+        assertNull(h.state.activeDevice, "the unloaded model's device is not shown")
+
+        h.factory.failure = null
+        h.controller.selectBackend(ComputeBackend.GPU_VULKAN)
+        h.controller.startLive()
+        advanceUntilIdle()
+        h.controller.stop()
+        advanceUntilIdle()
+        assertEquals("no GPU_VULKAN device", h.state.fallbackReason)
+        h.factory.failure = ModelLoadException("not a whisper model")
+        h.controller.setModelPath("/models/third.bin")
+        h.controller.startLive()
+        advanceUntilIdle()
+        assertContains(h.state.error!!, "not a whisper model")
+        assertNull(h.state.activeBackend)
+        assertNull(h.state.fallbackReason, "the unloaded model's fallback reason is not shown")
+    }
+
+    @Test
     fun fileTranscriptionDecodesThePcmFileInMemory() = runTest {
         val segments = listOf(
             TranscriptionEvent.CommittedSegment(0, " Hello there.", 0, 900),

@@ -154,6 +154,14 @@ tool set-sample-version 0.3.0 >/dev/null
 expect_rc "verify_docs.py refuses a sample version that is neither LATEST_RELEASE nor in preparation" 1 \
   python3 -I "${AUDIT}" --only coordinates
 
+# A patch release while main prepares the next minor: set-latest-release keeps the samples on the release in preparation.
+make_repo 0.2.0 0.1.0
+tool set-sample-version 0.2.0 >/dev/null
+expect_rc "set-latest-release 0.1.1 with the samples ahead" 0 tool set-latest-release 0.1.1
+expect_grep "...keeps the sample pin of the release in preparation" '^kggml = "0.2.0"' \
+  "${repo}/samples/app/gradle/libs.versions.toml"
+expect_rc "...and passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
+
 sha() { printf '%064d' "$1"; }
 # write_package <version> <sha digit>: a Package.swift naming that release's GgmlRuntime and KggmlWhisper
 write_package() {
@@ -190,6 +198,12 @@ expect_grep "...KggmlWhisper checksum moved (wrapped line)" "KggmlWhisper.xcfram
   "${repo}/samples/app/build.gradle.kts"
 expect_rc "...and passes verify_docs.py" 0 python3 -I "${AUDIT}" --only coordinates
 expect_out "set-sample-xcframeworks is idempotent" "" tool set-sample-xcframeworks
+sed -i.bak "s/GgmlRuntime.xcframework.zip|$(sha 2)/GgmlRuntime.xcframework.zip|not-a-sha/" \
+  "${repo}/samples/app/build.gradle.kts"
+expect_rc "verify_docs.py refuses a malformed checksum" 1 python3 -I "${AUDIT}" --only coordinates
+expect_grep "...naming it" "not a lowercase hex SHA-256" "${WORK}/out"
+expect_out "set-sample-xcframeworks repairs it" samples/app/build.gradle.kts tool set-sample-xcframeworks
+expect_rc "...and passes verify_docs.py" 0 python3 -I "${AUDIT}" --only coordinates
 
 echo
 echo "release_versions.py: ${passed} passed, ${failed} failed"

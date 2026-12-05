@@ -305,6 +305,8 @@ python3 scripts/ci/release_versions.py set-latest-release 0.2.0
 # The release's manifest; no swiftpm/v0.2.0 branch means the tag already held it.
 git checkout origin/swiftpm/v0.2.0 -- Package.swift 2>/dev/null || git checkout v0.2.0 -- Package.swift
 python3 scripts/ci/swift_package.py check --version 0.2.0 --max-version 0.2.0
+# The samples download that release's XCFrameworks, with Package.swift's checksums.
+python3 scripts/ci/release_versions.py set-sample-xcframeworks
 # Only when main was preparing this release (VERSION_NAME still reads 0.2.0); otherwise leave it.
 if [[ "$(python3 scripts/ci/release_versions.py get VERSION_NAME)" == 0.2.0 ]]; then
   python3 scripts/ci/release_versions.py set-version 0.3.0-SNAPSHOT

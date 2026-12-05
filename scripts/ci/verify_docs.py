@@ -340,7 +340,8 @@ def sample_builds() -> list[str]:
     return [rel for rel in tracked("samples/*/build.gradle.kts") if rel.count("/") == 2]
 
 
-SAMPLE_XCFRAMEWORK_PIN = re.compile(r'"(\w+)" to\s*"\$releaseBaseUrl/\1\.xcframework\.zip\|([0-9a-f]{64})"')
+# Any checksum text, so that a malformed one is reported (check_sample_xcframeworks) rather than skipped.
+SAMPLE_XCFRAMEWORK_PIN = re.compile(r'"(\w+)" to\s*"\$releaseBaseUrl/\1\.xcframework\.zip\|([^"]*)"')
 
 
 def check_sample_xcframeworks() -> None:
@@ -361,7 +362,9 @@ def check_sample_xcframeworks() -> None:
         if not pins:
             err(f"{rel}: no XCFramework checksum pins found")
         for name, sha in pins:
-            if checksums.get(name) != sha:
+            if not re.fullmatch(r"[0-9a-f]{64}", sha):
+                err(f"{rel}: the {name} XCFramework checksum {sha!r} is not a lowercase hex SHA-256")
+            elif checksums.get(name) != sha:
                 err(f"{rel}: the {name} XCFramework checksum {sha} is not Package.swift's {checksums.get(name)}")
 
 
