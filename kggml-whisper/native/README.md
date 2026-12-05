@@ -94,6 +94,29 @@ Snapdragon device:
 5. If logcat shows `disabling buffer device addresses`, copy that line (device Vulkan version, driver version,
    `VK_KHR_buffer_device_address` state) into #219.
 
+### Failed weight or state allocation
+
+whisper.cpp's model loader used to skip a weight buffer that the backend refused and then abort the process
+(`GGML_ASSERT(buffer)`) while loading the weights (#274). The build compiles a copy of `src/whisper.cpp` patched at
+configure time by `cmake/kggml-whisper-patch.cmake` (the submodule stays pristine): a refused weight buffer now fails
+the load. `kggml_whisper_init_from_file()` reports it as `BACKEND_UNAVAILABLE` on a GPU context, so `WhisperEngine`
+falls back along `ComputeBackend.fallback` to the CPU, and as `OUT_OF_MEMORY` on the CPU. A GPU context whose
+`whisper_init_state()` fails (backend, KV cache or compute buffers) is `BACKEND_UNAVAILABLE` as well. The test hook
+`kggml_whisper_test_fail_weight_allocs(n)` (JNI `nativeTestFailWeightAllocs`) forces the failure.
+
+### Manual check: refused GPU weight buffer on a GPU host
+
+Deferred check for #274 (`docs/MANUAL_VERIFICATION.md`); the GPU cases skip on hosts without a GPU backend (the Linux
+CI runners). On a host with a GPU backend (an Apple silicon Mac for Metal, or Linux / Windows with a Vulkan driver and
+the Vulkan add-on built):
+
+1. Build the runtime and whisper host libraries with tests: `./kggml-whisper/native/scripts/build-host.sh`.
+2. Pass: `ctest --test-dir build/native-whisper -R WeightAlloc --output-on-failure` runs
+   `WeightAlloc.FailedGpuWeightBufferIsBackendUnavailable` (not skipped) and it passes.
+3. Pass: `./gradlew :kggml-whisper:jvmTest -Pkggml.requireNative=true --tests '*JvmNativeWhisperTest*'` runs
+   `refusedGpuWeightBufferFallsBackToTheCpuOrIsTyped` (not skipped; see the test report) and it passes: with fallback on
+   the engine loads on `CPU_ONLY`, with fallback off it throws `BackendUnavailableException`.
+
 ## Abort, threading, and errors
 
 - `kggml_whisper_request_abort()` stores an atomic flag and is safe from any thread. The flag is polled by

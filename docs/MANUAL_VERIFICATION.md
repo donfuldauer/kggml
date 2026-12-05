@@ -224,3 +224,7 @@ when it has been run; a failed check becomes a new issue.
   with Auto threads (4) is within about 20% of the best fixed thread count, and a Galaxy S22+ is no slower than before
   #241 — [kggml-runtime/native/README.md, "Default thread count
   (`AUTO_THREADS`)"](../kggml-runtime/native/README.md#default-thread-count-auto_threads)
+- [ ] [#274] A refused GPU weight buffer on a host with a GPU backend (Metal or Vulkan): the CTest and JVM GPU cases run
+  (not skipped) and pass; with fallback on the engine loads on `CPU_ONLY`, with fallback off it throws
+  `BackendUnavailableException` —
+  [kggml-whisper/native/README.md, "Manual check: refused GPU weight buffer on a GPU host"](../kggml-whisper/native/README.md#manual-check-refused-gpu-weight-buffer-on-a-gpu-host)

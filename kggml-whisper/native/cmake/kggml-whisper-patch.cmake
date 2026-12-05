@@ -7,9 +7,9 @@
 # buffer refused under memory pressure, or a model too large for the device, kills the app instead of failing the
 # load. The patched copy allocates each weight buffer through kggml_whisper_alloc_weight_buffer()
 # (src/weight_alloc.cpp, which records the failure for kggml_whisper_init_from_file() and lets the tests force one)
-# and, when a non-empty context gets no buffer, frees the buffers and contexts allocated so far and returns failure
-# (`return {};`: false from whisper_model_load, nullptr from the identical loop in whisper_vad_init_with_params). A
-# successful allocation behaves exactly as before.
+# and, when a non-empty context gets no buffer, fails: whisper_model_load frees the buffers and contexts allocated so
+# far and returns false; the identical loop in whisper_vad_init_with_params releases the whole VAD context
+# (whisper_vad_free) and returns nullptr. A successful allocation behaves exactly as before.
 #
 # The patched src/whisper.cpp is compiled instead of the submodule's; its quoted includes ("whisper-arch.h",
 # "coreml/whisper-encoder.h", ...) resolve through the submodule's src/ include directory.
@@ -39,7 +39,9 @@ function(kggml_patch_whisper src_dir out_dir)
         "        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
         if (buf) {"
     )
-    set(_replacement
+    # whisper_model_load (first occurrence): free what was allocated and fail; whisper_init_with_params_no_state()
+    # then deletes the context and returns NULL.
+    set(_model_replacement
         "        ggml_backend_buffer_t buf = kggml_whisper_alloc_weight_buffer(ctx, buft);
         if (!buf && ggml_get_first_tensor(ctx) != nullptr) {
             WHISPER_LOG_ERROR(\"%s: failed to allocate the %s weight buffer\\n\", __func__, ggml_backend_buft_name(buft));
@@ -51,7 +53,18 @@ function(kggml_patch_whisper src_dir out_dir)
                 ggml_free(allocated);
             }
             model.ctxs.clear();
-            return {};
+            return false;
+        }
+        if (buf) {"
+    )
+    # whisper_vad_init_with_params (second occurrence): the caller gets NULL and cannot free vctx, so release it here;
+    # whisper_vad_free() frees the model buffers / contexts, the hparams arrays and the (not yet created) backends.
+    set(_vad_replacement
+        "        ggml_backend_buffer_t buf = kggml_whisper_alloc_weight_buffer(ctx, buft);
+        if (!buf && ggml_get_first_tensor(ctx) != nullptr) {
+            WHISPER_LOG_ERROR(\"%s: failed to allocate the %s weight buffer\\n\", __func__, ggml_backend_buft_name(buft));
+            whisper_vad_free(vctx);
+            return nullptr;
         }
         if (buf) {"
     )
@@ -69,7 +82,23 @@ function(kggml_patch_whisper src_dir out_dir)
             "expected 2; whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
         )
     endif()
-    string(REPLACE "${_needle}" "${_replacement}" _patched "${_whisper}")
+    string(FIND "${_whisper}" "${_needle}" _first)
+    string(FIND "${_whisper}" "${_needle}" _second REVERSE)
+    string(FIND "${_whisper}" "struct whisper_vad_context * whisper_vad_init_with_params(" _vad_start)
+    if(_vad_start EQUAL -1 OR _first GREATER _vad_start OR _second LESS _vad_start)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#274): expected the first unchecked weight-buffer allocation in "
+            "whisper_model_load and the second in whisper_vad_init_with_params; update kggml-whisper-patch.cmake"
+        )
+    endif()
+    math(EXPR _after_first "${_first} + ${_needle_length}")
+    math(EXPR _between_length "${_second} - ${_after_first}")
+    math(EXPR _after_second "${_second} + ${_needle_length}")
+    string(SUBSTRING "${_whisper}" 0 ${_first} _head)
+    string(SUBSTRING "${_whisper}" ${_after_first} ${_between_length} _middle)
+    string(SUBSTRING "${_whisper}" ${_after_second} -1 _tail)
+    set(_patched "${_head}${_model_replacement}${_middle}${_vad_replacement}${_tail}")
 
     _kggml_whisper_write_if_changed(
         "${out_dir}/whisper.cpp"

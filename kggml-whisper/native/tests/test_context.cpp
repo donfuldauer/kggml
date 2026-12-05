@@ -334,12 +334,15 @@ TEST(WeightAlloc, FailedGpuWeightBufferIsBackendUnavailable) {
     for (int32_t kind : {static_cast<int32_t>(KGGML_BACKEND_METAL), static_cast<int32_t>(KGGML_BACKEND_VULKAN),
                          static_cast<int32_t>(KGGML_BACKEND_OPENCL)}) {
         int32_t available = 0;
-        ASSERT_EQ(kggml_runtime_backend_available(kind, &available), KGGML_STATUS_OK);
-        if (available == 1) {
+        const kggml_status probed = kggml_runtime_backend_available(kind, &available);
+        EXPECT_EQ(probed, KGGML_STATUS_OK);
+        if (probed == KGGML_STATUS_OK && available == 1) {
             gpu = kind;
             break;
         }
     }
+    // The probe's runtime reference is released on every path, skip included; each init below takes its own.
+    EXPECT_EQ(kggml_runtime_shutdown(), KGGML_STATUS_OK);
     if (gpu < 0) GTEST_SKIP() << "no GPU backend in this runtime / on this host";
     {
         const FailWeightAllocsScope scope(1);
