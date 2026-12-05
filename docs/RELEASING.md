@@ -155,6 +155,25 @@ commit them. Review the diff of the dumps: a new entry must be intended public A
 `@InternalKggmlApi`), and every **removed or changed** declaration or C function is a breaking change that the pull
 request description must call out.
 
+### Minimum consumer Kotlin version
+
+The Kotlin compiler Kggml is built with sets the oldest Kotlin its consumers can use (issue #246), and the README's
+[Minimum Kotlin version](../README.md#minimum-kotlin-version) section states it per platform:
+
+- **Android, JVM:** one minor version below the build's Kotlin. The Kotlin/JVM compiler reads class metadata up to
+  one minor version newer than its own.
+- **iOS, macOS (Kotlin/Native):** the build's own major.minor. A klib carries the compiler's ABI version
+  (`abi_version` in its `default/manifest`, e.g. `2.5.0`), and Kotlin/Native refuses klibs whose ABI version is newer
+  than its own (`KLIB loader: Incompatible ABI version`).
+
+Kotlin 2.5 can write the previous klib ABI (2.4) only with `-XXLanguage:+ExportKlibToOlderAbiVersion`, an
+experimental mode ([KT-76131](https://youtrack.jetbrains.com/issue/KT-76131)) the compiler reports as unsafe for
+production; that warning also fails the `-Pkggml.werror=true` build. Release builds do not use it. When Kotlin
+offers a stable option, set it in the `kggml.kmp.library` convention plugin and lower the README's Kotlin/Native
+row. A Kotlin update in `gradle/libs.versions.toml` (`kotlin`) must update the README section in the same pull
+request: `scripts/ci/verify-docs.sh` fails when the section's "built with" version or either minimum does not
+follow from `kotlin`. A release's notes should name the minimums when they rise.
+
 ### Adding a parameter to a released API
 
 A new parameter on a public constructor or function of a module that has shipped (including data classes such as

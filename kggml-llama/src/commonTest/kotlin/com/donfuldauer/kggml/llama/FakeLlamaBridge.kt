@@ -64,6 +64,8 @@ internal class FakeLlamaBridge(
     var samplerStatus: Int = LlamaStatus.OK,
     /** Invoked inside every decode before it completes (may block, e.g. until an abort is requested). */
     var onDecode: (FakeLlamaBridge, Long, Int) -> Int = { _, _, _ -> LlamaStatus.OK },
+    /** Status returned by mtmdInit per requested backend kind (default OK; e.g. a GPU refusing the projector, #276). */
+    val projectorStatus: (backendKind: Int) -> Int = { LlamaStatus.OK },
     /** Whether a loaded projector reports vision input. */
     var projectorVision: Boolean = true,
     /** Invoked inside every multimodal eval after the chunks landed in the KV cache (may fail it). */
@@ -275,6 +277,11 @@ internal class FakeLlamaBridge(
         if ("missing" in projectorPath) {
             lastErrorText = "cannot open mmproj file '$projectorPath'"
             return RawHandleResult(LlamaStatus.MODEL_LOAD_FAILED, 0L)
+        }
+        val status = projectorStatus(params.backend)
+        if (status != LlamaStatus.OK) {
+            lastErrorText = "libmtmd could not allocate the projector weight buffer for '$projectorPath'"
+            return RawHandleResult(status, 0L)
         }
         return RawHandleResult(LlamaStatus.OK, alloc("mtmd"))
     }

@@ -91,7 +91,7 @@ If every dependency is already at its target version, report that no updates are
 
 ## Step 3: Apply Updates & Verify Locally
 
-1. Apply all eligible updates and keep `NOTICE` and docs in sync (`scripts/ci/verify-licenses.sh` and `scripts/ci/verify-docs.sh` enforce exact parity). After a Gradle, Kotlin, AGP, Kover or Compose update, run `./scripts/ci/gradle-strict.sh help check --console=plain` and drop every entry of `scripts/ci/gradle-deprecations-allowlist.txt` whose fixing release is now in use (`gradle-strict.sh` reports how many allowlisted warnings it still saw).
+1. Apply all eligible updates and keep `NOTICE` and docs in sync (`scripts/ci/verify-licenses.sh` and `scripts/ci/verify-docs.sh` enforce exact parity). After a Gradle, Kotlin, AGP, Kover or Compose update, run `./scripts/ci/gradle-strict.sh help check --console=plain` and drop every entry of `scripts/ci/gradle-deprecations-allowlist.txt` whose fixing release is now in use (`gradle-strict.sh` reports how many allowlisted warnings it still saw). A Kotlin update raises the minimum Kotlin of Kggml's consumers: update the README's "Minimum Kotlin version" section (built-with version, Android/JVM and Kotlin/Native rows; `scripts/ci/verify-docs.sh` derives the expected values from `kotlin`) and call the new minimums out in the PR description (`docs/RELEASING.md`, "Minimum consumer Kotlin version").
 2. If you touched `AGENTS.md`, `.agents/agents/`, or `.agents/skills/`, run:
    ```bash
    ./scripts/sync-agent-mirrors.sh

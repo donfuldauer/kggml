@@ -83,6 +83,34 @@ class LlamaFallbackReasonTest {
     }
 
     @Test
+    fun projectorTheGpuRefusedIsTheReason() = runTest {
+        // #276: the GPU refuses the libmtmd projector's weight buffer, the engine reloads on the CPU.
+        val bridge = FakeLlamaBridge(projectorStatus = {
+            if (it ==
+                LlamaBackendKind.VULKAN
+            ) {
+                LlamaStatus.BACKEND_UNAVAILABLE
+            } else {
+                LlamaStatus.OK
+            }
+        })
+        val options = LlamaEngineOptions(projectorPath = "/models/mmproj.gguf")
+        openTestEngine(
+            bridge,
+            BackendConfig(ComputeBackend.GPU_VULKAN),
+            vulkan,
+            options = options,
+            diagnostics = diagnostics,
+        ).use { engine ->
+            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+            assertEquals(
+                "libmtmd could not allocate the projector weight buffer for '/models/mmproj.gguf'",
+                engine.backendFallbackReason,
+            )
+        }
+    }
+
+    @Test
     fun autoOnTheCpuReportsWhyTheGpuIsUnavailable() = runTest {
         diagnostics.accelerators = listOf(ComputeBackend.GPU_VULKAN)
         openTestEngine(FakeLlamaBridge(), BackendConfig.DEFAULT, diagnostics = diagnostics).use { engine ->

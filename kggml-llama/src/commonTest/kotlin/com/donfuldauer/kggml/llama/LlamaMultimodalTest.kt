@@ -1,10 +1,12 @@
 package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
+import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
@@ -111,6 +113,43 @@ class LlamaMultimodalTest {
         }
         assertTrue("kggml_llama_mtmd_init" in error.message.orEmpty())
         assertTrue("cannot open mmproj" in error.message.orEmpty())
+        assertTrue(bridge.live.isEmpty(), "model and context are released: ${bridge.live}")
+    }
+
+    @Test
+    fun gpuRefusingTheProjectorWeightsFallsBackToTheCpu() = runTest {
+        // #276: libmtmd reports a projector weight buffer the GPU refused as BACKEND_UNAVAILABLE; with fallback the
+        // engine frees the GPU model and context and loads everything again on the next backend.
+        val vulkanRefuses = { kind: Int -> if (kind == LlamaBackendKind.VULKAN) LlamaStatus.BACKEND_UNAVAILABLE else LlamaStatus.OK }
+        val available = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_VULKAN)
+        val bridge = FakeLlamaBridge(projectorStatus = vulkanRefuses)
+        open(bridge, BackendConfig(ComputeBackend.GPU_VULKAN), available = available).use { engine ->
+            assertEquals(listOf(LlamaBackendKind.VULKAN, LlamaBackendKind.CPU), bridge.loads.items.map { it.second.backend })
+            assertEquals(listOf(LlamaBackendKind.VULKAN, LlamaBackendKind.CPU), bridge.projectors.items.map { it.second.backend })
+            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+            assertTrue(engine.supportsVision)
+            assertEquals(setOf("model", "context", "mtmd"), bridge.live.values.toSet())
+        }
+        awaitReleased(bridge)
+
+        val strict = FakeLlamaBridge(projectorStatus = vulkanRefuses)
+        val error = assertFailsWith<BackendUnavailableException> {
+            open(
+                strict,
+                BackendConfig(ComputeBackend.GPU_VULKAN),
+                LlamaEngineOptions(projectorPath = projector, allowBackendFallback = false),
+                available,
+            )
+        }
+        assertEquals(ComputeBackend.GPU_VULKAN, error.backend)
+        assertTrue("kggml_llama_mtmd_init" in error.message.orEmpty(), error.message)
+        assertTrue(strict.live.isEmpty(), "model and context are released: ${strict.live}")
+    }
+
+    @Test
+    fun cpuOutOfMemoryForTheProjectorFailsTheLoad() = runTest {
+        val bridge = FakeLlamaBridge(projectorStatus = { LlamaStatus.OUT_OF_MEMORY })
+        assertFailsWith<OutOfMemoryException> { open(bridge) }
         assertTrue(bridge.live.isEmpty(), "model and context are released: ${bridge.live}")
     }
 

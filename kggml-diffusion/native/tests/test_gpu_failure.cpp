@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace kggml::test;
@@ -422,4 +423,27 @@ TEST(DiffusionGpuBudget, UnknownDeviceMemoryNeverBlocksAndOverflowNeverFits) {
     EXPECT_EQ(kggml_diffusion_test_gpu_budget_shortfall(UINT64_MAX, UINT64_MAX, UINT64_MAX, reason, sizeof reason), 1);
     EXPECT_EQ(std::string(reason).size(), sizeof reason - 1) << "the reason is truncated to the buffer";
     EXPECT_EQ(kggml_diffusion_test_gpu_budget_shortfall(UINT64_MAX, 0, 1, nullptr, 0), 1);
+}
+
+// #276: a tensor buffer the backend refuses during a generation (stable-diffusion.cpp's cache / control / offloaded
+// weight buffers, src/tensor_alloc.cpp) fails it with a typed status instead of aborting, and retires the context.
+TEST(DiffusionGpuFailure, RefusedTensorBufferDuringGenerationFailsTypedAndRetiresTheContext) {
+    const std::pair<int32_t, kggml_status> cases[] = {
+        {KGGML_DIFFUSION_TEST_FAULT_GPU_ALLOC_FAILURE, KGGML_STATUS_BACKEND_UNAVAILABLE},
+        {KGGML_DIFFUSION_TEST_FAULT_CPU_ALLOC_FAILURE, KGGML_STATUS_OUT_OF_MEMORY},
+    };
+    for (const auto & [fault, status] : cases) {
+        ContextPtr c = make_stub();
+        Image img;
+        ASSERT_EQ(simulate_with_fault(c.get(), fault, 1, img), status) << kggml_diffusion_last_error();
+        EXPECT_EQ(img.img.data, nullptr);
+        const std::string msg = kggml_diffusion_last_error();
+        EXPECT_TRUE(contains(msg, "could not be allocated during a generation")) << msg;
+        EXPECT_TRUE(contains(msg, fault == KGGML_DIFFUSION_TEST_FAULT_GPU_ALLOC_FAILURE ? "Vulkan0" : "CPU")) << msg;
+
+        Image again;
+        EXPECT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, again),
+                  KGGML_STATUS_NATIVE_FAILURE);
+        EXPECT_TRUE(contains(kggml_diffusion_last_error(), "can no longer generate")) << kggml_diffusion_last_error();
+    }
 }

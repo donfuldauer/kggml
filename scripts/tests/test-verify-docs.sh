@@ -176,13 +176,30 @@ d="$(case_repo badges)"
 mkdir -p "${d}/gradle" && printf '[versions]\nkotlin = "2.5.0"\nandroid-minSdk = "26"\n' >"${d}/gradle/libs.versions.toml"
 sed -i.bak '1a\
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF) ![API](https://img.shields.io/badge/API-26%2B-green)
-' "${d}/README.md" && git -C "${d}" add -A
+' "${d}/README.md"
+printf '%s\n' '' 'Kggml is built with Kotlin 2.5.0.' '' '| Your targets | Minimum Kotlin |' '| --- | --- |' \
+  '| Android, JVM | 2.4.0 |' '| iOS, macOS (Kotlin/Native) | 2.5.0 |' >>"${d}/README.md"
+git -C "${d}" add -A
 expect "badges matching the version catalog pass" pass "${d}" ""
 sed -i.bak 's/kotlin = "2.5.0"/kotlin = "2.6.0"/' "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
 expect "stale Kotlin badge fails" fail "${d}" "Kotlin badge says 2.5.0, gradle/libs.versions.toml kotlin = 2.6.0"
 sed -i.bak 's/kotlin = "2.6.0"/kotlin = "2.5.0"/; s/android-minSdk = "26"/android-minSdk = "28"/' \
   "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
 expect "stale Android API badge fails" fail "${d}" "Android API badge says 26"
+
+# Issue #246: the README's minimum consumer Kotlin versions follow the catalog's kotlin.
+sed -i.bak 's/android-minSdk = "28"/android-minSdk = "26"/' "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
+expect "minimum Kotlin versions matching the catalog pass" pass "${d}" ""
+sed -i.bak 's/^Kggml is built with Kotlin 2.5.0/Kggml is built with Kotlin 2.4.21/' "${d}/README.md" && git -C "${d}" add -A
+expect "stale built-with Kotlin fails" fail "${d}" "says Kggml is built with Kotlin 2.4.21, gradle/libs.versions.toml kotlin = 2.5.0"
+sed -i.bak 's/^Kggml is built with Kotlin 2.4.21/Kggml is built with Kotlin 2.5.0/; s/^| Android, JVM | 2.4.0 |/| Android, JVM | 2.3.0 |/' \
+  "${d}/README.md" && git -C "${d}" add -A
+expect "stale Android/JVM minimum fails" fail "${d}" "minimum Kotlin for Android, JVM says 2.3.0, but a build with Kotlin 2.5.0 needs 2.4.0"
+sed -i.bak 's/^| Android, JVM | 2.3.0 |/| Android, JVM | 2.4.0 |/; s/^| iOS, macOS (Kotlin\/Native) | 2.5.0 |/| iOS, macOS (Kotlin\/Native) | 2.4.0 |/' \
+  "${d}/README.md" && git -C "${d}" add -A
+expect "stale Kotlin/Native minimum fails" fail "${d}" "says 2.4.0, but a build with Kotlin 2.5.0 needs 2.5.0"
+sed -i.bak '/^| iOS, macOS (Kotlin\/Native)/d' "${d}/README.md" && git -C "${d}" add -A
+expect "missing Kotlin/Native minimum row fails" fail "${d}" "has no '| iOS, macOS (Kotlin/Native) | <version> |' row"
 
 d="$(case_repo no-marker)"
 # shellcheck disable=SC2016 # literal backticks: a Markdown code fence

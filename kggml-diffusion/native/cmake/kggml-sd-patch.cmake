@@ -15,6 +15,11 @@
 # hidream_o1.hpp; CMakeLists.txt compiles that stable-diffusion.cpp instead of the submodule's, and every other quoted
 # include falls through to the submodule's src/ include directory.
 #
+# #276: Kggml's tensor-buffer allocation (src/tensor_alloc.hpp) throws when a GPU (or the CPU) refuses a buffer, and
+# that can happen inside StableDiffusionGGML::init(). new_sd_ctx() only cleans up when init() returns false, so a throw
+# would leak the half-built context with every buffer it already allocated (on the GPU, the memory a CPU fallback then
+# lacks). The patched new_sd_ctx() frees the context and rethrows; kggml_diffusion_context_create() maps the error.
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -59,6 +64,38 @@ ${_patched}"
     )
 endfunction()
 
+# #276: makes new_sd_ctx() free the context when StableDiffusionGGML::init() throws, then rethrow.
+function(_kggml_sd_free_on_init_throw content_var)
+    set(_needle "    if (!sd_ctx->sd->init(sd_ctx_params)) {")
+    set(_replacement
+        "    bool kggml_init_ok = false;
+    try {
+        kggml_init_ok = sd_ctx->sd->init(sd_ctx_params);
+    } catch (...) {
+        // kggml #276: e.g. a tensor buffer the backend refused (src/tensor_alloc.hpp); free what was built.
+        delete sd_ctx->sd;
+        sd_ctx->sd = nullptr;
+        free(sd_ctx);
+        throw;
+    }
+    if (!kggml_init_ok) {"
+    )
+    string(LENGTH "${${content_var}}" _before)
+    string(REPLACE "${_needle}" "" _without "${${content_var}}")
+    string(LENGTH "${_without}" _after)
+    string(LENGTH "${_needle}" _needle_length)
+    math(EXPR _count "(${_before} - ${_after}) / ${_needle_length}")
+    if(NOT _count EQUAL 1)
+        message(
+            FATAL_ERROR
+            "kggml stable-diffusion.cpp patch (#276): stable-diffusion.cpp has ${_count} `sd_ctx->sd->init()` calls in "
+            "new_sd_ctx(), expected 1; stable-diffusion.cpp changed, update kggml-diffusion/native/cmake/kggml-sd-patch.cmake"
+        )
+    endif()
+    string(REPLACE "${_needle}" "${_replacement}" _patched "${${content_var}}")
+    set(${content_var} "${_patched}" PARENT_SCOPE)
+endfunction()
+
 function(kggml_patch_stable_diffusion src_dir out_dir)
     file(MAKE_DIRECTORY "${out_dir}")
 
@@ -68,6 +105,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
 
     file(READ "${src_dir}/stable-diffusion.cpp" _sd)
     _kggml_sd_assert_to_throw(_sd 3 "stable-diffusion.cpp")
+    _kggml_sd_free_on_init_throw(_sd)
     _kggml_sd_write_if_changed("${out_dir}/stable-diffusion.cpp" "${_sd}")
 
     # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` resolve to this directory.

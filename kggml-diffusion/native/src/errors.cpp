@@ -7,6 +7,7 @@
 
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
 #    include "kggml_diffusion_testing.h"
+#    include "tensor_alloc.hpp"
 
 #    include <new>
 #    include <stdexcept>
@@ -70,6 +71,8 @@ void throw_fault(int fault) {
         case KGGML_DIFFUSION_TEST_FAULT_RUNTIME_ERROR: throw std::runtime_error("injected runtime_error");
         case KGGML_DIFFUSION_TEST_FAULT_LOGIC_ERROR: throw std::out_of_range("injected out_of_range");
         case KGGML_DIFFUSION_TEST_FAULT_NON_STD: throw 42;
+        case KGGML_DIFFUSION_TEST_FAULT_GPU_ALLOC_FAILURE: throw tensor_alloc::AllocationError(true, "Vulkan0");
+        case KGGML_DIFFUSION_TEST_FAULT_CPU_ALLOC_FAILURE: throw tensor_alloc::AllocationError(false, "CPU");
         default: break;
     }
 }

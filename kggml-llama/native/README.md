@@ -114,6 +114,18 @@ it would not build a pipeline either.
   encode itself is not interruptible). The interrupted call returns `KGGML_STATUS_CANCELLED`; the flag stays latched
   until `kggml_llama_clear_abort()`.
 - A full KV cache returns `KGGML_STATUS_BUFFER_TOO_SMALL` (make room with `kggml_llama_memory_seq_rm()`).
+- A weight, KV-cache or compute buffer the backend refuses fails `kggml_llama_model_load()` /
+  `kggml_llama_context_create()` cleanly at the pinned commit: llama.cpp throws on a NULL weight or KV-cache buffer and
+  falls back or fails on a compute buffer. libmtmd's projector loader does not check its weight buffer and would abort
+  on `GGML_ASSERT(buffer)` (#276), so `tools/mtmd/mtmd-model.cpp` is compiled with the force-included
+  [`src/mtmd_alloc_shim.h`](src/mtmd_alloc_shim.h), which routes that one allocation through
+  `src/projector_alloc.cpp`: a refused buffer throws (libmtmd's own load-failure path), and `kggml_llama_mtmd_init()`
+  returns `KGGML_STATUS_BACKEND_UNAVAILABLE` for a GPU buffer type, so `LlamaEngine` loads the model and projector again
+  on the next backend when `allowBackendFallback` is on, or `KGGML_STATUS_OUT_OF_MEMORY` for the CPU. Configuring fails
+  if a llama.cpp bump changes the number of those calls in `mtmd-model.cpp`. The test hook
+  `kggml_llama_test_fail_projector_allocs(n)` forces the failure. llama.cpp's other unchecked allocation, the device
+  copies of `llama_state_seq_get_data_ext(..., LLAMA_STATE_SEQ_FLAGS_ON_DEVICE)` (`src/llama-context.cpp`), is never
+  reached: Kggml's KV-cache snapshots are host copies.
 
 ## State serialization, grammars, embeddings, multimodal
 

@@ -7,6 +7,7 @@
 
 #include "mtmd-helper.h"
 #include "mtmd.h"
+#include "projector_alloc.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -187,7 +188,17 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, co
 
         auto mtmd = std::make_unique<kggml_llama_mtmd>();
         mtmd->owner = model;
+        const kggml::llama::projector_alloc::Scope alloc_scope;
         mtmd->ctx = mtmd_init_from_file(mmproj_path, model->model, mparams);
+        if (mtmd->ctx == nullptr && alloc_scope.failed()) {
+            // #276: a refused projector weight buffer. On a GPU the engine may retry on the CPU.
+            const bool gpu = alloc_scope.failed_on_gpu();
+            return fail(gpu ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
+                        (std::string("libmtmd could not allocate the ") + alloc_scope.buffer_type() +
+                         " projector weight buffer for '" + mmproj_path + "'" +
+                         (gpu ? " (the GPU refused it)" : " (out of memory)"))
+                            .c_str());
+        }
         if (mtmd->ctx == nullptr) {
             return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                         (std::string("libmtmd could not load projector '") + mmproj_path +
