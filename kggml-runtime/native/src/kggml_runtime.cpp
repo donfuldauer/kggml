@@ -578,7 +578,14 @@ kggml_status kggml_runtime_load_backend(const char * path) {
         std::lock_guard<std::mutex> lock(s.mutex);
         const std::string module(path);
         if (std::find(s.loaded_modules.begin(), s.loaded_modules.end(), module) != s.loaded_modules.end()) {
-            return KGGML_STATUS_OK; // registered once per process; a second registration would duplicate its devices
+            // Registered once per process (a second registration would duplicate its devices). Refresh the backend
+            // list again, so a retry completes a refresh that failed after the registration (e.g. bad_alloc).
+            if (s.ref_count > 0) {
+                probe_result probed;
+                probe_backends(probed);
+                store_probe(s, std::move(probed));
+            }
+            return KGGML_STATUS_OK;
         }
         if (ggml_backend_load(path) == nullptr) {
             const std::string message = "kggml_runtime_load_backend: could not load ggml backend module '" + module +
