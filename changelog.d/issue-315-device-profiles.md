@@ -27,4 +27,6 @@
 - **Device benchmark harness** (#315): `:kggml-benchmark` measures every `BackendConfig` candidate per engine on pinned
   models, checks it against the CPU reference, and runs on Android and iOS phones exactly as Sauce Labs real devices do
   (`kggml-benchmark/RUNBOOK.md`); `scripts/bench/aggregate_profiles.py` turns the committed reports into the profiles,
-  and `device-benchmarks.yml` checks the harness on an emulator and a simulator.
+  and `device-benchmarks.yml` checks the harness on an emulator and a simulator. Reports record the Kggml version, the
+  ggml / llama.cpp / whisper.cpp pins and the device's GPU and CPU clusters; each profile entry records the runs, versions
+  and device it was measured with (`measuredWith`).

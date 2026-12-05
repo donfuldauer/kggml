@@ -46,6 +46,9 @@ expect "${WORK}/real.json" \
 expect "${WORK}/real.json" \
   "(p['apple:machine:iPhone14,5']['llama']['backend'], p['apple:machine:iPhone14,5']['llama']['cpuThreads']) == ('CPU_ONLY', 2)" \
   "iPhone 13 llama: CPU, 2 threads (Metal default drifts for Qwen Q4_K_M)"
+expect "${WORK}/real.json" \
+  "(lambda m: m['runIds'] == ['android-1796495811847-903619'] and m['kggmlVersion'] == '0.2.0' and m['ggmlCommit'].startswith('bb877c0') and m['model'] == 'SM-S906U1' and 'whisperCppCommit' not in m)(p['android:soc:SM8450']['llama']['measuredWith'])" \
+  "an entry records what it measured: run ids, Kggml version, ggml pin, device (never the other engine's pin)"
 expect "${WORK}/real.json" "all('whisper' not in e for e in p.values())" \
   "no whisper entries: today's default is already the best correct choice on both phones"
 

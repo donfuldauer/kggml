@@ -94,6 +94,42 @@ def aggregate(reports: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, An
     return profiles
 
 
+# What a profile entry records about the runs it came from (report field paths); see measured_with().
+PROVENANCE = {
+    "kggmlVersion": ("sdk", "runtimeVersion"),
+    "ggmlCommit": ("sdk", "ggmlCommit"),
+    "llamaCppCommit": ("sdk", "llamaCppCommit"),
+    "whisperCppCommit": ("sdk", "whisperCppCommit"),
+    "cpuBackendVariant": ("sdk", "cpuBackendVariant"),
+    "manufacturer": ("device", "manufacturer"),
+    "model": ("device", "model"),
+    "osVersion": ("device", "osVersion"),
+    "gpu": ("device", "gpuRenderer"),
+}
+ENGINE_COMMIT = {"WHISPER": "whisperCppCommit", "LLAMA": "llamaCppCommit"}
+
+
+def measured_with(engine: str, reports: list[dict[str, Any]]) -> dict[str, Any]:
+    """Where an entry's numbers come from: the runs, the Kggml version and upstream pins, and the device as measured.
+
+    A field the reports disagree on lists every value; a field no report has (older reports lack the engines' pins
+    and the GPU) is left out, so a reader sees what is known rather than a guess."""
+    out: dict[str, Any] = {
+        "runIds": sorted({r["runId"] for r in reports}),
+        "suites": sorted({r.get("suite", "") for r in reports}),
+    }
+    other_commit = {c for e, c in ENGINE_COMMIT.items() if e != engine}
+    for name, (section, field) in PROVENANCE.items():
+        if name in other_commit:
+            continue
+        values = sorted({str(v) for r in reports if (v := r.get(section, {}).get(field)) not in (None, "")})
+        if name == "gpu" and not values:
+            values = sorted({str(v) for r in reports if (v := r.get("device", {}).get("gpuName")) not in (None, "")})
+        if values:
+            out[name] = values[0] if len(values) == 1 else values
+    return out
+
+
 def decide(engine: str, models: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, Any] | None:
     # Per model: id, runs by config, the correct configs, today's default, the reference run.
     per_model: list[tuple[str, dict[Config, dict[str, Any]], set[Config], Config | None, dict[str, Any] | None]] = []
@@ -150,6 +186,7 @@ def decide(engine: str, models: list[tuple[dict[str, Any], dict[str, Any]]]) -> 
         "speedupOverDefault": round(gain, 2) if gain is not None else None,
         "models": [model for model, *_ in per_model],
         "defaultVerdicts": dict(sorted(default_verdicts.items())),
+        "measuredWith": measured_with(engine, [report for report, _ in models]),
     }
 
 

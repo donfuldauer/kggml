@@ -31,7 +31,10 @@ committed. All are permissively licensed: whisper.cpp models MIT, SmolLM2 / Qwen
 ## Output
 
 The report (JSON, schema 1) is written to the platform log as `KGGML_BENCH|<runId>|<i>|<n>|<base64>` lines, so it can be
-recovered from any log: Gradle output, `adb logcat`, Sauce Labs device logs, JUnit XML. Turn logs into reports and a
+recovered from any log: Gradle output, `adb logcat`, Sauce Labs device logs, JUnit XML. Besides every run's raw timing
+samples and correctness data, it records what was measured: Kggml's versions and the ggml, llama.cpp and whisper.cpp
+pins (`sdk`), and the device (`device`: model, OS and build; Android SoC, GPU renderer and per-core maximum frequencies;
+iOS machine, Metal GPU and performance / efficiency cores). Turn logs into reports and a
 Markdown summary with:
 
 ```bash
@@ -57,8 +60,9 @@ No CI job runs the Android device test.
 ## From reports to device profiles
 
 `scripts/bench/aggregate_profiles.py kggml-benchmark/results` turns the committed reports into
-`kggml-runtime/profiles/device-profiles.json` (the source of truth, with each entry's reason, speed-up and today's
-default's verdict per model) and the generated `DeviceProfileTable.kt`, which `DeviceProfiles` matches against the
+`kggml-runtime/profiles/device-profiles.json` (the source of truth, with each entry's reason, speed-up, today's
+default's verdict per model, and `measuredWith`: the run ids, Kggml version, ggml and engine pins, and the device and
+GPU as measured, so a profile can be re-checked against a later build) and the generated `DeviceProfileTable.kt`, which `DeviceProfiles` matches against the
 device at run time (Android `Build.SOC_MODEL`, Apple `uname` machine).
 
 How the aggregator decides, per device and engine:

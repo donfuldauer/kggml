@@ -46,28 +46,8 @@ class BenchmarkRunner(
         val startedAt = BenchmarkPlatform.currentTimeMillis()
         progress("run $runId: suite ${settings.suite.name.lowercase()}, models ${settings.models.joinToString { it.id }}")
 
-        val runtimeInfo = KggmlRuntime.info()
-        val backendInfos = KggmlRuntime.backends()
-        val hardwareFacts = Json.obj(
-            "recommendedThreads" to KggmlRuntime.recommendedThreadCount(),
-            "hardwareThreads" to KggmlRuntime.hardwareThreadCount(),
-            "backends" to backendInfos.map {
-                Json.obj(
-                    "backend" to it.backend,
-                    "name" to it.name,
-                    "compiled" to it.compiled,
-                    "available" to it.available,
-                    "deviceCount" to it.deviceCount,
-                )
-            },
-        )
-        val sdk = Json.obj(
-            "runtimeVersion" to runtimeInfo.runtimeVersion,
-            "ggmlVersion" to runtimeInfo.ggmlVersion,
-            "ggmlCommit" to runtimeInfo.ggmlCommit,
-            "cpuBackendVariant" to runtimeInfo.cpuBackendVariant,
-            "hasCoreMl" to runtimeInfo.hasCoreMl,
-        )
+        val hardwareFacts = hardwareJson()
+        val sdk = sdkJson()
         val device = Json.of(BenchmarkPlatform.deviceInfo())
         val results = mutableListOf<Json>()
 
@@ -445,3 +425,41 @@ class BenchmarkRunner(
 /** A run that measured the CPU as requested, and so may serve as the reference. */
 private fun isCpuRun(config: BackendConfig, active: ComputeBackend): Boolean =
     config.backend == ComputeBackend.CPU_ONLY && active == ComputeBackend.CPU_ONLY
+
+/** The device's compute facts: thread counts and every backend the runtime knows. */
+private fun hardwareJson(): Json = Json.obj(
+    "recommendedThreads" to KggmlRuntime.recommendedThreadCount(),
+    "hardwareThreads" to KggmlRuntime.hardwareThreadCount(),
+    "backends" to KggmlRuntime.backends().map {
+        Json.obj(
+            "backend" to it.backend,
+            "name" to it.name,
+            "compiled" to it.compiled,
+            "available" to it.available,
+            "deviceCount" to it.deviceCount,
+        )
+    },
+)
+
+/**
+ * What was measured: Kggml's versions and every upstream pin (ggml, llama.cpp, whisper.cpp), so a profile can say
+ * exactly which build it came from. An engine's fields are null when its library is missing (its results say why).
+ */
+private fun sdkJson(): Json {
+    val runtime = KggmlRuntime.info()
+    val llama = runCatching { LlamaEngine.nativeInfo() }.getOrNull()
+    val whisper = runCatching { WhisperEngine.nativeInfo() }.getOrNull()
+    return Json.obj(
+        "runtimeVersion" to runtime.runtimeVersion,
+        "ggmlVersion" to runtime.ggmlVersion,
+        "ggmlCommit" to runtime.ggmlCommit,
+        "cpuBackendVariant" to runtime.cpuBackendVariant,
+        "hasCoreMl" to runtime.hasCoreMl,
+        "llamaVersion" to llama?.moduleVersion,
+        "llamaCppVersion" to llama?.llamaCppVersion,
+        "llamaCppCommit" to llama?.llamaCppCommit,
+        "whisperVersion" to whisper?.moduleVersion,
+        "whisperCppVersion" to whisper?.whisperCppVersion,
+        "whisperCppCommit" to whisper?.whisperCppCommit,
+    )
+}

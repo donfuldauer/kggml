@@ -1,17 +1,24 @@
 package com.donfuldauer.kggml.benchmark
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.toKString
+import kotlinx.cinterop.value
 import platform.Foundation.NSDate
 import platform.Foundation.NSLog
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.lowPowerModeEnabled
 import platform.Foundation.thermalState
 import platform.Foundation.timeIntervalSince1970
+import platform.Metal.MTLCreateSystemDefaultDevice
 import platform.UIKit.UIDevice
+import platform.posix.size_tVar
+import platform.posix.sysctlbyname
 import platform.posix.uname
 import platform.posix.utsname
 
@@ -42,7 +49,20 @@ actual object BenchmarkPlatform {
             "logicalCpus" to NSProcessInfo.processInfo.processorCount.toInt(),
             "ramBytes" to NSProcessInfo.processInfo.physicalMemory.toLong(),
             "isEmulator" to (simulatorModel != null),
+            // The GPU Metal runs on (e.g. "Apple A15 GPU") and the performance / efficiency core split.
+            "gpuName" to MTLCreateSystemDefaultDevice()?.name,
+            "performanceCores" to sysctlInt("hw.perflevel0.physicalcpu"),
+            "efficiencyCores" to sysctlInt("hw.perflevel1.physicalcpu"),
         )
+    }
+
+    /** An integer `sysctl` value, or `null` where the name does not exist. */
+    @OptIn(ExperimentalForeignApi::class)
+    private fun sysctlInt(name: String): Int? = memScoped {
+        val value = alloc<IntVar>()
+        val size = alloc<size_tVar>()
+        size.value = sizeOf<IntVar>().convert()
+        if (sysctlbyname(name, value.ptr, size.ptr, null, 0u) == 0) value.value else null
     }
 
     actual fun thermalState(): Map<String, Any?> = mapOf(
