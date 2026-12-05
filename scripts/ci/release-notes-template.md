@@ -1,0 +1,97 @@
+<!--
+  The GitHub release notes of a Kggml release, rendered by scripts/ci/release_notes.py render (docs/RELEASING.md,
+  "Release notes"). A placeholder (two braces around a name) is a value the renderer fills in; the text between an
+  if:NAME and an end:NAME comment marker stays only when that condition holds. Other comments, like this one, are
+  dropped. The coordinates table must name every artifact the BOM publishes (the renderer fails otherwise); the rest
+  comes from the release's CHANGELOG.md section, NOTICE and README.md.
+-->
+**Kggml {{version}}** (`com.donfuldauer`): a modular on-device AI SDK for Kotlin Multiplatform wrapping `ggml` (`whisper.cpp`, `llama.cpp` + `libmtmd`, and `stable-diffusion.cpp`) across **Android**, **iOS**, **macOS**, and **JVM Desktop**.
+
+<!-- if:summary -->
+{{summary}}
+<!-- end:summary -->
+
+<!-- if:pre1 -->
+> **Status: pre-1.0.** Public APIs may still change between `0.x` minor releases<!-- if:upgrading -->; this release's changes are listed under **{{upgrading_title}}** below<!-- end:upgrading -->. Stability criteria for `1.0.0` are tracked in #104.
+<!-- end:pre1 -->
+
+## Maven Central (`com.donfuldauer:kggml-bom:{{version}}`)
+
+Import the BOM once and add only the modules your app uses; unused engines add no native code:
+
+```kotlin
+dependencies {
+    implementation(platform("com.donfuldauer:kggml-bom:{{version}}"))
+
+    implementation("com.donfuldauer:kggml-whisper")        // speech-to-text (whisper.cpp)
+    implementation("com.donfuldauer:kggml-llama")          // text generation, embeddings, vision (llama.cpp + libmtmd)
+    implementation("com.donfuldauer:kggml-diffusion")      // text-to-image (stable-diffusion.cpp)
+    implementation("com.donfuldauer:kggml-model-manager")  // optional: resumable SHA-256 downloads, RAM estimator, cache
+    implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android API 28+, desktop Linux & Windows x86_64)
+    implementation("com.donfuldauer:kggml-runtime-opencl") // optional: Android GPU via OpenCL (Adreno, API 28+)
+}
+```
+
+**Minimum consumer Kotlin version:** {{minimum_kotlin}}. See [Minimum Kotlin version](https://github.com/{{repo}}/blob/v{{version}}/README.md#minimum-kotlin-version).
+
+### Published coordinates
+
+| Coordinate | Targets / Native artifacts |
+| --- | --- |
+| `com.donfuldauer:kggml-bom` | BOM (`pom`) aligning every library coordinate below |
+| `com.donfuldauer:kggml-core-api` | Pure Kotlin: Android, JVM, `iosArm64`, `iosSimulatorArm64`, `macosArm64` |
+| `com.donfuldauer:kggml-runtime` | Shared `ggml` runtime (CPU everywhere, Metal on Apple). Android AAR (`arm64-v8a` with run-time selected CPU variants, `x86_64`), JVM jar (`linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`), iOS & `macosArm64` |
+| `com.donfuldauer:kggml-runtime-vulkan` | Optional Vulkan GPU add-on: Android AAR (`arm64-v8a`, `x86_64`), JVM jar (`linux-x86_64`, `windows-x86_64`); no-op on other platforms |
+| `com.donfuldauer:kggml-runtime-opencl` | Optional OpenCL GPU add-on: Android AAR (`arm64-v8a`, `x86_64`); no-op on other platforms |
+| `com.donfuldauer:kggml-whisper` | `WhisperEngine` (one-shot + live streaming with native resampler & VAD, iOS Core ML encoder & CPU-only background safety) |
+| `com.donfuldauer:kggml-llama` | `LlamaEngine` (streaming generation, GBNF / JSON Schema grammars, KV-cache sessions, embeddings, in-memory VLM via `libmtmd`) |
+| `com.donfuldauer:kggml-diffusion` | `DiffusionEngine` (SD 1.x / 2.x / XL / Flux / SD 3.5 image generation with step progress and cancellation) |
+| `com.donfuldauer:kggml-model-manager` | Pure Kotlin: resumable HTTP Range downloads, SHA-256 verification, GGUF/Whisper header RAM estimator, memory-pressure cache eviction |
+
+<!-- if:highlights -->
+## Highlights
+
+{{highlights}}
+<!-- end:highlights -->
+
+<!-- if:upgrading -->
+## {{upgrading_title}}
+
+{{upgrading}}
+<!-- end:upgrading -->
+
+## iOS & macOS XCFrameworks
+
+Prebuilt dynamic XCFrameworks are attached to this release with `SHA256SUMS` and the release's `Package.swift`:
+- `GgmlRuntime.xcframework.zip` (`ios-arm64`, `ios-arm64-simulator`, `macos-arm64`)
+- `KggmlWhisper.xcframework.zip` (`ios-arm64`, `ios-arm64-simulator`)
+- `KggmlLlama.xcframework.zip` (`ios-arm64`, `ios-arm64-simulator`)
+- `KggmlDiffusion.xcframework.zip` (`ios-arm64`, `ios-arm64-simulator`)
+
+Add them as a Swift package (`https://github.com/{{repo}}`, pinned to this release by the branch [`swiftpm/v{{version}}`](https://github.com/{{repo}}/tree/swiftpm/v{{version}})), or verify the zips before embedding them in your Xcode target:
+
+```bash
+shasum -a 256 -c SHA256SUMS
+```
+
+A CycloneDX SBOM of every module is attached as well (`*.cdx.json`).
+
+## Pinned upstream libraries
+
+{{pins}}
+
+Kggml patches copies of a few upstream files at configure time; the submodules themselves are unmodified. See [`NOTICE`](https://github.com/{{repo}}/blob/v{{version}}/NOTICE) for every patch, the complete attribution and the licenses.
+
+<!-- if:internal -->
+## Quality & tooling
+
+{{internal}}
+<!-- end:internal -->
+
+<!-- if:known_limitations -->
+## Known limitations in `{{version}}`
+
+{{known_limitations}}
+<!-- end:known_limitations -->
+
+**Changelog:** [`CHANGELOG.md`](https://github.com/{{repo}}/blob/v{{version}}/CHANGELOG.md)<!-- if:previous --> · **All commits:** https://github.com/{{repo}}/compare/v{{previous}}...v{{version}}<!-- end:previous -->
