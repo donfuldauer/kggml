@@ -1,0 +1,93 @@
+# Kggml patch of the pinned whisper.cpp, applied to a copy in the build tree; the submodule itself is never modified
+# (same approach as kggml-diffusion/native/cmake/kggml-sd-patch.cmake).
+#
+# #274: whisper_model_load() skips a weight buffer that ggml_backend_alloc_ctx_tensors_from_buft() could not allocate
+# (`if (buf) { ... }`) and goes on loading the weights into the unallocated tensors, where
+# ggml_backend_buffer_is_host(tensor->buffer) hits GGML_ASSERT(buffer) and aborts the process: a Metal / Vulkan
+# buffer refused under memory pressure, or a model too large for the device, kills the app instead of failing the
+# load. The patched copy allocates each weight buffer through kggml_whisper_alloc_weight_buffer()
+# (src/weight_alloc.cpp, which records the failure for kggml_whisper_init_from_file() and lets the tests force one)
+# and, when a non-empty context gets no buffer, frees the buffers and contexts allocated so far and returns failure
+# (`return {};`: false from whisper_model_load, nullptr from the identical loop in whisper_vad_init_with_params). A
+# successful allocation behaves exactly as before.
+#
+# The patched src/whisper.cpp is compiled instead of the submodule's; its quoted includes ("whisper-arch.h",
+# "coreml/whisper-encoder.h", ...) resolve through the submodule's src/ include directory.
+#
+# The pattern must match the expected number of times: if a whisper.cpp bump changes this code, configuring fails
+# here instead of silently shipping an unpatched library.
+#
+# Use from CMake:   kggml_patch_whisper(<whisper.cpp src dir> <output dir>)
+# Or as a script:   cmake -DKGGML_WHISPER_SRC_DIR=<src dir> -DKGGML_WHISPER_OUT_DIR=<output dir> -P kggml-whisper-patch.cmake
+
+# Writes `content` to `path` only when it changed, so reconfiguring does not force a rebuild.
+function(_kggml_whisper_write_if_changed path content)
+    set(_existing "")
+    if(EXISTS "${path}")
+        file(READ "${path}" _existing)
+    endif()
+    if(NOT _existing STREQUAL content)
+        file(WRITE "${path}" "${content}")
+    endif()
+endfunction()
+
+function(kggml_patch_whisper src_dir out_dir)
+    file(MAKE_DIRECTORY "${out_dir}")
+    file(READ "${src_dir}/whisper.cpp" _whisper)
+
+    set(_needle
+        "        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
+        if (buf) {"
+    )
+    set(_replacement
+        "        ggml_backend_buffer_t buf = kggml_whisper_alloc_weight_buffer(ctx, buft);
+        if (!buf && ggml_get_first_tensor(ctx) != nullptr) {
+            WHISPER_LOG_ERROR(\"%s: failed to allocate the %s weight buffer\\n\", __func__, ggml_backend_buft_name(buft));
+            for (ggml_backend_buffer_t allocated : model.buffers) {
+                ggml_backend_buffer_free(allocated);
+            }
+            model.buffers.clear();
+            for (ggml_context * allocated : model.ctxs) {
+                ggml_free(allocated);
+            }
+            model.ctxs.clear();
+            return {};
+        }
+        if (buf) {"
+    )
+
+    # Count the occurrences (string(REPLACE) has no count of its own).
+    string(LENGTH "${_whisper}" _before)
+    string(REPLACE "${_needle}" "" _without "${_whisper}")
+    string(LENGTH "${_without}" _after)
+    string(LENGTH "${_needle}" _needle_length)
+    math(EXPR _count "(${_before} - ${_after}) / ${_needle_length}")
+    if(NOT _count EQUAL 2)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#274): src/whisper.cpp has ${_count} unchecked weight-buffer allocations, "
+            "expected 2; whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(REPLACE "${_needle}" "${_replacement}" _patched "${_whisper}")
+
+    _kggml_whisper_write_if_changed(
+        "${out_dir}/whisper.cpp"
+        "// kggml #274: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
+#include \"ggml-backend.h\"
+// src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors_from_buft() that records a failure (and lets tests force one).
+extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx,
+                                                                   ggml_backend_buffer_type_t buft);
+${_patched}"
+    )
+endfunction()
+
+if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+    if(NOT DEFINED KGGML_WHISPER_SRC_DIR OR NOT DEFINED KGGML_WHISPER_OUT_DIR)
+        message(
+            FATAL_ERROR
+            "usage: cmake -DKGGML_WHISPER_SRC_DIR=<src dir> -DKGGML_WHISPER_OUT_DIR=<out dir> -P ${CMAKE_CURRENT_LIST_FILE}"
+        )
+    endif()
+    kggml_patch_whisper("${KGGML_WHISPER_SRC_DIR}" "${KGGML_WHISPER_OUT_DIR}")
+endif()
