@@ -166,6 +166,43 @@ Manual checks (deferred, `docs/MANUAL_VERIFICATION.md`):
   times each. Do it once with `KGGML_CPU_VARIANT=armv8.0` (Xcode scheme, Run, Environment Variables) and once
   without. Record the transcription time and tokens/s of both runs in issue #161; the variant must not be slower.
 
+## Metal shader libraries
+
+On Apple platforms ggml's Metal backend needs its kernels as an `MTLLibrary`. ggml's embed mode
+(`GGML_METAL_EMBED_LIBRARY`) embeds the shader *source* and compiles it on the device: about 13 s on the first launch
+after every install or app update of an iPhone 13 (#243). [`cmake/kggml-ggml-metal.cmake`](cmake/kggml-ggml-metal.cmake)
+changes that in two ways:
+
+- **Precompiled libraries.** With `KGGML_METAL_PRECOMPILE` (ON whenever Metal is), the build compiles ggml's kernel
+  sources with `xcrun metal` / `xcrun metallib` into two libraries for the target SDK (`ios-arm64`,
+  `ios-arm64-simulator`, `macos-arm64`) and deployment target, `base` and `bf16` (bfloat kernels, MSL 3.1: iOS 17 /
+  macOS 14), and embeds both read-only in `ggml-metal`. The first Metal load picks the one matching the device and
+  OS and loads it with `newLibraryWithData:` (`kggml_metal_library_load_precompiled: loaded the precompiled 'bf16'
+  Metal library in 0.0xx sec` in the log). The embedded source stays as the fallback for devices with the Metal
+  tensor API (M5 / A19 and later, whose kernels need per-device macros) and for a library that fails to load.
+- **Lazy loading.** A patched copy of ggml's `ggml-metal-device.m` loads the library the first time a Metal backend
+  needs it, not when the backend registers. A `CPU_ONLY` engine and the `AUTO` device probe never load or compile
+  Metal code. Configuring checks that the patch still applies (and `scripts/ci/verify-ggml-pin.sh` does on every
+  host), so a ggml bump that changes this code fails loudly.
+
+Building needs the Metal shader compiler, which Xcode 26 installs as a separate component:
+[`scripts/ci/setup/macos.sh`](../../scripts/ci/setup/macos.sh) downloads it when missing
+(`xcodebuild -downloadComponent MetalToolchain`). Without it, configuring fails with that hint;
+`-DKGGML_METAL_PRECOMPILE=OFF` builds without precompiled libraries (the shaders are then compiled on the device).
+The CTest case `MetalLibraryTest` (macOS host build) checks both: probing devices loads nothing, and the first Metal
+backend loads the precompiled library and computes with it.
+
+### Manual check: first Metal load after an install
+
+On a physical iPhone (deferred to the release acceptance pass, `docs/MANUAL_VERIFICATION.md`):
+
+1. Delete the showcase app, then install a fresh build (`scripts/ios/build-sample-apps.sh` or Xcode).
+2. Load Whisper `tiny.en` with `CPU_ONLY`. In the Xcode console there is no `ggml_metal_library_compile_all` or
+   `kggml_metal_library_load_precompiled` line, and the load takes well under a second (it took 13.4 s on an
+   iPhone 13 before #243).
+3. Load it again with `Metal` (or `Auto`). The console shows `loaded the precompiled ... Metal library` and no
+   `ggml_metal_library_compile_all`; the first Metal load takes well under a second too.
+
 ## ggml ABI: `GGML_MAX_NAME`
 
 ggml is built with **`GGML_MAX_NAME=128`** (upstream default: 64). The value sizes `char name[GGML_MAX_NAME]`
@@ -202,12 +239,12 @@ How it is propagated:
 | `windows-arm64` | Windows on ARM, built with LLVM clang for the MSVC ABI (ggml rejects `cl.exe` for ARM), no tests. Run [`scripts/build-windows-arm64.cmd`](scripts/build-windows-arm64.cmd), which sets up the MSVC arm64 environment through [`scripts/windows-arm64-env.cmd`](scripts/windows-arm64-env.cmd). The engines' own `windows-arm64` presets and `build-windows-arm64.cmd` link against this build (`<repo>/build/native-windows-arm64`) |
 | `android-arm64-v8a` | Every ggml CPU variant (ARMv8.0 ... ARMv9.2 + SME), the best one loaded at run time. Needs `ANDROID_NDK_HOME` |
 | `android-x86_64` | One SSE4.2 baseline CPU module (the x86_64 Android ABI guarantees nothing higher) |
-| `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (embedded library) + Accelerate. `macos-framework` is the macOS arm64 slice. The iOS slices link the A11 / A13 / A15 CPU variants ([CPU variants (iOS)](#cpu-variants-ios)) |
+| `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (precompiled libraries, [Metal shader libraries](#metal-shader-libraries)) + Accelerate. `macos-framework` is the macOS arm64 slice. The iOS slices link the A11 / A13 / A15 CPU variants ([CPU variants (iOS)](#cpu-variants-ios)) |
 
 Options: `KGGML_ENABLE_VULKAN` (OFF in every preset, and forced OFF when the Vulkan SDK or `glslc` is missing;
 `build-host.sh --vulkan` turns it on for a host build. Published artifacts get Vulkan from the `kggml-runtime-vulkan`
 add-on module instead),
-`KGGML_ENABLE_METAL`, `KGGML_ENABLE_BLAS`, `KGGML_ENABLE_COREML` (a compile-time capability flag only),
+`KGGML_ENABLE_METAL`, `KGGML_METAL_PRECOMPILE` (ON with Metal; see [Metal shader libraries](#metal-shader-libraries)), `KGGML_ENABLE_BLAS`, `KGGML_ENABLE_COREML` (a compile-time capability flag only),
 `KGGML_ARM_ARCH`, `KGGML_ARM_I8MM` (OFF: there is no runtime CPU dispatch without `GGML_BACKEND_DL`, so `+i8mm`
 would raise SIGILL on cores such as Cortex-A76 and Apple M1), `KGGML_X86_LEVEL`, `KGGML_RUNTIME_PORTABLE_CPU`
 (OFF means `-march=native`), `KGGML_CPU_BACKEND_DL` / `KGGML_CPU_ALL_VARIANTS` (ON on Android; see

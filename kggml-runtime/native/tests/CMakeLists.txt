@@ -46,6 +46,11 @@ add_executable(
     test_device_policy.cpp
 )
 
+# Metal library loading (#243) is observed through ggml's own log and API, linked directly in the split layout only.
+if(GGML_METAL AND NOT KGGML_RUNTIME_MONOLITHIC)
+    target_sources(kggml_runtime_tests PRIVATE test_metal_library.cpp)
+endif()
+
 target_include_directories(
     kggml_runtime_tests
     PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_BINARY_DIR}/generated ${KGGML_SHARED_INCLUDE_DIR}
@@ -67,6 +72,7 @@ target_compile_definitions(
         KGGML_TEST_EXPECT_GGML_VERSION="${KGGML_GGML_PINNED_VERSION}"
         KGGML_TEST_EXPECT_GGML_COMMIT="${KGGML_GGML_PINNED_COMMIT}"
         KGGML_TEST_EXPECT_METAL=$<BOOL:${GGML_METAL}>
+        KGGML_TEST_EXPECT_METAL_PRECOMPILED=$<BOOL:${KGGML_METAL_PRECOMPILE}>
         KGGML_TEST_EXPECT_VULKAN=$<BOOL:${GGML_VULKAN}>
         KGGML_TEST_EXPECT_COREML=$<BOOL:${KGGML_ENABLE_COREML}>
         $<$<BOOL:${KGGML_RUNTIME_TEST_HOOKS}>:KGGML_RUNTIME_TEST_HOOKS=1>
