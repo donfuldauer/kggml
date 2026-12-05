@@ -1,4 +1,9 @@
-# Kggml
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/kggml-logo-dark.svg">
+    <img alt="Kggml" src="docs/assets/logo/kggml-logo-light.svg" width="300">
+  </picture>
+</h1>
 
 [![Maven Central](https://img.shields.io/maven-central/v/com.donfuldauer/kggml-bom)](https://central.sonatype.com/artifact/com.donfuldauer/kggml-bom)
 [![CI](https://github.com/donfuldauer/kggml/actions/workflows/ci.yml/badge.svg?branch=main&event=schedule)](https://github.com/donfuldauer/kggml/actions/workflows/ci.yml?query=event%3Aschedule+branch%3Amain)
