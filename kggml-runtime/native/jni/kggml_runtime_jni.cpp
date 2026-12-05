@@ -71,13 +71,20 @@ jstring jni_guard_string(Fn && body) noexcept {
     }
 }
 
-/// Stores `text` as element 0 of `out` (a String[1]); false when the JVM could not allocate it (exception pending).
+/// Stores `text` as element 0 of `out` (a String[1]). Returns false when the JVM could not allocate it, with the pending
+/// exception cleared: the caller reports KGGML_STATUS_OUT_OF_MEMORY, which Kotlin turns into a typed
+/// OutOfMemoryException (a raw java.lang.OutOfMemoryError would bypass that status).
 bool store_string(JNIEnv * env, jobjectArray out, const std::string & text) {
     jstring value = to_jstring(env, text.c_str());
-    if (value == nullptr) return false;
+    if (value == nullptr) {
+        env->ExceptionClear();
+        return false;
+    }
     env->SetObjectArrayElement(out, 0, value);
     env->DeleteLocalRef(value);
-    return env->ExceptionCheck() == JNI_FALSE;
+    if (env->ExceptionCheck() == JNI_FALSE) return true;
+    env->ExceptionClear();
+    return false;
 }
 
 /// Runs a kggml_runtime_copy_* call twice (size query, then copy) and returns its status with the text in `text`.
