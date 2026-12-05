@@ -57,8 +57,8 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    Pages artifact, to <https://donfuldauer.github.io/kggml/>.
 6. **`post-release`** (`ubuntu-latest`, [`post-release.yml`](../.github/workflows/post-release.yml), automatic
    releases only): waits until Maven Central serves the release, publishes the GitHub release (GitHub's Latest label
-   stays on the highest published version, so a patch of an older line never takes it), and opens the pull
-   request that brings `main` up to date (step 4 of [Releasing a version](#releasing-a-version)).
+   stays on the highest published version, so a patch of an older line never takes it), closes the release's
+   `v<version>` milestone, and opens the pull request that brings `main` up to date (step 4 of [Releasing a version](#releasing-a-version)).
 
 The same staging and audit run on pull requests as a dry run with a throwaway key: the Ubuntu job of `ci.yml`
 (JVM, Android and metadata components) and its macOS job (every component, including iOS). Locally:
@@ -219,8 +219,9 @@ Three workflows turn a release into one decision: merging the release pull reque
    GitHub release with the iOS xcframeworks, and pushes the SwiftPM manifest as `swiftpm/v0.2.0` (kept: SwiftPM users
    pin it).
 4. **Update `main` (automatic):** [`post-release.yml`](../.github/workflows/post-release.yml) waits until Maven Central
-   serves every coordinate, publishes the GitHub release (the `Package.swift` URLs resolve only then), and opens
-   `release: main after Kggml 0.2.0`: `VERSION_NAME=0.3.0-SNAPSHOT`, `LATEST_RELEASE=0.2.0`, every documented
+   serves every coordinate, publishes the GitHub release (the `Package.swift` URLs resolve only then), closes the
+   `v0.2.0` milestone (`scripts/issue-milestone.sh close`; issues still open in it are reported as a warning in the
+   run: move them to the next release milestone), and opens `release: main after Kggml 0.2.0`: `VERSION_NAME=0.3.0-SNAPSHOT`, `LATEST_RELEASE=0.2.0`, every documented
    coordinate at `0.2.0` (README, module and sample READMEs, the samples' `kggml` version in
    `gradle/libs.versions.toml`, the `kggmlVersion` README snippet;
    [`release_versions.py`](../scripts/ci/release_versions.py) `set-latest-release`, which follows

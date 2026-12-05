@@ -20,8 +20,8 @@ name: Release (Maven Central)
 #   api-docs         ubuntu-latest, real releases only: deploys that site to GitHub Pages (issue #153; Settings ->
 #                    Pages -> Source: GitHub Actions, see docs/RELEASING.md).
 #   post-release     post-release.yml, AUTOMATIC releases only: waits until Maven Central serves the release, publishes
-#                    the GitHub release, and opens the pull request that moves main's LATEST_RELEASE, documented
-#                    coordinates, Package.swift and (for a release from main) VERSION_NAME on.
+#                    the GitHub release, closes its milestone, and opens the pull request that moves main's
+#                    LATEST_RELEASE, documented coordinates, Package.swift and (for a release from main) VERSION_NAME on.
 #
 # Triggers:
 #   - push of a tag `v<VERSION_NAME>`: real release. The tag must match gradle.properties. Normally pushed by
@@ -235,6 +235,9 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       (!inputs.dry_run && inputs.publishing_type == 'AUTOMATIC')
+    permissions:
+      contents: read   # post-release.yml's checkouts (its writes use the release App token)
+      issues: write    # post-release.yml's close-milestone job closes the v<version> milestone
     uses: ./.github/workflows/post-release.yml
     with:
       tag: ${{ github.ref_name }}
