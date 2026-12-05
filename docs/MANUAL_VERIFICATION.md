@@ -228,3 +228,6 @@ when it has been run; a failed check becomes a new issue.
   `CPU_ONLY` (no crash, readable llama output, one `Metal is unavailable` warning); on a physical iPhone Metal stays
   available and `Auto` still picks Core ML / Metal —
   [samples/kggml-showcase/README.md, "Metal on the iOS simulator and on an iPhone"](../samples/kggml-showcase/README.md#metal-on-the-ios-simulator-and-on-an-iphone)
+- [ ] [#242] CI re-run on macOS: the `macOS` job of PR #275 passed every step through `iosSimulatorArm64Test` (all
+  new simulator tests green) but was cancelled at the 60-minute deadline while linking the iOS frameworks —
+  [PR #275](https://github.com/donfuldauer/kggml/pull/275)
