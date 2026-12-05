@@ -108,9 +108,14 @@ falls back along `ComputeBackend.fallback` to the CPU, and as `OUT_OF_MEMORY` on
 
 Deferred check for #274 (`docs/MANUAL_VERIFICATION.md`); the GPU cases skip on hosts without a GPU backend (the Linux
 CI runners). On a host with a GPU backend (an Apple silicon Mac for Metal, or Linux / Windows with a Vulkan driver and
-the Vulkan add-on built):
+the Vulkan SDK):
 
-1. Build the runtime and whisper host libraries with tests: `./kggml-whisper/native/scripts/build-host.sh`.
+1. Build the runtime and the whisper host libraries with tests. On macOS, Metal is part of the default runtime build:
+   `./kggml-whisper/native/scripts/build-host.sh`. On Linux or Windows, build the runtime with ggml's Vulkan backend
+   compiled in first (it needs the Vulkan SDK and `glslc`, and is forced off without them), so the native test's
+   backend probe sees it, then build whisper against that runtime:
+   `./kggml-runtime/native/scripts/build-host.sh --clean --vulkan --skip-ctest`, then
+   `./kggml-whisper/native/scripts/build-host.sh --clean`. Step 2 skipping means the runtime has no GPU backend.
 2. Pass: `ctest --test-dir build/native-whisper -R WeightAlloc --output-on-failure` runs
    `WeightAlloc.FailedGpuWeightBufferIsBackendUnavailable` (not skipped) and it passes.
 3. Pass: `./gradlew :kggml-whisper:jvmTest -Pkggml.requireNative=true --tests '*JvmNativeWhisperTest*'` runs
