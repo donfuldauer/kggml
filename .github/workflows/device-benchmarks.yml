@@ -81,7 +81,7 @@ jobs:
       - name: Build the benchmark host app + test APK (native libraries for arm64-v8a + x86_64)
         timeout-minutes: 60
         run: >-
-          ./gradlew --console=plain -Pkggml.bundleNative=true
+          ./scripts/ci/gradle-strict.sh --console=plain -Pkggml.bundleNative=true
           :kggml-benchmark-app:assembleDebug :kggml-benchmark-app:assembleDebugAndroidTest
 
       - name: Benchmark on the emulator

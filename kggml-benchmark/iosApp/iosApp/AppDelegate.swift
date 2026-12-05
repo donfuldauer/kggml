@@ -98,7 +98,14 @@ final class BenchmarkViewController: UIViewController {
         ])
 
         let defaults = UserDefaults.standard
-        if let suite = defaults.string(forKey: "kggmlSuite"), let index = suites.firstIndex(of: suite) {
+        if let suite = defaults.string(forKey: "kggmlSuite") {
+            guard let index = suites.firstIndex(of: suite) else {
+                // A misspelt suite must not silently run another one (an unattended run would report smoke results).
+                statusLabel.text = "failed: unknown suite '\(suite)' (one of \(suites.joined(separator: ", ")))"
+                append("FAILED: unknown suite '\(suite)'")
+                runButton.isEnabled = false
+                return  // the UI test sees the "failed" status and reports it
+            }
             suitePicker.selectedSegmentIndex = index
         }
         if defaults.bool(forKey: "kggmlAutoRun") {
@@ -127,19 +134,22 @@ final class BenchmarkViewController: UIViewController {
                 UIApplication.shared.isIdleTimerDisabled = false
                 self.runButton.isEnabled = true
                 self.suitePicker.isEnabled = true
+                // A failed run may still have written its report: show it so the UI test can print it.
                 if let path {
                     self.reportPath = path
                     self.reportView.text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-                    self.statusLabel.text = "done: \(path)"
                     self.navigationItem.rightBarButtonItem?.isEnabled = true
                     self.append("Report: \(path)\nShare it with the button at the top right, or find it in Files.")
+                }
+                if let error {
+                    self.statusLabel.text = "failed: \(error)"
+                    self.append("FAILED: \(error)")
                 } else {
-                    self.statusLabel.text = "failed: \(error ?? "unknown error")"
-                    self.append("FAILED: \(error ?? "unknown error")")
+                    self.statusLabel.text = "done: \(path ?? "")"
                 }
                 if UserDefaults.standard.bool(forKey: "kggmlExitWhenDone") {
-                    NSLog("KGGML_BENCH_DONE %@", path ?? "failed")
-                    exit(path == nil ? 1 : 0)
+                    NSLog("KGGML_BENCH_DONE %@", error == nil ? (path ?? "") : "failed")
+                    exit(error == nil ? 0 : 1)
                 }
             }
         )

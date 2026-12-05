@@ -7,9 +7,9 @@ and engine decides whether the SDK's automatic choice (BackendConfig.DEFAULT) sh
 - Every run's verdict is recomputed from its raw data (the thresholds of Accuracy.kt), never taken from its status.
 - A configuration is eligible only if it ran on the requested backend and was correct (OK) for every model of the
   engine measured on the device.
-- Today's default is worked out the way the SDK resolves it: AUTO_PREFERENCE_ORDER over the device's available backends
-  (whisper on Android: CPU), a GPU whose load-time warm-up fails falls back to the CPU, the performance-core thread
-  count, and each engine's flash attention default.
+- Today's default is worked out the way the SDK resolves it (bench_rules.default_config): AUTO over the device's
+  available backends (on Android the CPU for both engines), the engines' fallback chain when a backend's warm-up fails,
+  the performance-core thread count, and each engine's flash attention default.
 - An entry is written when the default gives wrong output for some model (the best eligible configuration replaces it,
   even if slower), or when the best eligible configuration is at least MIN_SPEEDUP faster (geometric mean over models).
 
@@ -29,26 +29,24 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from collect_results import extract_reports  # noqa: E402  # sibling script, imported after the path setup
+from bench_rules import (  # noqa: E402  # sibling scripts, imported after the path setup
+    Config,
+    config_of,
+    default_config,
+    metric,
+    reference_tokens,
+    verdict,
+)
+from collect_results import extract_reports  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_JSON = REPO_ROOT / "kggml-runtime/profiles/device-profiles.json"
 DEFAULT_KOTLIN = REPO_ROOT / "kggml-runtime/src/commonMain/kotlin/com/donfuldauer/kggml/runtime/DeviceProfileTable.kt"
 
-# Accuracy.kt
-LLAMA_OK_TOKENS = 32
-LLAMA_DRIFT_TOKENS = 8
-WHISPER_OK_WER = 0.1
-WHISPER_DRIFT_WER = 0.25
 # A profile replaces a correct default only for a clear gain.
 MIN_SPEEDUP = 1.10
-# ComputeBackend.AUTO_PREFERENCE_ORDER
-AUTO_PREFERENCE_ORDER = ["NPU_COREML", "GPU_METAL", "GPU_OPENCL", "GPU_VULKAN", "CPU_ONLY"]
 SUITE_RANK = {"smoke": 0, "standard": 1, "full": 2}
 ENGINES = {"WHISPER": "whisper", "LLAMA": "llama"}
-FAILED = ("unavailable", "error", "too_slow", "unverified")
-
-Config = tuple[str, int, bool | None]  # backend, cpuThreads (-1 = auto), useFlashAttention
 
 
 def device_key(report: dict[str, Any]) -> str | None:
@@ -62,73 +60,6 @@ def device_key(report: dict[str, Any]) -> str | None:
         return f"android:board:{device['board']}" if device.get("board") else None
     if report.get("platform") == "ios" and device.get("machine"):
         return f"apple:machine:{device['machine']}"
-    return None
-
-
-def config_of(run: dict[str, Any]) -> Config:
-    c = run["config"]
-    return (c["backend"], int(c["cpuThreads"]), c.get("useFlashAttention"))
-
-
-def metric(engine: str, run: dict[str, Any]) -> float | None:
-    """Higher is better: generation tokens/s for llama, transcriptions/s for whisper."""
-    metrics = run.get("metrics", {})
-    if engine == "LLAMA":
-        value = metrics.get("generationTokensPerSecond", {}).get("median")
-        return float(value) if value else None
-    ms = metrics.get("transcribeMs", {}).get("median")
-    return 1000.0 / float(ms) if ms else None
-
-
-def verdict(engine: str, run: dict[str, Any] | None, reference_tokens: int) -> str:
-    """Accuracy.kt's verdict recomputed from the raw data: ok, drift, mismatch, substituted, or the failure status."""
-    if run is None:
-        return "not-measured"
-    if run.get("status") in FAILED:
-        return str(run["status"])
-    if run.get("activeBackend") != run["config"]["backend"]:
-        return "substituted"
-    correctness = run.get("correctness", {})
-    if engine == "LLAMA":
-        prefix = correctness.get("matchingPrefixTokens")
-        if prefix is None:
-            return "mismatch"
-        # A reference that ended early is matched whole, and the candidate must have stopped there too. (Reports record
-        # the worst repetition's tokens; older reports have no candidate length: the reference's then.)
-        generated = int(correctness.get("generatedTokens", reference_tokens))
-        if prefix >= min(LLAMA_OK_TOKENS, reference_tokens) and (
-            reference_tokens >= LLAMA_OK_TOKENS or generated == reference_tokens
-        ):
-            return "ok"
-        return "drift" if prefix >= min(LLAMA_DRIFT_TOKENS, reference_tokens) else "mismatch"
-    wer = correctness.get("wordErrorRate")
-    if wer is None:
-        return "mismatch"
-    return "ok" if wer <= WHISPER_OK_WER else "drift" if wer <= WHISPER_DRIFT_WER else "mismatch"
-
-
-def is_correct(engine: str, run: dict[str, Any], reference_tokens: int) -> bool:
-    """Accuracy.kt's OK verdict from the raw correctness data, on the requested backend only."""
-    return verdict(engine, run, reference_tokens) == "ok"
-
-
-def default_config(report: dict[str, Any], engine: str, runs: dict[Config, dict[str, Any]]) -> Config | None:
-    """The measured configuration BackendConfig.DEFAULT resolves to on this device (see the module docstring)."""
-    available = {b["backend"] for b in report.get("hardware", {}).get("backends", []) if b.get("available")}
-    available.add("CPU_ONLY")
-    if engine == "WHISPER":
-        available.discard("NPU_COREML")  # needs a Core ML encoder next to the model
-    order = ["CPU_ONLY"] if engine == "WHISPER" and report.get("platform") == "android" else AUTO_PREFERENCE_ORDER
-    threads = int(report.get("hardware", {}).get("recommendedThreads", -1))
-    # llama.cpp's automatic flash attention is on wherever supported, whisper's default is on: both measure as `true`.
-    for backend in [b for b in order if b in available] + ["CPU_ONLY"]:
-        config: Config = (backend, threads if backend == "CPU_ONLY" else -1, True)
-        run = runs.get(config)
-        if run is None:
-            continue
-        if run.get("status") == "unavailable":
-            continue  # the load-time warm-up failed: the engine falls back to the next backend (the CPU)
-        return config
     return None
 
 
@@ -164,46 +95,59 @@ def aggregate(reports: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, An
 
 
 def decide(engine: str, models: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, Any] | None:
-    per_model: list[tuple[str, dict[Config, dict[str, Any]], set[Config], Config | None]] = []
+    # Per model: id, runs by config, the correct configs, today's default, the reference run.
+    per_model: list[tuple[str, dict[Config, dict[str, Any]], set[Config], Config | None, dict[str, Any] | None]] = []
     default_verdicts: dict[str, str] = {}
     for report, result in models:
         runs = {config_of(run): run for run in result.get("runs", [])}
-        reference = next((r for r in result.get("runs", []) if r.get("correctness", {}).get("isReference")), None)
-        reference_tokens = int((reference or {}).get("correctness", {}).get("generatedTokens", LLAMA_OK_TOKENS))
-        correct = {config for config, run in runs.items() if is_correct(engine, run, reference_tokens)}
+        ref_tokens = reference_tokens(result)
+        reference = next((r for r in runs.values() if r.get("correctness", {}).get("isReference")), None)
+        correct = {config for config, run in runs.items() if verdict(engine, run, ref_tokens) == "ok"}
         default = default_config(report, engine, runs)
-        default_verdicts[result["model"]["id"]] = verdict(
-            engine, runs.get(default) if default else None, reference_tokens
-        )
-        per_model.append((result["model"]["id"], runs, correct, default))
+        default_verdicts[result["model"]["id"]] = verdict(engine, runs.get(default) if default else None, ref_tokens)
+        per_model.append((result["model"]["id"], runs, correct, default, reference))
 
-    eligible = set.intersection(*(correct for _, _, correct, _ in per_model))
+    eligible = set.intersection(*(correct for _, _, correct, _, _ in per_model))
     if not eligible:
         return None
 
-    def speedup(config: Config) -> float:
-        """Geometric mean, over the models, of the config's metric relative to the default's (or the reference's)."""
+    def geometric_mean(ratios: list[float]) -> float | None:
+        return math.exp(sum(map(math.log, ratios)) / len(ratios)) if ratios else None
+
+    def score(config: Config) -> float:
+        """Ranking: the config's metric relative to the default's, or to the CPU reference's where the default has none
+        (it failed or was too slow), so a failed default never erases the ranking."""
         ratios = []
-        for _, runs, _, default in per_model:
-            base = metric(engine, runs[default]) if default in runs else None
+        for _, runs, _, default, reference in per_model:
+            base = metric(engine, runs.get(default) if default else None) or metric(engine, reference)
             value = metric(engine, runs[config])
             if base and value:
                 ratios.append(value / base)
-        return math.exp(sum(map(math.log, ratios)) / len(ratios)) if ratios else 0.0
+        return geometric_mean(ratios) or 0.0
 
-    best = max(sorted(eligible, key=str), key=speedup)
-    default_correct = all(default in correct for _, _, correct, default in per_model if default is not None)
+    def speedup(config: Config) -> float | None:
+        """Geometric mean over the models whose default was measured; None when none was."""
+        ratios = []
+        for _, runs, _, default, _ in per_model:
+            base = metric(engine, runs.get(default) if default else None)
+            value = metric(engine, runs[config])
+            if base and value:
+                ratios.append(value / base)
+        return geometric_mean(ratios)
+
+    best = max(sorted(eligible, key=str), key=score)
+    default_correct = all(default in correct for _, _, correct, default, _ in per_model)
     gain = speedup(best)
-    if default_correct and (gain < MIN_SPEEDUP or all(best == default for *_, default in per_model)):
+    if default_correct and ((gain or 0.0) < MIN_SPEEDUP or all(best == default for *_, default, _ in per_model)):
         return None
     backend, threads, flash = best
     return {
         "backend": backend,
         "cpuThreads": threads if backend == "CPU_ONLY" and threads > 0 else None,
         "useFlashAttention": flash,
-        # "default-not-ok": today's default gave wrong, drifting, too slow or failed runs for some model.
+        # "default-not-ok": today's default gave wrong, drifting, too slow, failed or no runs for some model.
         "reason": "default-not-ok" if not default_correct else "faster",
-        "speedupOverDefault": round(gain, 2),
+        "speedupOverDefault": round(gain, 2) if gain is not None else None,
         "models": [model for model, *_ in per_model],
         "defaultVerdicts": dict(sorted(default_verdicts.items())),
     }

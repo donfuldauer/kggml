@@ -8,17 +8,18 @@
 
 ### Performance
 
-- **llama.cpp on a Galaxy S22+ (Snapdragon 8 Gen 1) and an iPhone 13** (#315): the default configuration now runs llama
-  models on the CPU (S22+: 4 threads, iPhone 13: 2 threads, flash attention off), 9.6× and 1.4× faster than the
-  automatic choice measured over five models, which on the S22+ (OpenCL) was also wrong for Qwen2.5 (#312) and on the
-  iPhone 13 (Metal) drifted for Qwen2.5 Q4_K_M.
+- **llama.cpp on an iPhone 13 and a Galaxy S22+ (Snapdragon 8 Gen 1)** (#315): the default configuration now runs
+  llama models on the CPU with flash attention off (iPhone 13: 2 threads, 1.4× faster over five models than Metal,
+  which drifted for Qwen2.5 Q4_K_M; S22+: 4 threads, as fast as before and correct for Qwen2.5, where flash attention
+  on the CPU gave wrong output, #311).
 
 ### Upgrading
 
 - `BackendConfig` has a new constructor and `copy` parameter, `useDeviceProfile` (#315). Source code compiles
   unchanged; code compiled against 0.2.0 that calls the `BackendConfig` constructor or `copy` must be recompiled.
 - On devices with a profile (so far a Galaxy S22+ and an iPhone 13, for `LlamaEngine`), `BackendConfig.DEFAULT` no
-  longer resolves to the GPU (#315). To keep the previous automatic choice, pass `BackendConfig(useDeviceProfile =
+  longer resolves to the automatic choice (#315): the iPhone 13 runs llama on the CPU instead of Metal, and both phones
+  with flash attention off. To keep the previous automatic choice, pass `BackendConfig(useDeviceProfile =
   false)`; to choose a backend yourself, set `backend`.
 
 ### Internal

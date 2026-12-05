@@ -36,4 +36,9 @@ for pair in runtime:GgmlRuntime whisper:KggmlWhisper llama:KggmlLlama; do
     "./kggml-${module}/native/scripts/build-ios-xcframework.sh"
   fi
 done
+# In CI (package-ios-xcuitest.sh in device-benchmarks.yml) through the Gradle deprecation gate; local Xcode builds stay
+# lenient.
+if [[ "${CI:-}" == true ]]; then
+  exec ./scripts/ci/gradle-strict.sh --console=plain :kggml-benchmark:embedAndSignAppleFrameworkForXcode
+fi
 exec ./gradlew --console=plain :kggml-benchmark:embedAndSignAppleFrameworkForXcode

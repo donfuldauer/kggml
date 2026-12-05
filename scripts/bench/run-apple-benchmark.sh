@@ -54,6 +54,10 @@ mkdir -p "${out}"
 gradle_args=(--console=plain -Pkggml.benchmark=true "-Pkggml.benchmark.suite=${suite}")
 if [[ -n "${models}" ]]; then gradle_args+=("-Pkggml.benchmark.models=${models}"); fi
 
+# In CI every Gradle call goes through the deprecation gate (scripts/ci/gradle-strict.sh); local runs stay lenient.
+gradle=(./gradlew)
+if [[ "${CI:-}" == true ]]; then gradle=(./scripts/ci/gradle-strict.sh); fi
+
 rc=0
 # The JVM run goes first: it downloads and verifies the models into build/benchmark-cache, which the iOS simulator
 # test then reads (the simulator on GitHub's runners rejects huggingface.co's certificate).
@@ -61,7 +65,7 @@ if [[ "${target}" == jvm || "${target}" == all ]]; then
   ./kggml-runtime/native/scripts/build-host.sh --no-tests
   ./kggml-whisper/native/scripts/build-host.sh --no-tests
   ./kggml-llama/native/scripts/build-host.sh --no-tests
-  ./gradlew "${gradle_args[@]}" :kggml-benchmark:jvmTest --tests '*JvmBenchmarkTest' 2>&1 | tee "${out}/jvm.log" || rc=1
+  "${gradle[@]}" "${gradle_args[@]}" :kggml-benchmark:jvmTest --tests '*JvmBenchmarkTest' 2>&1 | tee "${out}/jvm.log" || rc=1
 fi
 
 if [[ "${target}" == ios || "${target}" == all ]]; then
@@ -73,7 +77,7 @@ if [[ "${target}" == ios || "${target}" == all ]]; then
       "./kggml-${module}/native/scripts/build-ios-xcframework.sh"
     fi
   done
-  ./gradlew "${gradle_args[@]}" :kggml-benchmark:iosSimulatorArm64Test \
+  "${gradle[@]}" "${gradle_args[@]}" :kggml-benchmark:iosSimulatorArm64Test \
     "-Pkggml.benchmark.iosCacheDir=${REPO_ROOT}/build/benchmark-cache" 2>&1 | tee "${out}/ios.log" || rc=1
 fi
 python3 "${REPO_ROOT}/scripts/bench/collect_results.py" --out "${out}/reports" --summary "${out}/summary.md" "${out}"/*.log || rc=1

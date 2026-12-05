@@ -35,6 +35,7 @@ class BenchmarkLogicTest {
         assertEquals(3.25, s.p75)
         assertEquals(1.0, s.min)
         assertEquals(4.0, s.max)
+        assertEquals(listOf(4.0, 1.0, 3.0, 2.0), s.samples) // raw, in measurement order
         assertNull(Summary.of(emptyList()))
     }
 

@@ -9,7 +9,7 @@
         "cpuThreads": 4,
         "useFlashAttention": false,
         "reason": "default-not-ok",
-        "speedupOverDefault": 9.58,
+        "speedupOverDefault": 1.03,
         "models": [
           "qwen2.5-0.5b-q4_0",
           "qwen2.5-0.5b-q4_k_m",
@@ -18,11 +18,11 @@
           "smollm2-135m-q8_0"
         ],
         "defaultVerdicts": {
-          "qwen2.5-0.5b-q4_0": "too_slow",
+          "qwen2.5-0.5b-q4_0": "mismatch",
           "qwen2.5-0.5b-q4_k_m": "mismatch",
-          "smollm2-135m-q4_0": "too_slow",
-          "smollm2-135m-q4_k_m": "too_slow",
-          "smollm2-135m-q8_0": "too_slow"
+          "smollm2-135m-q4_0": "drift",
+          "smollm2-135m-q4_k_m": "ok",
+          "smollm2-135m-q8_0": "ok"
         }
       }
     },

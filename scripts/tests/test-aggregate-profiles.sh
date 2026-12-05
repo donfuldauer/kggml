@@ -42,7 +42,7 @@ expect() { # <json> <python expression over `p` (the profiles map)> <description
 }
 expect "${WORK}/real.json" \
   "(p['android:soc:SM8450']['llama']['backend'], p['android:soc:SM8450']['llama']['cpuThreads'], p['android:soc:SM8450']['llama']['useFlashAttention']) == ('CPU_ONLY', 4, False)" \
-  "Galaxy S22+ (SM8450) llama: CPU, 4 threads, flash attention off (OpenCL default too slow / wrong)"
+  "Galaxy S22+ (SM8450) llama: CPU, 4 threads, flash attention off (the CPU default with flash attention is wrong, #311)"
 expect "${WORK}/real.json" \
   "(p['apple:machine:iPhone14,5']['llama']['backend'], p['apple:machine:iPhone14,5']['llama']['cpuThreads']) == ('CPU_ONLY', 2)" \
   "iPhone 13 llama: CPU, 2 threads (Metal default drifts for Qwen Q4_K_M)"
@@ -68,12 +68,13 @@ def run(backend, threads, fa, tps, prefix=128, status=None, active=None, referen
     }
 
 
-def report(name, soc, runs_by_model, emulator=False, gpu="GPU_VULKAN"):
+def report(name, machine, runs_by_model, emulator=False, gpu="GPU_METAL", platform="ios"):
+    """An iPhone report (AUTO = Metal) by default; platform="android" for an Android one (AUTO = CPU for llama)."""
     results = [{"model": {"id": m, "engine": "LLAMA"}, "status": "measured", "runs": runs}
                for m, runs in runs_by_model.items()]
     doc = {
-        "schema": 1, "runId": name, "suite": "standard", "platform": "android", "startedAt": 1, "complete": True,
-        "device": {"socModel": soc, "isEmulator": emulator},
+        "schema": 1, "runId": name, "suite": "standard", "platform": platform, "startedAt": 1, "complete": True,
+        "device": {"machine": machine, "socModel": machine, "isEmulator": emulator},
         "hardware": {"recommendedThreads": 4, "backends": [{"backend": gpu, "available": True}]},
         "results": results,
     }
@@ -81,47 +82,68 @@ def report(name, soc, runs_by_model, emulator=False, gpu="GPU_VULKAN"):
 
 
 ref = lambda tps=100: run("CPU_ONLY", 4, False, tps, reference=True)  # noqa: E731
-# Default (Vulkan, FA on) correct, CPU only 5 % faster: no entry.
-report("keep", "SOC_KEEP", {"m1": [ref(105), run("CPU_ONLY", 4, True, 105), run("GPU_VULKAN", -1, True, 100)]})
+# Default (Metal, FA on) correct, CPU only 5 % faster: no entry.
+report("keep", "SOC_KEEP", {"m1": [ref(105), run("CPU_ONLY", 4, True, 105), run("GPU_METAL", -1, True, 100)]})
 # Default correct, CPU 50 % faster: entry, reason "faster".
-report("faster", "SOC_FAST", {"m1": [ref(150), run("CPU_ONLY", 4, True, 150), run("GPU_VULKAN", -1, True, 100)]})
+report("faster", "SOC_FAST", {"m1": [ref(150), run("CPU_ONLY", 4, True, 150), run("GPU_METAL", -1, True, 100)]})
 # Default wrong for one model: replaced by a slower correct configuration.
 report("wrong", "SOC_WRONG", {
-    "m1": [ref(50), run("CPU_ONLY", 4, True, 50), run("GPU_VULKAN", -1, True, 100)],
-    "m2": [ref(50), run("CPU_ONLY", 4, True, 50), run("GPU_VULKAN", -1, True, 100, prefix=1, status="mismatch")],
+    "m1": [ref(50), run("CPU_ONLY", 4, True, 50), run("GPU_METAL", -1, True, 100)],
+    "m2": [ref(50), run("CPU_ONLY", 4, True, 50), run("GPU_METAL", -1, True, 100, prefix=1, status="mismatch")],
 })
 # The fastest configuration is wrong for one model, and a substituted run is fastest of all: neither is chosen.
 report("exclude", "SOC_EXCL", {
     "m1": [ref(100), run("CPU_ONLY", 4, True, 300, prefix=2, status="mismatch"), run("CPU_ONLY", 2, False, 150),
-           run("GPU_VULKAN", -1, True, 400, active="CPU_ONLY", status="substituted"),
-           run("GPU_VULKAN", -1, False, 100)],
+           run("GPU_METAL", -1, True, 400, active="CPU_ONLY", status="substituted"),
+           run("GPU_METAL", -1, False, 100)],
     "m2": [ref(100), run("CPU_ONLY", 4, True, 300), run("CPU_ONLY", 2, False, 150),
-           run("GPU_VULKAN", -1, True, 400, active="CPU_ONLY", status="substituted"),
-           run("GPU_VULKAN", -1, False, 100)],
+           run("GPU_METAL", -1, True, 400, active="CPU_ONLY", status="substituted"),
+           run("GPU_METAL", -1, False, 100)],
 })
 # A run without a CPU reference (unverified), and one that kept generating past a reference that stopped after 10
 # tokens, are never chosen even when fastest.
 report("unverified", "SOC_UNVER", {
     "m1": [run("CPU_ONLY", 4, False, 100, reference=True, generated=10), run("CPU_ONLY", 4, True, 400, status="unverified"),
            run("CPU_ONLY", 2, True, 300, prefix=10), run("CPU_ONLY", 2, False, 150, prefix=10, generated=10),
-           run("GPU_VULKAN", -1, True, 100, prefix=10, generated=10)],
+           run("GPU_METAL", -1, True, 100, prefix=10, generated=10)],
 })
+# Android: AUTO is the CPU for llama (LlamaAutoPolicy.CPU) even with a GPU available, so the CPU with the
+# performance-core threads and flash attention on is the default; a 2x faster Vulkan run is still an entry ("faster").
+report("android", "SOC_ANDROID", {"m1": [ref(100), run("CPU_ONLY", 4, True, 100), run("GPU_VULKAN", -1, True, 200)]},
+       gpu="GPU_VULKAN", platform="android")
+# Metal's warm-up failed (unavailable): the engine falls back to the CPU, which is then the default.
+report("fallback", "SOC_FALLBACK", {"m1": [ref(100), run("CPU_ONLY", 4, True, 100),
+                                          run("GPU_METAL", -1, True, 0, status="unavailable"), run("CPU_ONLY", 2, True, 105)]})
+# The default ran too slow (no metric): candidates are still ranked by speed (relative to the reference), never by
+# name, and the speed-up over the default is unknown.
+report("slowdefault", "SOC_SLOW", {"m1": [run("CPU_ONLY", 1, False, 30, reference=True), run("CPU_ONLY", 2, False, 50), run("CPU_ONLY", 4, False, 100),
+                                         {**run("GPU_METAL", -1, True, 0, status="too_slow"), "metrics": {}}]})
+# A smoke suite measures flash attention as null (left to the engine): that run is the default.
+report("smoke", "SOC_SMOKE", {"m1": [run("CPU_ONLY", 4, None, 100, reference=True), run("GPU_METAL", -1, None, 30)]})
 # An emulator never gets a profile.
 report("emulator", "SOC_EMU", {"m1": [ref(150), run("CPU_ONLY", 4, True, 150), run("GPU_VULKAN", -1, True, 100)]},
        emulator=True)
 PY
-python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,emulator}.json >/dev/null
-expect "${WORK}/synthetic.json" "'android:soc:SOC_KEEP' not in p" "a correct default is kept when the best is < 10 % faster"
-expect "${WORK}/synthetic.json" "p['android:soc:SOC_FAST']['llama']['reason'] == 'faster' and p['android:soc:SOC_FAST']['llama']['backend'] == 'CPU_ONLY'" \
+python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,android,fallback,slowdefault,smoke,emulator}.json >/dev/null
+expect "${WORK}/synthetic.json" "'apple:machine:SOC_KEEP' not in p" "a correct default is kept when the best is < 10 % faster"
+expect "${WORK}/synthetic.json" "p['apple:machine:SOC_FAST']['llama']['reason'] == 'faster' and p['apple:machine:SOC_FAST']['llama']['backend'] == 'CPU_ONLY'" \
   "a correct default is replaced by a >= 10 % faster configuration (reason: faster)"
-expect "${WORK}/synthetic.json" "p['android:soc:SOC_WRONG']['llama']['reason'] == 'default-not-ok' and p['android:soc:SOC_WRONG']['llama']['backend'] == 'CPU_ONLY'" \
+expect "${WORK}/synthetic.json" "p['apple:machine:SOC_WRONG']['llama']['reason'] == 'default-not-ok' and p['apple:machine:SOC_WRONG']['llama']['backend'] == 'CPU_ONLY'" \
   "a wrong default is replaced even by a slower correct configuration (reason: default-not-ok)"
-expect "${WORK}/synthetic.json" "(p['android:soc:SOC_EXCL']['llama']['cpuThreads'], p['android:soc:SOC_EXCL']['llama']['useFlashAttention']) == (2, False)" \
+expect "${WORK}/synthetic.json" "(p['apple:machine:SOC_EXCL']['llama']['cpuThreads'], p['apple:machine:SOC_EXCL']['llama']['useFlashAttention']) == (2, False)" \
   "a configuration wrong for any model, and a substituted run, are never chosen"
-expect "${WORK}/synthetic.json" "(p['android:soc:SOC_UNVER']['llama']['cpuThreads'], p['android:soc:SOC_UNVER']['llama']['useFlashAttention']) == (2, False)" \
+expect "${WORK}/synthetic.json" "(p['apple:machine:SOC_UNVER']['llama']['cpuThreads'], p['apple:machine:SOC_UNVER']['llama']['useFlashAttention']) == (2, False)" \
   "an unverified run, and one longer than a short reference, are never chosen"
-expect "${WORK}/synthetic.json" "'android:soc:SOC_EMU' not in p" "emulators get no profile"
-if grep -q '"android:soc:SOC_FAST" to mapOf' "${WORK}/synthetic.kt" && grep -q 'ComputeBackend.CPU_ONLY' "${WORK}/synthetic.kt"; then
+expect "${WORK}/synthetic.json" "p['android:soc:SOC_ANDROID']['llama']['backend'] == 'GPU_VULKAN' and p['android:soc:SOC_ANDROID']['llama']['speedupOverDefault'] == 2.0" \
+  "Android llama: the CPU is today's default (LlamaAutoPolicy.CPU), not the available GPU"
+expect "${WORK}/synthetic.json" "'apple:machine:SOC_FALLBACK' not in p" \
+  "a GPU whose warm-up failed falls back to the CPU as the default (CPU 2 threads only 5 % faster: no entry)"
+expect "${WORK}/synthetic.json" "p['apple:machine:SOC_SLOW']['llama']['cpuThreads'] == 4 and p['apple:machine:SOC_SLOW']['llama']['speedupOverDefault'] is None" \
+  "a default without a metric still ranks candidates by speed, with no speed-up over it"
+expect "${WORK}/synthetic.json" "p['apple:machine:SOC_SMOKE']['llama']['backend'] == 'CPU_ONLY' and p['apple:machine:SOC_SMOKE']['llama']['useFlashAttention'] is None" \
+  "a smoke report's null flash attention run is found as the default"
+expect "${WORK}/synthetic.json" "'apple:machine:SOC_EMU' not in p" "emulators get no profile"
+if grep -q '"apple:machine:SOC_FAST" to mapOf' "${WORK}/synthetic.kt" && grep -q 'ComputeBackend.CPU_ONLY' "${WORK}/synthetic.kt"; then
   ok "the generated Kotlin table carries the entries"
 else
   fail "the generated Kotlin table carries the entries"

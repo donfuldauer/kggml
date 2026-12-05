@@ -56,6 +56,11 @@ Observations worth a look (not failures by the harness's rules):
 
 S22+ standard showed 35–40× for SmolLM2 because its OpenCL default ran FA on (3–4 tok/s). Full per-run tables are in `SUMMARY.md` and each run's `summary.md`.
 
+**Correction (review of #316):** the S22+ column above compares with OpenCL, but on Android `LlamaEngine`'s `AUTO`
+already chooses the CPU (`LlamaAutoPolicy.CPU`, #245). Against the real default (CPU, 4 threads, flash attention on)
+the S22+ profile is about as fast (1.03×) and fixes wrong output for both Qwen2.5 models (#311). The regenerated
+`summary.md` files and `kggml-runtime/profiles/device-profiles.json` use the corrected baseline.
+
 ## Sauce Labs readiness
 
 - Sauce Labs: not run (no credentials; `SAUCE_USERNAME`/`SAUCE_ACCESS_KEY` unset).

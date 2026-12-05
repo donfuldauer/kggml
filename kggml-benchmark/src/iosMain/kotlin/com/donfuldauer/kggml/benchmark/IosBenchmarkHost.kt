@@ -34,7 +34,8 @@ object IosBenchmarkHost {
      * @param models comma-separated model ids, or empty for the suite's models.
      * @param skipBackends comma-separated backends never measured, or empty.
      * @param onLine every log line, on the main thread.
-     * @param onFinished the report's file path, or `null` and the error message, on the main thread.
+     * @param onFinished on the main thread: the report's file path (`null` when none was written) and the error
+     *   message (`null` on success; set too when a report was written but a model has no successful CPU reference).
      */
     fun start(
         suite: String,
@@ -62,13 +63,12 @@ object IosBenchmarkHost {
                 val written = NSString.create(string = emitted.json)
                     .writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
                 check(written) { "could not write $path" }
-                // The report stays saved either way; a run that could not verify a model fails.
-                emitted.problem?.let { error("$it; report saved to $path") }
-                path
+                // The report is kept (and shown) either way; a run that could not verify a model fails.
+                path to emitted.problem
             }
             withContext(Dispatchers.Main) {
                 result.fold(
-                    onSuccess = { onFinished(it, null) },
+                    onSuccess = { (path, problem) -> onFinished(path, problem) },
                     onFailure = { onFinished(null, it.toString()) },
                 )
             }

@@ -6,7 +6,9 @@
 # summarized with scripts/bench/collect_results.py.
 #
 # Usage: scripts/bench/run-ios-device-benchmark.sh [--suite smoke|standard|full] [--models id,id] [--skip-backends A,B]
-#                                                  [--out DIR]
+#                                                  [--out DIR] [--timeout-minutes N]
+#   --timeout-minutes  stop xcodebuild after N minutes, build included (default 150); the reports written so far are
+#                      still copied off the phone and summarized
 # Environment:
 #   KGGML_IOS_TEAM       Apple development team id. Default: the OU of the first "Apple Development" signing
 #                        certificate in the keychain (what Xcode created when the Apple ID was added to Xcode).
@@ -24,6 +26,7 @@ suite="smoke"
 models=""
 skip_backends=""
 out="${REPO_ROOT}/build/benchmark-ios-device"
+timeout_minutes=150
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --suite)
@@ -46,8 +49,12 @@ while [[ $# -gt 0 ]]; do
       out="${2:?--out needs a value}"
       shift
       ;;
+    --timeout-minutes)
+      timeout_minutes="${2:?--timeout-minutes needs a value}"
+      shift
+      ;;
     -h | --help)
-      sed -n '2,20p' "$0"
+      sed -n '2,19p' "$0"
       exit 0
       ;;
     *)
@@ -118,7 +125,23 @@ run_tests() {
     -destination "id=${device}" -derivedDataPath build/ios-apps/kggml-benchmark-device \
     -resultBundlePath "${out}/result.xcresult" -only-testing:"KggmlBenchmarkUITests/BenchmarkUITests/${test_name}" \
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM="${team}" \
-    KGGML_BUNDLE_ID="${bundle}" CODE_SIGN_STYLE=Automatic >"${out}/test.log" 2>&1
+    KGGML_BUNDLE_ID="${bundle}" CODE_SIGN_STYLE=Automatic >"${out}/test.log" 2>&1 &
+  local pid=$!
+  # Never wait open-endedly: signing, device preparation or a locked phone ("Unlock … to Continue") can stall before
+  # the UI test's own time limit applies. macOS has no `timeout`, so a watchdog loop stops xcodebuild at the deadline.
+  local deadline=$((SECONDS + timeout_minutes * 60))
+  while kill -0 "${pid}" 2>/dev/null; do
+    if ((SECONDS > deadline)); then
+      echo "Time limit (${timeout_minutes} min) reached: stopping xcodebuild (log: ${out}/test.log)" >&2
+      kill "${pid}" 2>/dev/null || true
+      sleep 5
+      kill -9 "${pid}" 2>/dev/null || true
+      wait "${pid}" 2>/dev/null || true
+      return 1
+    fi
+    sleep 10
+  done
+  wait "${pid}"
 }
 rc=0
 if ! run_tests; then

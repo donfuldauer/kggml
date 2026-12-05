@@ -597,7 +597,7 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_cmake_dev_checks": re.compile(r"^scripts/(?:ci/cmake-dev-checks\.sh|tests/test-cmake-dev-checks\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
     "test_aggregate_profiles": re.compile(
-        r"^(?:scripts/bench/(?:aggregate_profiles|collect_results)\.py|scripts/tests/test-aggregate-profiles\.sh|"
+        r"^(?:scripts/bench/(?:aggregate_profiles|collect_results|bench_rules)\.py|scripts/tests/test-aggregate-profiles\.sh|"
         r"kggml-benchmark/results/.*|kggml-runtime/profiles/.*|"
         r"kggml-runtime/src/commonMain/kotlin/com/donfuldauer/kggml/runtime/DeviceProfileTable\.kt)$"
     ),

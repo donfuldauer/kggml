@@ -348,9 +348,9 @@ build support.
 
 ### Device profiles
 
-The fastest correct configuration differs between devices. On a Galaxy S22+, llama.cpp runs about 10× faster on the
-CPU than on the OpenCL GPU backend `AUTO` would pick, and OpenCL gives wrong output for some models there. Kggml
-therefore benchmarks real devices (`kggml-benchmark`) and builds a profile per device from the results. A profile
+The fastest correct configuration differs between devices. On an iPhone 13, llama.cpp generates up to twice as fast on
+two CPU threads as on the Metal GPU backend `AUTO` picks there. On a Galaxy S22+, the CPU with flash attention on (the
+automatic choice) gives wrong output for some models (#311). Kggml therefore benchmarks real devices (`kggml-benchmark`) and builds a profile per device from the results. A profile
 replaces the automatic choice only when that choice gave wrong output, or when a configuration that was correct for
 every benchmarked model was at least 10 % faster.
 

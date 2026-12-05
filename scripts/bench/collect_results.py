@@ -7,7 +7,7 @@ report can be recovered from any log that captured them: Gradle test output (JVM
 
 Usage: scripts/bench/collect_results.py [--out DIR] [--summary FILE] LOG [LOG ...]
   --out DIR       write every complete report to DIR/<runId>.json
-  --summary FILE  also write the Markdown summary to FILE (e.g. "$GITHUB_STEP_SUMMARY")
+  --summary FILE  also write the Markdown summary to FILE (replaced on every run)
 Exit status: 0 when at least one complete report was found, 1 otherwise.
 """
 
@@ -21,14 +21,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_rules import config_of, default_config, reference_tokens, verdict  # noqa: E402  # sibling script
+
 LINE = re.compile(r"KGGML_BENCH\|([^|\s]+)\|(\d+)\|(\d+)\|([A-Za-z0-9+/=]*)")
 JSON_LINE = re.compile(r"KGGML_BENCH_JSON (\{.*\})")
-
-# Today's AUTO order (ComputeBackend.AUTO_PREFERENCE_ORDER); whisper on Android is always CPU (WhisperAutoPolicy.CPU).
-AUTO_PREFERENCE_ORDER = ["NPU_COREML", "GPU_METAL", "GPU_OPENCL", "GPU_VULKAN", "CPU_ONLY"]
-
-# Statuses of a run that produced measurements (today's default may be any of them; only "ok" can be the best).
-MEASURED = ("ok", "drift", "mismatch", "substituted")
 
 # The headline metric per engine and whether larger is better.
 HEADLINE = {
@@ -111,26 +108,11 @@ def describe(config: dict[str, Any]) -> str:
 
 
 def default_run(report: dict[str, Any], engine: str, runs: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The measured run closest to what BackendConfig.DEFAULT picks today on this device."""
-    measured = [r for r in runs if r.get("status") in MEASURED]
-    if engine == "WHISPER" and report.get("platform") == "android":
-        backend = "CPU_ONLY"
-    else:
-        backends = {r["config"]["backend"] for r in measured}
-        backend = next((b for b in AUTO_PREFERENCE_ORDER if b in backends), "CPU_ONLY")
-    recommended = report.get("hardware", {}).get("recommendedThreads")
-    candidates = [
-        r
-        for r in measured
-        if r["config"]["backend"] == backend and (backend != "CPU_ONLY" or r["config"].get("cpuThreads") == recommended)
-    ]
-    # The default leaves flash attention to the engine (null); sweeps only measure off / on, and both engines'
-    # automatic choice is "on" where the backend supports it.
-    for preferred in (None, True):
-        for run in candidates:
-            if run["config"].get("useFlashAttention") is preferred:
-                return run
-    return candidates[0] if candidates else None
+    """The run of what BackendConfig.DEFAULT resolves to on this device (bench_rules.default_config), whatever its
+    status: a default that failed or was too slow is shown as such, never replaced by another configuration."""
+    by_config = {config_of(r): r for r in runs}
+    config = default_config(report, engine, by_config)
+    return by_config.get(config) if config else None
 
 
 def summarize(report: dict[str, Any]) -> str:
@@ -165,19 +147,23 @@ def summarize(report: dict[str, Any]) -> str:
             lines.append(f"| {model.get('id')} | {result.get('status')}: {result.get('error', '')} | | | | | |")
             continue
         metric, higher_better = HEADLINE[engine]
-        ok = [r for r in runs if r.get("status") == "ok" and median(r, metric) is not None]
+        # Verdicts recomputed from the raw data and the backend identity, as the aggregator does.
+        ref_tokens = reference_tokens(result)
+        verdicts = [verdict(engine, r, ref_tokens) for r in runs]
+        ok = [r for r, v in zip(runs, verdicts, strict=True) if v == "ok" and median(r, metric) is not None]
         counts = (
-            sum(r.get("status") == "ok" for r in runs),
-            sum(r.get("status") == "drift" for r in runs),
-            sum(r.get("status") == "mismatch" for r in runs),
-            sum(r.get("status") == "substituted" for r in runs),
-            sum(r.get("status") in ("error", "unavailable", "too_slow", "unverified") for r in runs),
+            verdicts.count("ok"),
+            verdicts.count("drift"),
+            verdicts.count("mismatch"),
+            verdicts.count("substituted"),
+            len(verdicts) - sum(verdicts.count(v) for v in ("ok", "drift", "mismatch", "substituted")),
         )
         if not ok:
             lines.append(f"| {model.get('id')} | no correct run | | | | | {' / '.join(map(str, counts))} |")
             continue
         best = (max if higher_better else min)(ok, key=lambda r: median(r, metric) or 0.0)
         default = default_run(report, engine, runs)
+        default_status = verdict(engine, default, ref_tokens) if default else "not measured"
         best_value = median(best, metric) or 0.0
         default_value = median(default, metric) if default else None
         if default_value:
@@ -188,15 +174,15 @@ def summarize(report: dict[str, Any]) -> str:
         unit = "tok/s" if higher_better else "ms"
         lines.append(
             f"| {model.get('id')} | {describe(best['config'])} | {best_value:.1f} {unit} | "
-            f"{describe(default['config']) if default else 'n/a'} | "
+            f"{describe(default['config']) + f' ({default_status})' if default else 'n/a'} | "
             f"{f'{default_value:.1f} {unit}' if default_value else 'n/a'} | {speedup_text} | "
             f"{' / '.join(map(str, counts))} |"
         )
     failures = [
-        f"- {res['model']['id']} {describe(r['config'])}: **{r['status']}** {r.get('error') or ''}".rstrip()
+        f"- {res['model']['id']} {describe(r['config'])}: **{v}** {r.get('error') or ''}".rstrip()
         for res in report.get("results", [])
         for r in res.get("runs", [])
-        if r.get("status") in ("drift", "mismatch", "substituted", "error", "too_slow", "unverified")
+        if (v := verdict(res["model"]["engine"], r, reference_tokens(res))) not in ("ok", "unavailable")
     ]
     if failures:
         lines += ["", "Mismatches and errors:", "", *failures]
@@ -225,8 +211,7 @@ def main(argv: list[str]) -> int:
     summary = "## Kggml device benchmarks\n\n" + "\n".join(summarize(r) for r in reports.values())
     print(summary)
     if args.summary:
-        with args.summary.open("a", encoding="utf-8") as handle:
-            handle.write(summary)
+        args.summary.write_text(summary, encoding="utf-8")
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
         for run_id, report in reports.items():
