@@ -87,6 +87,7 @@ Also run whichever of these apply to the modules your change touches:
 
 # Docs audit + README snippet compile (always run if README.md, docs-snippets/ or public API changed)
 ./scripts/ci/verify-docs.sh
+./scripts/ci/verify-docs.sh --fix   # first rewrite the README versions that follow gradle/libs.versions.toml (Kotlin/API badges, minimum Kotlin)
 ./gradlew :docs-snippets:build
 
 # Pure Kotlin & JVM/Android tests (-Pkggml.werror=true: Kotlin warnings are errors, as in CI and ci-local.sh)

@@ -98,7 +98,9 @@ module's README and listed in [`docs/MANUAL_VERIFICATION.md`](docs/MANUAL_VERIFI
   `<!-- snippet: <name> -->`. Change both together; `./gradlew :docs-snippets:build` compiles the snippets against
   the published artifacts.
 - `./scripts/ci/verify-docs.sh` checks Markdown links and anchors, the README snippets, the Maven coordinates and the
-  KDoc coverage of the public API. Add `--online` to also check external links.
+  KDoc coverage of the public API. Add `--online` to also check external links. After changing `kotlin` or
+  `android-minSdk` in `gradle/libs.versions.toml`, run it with `--fix` to update the README's badges and "Minimum
+  Kotlin version" section to match.
 
 ## Pull requests
 

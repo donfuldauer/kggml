@@ -5,7 +5,7 @@
 # a broken heading anchor, a local machine path and a TODO in a user-facing document, an unpublished artifact id, a
 # wrong BOM version, a Kotlin / Android API badge that disagrees with the version catalog, a README Kotlin block without a snippet marker, a README block that drifted from its compiled
 # snippet, an unused snippet region, and public declarations (function, property, constructor property) without
-# KDoc.
+# KDoc. Also asserts --fix rewrites the README's catalog-derived versions and leaves an up-to-date README alone.
 #
 # Usage: scripts/tests/test-verify-docs.sh
 set -euo pipefail
@@ -204,8 +204,74 @@ expect "stale Android/JVM minimum fails" fail "${d}" "minimum Kotlin for Android
 sed -i.bak 's/^| Android, JVM | 2.3.0 |/| Android, JVM | 2.4.0 |/; s/^| iOS, macOS (Kotlin\/Native) | 2.5.0 |/| iOS, macOS (Kotlin\/Native) | 2.4.0 |/' \
   "${d}/README.md" && git -C "${d}" add -A
 expect "stale Kotlin/Native minimum fails" fail "${d}" "says 2.4.0, but a build with Kotlin 2.5.0 needs 2.5.0"
+# shellcheck disable=SC2016 # literal backticks: a Markdown code span in the README table
+sed -i.bak 's/^| iOS, macOS (Kotlin\/Native) | 2.4.0 |/| iOS, macOS (Kotlin\/Native) | 2.5.0 | `Incompatible ABI version 2.4.0` |/' \
+  "${d}/README.md" && git -C "${d}" add -A
+expect "stale klib ABI version in the Kotlin/Native error fails" fail "${d}" "quotes klib ABI version 2.4.0, but a build with Kotlin 2.5.0 has ABI version 2.5.0"
 sed -i.bak '/^| iOS, macOS (Kotlin\/Native)/d' "${d}/README.md" && git -C "${d}" add -A
 expect "missing Kotlin/Native minimum row fails" fail "${d}" "has no '| iOS, macOS (Kotlin/Native) | <version> |' row"
+
+# --fix rewrites the README's catalog-derived versions (badges, built-with Kotlin, minimum Kotlin rows), then audits.
+d="$(case_repo fix)"
+mkdir -p "${d}/gradle" && printf '[versions]\nkotlin = "2.6.0"\nandroid-minSdk = "28"\n' >"${d}/gradle/libs.versions.toml"
+sed -i.bak '1a\
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF) ![API](https://img.shields.io/badge/API-26%2B-green)
+' "${d}/README.md"
+# shellcheck disable=SC2016 # literal backticks: a Markdown code span in the README table
+printf '%s\n' '' 'Kggml is built with Kotlin 2.5.0.' '' '| Your targets | Minimum Kotlin |' '| --- | --- |' \
+  '| Android, JVM | 2.4.0 |' '| iOS, macOS (Kotlin/Native) | 2.5.0 | `Incompatible ABI version 2.5.0` |' >>"${d}/README.md"
+rm -f "${d}/README.md.bak"
+git -C "${d}" add -A
+expect "stale catalog-derived versions fail without --fix" fail "${d}" "Kotlin badge says 2.5.0"
+# shellcheck disable=SC2016 # literal backticks: a Markdown code span in the README table
+if out="$(KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix 2>&1)" \
+  && grep -qF 'README.md:2: Kotlin badge 2.5.0 -> 2.6.0' <<<"${out}" \
+  && grep -qF 'badge/Kotlin-2.6.0-7F52FF) ![API](https://img.shields.io/badge/API-28%2B-green)' "${d}/README.md" \
+  && grep -qxF 'Kggml is built with Kotlin 2.6.0.' "${d}/README.md" \
+  && grep -qxF '| Android, JVM | 2.5.0 |' "${d}/README.md" \
+  && grep -qxF '| iOS, macOS (Kotlin/Native) | 2.6.0 | `Incompatible ABI version 2.6.0` |' "${d}/README.md"; then
+  ok "--fix rewrites badges, built-with Kotlin and minimum Kotlin rows from the catalog"
+else
+  ko "--fix did not rewrite the README from the catalog:"
+  echo "${out:-}" >&2
+  cat "${d}/README.md" >&2
+fi
+git -C "${d}" add -A
+cp "${d}/README.md" "${WORK}/fixed-README.md"
+if out="$(KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix 2>&1)" && ! grep -q -- '--fix:' <<<"${out}" \
+  && cmp -s "${d}/README.md" "${WORK}/fixed-README.md"; then
+  ok "--fix leaves an up-to-date README unchanged"
+else
+  ko "--fix changed an up-to-date README:"
+  echo "${out:-}" >&2
+fi
+# A pre-release Kotlin: the whole version is written (the badge with shields.io's `--` for a dash), and only once.
+sed -i.bak 's/kotlin = "2.6.0"/kotlin = "2.7.0-RC"/' "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
+KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix >/dev/null 2>&1 || true
+if out="$(KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix 2>&1)" && ! grep -q -- '--fix: README' <<<"${out}" \
+  && grep -qF 'badge/Kotlin-2.7.0--RC-7F52FF)' "${d}/README.md" \
+  && grep -qxF 'Kggml is built with Kotlin 2.7.0-RC.' "${d}/README.md" \
+  && grep -qxF '| Android, JVM | 2.6.0 |' "${d}/README.md"; then
+  ok "--fix writes a pre-release Kotlin version whole, once"
+else
+  ko "--fix mishandled the pre-release Kotlin 2.7.0-RC:"
+  echo "${out:-}" >&2
+  cat "${d}/README.md" >&2
+fi
+# Kotlin 3.0.0: the Android/JVM minimum (the last 2.x minor) cannot be derived: --fix leaves that row alone and says so.
+sed -i.bak 's/kotlin = "2.7.0-RC"/kotlin = "3.0.0"/' "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
+# shellcheck disable=SC2016 # literal backticks: a Markdown code span in the README table
+if out="$(KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix 2>&1)" \
+  && grep -qF 'cannot derive the minimum Kotlin for Android, JVM from Kotlin 3.0.0' <<<"${out}" \
+  && grep -qF 'the minimum Kotlin for Android, JVM (2.6.0) cannot be derived from Kotlin 3.0.0' <<<"${out}" \
+  && grep -qxF '| Android, JVM | 2.6.0 |' "${d}/README.md" \
+  && grep -qxF '| iOS, macOS (Kotlin/Native) | 3.0.0 | `Incompatible ABI version 3.0.0` |' "${d}/README.md"; then
+  ok "--fix keeps a minimum it cannot derive, and both it and the check say so"
+else
+  ko "--fix on Kotlin 3.0.0 did not keep the Android/JVM row, set the Kotlin/Native row, or note the manual step:"
+  echo "${out:-}" >&2
+  cat "${d}/README.md" >&2
+fi
 
 d="$(case_repo no-marker)"
 # shellcheck disable=SC2016 # literal backticks: a Markdown code fence

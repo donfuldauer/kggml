@@ -509,7 +509,7 @@ RE_LICENSE_AUDIT = re.compile(
 
 RE_DOCS_AUDIT = re.compile(
     r"(?:(?i:\.md$)|"
-    r"^(?:NOTICE|kggml-bom/build\.gradle\.kts|gradle\.properties)$|"
+    r"^(?:NOTICE|kggml-bom/build\.gradle\.kts|gradle\.properties|gradle/libs\.versions\.toml)$|"
     r"^docs-snippets/|"
     r"^kggml-[a-z0-9-]+/src/[A-Za-z0-9]*Main/.*\.kt$|"
     r"^scripts/ci/verify[-_]docs\.(?:sh|py)$|"
