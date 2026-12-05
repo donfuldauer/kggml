@@ -31,6 +31,7 @@ Scope::~Scope() {
     t_failed = false;
 }
 
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): read through the scope that owns the thread state
 bool Scope::failed() const noexcept {
     return t_failed;
 }
