@@ -172,7 +172,8 @@ production; that warning also fails the `-Pkggml.werror=true` build. Release bui
 offers a stable option, set it in the `kggml.kmp.library` convention plugin and lower the README's Kotlin/Native
 row. A Kotlin update in `gradle/libs.versions.toml` (`kotlin`) must update the README section in the same pull
 request: `scripts/ci/verify-docs.sh` fails when the section's "built with" version or either minimum does not
-follow from `kotlin`. A release's notes should name the minimums when they rise.
+follow from `kotlin`, and `scripts/ci/verify-docs.sh --fix` rewrites them (and the Kotlin badge) from `kotlin`. A
+release's notes should name the minimums when they rise.
 
 ### Adding a parameter to a released API
 

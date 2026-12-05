@@ -17,10 +17,13 @@
 #      the published artifacts), or a region is unused;
 #   5. a public declaration in a library module's main source sets has no KDoc (its own `/** */`, or an `@property` /
 #      `@param` line in the KDoc of its class).
+# --fix first rewrites the README values of check 3 that follow gradle/libs.versions.toml (the Kotlin and Android API
+# badges, "Kggml is built with Kotlin", the "Minimum Kotlin version" rows), then audits: run it after a Kotlin or
+# minSdk update.
 # Reads only tracked files. Shared by .github/workflows/repo-hygiene.yml and ./scripts/ci-local.sh.
 # KGGML_DOCS_AUDIT_ROOT overrides the repository root (used by its tests).
 #
-# Usage: scripts/ci/verify-docs.sh [--online] [--only links,internal,coordinates,snippets,kdoc]
+# Usage: scripts/ci/verify-docs.sh [--fix] [--online] [--only links,internal,coordinates,snippets,kdoc]
 set -euo pipefail
 
 exec python3 -B "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/verify_docs.py" "$@"
