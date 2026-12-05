@@ -46,7 +46,8 @@ extern "C" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_c
     namespace wa = kggml::whisper::weight_alloc;
     // An empty context legitimately yields NULL (nothing to allocate); only a non-empty one is a failure.
     if (ggml_get_first_tensor(ctx) == nullptr) return ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
-    ggml_backend_buffer_t buffer = wa::take_forced_failure() ? nullptr : ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
+    ggml_backend_buffer_t buffer =
+        wa::take_forced_failure() ? nullptr : ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
     if (buffer == nullptr) wa::t_failed = true;
     return buffer;
 }
