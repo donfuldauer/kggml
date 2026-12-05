@@ -12,7 +12,9 @@ name: Post-release
 #      for a release made from main, moves VERSION_NAME to the next -SNAPSHOT (0.2.0 -> 0.3.0-SNAPSHOT). A patch release
 #      of an older line (VERSION_NAME on main is already past it) changes only the documentation and Package.swift.
 #      Auto-merge is requested when the repository allows it, so the pull request merges once CI and review pass.
-#   4. gives GitHub's Latest label to the highest published release (job latest-label, serialized across tags), so a
+#   4. closes the release milestone v<version> (job close-milestone, scripts/issue-milestone.sh close), so agents file
+#      newly merged work under the next release milestone; open issues left in it are reported as a warning.
+#   5. gives GitHub's Latest label to the highest published release (job latest-label, serialized across tags), so a
 #      patch of an older line never takes it. A run whose latest-label job waited behind another tag's can show as
 #      cancelled when a third release replaced it in the queue: the replacing run sets the label, nothing to re-run.
 #
@@ -240,6 +242,41 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ inputs.tag }}
         run: ./scripts/ci/publish-snapshot.sh retire "${TAG#v}"
+
+  # The milestone v<version> holds the issues this release ships; once its GitHub release is published it is done, and
+  # scripts/issue-milestone.sh assign already files newly merged work under the next one. Closes nothing when there is
+  # no open milestone of that name (never created, or closed by hand or by an earlier run). Open issues left in it are
+  # closed in with it and reported as a warning, for the owner to move to the next release milestone. Uses the job's
+  # GITHUB_TOKEN (issues: write; release.yml's caller job grants it), so the release App needs no Issues permission.
+  close-milestone:
+    name: Close the ${{ inputs.tag }} milestone
+    needs: post-release
+    if: ${{ !cancelled() && needs.post-release.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read   # checkout (scripts/issue-milestone.sh, gradle.properties)
+      issues: write    # close the milestone
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Close the release milestone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          closed="$(./scripts/issue-milestone.sh close "${TAG}")"
+          if [[ -n "${closed}" ]]; then
+            echo "Closed the milestone ${closed}." >>"${GITHUB_STEP_SUMMARY}"
+          else
+            echo "No open milestone ${TAG}: nothing to close." >>"${GITHUB_STEP_SUMMARY}"
+          fi
 
   # GitHub's Latest label goes to the highest published vX.Y.Z release, worked out from every published release, never
   # from main's LATEST_RELEASE (which lags while a post-release pull request is open), so a patch of an older line never
