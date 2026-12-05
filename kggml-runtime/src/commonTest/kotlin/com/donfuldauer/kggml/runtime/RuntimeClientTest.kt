@@ -415,8 +415,11 @@ class RuntimeClientTest {
     fun deviceNamesFailureOfALaterDeviceIsTypedNotAShorterList() {
         val failing = object : NativeRuntimeBridge by fake {
             override fun deviceName(kind: Int, index: Int): RawDeviceNameResult =
-                if (index == 0) RawDeviceNameResult(RuntimeStatus.OK, "GPU 0", 2)
-                else RawDeviceNameResult(RuntimeStatus.OUT_OF_MEMORY, "", 2)
+                if (index == 0) {
+                    RawDeviceNameResult(RuntimeStatus.OK, "GPU 0", 2)
+                } else {
+                    RawDeviceNameResult(RuntimeStatus.OUT_OF_MEMORY, "", 2)
+                }
         }
         val client = RuntimeClient { failing }
         assertFailsWith<OutOfMemoryException> { client.deviceNames(ComputeBackend.GPU_VULKAN) }
