@@ -16,6 +16,11 @@ package com.donfuldauer.kggml.core
  *   on, `false` off, and `null` (the default) uses each engine's own default (Whisper: on; llama.cpp: its automatic
  *   choice per device; stable-diffusion.cpp: off).
  * @property useMmap memory-maps model weights instead of reading them into heap memory.
+ * @property useDeviceProfile lets the engine fill the settings left on automatic ([backend] = [ComputeBackend.AUTO],
+ *   [cpuThreads] = [AUTO_THREADS], [useFlashAttention] = `null`) from Kggml's measured profile for this device, when
+ *   one exists (`true`, the default). Profiles come from benchmarking real devices: they only pick a configuration
+ *   that produced correct output and was measurably faster than the plain automatic choice, or replace one that
+ *   produced wrong output. Settings given explicitly are never changed. `false` keeps the plain automatic choices.
  */
 public data class BackendConfig(
     val backend: ComputeBackend = ComputeBackend.AUTO,
@@ -23,6 +28,7 @@ public data class BackendConfig(
     val cpuThreads: Int = AUTO_THREADS,
     val useFlashAttention: Boolean? = null,
     val useMmap: Boolean = true,
+    val useDeviceProfile: Boolean = true,
 ) {
     init {
         require(gpuLayers >= ALL_GPU_LAYERS) {

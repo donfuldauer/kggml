@@ -1,0 +1,158 @@
+# Device benchmarks (per-device backend profiles): runs the :kggml-benchmark suite on an Android emulator (Ubuntu, KVM)
+# and on Apple silicon (iOS simulator + JVM desktop with Metal), and publishes the reports as artifacts and a job summary.
+# Emulators and simulators validate the harness and the report pipeline; real-device numbers come from Sauce Labs.
+#
+# Runs on a manual dispatch, and on ready pull requests that change the harness (the benchmark module and host app, its
+# scripts or this file), so the harness is checked on emulators and simulators before it reaches Sauce Labs real
+# devices. Committed results and Sauce Labs configs do not start it. Nothing here needs a secret.
+name: device-benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Benchmark suite (smoke, standard, full)"
+        required: false
+        default: smoke
+        type: choice
+        options: [smoke, standard, full]
+      models:
+        description: "Comma-separated model ids (empty: the suite's models)"
+        required: false
+        default: ""
+        type: string
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "kggml-benchmark/**"
+      - "!kggml-benchmark/results/**"
+      - "!kggml-benchmark/**/*.md"
+      - "kggml-benchmark-app/**"
+      - "scripts/bench/**"
+      - ".github/workflows/device-benchmarks.yml"
+
+permissions:
+  contents: read
+
+# On a pull request a new push cancels the previous run, as everywhere else; a manual dispatch is never cancelled.
+concurrency:
+  group: device-benchmarks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  SUITE: ${{ inputs.suite || 'smoke' }}
+  MODELS: ${{ inputs.models || '' }}
+
+jobs:
+  android-emulator:
+    name: Android emulator (x86_64, KVM)
+    # Draft pull requests run nothing (as in ci.yml).
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize first-level submodules
+        run: git submodule update --init
+
+      - name: Runner setup (installs missing build tools)
+        run: ./scripts/ci/setup/linux.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the benchmark host app + test APK (native libraries for arm64-v8a + x86_64)
+        timeout-minutes: 60
+        run: >-
+          ./gradlew --console=plain -Pkggml.bundleNative=true
+          :kggml-benchmark-app:assembleDebug :kggml-benchmark-app:assembleDebugAndroidTest
+
+      - name: Benchmark on the emulator
+        timeout-minutes: 50
+        env:
+          KGGML_BENCH_CREATE_AVD: "1"
+        run: >-
+          ./scripts/bench/run-android-apks.sh --suite "${SUITE}" --models "${MODELS}" --timeout-minutes 40
+          --out build/benchmark-android
+
+      - name: Upload reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-android-emulator
+          path: |
+            build/benchmark-android/
+            kggml-benchmark-app/build/outputs/**/*.apk
+          if-no-files-found: warn
+
+  apple:
+    name: iOS simulator + macOS JVM (Apple silicon)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: macos-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize first-level submodules
+        run: git submodule update --init
+
+      - name: Runner setup (installs missing build tools)
+        run: ./scripts/ci/setup/macos.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Benchmark on the iOS simulator and the macOS JVM
+        timeout-minutes: 140
+        run: ./scripts/bench/run-apple-benchmark.sh all --suite "${SUITE}" --models "${MODELS}" --out build/benchmark-apple
+
+      # The iOS host app + XCUITest runner that local iPhones and Sauce Labs real devices run: they must keep compiling
+      # and linking. The unsigned .ipa pair is uploaded with the reports (.sauce/xcuitest.yml takes it).
+      - name: Package the iOS benchmark app + XCUITest runner (unsigned, device)
+        if: ${{ always() }}
+        timeout-minutes: 40
+        run: ./scripts/bench/package-ios-xcuitest.sh --out build/benchmark-apple/ios-xcuitest
+
+      # A crashing Kotlin/Native test binary only reports "signal 11": print the crash reports (faulting thread's stack).
+      - name: Crash reports of the last hour
+        if: ${{ failure() }}
+        run: |
+          find "${HOME}/Library/Logs/DiagnosticReports" -name '*.ips' -mmin -60 2>/dev/null | while read -r report; do
+            echo "=== ${report}"
+            head -c 30000 "${report}"
+            echo
+          done
+
+      - name: Upload reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-apple
+          path: build/benchmark-apple/
+          if-no-files-found: warn

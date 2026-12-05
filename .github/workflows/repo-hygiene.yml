@@ -46,6 +46,7 @@ jobs:
       test_sync_session_checkout: ${{ steps.classify.outputs.test_sync_session_checkout }}
       test_native_werror: ${{ steps.classify.outputs.test_native_werror }}
       test_osv_scan: ${{ steps.classify.outputs.test_osv_scan }}
+      test_aggregate_profiles: ${{ steps.classify.outputs.test_aggregate_profiles }}
       test_sbom: ${{ steps.classify.outputs.test_sbom }}
       test_audit_hardening: ${{ steps.classify.outputs.test_audit_hardening }}
       test_cmake_dev_checks: ${{ steps.classify.outputs.test_cmake_dev_checks }}
@@ -278,6 +279,10 @@ jobs:
       - name: Test the native warnings-as-errors switch (KGGML_WERROR, kggml-common.cmake)
         if: ${{ needs.classify.outputs.test_native_werror == 'true' }}
         run: ./scripts/tests/test-native-werror.sh
+
+      - name: Test the device-profile aggregator (scripts/bench/aggregate_profiles.py)
+        if: ${{ needs.classify.outputs.test_aggregate_profiles == 'true' }}
+        run: ./scripts/tests/test-aggregate-profiles.sh
 
       - name: Test the OSV submodule lookup (scripts/ci/osv_scan.py)
         if: ${{ needs.classify.outputs.test_osv_scan == 'true' }}

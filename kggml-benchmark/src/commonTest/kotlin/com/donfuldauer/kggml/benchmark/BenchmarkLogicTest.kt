@@ -1,0 +1,180 @@
+package com.donfuldauer.kggml.benchmark
+
+import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class BenchmarkLogicTest {
+    @Test
+    fun jsonEncodesNestedValuesAndEscapes() {
+        val json = Json.obj(
+            "s" to "a\"b\\c\n",
+            "i" to 3,
+            "d" to 1.23456789,
+            "nan" to Double.NaN,
+            "b" to true,
+            "n" to null,
+            "l" to listOf(1, "x"),
+            "e" to ComputeBackend.GPU_VULKAN,
+        ).encode()
+        assertEquals(
+            """{"s":"a\"b\\c\n","i":3,"d":1.2346,"nan":null,"b":true,"n":null,"l":[1,"x"],"e":"GPU_VULKAN"}""",
+            json,
+        )
+    }
+
+    @Test
+    fun summaryUsesInterpolatedQuantiles() {
+        val s = Summary.of(listOf(4.0, 1.0, 3.0, 2.0))!!
+        assertEquals(2.5, s.median)
+        assertEquals(1.75, s.p25)
+        assertEquals(3.25, s.p75)
+        assertEquals(1.0, s.min)
+        assertEquals(4.0, s.max)
+        assertNull(Summary.of(emptyList()))
+    }
+
+    @Test
+    fun wordErrorRateIgnoresCaseAndPunctuation() {
+        assertEquals(0.0, wordErrorRate("And so, my fellow Americans!", "and so my fellow americans"))
+        assertEquals(0.2, wordErrorRate("one two three four five", "one two tree four five"))
+        assertEquals(1.0, wordErrorRate("", "noise"))
+    }
+
+    @Test
+    fun llamaVerdictNeedsThirtyTwoTokensForOkAndEightForDrift() {
+        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 128, referenceSize = 128))
+        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 32, referenceSize = 128))
+        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 21, referenceSize = 128)) // Metal vs CPU, iPhone 13
+        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 8, referenceSize = 128))
+        assertEquals(Verdict.MISMATCH, llamaVerdict(matchingPrefix = 1, referenceSize = 128)) // #311 / #312
+        // A reference that ended early only needs to be matched whole.
+        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 5, referenceSize = 5))
+        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 8, referenceSize = 20))
+        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 0, referenceSize = 0))
+    }
+
+    @Test
+    fun whisperVerdictByWordErrorRate() {
+        assertEquals(Verdict.OK, whisperVerdict(0.0))
+        assertEquals(Verdict.OK, whisperVerdict(0.1))
+        assertEquals(Verdict.DRIFT, whisperVerdict(0.2))
+        assertEquals(Verdict.MISMATCH, whisperVerdict(0.5))
+    }
+
+    @Test
+    fun commonPrefix() {
+        assertEquals(2, commonPrefixLength(intArrayOf(1, 2, 3), intArrayOf(1, 2, 4)))
+        assertEquals(0, commonPrefixLength(intArrayOf(), intArrayOf(1)))
+    }
+
+    @Test
+    fun emitterRoundTripsLargeReportsThroughNoisyLogs() {
+        val json = Json.obj("text" to "ü€".repeat(2_000)).encode()
+        val lines = ResultEmitter.lines("run-1", json)
+        assertTrue(lines.size > 1)
+        assertTrue(lines.all { it.length < 1_000 })
+        val noisy = lines.reversed().map { "12-04 10:00:00.000  123  456 I KGGML_BENCH: $it" } + "unrelated"
+        assertEquals(json, ResultEmitter.decode("run-1", noisy))
+        assertNull(ResultEmitter.decode("run-1", noisy.drop(1)))
+        assertNull(ResultEmitter.decode("other", noisy))
+    }
+
+    @Test
+    fun wavParserReads16BitPcm() {
+        val samples = shortArrayOf(0, 1, -1, Short.MAX_VALUE, Short.MIN_VALUE)
+        val data = ByteArray(samples.size * 2).also { b ->
+            samples.forEachIndexed { i, s ->
+                b[2 * i] = s.toByte()
+                b[2 * i + 1] = (s.toInt() shr 8).toByte()
+            }
+        }
+        val header = wavHeader(sampleRate = 16_000, channels = 1, dataSize = data.size)
+        val audio = parseWav(header + data)
+        assertEquals(16_000, audio.sampleRate)
+        assertEquals(1, audio.channels)
+        assertTrue(samples.contentEquals(audio.samples))
+        assertFailsWith<IllegalArgumentException> { parseWav(ByteArray(4)) }
+    }
+
+    @Test
+    fun smokeCandidatesStartWithTheCpuReference() {
+        val candidates = candidateConfigs(
+            BenchmarkSuite.SMOKE,
+            SweepHardware(setOf(ComputeBackend.GPU_VULKAN, ComputeBackend.AUTO), recommendedThreads = 4, hardwareThreads = 8),
+        )
+        assertEquals(
+            listOf(
+                BackendConfig(backend = ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 4),
+                BackendConfig(backend = ComputeBackend.GPU_VULKAN),
+            ),
+            candidates,
+        )
+    }
+
+    @Test
+    fun standardCandidatesSweepThreadsAndFlashAttention() {
+        val candidates = candidateConfigs(
+            BenchmarkSuite.STANDARD,
+            SweepHardware(setOf(ComputeBackend.GPU_OPENCL), recommendedThreads = 4, hardwareThreads = 8),
+        )
+        val cpu = candidates.filter { it.backend == ComputeBackend.CPU_ONLY }
+        assertEquals(setOf(4, 8, 2), cpu.map { it.cpuThreads }.toSet())
+        assertEquals(6, cpu.size)
+        assertEquals(2, candidates.count { it.backend == ComputeBackend.GPU_OPENCL })
+        assertEquals(ComputeBackend.CPU_ONLY, candidates.first().backend)
+        assertEquals(false, candidates.first().useFlashAttention)
+    }
+
+    @Test
+    fun settingsParseSuiteAndModelFilter() {
+        val settings = BenchmarkSettings.fromArguments(
+            mapOf(BenchmarkSettings.SUITE to "Standard", BenchmarkSettings.MODELS to " smollm2-135m-q8_0 ,"),
+            cacheDirectory = "/tmp/x",
+        )
+        assertEquals(BenchmarkSuite.STANDARD, settings.suite)
+        assertEquals(listOf(BenchmarkAssets.SMOLLM2_135M_Q8_0), settings.models)
+        assertEquals(BenchmarkSuite.SMOKE, BenchmarkSettings.fromArguments(emptyMap(), "/tmp/x").suite)
+        assertFailsWith<IllegalArgumentException> { BenchmarkSettings.fromArguments(mapOf(BenchmarkSettings.MODELS to "nope"), "/x") }
+        assertFailsWith<IllegalArgumentException> { BenchmarkSuite.parse("huge") }
+        val skipping = BenchmarkSettings.fromArguments(mapOf(BenchmarkSettings.SKIP_BACKENDS to "gpu_metal, GPU_VULKAN"), "/x")
+        assertEquals(setOf(ComputeBackend.GPU_METAL, ComputeBackend.GPU_VULKAN), skipping.skippedBackends)
+        assertFailsWith<IllegalArgumentException> { BenchmarkSettings.fromArguments(mapOf(BenchmarkSettings.SKIP_BACKENDS to "TPU"), "/x") }
+    }
+
+    @Test
+    fun assetsArePinnedAndUnique() {
+        val all = BenchmarkAssets.ALL_MODELS.map { it.asset } + BenchmarkAssets.JFK_WAV
+        assertEquals(all.size, all.map { it.id }.toSet().size)
+        all.forEach { asset ->
+            assertTrue(Regex("^[0-9a-f]{64}$").matches(asset.sha256), asset.id)
+            assertTrue(asset.url.startsWith("https://"), asset.id)
+            assertTrue("/resolve/main/" !in asset.url, "${asset.id} must pin a revision")
+        }
+    }
+
+    private fun wavHeader(sampleRate: Int, channels: Int, dataSize: Int): ByteArray {
+        val out = ArrayList<Byte>()
+        fun tag(s: String) = s.encodeToByteArray().forEach { out += it }
+        fun u32(v: Int) = repeat(4) { out += (v shr (8 * it)).toByte() }
+        fun u16(v: Int) = repeat(2) { out += (v shr (8 * it)).toByte() }
+        tag("RIFF")
+        u32(36 + dataSize)
+        tag("WAVE")
+        tag("fmt ")
+        u32(16)
+        u16(1)
+        u16(channels)
+        u32(sampleRate)
+        u32(sampleRate * channels * 2)
+        u16(channels * 2)
+        u16(16)
+        tag("data")
+        u32(dataSize)
+        return out.toByteArray()
+    }
+}

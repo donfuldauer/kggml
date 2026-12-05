@@ -234,7 +234,7 @@ sealed interface com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfulda
 }
 
 final class com.donfuldauer.kggml.core/BackendConfig { // com.donfuldauer.kggml.core/BackendConfig|null[0]
-    constructor <init>(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.core/BackendConfig.<init>|<init>(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean){}[0]
+    constructor <init>(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.core/BackendConfig.<init>|<init>(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val backend // com.donfuldauer.kggml.core/BackendConfig.backend|{}backend[0]
         final fun <get-backend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.core/BackendConfig.backend.<get-backend>|<get-backend>(){}[0]
@@ -242,6 +242,8 @@ final class com.donfuldauer.kggml.core/BackendConfig { // com.donfuldauer.kggml.
         final fun <get-cpuThreads>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.cpuThreads.<get-cpuThreads>|<get-cpuThreads>(){}[0]
     final val gpuLayers // com.donfuldauer.kggml.core/BackendConfig.gpuLayers|{}gpuLayers[0]
         final fun <get-gpuLayers>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.gpuLayers.<get-gpuLayers>|<get-gpuLayers>(){}[0]
+    final val useDeviceProfile // com.donfuldauer.kggml.core/BackendConfig.useDeviceProfile|{}useDeviceProfile[0]
+        final fun <get-useDeviceProfile>(): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.useDeviceProfile.<get-useDeviceProfile>|<get-useDeviceProfile>(){}[0]
     final val useFlashAttention // com.donfuldauer.kggml.core/BackendConfig.useFlashAttention|{}useFlashAttention[0]
         final fun <get-useFlashAttention>(): kotlin/Boolean? // com.donfuldauer.kggml.core/BackendConfig.useFlashAttention.<get-useFlashAttention>|<get-useFlashAttention>(){}[0]
     final val useMmap // com.donfuldauer.kggml.core/BackendConfig.useMmap|{}useMmap[0]
@@ -252,7 +254,8 @@ final class com.donfuldauer.kggml.core/BackendConfig { // com.donfuldauer.kggml.
     final fun component3(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean? // com.donfuldauer.kggml.core/BackendConfig.component4|component4(){}[0]
     final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.component5|component5(){}[0]
-    final fun copy(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/BackendConfig.copy|copy(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean){}[0]
+    final fun component6(): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.component6|component6(){}[0]
+    final fun copy(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/BackendConfig.copy|copy(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean;kotlin.Boolean){}[0]
     final fun effectiveGpuLayers(com.donfuldauer.kggml.core/ComputeBackend = ...): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.effectiveGpuLayers|effectiveGpuLayers(com.donfuldauer.kggml.core.ComputeBackend){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.hashCode|hashCode(){}[0]

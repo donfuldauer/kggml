@@ -249,3 +249,7 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#244] GPU fallback reasons on a Pixel 11 Pro (`GPU_VULKAN` shows the PowerVR exclusion) and a Galaxy S22+ (the
   Vulkan warm-up reason), in logcat (`kggml`), and in the showcase (Backend Inspector, Whisper studio `Fallback:` line, #280) —
   [samples/kggml-showcase/README.md, "GPU fallback reasons on Android phones"](../samples/kggml-showcase/README.md#gpu-fallback-reasons-on-android-phones)
+- [ ] [#315] Device benchmarks on Sauce Labs real devices once an account with real-device access is available:
+  `.sauce/espresso.yml` suite `real-devices-standard` and `.sauce/xcuitest.yml` suite `iphones-standard`, reports
+  committed and profiles regenerated —
+  [kggml-benchmark/RUNBOOK.md, "Sauce Labs"](../kggml-benchmark/RUNBOOK.md#6-sauce-labs)

@@ -301,6 +301,7 @@ for step in "${all_steps[@]}"; do
       run_when test_check_jni_critical jc-test ./scripts/tests/test-check-jni-critical.sh
       run_when test_native_werror werror-test ./scripts/tests/test-native-werror.sh
       run_when test_osv_scan osv-test ./scripts/tests/test-osv-scan.sh
+      run_when test_aggregate_profiles agg-test ./scripts/tests/test-aggregate-profiles.sh
       run_when test_sbom sbom-test ./scripts/tests/test-sbom.sh
       run_when test_audit_hardening hard-test ./scripts/tests/test-audit-hardening.sh
       run_when test_cmake_dev_checks cdc-test ./scripts/tests/test-cmake-dev-checks.sh

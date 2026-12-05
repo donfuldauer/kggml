@@ -26,6 +26,7 @@ repository by [`scripts/tests/test-classify-changes.sh`](../scripts/tests/test-c
 | [`.github/workflows/stale.yml`](../.github/workflows/stale.yml) | `schedule` (daily cron) | Marks inactive issues and PRs as stale. Never triggered by file changes. |
 | [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) | `pull_request` + `schedule` (weekly) + `workflow_dispatch` | CodeQL code scanning: `c-cpp`, `python`, `actions` (no build) on every ready PR and weekly; `java-kotlin` (Gradle JVM compile) weekly / on dispatch. Alerts in Security > Code scanning. |
 | [`.github/workflows/dependency-review.yml`](../.github/workflows/dependency-review.yml) | `pull_request` (dependency manifests: version catalogs, Gradle scripts and wrappers, workflows, `scripts/ci/requirements-*.txt`) | Fails a PR that adds a dependency with a known high / critical vulnerability (`actions/dependency-review-action`). |
+| [`.github/workflows/device-benchmarks.yml`](../.github/workflows/device-benchmarks.yml) | `pull_request` (ready, changes to `kggml-benchmark/`, `kggml-benchmark-app/`, `scripts/bench/` or the workflow; not `kggml-benchmark/results/`) + `workflow_dispatch` (suite, models) | Runs the device benchmark harness on an Android emulator (Ubuntu, KVM; [`scripts/bench/run-android-apks.sh`](../scripts/bench/run-android-apks.sh), the Sauce Labs Espresso path), the iOS simulator and the macOS JVM ([`scripts/bench/run-apple-benchmark.sh`](../scripts/bench/run-apple-benchmark.sh)), and packages the iOS app + XCUITest runner `.ipa` pair for Sauce Labs ([`scripts/bench/package-ios-xcuitest.sh`](../scripts/bench/package-ios-xcuitest.sh)). Reports, the `.ipa` pair and the job summary are uploaded ([`kggml-benchmark/README.md`](../kggml-benchmark/README.md)). |
 | [`.github/workflows/osv-scanner.yml`](../.github/workflows/osv-scanner.yml) | `schedule` (nightly) + `workflow_dispatch` | Report-only OSV lookup of the pinned native submodule commits ([`scripts/ci/osv-scan.sh`](../scripts/ci/osv-scan.sh)); advisories in the job summary. |
 | [`.github/workflows/scorecard.yml`](../.github/workflows/scorecard.yml) | `schedule` (weekly) + `branch_protection_rule` + `workflow_dispatch` | OpenSSF Scorecard: publishes the README badge's score and uploads the findings to code scanning. |
 
@@ -46,6 +47,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | --- | --- | --- |
 | `api-reference-docs` | `kggml-*/Module.md`, `docs/api/**` (Dokka overview pages; re-included by `ci.yml`'s `paths:`) | `linux` |
 | `docs-markdown` | `(?i)\.md$` | None |
+| `benchmark-tooling-and-data` | `scripts/bench/**`, `.sauce/**`, `kggml-benchmark/results/**`, `kggml-runtime/profiles/**` | None (`device-benchmarks.yml`; `test-aggregate-profiles.sh` in script-tests) |
 | `docs-tree` | `^docs/` | None |
 | `agent-harness-config` | `^\.(?:agents\|antigravity\|claude\|codex\|gemini)/` | None |
 | `license-notice` | `^(?:LICENSE\|NOTICE)$` | None |
@@ -65,7 +67,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `scripts-cloud-session` | `^scripts/gradle/` (Gradle init scripts that `scripts/install-gradle-mirror.sh` installs only in cloud agent sessions; never used by CI) | None |
 | `scripts-dev-other` | `^scripts/[^/]+\.sh$` (other top-level helper scripts) | None |
 | `apple-ios-sources` | `^(.+/)?src/(ios\|apple\|macos)(Main\|Test)/` | `macos` |
-| `apple-cinterop-and-xcode` | `\.(def\|swift\|pbxproj\|plist\|xcscheme\|xcworkspacedata\|xib\|storyboard\|entitlements\|metal\|m\|mm)$` or `^samples/[^/]+/iosApp/` | `macos` |
+| `apple-cinterop-and-xcode` | `\.(def\|swift\|pbxproj\|plist\|xcscheme\|xcworkspacedata\|xib\|storyboard\|entitlements\|metal\|m\|mm)$` or `^(samples/[^/]+\|kggml-benchmark)/iosApp/` | `macos` |
 | `android-sources-and-config` | `^(.+/)?src/android(Main\|UnitTest\|HostTest\|SharedTest\|InstrumentedTest\|DeviceTest)/`, `^samples/[^/]+/androidApp/`, `AndroidManifest.xml`, `consumer-rules.pro`, `robolectric.properties` | `linux` |
 | `linux-android-native-only` | `kggml-runtime-opencl/native/**`, `aarch64-linux-gnu.cmake`, `kggml-*/native/jni/*.map` | `linux` |
 | `vulkan-addon-native` | `kggml-runtime-vulkan/native/**` (Android + desktop Linux on Ubuntu, desktop Windows x64 on Windows; #92) | `linux`, `windows` |

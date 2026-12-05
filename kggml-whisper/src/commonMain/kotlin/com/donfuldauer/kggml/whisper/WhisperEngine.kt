@@ -11,6 +11,7 @@ import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.runtime.BackendFallbackTracker
+import com.donfuldauer.kggml.runtime.DeviceProfiles
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -47,6 +48,9 @@ import kotlinx.coroutines.job
  * count ([BackendConfig.AUTO_THREADS] = number of performance cores). `gpuLayers` and `useMmap` do not apply to
  * Whisper models and are ignored.
  *
+ * With [BackendConfig.useDeviceProfile] (the default), the settings left on automatic are first filled from Kggml's
+ * measured profile for this device, when one exists; the engine's `backendConfig` shows the result.
+ *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing or not a whisper model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and
  *   [WhisperEngineOptions.allowBackendFallback] is `false`.
@@ -58,7 +62,7 @@ public suspend fun WhisperEngine(
     options: WhisperEngineOptions = WhisperEngineOptions(),
 ): WhisperEngine = WhisperEngine.open(
     modelPath = modelPath,
-    backendConfig = backendConfig,
+    backendConfig = DeviceProfiles.apply(DeviceProfiles.WHISPER, backendConfig),
     options = options,
     bridges = WhisperBridgeHolder.platform,
     availableBackends = ::platformAvailableBackends,
