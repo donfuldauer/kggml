@@ -11,13 +11,13 @@ implementation("com.donfuldauer:kggml-runtime-opencl")
 Nothing to call. When `:kggml-runtime` loads, it finds `libggml-opencl.so` in the app and registers it
 (`kggml_runtime_load_backend`). The module links the device vendor's `libOpenCL.so`, which the add-on's manifest
 declares (`<uses-native-library android:name="libOpenCL.so" android:required="false"/>`, needed from Android 12 on).
-`ComputeBackend.GPU_OPENCL` targets it, and `AUTO` prefers it over Vulkan for llama (Whisper's `AUTO` is the CPU on
-Android, #160, and diffusion's never picks OpenCL, #238). `KggmlRuntimeOpenCL.isRegistered` /
+`ComputeBackend.GPU_OPENCL` targets it. `AUTO` never picks it: whisper's and llama's `AUTO` is the CPU on Android
+(#160, #245) and diffusion's never picks OpenCL (#238). `KggmlRuntimeOpenCL.isRegistered` /
 `isAvailable` report the outcome.
 
 | Situation | Result |
 | --- | --- |
-| Phone whose vendor ships OpenCL (Qualcomm Adreno) | OpenCL available; `AUTO` uses it |
+| Phone whose vendor ships OpenCL (Qualcomm Adreno) | OpenCL available; `GPU_OPENCL` uses it (`AUTO` stays on the CPU) |
 | Phone without OpenCL (Pixel, many Mali / PowerVR devices), emulator | Module does not load; logcat warning (`kggml`); Vulkan (with `kggml-runtime-vulkan`) or the CPU |
 | Android 8.x | Module not loaded (it needs API 28); CPU |
 | JVM desktop, iOS | No-op |
