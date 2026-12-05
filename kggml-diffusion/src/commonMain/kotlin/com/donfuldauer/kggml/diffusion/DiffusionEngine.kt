@@ -52,7 +52,10 @@ public suspend fun DiffusionEngine(
  *   picks OpenCL: ggml's OpenCL backend has no kernels for some of the diffusion graphs' ops (e.g. `GET_ROWS` on a
  *   Q8_0 text-encoder embedding), so it resolves to Vulkan or the CPU there. An explicit
  *   [ComputeBackend.GPU_OPENCL] request still uses OpenCL; a graph with an op it cannot run then fails the generation
- *   with [com.donfuldauer.kggml.core.NativeFailureException] instead of aborting the process.
+ *   with [com.donfuldauer.kggml.core.NativeFailureException] instead of aborting the process. On the iOS simulator
+ *   Metal is unavailable (its Metal device aborts on ggml's buffer allocations), so `AUTO` resolves to the CPU there
+ *   and an explicit `GPU_METAL` falls back to it, or fails when [DiffusionEngineOptions.allowBackendFallback] is
+ *   `false`.
  *
  * [BackendConfig.cpuThreads] sets the CPU threads ([BackendConfig.AUTO_THREADS] = performance cores),
  * [BackendConfig.useFlashAttention] flash attention in every module (off when `null`), and [BackendConfig.useMmap] whether the weight

@@ -82,9 +82,9 @@ KGGML_API int32_t kggml_runtime_ref_count(void);
 /** Logical compute backends. Mirrors com.donfuldauer.kggml.core.ComputeBackend (minus AUTO). */
 typedef enum kggml_backend_kind {
     KGGML_BACKEND_CPU = 0,    /* ComputeBackend.CPU_ONLY   - always compiled and available */
-    KGGML_BACKEND_METAL = 1,  /* ComputeBackend.GPU_METAL  */
+    KGGML_BACKEND_METAL = 1,  /* ComputeBackend.GPU_METAL  - never available on the iOS simulator (#242) */
     KGGML_BACKEND_VULKAN = 2, /* ComputeBackend.GPU_VULKAN */
-    KGGML_BACKEND_COREML = 3, /* ComputeBackend.NPU_COREML - compile-time capability flag only */
+    KGGML_BACKEND_COREML = 3, /* ComputeBackend.NPU_COREML - compile-time capability flag, available with Metal */
     KGGML_BACKEND_OPENCL = 4  /* ComputeBackend.GPU_OPENCL - registered from the Android OpenCL add-on module */
 } kggml_backend_kind;
 

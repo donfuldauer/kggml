@@ -551,6 +551,13 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
                 return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
                             "CoreML backend requested but this kggml_whisper build has no CoreML encoder");
             }
+            // The CoreML encoder runs with use_gpu = true (whisper.cpp's decoder on Metal), so it needs a usable Metal
+            // device; the runtime offers none on the iOS simulator (#242).
+            if (!kggml::whisper::runtime_backend_available(KGGML_BACKEND_METAL)) {
+                return fail(
+                    KGGML_STATUS_BACKEND_UNAVAILABLE,
+                    "CoreML backend requested but Metal is not available in this kggml runtime / on this device");
+            }
         } else if (p.backend != KGGML_BACKEND_CPU && !kggml::whisper::runtime_backend_available(p.backend)) {
             return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
                         (std::string(kggml::whisper::backend_name(p.backend)) +
