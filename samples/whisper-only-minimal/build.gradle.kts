@@ -32,11 +32,24 @@ val requireRuntime: Boolean = providers.gradleProperty("kggml.requireRuntime").m
 
 /**
  * Downloads and SHA-256-verifies only `GgmlRuntime` and `KggmlWhisper` iOS dynamic XCFrameworks from the matching
- * Kggml GitHub release so iOS app links and simulator tests work standalone without a local C/C++ build.
+ * Kggml GitHub release so iOS app links and simulator tests work standalone without a local C/C++ build. With
+ * [localDir] set it copies `<name>.xcframework` from there instead (a Kggml checkout's `build/native-ios`): the way
+ * to build against a version that is not released yet, published to Maven local.
  */
 abstract class FetchKggmlXcframeworksTask : DefaultTask() {
     @get:Input
     abstract val artifacts: MapProperty<String, String>
+
+    @get:Optional
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val localDir: DirectoryProperty
+
+    @get:Input
+    abstract val releasedVersion: Property<String>
+
+    @get:Input
+    abstract val version: Property<String>
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -47,6 +60,26 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
     @TaskAction
     fun fetch() {
         val destRoot = outputDir.get().asFile.apply { mkdirs() }
+        if (localDir.isPresent) {
+            val sourceRoot = localDir.get().asFile
+            artifacts.get().keys.forEach { name ->
+                val source = sourceRoot.resolve("$name.xcframework")
+                if (!source.isDirectory) {
+                    throw GradleException("$source does not exist: build it with scripts/ios/build-xcframeworks.sh")
+                }
+                val dest = destRoot.resolve("$name.xcframework")
+                dest.deleteRecursively()
+                source.copyRecursively(dest)
+            }
+            return
+        }
+        if (version.get() != releasedVersion.get()) {
+            throw GradleException(
+                "Kggml ${version.get()} has no pinned XCFramework checksums (they are for ${releasedVersion.get()}): " +
+                    "until it is released, build them in the Kggml checkout (scripts/ios/build-xcframeworks.sh) and " +
+                    "pass -Pkggml.xcframeworks.dir=<checkout>/build/native-ios (or KGGML_XCFRAMEWORKS_DIR)",
+            )
+        }
         val tmpDir = temporaryDir.apply { mkdirs() }
         val client = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
@@ -95,11 +128,19 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
     }
 }
 
-val releaseBaseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
+// The release the XCFramework checksums below belong to (post-release.yml updates both, from the release's
+// Package.swift). Another kggml version, e.g. one not released yet that comes from Maven local, needs
+// -Pkggml.xcframeworks.dir=<dir> (or KGGML_XCFRAMEWORKS_DIR, which reaches the Xcode build phase too): a Kggml
+// checkout's build/native-ios, built by scripts/ios/build-xcframeworks.sh.
+val xcframeworksVersion = "0.1.0"
+val releaseBaseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$xcframeworksVersion"
+val localXcframeworksDir: Provider<String> = providers.gradleProperty("kggml.xcframeworks.dir")
+    .orElse(providers.environmentVariable("KGGML_XCFRAMEWORKS_DIR"))
 val iosXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks")
 val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKggmlXcframeworks") {
     group = "kggml"
-    description = "Downloads and SHA-256-verifies the published Kggml v$kggmlVersion runtime and whisper XCFrameworks."
+    description = "Downloads and SHA-256-verifies the published Kggml v$kggmlVersion runtime and whisper XCFrameworks " +
+        "(or copies them from -Pkggml.xcframeworks.dir)."
     artifacts.set(
         mapOf(
             "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|1dc62c32a4a082873ef24ad0d0100a9425420e7491319750db3a3b2db30f8c4f",
@@ -107,6 +148,9 @@ val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKg
                 "$releaseBaseUrl/KggmlWhisper.xcframework.zip|1331728879a9a07de51df80aea63df5fac56265fa640839b5d81dd000713ace7",
         ),
     )
+    localDir.set(localXcframeworksDir.map { path -> layout.projectDirectory.dir(path) })
+    releasedVersion.set(xcframeworksVersion)
+    version.set(kggmlVersion)
     outputDir.set(iosXcframeworksDir)
 }
 val iosXcframeworkNames = listOf("KggmlWhisper", "GgmlRuntime")

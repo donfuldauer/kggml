@@ -20,6 +20,8 @@ SAMPLE_DIR="${REPO_ROOT}/samples/whisper-only-minimal"
 
 mode="${1:-}"
 shift || true
+# The sample's Kggml version, while it is the release in preparation, comes from Maven local.
+[[ "${mode}" == ios ]] || ./scripts/ci/samples-sdk.sh publish --console=plain
 case "${mode}" in
   android)
     ./scripts/tests/test-audit-binary-symbols.sh

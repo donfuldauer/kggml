@@ -15,6 +15,13 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // Kggml itself from Maven local first, so the sample also builds against a Kggml version that is not on Maven
+        // Central yet (the release in preparation): publish it from the repository root with
+        // `./gradlew publishToMavenLocal -PVERSION_NAME=<the kggml version in gradle/libs.versions.toml>`
+        // (scripts/ci/samples-sdk.sh publish). Without it there, Kggml comes from Maven Central.
+        mavenLocal {
+            content { includeGroup("com.donfuldauer") }
+        }
         google {
             content {
                 includeGroupByRegex("com\\.android.*")

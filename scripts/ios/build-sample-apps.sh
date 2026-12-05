@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the samples' Xcode host apps (samples/kggml-showcase/iosApp, samples/whisper-only-minimal/iosApp) with
 # xcodebuild, unsigned: for the simulator, for devices (generic iOS, arm64), or both. Each standalone sample
-# downloads the published Kggml XCFrameworks of the version it pins and builds its static Kotlin framework during the Xcode build
-# phase. Products land in build/ios-apps/<sample>/Build/Products. Used by CI (macOS job) and locally (macOS only).
+# downloads the published Kggml XCFrameworks of the version it pins (an unreleased one: this checkout's, see below)
+# and builds its static Kotlin framework during the Xcode build phase. Products land in build/ios-apps/<sample>/Build/Products. Used by CI (macOS job) and locally (macOS only).
 #
 # Usage: scripts/ios/build-sample-apps.sh [simulator|device|all] [sample...]
 #   sample: kggml-showcase, whisper-only-minimal (default: both)
@@ -42,6 +42,17 @@ fi
   echo "error: JDK 17+ not found: set JAVA_HOME (e.g. brew install openjdk@17)" >&2
   exit 1
 }
+
+# A Kggml version not released yet (the release in preparation) comes from Maven local and has no published
+# XCFrameworks: take this checkout's (scripts/ios/build-xcframeworks.sh). The variable reaches the Xcode build phase.
+if ./scripts/ci/samples-sdk.sh needs-local; then
+  ./scripts/ci/samples-sdk.sh publish --console=plain
+  [[ -d build/native-ios ]] || {
+    echo "error: Kggml $(./scripts/ci/samples-sdk.sh version) is not released: run scripts/ios/build-xcframeworks.sh first" >&2
+    exit 1
+  }
+  export KGGML_XCFRAMEWORKS_DIR="${REPO_ROOT}/build/native-ios"
+fi
 
 for sample in "${samples[@]}"; do
   project="samples/${sample}/iosApp/iosApp.xcodeproj"

@@ -7,7 +7,8 @@ name: Post-release
 #      then (job retire-snapshot, serialized with snapshot.yml's prerelease job) deletes the nightly snapshots'
 #      pre-release of this line, snapshot-<version>, with its tag (issue #235);
 #   3. opens a pull request into main, if this is now the newest release, that sets LATEST_RELEASE and every documented
-#      coordinate to it (scripts/ci/release_versions.py set-latest-release), takes Package.swift from swiftpm/<tag>, and,
+#      coordinate to it (scripts/ci/release_versions.py set-latest-release), takes Package.swift from swiftpm/<tag> (and
+#      points the samples' XCFramework downloads at it: set-sample-xcframeworks), and,
 #      for a release made from main, moves VERSION_NAME to the next -SNAPSHOT (0.2.0 -> 0.3.0-SNAPSHOT). A patch release
 #      of an older line (VERSION_NAME on main is already past it) changes only the documentation and Package.swift.
 #      Auto-merge is requested when the repository allows it, so the pull request merges once CI and review pass.
@@ -171,6 +172,9 @@ jobs:
           # A transient fetch failure must not slip in the tag's older manifest: it has to be this release's.
           python3 -I scripts/ci/swift_package.py check --version "${VERSION}" --max-version "${VERSION}"
           git diff --quiet HEAD -- Package.swift || changes+=("\`Package.swift\`: the ${TAG} xcframeworks")
+          # The samples download the XCFrameworks Package.swift names (until now they took them from a local build).
+          list="$(tool set-sample-xcframeworks)"
+          [[ -z "${list}" ]] || changes+=("the samples' XCFramework downloads: ${TAG}, with its checksums")
           current="$(tool get VERSION_NAME)"
           if [[ "${current}" == "${VERSION}" ]]; then
             next="$(tool next-snapshot "${VERSION}")"

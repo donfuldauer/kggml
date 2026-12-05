@@ -435,13 +435,17 @@ jobs:
           ! grep -A1 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}" | grep -q '<skipped' \
             || { echo "the Vulkan add-on test was skipped" >&2; exit 1; }
 
-      - name: Standalone sample checks (kggml-showcase + whisper-only-minimal via Maven Central kggml-bom)
+      # The samples' Kggml version comes from Maven Central, or, while it is the release in preparation, from Maven
+      # local (scripts/ci/samples-sdk.sh: published by the Android Lint step above, with this job's native builds).
+      - name: Standalone sample checks (kggml-showcase + whisper-only-minimal via kggml-bom)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check -Pkggml.requireRuntime=true --console=plain)
-          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check -Pkggml.requireRuntime=true --console=plain)
+          ./scripts/ci/samples-sdk.sh publish --console=plain
+          mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
 
-      - name: Assemble standalone samples (Android APKs, desktop jar) via Maven Central kggml-bom
+      - name: Assemble standalone samples (Android APKs, desktop jar) via kggml-bom
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
           (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain :androidApp:assembleDebug desktopJar)
@@ -743,12 +747,20 @@ jobs:
           # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
           ./scripts/ci/gradle-strict.sh jvmTest $NATIVE_GRADLE_ARGS
 
+      # The samples' Kggml version, while it is the release in preparation, comes from Maven local
+      # (scripts/ci/samples-sdk.sh), with this job's native libraries and XCFrameworks.
+      - name: Publish the samples' unreleased Kggml version to Maven local
+        if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
+        timeout-minutes: 20
+        run: ./scripts/ci/samples-sdk.sh publish --console=plain
+
       - name: Standalone sample desktop tests (macOS)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
         timeout-minutes: 20
         run: |
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain)
-          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain)
+          mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
 
       # A simulator left booted or wedged (e.g. by the image's own setup) can stall the test run, so start
       # from a clean slate.
@@ -786,10 +798,11 @@ jobs:
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
         run: |
+          mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
           (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh iosSimulatorArm64Test --console=plain --continue \
-            -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12)
+            -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12 ${sdk_args[@]+"${sdk_args[@]}"})
           (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh iosSimulatorArm64Test --console=plain --continue \
-            -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12)
+            -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12 ${sdk_args[@]+"${sdk_args[@]}"})
 
       - name: Link iOS frameworks (SDK modules + standalone samples, iosArm64 + iosSimulatorArm64)
         timeout-minutes: 20
@@ -798,8 +811,9 @@ jobs:
         run: |
           ./scripts/ci/gradle-strict.sh -Pkggml.werror=true --console=plain :kggml-runtime:compileKotlinIosArm64 :kggml-whisper:compileKotlinIosArm64
           if [[ "${CI_SAMPLES_PACKAGING}" == "true" ]]; then
-            (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
-            (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
+            mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
+            (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64 ${sdk_args[@]+"${sdk_args[@]}"})
+            (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64 ${sdk_args[@]+"${sdk_args[@]}"})
           fi
 
       # The Xcode host apps of both samples (samples/*/iosApp), unsigned: they compile the Kotlin frameworks through
@@ -1012,11 +1026,15 @@ jobs:
             || { echo "the Vulkan add-on test was skipped" >&2; exit 1; }
           grep -o 'Vulkan add-on outcome: [^<]*' "${report}" || true
 
+      # The samples' Kggml version, while it is the release in preparation, comes from Maven local
+      # (scripts/ci/samples-sdk.sh), with this job's native libraries.
       - name: Standalone sample desktop tests (Windows)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain)
-          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain)
+          ./scripts/ci/samples-sdk.sh publish --console=plain
+          mapfile -t sdk_args < <(./scripts/ci/samples-sdk.sh gradle-args)
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.requireRuntime=true --console=plain ${sdk_args[@]+"${sdk_args[@]}"})
 
       # Issue #91: the JVM jar also ships windows-aarch64 (Windows on ARM). Cross-compiled with LLVM clang for the
       # MSVC ABI (ggml rejects cl.exe for ARM); there is no arm64 Windows runner to run it, so the staged DLLs are

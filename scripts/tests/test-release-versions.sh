@@ -141,6 +141,56 @@ expect_out "...without moving LATEST_RELEASE" 0.1.0 tool get LATEST_RELEASE
 expect_grep "...or touching the documents" 'kggml-bom:0.1.0`' "${repo}/README.md"
 expect_grep "...or the version pins" 'kggmlVersion = "0.1.0"' "${repo}/docs-snippets/Snippets.kts"
 
+# The samples follow the release in preparation (prepare-release.yml) and download the XCFrameworks Package.swift names.
+make_repo 0.2.0-SNAPSHOT 0.1.0
+expect_rc "set-sample-version 0.2.0" 0 tool set-sample-version 0.2.0
+expect_grep "sample catalog kggml moved to the release in preparation" '^kggml = "0.2.0"' \
+  "${repo}/samples/app/gradle/libs.versions.toml"
+expect_grep "...other entry untouched" '^other = "0.1.0"' "${repo}/samples/app/gradle/libs.versions.toml"
+expect_out "...LATEST_RELEASE untouched" 0.1.0 tool get LATEST_RELEASE
+expect_rc "the release in preparation passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
+expect_rc "set-sample-version refuses garbage" 2 tool set-sample-version 0.2
+tool set-sample-version 0.3.0 >/dev/null
+expect_rc "verify_docs.py refuses a sample version that is neither LATEST_RELEASE nor in preparation" 1 \
+  python3 -I "${AUDIT}" --only coordinates
+
+sha() { printf '%064d' "$1"; }
+# write_package <version> <sha digit>: a Package.swift naming that release's GgmlRuntime and KggmlWhisper
+write_package() {
+  {
+    echo 'let package = Package(targets: ['
+    for name in GgmlRuntime KggmlWhisper; do
+      printf '    .binaryTarget(\n        name: "%s",\n' "${name}"
+      printf '        url: "https://github.com/donfuldauer/kggml/releases/download/v%s/%s.xcframework.zip",\n' "$1" "${name}"
+      printf '        checksum: "%s"\n    ),\n' "$(sha "$2")"
+    done
+    echo '])'
+  } >"${repo}/Package.swift"
+}
+make_repo 0.3.0-SNAPSHOT 0.1.0
+write_package 0.1.0 1
+{
+  echo 'val xcframeworksVersion = "0.1.0"'
+  echo 'val pins = mapOf('
+  # shellcheck disable=SC2016 # a literal Kotlin string template
+  printf '    "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|%s",\n' "$(sha 1)"
+  echo '    "KggmlWhisper" to'
+  # shellcheck disable=SC2016 # a literal Kotlin string template
+  printf '        "$releaseBaseUrl/KggmlWhisper.xcframework.zip|%s",\n' "$(sha 1)"
+  echo ')'
+} >"${repo}/samples/app/build.gradle.kts"
+git -C "${repo}" add -A
+expect_rc "sample XCFramework pins matching Package.swift pass verify_docs.py" 0 python3 -I "${AUDIT}" --only coordinates
+write_package 0.2.0 2
+expect_rc "verify_docs.py refuses pins of another release than Package.swift's" 1 python3 -I "${AUDIT}" --only coordinates
+expect_out "set-sample-xcframeworks updates the sample build" samples/app/build.gradle.kts tool set-sample-xcframeworks
+expect_grep "...xcframeworksVersion moved" '^val xcframeworksVersion = "0.2.0"' "${repo}/samples/app/build.gradle.kts"
+expect_grep "...GgmlRuntime checksum moved" "GgmlRuntime.xcframework.zip|$(sha 2)" "${repo}/samples/app/build.gradle.kts"
+expect_grep "...KggmlWhisper checksum moved (wrapped line)" "KggmlWhisper.xcframework.zip|$(sha 2)" \
+  "${repo}/samples/app/build.gradle.kts"
+expect_rc "...and passes verify_docs.py" 0 python3 -I "${AUDIT}" --only coordinates
+expect_out "set-sample-xcframeworks is idempotent" "" tool set-sample-xcframeworks
+
 echo
 echo "release_versions.py: ${passed} passed, ${failed} failed"
 ((failed == 0))

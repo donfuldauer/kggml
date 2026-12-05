@@ -36,6 +36,28 @@ class BackendInspectorStateTest {
     }
 
     @Test
+    fun rowsCarryTheUnavailableReasonAndTheDeviceNames() {
+        // #244: why a backend is unavailable (e.g. the PowerVR exclusion) and which GPUs back it.
+        val powerVr = "PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series CXTP-48-1536"
+        val snapshot = fakeSnapshot(
+            backends = listOf(
+                BackendInfo(ComputeBackend.CPU_ONLY, "CPU", compiled = true, available = true, deviceCount = 1),
+                BackendInfo(ComputeBackend.GPU_METAL, "Metal", compiled = true, available = true, deviceCount = 1),
+                BackendInfo(ComputeBackend.GPU_VULKAN, "Vulkan", compiled = true, available = false, deviceCount = 0),
+            ),
+        ).copy(
+            unavailableReasons = mapOf(ComputeBackend.GPU_VULKAN to powerVr, ComputeBackend.GPU_METAL to "stale"),
+            deviceNames = mapOf(ComputeBackend.GPU_VULKAN to listOf("PowerVR C-Series CXTP-48-1536"), ComputeBackend.GPU_METAL to listOf("Apple M2")),
+        )
+        val rows = snapshot.toInspectorState().rows.associateBy { it.backend }
+        assertEquals(powerVr, rows.getValue(ComputeBackend.GPU_VULKAN).reason)
+        assertEquals(listOf("PowerVR C-Series CXTP-48-1536"), rows.getValue(ComputeBackend.GPU_VULKAN).deviceNames)
+        assertEquals(null, rows.getValue(ComputeBackend.GPU_METAL).reason, "an available backend shows no reason")
+        assertEquals(listOf("Apple M2"), rows.getValue(ComputeBackend.GPU_METAL).deviceNames)
+        assertEquals(emptyList(), rows.getValue(ComputeBackend.CPU_ONLY).deviceNames)
+    }
+
+    @Test
     fun availableBackendSetMarksRowAvailableEvenIfBackendListOmitsIt() {
         // KggmlRuntime.availableBackends() always contains CPU_ONLY.
         val snapshot = fakeSnapshot(backends = emptyList(), availableBackends = setOf(ComputeBackend.CPU_ONLY))

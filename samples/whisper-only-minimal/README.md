@@ -1,8 +1,9 @@
 # `whisper-only-minimal`
 
 Standalone minimal Android + iOS + JVM desktop app (`1.0.0`) that depends **only** on
-`com.donfuldauer:kggml-bom:0.1.0` and `com.donfuldauer:kggml-whisper` (which brings `kggml-runtime`) from Maven
-Central. It exists for two reasons:
+`com.donfuldauer:kggml-bom` and `com.donfuldauer:kggml-whisper` (which brings `kggml-runtime`), at the version in
+`gradle/libs.versions.toml`: from Maven local when it is there (a version not released yet,
+[samples/README.md](../README.md)), else from Maven Central. It exists for two reasons:
 
 1. **Binary symbol leakage verification** (AGENTS.md §2.1): its shipped binaries must contain zero `llama.cpp`,
    `libmtmd` or `stable-diffusion.cpp` symbols, no GPU add-on (`ggml-vulkan` / `ggml-opencl` libraries or the
@@ -52,8 +53,10 @@ adb shell am start -n com.donfuldauer.kggml.samples.whisper/.MainActivity --es b
 ## iOS
 
 `iosApp/iosApp.xcodeproj` is the Xcode host app (UIKit app delegate, product `WhisperMinimalApp`). Its first build
-phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and SHA-256-verifies the published `v0.1.0`
-`GgmlRuntime.xcframework` and `KggmlWhisper.xcframework` into `build/kggml-xcframeworks/` and compiles the static
+phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and SHA-256-verifies the published
+`GgmlRuntime.xcframework` and `KggmlWhisper.xcframework` of the release `xcframeworksVersion` names (or copies them
+from `KGGML_XCFRAMEWORKS_DIR` / `-Pkggml.xcframeworks.dir` for a version not released yet) into
+`build/kggml-xcframeworks/` and compiles the static
 `WhisperOnlyMinimal.framework`:
 
 ```bash
@@ -128,7 +131,7 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 
 ```bash
 (cd samples/whisper-only-minimal && ./gradlew check)                  # commonTest + MainActivityTest (Robolectric) + desktopTest + dependency audits
-(cd samples/whisper-only-minimal && ./gradlew iosSimulatorArm64Test)  # macOS (downloads published v0.1.0 XCFrameworks automatically)
+(cd samples/whisper-only-minimal && ./gradlew iosSimulatorArm64Test)  # macOS (downloads the published XCFrameworks automatically)
 ./scripts/ci/run-android-instrumented.sh                              # on a device / emulator, real native libraries
 ./scripts/tests/test-audit-binary-symbols.sh                          # audit script incl. negative (forbidden symbol) cases
 ```

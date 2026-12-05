@@ -17,6 +17,12 @@ rules it reuses so the two never disagree on what "the documented version" is).
   set-latest-release X.Y.Z Set LATEST_RELEASE and move every documented Kggml version to X.Y.Z: the com.donfuldauer
                            coordinates and version pins verify_docs.py checks, and plain mentions of the previous
                            release (`0.1.0`, v0.1.0) in the user-facing documents. Prints each changed file.
+  set-sample-version X.Y.Z Pin the standalone samples (`kggml = "..."` in samples/*/gradle/libs.versions.toml) to X.Y.Z:
+                           the release pull request moves them to the release it makes (prepare-release.yml), so they
+                           build against it from Maven local until Maven Central serves it. Prints each changed file.
+  set-sample-xcframeworks  Point the samples' XCFramework downloads (`xcframeworksVersion` and the SHA-256 pins in
+                           samples/<sample>/build.gradle.kts) at the release Package.swift names, with its checksums
+                           (post-release.yml, after taking the release's Package.swift). Prints each changed file.
   artifacts                Print every published artifact id (the BOM's libraries and the BOM itself), read from
                            kggml-bom/build.gradle.kts alone, so it also works on an older tag's checkout.
 """
@@ -132,6 +138,49 @@ def set_latest_release(version: str) -> list[str]:
     return [PROPERTIES, *changed]
 
 
+def set_sample_version(version: str) -> list[str]:
+    parse(version)
+    pin = re.compile(r'(^kggml\s*=\s*")[^"]+(")', re.MULTILINE)
+    changed = []
+    for rel in verify_docs.tracked("samples/*/gradle/libs.versions.toml"):
+        path = verify_docs.ROOT / rel
+        text = path.read_text(encoding="utf-8")
+        updated, count = pin.subn(rf"\g<1>{version}\g<2>", text)
+        if count != 1:
+            raise ReleaseError(f'{rel}: expected one `kggml = "x.y.z"` pin, found {count}')
+        if updated != text:
+            path.write_text(updated, encoding="utf-8")
+            changed.append(rel)
+    return changed
+
+
+def set_sample_xcframeworks() -> list[str]:
+    package = verify_docs.package_swift_xcframeworks()
+    if package is None:
+        raise ReleaseError("Package.swift: cannot read the release and checksums of its XCFrameworks")
+    release, checksums = package
+    changed = []
+    for rel in verify_docs.sample_builds():
+        path = verify_docs.ROOT / rel
+        text = path.read_text(encoding="utf-8")
+        updated, count = re.subn(
+            r'^(val xcframeworksVersion = ")[^"]+(")', rf"\g<1>{release}\g<2>", text, flags=re.MULTILINE
+        )
+        if count != 1:
+            raise ReleaseError(f'{rel}: expected one `val xcframeworksVersion = "x.y.z"`, found {count}')
+
+        missing = {name for name, _ in verify_docs.SAMPLE_XCFRAMEWORK_PIN.findall(updated)} - checksums.keys()
+        if missing:
+            raise ReleaseError(f"{rel}: Package.swift has no {', '.join(sorted(missing))} XCFramework")
+        updated = verify_docs.SAMPLE_XCFRAMEWORK_PIN.sub(
+            lambda m: m.group(0).replace(m.group(2), checksums[m.group(1)]), updated
+        )
+        if updated != text:
+            path.write_text(updated, encoding="utf-8")
+            changed.append(rel)
+    return changed
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -145,6 +194,8 @@ def main(argv: list[str]) -> int:
     sub.add_parser("get").add_argument("name")
     sub.add_parser("set-version").add_argument("version")
     sub.add_parser("set-latest-release").add_argument("version")
+    sub.add_parser("set-sample-version").add_argument("version")
+    sub.add_parser("set-sample-xcframeworks")
     sub.add_parser("artifacts")
     args = parser.parse_args(argv)
     try:
@@ -162,6 +213,12 @@ def main(argv: list[str]) -> int:
             set_property("VERSION_NAME", args.version)
         elif args.command == "set-latest-release":
             for rel in set_latest_release(args.version):
+                print(rel)
+        elif args.command == "set-sample-version":
+            for rel in set_sample_version(args.version):
+                print(rel)
+        elif args.command == "set-sample-xcframeworks":
+            for rel in set_sample_xcframeworks():
                 print(rel)
         elif args.command == "artifacts":
             print("\n".join(sorted(bom_artifacts())))

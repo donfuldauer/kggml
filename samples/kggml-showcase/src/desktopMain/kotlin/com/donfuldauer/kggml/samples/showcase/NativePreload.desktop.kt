@@ -4,8 +4,8 @@ import com.donfuldauer.kggml.runtime.KggmlRuntime
 
 private val nativeRuntimePreload: Result<Unit> by lazy {
     runCatching {
-        KggmlRuntime.info()
-        Unit
+        // Called only to load the native runtime: the info itself is not needed here.
+        val _ = KggmlRuntime.info()
     }
 }
 

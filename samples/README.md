@@ -1,8 +1,17 @@
 # Kggml samples
 
-Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume the published Kggml SDK (`0.1.0`)
-from Maven Central via `com.donfuldauer:kggml-bom:0.1.0`, with zero local project references. They are never
-published.
+Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume the Kggml SDK through
+`com.donfuldauer:kggml-bom`, at the version `kggml` in their `gradle/libs.versions.toml` pins, with zero local project
+references. They are never published. That version is the newest release (`0.1.0`, from Maven Central) or, from the
+release pull request on (and earlier by hand), the release in preparation, which they resolve from **Maven local**
+(checked first) until Maven Central serves it. Publish it there from the repository root and pass the checkout's
+native libraries to the sample build ([docs/RELEASING.md, "The samples' Kggml
+version"](../docs/RELEASING.md#the-samples-kggml-version)):
+
+```bash
+./scripts/ci/samples-sdk.sh publish        # ./gradlew publishToMavenLocal -PVERSION_NAME=<the samples' version>
+(cd samples/kggml-showcase && ./gradlew run $(../../scripts/ci/samples-sdk.sh gradle-args))
+```
 
 | Sample | Targets | Purpose |
 | --- | --- | --- |
@@ -16,11 +25,13 @@ published.
 (cd samples/kggml-showcase && ./gradlew run)
 (cd samples/whisper-only-minimal && ./gradlew runDesktop)
 
-# Android APKs (published AARs already bundle arm64-v8a / x86_64 native libraries)
+# Android APKs (published AARs already bundle arm64-v8a / x86_64 native libraries; a Maven local publish only with
+# -Pkggml.bundleNative=true)
 (cd samples/kggml-showcase && ./gradlew :androidApp:assembleDebug)
 (cd samples/whisper-only-minimal && ./gradlew :androidApp:assembleDebug)
 
-# iOS static frameworks (macOS; downloads published v0.1.0 XCFrameworks automatically)
+# iOS static frameworks (macOS; downloads the published XCFrameworks automatically, or takes
+# -Pkggml.xcframeworks.dir=<checkout>/build/native-ios for a version not released yet)
 (cd samples/kggml-showcase && ./gradlew linkDebugFrameworkIosSimulatorArm64)
 (cd samples/whisper-only-minimal && ./gradlew linkDebugFrameworkIosSimulatorArm64)
 ```
