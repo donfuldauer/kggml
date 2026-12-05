@@ -19,6 +19,8 @@
 # that can happen inside StableDiffusionGGML::init(). new_sd_ctx() only cleans up when init() returns false, so a throw
 # would leak the half-built context with every buffer it already allocated (on the GPU, the memory a CPU fallback then
 # lacks). The patched new_sd_ctx() frees the context and rethrows; kggml_diffusion_context_create() maps the error.
+# init() itself also holds a raw ggml_init() context (alphas_cumprod, 10 MiB) that it frees only on its own return
+# paths; a guard declared right after it frees it when init() is left by an exception (LeakSanitizer, nightly CI).
 #
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
@@ -96,6 +98,41 @@ function(_kggml_sd_free_on_init_throw content_var)
     set(${content_var} "${_patched}" PARENT_SCOPE)
 endfunction()
 
+# #276: frees init()'s local ggml context when an exception leaves init(). Every upstream `ggml_free(ctx)` in init()
+# is immediately followed by a return, so the guard (which acts only while an exception unwinds) never double-frees.
+function(_kggml_sd_free_init_ctx_on_throw content_var)
+    set(_needle
+        "        ggml_context* ctx = ggml_init(params);  // for  alphas_cumprod and is_using_v_parameterization check\n"
+    )
+    set(_replacement
+        "${_needle}        // kggml #276: free ctx if a tensor-buffer allocation (src/tensor_alloc.hpp) throws out of init().
+        struct KggmlFreeCtxOnThrow {
+            ggml_context*& ctx;
+            int uncaught = std::uncaught_exceptions();
+            ~KggmlFreeCtxOnThrow() {
+                if (std::uncaught_exceptions() > uncaught) {
+                    ggml_free(ctx);
+                }
+            }
+        } kggml_free_ctx_on_throw{ctx};
+"
+    )
+    string(LENGTH "${${content_var}}" _before)
+    string(REPLACE "${_needle}" "" _without "${${content_var}}")
+    string(LENGTH "${_without}" _after)
+    string(LENGTH "${_needle}" _needle_length)
+    math(EXPR _count "(${_before} - ${_after}) / ${_needle_length}")
+    if(NOT _count EQUAL 1)
+        message(
+            FATAL_ERROR
+            "kggml stable-diffusion.cpp patch (#276): stable-diffusion.cpp has ${_count} `ggml_init()` contexts for "
+            "alphas_cumprod in init(), expected 1; stable-diffusion.cpp changed, update kggml-diffusion/native/cmake/kggml-sd-patch.cmake"
+        )
+    endif()
+    string(REPLACE "${_needle}" "${_replacement}" _patched "${${content_var}}")
+    set(${content_var} "#include <exception>\n${_patched}" PARENT_SCOPE)
+endfunction()
+
 function(kggml_patch_stable_diffusion src_dir out_dir)
     file(MAKE_DIRECTORY "${out_dir}")
 
@@ -106,6 +143,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     file(READ "${src_dir}/stable-diffusion.cpp" _sd)
     _kggml_sd_assert_to_throw(_sd 3 "stable-diffusion.cpp")
     _kggml_sd_free_on_init_throw(_sd)
+    _kggml_sd_free_init_ctx_on_throw(_sd)
     _kggml_sd_write_if_changed("${out_dir}/stable-diffusion.cpp" "${_sd}")
 
     # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` resolve to this directory.
