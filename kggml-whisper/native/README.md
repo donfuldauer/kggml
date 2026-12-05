@@ -100,7 +100,8 @@ whisper.cpp's model loader used to skip a weight buffer that the backend refused
 (`GGML_ASSERT(buffer)`) while loading the weights (#274). The build compiles a copy of `src/whisper.cpp` patched at
 configure time by `cmake/kggml-whisper-patch.cmake` (the submodule stays pristine): a refused weight buffer now fails
 the load. `kggml_whisper_init_from_file()` reports it as `BACKEND_UNAVAILABLE` on a GPU context, so `WhisperEngine`
-falls back along `ComputeBackend.fallback` to the CPU, and as `OUT_OF_MEMORY` on the CPU. A GPU context whose
+falls back along `ComputeBackend.fallback` to the CPU when `allowBackendFallback` is on (with it off, the load throws
+`BackendUnavailableException`), and as `OUT_OF_MEMORY` on the CPU. A GPU context whose
 `whisper_init_state()` fails (backend, KV cache or compute buffers) is `BACKEND_UNAVAILABLE` as well. The test hook
 `kggml_whisper_test_fail_weight_allocs(n)` (JNI `nativeTestFailWeightAllocs`) forces the failure.
 
@@ -110,12 +111,15 @@ Deferred check for #274 (`docs/MANUAL_VERIFICATION.md`); the GPU cases skip on h
 CI runners). On a host with a GPU backend (an Apple silicon Mac for Metal, or Linux / Windows with a Vulkan driver and
 the Vulkan SDK):
 
-1. Build the runtime and the whisper host libraries with tests. On macOS, Metal is part of the default runtime build:
-   `./kggml-whisper/native/scripts/build-host.sh`. On Linux or Windows, build the runtime with ggml's Vulkan backend
+1. Build the runtime and the whisper host libraries with tests. On macOS, Metal is part of the default runtime build;
+   rebuild it clean so an earlier runtime build is not reused:
+   `./kggml-runtime/native/scripts/build-host.sh --clean --skip-ctest`, then
+   `./kggml-whisper/native/scripts/build-host.sh --clean`. On Linux or Windows, build the runtime with ggml's Vulkan backend
    compiled in first (it needs the Vulkan SDK and `glslc`, and is forced off without them), so the native test's
    backend probe sees it, then build whisper against that runtime:
    `./kggml-runtime/native/scripts/build-host.sh --clean --vulkan --skip-ctest`, then
-   `./kggml-whisper/native/scripts/build-host.sh --clean`. Step 2 skipping means the runtime has no GPU backend.
+   `./kggml-whisper/native/scripts/build-host.sh --clean`. If step 2 skips, no GPU backend was available to the test
+   (the runtime was built without one, or the device or driver is unusable).
 2. Pass: `ctest --test-dir build/native-whisper -R WeightAlloc --output-on-failure` runs
    `WeightAlloc.FailedGpuWeightBufferIsBackendUnavailable` (not skipped) and it passes.
 3. Pass: `./gradlew :kggml-whisper:jvmTest -Pkggml.requireNative=true --tests '*JvmNativeWhisperTest*'` runs
