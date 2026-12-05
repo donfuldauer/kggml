@@ -288,6 +288,7 @@ def check_coordinates() -> None:
             if m and version and m.group(1) != version:
                 err(f"{rel}:{number}: Kggml version {m.group(1)} does not match LATEST_RELEASE={version}")
     check_badges()
+    check_minimum_kotlin()
 
 
 # README badges that spell out a toolchain version, and the version catalog entry each must match.
@@ -312,6 +313,61 @@ def check_badges() -> None:
                 err(f"README.md:{number}: {what} has no '{key}' entry in gradle/libs.versions.toml to match")
             elif m.group(1) != want.group(1):
                 err(f"README.md:{number}: {what} says {m.group(1)}, gradle/libs.versions.toml {key} = {want.group(1)}")
+
+
+# The README's "Minimum Kotlin version" section (issue #246): the Kotlin Kggml is built with, and per consumer platform
+# the oldest Kotlin that can read what it publishes.
+BUILT_WITH = re.compile(r"Kggml is built with Kotlin (\d+\.\d+\.\d+)")
+MINIMUM_ROWS = {
+    # Kotlin/JVM reads class metadata one minor version ahead of its own.
+    "Android, JVM": "jvm",
+    # Kotlin/Native reads only klibs whose ABI version (the compiler's major.minor.0) is not newer than its own.
+    "iOS, macOS (Kotlin/Native)": "native",
+}
+
+
+def minimum_kotlin(built_with: str) -> dict[str, str | None]:
+    """The minimum consumer Kotlin per platform for a build with Kotlin `built_with` (None: not derivable)."""
+    major, minor = (int(x) for x in built_with.split(".")[:2])
+    return {
+        "native": f"{major}.{minor}.0",
+        # The previous minor of x.0 is a different major line whose last minor is unknown here.
+        "jvm": f"{major}.{minor - 1}.0" if minor > 0 else None,
+    }
+
+
+def check_minimum_kotlin() -> None:
+    """The README must state the minimum consumer Kotlin per platform, derived from the catalog's `kotlin`."""
+    if "gradle/libs.versions.toml" not in tracked("gradle/libs.versions.toml"):
+        return
+    want = re.search(r'^kotlin\s*=\s*"([^"]+)"', read("gradle/libs.versions.toml"), re.MULTILINE)
+    if not want or not re.match(r"^\d+\.\d+\.\d+", want.group(1)):
+        err("gradle/libs.versions.toml: no 'kotlin' version to derive the README's minimum Kotlin versions from")
+        return
+    kotlin = want.group(1)
+    expected = minimum_kotlin(kotlin)
+    lines = read("README.md").split("\n")
+    built = [(n, m.group(1)) for n, line in enumerate(lines, start=1) if (m := BUILT_WITH.search(line))]
+    if not built:
+        err(f"README.md: no 'Kggml is built with Kotlin {kotlin}' line (section 'Minimum Kotlin version')")
+    for number, version in built:
+        if version != kotlin:
+            err(
+                f"README.md:{number}: says Kggml is built with Kotlin {version}, "
+                f"gradle/libs.versions.toml kotlin = {kotlin}"
+            )
+    for label, key in MINIMUM_ROWS.items():
+        row = re.compile(rf"^\|\s*{re.escape(label)}\s*\|\s*(\d+\.\d+\.\d+)\s*\|")
+        found = [(n, m.group(1)) for n, line in enumerate(lines, start=1) if (m := row.match(line))]
+        if not found:
+            err(f"README.md: the 'Minimum Kotlin version' table has no '| {label} | <version> |' row")
+        for number, version in found:
+            need = expected[key]
+            if need is not None and version != need:
+                err(
+                    f"README.md:{number}: minimum Kotlin for {label} says {version}, but a build with Kotlin {kotlin} "
+                    f"needs {need}"
+                )
 
 
 # --------------------------------------------------------------------------------------------------------------
