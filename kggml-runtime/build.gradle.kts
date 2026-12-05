@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.KotlinMultiplatformAndroidDeviceTestCompilation
 import com.android.build.api.withAndroid
 import com.donfuldauer.kggml.buildlogic.enableCheckJni
+import com.donfuldauer.kggml.buildlogic.linkLocalFrameworks
 import com.donfuldauer.kggml.buildlogic.wireAndroidJniLibs
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
@@ -105,9 +106,10 @@ kotlin {
             includeDirs(nativeDir.dir("include").asFile)
         }
         // Test executables link against (and find at run time) the locally built dynamic framework.
-        val frameworkSearchPath = iosXcframeworkDir.dir(slice).asFile.absolutePath
+        // The slice is a link-task input too, so a rebuilt framework is never linked from a stale build-cache entry.
+        val frameworkSlice = iosXcframeworkDir.dir(slice).asFile
         binaries.all {
-            linkerOpts("-F", frameworkSearchPath, "-rpath", frameworkSearchPath)
+            linkLocalFrameworks(project, listOf(frameworkSlice))
         }
     }
 }

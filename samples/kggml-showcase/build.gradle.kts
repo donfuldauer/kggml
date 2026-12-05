@@ -130,7 +130,7 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
 // Package.swift). Another kggml version, e.g. one not released yet that comes from Maven local, needs
 // -Pkggml.xcframeworks.dir=<dir> (or KGGML_XCFRAMEWORKS_DIR, which reaches the Xcode build phase too): a Kggml
 // checkout's build/native-ios, built by scripts/ios/build-xcframeworks.sh.
-val xcframeworksVersion = "0.1.0"
+val xcframeworksVersion = "0.2.0"
 val releaseBaseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$xcframeworksVersion"
 val localXcframeworksDir: Provider<String> = providers.gradleProperty("kggml.xcframeworks.dir")
     .orElse(providers.environmentVariable("KGGML_XCFRAMEWORKS_DIR"))
@@ -141,12 +141,12 @@ val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKg
         "(or copies them from -Pkggml.xcframeworks.dir)."
     artifacts.set(
         mapOf(
-            "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|1dc62c32a4a082873ef24ad0d0100a9425420e7491319750db3a3b2db30f8c4f",
+            "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|85d603562a810449f5c9688bcc044acf2173e822ec46655f84facc7fc96f7b66",
             "KggmlWhisper" to
-                "$releaseBaseUrl/KggmlWhisper.xcframework.zip|1331728879a9a07de51df80aea63df5fac56265fa640839b5d81dd000713ace7",
-            "KggmlLlama" to "$releaseBaseUrl/KggmlLlama.xcframework.zip|ce7b0ca0a768f79e30e5f95a92c0b8246df63dd414f39ac04c7ca4aff14f34e9",
+                "$releaseBaseUrl/KggmlWhisper.xcframework.zip|713a95786497652529499278c83ccf7caaddffcc0ab5fa3805794252f747dfde",
+            "KggmlLlama" to "$releaseBaseUrl/KggmlLlama.xcframework.zip|cca9090bb3051e618dd3dcf5f260be00221c97a9a8bb88b8b856720607262cf8",
             "KggmlDiffusion" to
-                "$releaseBaseUrl/KggmlDiffusion.xcframework.zip|13698b1a799396f5844bd0e5db83c136eb7fbce319ba203d7c7de2d8b2bd58fb",
+                "$releaseBaseUrl/KggmlDiffusion.xcframework.zip|af3965b431065c1f3b6d9ac051f212fdcd5afed5eef7d9fb77f81c2204de6efb",
         ),
     )
     localDir.set(layout.projectDirectory.dir(localXcframeworksDir))
