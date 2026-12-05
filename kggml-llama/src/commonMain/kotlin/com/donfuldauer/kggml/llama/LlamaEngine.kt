@@ -38,7 +38,9 @@ import kotlinx.coroutines.job
  * - [ComputeBackend.NPU_COREML] is not supported by llama.cpp; with [LlamaEngineOptions.allowBackendFallback] it
  *   falls back to Metal / CPU, otherwise loading fails with
  *   [com.donfuldauer.kggml.core.BackendUnavailableException].
- * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU. On the iOS simulator Metal is
+ * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU, except on Android, where it
+ *   always picks the CPU (see [LlamaAutoPolicy]); an explicit `GPU_OPENCL` or `GPU_VULKAN` request still uses that
+ *   GPU there. On the iOS simulator Metal is
  *   unavailable (its Metal device makes llama.cpp generate garbage), so `AUTO` resolves to the CPU there and an
  *   explicit `GPU_METAL` falls back to it, or fails with [com.donfuldauer.kggml.core.BackendUnavailableException]
  *   when [LlamaEngineOptions.allowBackendFallback] is `false`.
@@ -73,6 +75,7 @@ public suspend fun LlamaEngine(
     bridges = LlamaBridgeHolder.platform,
     availableBackends = { platformAvailableBackends() },
     dispatcherFactory = SerialDispatcherFactory.Default,
+    autoPolicy = platformLlamaAutoPolicy(),
 )
 
 /**
@@ -87,6 +90,32 @@ internal fun flashAttentionMode(config: BackendConfig): Int = when (config.useFl
 
 /** Backends llama.cpp can use on this device: the runtime's GPU backends (llama.cpp has no Core ML path). */
 internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.availableBackends() - ComputeBackend.NPU_COREML
+
+/**
+ * Which backends [ComputeBackend.AUTO] may pick for llama.cpp. Explicitly requested backends are not affected.
+ */
+internal enum class LlamaAutoPolicy {
+    /** The first available of [ComputeBackend.AUTO_PREFERENCE_ORDER] (Apple platforms, JVM desktop). */
+    BEST_AVAILABLE,
+
+    /**
+     * Always [ComputeBackend.CPU_ONLY] (Android, issue #245). Measured on a Snapdragon 8 Gen 1 (Galaxy S22+, Adreno
+     * 730), Qwen2.5-0.5B-Instruct Q4_K_M with a 1,180-token prompt and 24 greedy tokens took 16.4 s on ggml's OpenCL
+     * backend against 12.5 s on the CPU, and the first OpenCL load spent 26.3 s compiling kernels (4.2 s on later
+     * loads). Whisper's OpenCL and Vulkan runs on the same phone were slower than the CPU too (issue #160).
+     */
+    CPU,
+    ;
+
+    /** The backends [ComputeBackend.AUTO] may resolve to, given the backends [available] on this device. */
+    fun autoCandidates(available: Set<ComputeBackend>): Set<ComputeBackend> = when (this) {
+        BEST_AVAILABLE -> available
+        CPU -> setOf(ComputeBackend.CPU_ONLY)
+    }
+}
+
+/** This platform's [LlamaAutoPolicy]: [LlamaAutoPolicy.CPU] on Android, otherwise [LlamaAutoPolicy.BEST_AVAILABLE]. */
+internal expect fun platformLlamaAutoPolicy(): LlamaAutoPolicy
 
 /**
  * llama.cpp text-generation engine: streaming generation, KV-cache sessions, grammar / JSON-schema constrained
@@ -122,6 +151,7 @@ public class LlamaEngine internal constructor(
     private val bridges: LlamaBridgeHolder,
     private val availableBackends: () -> Set<ComputeBackend>,
     dispatcherFactory: SerialDispatcherFactory,
+    private val autoPolicy: LlamaAutoPolicy,
 ) : InferenceEngine {
 
     private class Loaded(
@@ -449,7 +479,9 @@ public class LlamaEngine internal constructor(
 
     private fun load() {
         val bridge = bridges.get()
-        var backend = ComputeBackend.resolve(backendConfig.backend, availableBackends(), options.allowBackendFallback)
+        val available = availableBackends()
+        val candidates = if (backendConfig.backend == ComputeBackend.AUTO) autoPolicy.autoCandidates(available) else available
+        var backend = ComputeBackend.resolve(backendConfig.backend, candidates, options.allowBackendFallback)
         while (true) {
             val result = bridge.modelLoad(
                 modelPath,
@@ -879,9 +911,19 @@ public class LlamaEngine internal constructor(
             bridges: LlamaBridgeHolder,
             availableBackends: () -> Set<ComputeBackend>,
             dispatcherFactory: SerialDispatcherFactory,
+            autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
         ): LlamaEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
-            val engine = LlamaEngine(modelPath, backendConfig, contextConfig, options, bridges, availableBackends, dispatcherFactory)
+            val engine = LlamaEngine(
+                modelPath,
+                backendConfig,
+                contextConfig,
+                options,
+                bridges,
+                availableBackends,
+                dispatcherFactory,
+                autoPolicy,
+            )
             engine.start()
             return engine
         }

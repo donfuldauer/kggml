@@ -19,8 +19,17 @@ internal suspend fun openTestEngine(
     contextConfig: LlamaContextConfig = LlamaContextConfig(contextLength = 64, batchSize = 8),
     options: LlamaEngineOptions = LlamaEngineOptions(),
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
-): LlamaEngine =
-    LlamaEngine.open("/models/tiny.gguf", config, contextConfig, options, LlamaBridgeHolder { bridge }, { available }, dispatcherFactory)
+    autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
+): LlamaEngine = LlamaEngine.open(
+    "/models/tiny.gguf",
+    config,
+    contextConfig,
+    options,
+    LlamaBridgeHolder { bridge },
+    { available },
+    dispatcherFactory,
+    autoPolicy,
+)
 
 internal data class TokenizeCall(val prompt: String, val images: List<RawImage>, val addSpecial: Boolean, val parseSpecial: Boolean)
 
