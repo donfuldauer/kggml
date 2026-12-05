@@ -87,7 +87,7 @@ public class SerialExecutor(
      * Never call it from a block running on [dispatcher] (e.g. inside [execute]): the release step is queued
      * behind that block, so the wait would never end.
      *
-     * @throws Throwable the exception [close] failed to schedule the release step with (it then never runs).
+     * @throws IllegalStateException if [close] could not schedule the release step (it then never runs).
      */
     public suspend fun awaitReleased() {
         released.await()
@@ -138,6 +138,7 @@ public class SerialExecutor(
      */
     public fun close(release: () -> Unit) {
         if (!closed.compareAndSet(expectedValue = false, newValue = true)) return
+        var scheduled = false
         try {
             ownedDispatcher.dispatch(
                 EmptyCoroutineContext,
@@ -151,11 +152,14 @@ public class SerialExecutor(
                     }
                 },
             )
-        } catch (rejected: Throwable) {
-            // The release step will never run: fail the waiters instead of leaving them suspended forever.
-            val _ = released.completeExceptionally(rejected) // first and only completion
-            throw rejected
+            scheduled = true
         } finally {
+            if (!scheduled) {
+                // The release step will never run: fail the waiters instead of leaving them suspended forever.
+                val _ = released.completeExceptionally( // first and only completion
+                    IllegalStateException("SerialExecutor '$name' could not schedule its release step"),
+                )
+            }
             (ownedDispatcher as? AutoCloseable)?.close()
         }
     }

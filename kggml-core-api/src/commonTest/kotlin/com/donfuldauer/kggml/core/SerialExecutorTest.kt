@@ -235,7 +235,8 @@ class SerialExecutorTest {
         val executor = SerialExecutor("rejecting") { CloseableRejectingDispatcher(rejection) }
         assertSame(rejection, assertFailsWith<IllegalStateException> { executor.close() })
         assertTrue(executor.isReleased)
-        assertEquals(rejection.message, assertFailsWith<IllegalStateException> { executor.awaitReleased() }.message)
+        val e = assertFailsWith<IllegalStateException> { executor.awaitReleased() }
+        assertTrue(e.message!!.contains("could not schedule its release step"), e.message)
     }
 
     @Test
