@@ -305,6 +305,7 @@ for step in "${all_steps[@]}"; do
       run_when test_audit_hardening hard-test ./scripts/tests/test-audit-hardening.sh
       run_when test_cmake_dev_checks cdc-test ./scripts/tests/test-cmake-dev-checks.sh
       run_when test_publish_snapshot snap-test ./scripts/tests/test-publish-snapshot.sh
+      run_when test_api_docs apidoc-test ./scripts/tests/test-api-docs.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
       run_when license_audit license ./scripts/ci/verify-licenses.sh
       run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh

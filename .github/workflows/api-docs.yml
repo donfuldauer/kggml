@@ -1,0 +1,142 @@
+name: API reference
+
+# Builds and deploys the versioned Dokka API reference to GitHub Pages (https://donfuldauer.github.io/kggml/;
+# docs/RELEASING.md, "API reference"). The site's root documents the newest release, its version shown next to the
+# name and selected in the version dropdown, which lists every release with an API reference (older ones under
+# older/<version>/). Each release's own site is kept as the asset kggml-api-docs-<version>.zip of its GitHub release
+# (scripts/ci/api-docs.sh), which is where the next releases take it from.
+#
+#   build    ubuntu-latest: scripts/ci/api-docs.sh for <tag> (checked out at the tag), attaching its archive to the
+#            tag's GitHub release; when <tag> is not the newest release (a patch of an older line), the newest release
+#            is built again too, now listing <tag>, so the site's root stays on the newest release.
+#   deploy   the site to GitHub Pages (Settings -> Pages -> Source: GitHub Actions; the github-pages environment must
+#            allow v* tags and main).
+#
+# Triggers:
+#   - workflow_call from release.yml after a real release (its draft GitHub release takes the archive).
+#   - manual dispatch: rebuild and redeploy, e.g. to add the archive of a release made before this workflow existed
+#     (0.2.0), after a failed deployment, or with an empty tag to redeploy the newest release.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The released tag, v<version>"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release tag to build and archive, e.g. v0.2.0 (empty: the newest release)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-docs
+  cancel-in-progress: false
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  build:
+    name: Build the versioned API reference
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write   # attach kggml-api-docs-<version>.zip to the tag's GitHub release
+    steps:
+      # This workflow's own scripts (the released tag when release.yml calls it, else the dispatched branch).
+      - name: Checkout the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          fetch-depth: 0   # every release tag
+          persist-credentials: false
+
+      - name: Resolve the tags
+        id: tags
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          newest="$(git -C tools tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          [[ -n "${newest}" ]] || { echo "no release tag v<X.Y.Z>" >&2; exit 1; }
+          tag="${INPUT_TAG:-${newest}}"
+          [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "'${tag}' is not a release tag v<X.Y.Z>" >&2; exit 1; }
+          git -C tools rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null || { echo "no tag ${tag}" >&2; exit 1; }
+          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+          echo "newest=${newest}" >>"${GITHUB_OUTPUT}"
+          echo "Building ${tag}; the site's root: ${newest}" >>"${GITHUB_STEP_SUMMARY}"
+
+      - name: Checkout ${{ steps.tags.outputs.tag }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.tags.outputs.tag }}
+          path: src
+          fetch-depth: 0   # api-docs.sh lists the older release tags
+          persist-credentials: false
+
+      - name: Runner setup (installs missing build tools)
+        run: ./src/scripts/ci/setup/linux.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # No Gradle cache: the published site is built only from what this run downloads (zizmor cache-poisoning).
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
+
+      - name: Build ${{ steps.tags.outputs.tag }} and attach its archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tags.outputs.tag }}
+        run: ./tools/scripts/ci/api-docs.sh --tag "${TAG}" --src src --out build/api-docs --upload
+
+      - name: Checkout ${{ steps.tags.outputs.newest }} (the site's root)
+        if: steps.tags.outputs.tag != steps.tags.outputs.newest
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.tags.outputs.newest }}
+          path: newest
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build ${{ steps.tags.outputs.newest }} (the site's root)
+        if: steps.tags.outputs.tag != steps.tags.outputs.newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWEST: ${{ steps.tags.outputs.newest }}
+        run: |
+          ./tools/scripts/ci/api-docs.sh --tag "${NEWEST}" --src newest --out build/api-docs-newest
+          rm -rf build/api-docs/site
+          mv build/api-docs-newest/site build/api-docs/site
+
+      - name: Upload the site (GitHub Pages artifact)
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: build/api-docs/site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write      # deploy the site
+      id-token: write   # OIDC token deploy-pages verifies the deployment with
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

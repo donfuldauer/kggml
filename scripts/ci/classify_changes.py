@@ -54,6 +54,7 @@ SCRIPT_TEST_KEYS = (
     "test_audit_hardening",
     "test_cmake_dev_checks",
     "test_publish_snapshot",
+    "test_api_docs",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -188,7 +189,8 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
-            r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
+            r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py|"
+            r"api-docs\.sh|dokka-versioning\.init\.gradle))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
@@ -582,6 +584,11 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_publish_snapshot": re.compile(
         r"^(?:scripts/(?:ci/publish-snapshot\.sh|ci/package-xcframeworks\.sh|tests/test-publish-snapshot\.sh)|"
         r"\.github/workflows/(?:snapshot|post-release)\.yml)$"
+    ),
+    # The versioned API reference of api-docs.yml (scripts/ci/api-docs.sh and its init script for older tags).
+    "test_api_docs": re.compile(
+        r"^(?:scripts/(?:ci/api-docs\.sh|ci/dokka-versioning\.init\.gradle|tests/test-api-docs\.sh)|"
+        r"\.github/workflows/api-docs\.yml)$"
     ),
     "test_cmake_dev_checks": re.compile(r"^scripts/(?:ci/cmake-dev-checks\.sh|tests/test-cmake-dev-checks\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),

@@ -24,7 +24,8 @@ Core ML. Model files are not bundled: your app downloads them (the optional `kgg
 this) or ships them itself.
 
 The API reference (KDoc of every module, rendered with Dokka) is published with each release at
-<https://donfuldauer.github.io/kggml/>; build it locally with `./gradlew dokkaGenerate` (`build/dokka/html`).
+<https://donfuldauer.github.io/kggml/>, with a version dropdown for earlier releases; build it locally with
+`./gradlew dokkaGenerate` (`build/dokka/html`).
 
 > **Status: pre-1.0.** The API may still change between minor versions. What has to happen before a stable
 > 1.0.0 is tracked in issue #104.

@@ -19,7 +19,12 @@ plugins {
 // ---------------------------------------------------------------------------------------------------------
 // API reference (Dokka, issue #153). `./gradlew dokkaGenerate` renders the KDoc of every published library module into
 // one site at build/dokka/html (each module's own site: <module>/build/dokka/html, also packed into its -javadoc.jar).
-// release.yml publishes the aggregated site to GitHub Pages; the release dry-run builds it on PRs.
+// .github/workflows/api-docs.yml publishes the aggregated site to GitHub Pages; the release dry-run builds it on PRs.
+//
+// Versions: the site shows the version it documents (VERSION_NAME) next to its name, and Dokka's versioning plugin adds a
+// version dropdown once older releases are passed in with -Pkggml.dokkaOlderVersionsDir=<dir>: one subdirectory per
+// release holding that release's site (the kggml-api-docs-<version>.zip asset of its GitHub release). The site's root
+// stays the version built, so the dropdown defaults to it; older releases go under older/<version>/.
 // ---------------------------------------------------------------------------------------------------------
 val documentedProjects = listOf(
     ":kggml-core-api",
@@ -31,14 +36,23 @@ val documentedProjects = listOf(
     ":kggml-diffusion",
     ":kggml-model-manager",
 )
+val dokkaVersion: String = providers.gradleProperty("VERSION_NAME").get()
+val dokkaOlderVersionsDir: Provider<Directory> =
+    providers.gradleProperty("kggml.dokkaOlderVersionsDir").map { layout.projectDirectory.dir(it) }
 dokka {
     moduleName.set("Kggml")
+    moduleVersion.set(dokkaVersion)
     dokkaPublications.html {
         includes.from("docs/api/Kggml.md")
+    }
+    pluginsConfiguration.versioning {
+        version.set(dokkaVersion)
+        olderVersionsDir.set(dokkaOlderVersionsDir)
     }
 }
 dependencies {
     documentedProjects.forEach { dokka(project(it)) }
+    dokkaHtmlPlugin(libs.dokka.versioning.plugin)
 }
 
 // ---------------------------------------------------------------------------------------------------------
