@@ -65,11 +65,6 @@ class FakeTranscriber(
 
     override val usesGpu: Boolean get() = activeBackend != ComputeBackend.CPU_ONLY
 
-    override val backendFallbackReason: String?
-        get() = if (activeBackend == config.backend || config.backend == ComputeBackend.AUTO) null else "no ${config.backend} device"
-
-    override val activeDeviceName: String? get() = if (usesGpu) "Fake GPU" else null
-
     override fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent> = flow {
         var samples = 0L
         val words = mutableListOf<String>()

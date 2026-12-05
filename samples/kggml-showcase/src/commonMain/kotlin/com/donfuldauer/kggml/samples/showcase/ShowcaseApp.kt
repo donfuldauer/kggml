@@ -334,17 +334,9 @@ private fun BackendRowCard(row: BackendRow) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column {
                 Text(row.label, fontWeight = FontWeight.Bold)
                 Text(row.status.label, style = MaterialTheme.typography.bodySmall)
-                row.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("${row.testTag}-reason")) }
-                if (row.deviceNames.isNotEmpty()) {
-                    Text(
-                        row.deviceNames.joinToString(),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.testTag("${row.testTag}-devices"),
-                    )
-                }
             }
             if (row.deviceCount > 0) Text("${row.deviceCount} device(s)")
         }

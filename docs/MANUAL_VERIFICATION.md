@@ -238,5 +238,5 @@ when it has been run; a failed check becomes a new issue.
   `BackendUnavailableException` —
   [kggml-whisper/native/README.md, "Manual check: refused GPU weight buffer on a GPU host"](../kggml-whisper/native/README.md#manual-check-refused-gpu-weight-buffer-on-a-gpu-host)
 - [ ] [#244] GPU fallback reasons on a Pixel 11 Pro (`GPU_VULKAN` shows the PowerVR exclusion) and a Galaxy S22+ (the
-  Vulkan warm-up reason, or the Adreno device name), in the showcase and in logcat (`kggml`) —
+  Vulkan warm-up reason), in logcat (`kggml`), and in the showcase once #280 is done —
   [samples/kggml-showcase/README.md, "GPU fallback reasons on Android phones"](../samples/kggml-showcase/README.md#gpu-fallback-reasons-on-android-phones)

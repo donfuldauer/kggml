@@ -52,10 +52,6 @@ data class WhisperStudioState(
     /** Backend of the loaded model, or `null` before the first load. */
     val activeBackend: ComputeBackend? = null,
     val usesGpu: Boolean = false,
-    /** Why [activeBackend] is not the selected backend (#244), or `null`. */
-    val fallbackReason: String? = null,
-    /** The GPU of the loaded model, or `null` on the CPU. */
-    val activeDevice: String? = null,
     val micAvailable: Boolean = false,
     val backgroundStressSupported: Boolean = false,
     /**
@@ -305,14 +301,7 @@ class WhisperStudioController(
                 loadedConfig = config
             }
         }
-        mutableState.update {
-            it.copy(
-                activeBackend = loaded.activeBackend,
-                usesGpu = loaded.usesGpu,
-                fallbackReason = loaded.backendFallbackReason,
-                activeDevice = loaded.activeDeviceName,
-            )
-        }
+        mutableState.update { it.copy(activeBackend = loaded.activeBackend, usesGpu = loaded.usesGpu) }
         updateBackgroundFallback()
         return loaded
     }

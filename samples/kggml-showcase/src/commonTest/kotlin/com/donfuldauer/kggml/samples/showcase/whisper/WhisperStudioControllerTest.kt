@@ -208,15 +208,12 @@ class WhisperStudioControllerTest {
         h.controller.stop()
         advanceUntilIdle()
         assertEquals(ComputeBackend.GPU_METAL, h.state.activeBackend, "AUTO resolves to Metal on the fake")
-        assertEquals("Fake GPU", h.state.activeDevice)
-        assertNull(h.state.fallbackReason)
 
         h.controller.selectBackend(ComputeBackend.CPU_ONLY)
         advanceUntilIdle()
         assertEquals(listOf(BackendConfig.CPU), h.transcriber.reinitialized)
         assertEquals(ComputeBackend.CPU_ONLY, h.state.activeBackend)
         assertFalse(h.state.usesGpu)
-        assertNull(h.state.activeDevice)
         assertEquals(StudioActivity.IDLE, h.state.activity)
 
         // Unavailable backends fall back (Vulkan → CPU) and the same selection is a no-op.
@@ -226,7 +223,6 @@ class WhisperStudioControllerTest {
         assertEquals(2, h.transcriber.reinitialized.size)
         assertEquals(ComputeBackend.GPU_VULKAN, h.state.selectedBackend)
         assertEquals(ComputeBackend.CPU_ONLY, h.state.activeBackend)
-        assertEquals("no GPU_VULKAN device", h.state.fallbackReason, "#244: the engine's fallback reason is shown")
     }
 
     @Test
