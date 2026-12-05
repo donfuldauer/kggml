@@ -132,7 +132,7 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
 // Package.swift). Another kggml version, e.g. one not released yet that comes from Maven local, needs
 // -Pkggml.xcframeworks.dir=<dir> (or KGGML_XCFRAMEWORKS_DIR, which reaches the Xcode build phase too): a Kggml
 // checkout's build/native-ios, built by scripts/ios/build-xcframeworks.sh.
-val xcframeworksVersion = "0.1.0"
+val xcframeworksVersion = "0.2.0"
 val releaseBaseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$xcframeworksVersion"
 val localXcframeworksDir: Provider<String> = providers.gradleProperty("kggml.xcframeworks.dir")
     .orElse(providers.environmentVariable("KGGML_XCFRAMEWORKS_DIR"))
@@ -143,9 +143,9 @@ val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKg
         "(or copies them from -Pkggml.xcframeworks.dir)."
     artifacts.set(
         mapOf(
-            "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|1dc62c32a4a082873ef24ad0d0100a9425420e7491319750db3a3b2db30f8c4f",
+            "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|85d603562a810449f5c9688bcc044acf2173e822ec46655f84facc7fc96f7b66",
             "KggmlWhisper" to
-                "$releaseBaseUrl/KggmlWhisper.xcframework.zip|1331728879a9a07de51df80aea63df5fac56265fa640839b5d81dd000713ace7",
+                "$releaseBaseUrl/KggmlWhisper.xcframework.zip|713a95786497652529499278c83ccf7caaddffcc0ab5fa3805794252f747dfde",
         ),
     )
     localDir.set(layout.projectDirectory.dir(localXcframeworksDir))
