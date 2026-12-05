@@ -53,6 +53,11 @@ dokka {
 dependencies {
     documentedProjects.forEach { dokka(project(it)) }
     dokkaHtmlPlugin(libs.dokka.versioning.plugin)
+    constraints {
+        dokkaHtmlPlugin(libs.plexus.utils) {
+            because("the versioning plugin's maven-artifact brings plexus-utils 3.3.0 (GHSA-6fmv-xxpf-w3cw, fixed in 3.6.1)")
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------
