@@ -245,14 +245,31 @@ else
   ko "--fix changed an up-to-date README:"
   echo "${out:-}" >&2
 fi
-# Kotlin 3.0.0: the Android/JVM minimum (the last 2.x minor) cannot be derived, so --fix leaves that row alone.
-sed -i.bak 's/kotlin = "2.6.0"/kotlin = "3.0.0"/' "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
-# shellcheck disable=SC2016 # literal backticks: a Markdown code span in the README table
-if KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix >/dev/null 2>&1 && grep -qxF '| Android, JVM | 2.5.0 |' "${d}/README.md" \
-  && grep -qxF '| iOS, macOS (Kotlin/Native) | 3.0.0 | `Incompatible ABI version 3.0.0` |' "${d}/README.md"; then
-  ok "--fix keeps a minimum it cannot derive"
+# A pre-release Kotlin: the whole version is written (the badge with shields.io's `--` for a dash), and only once.
+sed -i.bak 's/kotlin = "2.6.0"/kotlin = "2.7.0-RC"/' "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
+KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix >/dev/null 2>&1 || true
+if out="$(KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix 2>&1)" && ! grep -q -- '--fix: README' <<<"${out}" \
+  && grep -qF 'badge/Kotlin-2.7.0--RC-7F52FF)' "${d}/README.md" \
+  && grep -qxF 'Kggml is built with Kotlin 2.7.0-RC.' "${d}/README.md" \
+  && grep -qxF '| Android, JVM | 2.6.0 |' "${d}/README.md"; then
+  ok "--fix writes a pre-release Kotlin version whole, once"
 else
-  ko "--fix on Kotlin 3.0.0 did not keep the Android/JVM row or set the Kotlin/Native row"
+  ko "--fix mishandled the pre-release Kotlin 2.7.0-RC:"
+  echo "${out:-}" >&2
+  cat "${d}/README.md" >&2
+fi
+# Kotlin 3.0.0: the Android/JVM minimum (the last 2.x minor) cannot be derived: --fix leaves that row alone and says so.
+sed -i.bak 's/kotlin = "2.7.0-RC"/kotlin = "3.0.0"/' "${d}/gradle/libs.versions.toml" && git -C "${d}" add -A
+# shellcheck disable=SC2016 # literal backticks: a Markdown code span in the README table
+if out="$(KGGML_DOCS_AUDIT_ROOT="${d}" "${AUDIT}" --fix 2>&1)" \
+  && grep -qF 'cannot derive the minimum Kotlin for Android, JVM from Kotlin 3.0.0' <<<"${out}" \
+  && grep -qF 'the minimum Kotlin for Android, JVM (2.6.0) cannot be derived from Kotlin 3.0.0' <<<"${out}" \
+  && grep -qxF '| Android, JVM | 2.6.0 |' "${d}/README.md" \
+  && grep -qxF '| iOS, macOS (Kotlin/Native) | 3.0.0 | `Incompatible ABI version 3.0.0` |' "${d}/README.md"; then
+  ok "--fix keeps a minimum it cannot derive, and both it and the check say so"
+else
+  ko "--fix on Kotlin 3.0.0 did not keep the Android/JVM row, set the Kotlin/Native row, or note the manual step:"
+  echo "${out:-}" >&2
   cat "${d}/README.md" >&2
 fi
 

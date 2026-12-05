@@ -1,4 +1,5 @@
 <h1>
+  <a name="kggml"></a>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/kggml-logo-dark.svg">
     <img alt="Kggml" src="docs/assets/logo/kggml-logo-light.svg" width="300">
