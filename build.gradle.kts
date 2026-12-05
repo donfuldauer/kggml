@@ -206,8 +206,8 @@ dependencyAnalysis {
         all {
             onAny { severity("fail") }
             ignoreSourceSet(
-                "commonTest", "jvmTest", "androidHostTest", "androidDeviceTest", "appleTest", "iosTest", "nativeTest",
-                "test", "androidTest", "androidUnitTest",
+                "commonTest", "jvmTest", "androidHostTest", "androidDeviceTest", "appleTest", "iosTest", "iosSimulatorArm64Test",
+                "nativeTest", "test", "androidTest", "androidUnitTest",
             )
             onIncorrectConfiguration { exclude(":kggml-runtime") }
             // Test-classpath advice that ignoreSourceSet does not catch for KMP test source sets (DAGP 3.21): kotlin-test

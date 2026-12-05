@@ -275,3 +275,14 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    was running at the moment of backgrounding it is aborted and the stream ends with an `InferenceCancelledException`
    error card; otherwise dictation continues on the CPU in the background. On return the engine is back on Metal
    and a new dictation works normally.
+
+### Metal on the iOS simulator and on an iPhone
+
+With the showcase on an SDK release that includes #242 (0.2.0 or later):
+
+1. Run the iOS host app in an **iPhone simulator**. In the Backend Inspector, Metal is listed as compiled but not
+   available, and the Xcode console shows one `kggml: warning: Metal is unavailable: the iOS simulator's Metal device
+   ...` line. In the Whisper and LLM screens select **Auto**, then **Metal**: each loads on `CPU_ONLY`, Whisper
+   transcribes without the app crashing, and llama's reply is readable text, not `!!!!…`.
+2. Install the same build on a **physical iPhone**. Metal is available in the Backend Inspector, no such warning is
+   logged, and **Auto** loads Whisper on Core ML or Metal and llama on Metal, as before.

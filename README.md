@@ -326,7 +326,12 @@ A backend is built into `kggml-runtime` when nearly every app wants it and it co
 module when it is large, depends on the device's drivers, or many apps would rather leave it out.
 
 - **Metal (iOS, macOS)** is built in: every supported Apple device has it, the driver is Apple's, and its shaders add
-  about 0.6 MB (compiled on the device). `ComputeBackend.CPU_ONLY` never creates it.
+  about 0.6 MB (compiled on the device). `ComputeBackend.CPU_ONLY` never creates it. The iOS simulator's Metal device
+  is not usable by ggml (it aborts Whisper's model load and makes llama generate garbage), so in the simulator the
+  runtime reports Metal (and with it Whisper's Core ML) as unavailable: `AUTO` resolves to `CPU_ONLY` for every
+  engine, and an explicit `GPU_METAL` falls back to the CPU, or throws `BackendUnavailableException` when fallback is
+  off. The same applies to any Apple GPU reporting a `recommendedMaxWorkingSetSize` of 0. A `kggml` warning in the
+  log names the reason; set the `KGGML_METAL_ALLOW_SIMULATOR=1` environment variable to offer Metal anyway.
 - **Vulkan on Android** is the add-on `kggml-runtime-vulkan`: ggml's Vulkan backend carries tens of MB of precompiled
   shaders per ABI, and phone GPU drivers vary. Add the dependency and the runtime registers it when it loads. On
   devices without a usable Vulkan 1.1 driver (or Android 8.x) the engines keep running on the CPU. Emulators expose

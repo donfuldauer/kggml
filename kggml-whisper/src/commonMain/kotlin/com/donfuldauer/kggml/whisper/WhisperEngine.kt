@@ -35,6 +35,10 @@ import kotlinx.coroutines.job
  * - [ComputeBackend.AUTO] picks the first available of CoreML, Metal, Vulkan, CPU on Apple platforms and the JVM
  *   desktop, and always the CPU on Android, where whisper runs several times slower on OpenCL / Vulkan than on the
  *   CPU (see [WhisperAutoPolicy]). An explicit `GPU_OPENCL` or `GPU_VULKAN` request still uses that GPU.
+ *   On the iOS simulator Metal (and with it CoreML) is unavailable, because the simulator's Metal device aborts the
+ *   process on whisper's buffer allocations: there `AUTO` resolves to the CPU, and an explicit `GPU_METAL` or
+ *   `NPU_COREML` falls back to it (or throws [com.donfuldauer.kggml.core.BackendUnavailableException] when
+ *   [WhisperEngineOptions.allowBackendFallback] is `false`).
  *
  * `BackendConfig.useFlashAttention` maps to whisper's flash attention (on when `null`, matching whisper.cpp; about
  * twice as fast as without on mobile CPUs) and `cpuThreads` to the decoder thread
@@ -61,10 +65,18 @@ public suspend fun WhisperEngine(
 )
 
 /** Backends usable by whisper on this device: the runtime's GPU backends plus whisper's own CoreML capability. */
-internal fun platformAvailableBackends(bridge: NativeWhisperBridge): Set<ComputeBackend> {
-    val backends = KggmlRuntime.availableBackends().toMutableSet()
+internal fun platformAvailableBackends(bridge: NativeWhisperBridge): Set<ComputeBackend> =
+    whisperBackends(KggmlRuntime.availableBackends(), bridge.hasCoreMl())
+
+/**
+ * Whisper's backends given the runtime's [runtimeBackends]: CoreML when the encoder is compiled in ([hasCoreMl]) and
+ * Metal is usable, since whisper.cpp runs the rest of a CoreML model on Metal. Without Metal (the iOS simulator, #242)
+ * CoreML is unavailable too, so [ComputeBackend.AUTO] resolves to the CPU there.
+ */
+internal fun whisperBackends(runtimeBackends: Set<ComputeBackend>, hasCoreMl: Boolean): Set<ComputeBackend> {
+    val backends = runtimeBackends.toMutableSet()
     backends -= ComputeBackend.NPU_COREML
-    if (bridge.hasCoreMl()) backends += ComputeBackend.NPU_COREML
+    if (hasCoreMl && ComputeBackend.GPU_METAL in runtimeBackends) backends += ComputeBackend.NPU_COREML
     return backends
 }
 

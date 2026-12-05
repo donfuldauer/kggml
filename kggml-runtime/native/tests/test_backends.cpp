@@ -52,9 +52,10 @@ TEST_F(BackendsTest, CompiledFlagsMatchBuildConfiguration) {
     EXPECT_EQ(infos[KGGML_BACKEND_VULKAN].compiled, KGGML_TEST_EXPECT_VULKAN);
     EXPECT_EQ(infos[KGGML_BACKEND_COREML].compiled, KGGML_TEST_EXPECT_COREML);
     EXPECT_EQ(kggml_runtime_has_coreml(), KGGML_TEST_EXPECT_COREML);
-    // CoreML is a pure capability flag: no ggml devices, available iff compiled.
+    // CoreML is a pure capability flag: no ggml devices, available iff compiled and Metal is usable (#242).
     EXPECT_EQ(infos[KGGML_BACKEND_COREML].device_count, 0);
-    EXPECT_EQ(infos[KGGML_BACKEND_COREML].available, KGGML_TEST_EXPECT_COREML);
+    EXPECT_EQ(infos[KGGML_BACKEND_COREML].available,
+              KGGML_TEST_EXPECT_COREML != 0 && infos[KGGML_BACKEND_METAL].available != 0 ? 1 : 0);
 }
 
 TEST_F(BackendsTest, SizeQueryWithNullBufferReportsRequiredCount) {
