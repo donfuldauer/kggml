@@ -181,7 +181,7 @@ CI_RULES: tuple[CiRule, ...] = (
         category="scripts-hygiene-and-local",
         pattern=re.compile(
             r"^(?:scripts/tests/.*|"
-            r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
+            r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status|issue-milestone)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
             r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|lint-shell\.sh|"
             r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|lint-workflows\.sh|"
@@ -530,10 +530,12 @@ RE_PYTHON_LINT = re.compile(
 
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     # pr_workflows.py imports classify_changes.py's glob matcher, and its test reads every workflow of the repository.
-    # test-wait-pr-checks.sh also runs the unit tests of drift_audit.py's CodeRabbit approval and merge flow.
+    # test-wait-pr-checks.sh also runs the unit tests of drift_audit.py's CodeRabbit approval and merge flow and
+    # test-issue-milestone.sh.
     "test_wait_pr_checks": re.compile(
         r"^(?:scripts/(?:ci/wait-pr-checks\.sh|tests/test-wait-pr-checks\.sh|ci/pr_workflows\.py|"
-        r"tests/test_pr_workflows\.py|ci/drift_audit\.py|tests/test_drift_audit\.py|ci/classify_changes\.py)|"
+        r"tests/test_pr_workflows\.py|ci/drift_audit\.py|tests/test_drift_audit\.py|ci/classify_changes\.py|"
+        r"issue-milestone\.sh|tests/test-issue-milestone\.sh)|"
         r"\.github/workflows/[^/]+\.ya?ml)$"
     ),
     "test_verify_release": re.compile(

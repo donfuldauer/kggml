@@ -36,7 +36,7 @@ name: Snapshot (Maven Central snapshots)
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] only a successful nightly ci.yml run on main (job `version`), never PR code
     # Must match the `name:` of ci.yml.
-    workflows: ["CI (Phase 1 cross-platform matrix)"]
+    workflows: ["CI"]
     types: [completed]
     branches: [main]
   workflow_dispatch:

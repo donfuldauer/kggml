@@ -5,28 +5,27 @@ description: Autonomous end-to-end GitHub issue-to-PR workflow for Kggml. Handle
 
 # Skill: `work-on-issue`
 
-Execute a Kggml GitHub issue from selection through implementation, verification, PR review/phase-gate, merge-commit merge, and downstream DAG unblocking using strictly standard CLI tools (`gh`, `git`, `./gradlew`, `ctest`).
+Execute a Kggml GitHub issue from selection through implementation, verification, PR review, merge-commit merge, release milestone, and downstream DAG unblocking using strictly standard CLI tools (`gh`, `git`, `./gradlew`, `ctest`).
 
 ## Trigger Forms
 
-- `"work on next issue"` — select the open issue whose status is **Todo** that comes first by priority label, then lowest number (Step 1), with zero unresolved `Blocked by` dependencies and no `human-action` label. Issues in **Backlog** (or any other status) are ignored, and so are issues labelled `human-action` (work only the owner can do: settings, accounts, decisions, external forms).
+- `"work on next issue"` — select the open issue whose status is **Todo** that comes first by release milestone, then priority label, then lowest number (Step 1), with zero unresolved `Blocked by` dependencies and no `human-action` label. Issues in **Backlog** (or any other status) are ignored, and so are issues labelled `human-action` (work only the owner can do: settings, accounts, decisions, external forms).
 - `"work on issue #X"` — verify issue `#X` is open, in **Todo**, has no `human-action` label, and has all `Blocked by` prerequisites closed.
 
 The status is the issue's GitHub status field (Backlog, Todo, In progress, In review, Done, Not planned, Duplicate), not a label. Read and set it with `scripts/issue-status.sh` (`get <N>`, `set <N> "<status>"`, `list "<status>"`).
 
 ## Standing Authorization (all harnesses)
 
-Invoking this skill is the user's explicit, standing authorization to run the **entire** workflow end to end, including pushing the feature branch, opening the PR, **merging it into `main` with a merge commit**, and moving the issue through its statuses. Do **not** stop to ask for confirmation before merging. The agent performs the merge itself as soon as every gate in Step 5 passes.
+Invoking this skill is the user's explicit, standing authorization to run the **entire** workflow end to end, including pushing the feature branch, opening the PR, **merging it into `main` with a merge commit**, and moving the issue through its statuses. Do **not** stop to ask for confirmation before merging. The agent performs the merge itself as soon as every gate in Step 4 passes.
 
 Stop and report to the user instead of merging **only** when:
 - a required CI check is failing and cannot be fixed within the issue's scope (runners that fail, hang or time out are not failures to escalate: follow AGENTS.md "When a runner fails or hangs");
 - the PR has a merge conflict that cannot be resolved cleanly;
-- a phase-final PR lacks `APPROVED` from `phase-reviewer`; or
 - a human reviewer has requested changes that are still unresolved.
 
 A missing CodeRabbit review (rate limit, review/plan limit, outage, skipped review, or no review of the head within 15 minutes of green CI) is **never** a reason to stop or wait for a review: follow AGENTS.md "When CodeRabbit is rate-limited or unavailable": once every thread is resolved and every other gate passes, comment `@coderabbitai approve` and merge after the approval arrives (not needed when another approving review already satisfies the ruleset for the head). Never merge with `--admin`; if the approval does not arrive within 15 minutes, escalate to the user as an approval gate.
 
-Never stop, wait, or leave a PR open for manual or physical-device testing (AGENTS.md Section 3, "Deferred Manual & Physical Verification"). Those checks are deferred to the owner's final acceptance pass after all phases: document the procedure, add a line to `docs/MANUAL_VERIFICATION.md`, and merge on the automated gates.
+Never stop, wait, or leave a PR open for manual or physical-device testing (AGENTS.md Section 3, "Deferred Manual & Physical Verification"). Those checks are deferred to the owner's acceptance pass before a release: document the procedure, add a line to `docs/MANUAL_VERIFICATION.md`, and merge on the automated gates.
 
 ---
 
@@ -34,13 +33,18 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
 
 1. **Select the target issue:**
    ```bash
-   # For "work on next issue": open issues in Todo (Backlog is ignored), then each candidate's labels
+   # For "work on next issue": open issues in Todo (Backlog is ignored), then each candidate's labels and milestone
    ./scripts/issue-status.sh list Todo
-   gh api repos/donfuldauer/kggml/issues/<N> --jq '{number, title, labels: [.labels[].name], assignees: [.assignees[].login]}'
+   gh api repos/donfuldauer/kggml/issues/<N> --jq '{number, title, labels: [.labels[].name], milestone: .milestone.title, assignees: [.assignees[].login]}'
    # For "work on issue #X": it must be in Todo
    ./scripts/issue-status.sh get <N>
    ```
-   Drop every candidate labelled `human-action`: only the owner can do it. If `#X` is not in Todo or is labelled `human-action`, stop and report that instead of working on it. Group the candidates by their priority label: `priority:high`, `priority:medium`, `priority:low`; an issue with no `priority:*` label counts as `priority:medium`. Pick the lowest-numbered issue with zero open `Blocked by #Y` dependencies from the highest non-empty group: any eligible `priority:high` issue wins, otherwise the lowest-numbered eligible `priority:medium` (or unlabelled) issue, otherwise the lowest-numbered eligible `priority:low` issue. Phase labels do not affect the order. An issue skipped for an open blocker does not stop the search: take the next issue in the same group before moving to a lower one.
+   Drop every candidate labelled `human-action`: only the owner can do it. If `#X` is not in Todo or is labelled `human-action`, stop and report that instead of working on it. Order the remaining candidates by these keys, in turn, and take the first one with zero open `Blocked by #Y` dependencies:
+   1. **Release milestone:** issues in a release milestone (`v<MAJOR.MINOR.PATCH>`) first, the lowest version first (every eligible `v0.2.0` issue before any `v0.3.0` issue). Issues with no milestone, or with a milestone that is not a release, come last: take one only when no issue in a release milestone is eligible.
+   2. **Priority label,** within the same milestone: `priority:high`, then `priority:medium`, then `priority:low`; an issue with no `priority:*` label counts as `priority:medium`.
+   3. **Issue number,** lowest first.
+
+   The historical `phase-*` labels do not affect the order. An issue skipped for an open blocker does not stop the search: take the next issue in the order.
 
 2. **Verify dependencies:**
    ```bash
@@ -95,7 +99,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
    # ./gradlew iosSimulatorArm64Test   # macOS hosts only; otherwise covered by the ci.yml macOS job
    ```
    Include `ci-local.sh`'s summary block in the PR's Verification section.
-   If any acceptance criterion needs a person or a physical device, write its procedure (module or sample `README.md`) and add a `- [ ] [#<N>] <check> — <procedure link>` line to `docs/MANUAL_VERIFICATION.md` in this PR; in the PR body mark that item **Deferred to final acceptance**, not as a pending blocker. Do not push to see whether CI passes: fix failures locally first.
+   If any acceptance criterion needs a person or a physical device, write its procedure (module or sample `README.md`) and add a `- [ ] [#<N>] <check> — <procedure link>` line to `docs/MANUAL_VERIFICATION.md` in this PR; in the PR body mark that item **Deferred to release acceptance**, not as a pending blocker. Do not push to see whether CI passes: fix failures locally first.
 2. **Commit, push, and open PR:**
    ```bash
    git status
@@ -110,20 +114,21 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
      --head feat/issue-<N>-<slug> \
      --title "<concise PR title> (#<N>)" \
      --body "Closes #<N>\n\n## Summary\n...\n\n## Verification\n..."
+   ./scripts/issue-milestone.sh copy <N> <PR_NUMBER>   # the PR gets the issue's milestone (none: nothing changes)
    ```
 3. **Enable auto-fix on the PR immediately (mandatory, do not ask first):**
    As soon as the PR exists, subscribe to its activity so CI failures, review comments, and review requests are delivered back to the agent and fixed autonomously on `feat/issue-<N>-<slug>`.
    - **Claude Code:** call the `subscribe_pr_activity` tool with `owner`, `repo`, and `pullNumber=<PR_NUMBER>` right after `gh pr create` (or the GitHub MCP `create_pull_request`) returns. This is part of opening the PR, not an optional follow-up.
    - **Other harnesses:** use the harness's equivalent PR watch / auto-fix mechanism.
    - **Wait for CI in the turn; never end a turn with a check pending** (AGENTS.md "Waiting for CI"). Subscriptions wake you only for failures, comments, reviews and the merge, and **not** when a check turns green. Right after every push, start `scripts/ci/wait-pr-checks.sh <PR_NUMBER>` (Claude Code: Bash `run_in_background: true`, which re-invokes you when it exits) and act on its exit code:
-     - `0` green: Step 5.
+     - `0` green: Step 4.
      - `1` failed: fix it, or apply the infrastructure rules.
      - `2` deadline: infrastructure failure.
      - `3` no `gh`: poll the GitHub MCP `get_check_runs` every 1–2 min, paced by a background `sleep 90`.
      Do not use 30-minute safety-net check-ins. If a turn has to end with checks pending, schedule one check-in at most 10 minutes out and confirm it exists (`CronList`).
-   - Auto-fix pushes only to the PR's own feature branch; it never skips or disables tests to get green, and never force-pushes. Re-run `./scripts/ci-local.sh` before each auto-fix push and batch related fixes into a single push. Auto-fix only makes the PR mergeable; the merge itself happens in Step 5. Unsubscribe (`unsubscribe_pr_activity`) once the PR is merged or closed.
+   - Auto-fix pushes only to the PR's own feature branch; it never skips or disables tests to get green, and never force-pushes. Re-run `./scripts/ci-local.sh` before each auto-fix push and batch related fixes into a single push. Auto-fix only makes the PR mergeable; the merge itself happens in Step 4. Unsubscribe (`unsubscribe_pr_activity`) once the PR is merged or closed.
    - **CodeRabbit review threads & re-review:** when addressing CodeRabbit (`coderabbitai`) review feedback, reply on every addressed thread (with the fix commit SHA or concise reason for declining) and **resolve the thread** via GraphQL `resolveReviewThread` regardless of whether you applied or declined the feedback. Each time CodeRabbit feedback resulted in a `CHANGES_REQUESTED` review, also **request another review** (`gh pr comment <PR> --body "@coderabbitai review"`) after pushing any fixes and resolving all addressed threads—repeating if a subsequent round again requests changes—so CodeRabbit can approve the PR (see `AGENTS.md` "Responding to CodeRabbit review feedback"). Do not resolve human reviewer threads.
-   - **CodeRabbit rate-limited or unavailable:** if CodeRabbit reports a rate/review/usage limit, skips or fails the review, or has not reviewed the head within 15 minutes of green CI, do not wait for it, poll for it, or re-request more than once per head (never after a rate-limit notice). Address any existing `coderabbitai` threads and continue to Step 5, which gets CodeRabbit's approval with `@coderabbitai approve` before merging (AGENTS.md "When CodeRabbit is rate-limited or unavailable").
+   - **CodeRabbit rate-limited or unavailable:** if CodeRabbit reports a rate/review/usage limit, skips or fails the review, or has not reviewed the head within 15 minutes of green CI, do not wait for it, poll for it, or re-request more than once per head (never after a rate-limit notice). Address any existing `coderabbitai` threads and continue to Step 4, which gets CodeRabbit's approval with `@coderabbitai approve` before merging (AGENTS.md "When CodeRabbit is rate-limited or unavailable").
 4. **Move the issue to In review:**
    ```bash
    ./scripts/issue-status.sh set <N> "In review"
@@ -132,22 +137,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
 
 ---
 
-## Step 4: Conditional Phase Gate Check
-
-Check whether `#N` is the **final open issue** in its milestone/phase:
-
-```bash
-gh issue list --state open --label "<phase-label>" --limit 50 --json number,title
-```
-
-- **Mid-phase PR (other issues in the phase remain open):** Proceed directly to Step 5 once CI checks pass. Do **not** invoke `phase-reviewer`.
-- **Phase-final PR (only `#N` remains open in the phase):**
-  1. Invoke `phase-reviewer` (`.agents/agents/phase-reviewer.md`) to audit cumulative phase diffs against its Phase Exit Criteria.
-  2. Fix any blocking findings, push updates, re-run verification, and obtain `APPROVED` from `phase-reviewer` before merging.
-
----
-
-## Step 5: PR Merge & Downstream DAG Unblocking
+## Step 4: PR Merge & Downstream DAG Unblocking
 
 Perform this step autonomously (see **Standing Authorization**): once the gates below pass, merge without asking the user. If CI is still running, wait for it with `scripts/ci/wait-pr-checks.sh <PR_NUMBER>` (or the MCP poll fallback) as in Step 3.3, up to the deadlines in AGENTS.md "When a runner fails or hangs". A missing event is never a reason to stop waiting; do not end the workflow with an open, green PR. Manual/physical checks recorded in `docs/MANUAL_VERIFICATION.md` are not merge gates.
 
@@ -173,4 +163,9 @@ Perform this step autonomously (see **Standing Authorization**): once the gates 
    gh issue view <N> --json state --jq .state
    ./scripts/issue-status.sh get <N>   # closing the issue moves it to Done; if not, set it: set <N> Done
    ```
-4. **Downstream issues:** nothing to relabel. Issues that list `Blocked by #<N>` become eligible on their own once all their blockers are closed, because Step 1 checks the blockers of every Todo issue (except those labelled `human-action`, which stay with the owner). If one of them is in Backlog only because it waited for `#<N>`, mention that in the completion summary instead of moving it; the owner decides what goes into Todo.
+4. **File the issue and its PR under the next release milestone:** the release that will ship `#N` is the open `v<MAJOR.MINOR.PATCH>` milestone with the lowest version above `LATEST_RELEASE` (`gradle.properties`) whose tag has no published release (e.g. `v0.2.0` while `0.1.0` is the latest release). Assign it to `#N` and to the merged PR unless they are already there:
+   ```bash
+   ./scripts/issue-milestone.sh assign <N> <PR_NUMBER>   # prints the milestone; prints nothing when no such milestone exists
+   ```
+   When it prints nothing, leave the milestone alone and mention it in the completion summary: the owner creates release milestones. Never create, close or delete milestones.
+5. **Downstream issues:** nothing to relabel. Issues that list `Blocked by #<N>` become eligible on their own once all their blockers are closed, because Step 1 checks the blockers of every Todo issue (except those labelled `human-action`, which stay with the owner). If one of them is in Backlog only because it waited for `#<N>`, mention that in the completion summary instead of moving it; the owner decides what goes into Todo.

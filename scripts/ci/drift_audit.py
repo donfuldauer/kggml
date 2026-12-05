@@ -361,6 +361,17 @@ def commit_and_push(branch: str, message: str) -> bool:
 # ----------------------------------------------------------------------------------------------------------------
 
 
+# End of the PR body's Verification section: notes added after the PR is opened go just above it.
+NOTES_ANCHOR = "<!-- verification-notes -->"
+
+
+def with_note(body: str, note: str) -> str:
+    """`body` with `note` at the end of its Verification section (above NOTES_ANCHOR), else appended."""
+    if NOTES_ANCHOR in body:
+        return body.replace(NOTES_ANCHOR, note + "\n\n" + NOTES_ANCHOR, 1)
+    return body.rstrip("\n") + "\n\n" + note + "\n"
+
+
 def pr_body(report: str, verification: str, files: list[str], notes: list[str]) -> str:
     changes = "\n".join(f"- `{f}`" for f in files) or "- (see previous commits)"
     extra = "".join(f"\n{n}\n" for n in notes)
@@ -384,9 +395,7 @@ No tracking issue: this report replaces it.
 {verification}
 ```
 
-## Phase Gate
-
-- [x] Not a phase-final issue (routine drift fix)
+{NOTES_ANCHOR}
 """
 
 
@@ -584,7 +593,7 @@ def merge(pr: int, sha: str, note: str | None) -> None:
                     "PATCH",
                     f"repos/{REPO}/pulls/{pr}",
                     "-f",
-                    f"body={body.replace('## Phase Gate', note + chr(10) + chr(10) + '## Phase Gate', 1)}",
+                    f"body={with_note(body, note)}",
                 ]
             )
     proc = run(["gh", "pr", "merge", str(pr), "--merge", "--match-head-commit", sha, "--repo", REPO], check=False)
@@ -621,12 +630,9 @@ def drive_pr(pr: int, branch: str, context: str) -> None:
                     f"repos/{REPO}/pulls/{pr}",
                     "-f",
                     "body="
-                    + body.replace(
-                        "## Phase Gate",
-                        "CI unavailable (runner deadline hit): local gate\n\n```text\n"
-                        + summary_block(out)
-                        + "\n```\n\n## Phase Gate",
-                        1,
+                    + with_note(
+                        body,
+                        "CI unavailable (runner deadline hit): local gate\n\n```text\n" + summary_block(out) + "\n```",
                     ),
                 ]
             )

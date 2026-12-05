@@ -2,8 +2,8 @@
 
 Checks that need a person or a physical device. Agent sessions never wait for these: each one is
 documented and listed here by the PR that introduces it, and the PR merges on its automated gates
-(AGENTS.md Section 3, "Deferred Manual & Physical Verification"). The owner works through this
-list once, after every phase is complete.
+(AGENTS.md Section 3, "Deferred Manual & Physical Verification"). The owner works through the open
+items before a release is published. The headings group the items by the pre-release phase that added them.
 
 Format: `- [ ] [#<issue>] <check> — <procedure link>`. Tick an item (with the date and result)
 when it has been run; a failed check becomes a new issue.
@@ -220,6 +220,10 @@ when it has been run; a failed check becomes a new issue.
   correct image on Metal, or the load falls back to `CPU_ONLY` with the `Metal backend skipped` warning; a generation that
   hits a nil Metal buffer throws `NativeFailureException` and a second one throws again without aborting the app —
   [kggml-diffusion/README.md, "Manual check: Metal on an iPhone with little GPU memory"](../kggml-diffusion/README.md#manual-check-metal-on-an-iphone-with-little-gpu-memory)
+- [ ] [#241] `AUTO_THREADS` on three-tier phones: on a Pixel 11 Pro (Tensor G6) Whisper `tiny.en-q8_0` on `CPU_ONLY`
+  with Auto threads (4) is within about 20% of the best fixed thread count, and a Galaxy S22+ is no slower than before
+  #241 — [kggml-runtime/native/README.md, "Default thread count
+  (`AUTO_THREADS`)"](../kggml-runtime/native/README.md#default-thread-count-auto_threads)
 - [ ] [#242] Metal on the iOS simulator and on an iPhone: in the simulator `Auto` and `Metal` load Whisper and llama on
   `CPU_ONLY` (no crash, readable llama output, one `Metal is unavailable` warning); on a physical iPhone Metal stays
   available and `Auto` still picks Core ML / Metal —

@@ -61,7 +61,14 @@ public data class BackendConfig(
         /** Sentinel for [gpuLayers]: offload all layers. */
         public const val ALL_GPU_LAYERS: Int = -1
 
-        /** Sentinel for [cpuThreads]: choose automatically. */
+        /**
+         * Sentinel for [cpuThreads]: choose automatically. The engines then use the runtime's performance core count
+         * (`KggmlRuntime.recommendedThreadCount()`): on Android and Linux with differing per-core `cpu_capacity`
+         * (phones), the cores with at least 75% of the fastest core's capacity, at most 4 of them, so a slower tier
+         * is never mixed in (all 7 cores of a Tensor G6 made inference several times slower); otherwise the cores at
+         * the highest clock (SMT siblings counted once). Apple: the performance cores; Windows: the cores of the
+         * highest efficiency class. [resolveCpuThreads] is the platform-neutral fallback.
+         */
         public const val AUTO_THREADS: Int = -1
 
         /** Upper bound accepted for an explicit [cpuThreads] value. */

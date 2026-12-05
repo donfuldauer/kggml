@@ -120,8 +120,8 @@ KGGML_API int32_t kggml_runtime_has_coreml(void);
 
 /**
  * Number of performance cores, a good default for inference thread pools. Always in [1, hardware threads].
- * Linux/Android (SMT siblings counted once): with differing cpu_capacity (ARM phones), the cores with at least half
- * the highest capacity, i.e. prime + performance cores without the efficiency cores; otherwise the cores whose
+ * Linux/Android (SMT siblings counted once): with differing cpu_capacity (ARM phones), the cores with at least 75% of
+ * the highest capacity (the top tiers, never the efficiency cores), at most 4 of them; otherwise the cores whose
  * cpuinfo_max_freq equals the highest one. Apple: hw.perflevel0.physicalcpu (fallback hw.physicalcpu); Windows: cores
  * of the highest EfficiencyClass. Falls back to std::thread::hardware_concurrency(). Does not require init.
  */

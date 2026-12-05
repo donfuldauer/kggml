@@ -53,9 +53,9 @@ public object KggmlRuntime {
 
     /**
      * Recommended inference thread count: the number of performance cores, always at least `1` and at most
-     * [hardwareThreadCount]. On phones these are the prime and performance cores (cores with at least half the
-     * fastest core's scheduler capacity), never the efficiency cores; on Apple silicon the P-cores. Use it as the
-     * default for `BackendConfig.cpuThreads`.
+     * [hardwareThreadCount]. On phones these are the cores of the top tiers (at least 75% of the fastest core's
+     * scheduler capacity, at most 4 of them), never the efficiency cores; on Apple silicon the P-cores. The engines use
+     * it for `BackendConfig.AUTO_THREADS`.
      */
     public fun recommendedThreadCount(): Int = client.recommendedThreadCount()
 
