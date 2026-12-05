@@ -429,4 +429,33 @@ TEST(LlamaMtmd, ProjectorAndChunksAreFreedDeterministically) {
     }
     EXPECT_EQ(kggml_llama_test_live_objects(), baseline);
 }
+// #276: a projector weight buffer the backend refuses fails the load with a typed status instead of hitting
+// GGML_ASSERT(buffer) in libmtmd's loader, frees everything, and leaves the model able to load the projector again.
+TEST(LlamaMtmd, RefusedProjectorWeightBufferFailsTheLoadInsteadOfAborting) {
+    const int64_t baseline = kggml_llama_test_live_objects();
+    {
+        auto model = load_tiny_model();
+        ASSERT_TRUE(model);
+        kggml_llama_mtmd_params p{};
+        ASSERT_EQ(kggml_llama_mtmd_default_params(&p), KGGML_STATUS_OK);
+        p.n_threads = 2;
+        kggml_llama_mtmd * mt = reinterpret_cast<kggml_llama_mtmd *>(0x1);
+        kggml_llama_test_fail_projector_allocs(1);
+        EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_mmproj_path().c_str(), &p, &mt), KGGML_STATUS_OUT_OF_MEMORY);
+        kggml_llama_test_fail_projector_allocs(0);
+        EXPECT_EQ(mt, nullptr);
+        const std::string message = kggml_llama_last_error();
+        EXPECT_NE(message.find("could not allocate the CPU projector weight buffer"), std::string::npos) << message;
+        EXPECT_NE(message.find("out of memory"), std::string::npos) << message;
+        EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 1); // the model only
+
+        // The failure is not sticky: the next load succeeds and works.
+        auto loaded = load_tiny_mmproj(model.get());
+        ASSERT_TRUE(loaded);
+        int32_t vision = -1;
+        ASSERT_EQ(kggml_llama_mtmd_get_caps(loaded.get(), &vision, nullptr, nullptr), KGGML_STATUS_OK);
+        EXPECT_EQ(vision, 1);
+    }
+    EXPECT_EQ(kggml_llama_test_live_objects(), baseline);
+}
 #endif

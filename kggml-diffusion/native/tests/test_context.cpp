@@ -130,6 +130,21 @@ TEST(DiffusionContext, WellFormedGgufThatIsNotADiffusionModelIsModelLoadFailed) 
     EXPECT_TRUE(contains(msg, "get sd version from file failed")) << msg;
 }
 
+TEST(DiffusionContext, RefusedWeightBufferIsOutOfMemoryInsteadOfAnAbort) {
+    // #276: a 768-wide CLIP token embedding alone makes stable-diffusion.cpp detect an SD 1.x family model, so init()
+    // builds the text encoder and UNet runners and allocates their weight buffers; the hook refuses the first.
+    // Upstream ignores that result and would load weights into unallocated tensors (GGML_ASSERT); Kggml's allocator
+    // throws, new_sd_ctx() (patched) frees the half-built context, and the create fails with a typed status. Nothing
+    // leaks (expect_create_fails).
+    const std::string path = write_gguf(
+        "kggml-diffusion-sd1-", "cond_stage_model.transformer.text_model.embeddings.token_embedding.weight", 768);
+    kggml_diffusion_test_fail_tensor_allocs(1);
+    const std::string msg = expect_create_fails(cpu_params(path), KGGML_STATUS_OUT_OF_MEMORY);
+    kggml_diffusion_test_fail_tensor_allocs(0);
+    EXPECT_TRUE(contains(msg, "could not allocate the model weights")) << msg;
+    EXPECT_TRUE(contains(msg, "CPU tensor buffer (out of memory)")) << msg;
+}
+
 TEST(DiffusionContext, HundredCharTensorNamesParseThroughTheSharedGgml) {
     // ggml's gguf reader (libggml-base of :kggml-runtime) rejects names >= GGML_MAX_NAME. A 100-char tensor name
     // therefore only gets past the gguf parse into stable-diffusion.cpp's model detection when the runtime was

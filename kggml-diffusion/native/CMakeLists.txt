@@ -196,7 +196,7 @@ if(KGGML_SANITIZE MATCHES "undefined")
     )
 endif()
 
-set(_kggml_own_sources src/kggml_diffusion.cpp src/errors.cpp)
+set(_kggml_own_sources src/kggml_diffusion.cpp src/errors.cpp src/tensor_alloc.cpp)
 
 # src/ggml_graph_cut.cpp does `#include "../ggml/src/ggml-impl.h"` (the vendored ggml submodule, never initialised
 # here) for struct ggml_cgraph's internals. Those internals must be the ones of the ggml we actually link, so a
@@ -260,6 +260,11 @@ static inline void ggml_mul_mat_set_prec(struct ggml_tensor * a, enum ggml_prec 
 static inline void ggml_flash_attn_ext_set_prec(struct ggml_tensor * a, enum ggml_prec prec) {
     ggml_prec_set_acc(a, prec);
 }
+// #276: every tensor-buffer allocation throws instead of returning a NULL buffer upstream may not check
+// (src/tensor_alloc.hpp). ggml-alloc.h is included first, so its declaration is not renamed.
+#include \"${CMAKE_CURRENT_SOURCE_DIR}/src/tensor_alloc.hpp\"
+#define ggml_backend_alloc_ctx_tensors(ctx, backend) \\
+    ::kggml::diffusion::tensor_alloc::alloc_ctx_tensors((ctx), (backend))
 "
 )
 # Android (issue #159): the runtime ships the ggml CPU backend as runtime-loaded modules (KGGML_CPU_BACKEND_DL), so

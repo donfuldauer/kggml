@@ -14,6 +14,7 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "tensor_alloc.hpp"
 
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
 #    include "kggml_diffusion_testing.h"
@@ -638,6 +639,13 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
         return fail(KGGML_STATUS_CANCELLED, ("generation aborted at progress step " + std::to_string(g.last_step) +
                                              "/" + std::to_string(g.last_total))
                                                 .c_str());
+    } catch (const tensor_alloc::AllocationError & e) {
+        // #276: a buffer the backend refused mid-generation (cache, control, offloaded weights). The unwind may have
+        // left the runners' state inconsistent, so the context is retired.
+        g.context->failed_reason =
+            std::string("a tensor buffer could not be allocated during a generation (") + e.what() + ")";
+        return fail(e.gpu() ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
+                    ("generation failed: " + g.context->failed_reason).c_str());
     } catch (...) {
         // e.g. #238's "a graph compute failed" from a conditioner that ran on nil buffers: still reported as thrown
         // (guarded() maps it), but the context is no longer used.
@@ -823,6 +831,12 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                 context->sd = new_sd_ctx(&sp);
             } catch (const std::bad_alloc &) {
                 throw; // the window restores the logger
+            } catch (const kggml::diffusion::tensor_alloc::AllocationError & e) {
+                // #276: the backend refused a weight buffer; new_sd_ctx() (patched) freed what it had built. On a GPU
+                // the engine may fall back to the CPU.
+                return fail(
+                    e.gpu() ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
+                    (std::string("stable-diffusion.cpp could not allocate the model weights: ") + e.what()).c_str());
             } catch (const std::exception & e) {
                 // e.g. a malformed safetensors JSON header (nlohmann::json) inside the model loader.
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
@@ -1079,6 +1093,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_di
         context->watch_gpu_log = watch != 0;
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_DIFFUSION_API void kggml_diffusion_test_fail_tensor_allocs(int32_t n) {
+    kggml::diffusion::tensor_alloc::fail_next(n);
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void) {

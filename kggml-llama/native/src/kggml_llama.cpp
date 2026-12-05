@@ -5,6 +5,7 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "projector_alloc.hpp"
 
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 #    include "kggml_llama_testing.h"
@@ -1199,6 +1200,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_
 
 KGGML_LLAMA_API void kggml_llama_test_warmup_mode(int32_t mode) {
     kggml::llama::g_warmup_mode.store(mode, std::memory_order_relaxed);
+}
+
+KGGML_LLAMA_API void kggml_llama_test_fail_projector_allocs(int32_t n) {
+    kggml::llama::projector_alloc::fail_next(n);
 }
 
 #endif // KGGML_LLAMA_TEST_HOOKS

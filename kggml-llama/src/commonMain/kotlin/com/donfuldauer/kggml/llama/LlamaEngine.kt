@@ -49,12 +49,15 @@ import kotlinx.coroutines.job
  * GGUF file is memory-mapped.
  *
  * With [LlamaEngineOptions.projectorPath] a multimodal projector (libmtmd) is loaded as well, on the backend the model
- * runs on, enabling image prompts (see [LlamaEngine.generate] with images).
+ * runs on, enabling image prompts (see [LlamaEngine.generate] with images). If the GPU refuses the projector weights,
+ * the load fails with [com.donfuldauer.kggml.core.BackendUnavailableException], or, with
+ * [LlamaEngineOptions.allowBackendFallback], the model and projector are loaded again on the next backend (the CPU).
  *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing or not a loadable GGUF model, or
  *   the projector is missing or does not match the model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
- * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights or KV cache cannot be allocated.
+ * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights, the projector weights or the KV cache cannot be
+ *   allocated.
  * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
  */
 public suspend fun LlamaEngine(
@@ -477,7 +480,8 @@ public class LlamaEngine internal constructor(
     /**
      * Takes ownership of [newModel], creates its context (and projector) and publishes the loaded state. Returns
      * `false`, with everything freed, when [mayFallBack] and the context create reports `BACKEND_UNAVAILABLE`: a GPU
-     * context whose load-time warm-up failed (#223), e.g. a compute pipeline the driver cannot build.
+     * context whose load-time warm-up failed (#223), e.g. a compute pipeline the driver cannot build, or a projector
+     * whose weights the GPU refused (#276).
      */
     private fun adopt(bridge: NativeLlamaBridge, newModel: Long, requested: ComputeBackend, mayFallBack: Boolean): Boolean {
         model = newModel
@@ -501,27 +505,42 @@ public class LlamaEngine internal constructor(
                 newModel,
                 contextParams(contextConfig.contextLength, contextConfig.batchSize, embeddings = false),
             )
-            if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && mayFallBack) {
-                freeAll()
-                return false
+            // A GPU context that failed its warm-up (#223) or a projector the GPU refused (#276): try the next backend.
+            val adopted = created.status != LlamaStatus.BACKEND_UNAVAILABLE || !mayFallBack
+            if (adopted) {
+                bridge.check(created.status, "kggml_llama_context_create", requested)
+                context = created.handle
             }
-            bridge.check(created.status, "kggml_llama_context_create", requested)
-            context = created.handle
-            val nCtx = bridge.contextSize(context)
-            bridge.check(nCtx.status, "kggml_llama_context_n_ctx", requested)
-            fingerprint = SessionCodec.Fingerprint(raw.vocabularySize, raw.embeddingSize, raw.layerCount)
+            val nCtx = if (adopted) bridge.contextSize(context) else null
+            nCtx?.let { bridge.check(it.status, "kggml_llama_context_n_ctx", requested) }
             val backend = LlamaBackendKind.toComputeBackend(raw.backend) ?: requested
-            val vision = options.projectorPath?.let { loadProjector(bridge, it, backend) } ?: false
-            loaded.store(Loaded(backend, raw.usesGpu, info, nCtx.value, vision))
-            return true
+            val vision = when (val path = options.projectorPath) {
+                null -> false
+                else -> if (adopted) loadProjector(bridge, path, backend, mayFallBack) else null
+            }
+            if (nCtx != null && vision != null) {
+                fingerprint = SessionCodec.Fingerprint(raw.vocabularySize, raw.embeddingSize, raw.layerCount)
+                loaded.store(Loaded(backend, raw.usesGpu, info, nCtx.value, vision))
+            } else {
+                freeAll()
+            }
+            return nCtx != null && vision != null
         } catch (failure: Throwable) {
             freeAll()
             throw failure
         }
     }
 
-    /** Loads the libmtmd projector for [model] on [backend]; returns whether it accepts images. */
-    private fun loadProjector(bridge: NativeLlamaBridge, path: String, backend: ComputeBackend): Boolean {
+    /**
+     * Loads the libmtmd projector for [model] on [backend]; returns whether it accepts images, or `null` when
+     * [mayFallBack] and the load reports `BACKEND_UNAVAILABLE` (the GPU refused the projector weights, #276).
+     */
+    private fun loadProjector(
+        bridge: NativeLlamaBridge,
+        path: String,
+        backend: ComputeBackend,
+        mayFallBack: Boolean,
+    ): Boolean? {
         val created = bridge.mtmdInit(
             model,
             path,
@@ -534,6 +553,7 @@ public class LlamaEngine internal constructor(
                 warmup = false,
             ),
         )
+        if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && mayFallBack) return null
         bridge.check(created.status, "kggml_llama_mtmd_init", backend)
         projector = created.handle
         val caps = bridge.mtmdCaps(projector)
