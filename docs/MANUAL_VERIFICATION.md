@@ -233,6 +233,10 @@ when it has been run; a failed check becomes a new issue.
   [PR #275](https://github.com/donfuldauer/kggml/pull/275)
 - [ ] [#240] Diffusion native memory is released after `closeAndAwait()` on a Galaxy S22+ (SD-Turbo Q8_0, CPU) —
   [kggml-diffusion/README.md, "Manual verification" step 8](../kggml-diffusion/README.md#manual-verification-real-model-physical-devices)
+- [ ] [#274] A refused GPU weight buffer on a host with a GPU backend (Metal or Vulkan): the CTest and JVM GPU cases run
+  (not skipped) and pass; with fallback on the engine loads on `CPU_ONLY`, with fallback off it throws
+  `BackendUnavailableException` —
+  [kggml-whisper/native/README.md, "Manual check: refused GPU weight buffer on a GPU host"](../kggml-whisper/native/README.md#manual-check-refused-gpu-weight-buffer-on-a-gpu-host)
 - [ ] [#243] First Metal load after an install on an iPhone: a fresh install's first `CPU_ONLY` load compiles no
   Metal code and the first Metal load uses the precompiled library, each well under a second —
   [kggml-runtime/native/README.md, "Manual check: first Metal load after an install"](../kggml-runtime/native/README.md#manual-check-first-metal-load-after-an-install)
