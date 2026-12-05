@@ -237,6 +237,9 @@ when it has been run; a failed check becomes a new issue.
   (not skipped) and pass; with fallback on the engine loads on `CPU_ONLY`, with fallback off it throws
   `BackendUnavailableException` —
   [kggml-whisper/native/README.md, "Manual check: refused GPU weight buffer on a GPU host"](../kggml-whisper/native/README.md#manual-check-refused-gpu-weight-buffer-on-a-gpu-host)
+- [ ] [#243] First Metal load after an install on an iPhone: a fresh install's first `CPU_ONLY` load compiles no
+  Metal code and the first Metal load uses the precompiled library, each well under a second —
+  [kggml-runtime/native/README.md, "Manual check: first Metal load after an install"](../kggml-runtime/native/README.md#manual-check-first-metal-load-after-an-install)
 - [ ] [#244] GPU fallback reasons on a Pixel 11 Pro (`GPU_VULKAN` shows the PowerVR exclusion) and a Galaxy S22+ (the
   Vulkan warm-up reason), in logcat (`kggml`), and in the showcase once #280 is done —
   [samples/kggml-showcase/README.md, "GPU fallback reasons on Android phones"](../samples/kggml-showcase/README.md#gpu-fallback-reasons-on-android-phones)

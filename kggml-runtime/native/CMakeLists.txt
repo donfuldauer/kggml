@@ -59,7 +59,18 @@ option(
     ${_kggml_monolithic_default}
 )
 option(KGGML_RUNTIME_PORTABLE_CPU "kggml: portable CPU flags instead of -march=native" ON)
-option(KGGML_ENABLE_METAL "kggml: build ggml-metal (Apple only, embedded .metallib)" ${APPLE})
+option(
+    KGGML_ENABLE_METAL
+    "kggml: build ggml-metal (Apple only; shaders precompiled, see KGGML_METAL_PRECOMPILE)"
+    ${APPLE}
+)
+cmake_dependent_option(
+    KGGML_METAL_PRECOMPILE
+    "kggml: embed Metal libraries compiled at build time; OFF compiles the shader source on the device (#243)"
+    ON
+    "KGGML_ENABLE_METAL"
+    OFF
+)
 option(KGGML_ENABLE_VULKAN "kggml: build ggml-vulkan (needs Vulkan headers/loader + glslc)" OFF)
 option(KGGML_ENABLE_BLAS "kggml: build ggml-blas (Accelerate BLAS on Apple)" ${APPLE})
 option(KGGML_ENABLE_COREML "kggml: advertise the CoreML capability flag (Apple only)" OFF)
@@ -180,7 +191,9 @@ set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
 set(GGML_ACCELERATE ${APPLE} CACHE BOOL "" FORCE)
 set(GGML_BLAS ${KGGML_ENABLE_BLAS} CACHE BOOL "" FORCE)
 set(GGML_METAL ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE)
-set(GGML_METAL_EMBED_LIBRARY ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE) # .metallib embedded in ggml-metal
+# Embed mode embeds the Metal shader *source* (compiled on the device at run time), not a .metallib; it is kept as the
+# fallback for what the precompiled libraries do not cover (cmake/kggml-ggml-metal.cmake, #243).
+set(GGML_METAL_EMBED_LIBRARY ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE)
 set(GGML_VULKAN ${KGGML_ENABLE_VULKAN} CACHE BOOL "" FORCE)
 
 # All variants: only for architectures ggml has a variant list for on this OS (Android arm64; x86 everywhere).
@@ -252,6 +265,35 @@ foreach(_backend IN LISTS GGML_AVAILABLE_BACKENDS)
 endforeach()
 list(REMOVE_DUPLICATES KGGML_GGML_TARGETS)
 message(STATUS "kggml: ggml targets: ${KGGML_GGML_TARGETS}")
+
+# ggml-metal (#243): compile a patched copy of ggml-metal-device.m that loads the Metal library on first use instead of
+# when the backend registers (so CPU_ONLY engines never load it), and that loads the libraries precompiled at build time
+# before compiling the embedded shader source. The submodule stays pristine; see cmake/kggml-ggml-metal.cmake.
+if(GGML_METAL)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-ggml-metal.cmake")
+    set(_kggml_metal_src "${KGGML_GGML_SOURCE_DIR}/src/ggml-metal/ggml-metal-device.m")
+    set(_kggml_metal_patched "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/ggml-metal/ggml-metal-device.m")
+    kggml_patch_ggml_metal("${_kggml_metal_src}" "${_kggml_metal_patched}")
+    set_property(
+        DIRECTORY
+        APPEND
+        PROPERTY
+            CMAKE_CONFIGURE_DEPENDS "${_kggml_metal_src}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-ggml-metal.cmake"
+    )
+    get_target_property(_kggml_metal_sources ggml-metal SOURCES)
+    list(FIND _kggml_metal_sources "ggml-metal-device.m" _kggml_metal_index)
+    if(_kggml_metal_index EQUAL -1)
+        message(FATAL_ERROR "ggml-metal target has no ggml-metal-device.m source to patch: ${_kggml_metal_sources}")
+    endif()
+    list(REMOVE_AT _kggml_metal_sources ${_kggml_metal_index})
+    list(INSERT _kggml_metal_sources ${_kggml_metal_index} "${_kggml_metal_patched}")
+    set_property(TARGET ggml-metal PROPERTY SOURCES ${_kggml_metal_sources})
+    # The copy's quoted includes (ggml-metal-device.h, ...) still resolve from the original directory.
+    target_include_directories(ggml-metal PRIVATE "${KGGML_GGML_SOURCE_DIR}/src/ggml-metal")
+    if(KGGML_METAL_PRECOMPILE)
+        kggml_ggml_metal_precompile("${KGGML_GGML_SOURCE_DIR}" ggml-metal)
+    endif()
+endif()
 # ggml's headers are third-party: consumers in this tree (kggml_runtime, its JNI library and tests) see them as system
 # headers, so KGGML_WARNING_FLAGS / KGGML_WERROR apply to Kggml's own code only (issue #204; CMake >= 3.25, older
 # versions ignore the property).
@@ -602,7 +644,8 @@ endif()
 message(STATUS "kggml: runtime ${PROJECT_VERSION}, ggml ${KGGML_GGML_PINNED_VERSION} @ ${KGGML_GGML_PINNED_COMMIT}")
 message(
     STATUS
-    "kggml: monolithic=${KGGML_RUNTIME_MONOLITHIC} metal=${GGML_METAL} vulkan=${GGML_VULKAN} "
+    "kggml: monolithic=${KGGML_RUNTIME_MONOLITHIC} metal=${GGML_METAL} metal_precompile=${KGGML_METAL_PRECOMPILE} "
+    "vulkan=${GGML_VULKAN} "
     "blas=${GGML_BLAS} coreml=${KGGML_ENABLE_COREML} jni=${KGGML_RUNTIME_BUILD_JNI} native=${GGML_NATIVE} "
     "arm_arch='${GGML_CPU_ARM_ARCH}' cpu_dl=${KGGML_CPU_BACKEND_DL} cpu_all_variants=${GGML_CPU_ALL_VARIANTS} "
     "cpu_static_variants=${KGGML_CPU_STATIC_VARIANTS} "
