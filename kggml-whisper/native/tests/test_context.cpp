@@ -285,7 +285,85 @@ std::vector<std::string> transcribe_texts(kggml_whisper_context * ctx) {
     return texts;
 }
 
+/// Disarms kggml_whisper_test_fail_weight_allocs() when a test ends, pass or fail.
+struct FailWeightAllocsScope {
+    explicit FailWeightAllocsScope(int32_t n) { kggml_whisper_test_fail_weight_allocs(n); }
+    ~FailWeightAllocsScope() { kggml_whisper_test_fail_weight_allocs(0); }
+    FailWeightAllocsScope(const FailWeightAllocsScope &) = delete;
+    FailWeightAllocsScope & operator=(const FailWeightAllocsScope &) = delete;
+};
+
+/// kggml_whisper_init_from_file() of the tiny model on `backend`; `out` receives the context (or stays NULL).
+kggml_status init_on(int32_t backend, kggml_whisper_context ** out) {
+    kggml_whisper_context_params p{};
+    EXPECT_EQ(kggml_whisper_context_default_params(&p), KGGML_STATUS_OK);
+    p.backend = backend;
+    *out = reinterpret_cast<kggml_whisper_context *>(0x1);
+    return kggml_whisper_init_from_file(kggml::test::tiny_model_path().c_str(), &p, out);
+}
+
 } // namespace
+
+TEST(WeightAlloc, FailedCpuWeightBufferIsOutOfMemoryNotAnAbort) {
+    // #274: before the patch, whisper.cpp skipped the unallocated buffer and aborted in GGML_ASSERT(buffer) while
+    // loading the weights. The load must fail with a status, free everything, and leave the next load working.
+    const int32_t refs = kggml_runtime_ref_count();
+    {
+        const FailWeightAllocsScope scope(1);
+        kggml_whisper_context * ctx = nullptr;
+        EXPECT_EQ(init_on(KGGML_BACKEND_CPU, &ctx), KGGML_STATUS_OUT_OF_MEMORY);
+        EXPECT_EQ(ctx, nullptr);
+        const std::string error = kggml_whisper_last_error();
+        EXPECT_NE(error.find("weight buffers"), std::string::npos) << error;
+        EXPECT_NE(error.find("CPU"), std::string::npos) << error;
+        EXPECT_EQ(kggml_runtime_ref_count(), refs) << "a failed load must release the runtime reference";
+    }
+    // The forced failure is consumed: the same model loads and transcribes.
+    auto ctx = make_context();
+    ASSERT_NE(ctx, nullptr);
+    static_cast<void>(transcribe_texts(ctx.get())); // EXPECTs every call to succeed; the random text is arbitrary
+}
+
+TEST(WeightAlloc, EveryFailedWeightBufferFailsTheLoad) {
+    // Fail every allocation, not only the first buffer type: whichever one is refused, the load fails cleanly.
+    const FailWeightAllocsScope scope(1000);
+    for (int i = 0; i < 3; ++i) {
+        kggml_whisper_context * ctx = nullptr;
+        EXPECT_EQ(init_on(KGGML_BACKEND_CPU, &ctx), KGGML_STATUS_OUT_OF_MEMORY) << kggml_whisper_last_error();
+        EXPECT_EQ(ctx, nullptr);
+    }
+}
+
+TEST(WeightAlloc, FailedGpuWeightBufferIsBackendUnavailable) {
+    // On a GPU context a refused weight buffer is BACKEND_UNAVAILABLE, which WhisperEngine answers by falling back
+    // along ComputeBackend.fallback (Metal / Vulkan -> CPU); the CPU load right after it succeeds.
+    ASSERT_EQ(kggml_runtime_init(), KGGML_STATUS_OK);
+    int32_t gpu = -1;
+    for (int32_t kind : {static_cast<int32_t>(KGGML_BACKEND_METAL), static_cast<int32_t>(KGGML_BACKEND_VULKAN),
+                         static_cast<int32_t>(KGGML_BACKEND_OPENCL)}) {
+        int32_t available = 0;
+        const kggml_status probed = kggml_runtime_backend_available(kind, &available);
+        EXPECT_EQ(probed, KGGML_STATUS_OK);
+        if (probed == KGGML_STATUS_OK && available == 1) {
+            gpu = kind;
+            break;
+        }
+    }
+    // The probe's runtime reference is released on every path, skip included; each init below takes its own.
+    EXPECT_EQ(kggml_runtime_shutdown(), KGGML_STATUS_OK);
+    if (gpu < 0) GTEST_SKIP() << "no GPU backend in this runtime / on this host";
+    {
+        const FailWeightAllocsScope scope(1);
+        kggml_whisper_context * ctx = nullptr;
+        EXPECT_EQ(init_on(gpu, &ctx), KGGML_STATUS_BACKEND_UNAVAILABLE);
+        EXPECT_EQ(ctx, nullptr);
+        const std::string error = kggml_whisper_last_error();
+        EXPECT_NE(error.find("weight buffers"), std::string::npos) << error;
+    }
+    // The fallback the engine takes next.
+    auto ctx = make_context(KGGML_BACKEND_CPU);
+    EXPECT_NE(ctx, nullptr);
+}
 
 TEST(Warmup, FailedWarmupIsBackendUnavailableAndLeavesNothingBehind) {
     // Stands in for a GPU backend whose compute pipeline the driver cannot build (#219): the load reports

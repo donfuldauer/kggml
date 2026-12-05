@@ -233,3 +233,7 @@ when it has been run; a failed check becomes a new issue.
   [PR #275](https://github.com/donfuldauer/kggml/pull/275)
 - [ ] [#240] Diffusion native memory is released after `closeAndAwait()` on a Galaxy S22+ (SD-Turbo Q8_0, CPU) —
   [kggml-diffusion/README.md, "Manual verification" step 8](../kggml-diffusion/README.md#manual-verification-real-model-physical-devices)
+- [ ] [#274] A refused GPU weight buffer on a host with a GPU backend (Metal or Vulkan): the CTest and JVM GPU cases run
+  (not skipped) and pass; with fallback on the engine loads on `CPU_ONLY`, with fallback off it throws
+  `BackendUnavailableException` —
+  [kggml-whisper/native/README.md, "Manual check: refused GPU weight buffer on a GPU host"](../kggml-whisper/native/README.md#manual-check-refused-gpu-weight-buffer-on-a-gpu-host)

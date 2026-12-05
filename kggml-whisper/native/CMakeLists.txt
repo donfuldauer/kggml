@@ -128,13 +128,29 @@ endif()
 # kggml_whisper shared library = whisper.cpp + Kggml C ABI
 # ---------------------------------------------------------------------------------------------------------
 
+# #274: compile a patched copy of src/whisper.cpp whose model loader fails the load when a weight buffer cannot be
+# allocated, instead of aborting the process on the unallocated tensors; see cmake/kggml-whisper-patch.cmake. The
+# submodule stays pristine.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-whisper-patch.cmake")
+set(_kggml_whisper_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/whisper.cpp")
+kggml_patch_whisper("${KGGML_WHISPER_SOURCE_DIR}/src" "${_kggml_whisper_patched_dir}")
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY
+        CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-whisper-patch.cmake"
+            "${KGGML_WHISPER_SOURCE_DIR}/src/whisper.cpp"
+)
+
 set(KGGML_WHISPER_SOURCES
     src/kggml_whisper.cpp
     src/pcm.cpp
     src/resampler.cpp
     src/errors.cpp
     src/coreml_gate.cpp
-    "${KGGML_WHISPER_SOURCE_DIR}/src/whisper.cpp"
+    src/weight_alloc.cpp
+    "${_kggml_whisper_patched_dir}/whisper.cpp"
     "${KGGML_WHISPER_SOURCE_DIR}/src/aneforge/whisper-aneforge.cpp"
 )
 
@@ -215,6 +231,7 @@ set(_kggml_own_sources
     src/resampler.cpp
     src/errors.cpp
     src/coreml_gate.cpp
+    src/weight_alloc.cpp
 )
 if(MSVC)
     target_compile_options(kggml_whisper PRIVATE /EHsc /utf-8)

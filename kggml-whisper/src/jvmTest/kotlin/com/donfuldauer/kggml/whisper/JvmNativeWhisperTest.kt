@@ -1,9 +1,11 @@
 package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
+import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import java.io.File
 import java.security.MessageDigest
@@ -93,6 +95,49 @@ class JvmNativeWhisperTest {
             assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
             assertFalse(engine.usesGpu, "whisper context was created with use_gpu = true")
         }
+    }
+
+    /** Runs [block] with the next [count] native weight-buffer allocations failing, then disarms the hook. */
+    private inline fun <T> withFailedWeightAllocs(count: Int, block: () -> T): T {
+        assertTrue(KggmlWhisperJni.nativeTestFailWeightAllocs(count))
+        try {
+            return block()
+        } finally {
+            KggmlWhisperJni.nativeTestFailWeightAllocs(0)
+        }
+    }
+
+    @Test
+    fun refusedWeightBufferIsATypedErrorNotAProcessAbort() = runBlocking {
+        // #274: whisper.cpp used to abort the process (GGML_ASSERT) when a weight buffer could not be allocated.
+        assumeTrue(KggmlWhisperJni.nativeTestHooksAvailable(), "native test hooks not compiled in")
+        val e = withFailedWeightAllocs(1) { assertFailsWith<OutOfMemoryException> { cpuEngine() } }
+        assertTrue("weight buffers" in e.message.orEmpty(), e.message)
+        // The process is still alive and the next load of the same model works.
+        cpuEngine().use { engine ->
+            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+            assertEquals(1000L, engine.transcribe(noise(16_000)).audioDurationMs)
+        }
+    }
+
+    @Test
+    fun refusedGpuWeightBufferFallsBackToTheCpuOrIsTyped() = runBlocking {
+        assumeTrue(KggmlWhisperJni.nativeTestHooksAvailable(), "native test hooks not compiled in")
+        val gpu = KggmlRuntime.availableBackends().firstOrNull { it.isAccelerated && it != ComputeBackend.NPU_COREML }
+        assumeTrue(gpu != null, "no GPU backend on this host")
+        val config = BackendConfig(backend = checkNotNull(gpu))
+        withFailedWeightAllocs(1) {
+            WhisperEngine(modelFile.absolutePath, config).use { engine ->
+                assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+                assertFalse(engine.usesGpu)
+            }
+        }
+        val e = withFailedWeightAllocs(1) {
+            assertFailsWith<BackendUnavailableException> {
+                WhisperEngine(modelFile.absolutePath, config, WhisperEngineOptions(allowBackendFallback = false))
+            }
+        }
+        assertEquals(gpu, e.backend)
     }
 
     @Test

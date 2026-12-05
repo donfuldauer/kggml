@@ -169,6 +169,12 @@ internal object KggmlWhisperJni {
     /** Test hook: abort-callback polls during the last transcription, or -1 when unavailable. */
     @JvmStatic external fun nativeTestAbortPollCount(handle: Long): Long
 
+    /**
+     * Test hook: the next [count] weight-buffer allocations of whisper.cpp's model loader fail (#274); 0 disarms.
+     * Returns `false` when test hooks are unavailable.
+     */
+    @JvmStatic external fun nativeTestFailWeightAllocs(count: Int): Boolean
+
     /** Test hook: live native streaming states in this process, or -1 when unavailable. */
     @JvmStatic external fun nativeTestLiveStateCount(): Long
 

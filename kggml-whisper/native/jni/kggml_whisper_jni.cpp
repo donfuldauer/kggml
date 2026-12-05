@@ -715,6 +715,17 @@ JNIEXPORT jlong JNICALL KGGML_JNI(nativeTestAbortPollCount)(JNIEnv *, jclass, jl
     }
 }
 
+/** Makes the next `count` weight-buffer allocations fail (#274); false when test hooks are unavailable. */
+JNIEXPORT jboolean JNICALL KGGML_JNI(nativeTestFailWeightAllocs)(JNIEnv *, jclass, jint count) {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    kggml_whisper_test_fail_weight_allocs(static_cast<int32_t>(count));
+    return JNI_TRUE;
+#else
+    (void) count;
+    return JNI_FALSE;
+#endif
+}
+
 /** Live kggml_whisper_state objects in this process, or -1 when test hooks are unavailable. */
 JNIEXPORT jlong JNICALL KGGML_JNI(nativeTestLiveStateCount)(JNIEnv *, jclass) {
 #if defined(KGGML_WHISPER_TEST_HOOKS)
