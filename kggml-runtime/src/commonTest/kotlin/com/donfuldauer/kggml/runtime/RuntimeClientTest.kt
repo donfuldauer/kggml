@@ -412,6 +412,18 @@ class RuntimeClientTest {
     }
 
     @Test
+    fun deviceNamesFailureBeforeTheCountIsKnownIsTypedNotAnEmptyList() {
+        // JNI: a bad_alloc in the bridge returns OUT_OF_MEMORY before the count is written (it stays 0).
+        val failing = object : NativeRuntimeBridge by fake {
+            override fun deviceName(kind: Int, index: Int): RawDeviceNameResult =
+                RawDeviceNameResult(RuntimeStatus.OUT_OF_MEMORY, "", 0)
+        }
+        val client = RuntimeClient { failing }
+        assertFailsWith<OutOfMemoryException> { client.deviceNames(ComputeBackend.GPU_VULKAN) }
+        assertEquals(0, client.refCount())
+    }
+
+    @Test
     fun deviceNamesFailureOfALaterDeviceIsTypedNotAShorterList() {
         val failing = object : NativeRuntimeBridge by fake {
             override fun deviceName(kind: Int, index: Int): RawDeviceNameResult =

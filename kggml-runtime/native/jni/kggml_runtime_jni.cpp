@@ -241,7 +241,11 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeDeviceName)(JNIEnv * env, jclass, jint ki
 JNIEXPORT void JNICALL KGGML_JNI(nativeLog)(JNIEnv * env, jclass, jint priority, jstring jmessage) {
     if (jmessage == nullptr) return;
     const char * message = env->GetStringUTFChars(jmessage, nullptr);
-    if (message == nullptr) return; // OutOfMemoryError is pending in the JVM
+    if (message == nullptr) {
+        // Logging is best-effort (KggmlRuntime.log never throws): drop the line and the pending OutOfMemoryError.
+        env->ExceptionClear();
+        return;
+    }
     kggml_runtime_log(priority, message);
     env->ReleaseStringUTFChars(jmessage, message);
 }

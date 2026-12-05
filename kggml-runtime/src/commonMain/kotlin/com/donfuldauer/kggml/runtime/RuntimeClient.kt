@@ -108,7 +108,8 @@ internal class RuntimeClient(private val bridgeFactory: () -> NativeRuntimeBridg
         val kind = BackendKind.of(backend) ?: return emptyList()
         return withRuntime { bridge ->
             val first = bridge.deviceName(kind, 0)
-            if (first.count <= 0) return@withRuntime emptyList()
+            // No device of that kind: INVALID_ARGUMENT with a count of 0. Any other failure is an error.
+            if (first.status == RuntimeStatus.INVALID_ARGUMENT && first.count <= 0) return@withRuntime emptyList()
             check(bridge, first.status, "kggml_runtime_copy_device_name", backend)
             val names = ArrayList<String>(first.count)
             names += first.name
