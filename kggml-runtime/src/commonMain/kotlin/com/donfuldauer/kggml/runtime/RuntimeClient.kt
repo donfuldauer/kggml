@@ -114,8 +114,10 @@ internal class RuntimeClient(private val bridgeFactory: () -> NativeRuntimeBridg
             names += first.name
             for (index in 1 until first.count) {
                 val next = bridge.deviceName(kind, index)
-                // A module registered meanwhile can only add devices; stop at the first one that is gone.
-                if (next.status != RuntimeStatus.OK) break
+                // Devices are never unregistered, but stop cleanly if the list got shorter (INVALID_ARGUMENT: no such
+                // device); every other failure is an error, never a silently shorter list.
+                if (next.status == RuntimeStatus.INVALID_ARGUMENT && next.count <= index) break
+                check(bridge, next.status, "kggml_runtime_copy_device_name", backend)
                 names += next.name
             }
             names

@@ -202,8 +202,10 @@ int32_t metal_device_count(std::string & reason) {
         }
         reason =
             std::string("Metal excluded: ") + why + " (set " + kggml::runtime::kAllowMetalSimulatorEnv + "=1 to allow)";
-        log_warning_once("Metal is unavailable: " + std::string(why) + "; AUTO uses the CPU (set " +
-                         kggml::runtime::kAllowMetalSimulatorEnv + "=1 to offer it)");
+        const char * description = ggml_backend_dev_description(dev);
+        log_warning_once("Metal device '" + std::string(description != nullptr ? description : "") +
+                         "' is not offered: " + why + " (set " + kggml::runtime::kAllowMetalSimulatorEnv +
+                         "=1 to offer it)");
     }
     if (usable > 0) {
         reason.clear();
@@ -213,7 +215,8 @@ int32_t metal_device_count(std::string & reason) {
     return usable;
 }
 
-int32_t probe_metal_devices(std::string & reason) noexcept {
+// Not noexcept: assigning `reason` may throw bad_alloc, which the caller's guarded() turns into a status.
+int32_t probe_metal_devices(std::string & reason) {
     try {
         return metal_device_count(reason);
     } catch (...) {
@@ -232,7 +235,8 @@ int32_t probe_metal_devices(std::string & reason) noexcept {
     }
 }
 
-int32_t probe_vulkan_devices(std::string & reason) noexcept {
+// Not noexcept: assigning `reason` may throw bad_alloc, which the caller's guarded() turns into a status.
+int32_t probe_vulkan_devices(std::string & reason) {
     try {
         return vulkan_device_count(reason);
     } catch (...) {

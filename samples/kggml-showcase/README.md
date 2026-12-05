@@ -281,8 +281,8 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 With the showcase on an SDK release that includes #242 (0.2.0 or later):
 
 1. Run the iOS host app in an **iPhone simulator**. In the Backend Inspector, Metal is listed as compiled but not
-   available, and the Xcode console shows one `kggml: warning: Metal is unavailable: the iOS simulator's Metal device
-   ...` line. In the Whisper and LLM screens select **Auto**, then **Metal**: each loads on `CPU_ONLY`, Whisper
+   available, and the Xcode console shows one `kggml: warning: Metal device '...' is not offered: the iOS simulator's
+   Metal device ...` line. In the Whisper and LLM screens select **Auto**, then **Metal**: each loads on `CPU_ONLY`, Whisper
    transcribes without the app crashing, and llama's reply is readable text, not `!!!!…`.
 2. Install the same build on a **physical iPhone**. Metal is available in the Backend Inspector, no such warning is
    logged, and **Auto** loads Whisper on Core ML or Metal and llama on Metal, as before.
