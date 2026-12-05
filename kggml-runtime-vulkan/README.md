@@ -19,7 +19,7 @@ and `AUTO` prefers it over the CPU (an OpenCL device from `kggml-runtime-opencl`
 | Android 9+ device with a Vulkan 1.1+ GPU driver | Vulkan available; engines can run on the GPU |
 | Android 8.x, or no usable driver | Module not loaded / no devices; a logcat warning (`kggml`), engines on the CPU |
 | Emulator (software Vulkan) | Registered with 0 devices (ggml-vulkan ignores CPU Vulkan implementations); CPU |
-| Imagination PowerVR GPU (Pixel 10 and later: Tensor G5+, some MediaTek phones) | Registered with 0 usable devices: the PowerVR driver runs ggml's shaders incorrectly and can hang, so `AUTO` and `GPU_VULKAN` use the CPU. Set the environment variable `KGGML_VULKAN_ALLOW_POWERVR=1` before the runtime loads to test a newer driver |
+| Imagination PowerVR GPU (Pixel 10 and later: Tensor G5+, some MediaTek phones) | Registered with 0 usable devices: the PowerVR driver runs ggml's shaders incorrectly and can hang, so `AUTO` and `GPU_VULKAN` use the CPU. Each excluded device is logged once (`kggml`), and engines report the exclusion as `backendFallbackReason`. Set the environment variable `KGGML_VULKAN_ALLOW_POWERVR=1` before the runtime loads to test a newer driver |
 | JVM desktop Linux x86_64 with a Vulkan driver (Mesa, NVIDIA, AMD) | Vulkan available; engines can run on the GPU |
 | JVM desktop Windows x64 with a GPU driver (NVIDIA, AMD, Intel; they install `vulkan-1.dll`) | Vulkan available; engines can run on the GPU |
 | JVM desktop Linux / Windows without a Vulkan loader (`libvulkan.so.1` / `vulkan-1.dll`) or driver | Module not loaded / no devices; a warning (`System.Logger` `com.donfuldauer.kggml`), CPU |

@@ -32,9 +32,9 @@
 
 #if KGGML_CPU_BACKEND_DL
 #    include <dlfcn.h>
-#    if defined(__ANDROID__)
-#        include <android/log.h>
-#    endif
+#endif
+#if defined(__ANDROID__)
+#    include <android/log.h>
 #endif
 
 #ifndef KGGML_RUNTIME_VERSION_STRING
@@ -89,6 +89,8 @@ struct runtime_state {
     std::mutex mutex;
     int32_t ref_count = 0;
     std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> backends{};
+    std::array<std::string, KGGML_BACKEND_KIND_COUNT> reasons;                   // why a kind is unavailable (#244)
+    std::array<std::vector<std::string>, KGGML_BACKEND_KIND_COUNT> device_names; // GPU devices per kind, engine order
     std::vector<std::string> loaded_modules; // backend modules registered by kggml_runtime_load_backend
     std::string cpu_variant; // CPU backend chosen by load_cpu_backend_locked: module file name (KGGML_CPU_BACKEND_DL)
                              // or variant tag / baseline name (KGGML_CPU_STATIC_VARIANTS); "" = the linked backend
@@ -97,6 +99,34 @@ struct runtime_state {
 runtime_state & state() noexcept {
     static runtime_state s; // function-local static: no static-init-order issues, never destroyed early
     return s;
+}
+
+// One "kggml" log line: logcat (tag "kggml") on Android, stderr elsewhere.
+void log_info(const std::string & message) noexcept {
+#if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_INFO, "kggml", "%s", message.c_str());
+#else
+    std::fprintf(stderr, "kggml: %s\n", message.c_str());
+#endif
+}
+
+void log_warning(const std::string & message) noexcept {
+#if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_WARN, "kggml", "%s", message.c_str());
+#else
+    std::fprintf(stderr, "kggml: warning: %s\n", message.c_str());
+#endif
+}
+
+// Logs `message` as a warning the first time it is seen in this process (device exclusions are re-evaluated on every
+// probe, but each one is logged once, #244).
+void log_warning_once(const std::string & message) {
+    static std::mutex mutex;
+    static std::vector<std::string> seen;
+    const std::lock_guard<std::mutex> lock(mutex);
+    if (std::find(seen.begin(), seen.end(), message) != seen.end()) return;
+    seen.push_back(message);
+    log_warning(message);
 }
 
 void fill_info(kggml_backend_info & info, kggml_backend_kind kind, const char * name, bool compiled,
@@ -117,17 +147,27 @@ int32_t registry_device_count(const char * reg_name) {
     return reg == nullptr ? 0 : static_cast<int32_t>(ggml_backend_reg_dev_count(reg));
 }
 
-// Usable Vulkan devices: those vulkan_device_allowed keeps (PowerVR drivers are excluded; see device_policy.hpp).
-int32_t vulkan_device_count() {
+// Usable Vulkan devices: those vulkan_device_allowed keeps (PowerVR drivers are excluded; see device_policy.hpp). Each
+// excluded device is logged once, and the last exclusion becomes `reason` when no device is left (#244).
+int32_t vulkan_device_count(std::string & reason) {
     ggml_backend_reg_t reg = ggml_backend_reg_by_name("Vulkan");
     if (reg == nullptr) return 0;
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only lookup; Kggml never modifies the environment (no setenv).
     const char * allow = std::getenv(kggml::runtime::kAllowPowerVrEnv);
     int32_t usable = 0;
+    std::string excluded;
     for (size_t i = 0; i < ggml_backend_reg_dev_count(reg); ++i) {
         ggml_backend_dev_t dev = ggml_backend_reg_dev_get(reg, i);
-        if (kggml::runtime::vulkan_device_allowed(ggml_backend_dev_description(dev), allow)) ++usable;
+        const char * description = ggml_backend_dev_description(dev);
+        if (kggml::runtime::vulkan_device_allowed(description, allow)) {
+            ++usable;
+            continue;
+        }
+        excluded = kggml::runtime::vulkan_exclusion_reason(description);
+        log_warning_once("Vulkan device '" + std::string(description != nullptr ? description : "") +
+                         "' is not offered: " + excluded);
     }
+    if (usable == 0) reason = excluded.empty() ? std::string("no Vulkan device") : excluded;
     return usable;
 }
 
@@ -141,9 +181,12 @@ constexpr bool kSimulator = false;
 
 // Usable Metal devices: those metal_device_exclusion keeps (none on the iOS simulator, none reporting a zero
 // recommendedMaxWorkingSetSize; see device_policy.hpp, #242). The first exclusion in the process is logged once.
-int32_t metal_device_count() {
+int32_t metal_device_count(std::string & reason) {
     ggml_backend_reg_t reg = ggml_backend_reg_by_name("MTL");
-    if (reg == nullptr) return 0;
+    if (reg == nullptr) {
+        reason = "no Metal device";
+        return 0;
+    }
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only lookup; Kggml never modifies the environment (no setenv).
     const char * allow = std::getenv(kggml::runtime::kAllowMetalSimulatorEnv);
     int32_t usable = 0;
@@ -157,19 +200,24 @@ int32_t metal_device_count() {
             ++usable;
             continue;
         }
-        static std::once_flag logged;
-        std::call_once(logged, [why]() {
-            std::fprintf(stderr, "kggml: warning: Metal is unavailable: %s; AUTO uses the CPU (set %s=1 to offer it)\n",
-                         why, kggml::runtime::kAllowMetalSimulatorEnv);
-        });
+        reason =
+            std::string("Metal excluded: ") + why + " (set " + kggml::runtime::kAllowMetalSimulatorEnv + "=1 to allow)";
+        log_warning_once("Metal is unavailable: " + std::string(why) + "; AUTO uses the CPU (set " +
+                         kggml::runtime::kAllowMetalSimulatorEnv + "=1 to offer it)");
+    }
+    if (usable > 0) {
+        reason.clear();
+    } else if (reason.empty()) {
+        reason = "no Metal device";
     }
     return usable;
 }
 
-int32_t probe_metal_devices() noexcept {
+int32_t probe_metal_devices(std::string & reason) noexcept {
     try {
-        return metal_device_count();
+        return metal_device_count(reason);
     } catch (...) {
+        reason = "probing the Metal devices failed";
         return 0;
     }
 }
@@ -184,12 +232,30 @@ int32_t probe_metal_devices() noexcept {
     }
 }
 
-int32_t probe_vulkan_devices() noexcept {
+int32_t probe_vulkan_devices(std::string & reason) noexcept {
     try {
-        return vulkan_device_count();
+        return vulkan_device_count(reason);
     } catch (...) {
+        reason = "probing the Vulkan devices failed";
         return 0;
     }
+}
+
+// The GPU devices of `kind` in the order the engines count them (`gpu_device` index): every GPU / iGPU device in the
+// ggml device list whose registry is that backend's, policy-excluded ones included.
+std::vector<std::string> gpu_device_names(int32_t kind) {
+    std::vector<std::string> names;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        const auto type = ggml_backend_dev_type(dev);
+        if (type != GGML_BACKEND_DEVICE_TYPE_GPU && type != GGML_BACKEND_DEVICE_TYPE_IGPU) continue;
+        ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+        const char * reg_name = reg != nullptr ? ggml_backend_reg_name(reg) : ggml_backend_dev_name(dev);
+        if (kggml::runtime::registry_backend_kind(reg_name) != kind) continue;
+        const char * description = ggml_backend_dev_description(dev);
+        names.emplace_back(description != nullptr && *description != '\0' ? description : ggml_backend_dev_name(dev));
+    }
+    return names;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -197,22 +263,6 @@ int32_t probe_vulkan_devices() noexcept {
 // ---------------------------------------------------------------------------------------------------------
 
 #if KGGML_CPU_BACKEND_DL
-void log_info(const std::string & message) noexcept {
-#    if defined(__ANDROID__)
-    __android_log_print(ANDROID_LOG_INFO, "kggml", "%s", message.c_str());
-#    else
-    std::fprintf(stderr, "kggml: %s\n", message.c_str());
-#    endif
-}
-
-void log_warning(const std::string & message) noexcept {
-#    if defined(__ANDROID__)
-    __android_log_print(ANDROID_LOG_WARN, "kggml", "%s", message.c_str());
-#    else
-    std::fprintf(stderr, "kggml: warning: %s\n", message.c_str());
-#    endif
-}
-
 // Directory holding libkggml_runtime (with a trailing '/'), or "" when unknown. On Android this may be a path inside
 // the APK ("/data/app/.../base.apk!/lib/arm64-v8a/"), which dlopen() accepts too.
 std::string runtime_dir() {
@@ -359,7 +409,14 @@ void load_cpu_backend_locked(runtime_state & s) {
 void load_cpu_backend_locked(runtime_state &) {} // the CPU backend is linked into libggml
 #endif
 
-void probe_backends(std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> & out) {
+struct probe_result {
+    std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> backends{};
+    std::array<std::string, KGGML_BACKEND_KIND_COUNT> reasons;
+    std::array<std::vector<std::string>, KGGML_BACKEND_KIND_COUNT> device_names;
+};
+
+void probe_backends(probe_result & r) {
+    auto & out = r.backends;
     fill_info(out[KGGML_BACKEND_CPU], KGGML_BACKEND_CPU, "CPU", true, registry_device_count("CPU"));
     // The CPU backend is mandatory: a runtime without a CPU device is a broken build.
     if (out[KGGML_BACKEND_CPU].device_count < 1) {
@@ -368,30 +425,71 @@ void probe_backends(std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> & o
 
     // GGML_USE_<BACKEND> is a PUBLIC compile definition of libggml when GGML_BACKEND_DL is OFF.
 #if defined(GGML_USE_METAL)
-    fill_info(out[KGGML_BACKEND_METAL], KGGML_BACKEND_METAL, "Metal", true, probe_metal_devices());
+    fill_info(out[KGGML_BACKEND_METAL], KGGML_BACKEND_METAL, "Metal", true,
+              probe_metal_devices(r.reasons[KGGML_BACKEND_METAL]));
 #else
     fill_info(out[KGGML_BACKEND_METAL], KGGML_BACKEND_METAL, "Metal", false, 0);
+    r.reasons[KGGML_BACKEND_METAL] = "Metal is not compiled into this kggml runtime";
 #endif
 
     // Vulkan is either linked in (GGML_USE_VULKAN, desktop builds with KGGML_ENABLE_VULKAN) or registered at runtime
     // from a backend module (the Android kggml-runtime-vulkan add-on, kggml_runtime_load_backend): ask the registry.
     const bool vulkan_registered = ggml_backend_reg_by_name("Vulkan") != nullptr;
     fill_info(out[KGGML_BACKEND_VULKAN], KGGML_BACKEND_VULKAN, "Vulkan", vulkan_registered,
-              vulkan_registered ? probe_vulkan_devices() : 0);
+              vulkan_registered ? probe_vulkan_devices(r.reasons[KGGML_BACKEND_VULKAN]) : 0);
+    if (!vulkan_registered) {
+        r.reasons[KGGML_BACKEND_VULKAN] =
+            "Vulkan is not compiled into this kggml runtime (no kggml-runtime-vulkan add-on)";
+    }
 
     // OpenCL is only ever a registered backend module (the Android kggml-runtime-opencl add-on).
     const bool opencl_registered = ggml_backend_reg_by_name("OpenCL") != nullptr;
     fill_info(out[KGGML_BACKEND_OPENCL], KGGML_BACKEND_OPENCL, "OpenCL", opencl_registered,
               opencl_registered ? probe_devices("OpenCL") : 0);
+    if (!opencl_registered) {
+        r.reasons[KGGML_BACKEND_OPENCL] = "OpenCL is not available (no kggml-runtime-opencl add-on)";
+    } else if (out[KGGML_BACKEND_OPENCL].device_count == 0) {
+        r.reasons[KGGML_BACKEND_OPENCL] = "no OpenCL device";
+    }
 
     // CoreML is a compile-time capability flag; the engine (whisper.cpp encoder) owns the actual model. It runs next
     // to Metal (whisper.cpp's decoder), so it is only offered where Metal is (not on the iOS simulator, #242).
 #if defined(KGGML_HAS_COREML)
     fill_info(out[KGGML_BACKEND_COREML], KGGML_BACKEND_COREML, "CoreML", true, 0);
     out[KGGML_BACKEND_COREML].available = out[KGGML_BACKEND_METAL].available;
+    if (out[KGGML_BACKEND_COREML].available == 0) {
+        r.reasons[KGGML_BACKEND_COREML] = "CoreML needs Metal: " + r.reasons[KGGML_BACKEND_METAL];
+    }
 #else
     fill_info(out[KGGML_BACKEND_COREML], KGGML_BACKEND_COREML, "CoreML", false, 0);
+    r.reasons[KGGML_BACKEND_COREML] = "CoreML is not compiled into this kggml runtime";
 #endif
+
+    for (int32_t kind : {KGGML_BACKEND_METAL, KGGML_BACKEND_VULKAN, KGGML_BACKEND_OPENCL}) {
+        const auto k = static_cast<size_t>(kind);
+        if (out[k].available != 0) r.reasons[k].clear();
+        r.device_names[k] = gpu_device_names(kind);
+    }
+}
+
+void store_probe(runtime_state & s, probe_result && r) noexcept {
+    s.backends = r.backends;
+    s.reasons = std::move(r.reasons);
+    s.device_names = std::move(r.device_names);
+}
+
+// Copies `text` into a caller buffer with kggml_runtime_copy_last_error()'s contract.
+kggml_status copy_string(const std::string & text, char * buffer, size_t capacity, size_t * out_length) noexcept {
+    if (out_length != nullptr) *out_length = text.size();
+    if (buffer == nullptr && capacity > 0) return KGGML_STATUS_INVALID_ARGUMENT;
+    if (capacity == 0) return KGGML_STATUS_BUFFER_TOO_SMALL;
+    if (capacity <= text.size()) {
+        std::memcpy(buffer, text.data(), capacity - 1);
+        buffer[capacity - 1] = '\0';
+        return KGGML_STATUS_BUFFER_TOO_SMALL;
+    }
+    std::memcpy(buffer, text.c_str(), text.size() + 1);
+    return KGGML_STATUS_OK;
 }
 
 } // namespace
@@ -432,9 +530,9 @@ kggml_status kggml_runtime_init(void) {
             // Android: register the best CPU backend module first (no-op when it is linked, or already loaded). The
             // CPU backend's registration calls ggml_cpu_init() (fp16 lookup tables) itself.
             load_cpu_backend_locked(s);
-            std::array<kggml_backend_info, KGGML_BACKEND_KIND_COUNT> probed{};
+            probe_result probed;
             probe_backends(probed); // may throw: ref count stays 0 on failure
-            s.backends = probed;
+            store_probe(s, std::move(probed));
         }
         if (s.ref_count == INT32_MAX) {
             return fail(KGGML_STATUS_NATIVE_FAILURE, "kggml_runtime_init: reference count overflow");
@@ -452,7 +550,7 @@ kggml_status kggml_runtime_shutdown(void) {
             return KGGML_STATUS_OK; // idempotent
         }
         if (--s.ref_count == 0) {
-            s.backends = {}; // ggml's backend registry is process-static; nothing else to release
+            store_probe(s, probe_result{}); // ggml's backend registry is process-static; nothing else to release
         }
         return KGGML_STATUS_OK;
     });
@@ -493,7 +591,9 @@ kggml_status kggml_runtime_load_backend(const char * path) {
         }
         s.loaded_modules.push_back(module);
         if (s.ref_count > 0) {
-            probe_backends(s.backends); // already initialized: report the new backend right away
+            probe_result probed; // already initialized: report the new backend right away
+            probe_backends(probed);
+            store_probe(s, std::move(probed));
         }
         return KGGML_STATUS_OK;
     });
@@ -570,6 +670,49 @@ kggml_status kggml_runtime_backend_available(int32_t kind, int32_t * out_availab
     });
 }
 
+kggml_status kggml_runtime_copy_backend_reason(int32_t kind, char * buffer, size_t capacity, size_t * out_length) {
+    return guarded("kggml_runtime_copy_backend_reason", [&]() -> kggml_status {
+        if (kind < 0 || kind >= KGGML_BACKEND_KIND_COUNT) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "kggml_runtime_copy_backend_reason: unknown backend kind");
+        }
+        runtime_state & s = state();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        if (s.ref_count == 0) {
+            return fail(KGGML_STATUS_NOT_INITIALIZED, "kggml_runtime_copy_backend_reason: runtime not initialized");
+        }
+        const kggml_status status = copy_string(s.reasons[static_cast<size_t>(kind)], buffer, capacity, out_length);
+        if (status == KGGML_STATUS_INVALID_ARGUMENT) {
+            return fail(status, "kggml_runtime_copy_backend_reason: buffer is NULL but capacity > 0");
+        }
+        return status;
+    });
+}
+
+kggml_status kggml_runtime_copy_device_name(int32_t kind, int32_t index, char * buffer, size_t capacity,
+                                            size_t * out_length, int32_t * out_count) {
+    return guarded("kggml_runtime_copy_device_name", [&]() -> kggml_status {
+        if (kind < 0 || kind >= KGGML_BACKEND_KIND_COUNT) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "kggml_runtime_copy_device_name: unknown backend kind");
+        }
+        runtime_state & s = state();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        if (s.ref_count == 0) {
+            return fail(KGGML_STATUS_NOT_INITIALIZED, "kggml_runtime_copy_device_name: runtime not initialized");
+        }
+        const auto & names = s.device_names[static_cast<size_t>(kind)];
+        if (out_count != nullptr) *out_count = static_cast<int32_t>(names.size());
+        if (index < 0 || static_cast<size_t>(index) >= names.size()) {
+            if (out_length != nullptr) *out_length = 0;
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "kggml_runtime_copy_device_name: no such device");
+        }
+        const kggml_status status = copy_string(names[static_cast<size_t>(index)], buffer, capacity, out_length);
+        if (status == KGGML_STATUS_INVALID_ARGUMENT) {
+            return fail(status, "kggml_runtime_copy_device_name: buffer is NULL but capacity > 0");
+        }
+        return status;
+    });
+}
+
 int32_t kggml_runtime_has_coreml(void) {
 #if defined(KGGML_HAS_COREML)
     return 1;
@@ -610,6 +753,21 @@ const char * kggml_runtime_ggml_commit(void) {
 
 const char * kggml_runtime_ggml_build_commit(void) {
     return ggml_commit();
+}
+
+// ----- logging --------------------------------------------------------------------------------------------
+
+void kggml_runtime_log(int32_t priority, const char * message) {
+    if (message == nullptr) return;
+    try {
+        if (priority == KGGML_LOG_INFO) {
+            log_info(message);
+        } else {
+            log_warning(message);
+        }
+    } catch (
+        ...) { // NOLINT(bugprone-empty-catch): building the std::string may throw bad_alloc; logging is best-effort
+    }
 }
 
 // ----- errors ---------------------------------------------------------------------------------------------

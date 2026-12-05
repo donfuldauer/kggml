@@ -6,7 +6,7 @@ from Maven Central via `com.donfuldauer:kggml-bom:0.1.0`. The Android app also d
 
 | Screen | Phase | What it shows |
 | --- | --- | --- |
-| Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML), thread counts and version metadata from `KggmlRuntime`. |
+| Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML) with their GPU device names and, for an unavailable one, why (`KggmlRuntime.unavailableReason`), thread counts and version metadata from `KggmlRuntime`. |
 | **Model Manager** | 4 | Curated catalog, resumable downloads, SHA-256 status, GGUF / Whisper header metadata with a peak-RAM estimate, and manual / OS low-memory eviction, with `:kggml-model-manager`. |
 | **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`. |
 | **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat, thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, and in-memory VLM image analysis with `:kggml-llama` (llama.cpp + libmtmd). |
@@ -108,8 +108,9 @@ callback.
   abandons the stream.
 - **Waveform visualizer:** a scrolling bar chart of the RMS level of the most recent chunks.
 - **Backend switcher:** `Auto`, `CPU`, `Metal`, `Vulkan`, `OpenCL`, `Core ML`. Selecting a backend while a model is loaded and
-  idle reloads it right away (`WhisperEngine.reinitialize`); the line below shows the backend actually in use and
-  `use_gpu`. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
+  idle reloads it right away (`WhisperEngine.reinitialize`); the line below shows the backend actually in use, its GPU
+  (`activeDeviceName`) and `use_gpu`, and, when the engine fell back, a **Fallback:** line with
+  `backendFallbackReason`. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
   the CPU (see the root README, "Whisper on Android GPUs").
 - **iOS background stress toggle:** by default the studio installs `WhisperEngine.observeAppLifecycle`, which moves
   the engine to `CPU_ONLY` while the app is in the background. With **Background stress test** on, that fallback is
@@ -286,3 +287,17 @@ With the showcase on an SDK release that includes #242 (0.2.0 or later):
    transcribes without the app crashing, and llama's reply is readable text, not `!!!!…`.
 2. Install the same build on a **physical iPhone**. Metal is available in the Backend Inspector, no such warning is
    logged, and **Auto** loads Whisper on Core ML or Metal and llama on Metal, as before.
+
+### GPU fallback reasons on Android phones
+
+With the showcase on an SDK release that includes #244 (0.2.0 or later), run `adb logcat -s kggml` while you test:
+
+1. On a **Pixel 10 or later** (PowerVR GPU): the Backend Inspector lists Vulkan as compiled but unavailable, with
+   `PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR ...` below it, and logcat shows one
+   `Vulkan device 'PowerVR ...' is not offered` line. In the Whisper studio select **Vulkan** and load a model: the
+   line under the backend chips reads `Active: CPU`, followed by `Fallback: PowerVR excluded ...`, and logcat shows one
+   `GPU_VULKAN requested, using CPU_ONLY: PowerVR excluded ...` line.
+2. On a **Galaxy S22+** (Adreno 730): the Backend Inspector lists Vulkan with `Adreno (TM) 730`. In the Whisper studio
+   select **Vulkan**: when the Vulkan warm-up fails (#219), the studio shows `Active: CPU` and `Fallback: Vulkan
+   backend failed the load-time warm-up: ...`, and logcat shows the matching `GPU_VULKAN requested, using CPU_ONLY`
+   line. When it succeeds, the line reads `Active: Vulkan on Adreno (TM) 730` and no fallback is shown.

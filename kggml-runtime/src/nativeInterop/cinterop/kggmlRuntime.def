@@ -8,5 +8,5 @@ package = com.donfuldauer.kggml.runtime.cinterop
 headers = kggml_runtime.h
 headerFilter = kggml_runtime.h
 # Keep enums as plain integers so unknown (future) native values never crash the bindings.
-nonStrictEnums = kggml_status kggml_backend_kind
+nonStrictEnums = kggml_status kggml_backend_kind kggml_log_priority
 linkerOpts = -framework GgmlRuntime

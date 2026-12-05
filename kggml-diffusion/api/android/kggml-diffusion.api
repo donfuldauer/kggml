@@ -7,7 +7,9 @@ public final class com/donfuldauer/kggml/diffusion/DiffusionEngine : com/donfuld
 	public final fun generateImage (Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun generateImage$default (Lcom/donfuldauer/kggml/diffusion/DiffusionEngine;Lcom/donfuldauer/kggml/diffusion/DiffusionGenerationParams;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public fun getActiveDeviceName ()Ljava/lang/String;
 	public fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public fun getBackendFallbackReason ()Ljava/lang/String;
 	public final fun getModel ()Lcom/donfuldauer/kggml/diffusion/DiffusionModelFiles;
 	public final fun getModelInfo ()Lcom/donfuldauer/kggml/diffusion/DiffusionModelInfo;
 	public final fun getOptions ()Lcom/donfuldauer/kggml/diffusion/DiffusionEngineOptions;

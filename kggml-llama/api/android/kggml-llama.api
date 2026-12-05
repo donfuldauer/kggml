@@ -111,7 +111,9 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public static synthetic fun generateText$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun generateText$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public fun getActiveDeviceName ()Ljava/lang/String;
 	public fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public fun getBackendFallbackReason ()Ljava/lang/String;
 	public final fun getContextConfig ()Lcom/donfuldauer/kggml/llama/LlamaContextConfig;
 	public final fun getContextLength ()I
 	public final fun getModelInfo ()Lcom/donfuldauer/kggml/llama/LlamaModelInfo;

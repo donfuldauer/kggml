@@ -71,6 +71,27 @@ jstring jni_guard_string(Fn && body) noexcept {
     }
 }
 
+/// Stores `text` as element 0 of `out` (a String[1]); false when the JVM could not allocate it (exception pending).
+bool store_string(JNIEnv * env, jobjectArray out, const std::string & text) {
+    jstring value = to_jstring(env, text.c_str());
+    if (value == nullptr) return false;
+    env->SetObjectArrayElement(out, 0, value);
+    env->DeleteLocalRef(value);
+    return !env->ExceptionCheck();
+}
+
+/// Runs a kggml_runtime_copy_* call twice (size query, then copy) and returns its status with the text in `text`.
+template <typename Copy>
+kggml_status copy_runtime_string(Copy && copy, std::string & text) {
+    size_t length = 0;
+    kggml_status status = copy(nullptr, 0, &length);
+    if (status != KGGML_STATUS_BUFFER_TOO_SMALL) return status;
+    std::string buffer(length + 1, '\0');
+    status = copy(buffer.data(), buffer.size(), &length);
+    if (status == KGGML_STATUS_OK) text.assign(buffer.data(), length);
+    return status;
+}
+
 } // namespace
 
 #define KGGML_JNI(name) Java_com_donfuldauer_kggml_runtime_KggmlRuntimeJni_##name
@@ -180,6 +201,49 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeLoadCpuBackend)(JNIEnv *, jclass) {
 
 JNIEXPORT jstring JNICALL KGGML_JNI(nativeCpuBackendVariant)(JNIEnv * env, jclass) {
     return jni_guard_string([&] { return to_jstring(env, kggml_runtime_cpu_backend_variant()); });
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeBackendReason)(JNIEnv * env, jclass, jint kind, jobjectArray out) {
+    return jni_guard([&]() -> jint {
+        if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
+        std::string text;
+        const kggml_status status = copy_runtime_string(
+            [&](char * buffer, size_t capacity, size_t * length) {
+                return kggml_runtime_copy_backend_reason(kind, buffer, capacity, length);
+            },
+            text);
+        if (status == KGGML_STATUS_OK && !store_string(env, out, text)) return KGGML_STATUS_OUT_OF_MEMORY;
+        return static_cast<jint>(status);
+    });
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeDeviceName)(JNIEnv * env, jclass, jint kind, jint index, jobjectArray out,
+                                                   jintArray outCount) {
+    return jni_guard([&]() -> jint {
+        if (out == nullptr || env->GetArrayLength(out) < 1 || outCount == nullptr ||
+            env->GetArrayLength(outCount) < 1) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        int32_t count = 0;
+        std::string text;
+        const kggml_status status = copy_runtime_string(
+            [&](char * buffer, size_t capacity, size_t * length) {
+                return kggml_runtime_copy_device_name(kind, index, buffer, capacity, length, &count);
+            },
+            text);
+        const jint jcount = count;
+        env->SetIntArrayRegion(outCount, 0, 1, &jcount);
+        if (status == KGGML_STATUS_OK && !store_string(env, out, text)) return KGGML_STATUS_OUT_OF_MEMORY;
+        return static_cast<jint>(status);
+    });
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeLog)(JNIEnv * env, jclass, jint priority, jstring jmessage) {
+    if (jmessage == nullptr) return;
+    const char * message = env->GetStringUTFChars(jmessage, nullptr);
+    if (message == nullptr) return; // OutOfMemoryError is pending in the JVM
+    kggml_runtime_log(priority, message);
+    env->ReleaseStringUTFChars(jmessage, message);
 }
 
 JNIEXPORT jint JNICALL KGGML_JNI(nativeHasCoreml)(JNIEnv *, jclass) {

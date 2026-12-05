@@ -3,8 +3,10 @@ package com.donfuldauer.kggml.diffusion
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.testing.ConcurrentLog
 import com.donfuldauer.kggml.testing.ConcurrentSet
+import com.donfuldauer.kggml.testing.FakeBackendDiagnostics
 import com.donfuldauer.kggml.testing.NativeWorkGate
 import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
@@ -20,6 +22,7 @@ internal suspend fun openTestEngine(
     model: DiffusionModelFiles = DiffusionModelFiles(modelPath = "/models/sd15.gguf"),
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
     autoExcluded: Set<ComputeBackend> = emptySet(),
+    diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
 ): DiffusionEngine = DiffusionEngine.open(
     model,
     config,
@@ -28,6 +31,7 @@ internal suspend fun openTestEngine(
     { available },
     dispatcherFactory,
     autoExcluded,
+    diagnostics,
 )
 
 internal data class GenerateCall(val context: Long, val params: RawGenerateParams, val hadListener: Boolean)

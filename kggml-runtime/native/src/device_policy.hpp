@@ -2,6 +2,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
 
 namespace kggml::runtime {
 
@@ -17,6 +19,14 @@ inline constexpr const char * kAllowPowerVrEnv = "KGGML_VULKAN_ALLOW_POWERVR";
 /// CPU, and an explicit GPU_VULKAN falls back (or fails when fallback is off). `allow_env` is the value of
 /// kAllowPowerVrEnv (nullptr when unset); "1" keeps them, for testing new drivers.
 bool vulkan_device_allowed(const char * description, const char * allow_env) noexcept;
+
+/// Why vulkan_device_allowed drops a device with this description, as reported by the runtime and logged once per
+/// device (#244): the PowerVR exclusion and how to lift it. Diagnostic text, not a stable format.
+std::string vulkan_exclusion_reason(const char * description);
+
+/// The kggml_backend_kind of a ggml backend registry name ("MTL" / "Metal", "Vulkan", "OpenCL"; case-insensitive prefix,
+/// as the engines match devices), or -1 for any other registry (CPU, BLAS, ...).
+int32_t registry_backend_kind(const char * reg_name) noexcept;
 
 /// Environment variable that opts excluded Metal devices back in ("1" = allow). See metal_device_exclusion.
 inline constexpr const char * kAllowMetalSimulatorEnv = "KGGML_METAL_ALLOW_SIMULATOR";

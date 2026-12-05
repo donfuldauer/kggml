@@ -13,6 +13,10 @@ data class RuntimeSnapshot(
     val recommendedThreadCount: Int,
     val hardwareThreadCount: Int,
     val info: RuntimeInfo,
+    /** Why each unavailable backend cannot be used ([KggmlRuntime.unavailableReason], #244). */
+    val unavailableReasons: Map<ComputeBackend, String> = emptyMap(),
+    /** The GPU devices of each backend ([KggmlRuntime.deviceNames], #244). */
+    val deviceNames: Map<ComputeBackend, List<String>> = emptyMap(),
 )
 
 /** Source of [RuntimeSnapshot]s; [KggmlRuntimeInspector] in the app, fakes in tests. */
@@ -32,6 +36,10 @@ object KggmlRuntimeInspector : RuntimeInspector {
                 recommendedThreadCount = KggmlRuntime.recommendedThreadCount(),
                 hardwareThreadCount = KggmlRuntime.hardwareThreadCount(),
                 info = KggmlRuntime.info(),
+                unavailableReasons = INSPECTED_BACKENDS.mapNotNull { backend ->
+                    KggmlRuntime.unavailableReason(backend)?.let { backend to it }
+                }.toMap(),
+                deviceNames = INSPECTED_BACKENDS.associateWith { KggmlRuntime.deviceNames(it) }.filterValues { it.isNotEmpty() },
             )
         }
     }
@@ -43,6 +51,10 @@ data class BackendRow(
     val label: String,
     val status: BackendStatus,
     val deviceCount: Int,
+    /** Why the backend is unavailable, or `null` when it is available. */
+    val reason: String? = null,
+    /** The descriptions of the backend's GPU devices (e.g. "Adreno (TM) 730"). */
+    val deviceNames: List<String> = emptyList(),
 ) {
     val testTag: String get() = "backend-row-${backend.name.lowercase()}"
 }
@@ -101,6 +113,8 @@ fun RuntimeSnapshot.toInspectorState(): BackendInspectorState.Ready {
             label = backend.displayName(),
             status = status,
             deviceCount = info?.deviceCount ?: 0,
+            reason = if (status == BackendStatus.AVAILABLE) null else unavailableReasons[backend],
+            deviceNames = deviceNames[backend].orEmpty(),
         )
     }
     return BackendInspectorState.Ready(

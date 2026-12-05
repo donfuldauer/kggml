@@ -25,6 +25,28 @@ public interface InferenceEngine : AutoCloseable {
     /** The concrete backend selected for this engine after [ComputeBackend.resolve]; never [ComputeBackend.AUTO]. */
     public val activeBackend: ComputeBackend
 
+    /**
+     * Why [activeBackend] is not the backend of [backendConfig], or `null` when it is (and for a
+     * [ComputeBackend.AUTO] request with nothing to report). Examples: `"PowerVR excluded (set
+     * KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series CXTP-48-1536"`, `"Vulkan backend failed the load-time
+     * warm-up: vk::Device::createComputePipeline: ErrorUnknown"`, `"no Vulkan device"`, or, for an `AUTO` request that
+     * ended on the CPU, the engine's AUTO policy (`"AUTO prefers the CPU for Whisper on Android"`) or why the
+     * device's GPU cannot be used. Several reasons (a fallback chain) are joined with `"; "`. Each fallback is also
+     * logged as one `kggml` line (logcat on Android).
+     *
+     * Diagnostic text for logs and UIs, not a stable format: do not parse it. Engines that do not report reasons
+     * return `null`.
+     */
+    public val backendFallbackReason: String?
+        get() = null
+
+    /**
+     * The ggml description of the GPU the engine runs on (the driver's device name, e.g. `"Adreno (TM) 730"` or
+     * `"Apple M2"`; the Metal device for [ComputeBackend.NPU_COREML]), or `null` on the CPU or when it is unknown.
+     */
+    public val activeDeviceName: String?
+        get() = null
+
     /** `true` once [close] has been called. */
     public val isClosed: Boolean
 
