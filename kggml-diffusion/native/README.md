@@ -213,6 +213,17 @@ and the context is left in a state that broke the next generation. Two guards:
   `kggml_diffusion_generate()` returns `KGGML_STATUS_NATIVE_FAILURE` and the context stays usable. Configuring fails if
   a stable-diffusion.cpp bump changes the number of those asserts, and `scripts/ci/verify-diffusion-pin.sh` checks that
   the patch still applies.
+- A tensor buffer the backend refuses (#276): stable-diffusion.cpp does not always check
+  `ggml_backend_alloc_ctx_tensors()`. `StableDiffusionGGML::init()` ignores a failed weight buffer for the text
+  encoders and the diffusion model(s) and then loads weights into unallocated tensors (`GGML_ASSERT(buffer)`), the
+  runners' cache buffer is `GGML_ASSERT`ed and the ControlNet buffer is not checked. The generated `sd_ggml_compat.h`,
+  force-included into every stable-diffusion.cpp source, maps that call onto
+  [`src/tensor_alloc.cpp`](src/tensor_alloc.cpp), which throws `AllocationError` instead of returning NULL for a
+  context with tensors to allocate, and the patched `new_sd_ctx()` frees the half-built context before rethrowing.
+  `kggml_diffusion_context_create()` returns `KGGML_STATUS_BACKEND_UNAVAILABLE` for a GPU buffer (`DiffusionEngine`
+  falls back along `ComputeBackend.fallback` when `allowBackendFallback` is on) and `KGGML_STATUS_OUT_OF_MEMORY` for the
+  CPU; a generation that hits one returns the same statuses and retires the context ("load the model again"). The test
+  hook `kggml_diffusion_test_fail_tensor_allocs(n)` forces the failure.
 - Logging: stable-diffusion.cpp is silent by default (`KGGML_DIFFUSION_LOG=1` or `=debug` echoes it to stderr).
   `new_sd_ctx()` resets the process-wide ggml logger to ggml's stderr default; `kggml_diffusion_context_create()`
   saves and restores the previous ggml logger around it (context creation is serialized by a mutex for that).

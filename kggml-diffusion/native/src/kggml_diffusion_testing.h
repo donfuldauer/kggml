@@ -28,7 +28,11 @@ typedef enum kggml_diffusion_test_fault {
     /* The nil-buffer line, then std::runtime_error (a graph that ran on nil buffers and then failed, #238). */
     KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW = 6,
     /* ggml_log_set(NULL, NULL) (ggml's stderr default), as another engine's backend creation does (no throw). */
-    KGGML_DIFFUSION_TEST_FAULT_REPLACE_GGML_LOGGER = 7
+    KGGML_DIFFUSION_TEST_FAULT_REPLACE_GGML_LOGGER = 7,
+    /* A tensor buffer a GPU (8) / the CPU (9) refused, as src/tensor_alloc.cpp throws it (#276): a generation then
+     * fails with BACKEND_UNAVAILABLE (8) / OUT_OF_MEMORY (9) and retires the context. */
+    KGGML_DIFFUSION_TEST_FAULT_GPU_ALLOC_FAILURE = 8,
+    KGGML_DIFFUSION_TEST_FAULT_CPU_ALLOC_FAILURE = 9
 } kggml_diffusion_test_fault;
 
 /** Arms a one-shot fault: the next guarded kggml_diffusion_* call on this thread throws it inside its guard. */
@@ -99,6 +103,13 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_set_ggml_log_tap_target(ggml_log_c
  * new_sd_ctx() does) and then throw std::runtime_error from where new_sd_ctx() would run (-> MODEL_LOAD_FAILED).
  */
 KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void);
+
+/**
+ * Makes the next `n` stable-diffusion.cpp tensor-buffer allocations (with tensors to allocate) fail as if ggml could
+ * not allocate them (#276), process-wide; 0 disarms. A context create then fails with OUT_OF_MEMORY on the CPU
+ * (BACKEND_UNAVAILABLE on a GPU) instead of aborting.
+ */
+KGGML_DIFFUSION_API void kggml_diffusion_test_fail_tensor_allocs(int32_t n);
 
 /** Number of kggml_diffusion contexts currently alive in this process. */
 KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);

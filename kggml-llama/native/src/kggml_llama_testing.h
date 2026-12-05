@@ -57,6 +57,13 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_
  */
 KGGML_LLAMA_API void kggml_llama_test_warmup_mode(int32_t mode);
 
+/**
+ * Makes the next `n` libmtmd projector weight-buffer allocations (with tensors to allocate) fail as if ggml could not
+ * allocate them (#276): kggml_llama_mtmd_init() then returns BACKEND_UNAVAILABLE (GPU buffer type) or OUT_OF_MEMORY
+ * (CPU) instead of aborting. Process-wide; 0 disarms.
+ */
+KGGML_LLAMA_API void kggml_llama_test_fail_projector_allocs(int32_t n);
+
 #ifdef __cplusplus
 }
 #endif

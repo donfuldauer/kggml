@@ -175,7 +175,32 @@ if(KGGML_SANITIZE MATCHES "undefined")
     )
 endif()
 
-set(_kggml_own_sources src/kggml_llama.cpp src/mtmd_bridge.cpp src/errors.cpp)
+# #276: libmtmd's projector loader (tools/mtmd/mtmd-model.cpp) hands an unchecked
+# ggml_backend_alloc_ctx_tensors_from_buft() result to ggml_backend_buffer_set_usage(), whose GGML_ASSERT(buffer) ends
+# the process when a GPU refuses the projector weights. src/mtmd_alloc_shim.h, force-included into that one source,
+# routes the call through src/projector_alloc.cpp, which throws instead (libmtmd's own load-failure path) and records
+# the failure for kggml_llama_mtmd_init(). The submodule stays pristine. The call must appear exactly once: a llama.cpp
+# bump that changes it fails here instead of silently shipping an unguarded loader.
+set(_kggml_mtmd_model_src "${_kggml_mtmd_dir}/mtmd-model.cpp")
+file(READ "${_kggml_mtmd_model_src}" _kggml_mtmd_model_text)
+string(REGEX MATCHALL "ggml_backend_alloc_ctx_tensors_from_buft\\(" _kggml_mtmd_allocs "${_kggml_mtmd_model_text}")
+list(LENGTH _kggml_mtmd_allocs _kggml_mtmd_alloc_count)
+if(NOT _kggml_mtmd_alloc_count EQUAL 1)
+    message(
+        FATAL_ERROR
+        "kggml #276: tools/mtmd/mtmd-model.cpp has ${_kggml_mtmd_alloc_count} ggml_backend_alloc_ctx_tensors_from_buft() "
+        "calls, expected 1; llama.cpp changed, review kggml-llama/native/src/mtmd_alloc_shim.h"
+    )
+endif()
+set(_kggml_mtmd_alloc_shim "${CMAKE_CURRENT_SOURCE_DIR}/src/mtmd_alloc_shim.h")
+if(MSVC)
+    set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY COMPILE_OPTIONS "/FI${_kggml_mtmd_alloc_shim}")
+else()
+    set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY COMPILE_OPTIONS -include "${_kggml_mtmd_alloc_shim}")
+endif()
+set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY OBJECT_DEPENDS "${_kggml_mtmd_alloc_shim}")
+
+set(_kggml_own_sources src/kggml_llama.cpp src/mtmd_bridge.cpp src/projector_alloc.cpp src/errors.cpp)
 
 add_library(kggml_llama SHARED ${_kggml_own_sources} ${_kggml_llama_src} ${_kggml_mtmd_src})
 add_library(kggml::llama ALIAS kggml_llama)
