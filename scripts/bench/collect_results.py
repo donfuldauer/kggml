@@ -138,18 +138,25 @@ def summarize(report: dict[str, Any]) -> str:
     name = " ".join(
         str(device.get(k)) for k in ("manufacturer", "model", "socModel", "cpuModel") if device.get(k) not in (None, "")
     )
-    lines = [
-        f"### {report.get('runId')} — {report.get('platform')} {name}"
-        f"{'' if report.get('complete', True) is not False else ' (partial: run cut short)'}".rstrip(),
-        "",
-        f"Suite `{report.get('suite')}`, runtime {report.get('sdk', {}).get('runtimeVersion')}, CPU variant "
-        f"`{report.get('sdk', {}).get('cpuBackendVariant')}`, {report.get('hardware', {}).get('recommendedThreads')} "
-        f"performance threads, emulator: {device.get('isEmulator')}, {report.get('durationMs', 0) / 1000:.0f} s.",
-        "",
-        "| Model | Fastest correct config | Headline | Today's default | Headline | Speed-up "
-        "| Runs (ok / drift / mismatch / substituted / failed) |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+    partial = "" if report.get("complete", True) is not False else " (partial: run cut short)"
+    title = f"### {report.get('runId')} — {report.get('platform')} {name}{partial}".rstrip()
+    sdk, hardware = report.get("sdk", {}), report.get("hardware", {})
+    details = (
+        f"Suite `{report.get('suite')}`, runtime {sdk.get('runtimeVersion')}, "
+        f"CPU variant `{sdk.get('cpuBackendVariant')}`, {hardware.get('recommendedThreads')} performance threads, "
+        f"emulator: {device.get('isEmulator')}, {report.get('durationMs', 0) / 1000:.0f} s."
+    )
+    columns = [
+        "Model",
+        "Fastest correct config",
+        "Headline",
+        "Today's default",
+        "Headline",
+        "Speed-up",
+        "Runs (ok / drift / mismatch / substituted / failed)",
     ]
+    header = "| " + " | ".join(columns) + " |"
+    lines = [title, "", details, "", header, "| --- " * len(columns) + "|"]
     for result in report.get("results", []):
         model = result.get("model", {})
         engine = model.get("engine", "")
