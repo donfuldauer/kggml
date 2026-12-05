@@ -154,7 +154,9 @@ declare those yourself. On iOS, also link and embed the xcframeworks (Swift pack
 ## Usage
 
 Engines are created by suspend factory functions that load the model on the engine's own thread. Always `close()`
-an engine (or use `use { }`) to free its native memory.
+an engine (or use `use { }`) to free its native memory. `close()` frees it on the engine's thread and returns without
+waiting; call the suspending `closeAndAwait()` instead when the memory must be free when the call returns (before
+loading another large model, or measuring memory).
 
 ### Speech-to-text (`kggml-whisper`)
 

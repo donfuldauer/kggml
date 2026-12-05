@@ -97,6 +97,7 @@ public final class com/donfuldauer/kggml/whisper/WhisperEngine : com/donfuldauer
 	public static final field SAMPLE_RATE I
 	public final fun abortActiveTranscription ()Z
 	public fun close ()V
+	public fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
 	public fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
 	public final fun getModelPath ()Ljava/lang/String;

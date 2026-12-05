@@ -97,6 +97,7 @@ abstract interface com.donfuldauer.kggml.core/InferenceEngine : kotlin/AutoClose
         abstract fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.core/InferenceEngine.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
 
     abstract fun close() // com.donfuldauer.kggml.core/InferenceEngine.close|close(){}[0]
+    abstract suspend fun closeAndAwait() // com.donfuldauer.kggml.core/InferenceEngine.closeAndAwait|closeAndAwait(){}[0]
 }
 
 abstract interface com.donfuldauer.kggml.core/MemoryPressureObserver { // com.donfuldauer.kggml.core/MemoryPressureObserver|null[0]
