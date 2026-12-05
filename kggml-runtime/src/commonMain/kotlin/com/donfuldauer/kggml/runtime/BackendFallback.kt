@@ -67,21 +67,23 @@ public class BackendFallbackTracker(
      */
     public fun resolved(resolved: ComputeBackend, available: Set<ComputeBackend>, autoPolicyReason: String? = null) {
         if (requested == ComputeBackend.AUTO) {
-            if (resolved != ComputeBackend.CPU_ONLY) return
-            if (autoPolicyReason != null && available.any { it.isAccelerated }) {
-                reasons += autoPolicyReason
-                return
+            if (resolved == ComputeBackend.CPU_ONLY) autoReason(available, autoPolicyReason)?.let { reasons += it }
+        } else {
+            var skipped: ComputeBackend? = requested
+            while (skipped != null && skipped != resolved) {
+                reasons += reasonOf(skipped)
+                skipped = skipped.fallback
             }
-            val accelerator = query { diagnostics.unavailableAccelerators() }.orEmpty().firstOrNull() ?: return
-            reasons += reasonOf(accelerator)
-            return
-        }
-        var skipped: ComputeBackend? = requested
-        while (skipped != null && skipped != resolved) {
-            reasons += reasonOf(skipped)
-            skipped = skipped.fallback
         }
     }
+
+    /** Why an [ComputeBackend.AUTO] request ended on the CPU, or `null` when no accelerator could have been used. */
+    private fun autoReason(available: Set<ComputeBackend>, autoPolicyReason: String?): String? =
+        if (autoPolicyReason != null && available.any { it.isAccelerated }) {
+            autoPolicyReason
+        } else {
+            query { diagnostics.unavailableAccelerators() }.orEmpty().firstOrNull()?.let(::reasonOf)
+        }
 
     /**
      * Records that loading on [backend] failed with `BACKEND_UNAVAILABLE`, with the native [message] (the bridge's
