@@ -128,8 +128,9 @@ data class BenchmarkSettings(
 data class SweepHardware(val backends: Set<ComputeBackend>, val recommendedThreads: Int, val hardwareThreads: Int)
 
 /**
- * The [BackendConfig]s measured for one model: every available backend; for the CPU, the thread variants of the suite;
- * flash attention on / off when the suite sweeps it. GPU backends offload every layer and use the automatic thread
+ * The [BackendConfig]s measured for one model (with [BackendConfig.useDeviceProfile] off, so the engine measures each
+ * candidate exactly as recorded, never a device profile's settings): every available backend; for the CPU, the thread
+ * variants of the suite; flash attention on / off when the suite sweeps it. GPU backends offload every layer and use the automatic thread
  * count (the CPU only feeds the GPU there). The first candidate is the CPU reference every other result is checked
  * against.
  */
@@ -149,9 +150,26 @@ fun candidateConfigs(suite: BenchmarkSuite, hardware: SweepHardware): List<Backe
         for (backend in backends) {
             for (fa in flash) {
                 if (backend == ComputeBackend.CPU_ONLY) {
-                    threadCounts.forEach { add(BackendConfig(backend = backend, gpuLayers = 0, cpuThreads = it, useFlashAttention = fa)) }
+                    threadCounts.forEach {
+                        add(
+                            BackendConfig(
+                                backend = backend,
+                                gpuLayers = 0,
+                                cpuThreads = it,
+                                useFlashAttention = fa,
+                                useDeviceProfile = false,
+                            ),
+                        )
+                    }
                 } else {
-                    add(BackendConfig(backend = backend, gpuLayers = BackendConfig.ALL_GPU_LAYERS, useFlashAttention = fa))
+                    add(
+                        BackendConfig(
+                            backend = backend,
+                            gpuLayers = BackendConfig.ALL_GPU_LAYERS,
+                            useFlashAttention = fa,
+                            useDeviceProfile = false,
+                        ),
+                    )
                 }
             }
         }

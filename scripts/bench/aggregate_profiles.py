@@ -46,7 +46,7 @@ MIN_SPEEDUP = 1.10
 AUTO_PREFERENCE_ORDER = ["NPU_COREML", "GPU_METAL", "GPU_OPENCL", "GPU_VULKAN", "CPU_ONLY"]
 SUITE_RANK = {"smoke": 0, "standard": 1, "full": 2}
 ENGINES = {"WHISPER": "whisper", "LLAMA": "llama"}
-FAILED = ("unavailable", "error", "too_slow")
+FAILED = ("unavailable", "error", "too_slow", "unverified")
 
 Config = tuple[str, int, bool | None]  # backend, cpuThreads (-1 = auto), useFlashAttention
 
@@ -93,7 +93,12 @@ def verdict(engine: str, run: dict[str, Any] | None, reference_tokens: int) -> s
         prefix = correctness.get("matchingPrefixTokens")
         if prefix is None:
             return "mismatch"
-        if prefix >= min(LLAMA_OK_TOKENS, reference_tokens):
+        # A reference that ended early is matched whole, and the candidate must have stopped there too. (Reports record
+        # the worst repetition's tokens; older reports have no candidate length: the reference's then.)
+        generated = int(correctness.get("generatedTokens", reference_tokens))
+        if prefix >= min(LLAMA_OK_TOKENS, reference_tokens) and (
+            reference_tokens >= LLAMA_OK_TOKENS or generated == reference_tokens
+        ):
             return "ok"
         return "drift" if prefix >= min(LLAMA_DRIFT_TOKENS, reference_tokens) else "mismatch"
     wer = correctness.get("wordErrorRate")

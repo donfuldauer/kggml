@@ -80,7 +80,7 @@ sleep 300
 scripts/bench/run-ios-device-benchmark.sh --suite full     --out build/bench/<phone>-full
 ```
 
-The script runs `xcodebuild test -only-testing:iosAppUITests/BenchmarkUITests/test<Suite>` on the phone, signed with
+The script runs `xcodebuild test -only-testing:KggmlBenchmarkUITests/BenchmarkUITests/test<Suite>` on the phone, signed with
 the team of the keychain's Apple Development certificate (`KGGML_IOS_TEAM` overrides it). If the default bundle
 identifier is rejected, it retries once with a team-specific one. The UI test waits up to 85 minutes, and the script
 keeps only the reports the run wrote.

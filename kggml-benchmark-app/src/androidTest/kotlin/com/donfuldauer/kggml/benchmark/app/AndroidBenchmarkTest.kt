@@ -6,7 +6,7 @@ import com.donfuldauer.kggml.benchmark.BenchmarkPlatform
 import com.donfuldauer.kggml.benchmark.BenchmarkSettings
 import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -31,8 +31,9 @@ class AndroidBenchmarkTest {
             cacheDirectory = File(context.filesDir, "benchmark-cache").absolutePath,
         )
         val runId = Benchmark.newRunId()
-        val json = runBlocking { Benchmark.runAndEmit(settings, runId) }
-        File(context.filesDir, "benchmark-results").apply { mkdirs() }.resolve("$runId.json").writeText(json)
-        assertTrue(json.contains("\"status\":\"measured\""), "no model was measured (see the KGGML_BENCH_PROGRESS lines)")
+        val emitted = runBlocking { Benchmark.runAndEmit(settings, runId) }
+        File(context.filesDir, "benchmark-results").apply { mkdirs() }.resolve("$runId.json").writeText(emitted.json)
+        // Every model needs a successful CPU run: without one nothing it measured could be checked.
+        assertNull(emitted.problem, emitted.problem)
     }
 }

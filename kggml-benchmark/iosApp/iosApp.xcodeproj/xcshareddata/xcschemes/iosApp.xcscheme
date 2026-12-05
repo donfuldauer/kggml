@@ -34,7 +34,7 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "5A1B2C3D4E5F60718293A401"
                BuildableName = "KggmlBenchmarkUITests.xctest"
-               BlueprintName = "iosAppUITests"
+               BlueprintName = "KggmlBenchmarkUITests"
                ReferencedContainer = "container:iosApp.xcodeproj">
             </BuildableReference>
          </TestableReference>

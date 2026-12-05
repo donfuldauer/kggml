@@ -79,7 +79,7 @@
 			isa = PBXGroup;
 			children = (
 				CF094BFD70997E2DAE522D80 /* iosApp */,
-				5A1B2C3D4E5F60718293A405 /* iosAppUITests */,
+				5A1B2C3D4E5F60718293A405 /* KggmlBenchmarkUITests */,
 				AEE84DEBD0D9F2627C9A233E /* Frameworks */,
 				51B53F401C01070D2D5D65A0 /* Products */,
 			);
@@ -113,12 +113,12 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		5A1B2C3D4E5F60718293A405 /* iosAppUITests */ = {
+		5A1B2C3D4E5F60718293A405 /* KggmlBenchmarkUITests */ = {
 			isa = PBXGroup;
 			children = (
 				5A1B2C3D4E5F60718293A403 /* BenchmarkUITests.swift */,
 			);
-			path = iosAppUITests;
+			path = KggmlBenchmarkUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -143,9 +143,9 @@
 			productReference = 266E210BE90FD5D40C6EF168 /* KggmlBenchmarkApp.app */;
 			productType = "com.apple.product-type.application";
 		};
-		5A1B2C3D4E5F60718293A401 /* iosAppUITests */ = {
+		5A1B2C3D4E5F60718293A401 /* KggmlBenchmarkUITests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 5A1B2C3D4E5F60718293A40B /* Build configuration list for PBXNativeTarget "iosAppUITests" */;
+			buildConfigurationList = 5A1B2C3D4E5F60718293A40B /* Build configuration list for PBXNativeTarget "KggmlBenchmarkUITests" */;
 			buildPhases = (
 				5A1B2C3D4E5F60718293A406 /* Sources */,
 				5A1B2C3D4E5F60718293A407 /* Frameworks */,
@@ -156,7 +156,7 @@
 			dependencies = (
 				5A1B2C3D4E5F60718293A40A /* PBXTargetDependency */,
 			);
-			name = iosAppUITests;
+			name = KggmlBenchmarkUITests;
 			productName = KggmlBenchmarkUITests;
 			productReference = 5A1B2C3D4E5F60718293A402 /* KggmlBenchmarkUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
@@ -185,7 +185,7 @@
 			projectRoot = "";
 			targets = (
 				895F810C760DE34C021EDECB /* iosApp */,
-				5A1B2C3D4E5F60718293A401 /* iosAppUITests */,
+				5A1B2C3D4E5F60718293A401 /* KggmlBenchmarkUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -425,7 +425,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		5A1B2C3D4E5F60718293A40B /* Build configuration list for PBXNativeTarget "iosAppUITests" */ = {
+		5A1B2C3D4E5F60718293A40B /* Build configuration list for PBXNativeTarget "KggmlBenchmarkUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				5A1B2C3D4E5F60718293A40C /* Debug */,

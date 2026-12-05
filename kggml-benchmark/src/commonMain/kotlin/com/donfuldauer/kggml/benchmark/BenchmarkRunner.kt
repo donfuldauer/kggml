@@ -142,17 +142,23 @@ class BenchmarkRunner(
                         val _ = withinBudget(budget) { engine.transcribe(audio.samples, audio.sampleRate, audio.channels) }
                     }
                     val times = mutableListOf<Double>()
-                    var text = ""
+                    val texts = mutableListOf<String>()
                     repeat(settings.suite.repetitions) {
                         val mark = clock.markNow()
-                        text = withinBudget(budget) { engine.transcribe(audio.samples, audio.sampleRate, audio.channels) }.text
+                        texts += withinBudget(budget) { engine.transcribe(audio.samples, audio.sampleRate, audio.channels) }.text
                         times += mark.elapsedNow().inWholeMicroseconds / 1000.0
                     }
-                    val isReference = referenceText == null
-                    val reference = referenceText ?: text.also { referenceText = it }
-                    if (isReference) referenceMs = Summary.of(times)?.median
-                    val wer = wordErrorRate(reference, text)
-                    val verdict = whisperVerdict(wer)
+                    // Only a successful CPU run becomes the reference: a GPU result must never be checked against itself.
+                    val isReference = referenceText == null && isCpuRun(config, engine.activeBackend)
+                    if (isReference) {
+                        referenceText = texts.first()
+                        referenceMs = Summary.of(times)?.median
+                    }
+                    // Every timed repetition is checked: one wrong output in N must not pass as correct.
+                    val wers = referenceText?.let { reference -> texts.map { wordErrorRate(reference, it) } }
+                    val wer = wers?.maxOrNull()
+                    val text = wers?.let { texts[it.indexOf(wer)] } ?: texts.last()
+                    val verdict = wers?.let { worst(it.map(::whisperVerdict)) }
                     Measured(
                         activeBackend = engine.activeBackend,
                         usesGpu = engine.usesGpu,
@@ -200,13 +206,19 @@ class BenchmarkRunner(
                     val promptTokens = engine.tokenize(LLAMA_PROMPT, addSpecial = true).size
                     repeat(settings.suite.warmups) { val _ = withinBudget(budget) { generate(engine, generation) } }
                     val samples = List(settings.suite.repetitions) { withinBudget(budget) { generate(engine, generation) } }
-                    val last = samples.last()
+                    // Only a successful CPU run becomes the reference: a GPU result must never be checked against itself.
+                    val isReference = referenceTokens == null && isCpuRun(config, engine.activeBackend)
+                    if (isReference) {
+                        referenceTokens = samples.first().tokens
+                        referenceMs = Summary.of(samples.map { it.totalMs })?.median
+                    }
+                    // Every timed repetition is checked; the worst one is reported (an intermittently wrong output fails).
+                    val reference = referenceTokens
+                    val check = reference?.let { worstLlamaCheck(it, samples.map(Generation::tokens)) }
+                    val last = check?.let { samples[it.index] } ?: samples.last()
                     val tokens = last.tokens
-                    val isReference = referenceTokens == null
-                    val reference = referenceTokens ?: tokens.also { referenceTokens = it }
-                    if (isReference) referenceMs = Summary.of(samples.map { it.totalMs })?.median
-                    val prefix = commonPrefixLength(reference, tokens)
-                    val verdict = llamaVerdict(prefix, reference.size)
+                    val prefix = check?.matchingPrefix
+                    val verdict = check?.verdict
                     Measured(
                         activeBackend = engine.activeBackend,
                         usesGpu = engine.usesGpu,
@@ -221,6 +233,7 @@ class BenchmarkRunner(
                             "isReference" to isReference,
                             "promptTokens" to promptTokens,
                             "generatedTokens" to tokens.size,
+                            "referenceTokens" to reference?.size,
                             "matchingPrefixTokens" to prefix,
                             "verdict" to verdict,
                             // Enough to see what went wrong (#311, #312) without bloating the report.
@@ -286,7 +299,8 @@ class BenchmarkRunner(
         val loadMs: Long,
         val metrics: Map<String, Summary?>,
         val correctness: Json,
-        val verdict: Verdict,
+        /** `null` when no CPU reference exists to compare with (every CPU candidate failed). */
+        val verdict: Verdict?,
     )
 
     /** Runs [block] for [config] and turns its outcome (or failure) into a report entry. */
@@ -300,7 +314,12 @@ class BenchmarkRunner(
             val m = block()
             // A run on another backend than requested (e.g. whisper's Core ML request running on Metal) measures that
             // other backend: it is reported, but never credited to the requested one.
-            val status = if (m.activeBackend != config.backend) "substituted" else m.verdict.name.lowercase()
+            val status = when {
+                m.activeBackend != config.backend -> "substituted"
+                // No successful CPU run to compare with: measured, but never eligible as a default.
+                m.verdict == null -> "unverified"
+                else -> m.verdict.name.lowercase()
+            }
             progress("$label: ${status.uppercase()} on ${m.activeBackend} — " + headline(m.metrics))
             Json.obj(
                 "config" to configJson(config),
@@ -422,3 +441,7 @@ class BenchmarkRunner(
             metrics.entries.mapNotNull { (k, v) -> v?.let { "$k=${Json.Num(it.median).encode()}" } }.joinToString(", ")
     }
 }
+
+/** A run that measured the CPU as requested, and so may serve as the reference. */
+private fun isCpuRun(config: BackendConfig, active: ComputeBackend): Boolean =
+    config.backend == ComputeBackend.CPU_ONLY && active == ComputeBackend.CPU_ONLY

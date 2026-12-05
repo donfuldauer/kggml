@@ -1,7 +1,7 @@
 # Sauce Labs XCUITest run of the iOS benchmark (saucectl run -c .sauce/xcuitest.yml).
 #
 # The app and its UI test runner come from scripts/bench/package-ios-xcuitest.sh (build/ios-xcuitest/*.ipa). The UI test
-# (kggml-benchmark/iosApp/iosAppUITests/BenchmarkUITests.swift) launches the app with the auto-run arguments and waits
+# (kggml-benchmark/iosApp/KggmlBenchmarkUITests/BenchmarkUITests.swift) launches the app with the auto-run arguments and waits
 # for the report; the report reaches us as `KGGML_BENCH_JSON` in the test output, as `KGGML_BENCH|…` lines in the device
 # log, and as a test attachment. scripts/bench/collect_results.py reads the downloaded artifacts.
 # A local `scripts/bench/run-ios-device-benchmark.sh` run executes the same test on a connected iPhone.
@@ -29,7 +29,7 @@ suites:
         platformVersion: "^1[7-9].*|^2[0-9].*"
     testOptions:
       class:
-        - BenchmarkUITests/testSmoke
+        - KggmlBenchmarkUITests.BenchmarkUITests/testSmoke
 
   # One iPhone per Apple GPU generation the profiles need: A15 (iPhone 13/14), A16 (14 Pro/15), A17 Pro (15 Pro),
   # A18 (16).
@@ -41,7 +41,7 @@ suites:
       - name: iPhone 16.*
     testOptions:
       class:
-        - BenchmarkUITests/testStandard
+        - KggmlBenchmarkUITests.BenchmarkUITests/testStandard
 
 artifacts:
   download:

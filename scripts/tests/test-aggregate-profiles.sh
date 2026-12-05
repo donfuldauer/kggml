@@ -2,7 +2,8 @@
 # Tests for scripts/bench/aggregate_profiles.py: the committed device profiles match the committed benchmark results,
 # the real devices' decisions are the expected ones, and synthetic reports exercise each decision rule (a correct
 # default kept unless a configuration is >= 10 % faster, a wrong default replaced even by a slower configuration,
-# configurations wrong for any model never chosen, a substituted run never credited, emulators ignored).
+# configurations wrong for any model never chosen, a substituted or unverified run never credited, a candidate longer
+# than a reference that stopped early never correct, emulators ignored).
 #
 # Usage: scripts/tests/test-aggregate-profiles.sh
 set -euo pipefail
@@ -56,14 +57,14 @@ from pathlib import Path
 work = Path(sys.argv[1])
 
 
-def run(backend, threads, fa, tps, prefix=128, status=None, active=None, reference=False):
+def run(backend, threads, fa, tps, prefix=128, status=None, active=None, reference=False, generated=128):
     return {
         "config": {"backend": backend, "gpuLayers": -1 if backend != "CPU_ONLY" else 0, "cpuThreads": threads,
                    "useFlashAttention": fa},
         "status": status or "ok",
         "activeBackend": active or backend,
         "metrics": {"generationTokensPerSecond": {"median": tps}},
-        "correctness": {"isReference": reference, "generatedTokens": 128, "matchingPrefixTokens": prefix},
+        "correctness": {"isReference": reference, "generatedTokens": generated, "matchingPrefixTokens": prefix},
     }
 
 
@@ -98,11 +99,18 @@ report("exclude", "SOC_EXCL", {
            run("GPU_VULKAN", -1, True, 400, active="CPU_ONLY", status="substituted"),
            run("GPU_VULKAN", -1, False, 100)],
 })
+# A run without a CPU reference (unverified), and one that kept generating past a reference that stopped after 10
+# tokens, are never chosen even when fastest.
+report("unverified", "SOC_UNVER", {
+    "m1": [run("CPU_ONLY", 4, False, 100, reference=True, generated=10), run("CPU_ONLY", 4, True, 400, status="unverified"),
+           run("CPU_ONLY", 2, True, 300, prefix=10), run("CPU_ONLY", 2, False, 150, prefix=10, generated=10),
+           run("GPU_VULKAN", -1, True, 100, prefix=10, generated=10)],
+})
 # An emulator never gets a profile.
 report("emulator", "SOC_EMU", {"m1": [ref(150), run("CPU_ONLY", 4, True, 150), run("GPU_VULKAN", -1, True, 100)]},
        emulator=True)
 PY
-python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,emulator}.json >/dev/null
+python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,emulator}.json >/dev/null
 expect "${WORK}/synthetic.json" "'android:soc:SOC_KEEP' not in p" "a correct default is kept when the best is < 10 % faster"
 expect "${WORK}/synthetic.json" "p['android:soc:SOC_FAST']['llama']['reason'] == 'faster' and p['android:soc:SOC_FAST']['llama']['backend'] == 'CPU_ONLY'" \
   "a correct default is replaced by a >= 10 % faster configuration (reason: faster)"
@@ -110,6 +118,8 @@ expect "${WORK}/synthetic.json" "p['android:soc:SOC_WRONG']['llama']['reason'] =
   "a wrong default is replaced even by a slower correct configuration (reason: default-not-ok)"
 expect "${WORK}/synthetic.json" "(p['android:soc:SOC_EXCL']['llama']['cpuThreads'], p['android:soc:SOC_EXCL']['llama']['useFlashAttention']) == (2, False)" \
   "a configuration wrong for any model, and a substituted run, are never chosen"
+expect "${WORK}/synthetic.json" "(p['android:soc:SOC_UNVER']['llama']['cpuThreads'], p['android:soc:SOC_UNVER']['llama']['useFlashAttention']) == (2, False)" \
+  "an unverified run, and one longer than a short reference, are never chosen"
 expect "${WORK}/synthetic.json" "'android:soc:SOC_EMU' not in p" "emulators get no profile"
 if grep -q '"android:soc:SOC_FAST" to mapOf' "${WORK}/synthetic.kt" && grep -q 'ComputeBackend.CPU_ONLY' "${WORK}/synthetic.kt"; then
   ok "the generated Kotlin table carries the entries"

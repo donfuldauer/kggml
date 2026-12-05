@@ -47,15 +47,48 @@ class BenchmarkLogicTest {
 
     @Test
     fun llamaVerdictNeedsThirtyTwoTokensForOkAndEightForDrift() {
-        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 128, referenceSize = 128))
-        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 32, referenceSize = 128))
-        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 21, referenceSize = 128)) // Metal vs CPU, iPhone 13
-        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 8, referenceSize = 128))
-        assertEquals(Verdict.MISMATCH, llamaVerdict(matchingPrefix = 1, referenceSize = 128)) // #311 / #312
+        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 128, referenceSize = 128, candidateSize = 128))
+        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 32, referenceSize = 128, candidateSize = 128))
+        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 21, referenceSize = 128, candidateSize = 128)) // Metal vs CPU, iPhone 13
+        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 8, referenceSize = 128, candidateSize = 128))
+        assertEquals(Verdict.MISMATCH, llamaVerdict(matchingPrefix = 1, referenceSize = 128, candidateSize = 128)) // #311 / #312
         // A reference that ended early only needs to be matched whole.
-        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 5, referenceSize = 5))
-        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 8, referenceSize = 20))
-        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 0, referenceSize = 0))
+        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 5, referenceSize = 5, candidateSize = 5))
+        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 8, referenceSize = 20, candidateSize = 20))
+        assertEquals(Verdict.OK, llamaVerdict(matchingPrefix = 0, referenceSize = 0, candidateSize = 0))
+        // ... but a candidate that keeps going past a short reference did not stop where the CPU did.
+        assertEquals(Verdict.DRIFT, llamaVerdict(matchingPrefix = 5, referenceSize = 5, candidateSize = 128))
+        assertEquals(Verdict.MISMATCH, llamaVerdict(matchingPrefix = 3, referenceSize = 5, candidateSize = 5))
+    }
+
+    @Test
+    fun everyRepetitionIsChecked() {
+        val reference = IntArray(40) { it }
+        val check = worstLlamaCheck(reference, listOf(reference, intArrayOf(0, 1), reference))
+        assertEquals(LlamaCheck(index = 1, matchingPrefix = 2, verdict = Verdict.MISMATCH), check)
+        assertNull(worstLlamaCheck(reference, emptyList()))
+    }
+
+    @Test
+    fun worstVerdictWins() {
+        assertEquals(Verdict.MISMATCH, worst(listOf(Verdict.OK, Verdict.MISMATCH, Verdict.DRIFT)))
+        assertEquals(Verdict.OK, worst(listOf(Verdict.OK, Verdict.OK)))
+        assertNull(worst(emptyList()))
+    }
+
+    @Test
+    fun modelsWithoutACpuReferenceAreReported() {
+        fun run(isReference: Boolean) = Json.obj("status" to "ok", "correctness" to Json.obj("isReference" to isReference))
+        val report = Json.obj(
+            "results" to listOf(
+                Json.obj("model" to Json.obj("id" to "good"), "status" to "measured", "runs" to listOf(run(true), run(false))),
+                Json.obj("model" to Json.obj("id" to "gpu-only"), "status" to "measured", "runs" to listOf(run(false))),
+                Json.obj("model" to Json.obj("id" to "offline"), "status" to "download_failed"),
+            ),
+        )
+        assertEquals(listOf("gpu-only", "offline"), Benchmark.modelsWithoutCpuReference(report))
+        assertNull(EmittedReport("{}", emptyList()).problem)
+        assertTrue(EmittedReport("{}", listOf("gpu-only")).problem.orEmpty().contains("gpu-only"))
     }
 
     @Test
@@ -109,8 +142,8 @@ class BenchmarkLogicTest {
         )
         assertEquals(
             listOf(
-                BackendConfig(backend = ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 4),
-                BackendConfig(backend = ComputeBackend.GPU_VULKAN),
+                BackendConfig(backend = ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 4, useDeviceProfile = false),
+                BackendConfig(backend = ComputeBackend.GPU_VULKAN, useDeviceProfile = false),
             ),
             candidates,
         )
@@ -122,6 +155,8 @@ class BenchmarkLogicTest {
             BenchmarkSuite.STANDARD,
             SweepHardware(setOf(ComputeBackend.GPU_OPENCL), recommendedThreads = 4, hardwareThreads = 8),
         )
+        // Every candidate is measured as recorded: a device profile must never replace its settings.
+        assertTrue(candidates.none { it.useDeviceProfile })
         val cpu = candidates.filter { it.backend == ComputeBackend.CPU_ONLY }
         assertEquals(setOf(4, 8, 2), cpu.map { it.cpuThreads }.toSet())
         assertEquals(6, cpu.size)

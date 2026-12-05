@@ -55,13 +55,15 @@ object IosBenchmarkHost {
                     cacheDirectory = "${directory(NSCachesDirectory)}/kggml-benchmark-cache",
                 )
                 val runId = Benchmark.newRunId()
-                val json = Benchmark.runAndEmit(settings, runId)
+                val emitted = Benchmark.runAndEmit(settings, runId)
                 val dir = "${directory(NSDocumentDirectory)}/benchmark-results"
                 defaultModelFileSystem().createDirectories(dir)
                 val path = "$dir/$runId.json"
-                val written = NSString.create(string = json)
+                val written = NSString.create(string = emitted.json)
                     .writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
                 check(written) { "could not write $path" }
+                // The report stays saved either way; a run that could not verify a model fails.
+                emitted.problem?.let { error("$it; report saved to $path") }
                 path
             }
             withContext(Dispatchers.Main) {

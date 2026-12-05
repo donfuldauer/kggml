@@ -60,14 +60,19 @@ const val WHISPER_OK_WER: Double = 0.1
 const val WHISPER_DRIFT_WER: Double = 0.25
 
 /**
- * The verdict of a llama run whose greedy output shares [matchingPrefix] leading tokens with a reference of
- * [referenceSize] tokens. A reference shorter than a threshold (an early end of generation) only needs to match whole.
+ * The verdict of a llama run whose greedy output of [candidateSize] tokens shares [matchingPrefix] leading tokens with
+ * a reference of [referenceSize] tokens. A reference shorter than [LLAMA_OK_TOKENS] ended early (end of generation), so
+ * it only counts as matched when the candidate also stopped there: same tokens, same length.
  */
-fun llamaVerdict(matchingPrefix: Int, referenceSize: Int): Verdict = when {
-    matchingPrefix >= minOf(LLAMA_OK_TOKENS, referenceSize) -> Verdict.OK
+fun llamaVerdict(matchingPrefix: Int, referenceSize: Int, candidateSize: Int): Verdict = when {
+    matchingPrefix >= minOf(LLAMA_OK_TOKENS, referenceSize) &&
+        (referenceSize >= LLAMA_OK_TOKENS || candidateSize == referenceSize) -> Verdict.OK
     matchingPrefix >= minOf(LLAMA_DRIFT_TOKENS, referenceSize) -> Verdict.DRIFT
     else -> Verdict.MISMATCH
 }
+
+/** The worst of [verdicts] ([Verdict.MISMATCH] over [Verdict.DRIFT] over [Verdict.OK]); `null` when empty. */
+fun worst(verdicts: Iterable<Verdict>): Verdict? = verdicts.maxByOrNull { it.ordinal }
 
 /** The verdict of a whisper run whose transcript has [wordErrorRate] against the reference transcript. */
 fun whisperVerdict(wordErrorRate: Double): Verdict = when {
@@ -75,3 +80,12 @@ fun whisperVerdict(wordErrorRate: Double): Verdict = when {
     wordErrorRate <= WHISPER_DRIFT_WER -> Verdict.DRIFT
     else -> Verdict.MISMATCH
 }
+
+/** The check of one generated output against the reference: its [index] among the outputs checked. */
+data class LlamaCheck(val index: Int, val matchingPrefix: Int, val verdict: Verdict)
+
+/** The worst of [outputs] checked against [reference] (every timed repetition counts), or `null` without outputs. */
+fun worstLlamaCheck(reference: IntArray, outputs: List<IntArray>): LlamaCheck? = outputs.mapIndexed { i, tokens ->
+    val prefix = commonPrefixLength(reference, tokens)
+    LlamaCheck(i, prefix, llamaVerdict(prefix, reference.size, tokens.size))
+}.maxByOrNull { it.verdict.ordinal }

@@ -116,7 +116,7 @@ run_tests() {
   TEST_RUNNER_KGGML_SKIP_BACKENDS="${skip_backends}" TEST_RUNNER_KGGML_MODELS="${models}" \
     xcodebuild test -project kggml-benchmark/iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release \
     -destination "id=${device}" -derivedDataPath build/ios-apps/kggml-benchmark-device \
-    -resultBundlePath "${out}/result.xcresult" -only-testing:"iosAppUITests/BenchmarkUITests/${test_name}" \
+    -resultBundlePath "${out}/result.xcresult" -only-testing:"KggmlBenchmarkUITests/BenchmarkUITests/${test_name}" \
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM="${team}" \
     KGGML_BUNDLE_ID="${bundle}" CODE_SIGN_STYLE=Automatic >"${out}/test.log" 2>&1
 }

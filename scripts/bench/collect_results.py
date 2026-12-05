@@ -171,7 +171,7 @@ def summarize(report: dict[str, Any]) -> str:
             sum(r.get("status") == "drift" for r in runs),
             sum(r.get("status") == "mismatch" for r in runs),
             sum(r.get("status") == "substituted" for r in runs),
-            sum(r.get("status") in ("error", "unavailable", "too_slow") for r in runs),
+            sum(r.get("status") in ("error", "unavailable", "too_slow", "unverified") for r in runs),
         )
         if not ok:
             lines.append(f"| {model.get('id')} | no correct run | | | | | {' / '.join(map(str, counts))} |")
@@ -196,7 +196,7 @@ def summarize(report: dict[str, Any]) -> str:
         f"- {res['model']['id']} {describe(r['config'])}: **{r['status']}** {r.get('error') or ''}".rstrip()
         for res in report.get("results", [])
         for r in res.get("runs", [])
-        if r.get("status") in ("drift", "mismatch", "substituted", "error", "too_slow")
+        if r.get("status") in ("drift", "mismatch", "substituted", "error", "too_slow", "unverified")
     ]
     if failures:
         lines += ["", "Mismatches and errors:", "", *failures]

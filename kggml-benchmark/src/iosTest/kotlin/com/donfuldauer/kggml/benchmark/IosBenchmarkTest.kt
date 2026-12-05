@@ -1,7 +1,7 @@
 package com.donfuldauer.kggml.benchmark
 
 import kotlin.test.Test
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSProcessInfo
@@ -32,7 +32,8 @@ class IosBenchmarkTest {
             cacheDirectory = (env["KGGML_BENCHMARK_CACHE_DIR"] as? String)?.takeIf { it.isNotEmpty() }
                 ?: "$caches/kggml-benchmark-cache",
         )
-        val json = runBlocking { Benchmark.runAndEmit(settings) }
-        assertTrue(json.contains("\"status\":\"measured\""), "no model was measured (see the KGGML_BENCH_PROGRESS lines)")
+        val emitted = runBlocking { Benchmark.runAndEmit(settings) }
+        // Every model needs a successful CPU run: without one nothing it measured could be checked.
+        assertNull(emitted.problem, emitted.problem)
     }
 }

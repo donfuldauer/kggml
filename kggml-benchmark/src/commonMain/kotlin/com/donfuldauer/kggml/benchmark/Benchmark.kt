@@ -14,18 +14,48 @@ object Benchmark {
     private const val RUN_SUFFIX_MAX = 1_000_000
 
     /**
-     * Runs [settings], writes the report as [ResultEmitter] lines to the platform log and returns its JSON text.
+     * Runs [settings], writes the report as [ResultEmitter] lines to the platform log and returns it.
      * After every model but the last a partial report is written too, as `<runId>~<n>`, so a run that is cut short
      * still leaves its finished models in the log (the collector keeps the most complete report of each run).
      */
-    suspend fun runAndEmit(settings: BenchmarkSettings, runId: String = newRunId()): String {
+    suspend fun runAndEmit(settings: BenchmarkSettings, runId: String = newRunId()): EmittedReport {
         var partials = 0
-        val json = BenchmarkRunner(settings).run(runId) { partial ->
+        val report = BenchmarkRunner(settings).run(runId) { partial ->
             partials++
             ResultEmitter.lines("$runId~$partials", partial.encode()).forEach(BenchmarkPlatform::log)
-        }.encode()
+        }
+        val json = report.encode()
         ResultEmitter.lines(runId, json).forEach(BenchmarkPlatform::log)
         BenchmarkPlatform.log("${ResultEmitter.PROGRESS_PREFIX} run $runId: report emitted (${json.length} chars)")
-        return json
+        return EmittedReport(json, modelsWithoutCpuReference(report))
     }
+
+    /**
+     * The ids of the models in [report] that have no successful CPU reference run: every other result of such a model
+     * is unverified, so a run that has any did not do its job (the report is still kept).
+     */
+    fun modelsWithoutCpuReference(report: Json.Obj): List<String> = report.list("results").mapNotNull { result ->
+        val hasReference = result.string("status") == "measured" &&
+            result.list("runs").any { run -> (run.field("correctness") as? Json.Obj)?.field("isReference") == Json.Bool(true) }
+        if (hasReference) null else (result.field("model") as? Json.Obj)?.string("id") ?: "?"
+    }
+
+    private fun Json.Obj.field(name: String): Json? = fields.firstOrNull { it.first == name }?.second
+
+    private fun Json.Obj.string(name: String): String? = (field(name) as? Json.Str)?.value
+
+    private fun Json.Obj.list(name: String): List<Json.Obj> =
+        (field(name) as? Json.Arr)?.items.orEmpty().filterIsInstance<Json.Obj>()
+}
+
+/**
+ * A finished run: [json] is the report as emitted, [modelsWithoutCpuReference] the models it could not verify (see
+ * [Benchmark.modelsWithoutCpuReference]); a run is successful when that list is empty.
+ */
+data class EmittedReport(val json: String, val modelsWithoutCpuReference: List<String>) {
+    /** The failure message for a run that left [modelsWithoutCpuReference], or `null`. */
+    val problem: String?
+        get() = modelsWithoutCpuReference.takeIf { it.isNotEmpty() }?.let {
+            "no successful CPU reference for ${it.joinToString()} (see the KGGML_BENCH_PROGRESS lines)"
+        }
 }
