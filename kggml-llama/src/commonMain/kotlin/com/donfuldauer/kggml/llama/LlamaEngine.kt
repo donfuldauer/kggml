@@ -13,6 +13,7 @@ import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.runtime.BackendFallbackTracker
+import com.donfuldauer.kggml.runtime.BackendOutcome
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -126,14 +127,14 @@ public class LlamaEngine internal constructor(
 ) : InferenceEngine {
 
     private class Loaded(
-        val backend: ComputeBackend,
+        val outcome: BackendOutcome,
         val usesGpu: Boolean,
         val info: LlamaModelInfo,
         val contextLength: Int,
         val supportsVision: Boolean,
-        val fallbackReason: String?,
-        val deviceName: String?,
-    )
+    ) {
+        val backend: ComputeBackend get() = outcome.backend
+    }
 
     private val executor = SerialExecutor("kggml-llama-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
     private val loaded = AtomicReference<Loaded?>(null)
@@ -169,11 +170,11 @@ public class LlamaEngine internal constructor(
 
     /** Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]). */
     override val backendFallbackReason: String?
-        get() = loadedState().fallbackReason
+        get() = loadedState().outcome.fallbackReason
 
     /** The GPU llama.cpp offloads to, or `null` on the CPU (see [InferenceEngine.activeDeviceName]). */
     override val activeDeviceName: String?
-        get() = loadedState().deviceName
+        get() = loadedState().outcome.deviceName
 
     /** `true` if at least one GPU device was handed to llama.cpp; always `false` for [ComputeBackend.CPU_ONLY]. */
     public val usesGpu: Boolean
@@ -539,13 +540,11 @@ public class LlamaEngine internal constructor(
             val vision = options.projectorPath?.let { loadProjector(bridge, it, backend) } ?: false
             loaded.store(
                 Loaded(
-                    backend = backend,
+                    outcome = fallback.outcome(backend, options.gpuDevice),
                     usesGpu = raw.usesGpu,
                     info = info,
                     contextLength = nCtx.value,
                     supportsVision = vision,
-                    fallbackReason = fallback.finish(backend),
-                    deviceName = BackendFallbackTracker.activeDeviceName(backend, options.gpuDevice, diagnostics),
                 ),
             )
             return true

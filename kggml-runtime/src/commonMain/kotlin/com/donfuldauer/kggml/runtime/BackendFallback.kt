@@ -116,6 +116,10 @@ public class BackendFallbackTracker(
         return reason
     }
 
+    /** [finish] plus [activeDeviceName] of GPU device [gpuDevice], as one [BackendOutcome]. */
+    public fun outcome(active: ComputeBackend, gpuDevice: Int): BackendOutcome =
+        BackendOutcome(active, finish(active), activeDeviceName(active, gpuDevice, diagnostics))
+
     private fun reasonOf(backend: ComputeBackend): String =
         query { diagnostics.unavailableReason(backend) } ?: "$backend is not available"
 
@@ -135,3 +139,17 @@ public class BackendFallbackTracker(
         }
     }
 }
+
+/**
+ * Where an engine load ended: the [backend] in use, the engine's `backendFallbackReason` ([fallbackReason]) and
+ * `activeDeviceName` ([deviceName]). Built by [BackendFallbackTracker.outcome].
+ */
+@InternalKggmlApi
+public class BackendOutcome(
+    /** The backend the engine runs on. */
+    public val backend: ComputeBackend,
+    /** Why [backend] is not the requested backend, or `null`. */
+    public val fallbackReason: String?,
+    /** The GPU in use, or `null` on the CPU. */
+    public val deviceName: String?,
+)
