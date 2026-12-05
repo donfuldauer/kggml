@@ -97,6 +97,7 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun abortActiveGeneration ()Z
 	public final fun clearSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun close ()V
+	public fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun detokenize ([IZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun detokenize$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;[IZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun embed (Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;

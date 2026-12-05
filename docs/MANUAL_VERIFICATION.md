@@ -231,3 +231,5 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#242] CI re-run on macOS: the `macOS` job of PR #275 passed every step through `iosSimulatorArm64Test` (all
   new simulator tests green) but was cancelled at the 60-minute deadline while linking the iOS frameworks —
   [PR #275](https://github.com/donfuldauer/kggml/pull/275)
+- [ ] [#240] Diffusion native memory is released after `closeAndAwait()` on a Galaxy S22+ (SD-Turbo Q8_0, CPU) —
+  [kggml-diffusion/README.md, "Manual verification" step 8](../kggml-diffusion/README.md#manual-verification-real-model-physical-devices)

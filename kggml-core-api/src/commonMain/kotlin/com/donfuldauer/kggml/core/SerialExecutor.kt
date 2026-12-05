@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.core
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Runnable
@@ -49,7 +50,8 @@ internal expect fun newDedicatedThreadDispatcher(name: String): CoroutineDispatc
  * - Blocks passed to [execute] are mutually exclusive **as a whole**, even if they suspend, and are
  *   admitted in FIFO order of invocation.
  * - [close] runs the engine's native release step on the same thread after all previously queued work,
- *   then shuts the thread down. It is idempotent.
+ *   then shuts the thread down. It is idempotent and does not wait for the release step; [awaitReleased]
+ *   suspends until it has run.
  *
  * Instances are independent: two executors never share a thread, so separate engines run concurrently.
  *
@@ -66,12 +68,30 @@ public class SerialExecutor(
     private val ownedDispatcher: CoroutineDispatcher = factory.create(name)
     private val mutex = Mutex()
     private val closed = AtomicBoolean(false)
+    private val released = CompletableDeferred<Unit>()
 
     /** The single-threaded dispatcher all native work runs on. */
     public val dispatcher: CoroutineDispatcher get() = ownedDispatcher
 
     /** `true` once [close] has been called. */
     public val isClosed: Boolean get() = closed.load()
+
+    /** `true` once the release step scheduled by [close] has finished (normally or by throwing). */
+    public val isReleased: Boolean get() = released.isCompleted
+
+    /**
+     * Suspends until [close] has been called and its release step has finished running on [dispatcher], so the
+     * native resources it frees are gone when this returns. Returns at once if that already happened. Cancellable;
+     * cancelling the caller does not affect the release.
+     *
+     * Never call it from a block running on [dispatcher] (e.g. inside [execute]): the release step is queued
+     * behind that block, so the wait would never end.
+     *
+     * @throws IllegalStateException if [close] could not schedule the release step (it then never runs).
+     */
+    public suspend fun awaitReleased() {
+        released.await()
+    }
 
     /**
      * Runs [block] on [dispatcher], exclusively with respect to every other [execute] call on this executor.
@@ -110,12 +130,15 @@ public class SerialExecutor(
      * already queued on it, then shutting the dispatcher down. Only the first call has any effect; later
      * calls (with any [release]) are no-ops. New [execute] calls fail immediately afterwards.
      *
+     * Returns without waiting for [release]; [awaitReleased] waits for it.
+     *
      * [release] must not throw: an exception it throws is caught and discarded so the dispatcher can still
      * shut down. Do not call this from inside an [execute] block if the platform dispatcher cannot be closed
      * from its own thread.
      */
     public fun close(release: () -> Unit) {
         if (!closed.compareAndSet(expectedValue = false, newValue = true)) return
+        var scheduled = false
         try {
             ownedDispatcher.dispatch(
                 EmptyCoroutineContext,
@@ -124,10 +147,19 @@ public class SerialExecutor(
                         release()
                     } catch (_: Throwable) {
                         // Swallowed by contract: the release step runs detached from any caller.
+                    } finally {
+                        val _ = released.complete(Unit) // false only if already completed, which cannot happen
                     }
                 },
             )
+            scheduled = true
         } finally {
+            if (!scheduled) {
+                // The release step will never run: fail the waiters instead of leaving them suspended forever.
+                val _ = released.completeExceptionally( // first and only completion
+                    IllegalStateException("SerialExecutor '$name' could not schedule its release step"),
+                )
+            }
             (ownedDispatcher as? AutoCloseable)?.close()
         }
     }
