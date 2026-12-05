@@ -371,13 +371,16 @@ every real release; a patch of an older line (`0.2.1` after `0.3.0`) adds its ar
 now listing it, so the site's root never goes back to an older line.
 
 Run it by hand (Actions → API reference → Run workflow, from `main`) to redeploy the site, e.g. after a failed
-deployment (an empty tag means the newest release), or to add the archive of a release made before it existed: give
-the tag, and a release tagged before the build configured versions (`v0.2.0`) is built with
-[`scripts/ci/dokka-versioning.init.gradle`](../scripts/ci/dokka-versioning.init.gradle). A release missing its
-archive is left out of the dropdown (the run's log names it) until such a run adds it. Locally:
+deployment (an empty tag means the newest tag with a GitHub release), or to add the archive of a release made before
+it existed: give the tag, and a release tagged before the build configured versions (`v0.2.0`) is built with
+[`scripts/ci/dokka-versioning.init.gradle`](../scripts/ci/dokka-versioning.init.gradle). A release missing its archive
+is left out of the dropdown (the run's log names it) until such a run adds it. Locally:
 
 ```bash
-./scripts/ci/api-docs.sh --tag v0.2.0   # at the tag; writes build/api-docs/site and the archive, uploads nothing
+# This checkout's tooling against a separate checkout of the tag (v0.2.0 predates the script);
+# writes build/api-docs/site and the archive, uploads nothing
+git worktree add --detach ../kggml-v0.2.0 v0.2.0
+./scripts/ci/api-docs.sh --tag v0.2.0 --src ../kggml-v0.2.0 --out build/api-docs
 ```
 
 ## Nightly snapshots

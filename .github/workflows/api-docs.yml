@@ -58,16 +58,30 @@ jobs:
           fetch-depth: 0   # every release tag
           persist-credentials: false
 
+      # The site's root is the newest tag with a GitHub release (a draft counts: release.yml calls this before
+      # post-release.yml publishes it), never a tag whose release does not exist yet. A tag without a release cannot
+      # be built either: its archive has nowhere to go.
       - name: Resolve the tags
         id: tags
         env:
+          GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
-          newest="$(git -C tools tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
-          [[ -n "${newest}" ]] || { echo "no release tag v<X.Y.Z>" >&2; exit 1; }
+          released="$(mktemp)"
+          for page in $(seq 1 20); do
+            names="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100&page=${page}" \
+              --jq '.[] | select(.prerelease | not) | .tag_name')"
+            [[ -n "${names}" ]] || break
+            printf '%s\n' "${names}" >>"${released}"
+          done
+          newest="$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "${released}" | while read -r t; do
+            git -C tools rev-parse --verify --quiet "refs/tags/${t}" >/dev/null && echo "${t}"
+          done | sort -V | tail -n 1 || true)"
+          [[ -n "${newest}" ]] || { echo "no release tag v<X.Y.Z> with a GitHub release" >&2; exit 1; }
           tag="${INPUT_TAG:-${newest}}"
           [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "'${tag}' is not a release tag v<X.Y.Z>" >&2; exit 1; }
           git -C tools rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null || { echo "no tag ${tag}" >&2; exit 1; }
+          grep -qx -- "${tag}" "${released}" || { echo "${tag} has no GitHub release (draft or published)" >&2; exit 1; }
           echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
           echo "newest=${newest}" >>"${GITHUB_OUTPUT}"
           echo "Building ${tag}; the site's root: ${newest}" >>"${GITHUB_STEP_SUMMARY}"
