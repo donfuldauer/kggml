@@ -151,6 +151,21 @@ Gradle picks the right platform variant. Every engine depends on `kggml-core-api
 declare those yourself. On iOS, also link and embed the xcframeworks (Swift package or release zips) described under
 [Native libraries](#native-libraries).
 
+### Minimum Kotlin version
+
+Kggml is built with Kotlin 2.5.0 (the Kotlin badge above). The Kotlin version of the project that consumes it must
+be at least:
+
+| Your targets | Minimum Kotlin | Why |
+| --- | --- | --- |
+| Android, JVM | 2.4.0 | The Kotlin/JVM compiler reads class metadata up to one minor version newer than its own. |
+| iOS, macOS (Kotlin/Native) | 2.5.0 | Kotlin/Native reads only klibs whose ABI version is not newer than its own; older compilers fail with `KLIB loader: Incompatible ABI version 2.5.0`. |
+
+A Kotlin Multiplatform project with iOS or macOS targets therefore needs the Kotlin/Native minimum. Kotlin 2.5 can
+write klibs in the previous (2.4) ABI only through an experimental compiler mode it marks unsafe for production
+([KT-76131](https://youtrack.jetbrains.com/issue/KT-76131)), which a published library does not use. Both minimums
+follow the Kotlin version Kggml is built with: a build with Kotlin 2.4.x needed one minor version less on each row.
+
 ## Usage
 
 Engines are created by suspend factory functions that load the model on the engine's own thread. Always `close()`
