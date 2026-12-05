@@ -31,6 +31,8 @@ this) or ships them itself.
 
 The API reference (KDoc of every module, rendered with Dokka) is published with each release at
 <https://donfuldauer.github.io/kggml/>; build it locally with `./gradlew dokkaGenerate` (`build/dokka/html`).
+What changed in each release, and what to change when upgrading, is in [`CHANGELOG.md`](CHANGELOG.md); current known
+limitations are listed in [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
 > **Status: pre-1.0.** The API may still change between minor versions. What has to happen before a stable
 > 1.0.0 is tracked in issue #104.
@@ -139,7 +141,7 @@ without versions. In a Kotlin Multiplatform module:
 sourceSets {
     commonMain.dependencies {
         // One version for every Kggml module.
-        implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.1.0"))
+        implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.2.0"))
 
         // Pick only the engines you ship; unused engines add no native code to your app.
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
@@ -459,7 +461,7 @@ xcframeworks of the newest snapshot of the line only, so a build pinned to an ol
 <!-- snippet: gradle-ios-xcframeworks -->
 ```kotlin
 // Kotlin/Native test executables are linked in full, so they need the Kggml xcframeworks on the -F search path.
-val kggmlVersion = "0.1.0"
+val kggmlVersion = "0.2.0"
 val kggmlFrameworks = listOf("GgmlRuntime", "KggmlWhisper") // add "KggmlLlama" / "KggmlDiffusion" if you use them
 val kggmlXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks/$kggmlVersion")
 // A snapshot (x.y.z-SNAPSHOT, or a timestamped x.y.z-yyyyMMdd.HHmmss-n) downloads from the pre-release snapshot-x.y.z,

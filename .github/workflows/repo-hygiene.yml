@@ -264,6 +264,10 @@ jobs:
         if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
         run: ./scripts/tests/test-release-versions.sh
 
+      - name: Test the changelog and release notes tool (scripts/ci/release_notes.py)
+        if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
+        run: ./scripts/tests/test-release-notes.sh
+
       - name: Test the desktop runtime architecture check (scripts/ci/check_native_arch.py)
         if: ${{ needs.classify.outputs.test_check_native_arch == 'true' }}
         run: ./scripts/tests/test-check-native-arch.sh
@@ -327,6 +331,38 @@ jobs:
       - name: Test the cloud-session SessionStart checkout sync (scripts/sync-session-checkout.sh)
         if: ${{ needs.classify.outputs.test_sync_session_checkout == 'true' }}
         run: ./scripts/tests/test-sync-session-checkout.sh
+
+  # Every ready PR: a change to a published module needs a changelog fragment (changelog.d/), and a removed API dump line
+  # an `### Upgrading` entry (scripts/ci/release_notes.py check; docs/RELEASING.md "Release notes"). The label
+  # no-changelog waives that; it is read when the job runs, so re-running the job after labelling the PR picks it up.
+  changelog:
+    name: Changelog Fragment Check
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository (full history for diff)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check CHANGELOG.md, changelog.d/ and docs/KNOWN_LIMITATIONS.md against the change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "${EVENT_NAME}" != pull_request ]]; then
+            python3 -I scripts/ci/release_notes.py check
+            exit 0
+          fi
+          args=(--base "${BASE_SHA}" --head "${HEAD_SHA}")
+          labels="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.labels[].name')"
+          if grep -qxF no-changelog <<<"${labels}"; then args+=(--skip); fi
+          python3 -I scripts/ci/release_notes.py check "${args[@]}"
 
   secret-scan:
     name: Gitleaks Secret Scan

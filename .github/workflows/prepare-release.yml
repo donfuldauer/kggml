@@ -1,7 +1,9 @@
 name: Prepare release
 
 # Step 1 of an automated release (docs/RELEASING.md): opens the release pull request, the one commit that sets
-# VERSION_NAME to the release version and moves the standalone samples to it (release_versions.py set-sample-version).
+# VERSION_NAME to the release version, moves the standalone samples to it (release_versions.py set-sample-version) and
+# folds the changelog.d/ fragments into the release's CHANGELOG.md section (release_notes.py release), the source of
+# its GitHub release notes; the pull request shows a preview of them.
 # Merging it is the decision to release: tag-release.yml then tags the merge commit, the tag runs release.yml (Maven
 # Central, GitHub release, SwiftPM manifest), and post-release.yml opens the pull request that moves main to the next
 # development version and the documentation to the new release.
@@ -85,6 +87,17 @@ jobs:
           # (scripts/ci/samples-sdk.sh), from Maven Central once it is published.
           samples_previous="$(scripts/ci/samples-sdk.sh version)"
           tool set-sample-version "${version}" >/dev/null
+          # The release's CHANGELOG.md section, from the pending changelog.d/ fragments (deleted in the same commit) and
+          # docs/KNOWN_LIMITATIONS.md; release.yml renders the GitHub release notes from it (docs/RELEASING.md).
+          # A maintenance branch cut from a tag older than CHANGELOG.md (v0.2.0) has none: release.yml then writes a
+          # one-line note.
+          notes="(no CHANGELOG.md on ${BASE}: the GitHub release gets a one-line note)"
+          if [[ -f CHANGELOG.md ]]; then
+            python3 -I scripts/ci/release_notes.py release "${version}" >/dev/null
+            # The previous release's tag gives the notes' upstream "bumped" marks.
+            git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+            notes="$(python3 -I scripts/ci/release_notes.py render "${version}")"
+          fi
 
           bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
@@ -107,6 +120,17 @@ jobs:
              request that updates \`main\` (\`LATEST_RELEASE\`, documented coordinates, \`Package.swift\`, next \`-SNAPSHOT\`).
 
           Close it unmerged (and delete the branch) to cancel. See docs/RELEASING.md.
+
+          **Release notes.** This commit also moves the pending \`changelog.d/\` fragments into the new ${version} section of
+          \`CHANGELOG.md\`, which is what the GitHub release notes are rendered from (preview below). To change the
+          notes, edit that section in this pull request before merging it: add a summary paragraph under the heading,
+          reorder or reword entries (docs/RELEASING.md, "Release notes").
+
+          <details><summary>Release notes preview</summary>
+
+          ${notes}
+
+          </details>
           EOF
           )"
           url="$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f base="${BASE}" -f head="${branch}" \

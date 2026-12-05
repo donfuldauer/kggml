@@ -198,7 +198,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
-            r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
+            r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|pr_workflows\.py))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
@@ -568,7 +568,8 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_verify_release": re.compile(
         r"^scripts/(?:ci/verify_release\.py|ci/swift_package\.py|ci/python\.sh|tests/test-verify-release\.sh|"
-        r"tests/test-swift-package\.sh|ci/release_versions\.py|ci/verify_docs\.py|tests/test-release-versions\.sh)$"
+        r"tests/test-swift-package\.sh|ci/release_versions\.py|ci/verify_docs\.py|tests/test-release-versions\.sh|"
+        r"ci/release_notes\.py|ci/release-notes-template\.md|tests/test-release-notes\.sh)$"
     ),
     "test_check_native_arch": re.compile(
         r"^scripts/(?:ci/check_native_arch\.py|ci/python\.sh|tests/test-check-native-arch\.sh)$"
