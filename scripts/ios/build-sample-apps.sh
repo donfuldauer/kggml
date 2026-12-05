@@ -9,6 +9,11 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# A relative KGGML_XCFRAMEWORKS_DIR is the caller's: made absolute before the cd (each sample's Gradle build would
+# otherwise resolve it against its own directory).
+if [[ -n "${KGGML_XCFRAMEWORKS_DIR:-}" && "${KGGML_XCFRAMEWORKS_DIR}" != /* ]]; then
+  export KGGML_XCFRAMEWORKS_DIR="${PWD}/${KGGML_XCFRAMEWORKS_DIR}"
+fi
 cd "${REPO_ROOT}"
 kind="${1:-all}"
 case "${kind}" in simulator | device | all) ;; *)
