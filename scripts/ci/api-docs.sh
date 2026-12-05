@@ -115,8 +115,8 @@ while IFS= read -r older_tag; do
   }
   older_versions+=("${older_version}")
   echo "==> ${older_tag}: ${asset}"
-done < <(git -C "${src}" tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V |
-  awk -v target="${tag}" '$0 == target { exit } { print }')
+done < <(git -C "${src}" tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V \
+  | awk -v target="${tag}" '$0 == target { exit } { print }')
 
 # 2. The site. A tag whose build does not read kggml.dokkaOlderVersionsDir yet gets the init script.
 args=("-Pkggml.dokkaOlderVersionsDir=${older}")
@@ -139,8 +139,8 @@ if [[ ${#older_versions[@]} -gt 0 ]]; then
   grep -q 'versions-dropdown' "${site}/index.html" || fail "${site}/index.html has no version dropdown"
   for older_version in "${older_versions[@]}"; do
     [[ -f "${site}/older/${older_version}/index.html" ]] || fail "the site has no older/${older_version}/index.html"
-    grep -q "older/${older_version}/index.html" "${site}/index.html" ||
-      fail "the version dropdown does not link ${older_version}"
+    grep -q "older/${older_version}/index.html" "${site}/index.html" \
+      || fail "the version dropdown does not link ${older_version}"
   done
 fi
 [[ ${errors} -eq 0 ]] || exit 1
