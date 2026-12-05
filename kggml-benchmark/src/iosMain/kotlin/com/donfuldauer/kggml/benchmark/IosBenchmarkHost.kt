@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.benchmark
 
 import com.donfuldauer.kggml.models.defaultModelFileSystem
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,8 @@ import platform.Foundation.writeToFile
  * The report is logged as `KGGML_BENCH` lines (Xcode console, device syslog) and written to
  * `Documents/benchmark-results/<runId>.json`, which the app's Files folder shows (`UIFileSharingEnabled`).
  */
-@OptIn(ExperimentalForeignApi::class) // Foundation file APIs (NSString.writeToFile).
+// Foundation file APIs: NSString.create (BetaInteropApi) and NSString.writeToFile (ExperimentalForeignApi).
+@OptIn(BetaInteropApi::class, ExperimentalForeignApi::class)
 object IosBenchmarkHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
