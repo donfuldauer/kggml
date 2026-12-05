@@ -2,8 +2,8 @@
 
 Checks that need a person or a physical device. Agent sessions never wait for these: each one is
 documented and listed here by the PR that introduces it, and the PR merges on its automated gates
-(AGENTS.md Section 3, "Deferred Manual & Physical Verification"). The owner works through this
-list once, after every phase is complete.
+(AGENTS.md Section 3, "Deferred Manual & Physical Verification"). The owner works through the open
+items before a release is published. The headings group the items by the pre-release phase that added them.
 
 Format: `- [ ] [#<issue>] <check> — <procedure link>`. Tick an item (with the date and result)
 when it has been run; a failed check becomes a new issue.

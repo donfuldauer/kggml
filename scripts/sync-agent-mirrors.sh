@@ -41,7 +41,7 @@ import glob
 import os
 import re
 
-READ_ONLY_AGENTS = {"issue-triager", "phase-reviewer"}
+READ_ONLY_AGENTS = {"issue-triager"}
 
 def parse_frontmatter(text: str):
     match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.DOTALL)
