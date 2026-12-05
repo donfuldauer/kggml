@@ -11,17 +11,19 @@ name: Release (Maven Central)
 #                    scripts/ci/stage-release.sh publishes every publication signed into build/kggml-staging-repo
 #                    with the macOS + Android runtimes bundled and the two desktop runtimes above added to the
 #                    kggml-runtime jar, audits it (scripts/ci/verify_release.py) and zips the Central bundle.
-#                    A real release then uploads it with scripts/ci/upload-central-bundle.sh (a tag push publishes
-#                    AUTOMATIC: the tag is the approval; a dispatch chooses, USER_MANAGED by default), drafts the GitHub
-#                    release with the xcframework zips, and pushes the regenerated SwiftPM manifest (Package.swift,
+#                    It renders the GitHub release notes from the release's CHANGELOG.md section
+#                    (scripts/ci/release_notes.py render; docs/RELEASING.md "Release notes"). A real release then uploads
+#                    the bundle with scripts/ci/upload-central-bundle.sh (a tag push publishes AUTOMATIC: the tag is the
+#                    approval; a dispatch chooses, USER_MANAGED by default), drafts the GitHub release with those notes
+#                    and the xcframework zips, and pushes the regenerated SwiftPM manifest (Package.swift,
 #                    scripts/ci/swift_package.py) as branch swiftpm/<tag> (issue #162).
 #                    stage-release.sh also builds the Dokka API reference (scripts/ci/verify-api-docs.sh).
 #   api-docs         api-docs.yml, real releases only: builds the versioned API reference from the tag (its version
 #                    label and dropdown), attaches its archive kggml-api-docs-<version>.zip to the draft release and
 #                    deploys the site to GitHub Pages (Settings -> Pages -> Source: GitHub Actions, see docs/RELEASING.md).
 #   post-release     post-release.yml, AUTOMATIC releases only: waits until Maven Central serves the release, publishes
-#                    the GitHub release, and opens the pull request that moves main's LATEST_RELEASE, documented
-#                    coordinates, Package.swift and (for a release from main) VERSION_NAME on.
+#                    the GitHub release, closes its milestone, and opens the pull request that moves main's
+#                    LATEST_RELEASE, documented coordinates, Package.swift and (for a release from main) VERSION_NAME on.
 #
 # Triggers:
 #   - push of a tag `v<VERSION_NAME>`: real release. The tag must match gradle.properties. Normally pushed by
@@ -137,6 +139,27 @@ jobs:
             -Pkggml.bundleNative=true -Pkggml.extraJvmNativeResources="${GITHUB_WORKSPACE}/build/release-natives" \
             -Pkggml.extraJvmAddonResources="${GITHUB_WORKSPACE}/build/release-addons"
 
+      # The GitHub release notes, from the release's CHANGELOG.md section (scripts/ci/release_notes.py render and
+      # scripts/ci/release-notes-template.md), rendered before anything is uploaded so a broken changelog stops the
+      # release while it can still be fixed. A dry run of a branch without that section previews the pending fragments.
+      - name: Render the release notes
+        run: |
+          version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
+          version="${version%-SNAPSHOT}"
+          if [[ ! -f CHANGELOG.md ]]; then   # a maintenance line cut from a tag older than CHANGELOG.md (v0.2.0)
+            echo "Maven Central: com.donfuldauer:kggml-bom:${version}. iOS xcframeworks attached (see SHA256SUMS); CycloneDX SBOM per module (*.cdx.json)." >build/release-notes.md
+            exit 0
+          fi
+          args=(--out build/release-notes.md)
+          git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            args+=(--require-previous)
+          elif ! grep -q "^## ${version} — " CHANGELOG.md; then
+            args+=(--unreleased)
+          fi
+          python3 -I scripts/ci/release_notes.py render "${version}" "${args[@]}"
+          cat build/release-notes.md >>"${GITHUB_STEP_SUMMARY}"
+
       - name: Check the kggml-runtime jar ships every desktop runtime
         run: |
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
@@ -180,6 +203,7 @@ jobs:
           path: |
             build/kggml-central-bundle.zip
             build/kggml-sbom/
+            build/release-notes.md
             build/release-ios/
           if-no-files-found: error
           retention-days: 14
@@ -200,7 +224,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "Kggml ${GITHUB_REF_NAME}"
-          --notes "Maven Central: com.donfuldauer:kggml-bom:${GITHUB_REF_NAME#v}. iOS xcframeworks attached (see SHA256SUMS); CycloneDX SBOM per module (*.cdx.json)."
+          --notes-file build/release-notes.md
           build/release-ios/*.zip build/release-ios/SHA256SUMS build/release-ios/Package.swift build/kggml-sbom/*.cdx.json
 
       # The tag cannot hold its own checksums (they exist only after this build), so the manifest goes out as one
@@ -228,6 +252,9 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       (!inputs.dry_run && inputs.publishing_type == 'AUTOMATIC')
+    permissions:
+      contents: read   # post-release.yml's checkouts (its writes use the release App token)
+      issues: write    # post-release.yml's close-milestone job closes the v<version> milestone
     uses: ./.github/workflows/post-release.yml
     with:
       tag: ${{ github.ref_name }}

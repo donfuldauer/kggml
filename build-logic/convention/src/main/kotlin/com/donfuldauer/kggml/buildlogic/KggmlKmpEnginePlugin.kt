@@ -45,7 +45,8 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  *   everywhere and `ExperimentalCoroutinesApi` in test source sets,
  *   `api(:kggml-runtime)`, `api(kotlinx-coroutines-core)`, `commonTest` → `kotlinx-coroutines-test`, `:kggml-test-support`.
  * - Kotlin/Native: the engine cinterop (include dirs `native/include` + `kggml-runtime/native/include`) and
- *   `-F`/`-rpath` linker options for the engine and `GgmlRuntime` xcframework slices of each target.
+ *   `-F`/`-rpath` linker options for the engine and `GgmlRuntime` xcframework slices of each target, whose files
+ *   are link-task inputs ([linkLocalFrameworks]).
  * - Tasks in group `kggml native`: `buildNativeHost` (after `:kggml-runtime:buildNativeHost`), `nativeCtest`,
  *   `buildNativeAndroid` (after `:kggml-runtime:buildNativeAndroid`) and, with `bundleNative`,
  *   `stageAndroidJniLibs` ([wireAndroidJniLibs]).
@@ -133,11 +134,11 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
                     definitionFile.set(layout.projectDirectory.file("src/nativeInterop/cinterop/${names.cinterop}.def"))
                     includeDirs(nativeDir.dir("include").asFile, rootDir.dir("kggml-runtime/native/include").asFile)
                 }
-                // Test executables link against (and find at run time) the locally built dynamic frameworks.
-                val searchPaths = listOf(iosEngineXcframeworkDir, iosRuntimeXcframeworkDir)
-                    .map { it.resolve(slice).absolutePath }
+                // Test executables link against (and find at run time) the locally built dynamic frameworks, which
+                // are link-task inputs so a rebuilt framework is never linked from a stale build-cache entry.
+                val frameworkSlices = listOf(iosEngineXcframeworkDir, iosRuntimeXcframeworkDir).map { it.resolve(slice) }
                 binaries.all {
-                    searchPaths.forEach { linkerOpts("-F", it, "-rpath", it) }
+                    linkLocalFrameworks(project, frameworkSlices)
                 }
             }
         }

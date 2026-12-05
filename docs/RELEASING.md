@@ -48,9 +48,12 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    zip's SHA-256), audited with `swift_package.py check` and `swift package dump-package`. Every release dry-run
    (`stage-release.sh`, also on pull requests) audits the committed `Package.swift`: generated form, one release, not
    newer than `VERSION_NAME`.
-4. On a real release, [`scripts/ci/upload-central-bundle.sh`](../scripts/ci/upload-central-bundle.sh) uploads the
+4. It renders the GitHub release notes from the release's `CHANGELOG.md` section
+   ([Release notes](#release-notes)) before anything is uploaded, so a broken changelog stops the release while it
+   can still be fixed (a dry run without that section previews the pending fragments instead).
+   On a real release, [`scripts/ci/upload-central-bundle.sh`](../scripts/ci/upload-central-bundle.sh) uploads the
    bundle and waits until Central has validated it (and, for a tag push, started publishing it), and the job drafts
-   the GitHub release. It then commits the new
+   the GitHub release with those notes. It then commits the new
    `Package.swift` on top of the tag and pushes it as `swiftpm/v<version>` (the branch SwiftPM users pin; the tag
    itself cannot hold checksums of binaries built from it).
 5. **`api-docs`** (real releases only, [`api-docs.yml`](../.github/workflows/api-docs.yml)): builds the versioned API
@@ -58,8 +61,8 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    <https://donfuldauer.github.io/kggml/> ([API reference](#api-reference)).
 6. **`post-release`** (`ubuntu-latest`, [`post-release.yml`](../.github/workflows/post-release.yml), automatic
    releases only): waits until Maven Central serves the release, publishes the GitHub release (GitHub's Latest label
-   stays on the highest published version, so a patch of an older line never takes it), and opens the pull
-   request that brings `main` up to date (step 4 of [Releasing a version](#releasing-a-version)).
+   stays on the highest published version, so a patch of an older line never takes it), closes the release's
+   `v<version>` milestone, and opens the pull request that brings `main` up to date (step 4 of [Releasing a version](#releasing-a-version)).
 
 The same staging and audit run on pull requests as a dry run with a throwaway key: the Ubuntu job of `ci.yml`
 (JVM, Android and metadata components) and its macOS job (every component, including iOS). Locally:
@@ -174,7 +177,9 @@ production; that warning also fails the `-Pkggml.werror=true` build. Release bui
 offers a stable option, set it in the `kggml.kmp.library` convention plugin and lower the README's Kotlin/Native
 row. A Kotlin update in `gradle/libs.versions.toml` (`kotlin`) must update the README section in the same pull
 request: `scripts/ci/verify-docs.sh` fails when the section's "built with" version or either minimum does not
-follow from `kotlin`. A release's notes should name the minimums when they rise.
+follow from `kotlin`, and `scripts/ci/verify-docs.sh --fix` rewrites them (and the Kotlin badge) from `kotlin`. For a
+new major version (`X.0.0`) neither can work out the Android/JVM minimum, the last minor of the previous major line:
+both say so, and that row is set by hand. A release's notes should name the minimums when they rise.
 
 ### Adding a parameter to a released API
 
@@ -208,9 +213,12 @@ Three workflows turn a release into one decision: merging the release pull reque
    one to release something else (`1.0.0`). It opens the pull request `release: Kggml 0.2.0` from
    `prepare-release/v0.2.0`, which sets `VERSION_NAME=0.2.0` and moves the standalone samples to it (their `kggml`
    version in `samples/*/gradle/libs.versions.toml`, [`release_versions.py`](../scripts/ci/release_versions.py)
-   `set-sample-version`), and nothing else. Its CI builds the samples against `0.2.0` from Maven local
+   `set-sample-version`), and folds the pending `changelog.d/` fragments into the new `## 0.2.0` section of
+   `CHANGELOG.md` ([Release notes](#release-notes)), and nothing else. Its description previews the GitHub release
+   notes. Its CI builds the samples against `0.2.0` from Maven local
    ([the samples' Kggml version](#the-samples-kggml-version)).
-2. **Decide:** review the pull request and merge it once CI passes (CI runs the release dry run on it). **Merging
+2. **Decide:** review the pull request, including the release notes preview, and polish the `CHANGELOG.md` section
+   in it if needed (a summary paragraph under the heading, order and wording of the entries). Merge it once CI passes (CI runs the release dry run on it). **Merging
    publishes `0.2.0` to Maven Central, which is permanent**: a version can never be changed or deleted. To cancel,
    close it unmerged and delete its branch. Until the release is done the nightly publishes no snapshot (its run
    summary says why).
@@ -221,8 +229,9 @@ Three workflows turn a release into one decision: merging the release pull reque
    GitHub release with the iOS xcframeworks, and pushes the SwiftPM manifest as `swiftpm/v0.2.0` (kept: SwiftPM users
    pin it).
 4. **Update `main` (automatic):** [`post-release.yml`](../.github/workflows/post-release.yml) waits until Maven Central
-   serves every coordinate, publishes the GitHub release (the `Package.swift` URLs resolve only then), and opens
-   `release: main after Kggml 0.2.0`: `VERSION_NAME=0.3.0-SNAPSHOT`, `LATEST_RELEASE=0.2.0`, every documented
+   serves every coordinate, publishes the GitHub release (the `Package.swift` URLs resolve only then), closes the
+   `v0.2.0` milestone (`scripts/issue-milestone.sh close`; issues still open in it are reported as a warning in the
+   run: move them to the next release milestone), and opens `release: main after Kggml 0.2.0`: `VERSION_NAME=0.3.0-SNAPSHOT`, `LATEST_RELEASE=0.2.0`, every documented
    coordinate at `0.2.0` (README, module and sample READMEs, the samples' `kggml` version in
    `gradle/libs.versions.toml`, the `kggmlVersion` README snippet;
    [`release_versions.py`](../scripts/ci/release_versions.py) `set-latest-release`, which follows
@@ -230,6 +239,45 @@ Three workflows turn a release into one decision: merging the release pull reque
    (`xcframeworksVersion` and the checksums in `samples/*/build.gradle.kts`, from that `Package.swift`:
    `set-sample-xcframeworks`). Approve it; with auto-merge allowed it
    merges itself once CI passes. The next nightly publishes `0.3.0-SNAPSHOT`.
+
+### Release notes
+
+Each release's GitHub release notes are rendered from its section of [`CHANGELOG.md`](../CHANGELOG.md) by
+[`scripts/ci/release_notes.py`](../scripts/ci/release_notes.py) and the template
+[`scripts/ci/release-notes-template.md`](../scripts/ci/release-notes-template.md), so every release has the same
+comprehensive layout: summary, BOM snippet and minimum Kotlin versions, published coordinates, highlights (New APIs,
+Fixes, Performance, Platforms & distribution), "Upgrading from <previous>", the iOS xcframeworks and Swift package,
+the pinned upstream libraries with the ones bumped since the previous release marked (from both tags' `NOTICE`),
+"Quality & tooling", the known limitations and the compare link.
+
+- **While developing:** every pull request with a change users can notice adds a fragment,
+  `changelog.d/<name>.md`, with `### New APIs` / `### Fixes` / `### Performance` / `### Platforms & distribution` /
+  `### Upgrading` / `### Internal` headings and bullets under them ([`changelog.d/README.md`](../changelog.d/README.md)).
+  `release_notes.py check` (every pull request, job `changelog` of `repo-hygiene.yml`; `./scripts/ci-local.sh`)
+  requires one when a change touches a published module's main sources, native code (not its tests or submodule
+  pins), API dumps or build file, and an `### Upgrading` entry when a line of an API dump (`kggml-*/api/`,
+  `kggml-*/native/abi/*.symbols`) is removed or changed. The pull request label `no-changelog` (read when the job
+  runs: re-run the job after adding it) or a `Changelog: none` commit trailer waives it for a change users cannot
+  notice. Limitations live in [`docs/KNOWN_LIMITATIONS.md`](KNOWN_LIMITATIONS.md), edited by the pull request that
+  adds or removes one.
+- **Preparing the release:** `prepare-release.yml` runs `release_notes.py release <version>`: the fragments, each
+  section's entries in file name order, become the `## <version> — <date>` section with the current known
+  limitations, and the fragments are deleted. It fails when there are no fragments. A summary paragraph can be added
+  beforehand as a fragment with a `### Summary` heading, or written into the section in the release pull request.
+- **Publishing:** `release.yml` runs `release_notes.py render <version> --require-previous` and drafts the GitHub
+  release with the result; `post-release.yml` copies the section of a release made from a maintenance branch into
+  `main`'s `CHANGELOG.md`. To fix the notes of a published release, edit the GitHub release by hand and correct its
+  `CHANGELOG.md` section in a pull request.
+
+Preview the next release's notes, or render a published one, locally:
+
+```bash
+python3 scripts/ci/release_notes.py render 0.3.0 --unreleased
+python3 scripts/ci/release_notes.py render 0.2.0
+```
+
+A change to the layout goes into the template (the coordinates table must list every artifact the BOM publishes, or
+rendering fails); `scripts/tests/test-release-notes.sh` tests the tool.
 
 ### The samples' Kggml version
 
@@ -298,7 +346,8 @@ git push origin "v${version}"
 
 `release.yml` fails if the tag and `VERSION_NAME` differ. Without the App, `post-release.yml` stops at its App token
 step, so finish step 4 by hand once `0.2.0` is on Maven Central and `release.yml` has finished (it pushes
-`swiftpm/v0.2.0`): publish the draft GitHub release, then open a pull request into `main` with these changes:
+`swiftpm/v0.2.0`): publish the draft GitHub release, close its milestone (`./scripts/issue-milestone.sh close v0.2.0`;
+nothing to do when there is none), then open a pull request into `main` with these changes:
 
 ```bash
 git fetch origin --tags
@@ -342,7 +391,11 @@ published does not get in the way: Maven orders `0.1.2` before it, and Central k
    `release.yml` on the branch then shows the tooling works before anything is tagged.
 2. Open pull requests **into `release/0.1.x`** (CI runs on pull requests into any branch): cherry-pick the fix from
    `main` (`git cherry-pick -x <sha>`), or, if `main` has moved on too far, write it on the branch and port it to
-   `main` separately.
+   `main` separately. The fix's changelog fragment comes along with it and goes into the patch release's
+   `CHANGELOG.md` section; `main` keeps its own copy, so the next minor release lists the fix too (delete it from
+   `changelog.d/` on `main` if that is not wanted). A branch cut from a tag older than `CHANGELOG.md` (`v0.2.0` and
+   earlier) gets a one-line release note unless its first pull request also takes `CHANGELOG.md`, `changelog.d/`,
+   `docs/KNOWN_LIMITATIONS.md` and `scripts/ci/release_notes.py` with its template from `main`.
 3. Run `prepare-release.yml` from `release/0.1.x` (Run workflow → Use workflow from: `release/0.1.x`). It proposes
    the next patch (`0.1.2`; the branch's `VERSION_NAME` is its last release, since it publishes no snapshots) and
    opens the release pull request into `release/0.1.x`. Merging it tags, publishes and runs `post-release.yml` as

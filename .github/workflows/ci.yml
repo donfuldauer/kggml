@@ -98,6 +98,7 @@ on:
       - "!scripts/ci/publish-snapshot.sh"
       - "!scripts/ci/package-xcframeworks.sh"
       - "!scripts/ci/release_versions.py"
+      - "!scripts/ci/release_notes.py"
       - "!scripts/ci/drift_audit.py"
       - "!scripts/ci/api-docs.sh"
       - "!scripts/ci/dokka-versioning.init.gradle"

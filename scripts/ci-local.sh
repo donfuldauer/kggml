@@ -5,7 +5,7 @@
 #   .github/workflows/repo-hygiene.yml    -> agent parity, CI-waiter test, hosted-runner audit, release-audit test,
 #                                            license/NOTICE/fixture audit, docs audit (links, README snippets,
 #                                            coordinates, KDoc), clang-format, ShellCheck + shfmt, actionlint +
-#                                            zizmor (workflows), gitleaks,
+#                                            zizmor (workflows), changelog fragment check, gitleaks,
 #                                            full-history audit
 #   .github/workflows/ci.yml (Ubuntu)     -> Kotlin lint (ktlint via Spotless + Detekt, scripts/ci/lint.sh),
 #                                            ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
@@ -295,6 +295,7 @@ for step in "${all_steps[@]}"; do
       run_when test_verify_release rel-test ./scripts/tests/test-verify-release.sh
       run_when test_verify_release spm-test ./scripts/tests/test-swift-package.sh
       run_when test_verify_release rv-test ./scripts/tests/test-release-versions.sh
+      run_when test_verify_release notes-test ./scripts/tests/test-release-notes.sh
       run_when test_check_native_arch arch-test ./scripts/tests/test-check-native-arch.sh
       run_when test_check_c_abi cabi-test ./scripts/tests/test-check-c-abi.sh
       run_when test_audit_pe_linkage pe-test ./scripts/tests/test-audit-pe-linkage.sh
@@ -307,6 +308,13 @@ for step in "${all_steps[@]}"; do
       run_when test_publish_snapshot snap-test ./scripts/tests/test-publish-snapshot.sh
       run_when test_api_docs apidoc-test ./scripts/tests/test-api-docs.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
+      # repo-hygiene.yml job changelog (every PR): a fragment for published-module changes, `### Upgrading` for removed
+      # API dump lines (Changelog: none trailer or KGGML_CHANGELOG_SKIP=1 for the no-changelog label).
+      if changelog_base="$(git merge-base HEAD origin/main 2>/dev/null)"; then
+        run_step changelog python3 -I scripts/ci/release_notes.py check --base "${changelog_base}"
+      else
+        run_step changelog python3 -I scripts/ci/release_notes.py check
+      fi
       run_when license_audit license ./scripts/ci/verify-licenses.sh
       run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh
       run_when docs_audit docs ./scripts/ci/verify-docs.sh

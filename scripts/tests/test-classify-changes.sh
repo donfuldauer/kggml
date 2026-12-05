@@ -701,6 +701,11 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_release_dry_run", "ci_samples_packaging", "docs_audit"},
 )
 expect_exact(
+    "root version catalog -> all 3 platforms + macos_jvm + release_dry_run + samples_packaging + docs_audit (README versions)",
+    ["gradle/libs.versions.toml"],
+    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_release_dry_run", "ci_samples_packaging", "docs_audit"},
+)
+expect_exact(
     "sample build.gradle.kts only -> all 3 platforms + macos_jvm + samples_packaging (skips release_dry_run & native)",
     ["samples/kggml-showcase/build.gradle.kts"],
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_samples_packaging"},

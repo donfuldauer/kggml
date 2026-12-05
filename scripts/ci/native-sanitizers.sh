@@ -122,16 +122,25 @@ run_fuzz_llama() {
   # fuzzing continues. Those are upstream llama.cpp resource limits (e.g. nested GBNF repetitions such as `.++++`
   # grow the grammar stacks exponentially), not memory-safety bugs; a crash, a sanitizer report or a violated
   # invariant still fails the run.
+  # libFuzzer's fork mode exits with the code of its last job even when that job's timeout / OOM was ignored
+  # (-timeout_exitcode, 70; OOM: 71), so those two codes pass when that target saved a matching artifact.
+  local rc
   for target in grammar state image; do
     mkdir -p "${dir}/corpus/${target}"
     echo "==> [fuzz] fuzz_llama_${target} for ${seconds} s"
+    rc=0
     "${bin}/fuzz_llama_${target}" -fork=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time="${seconds}" -timeout=10 \
-      -rss_limit_mb=4096 -print_final_stats=1 -artifact_prefix="${dir}/artifacts/${target}-" \
-      "${dir}/corpus/${target}" "${dir}/seeds/${target}" \
-      || {
-        echo "native-sanitizers: fuzz_llama_${target} found a failing input (${dir}/artifacts/)" >&2
-        status=1
-      }
+      -timeout_exitcode=70 -rss_limit_mb=4096 -print_final_stats=1 -artifact_prefix="${dir}/artifacts/${target}-" \
+      "${dir}/corpus/${target}" "${dir}/seeds/${target}" || rc=$?
+    if [[ ${rc} -eq 70 ]] && compgen -G "${dir}/artifacts/${target}-timeout-*" >/dev/null; then
+      rc=0
+    elif [[ ${rc} -eq 71 ]] && compgen -G "${dir}/artifacts/${target}-oom-*" >/dev/null; then
+      rc=0
+    fi
+    if [[ ${rc} -ne 0 ]]; then
+      echo "native-sanitizers: fuzz_llama_${target} found a failing input (exit ${rc}; ${dir}/artifacts/)" >&2
+      status=1
+    fi
   done
   local resource
   for resource in "${dir}"/artifacts/*-timeout-* "${dir}"/artifacts/*-oom-*; do

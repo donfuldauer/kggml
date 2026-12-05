@@ -3,7 +3,8 @@
 #
 # Each case writes milestones ("<number>\t<title>" per open milestone), releases (published tag names), issue (issue
 # #7's current milestone, "<number>\t<title>" or empty) and pr (PR #8's) into the fake's state directory. The fake
-# answers the REST calls the script makes and records every PATCH ("#<n> milestone=<m>") in patches.
+# answers the REST calls the script makes and records every PATCH ("#<n> milestone=<m>", or "milestone <n>
+# state=closed" for `close`, whose milestones rows carry a third field, the open issue count) in patches.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/issue-milestone.sh"
@@ -20,7 +21,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     -X) method="$2"; shift 2 ;;
     --jq) jq="$2"; shift 2 ;;
-    -F) field="$2"; shift 2 ;;
+    -F | -f) field="$2"; shift 2 ;;
     *) args+=("$1"); shift ;;
   esac
 done
@@ -41,6 +42,10 @@ case "${method} ${path}" in
     echo "#${path##*/} ${field}" >>"$d/patches"
     number="${field#milestone=}"
     grep "^${number}"$'\t' "$d/milestones" >"$d/item.${path##*/}"
+    ;;
+  "PATCH repos/o/r/milestones/"*)
+    echo "milestone ${path##*/} ${field}" >>"$d/patches"
+    echo "${field#state=}"
     ;;
   *) echo "fake gh: unexpected ${method} ${path}" >&2; exit 9 ;;
 esac
@@ -88,6 +93,20 @@ run_case assign-noop-without-milestone "4\tRoadmap\n" "" "" "" "" "" assign 7 8
 run_case copy-gives-pr-the-issue-milestone "2\t${next}\n3\t${later}\n" "" "3\t${later}" "" "${later}" "#8 milestone=3" copy 7 8
 run_case copy-keeps-pr-milestone "3\t${later}\n" "" "3\t${later}" "3\t${later}" "${later}" "" copy 7 8
 run_case copy-noop-without-issue-milestone "2\t${next}\n" "" "" "" "" "" copy 7 8
+run_case close-closes-the-release-milestone "2\t${next}\t0\n3\t${later}\t1\n" "" "" "" "${next}" \
+  "milestone 2 state=closed" close "${next}"
+run_case close-with-open-issues-still-closes "3\t${later}\t2\n" "" "" "" "${later}" "milestone 3 state=closed" \
+  close "${later}"
+run_case close-noop-without-milestone "3\t${later}\t0\n4\tRoadmap\t0\n" "" "" "" "" "" close "${next}"
+run_case close-noop-without-open-milestones "" "" "" "" "" "" close "${next}"
+
+# A tag that is not v<MAJOR.MINOR.PATCH> is a usage error and changes nothing.
+if STATE_DIR="$T/none" GH_REPO=o/r PATH="$T/bin:$PATH" "$SCRIPT" close main >/dev/null 2>&1; then
+  echo "FAIL close-rejects-non-release-tag: exit 0"
+  fails=$((fails + 1))
+else
+  echo "ok   close-rejects-non-release-tag"
+fi
 
 if [[ $fails -eq 0 ]]; then
   echo "issue-milestone: all tests passed"
