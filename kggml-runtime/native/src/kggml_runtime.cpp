@@ -348,14 +348,6 @@ KGGML_CPU_STATIC_VARIANT_LIST(KGGML_DECLARE_CPU_VARIANT)
 
 namespace {
 
-void log_info(const std::string & message) noexcept {
-    std::fprintf(stderr, "kggml: %s\n", message.c_str());
-}
-
-void log_warning(const std::string & message) noexcept {
-    std::fprintf(stderr, "kggml: warning: %s\n", message.c_str());
-}
-
 struct static_cpu_variant {
     const char * tag;
     ggml_backend_reg_t (*init)();
