@@ -21,6 +21,7 @@ internal suspend fun openTestEngine(
     contextConfig: LlamaContextConfig = LlamaContextConfig(contextLength = 64, batchSize = 8),
     options: LlamaEngineOptions = LlamaEngineOptions(),
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
+    autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
     diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
 ): LlamaEngine = LlamaEngine.open(
     "/models/tiny.gguf",
@@ -30,6 +31,7 @@ internal suspend fun openTestEngine(
     LlamaBridgeHolder { bridge },
     { available },
     dispatcherFactory,
+    autoPolicy,
     diagnostics,
 )
 

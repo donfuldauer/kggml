@@ -325,7 +325,7 @@ model:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `backend` | `AUTO` | A `ComputeBackend`: `AUTO`, `CPU_ONLY`, `GPU_METAL`, `GPU_VULKAN`, `GPU_OPENCL` or `NPU_COREML`. `AUTO` picks the first available of Core ML, Metal, OpenCL, Vulkan, CPU, except for Whisper on Android, where it always picks the CPU ([below](#whisper-on-android-gpus)), and diffusion on Android, where it never picks OpenCL (ggml's OpenCL backend lacks kernels some diffusion ops need; an explicit `GPU_OPENCL` still uses it). `CPU_ONLY` never creates a GPU backend. |
+| `backend` | `AUTO` | A `ComputeBackend`: `AUTO`, `CPU_ONLY`, `GPU_METAL`, `GPU_VULKAN`, `GPU_OPENCL` or `NPU_COREML`. `AUTO` picks the first available of Core ML, Metal, OpenCL, Vulkan, CPU, except for Whisper and llama on Android, where it always picks the CPU ([below](#whisper-and-llama-on-android-gpus)), and diffusion on Android, where it never picks OpenCL (ggml's OpenCL backend lacks kernels some diffusion ops need; an explicit `GPU_OPENCL` still uses it). `CPU_ONLY` never creates a GPU backend. |
 | `gpuLayers` | `ALL_GPU_LAYERS` (`-1`) | Layers to offload to the GPU (llama.cpp). Must be `0` or `-1` with `CPU_ONLY`. |
 | `cpuThreads` | `AUTO_THREADS` (`-1`) | CPU threads. `AUTO_THREADS` uses the number of processors, capped at 8. |
 | `useFlashAttention` | `null` | Flash-attention kernels where the backend supports them. `null` uses the engine's default: on for Whisper (about 2× faster on mobile CPUs, same text), llama.cpp's automatic choice for `LlamaEngine`, off for `DiffusionEngine`. `true` / `false` force it on or off. |
@@ -377,10 +377,12 @@ fallback, and each GPU the runtime does not offer, is also logged once as a `kgg
 `KggmlRuntime.unavailableReason(backend)` and `KggmlRuntime.deviceNames(backend)` answer the same before any model
 loads. The reasons are diagnostic text for logs and UIs, not a stable format.
 
-### Whisper on Android GPUs
+### Whisper and llama on Android GPUs
 
-On Android, `WhisperEngine` resolves `AUTO` to `CPU_ONLY` even when the OpenCL or Vulkan add-on is installed. Whisper
-models are small enough that the phone's CPU beats its GPU. Measured on a Galaxy S22+ (Snapdragon 8 Gen 1) with
+On Android, `WhisperEngine` and `LlamaEngine` resolve `AUTO` to `CPU_ONLY` even when the OpenCL or Vulkan add-on is
+installed; an explicit `ComputeBackend.GPU_OPENCL` or `GPU_VULKAN` still uses the GPU.
+
+**Whisper** models are small enough that the phone's CPU beats its GPU. Measured on a Galaxy S22+ (Snapdragon 8 Gen 1) with
 whisper.cpp v1.9.6, its bundled ggml and the Adreno OpenCL kernels; median of 5 runs, CPU with flash attention and 4
 threads:
 
@@ -395,8 +397,13 @@ threads:
 
 OpenCL also compiled its kernels for 2–16 s on the first load. Only large-v3-turbo was faster on the GPU, and neither
 backend ran it in real time; the text was identical. Request `ComputeBackend.GPU_OPENCL` or `GPU_VULKAN` explicitly to
-use the GPU anyway. `AUTO` on iOS (Core ML → Metal → CPU) and on the desktop is unchanged, and `LlamaEngine` /
-`DiffusionEngine` keep using the GPU through `AUTO` on Android.
+use the GPU anyway.
+
+**llama.** On the same phone, Qwen2.5-0.5B-Instruct Q4_K_M with a 1,180-token prompt and 24 greedy tokens took 12.5 s
+on the CPU and 16.4 s on OpenCL, whose first load also spent 26.3 s compiling kernels (4.2 s on later loads).
+
+`AUTO` on iOS (Core ML → Metal → CPU) and on the desktop is unchanged, and `DiffusionEngine` keeps using Vulkan
+through `AUTO` on Android.
 
 ## Native libraries
 

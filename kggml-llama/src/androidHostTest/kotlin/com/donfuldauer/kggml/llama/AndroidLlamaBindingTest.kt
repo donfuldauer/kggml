@@ -22,6 +22,11 @@ class AndroidLlamaBindingTest {
     }
 
     @Test
+    fun autoUsesTheCpuOnAndroid() {
+        assertEquals(LlamaAutoPolicy.CPU, platformLlamaAutoPolicy())
+    }
+
+    @Test
     fun missingNativeLibrarySurfacesAsNativeFailureException() = runTest {
         val e = assertFailsWith<NativeFailureException> { LlamaEngine("/data/local/tmp/tiny.gguf", BackendConfig.CPU) }
         assertIs<UnsatisfiedLinkError>(e.cause)

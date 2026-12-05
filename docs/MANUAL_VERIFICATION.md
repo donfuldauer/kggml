@@ -103,7 +103,7 @@ when it has been run; a failed check becomes a new issue.
   Verified by the owner on 2026-11-27 on a Pixel 11 Pro with a build containing #102 and #103: passed, Vulkan falls
   back to the CPU.
 - [ ] Android OpenCL add-on on a Qualcomm Adreno phone (Snapdragon): the showcase Backends screen lists OpenCL as
-  available and `AUTO` resolves to it for llama (whisper's `AUTO` is `CPU_ONLY` on Android since #160, diffusion's never
+  available (whisper's and llama's `AUTO` is `CPU_ONLY` on Android since #160 / #245, diffusion's never
   picks OpenCL there since #238);
   whisper and llama produce correct output on `GPU_OPENCL` (diffusion on `GPU_OPENCL` may instead fail the generation
   with `NativeFailureException`: see the #238 item). On a phone without OpenCL (Pixel) the logcat
@@ -145,8 +145,8 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#160] Whisper `AUTO` and the OpenCL kernel cache on an Adreno phone (Galaxy S22+) with both GPU add-ons: the
   showcase Whisper screen on `Auto` reports `CPU_ONLY`; on `OpenCL` it reports `GPU_OPENCL`, logs `ggml_opencl: kernel
   cache enabled at '<cache dir>/kggml-opencl'`, and the second launch loads markedly faster than the first. Re-measure
-  the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper on Android
-  GPUs"](../README.md#whisper-on-android-gpus)
+  the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper and llama on
+  Android GPUs"](../README.md#whisper-and-llama-on-android-gpus)
 - [ ] [#161] iOS CPU variants on real devices: an A9/A10 iPad logs `kggml: using ggml CPU backend armv8.0` and
   transcribes on `CPU_ONLY` without `SIGILL`; A11+ / A13+ / A15+ devices log `apple_a11` / `apple_a13` / `apple_a15`;
   `CPU_ONLY` whisper time and llama tokens/s with and without `KGGML_CPU_VARIANT=armv8.0` recorded in the issue —
@@ -240,6 +240,12 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#243] First Metal load after an install on an iPhone: a fresh install's first `CPU_ONLY` load compiles no
   Metal code and the first Metal load uses the precompiled library, each well under a second —
   [kggml-runtime/native/README.md, "Manual check: first Metal load after an install"](../kggml-runtime/native/README.md#manual-check-first-metal-load-after-an-install)
+- [ ] [#245] llama `AUTO` on an Adreno phone (Galaxy S22+) with both GPU add-ons: the showcase LLM screen on `Auto`
+  reports `CPU_ONLY` and on `OpenCL` reports `GPU_OPENCL`. Measure CPU vs OpenCL with the same 1,180-token prompt,
+  prompt and generation tokens/s separately, for Qwen2.5-0.5B-Instruct in Q4_0 and Q4_K_M and one 1–3B model in Q4_0,
+  record the numbers in #245, and confirm `AUTO` is at least as fast as the faster backend (if OpenCL wins for some
+  weight type, open an issue to choose by the GGUF's dominant weight type) — [README.md, "Whisper and llama on Android
+  GPUs"](../README.md#whisper-and-llama-on-android-gpus)
 - [ ] [#244] GPU fallback reasons on a Pixel 11 Pro (`GPU_VULKAN` shows the PowerVR exclusion) and a Galaxy S22+ (the
   Vulkan warm-up reason), in logcat (`kggml`), and in the showcase once #280 is done —
   [samples/kggml-showcase/README.md, "GPU fallback reasons on Android phones"](../samples/kggml-showcase/README.md#gpu-fallback-reasons-on-android-phones)

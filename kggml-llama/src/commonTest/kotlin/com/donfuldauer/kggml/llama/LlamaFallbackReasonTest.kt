@@ -120,6 +120,23 @@ class LlamaFallbackReasonTest {
     }
 
     @Test
+    fun autoUnderTheAndroidCpuPolicyReportsThePolicyWhenAGpuIsAvailable() = runTest {
+        // #245: AUTO stays on the CPU on Android even with OpenCL available.
+        val opencl = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_OPENCL)
+        openTestEngine(
+            FakeLlamaBridge(),
+            BackendConfig.DEFAULT,
+            opencl,
+            autoPolicy = LlamaAutoPolicy.CPU,
+            diagnostics = diagnostics,
+        ).use { engine ->
+            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+            assertEquals(LlamaAutoPolicy.CPU.autoReason, engine.backendFallbackReason)
+        }
+        assertEquals(listOf("AUTO requested, using CPU_ONLY: ${LlamaAutoPolicy.CPU.autoReason}"), diagnostics.logged)
+    }
+
+    @Test
     fun autoOnAGpuHasNoReason() = runTest {
         openTestEngine(FakeLlamaBridge(), BackendConfig.DEFAULT, vulkan, diagnostics = diagnostics).use { engine ->
             assertEquals(ComputeBackend.GPU_VULKAN, engine.activeBackend)

@@ -41,7 +41,9 @@ import kotlinx.coroutines.job
  * - [ComputeBackend.NPU_COREML] is not supported by llama.cpp; with [LlamaEngineOptions.allowBackendFallback] it
  *   falls back to Metal / CPU, otherwise loading fails with
  *   [com.donfuldauer.kggml.core.BackendUnavailableException].
- * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU. On the iOS simulator Metal is
+ * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU, except on Android, where it
+ *   always picks the CPU (see [LlamaAutoPolicy]); an explicit `GPU_OPENCL` or `GPU_VULKAN` request still uses that
+ *   GPU there. On the iOS simulator Metal is
  *   unavailable (its Metal device makes llama.cpp generate garbage), so `AUTO` resolves to the CPU there and an
  *   explicit `GPU_METAL` falls back to it, or fails with [com.donfuldauer.kggml.core.BackendUnavailableException]
  *   when [LlamaEngineOptions.allowBackendFallback] is `false`.
@@ -76,6 +78,7 @@ public suspend fun LlamaEngine(
     bridges = LlamaBridgeHolder.platform,
     availableBackends = { platformAvailableBackends() },
     dispatcherFactory = SerialDispatcherFactory.Default,
+    autoPolicy = platformLlamaAutoPolicy(),
     diagnostics = BackendDiagnostics.Runtime,
 )
 
@@ -91,6 +94,50 @@ internal fun flashAttentionMode(config: BackendConfig): Int = when (config.useFl
 
 /** Backends llama.cpp can use on this device: the runtime's GPU backends (llama.cpp has no Core ML path). */
 internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.availableBackends() - ComputeBackend.NPU_COREML
+
+/**
+ * Which backends [ComputeBackend.AUTO] may pick for llama.cpp. Explicitly requested backends are not affected.
+ */
+internal enum class LlamaAutoPolicy {
+    /** The first available of [ComputeBackend.AUTO_PREFERENCE_ORDER] (Apple platforms, JVM desktop). */
+    BEST_AVAILABLE,
+
+    /**
+     * Always [ComputeBackend.CPU_ONLY] (Android, issue #245). Measured on a Snapdragon 8 Gen 1 (Galaxy S22+, Adreno
+     * 730), Qwen2.5-0.5B-Instruct Q4_K_M with a 1,180-token prompt and 24 greedy tokens took 16.4 s on ggml's OpenCL
+     * backend against 12.5 s on the CPU, and the first OpenCL load spent 26.3 s compiling kernels (4.2 s on later
+     * loads). Whisper's OpenCL and Vulkan runs on the same phone were slower than the CPU too (issue #160).
+     */
+    CPU,
+    ;
+
+    /** Why this policy keeps [ComputeBackend.AUTO] off an available accelerator (`backendFallbackReason`), if it does. */
+    val autoReason: String?
+        get() = when (this) {
+            BEST_AVAILABLE -> null
+            CPU -> "AUTO prefers the CPU for llama on Android (faster than ggml's OpenCL backend, #245)"
+        }
+
+    /** The backends [ComputeBackend.AUTO] may resolve to, given the backends [available] on this device. */
+    fun autoCandidates(available: Set<ComputeBackend>): Set<ComputeBackend> = when (this) {
+        BEST_AVAILABLE -> available
+        CPU -> setOf(ComputeBackend.CPU_ONLY)
+    }
+}
+
+/** This platform's [LlamaAutoPolicy]: [LlamaAutoPolicy.CPU] on Android, otherwise [LlamaAutoPolicy.BEST_AVAILABLE]. */
+internal expect fun platformLlamaAutoPolicy(): LlamaAutoPolicy
+
+/** What a successful [LlamaEngine] load produced; replaced as a whole, read through one atomic reference. */
+private class LlamaLoaded(
+    val outcome: BackendOutcome,
+    val usesGpu: Boolean,
+    val info: LlamaModelInfo,
+    val contextLength: Int,
+    val supportsVision: Boolean,
+) {
+    val backend: ComputeBackend get() = outcome.backend
+}
 
 /**
  * llama.cpp text-generation engine: streaming generation, KV-cache sessions, grammar / JSON-schema constrained
@@ -126,21 +173,12 @@ public class LlamaEngine internal constructor(
     private val bridges: LlamaBridgeHolder,
     private val availableBackends: () -> Set<ComputeBackend>,
     dispatcherFactory: SerialDispatcherFactory,
+    private val autoPolicy: LlamaAutoPolicy,
     private val diagnostics: BackendDiagnostics,
 ) : InferenceEngine {
 
-    private class Loaded(
-        val outcome: BackendOutcome,
-        val usesGpu: Boolean,
-        val info: LlamaModelInfo,
-        val contextLength: Int,
-        val supportsVision: Boolean,
-    ) {
-        val backend: ComputeBackend get() = outcome.backend
-    }
-
     private val executor = SerialExecutor("kggml-llama-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
-    private val loaded = AtomicReference<Loaded?>(null)
+    private val loaded = AtomicReference<LlamaLoaded?>(null)
     private val closed = AtomicBoolean(false)
     private val abortGate = AbortGate()
     private val sessionSize = AtomicInt(0)
@@ -165,7 +203,7 @@ public class LlamaEngine internal constructor(
     private var session = IntArray(16)
     private var sessionLength = 0
 
-    private fun loadedState(): Loaded = loaded.load() ?: error("LlamaEngine is not loaded")
+    private fun loadedState(): LlamaLoaded = loaded.load() ?: error("LlamaEngine is not loaded")
 
     /** The backend llama.cpp actually runs on (never [ComputeBackend.AUTO]). */
     override val activeBackend: ComputeBackend
@@ -465,9 +503,11 @@ public class LlamaEngine internal constructor(
     private fun load() {
         val bridge = bridges.get()
         val available = availableBackends()
-        var backend = ComputeBackend.resolve(backendConfig.backend, available, options.allowBackendFallback)
+        val auto = backendConfig.backend == ComputeBackend.AUTO
+        val candidates = if (auto) autoPolicy.autoCandidates(available) else available
+        var backend = ComputeBackend.resolve(backendConfig.backend, candidates, options.allowBackendFallback)
         val fallback = BackendFallbackTracker(backendConfig.backend, diagnostics)
-        fallback.resolved(backend, available)
+        fallback.resolved(backend, available, if (auto) autoPolicy.autoReason else null)
         while (true) {
             val result = bridge.modelLoad(
                 modelPath,
@@ -548,7 +588,7 @@ public class LlamaEngine internal constructor(
             if (nCtx != null && vision != null) {
                 fingerprint = SessionCodec.Fingerprint(raw.vocabularySize, raw.embeddingSize, raw.layerCount)
                 loaded.store(
-                    Loaded(
+                    LlamaLoaded(
                         outcome = fallback.outcome(backend, options.gpuDevice),
                         usesGpu = raw.usesGpu,
                         info = info,
@@ -600,20 +640,8 @@ public class LlamaEngine internal constructor(
         return caps.vision
     }
 
-    private fun contextParams(length: Int, batch: Int, embeddings: Boolean): RawContextParams {
-        val threads = if (backendConfig.cpuThreads == BackendConfig.AUTO_THREADS) 0 else backendConfig.cpuThreads
-        return RawContextParams(
-            contextLength = length,
-            batchSize = batch,
-            microBatchSize = if (embeddings) batch else contextConfig.microBatchSize,
-            maxSequences = 1,
-            threads = threads,
-            batchThreads = threads,
-            flashAttention = flashAttentionMode(backendConfig),
-            embeddings = embeddings,
-            pooling = if (embeddings) contextConfig.embeddingPooling.nativeValue else LlamaPooling.MODEL_DEFAULT.nativeValue,
-        )
-    }
+    private fun contextParams(length: Int, batch: Int, embeddings: Boolean): RawContextParams =
+        llamaContextParams(backendConfig, contextConfig, length, batch, embeddings)
 
     private fun ensureEmbeddingContext(bridge: NativeLlamaBridge): Long {
         if (embeddingContext != 0L) return embeddingContext
@@ -918,15 +946,47 @@ public class LlamaEngine internal constructor(
             bridges: LlamaBridgeHolder,
             availableBackends: () -> Set<ComputeBackend>,
             dispatcherFactory: SerialDispatcherFactory,
+            autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
             diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
         ): LlamaEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
-            val engine =
-                LlamaEngine(modelPath, backendConfig, contextConfig, options, bridges, availableBackends, dispatcherFactory, diagnostics)
+            val engine = LlamaEngine(
+                modelPath,
+                backendConfig,
+                contextConfig,
+                options,
+                bridges,
+                availableBackends,
+                dispatcherFactory,
+                autoPolicy,
+                diagnostics,
+            )
             engine.start()
             return engine
         }
     }
+}
+
+/** The native context parameters of a [LlamaEngine] context of [length] tokens (the embedding context when [embeddings]). */
+private fun llamaContextParams(
+    backendConfig: BackendConfig,
+    contextConfig: LlamaContextConfig,
+    length: Int,
+    batch: Int,
+    embeddings: Boolean,
+): RawContextParams {
+    val threads = if (backendConfig.cpuThreads == BackendConfig.AUTO_THREADS) 0 else backendConfig.cpuThreads
+    return RawContextParams(
+        contextLength = length,
+        batchSize = batch,
+        microBatchSize = if (embeddings) batch else contextConfig.microBatchSize,
+        maxSequences = 1,
+        threads = threads,
+        batchThreads = threads,
+        flashAttention = flashAttentionMode(backendConfig),
+        embeddings = embeddings,
+        pooling = if (embeddings) contextConfig.embeddingPooling.nativeValue else LlamaPooling.MODEL_DEFAULT.nativeValue,
+    )
 }
 
 /**

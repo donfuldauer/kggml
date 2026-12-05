@@ -60,7 +60,8 @@ with `InvalidInputException`.
 
 `BackendConfig` is applied when the model is loaded: `CPU_ONLY` hands llama.cpp an empty device list (no GPU backend
 is ever created — safe in the iOS background), `GPU_METAL` / `GPU_OPENCL` / `GPU_VULKAN` offload `gpuLayers` layers
-to `LlamaEngineOptions.gpuDevice`, `AUTO` prefers Metal, then OpenCL, then Vulkan, then CPU. Vulkan and OpenCL are only
+to `LlamaEngineOptions.gpuDevice`, `AUTO` prefers Metal, then OpenCL, then Vulkan, then CPU, except on Android, where it always picks the CPU (it was
+faster than OpenCL on an Adreno phone: root README, "Whisper and llama on Android GPUs"). Vulkan and OpenCL are only
 available with the `:kggml-runtime-vulkan` / `:kggml-runtime-opencl` add-ons. llama.cpp has no Core ML path:
 `NPU_COREML` falls back (or fails with `BackendUnavailableException` when `allowBackendFallback = false`).
 `cpuThreads`, `useFlashAttention` and `useMmap` map to the llama.cpp context / model parameters.

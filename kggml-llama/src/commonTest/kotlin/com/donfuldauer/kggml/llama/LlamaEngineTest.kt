@@ -39,6 +39,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
+/** The backends an Adreno phone with both GPU add-ons offers. */
+private val ANDROID_BACKENDS = setOf(ComputeBackend.GPU_OPENCL, ComputeBackend.GPU_VULKAN, ComputeBackend.CPU_ONLY)
+
 class LlamaEngineTest {
     private suspend fun LlamaEngine.events(prompt: String, options: GenerationOptions = GenerationOptions.GREEDY) =
         withContext(Dispatchers.Default) { generate(prompt, options).toList() }
@@ -112,6 +115,45 @@ class LlamaEngineTest {
         openTestEngine(coreMl, BackendConfig(ComputeBackend.NPU_COREML), available = setOf(ComputeBackend.CPU_ONLY)).use {
             assertEquals(ComputeBackend.CPU_ONLY, it.activeBackend)
         }
+    }
+
+    @Test
+    fun autoPrefersOpenClOverVulkanUnderTheBestAvailablePolicy() = runTest {
+        val bridge = FakeLlamaBridge()
+        openTestEngine(bridge, BackendConfig.DEFAULT, available = ANDROID_BACKENDS).use {
+            assertEquals(listOf(LlamaBackendKind.OPENCL), bridge.loads.items.map { load -> load.second.backend })
+            assertEquals(ComputeBackend.GPU_OPENCL, it.activeBackend)
+        }
+    }
+
+    @Test
+    fun autoResolvesToTheCpuUnderTheCpuPolicyEvenWithAndroidGpusAvailable() = runTest {
+        val bridge = FakeLlamaBridge()
+        openTestEngine(bridge, BackendConfig.DEFAULT, available = ANDROID_BACKENDS, autoPolicy = LlamaAutoPolicy.CPU).use {
+            assertEquals(listOf(LlamaBackendKind.CPU), bridge.loads.items.map { load -> load.second.backend })
+            assertEquals(0, bridge.loads.items.single().second.gpuLayers, "AUTO on the CPU must not offload layers")
+            assertEquals(ComputeBackend.CPU_ONLY, it.activeBackend)
+            assertFalse(it.usesGpu)
+        }
+    }
+
+    @Test
+    fun explicitGpuRequestsIgnoreTheCpuAutoPolicy() = runTest {
+        for (requested in listOf(ComputeBackend.GPU_OPENCL, ComputeBackend.GPU_VULKAN)) {
+            val bridge = FakeLlamaBridge()
+            openTestEngine(bridge, BackendConfig(backend = requested), ANDROID_BACKENDS, autoPolicy = LlamaAutoPolicy.CPU).use {
+                assertEquals(listOf(LlamaBackendKind.of(requested)), bridge.loads.items.map { load -> load.second.backend })
+                assertEquals(requested, it.activeBackend)
+            }
+        }
+    }
+
+    @Test
+    fun cpuAutoPolicyOffersOnlyTheCpuAndBestAvailableOffersEverything() {
+        val all = ComputeBackend.entries.toSet() - ComputeBackend.AUTO
+        assertEquals(setOf(ComputeBackend.CPU_ONLY), LlamaAutoPolicy.CPU.autoCandidates(all))
+        assertEquals(setOf(ComputeBackend.CPU_ONLY), LlamaAutoPolicy.CPU.autoCandidates(emptySet()))
+        assertEquals(all, LlamaAutoPolicy.BEST_AVAILABLE.autoCandidates(all))
     }
 
     @Test
