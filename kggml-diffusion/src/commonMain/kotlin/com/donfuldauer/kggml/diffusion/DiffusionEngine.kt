@@ -228,6 +228,16 @@ public class DiffusionEngine internal constructor(
         if (activeGenerations.load() == 0) shutDownExecutor()
     }
 
+    /**
+     * [close]s the engine and suspends until its native memory has been freed on the engine thread (after a running
+     * call has been aborted and left native code). Idempotent; cancelling the caller stops the wait, not the release.
+     * See [InferenceEngine.closeAndAwait].
+     */
+    override suspend fun closeAndAwait() {
+        close()
+        executor.awaitReleased()
+    }
+
     /** Frees the native context on the engine thread after queued work, then stops it. Idempotent. */
     private fun shutDownExecutor() = executor.close(release = ::freeAll)
 

@@ -42,7 +42,7 @@ engine.close()
 | `generateImage(params, onProgress)` | Collects `generate` and returns the `DiffusionImage`, throwing the typed `InferenceException` of an `Error`. |
 | `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
 | `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. |
-| `abortActiveGeneration()`, `close()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `close()` is idempotent and safe from any thread. |
+| `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
 
 Errors are the typed `InferenceException`s of `:kggml-core-api`: `ModelLoadException` (missing / unreadable / not a
 diffusion model, naming the file), `BackendUnavailableException`, `OutOfMemoryException`, `InvalidInputException`,
@@ -143,6 +143,14 @@ Automated tests cannot generate a real image, so this is checked by hand during 
    `accessRevoked` abort.
 7. Run 10 generations in a row and watch the process memory (Android Studio profiler / Xcode memory gauge / `top`): it
    returns to the same level after each image (no leaked native image buffers), and drops after `close()`.
+8. Native memory after closing (#240): on a Galaxy S22+ (and an iPhone), with SD-Turbo Q8_0 and `BackendConfig.CPU`,
+   log `Debug.getNativeHeapAllocatedSize()` (Android) or the Xcode memory gauge before loading, after each of three
+   generations, and right after `engine.closeAndAwait()` returns: the value after closing is back within ~150 MB of
+   the one before loading (it stays near 586 MB only if it is read after a plain `close()`, which does not wait for
+   the release). The same check runs automatically in `AndroidDiffusionMemoryTest` when the model is on the device:
+   `adb push sd_turbo-f16-q8_0.gguf /data/local/tmp/`, then
+   `./gradlew :kggml-diffusion:connectedAndroidDeviceTest -Pkggml.bundleNative=true
+   -Pandroid.testInstrumentationRunnerArguments.kggml.diffusionModel=/data/local/tmp/sd_turbo-f16-q8_0.gguf`.
 
 ### Manual check: OpenCL on an Adreno phone
 

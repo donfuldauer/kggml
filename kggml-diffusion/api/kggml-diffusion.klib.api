@@ -136,6 +136,7 @@ final class com.donfuldauer.kggml.diffusion/DiffusionEngine : com.donfuldauer.kg
     final fun abortActiveGeneration(): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionEngine.abortActiveGeneration|abortActiveGeneration(){}[0]
     final fun close() // com.donfuldauer.kggml.diffusion/DiffusionEngine.close|close(){}[0]
     final fun generate(com.donfuldauer.kggml.diffusion/DiffusionGenerationParams): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.diffusion/DiffusionEvent> // com.donfuldauer.kggml.diffusion/DiffusionEngine.generate|generate(com.donfuldauer.kggml.diffusion.DiffusionGenerationParams){}[0]
+    final suspend fun closeAndAwait() // com.donfuldauer.kggml.diffusion/DiffusionEngine.closeAndAwait|closeAndAwait(){}[0]
     final suspend fun generateImage(com.donfuldauer.kggml.diffusion/DiffusionGenerationParams, kotlin/Function1<com.donfuldauer.kggml.diffusion/DiffusionEvent.Progress, kotlin/Unit>? = ...): com.donfuldauer.kggml.diffusion/DiffusionImage // com.donfuldauer.kggml.diffusion/DiffusionEngine.generateImage|generateImage(com.donfuldauer.kggml.diffusion.DiffusionGenerationParams;kotlin.Function1<com.donfuldauer.kggml.diffusion.DiffusionEvent.Progress,kotlin.Unit>?){}[0]
 
     final object Companion { // com.donfuldauer.kggml.diffusion/DiffusionEngine.Companion|null[0]

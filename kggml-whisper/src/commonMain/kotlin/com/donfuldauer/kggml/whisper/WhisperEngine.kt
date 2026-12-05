@@ -335,6 +335,16 @@ public class WhisperEngine internal constructor(
         executor.close(release = ::freeModel)
     }
 
+    /**
+     * [close]s the engine and suspends until its native memory has been freed on the engine thread (after a running
+     * call has been aborted and left native code). Idempotent; cancelling the caller stops the wait, not the release.
+     * See [InferenceEngine.closeAndAwait].
+     */
+    override suspend fun closeAndAwait() {
+        close()
+        executor.awaitReleased()
+    }
+
     // ------------------------------------------------------------------------------------------------------
     // Executor-thread internals
     // ------------------------------------------------------------------------------------------------------

@@ -27,6 +27,11 @@ private class FakeEngine(
     }
 
     override fun close() = executor.close { nativeReleases++ }
+
+    override suspend fun closeAndAwait() {
+        close()
+        executor.awaitReleased()
+    }
 }
 
 class InferenceEngineContractTest {

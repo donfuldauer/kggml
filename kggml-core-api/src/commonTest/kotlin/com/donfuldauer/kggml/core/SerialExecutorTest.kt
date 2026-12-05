@@ -10,6 +10,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -194,6 +196,64 @@ class SerialExecutorTest {
         queue.drain()
         advanceUntilIdle()
         assertEquals(listOf("work", "release"), log)
+    }
+
+    @Test
+    fun awaitReleasedSuspendsUntilTheReleaseStepHasRun() = runTest {
+        val queue = QueueDispatcher()
+        val executor = SerialExecutor("x") { queue }
+        val log = mutableListOf<String>()
+        launch { executor.execute { log += "work" } }
+        runCurrent()
+        val waiter = async { executor.awaitReleased().also { log += "awaited" } }
+        runCurrent()
+        assertFalse(waiter.isCompleted, "nothing to wait for before close")
+
+        executor.close { log += "release" }
+        runCurrent()
+        assertFalse(executor.isReleased)
+        assertFalse(waiter.isCompleted, "close() returned but the release step has not run yet")
+
+        queue.drain()
+        advanceUntilIdle()
+        assertTrue(executor.isReleased)
+        assertEquals(listOf("work", "release", "awaited"), log)
+        executor.awaitReleased() // already released: returns at once
+    }
+
+    @Test
+    fun awaitReleasedReturnsAfterAThrowingReleaseStep() = runTest {
+        val executor = SerialExecutor("x", FakeFactory(this))
+        executor.close { throw IllegalStateException("boom") }
+        executor.awaitReleased()
+        assertTrue(executor.isReleased)
+    }
+
+    @Test
+    fun awaitReleasedFailsWhenTheReleaseStepCouldNotBeScheduled() = runTest {
+        val rejection = IllegalStateException("rejected")
+        val executor = SerialExecutor("rejecting") { CloseableRejectingDispatcher(rejection) }
+        assertSame(rejection, assertFailsWith<IllegalStateException> { executor.close() })
+        assertTrue(executor.isReleased)
+        val e = assertFailsWith<IllegalStateException> { executor.awaitReleased() }
+        assertTrue(e.message!!.contains("could not schedule its release step"), e.message)
+    }
+
+    @Test
+    fun awaitReleasedOnTheDefaultFactoryWaitsForTheEngineThread() = runTest {
+        val executor = SerialExecutor("kggml-await-test")
+        var released = false
+        withContext(Dispatchers.Default) {
+            executor.close {
+                // A release step that takes a while, like freeing a large model.
+                val start = TimeSource.Monotonic.markNow()
+                var spins = 0L
+                while (start.elapsedNow() < 50.milliseconds) spins++
+                released = spins >= 0
+            }
+            executor.awaitReleased()
+        }
+        assertTrue(released)
     }
 
     @Test
