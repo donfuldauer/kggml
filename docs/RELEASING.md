@@ -204,7 +204,10 @@ Three workflows turn a release into one decision: merging the release pull reque
 1. **Prepare:** run [`prepare-release.yml`](../.github/workflows/prepare-release.yml) from `main` (Actions →
    Prepare release → Run workflow). With no version it releases `VERSION_NAME` without `-SNAPSHOT` (`0.2.0`); give
    one to release something else (`1.0.0`). It opens the pull request `release: Kggml 0.2.0` from
-   `prepare-release/v0.2.0`, which sets `VERSION_NAME=0.2.0` and nothing else.
+   `prepare-release/v0.2.0`, which sets `VERSION_NAME=0.2.0` and moves the standalone samples to it (their `kggml`
+   version in `samples/*/gradle/libs.versions.toml`, [`release_versions.py`](../scripts/ci/release_versions.py)
+   `set-sample-version`), and nothing else. Its CI builds the samples against `0.2.0` from Maven local
+   ([the samples' Kggml version](#the-samples-kggml-version)).
 2. **Decide:** review the pull request and merge it once CI passes (CI runs the release dry run on it). **Merging
    publishes `0.2.0` to Maven Central, which is permanent**: a version can never be changed or deleted. To cancel,
    close it unmerged and delete its branch. Until the release is done the nightly publishes no snapshot (its run
@@ -221,8 +224,45 @@ Three workflows turn a release into one decision: merging the release pull reque
    coordinate at `0.2.0` (README, module and sample READMEs, the samples' `kggml` version in
    `gradle/libs.versions.toml`, the `kggmlVersion` README snippet;
    [`release_versions.py`](../scripts/ci/release_versions.py) `set-latest-release`, which follows
-   `scripts/ci/verify-docs.sh`'s rules) and the release's `Package.swift`. Approve it; with auto-merge allowed it
+   `scripts/ci/verify-docs.sh`'s rules), the release's `Package.swift`, and the samples' XCFramework downloads
+   (`xcframeworksVersion` and the checksums in `samples/*/build.gradle.kts`, from that `Package.swift`:
+   `set-sample-xcframeworks`). Approve it; with auto-merge allowed it
    merges itself once CI passes. The next nightly publishes `0.3.0-SNAPSHOT`.
+
+### The samples' Kggml version
+
+The standalone samples (`samples/kggml-showcase`, `samples/whisper-only-minimal`) pin one Kggml version, `kggml` in
+their `gradle/libs.versions.toml`, and resolve `com.donfuldauer` from **Maven local first**, then Maven Central
+(`samples/*/settings.gradle.kts`). The docs audit accepts two values: `LATEST_RELEASE`, served by Maven Central, or
+the release `main` is preparing (`VERSION_NAME` without `-SNAPSHOT`). The release pull request moves them to the
+release; they can also be moved earlier by hand (`release_versions.py set-sample-version 0.2.0`) to show features that
+are not released yet.
+
+A version not on Maven Central yet comes from this checkout, through
+[`scripts/ci/samples-sdk.sh`](../scripts/ci/samples-sdk.sh):
+
+- `scripts/ci/samples-sdk.sh publish` runs `./gradlew publishToMavenLocal -PVERSION_NAME=<the samples' version>` (a
+  no-op while the samples are on `LATEST_RELEASE`, and when nothing changed since its last publish). CI (Android
+  Lint and the sample steps of every OS job), `ci-local.sh`, `scripts/ios/build-sample-apps.sh` and
+  `scripts/ci/run-android-instrumented.sh` (with `-Pkggml.bundleNative=true`) call it before building a sample.
+- A local publish bundles no native libraries, so the sample builds take them from this checkout's host builds:
+  `scripts/ci/samples-sdk.sh gradle-args` prints `-Pkggml.native.path`, `-Pkggml.<engine>.native.path` and
+  `-Pkggml.xcframeworks.dir` (`build/native-ios`, from `scripts/ios/build-xcframeworks.sh`; the samples otherwise
+  download the XCFrameworks of `xcframeworksVersion` from its GitHub release). `KGGML_XCFRAMEWORKS_DIR` does the same
+  for the Xcode build phase.
+- While the samples build from the checkout, the CI classifier also runs the sample steps for changes to the
+  libraries' main sources (`classify_changes.py --samples-sdk`).
+
+By hand, from the repository root:
+
+```bash
+./scripts/ci/samples-sdk.sh publish                       # the samples' version into ~/.m2
+./kggml-runtime/native/scripts/build-host.sh               # + kggml-{whisper,llama,diffusion}/native/scripts/build-host.sh
+cd samples/kggml-showcase && ./gradlew run $(../../scripts/ci/samples-sdk.sh gradle-args)
+```
+
+A stale copy in Maven local shadows Maven Central for the same version: after the release, delete
+`~/.m2/repository/com/donfuldauer/*/<version>` to build against the published artifacts.
 
 The App's tags are not signed with a personal key; the release pull request (who approved and merged it) and the
 signed artifacts on Maven Central are the release record. A step that failed can be re-run from its workflow run, or:
@@ -265,6 +305,8 @@ python3 scripts/ci/release_versions.py set-latest-release 0.2.0
 # The release's manifest; no swiftpm/v0.2.0 branch means the tag already held it.
 git checkout origin/swiftpm/v0.2.0 -- Package.swift 2>/dev/null || git checkout v0.2.0 -- Package.swift
 python3 scripts/ci/swift_package.py check --version 0.2.0 --max-version 0.2.0
+# The samples download that release's XCFrameworks, with Package.swift's checksums.
+python3 scripts/ci/release_versions.py set-sample-xcframeworks
 # Only when main was preparing this release (VERSION_NAME still reads 0.2.0); otherwise leave it.
 if [[ "$(python3 scripts/ci/release_versions.py get VERSION_NAME)" == 0.2.0 ]]; then
   python3 scripts/ci/release_versions.py set-version 0.3.0-SNAPSHOT

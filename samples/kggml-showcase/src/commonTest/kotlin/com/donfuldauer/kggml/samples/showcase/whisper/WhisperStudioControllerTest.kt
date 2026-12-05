@@ -208,12 +208,15 @@ class WhisperStudioControllerTest {
         h.controller.stop()
         advanceUntilIdle()
         assertEquals(ComputeBackend.GPU_METAL, h.state.activeBackend, "AUTO resolves to Metal on the fake")
+        assertEquals("Fake GPU", h.state.activeDevice)
+        assertNull(h.state.fallbackReason)
 
         h.controller.selectBackend(ComputeBackend.CPU_ONLY)
         advanceUntilIdle()
         assertEquals(listOf(BackendConfig.CPU), h.transcriber.reinitialized)
         assertEquals(ComputeBackend.CPU_ONLY, h.state.activeBackend)
         assertFalse(h.state.usesGpu)
+        assertNull(h.state.activeDevice)
         assertEquals(StudioActivity.IDLE, h.state.activity)
 
         // Unavailable backends fall back (Vulkan → CPU) and the same selection is a no-op.
@@ -223,6 +226,7 @@ class WhisperStudioControllerTest {
         assertEquals(2, h.transcriber.reinitialized.size)
         assertEquals(ComputeBackend.GPU_VULKAN, h.state.selectedBackend)
         assertEquals(ComputeBackend.CPU_ONLY, h.state.activeBackend)
+        assertEquals("no GPU_VULKAN device", h.state.fallbackReason, "#244: the engine's fallback reason is shown")
     }
 
     @Test
@@ -257,6 +261,37 @@ class WhisperStudioControllerTest {
         advanceUntilIdle()
         assertTrue(first.closed)
         assertEquals("/models/other.bin", h.transcriber.modelPath)
+    }
+
+    @Test
+    fun loadingAnotherModelClearsTheOldModelsBackendDetails() = runTest {
+        val h = Harness(this)
+        h.controller.startLive()
+        advanceUntilIdle()
+        h.controller.stop()
+        advanceUntilIdle()
+        assertEquals("Fake GPU", h.state.activeDevice)
+        // The next model fails to load: neither the device nor the fallback reason of the unloaded one remains.
+        h.factory.failure = ModelLoadException("not a whisper model")
+        h.controller.setModelPath("/models/other.bin")
+        h.controller.startLive()
+        advanceUntilIdle()
+        assertNull(h.state.activeDevice, "the unloaded model's device is not shown")
+
+        h.factory.failure = null
+        h.controller.selectBackend(ComputeBackend.GPU_VULKAN)
+        h.controller.startLive()
+        advanceUntilIdle()
+        h.controller.stop()
+        advanceUntilIdle()
+        assertEquals("no GPU_VULKAN device", h.state.fallbackReason)
+        h.factory.failure = ModelLoadException("not a whisper model")
+        h.controller.setModelPath("/models/third.bin")
+        h.controller.startLive()
+        advanceUntilIdle()
+        assertContains(h.state.error!!, "not a whisper model")
+        assertNull(h.state.activeBackend)
+        assertNull(h.state.fallbackReason, "the unloaded model's fallback reason is not shown")
     }
 
     @Test

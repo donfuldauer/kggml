@@ -147,7 +147,7 @@ class WhisperStudioUiTest : UiTestBase() {
 
         // An idle loaded model is reloaded right away on the newly selected backend.
         onNodeWithTag(WhisperStudioTags.backendChip(ComputeBackend.GPU_METAL)).performScrollTo().performClick()
-        waitForText(WhisperStudioTags.ACTIVE_BACKEND, "Active: Metal (use_gpu=true)")
+        waitForText(WhisperStudioTags.ACTIVE_BACKEND, "Active: Metal on Fake GPU (use_gpu=true)")
         assertEquals(listOf(BackendConfig(backend = ComputeBackend.GPU_METAL)), factory.opened.single().reinitialized)
     }
 

@@ -1,9 +1,10 @@
 name: Prepare release
 
 # Step 1 of an automated release (docs/RELEASING.md): opens the release pull request, the one commit that sets
-# VERSION_NAME to the release version. Merging it is the decision to release: tag-release.yml then tags the merge commit,
-# the tag runs release.yml (Maven Central, GitHub release, SwiftPM manifest), and post-release.yml opens the pull request
-# that moves main to the next development version and the documentation to the new release.
+# VERSION_NAME to the release version and moves the standalone samples to it (release_versions.py set-sample-version).
+# Merging it is the decision to release: tag-release.yml then tags the merge commit, the tag runs release.yml (Maven
+# Central, GitHub release, SwiftPM manifest), and post-release.yml opens the pull request that moves main to the next
+# development version and the documentation to the new release.
 #
 # Run it from the branch to release (Actions -> Prepare release -> Run workflow -> "Use workflow from"):
 #   main                       the next minor/major release: VERSION_NAME without -SNAPSHOT (0.2.0-SNAPSHOT -> 0.2.0)
@@ -80,6 +81,10 @@ jobs:
           fi
           previous="$(tool get VERSION_NAME)"
           tool set-version "${version}"
+          # The samples build against the release from here on: from Maven local in this pull request's CI
+          # (scripts/ci/samples-sdk.sh), from Maven Central once it is published.
+          samples_previous="$(scripts/ci/samples-sdk.sh version)"
+          tool set-sample-version "${version}" >/dev/null
 
           bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
@@ -89,7 +94,10 @@ jobs:
           git push origin "HEAD:refs/heads/${branch}"
 
           body="$(cat <<EOF
-          Releases Kggml **${version}** from \`${BASE}\`: \`VERSION_NAME\` ${previous} -> ${version}, nothing else.
+          Releases Kggml **${version}** from \`${BASE}\`: \`VERSION_NAME\` ${previous} -> ${version}, and the standalone samples'
+          Kggml version (\`samples/*/gradle/libs.versions.toml\`) ${samples_previous} -> ${version}, nothing else. Until
+          ${version} is on Maven Central the samples resolve it from Maven local (CI publishes it there first:
+          \`scripts/ci/samples-sdk.sh\`).
 
           **Merging this pull request publishes ${version} to Maven Central, which is permanent.** After the merge:
           1. \`tag-release.yml\` tags the merge commit \`v${version}\`.

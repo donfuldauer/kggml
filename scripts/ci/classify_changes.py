@@ -439,8 +439,26 @@ RE_CI_RELEASE_DRY_RUN = re.compile(
 RE_CI_SAMPLES_PACKAGING = re.compile(
     r"(?:^samples/|"
     r"(?:^|/)(?:AndroidManifest\.xml|consumer-rules\.pro)$|"
-    r"^scripts/ios/build-sample-apps\.sh$)"
+    r"^scripts/ios/build-sample-apps\.sh$|^scripts/ci/samples-sdk\.sh$)"
 )
+
+# Published library modules' main sources. While the samples pin the release in preparation they build against this
+# checkout, published to Maven local (scripts/ci/samples-sdk.sh), so these changes run the sample steps too.
+RE_LIBRARY_MAIN_SOURCES = re.compile(r"^kggml-(?!test-support/)[^/]+/src/[A-Za-z0-9]+Main/")
+
+
+def samples_build_from_checkout(repo: Path) -> bool:
+    """True when the samples pin a Kggml version other than LATEST_RELEASE (the release in preparation)."""
+    properties = repo / "gradle.properties"
+    if not properties.is_file():
+        return False
+    latest = re.search(r"^LATEST_RELEASE=(\S+)", properties.read_text(encoding="utf-8"), re.MULTILINE)
+    for catalog in sorted(repo.glob("samples/*/gradle/libs.versions.toml")):
+        pin = re.search(r'^kggml\s*=\s*"([^"]+)"', catalog.read_text(encoding="utf-8"), re.MULTILINE)
+        if pin and latest and pin.group(1) != latest.group(1):
+            return True
+    return False
+
 
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
 RE_RELEASE_SCRIPT_ONLY = re.compile(
@@ -613,6 +631,7 @@ def classify_changes(
     changes: Iterable[ChangedFile],
     force_all: bool = False,
     native_cache_key: str = "none",
+    samples_local: bool = False,
 ) -> dict:
     """Classifies a sequence of ChangedFile objects into workflow outputs and per-file details."""
     outputs: dict[str, bool] = {key: force_all for key in ALL_OUTPUT_KEYS}
@@ -653,7 +672,12 @@ def classify_changes(
                 or bool(RE_CI_NATIVE_EXTRA.search(change.path))
             )
             file_release = is_ci_wf or is_unclassified or bool(RE_CI_RELEASE_DRY_RUN.search(change.path))
-            file_samples = file_native or file_release or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
+            file_samples = (
+                file_native
+                or file_release
+                or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
+                or (samples_local and bool(RE_LIBRARY_MAIN_SOURCES.search(change.path)))
+            )
             file_macos_jvm = "macos" in platforms and (
                 file_native
                 or category
@@ -1134,6 +1158,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summary", help="append Markdown classification table to this file ($GITHUB_STEP_SUMMARY)")
     parser.add_argument("--json", action="store_true", dest="as_json", help="print JSON report to stdout")
     parser.add_argument("--verify-repo", action="store_true", help="audit all tracked files and ci.yml paths parity")
+    parser.add_argument(
+        "--samples-sdk",
+        choices=("auto", "local", "central"),
+        default="auto",
+        help="where the samples' Kggml comes from: local (the release in preparation, built from this checkout, so "
+        "library main sources also run the sample steps), central, or auto (read from the repository)",
+    )
     args = parser.parse_args(argv)
 
     repo = Path(args.repo).resolve()
@@ -1143,15 +1174,24 @@ def main(argv: list[str] | None = None) -> int:
 
     # Hash HEAD (the checked-out PR merge commit in GitHub Actions) so native caches match what every OS job builds.
     native_cache_key = compute_native_cache_key(repo, ref="HEAD")
+    samples_local = args.samples_sdk == "local" or (args.samples_sdk == "auto" and samples_build_from_checkout(repo))
 
     if args.force_all:
         report = classify_changes([], force_all=True, native_cache_key=native_cache_key)
     elif args.paths is not None:
-        report = classify_changes(parse_path_specs(args.paths), native_cache_key=native_cache_key)
+        report = classify_changes(
+            parse_path_specs(args.paths), native_cache_key=native_cache_key, samples_local=samples_local
+        )
     elif args.paths_stdin:
-        report = classify_changes(parse_path_specs(sys.stdin), native_cache_key=native_cache_key)
+        report = classify_changes(
+            parse_path_specs(sys.stdin), native_cache_key=native_cache_key, samples_local=samples_local
+        )
     elif args.base and args.head:
-        report = classify_changes(git_changed_files(repo, args.base, args.head), native_cache_key=native_cache_key)
+        report = classify_changes(
+            git_changed_files(repo, args.base, args.head),
+            native_cache_key=native_cache_key,
+            samples_local=samples_local,
+        )
     else:
         parser.error("specify --verify-repo, --all, --base/--head, --paths, or --paths-stdin")
 

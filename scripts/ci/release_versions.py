@@ -17,6 +17,12 @@ rules it reuses so the two never disagree on what "the documented version" is).
   set-latest-release X.Y.Z Set LATEST_RELEASE and move every documented Kggml version to X.Y.Z: the com.donfuldauer
                            coordinates and version pins verify_docs.py checks, and plain mentions of the previous
                            release (`0.1.0`, v0.1.0) in the user-facing documents. Prints each changed file.
+  set-sample-version X.Y.Z Pin the standalone samples (`kggml = "..."` in samples/*/gradle/libs.versions.toml) to X.Y.Z:
+                           the release pull request moves them to the release it makes (prepare-release.yml), so they
+                           build against it from Maven local until Maven Central serves it. Prints each changed file.
+  set-sample-xcframeworks  Point the samples' XCFramework downloads (`xcframeworksVersion` and the SHA-256 pins in
+                           samples/<sample>/build.gradle.kts) at the release Package.swift names, with its checksums
+                           (post-release.yml, after taking the release's Package.swift). Prints each changed file.
   artifacts                Print every published artifact id (the BOM's libraries and the BOM itself), read from
                            kggml-bom/build.gradle.kts alone, so it also works on an older tag's checkout.
 """
@@ -87,6 +93,14 @@ def release_version(requested: str | None, branch: str) -> str:
     return text
 
 
+def is_at_least(pinned: str, version: str) -> bool:
+    """Whether release version `pinned` is `version` or newer (an unparseable pin is not)."""
+    try:
+        return parse(pinned) >= parse(version)
+    except ReleaseError:
+        return False
+
+
 def next_snapshot(version: str) -> str:
     major, minor, _ = parse(version)
     return f"{major}.{minor + 1}.0-SNAPSHOT"
@@ -111,7 +125,10 @@ def set_latest_release(version: str) -> list[str]:
     previous = get_property("LATEST_RELEASE")
     artifacts = bom_artifacts()  # before any file is written: an unreadable BOM must not half-update the docs
     coordinate = re.compile(r"(com\.donfuldauer:([\w.-]+?)):\d+\.\d+\.\d+(?![\w.:+-])")
-    pins = [re.compile(r'(\bval kggmlVersion\s*=\s*")[^"]+(")'), re.compile(r'(^kggml\s*=\s*")[^"]+(")', re.MULTILINE)]
+    pins = [re.compile(r'(\bval kggmlVersion\s*=\s*")[^"]+(")')]
+    # The samples' catalog pin moves only forward: a pin already at (or past) the new release, which the release
+    # pull request sets (set-sample-version), stays.
+    sample_pin = re.compile(r'(^kggml\s*=\s*")([^"]+)(")', re.MULTILINE)
     # A bare prose mention of the previous release (`0.1.0`, v0.1.0, /v0.1.0/), not part of another coordinate
     # (org.example:lib:0.1.0) or a quoted value (other = "0.1.0"). NOTICE (third-party versions) and the version
     # catalogs (only their kggml pin is ours) are skipped.
@@ -123,6 +140,9 @@ def set_latest_release(version: str) -> list[str]:
         updated = coordinate.sub(lambda m: f"{m.group(1)}:{version}" if m.group(2) in artifacts else m.group(0), text)
         for pin in pins:
             updated = pin.sub(rf"\g<1>{version}\g<2>", updated)
+        updated = sample_pin.sub(
+            lambda m: m.group(0) if is_at_least(m.group(2), version) else f"{m.group(1)}{version}{m.group(3)}", updated
+        )
         if rel != "NOTICE" and not rel.endswith(".toml") and previous != version:
             updated = mention.sub(rf"\g<1>{version}", updated)
         if updated != text:
@@ -130,6 +150,50 @@ def set_latest_release(version: str) -> list[str]:
             changed.append(rel)
     set_property("LATEST_RELEASE", version)
     return [PROPERTIES, *changed]
+
+
+def set_sample_version(version: str) -> list[str]:
+    parse(version)
+    pin = re.compile(r'(^kggml\s*=\s*")[^"]+(")', re.MULTILINE)
+    changed = []
+    for rel in verify_docs.tracked("samples/*/gradle/libs.versions.toml"):
+        path = verify_docs.ROOT / rel
+        text = path.read_text(encoding="utf-8")
+        updated, count = pin.subn(rf"\g<1>{version}\g<2>", text)
+        if count != 1:
+            raise ReleaseError(f'{rel}: expected one `kggml = "x.y.z"` pin, found {count}')
+        if updated != text:
+            path.write_text(updated, encoding="utf-8")
+            changed.append(rel)
+    return changed
+
+
+def set_sample_xcframeworks() -> list[str]:
+    package = verify_docs.package_swift_xcframeworks()
+    if package is None:
+        raise ReleaseError("Package.swift: cannot read the release and checksums of its XCFrameworks")
+    release, checksums = package
+    changed = []
+    for rel in verify_docs.sample_builds():
+        path = verify_docs.ROOT / rel
+        text = path.read_text(encoding="utf-8")
+        updated, count = re.subn(
+            r'^(val xcframeworksVersion = ")[^"]+(")', rf"\g<1>{release}\g<2>", text, flags=re.MULTILINE
+        )
+        if count != 1:
+            raise ReleaseError(f'{rel}: expected one `val xcframeworksVersion = "x.y.z"`, found {count}')
+
+        missing = {name for name, _ in verify_docs.SAMPLE_XCFRAMEWORK_PIN.findall(updated)} - checksums.keys()
+        if missing:
+            raise ReleaseError(f"{rel}: Package.swift has no {', '.join(sorted(missing))} XCFramework")
+        updated = verify_docs.SAMPLE_XCFRAMEWORK_PIN.sub(
+            lambda m: f"{m.string[m.start(0) : m.start(2)]}{checksums[m.group(1)]}{m.string[m.end(2) : m.end(0)]}",
+            updated,
+        )
+        if updated != text:
+            path.write_text(updated, encoding="utf-8")
+            changed.append(rel)
+    return changed
 
 
 def main(argv: list[str]) -> int:
@@ -145,6 +209,8 @@ def main(argv: list[str]) -> int:
     sub.add_parser("get").add_argument("name")
     sub.add_parser("set-version").add_argument("version")
     sub.add_parser("set-latest-release").add_argument("version")
+    sub.add_parser("set-sample-version").add_argument("version")
+    sub.add_parser("set-sample-xcframeworks")
     sub.add_parser("artifacts")
     args = parser.parse_args(argv)
     try:
@@ -162,6 +228,12 @@ def main(argv: list[str]) -> int:
             set_property("VERSION_NAME", args.version)
         elif args.command == "set-latest-release":
             for rel in set_latest_release(args.version):
+                print(rel)
+        elif args.command == "set-sample-version":
+            for rel in set_sample_version(args.version):
+                print(rel)
+        elif args.command == "set-sample-xcframeworks":
+            for rel in set_sample_xcframeworks():
                 print(rel)
         elif args.command == "artifacts":
             print("\n".join(sorted(bom_artifacts())))

@@ -247,5 +247,5 @@ when it has been run; a failed check becomes a new issue.
   weight type, open an issue to choose by the GGUF's dominant weight type) — [README.md, "Whisper and llama on Android
   GPUs"](../README.md#whisper-and-llama-on-android-gpus)
 - [ ] [#244] GPU fallback reasons on a Pixel 11 Pro (`GPU_VULKAN` shows the PowerVR exclusion) and a Galaxy S22+ (the
-  Vulkan warm-up reason), in logcat (`kggml`), and in the showcase once #280 is done —
+  Vulkan warm-up reason), in logcat (`kggml`), and in the showcase (Backend Inspector, Whisper studio `Fallback:` line, #280) —
   [samples/kggml-showcase/README.md, "GPU fallback reasons on Android phones"](../samples/kggml-showcase/README.md#gpu-fallback-reasons-on-android-phones)

@@ -165,7 +165,13 @@ expect "wrong BOM version fails" fail "${d}" "does not match LATEST_RELEASE=1.2.
 d="$(case_repo wrong-sample-version)"
 mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.2.2"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
 git -C "${d}" add -A
-expect "sample version catalog behind LATEST_RELEASE fails" fail "${d}" "Kggml version 1.2.2 does not match"
+expect "sample version catalog behind LATEST_RELEASE fails" fail "${d}" "Kggml version 1.2.2 is neither LATEST_RELEASE"
+
+# The release pull request moves the samples to the release in preparation (VERSION_NAME without -SNAPSHOT).
+d="$(case_repo sample-release-in-preparation)"
+mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.3.0"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
+git -C "${d}" add -A
+expect "sample version catalog at the release in preparation passes" pass "${d}" ""
 
 d="$(case_repo right-sample-version)"
 mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.2.3"\n' >"${d}/samples/demo/gradle/libs.versions.toml"

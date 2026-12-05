@@ -52,6 +52,10 @@ data class WhisperStudioState(
     /** Backend of the loaded model, or `null` before the first load. */
     val activeBackend: ComputeBackend? = null,
     val usesGpu: Boolean = false,
+    /** Why [activeBackend] is not the selected backend (#244), or `null`. */
+    val fallbackReason: String? = null,
+    /** The GPU of the loaded model, or `null` on the CPU. */
+    val activeDevice: String? = null,
     val micAvailable: Boolean = false,
     val backgroundStressSupported: Boolean = false,
     /**
@@ -283,7 +287,14 @@ class WhisperStudioController(
             current
         } else {
             releaseTranscriber()
-            mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL, activeBackend = null) }
+            mutableState.update {
+                it.copy(
+                    activity = StudioActivity.LOADING_MODEL,
+                    activeBackend = null,
+                    fallbackReason = null,
+                    activeDevice = null,
+                )
+            }
             // If the job is cancelled after the model loaded but before withContext resumes, the result would be
             // discarded; keep a handle so it is closed instead of leaked.
             var opened: Transcriber? = null
@@ -301,7 +312,14 @@ class WhisperStudioController(
                 loadedConfig = config
             }
         }
-        mutableState.update { it.copy(activeBackend = loaded.activeBackend, usesGpu = loaded.usesGpu) }
+        mutableState.update {
+            it.copy(
+                activeBackend = loaded.activeBackend,
+                usesGpu = loaded.usesGpu,
+                fallbackReason = loaded.backendFallbackReason,
+                activeDevice = loaded.activeDeviceName,
+            )
+        }
         updateBackgroundFallback()
         return loaded
     }

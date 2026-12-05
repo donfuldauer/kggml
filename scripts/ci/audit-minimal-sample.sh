@@ -20,6 +20,12 @@ SAMPLE_DIR="${REPO_ROOT}/samples/whisper-only-minimal"
 
 mode="${1:-}"
 shift || true
+# The sample's Kggml version, while it is the release in preparation, comes from Maven local: published here with
+# the Android native libraries packaged for the APK audit (a release bundles them too), without them for desktop.
+case "${mode}" in
+  android) ./scripts/ci/samples-sdk.sh publish --console=plain -Pkggml.bundleNative=true ;;
+  desktop) ./scripts/ci/samples-sdk.sh publish --console=plain ;;
+esac
 case "${mode}" in
   android)
     ./scripts/tests/test-audit-binary-symbols.sh

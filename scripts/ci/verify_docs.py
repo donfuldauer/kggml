@@ -278,17 +278,94 @@ def check_coordinates() -> None:
                     err(f"{rel}:{number}: com.donfuldauer:{artifact} is not a published artifact {sorted(artifacts)}")
                 if ver and version and ver != version:
                     err(f"{rel}:{number}: com.donfuldauer:{artifact}:{ver} does not match LATEST_RELEASE={version}")
-    # Version pins that name no coordinate: the README's xcframework helper (`val kggmlVersion = "x.y.z"`) and the
-    # samples' version catalogs (`kggml = "x.y.z"`), which consume the published release.
+    # Version pins that name no coordinate: the README's xcframework helper (`val kggmlVersion = "x.y.z"`).
     pins = [(rel, re.compile(r'\bval kggmlVersion\s*=\s*"([^"]+)"')) for rel in sources]
-    pins += [(rel, re.compile(r'^kggml\s*=\s*"([^"]+)"')) for rel in tracked("samples/*/gradle/libs.versions.toml")]
     for rel, pattern in pins:
         for number, line in enumerate(read(rel).split("\n"), start=1):
             m = pattern.search(line)
             if m and version and m.group(1) != version:
                 err(f"{rel}:{number}: Kggml version {m.group(1)} does not match LATEST_RELEASE={version}")
+    check_sample_versions(version)
+    check_sample_xcframeworks()
     check_badges()
     check_minimum_kotlin()
+
+
+def release_in_preparation() -> str | None:
+    """The release main is preparing: VERSION_NAME without -SNAPSHOT (a release commit's VERSION_NAME as it is)."""
+    m = re.search(r"^VERSION_NAME=(\d+\.\d+\.\d+)(?:-SNAPSHOT)?$", read("gradle.properties"), re.MULTILINE)
+    return m.group(1) if m else None
+
+
+def check_sample_versions(latest: str) -> None:
+    """The samples' version catalogs (`kggml = "x.y.z"`) pin one Kggml version: LATEST_RELEASE, from Maven Central, or
+    the release in preparation (the release pull request moves them to it, prepare-release.yml), which they resolve
+    from Maven local until it is released (scripts/ci/samples-sdk.sh)."""
+    allowed = {v for v in (latest, release_in_preparation()) if v}
+    found: set[str] = set()
+    for rel in tracked("samples/*/gradle/libs.versions.toml"):
+        for number, line in enumerate(read(rel).split("\n"), start=1):
+            m = re.match(r'^kggml\s*=\s*"([^"]+)"', line)
+            if not m:
+                continue
+            found.add(m.group(1))
+            if allowed and m.group(1) not in allowed:
+                err(
+                    f"{rel}:{number}: Kggml version {m.group(1)} is neither LATEST_RELEASE={latest} nor the release in "
+                    f"preparation ({release_in_preparation()}, VERSION_NAME)"
+                )
+    if len(found) > 1:
+        err(f"samples/*/gradle/libs.versions.toml: the samples pin different Kggml versions {sorted(found)}")
+
+
+def package_swift_xcframeworks() -> tuple[str, dict[str, str]] | None:
+    """The release and the per-xcframework checksums Package.swift (the newest release's, post-release.yml) names."""
+    if "Package.swift" not in tracked("Package.swift"):
+        return None
+    text = read("Package.swift")
+    targets = re.findall(
+        r'name:\s*"(\w+)",\s*url:\s*"[^"]*/releases/download/v([\w.-]+)/\1\.xcframework\.zip",\s*'
+        r'checksum:\s*"([0-9a-f]{64})"',
+        text,
+    )
+    versions = {version for _, version, _ in targets}
+    if len(versions) != 1:
+        err(f"Package.swift: expected the binary targets of one release, found {sorted(versions) or 'none'}")
+        return None
+    return versions.pop(), {name: checksum for name, _, checksum in targets}
+
+
+def sample_builds() -> list[str]:
+    """Each standalone sample's own build script, samples/<sample>/build.gradle.kts (not its subprojects')."""
+    return [rel for rel in tracked("samples/*/build.gradle.kts") if rel.count("/") == 2]
+
+
+# Any checksum text, so that a malformed one is reported (check_sample_xcframeworks) rather than skipped.
+SAMPLE_XCFRAMEWORK_PIN = re.compile(r'"(\w+)" to\s*"\$releaseBaseUrl/\1\.xcframework\.zip\|([^"]*)"')
+
+
+def check_sample_xcframeworks() -> None:
+    """The XCFrameworks the samples download (`xcframeworksVersion` and each `"<Name>" to "...|<sha256>"`) are
+    Package.swift's: the same release and checksums (release_versions.py set-sample-xcframeworks keeps them in step)."""
+    package = package_swift_xcframeworks()
+    if package is None:
+        return
+    release, checksums = package
+    for rel in sample_builds():
+        text = read(rel)
+        m = re.search(r'^val xcframeworksVersion = "([^"]+)"', text, re.MULTILINE)
+        if not m:
+            err(f'{rel}: no `val xcframeworksVersion = "x.y.z"` (the release its XCFramework checksums belong to)')
+        elif m.group(1) != release:
+            err(f"{rel}: xcframeworksVersion {m.group(1)} is not Package.swift's release {release}")
+        pins = SAMPLE_XCFRAMEWORK_PIN.findall(text)
+        if not pins:
+            err(f"{rel}: no XCFramework checksum pins found")
+        for name, sha in pins:
+            if not re.fullmatch(r"[0-9a-f]{64}", sha):
+                err(f"{rel}: the {name} XCFramework checksum {sha!r} is not a lowercase hex SHA-256")
+            elif checksums.get(name) != sha:
+                err(f"{rel}: the {name} XCFramework checksum {sha} is not Package.swift's {checksums.get(name)}")
 
 
 # README badges that spell out a toolchain version, and the version catalog entry each must match.
