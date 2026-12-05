@@ -297,7 +297,8 @@ git push origin "v${version}"
 
 `release.yml` fails if the tag and `VERSION_NAME` differ. Without the App, `post-release.yml` stops at its App token
 step, so finish step 4 by hand once `0.2.0` is on Maven Central and `release.yml` has finished (it pushes
-`swiftpm/v0.2.0`): publish the draft GitHub release, then open a pull request into `main` with these changes:
+`swiftpm/v0.2.0`): publish the draft GitHub release, close its milestone (`./scripts/issue-milestone.sh close v0.2.0`;
+nothing to do when there is none), then open a pull request into `main` with these changes:
 
 ```bash
 git fetch origin --tags
