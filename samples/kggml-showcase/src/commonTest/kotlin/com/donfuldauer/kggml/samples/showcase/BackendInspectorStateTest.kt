@@ -47,7 +47,10 @@ class BackendInspectorStateTest {
             ),
         ).copy(
             unavailableReasons = mapOf(ComputeBackend.GPU_VULKAN to powerVr, ComputeBackend.GPU_METAL to "stale"),
-            deviceNames = mapOf(ComputeBackend.GPU_VULKAN to listOf("PowerVR C-Series CXTP-48-1536"), ComputeBackend.GPU_METAL to listOf("Apple M2")),
+            deviceNames = mapOf(
+                ComputeBackend.GPU_VULKAN to listOf("PowerVR C-Series CXTP-48-1536"),
+                ComputeBackend.GPU_METAL to listOf("Apple M2"),
+            ),
         )
         val rows = snapshot.toInspectorState().rows.associateBy { it.backend }
         assertEquals(powerVr, rows.getValue(ComputeBackend.GPU_VULKAN).reason)

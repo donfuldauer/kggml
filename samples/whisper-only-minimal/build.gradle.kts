@@ -148,7 +148,7 @@ val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKg
                 "$releaseBaseUrl/KggmlWhisper.xcframework.zip|1331728879a9a07de51df80aea63df5fac56265fa640839b5d81dd000713ace7",
         ),
     )
-    localDir.set(localXcframeworksDir.map { path -> layout.projectDirectory.dir(path) })
+    localDir.set(layout.projectDirectory.dir(localXcframeworksDir))
     releasedVersion.set(xcframeworksVersion)
     version.set(kggmlVersion)
     outputDir.set(iosXcframeworksDir)

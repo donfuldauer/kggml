@@ -149,7 +149,7 @@ val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKg
                 "$releaseBaseUrl/KggmlDiffusion.xcframework.zip|13698b1a799396f5844bd0e5db83c136eb7fbce319ba203d7c7de2d8b2bd58fb",
         ),
     )
-    localDir.set(localXcframeworksDir.map { path -> layout.projectDirectory.dir(path) })
+    localDir.set(layout.projectDirectory.dir(localXcframeworksDir))
     releasedVersion.set(xcframeworksVersion)
     version.set(kggmlVersion)
     outputDir.set(iosXcframeworksDir)

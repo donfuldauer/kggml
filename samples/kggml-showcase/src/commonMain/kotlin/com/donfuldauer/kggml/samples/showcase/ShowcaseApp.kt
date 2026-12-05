@@ -337,7 +337,9 @@ private fun BackendRowCard(row: BackendRow) {
             Column(Modifier.weight(1f)) {
                 Text(row.label, fontWeight = FontWeight.Bold)
                 Text(row.status.label, style = MaterialTheme.typography.bodySmall)
-                row.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("${row.testTag}-reason")) }
+                row.reason?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("${row.testTag}-reason"))
+                }
                 if (row.deviceNames.isNotEmpty()) {
                     Text(
                         row.deviceNames.joinToString(),

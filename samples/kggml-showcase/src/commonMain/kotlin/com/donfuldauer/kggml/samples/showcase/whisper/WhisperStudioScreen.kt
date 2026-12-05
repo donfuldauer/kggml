@@ -129,20 +129,7 @@ fun WhisperStudioContent(
                 )
             }
         }
-        Text(
-            text = state.activeBackend?.let { backend ->
-                "Active: ${backend.displayName()}" + state.activeDevice?.let { " on $it" }.orEmpty() + " (use_gpu=${state.usesGpu})"
-            } ?: "Model not loaded",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag(WhisperStudioTags.ACTIVE_BACKEND),
-        )
-        state.fallbackReason?.let { reason ->
-            Text(
-                text = "Fallback: $reason",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag(WhisperStudioTags.FALLBACK_REASON),
-            )
-        }
+        ActiveBackendLines(state)
 
         if (state.backgroundStressSupported) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -253,6 +240,28 @@ fun WhisperStudioContent(
             modifier = Modifier.testTag(WhisperStudioTags.TRANSCRIBE_FILE),
         ) {
             Text("Transcribe file")
+        }
+    }
+}
+
+/** The backend the loaded model runs on (and its GPU), and why the engine fell back when it did. */
+@Composable
+private fun ActiveBackendLines(state: WhisperStudioState) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = state.activeBackend?.let { backend ->
+                "Active: ${backend.displayName()}" + state.activeDevice?.let { " on $it" }.orEmpty() +
+                    " (use_gpu=${state.usesGpu})"
+            } ?: "Model not loaded",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag(WhisperStudioTags.ACTIVE_BACKEND),
+        )
+        state.fallbackReason?.let { reason ->
+            Text(
+                text = "Fallback: $reason",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(WhisperStudioTags.FALLBACK_REASON),
+            )
         }
     }
 }

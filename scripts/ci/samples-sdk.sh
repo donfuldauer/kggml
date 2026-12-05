@@ -15,7 +15,8 @@
 #                 print that Maven Central serves it and do nothing
 #   gradle-args   when needs-local: print the Gradle arguments a sample build needs to find this checkout's native
 #                 builds (-Pkggml.native.path, -Pkggml.<engine>.native.path, -Pkggml.xcframeworks.dir) for the
-#                 directories that exist; otherwise print nothing. One argument per line.
+#                 directories that exist, and off macOS `-x iosSimulatorArm64Test` (a publish there has no iOS
+#                 klibs); otherwise print nothing. One argument per line.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -81,6 +82,9 @@ case "${command}" in
       [[ -d "${dir}" ]] && echo "-Pkggml.${engine}.native.path=${REPO_ROOT}/${dir}"
     done
     [[ -d build/native-ios ]] && echo "-Pkggml.xcframeworks.dir=${REPO_ROOT}/build/native-ios"
+    # Only macOS publishes the iOS klibs: elsewhere the iOS test task (which resolves them, even where it cannot run)
+    # is left out.
+    [[ "$(uname -s)" == Darwin ]] || printf '%s\n' -x iosSimulatorArm64Test
     exit 0
     ;;
   -h | --help)
