@@ -41,8 +41,9 @@ fun nativeWhisperAvailable(testName: String): Boolean {
 
 /** Why the native runtime / whisper do not load here, or `null` when they do. */
 fun nativeWhisperLoadFailure(): Throwable? = try {
-    KggmlRuntime.info()
-    WhisperEngine.nativeInfo()
+    // Called only to load the native libraries: the info strings are not needed.
+    val _ = KggmlRuntime.info()
+    val _ = WhisperEngine.nativeInfo()
     null
 } catch (e: CancellationException) {
     throw e
