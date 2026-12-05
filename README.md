@@ -31,6 +31,8 @@ this) or ships them itself.
 
 The API reference (KDoc of every module, rendered with Dokka) is published with each release at
 <https://donfuldauer.github.io/kggml/>; build it locally with `./gradlew dokkaGenerate` (`build/dokka/html`).
+What changed in each release, and what to change when upgrading, is in [`CHANGELOG.md`](CHANGELOG.md); current known
+limitations are listed in [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
 > **Status: pre-1.0.** The API may still change between minor versions. What has to happen before a stable
 > 1.0.0 is tracked in issue #104.

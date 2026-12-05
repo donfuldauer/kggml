@@ -8,7 +8,8 @@ name: Post-release
 #      pre-release of this line, snapshot-<version>, with its tag (issue #235);
 #   3. opens a pull request into main, if this is now the newest release, that sets LATEST_RELEASE and every documented
 #      coordinate to it (scripts/ci/release_versions.py set-latest-release), takes Package.swift from swiftpm/<tag> (and
-#      points the samples' XCFramework downloads at it: set-sample-xcframeworks), and,
+#      points the samples' XCFramework downloads at it: set-sample-xcframeworks), copies the release's CHANGELOG.md section
+#      when it was made from a maintenance branch (scripts/ci/release_notes.py import), and,
 #      for a release made from main, moves VERSION_NAME to the next -SNAPSHOT (0.2.0 -> 0.3.0-SNAPSHOT). A patch release
 #      of an older line (VERSION_NAME on main is already past it) changes only the documentation and Package.swift.
 #      Auto-merge is requested when the repository allows it, so the pull request merges once CI and review pass.
@@ -177,6 +178,11 @@ jobs:
           # The samples download the XCFrameworks Package.swift names (until now they took them from a local build).
           list="$(tool set-sample-xcframeworks)"
           [[ -z "${list}" ]] || changes+=("the samples' XCFramework downloads: ${TAG}, with its checksums")
+          # A release from a maintenance branch: its CHANGELOG.md section joins main's (a release from main has it).
+          if git show "${TAG}:CHANGELOG.md" >"${RUNNER_TEMP}/released-changelog.md" 2>/dev/null; then
+            list="$(python3 -I scripts/ci/release_notes.py import "${VERSION}" --from "${RUNNER_TEMP}/released-changelog.md")"
+            [[ -z "${list}" ]] || changes+=("\`CHANGELOG.md\`: the ${VERSION} section from ${TAG}")
+          fi
           current="$(tool get VERSION_NAME)"
           if [[ "${current}" == "${VERSION}" ]]; then
             next="$(tool next-snapshot "${VERSION}")"
