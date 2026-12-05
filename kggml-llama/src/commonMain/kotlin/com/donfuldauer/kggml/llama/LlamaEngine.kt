@@ -505,26 +505,26 @@ public class LlamaEngine internal constructor(
                 newModel,
                 contextParams(contextConfig.contextLength, contextConfig.batchSize, embeddings = false),
             )
-            if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && mayFallBack) {
-                freeAll()
-                return false
+            // A GPU context that failed its warm-up (#223) or a projector the GPU refused (#276): try the next backend.
+            val adopted = created.status != LlamaStatus.BACKEND_UNAVAILABLE || !mayFallBack
+            if (adopted) {
+                bridge.check(created.status, "kggml_llama_context_create", requested)
+                context = created.handle
             }
-            bridge.check(created.status, "kggml_llama_context_create", requested)
-            context = created.handle
-            val nCtx = bridge.contextSize(context)
-            bridge.check(nCtx.status, "kggml_llama_context_n_ctx", requested)
-            fingerprint = SessionCodec.Fingerprint(raw.vocabularySize, raw.embeddingSize, raw.layerCount)
+            val nCtx = if (adopted) bridge.contextSize(context) else null
+            nCtx?.let { bridge.check(it.status, "kggml_llama_context_n_ctx", requested) }
             val backend = LlamaBackendKind.toComputeBackend(raw.backend) ?: requested
             val vision = when (val path = options.projectorPath) {
                 null -> false
-                else -> loadProjector(bridge, path, backend, mayFallBack) ?: run {
-                    // The GPU refused the projector weights (#276): try the next backend.
-                    freeAll()
-                    return false
-                }
+                else -> if (adopted) loadProjector(bridge, path, backend, mayFallBack) else null
             }
-            loaded.store(Loaded(backend, raw.usesGpu, info, nCtx.value, vision))
-            return true
+            if (nCtx != null && vision != null) {
+                fingerprint = SessionCodec.Fingerprint(raw.vocabularySize, raw.embeddingSize, raw.layerCount)
+                loaded.store(Loaded(backend, raw.usesGpu, info, nCtx.value, vision))
+            } else {
+                freeAll()
+            }
+            return nCtx != null && vision != null
         } catch (failure: Throwable) {
             freeAll()
             throw failure
