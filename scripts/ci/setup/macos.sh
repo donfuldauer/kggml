@@ -66,6 +66,16 @@ xcrun simctl list runtimes 2>/dev/null | grep -q '^iOS ' || {
   echo "runner setup (macos): no iOS simulator runtime (install one: xcodebuild -downloadPlatform iOS)" >&2
   exit 1
 }
+# The Metal shader compiler (xcrun metal) builds :kggml-runtime's precompiled Metal libraries (#243). Xcode 26 ships it
+# as a separate component: download it when it is missing.
+if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+  echo "runner setup (macos): installing the Metal toolchain (xcodebuild -downloadComponent MetalToolchain)"
+  xcodebuild -downloadComponent MetalToolchain
+  xcrun -sdk macosx metal --version >/dev/null 2>&1 || {
+    echo "runner setup (macos): the Metal shader compiler is still missing (xcrun -sdk macosx metal)" >&2
+    exit 1
+  }
+fi
 echo "runner setup (macos): ninja $(ninja --version), $(cmake --version | head -n1), $(xcodebuild -version | head -n1)"
 [[ ${shell_lint} -eq 0 ]] || "$(dirname "${BASH_SOURCE[0]}")/shell-lint-venv.sh"
 [[ ${workflow_lint} -eq 0 ]] || "$(dirname "${BASH_SOURCE[0]}")/workflow-lint-venv.sh"
