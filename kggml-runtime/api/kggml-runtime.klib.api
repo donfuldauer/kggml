@@ -70,9 +70,11 @@ final object com.donfuldauer.kggml.runtime/KggmlRuntime { // com.donfuldauer.kgg
     final fun acquire(): com.donfuldauer.kggml.runtime/RuntimeHandle // com.donfuldauer.kggml.runtime/KggmlRuntime.acquire|acquire(){}[0]
     final fun availableBackends(): kotlin.collections/Set<com.donfuldauer.kggml.core/ComputeBackend> // com.donfuldauer.kggml.runtime/KggmlRuntime.availableBackends|availableBackends(){}[0]
     final fun backends(): kotlin.collections/List<com.donfuldauer.kggml.runtime/BackendInfo> // com.donfuldauer.kggml.runtime/KggmlRuntime.backends|backends(){}[0]
+    final fun deviceNames(com.donfuldauer.kggml.core/ComputeBackend): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.runtime/KggmlRuntime.deviceNames|deviceNames(com.donfuldauer.kggml.core.ComputeBackend){}[0]
     final fun hardwareThreadCount(): kotlin/Int // com.donfuldauer.kggml.runtime/KggmlRuntime.hardwareThreadCount|hardwareThreadCount(){}[0]
     final fun info(): com.donfuldauer.kggml.runtime/RuntimeInfo // com.donfuldauer.kggml.runtime/KggmlRuntime.info|info(){}[0]
     final fun isInitialized(): kotlin/Boolean // com.donfuldauer.kggml.runtime/KggmlRuntime.isInitialized|isInitialized(){}[0]
     final fun recommendedThreadCount(): kotlin/Int // com.donfuldauer.kggml.runtime/KggmlRuntime.recommendedThreadCount|recommendedThreadCount(){}[0]
     final fun resolveBackend(com.donfuldauer.kggml.core/ComputeBackend, kotlin/Boolean = ...): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.runtime/KggmlRuntime.resolveBackend|resolveBackend(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Boolean){}[0]
+    final fun unavailableReason(com.donfuldauer.kggml.core/ComputeBackend): kotlin/String? // com.donfuldauer.kggml.runtime/KggmlRuntime.unavailableReason|unavailableReason(com.donfuldauer.kggml.core.ComputeBackend){}[0]
 }

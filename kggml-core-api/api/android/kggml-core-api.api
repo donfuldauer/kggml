@@ -74,8 +74,15 @@ public abstract interface class com/donfuldauer/kggml/core/InferenceEngine : jav
 	public abstract fun close ()V
 	public abstract fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public fun getActiveDeviceName ()Ljava/lang/String;
 	public abstract fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public fun getBackendFallbackReason ()Ljava/lang/String;
 	public abstract fun isClosed ()Z
+}
+
+public final class com/donfuldauer/kggml/core/InferenceEngine$DefaultImpls {
+	public static fun getActiveDeviceName (Lcom/donfuldauer/kggml/core/InferenceEngine;)Ljava/lang/String;
+	public static fun getBackendFallbackReason (Lcom/donfuldauer/kggml/core/InferenceEngine;)Ljava/lang/String;
 }
 
 public abstract class com/donfuldauer/kggml/core/InferenceException : java/lang/RuntimeException {

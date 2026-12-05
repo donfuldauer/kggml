@@ -111,6 +111,28 @@ KGGML_API kggml_status kggml_runtime_get_backends(kggml_backend_info * out, int3
 /** Writes 1/0 to `out_available` for a single backend kind. Requires kggml_runtime_init(). */
 KGGML_API kggml_status kggml_runtime_backend_available(int32_t kind, int32_t * out_available);
 
+/**
+ * Copies why backend `kind` is unavailable (NUL-terminated) into `buffer`, e.g. "no Vulkan device" or
+ * "PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series CXTP-48-1536"; "" when the backend
+ * is available (always for the CPU). Diagnostic text for logs and UIs, not a stable format. Buffer contract as
+ * kggml_runtime_copy_last_error() (`buffer = NULL, capacity = 0` is a size query; KGGML_STATUS_BUFFER_TOO_SMALL
+ * writes a truncated, terminated prefix). KGGML_STATUS_INVALID_ARGUMENT for an unknown kind. Requires
+ * kggml_runtime_init(). Issue #244.
+ */
+KGGML_API kggml_status kggml_runtime_copy_backend_reason(int32_t kind, char * buffer, size_t capacity,
+                                                         size_t * out_length);
+
+/**
+ * Copies the ggml description (the driver's device name, e.g. "Adreno (TM) 730") of GPU device `index` of backend
+ * `kind` into `buffer`. Devices are counted as the engines count their `gpu_device` option: every GPU / iGPU ggml
+ * device of that backend, in ggml's device order, including devices the runtime does not offer (PowerVR).
+ * `out_count` (optional) always receives the number of such devices, so `index = 0, buffer = NULL, capacity = 0`
+ * counts them (KGGML_STATUS_INVALID_ARGUMENT when there are none). The CPU and CoreML have no GPU devices. Buffer
+ * contract as kggml_runtime_copy_backend_reason(). Requires kggml_runtime_init(). Issue #244.
+ */
+KGGML_API kggml_status kggml_runtime_copy_device_name(int32_t kind, int32_t index, char * buffer, size_t capacity,
+                                                      size_t * out_length, int32_t * out_count);
+
 /** 1 if this build advertises the CoreML capability (compile-time KGGML_ENABLE_COREML), otherwise 0. */
 KGGML_API int32_t kggml_runtime_has_coreml(void);
 
@@ -181,6 +203,20 @@ KGGML_API const char * kggml_runtime_ggml_commit(void);
 
 /** Commit string compiled into ggml itself (ggml_commit(); short SHA or "unknown"). Static string. */
 KGGML_API const char * kggml_runtime_ggml_build_commit(void);
+
+/* ------------------------------------------------------------------------------------------------------ */
+/* Logging                                                                                                 */
+/* ------------------------------------------------------------------------------------------------------ */
+
+/** Priorities of kggml_runtime_log(). */
+typedef enum kggml_log_priority { KGGML_LOG_INFO = 0, KGGML_LOG_WARN = 1 } kggml_log_priority;
+
+/**
+ * Writes one "kggml" log line: to logcat with tag "kggml" on Android, to stderr ("kggml: ...") elsewhere. The engines
+ * log every backend fallback through it (#244). Unknown priorities count as KGGML_LOG_WARN; NULL is ignored. Does not
+ * require init.
+ */
+KGGML_API void kggml_runtime_log(int32_t priority, const char * message);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Errors                                                                                                  */

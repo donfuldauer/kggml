@@ -9,6 +9,8 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
+import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -62,6 +64,7 @@ public suspend fun WhisperEngine(
     availableBackends = ::platformAvailableBackends,
     dispatcherFactory = SerialDispatcherFactory.Default,
     autoPolicy = platformWhisperAutoPolicy(),
+    diagnostics = BackendDiagnostics.Runtime,
 )
 
 /** Backends usable by whisper on this device: the runtime's GPU backends plus whisper's own CoreML capability. */
@@ -94,6 +97,13 @@ internal enum class WhisperAutoPolicy {
      */
     CPU,
     ;
+
+    /** Why this policy keeps [ComputeBackend.AUTO] off an available accelerator (`backendFallbackReason`), if it does. */
+    val autoReason: String?
+        get() = when (this) {
+            BEST_AVAILABLE -> null
+            CPU -> "AUTO prefers the CPU for Whisper on Android (several times faster than its GPUs)"
+        }
 
     /** The backends [ComputeBackend.AUTO] may resolve to, given the backends [available] on this device. */
     fun autoCandidates(available: Set<ComputeBackend>): Set<ComputeBackend> = when (this) {
@@ -136,10 +146,17 @@ public class WhisperEngine internal constructor(
     private val availableBackends: (NativeWhisperBridge) -> Set<ComputeBackend>,
     dispatcherFactory: SerialDispatcherFactory,
     private val autoPolicy: WhisperAutoPolicy,
+    private val diagnostics: BackendDiagnostics,
 ) : InferenceEngine {
 
     /** Configuration and outcome of the most recent successful model load. */
-    private class LoadState(val config: BackendConfig, val backend: ComputeBackend, val usesGpu: Boolean)
+    private class LoadState(
+        val config: BackendConfig,
+        val backend: ComputeBackend,
+        val usesGpu: Boolean,
+        val fallbackReason: String? = null,
+        val deviceName: String? = null,
+    )
 
     private val executor = SerialExecutor("kggml-whisper-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
     private val state = AtomicReference(LoadState(backendConfig, ComputeBackend.CPU_ONLY, usesGpu = false))
@@ -159,6 +176,14 @@ public class WhisperEngine internal constructor(
     /** The backend whisper.cpp actually runs on (never [ComputeBackend.AUTO]). */
     override val activeBackend: ComputeBackend
         get() = state.load().backend
+
+    /** Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]). */
+    override val backendFallbackReason: String?
+        get() = state.load().fallbackReason
+
+    /** The GPU whisper.cpp runs on, or `null` on the CPU (see [InferenceEngine.activeDeviceName]). */
+    override val activeDeviceName: String?
+        get() = state.load().deviceName
 
     /** `whisper_context_params.use_gpu` of the loaded model: always `false` for [ComputeBackend.CPU_ONLY]. */
     public val usesGpu: Boolean
@@ -364,6 +389,8 @@ public class WhisperEngine internal constructor(
         val available = availableBackends(bridge)
         val candidates = if (config.backend == ComputeBackend.AUTO) autoPolicy.autoCandidates(available) else available
         var backend = ComputeBackend.resolve(config.backend, candidates, options.allowBackendFallback)
+        val fallback = BackendFallbackTracker(config.backend, diagnostics)
+        fallback.resolved(backend, available, if (config.backend == ComputeBackend.AUTO) autoPolicy.autoReason else null)
         while (true) {
             val result = bridge.initFromFile(
                 modelPath = modelPath,
@@ -372,26 +399,44 @@ public class WhisperEngine internal constructor(
                 flashAttention = config.resolveFlashAttention(engineDefault = true),
             )
             if (result.status == WhisperStatus.OK) {
-                adopt(bridge, result.handle, config, backend)
+                adopt(bridge, result.handle, config, backend, fallback)
                 return
             }
             val next = backend.fallback
             if (result.status != WhisperStatus.BACKEND_UNAVAILABLE || !options.allowBackendFallback || next == null) {
                 throw bridge.nativeError(result.status, "kggml_whisper_init_from_file", backend)
             }
+            fallback.failed(backend, bridge::lastError) // the thread-local message of the failed init
             backend = next
         }
     }
 
-    private fun adopt(bridge: NativeWhisperBridge, newHandle: Long, config: BackendConfig, requested: ComputeBackend) {
+    private fun adopt(
+        bridge: NativeWhisperBridge,
+        newHandle: Long,
+        config: BackendConfig,
+        requested: ComputeBackend,
+        fallback: BackendFallbackTracker,
+    ) {
         try {
             val effective = bridge.effectiveBackend(newHandle)
             bridge.check(effective.status, "kggml_whisper_get_backend", requested)
             val gpu = bridge.usesGpu(newHandle)
             bridge.check(gpu.status, "kggml_whisper_uses_gpu", requested)
             val backend = WhisperBackendKind.toComputeBackend(effective.value) ?: requested
+            if (requested == ComputeBackend.NPU_COREML && backend != requested) {
+                fallback.note("the Core ML encoder (${coreMlEncoderOf(modelPath)}) could not be loaded")
+            }
             handle = newHandle
-            state.store(LoadState(config, backend, gpu.value != 0))
+            state.store(
+                LoadState(
+                    config = config,
+                    backend = backend,
+                    usesGpu = gpu.value != 0,
+                    fallbackReason = fallback.finish(backend),
+                    deviceName = BackendFallbackTracker.activeDeviceName(backend, options.gpuDevice, diagnostics),
+                ),
+            )
         } catch (failure: Throwable) {
             bridge.free(newHandle)
             throw failure
@@ -638,6 +683,7 @@ public class WhisperEngine internal constructor(
             availableBackends: (NativeWhisperBridge) -> Set<ComputeBackend>,
             dispatcherFactory: SerialDispatcherFactory,
             autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
+            diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
         ): WhisperEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
             val engine = WhisperEngine(
@@ -648,10 +694,15 @@ public class WhisperEngine internal constructor(
                 availableBackends,
                 dispatcherFactory,
                 autoPolicy,
+                diagnostics,
             )
             engine.start()
             return engine
         }
+
+        /** `<model>-encoder.mlmodelc`, the Core ML encoder whisper.cpp looks for next to [modelPath]. */
+        internal fun coreMlEncoderOf(modelPath: String): String =
+            modelPath.substringAfterLast('/').substringBeforeLast(".bin") + "-encoder.mlmodelc"
 
         internal fun validateFormat(sampleRate: Int, channels: Int) {
             if (channels !in 1..MAX_CHANNELS) {

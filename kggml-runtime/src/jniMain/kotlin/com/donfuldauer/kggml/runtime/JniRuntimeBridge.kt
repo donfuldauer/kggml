@@ -48,6 +48,23 @@ internal class JniRuntimeBridge(loadLibraries: () -> Unit) : NativeRuntimeBridge
 
     override fun hasCoreMl(): Boolean = KggmlRuntimeJni.nativeHasCoreml() != 0
 
+    override fun backendReason(kind: Int): RawStringResult {
+        val out = arrayOfNulls<String>(1)
+        val status = KggmlRuntimeJni.nativeBackendReason(kind, out)
+        return RawStringResult(status, out[0].orEmpty())
+    }
+
+    override fun deviceName(kind: Int, index: Int): RawDeviceNameResult {
+        val out = arrayOfNulls<String>(1)
+        val count = IntArray(1)
+        val status = KggmlRuntimeJni.nativeDeviceName(kind, index, out, count)
+        return RawDeviceNameResult(status, out[0].orEmpty(), count[0])
+    }
+
+    override fun log(priority: Int, message: String) {
+        KggmlRuntimeJni.nativeLog(priority, message)
+    }
+
     override fun cpuBackendVariant(): String = KggmlRuntimeJni.nativeCpuBackendVariant().orEmpty()
 
     override fun runtimeVersion(): String = version(KggmlRuntimeJni.VERSION_RUNTIME)

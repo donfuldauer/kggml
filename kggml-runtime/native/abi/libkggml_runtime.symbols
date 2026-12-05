@@ -1,5 +1,7 @@
 kggml_runtime_backend_available
 kggml_runtime_clear_last_error
+kggml_runtime_copy_backend_reason
+kggml_runtime_copy_device_name
 kggml_runtime_copy_last_error
 kggml_runtime_cpu_backend_variant
 kggml_runtime_get_backends
@@ -13,6 +15,7 @@ kggml_runtime_is_initialized
 kggml_runtime_last_error
 kggml_runtime_load_backend
 kggml_runtime_load_cpu_backend
+kggml_runtime_log
 kggml_runtime_performance_thread_count
 kggml_runtime_ref_count
 kggml_runtime_shutdown

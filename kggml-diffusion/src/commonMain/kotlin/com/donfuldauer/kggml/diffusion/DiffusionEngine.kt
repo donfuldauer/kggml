@@ -10,6 +10,8 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
+import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -78,6 +80,7 @@ public suspend fun DiffusionEngine(
     availableBackends = { platformAvailableBackends() },
     dispatcherFactory = SerialDispatcherFactory.Default,
     autoExcludedBackends = platformDiffusionAutoExcludedBackends(),
+    diagnostics = BackendDiagnostics.Runtime,
 )
 
 /** Backends stable-diffusion.cpp can use on this device: the runtime's GPU backends (no Core ML path). */
@@ -89,6 +92,16 @@ internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.ava
  * none elsewhere.
  */
 internal expect fun platformDiffusionAutoExcludedBackends(): Set<ComputeBackend>
+
+/**
+ * Where a [DiffusionEngine] load picks its backend: the backends [available] on this device, the ones [autoExcluded]
+ * from [ComputeBackend.AUTO] ([platformDiffusionAutoExcludedBackends]) and the [diagnostics] that explain a fallback.
+ */
+internal class DiffusionBackendSource(
+    val available: () -> Set<ComputeBackend>,
+    val autoExcluded: Set<ComputeBackend>,
+    val diagnostics: BackendDiagnostics,
+)
 
 /**
  * stable-diffusion.cpp text-to-image engine with streamed progress and cooperative cancellation.
@@ -111,12 +124,17 @@ public class DiffusionEngine internal constructor(
     /** Diffusion-specific construction options. */
     public val options: DiffusionEngineOptions,
     private val bridges: DiffusionBridgeHolder,
-    /** The backends the requested backend may resolve to (for [ComputeBackend.AUTO], without the excluded ones). */
-    private val candidateBackends: (requested: ComputeBackend) -> Set<ComputeBackend>,
+    private val backends: DiffusionBackendSource,
     dispatcherFactory: SerialDispatcherFactory,
 ) : InferenceEngine {
 
-    private class Loaded(val backend: ComputeBackend, val usesGpu: Boolean, val info: DiffusionModelInfo)
+    private class Loaded(
+        val backend: ComputeBackend,
+        val usesGpu: Boolean,
+        val info: DiffusionModelInfo,
+        val fallbackReason: String?,
+        val deviceName: String?,
+    )
 
     private val executor = SerialExecutor("kggml-diffusion-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
     private val loaded = AtomicReference<Loaded?>(null)
@@ -130,6 +148,14 @@ public class DiffusionEngine internal constructor(
     private var context: Long = 0L
 
     private fun loadedState(): Loaded = loaded.load() ?: error("DiffusionEngine is not loaded")
+
+    /** Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]). */
+    override val backendFallbackReason: String?
+        get() = loadedState().fallbackReason
+
+    /** The GPU stable-diffusion.cpp runs on, or `null` on the CPU (see [InferenceEngine.activeDeviceName]). */
+    override val activeDeviceName: String?
+        get() = loadedState().deviceName
 
     /** The backend stable-diffusion.cpp actually runs on (never [ComputeBackend.AUTO]). */
     override val activeBackend: ComputeBackend
@@ -265,18 +291,23 @@ public class DiffusionEngine internal constructor(
 
     private fun load() {
         val bridge = bridges.get()
-        val candidates = candidateBackends(backendConfig.backend)
+        val available = backends.available()
+        val auto = backendConfig.backend == ComputeBackend.AUTO
+        val candidates = if (auto) available - backends.autoExcluded else available
         var backend = ComputeBackend.resolve(backendConfig.backend, candidates, options.allowBackendFallback)
+        val fallback = BackendFallbackTracker(backendConfig.backend, backends.diagnostics)
+        fallback.resolved(backend, available, if (auto) autoPolicyReason(backends.autoExcluded) else null)
         while (true) {
             val result = bridge.contextCreate(contextParams(backend))
             if (result.status == DiffusionStatus.OK) {
-                adopt(bridge, result.handle, backend)
+                adopt(bridge, result.handle, backend, fallback)
                 return
             }
             val next = backend.fallback
             if (result.status != DiffusionStatus.BACKEND_UNAVAILABLE || !options.allowBackendFallback || next == null) {
                 throw bridge.nativeError(result.status, "kggml_diffusion_context_create", backend)
             }
+            fallback.failed(backend, bridge::lastError) // the thread-local message of the failed create
             backend = next
         }
     }
@@ -295,7 +326,7 @@ public class DiffusionEngine internal constructor(
         weightType = options.weightType,
     )
 
-    private fun adopt(bridge: NativeDiffusionBridge, handle: Long, requested: ComputeBackend) {
+    private fun adopt(bridge: NativeDiffusionBridge, handle: Long, requested: ComputeBackend, fallback: BackendFallbackTracker) {
         context = handle
         try {
             val raw = bridge.contextInfo(handle)
@@ -307,7 +338,15 @@ public class DiffusionEngine internal constructor(
                 threads = raw.threads,
             )
             val backend = DiffusionBackendKind.toComputeBackend(raw.backend) ?: requested
-            loaded.store(Loaded(backend, raw.usesGpu, info))
+            loaded.store(
+                Loaded(
+                    backend = backend,
+                    usesGpu = raw.usesGpu,
+                    info = info,
+                    fallbackReason = fallback.finish(backend),
+                    deviceName = BackendFallbackTracker.activeDeviceName(backend, options.gpuDevice, backends.diagnostics),
+                ),
+            )
         } catch (failure: Throwable) {
             freeAll()
             throw failure
@@ -404,6 +443,14 @@ public class DiffusionEngine internal constructor(
             systemInfo = bridge.systemInfo(),
         )
 
+        /** `backendFallbackReason` of an [ComputeBackend.AUTO] that skipped the [excluded] backends for the CPU. */
+        internal fun autoPolicyReason(excluded: Set<ComputeBackend>): String? =
+            if (excluded.isEmpty()) {
+                null
+            } else {
+                "AUTO skips ${excluded.sorted().joinToString()} for diffusion on this platform (missing kernels, #238)"
+            }
+
         internal suspend fun open(
             model: DiffusionModelFiles,
             backendConfig: BackendConfig,
@@ -412,12 +459,10 @@ public class DiffusionEngine internal constructor(
             availableBackends: () -> Set<ComputeBackend>,
             dispatcherFactory: SerialDispatcherFactory,
             autoExcludedBackends: Set<ComputeBackend> = emptySet(),
+            diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
         ): DiffusionEngine {
-            val candidateBackends = { requested: ComputeBackend ->
-                val available = availableBackends()
-                if (requested == ComputeBackend.AUTO) available - autoExcludedBackends else available
-            }
-            val engine = DiffusionEngine(model, backendConfig, options, bridges, candidateBackends, dispatcherFactory)
+            val source = DiffusionBackendSource(availableBackends, autoExcludedBackends, diagnostics)
+            val engine = DiffusionEngine(model, backendConfig, options, bridges, source, dispatcherFactory)
             engine.start()
             return engine
         }

@@ -3,8 +3,10 @@ package com.donfuldauer.kggml.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.testing.ConcurrentLog
 import com.donfuldauer.kggml.testing.ConcurrentSet
+import com.donfuldauer.kggml.testing.FakeBackendDiagnostics
 import com.donfuldauer.kggml.testing.NativeWorkGate
 import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
@@ -22,7 +24,9 @@ internal suspend fun openTestEngine(
     path: String = "/models/ggml-tiny.bin",
     autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
-): WhisperEngine = WhisperEngine.open(path, config, options, WhisperBridgeHolder { bridge }, { available }, dispatcherFactory, autoPolicy)
+    diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
+): WhisperEngine =
+    WhisperEngine.open(path, config, options, WhisperBridgeHolder { bridge }, { available }, dispatcherFactory, autoPolicy, diagnostics)
 
 /** One recorded `kggml_whisper_init_from_file()` call. */
 internal data class InitCall(val modelPath: String, val backendKind: Int, val gpuDevice: Int, val flashAttention: Boolean)

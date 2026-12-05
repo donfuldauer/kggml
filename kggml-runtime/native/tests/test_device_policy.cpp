@@ -1,9 +1,12 @@
 // Vulkan and Metal device policy: which GPUs the runtime offers (device_policy.hpp).
 #include "device_policy.hpp"
 
+#include "kggml_runtime.h"
+
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <string>
 
 using kggml::runtime::metal_device_exclusion;
 using kggml::runtime::vulkan_device_allowed;
@@ -65,3 +68,24 @@ TEST(DevicePolicyTest, MetalOptInKeepsExcludedDevices) {
 }
 
 } // namespace
+
+TEST(DevicePolicyTest, VulkanExclusionReasonNamesTheOptInAndTheDevice) {
+    const std::string reason = kggml::runtime::vulkan_exclusion_reason("PowerVR C-Series CXTP-48-1536");
+    EXPECT_EQ(reason, "PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series CXTP-48-1536");
+    EXPECT_EQ(kggml::runtime::vulkan_exclusion_reason(nullptr),
+              "PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow)");
+    EXPECT_EQ(kggml::runtime::vulkan_exclusion_reason(""),
+              "PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow)");
+}
+
+TEST(DevicePolicyTest, RegistryNamesMapToBackendKinds) {
+    EXPECT_EQ(kggml::runtime::registry_backend_kind("MTL"), KGGML_BACKEND_METAL);
+    EXPECT_EQ(kggml::runtime::registry_backend_kind("Metal"), KGGML_BACKEND_METAL);
+    EXPECT_EQ(kggml::runtime::registry_backend_kind("Vulkan"), KGGML_BACKEND_VULKAN);
+    EXPECT_EQ(kggml::runtime::registry_backend_kind("vulkan0"), KGGML_BACKEND_VULKAN);
+    EXPECT_EQ(kggml::runtime::registry_backend_kind("OpenCL"), KGGML_BACKEND_OPENCL);
+    EXPECT_EQ(kggml::runtime::registry_backend_kind("CPU"), -1);
+    EXPECT_EQ(kggml::runtime::registry_backend_kind("BLAS"), -1);
+    EXPECT_EQ(kggml::runtime::registry_backend_kind(""), -1);
+    EXPECT_EQ(kggml::runtime::registry_backend_kind(nullptr), -1);
+}

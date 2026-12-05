@@ -369,6 +369,14 @@ module when it is large, depends on the device's drivers, or many apps would rat
   the engines stay on the CPU. A runtime you build yourself can link Vulkan in instead (`KGGML_ENABLE_VULKAN=ON`); the
   add-on is then skipped.
 
+**Why an engine is not on the GPU.** Every engine reports `backendFallbackReason`: `null` when it runs on the backend
+you asked for, otherwise a short reason such as `PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): ...`,
+`Vulkan backend failed the load-time warm-up: ...`, `no Vulkan device` or, for an `AUTO` request that ended on the CPU,
+the engine's `AUTO` policy. `activeDeviceName` names the GPU in use (e.g. `Adreno (TM) 730`), `null` on the CPU. Each
+fallback, and each GPU the runtime does not offer, is also logged once as a `kggml` line (logcat on Android).
+`KggmlRuntime.unavailableReason(backend)` and `KggmlRuntime.deviceNames(backend)` answer the same before any model
+loads. The reasons are diagnostic text for logs and UIs, not a stable format.
+
 ### Whisper and llama on Android GPUs
 
 On Android, `WhisperEngine` and `LlamaEngine` resolve `AUTO` to `CPU_ONLY` even when the OpenCL or Vulkan add-on is

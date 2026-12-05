@@ -16,6 +16,10 @@ internal class FakeRuntimeBridge(
     var performanceThreads: Int = 4,
     var hardwareThreads: Int = 8,
     var cpuVariant: String = "",
+    /** `kggml_runtime_copy_backend_reason()` per native kind (missing = `""`). */
+    var reasons: Map<Int, String> = mapOf(BackendKind.METAL to "Metal is not compiled into this kggml runtime"),
+    /** `kggml_runtime_copy_device_name()` per native kind. */
+    var deviceNames: Map<Int, List<String>> = mapOf(BackendKind.VULKAN to listOf("Adreno (TM) 730", "llvmpipe")),
 ) : NativeRuntimeBridge {
     var refs: Int = 0
         private set
@@ -31,6 +35,11 @@ internal class FakeRuntimeBridge(
     var failShutdownWith: Int? = null
     var failBackendsWith: Int? = null
     var failThreadsWith: Int? = null
+    var failReasonWith: Int? = null
+    var failDeviceNameWith: Int? = null
+
+    /** Every [log] call: priority to message. */
+    val logged: MutableList<Pair<Int, String>> = mutableListOf()
     var failureMessage: String = "injected failure"
 
     private var lastError = ""
@@ -95,6 +104,37 @@ internal class FakeRuntimeBridge(
     }
 
     override fun hardwareThreadCount(): Int = hardwareThreads
+
+    override fun backendReason(kind: Int): RawStringResult {
+        failReasonWith?.let {
+            failReasonWith = null
+            return RawStringResult(fail(it), "")
+        }
+        if (refs == 0) {
+            lastError = "kggml_runtime_copy_backend_reason: runtime not initialized"
+            return RawStringResult(RuntimeStatus.NOT_INITIALIZED, "")
+        }
+        if (kind !in 0 until BackendKind.COUNT) return RawStringResult(fail(RuntimeStatus.INVALID_ARGUMENT), "")
+        return RawStringResult(ok(), reasons[kind].orEmpty())
+    }
+
+    override fun deviceName(kind: Int, index: Int): RawDeviceNameResult {
+        failDeviceNameWith?.let {
+            failDeviceNameWith = null
+            return RawDeviceNameResult(fail(it), "", deviceNames[kind].orEmpty().size)
+        }
+        if (refs == 0) {
+            lastError = "kggml_runtime_copy_device_name: runtime not initialized"
+            return RawDeviceNameResult(RuntimeStatus.NOT_INITIALIZED, "", 0)
+        }
+        val names = deviceNames[kind].orEmpty()
+        val name = names.getOrNull(index) ?: return RawDeviceNameResult(fail(RuntimeStatus.INVALID_ARGUMENT), "", names.size)
+        return RawDeviceNameResult(ok(), name, names.size)
+    }
+
+    override fun log(priority: Int, message: String) {
+        logged += priority to message
+    }
 
     override fun hasCoreMl(): Boolean = backends.any { it.kind == BackendKind.COREML && it.compiled }
 

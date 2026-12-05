@@ -281,8 +281,22 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 With the showcase on an SDK release that includes #242 (0.2.0 or later):
 
 1. Run the iOS host app in an **iPhone simulator**. In the Backend Inspector, Metal is listed as compiled but not
-   available, and the Xcode console shows one `kggml: warning: Metal is unavailable: the iOS simulator's Metal device
-   ...` line. In the Whisper and LLM screens select **Auto**, then **Metal**: each loads on `CPU_ONLY`, Whisper
+   available, and the Xcode console shows one `kggml: warning: Metal device '...' is not offered: the iOS simulator's
+   Metal device ...` line. In the Whisper and LLM screens select **Auto**, then **Metal**: each loads on `CPU_ONLY`, Whisper
    transcribes without the app crashing, and llama's reply is readable text, not `!!!!…`.
 2. Install the same build on a **physical iPhone**. Metal is available in the Backend Inspector, no such warning is
    logged, and **Auto** loads Whisper on Core ML or Metal and llama on Metal, as before.
+
+### GPU fallback reasons on Android phones
+
+With an SDK release that includes #244 (0.2.0 or later), run `adb logcat -s kggml` while the showcase loads models.
+Showing the reasons on screen (Backend Inspector rows, a `Fallback:` line in the Whisper studio) follows in #280, once
+the showcase is on that release; check those then too.
+
+1. On a **Pixel 10 or later** (PowerVR GPU): when the runtime starts, logcat shows one `Vulkan device 'PowerVR ...' is
+   not offered: PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR ...` line. In the Whisper studio
+   select **Vulkan** and load a model: it runs on `CPU` and logcat shows one `GPU_VULKAN requested, using CPU_ONLY:
+   PowerVR excluded ...` line. After #280 the studio shows the same reason.
+2. On a **Galaxy S22+** (Adreno 730): in the Whisper studio select **Vulkan**. When the Vulkan warm-up fails (#219), the
+   model runs on `CPU` and logcat shows `GPU_VULKAN requested, using CPU_ONLY: Vulkan backend failed the load-time
+   warm-up: ...`; when it succeeds, no such line is logged (after #280 the studio names `Adreno (TM) 730`).

@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.runtime
 
 import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.InternalKggmlApi
 
 /**
  * Kotlin entry point to the shared native ggml runtime (`kggml_runtime.h`).
@@ -42,6 +43,31 @@ public object KggmlRuntime {
      * [ComputeBackend.AUTO].
      */
     public fun availableBackends(): Set<ComputeBackend> = client.availableBackends()
+
+    /**
+     * Why [backend] is not available on this device with this build, or `null` when it is (always for
+     * [ComputeBackend.CPU_ONLY] and [ComputeBackend.AUTO]). Examples: `"no Vulkan device"`,
+     * `"PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series CXTP-48-1536"`,
+     * `"OpenCL is not available (no kggml-runtime-opencl add-on)"`. Diagnostic text for logs and UIs, not a stable
+     * format. The engines report it as `InferenceEngine.backendFallbackReason` when they fall back from [backend].
+     */
+    public fun unavailableReason(backend: ComputeBackend): String? = client.unavailableReason(backend)
+
+    /**
+     * The ggml descriptions (the driver's device names, e.g. `"Adreno (TM) 730"`) of the GPU devices of [backend], in
+     * the order the engines' `gpuDevice` options count them. Devices the runtime does not offer (PowerVR) are listed
+     * too, so indices stay aligned. Empty for [ComputeBackend.CPU_ONLY], [ComputeBackend.NPU_COREML] and
+     * [ComputeBackend.AUTO], and for a backend without devices.
+     */
+    public fun deviceNames(backend: ComputeBackend): List<String> = client.deviceNames(backend)
+
+    /**
+     * Writes one `kggml` log line (logcat tag `kggml` on Android, stderr elsewhere) as a warning, or as info when
+     * [warning] is `false`. Best-effort: never throws. Used by the engines to log backend fallbacks.
+     */
+    @InternalKggmlApi
+    public fun log(message: String, warning: Boolean = true): Unit =
+        client.log(if (warning) LogPriority.WARN else LogPriority.INFO, message)
 
     /**
      * Resolves [requested] against [availableBackends] using [ComputeBackend.resolve].

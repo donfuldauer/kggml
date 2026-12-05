@@ -3,8 +3,10 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.testing.ConcurrentLog
 import com.donfuldauer.kggml.testing.ConcurrentSet
+import com.donfuldauer.kggml.testing.FakeBackendDiagnostics
 import com.donfuldauer.kggml.testing.NativeWorkGate
 import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
@@ -20,6 +22,7 @@ internal suspend fun openTestEngine(
     options: LlamaEngineOptions = LlamaEngineOptions(),
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
     autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
+    diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
 ): LlamaEngine = LlamaEngine.open(
     "/models/tiny.gguf",
     config,
@@ -29,6 +32,7 @@ internal suspend fun openTestEngine(
     { available },
     dispatcherFactory,
     autoPolicy,
+    diagnostics,
 )
 
 internal data class TokenizeCall(val prompt: String, val images: List<RawImage>, val addSpecial: Boolean, val parseSpecial: Boolean)

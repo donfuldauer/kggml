@@ -21,6 +21,8 @@ kotlin {
         }
         commonMain.dependencies {
             api(project(":kggml-core-api"))
+            // BackendDiagnostics, faked by FakeBackendDiagnostics for the engines' fallback-reason tests (#244).
+            api(project(":kggml-runtime"))
             api(libs.kotlinx.coroutines.core)
             api(libs.kotlinx.coroutines.test)
             api(libs.kotlin.test)

@@ -225,7 +225,7 @@ when it has been run; a failed check becomes a new issue.
   #241 — [kggml-runtime/native/README.md, "Default thread count
   (`AUTO_THREADS`)"](../kggml-runtime/native/README.md#default-thread-count-auto_threads)
 - [ ] [#242] Metal on the iOS simulator and on an iPhone: in the simulator `Auto` and `Metal` load Whisper and llama on
-  `CPU_ONLY` (no crash, readable llama output, one `Metal is unavailable` warning); on a physical iPhone Metal stays
+  `CPU_ONLY` (no crash, readable llama output, one `Metal device ... is not offered` warning); on a physical iPhone Metal stays
   available and `Auto` still picks Core ML / Metal —
   [samples/kggml-showcase/README.md, "Metal on the iOS simulator and on an iPhone"](../samples/kggml-showcase/README.md#metal-on-the-ios-simulator-and-on-an-iphone)
 - [ ] [#242] CI re-run on macOS: the `macOS` job of PR #275 passed every step through `iosSimulatorArm64Test` (all
@@ -246,3 +246,6 @@ when it has been run; a failed check becomes a new issue.
   record the numbers in #245, and confirm `AUTO` is at least as fast as the faster backend (if OpenCL wins for some
   weight type, open an issue to choose by the GGUF's dominant weight type) — [README.md, "Whisper and llama on Android
   GPUs"](../README.md#whisper-and-llama-on-android-gpus)
+- [ ] [#244] GPU fallback reasons on a Pixel 11 Pro (`GPU_VULKAN` shows the PowerVR exclusion) and a Galaxy S22+ (the
+  Vulkan warm-up reason), in logcat (`kggml`), and in the showcase once #280 is done —
+  [samples/kggml-showcase/README.md, "GPU fallback reasons on Android phones"](../samples/kggml-showcase/README.md#gpu-fallback-reasons-on-android-phones)

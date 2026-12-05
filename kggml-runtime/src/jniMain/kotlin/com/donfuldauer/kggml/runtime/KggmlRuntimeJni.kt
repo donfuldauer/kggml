@@ -45,6 +45,18 @@ internal object KggmlRuntimeJni {
 
     @JvmStatic external fun nativeHasCoreml(): Int
 
+    /** `kggml_runtime_copy_backend_reason(kind)` into `out[0]`; returns a `kggml_status`. */
+    @JvmStatic external fun nativeBackendReason(kind: Int, out: Array<String?>): Int
+
+    /**
+     * `kggml_runtime_copy_device_name(kind, index)` into `out[0]`, the device count into `outCount[0]`; returns a
+     * `kggml_status`.
+     */
+    @JvmStatic external fun nativeDeviceName(kind: Int, index: Int, out: Array<String?>, outCount: IntArray): Int
+
+    /** `kggml_runtime_log(priority, message)`. */
+    @JvmStatic external fun nativeLog(priority: Int, message: String)
+
     @JvmStatic external fun nativeVersionString(which: Int): String?
 
     @JvmStatic external fun nativeStatusName(status: Int): String?
