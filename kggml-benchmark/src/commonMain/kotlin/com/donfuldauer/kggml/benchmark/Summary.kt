@@ -4,6 +4,14 @@ package com.donfuldauer.kggml.benchmark
  * Summary statistics of repeated measurements (medians and quartiles: robust against one slow run caused by a
  * background task or a thermal step), with the raw [samples] in the order they were measured, so a report keeps the
  * evidence behind every number derived from it.
+ *
+ * @property n the number of measurements.
+ * @property median the median.
+ * @property p25 the lower quartile.
+ * @property p75 the upper quartile.
+ * @property min the smallest measurement.
+ * @property max the largest measurement.
+ * @property samples every measurement, in measurement order.
  */
 data class Summary(
     val n: Int,

@@ -49,8 +49,10 @@ object Benchmark {
 }
 
 /**
- * A finished run: [json] is the report as emitted, [modelsWithoutCpuReference] the models it could not verify (see
- * [Benchmark.modelsWithoutCpuReference]); a run is successful when that list is empty.
+ * A finished run; it is successful when [modelsWithoutCpuReference] is empty.
+ *
+ * @property json the report as emitted.
+ * @property modelsWithoutCpuReference the models it could not verify (see [Benchmark.modelsWithoutCpuReference]).
  */
 data class EmittedReport(val json: String, val modelsWithoutCpuReference: List<String>) {
     /** The failure message for a run that left [modelsWithoutCpuReference], or `null`. */

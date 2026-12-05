@@ -81,7 +81,13 @@ fun whisperVerdict(wordErrorRate: Double): Verdict = when {
     else -> Verdict.MISMATCH
 }
 
-/** The check of one generated output against the reference: its [index] among the outputs checked. */
+/**
+ * The check of one generated output against the reference.
+ *
+ * @property index the output's position among the outputs checked.
+ * @property matchingPrefix the tokens it shares with the reference from the start.
+ * @property verdict its [llamaVerdict].
+ */
 data class LlamaCheck(val index: Int, val matchingPrefix: Int, val verdict: Verdict)
 
 /** The worst of [outputs] checked against [reference] (every timed repetition counts), or `null` without outputs. */
