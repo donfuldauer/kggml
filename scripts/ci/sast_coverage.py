@@ -15,7 +15,7 @@ head commit has a completed code scanning check run (GitHub's `CodeQL` check, ap
               peter-evans/create-pull-request) authenticates with a GitHub App or personal token, never with the
               workflow's GITHUB_TOKEN: GitHub starts no `pull_request` workflow for a pull request that token opens,
               so CodeQL would never run on it. A `<token> || secrets.GITHUB_TOKEN` fallback is accepted only when the
-              step's or job's `if:` requires the first token (`<token> != ''`, `&&`-combined at most), so it cannot
+              step's or job's `if:` requires the first token (a plain `&&` of comparisons with `<token> != ''`), so it cannot
               open the pull request with GITHUB_TOKEN.
   report  online, weekly (codeql.yml `sast-coverage`) or by hand: Scorecard's count for the last N commits of a
           branch, through `gh api` (needs contents, pull-requests and checks read). Prints one line per commit and a
@@ -123,20 +123,26 @@ def _alternatives(expression: str) -> list[str]:
     return [alt.strip().lower() for alt in inner.split("||")]
 
 
+# One term of a guard the audit can read: a context path, optionally compared with a literal or another path.
+_RE_GUARD_TERM = re.compile(r"""[\w.\-]+(?:\s*(?:==|!=)\s*(?:'[^'&|()!]*'|"[^"&|()!]*"|[\w.\-]+))?""")
+
+
 def _requires_token(condition: object, token: str) -> bool:
-    """Whether an `if:` runs the step only when `token` is set: a conjunction (`&&`, no `||` or `!`) with a term
-    `<token> != ''` (or `""`), or `<token>` alone."""
+    """Whether an `if:` runs the step only when `token` is set.
+
+    Only a plain conjunction is read: terms joined by `&&`, each a context path or a `==` / `!=` comparison with a
+    literal (no parentheses, function calls, `!` or `||`), one of them `<token> != ''` (or `""`) or `<token>` alone.
+    Anything else is not trusted as a guard.
+    """
     if not isinstance(condition, str):
         return False
     inner = condition.strip()
     if inner.startswith("${{") and inner.endswith("}}"):
         inner = inner[3:-2]
-    if "||" in inner or re.search(r"!(?!=)", inner):  # an OR or a negation can run the step without the token
+    terms = [term.strip() for term in inner.split("&&")]
+    if not all(_RE_GUARD_TERM.fullmatch(term) for term in terms):
         return False
-    for raw in inner.split("&&"):
-        term = raw.strip()
-        while term.startswith("(") and term.endswith(")"):
-            term = term[1:-1].strip()
+    for term in terms:
         if term.lower() == token:
             return True
         m = re.fullmatch(r"(\S+)\s*!=\s*(?:''|\"\")", term)

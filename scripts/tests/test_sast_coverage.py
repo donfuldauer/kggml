@@ -131,7 +131,6 @@ class AuditTokensTest(unittest.TestCase):
         self.assertEqual(sc.audit_pr_tokens("w.yml", job_guard), [])
         for guard in (
             "${{ github.event_name == 'push' && secrets.PAT != \"\" }}",
-            "${{ (secrets.PAT != '') }}",
             "secrets.PAT",
         ):
             text = opener(f"        if: {guard}\n" + env)
@@ -145,6 +144,10 @@ class AuditTokensTest(unittest.TestCase):
             "${{ !secrets.PAT }}",
             "${{ !(true && secrets.PAT && true) }}",
             "${{ !(secrets.PAT != '') }}",
+            "${{ contains('x && secrets.PAT && y', 'x') }}",
+            "${{ github.ref == 'a && secrets.PAT' }}",
+            "${{ (secrets.PAT != '') }}",
+            "${{ fromJSON('true') && secrets.PAT != '' }}",
             "${{ secrets.PAT != 'x' }}",
             "${{ secrets.PATX != '' }}",
         ):
