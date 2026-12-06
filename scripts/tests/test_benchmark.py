@@ -11,12 +11,14 @@ import copy
 import hashlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "ci"))
@@ -39,6 +41,8 @@ def record(
     version: str = "0.3.0-SNAPSHOT",
     commit: str | None = None,
     status: str = "ok",
+    active: str = "CPU_ONLY",
+    requested: str = "CPU_ONLY",
 ) -> dict[str, Any]:
     """A synthetic nightly report with one llama scenario."""
 
@@ -58,7 +62,7 @@ def record(
                 "id": "llama-qwen05-q4km",
                 "model": "llama-qwen05-q4km",
                 "status": status,
-                "backend": {"requested": "CPU_ONLY", "active": "CPU_ONLY", "threads": 4, "flashAttention": True},
+                "backend": {"requested": requested, "active": active, "threads": 4, "flashAttention": True},
                 "metrics": {
                     "decodeTokensPerSecond": metric(decode),
                     "loadMs": metric(load),
@@ -111,6 +115,14 @@ class ManifestTest(unittest.TestCase):
         )
         with self.assertRaises(bench.BenchmarkError):
             bench.select_models(manifest, "ci", ["nope"])
+
+    def test_ids_must_be_strings_that_match_entirely(self) -> None:
+        manifest = bench.load_manifest()
+        for bad in (123, None, "Upper", "trailing\n", "a_b", "-lead", ""):
+            with self.subTest(id=bad):
+                broken = copy.deepcopy(manifest)
+                broken["models"][0]["id"] = bad
+                self.assertTrue(any("id must be a string" in e for e in bench.validate_manifest(broken)), bad)
 
     def test_rejects_unpinned_unhashed_and_unlicensed_entries(self) -> None:
         manifest = bench.load_manifest()
@@ -213,6 +225,26 @@ class StatisticsTest(unittest.TestCase):
             bench.scenario_entry("a", "a", "CPU_ONLY", android, None, 100.0)["metrics"]["peakRssMb"]["median"], 300.0
         )
 
+    def test_non_zero_exit_fails_the_scenario(self) -> None:
+        ok_child: dict[str, Any] = {
+            "scenario": {"status": "ok", "backend": {"requested": "CPU_ONLY"}, "metrics": {}, "details": {}}
+        }
+        interrupted = bench.jvm_scenario_entry("a", "a", "CPU_ONLY", copy.deepcopy(ok_child), 137, "killed", 900.0, 1.0)
+        self.assertEqual(interrupted["status"], "failed")
+        self.assertIn("exited with 137", interrupted["error"])
+        self.assertNotIn("peakRssMb", interrupted["metrics"])
+        clean = bench.jvm_scenario_entry("a", "a", "CPU_ONLY", copy.deepcopy(ok_child), 0, "", 900.0, 1.0)
+        self.assertEqual(clean["status"], "ok")
+        self.assertNotIn("error", clean)
+        # A zero exit with a structured failure keeps the report's own status and error.
+        failed_child = copy.deepcopy(ok_child)
+        failed_child["scenario"].update(status="failed", error="model load failed")
+        reported = bench.jvm_scenario_entry("a", "a", "CPU_ONLY", failed_child, 0, "", 900.0, 1.0)
+        self.assertEqual((reported["status"], reported["error"]), ("failed", "model load failed"))
+        missing = bench.jvm_scenario_entry("a", "a", "CPU_ONLY", None, 1, "boom", None, 1.0)
+        self.assertEqual(missing["status"], "failed")
+        self.assertIn("wrote no report: boom", missing["error"])
+
     def test_fingerprint(self) -> None:
         host = {"os": "linux", "arch": "x86_64", "cpuModel": "X", "logicalCores": 4, "memoryMb": 16384}
         fp = bench.fingerprint(host)
@@ -292,13 +324,21 @@ class CompareTest(Workspace):
         self.assertEqual(self.verdicts(rows)["decodeTokensPerSecond"], "noisy")
 
     def test_other_fingerprints_versions_and_triggers_are_ignored(self) -> None:
-        history = self.write_history(
-            [
-                *self.nightly(7, fp=FP_B),
-                *[record(d, version="0.2.0") for d in range(1, 8)],
-                *[record(d, trigger="pull_request") for d in range(1, 8)],
-            ]
-        )
+        # Distinct commit prefixes, so every group has its own <date>-<sha12>.json and reaches the loader.
+        groups = {
+            "fingerprint": [record(d, fp=FP_B, commit=f"b{d:039x}") for d in range(1, 8)],
+            "version": [record(d, version="0.2.0", commit=f"c{d:039x}") for d in range(1, 8)],
+            "trigger": [record(d, trigger="pull_request", commit=f"d{d:039x}") for d in range(1, 8)],
+        }
+        history = self.write_history([r for g in groups.values() for r in g])
+        loaded = bench.load_records(history)
+        self.assertEqual(len(loaded), 21)
+        for name, group in groups.items():
+            with self.subTest(group=name):
+                self.assertEqual(sum(1 for r in loaded if r in group), 7)
+        # Each group alone would be a baseline for a current record of its own kind: only the filter excludes it.
+        self.assertEqual(len(bench.history_before(loaded, record(9, fp=FP_B))), 7)
+        self.assertEqual(len(bench.history_before(loaded, record(9, version="0.2.0"))), 7)
         rows, failed, _ = bench.compare_records(record(9, decode=10.0), history)
         self.assertFalse(failed)
         self.assertEqual(set(self.verdicts(rows).values()), {"no baseline"})
@@ -317,6 +357,38 @@ class CompareTest(Workspace):
         self.assertIn("-20.0 %", out)
         same = self.write("same.json", record(2, decode=97.0, trigger="local"))
         self.assertEqual(self.cli("compare", "--baseline", str(main), "--current", str(same))[0], 0)
+
+    def test_ab_rejects_other_or_missing_fingerprints(self) -> None:
+        main = self.write("main.json", record(1, trigger="local"))
+        other = self.write("other.json", record(2, decode=70.0, trigger="local", fp=FP_B))
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            rc = bench.main(["compare", "--baseline", str(main), "--current", str(other), "--report-only"])
+        self.assertEqual(rc, 2)
+        self.assertIn("not compared", err.getvalue())
+        missing = record(2, trigger="local")
+        del missing["host"]["fingerprint"]
+        rc, _ = self.cli("compare", "--baseline", str(main), "--current", str(self.write("m.json", missing)))
+        self.assertEqual(rc, 2)
+
+    def test_ab_matches_the_active_backend(self) -> None:
+        main = self.write("main.json", record(1, trigger="local", requested="AUTO", active="GPU_VULKAN"))
+        cpu = self.write("cpu.json", record(2, decode=40.0, trigger="local", requested="AUTO", active="CPU_ONLY"))
+        rc, out = self.cli("compare", "--baseline", str(main), "--current", str(cpu))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("not compared (active CPU_ONLY vs GPU_VULKAN)", out)
+        self.assertNotIn("regressed", out)
+        vulkan = self.write("vk.json", record(2, decode=40.0, trigger="local", requested="AUTO", active="GPU_VULKAN"))
+        self.assertEqual(self.cli("compare", "--baseline", str(main), "--current", str(vulkan))[0], 1)
+
+    def test_non_positive_rss_baseline_is_not_divided(self) -> None:
+        for baseline in (0.0, -20.0):
+            with self.subTest(baseline=baseline):
+                self.assertIsNone(bench.relative_change("peakRssMb", baseline, -10.0))
+                rows = bench.judge(record(2, rss=-10.0), [record(1, rss=baseline)], 1)
+                verdict = next(r["verdict"] for r in rows.values() if r["metric"] == "peakRssMb")
+                self.assertEqual(verdict, "not comparable (baseline <= 0)")
+        self.assertAlmostEqual(bench.relative_change("peakRssMb", 100.0, 120.0) or 0.0, 0.2)
 
 
 class SinceLastReleaseTest(Workspace):
@@ -391,6 +463,38 @@ class NoAbsolutePathsTest(Workspace):
         self.assertIn("https://huggingface.co/a/b/resolve/c/f.gguf", scrubbed)
         self.assertEqual(bench.find_absolute_paths({"a": ["ok", {"b": "/tmp/x/y"}]}), ["/tmp/x/y"])
 
+    def test_paths_with_spaces(self) -> None:
+        user = "/" + "/".join(("Users", "John Smith", "models"))
+        text = f"cannot open {user}/m.gguf: no such file; runner /Build Cache/bin and C:\\Program Files\\Java\\bin"
+        self.assertTrue(bench.find_absolute_paths("/Build Cache/bin"))
+        scrubbed = bench.scrub(text)
+        self.assertEqual(bench.find_absolute_paths(scrubbed), [])
+        self.assertNotIn("John", scrubbed)
+        self.assertNotIn("Cache", scrubbed)
+        self.assertNotIn("Program", scrubbed)
+        self.assertEqual(scrubbed, "cannot open <path>: no such file; runner <path> and <path>")
+        # Labels, rates and URLs are not paths.
+        for keep in (
+            "12 tok/s and 3 MB/s",
+            "https://huggingface.co/a/b/resolve/c/f.gguf",
+            "android:Pixel-8",
+            "a/b c/d",
+        ):
+            with self.subTest(text=keep):
+                self.assertEqual(bench.scrub(keep), keep)
+
+    def test_runner_label(self) -> None:
+        for good in ("local", "ubuntu-latest", "android:Pixel-8_Pro", "macos-14+m1"):
+            self.assertEqual(bench.check_label(good, "runner"), good)
+        for bad in ("/Build Cache/bin", "a b", "", "x" * 65, "C:\\runner", "../up"):
+            with self.subTest(label=bad), self.assertRaises(bench.BenchmarkError):
+                bench.check_label(bad, "runner")
+        with self.assertRaises(bench.BenchmarkError):
+            bench.local_host("/Build Cache/bin")
+        self.assertEqual(bench.safe_label("android:Pixel 8 Pro (EU)"), "android:Pixel-8-Pro-EU")
+        rc, _ = self.cli("run", "--runner", "/Build Cache/bin", "--skip-build")
+        self.assertEqual(rc, 1)
+
     def test_report_has_no_absolute_paths(self) -> None:
         child = {
             "scenario": {
@@ -455,6 +559,74 @@ class FetchTest(Workspace):
             bench.fetch_model(bad, cache, attempts=1)
         # The failed download leaves no partial file behind.
         self.assertEqual(list((cache / ("0" * 64)).iterdir()), [])
+
+    def test_same_size_cache_hit_is_hashed(self) -> None:
+        payload = b"kggml benchmark model\n"
+        source = self.dir / "src.bin"
+        source.write_bytes(payload)
+        entry: dict[str, Any] = {
+            "id": "tiny",
+            "url": source.as_uri(),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "sizeBytes": len(payload),
+        }
+        cache = self.dir / "cache"
+        cached = bench.model_path(cache, entry)
+        cached.parent.mkdir(parents=True)
+        cached.write_bytes(b"X" * len(payload))  # right size, wrong bytes
+        with contextlib.redirect_stderr(io.StringIO()):
+            paths = bench.verified_inputs([entry], cache)
+        self.assertEqual(paths["tiny"].read_bytes(), payload)
+        # Without a source to fetch from, a damaged same-size entry fails instead of being benchmarked.
+        cached.write_bytes(b"Y" * len(payload))
+        source.unlink()
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            mock.patch.object(bench.time, "sleep"),  # no back-off between the failing download attempts
+            self.assertRaises(bench.BenchmarkError),
+        ):
+            bench.verified_inputs([entry], cache)
+
+
+class AndroidInputTest(unittest.TestCase):
+    def test_device_names_are_digest_qualified(self) -> None:
+        self.assertEqual(bench.device_name("ab" * 32, Path("x") / "model.gguf"), "abababababab-model.gguf")
+        self.assertNotEqual(bench.device_name("ab" * 32, Path("m.gguf")), bench.device_name("cd" * 32, Path("m.gguf")))
+
+    def test_sha256sum_output(self) -> None:
+        digest = "0123456789abcdef" * 4
+        self.assertEqual(bench.parse_sha256sum(f"{digest}  files/kggml-bench/m.gguf\n"), digest)
+        self.assertIsNone(bench.parse_sha256sum("/system/bin/sh: sha256sum: inaccessible or not found"))
+        self.assertIsNone(bench.parse_sha256sum(""))
+
+
+class ChildTimeoutTest(Workspace):
+    @unittest.skipUnless(os.name == "posix", "process groups are POSIX")
+    def test_timeout_kills_the_whole_process_group(self) -> None:
+        pid_file = self.dir / "grandchild.pid"
+        # A wrapper (like /usr/bin/time) whose child (like java) would outlive it.
+        script = f"sleep 60 & echo $! > '{pid_file}'; wait"
+        rc, _ = bench.run_in_session(["sh", "-c", script], self.dir, dict(os.environ), timeout=1.0)
+        self.assertIsNone(rc)
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
+        self.assertFalse(alive(pid), f"grandchild {pid} survived the timeout")
+
+    def test_exit_code_and_stderr(self) -> None:
+        rc, err = bench.run_in_session(["sh", "-c", "echo oops >&2; exit 3"], self.dir, dict(os.environ), timeout=30)
+        self.assertEqual((rc, err.strip()), (3, "oops"))
+
+
+def alive(pid: int) -> bool:
+    """Whether `pid` still runs (a zombie waiting for its reaper counts as gone)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return True
+    return stat.rsplit(")", 1)[-1].split()[0] != "Z"
 
 
 if __name__ == "__main__":

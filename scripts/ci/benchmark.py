@@ -15,9 +15,14 @@ Commands:
       its own JVM (-Xms512m -Xmx2g) under /usr/bin/time (peak RSS), on the host native builds of build-host.sh.
       Writes <out>/<scenario>-<backend>.json and the combined <out>/report.json.
   android --serial SERIAL [--set ...] [--scenarios ...] [--backends ...] [--out DIR] [--skip-build]
-      The same scenarios on a connected device / emulator through the :benchmarks device-test APK.
+      [--timeout-minutes 60]
+      The same scenarios on a connected device / emulator through the :benchmarks device-test APK. The inputs are
+      copied as <sha256[:12]>-<file> and reused only when their size and SHA-256 match on the device; a scenario
+      whose instrumentation exceeds --timeout-minutes is stopped (am force-stop) and fails.
   compare --baseline DIR|FILE --current FILE [--format text|markdown] [--report-only]
-      Prints the comparison table; exits 1 on a regression (rules in benchmarks/README.md, "Regression rules").
+      Prints the comparison table; exits 1 on a regression (rules in benchmarks/README.md, "Regression rules"), 2 when
+      an A/B baseline file comes from another host fingerprint (or either fingerprint is missing). Scenarios are
+      matched on the requested and the active backend; a row whose active backends differ is "not compared".
   summary --history DIR --current FILE
       Markdown table for $GITHUB_STEP_SUMMARY, with the "vs last release" column.
   record --history DIR --report FILE
@@ -41,6 +46,7 @@ import platform
 import re
 import shlex
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -74,6 +80,8 @@ DEFAULT_REPETITIONS = 5
 DEFAULT_WARMUP = 1
 DEFAULT_LOAD_REPETITIONS = 3
 CHILD_TIMEOUT_SECONDS = 30 * 60
+# One `am instrument -w` (one scenario on one backend, including model load) on a device.
+DEFAULT_ANDROID_TIMEOUT_MINUTES = 60
 
 NOOP = "noop"
 ENGINES = ("whisper", "llama", "diffusion")
@@ -104,7 +112,9 @@ SUBMODULES = {
 
 URL_RE = re.compile(r"^https://huggingface\.co/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/resolve/([0-9a-f]{40})/([^/?#]+)$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+ID_RE = re.compile(r"[a-z0-9][a-z0-9-]*")  # matched with fullmatch
+# Free-form labels recorded in a report (the runner name): never a path, never whitespace.
+LABEL_RE = re.compile(r"[A-Za-z0-9._:+-]{1,64}")  # matched with fullmatch
 
 # Regression rules (benchmarks/README.md).
 BASELINE_RECORDS = 7
@@ -115,12 +125,23 @@ LOAD_THRESHOLD = 0.30
 RSS_THRESHOLD = 0.10
 SPEED_THRESHOLD = 0.15
 
-# Absolute paths (POSIX with at least two components, Windows drive paths) never belong in a report.
-ABSOLUTE_PATH_RE = re.compile(r"(?<![\w.:/~>-])/(?:[\w.@+-]+/)+[\w.@+-]*|\b[A-Za-z]:\\[^\s'\"]*")
+# Absolute paths (POSIX with at least two components, Windows drive paths) never belong in a report. Best effort for
+# paths with spaces: a directory component may hold up to four space-separated words ("/Build Cache/bin",
+# "C:\Program Files\Java"); the last component stops at the first space, so the prose after a path survives.
+# A path starts only at a "/" not preceded by a word character, ".", ":", "/", "~", ">" or "-" (URLs, "tok/s").
+_POSIX_DIR = r"[\w.@+-]+(?: [\w.@+-]+){0,3}/"
+_WINDOWS_DIR = r"[^\s'\"\\]+(?: [^\s'\"\\]+){0,3}\\"
+ABSOLUTE_PATH_RE = re.compile(
+    rf"(?<![\w.:/~>-])/(?:{_POSIX_DIR})+[\w.@+-]*|\b[A-Za-z]:\\(?:{_WINDOWS_DIR})*[^\s'\"\\]*"
+)
 
 
 class BenchmarkError(Exception):
     """A failure the driver reports as one message (exit 1)."""
+
+
+class NotComparableError(BenchmarkError):
+    """Two reports that must not be compared (different or missing host fingerprints): `compare` exits 2."""
 
 
 def log(message: str) -> None:
@@ -159,9 +180,10 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
         if not isinstance(entry, dict):
             errors.append(f"models[{i}] is not an object")
             continue
-        name = str(entry.get("id", f"models[{i}]"))
-        if not ID_RE.match(str(entry.get("id", ""))):
-            errors.append(f"{name}: id must be lower-case letters, digits and dashes")
+        entry_id = entry.get("id")
+        name = entry_id if isinstance(entry_id, str) and entry_id else f"models[{i}]"
+        if not isinstance(entry_id, str) or not ID_RE.fullmatch(entry_id):
+            errors.append(f"{name}: id must be a string of lower-case letters, digits and dashes")
         elif name in seen or name == NOOP:
             errors.append(f"{name}: duplicate or reserved id")
         seen.add(name)
@@ -248,12 +270,15 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def fetch_model(entry: dict[str, Any], cache: Path, verify_existing: bool = True, attempts: int = 3) -> Path:
-    """The verified cached file of a manifest entry, downloaded first when missing (never a partial file)."""
+def fetch_model(entry: dict[str, Any], cache: Path, attempts: int = 3) -> Path:
+    """The verified cached file of a manifest entry, downloaded first when missing (never a partial file).
+
+    A cached file of the right size is hashed too (a few seconds per GB), so a damaged or replaced cache entry is never
+    benchmarked under the manifest's id."""
     dest = model_path(cache, entry)
     size = int(entry["sizeBytes"])
     if dest.is_file() and dest.stat().st_size == size:
-        if not verify_existing or sha256_file(dest) == entry["sha256"]:
+        if sha256_file(dest) == entry["sha256"]:
             return dest
         log(f"{entry['id']}: cached file does not match its SHA-256, downloading again")
         dest.unlink()
@@ -291,6 +316,11 @@ def fetch_model(entry: dict[str, Any], cache: Path, verify_existing: bool = True
         finally:
             tmp.unlink(missing_ok=True)
     raise BenchmarkError(f"{entry['id']}: download failed after {attempts} attempts: {last_error}")
+
+
+def verified_inputs(models: Sequence[dict[str, Any]], cache: Path) -> dict[str, Path]:
+    """Manifest id -> cached model file, each SHA-256 verified (downloaded again when it does not match)."""
+    return {m["id"]: fetch_model(m, cache) for m in models}
 
 
 def audio_path(manifest: dict[str, Any]) -> Path:
@@ -391,7 +421,21 @@ def fingerprint(host: dict[str, Any]) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
 
 
+def check_label(value: str, what: str) -> str:
+    """`value` when it is a safe report label (letters, digits, `._:+-`, at most 64), else a BenchmarkError."""
+    if not isinstance(value, str) or not LABEL_RE.fullmatch(value):
+        raise BenchmarkError(f"{what} {value!r} must be 1-64 letters, digits or . _ : + - (a label, never a path)")
+    return value
+
+
+def safe_label(value: str) -> str:
+    """A device-reported name as a report label: every run of other characters becomes '-' (at most 64)."""
+    label = re.sub(r"[^A-Za-z0-9._:+-]+", "-", value).strip("-")[:64]
+    return label or "unknown"
+
+
 def local_host(runner: str) -> dict[str, Any]:
+    check_label(runner, "the runner name")
     system = platform.system()
     cpu_model = ""
     memory_mb = 0.0
@@ -493,8 +537,11 @@ def scenario_entry(
     peak_raw: float | None,
     noop_raw: float | None,
     error: str | None = None,
+    force_failed: bool = False,
 ) -> dict[str, Any]:
-    """One scenarios[] entry from the child's report (None when it wrote none) plus the driver's peak RSS."""
+    """One scenarios[] entry from the child's report (None when it wrote none) plus the driver's peak RSS.
+
+    `force_failed` marks it failed whatever the report says (the child did not exit cleanly)."""
     scenario = child.get("scenario") if isinstance(child, dict) else None
     if not isinstance(scenario, dict):
         scenario = {
@@ -512,6 +559,8 @@ def scenario_entry(
         "details": dict(scenario.get("details") or {}),
     }
     entry["backend"].setdefault("requested", requested)
+    if force_failed:
+        entry["status"] = "failed"
     if peak_raw is None:
         raw = entry["details"].get("peakRssRawMb")
         peak_raw = float(raw) if isinstance(raw, (int, float)) else None
@@ -673,15 +722,67 @@ def run_jvm_child(
         MAIN_CLASS,
         *args,
     ]
-    try:
-        proc = subprocess.run(
-            cmd, cwd=REPO_ROOT, env=env, stderr=subprocess.PIPE, text=True, timeout=CHILD_TIMEOUT_SECONDS, check=False
-        )
-    except subprocess.TimeoutExpired as e:
-        stderr = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+    rc, stderr = run_in_session(cmd, REPO_ROOT, env, CHILD_TIMEOUT_SECONDS)
+    if rc is None:
         return 124, None, f"timed out after {CHILD_TIMEOUT_SECONDS // 60} min\n{stderr[-2000:]}"
-    sys.stderr.write(proc.stderr)
-    return proc.returncode, parse_peak_rss_mb(proc.stderr, system), proc.stderr[-2000:]
+    sys.stderr.write(stderr)
+    return rc, parse_peak_rss_mb(stderr, system), stderr[-2000:]
+
+
+def run_in_session(cmd: Sequence[str], cwd: Path, env: dict[str, str], timeout: float) -> tuple[int | None, str]:
+    """(exit code or None on a timeout, stderr) of `cmd`, started in its own session on POSIX.
+
+    `/usr/bin/time` is the direct child and `java` its child: on a timeout the whole process group is killed and
+    waited for, so a timed-out JVM never keeps running next to the following scenario."""
+    posix = os.name == "posix"
+    proc = subprocess.Popen(list(cmd), cwd=cwd, env=env, stderr=subprocess.PIPE, text=True, start_new_session=posix)
+    try:
+        _, stderr = proc.communicate(timeout=timeout)
+        return proc.returncode, stderr or ""
+    except subprocess.TimeoutExpired:
+        kill_group(proc, posix)
+        try:
+            _, stderr = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            stderr = ""
+        return None, stderr or ""
+
+
+def kill_group(proc: subprocess.Popen[str], posix: bool) -> None:
+    """SIGKILL to the process group of `proc` (its session), then wait until no member is left (at most 10 s)."""
+    if not posix:
+        proc.kill()
+        proc.wait()
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    proc.wait()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and group_alive(proc.pid):
+        time.sleep(0.05)
+
+
+def group_alive(pgid: int) -> bool:
+    """Whether a process of group `pgid` still runs. On Linux a zombie (exited, its memory freed, only waiting for a
+    reaper that a container's init may never be) does not count; elsewhere any member that kill(0) still finds does."""
+    proc_dir = Path("/proc")
+    if not (proc_dir / "self" / "stat").is_file():
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+    for stat in proc_dir.glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[-1].split()
+        except OSError:
+            continue  # exited while scanning
+        # fields[0] is the state, fields[2] the process group (proc(5)).
+        if len(fields) > 2 and fields[2] == str(pgid) and fields[0] not in ("Z", "X"):
+            return True
+    return False
 
 
 def cmd_fetch_models(args: argparse.Namespace) -> int:
@@ -714,7 +815,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         gradle(DIST_TASK)
     if not DIST_LIB.is_dir() or not any(DIST_LIB.glob("*.jar")):
         raise BenchmarkError(f"{DIST_LIB.relative_to(REPO_ROOT)} has no jars: run {DIST_TASK}")
-    paths = {m["id"]: fetch_model(m, cache, verify_existing=False) for m in models}
+    check_label(args.runner, "the runner name")
+    paths = verified_inputs(models, cache)
     audio = audio_path(manifest) if any(m["engine"] == "whisper" for m in models) else None
 
     env = dict(os.environ)
@@ -745,11 +847,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             system,
         )
         child = read_child(child_out)
-        error = None if child is not None else f"the harness exited with {rc} and wrote no report: {tail}"
-        if child is not None and rc != 0:
-            error = f"the harness exited with {rc}"
-        entry = scenario_entry(
-            scenario_id, model["id"] if model else None, BACKENDS[cli_backend], child, peak, noop_raw, error
+        entry = jvm_scenario_entry(
+            scenario_id, model["id"] if model else None, BACKENDS[cli_backend], child, rc, tail, peak, noop_raw
         )
         return child, scrub_tree(entry, replacements)
 
@@ -777,6 +876,28 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def jvm_scenario_entry(
+    scenario_id: str,
+    model_id: str | None,
+    requested: str,
+    child: dict[str, Any] | None,
+    rc: int,
+    tail: str,
+    peak_raw: float | None,
+    noop_raw: float | None,
+) -> dict[str, Any]:
+    """The scenarios[] entry of one JVM child: `failed` whenever it exited non-zero, even with a readable report (an
+    interrupted child may have written an `ok` report before it died). A zero exit keeps the report's own status."""
+    if child is None:
+        error: str | None = f"the harness exited with {rc} and wrote no report: {tail}"
+    elif rc != 0:
+        error = f"the harness exited with {rc}: {tail}"
+    else:
+        error = None
+    entry = scenario_entry(scenario_id, model_id, requested, child, peak_raw, noop_raw, error, force_failed=rc != 0)
+    return entry
+
+
 def write_outputs(out_dir: Path, report: dict[str, Any], backends: Sequence[str]) -> None:
     names = {v: k for k, v in BACKENDS.items()}
     for scenario in report["scenarios"]:
@@ -794,7 +915,15 @@ def write_outputs(out_dir: Path, report: dict[str, Any], backends: Sequence[str]
 # --------------------------------------------------------------------------------------------------------------
 
 
-def adb(serial: str, *args: str, check: bool = True) -> str:
+class AdbTimeout(BenchmarkError):
+    """An adb command that did not finish within its timeout (its output so far in `output`)."""
+
+    def __init__(self, message: str, output: str) -> None:
+        super().__init__(message)
+        self.output = output
+
+
+def adb(serial: str, *args: str, check: bool = True, timeout: float | None = None) -> str:
     adb_bin = shutil.which("adb")
     if adb_bin is None:
         sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
@@ -802,10 +931,58 @@ def adb(serial: str, *args: str, check: bool = True) -> str:
         if candidate is None or not candidate.is_file():
             raise BenchmarkError("adb not found (put platform-tools on PATH or set ANDROID_HOME)")
         adb_bin = str(candidate)
-    proc = subprocess.run([adb_bin, "-s", serial, *args], capture_output=True, text=True, check=False)
+    try:
+        proc = subprocess.run(
+            [adb_bin, "-s", serial, *args], capture_output=True, text=True, check=False, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        raise AdbTimeout(f"adb {' '.join(args[:3])} timed out after {timeout:.0f} s", out) from e
     if check and proc.returncode != 0:
         raise BenchmarkError(f"adb {' '.join(args)} failed: {proc.stderr.strip() or proc.stdout.strip()}")
     return proc.stdout
+
+
+def device_name(sha256: str, local: Path) -> str:
+    """The input's file name on the device: digest-qualified, so a new pin never reuses an old copy of the same name."""
+    return f"{sha256[:12]}-{local.name}"
+
+
+def parse_sha256sum(output: str) -> str | None:
+    """The digest of `sha256sum <file>` output, None when the tool is missing or failed."""
+    first = output.strip().split(maxsplit=1)
+    return first[0] if first and SHA256_RE.match(first[0]) else None
+
+
+def device_input_ok(serial: str, target: str, size: int, sha256: str) -> bool | None:
+    """True when the app-private copy has the size and SHA-256, False when it differs, None when it cannot be hashed."""
+    found = adb(serial, "shell", "run-as", ANDROID_PACKAGE, "stat", "-c", "%s", target, check=False).strip()
+    if found != str(size):
+        return False
+    digest = parse_sha256sum(adb(serial, "shell", "run-as", ANDROID_PACKAGE, "sha256sum", target, check=False))
+    return None if digest is None else digest == sha256
+
+
+def push_input(serial: str, local: Path, sha256: str) -> str:
+    """Copies a verified host input into the APK's files/kggml-bench/ (unless a verified copy is there); its name."""
+    name = device_name(sha256, local)
+    target = f"{ANDROID_FILES_DIR}/{name}"
+    size = local.stat().st_size
+    if device_input_ok(serial, target, size, sha256):
+        return name
+    log(f"copying {local.name} to the device as {name}")
+    staged = f"{ANDROID_STAGING}/{name}"
+    adb(serial, "push", str(local), staged)
+    adb(serial, "shell", "chmod", "644", staged)
+    adb(serial, "shell", "run-as", ANDROID_PACKAGE, "cp", staged, target)
+    adb(serial, "shell", "rm", "-f", staged, check=False)
+    verified = device_input_ok(serial, target, size, sha256)
+    if verified is False:
+        raise BenchmarkError(f"the device copy of {local.name} does not match its size / SHA-256")
+    if verified is None:
+        # No sha256sum on the device: the size matched after a fresh copy; such a copy is never reused unverified.
+        log(f"{name}: sha256sum is not available on the device, size verified after a fresh copy")
+    return name
 
 
 def parse_instrumentation(output: str, package: str) -> str | None:
@@ -831,7 +1008,7 @@ def android_host(serial: str) -> dict[str, Any]:
         "cpuModel": prop("ro.soc.model") or prop("ro.board.platform") or prop("ro.hardware"),
         "logicalCores": int(cores) if cores.isdigit() else 0,
         "memoryMb": round_memory_mb(int(m.group(1)) / 1024 if m else 0),
-        "runner": f"android:{model}",
+        "runner": safe_label(f"android:{model}"),
     }
     host["fingerprint"] = fingerprint(host)
     return host
@@ -859,35 +1036,28 @@ def cmd_android(args: argparse.Namespace) -> int:
     if runner is None:
         raise BenchmarkError(f"no instrumentation of {ANDROID_PACKAGE} is installed")
 
-    inputs = {m["id"]: fetch_model(m, cache, verify_existing=False) for m in models}
+    inputs = verified_inputs(models, cache)
     audio = audio_path(manifest) if any(m["engine"] == "whisper" for m in models) else None
-    files = [*inputs.values(), *([audio] if audio else [])]
+    timeout = args.timeout_minutes * 60.0
     replacements = path_replacements(cache)
     try:
         adb(serial, "shell", "mkdir", "-p", ANDROID_STAGING)
         adb(serial, "shell", "run-as", ANDROID_PACKAGE, "mkdir", "-p", ANDROID_FILES_DIR)
-        for local in files:
-            target = f"{ANDROID_FILES_DIR}/{local.name}"
-            size = adb(serial, "shell", "run-as", ANDROID_PACKAGE, "stat", "-c", "%s", target, check=False).strip()
-            if size == str(local.stat().st_size):
-                continue
-            log(f"copying {local.name} to the device")
-            staged = f"{ANDROID_STAGING}/{local.name}"
-            adb(serial, "push", str(local), staged)
-            adb(serial, "shell", "chmod", "644", staged)
-            adb(serial, "shell", "run-as", ANDROID_PACKAGE, "cp", staged, target)
+        device_models = {m["id"]: push_input(serial, inputs[m["id"]], str(m["sha256"])) for m in models}
+        device_audio = push_input(serial, audio, str(manifest["audio"]["sha256"])) if audio else None
 
         def run_one(
             scenario_id: str, engine: str, cli_backend: str, model: dict[str, Any] | None, noop_raw: float | None
         ):
             name = f"{scenario_id}-{cli_backend}.json"
-            adb(serial, "shell", "run-as", ANDROID_PACKAGE, "rm", "-f", f"{ANDROID_FILES_DIR}/{name}", check=False)
+            # check=True: a report left by an earlier run must never be read as this run's result.
+            adb(serial, "shell", "run-as", ANDROID_PACKAGE, "rm", "-f", f"{ANDROID_FILES_DIR}/{name}")
             extras = {
                 "class": ANDROID_TEST_CLASS,
                 "kggml.bench.scenario": scenario_id,
                 "kggml.bench.engine": engine,
-                "kggml.bench.model": model_file_name(model) if model else None,
-                "kggml.bench.audio": audio.name if audio and engine == "whisper" else None,
+                "kggml.bench.model": device_models[model["id"]] if model else None,
+                "kggml.bench.audio": device_audio if engine == "whisper" else None,
                 "kggml.bench.backend": BACKENDS[cli_backend],
                 "kggml.bench.threads": "0",
                 "kggml.bench.repetitions": str(args.repetitions),
@@ -900,7 +1070,17 @@ def cmd_android(args: argparse.Namespace) -> int:
                     cmd += ["-e", key, value]
             cmd.append(f"{ANDROID_PACKAGE}/{runner}")
             log(f"{scenario_id} on {BACKENDS[cli_backend]}")
-            output = adb(serial, "shell", " ".join(shlex.quote(c) for c in cmd), check=False)
+            try:
+                output = adb(serial, "shell", " ".join(shlex.quote(c) for c in cmd), check=False, timeout=timeout)
+            except AdbTimeout as e:
+                print(e.output, file=sys.stderr)
+                # Stops the instrumentation still running on the device before the next scenario measures.
+                adb(serial, "shell", "am", "force-stop", ANDROID_PACKAGE, check=False)
+                entry = scenario_entry(
+                    scenario_id, model["id"] if model else None, BACKENDS[cli_backend], None, None, noop_raw
+                )
+                entry["error"] = f"the instrumentation timed out after {args.timeout_minutes} min: {e.output[-2000:]}"
+                return None, scrub_tree(entry, replacements)
             print(output, file=sys.stderr)
             raw = adb(serial, "exec-out", "run-as", ANDROID_PACKAGE, "cat", f"{ANDROID_FILES_DIR}/{name}", check=False)
             try:
@@ -1012,10 +1192,23 @@ def scenario_metrics(record: dict[str, Any]) -> dict[tuple[str, str, str], dict[
     return out
 
 
+def active_backends(record: dict[str, Any]) -> dict[tuple[str, str], str]:
+    """(scenario id, requested backend) -> the backend that actually ran (`AUTO` resolves per host and build)."""
+    return {
+        (str(s.get("id")), str((s.get("backend") or {}).get("requested", ""))): str(
+            (s.get("backend") or {}).get("active")
+        )
+        for s in record.get("scenarios") or []
+    }
+
+
 def relative_change(name: str, baseline: float, current: float) -> float | None:
-    """The change in the bad direction (positive = worse), relative to the baseline."""
+    """The change in the bad direction (positive = worse), relative to the baseline; None when it has no meaning.
+
+    A non-positive baseline is never divided by: peakRssMb is the difference of two process peaks and can be zero or
+    negative, and a relative change against it would flip or vanish."""
     direction = metric_direction(name)
-    if direction is None or baseline == 0:
+    if direction is None or baseline <= 0:
         return None
     return (current - baseline) / baseline if direction == "lower" else (baseline - current) / baseline
 
@@ -1026,6 +1219,8 @@ def judge(
     """One row per judged metric: baseline median, current median, change and verdict."""
     rows: dict[tuple[str, str, str], dict[str, Any]] = {}
     base_metrics = [scenario_metrics(b) for b in baselines]
+    base_active = [active_backends(b) for b in baselines]
+    current_active = active_backends(current)
     current_status = {
         (str(s.get("id")), str((s.get("backend") or {}).get("requested", ""))): s.get("status")
         for s in current.get("scenarios") or []
@@ -1034,7 +1229,18 @@ def judge(
         name = key[2]
         if metric_direction(name) is None or (key[0] == NOOP and name != "peakRssMb"):
             continue
-        values = [float(m[key]["median"]) for m in base_metrics if key in m]
+        active = current_active.get((key[0], key[1]))
+        # Only baselines whose scenario ran on the same active backend: under AUTO two builds or hosts may resolve
+        # different backends, and those are different measurements.
+        values: list[float] = []
+        other_active: set[str] = set()
+        for m, actives in zip(base_metrics, base_active, strict=True):
+            if key not in m:
+                continue
+            if actives.get((key[0], key[1])) == active:
+                values.append(float(m[key]["median"]))
+            else:
+                other_active.add(str(actives.get((key[0], key[1]))))
         row: dict[str, Any] = {
             "scenario": key[0],
             "backend": key[1],
@@ -1044,15 +1250,17 @@ def judge(
             "baseline": statistics.median(values) if values else None,
             "change": None,
         }
-        if len(values) < min_records or row["baseline"] is None:
+        if not values and other_active:
+            row["verdict"] = f"not compared (active {active} vs {', '.join(sorted(other_active))})"
+        elif len(values) < min_records or row["baseline"] is None:
             row["verdict"] = "no baseline"
         else:
             change = relative_change(name, row["baseline"], row["current"])
             row["change"] = change
-            if isinstance(metric.get("cv"), (int, float)) and metric["cv"] > NOISE_CV:
+            if change is None:
+                row["verdict"] = "not comparable (baseline <= 0)"
+            elif isinstance(metric.get("cv"), (int, float)) and metric["cv"] > NOISE_CV:
                 row["verdict"] = "noisy"
-            elif change is None:
-                row["verdict"] = "ok"
             elif change > metric_threshold(name):
                 row["verdict"] = "regressed"
             elif change < -metric_threshold(name):
@@ -1081,6 +1289,12 @@ def compare_records(current: dict[str, Any], baseline: Path) -> tuple[list[dict[
         records = load_records(baseline)
         if not records:
             raise BenchmarkError(f"{baseline.name} is not a benchmark report")
+        base_fp, current_fp = fp_of(records[0]), fp_of(current)
+        if not base_fp or not current_fp or base_fp != current_fp:
+            raise NotComparableError(
+                f"not compared: the baseline's host fingerprint ({base_fp or 'missing'}) differs from the current "
+                f"report's ({current_fp or 'missing'}); an A/B comparison needs both reports from the same host"
+            )
         rows = judge(current, records[:1], 1)
         failed = any(r["verdict"] == "regressed" for r in rows.values())
         return list(rows.values()), failed, f"A/B against {baseline.name}"
@@ -1152,7 +1366,11 @@ def load_current(path: Path) -> dict[str, Any]:
 
 def cmd_compare(args: argparse.Namespace) -> int:
     current = load_current(Path(args.current))
-    rows, failed, what = compare_records(current, Path(args.baseline))
+    try:
+        rows, failed, what = compare_records(current, Path(args.baseline))
+    except NotComparableError as e:
+        log(str(e))
+        return 2
     print(("**Baseline:** " if args.format == "markdown" else "baseline: ") + what)
     print(render_rows(rows, args.format))
     if failed:
@@ -1303,6 +1521,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("android", help="run the benchmarks on a connected Android device or emulator")
     p.add_argument("--serial", required=True, help="adb serial of the device")
+    p.add_argument(
+        "--timeout-minutes",
+        type=int,
+        default=DEFAULT_ANDROID_TIMEOUT_MINUTES,
+        help=f"one scenario's instrumentation limit, then it is stopped and fails ({DEFAULT_ANDROID_TIMEOUT_MINUTES})",
+    )
     running(p, "build/benchmarks-android")
     p.set_defaults(func=cmd_android)
 
@@ -1332,6 +1556,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if getattr(args, "repetitions", 1) < 1:
         parser.error("--repetitions must be at least 1")
+    if getattr(args, "timeout_minutes", 1) < 1:
+        parser.error("--timeout-minutes must be at least 1")
     try:
         return int(args.func(args))
     except BenchmarkError as e:

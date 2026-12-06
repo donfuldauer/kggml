@@ -258,19 +258,21 @@ when it has been run; a failed check becomes a new issue.
   `.sauce/espresso.yml` suite `real-devices-standard` and `.sauce/xcuitest.yml` suite `iphones-standard`, reports
   committed and profiles regenerated —
   [kggml-benchmark/RUNBOOK.md, "Sauce Labs"](../kggml-benchmark/RUNBOOK.md#6-sauce-labs)
-- [ ] [#288] Benchmark suite on Android phones: `python3 -I scripts/ci/benchmark.py android --serial <serial>
+- [ ] [#288] Benchmark suite on Android phones: `python3 -I scripts/ci/benchmark.py android --serial "$ANDROID_SERIAL"
   --backends cpu,vulkan,opencl` on an Adreno, a Mali and a Tensor phone, every scenario `ok`, reports attached to #288 —
   [benchmarks/README.md, "Android (device or emulator)"](../benchmarks/README.md#android-device-or-emulator)
 - [ ] [#288] Benchmark suite procedure verified once on an x86_64 emulator: `python3 -I scripts/ci/benchmark.py android
-  --serial <emulator>` completes with every scenario in the report, recorded in the PR —
+  --serial "$ANDROID_SERIAL"` (the emulator's serial) completes with every scenario in the report, recorded in the PR —
   [benchmarks/README.md, "Android (device or emulator)"](../benchmarks/README.md#android-device-or-emulator)
 - [ ] [#288] iPhone timings through the showcase (Whisper Studio and LLM Chat status lines, 5 runs each, medians
   recorded) — [benchmarks/README.md, "iOS (showcase, manual)"](../benchmarks/README.md#ios-showcase-manual)
 - [ ] [#288] Metal on an Apple-silicon Mac: `python3 -I scripts/ci/benchmark.py run --backends cpu,metal`, every
-  scenario `ok` with `backend.active` `GPU_METAL` —
+  scenario `ok`, the `CPU_ONLY`-requested ones (and `noop`) with `backend.active` `CPU_ONLY` and every engine scenario
+  requested on `GPU_METAL` with `backend.active` `GPU_METAL` —
   [benchmarks/README.md, "Linux and macOS (JVM)"](../benchmarks/README.md#linux-and-macos-jvm)
 - [ ] [#288] Desktop Vulkan on Linux or Windows with a real GPU: `python3 -I scripts/ci/benchmark.py run --backends
-  cpu,vulkan`, every scenario `ok` with `backend.active` `GPU_VULKAN` —
+  cpu,vulkan`, every scenario `ok`, the `CPU_ONLY`-requested ones (and `noop`) with `backend.active` `CPU_ONLY` and every
+  engine scenario requested on `GPU_VULKAN` with `backend.active` `GPU_VULKAN` —
   [benchmarks/README.md, "Linux and macOS (JVM)"](../benchmarks/README.md#linux-and-macos-jvm)
 
 ## Releases

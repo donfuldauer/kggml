@@ -6,7 +6,12 @@
 #   - `compare` on synthetic histories: no baseline, a single regression (passes), two consecutive regressions (fail),
 #     a noisy metric (skipped), other fingerprints / version lines / triggers (ignored), A/B against one file;
 #   - the "since last release" ancestor selection on a temporary git repository;
-#   - reports contain no absolute paths; a download is verified before it lands in the cache.
+#   - A/B: other / missing host fingerprints exit 2, rows are matched on the active backend, a non-positive RSS
+#     baseline is never divided by; a JVM child that exits non-zero fails its scenario;
+#   - reports contain no absolute paths (paths with spaces too) and the runner name is a safe label; manifest ids are
+#     strings matched in full;
+#   - a download, and a same-size cache hit, is SHA-256 verified before use; Android inputs get digest-qualified names;
+#   - a timed-out JVM child's whole process group is killed.
 # The unit tests live in scripts/tests/test_benchmark.py; this wrapper also checks the command-line entry points.
 #
 # Usage: scripts/tests/test-benchmark.sh

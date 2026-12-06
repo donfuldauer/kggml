@@ -187,7 +187,11 @@ jobs:
 
       # Fails on a metric of one scenario that regressed in the two most recent records of the same fingerprint.
       - name: Compare with the nightly history
+        # `shell: bash` runs `bash -eo pipefail` (the default `bash -e` has no pipefail), and the explicit `set -o
+        # pipefail` keeps it so: compare's exit 1 must survive `| tee`, or a REGRESSION would pass the job.
+        shell: bash
         run: |
+          set -o pipefail
           status=0
           for report in "${RUNNER_TEMP}"/reports/*/report.json; do
             python3 -I scripts/ci/benchmark.py compare --baseline "${BENCHMARK_DATA}/results" --current "${report}" \

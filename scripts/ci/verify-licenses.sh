@@ -11,8 +11,8 @@
 #      committed fixture path that does not exist, or points at a generator source file that does not exist;
 #   7. a benchmarks/models.json entry (the benchmark models downloaded at run time, #288) has a URL that is not pinned
 #      to a 40-hex Hugging Face commit, a license outside MIT / Apache-2.0 / CreativeML-OpenRAIL-M / OpenRAIL++-M, or
-#      no row in NOTICE's "Benchmark models and audio" table recording its id, file, commit and license. The manifest's
-#      commits count as pinned for check 4.
+#      no row in NOTICE's "Benchmark models and audio" table recording exactly (cell by cell, never a substring) its
+#      id, file, commit and license. The manifest's commits count as pinned for check 4.
 # Reads only the git index (submodules need not be checked out). Shared by .github/workflows/repo-hygiene.yml and
 # ./scripts/ci-local.sh. KGGML_LICENSE_AUDIT_ROOT overrides the repository root (used by its tests).
 #
@@ -28,6 +28,12 @@ err() {
   errors=$((errors + 1))
 }
 notice_has() { grep -qF -- "$1" NOTICE; }
+# trim <text>: the text without leading and trailing whitespace (a Markdown table cell).
+trim() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  printf '%s' "${s%"${s##*[![:space:]]}"}"
+}
 
 [[ -f NOTICE ]] || {
   echo "license audit: NOTICE is missing" >&2
@@ -128,14 +134,29 @@ for m in data["models"]:
       MIT | Apache-2.0 | CreativeML-OpenRAIL-M | OpenRAIL++-M) ;;
       *) err "${bench_manifest} entry ${id}: license '${license}' is not MIT, Apache-2.0, CreativeML-OpenRAIL-M or OpenRAIL++-M" ;;
     esac
-    row="$(grep -F -- "| \`${id}\` |" <<<"${bench_rows}" || true)"
-    if [[ -z "${row}" ]]; then
+    # The row whose first cell is exactly `<id>`; its file, commit and license cells must match exactly (no substring
+    # match: MIT must not accept MIT-0, tiny.gguf must not accept other-tiny.gguf).
+    found_row=0
+    while IFS= read -r row; do
+      [[ -n "${row}" ]] || continue
+      IFS='|' read -r _ cell_id cell_file cell_source cell_license _rest <<<"${row}"
+      [[ "$(trim "${cell_id}")" == "\`${id}\`" ]] || continue
+      found_row=1
+      cell_file="$(trim "${cell_file}")"
+      cell_source="$(trim "${cell_source}")"
+      cell_license="$(trim "${cell_license}")"
+      row_commit=""
+      if [[ "${cell_source}" =~ @\ \`([0-9a-f]{40})\`$ ]]; then row_commit="${BASH_REMATCH[1]}"; fi
+      [[ -z "${file}" || "${cell_file}" == "\`${file}\`" ]] \
+        || err "NOTICE's row of benchmark model ${id} does not record ${file} (file cell: ${cell_file})"
+      [[ -z "${commit}" || "${row_commit}" == "${commit}" ]] \
+        || err "NOTICE's row of benchmark model ${id} does not record ${commit} (source cell: ${cell_source})"
+      [[ "${cell_license}" == "${license}" ]] \
+        || err "NOTICE's row of benchmark model ${id} does not record ${license} (license cell: ${cell_license})"
+    done <<<"${bench_rows}"
+    if [[ ${found_row} -eq 0 ]]; then
       err "${bench_manifest} entry ${id} has no row in NOTICE's 'Benchmark models and audio' table"
-      continue
     fi
-    for want in "${file}" "${commit}" "${license}"; do
-      [[ -z "${want}" || "${row}" == *"${want}"* ]] || err "NOTICE's row of benchmark model ${id} does not record ${want}"
-    done
   done <<<"${bench_entries}"
 fi
 

@@ -5,7 +5,7 @@
 # a malformed copyright line, a submodule pin / path / URL missing from NOTICE, an unrecorded FetchContent pin,
 # a stale commit SHA in NOTICE, an unrecorded binary or model file, a non-MIT/CC0 fixture license, a missing
 # committed fixture, a missing fixture generator source, and a benchmarks/models.json entry that is unpinned, has a
-# license outside the allowlist, or has no (or an incomplete) NOTICE row.
+# license outside the allowlist, or has no (or an incomplete or inexact: MIT-0 for MIT) NOTICE row.
 #
 # Usage: scripts/tests/test-verify-licenses.sh
 set -euo pipefail
@@ -146,6 +146,13 @@ expect fail bench-unlisted 'other-model has no row in NOTICE' \
   "sed -i.bak 's|\"tiny-model\"|\"other-model\"|' benchmarks/models.json && rm benchmarks/models.json.bak"
 expect fail bench-row-commit "does not record ${HF_SHA}" "sed -i.bak 's|@ .${HF_SHA}.|@ main|' NOTICE && rm NOTICE.bak"
 expect fail bench-row-file 'does not record tiny.gguf' "sed -i.bak 's|.tiny.gguf. |other.gguf |' NOTICE && rm NOTICE.bak"
+expect fail bench-row-license-exact 'does not record Apache-2.0' \
+  "sed -i.bak 's/| Apache-2.0 | ci |/| Apache-2.0-or-later | ci |/' NOTICE && rm NOTICE.bak"
+expect fail bench-row-license-mit0 'does not record MIT \(license cell: MIT-0\)' \
+  "sed -i.bak -e 's/\"Apache-2.0\"/\"MIT\"/' benchmarks/models.json && sed -i.bak -e 's/| Apache-2.0 | ci |/| MIT-0 | ci |/' NOTICE && rm benchmarks/models.json.bak NOTICE.bak"
+expect fail bench-row-file-exact 'does not record tiny.gguf' "sed -i.bak 's|.tiny.gguf. |\`other-tiny.gguf\` |' NOTICE && rm NOTICE.bak"
+expect fail bench-row-commit-prefix "does not record ${HF_SHA}" \
+  "sed -i.bak 's|@ .${HF_SHA}.|@ \`${HF_SHA}0\`|' NOTICE && rm NOTICE.bak"
 expect fail bench-stale "records commit ${HF_SHA}" "git rm -q benchmarks/models.json"
 expect pass bench-no-manifest '' "git rm -q benchmarks/models.json && sed -i.bak '/tiny-model/d' NOTICE && rm NOTICE.bak"
 

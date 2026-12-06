@@ -42,7 +42,9 @@ adds about 1.6 GB.
 **llama workload.** `LlamaContextConfig(contextLength = 2048, batchSize = 512)`. Before each repetition `clearSession()`
 runs and `GenerationOptions(reusePromptCache = false)` is used, so every repetition does a full prefill. The prompt is a
 fixed public-domain paragraph repeated and trimmed with `LlamaEngine.tokenize` to exactly 512 tokens, followed by the
-instruction "Count from 1 to 200, separated by spaces:", which does not reach EOS early. Generation is greedy
+instruction "Count from 1 to 200, separated by spaces:", which does not reach EOS early. The 512 tokens are the body
+only: the prefill (and `details.promptTokens`) is the whole final prompt with the model's special tokens, 527 tokens
+for Qwen2.5-0.5B. Generation is greedy
 (`temperature = 0f`), `maxTokens = 128`, seed 42. A repetition with fewer than 64 generated tokens marks the scenario
 `invalid`: reported, never compared, because it means the model or upstream behaviour changed, not the speed.
 
@@ -54,7 +56,7 @@ instruction "Count from 1 to 200, separated by spaces:", which does not reach EO
 | `transcribeMs` | Wall time of one `transcribe` call over the whole clip. |
 | `realTimeFactor` | `transcribeMs` / the clip's length in ms (11 000 for `jfk.wav`). Below 1 is faster than real time. |
 | `timeToFirstTokenMs` | From the `generate` call to the first `TokenEvent` that carries a token. |
-| `prefillTokensPerSecond` | `promptTokens / timeToFirstToken` (512 tokens). |
+| `prefillTokensPerSecond` | `details.promptTokens / timeToFirstToken`. `promptTokens` counts the whole final prompt as `generate` tokenizes it (`LlamaEngine.tokenize(prompt, addSpecial = true, parseSpecial = true)`): the 512-token body, the separator and the instruction, plus any special tokens the model adds, e.g. 527 for Qwen2.5-0.5B. |
 | `decodeTokensPerSecond` | `(n − 1) / (t_last − t_first)` over the n generated tokens' arrival times. |
 | `generateMs` | Wall time of one `generateImage` call (diffusion). |
 | `peakRssMb` | Peak resident set size of the scenario's process minus that of `noop`, in MiB (2^20 bytes). JVM: measured by the driver with `/usr/bin/time -v` (Linux, "Maximum resident set size", KiB) or `/usr/bin/time -l` (macOS, bytes) around the whole JVM; Android: `VmHWM` of `/proc/self/status`, read by the test. The raw values are kept in `details.peakRssRawMb` / `details.noopPeakRssRawMb`. |
@@ -106,16 +108,20 @@ Windows has no `/usr/bin/time`, so `peakRssMb` is not measured there; every timi
 ### Android (device or emulator)
 
 ```bash
-python3 -I scripts/ci/benchmark.py android --serial <adb serial> --set ci
+export ANDROID_SERIAL=emulator-5554   # your device's serial, as `adb devices` lists it
+python3 -I scripts/ci/benchmark.py android --serial "$ANDROID_SERIAL" --set ci
 ```
 
 It builds the device-test APK (`:benchmarks:assembleAndroidDeviceTest -Pkggml.bundleNative=true`, the switch the
-instrumented tests use), installs it with `adb install -r -t`, pushes the models and `jfk.wav` to
-`/data/local/tmp/kggml-bench/` and copies them with `run-as com.donfuldauer.kggml.benchmarks.test cp` into the app's
-`files/kggml-bench/`. Then it runs one `am instrument -w -e class com.donfuldauer.kggml.benchmarks.AndroidBenchmarkTest
--e kggml.bench.scenario <id> …` per scenario and reads each report with `adb exec-out run-as … cat`. The APK and the
-models stay installed for the next run (a model is copied only when its size differs); `/data/local/tmp/kggml-bench/`
-is deleted. `--backends cpu,vulkan,opencl` adds the GPU add-ons.
+instrumented tests use), installs it with `adb install -r -t`, pushes the models and `jfk.wav` (each SHA-256 verified on
+the host first) to `/data/local/tmp/kggml-bench/` and copies them with `run-as com.donfuldauer.kggml.benchmarks.test cp`
+into the app's `files/kggml-bench/` as `<first 12 hex digits of the SHA-256>-<file>`, the name the instrumentation is
+given. Then it runs one `am instrument -w -e class com.donfuldauer.kggml.benchmarks.AndroidBenchmarkTest
+-e kggml.bench.scenario <id> …` per scenario (after deleting that scenario's previous report) and reads each report
+with `adb exec-out run-as … cat`. A scenario still running after `--timeout-minutes` (60) is stopped with
+`am force-stop` and reported as failed. The APK and the inputs stay installed for the next run: a copy is reused only
+when its size and SHA-256 (`sha256sum` on the device) match, and copied again otherwise or when the device has no
+`sha256sum`; `/data/local/tmp/kggml-bench/` is deleted. `--backends cpu,vulkan,opencl` adds the GPU add-ons.
 
 ### iOS (showcase, manual)
 
@@ -123,9 +129,19 @@ The suite has no Apple targets. On an iPhone, use the showcase app, whose status
 definitions: Whisper Studio shows "Transcribed 11.0 s in 0.62 s (RTF 0.06)", LLM Chat shows
 "prefill 512 tok in 0.9 s (570 tok/s) · decode 38.2 tok/s · TTFT 0.9 s".
 
-1. Install the showcase from Xcode (Release configuration), download whisper tiny.en q8_0 and Qwen2.5 0.5B Q4_K_M in
-   the model catalog, and choose `CPU_ONLY` (or Metal).
-2. Whisper Studio: transcribe the bundled JFK sample 5 times; note the median transcription time and RTF.
+1. Install the showcase from Xcode (Release configuration), download **Whisper tiny.en** and **Qwen2.5 0.5B Instruct
+   Q4_K_M** in the Models tab, and choose `CPU_ONLY` (or Metal). The catalog's Whisper model is the full-precision
+   `ggml-tiny.en.bin`, not the `ggml-tiny.en-q8_0.bin` of the JVM / Android scenarios, so its numbers are not
+   comparable with `whisper-tiny-en-q8`; Qwen2.5 0.5B Q4_K_M is the same file as `llama-qwen05-q4km`.
+2. Whisper Studio: the app bundles no audio and has no file picker, so copy the clip into the app first. The clip is
+   `kggml-whisper/native/third_party/whisper.cpp/samples/jfk.wav` in this checkout (the initialized whisper.cpp
+   submodule). In Xcode open *Window → Devices and Simulators*, select the iPhone, then the Kggml Showcase app under
+   *Installed Apps*, choose *Download Container…*, put `jfk.wav` into the package's
+   `AppData/Library/Application Support/kggml/models/` (next to the downloaded models) and *Replace Container…*. In
+   Whisper Studio pick Whisper tiny.en as the model: the **Whisper model (.bin)** field shows its absolute path, ending
+   in `Application Support/kggml/models/ggml-tiny.en.bin`. Type the same path with `jfk.wav` in place of
+   `ggml-tiny.en.bin` into the **WAV (16-bit / float) or raw 16 kHz PCM** field and transcribe it 5 times; note the
+   median transcription time and RTF.
 3. LLM Chat: send a long prompt and a counting request 5 times; note the median prefill tok/s, decode tok/s and TTFT.
 4. Record the device, iOS version, Kggml commit and the medians in the pull request or issue.
 
@@ -138,8 +154,14 @@ python3 -I scripts/ci/benchmark.py compare --baseline build/bench-main/report.js
   --current build/bench-branch/report.json
 ```
 
-Rebuild the host natives after each switch when the change touches native code. With a file as `--baseline`, `compare`
-judges the current medians against that one report with the thresholds below and exits 1 when a metric regressed.
+The recipe needs the benchmark suite (`scripts/ci/benchmark.py`, `benchmarks/`) on **both** revisions: for a baseline
+older than the suite, first port the same harness to that checkout (the same `benchmarks/` and driver), or the
+baseline run cannot produce `report.json`. Rebuild the host natives after each switch when the change touches native
+code. With a file as `--baseline`, `compare`
+judges the current medians against that one report with the thresholds below and exits 1 when a metric regressed. Both
+reports must come from the same host fingerprint: otherwise `compare` prints "not compared" and exits 2. A scenario is
+matched on its requested **and** its active backend, so an `auto` scenario that resolved to different backends shows
+"not compared (active …)", and a `peakRssMb` baseline of zero or below is "not comparable" rather than divided by.
 Run both on an idle machine, on AC power, one after the other.
 
 ## Regression rules
@@ -177,13 +199,15 @@ Results are compared only within one **fingerprint** (SHA-256 of `os`, `arch`, `
     { "id": "llama-qwen05-q4km", "model": "llama-qwen05-q4km", "status": "ok | invalid | failed",
       "backend": { "requested": "CPU_ONLY", "active": "CPU_ONLY", "threads": 4, "flashAttention": true },
       "metrics": { "decodeTokensPerSecond": { "median": 0.0, "min": 0.0, "max": 0.0, "cv": 0.0, "samples": [] } },
-      "details": { "promptTokens": 512, "generatedTokens": 128, "peakRssRawMb": 0 } }
+      "details": { "promptTokens": 527, "generatedTokens": 128, "peakRssRawMb": 0 } }
   ]
 }
 ```
 
 A report contains **no absolute paths, user names or host names**: models are named by id, natives by submodule
-commit, and the driver replaces any path in an error message with a placeholder (`scripts/ci/audit-history.sh` flags
+commit, the runner name (`--runner` / `KGGML_BENCH_RUNNER`) must be a label of at most 64 letters, digits and
+`._:+-` (a device model's other characters become `-`), and the driver replaces any path in an error message with a
+placeholder (best effort for paths with spaces) (`scripts/ci/audit-history.sh` flags
 developer-machine paths in the `benchmark-data` history too).
 
 ## Why CI is CPU only
