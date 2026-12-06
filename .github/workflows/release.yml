@@ -17,10 +17,10 @@ name: Release (Maven Central)
 #                    approval; a dispatch chooses, USER_MANAGED by default), drafts the GitHub release with those notes
 #                    and the xcframework zips, and pushes the regenerated SwiftPM manifest (Package.swift,
 #                    scripts/ci/swift_package.py) as branch swiftpm/<tag> (issue #162).
-#                    stage-release.sh also builds the Dokka API reference (scripts/ci/verify-api-docs.sh); a real
-#                    release uploads it as the GitHub Pages artifact.
-#   api-docs         ubuntu-latest, real releases only: deploys that site to GitHub Pages (issue #153; Settings ->
-#                    Pages -> Source: GitHub Actions, see docs/RELEASING.md).
+#                    stage-release.sh also builds the Dokka API reference (scripts/ci/verify-api-docs.sh).
+#   api-docs         api-docs.yml, real releases only: builds the versioned API reference from the tag (its version
+#                    label and dropdown), attaches its archive kggml-api-docs-<version>.zip to the draft release and
+#                    deploys the site to GitHub Pages (Settings -> Pages -> Source: GitHub Actions, see docs/RELEASING.md).
 #   post-release     post-release.yml, AUTOMATIC releases only: waits until Maven Central serves the release, publishes
 #                    the GitHub release, closes its milestone, and opens the pull request that moves main's
 #                    LATEST_RELEASE, documented coordinates, Package.swift and (for a release from main) VERSION_NAME on.
@@ -180,13 +180,6 @@ jobs:
               || { echo "kggml-runtime-vulkan-jvm jar is missing the Vulkan module ${module}" >&2; exit 1; }
           done
 
-      # Issue #153: the aggregated Dokka site stage-release.sh built (scripts/ci/verify-api-docs.sh), for api-docs.
-      - name: Upload the API reference (GitHub Pages artifact)
-        if: env.DRY_RUN != 'true'
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: build/dokka/html
-
       # Shared with snapshot.yml's rolling pre-release (issue #235).
       - name: Zip the iOS xcframeworks
         run: ./scripts/ci/package-xcframeworks.sh --out build/release-ios
@@ -268,19 +261,16 @@ jobs:
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
+  # The versioned API reference (api-docs.yml): built from the tag, its archive attached to the draft release so later
+  # releases list it in the version dropdown, deployed to GitHub Pages.
   api-docs:
-    name: Publish the API reference (GitHub Pages)
+    name: API reference (GitHub Pages)
     needs: publish
     if: github.event_name == 'push' || !inputs.dry_run
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     permissions:
+      contents: write   # attach kggml-api-docs-<version>.zip to the draft GitHub release
       pages: write      # deploy the site
       id-token: write   # OIDC token deploy-pages verifies the deployment with
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deploy
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+    uses: ./.github/workflows/api-docs.yml
+    with:
+      tag: ${{ github.ref_name }}

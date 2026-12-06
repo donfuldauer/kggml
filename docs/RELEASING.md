@@ -56,8 +56,9 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    the GitHub release with those notes. It then commits the new
    `Package.swift` on top of the tag and pushes it as `swiftpm/v<version>` (the branch SwiftPM users pin; the tag
    itself cannot hold checksums of binaries built from it).
-5. **`api-docs`** (`ubuntu-latest`, real releases only): deploys the Dokka site, uploaded by `publish` as the GitHub
-   Pages artifact, to <https://donfuldauer.github.io/kggml/>.
+5. **`api-docs`** (real releases only, [`api-docs.yml`](../.github/workflows/api-docs.yml)): builds the versioned API
+   reference from the tag, attaches its archive to the draft release and deploys it to
+   <https://donfuldauer.github.io/kggml/> ([API reference](#api-reference)).
 6. **`post-release`** (`ubuntu-latest`, [`post-release.yml`](../.github/workflows/post-release.yml), automatic
    releases only): waits until Maven Central serves the release, publishes the GitHub release (GitHub's Latest label
    stays on the highest published version, so a patch of an older line never takes it), closes the release's
@@ -92,9 +93,10 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
    | `SIGNING_KEY_PASSWORD` | its passphrase |
    | `SIGNING_KEY_ID` | the 8-character short key id (last 8 hex digits) to sign with; required when `SIGNING_KEY` holds a signing subkey; may be omitted when `SIGNING_KEY` holds a single master signing key |
 
-4. **GitHub Pages** (Settings → Pages → Build and deployment → Source: **GitHub Actions**), for the API reference the
-   `api-docs` job deploys. The `github-pages` environment it creates must allow deployments from `v*` tags
-   (Settings → Environments → `github-pages` → Deployment branches and tags).
+4. **GitHub Pages** (Settings → Pages → Build and deployment → Source: **GitHub Actions**), for the API reference
+   [`api-docs.yml`](../.github/workflows/api-docs.yml) deploys. The `github-pages` environment it creates must allow
+   deployments from `v*` tags (a release) and `main` (a manual run) (Settings → Environments → `github-pages` →
+   Deployment branches and tags).
 5. **Release GitHub App**, for the [automated release](#releasing-a-version): a GitHub App owned by the repository
    owner (Settings → Developer settings → GitHub Apps → New GitHub App; webhook off; repository permissions
    **Contents** and **Pull requests**: read and write; installed on this repository only). Store its Client ID as
@@ -385,7 +387,7 @@ published does not get in the way: Maven orders `0.1.2` before it, and Central k
    Later patch releases of `0.1` reuse it. The release runs the workflows of the branch (a dispatch and a tag use the
    workflow files of their ref), so the branch needs this release tooling. If the starting tag predates it (true of
    `v0.1.0`), the branch's first pull request takes `.github/workflows/{prepare,tag,post}-release.yml`,
-   `release.yml`, `desktop-natives.yml` and the `scripts/ci/` helpers they call from `main`; a dry-run dispatch of
+   `release.yml`, `desktop-natives.yml`, `api-docs.yml` and the `scripts/ci/` helpers they call from `main`; a dry-run dispatch of
    `release.yml` on the branch then shows the tooling works before anything is tagged.
 2. Open pull requests **into `release/0.1.x`** (CI runs on pull requests into any branch): cherry-pick the fix from
    `main` (`git cherry-pick -x <sha>`), or, if `main` has moved on too far, write it on the branch and port it to
@@ -404,6 +406,35 @@ published does not get in the way: Maven orders `0.1.2` before it, and Central k
    opened. Port the fix itself to `main` too if step 2 did not come from `main`.
 
 Snapshots are published from `main` only, never from a maintenance branch.
+
+## API reference
+
+<https://donfuldauer.github.io/kggml/> documents the newest release: its version is shown next to the name and
+selected in a version dropdown, which also lists every older release with an API reference (`0.2.0` onward; `0.1.0`
+had none) and keeps the page when it exists in the version picked. It is Dokka's versioning plugin, configured in the
+root [`build.gradle.kts`](../build.gradle.kts): the site's root is the version built (`VERSION_NAME`, so a local
+`./gradlew dokkaGenerate` shows `0.3.0-SNAPSHOT`), and the sites passed with `-Pkggml.dokkaOlderVersionsDir=<dir>`
+(one subdirectory per version) are copied under `older/<version>/`, their dropdowns rewritten to list every version.
+
+[`api-docs.yml`](../.github/workflows/api-docs.yml) runs [`scripts/ci/api-docs.sh`](../scripts/ci/api-docs.sh) at the
+release tag. Each release's own site is kept as the asset `kggml-api-docs-<version>.zip` of its GitHub release: the
+script downloads the older releases' archives, builds the site, checks the label, the dropdown and every older
+version, and attaches the new archive to the release, where the next release finds it. `release.yml` calls it for
+every real release; a patch of an older line (`0.2.1` after `0.3.0`) adds its archive and redeploys the newest release,
+now listing it, so the site's root never goes back to an older line.
+
+Run it by hand (Actions → API reference → Run workflow, from `main`) to redeploy the site, e.g. after a failed
+deployment (an empty tag means the newest tag with a GitHub release), or to add the archive of a release made before
+it existed: give the tag, and a release tagged before the build configured versions (`v0.2.0`) is built with
+[`scripts/ci/dokka-versioning.init.gradle`](../scripts/ci/dokka-versioning.init.gradle). A release missing its archive
+is left out of the dropdown (the run's log names it) until such a run adds it. Locally:
+
+```bash
+# This checkout's tooling against a separate checkout of the tag (v0.2.0 predates the script);
+# writes build/api-docs/site and the archive, uploads nothing
+git worktree add --detach ../kggml-v0.2.0 v0.2.0
+./scripts/ci/api-docs.sh --tag v0.2.0 --src ../kggml-v0.2.0 --out build/api-docs
+```
 
 ## Nightly snapshots
 

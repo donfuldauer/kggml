@@ -307,6 +307,7 @@ for step in "${all_steps[@]}"; do
       run_when test_audit_hardening hard-test ./scripts/tests/test-audit-hardening.sh
       run_when test_cmake_dev_checks cdc-test ./scripts/tests/test-cmake-dev-checks.sh
       run_when test_publish_snapshot snap-test ./scripts/tests/test-publish-snapshot.sh
+      run_when test_api_docs apidoc-test ./scripts/tests/test-api-docs.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
       # repo-hygiene.yml job changelog (every PR): a fragment for published-module changes, `### Upgrading` for removed
       # API dump lines (Changelog: none trailer or KGGML_CHANGELOG_SKIP=1 for the no-changelog label).

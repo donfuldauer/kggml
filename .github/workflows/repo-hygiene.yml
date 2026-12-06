@@ -51,6 +51,7 @@ jobs:
       test_audit_hardening: ${{ steps.classify.outputs.test_audit_hardening }}
       test_cmake_dev_checks: ${{ steps.classify.outputs.test_cmake_dev_checks }}
       test_publish_snapshot: ${{ steps.classify.outputs.test_publish_snapshot }}
+      test_api_docs: ${{ steps.classify.outputs.test_api_docs }}
     steps:
       - name: Checkout repository (full history for diff)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -307,6 +308,10 @@ jobs:
       - name: Test the snapshot xcframework pre-release (scripts/ci/publish-snapshot.sh, package-xcframeworks.sh)
         if: ${{ needs.classify.outputs.test_publish_snapshot == 'true' }}
         run: ./scripts/tests/test-publish-snapshot.sh
+
+      - name: Test the versioned API reference build (scripts/ci/api-docs.sh)
+        if: ${{ needs.classify.outputs.test_api_docs == 'true' }}
+        run: ./scripts/tests/test-api-docs.sh
 
       - name: Test the full-history audit (scripts/ci/audit-history.sh)
         if: ${{ needs.classify.outputs.test_audit_history == 'true' }}

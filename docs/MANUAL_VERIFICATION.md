@@ -168,6 +168,11 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#153] First real release: GitHub Pages is enabled (Source: GitHub Actions), the `api-docs` job of `release.yml`
   deploys the Dokka site, and <https://donfuldauer.github.io/kggml/> lists every published module with working source
   links — [RELEASING.md, "Before the first release"](RELEASING.md#before-the-first-release)
+- [ ] Versioned API reference: run `api-docs.yml` for `v0.2.0` (Actions → API reference → Run workflow, tag `v0.2.0`);
+  <https://donfuldauer.github.io/kggml/> then shows `0.2.0` next to the name and the release has the asset
+  `kggml-api-docs-0.2.0.zip`. After the `0.3.0` release the site shows `0.3.0` selected in a version dropdown that
+  also lists `0.2.0`, and picking it opens the same page under `older/0.2.0/` — [RELEASING.md, "API
+  reference"](RELEASING.md#api-reference)
 - [ ] [#153] CI re-run on macOS (the macOS job of `ci.yml` first never got a runner, then hung in runner setup) —
   [PR #190](https://github.com/donfuldauer/kggml/pull/190)
 - [x] [#218] No ART "JNI critical lock held" warning while transcribing and generating: on an Android device run the

@@ -30,6 +30,11 @@ konsist = "0.18.1"
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 dokka-gradle-plugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", version.ref = "dokka" }
+# The API reference's version label and version dropdown (root build.gradle.kts, docs/RELEASING.md).
+dokka-versioning-plugin = { module = "org.jetbrains.dokka:versioning-plugin", version.ref = "dokka" }
+# Not used directly: the versioning plugin's transitive plexus-utils (via maven-artifact), raised past GHSA-6fmv-xxpf-w3cw
+# (fixed in 3.6.1; root build.gradle.kts constrains the Dokka plugin classpath to it).
+plexus-utils = { module = "org.codehaus.plexus:plexus-utils", version = "3.6.4" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
