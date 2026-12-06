@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "generatedBy": "scripts/bench/aggregate_profiles.py",
+  "minSpeedup": 1.1,
+  "profiles": {
+    "android:soc:SM8450": {
+      "llama": {
+        "backend": "CPU_ONLY",
+        "cpuThreads": 4,
+        "useFlashAttention": false,
+        "reason": "default-not-ok",
+        "speedupOverDefault": 1.03,
+        "models": [
+          "qwen2.5-0.5b-q4_0",
+          "qwen2.5-0.5b-q4_k_m",
+          "smollm2-135m-q4_0",
+          "smollm2-135m-q4_k_m",
+          "smollm2-135m-q8_0"
+        ],
+        "defaultVerdicts": {
+          "qwen2.5-0.5b-q4_0": "mismatch",
+          "qwen2.5-0.5b-q4_k_m": "mismatch",
+          "smollm2-135m-q4_0": "drift",
+          "smollm2-135m-q4_k_m": "ok",
+          "smollm2-135m-q8_0": "ok"
+        },
+        "measuredWith": {
+          "runIds": [
+            "android-1796495811847-903619"
+          ],
+          "suites": [
+            "full"
+          ],
+          "kggmlVersion": "0.2.0",
+          "ggmlCommit": "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4",
+          "cpuBackendVariant": "libggml-cpu-android_armv8.6_1.so",
+          "manufacturer": "samsung",
+          "model": "SM-S906U1",
+          "osVersion": "16"
+        }
+      }
+    },
+    "apple:machine:iPhone14,5": {
+      "llama": {
+        "backend": "CPU_ONLY",
+        "cpuThreads": 2,
+        "useFlashAttention": false,
+        "reason": "default-not-ok",
+        "speedupOverDefault": 1.4,
+        "models": [
+          "qwen2.5-0.5b-q4_0",
+          "qwen2.5-0.5b-q4_k_m",
+          "smollm2-135m-q4_0",
+          "smollm2-135m-q4_k_m",
+          "smollm2-135m-q8_0"
+        ],
+        "defaultVerdicts": {
+          "qwen2.5-0.5b-q4_0": "ok",
+          "qwen2.5-0.5b-q4_k_m": "drift",
+          "smollm2-135m-q4_0": "ok",
+          "smollm2-135m-q4_k_m": "ok",
+          "smollm2-135m-q8_0": "ok"
+        },
+        "measuredWith": {
+          "runIds": [
+            "ios-1796499850909-306319"
+          ],
+          "suites": [
+            "full"
+          ],
+          "kggmlVersion": "0.2.0",
+          "ggmlCommit": "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4",
+          "manufacturer": "Apple",
+          "model": "iPhone14,5",
+          "osVersion": "26.7.3"
+        }
+      }
+    }
+  }
+}

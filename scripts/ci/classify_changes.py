@@ -54,6 +54,7 @@ SCRIPT_TEST_KEYS = (
     "test_audit_hardening",
     "test_cmake_dev_checks",
     "test_publish_snapshot",
+    "test_aggregate_profiles",
     "test_api_docs",
 )
 
@@ -124,6 +125,15 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(r"(?i)\.md$"),
         platforms=frozenset(),
         description="Markdown documentation (checked by docs-audit, not compiled by ci.yml)",
+    ),
+    CiRule(
+        category="benchmark-tooling-and-data",
+        pattern=re.compile(r"^(?:scripts/bench/.*|\.sauce/.*|kggml-benchmark/results/.*|kggml-runtime/profiles/.*)$"),
+        platforms=frozenset(),
+        description=(
+            "Device benchmark tooling (scripts/bench, Sauce Labs configs) and data (results, device-profiles.json): "
+            "run by device-benchmarks.yml and checked by script-tests (test-aggregate-profiles.sh), not by ci.yml"
+        ),
     ),
     CiRule(
         category="docs-tree",
@@ -299,7 +309,7 @@ CI_RULES: tuple[CiRule, ...] = (
         category="apple-cinterop-and-xcode",
         pattern=re.compile(
             r"(?:\.(?:def|swift|pbxproj|plist|xcscheme|xcworkspacedata|xib|storyboard|entitlements|metal|m|mm)$|"
-            r"^samples/[^/]+/iosApp/)"
+            r"^(?:samples/[^/]+|kggml-benchmark)/iosApp/)"
         ),
         platforms=frozenset({"macos"}),
         description="Kotlin/Native cinterop .def, Swift, Objective-C, Metal, and Xcode host app files",
@@ -593,6 +603,11 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_cmake_dev_checks": re.compile(r"^scripts/(?:ci/cmake-dev-checks\.sh|tests/test-cmake-dev-checks\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
+    "test_aggregate_profiles": re.compile(
+        r"^(?:scripts/bench/(?:aggregate_profiles|collect_results|bench_rules)\.py|scripts/tests/test-aggregate-profiles\.sh|"
+        r"kggml-benchmark/results/.*|kggml-runtime/profiles/.*|"
+        r"kggml-runtime/src/commonMain/kotlin/com/donfuldauer/kggml/runtime/DeviceProfileTable\.kt)$"
+    ),
     "test_native_werror": re.compile(
         r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"
     ),
