@@ -5,7 +5,8 @@
 #   .github/workflows/repo-hygiene.yml    -> agent parity, CI-waiter test, hosted-runner audit, release-audit test,
 #                                            license/NOTICE/fixture audit, docs audit (links, README snippets,
 #                                            coordinates, KDoc), clang-format, ShellCheck + shfmt, actionlint +
-#                                            zizmor (workflows), changelog fragment check, gitleaks,
+#                                            zizmor (workflows), changelog fragment check, Gradle wrapper
+#                                            checksums, gitleaks,
 #                                            full-history audit
 #   .github/workflows/ci.yml (Ubuntu)     -> Kotlin lint (ktlint via Spotless + Detekt, scripts/ci/lint.sh),
 #                                            ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
@@ -316,6 +317,10 @@ for step in "${all_steps[@]}"; do
       else
         run_step changelog python3 -I scripts/ci/release_notes.py check
       fi
+      # repo-hygiene.yml job wrapper-validation (every PR): the three Gradle wrappers' jar and distribution checksums
+      # against Gradle's published ones (CI also runs gradle/actions/wrapper-validation, #263).
+      run_step wrappers ./scripts/ci/verify-gradle-wrappers.sh
+      run_step wr-test ./scripts/tests/test-verify-gradle-wrappers.sh
       run_when license_audit license ./scripts/ci/verify-licenses.sh
       run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh
       run_when docs_audit docs ./scripts/ci/verify-docs.sh

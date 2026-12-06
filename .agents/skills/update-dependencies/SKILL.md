@@ -69,7 +69,7 @@ Check **every** dependency surface in the repository:
 
 2. **Gradle Wrapper (`gradle/wrapper/gradle-wrapper.properties`):**
    - Query `https://services.gradle.org/versions/current` for the latest stable Gradle release.
-   - If newer than `distributionUrl`, run `./gradlew wrapper --gradle-version <VERSION> --distribution-type bin` **twice** (so the new Gradle version regenerates `gradle-wrapper.jar`, `gradlew`, and `gradlew.bat`), and update the `Gradle Wrapper` row in `NOTICE`.
+   - If newer than `distributionUrl`, read the distribution checksum (`curl -fsSL https://services.gradle.org/distributions/gradle-<VERSION>-bin.zip.sha256`) and run `./gradlew wrapper --gradle-version <VERSION> --distribution-type bin --gradle-distribution-sha256-sum <SHA256>` **twice** (so the new Gradle version regenerates `gradle-wrapper.jar`, `gradlew`, and `gradlew.bat`, and `distributionSha256Sum` changes together with `distributionUrl`), copy `gradle/wrapper/`, `gradlew` and `gradlew.bat` to `samples/kggml-showcase/` and `samples/whisper-only-minimal/`, and update the `Gradle Wrapper` row in `NOTICE`. `./scripts/ci/verify-gradle-wrappers.sh` must pass: it checks all three wrappers' jar and distribution checksums against the ones Gradle publishes (CI also runs `gradle/actions/wrapper-validation`, #263).
 
 3. **CMake `FetchContent` Pins (`kggml-*/native/tests/CMakeLists.txt`):**
    - Check every `FetchContent_Declare` / `GIT_TAG` (currently GoogleTest across `kggml-runtime`, `kggml-whisper`, `kggml-llama`, and `kggml-diffusion`).
