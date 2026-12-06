@@ -8,6 +8,7 @@ import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.GenerationOptions
 import kotlin.math.sqrt
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
@@ -17,7 +18,8 @@ class GenerateCall(val prompt: String, val images: List<ByteArray>, val options:
 /**
  * Deterministic LLM. Each generation streams [reply] (by default `"Echo: <last user line>"`) as one token per
  * word. With [tokenGate] set, every token waits for an element from the channel, so a test can observe streaming
- * and cancel mid-generation. JSON-schema (grammar) generations stream [jsonReply].
+ * and cancel mid-generation. JSON-schema (grammar) generations stream [jsonReply]. [prefillDelayMs] and
+ * [tokenDelayMs] advance the test scheduler's virtual clock before the first token and before each later one.
  */
 class FakeChatModel(
     override val spec: ChatModelSpec,
@@ -27,6 +29,10 @@ class FakeChatModel(
     var tokenGate: Channel<Unit>? = null,
     /** Stop reason of the final [TokenEvent.Completed]; `null` ends the stream without one. */
     var stopReason: StopReason? = StopReason.END_OF_GENERATION,
+    /** What [countTokens] reports; `null` = unknown. */
+    var promptTokens: Int? = null,
+    var prefillDelayMs: Long = 0,
+    var tokenDelayMs: Long = 0,
 ) : ChatModel {
     val calls = mutableListOf<GenerateCall>()
     val restored = mutableListOf<ByteArray>()
@@ -57,6 +63,7 @@ class FakeChatModel(
         val pieces = text.split(" ").mapIndexed { i, word -> if (i == 0) word else " $word" }
         pieces.forEachIndexed { i, piece ->
             tokenGate?.receive()
+            delay(if (i == 0) prefillDelayMs else tokenDelayMs)
             emit(TokenEvent.Token(i, 100 + i, piece))
             if (i == 0) {
                 streamError?.let {
@@ -67,6 +74,8 @@ class FakeChatModel(
         }
         stopReason?.let { emit(TokenEvent.Completed(pieces.size, it)) }
     }
+
+    override suspend fun countTokens(prompt: String): Int? = promptTokens
 
     override suspend fun saveSession(): ByteArray = "session:${calls.size}".encodeToByteArray()
 

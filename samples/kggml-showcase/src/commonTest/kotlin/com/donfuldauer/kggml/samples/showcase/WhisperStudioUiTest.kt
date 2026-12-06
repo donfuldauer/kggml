@@ -193,7 +193,7 @@ class WhisperStudioUiTest : UiTestBase() {
         waitForTag("committed-1")
         onNodeWithTag("committed-0").assertTextContains("First sentence.")
         onNodeWithTag("committed-1").assertTextContains("0:01.2 → 0:02.0")
-        onNodeWithTag(WhisperStudioTags.STATUS).assertTextContains("Transcribed 2.0 s of audio", substring = true)
+        onNodeWithTag(WhisperStudioTags.STATUS).assertTextContains("Transcribed 2.0 s in ", substring = true)
         assertEquals(32_000, factory.opened.single().transcribedFiles.single().sampleCount)
     }
 

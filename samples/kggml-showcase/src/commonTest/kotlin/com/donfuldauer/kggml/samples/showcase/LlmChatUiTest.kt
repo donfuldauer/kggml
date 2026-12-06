@@ -40,7 +40,7 @@ class LlmChatUiTest : UiTestBase() {
         onNodeWithTag(LlmChatTags.message(0)).assertTextContains("Hello there", substring = true)
         onNodeWithTag(LlmChatTags.message(1)).assertTextContains("Echo: Hello there", substring = true)
         onNodeWithTag(LlmChatTags.LOADED).assertTextContains("fake-llm 0.5B Q4_K_M · Metal (GPU on)", substring = true)
-        onNodeWithTag(LlmChatTags.STATUS).assertTextContains("3 token(s), stopped: end of generation")
+        onNodeWithTag(LlmChatTags.STATUS).assertTextContains("3 token(s), stopped: end of generation", substring = true)
 
         send("Second turn")
         waitForTag(LlmChatTags.message(3))

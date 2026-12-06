@@ -66,7 +66,11 @@ callback.
 - **Chat:** every turn re-renders the whole conversation with the template and streams `Flow<TokenEvent>` into an
   italic "streaming" bubble; the engine reuses the KV cache of the common prefix, so only the new turn is evaluated.
   **Cancel** aborts the decode natively (the partial reply is kept). **Clear** empties the conversation and the KV
-  cache.
+  cache. The status line times each reply: `prefill 512 tok in 0.9 s (568.9 tok/s) · decode 38.2 tok/s · TTFT 0.9 s`.
+  TTFT runs from the `generate` call to the first token; prefill tok/s = prompt tokens (`LlamaEngine.tokenize` of the
+  whole rendered prompt) / TTFT; decode tok/s = (n − 1) / (time of the last token − time of the first) over the n
+  generated tokens. A later turn only evaluates the part of the prompt after the cached prefix, so measure the
+  prefill on the first turn of a conversation (or after **Clear**).
 - **KV-cache snapshots:** **Save KV snapshot** stores `LlamaEngine.saveSession()` bytes in memory with the
   conversation; **Restore** loads them back with `restoreSession()` and the conversation it belonged to.
 - **Structured output:** a JSON schema (editable, checked live) is compiled to a GBNF grammar with
@@ -118,7 +122,9 @@ callback.
   removed so the selected backend keeps running in the background: `CPU` keeps transcribing, while `Metal` runs into
   iOS revoking GPU access (the stream ends with an in-band error, or iOS aborts the process).
 - **File transcription:** a WAV file (16-bit PCM or 32-bit float, any rate / channel count) or raw 16 kHz mono
-  16-bit PCM is read into memory and transcribed in one pass.
+  16-bit PCM is read into memory and transcribed in one pass. The status line reads
+  `Transcribed 11.0 s in 0.62 s (RTF 0.06) · 16000 Hz, 1 ch · N segment(s)`: the audio duration, the wall time of
+  `transcribe` and the real-time factor (transcribe time / audio duration).
 
 ## Running
 
@@ -172,7 +178,7 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
 
 - **commonTest** (desktop, iOS simulator, Android local and instrumented):
   - `WhisperStudioControllerTest` (`WhisperFakes.kt`): start / stop / cancel, backend switching and reload, partial
-    vs. committed rendering, file transcription, model-load / microphone / in-band stream errors, background stress.
+    vs. committed rendering, file transcription and its timing status (virtual clock), model-load / microphone / in-band stream errors, background stress.
   - `ModelManagerControllerTest` (`ModelFakes.kt`, an in-memory `ModelStore` with scripted `DownloadEvent`s): scan of
     installed / partial files, progress → verify → install → inspect, pause and resume from the `.part` file,
     SHA-256 mismatch, network failure, re-verification, delete / clear partials, "use", path inspection, manual and
@@ -180,7 +186,8 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
   - `ModelChoicesTest`: which downloaded files each screen's model picker offers (kinds, other files by extension,
     projector pairing). `ModelPickerUiTest`: the pickers on the Whisper, Chat and Diffusion screens (choose, custom
     path, vision LLM + projector reaching the engine, nothing downloaded, live update after a download / delete).
-  - `LlmChatControllerTest` (`LlmFakes.kt`): multi-turn streaming and prefix-preserving prompts, cancel mid-stream,
+  - `LlmChatControllerTest` (`LlmFakes.kt`): multi-turn streaming and prefix-preserving prompts, prefill / decode /
+    TTFT status (virtual clock), cancel mid-stream,
     in-band and load errors, thread / GPU-layer / backend reloads, snapshot save / restore, clear, eviction and
     reload, JSON-schema extraction (grammar, greedy, live validation, schema violations, invalid schema), embedding
     similarity, VLM bytes from a path / gallery / camera, missing projector.
