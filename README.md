@@ -72,7 +72,7 @@ flowchart TD
     CL["kggml-runtime-opencl"]
     API["kggml-core-api<br/>pure Kotlin API types"]
 
-    W & L & D -->|"linked dynamically"| R
+    W & L & D -->|"link against"| R
     VK & CL -.->|"optional GPU add-ons,<br/>registered at load"| R
     R --> API
     MM --> API
