@@ -1160,7 +1160,10 @@ def record_key(record: dict[str, Any]) -> tuple[str, str, str]:
 
 
 def fp_of(record: dict[str, Any]) -> str:
-    return str((record.get("host") or {}).get("fingerprint", ""))
+    """The host fingerprint, or "" when it is missing, null or not a non-empty string (never comparable)."""
+    host = record.get("host")
+    fingerprint = host.get("fingerprint") if isinstance(host, dict) else None
+    return fingerprint if isinstance(fingerprint, str) else ""
 
 
 def history_before(history: Sequence[dict[str, Any]], record: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1170,7 +1173,8 @@ def history_before(history: Sequence[dict[str, Any]], record: dict[str, Any]) ->
     selected = [
         r
         for r in history
-        if fp_of(r) == fp_of(record)
+        if fp_of(record)
+        and fp_of(r) == fp_of(record)
         and version_line(r.get("kggmlVersion")) == line
         and r.get("trigger") == NIGHTLY_TRIGGER
         and str(r.get("timestamp", "")) < stamp
@@ -1405,7 +1409,7 @@ def release_record(
     ):
         return None
     candidates = sorted(
-        (r for r in history if fp_of(r) == fp_of(current) and record_key(r) != record_key(current)),
+        (r for r in history if fp_of(current) and fp_of(r) == fp_of(current) and record_key(r) != record_key(current)),
         key=lambda r: str(r.get("timestamp", "")),
         reverse=True,
     )

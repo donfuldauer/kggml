@@ -370,6 +370,19 @@ class CompareTest(Workspace):
         del missing["host"]["fingerprint"]
         rc, _ = self.cli("compare", "--baseline", str(main), "--current", str(self.write("m.json", missing)))
         self.assertEqual(rc, 2)
+        # Two null fingerprints are not the same host (never stringified to a matching "None").
+        null_base, null_current = record(1, trigger="local"), record(2, decode=70.0, trigger="local")
+        null_base["host"]["fingerprint"] = None
+        null_current["host"]["fingerprint"] = None
+        rc, _ = self.cli(
+            "compare",
+            "--baseline",
+            str(self.write("nb.json", null_base)),
+            "--current",
+            str(self.write("nc.json", null_current)),
+        )
+        self.assertEqual(rc, 2)
+        self.assertEqual(bench.history_before([null_base], null_current), [])
 
     def test_ab_matches_the_active_backend(self) -> None:
         main = self.write("main.json", record(1, trigger="local", requested="AUTO", active="GPU_VULKAN"))
