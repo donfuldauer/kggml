@@ -432,6 +432,15 @@ version, and attaches the new archive to the release, where the next release fin
 every real release; a patch of an older line (`0.2.1` after `0.3.0`) adds its archive and redeploys the newest release,
 now listing it, so the site's root never goes back to an older line.
 
+The site carries Kggml's branding: the logo (switching with Dokka's light / dark theme), the accent colour, favicons,
+link-preview tags, the footer and a header link to the repository, configured in the root `build.gradle.kts` and,
+for each module's own site (its `-javadoc.jar`), in `KggmlPublishingPlugin`, from
+[`docs/api/`](../docs/api/) and [`docs/assets/logo/`](../docs/assets/logo/). `api-docs.sh` copies the stylesheet and
+images into every site it handles, so the sites of releases built before the branding show the current logo, accent
+colour and favicon too (their footers and link-preview tags stay as built). The link-preview image
+(`docs/api/images/kggml-social.png`) is also the one to upload as the repository's social preview (Settings → General
+→ Social preview).
+
 Run it by hand (Actions → API reference → Run workflow, from `main`) to redeploy the site, e.g. after a failed
 deployment (an empty tag means the newest tag with a GitHub release), or to add the archive of a release made before
 it existed: give the tag, and a release tagged before the build configured versions (`v0.2.0`) is built with
