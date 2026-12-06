@@ -45,6 +45,16 @@ dokka {
     dokkaPublications.html {
         includes.from("docs/api/Kggml.md")
     }
+    // Kggml logo (follows Dokka's light / dark theme) and favicon; the module sites get the same files from
+    // KggmlPublishingPlugin (DOKKA_BRANDING_ASSETS).
+    pluginsConfiguration.html {
+        customAssets.from(
+            "docs/assets/logo/kggml-icon-light.svg",
+            "docs/assets/logo/kggml-icon-dark.svg",
+            "docs/api/images/logo-icon.svg",
+        )
+        customStyleSheets.from("docs/api/styles/logo-styles.css")
+    }
     pluginsConfiguration.versioning {
         version.set(dokkaVersion)
         olderVersionsDir.set(dokkaOlderVersionsDir)

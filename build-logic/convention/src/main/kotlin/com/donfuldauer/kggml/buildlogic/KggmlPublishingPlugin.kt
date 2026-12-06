@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.buildlogic
 
+import java.io.File
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.credentials.PasswordCredentials
@@ -14,6 +15,7 @@ import org.gradle.plugins.signing.Sign
 import org.gradle.plugins.signing.SigningExtension
 import org.jetbrains.dokka.gradle.DokkaExtension
 import org.jetbrains.dokka.gradle.engine.parameters.KotlinPlatform
+import org.jetbrains.dokka.gradle.engine.plugins.DokkaHtmlPluginParameters
 import org.jetbrains.dokka.gradle.tasks.DokkaGenerateTask
 
 /**
@@ -183,6 +185,8 @@ public class KggmlPublishingPlugin : Plugin<Project> {
         pluginManager.apply(DOKKA_PLUGIN_ID)
         val moduleDoc = file("Module.md")
         val sourceRef = if (version.toString().endsWith(SNAPSHOT_SUFFIX)) "main" else "v$version"
+        val brandingAssets: List<File> = DOKKA_BRANDING_ASSETS.map(rootDir::resolve)
+        val brandingStylesheet: File = rootDir.resolve(DOKKA_BRANDING_STYLESHEET)
         extensions.configure<DokkaExtension> {
             dokkaSourceSets.configureEach {
                 if (moduleDoc.isFile) includes.from(moduleDoc)
@@ -204,6 +208,11 @@ public class KggmlPublishingPlugin : Plugin<Project> {
                     remoteUrl("$pomUrl/blob/$sourceRef")
                     remoteLineSuffix.set("#L")
                 }
+            }
+            // Kggml logo and favicon, as in the root build's aggregated site (docs/api/styles/logo-styles.css).
+            pluginsConfiguration.withType<DokkaHtmlPluginParameters>().configureEach {
+                customAssets.from(brandingAssets)
+                customStyleSheets.from(brandingStylesheet)
             }
         }
         if (providers.gradleProperty(DOKKA_VERIFY_PROPERTY).map(String::toBoolean).getOrElse(false)) {
@@ -250,6 +259,19 @@ public class KggmlPublishingPlugin : Plugin<Project> {
 
         /** Opt-in marker of Kggml plumbing; Dokka leaves declarations carrying it out of the API reference. */
         public const val INTERNAL_API_ANNOTATION: String = "com.donfuldauer.kggml.core.InternalKggmlApi"
+
+        /**
+         * Logo files copied into every Dokka site's `images/`: the header logo for Dokka's light and dark themes, and
+         * the favicon, whose name replaces Dokka's own `logo-icon.svg`.
+         */
+        public val DOKKA_BRANDING_ASSETS: List<String> = listOf(
+            "docs/assets/logo/kggml-icon-light.svg",
+            "docs/assets/logo/kggml-icon-dark.svg",
+            "docs/api/images/logo-icon.svg",
+        )
+
+        /** Stylesheet replacing Dokka's `logo-styles.css` (same name): points the header logo at the Kggml icons. */
+        public const val DOKKA_BRANDING_STYLESHEET: String = "docs/api/styles/logo-styles.css"
 
         /** Gradle property (`-Pkggml.dokkaVerify=true`) that re-runs every Dokka task so its warnings are logged. */
         public const val DOKKA_VERIFY_PROPERTY: String = "kggml.dokkaVerify"
