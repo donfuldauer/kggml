@@ -94,6 +94,16 @@ run() {
 }
 
 common=(-Pkggml.sdk=central -Pkggml.requireRuntime=true --console=plain check :androidApp:assembleDebug)
-run kggml-showcase "${common[@]}" desktopJar
-run whisper-only-minimal "${common[@]}"
+# iOS is not checked off macOS (nothing links there), but a tag's sample build may still fetch its XCFrameworks for
+# the skipped iOS link tasks, and up to v0.2.0 it refused a release whose checksums post-release had not pinned yet.
+skip_xcframeworks() {
+  if [[ "$(uname -s)" != Darwin ]] && grep -q fetchKggmlXcframeworks "${dir}/samples/$1/build.gradle.kts" 2>/dev/null; then
+    printf '%s\n' -x fetchKggmlXcframeworks
+  fi
+}
+showcase_args=() minimal_args=()
+while IFS= read -r arg; do showcase_args+=("${arg}"); done < <(skip_xcframeworks kggml-showcase)
+while IFS= read -r arg; do minimal_args+=("${arg}"); done < <(skip_xcframeworks whisper-only-minimal)
+run kggml-showcase "${common[@]}" desktopJar ${showcase_args[@]+"${showcase_args[@]}"}
+run whisper-only-minimal "${common[@]}" ${minimal_args[@]+"${minimal_args[@]}"}
 echo "samples-at-tag: both samples of Kggml ${version} build and pass their checks against Maven Central"
