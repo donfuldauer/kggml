@@ -5,8 +5,9 @@ package com.donfuldauer.kggml.core
  * cycle, with a CHANGELOG entry (README, "Versioning and API stability"). Opt in with
  * `@OptIn(ExperimentalKggmlApi::class)` at the narrowest scope that uses it.
  *
- * Using it without opting in is a compiler warning (not an error), so annotating API that already shipped never
- * breaks a consumer's build. Java callers are not checked: the requirement is visible to Kotlin only.
+ * Using it without opting in is a compiler warning (not an error) by default, so annotating API that already shipped
+ * does not break a consumer's build unless it treats warnings, or opt-in warnings, as errors. Java callers are not
+ * checked: the requirement is visible to Kotlin only.
  *
  * An experimental option on a stable options class (`GenerationOptions`, `LlamaEngineOptions`, `WhisperOptions`, ...)
  * follows one pattern, so existing call sites stay warning-free (CONTRIBUTING.md, "Experimental API"):

@@ -20,5 +20,5 @@
 
   Nothing else changes: binaries compiled against 0.2.0 keep working. Add `@OptIn(ExperimentalKggmlApi::class)` where
   you use them, or opt in module-wide (`languageSettings.optIn("com.donfuldauer.kggml.core.ExperimentalKggmlApi")`).
-  A `when` over `ComputeBackend` that names `GPU_VULKAN` or `GPU_OPENCL` needs the opt-in; one with an `else` branch
-  does not.
+  A `when` over `ComputeBackend` that names `GPU_VULKAN` or `GPU_OPENCL` needs the opt-in, with or without an `else`
+  branch; an exhaustive `when` that names neither (it covers them with `else`) does not.

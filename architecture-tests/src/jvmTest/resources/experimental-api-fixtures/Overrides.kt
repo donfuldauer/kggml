@@ -42,3 +42,21 @@ public class ExperimentalEngine : Engine {
 public class UnmarkedEngine(override val reason: String?) : BaseEngine() {
     override fun snapshot(): ByteArray = ByteArray(0)
 }
+
+/** An experimental supertype: every member is experimental through the class. */
+@ExperimentalKggmlApi
+public interface Session {
+    /** Experimental through [Session]. */
+    public fun save(): ByteArray
+}
+
+/** Fine: the override keeps the marker. */
+public class MarkedSession : Session {
+    @ExperimentalKggmlApi
+    override fun save(): ByteArray = ByteArray(0)
+}
+
+/** Violation: the override of a member of an experimental interface drops the marker. */
+public class UnmarkedSession : Session {
+    override fun save(): ByteArray = ByteArray(0)
+}

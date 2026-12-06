@@ -190,7 +190,9 @@ Kggml follows [semantic versioning](https://semver.org/), with these rules for i
   CHANGELOG entry but no deprecation cycle; never in a patch release. Today that covers the GPU add-ons
   (`ComputeBackend.GPU_VULKAN`, `GPU_OPENCL`, `KggmlRuntimeVulkan`, `KggmlRuntimeOpenCL`), vision input
   (`LlamaImage` and what uses it), `LlamaEngine.saveSession()` / `restoreSession()`, `DiffusionModelFiles`, and the
-  diagnostics `backendFallbackReason` and `KggmlRuntime.unavailableReason`.
+  diagnostics `backendFallbackReason` and `KggmlRuntime.unavailableReason`. The compiler checks reads of an
+  experimental constructor property, not the argument: `LlamaEngineOptions(projectorPath = path)` uses experimental
+  API without a warning, so the warnings do not flag every experimental use.
 - **Internal API** is marked `@InternalKggmlApi` (a compiler error) and is not public, whatever its visibility.
 - **Upstream updates** (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp) that change the supported model formats,
   the outputs or the performance ship only in minor releases and are listed in the CHANGELOG. Patch releases take

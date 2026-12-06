@@ -76,8 +76,8 @@ class ExperimentalApiTest {
             "the engines' backendFallbackReason overrides were checked: ${result.checked}",
         )
         val fixture = ExperimentalApiRules.overridesKeepTheRequirement(fixture("Overrides"))
-        assertEquals(setOf("UnmarkedEngine.reason", "UnmarkedEngine.snapshot"), names(fixture))
-        assertEquals(4, fixture.checked.size, "marked overrides in the fixture: ${fixture.checked}")
+        assertEquals(setOf("UnmarkedEngine.reason", "UnmarkedEngine.snapshot", "UnmarkedSession.save"), names(fixture))
+        assertEquals(5, fixture.checked.size, "marked overrides in the fixture: ${fixture.checked}")
     }
 
     @Test
@@ -174,11 +174,15 @@ object ExperimentalApiRules {
         return RuleResult(fileOptIns + declarationOptIns, emptyList())
     }
 
-    /** Rule 3: an override of a member declared `@ExperimentalKggmlApi` in a supertype is experimental too. */
+    /**
+     * Rule 3: an override of a member declared `@ExperimentalKggmlApi` in a supertype, or of any member of an
+     * experimental supertype, is experimental too.
+     */
     fun overridesKeepTheRequirement(scope: KoScope): RuleResult {
         val types = scope.classesAndInterfacesAndObjects(includeNested = true, includeLocal = false)
-        // Experimental members by declaring type, and each type's direct supertypes, all by simple name.
-        val experimentalMembers = types.associate { type -> type.name to members(type).filter { it.hasMarker(EXPERIMENTAL) } }
+        // Experimental members by declaring type (marked themselves, or members of an experimental type), and each
+        // type's direct supertypes, all by simple name.
+        val experimentalMembers = types.associate { type -> type.name to members(type).filter { isExperimental(it) } }
             .mapValues { (_, members) -> members.map { it.declarationName() }.toSet() }
             .filterValues { it.isNotEmpty() }
         val parents = types.groupBy({ it.name }, { type -> (type as KoParentProvider).parentNames() })
