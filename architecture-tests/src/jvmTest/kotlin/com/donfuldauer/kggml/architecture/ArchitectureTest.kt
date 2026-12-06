@@ -26,6 +26,7 @@ class ArchitectureTest {
         "kggml-test-support" to "com.donfuldauer.kggml.testing",
         "kggml-benchmark" to "com.donfuldauer.kggml.benchmark",
         "kggml-benchmark-app" to "com.donfuldauer.kggml.benchmark.app",
+        "benchmarks" to "com.donfuldauer.kggml.benchmarks",
         "integration-tests" to "com.donfuldauer.kggml.integration",
         "architecture-tests" to "com.donfuldauer.kggml.architecture",
         "docs-snippets" to "com.donfuldauer.kggml.docs",

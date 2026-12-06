@@ -181,6 +181,7 @@ expect_exact(
         "test_publish_snapshot",
         "test_aggregate_profiles",
         "test_api_docs",
+        "test_benchmark",
         "shell_lint",
         "python_lint",
     },
@@ -631,6 +632,36 @@ expect_exact(
         ".sauce/espresso.yml",
     ],
     {"test_aggregate_profiles", "python_lint"},
+)
+expect_exact(
+    "benchmark model manifest (#288) -> license audit + the benchmark driver test, no ci.yml platform",
+    ["benchmarks/models.json"],
+    {"license_audit", "test_benchmark"},
+)
+expect_exact(
+    "benchmark driver and its tests (#288) -> their script test + linters, no ci.yml platform",
+    ["scripts/ci/benchmark.py", "scripts/tests/test-benchmark.sh", "scripts/tests/test_benchmark.py"],
+    {"test_benchmark", "shell_lint", "python_lint"},
+)
+expect_exact(
+    "benchmarks/README.md (#288) stays docs-markdown",
+    ["benchmarks/README.md"],
+    {"docs_audit"},
+)
+expect_exact(
+    ":benchmarks Kotlin and Gradle files (#288) -> Linux only (`check` compiles it and runs its jvmTest)",
+    [
+        "benchmarks/build.gradle.kts",
+        "benchmarks/src/commonMain/kotlin/com/donfuldauer/kggml/benchmarks/BenchmarkRunner.kt",
+        "benchmarks/src/jvmMain/kotlin/com/donfuldauer/kggml/benchmarks/BenchmarkMain.kt",
+        "benchmarks/src/androidDeviceTest/kotlin/com/donfuldauer/kggml/benchmarks/AndroidBenchmarkTest.kt",
+    ],
+    {"ci_linux"},
+)
+expect_exact(
+    "benchmarks.yml (#288) -> workflow audit + the CI waiter's trigger tests, no ci.yml platform",
+    [".github/workflows/benchmarks.yml"],
+    {"workflow_audit", "test_wait_pr_checks"},
 )
 expect_exact(
     "OSV submodule lookup (#204) -> its script test only",

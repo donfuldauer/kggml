@@ -1,0 +1,218 @@
+# benchmarks
+
+Performance regression suite (unpublished, issue #288). It drives the **public engine APIs**, `WhisperEngine`,
+`LlamaEngine` and `DiffusionEngine`, so what it measures is what an SDK user gets: the Kotlin generation loop, the
+`Flow` plumbing and the JNI boundary included. It runs on pinned, SHA-256-verified models, writes a machine-readable
+report, and a nightly workflow keeps a history and flags regressions.
+
+| Part | Where |
+| --- | --- |
+| Harness (KMP: JVM + Android, no Apple targets) | `benchmarks/src/` (`BenchmarkRunner`, `BenchmarkScenario`, `BenchmarkMain.kt`, `AndroidBenchmarkTest`) |
+| Models | [`models.json`](models.json): Hugging Face URLs pinned to a commit, SHA-256, size, license, set |
+| Driver (the only entry point) | [`scripts/ci/benchmark.py`](../scripts/ci/benchmark.py): `fetch-models`, `run`, `android`, `compare`, `summary` |
+| Nightly CI and history | [`.github/workflows/benchmarks.yml`](../.github/workflows/benchmarks.yml), branch `benchmark-data` ([CI_WORKFLOWS.md](../docs/CI_WORKFLOWS.md#benchmarks-benchmarksyml)) |
+
+**Relation to `:kggml-benchmark`.** The device benchmark harness [`kggml-benchmark`](../kggml-benchmark/README.md) sweeps
+every `BackendConfig` candidate on a device and checks each against a CPU reference, to choose the per-device backend
+profiles (`DeviceProfiles`). This suite answers a different question: did a change make the default configuration of
+each engine slower or bigger? It runs a fixed workload per engine, keeps a nightly history per host and compares
+against it. The two share the model sources and the `jfk.wav` sample, nothing else.
+
+## Scenarios
+
+Every scenario runs in **its own process** (a fresh JVM, or one instrumentation run on Android), so peak RSS belongs to
+one scenario. Each runs 1 warm-up iteration and then 5 measured repetitions; load time is measured on 3 separate engine
+opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBackend.CPU_ONLY` with
+`BackendConfig.AUTO_THREADS` and the default flash-attention resolution.
+
+| Scenario id | Model (set) | Workload | Metrics |
+| --- | --- | --- | --- |
+| `noop` | none | Start the process, load `kggml-runtime`, read `RuntimeInfo` | `peakRssMb` (the baseline subtracted from every other scenario) |
+| `whisper-tiny-en-q8` | `ggml-tiny.en-q8_0.bin` (ci) | `WhisperEngine.transcribe` of `jfk.wav` (11.0 s, 16 kHz mono), language `en`, greedy | `loadMs`, `transcribeMs`, `realTimeFactor`, `peakRssMb` |
+| `whisper-base-en-q8` | `ggml-base.en-q8_0.bin` (extended) | as above | as above |
+| `llama-qwen05-q4km` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 512-token prompt, 128 greedy tokens (below) | `loadMs`, `timeToFirstTokenMs`, `prefillTokensPerSecond`, `decodeTokensPerSecond`, `peakRssMb` |
+| `llama-qwen05-q40` | `qwen2.5-0.5b-instruct-q4_0.gguf` (extended) | as above | as above |
+| `llama-qwen15-q40` | `qwen2.5-1.5b-instruct-q4_0.gguf` (extended) | as above | as above |
+| `diffusion-sdxs-512` | `sdxs.safetensors` (ci) | `generateImage`, prompt "a lighthouse on a cliff at sunset", 512×512, `sampleSteps = 1`, `cfgScale = 1.0`, seed 42 | `loadMs`, `generateMs`, `peakRssMb` |
+
+SDXS needs 1 step and CFG 1 (stable-diffusion.cpp `docs/distilled_sd.md`). It replaces SD-Turbo, whose license
+(Stability AI Non-Commercial Community) is not acceptable for a CI download. The `ci` set is about 1.4 GB; `extended`
+adds about 1.6 GB.
+
+**llama workload.** `LlamaContextConfig(contextLength = 2048, batchSize = 512)`. Before each repetition `clearSession()`
+runs and `GenerationOptions(reusePromptCache = false)` is used, so every repetition does a full prefill. The prompt is a
+fixed public-domain paragraph repeated and trimmed with `LlamaEngine.tokenize` to exactly 512 tokens, followed by the
+instruction "Count from 1 to 200, separated by spaces:", which does not reach EOS early. The 512 tokens are the body
+only: the prefill (and `details.promptTokens`) is the whole final prompt with the model's special tokens, 527 tokens
+for Qwen2.5-0.5B. Generation is greedy
+(`temperature = 0f`), `maxTokens = 128`, seed 42. A repetition with fewer than 64 generated tokens marks the scenario
+`invalid`: reported, never compared, because it means the model or upstream behaviour changed, not the speed.
+
+### Metric definitions
+
+| Metric | Definition |
+| --- | --- |
+| `loadMs` | Wall time of one engine open (model load included), from the factory call to a usable engine; 3 samples. |
+| `transcribeMs` | Wall time of one `transcribe` call over the whole clip. |
+| `realTimeFactor` | `transcribeMs` / the clip's length in ms (11 000 for `jfk.wav`). Below 1 is faster than real time. |
+| `timeToFirstTokenMs` | From the `generate` call to the first `TokenEvent` that carries a token. |
+| `prefillTokensPerSecond` | `details.promptTokens / timeToFirstToken`. `promptTokens` counts the whole final prompt as `generate` tokenizes it (`LlamaEngine.tokenize(prompt, addSpecial = true, parseSpecial = true)`): the 512-token body, the separator and the instruction, plus any special tokens the model adds, e.g. 527 for Qwen2.5-0.5B. |
+| `decodeTokensPerSecond` | `(n − 1) / (t_last − t_first)` over the n generated tokens' arrival times. |
+| `generateMs` | Wall time of one `generateImage` call (diffusion). |
+| `peakRssMb` | Peak resident set size of the scenario's process minus that of `noop`, in MiB (2^20 bytes). JVM: measured by the driver with `/usr/bin/time -v` (Linux, "Maximum resident set size", KiB) or `/usr/bin/time -l` (macOS, bytes) around the whole JVM; Android: `VmHWM` of `/proc/self/status`, read by the test. The raw values are kept in `details.peakRssRawMb` / `details.noopPeakRssRawMb`. |
+
+Times use `kotlin.time.TimeSource.Monotonic`. Every metric reports `median`, `min`, `max`, `cv` (coefficient of
+variation: population standard deviation / mean) and the raw `samples`; the driver recomputes them from the samples.
+The JVM runs with fixed `-Xms512m -Xmx2g`, so heap sizing does not change between runs.
+
+## Running it
+
+Models are downloaded once into `~/.cache/kggml/bench-models/<sha256>/<file>` (`--cache DIR` or `KGGML_BENCH_CACHE`
+elsewhere): a temporary file, verified by SHA-256 and size, then renamed, so a partial download is never used.
+`--set ci` (default) runs the CI models, `--set extended` every entry, `--scenarios a,b` only those ids; `noop` always
+runs. Results go to `<out>/<scenario>-<backend>.json` and the combined `<out>/report.json` (default `build/benchmarks`).
+
+### Linux and macOS (JVM)
+
+The JVM benchmark measures this checkout's native code: it loads the Release host builds of `build-host.sh` (presets
+`linux-x64`, `linux-arm64`, `macos-arm64`) from `build/native*/lib` through `-Dkggml.native.path` /
+`-Dkggml.<engine>.native.path`, never the natives inside the published jars.
+
+```bash
+./kggml-runtime/native/scripts/build-host.sh --no-tests
+./kggml-whisper/native/scripts/build-host.sh --no-tests
+./kggml-llama/native/scripts/build-host.sh --no-tests
+./kggml-diffusion/native/scripts/build-host.sh --no-tests
+./scripts/ci/setup/linux.sh --bench          # Linux only: GNU time (/usr/bin/time); macOS has it
+python3 -I scripts/ci/benchmark.py fetch-models --set ci
+python3 -I scripts/ci/benchmark.py run --set ci
+```
+
+`run` builds `:benchmarks:benchmarkDist` (through `scripts/ci/gradle-strict.sh`; `--skip-build` reuses it), then
+starts one JVM per scenario × backend: `java -Xms512m -Xmx2g -D… -cp 'benchmarks/build/benchmark-dist/lib/*'
+com.donfuldauer.kggml.benchmarks.BenchmarkMainKt`. `./scripts/ci-local.sh --only bench` runs the same two commands.
+
+- **GPU backends:** `--backends cpu,metal` on an Apple-silicon Mac, `--backends cpu,vulkan` on Linux or Windows with
+  a real GPU (host build with `--vulkan`, see [`kggml-runtime/native/README.md`](../kggml-runtime/native/README.md)).
+  The report records the requested and the active backend of each scenario.
+- **CPU variants:** `--cpu-variant <name>` sets `KGGML_CPU_VARIANT` for the harness, which prefers that ggml CPU
+  backend variant when the CPU supports it (a host build with `--cpu-static-variants`, or the variant modules of a
+  `KGGML_CPU_BACKEND_DL` build). `runtime.cpuBackendVariant` records the one that ran.
+
+### Windows
+
+Build the four host natives with the `windows-x64` preset (`build-host.sh` from Git Bash in an MSVC developer
+environment; the libraries land in `build/native*/bin`), then run `python -I scripts/ci/benchmark.py run --set ci`.
+Windows has no `/usr/bin/time`, so `peakRssMb` is not measured there; every timing metric is.
+
+### Android (device or emulator)
+
+```bash
+export ANDROID_SERIAL=emulator-5554   # your device's serial, as `adb devices` lists it
+python3 -I scripts/ci/benchmark.py android --serial "$ANDROID_SERIAL" --set ci
+```
+
+It builds the device-test APK (`:benchmarks:assembleAndroidDeviceTest -Pkggml.bundleNative=true`, the switch the
+instrumented tests use), installs it with `adb install -r -t`, pushes the models and `jfk.wav` (each SHA-256 verified on
+the host first) to `/data/local/tmp/kggml-bench/` and copies them with `run-as com.donfuldauer.kggml.benchmarks.test cp`
+into the app's `files/kggml-bench/` as `<first 12 hex digits of the SHA-256>-<file>`, the name the instrumentation is
+given. Then it runs one `am instrument -w -e class com.donfuldauer.kggml.benchmarks.AndroidBenchmarkTest
+-e kggml.bench.scenario <id> …` per scenario (after deleting that scenario's previous report) and reads each report
+with `adb exec-out run-as … cat`. A scenario still running after `--timeout-minutes` (60) is stopped with
+`am force-stop` and reported as failed. The APK and the inputs stay installed for the next run: a copy is reused only
+when its size and SHA-256 (`sha256sum` on the device) match, and copied again otherwise or when the device has no
+`sha256sum`; `/data/local/tmp/kggml-bench/` is deleted. `--backends cpu,vulkan,opencl` adds the GPU add-ons.
+
+### iOS (showcase, manual)
+
+The suite has no Apple targets. On an iPhone, use the showcase app, whose status lines report the same metric
+definitions: Whisper Studio shows "Transcribed 11.0 s in 0.62 s (RTF 0.06)", LLM Chat shows
+"prefill 512 tok in 0.9 s (570 tok/s) · decode 38.2 tok/s · TTFT 0.9 s".
+
+1. Install the showcase from Xcode (Release configuration), download **Whisper tiny.en** and **Qwen2.5 0.5B Instruct
+   Q4_K_M** in the Models tab, and choose `CPU_ONLY` (or Metal). The catalog's Whisper model is the full-precision
+   `ggml-tiny.en.bin`, not the `ggml-tiny.en-q8_0.bin` of the JVM / Android scenarios, so its numbers are not
+   comparable with `whisper-tiny-en-q8`; Qwen2.5 0.5B Q4_K_M is the same file as `llama-qwen05-q4km`.
+2. Whisper Studio: the app bundles no audio and has no file picker, so copy the clip into the app first. The clip is
+   `kggml-whisper/native/third_party/whisper.cpp/samples/jfk.wav` in this checkout (the initialized whisper.cpp
+   submodule). In Xcode open *Window → Devices and Simulators*, select the iPhone, then the Kggml Showcase app under
+   *Installed Apps*, choose *Download Container…*, put `jfk.wav` into the package's
+   `AppData/Library/Application Support/kggml/models/` (next to the downloaded models) and *Replace Container…*. In
+   Whisper Studio pick Whisper tiny.en as the model: the **Whisper model (.bin)** field shows its absolute path, ending
+   in `Application Support/kggml/models/ggml-tiny.en.bin`. Type the same path with `jfk.wav` in place of
+   `ggml-tiny.en.bin` into the **WAV (16-bit / float) or raw 16 kHz PCM** field and transcribe it 5 times; note the
+   median transcription time and RTF.
+3. LLM Chat: send a long prompt and a counting request 5 times; note the median prefill tok/s, decode tok/s and TTFT.
+4. Record the device, iOS version, Kggml commit and the medians in the pull request or issue.
+
+## A/B comparison of a change
+
+```bash
+git switch main && python3 -I scripts/ci/benchmark.py run --set ci --out build/bench-main
+git switch my-branch && python3 -I scripts/ci/benchmark.py run --set ci --out build/bench-branch
+python3 -I scripts/ci/benchmark.py compare --baseline build/bench-main/report.json \
+  --current build/bench-branch/report.json
+```
+
+The recipe needs the benchmark suite (`scripts/ci/benchmark.py`, `benchmarks/`) on **both** revisions: for a baseline
+older than the suite, first port the same harness to that checkout (the same `benchmarks/` and driver), or the
+baseline run cannot produce `report.json`. Rebuild the host natives after each switch when the change touches native
+code. With a file as `--baseline`, `compare`
+judges the current medians against that one report with the thresholds below and exits 1 when a metric regressed. Both
+reports must come from the same host fingerprint: otherwise `compare` prints "not compared" and exits 2. A scenario is
+matched on its requested **and** its active backend, so an `auto` scenario that resolved to different backends shows
+"not compared (active …)", and a `peakRssMb` baseline of zero or below is "not comparable" rather than divided by.
+Run both on an idle machine, on AC power, one after the other.
+
+## Regression rules
+
+`compare --baseline <history dir> --current report.json` (the nightly `record` job):
+
+- **Baseline:** the median of the medians of the last 7 nightly (`schedule`) records with the same host fingerprint and
+  the same `kggmlVersion` major.minor line. With fewer than 3 such records the metric shows "no baseline" and passes.
+- **Thresholds** (relative change of the median in the bad direction): throughput and latency metrics (`*PerSecond`,
+  `*Ms` except `loadMs`, `realTimeFactor`) 15 %; `loadMs` 30 % (dominated by the file cache); `peakRssMb` 10 %.
+- **Noise guard:** a metric whose current coefficient of variation exceeds 0.10 is reported as `noisy` and not judged.
+- **Failure:** only when the **same metric of the same scenario** regressed in the **two most recent** records of the
+  fingerprint (`REGRESSION`). A single slow record shows `regressed` and passes. `invalid` and `failed` scenarios are
+  never compared.
+- **Since last release:** `summary` adds a column against the newest record whose commit is an ancestor of
+  `v<LATEST_RELEASE>` (`git merge-base --is-ancestor`, read from `gradle.properties`): the number a release note quotes.
+
+Results are compared only within one **fingerprint** (SHA-256 of `os`, `arch`, `cpuModel`, `logicalCores` and
+`memoryMb`, rounded to whole GiB, truncated to 12 hex digits), because hosted runner hardware varies between runs.
+
+## Result format (JSON, `schemaVersion: 1`)
+
+```json
+{
+  "schemaVersion": 1,
+  "kggmlVersion": "0.3.0-SNAPSHOT",
+  "commit": "<40-hex>",
+  "timestamp": "2026-12-05T08:43:00Z",
+  "trigger": "schedule | workflow_dispatch | pull_request | local",
+  "host": { "os": "linux", "arch": "x86_64", "cpuModel": "...", "logicalCores": 4, "memoryMb": 16384,
+            "runner": "ubuntu-latest | macos-latest | local | android:<model>", "fingerprint": "<sha256-12>" },
+  "runtime": { "ggmlCommit": "...", "whisperCommit": "...", "llamaCommit": "...", "diffusionCommit": "...",
+               "cpuBackendVariant": "..." },
+  "scenarios": [
+    { "id": "llama-qwen05-q4km", "model": "llama-qwen05-q4km", "status": "ok | invalid | failed",
+      "backend": { "requested": "CPU_ONLY", "active": "CPU_ONLY", "threads": 4, "flashAttention": true },
+      "metrics": { "decodeTokensPerSecond": { "median": 0.0, "min": 0.0, "max": 0.0, "cv": 0.0, "samples": [] } },
+      "details": { "promptTokens": 527, "generatedTokens": 128, "peakRssRawMb": 0 } }
+  ]
+}
+```
+
+A report contains **no absolute paths, user names or host names**: models are named by id, natives by submodule
+commit, the runner name (`--runner` / `KGGML_BENCH_RUNNER`) must be a label of at most 64 letters, digits and
+`._:+-` (a device model's other characters become `-`), and the driver replaces any path in an error message with a
+placeholder (best effort for paths with spaces) (`scripts/ci/audit-history.sh` flags
+developer-machine paths in the `benchmark-data` history too).
+
+## Why CI is CPU only
+
+Hosted runners have no usable GPU. The macOS runner's "Apple Paravirtual device" is not representative of Apple
+silicon and can hang during the Metal warm-up (#236), and the Ubuntu runner only has software Vulkan (lavapipe), which
+measures Mesa, not Kggml. Windows runs the same CPU code path as Linux on the slowest runners. Metal, Vulkan, Android
+GPUs and iPhones are measured by hand with the procedures above (`docs/MANUAL_VERIFICATION.md`).

@@ -10,8 +10,12 @@ import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatBytes
+import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import kotlin.math.sqrt
+import kotlin.time.Duration
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -136,7 +140,8 @@ const val DEFAULT_EXTRACTION_INPUT: String = "Maria is 34 years old and lives in
  * constrained extraction with live validation, embedding similarity and VLM image analysis. All public methods must
  * be called on [scope]'s thread (the UI thread); model loading and file reads run on [ioDispatcher]. The engine is
  * leased from [residents] for every operation, so an OS low-memory signal can evict it while the screen is idle
- * (it is reloaded on the next use).
+ * (it is reloaded on the next use). [timeSource] times chat replies for the status line ([GenerationTiming]): a
+ * monotonic clock in the app, the test scheduler's virtual clock in tests.
  */
 class LlmChatController(
     private val scope: CoroutineScope,
@@ -149,6 +154,7 @@ class LlmChatController(
     /** Sampler seed of chat replies; `null` (the app) draws a random one per reply, tests pin it. */
     private val chatSeed: Long? = null,
     initialBackend: ComputeBackend = ComputeBackend.AUTO,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(LlmChatState(backend = initialBackend).withModel(initialModelPath))
     val state: StateFlow<LlmChatState> = mutableState.asStateFlow()
@@ -159,6 +165,14 @@ class LlmChatController(
     private var job: Job? = null
     private var nextSnapshotId = 1
     private var closed = false
+
+    /**
+     * The engine's KV cache holds no prompt: it was just loaded or its session cleared. Only then does a chat turn
+     * evaluate its whole prompt (with [GenerationOptions.reusePromptCache] a later one evaluates just the suffix after
+     * the cached prefix), so only then does the status line show the prefill. Any generation or session restore
+     * fills the cache; embeddings run in a separate context and leave it alone.
+     */
+    private var promptCacheEmpty = false
 
     fun setModelPath(path: String) = mutableState.update { it.withModel(path) }
     fun setProjectorPath(path: String) = mutableState.update { it.copy(projectorPath = path) }
@@ -221,11 +235,17 @@ class LlmChatController(
                 val prompt = state.template.format(state.systemPrompt, state.messages)
                 val reply = StringBuilder()
                 mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "") }
+                val wholePrompt = promptCacheEmpty
+                promptCacheEmpty = false
                 try {
+                    // Tokenized before the clock starts, so it is not counted in the time to first token. Counted only
+                    // when the whole prompt is evaluated: a later turn's TTFT covers just the uncached suffix.
+                    val promptTokens = if (wholePrompt) model.countTokens(prompt) else null
                     val result = model.generate(prompt, emptyList(), chatOptions(state)).streamInto(reply) { text ->
                         mutableState.update { it.copy(streaming = state.template.clean(text)) }
                     }
-                    mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}") }
+                    val timing = result.timing(promptTokens)?.let { " · ${it.label}" }.orEmpty()
+                    mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing") }
                 } finally {
                     val cleaned = state.template.clean(reply.toString())
                     mutableState.update {
@@ -249,7 +269,12 @@ class LlmChatController(
         if (mutableState.value.isBusy) return
         mutableState.update { it.copy(messages = emptyList(), streaming = null, status = "Conversation cleared", error = null) }
         if (mutableState.value.loaded == null) return
-        launchWork(ChatActivity.SNAPSHOT) { withModel { it.clearSession() } }
+        launchWork(ChatActivity.SNAPSHOT) {
+            withModel {
+                it.clearSession()
+                promptCacheEmpty = true
+            }
+        }
     }
 
     /** Saves the KV cache of the conversation as an in-memory snapshot. */
@@ -270,6 +295,7 @@ class LlmChatController(
         if (mutableState.value.isBusy) return
         launchWork(ChatActivity.SNAPSHOT) {
             withModel { model ->
+                promptCacheEmpty = false
                 model.restoreSession(snapshot.bytes)
                 mutableState.update { it.copy(messages = snapshot.messages, status = "Restored snapshot ${snapshot.label}") }
             }
@@ -305,6 +331,7 @@ class LlmChatController(
                 val prompt = current.template.format(EXTRACTION_SYSTEM_PROMPT, listOf(ChatMessage(ChatRole.USER, instruction)))
                 val options = GenerationOptions(maxTokens = current.maxTokens, temperature = 0f, grammar = grammar)
                 val output = StringBuilder()
+                promptCacheEmpty = false
                 model.generate(prompt, emptyList(), options).streamInto(output) { text ->
                     mutableState.update { it.copy(extractionOutput = text, validation = validateJson(text, it.schema)) }
                 }
@@ -367,6 +394,7 @@ class LlmChatController(
                 mutableState.update { it.copy(activity = ChatActivity.ANALYZING_IMAGE) }
                 val prompt = current.template.format("", listOf(ChatMessage(ChatRole.USER, current.visionQuestion)), imageCount = 1)
                 val answer = StringBuilder()
+                promptCacheEmpty = false
                 val result = model.generate(prompt, listOf(image.bytes), chatOptions(current)).streamInto(answer) { text ->
                     mutableState.update { it.copy(visionAnswer = current.template.clean(text)) }
                 }
@@ -416,18 +444,35 @@ class LlmChatController(
         stopSequences = state.template.stopSequences,
     )
 
-    private class StreamResult(val tokens: Int, val reason: StopReason?)
+    /**
+     * @property firstTokenAt time from the start of the generation to the first [TokenEvent.Token], `null` without one.
+     * @property lastTokenAt time from the start of the generation to the last [TokenEvent.Token].
+     */
+    private class StreamResult(val tokens: Int, val reason: StopReason?, val firstTokenAt: Duration?, val lastTokenAt: Duration?) {
+        fun timing(promptTokens: Int?): GenerationTiming? = firstTokenAt?.let { first ->
+            GenerationTiming(promptTokens, tokens, first, (lastTokenAt ?: first) - first)
+        }
+    }
 
-    /** Collects a token stream into [sink], reporting the accumulated text; an in-band error is rethrown. */
+    /**
+     * Collects a token stream into [sink], reporting the accumulated text; an in-band error is rethrown. The flow is
+     * cold, so the generation starts when it is collected here: the clock starts with the collection.
+     */
     private suspend fun kotlinx.coroutines.flow.Flow<TokenEvent>.streamInto(
         sink: StringBuilder,
         onText: (String) -> Unit,
     ): StreamResult {
         var tokens = 0
         var reason: StopReason? = null
+        val start = timeSource.markNow()
+        var firstTokenAt: Duration? = null
+        var lastTokenAt: Duration? = null
         collect { event ->
             when (event) {
                 is TokenEvent.Token -> {
+                    val now = start.elapsedNow()
+                    if (firstTokenAt == null) firstTokenAt = now
+                    lastTokenAt = now
                     tokens++
                     sink.append(event.text)
                     onText(sink.toString())
@@ -436,7 +481,7 @@ class LlmChatController(
                 is TokenEvent.Error -> throw event.exception
             }
         }
-        return StreamResult(tokens, reason)
+        return StreamResult(tokens, reason, firstTokenAt, lastTokenAt)
     }
 
     private fun launchWork(initial: ChatActivity, block: suspend () -> Unit) {
@@ -484,6 +529,7 @@ class LlmChatController(
                 model.close()
                 throw CancellationException("LLM screen closed")
             }
+            promptCacheEmpty = true
             model to model.estimatedBytes
         }
         try {
@@ -523,6 +569,50 @@ class LlmChatController(
         const val MAX_THREADS: Int = 32
         const val MAX_GPU_LAYERS: Int = 200
         private const val EXTRACTION_SYSTEM_PROMPT = "You convert text into JSON that matches a given schema."
+    }
+}
+
+/**
+ * Timings of one generation, as the status line shows them:
+ * `prefill 512 tok in 0.9 s (568.9 tok/s) · decode 38.2 tok/s · TTFT 0.9 s`.
+ *
+ * @property promptTokens tokens of the prompt ([ChatModel.countTokens]) when the whole prompt was evaluated, `null`
+ *   when unknown or only an uncached suffix was (the prefill part is then left out).
+ * @property generatedTokens number of [TokenEvent.Token]s, n.
+ * @property timeToFirstToken from the start of the generation to the first token (TTFT); it covers the prefill.
+ * @property decodeSpan from the first token to the last one: decode tok/s = (n - 1) / span.
+ */
+data class GenerationTiming(
+    val promptTokens: Int?,
+    val generatedTokens: Int,
+    val timeToFirstToken: Duration,
+    val decodeSpan: Duration,
+) {
+    /** Prompt tokens per second of the prefill (prompt tokens / TTFT), `null` when unknown or TTFT is zero. */
+    val prefillTokensPerSecond: Double?
+        get() = promptTokens?.let { perSecond(it, timeToFirstToken) }
+
+    /** Generated tokens per second after the first one, `null` with fewer than two tokens or a zero span. */
+    val decodeTokensPerSecond: Double?
+        get() = if (generatedTokens < 2) null else perSecond(generatedTokens - 1, decodeSpan)
+
+    val label: String
+        get() = buildList {
+            val ttft = formatSeconds(timeToFirstToken)
+            if (promptTokens != null) {
+                add("prefill $promptTokens tok in $ttft" + prefillTokensPerSecond?.let { " (${formatDecimal(it, 1)} tok/s)" }.orEmpty())
+            }
+            decodeTokensPerSecond?.let { add("decode ${formatDecimal(it, 1)} tok/s") }
+            add("TTFT $ttft")
+        }.joinToString(" · ")
+
+    private companion object {
+        fun perSecond(count: Int, time: Duration): Double? {
+            val seconds = time.toDouble(DurationUnit.SECONDS)
+            return if (seconds > 0) count / seconds else null
+        }
+
+        fun formatSeconds(time: Duration): String = "${formatDecimal(time.toDouble(DurationUnit.SECONDS), 1)} s"
     }
 }
 

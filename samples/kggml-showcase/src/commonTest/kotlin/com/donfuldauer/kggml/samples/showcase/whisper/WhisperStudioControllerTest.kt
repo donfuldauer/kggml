@@ -13,6 +13,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -42,6 +45,7 @@ class WhisperStudioControllerTest {
             initialModelPath = modelPath,
             backgroundStressSupported = backgroundStressSupported,
             maxLevels = 4,
+            timeSource = scope.testScheduler.timeSource,
         )
         val state get() = controller.state.value
         val transcriber get() = factory.opened.last()
@@ -302,7 +306,10 @@ class WhisperStudioControllerTest {
         )
         val h = Harness(
             this,
-            factory = FakeTranscriberFactory { it.fileSegments = segments },
+            factory = FakeTranscriberFactory {
+                it.fileSegments = segments
+                it.transcribeDelayMs = 620
+            },
             files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(24_000) { 1000 })),
         )
         h.controller.setFilePath("/audio/hello.wav")
@@ -315,7 +322,16 @@ class WhisperStudioControllerTest {
         assertEquals(16_000, audio.sampleRate)
         assertEquals(24_000, audio.samples.size)
         assertEquals(listOf("Hello there.", "General Kenobi."), h.state.committed.map { it.text })
-        assertEquals("Transcribed 1.5 s of audio (16000 Hz, 1 ch): 2 segment(s)", h.state.status)
+        // RTF = 0.62 s / 1.5 s of audio.
+        assertEquals("Transcribed 1.5 s in 0.62 s (RTF 0.41) · 16000 Hz, 1 ch · 2 segment(s)", h.state.status)
+    }
+
+    @Test
+    fun transcriptionTimingFormatsDurationWallTimeAndRealTimeFactor() {
+        assertEquals("Transcribed 11.0 s in 0.62 s (RTF 0.06)", transcriptionTiming(11_000, 620.milliseconds))
+        assertEquals("Transcribed 2.0 s in 3.00 s (RTF 1.50)", transcriptionTiming(2_000, 3.seconds))
+        assertEquals("Transcribed 1.5 s in 0.00 s (RTF 0.00)", transcriptionTiming(1_500, Duration.ZERO))
+        assertEquals("Transcribed 0.0 s in 0.01 s", transcriptionTiming(0, 5.milliseconds), "no RTF without audio")
     }
 
     @Test

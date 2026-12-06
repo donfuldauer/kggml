@@ -18,6 +18,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -46,6 +49,7 @@ class LlmChatControllerTest {
             imageSource = imageSource,
             readFile = { path -> files[path] ?: throw IllegalArgumentException("No such file: $path") },
             initialModelPath = modelPath,
+            timeSource = scope.testScheduler.timeSource,
         )
         val state get() = controller.state.value
         val model get() = factory.opened.last()
@@ -600,7 +604,8 @@ class LlmChatControllerTest {
             )
             h.say("hi")
             advanceUntilIdle()
-            assertEquals("2 token(s), stopped: $label", h.state.status, "stop reason $reason")
+            // No virtual time passes in the fake and its prompt token count is unknown: only the TTFT is shown.
+            assertEquals("2 token(s), stopped: $label · TTFT 0.0 s", h.state.status, "stop reason $reason")
         }
     }
 

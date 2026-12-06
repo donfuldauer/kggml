@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.llm
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaEngine
@@ -34,6 +35,12 @@ interface ChatModel : AutoCloseable {
 
     /** Streams the continuation of [prompt], with in-memory encoded [images] (PNG / JPEG bytes) for VLMs. */
     fun generate(prompt: String, images: List<ByteArray>, options: GenerationOptions): Flow<TokenEvent>
+
+    /**
+     * Number of tokens [prompt] encodes to as [generate] tokenizes it (BOS added, control tokens parsed), for the
+     * prefill rate on the status line; `null` when the model cannot tell.
+     */
+    suspend fun countTokens(prompt: String): Int? = null
 
     /** Serializes the KV cache + token history. */
     suspend fun saveSession(): ByteArray
@@ -81,6 +88,15 @@ class LlamaChatModel(
 
     override fun generate(prompt: String, images: List<ByteArray>, options: GenerationOptions): Flow<TokenEvent> =
         if (images.isEmpty()) engine.generate(prompt, options) else engine.generate(prompt, images.map { LlamaImage.Encoded(it) }, options)
+
+    // The same tokenization GenerationOptions' defaults (addSpecialTokens, parseSpecialTokens) give the prompt. With
+    // reusePromptCache a later turn only evaluates the suffix after the cached prefix, so the controller asks only
+    // when the KV cache is empty (whole prompt evaluated).
+    override suspend fun countTokens(prompt: String): Int? = try {
+        engine.tokenize(prompt, addSpecial = true, parseSpecial = true).size
+    } catch (ignored: InferenceException) {
+        null // The status line then leaves the prefill out; generate reports the failure, if it persists.
+    }
 
     override suspend fun saveSession(): ByteArray = engine.saveSession()
 

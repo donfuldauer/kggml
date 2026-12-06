@@ -26,6 +26,7 @@ Maven Group: `com.donfuldauer` | BOM Coordinate: `com.donfuldauer:kggml-bom:<LAT
 | `:kggml-test-support` | `com.donfuldauer.kggml.testing` | KMP tests (unpublished) | Test code shared by the engines' `commonTest` (added by `kggml.kmp.engine`): `EngineLifecycleContract` (rule 3 lifecycle suite each `*EngineLifecycleTest` subclasses), `NativeWorkGate`, `ConcurrentLog`, `awaitCondition`, `RecordingDispatcherFactory`. Plugin `kggml.kmp.test-support`: no publishing, not in `kggml-bom`, the release staging or any sample. |
 | `:kggml-benchmark` | `com.donfuldauer.kggml.benchmark` | KMP tests (unpublished) | On-device benchmark harness for per-device backend profiles: sweeps `BackendConfig` candidates per engine on pinned, SHA-256-verified models, checks GPU output against a CPU reference and prints `KGGML_BENCH` report lines (`scripts/bench/collect_results.py`). Runs only when asked: JVM / iOS simulator with `-Pkggml.benchmark=true`, Android via `:kggml-benchmark-app` (`scripts/bench/run-android-apks.sh`, the Sauce Labs Espresso path), Sauce Labs real devices. Plugin `kggml.kmp.test-support`. |
 | `:kggml-benchmark-app` | `com.donfuldauer.kggml.benchmark.app` | Android app (unpublished) | Host app for `:kggml-benchmark` on Android: its instrumentation test runs the benchmark (Sauce Labs Espresso needs an application APK plus a test APK; `.sauce/espresso.yml`). |
+| `:benchmarks` | `com.donfuldauer.kggml.benchmarks` | JVM + Android (unpublished) | Benchmark harness over the public engine APIs (#288; performance regression suite, complementary to `:kggml-benchmark`'s backend sweep); driven by `scripts/ci/benchmark.py`: pinned models of `benchmarks/models.json`, one process per scenario, nightly history on the `benchmark-data` branch (`benchmarks.yml`), `benchmarks/README.md`. |
 | `:integration-tests` | `com.donfuldauer.kggml.integration` | JVM tests (unpublished) | Cross-engine integration tests: whisper + llama (+ diffusion) loaded into one process on the single shared `:kggml-runtime`, inferring concurrently. |
 | `:architecture-tests` | `com.donfuldauer.kggml.architecture` | JVM tests (unpublished) | Konsist rules over the repository's Kotlin sources (#204): each module's code under its root package (this table), no `external` functions in `:kggml-core-api`, engines are `InferenceEngine` (`AutoCloseable`) classes and never `object`s (rule 3), every `InferenceException` subclass in `core`, no `GlobalScope`. A new Kotlin module must be added to its root-package table. |
 | `:docs-snippets` | `com.donfuldauer.kggml.docs` | JVM (unpublished) | Every Kotlin/Gradle block of the root `README.md`, as `// snippet:start/end <name>` regions written with the published `com.donfuldauer` coordinates at `LATEST_RELEASE` (through the BOM) and compiled against this build's projects by dependency substitution, so a wrong artifact id still fails. |
@@ -166,6 +167,11 @@ KGGML_WERROR=1 ./kggml-runtime/native/scripts/build-host.sh
 # build/native*-tsan; nightly / ci:full CI job `sanitizers`; ci-local step: --only sanitizers), then the libFuzzer
 # targets (whisper PCM; llama GBNF grammars, KV-cache state restore, libmtmd images; KGGML_FUZZ_SECONDS each)
 ./scripts/ci/native-sanitizers.sh all
+
+# Benchmark suite over the public engine APIs (benchmarks/README.md; nightly benchmarks.yml, PR label ci:bench; ci-local
+# step: --only bench). Needs the host native builds; downloads the CI models (~1.4 GB) into ~/.cache/kggml/bench-models.
+# A/B a change: run on main and on the branch (--out), then benchmark.py compare --baseline <main report> --current <branch report>
+python3 -I scripts/ci/benchmark.py run --set ci
 
 # Public API compatibility (docs/RELEASING.md, "API compatibility"): Kotlin ABI dumps in kggml-<module>/api/ (checked by
 # `check`; complete klib check on macOS) and exported C/JNI symbols in kggml-<module>/native/abi/*.symbols (ci-local

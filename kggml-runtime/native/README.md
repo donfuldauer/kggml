@@ -162,9 +162,16 @@ Manual checks (deferred, `docs/MANUAL_VERIFICATION.md`):
 - **A9/A10 iPad** (e.g. iPad 6th or 7th generation): install the showcase, open the Whisper screen on `CPU_ONLY` and
   transcribe the sample. The Xcode console shows `kggml: using ggml CPU backend armv8.0`, and there is no crash.
 - **A11+ iPhone and A15+ device**: the console shows `apple_a11` / `apple_a13` / `apple_a15` as the device allows.
-- **Benchmark**: on an A13+ iPhone, run the same whisper transcription and llama generation on `CPU_ONLY` three
-  times each. Do it once with `KGGML_CPU_VARIANT=armv8.0` (Xcode scheme, Run, Environment Variables) and once
-  without. Record the transcription time and tokens/s of both runs in issue #161; the variant must not be slower.
+- **Benchmark**: compare the chosen variant with the baseline on the benchmark suite
+  ([`benchmarks/README.md`](../../benchmarks/README.md)). On a macOS arm64 host, build the runtime with
+  `build-host.sh --cpu-static-variants` (and the engines as usual), then run
+  `python3 -I scripts/ci/benchmark.py run --cpu-variant armv8.0 --out build/bench-armv8.0` and
+  `python3 -I scripts/ci/benchmark.py run --out build/bench-best`, and compare them with
+  `python3 -I scripts/ci/benchmark.py compare --baseline build/bench-armv8.0/report.json --current
+  build/bench-best/report.json`; `runtime.cpuBackendVariant` in each report names the variant that ran. On an A13+
+  iPhone, read the same metrics from the showcase status lines (Whisper Studio, LLM Chat) on `CPU_ONLY`, once with
+  `KGGML_CPU_VARIANT=armv8.0` (Xcode scheme, Run, Environment Variables) and once without. Record the
+  `transcribeMs` and `decodeTokensPerSecond` medians of both runs in issue #161; the variant must not be slower.
 
 ## Metal shader libraries
 

@@ -56,6 +56,7 @@ SCRIPT_TEST_KEYS = (
     "test_publish_snapshot",
     "test_aggregate_profiles",
     "test_api_docs",
+    "test_benchmark",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -136,6 +137,24 @@ CI_RULES: tuple[CiRule, ...] = (
         ),
     ),
     CiRule(
+        category="benchmark-manifest",
+        pattern=re.compile(r"^benchmarks/models\.json$"),
+        platforms=frozenset(),
+        description=(
+            "Benchmark model manifest (issue #288): read by scripts/ci/benchmark.py and benchmarks.yml, checked by "
+            "license-audit and script-tests (test-benchmark.sh), not by ci.yml"
+        ),
+    ),
+    CiRule(
+        category="benchmarks-module",
+        pattern=re.compile(r"^benchmarks/"),
+        platforms=frozenset({"linux"}),
+        description=(
+            "The unpublished :benchmarks harness (Kotlin and Gradle; JVM + Android, no Apple targets): the Linux "
+            "job's `check` compiles it and runs its jvmTest"
+        ),
+    ),
+    CiRule(
         category="docs-tree",
         pattern=re.compile(r"^docs/"),
         platforms=frozenset(),
@@ -200,7 +219,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|sast_coverage\.py|"
-            r"api-docs\.sh|dokka-versioning\.init\.gradle))$"
+            r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
@@ -518,7 +537,8 @@ RE_LICENSE_AUDIT = re.compile(
     r"(?:^|/)CMakeLists\.txt$|"
     r"\.cmake$|"
     r"^scripts/ci/verify-licenses\.sh$|"
-    r"^scripts/tests/test-verify-licenses\.sh$)"
+    r"^scripts/tests/test-verify-licenses\.sh$|"
+    r"^benchmarks/models\.json$)"
 )
 
 RE_DOCS_AUDIT = re.compile(
@@ -612,6 +632,10 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_native_werror": re.compile(
         r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"
+    ),
+    # The benchmark driver (issue #288), its tests and the model manifest they validate.
+    "test_benchmark": re.compile(
+        r"^(?:scripts/(?:ci/benchmark\.py|tests/test-benchmark\.sh|tests/test_benchmark\.py)|benchmarks/models\.json)$"
     ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"

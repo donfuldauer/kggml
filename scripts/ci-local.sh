@@ -29,7 +29,7 @@
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full] [--plan]
 #   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
-#                            ios-apps,sample-audit,sanitizers
+#                            ios-apps,sample-audit,sanitizers,bench
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
 #   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh),
 #                 then (Linux) the llvm-cov report of the native CTest suites (scripts/ci/native-coverage.sh, report-only)
@@ -41,6 +41,9 @@
 #                 fuzzing needs Clang + libFuzzer)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
 #                 (scripts/ios/build-xcframeworks.sh + scripts/ios/build-sample-apps.sh)
+#   bench         (only with --only) the benchmark suite on the host CPU (#288): scripts/ci/benchmark.py fetch-models
+#                 (about 1.4 GB, cached in ~/.cache/kggml/bench-models) and run --set ci on the host native builds
+#                 (--only native,bench builds them first); prints the table, writes build/benchmarks/report.json
 #   --full     run every non-opt-in step and sub-check regardless of what changed (like the ci:full label). Stands in
 #              for the Linux CI job when a runner fails or hangs (AGENTS.md "When a runner fails or hangs").
 #   --plan     print the classification and which steps would run, then exit without running anything
@@ -58,7 +61,7 @@ cd "${REPO_ROOT}"
 ./scripts/install-git-hooks.sh
 
 all_steps=(parity lint gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit
-  sanitizers)
+  sanitizers bench)
 only=""
 skip=""
 strict=0
@@ -81,7 +84,7 @@ while [[ $# -gt 0 ]]; do
     --full) full=1 ;;
     --plan) plan=1 ;;
     -h | --help)
-      sed -n '2,46p' "$0"
+      sed -n '2,49p' "$0"
       exit 0
       ;;
     *)
@@ -141,8 +144,9 @@ selected() {
   in_list "${step}" "${skip}" && return 1
   # Opt-in steps: coverage re-runs every JVM test with the Kover agent; instrumented needs a device; ios-apps builds
   # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
-  # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI.
-  case "${step}" in coverage | instrumented | ios-apps | sample-audit | sanitizers) return 1 ;; esac
+  # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI; bench downloads 1.4 GB
+  # of models and runs for many minutes (benchmarks.yml, nightly).
+  case "${step}" in coverage | instrumented | ios-apps | sample-audit | sanitizers | bench) return 1 ;; esac
   case "${step}" in
     parity | gitleaks) return 0 ;;     # repo-hygiene.yml: each sub-check is gated below; secret-scan runs on every PR
     lint | check | snippets) job_on ;; # Ubuntu job: lint, then `./gradlew check` (incl. :docs-snippets)
@@ -307,6 +311,7 @@ for step in "${all_steps[@]}"; do
       run_when test_native_werror werror-test ./scripts/tests/test-native-werror.sh
       run_when test_osv_scan osv-test ./scripts/tests/test-osv-scan.sh
       run_when test_aggregate_profiles agg-test ./scripts/tests/test-aggregate-profiles.sh
+      run_when test_benchmark bench-test ./scripts/tests/test-benchmark.sh
       run_when test_sbom sbom-test ./scripts/tests/test-sbom.sh
       run_when test_audit_hardening hard-test ./scripts/tests/test-audit-hardening.sh
       run_when test_cmake_dev_checks cdc-test ./scripts/tests/test-cmake-dev-checks.sh
@@ -503,6 +508,10 @@ for step in "${all_steps[@]}"; do
         Linux/x86_64 | Darwin/arm64) run_step sanitizers ./scripts/ci/native-sanitizers.sh all ${clean_flag[@]+"${clean_flag[@]}"} ;;
         *) missing sanitizers "sanitizer builds need a Linux x86_64 or macOS arm64 host" ;;
       esac
+      ;;
+    bench)
+      run_step bench-fetch python3 -I scripts/ci/benchmark.py fetch-models --set ci
+      run_step bench python3 -I scripts/ci/benchmark.py run --set ci
       ;;
     instrumented)
       if sdk="$(find_sdk)"; then

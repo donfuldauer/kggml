@@ -3,6 +3,11 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.samples.showcase.formatDecimal
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -97,7 +102,8 @@ fun studioBackendConfig(backend: ComputeBackend): BackendConfig =
 
 /**
  * State holder of the Whisper Studio. All public methods must be called from the thread of [scope] (the UI
- * thread in the app); work runs in coroutines on [scope], native model loading on [ioDispatcher].
+ * thread in the app); work runs in coroutines on [scope], native model loading on [ioDispatcher]. [timeSource]
+ * times file transcriptions (a monotonic clock in the app, the test scheduler's virtual clock in tests).
  */
 class WhisperStudioController(
     private val scope: CoroutineScope,
@@ -109,6 +115,7 @@ class WhisperStudioController(
     backgroundStressSupported: Boolean = false,
     private val maxLevels: Int = DEFAULT_MAX_LEVELS,
     initialBackend: ComputeBackend = ComputeBackend.AUTO,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(
         WhisperStudioState(
@@ -187,12 +194,14 @@ class WhisperStudioController(
             val loaded = ensureTranscriber()
             mutableState.update { it.copy(activity = StudioActivity.TRANSCRIBING_FILE) }
             val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
+            val start = timeSource.markNow()
             val segments = loaded.transcribe(audio)
+            val elapsed = start.elapsedNow()
             mutableState.update { state ->
                 state.copy(
                     committed = segments.map { it.toLine() },
-                    status = "Transcribed ${formatDuration(audio.durationMs)} of audio " +
-                        "(${audio.sampleRate} Hz, ${audio.channels} ch): ${segments.size} segment(s)",
+                    status = transcriptionTiming(audio.durationMs, elapsed) +
+                        " · ${audio.sampleRate} Hz, ${audio.channels} ch · ${segments.size} segment(s)",
                 )
             }
         }
@@ -366,3 +375,12 @@ fun formatTimestamp(ms: Long): String {
 
 /** `12.3 s` for a duration in milliseconds. */
 fun formatDuration(ms: Long): String = "${ms / 1000}.${(ms % 1000) / 100} s"
+
+/**
+ * `Transcribed 11.0 s in 0.62 s (RTF 0.06)`: the audio duration, the wall time of `transcribe` and the real-time
+ * factor (transcribe time / audio duration; below 1 is faster than real time). Without audio the RTF is left out.
+ */
+fun transcriptionTiming(audioMs: Long, elapsed: Duration): String {
+    val rtf = if (audioMs > 0) " (RTF ${formatDecimal(elapsed / audioMs.milliseconds, 2)})" else ""
+    return "Transcribed ${formatDuration(audioMs)} in ${formatDecimal(elapsed.toDouble(DurationUnit.SECONDS), 2)} s$rtf"
+}

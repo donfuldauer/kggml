@@ -641,7 +641,9 @@ Each `native/README.md` ([runtime](kggml-runtime/native/README.md), [whisper](kg
 (`build-android.sh`), iOS (`build-ios-xcframework.sh`) and cross-compiled builds. The GPU add-ons are described in
 [`kggml-runtime-vulkan/README.md`](kggml-runtime-vulkan/README.md) and
 [`kggml-runtime-opencl/README.md`](kggml-runtime-opencl/README.md). [`docs/RELEASING.md`](docs/RELEASING.md) explains
-how releases are built, signed and published to Maven Central.
+how releases are built, signed and published to Maven Central. To measure performance (load time, transcription and
+token speed, peak memory) on your own machine or device and compare a change with `main`, follow
+[`benchmarks/README.md`](benchmarks/README.md).
 
 ## Contributing, security and license
 
