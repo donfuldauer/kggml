@@ -16,8 +16,12 @@ jobs:
   stale:
 
     runs-on: ubuntu-latest
+    # No `actions: write` (OpenSSF Scorecard Token-Permissions, #262). actions/stale needs it only to delete and
+    # rewrite the Actions cache that carries its progress from one run to the next when a run stops at
+    # operations-per-run. Without it the cache is never found (listing caches needs `actions: read`), so every run
+    # starts from the first issue: operations-per-run below is set high enough for one run to go through every open
+    # issue and pull request (a few dozen), and the state is not needed.
     permissions:
-      actions: write # actions/stale keeps its processing state in an Actions cache, which it deletes and rewrites
       issues: write
       pull-requests: write
 
@@ -29,3 +33,4 @@ jobs:
         stale-pr-message: 'Stale pull request message'
         stale-issue-label: 'no-issue-activity'
         stale-pr-label: 'no-pr-activity'
+        operations-per-run: 500

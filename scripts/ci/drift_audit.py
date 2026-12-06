@@ -772,6 +772,11 @@ def main() -> int:
             write_state(state_dir, "no-drift")
             return 0
 
+        # The job's GITHUB_TOKEN is read-only (OpenSSF Scorecard Token-Permissions, #262): only the owner's PAT can
+        # push the fix branch and open the PR (and its pushes, unlike GITHUB_TOKEN's, start CI).
+        if os.environ.get("HAS_DRIFT_AUDIT_PAT") != "true":
+            raise Blocked("DRIFT_AUDIT_PAT is not configured: the job cannot push the fix branch or open the PR")
+
         git("fetch", "--quiet", "origin")
         if existing:
             pr_number, branch = existing
@@ -787,11 +792,7 @@ def main() -> int:
         title = audit.get("pr_title") or "chore(drift): fix upstream & KMP/Xcode drift"
         pushed = commit_and_push(branch, audit.get("commit_message") or title)
 
-        if os.environ.get("HAS_DRIFT_AUDIT_PAT") != "true":
-            notes = ["> **Note:** pushed with GITHUB_TOKEN, which does not trigger CI; the owner must re-trigger it."]
-        else:
-            notes = []
-        body = pr_body(report, verification, files, notes)
+        body = pr_body(report, verification, files, [])
         if pr_number is None:
             if not pushed:
                 write_state(state_dir, "no-drift")
@@ -805,8 +806,6 @@ def main() -> int:
         else:
             run(["gh", "api", "-X", "PATCH", f"repos/{REPO}/pulls/{pr_number}", "-f", f"body={body}"])
 
-        if notes:
-            raise Blocked("DRIFT_AUDIT_PAT is not configured: the PR's checks cannot start")
         drive_pr(pr_number, branch, context)
         write_state(state_dir, f"merged {pr_number}")
         return 0

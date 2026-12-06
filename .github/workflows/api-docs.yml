@@ -24,6 +24,9 @@ on:
         description: "The released tag, v<version>"
         type: string
         required: true
+    secrets:
+      RELEASE_APP_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -47,8 +50,10 @@ jobs:
     name: Build the versioned API reference
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Read-only GITHUB_TOKEN (OpenSSF Scorecard Token-Permissions, #262): the archive is attached to the tag's GitHub
+    # release with a release App token (docs/RELEASING.md, "Release GitHub App").
     permissions:
-      contents: write   # attach kggml-api-docs-<version>.zip to the tag's GitHub release
+      contents: read
     steps:
       # This workflow's own scripts (the released tag when release.yml calls it, else the dispatched branch).
       - name: Checkout the workflow's scripts
@@ -61,10 +66,20 @@ jobs:
       # The site's root is the newest tag with a GitHub release (a draft counts: release.yml calls this before
       # post-release.yml publishes it), never a tag whose release does not exist yet. A tag without a release cannot
       # be built either: its archive has nowhere to go.
+      # Listing draft releases needs push access, which the read-only GITHUB_TOKEN lacks: a release App token (the
+      # build below takes a fresh one for the upload, so a long build cannot outlive this one's hour).
+      - name: Create a release App token (draft releases)
+        id: list-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Resolve the tags
         id: tags
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.list-token.outputs.token }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           released="$(mktemp)"
@@ -109,9 +124,17 @@ jobs:
         with:
           cache-disabled: true
 
+      - name: Create a release App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Build ${{ steps.tags.outputs.tag }} and attach its archive
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ steps.tags.outputs.tag }}
         run: ./tools/scripts/ci/api-docs.sh --tag "${TAG}" --src src --out build/api-docs --upload
 
@@ -127,7 +150,7 @@ jobs:
       - name: Build ${{ steps.tags.outputs.newest }} (the site's root)
         if: steps.tags.outputs.tag != steps.tags.outputs.newest
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}   # reads published releases only
           NEWEST: ${{ steps.tags.outputs.newest }}
         run: |
           ./tools/scripts/ci/api-docs.sh --tag "${NEWEST}" --src newest --out build/api-docs-newest
