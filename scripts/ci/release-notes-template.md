@@ -54,6 +54,14 @@ dependencies {
 {{highlights}}
 <!-- end:highlights -->
 
+<!-- if:security -->
+## Security
+
+Vulnerabilities fixed in this release:
+
+{{security}}
+<!-- end:security -->
+
 <!-- if:upgrading -->
 ## {{upgrading_title}}
 

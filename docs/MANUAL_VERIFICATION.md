@@ -258,3 +258,9 @@ when it has been run; a failed check becomes a new issue.
   `.sauce/espresso.yml` suite `real-devices-standard` and `.sauce/xcuitest.yml` suite `iphones-standard`, reports
   committed and profiles regenerated —
   [kggml-benchmark/RUNBOOK.md, "Sauce Labs"](../kggml-benchmark/RUNBOOK.md#6-sauce-labs)
+
+## Releases
+
+- [ ] [#260] The next release's GitHub release notes equal its `CHANGELOG.md` section rendered by
+  `release_notes.py render` on the tag, fixed vulnerabilities under "Security" —
+  [docs/RELEASING.md, "Manual check: published release notes"](RELEASING.md#manual-check-published-release-notes)

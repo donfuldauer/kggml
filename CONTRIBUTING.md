@@ -102,6 +102,25 @@ module's README and listed in [`docs/MANUAL_VERIFICATION.md`](docs/MANUAL_VERIFI
   `android-minSdk` in `gradle/libs.versions.toml`, run it with `--fix` to update the README's badges and "Minimum
   Kotlin version" section to match.
 
+## Changelog
+
+[`CHANGELOG.md`](CHANGELOG.md) lists every release and is the source of its GitHub release notes. Do not edit it in
+a feature pull request: a change that users of the SDK can notice adds a fragment, `changelog.d/<branch-or-issue>.md`,
+with bullets under `### New APIs`, `### Fixes`, `### Security`, `### Performance`, `### Platforms & distribution`,
+`### Upgrading` or `### Internal`, each naming its issue:
+
+```markdown
+### Fixes
+
+- **Allocation failures are errors, not crashes** (#274): a GPU buffer that cannot be allocated now fails the model
+  load with a typed `InferenceException` instead of aborting the process.
+```
+
+A removed or changed public API, default or behaviour also needs an `### Upgrading` bullet saying what users change.
+The release pull request folds the fragments into `CHANGELOG.md`. Details: [`changelog.d/README.md`](changelog.d/README.md)
+and [`docs/RELEASING.md`](docs/RELEASING.md#release-notes). A change users cannot notice (CI, tests, docs, internal
+refactors) takes the `no-changelog` label or a `Changelog: none` commit trailer instead.
+
 ## Pull requests
 
 1. Branch from `main`. Maintainers use `feat/issue-<N>-<slug>`.

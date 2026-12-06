@@ -648,6 +648,8 @@ how releases are built, signed and published to Maven Central.
 - [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the project, the coding rules and how pull requests are
   checked.
 - Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- [CHANGELOG.md](CHANGELOG.md) lists what changed in each release, how to upgrade and which vulnerabilities were
+  fixed.
 - Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Kggml is released under the [MIT License](LICENSE). The bundled upstream libraries (ggml, whisper.cpp, llama.cpp

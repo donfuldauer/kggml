@@ -54,7 +54,9 @@ TEMPLATE = "scripts/ci/release-notes-template.md"
 
 # The sections of a release, in the order CHANGELOG.md and the release notes list them. "Known limitations" comes from
 # docs/KNOWN_LIMITATIONS.md at release time, never from a fragment.
-SECTIONS = ["New APIs", "Fixes", "Performance", "Platforms & distribution", "Upgrading", "Internal"]
+# "Security" lists each fixed vulnerability with its advisory / CVE id (OpenSSF `release_notes_vulns`); the release
+# notes give it its own section instead of a highlight.
+SECTIONS = ["New APIs", "Fixes", "Security", "Performance", "Platforms & distribution", "Upgrading", "Internal"]
 KNOWN = "Known limitations"
 SUMMARY = "Summary"
 HIGHLIGHTS = ["New APIs", "Fixes", "Performance", "Platforms & distribution"]
@@ -491,6 +493,7 @@ def render(version: str, unreleased: bool, require_previous: bool) -> str:
         "highlights": highlights,
         "upgrading_title": upgrading_title,
         "upgrading": bodies.get("Upgrading", ""),
+        "security": bodies.get("Security", ""),
         "internal": bodies.get("Internal", ""),
         "known_limitations": known,
         "pins": render_pins(pins, previous_pins),
@@ -501,6 +504,7 @@ def render(version: str, unreleased: bool, require_previous: bool) -> str:
         "summary": bool(summary),
         "highlights": bool(highlights),
         "upgrading": bool(values["upgrading"]),
+        "security": bool(values["security"]),
         "internal": bool(values["internal"]),
         "known_limitations": bool(known),
         "previous": previous is not None,
