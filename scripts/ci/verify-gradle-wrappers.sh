@@ -49,8 +49,27 @@ fail() {
   errors=$((errors + 1))
 }
 
-# prop <file> <key>: the value of a .properties key, with the `\:` escapes removed.
-prop() { sed -n "s/^$2=//p" "$1" | tail -n 1 | sed 's/\\:/:/g'; }
+# prop <file> <key>: the value of a .properties key, with the `\:` escapes removed. The key must appear exactly once,
+# spelled `key=value` (no whitespace or `:` separator), so the value checked here is the one Gradle reads; otherwise it
+# prints nothing and returns 1.
+prop() {
+  local lines
+  lines="$(grep -E "^[[:space:]]*$2([[:space:]]|[=:]|\$)" "$1" || true)"
+  [[ -n "${lines}" && "${lines}" != *$'\n'* && "${lines}" == "$2="* ]] || return 1
+  printf '%s\n' "${lines#"$2="}" | sed 's/\\:/:/g'
+}
+
+# sha256 <file>: the file's SHA-256 (sha256sum, or shasum -a 256 on macOS).
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d' ' -f1
+  else
+    echo "verify-gradle-wrappers: neither sha256sum nor shasum is installed" >&2
+    return 1
+  fi
+}
 
 # fetch_sum <url>: the first field of a published .sha256 file.
 fetch_sum() {
@@ -71,16 +90,19 @@ for dir in "${wrappers[@]}"; do
     fail "${name}: gradle-wrapper.properties or gradle-wrapper.jar is missing"
     continue
   fi
-  url="$(prop "${props}" distributionUrl)"
-  sum="$(prop "${props}" distributionSha256Sum)"
-  jar_sum="$(sha256sum "${jar}" | cut -d' ' -f1)"
+  if ! url="$(prop "${props}" distributionUrl)"; then
+    fail "${name}: distributionUrl must be set exactly once, as distributionUrl=<url>"
+    continue
+  fi
+  sum="$(prop "${props}" distributionSha256Sum)" || sum=""
+  jar_sum="$(sha256 "${jar}")" || exit 1
   if [[ ! "${url}" =~ ^https://services\.gradle\.org/distributions/gradle-([0-9][0-9A-Za-z.-]*)-bin\.zip$ ]]; then
     fail "${name}: distributionUrl '${url}' is not a Gradle -bin distribution on services.gradle.org"
     continue
   fi
   version="${BASH_REMATCH[1]}"
   if [[ ! "${sum}" =~ ^[0-9a-f]{64}$ ]]; then
-    fail "${name}: distributionSha256Sum is missing or not a SHA-256 (add the one of ${url}.sha256)"
+    fail "${name}: distributionSha256Sum must be set exactly once, as distributionSha256Sum=<SHA-256 of ${url}.sha256>"
   fi
   if [[ -z "${ref_url}" ]]; then
     ref_url="${url}" ref_sum="${sum}" ref_jar="${jar_sum}"

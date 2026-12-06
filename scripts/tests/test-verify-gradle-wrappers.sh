@@ -2,7 +2,7 @@
 # Tests for scripts/ci/verify-gradle-wrappers.sh against throwaway wrapper trees and a file:// checksum server.
 #
 # Passes: three matching wrappers whose jar and distribution checksums are the published ones (online and --offline).
-# Fails: a missing distributionSha256Sum, a malformed one, an -all or non-services.gradle.org distribution, a sample
+# Fails: a missing distributionSha256Sum, a malformed or repeated one, a repeated or re-spelled distributionUrl, an -all or non-services.gradle.org distribution, a sample
 # on another version, checksum or jar, a missing wrapper, a jar or distribution checksum that differs from the
 # published one, and an unreadable published checksum.
 #
@@ -25,8 +25,18 @@ ko() {
   failed=$((failed + 1))
 }
 
-DIST_SUM="$(printf 'distribution' | sha256sum | cut -d' ' -f1)"
-OTHER_SUM="$(printf 'other' | sha256sum | cut -d' ' -f1)"
+# sha256 [file]: SHA-256 of a file or stdin (sha256sum, or shasum -a 256 on macOS).
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@" | cut -d' ' -f1; else shasum -a 256 "$@" | cut -d' ' -f1; fi
+}
+# edit <sed script> <file>: in-place sed that works with both GNU and BSD sed.
+edit() {
+  sed -i.bak "$1" "$2"
+  rm -f "$2.bak"
+}
+
+DIST_SUM="$(printf 'distribution' | sha256)"
+OTHER_SUM="$(printf 'other' | sha256)"
 DIRS=(. samples/kggml-showcase samples/whisper-only-minimal)
 
 # make_tree <dir>: three identical wrappers for Gradle 9.9.3, plus the published checksums under <dir>.dists.
@@ -45,7 +55,7 @@ zipStorePath=wrapper/dists
 PROPS
   done
   mkdir -p "${dir}.dists"
-  sha256sum "${dir}/gradle/wrapper/gradle-wrapper.jar" | cut -d' ' -f1 >"${dir}.dists/gradle-9.9.3-wrapper.jar.sha256"
+  sha256 "${dir}/gradle/wrapper/gradle-wrapper.jar" >"${dir}.dists/gradle-9.9.3-wrapper.jar.sha256"
   printf '%s' "${DIST_SUM}" >"${dir}.dists/gradle-9.9.3-bin.zip.sha256"
 }
 
@@ -74,27 +84,39 @@ check "matching published wrappers pass" 0 "${t}"
 check "matching wrappers pass offline" 0 "${t}" --offline
 
 t="$(fresh)"
-sed -i '/^distributionSha256Sum=/d' "$(props "${t}" samples/kggml-showcase)"
+edit '/^distributionSha256Sum=/d' "$(props "${t}" samples/kggml-showcase)"
 check "missing distributionSha256Sum fails" 1 "${t}" --offline
 
 t="$(fresh)"
-for d in "${DIRS[@]}"; do sed -i 's/^distributionSha256Sum=.*/distributionSha256Sum=abc/' "$(props "${t}" "${d}")"; done
+for d in "${DIRS[@]}"; do edit 's/^distributionSha256Sum=.*/distributionSha256Sum=abc/' "$(props "${t}" "${d}")"; done
 check "malformed distributionSha256Sum fails" 1 "${t}" --offline
 
 t="$(fresh)"
-for d in "${DIRS[@]}"; do sed -i 's/-bin\.zip/-all.zip/' "$(props "${t}" "${d}")"; done
+for d in "${DIRS[@]}"; do echo "distributionSha256Sum=${OTHER_SUM}" >>"$(props "${t}" "${d}")"; done
+check "a repeated distributionSha256Sum fails" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do edit 's/^distributionUrl=/distributionUrl = /' "$(props "${t}" "${d}")"; done
+check "a re-spelled distributionUrl key fails" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do echo 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.9.2-bin.zip' >>"$(props "${t}" "${d}")"; done
+check "a repeated distributionUrl fails" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do edit 's/-bin\.zip/-all.zip/' "$(props "${t}" "${d}")"; done
 check "an -all distribution fails" 1 "${t}" --offline
 
 t="$(fresh)"
-sed -i 's#https\\://services.gradle.org#https\\://example.com#' "$(props "${t}" .)"
+edit 's#https\\://services.gradle.org#https\\://example.com#' "$(props "${t}" .)"
 check "a distribution outside services.gradle.org fails" 1 "${t}" --offline
 
 t="$(fresh)"
-sed -i 's/9\.9\.3/9.9.2/' "$(props "${t}" samples/whisper-only-minimal)"
+edit 's/9\.9\.3/9.9.2/' "$(props "${t}" samples/whisper-only-minimal)"
 check "a sample on another Gradle version fails" 1 "${t}" --offline
 
 t="$(fresh)"
-sed -i "s/^distributionSha256Sum=.*/distributionSha256Sum=${OTHER_SUM}/" "$(props "${t}" samples/whisper-only-minimal)"
+edit "s/^distributionSha256Sum=.*/distributionSha256Sum=${OTHER_SUM}/" "$(props "${t}" samples/whisper-only-minimal)"
 check "a sample with another distribution checksum fails" 1 "${t}" --offline
 
 t="$(fresh)"
