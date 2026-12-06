@@ -45,8 +45,8 @@ constexpr jint kVersionSystemInfo = 3;
 constexpr jsize kModelPathCount = 8;     // model, diffusion_model, vae, taesd, clip_l, clip_g, t5xxl, llm
 constexpr jsize kContextParamCount = 10; // backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu,
                                          // keep_clip_on_cpu, keep_vae_on_cpu, vae_decode_only, weight_type
-constexpr jsize kContextInfoCount = 5;   // backend, uses_gpu, n_threads, supports_image_generation,
-                                         // default_sample_method
+constexpr jsize kContextInfoCount = 6;   // backend, uses_gpu, n_threads, supports_image_generation,
+                                         // default_sample_method, spatial_multiple
 constexpr jsize kGenerateIntCount = 7;   // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling
 constexpr jsize kGenerateFloatCount = 2; // cfg_scale, distilled_guidance
 constexpr jsize kImageDimsCount = 3;     // width, height, channels
@@ -297,15 +297,19 @@ JNIEXPORT void JNICALL KGGML_JNI(nativeContextFree)(JNIEnv *, jclass, jlong hand
     kggml_diffusion_context_free(from_handle(handle));
 }
 
-/// `out`: backend, uses_gpu, n_threads, supports_image_generation, default_sample_method.
+/// `out`: backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeContextInfo)(JNIEnv * env, jclass, jlong handle, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, kContextInfoCount)) return KGGML_STATUS_INVALID_ARGUMENT;
         kggml_diffusion_context_info info{};
         const kggml_status status = kggml_diffusion_context_get_info(from_handle(handle), &info);
         if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
-        const jint values[kContextInfoCount] = {info.backend, info.uses_gpu, info.n_threads,
-                                                info.supports_image_generation, info.default_sample_method};
+        const jint values[kContextInfoCount] = {info.backend,
+                                                info.uses_gpu,
+                                                info.n_threads,
+                                                info.supports_image_generation,
+                                                info.default_sample_method,
+                                                info.spatial_multiple};
         env->SetIntArrayRegion(out, 0, kContextInfoCount, values);
         return KGGML_STATUS_OK;
     });

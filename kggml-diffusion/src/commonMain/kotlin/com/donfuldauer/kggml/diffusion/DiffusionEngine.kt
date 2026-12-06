@@ -198,9 +198,17 @@ public class DiffusionEngine internal constructor(
      * `CancellationException` as usual.
      *
      * @throws IllegalStateException immediately if the engine is closed.
+     * @throws IllegalArgumentException immediately if [DiffusionGenerationParams.width] or
+     *   [DiffusionGenerationParams.height] is not a multiple of the loaded model's [DiffusionModelInfo.dimensionMultiple]
+     *   (64 for SD 1.x / 2.x / XL), before any native work.
      */
     public fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> {
         check(!isClosed) { "DiffusionEngine is closed" }
+        val multiple = modelInfo.dimensionMultiple
+        require(params.width % multiple == 0 && params.height % multiple == 0) {
+            "width and height must be multiples of $multiple for this model (DiffusionModelInfo.dimensionMultiple), " +
+                "got ${params.width}x${params.height}"
+        }
         return channelFlow {
             // The final send() may suspend on the engine thread while the collector is slow. close() must not shut
             // that thread down underneath it (on Kotlin/Native the terminated worker would never resume the producer),
@@ -220,6 +228,8 @@ public class DiffusionEngine internal constructor(
      *
      * @throws InferenceException for the failure a [DiffusionEvent.Error] would report.
      * @throws IllegalStateException if the engine is closed.
+     * @throws IllegalArgumentException if the size is not a multiple of [DiffusionModelInfo.dimensionMultiple] (see
+     *   [generate]), before any native work.
      */
     public suspend fun generateImage(
         params: DiffusionGenerationParams,
@@ -335,12 +345,7 @@ public class DiffusionEngine internal constructor(
         try {
             val raw = bridge.contextInfo(handle)
             bridge.check(raw.status, "kggml_diffusion_context_get_info", requested)
-            if (!raw.supportsImageGeneration) throw ModelLoadException("model cannot generate images (txt2img)")
-            val info = DiffusionModelInfo(
-                supportsImageGeneration = true,
-                defaultSampler = DiffusionSampler.fromNative(raw.defaultSampleMethod) ?: DiffusionSampler.MODEL_DEFAULT,
-                threads = raw.threads,
-            )
+            val info = modelInfoOf(raw)
             val backend = DiffusionBackendKind.toComputeBackend(raw.backend) ?: requested
             loaded.store(
                 Loaded(
@@ -355,6 +360,22 @@ public class DiffusionEngine internal constructor(
             freeAll()
             throw failure
         }
+    }
+
+    /** The [DiffusionModelInfo] of a loaded context; fails the load for a model or a native answer it cannot use. */
+    private fun modelInfoOf(raw: RawContextInfo): DiffusionModelInfo {
+        if (!raw.supportsImageGeneration) throw ModelLoadException("model cannot generate images (txt2img)")
+        val multiple = raw.spatialMultiple
+        if (multiple <= 0 || multiple % DiffusionGenerationParams.DIMENSION_MULTIPLE != 0) {
+            // A supported model never reports this; guards against an upstream change (#304).
+            throw ModelLoadException("unexpected spatial multiple $multiple")
+        }
+        return DiffusionModelInfo(
+            supportsImageGeneration = true,
+            defaultSampler = DiffusionSampler.fromNative(raw.defaultSampleMethod) ?: DiffusionSampler.MODEL_DEFAULT,
+            threads = raw.threads,
+            dimensionMultiple = multiple,
+        )
     }
 
     private fun freeAll() {
@@ -389,7 +410,8 @@ public class DiffusionEngine internal constructor(
             if (image.width != params.width || image.height != params.height || image.channels != RGB_CHANNELS) {
                 throw NativeFailureException(
                     message = "kggml_diffusion_generate returned ${image.width}x${image.height}x${image.channels}, " +
-                        "expected ${params.width}x${params.height}x$RGB_CHANNELS",
+                        "expected ${params.width}x${params.height}x$RGB_CHANNELS (sizes must be multiples of " +
+                        "DiffusionModelInfo.dimensionMultiple = ${loadedState().info.dimensionMultiple})",
                 )
             }
             out.send(DiffusionEvent.Completed(image))

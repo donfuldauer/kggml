@@ -14,6 +14,7 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "sd_spatial.hpp"
 #include "tensor_alloc.hpp"
 
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
@@ -564,6 +565,28 @@ kggml_status validate_generate_params(const kggml_diffusion_generate_params & p)
     return KGGML_STATUS_OK;
 }
 
+/// The multiple a generation's width / height must have on `context` (#304).
+int32_t spatial_multiple(const kggml_diffusion_context & context) {
+    return context.sd != nullptr ? kggml_sd_spatial_multiple(context.sd) : context.stub_spatial_multiple;
+}
+
+/// Rejects a size stable-diffusion.cpp would round up (and return larger than requested) for this model (#304).
+kggml_status validate_size_for_model(const kggml_diffusion_context & context,
+                                     const kggml_diffusion_generate_params & p) {
+    const int32_t multiple = spatial_multiple(context);
+    if (multiple <= 0) {
+        return fail(KGGML_STATUS_NATIVE_FAILURE,
+                    ("unexpected spatial multiple " + std::to_string(multiple) + " for this model").c_str());
+    }
+    if (p.width % multiple != 0 || p.height % multiple != 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("width/height must be multiples of " + std::to_string(multiple) + " for this model, got " +
+                     std::to_string(p.width) + "x" + std::to_string(p.height))
+                        .c_str());
+    }
+    return KGGML_STATUS_OK;
+}
+
 kggml_status check_context(const kggml_diffusion_context * context) noexcept {
     if (context == nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "context is NULL");
@@ -875,6 +898,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_get_info(const kggml_di
             context->sd != nullptr && sd_ctx_supports_image_generation(context->sd) ? 1 : 0;
         info.default_sample_method =
             context->sd != nullptr ? static_cast<int32_t>(sd_get_default_sample_method(context->sd)) : -1;
+        info.spatial_multiple = kggml::diffusion::spatial_multiple(*context);
         *out_info = info;
         return KGGML_STATUS_OK;
     });
@@ -925,6 +949,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         if (params == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "params is NULL");
         const kggml_diffusion_generate_params p = *params;
         if (const auto s = d::validate_generate_params(p); s != KGGML_STATUS_OK) return s;
+        if (const auto s = d::validate_size_for_model(*context, p); s != KGGML_STATUS_OK) return s;
         if (context->sd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no model");
 
         sd_img_gen_params_t gp;
@@ -1091,6 +1116,16 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_di
     return guarded(__func__, [&] {
         if (const auto s = kggml::diffusion::check_context(context); s != KGGML_STATUS_OK) return s;
         context->watch_gpu_log = watch != 0;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_stub_spatial_multiple(kggml_diffusion_context * context,
+                                                                                int32_t multiple) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::diffusion::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (context->sd != nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has a model");
+        context->stub_spatial_multiple = multiple;
         return KGGML_STATUS_OK;
     });
 }

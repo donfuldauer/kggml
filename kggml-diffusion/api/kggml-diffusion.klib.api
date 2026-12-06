@@ -299,9 +299,12 @@ final class com.donfuldauer.kggml.diffusion/DiffusionModelFiles { // com.donfuld
 
 final class com.donfuldauer.kggml.diffusion/DiffusionModelInfo { // com.donfuldauer.kggml.diffusion/DiffusionModelInfo|null[0]
     constructor <init>(kotlin/Boolean, com.donfuldauer.kggml.diffusion/DiffusionSampler, kotlin/Int) // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.<init>|<init>(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int){}[0]
+    constructor <init>(kotlin/Boolean, com.donfuldauer.kggml.diffusion/DiffusionSampler, kotlin/Int, kotlin/Int = ...) // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.<init>|<init>(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int;kotlin.Int){}[0]
 
     final val defaultSampler // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.defaultSampler|{}defaultSampler[0]
         final fun <get-defaultSampler>(): com.donfuldauer.kggml.diffusion/DiffusionSampler // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.defaultSampler.<get-defaultSampler>|<get-defaultSampler>(){}[0]
+    final val dimensionMultiple // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.dimensionMultiple|{}dimensionMultiple[0]
+        final fun <get-dimensionMultiple>(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.dimensionMultiple.<get-dimensionMultiple>|<get-dimensionMultiple>(){}[0]
     final val supportsImageGeneration // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.supportsImageGeneration|{}supportsImageGeneration[0]
         final fun <get-supportsImageGeneration>(): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.supportsImageGeneration.<get-supportsImageGeneration>|<get-supportsImageGeneration>(){}[0]
     final val threads // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.threads|{}threads[0]
@@ -310,7 +313,9 @@ final class com.donfuldauer.kggml.diffusion/DiffusionModelInfo { // com.donfulda
     final fun component1(): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.component1|component1(){}[0]
     final fun component2(): com.donfuldauer.kggml.diffusion/DiffusionSampler // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.component2|component2(){}[0]
     final fun component3(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.component4|component4(){}[0]
     final fun copy(kotlin/Boolean = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., kotlin/Int = ...): com.donfuldauer.kggml.diffusion/DiffusionModelInfo // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.copy|copy(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int){}[0]
+    final fun copy(kotlin/Boolean = ..., com.donfuldauer.kggml.diffusion/DiffusionSampler = ..., kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.diffusion/DiffusionModelInfo // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.copy|copy(kotlin.Boolean;com.donfuldauer.kggml.diffusion.DiffusionSampler;kotlin.Int;kotlin.Int){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.diffusion/DiffusionModelInfo.toString|toString(){}[0]

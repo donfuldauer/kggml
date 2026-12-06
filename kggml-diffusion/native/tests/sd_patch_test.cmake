@@ -1,0 +1,65 @@
+# CTest script (#304): checks cmake/kggml-sd-patch.cmake against the pinned stable-diffusion.cpp sources.
+# - The patched copy of src/stable-diffusion.cpp defines kggml_sd_spatial_multiple().
+# - Patching fails (configuring would fail) when a copy lacks any accessor kggml_sd_spatial_multiple() relies on.
+#
+# cmake -DKGGML_SD_SRC_DIR=<stable-diffusion.cpp src> -DKGGML_SD_PATCH_SCRIPT=<kggml-sd-patch.cmake>
+#       -DKGGML_SD_WORK_DIR=<scratch dir> -P sd_patch_test.cmake
+
+foreach(_var KGGML_SD_SRC_DIR KGGML_SD_PATCH_SCRIPT KGGML_SD_WORK_DIR)
+    if(NOT DEFINED ${_var})
+        message(FATAL_ERROR "sd_patch_test.cmake: ${_var} is not set")
+    endif()
+endforeach()
+
+file(REMOVE_RECURSE "${KGGML_SD_WORK_DIR}")
+set(_files conditioner.hpp stable-diffusion.cpp diffusion_model.hpp hidream_o1.hpp)
+
+# The pinned sources patch cleanly and gain the accessor.
+execute_process(
+    COMMAND
+        "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${KGGML_SD_SRC_DIR}" "-DKGGML_SD_OUT_DIR=${KGGML_SD_WORK_DIR}/ok" -P
+        "${KGGML_SD_PATCH_SCRIPT}"
+    RESULT_VARIABLE _result
+    ERROR_VARIABLE _error
+)
+if(NOT _result EQUAL 0)
+    message(FATAL_ERROR "patching the pinned stable-diffusion.cpp failed: ${_error}")
+endif()
+file(READ "${KGGML_SD_WORK_DIR}/ok/stable-diffusion.cpp" _patched)
+foreach(_needle "int kggml_sd_spatial_multiple(const sd_ctx_t* sd_ctx) {" "sd_spatial.hpp")
+    string(FIND "${_patched}" "${_needle}" _position)
+    if(_position EQUAL -1)
+        message(FATAL_ERROR "the patched stable-diffusion.cpp lacks `${_needle}`")
+    endif()
+endforeach()
+
+# A copy without each accessor makes the patch fail, naming #304.
+foreach(_needle "int get_vae_scale_factor() {" "int get_diffusion_model_down_factor() {" "void align_image_size(")
+    string(MAKE_C_IDENTIFIER "${_needle}" _name)
+    set(_src "${KGGML_SD_WORK_DIR}/src-${_name}")
+    file(MAKE_DIRECTORY "${_src}")
+    foreach(_file IN LISTS _files)
+        file(READ "${KGGML_SD_SRC_DIR}/${_file}" _content)
+        if(_file STREQUAL "stable-diffusion.cpp")
+            string(REPLACE "${_needle}" "kggml_renamed_by_test(" _content "${_content}")
+        endif()
+        file(WRITE "${_src}/${_file}" "${_content}")
+    endforeach()
+    execute_process(
+        COMMAND
+            "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${_src}" "-DKGGML_SD_OUT_DIR=${KGGML_SD_WORK_DIR}/out-${_name}" -P
+            "${KGGML_SD_PATCH_SCRIPT}"
+        RESULT_VARIABLE _result
+        ERROR_VARIABLE _error
+    )
+    if(_result EQUAL 0)
+        message(FATAL_ERROR "patching succeeded although stable-diffusion.cpp lacks `${_needle}`")
+    endif()
+    string(FIND "${_error}" "(#304)" _position)
+    if(_position EQUAL -1)
+        message(FATAL_ERROR "patching without `${_needle}` failed for another reason: ${_error}")
+    endif()
+endforeach()
+
+file(REMOVE_RECURSE "${KGGML_SD_WORK_DIR}")
+message(STATUS "kggml-sd-patch.cmake (#304): OK")

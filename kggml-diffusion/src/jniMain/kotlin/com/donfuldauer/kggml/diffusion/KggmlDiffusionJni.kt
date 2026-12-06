@@ -22,8 +22,8 @@ internal object KggmlDiffusionJni {
      */
     const val CONTEXT_PARAM_COUNT: Int = 10
 
-    /** backend, uses_gpu, n_threads, supports_image_generation, default_sample_method. */
-    const val CONTEXT_INFO_COUNT: Int = 5
+    /** backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple. */
+    const val CONTEXT_INFO_COUNT: Int = 6
 
     /** width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling. */
     const val GENERATE_INT_COUNT: Int = 7

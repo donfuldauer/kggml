@@ -274,6 +274,9 @@ when it has been run; a failed check becomes a new issue.
   cpu,vulkan`, every scenario `ok`, the `CPU_ONLY`-requested ones (and `noop`) with `backend.active` `CPU_ONLY` and every
   engine scenario requested on `GPU_VULKAN` with `backend.active` `GPU_VULKAN` —
   [benchmarks/README.md, "Linux and macOS (JVM)"](../benchmarks/README.md#linux-and-macos-jvm)
+- [ ] [#304] `DiffusionEngine` with a real SD 1.5 model: `modelInfo.dimensionMultiple` is 64, 520×520 fails at once
+  with `IllegalArgumentException` (no progress, no generation), 512×512 and 576×576 generate images of exactly that
+  size — procedure in [kggml-diffusion/README.md, "Manual verification", step 9](../kggml-diffusion/README.md#manual-verification-real-model-physical-devices)
 
 ## Releases
 

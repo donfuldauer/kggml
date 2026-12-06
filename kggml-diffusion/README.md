@@ -40,9 +40,9 @@ engine.close()
 | `DiffusionEngine(modelPath, backendConfig, options)` / `DiffusionEngine(DiffusionModelFiles, ...)` | Suspend factories: load the weights on the new engine's own thread. `DiffusionModelFiles` takes either a full checkpoint (`modelPath`) or a standalone diffusion model (`diffusionModelPath`) plus optional VAE / TAESD / CLIP-L / CLIP-G / T5-XXL / LLM text-encoder files. |
 | `generate(params): Flow<DiffusionEvent>` | Cold flow, one generation per collection: `Progress(phase, step, totalSteps, secondsPerStep)` (`step = 0` at the start, then one per denoising step; `VAE_TILES` progress follows with `vaeTiling = true`), then `Completed(image)` or a terminal `Error(InferenceException)`. Progress is buffered, so a slow collector never stalls the sampler. |
 | `generateImage(params, onProgress)` | Collects `generate` and returns the `DiffusionImage`, throwing the typed `InferenceException` of an `Error`. |
-| `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
+| `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`; `generate()` also requires multiples of the loaded model's `modelInfo.dimensionMultiple`: 64 for SD 1.x / 2.x / XL), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
 | `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. |
-| `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
+| `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `modelInfo.dimensionMultiple` is the size multiple the loaded model needs (64 for SD 1.x / 2.x / XL, 8 or 16 for Flux / SD3 / other DiT models); `generate()` rejects other sizes before any native work. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
 
 Errors are the typed `InferenceException`s of `:kggml-core-api`: `ModelLoadException` (missing / unreadable / not a
 diffusion model, naming the file), `BackendUnavailableException`, `OutOfMemoryException`, `InvalidInputException`,
@@ -151,6 +151,10 @@ Automated tests cannot generate a real image, so this is checked by hand during 
    `adb push sd_turbo-f16-q8_0.gguf /data/local/tmp/`, then
    `./gradlew :kggml-diffusion:connectedAndroidDeviceTest -Pkggml.bundleNative=true
    -Pandroid.testInstrumentationRunnerArguments.kggml.diffusionModel=/data/local/tmp/sd_turbo-f16-q8_0.gguf`.
+9. Size multiple (#304): with the SD 1.5 model loaded, `modelInfo.dimensionMultiple` is `64`.
+   `generate(DiffusionGenerationParams(prompt = "a lighthouse", width = 520, height = 520, sampleSteps = 20))` throws
+   `IllegalArgumentException` naming `64` at once (no `Progress`, no CPU / GPU load), while 512×512 and 576×576 return
+   images of exactly that size.
 
 ### Manual check: OpenCL on an Adreno phone
 

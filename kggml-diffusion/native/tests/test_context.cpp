@@ -250,6 +250,7 @@ TEST(DiffusionContext, StubInfoAndAbortFlag) {
     EXPECT_EQ(info.backend, KGGML_BACKEND_CPU);
     EXPECT_EQ(info.uses_gpu, 0);
     EXPECT_EQ(info.supports_image_generation, 0);
+    EXPECT_EQ(info.spatial_multiple, 8);
     EXPECT_EQ(kggml_diffusion_context_get_info(stub.get(), nullptr), KGGML_STATUS_INVALID_ARGUMENT);
 
     EXPECT_EQ(kggml_diffusion_abort_requested(stub.get()), 0);

@@ -60,6 +60,8 @@ internal class FakeDiffusionBridge(
     var imageDims: ((RawGenerateParams) -> Triple<Int, Int, Int>)? = null,
     /** Extra progress points reported after the denoising steps (simulated VAE tiles), `0..vaeTiles`. */
     var vaeTiles: Int = 0,
+    /** `spatial_multiple` reported by contextInfo (8, like the native test stub; 64 = an SD 1.x / 2.x / XL model). */
+    var spatialMultiple: Int = 8,
 ) : NativeDiffusionBridge {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = ConcurrentSet<Long>()
@@ -122,6 +124,7 @@ internal class FakeDiffusionBridge(
             threads = 4,
             supportsImageGeneration = supportsImageGeneration,
             defaultSampleMethod = DiffusionSampler.EULER_A.nativeValue,
+            spatialMultiple = spatialMultiple,
         )
     }
 

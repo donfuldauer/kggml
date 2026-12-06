@@ -58,6 +58,7 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
             threads = out[2],
             supportsImageGeneration = out[3] != 0,
             defaultSampleMethod = out[4],
+            spatialMultiple = out[5],
         )
     }
 

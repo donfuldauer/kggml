@@ -86,6 +86,14 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_watch_gpu_log(kggml_di
                                                                         int32_t watch);
 
 /**
+ * Sets the spatial multiple a STUB context (no model) reports in kggml_diffusion_context_info and checks
+ * kggml_diffusion_generate() sizes against (#304; 8 by default). Returns KGGML_STATUS_INVALID_ARGUMENT for a context
+ * with a model.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_stub_spatial_multiple(kggml_diffusion_context * context,
+                                                                                int32_t multiple);
+
+/**
  * Opens (`open` != 0) or closes the logger swap window kggml_diffusion_context_create() puts around new_sd_ctx(),
  * replacing ggml's logger with ggml's default while it is open (as new_sd_ctx() does) and restoring it on close, so a
  * test can start or end a generation at any point of a context creation (#239). Opening an open window is a no-op.

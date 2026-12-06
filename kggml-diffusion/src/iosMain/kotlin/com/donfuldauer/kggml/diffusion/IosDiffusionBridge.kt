@@ -103,6 +103,7 @@ internal object IosDiffusionBridge : NativeDiffusionBridge {
             threads = info.n_threads,
             supportsImageGeneration = info.supports_image_generation != 0,
             defaultSampleMethod = info.default_sample_method,
+            spatialMultiple = info.spatial_multiple,
         )
     }
 

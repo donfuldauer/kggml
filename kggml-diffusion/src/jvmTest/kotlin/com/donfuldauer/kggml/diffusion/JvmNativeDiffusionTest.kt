@@ -151,6 +151,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
     fun progressAndTheRgbImageCrossTheJniBridge() = nativeTest {
         requireHooks()
         stubEngine().use { engine ->
+            // The native stub (no model) reports the multiple-of-8 lower bound through the JNI info array (#304).
+            assertEquals(DiffusionGenerationParams.DIMENSION_MULTIPLE, engine.modelInfo.dimensionMultiple)
             val events = engine.generate(params).toList()
             val progress = events.dropLast(1).map { assertIs<DiffusionEvent.Progress>(it) }
             assertEquals((0..6).toList(), progress.map { it.step })
@@ -307,7 +309,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         requireHooks()
         assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextCreate(arrayOfNulls(2), IntArray(10), LongArray(1)))
         assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextInfo(0L, IntArray(1)))
-        assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextInfo(0L, IntArray(5)))
+        assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextInfo(0L, IntArray(6)))
         assertEquals(
             DiffusionStatus.INVALID_ARGUMENT,
             KggmlDiffusionJni.nativeGenerate(
