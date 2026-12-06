@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import itertools
 import json
 import re
 import subprocess
@@ -262,7 +263,7 @@ def coverage(fetch: Fetch, repo: str, branch: str, count: int) -> list[CommitCov
         head = str(pr["head"]["sha"])
         if head not in heads:
             runs: list[dict[str, object]] = []
-            for page in range(1, 11):  # at most 1000 check runs per head
+            for page in itertools.count(1):  # until a short page
                 batch = _mapping(fetch(f"repos/{repo}/commits/{head}/check-runs?per_page=100&page={page}"))
                 items = batch.get("check_runs")
                 if not isinstance(items, list):

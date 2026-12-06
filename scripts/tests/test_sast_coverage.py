@@ -285,6 +285,20 @@ class ReportTest(unittest.TestCase):
         rows = sc.coverage(fake_fetch(responses), "o/r", "main", 1)
         self.assertEqual(rows[0].checks, ("CodeQL (github-code-scanning)",))
 
+    def test_check_runs_past_ten_pages(self) -> None:
+        full = {"check_runs": [check_run("github-actions", name="job") for _ in range(100)]}
+        responses: dict[str, object] = {
+            "repos/o/r/commits?sha=main&per_page=1": [{"sha": "c1"}],
+            "repos/o/r/commits/c1/pulls": [{"number": 1, "merged_at": "t", "head": {"sha": "h"}}],
+        }
+        for page in range(1, 11):
+            responses[f"repos/o/r/commits/h/check-runs?per_page=100&page={page}"] = full
+        responses["repos/o/r/commits/h/check-runs?per_page=100&page=11"] = {
+            "check_runs": [check_run("github-code-scanning")]
+        }
+        rows = sc.coverage(fake_fetch(responses), "o/r", "main", 1)
+        self.assertEqual(rows[0].checks, ("CodeQL (github-code-scanning)",))
+
     def test_bad_commits_response(self) -> None:
         with self.assertRaises(ValueError):
             sc.coverage(fake_fetch({"repos/o/r/commits?sha=main&per_page=1": {"message": "x"}}), "o/r", "main", 1)
