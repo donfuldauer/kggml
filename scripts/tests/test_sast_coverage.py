@@ -129,6 +129,25 @@ class AuditTokensTest(unittest.TestCase):
         self.assertEqual(sc.audit_pr_tokens("w.yml", opener(step_guard)), [])
         job_guard = opener(env).replace("    runs-on:", "    if: ${{ secrets.PAT != '' }}\n    runs-on:")
         self.assertEqual(sc.audit_pr_tokens("w.yml", job_guard), [])
+        for guard in (
+            "${{ github.event_name == 'push' && secrets.PAT != \"\" }}",
+            "${{ (secrets.PAT != '') }}",
+            "secrets.PAT",
+        ):
+            text = opener(f"        if: {guard}\n" + env)
+            self.assertEqual(sc.audit_pr_tokens("w.yml", text), [], guard)
+
+    def test_guards_that_do_not_require_the_token_fail(self) -> None:
+        env = "        env:\n          GH_TOKEN: ${{ secrets.PAT || secrets.GITHUB_TOKEN }}\n"
+        for guard in (
+            "${{ secrets.PAT == '' }}",
+            "${{ secrets.PAT != '' || github.event_name == 'push' }}",
+            "${{ !secrets.PAT }}",
+            "${{ secrets.PAT != 'x' }}",
+            "${{ secrets.PATX != '' }}",
+        ):
+            text = opener(f"        if: {guard}\n" + env)
+            self.assertEqual(len(sc.audit_pr_tokens("w.yml", text)), 1, guard)
 
     def test_job_env_and_step_override(self) -> None:
         job_env = "    env:\n      GH_TOKEN: ${{ github.token }}\n"

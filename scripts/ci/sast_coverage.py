@@ -15,7 +15,8 @@ head commit has a completed code scanning check run (GitHub's `CodeQL` check, ap
               peter-evans/create-pull-request) authenticates with a GitHub App or personal token, never with the
               workflow's GITHUB_TOKEN: GitHub starts no `pull_request` workflow for a pull request that token opens,
               so CodeQL would never run on it. A `<token> || secrets.GITHUB_TOKEN` fallback is accepted only when the
-              step's or job's `if:` names the first token, so it cannot open the pull request with GITHUB_TOKEN.
+              step's or job's `if:` requires the first token (`<token> != ''`, `&&`-combined at most), so it cannot
+              open the pull request with GITHUB_TOKEN.
   report  online, weekly (codeql.yml `sast-coverage`) or by hand: Scorecard's count for the last N commits of a
           branch, through `gh api` (needs contents, pull-requests and checks read). Prints one line per commit and a
           summary; exits 1 when a commit with a merged pull request is unchecked.
@@ -121,11 +122,34 @@ def _alternatives(expression: str) -> list[str]:
     return [alt.strip().lower() for alt in inner.split("||")]
 
 
+def _requires_token(condition: object, token: str) -> bool:
+    """Whether an `if:` runs the step only when `token` is set: a conjunction (`&&`, no `||` or `!`) with a term
+    `<token> != ''` (or `""`), or `<token>` alone."""
+    if not isinstance(condition, str):
+        return False
+    inner = condition.strip()
+    if inner.startswith("${{") and inner.endswith("}}"):
+        inner = inner[3:-2]
+    if "||" in inner:
+        return False
+    for raw in inner.split("&&"):
+        term = raw.strip()
+        while term.startswith("(") and term.endswith(")"):
+            term = term[1:-1].strip()
+        if term.lower() == token:
+            return True
+        m = re.fullmatch(r"(\S+)\s*!=\s*(?:''|\"\")", term)
+        if m and m.group(1).lower() == token:
+            return True
+    return False
+
+
 def _token_problem(token: object, conditions: list[object]) -> str | None:
     """Why a PR-opening step's token can start no pull_request workflow; None when it is fine.
 
-    A `<token> || secrets.GITHUB_TOKEN` fallback passes only when the step's or job's `if:` names the first token
-    (e.g. `if: ${{ secrets.PAT != '' }}`), so the step cannot open the pull request with GITHUB_TOKEN.
+    A `<token> || secrets.GITHUB_TOKEN` fallback passes only when the step's or job's `if:` requires the first token
+    (`if: ${{ secrets.PAT != '' }}`, possibly `&&`-combined), so the step cannot open the pull request with
+    GITHUB_TOKEN.
     """
     if not isinstance(token, str) or not token.strip():
         return "opens a pull request without an explicit App / personal token"
@@ -135,13 +159,13 @@ def _token_problem(token: object, conditions: list[object]) -> str | None:
             "opens a pull request with the workflow's GITHUB_TOKEN, which starts no pull_request workflow (no CodeQL "
             "run); use the release App token or a personal token"
         )
-    if any(alt in DEFAULT_TOKENS for alt in alternatives[1:]):
-        guards = " ".join(str(c).lower() for c in conditions if c is not None)
-        if alternatives[0] not in guards:
-            return (
-                f"falls back to GITHUB_TOKEN when {alternatives[0]} is empty, and would then open a pull request no "
-                f"pull_request workflow runs on; guard the step with `if: ${{{{ {alternatives[0]} != '' }}}}`"
-            )
+    if any(alt in DEFAULT_TOKENS for alt in alternatives[1:]) and not any(
+        _requires_token(c, alternatives[0]) for c in conditions
+    ):
+        return (
+            f"falls back to GITHUB_TOKEN when {alternatives[0]} is empty, and would then open a pull request no "
+            f"pull_request workflow runs on; guard the step with `if: ${{{{ {alternatives[0]} != '' }}}}`"
+        )
     return None
 
 
