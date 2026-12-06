@@ -19,9 +19,8 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
  * `kggml.kmp.library` — the single source of truth for Kggml SDK library modules:
  *
  * - Kotlin Multiplatform targets: Android (`com.android.kotlin.multiplatform.library`), `iosArm64`,
- *   `iosSimulatorArm64`, `jvm` (iOS targets compile only on macOS hosts; they are skipped elsewhere). Modules that
- *   already support Kotlin/Native macOS add `macosArm64()` themselves (issue #93: core-api and runtime so far); it
- *   moves here once every module does.
+ *   `iosSimulatorArm64`, `macosArm64` (Kotlin/Native macOS, issue #93), `jvm` (the Apple targets compile only on macOS
+ *   hosts; they are skipped elsewhere). Code shared by the Apple targets lives in `appleMain` / `appleTest`.
  * - Explicit API mode (strict), JVM 17 bytecode, `expect`/`actual` classes enabled.
  * - `-Pkggml.werror=true` turns every Kotlin compiler warning into an error (`allWarningsAsErrors`, issue #140). CI
  *   and `scripts/ci-local.sh` pass it; it is off by default so a new Kotlin version's new warnings don't break a
@@ -105,6 +104,7 @@ internal fun Project.configureKmpLibrary(publish: Boolean) {
         }
         iosArm64()
         iosSimulatorArm64()
+        macosArm64()
 
         compilerOptions {
             freeCompilerArgs.add("-Xexpect-actual-classes")

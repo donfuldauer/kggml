@@ -34,11 +34,11 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  * What the plugin configures:
  * - Opt-in switches (Gradle properties, default `false`, so `./gradlew check` needs no C/C++ toolchain):
  *   `-Pkggml.requireNative=true` builds the host native runtime + engine before `jvmTest` and makes native-backed
- *   jvmTest / iOS test cases FAIL instead of skip when the libraries are missing; `-Pkggml.bundleNative=true`
+ *   jvmTest / Apple test cases FAIL instead of skip when the libraries are missing; `-Pkggml.bundleNative=true`
  *   packages the Android ABIs (arm64-v8a, x86_64) of `libkggml_<engine>(+_jni)` into the AAR jniLibs.
  * - Android: the published consumer keep rules from `consumer-rules.pro` (JNI entry points and callbacks that
  *   C++ binds by name).
- * - Source sets: the `jni` group shared by androidMain + jvmMain (the JNI bridge; iosMain uses cinterop),
+ * - Source sets: the `jni` group shared by androidMain + jvmMain (the JNI bridge; appleMain uses cinterop),
  *   the `ExperimentalAtomicApi` and `InternalKggmlApi` (shared engine plumbing such as `AbortGate`) opt-ins
  *   everywhere and `ExperimentalCoroutinesApi` in test source sets,
  *   `api(:kggml-runtime)`, `api(kotlinx-coroutines-core)`, `commonTest` → `kotlinx-coroutines-test`, `:kggml-test-support`.
@@ -50,8 +50,8 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  *   `stageAndroidJniLibs` ([wireAndroidJniLibs]).
  * - `jvmTest`: `kggml.test.requireNative`, and `kggml.native.path` / `kggml.<engine>.native.path` when the host
  *   build trees contain both JNI bridges; the host libraries are tracked as task inputs.
- * - iOS test tasks run only when the engine's and the runtime's Apple static libraries exist (and throw with
- *   `requireNative`).
+ * - Apple test tasks (`iosArm64`, `iosSimulatorArm64`, `macosArm64`: `<target>Test`, `linkDebugTest<Target>`) run only
+ *   when the engine's and the runtime's Apple static libraries exist (and throw with `requireNative`).
  *
  * Task actions and `onlyIf` specs capture only plain values (strings, files, booleans), never the project or the
  * build script, so the build stays configuration-cache friendly.
@@ -192,8 +192,8 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
             jvmArgumentProviders.add(NativeLibraryPathArguments(engine, runtimeHostLibDir, engineHostLibDir))
         }
 
-        // iOS test executables link the engine's and the runtime's Apple static libraries (macOS only).
-        mapOf(KonanTarget.IOS_ARM64 to "iosArm64", KonanTarget.IOS_SIMULATOR_ARM64 to "iosSimulatorArm64").forEach { (target, targetName) ->
+        // Apple test executables (iOS, macOS) link the engine's and the runtime's Apple static libraries (macOS only).
+        APPLE_TEST_TARGETS.forEach { (target, targetName) ->
             val taskSuffix = targetName.replaceFirstChar(Char::uppercaseChar)
             val spec = AppleStaticLibrariesPresentSpec(
                 archives = listOf(names.staticLibrary, "kggml_runtime")
@@ -209,6 +209,13 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
 
     private companion object {
         const val NATIVE_TASK_GROUP = "kggml native"
+
+        /** The Kotlin/Native targets whose test tasks need the Apple static libraries, with their target names. */
+        val APPLE_TEST_TARGETS = mapOf(
+            KonanTarget.IOS_ARM64 to "iosArm64",
+            KonanTarget.IOS_SIMULATOR_ARM64 to "iosSimulatorArm64",
+            KonanTarget.MACOS_ARM64 to "macosArm64",
+        )
     }
 }
 

@@ -358,8 +358,24 @@ expect_exact(
 )
 expect_exact(
     "iOS library main Kotlin -> macOS + docs_audit (no native rebuild, no samples packaging)",
-    ["kggml-whisper/src/iosMain/kotlin/com/donfuldauer/kggml/whisper/IosWhisperBridge.kt"],
+    ["kggml-whisper/src/iosMain/kotlin/com/donfuldauer/kggml/whisper/WhisperAppLifecycle.ios.kt"],
     {"ci_macos", "docs_audit"},
+)
+expect_exact(
+    "Apple shared main Kotlin (appleMain) -> macOS + docs_audit",
+    ["kggml-whisper/src/appleMain/kotlin/com/donfuldauer/kggml/whisper/AppleWhisperBridge.kt"],
+    {"ci_macos", "docs_audit"},
+)
+for apple_test in (
+    "kggml-runtime/src/macosArm64Test/kotlin/com/donfuldauer/kggml/runtime/ExampleTest.kt",
+    "kggml-whisper/src/iosSimulatorArm64Test/kotlin/com/donfuldauer/kggml/whisper/IosSimulatorWhisperBackendTest.kt",
+    "kggml-whisper/src/appleTest/kotlin/com/donfuldauer/kggml/whisper/AppleNativeWhisperTest.kt",
+):
+    expect_exact(f"Apple test source set -> macOS only (#93): {apple_test}", [apple_test], {"ci_macos"})
+expect_exact(
+    "commonTest Kotlin -> Linux + macOS (unchanged by the Apple source-set pattern)",
+    ["kggml-whisper/src/commonTest/kotlin/com/donfuldauer/kggml/whisper/WhisperEngineTest.kt"],
+    {"ci_linux", "ci_macos"},
 )
 expect_exact(
     "iOS cinterop .def only -> macOS only (uses the cached Apple static libraries)",
@@ -559,12 +575,13 @@ expect_exact(
     ["kggml-runtime/src/jvmMain/kotlin/com/donfuldauer/kggml/runtime/JvmNativeLibraryLoader.kt"],
     {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit", "ci_samples_compile"},
 )
-MACOS_MAIN = "kggml-runtime/src/macosArm64Main/kotlin/com/donfuldauer/kggml/runtime/Platform.kt"
-macos_main = {k for k, v in run_classify("--paths", MACOS_MAIN)["outputs"].items() if v}
-if "ci_samples_compile" in macos_main and "ci_samples_packaging" not in macos_main:
-    ok("library source set with digits (macosArm64Main) -> samples_compile, no samples_packaging")
-else:
-    ko("library source set with digits (macosArm64Main) -> samples_compile, no samples_packaging", str(macos_main))
+# A source set named after a Kotlin/Native Apple target (digits included) is Apple code: macOS only, so no Linux
+# sample compile either (#93).
+expect_exact(
+    "library source set with digits (macosArm64Main) -> macOS + docs_audit only (#93)",
+    ["kggml-runtime/src/macosArm64Main/kotlin/com/donfuldauer/kggml/runtime/Platform.kt"],
+    {"ci_macos", "docs_audit"},
+)
 expect_exact(
     "library commonTest Kotlin -> no samples_compile",
     ["kggml-core-api/src/commonTest/kotlin/com/donfuldauer/kggml/core/BackendConfigTest.kt"],

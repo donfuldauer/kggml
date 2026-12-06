@@ -325,7 +325,7 @@ CI_RULES: tuple[CiRule, ...] = (
     ),
     CiRule(
         category="apple-ios-sources",
-        pattern=re.compile(r"^(?:.+/)?src/(?:ios|apple|macos)(?:Main|Test)/"),
+        pattern=re.compile(r"^(?:.+/)?src/(?:ios|apple|macos)[A-Za-z0-9]*(?:Main|Test)/"),
         platforms=frozenset({"macos"}),
         description="Apple (iOS / macOS) Kotlin Multiplatform sources and tests",
     ),

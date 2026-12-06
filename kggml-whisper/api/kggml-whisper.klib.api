@@ -1,5 +1,6 @@
 // Klib ABI Dump
-// Targets: [iosArm64, iosSimulatorArm64]
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Alias: ios => [iosArm64, iosSimulatorArm64]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -259,5 +260,7 @@ final class com.donfuldauer.kggml.whisper/WhisperSegment { // com.donfuldauer.kg
     final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper/WhisperSegment.toString|toString(){}[0]
 }
 
-final fun (com.donfuldauer.kggml.whisper/WhisperEngine).com.donfuldauer.kggml.whisper/observeAppLifecycle(kotlinx.coroutines/CoroutineScope, kotlin/Boolean = ..., kotlin/Function1<kotlin/Throwable, kotlin/Unit> = ...): kotlin/AutoCloseable // com.donfuldauer.kggml.whisper/observeAppLifecycle|observeAppLifecycle@com.donfuldauer.kggml.whisper.WhisperEngine(kotlinx.coroutines.CoroutineScope;kotlin.Boolean;kotlin.Function1<kotlin.Throwable,kotlin.Unit>){}[0]
 final suspend fun com.donfuldauer.kggml.whisper/WhisperEngine(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.whisper/WhisperEngineOptions = ...): com.donfuldauer.kggml.whisper/WhisperEngine // com.donfuldauer.kggml.whisper/WhisperEngine|WhisperEngine(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.whisper.WhisperEngineOptions){}[0]
+
+// Targets: [ios]
+final fun (com.donfuldauer.kggml.whisper/WhisperEngine).com.donfuldauer.kggml.whisper/observeAppLifecycle(kotlinx.coroutines/CoroutineScope, kotlin/Boolean = ..., kotlin/Function1<kotlin/Throwable, kotlin/Unit> = ...): kotlin/AutoCloseable // com.donfuldauer.kggml.whisper/observeAppLifecycle|observeAppLifecycle@com.donfuldauer.kggml.whisper.WhisperEngine(kotlinx.coroutines.CoroutineScope;kotlin.Boolean;kotlin.Function1<kotlin.Throwable,kotlin.Unit>){}[0]

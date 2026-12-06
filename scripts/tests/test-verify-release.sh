@@ -136,7 +136,7 @@ PY
 
 audit() {
   python3 -I "${AUDIT}" "$1" --version "${2:-2.0.0}" --group com.example --bom x-bom --libraries x-lib \
-    --apple-static-libs x-lib:libx_lib.a:iosArm64 --gnupg-home "${GNUPG}" "${@:3}"
+    --apple-static-libs x-lib:libx_lib.a:iosArm64 --required-targets jvm,iosarm64 --gnupg-home "${GNUPG}" "${@:3}"
 }
 expect_pass() {
   local name="$1"
@@ -260,6 +260,14 @@ expect_pass "missing static library skipped with --skip-targets ios" "${WORK}/no
 expect_fail_with "static library expected for a target with no publication" \
   "x-lib-macosarm64: no publication staged" "${WORK}/clean" 2.0.0 \
   --apple-static-libs x-lib:libx_lib.a:iosArm64+macosArm64
+
+# Issue #93: every library publishes each required target (e.g. -macosarm64); --skip-targets exempts the ones the
+# host cannot build.
+expect_fail_with "library without a required target (macosarm64)" \
+  "x-lib.module: no variant is available at x-lib-macosarm64" "${WORK}/clean" 2.0.0 \
+  --required-targets jvm,iosarm64,macosarm64
+expect_pass "missing required macosarm64 target skipped with --skip-targets ios,macos" "${WORK}/clean" 2.0.0 \
+  --required-targets jvm,iosarm64,macosarm64 --skip-targets ios,macos
 
 make_repo "${WORK}/static-in-main"
 rejar "$(lib "${WORK}/static-in-main" x-lib-iosarm64)/x-lib-iosarm64-2.0.0.klib" default/included/libx_lib.a

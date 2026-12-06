@@ -43,7 +43,7 @@ dependencies {
 | `com.donfuldauer:kggml-runtime` | Shared `ggml` runtime (CPU everywhere, Metal on Apple). Android AAR (`arm64-v8a` with run-time selected CPU variants, `x86_64`), JVM jar (`linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`), iOS & `macosArm64` klibs with the static libraries |
 | `com.donfuldauer:kggml-runtime-vulkan` | Optional Vulkan GPU add-on: Android AAR (`arm64-v8a`, `x86_64`), JVM jar (`linux-x86_64`, `windows-x86_64`); no-op on other platforms |
 | `com.donfuldauer:kggml-runtime-opencl` | Optional OpenCL GPU add-on: Android AAR (`arm64-v8a`, `x86_64`); no-op on other platforms |
-| `com.donfuldauer:kggml-whisper` | `WhisperEngine` (one-shot + live streaming with native resampler & VAD, iOS Core ML encoder & CPU-only background safety) |
+| `com.donfuldauer:kggml-whisper` | `WhisperEngine` (one-shot + live streaming with native resampler & VAD, Core ML encoder on iOS and macOS Kotlin/Native, iOS CPU-only background safety) |
 | `com.donfuldauer:kggml-llama` | `LlamaEngine` (streaming generation, GBNF / JSON Schema grammars, KV-cache sessions, embeddings, in-memory VLM via `libmtmd`) |
 | `com.donfuldauer:kggml-diffusion` | `DiffusionEngine` (SD 1.x / 2.x / XL / Flux / SD 3.5 image generation with step progress and cancellation) |
 | `com.donfuldauer:kggml-model-manager` | Pure Kotlin: resumable HTTP Range downloads, SHA-256 verification, GGUF/Whisper header RAM estimator, memory-pressure cache eviction |

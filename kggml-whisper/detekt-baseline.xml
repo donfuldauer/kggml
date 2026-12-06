@@ -12,7 +12,7 @@
     <ID>MagicNumber:WhisperStream.kt:WhisperStream.Collection$1_000L</ID>
     <ID>MagicNumber:WhisperTypes.kt:StreamingOptions$30_000</ID>
     <ID>MagicNumber:WindowFloor.kt:WindowFloor$1_000</ID>
-    <ID>ReturnCount:IosWhisperBridge.kt:IosWhisperBridge$override fun resamplerProcessS16: RawIntResult</ID>
+    <ID>ReturnCount:AppleWhisperBridge.kt:AppleWhisperBridge$override fun resamplerProcessS16: RawIntResult</ID>
     <ID>ReturnCount:JvmWhisperLibraryLoader.kt:JvmWhisperLibraryLoader$private fun loadOnce: String</ID>
     <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun peek: Int</ID>
     <ID>ReturnCount:PcmRingBuffer.kt:PcmRingBuffer$public fun peekLatest: Int</ID>
@@ -28,7 +28,7 @@
     <ID>TooGenericExceptionCaught:WhisperEngine.kt:WhisperEngine$failure: Throwable</ID>
     <ID>TooGenericExceptionCaught:WhisperEngine.kt:WhisperEngine$restoreFailure: Throwable</ID>
     <ID>TooGenericExceptionCaught:WhisperEngine.kt:WhisperEngine$t: Throwable</ID>
-    <ID>TooManyFunctions:IosWhisperBridge.kt:IosWhisperBridge : NativeWhisperBridge</ID>
+    <ID>TooManyFunctions:AppleWhisperBridge.kt:AppleWhisperBridge : NativeWhisperBridge</ID>
     <ID>TooManyFunctions:JniWhisperBridge.kt:JniWhisperBridge : NativeWhisperBridge</ID>
     <ID>TooManyFunctions:KggmlWhisperJni.kt:KggmlWhisperJni</ID>
     <ID>TooManyFunctions:NativeWhisperBridge.kt:NativeWhisperBridge</ID>

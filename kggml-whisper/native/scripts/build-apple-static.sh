@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds :kggml-whisper's Apple static library (issue #285) for iOS device (arm64) and iOS simulator (arm64).
+# Builds :kggml-whisper's Apple static library (issue #285) for iOS device (arm64), iOS simulator (arm64) and macOS
+# (arm64; the Kotlin/Native macosArm64 target, #93).
 #
 # Each slice is ONE prelinked static archive, libkggml_whisper.a: whisper.cpp + the Kggml C ABI + the CoreML encoder (WHISPER_COREML, runtime-gated per context), with ggml left
 # unresolved. The Kotlin/Native final link resolves ggml against :kggml-runtime's libkggml_runtime.a, the single ggml
@@ -9,7 +10,7 @@
 # final link adds them.
 #
 # Requirements: macOS host with Xcode (xcodebuild, xcrun) and CMake >= 3.24.
-# Output: <repo>/build/native-apple/{ios-arm64,ios-arm64-simulator}/libkggml_whisper.a
+# Output: <repo>/build/native-apple/{ios-arm64,ios-arm64-simulator,macos-arm64}/libkggml_whisper.a
 #
 # Usage: kggml-whisper/native/scripts/build-apple-static.sh [--no-coreml]
 set -euo pipefail
@@ -43,7 +44,7 @@ if [[ ! -f "${REPO_ROOT}/${SUBMODULE}/src/whisper.cpp" ]]; then
   git -C "${REPO_ROOT}" submodule update --init "${SUBMODULE}"
 fi
 
-for preset in ios-device ios-simulator-arm64; do
+for preset in ios-device ios-simulator-arm64 macos-static; do
   slice="$(kggml_apple_slice "${preset}")"
   if [[ ! -f "${REPO_ROOT}/build/native-${preset}/kggml-runtime-config.cmake" ||
     ! -f "${KGGML_APPLE_OUT_ROOT}/${slice}/libkggml_runtime.a" ]]; then
@@ -53,7 +54,7 @@ for preset in ios-device ios-simulator-arm64; do
   fi
 done
 
-for preset in ios-device ios-simulator-arm64; do
+for preset in ios-device ios-simulator-arm64 macos-static; do
   lib="$(kggml_apple_build "${NATIVE_DIR}" "${REPO_ROOT}/build/native-whisper-${preset}" "${preset}" kggml_whisper \
     ${extra_args[@]+"${extra_args[@]}"})"
   runtime_lib="${KGGML_APPLE_OUT_ROOT}/$(kggml_apple_slice "${preset}")/libkggml_runtime.a"

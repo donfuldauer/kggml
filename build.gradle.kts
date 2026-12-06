@@ -131,6 +131,18 @@ subprojects {
         }
     }
 }
+// The same cap and per-test logging for the Kotlin/Native host tests (macosArm64Test, issue #93). They share the
+// per-user temporary directory (NSTemporaryDirectory() does not follow TMPDIR there), so the engines' Apple tests keep
+// their fixtures in subdirectories of their own (AppleNative*Test).
+subprojects {
+    tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeHostTest>().configureEach {
+        timeout.set(iosTestTimeoutMinutes.map { java.time.Duration.ofMinutes(it) })
+        testLogging {
+            events("started", "passed", "skipped", "failed")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // Lint (issue #141). `./gradlew spotlessApply` formats every Kotlin source and Gradle Kotlin script with ktlint
@@ -250,6 +262,7 @@ dependencyAnalysis {
             onAny { severity("fail") }
             ignoreSourceSet(
                 "commonTest", "jvmTest", "androidHostTest", "androidDeviceTest", "appleTest", "iosTest", "iosSimulatorArm64Test",
+                "macosTest", "macosArm64Test",
                 "nativeTest", "test", "androidTest", "androidUnitTest",
             )
             onIncorrectConfiguration { exclude(":kggml-runtime") }

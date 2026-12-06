@@ -8,6 +8,9 @@ For every published root coordinate (default: the 9 Kggml coordinates under com.
   * the root component has a .pom and a Gradle .module file (formatVersion 1.1, matching component coordinates);
   * every platform component a root .module points at (`available-at`) exists, except targets excluded with
     --skip-targets (e.g. `ios` on a Linux host, where Kotlin/Native iOS targets are disabled);
+  * every library's root .module points at a platform component for each Kotlin target of `--required-targets`
+    (`<artifact>-<target>`: android, jvm, iosarm64, iossimulatorarm64, macosarm64, issue #93), except those excluded
+    with --skip-targets, so a module that lost a target is never released;
   * every file a .module variant lists exists with the declared size, sha1, sha256 and sha512;
   * every component that is not `pom` packaging has a -sources.jar and a -javadoc.jar, and the javadoc jar holds the
     module's Dokka HTML API reference (an `index.html` at its root, issue #153);
@@ -52,10 +55,12 @@ CHECKSUMS = ("md5", "sha1", "sha256", "sha512")
 # of that library must carry, so the Kotlin/Native final link of a consumer needs nothing else (issue #285).
 DEFAULT_APPLE_STATIC_LIBS = (
     "kggml-runtime:libkggml_runtime.a:iosArm64+iosSimulatorArm64+macosArm64,"
-    "kggml-whisper:libkggml_whisper.a:iosArm64+iosSimulatorArm64,"
-    "kggml-llama:libkggml_llama.a:iosArm64+iosSimulatorArm64,"
-    "kggml-diffusion:libkggml_diffusion.a:iosArm64+iosSimulatorArm64"
+    "kggml-whisper:libkggml_whisper.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-llama:libkggml_llama.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-diffusion:libkggml_diffusion.a:iosArm64+iosSimulatorArm64+macosArm64"
 )
+# The platform components every published library has (kggml.kmp.library's targets, issue #93).
+DEFAULT_REQUIRED_TARGETS = "android,jvm,iosarm64,iossimulatorarm64,macosarm64"
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 
 
@@ -287,6 +292,11 @@ def main(argv: list[str]) -> int:
         default=DEFAULT_APPLE_STATIC_LIBS,
         help="comma-separated <artifact>:<library>:<target>[+<target>...] (static library each Apple klib carries)",
     )
+    parser.add_argument(
+        "--required-targets",
+        default=DEFAULT_REQUIRED_TARGETS,
+        help="comma-separated platform suffixes every library's root .module must point at (<artifact>-<suffix>)",
+    )
     args = parser.parse_args(argv)
 
     repo: Path = args.repo
@@ -304,11 +314,20 @@ def main(argv: list[str]) -> int:
 
     checked: set[str] = set()
     skipped: set[str] = set()
+    required_targets = [x.strip().lower() for x in args.required_targets.split(",") if x.strip()]
     for artifact in [args.bom, *libraries]:
         module = check_component(audit, repo, args.group, artifact, args.version, args.gnupg_home)
         checked.add(artifact)
         if module is None:
             continue
+        if artifact != args.bom:
+            pointed = {(v.get("available-at") or {}).get("module", "") for v in module.get("variants", [])}
+            for suffix in required_targets:
+                platform = f"{artifact}-{suffix}"
+                if any(s in platform.lower() for s in skip):
+                    continue
+                if platform not in pointed:
+                    audit.fail(f"{artifact}.module: no variant is available at {platform} (required target {suffix})")
         for variant in module.get("variants", []):
             at = variant.get("available-at")
             if not at:
