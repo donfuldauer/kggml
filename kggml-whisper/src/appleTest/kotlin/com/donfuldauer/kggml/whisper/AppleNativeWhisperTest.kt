@@ -7,6 +7,8 @@ import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileType
+import platform.Foundation.NSFileTypeDirectory
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.dataWithBytes
@@ -31,6 +33,16 @@ class AppleNativeWhisperTest : NativeWhisperEngineContract() {
         NSFileManager.defaultManager.removeItemAtPath(path, null)
     }
 
-    override fun temporaryFileNames(): Set<String> =
-        NSFileManager.defaultManager.contentsOfDirectoryAtPath(NSTemporaryDirectory(), null).orEmpty().map { it.toString() }.toSet()
+    /**
+     * The regular files in the temporary directory. Directories are left out: on macOS (macosArm64Test) the other
+     * modules' test executables run in parallel with this one, share the per-user temporary directory and keep their
+     * fixtures in subdirectories of it, which may appear while this test runs (issue #93).
+     */
+    override fun temporaryFileNames(): Set<String> {
+        val dir = NSTemporaryDirectory()
+        val files = NSFileManager.defaultManager
+        return files.contentsOfDirectoryAtPath(dir, null).orEmpty().map { it.toString() }
+            .filter { name -> files.attributesOfItemAtPath(dir + name, null)?.get(NSFileType) != NSFileTypeDirectory }
+            .toSet()
+    }
 }

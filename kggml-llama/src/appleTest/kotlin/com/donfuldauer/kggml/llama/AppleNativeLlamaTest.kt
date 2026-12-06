@@ -19,10 +19,21 @@ import platform.Foundation.writeToFile
 @OptIn(ExperimentalForeignApi::class)
 class AppleNativeLlamaTest : NativeLlamaEngineContract() {
     override fun writeTempFile(prefix: String, bytes: ByteArray): String {
-        val path = NSTemporaryDirectory() + prefix + NSProcessInfo.processInfo.globallyUniqueString + ".gguf"
+        val path = fixtureDirectory() + prefix + NSProcessInfo.processInfo.globallyUniqueString + ".gguf"
         val written = bytes.usePinned { NSData.dataWithBytes(it.addressOf(0), bytes.size.convert()).writeToFile(path, true) }
         assertTrue(written, "could not write $path")
         return path
+    }
+
+    /**
+     * The fixtures live in a subdirectory of their own, not in the per-user temporary directory itself: on macOS
+     * (macosArm64Test) Gradle runs the modules' test executables in parallel and they share that directory, where the
+     * whisper contract asserts that no temporary files appear (issue #93).
+     */
+    private fun fixtureDirectory(): String {
+        val dir = NSTemporaryDirectory() + "kggml-llama-tests/"
+        NSFileManager.defaultManager.createDirectoryAtPath(dir, true, null, null)
+        return dir
     }
 
     override fun deleteFile(path: String) {
