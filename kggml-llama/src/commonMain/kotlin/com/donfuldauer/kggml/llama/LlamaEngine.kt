@@ -14,6 +14,7 @@ import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import com.donfuldauer.kggml.runtime.BackendOutcome
+import com.donfuldauer.kggml.runtime.DeviceProfiles
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -58,6 +59,9 @@ import kotlinx.coroutines.job
  * the load fails with [com.donfuldauer.kggml.core.BackendUnavailableException], or, with
  * [LlamaEngineOptions.allowBackendFallback], the model and projector are loaded again on the next backend (the CPU).
  *
+ * With [BackendConfig.useDeviceProfile] (the default), the settings left on automatic are first filled from Kggml's
+ * measured profile for this device, when one exists; the engine's `backendConfig` shows the result.
+ *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing or not a loadable GGUF model, or
  *   the projector is missing or does not match the model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
@@ -72,7 +76,7 @@ public suspend fun LlamaEngine(
     options: LlamaEngineOptions = LlamaEngineOptions(),
 ): LlamaEngine = LlamaEngine.open(
     modelPath = modelPath,
-    backendConfig = backendConfig,
+    backendConfig = DeviceProfiles.apply(DeviceProfiles.LLAMA, backendConfig),
     contextConfig = contextConfig,
     options = options,
     bridges = LlamaBridgeHolder.platform,

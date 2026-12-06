@@ -131,6 +131,8 @@ val lintedProjects = coveredProjects + listOf(
     ":kggml-runtime-vulkan",
     ":kggml-runtime-opencl",
     ":kggml-test-support",
+    ":kggml-benchmark",
+    ":kggml-benchmark-app",
     ":architecture-tests",
     ":docs-snippets",
 )
@@ -144,6 +146,8 @@ val detektedProjects = listOf(
     ":kggml-diffusion",
     ":kggml-model-manager",
     ":kggml-test-support",
+    ":kggml-benchmark",
+    ":kggml-benchmark-app",
     ":integration-tests",
     ":architecture-tests",
     ":docs-snippets",

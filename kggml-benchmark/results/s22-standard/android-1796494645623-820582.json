@@ -1,0 +1,2641 @@
+{
+  "schema": 1,
+  "runId": "android-1796494645623-820582",
+  "complete": true,
+  "suite": "standard",
+  "platform": "android",
+  "startedAt": 1796494645632,
+  "durationMs": 852394,
+  "sdk": {
+    "runtimeVersion": "0.2.0",
+    "ggmlVersion": "1.1.1",
+    "ggmlCommit": "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4",
+    "cpuBackendVariant": "libggml-cpu-android_armv8.6_1.so",
+    "hasCoreMl": false
+  },
+  "device": {
+    "manufacturer": "samsung",
+    "brand": "samsung",
+    "model": "SM-S906U1",
+    "device": "g0q",
+    "product": "g0quew",
+    "hardware": "qcom",
+    "board": "taro",
+    "socManufacturer": "QTI",
+    "socModel": "SM8450",
+    "sdkInt": 36,
+    "osVersion": "16",
+    "abi": "arm64-v8a",
+    "fingerprint": "samsung/g0quew/g0q:16/BP2A.250605.031.A3/S906U1UESAGZH3:user/release-keys",
+    "ramBytes": 7571615744,
+    "isEmulator": false
+  },
+  "hardware": {
+    "recommendedThreads": 4,
+    "hardwareThreads": 8,
+    "backends": [
+      {
+        "backend": "CPU_ONLY",
+        "name": "CPU",
+        "compiled": true,
+        "available": true,
+        "deviceCount": 1
+      },
+      {
+        "backend": "GPU_METAL",
+        "name": "Metal",
+        "compiled": false,
+        "available": false,
+        "deviceCount": 0
+      },
+      {
+        "backend": "GPU_VULKAN",
+        "name": "Vulkan",
+        "compiled": true,
+        "available": true,
+        "deviceCount": 1
+      },
+      {
+        "backend": "NPU_COREML",
+        "name": "CoreML",
+        "compiled": false,
+        "available": false,
+        "deviceCount": 0
+      },
+      {
+        "backend": "GPU_OPENCL",
+        "name": "OpenCL",
+        "compiled": true,
+        "available": true,
+        "deviceCount": 1
+      }
+    ]
+  },
+  "results": [
+    {
+      "model": {
+        "id": "whisper-tiny.en-q5_1",
+        "engine": "WHISPER",
+        "family": "whisper-tiny",
+        "quantization": "Q5_1",
+        "sizeBytes": 32166155,
+        "sha256": "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"
+      },
+      "status": "measured",
+      "audioMs": 11000,
+      "runs": [
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 68,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 1169.74,
+              "p25": 1148.681,
+              "p75": 1176.9125,
+              "min": 1127.622,
+              "max": 1184.085
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.1063,
+              "p25": 0.1044,
+              "p75": 0.107,
+              "min": 0.1025,
+              "max": 0.1076
+            }
+          },
+          "correctness": {
+            "isReference": true,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 4670,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 57,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 1578.103,
+              "p25": 1555.6055,
+              "p75": 1656.3085,
+              "min": 1533.108,
+              "max": 1734.514
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.1435,
+              "p25": 0.1414,
+              "p75": 0.1506,
+              "min": 0.1394,
+              "max": 0.1577
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 6359,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 100,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 1883.108,
+              "p25": 1869.3315,
+              "p75": 1885.552,
+              "min": 1855.555,
+              "max": 1887.996
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.1712,
+              "p25": 0.1699,
+              "p75": 0.1714,
+              "min": 0.1687,
+              "max": 0.1716
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 7522,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 91,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 843.611,
+              "p25": 828.6035,
+              "p75": 853.384,
+              "min": 813.596,
+              "max": 863.157
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.0767,
+              "p25": 0.0753,
+              "p75": 0.0776,
+              "min": 0.074,
+              "max": 0.0785
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 3420,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 98,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 1342.65,
+              "p25": 1330.3895,
+              "p75": 1396.2285,
+              "min": 1318.129,
+              "max": 1449.807
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.1221,
+              "p25": 0.1209,
+              "p75": 0.1269,
+              "min": 0.1198,
+              "max": 0.1318
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 5643,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 72,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 1303.601,
+              "p25": 1301.2925,
+              "p75": 1319.653,
+              "min": 1298.984,
+              "max": 1335.705
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.1185,
+              "p25": 0.1183,
+              "p75": 0.12,
+              "min": 0.1181,
+              "max": 0.1214
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 5258,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "unavailable",
+          "error": "kggml_whisper_init_from_file failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 435,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "unavailable",
+          "error": "kggml_whisper_init_from_file failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 271,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 8590,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 7945.234,
+              "p25": 7938.443,
+              "p75": 7967.701,
+              "min": 7931.652,
+              "max": 7990.168
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.7223,
+              "p25": 0.7217,
+              "p75": 0.7243,
+              "min": 0.7211,
+              "max": 0.7264
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 40459,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 28.8,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 6389,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 7529.501,
+              "p25": 7435.8615,
+              "p75": 7533.3965,
+              "min": 7342.222,
+              "max": 7537.292
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.6845,
+              "p25": 0.676,
+              "p75": 0.6849,
+              "min": 0.6675,
+              "max": 0.6852
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 36353,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 28.8,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 30,
+            "charging": true
+          }
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "whisper-base.en-q5_1",
+        "engine": "WHISPER",
+        "family": "whisper-base",
+        "quantization": "Q5_1",
+        "sizeBytes": 59721011,
+        "sha256": "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f"
+      },
+      "status": "measured",
+      "audioMs": 11000,
+      "runs": [
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 102,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 2805.735,
+              "p25": 2756.97,
+              "p75": 2824.96,
+              "min": 2708.205,
+              "max": 2844.185
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.2551,
+              "p25": 0.2506,
+              "p75": 0.2568,
+              "min": 0.2462,
+              "max": 0.2586
+            }
+          },
+          "correctness": {
+            "isReference": true,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+          },
+          "wallMs": 11026,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 30,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 30,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 89,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 3089.771,
+              "p25": 3068.6755,
+              "p75": 3183.4425,
+              "min": 3047.58,
+              "max": 3277.114
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.2809,
+              "p25": 0.279,
+              "p75": 0.2894,
+              "min": 0.2771,
+              "max": 0.2979
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+          },
+          "wallMs": 12319,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 30,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 30,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 102,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 4418.098,
+              "p25": 4400.4155,
+              "p75": 4447.815,
+              "min": 4382.733,
+              "max": 4477.532
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.4016,
+              "p25": 0.4,
+              "p75": 0.4043,
+              "min": 0.3984,
+              "max": 0.407
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+          },
+          "wallMs": 17649,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 30,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 118,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 2105.555,
+              "p25": 2101.689,
+              "p75": 2112.7095,
+              "min": 2097.823,
+              "max": 2119.864
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.1914,
+              "p25": 0.1911,
+              "p75": 0.1921,
+              "min": 0.1907,
+              "max": 0.1927
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+          },
+          "wallMs": 8346,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 126,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 2599.37,
+              "p25": 2582.2035,
+              "p75": 2637.436,
+              "min": 2565.037,
+              "max": 2675.502
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.2363,
+              "p25": 0.2347,
+              "p75": 0.2398,
+              "min": 0.2332,
+              "max": 0.2432
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+          },
+          "wallMs": 10419,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 118,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 3141.805,
+              "p25": 3140.6045,
+              "p75": 3147.679,
+              "min": 3139.404,
+              "max": 3153.553
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.2856,
+              "p25": 0.2855,
+              "p75": 0.2862,
+              "min": 0.2854,
+              "max": 0.2867
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+          },
+          "wallMs": 12619,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "unavailable",
+          "error": "kggml_whisper_init_from_file failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 360,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "unavailable",
+          "error": "kggml_whisper_init_from_file failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 309,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 9502,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 8907.394,
+              "p25": 8900.044,
+              "p75": 8939.956,
+              "min": 8892.694,
+              "max": 8972.518
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.8098,
+              "p25": 0.8091,
+              "p75": 0.8127,
+              "min": 0.8084,
+              "max": 0.8157
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+          },
+          "wallMs": 45351,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 31.4,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 5104,
+          "metrics": {
+            "transcribeMs": {
+              "n": 3,
+              "median": 7328.667,
+              "p25": 7295.643,
+              "p75": 7355.862,
+              "min": 7262.619,
+              "max": 7383.057
+            },
+            "realTimeFactor": {
+              "n": 3,
+              "median": 0.6662,
+              "p25": 0.6632,
+              "p75": 0.6687,
+              "min": 0.6602,
+              "max": 0.6712
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+          },
+          "wallMs": 34740,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          }
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "smollm2-135m-q4_0",
+        "engine": "LLAMA",
+        "family": "smollm2-135m",
+        "quantization": "Q4_0",
+        "sizeBytes": 91893088,
+        "sha256": "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03"
+      },
+      "status": "measured",
+      "runs": [
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 189,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 343.518,
+              "p25": 339.2705,
+              "p75": 350.8625,
+              "min": 335.023,
+              "max": 358.207
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 687.0091,
+              "p25": 672.923,
+              "p75": 695.7192,
+              "min": 658.8369,
+              "max": 704.4292
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 156.7203,
+              "p25": 156.2454,
+              "p75": 158.8565,
+              "min": 155.7706,
+              "max": 160.9927
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 758.415,
+              "p25": 747.4335,
+              "p75": 764.703,
+              "min": 736.452,
+              "max": 770.991
+            }
+          },
+          "correctness": {
+            "isReference": true,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 3161,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 178,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 448.151,
+              "p25": 447.1205,
+              "p75": 451.556,
+              "min": 446.09,
+              "max": 454.961
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 526.6082,
+              "p25": 522.667,
+              "p75": 527.8247,
+              "min": 518.7258,
+              "max": 529.0412
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 33.8778,
+              "p25": 33.5951,
+              "p75": 35.2241,
+              "min": 33.3125,
+              "max": 36.5704
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 2332.601,
+              "p25": 2276.591,
+              "p75": 2349.4365,
+              "min": 2220.581,
+              "max": 2366.272
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 9459,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 207,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 556.714,
+              "p25": 546.3025,
+              "p75": 562.655,
+              "min": 535.891,
+              "max": 568.596
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 423.9161,
+              "p25": 419.4867,
+              "p75": 432.1521,
+              "min": 415.0574,
+              "max": 440.3881
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 125.3033,
+              "p25": 124.4404,
+              "p75": 125.5754,
+              "min": 123.5774,
+              "max": 125.8475
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 1079.173,
+              "p25": 1065.035,
+              "p75": 1080.4235,
+              "min": 1050.897,
+              "max": 1081.674
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 4455,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 197,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 237.717,
+              "p25": 229.358,
+              "p75": 243.9455,
+              "min": 220.999,
+              "max": 250.174
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 992.7771,
+              "p25": 968.0603,
+              "p75": 1030.3276,
+              "min": 943.3434,
+              "max": 1067.8781
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 157.5232,
+              "p25": 157.1916,
+              "p75": 159.3775,
+              "min": 156.86,
+              "max": 161.2317
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 638.955,
+              "p25": 636.034,
+              "p75": 649.829,
+              "min": 633.113,
+              "max": 660.703
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 17,
+            "ok": true
+          },
+          "wallMs": 2717,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 204,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 350.583,
+              "p25": 345.953,
+              "p75": 351.6395,
+              "min": 341.323,
+              "max": 352.696
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 673.1644,
+              "p25": 671.148,
+              "p75": 682.2958,
+              "min": 669.1315,
+              "max": 691.4272
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 40.3408,
+              "p25": 37.2984,
+              "p75": 40.8778,
+              "min": 34.2561,
+              "max": 41.4148
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 1932.598,
+              "p25": 1919.373,
+              "p75": 2084.254,
+              "min": 1906.148,
+              "max": 2235.91
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 17,
+            "ok": true
+          },
+          "wallMs": 8259,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 203,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 350.374,
+              "p25": 343.261,
+              "p75": 354.608,
+              "min": 336.148,
+              "max": 358.842
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 673.566,
+              "p25": 665.6185,
+              "p75": 687.8188,
+              "min": 657.6711,
+              "max": 702.0717
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 127.7212,
+              "p25": 123.5582,
+              "p75": 128.77,
+              "min": 119.3953,
+              "max": 129.8187
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 856.174,
+              "p25": 848.5415,
+              "p75": 873.0935,
+              "min": 840.909,
+              "max": 890.013
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 17,
+            "ok": true
+          },
+          "wallMs": 3587,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 32.7,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "unavailable",
+          "error": "kggml_llama_context_create failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: decode threw (1 tokens): vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 950,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "unavailable",
+          "error": "kggml_llama_context_create failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: decode threw (1 tokens): vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 244,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 3144,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 746.701,
+              "p25": 745.9625,
+              "p75": 750.558,
+              "min": 745.224,
+              "max": 754.415
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 316.0569,
+              "p25": 314.441,
+              "p75": 316.3701,
+              "min": 312.8252,
+              "max": 316.6833
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 12.851,
+              "p25": 12.7995,
+              "p75": 13.0476,
+              "min": 12.748,
+              "max": 13.2442
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 5720.878,
+              "p25": 5647.466,
+              "p75": 5744.1725,
+              "min": 5574.054,
+              "max": 5767.467
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 17,
+            "ok": true
+          },
+          "wallMs": 23547,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 4557,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 1473.015,
+              "p25": 1465.033,
+              "p75": 1497.5615,
+              "min": 1457.051,
+              "max": 1522.108
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 160.2156,
+              "p25": 157.6319,
+              "p75": 161.0933,
+              "min": 155.0481,
+              "max": 161.971
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 3.9489,
+              "p25": 3.6141,
+              "p75": 3.9918,
+              "min": 3.2793,
+              "max": 4.0348
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 17654.283,
+              "p25": 17517.659,
+              "p75": 19373.76,
+              "min": 17381.035,
+              "max": 21093.237
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 17,
+            "ok": true
+          },
+          "wallMs": 81253,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "smollm2-135m-q4_k_m",
+        "engine": "LLAMA",
+        "family": "smollm2-135m",
+        "quantization": "Q4_K_M",
+        "sizeBytes": 105454432,
+        "sha256": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d"
+      },
+      "status": "measured",
+      "runs": [
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 172,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 938.494,
+              "p25": 921.313,
+              "p75": 948.4665,
+              "min": 904.132,
+              "max": 958.439
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 251.4667,
+              "p25": 248.8502,
+              "p75": 256.2453,
+              "min": 246.2337,
+              "max": 261.0238
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 112.2608,
+              "p25": 111.0357,
+              "p75": 113.7233,
+              "min": 109.8106,
+              "max": 115.1857
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 1497.851,
+              "p25": 1494.7005,
+              "p75": 1519.5315,
+              "min": 1491.55,
+              "max": 1541.212
+            }
+          },
+          "correctness": {
+            "isReference": true,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 6071,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 175,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 959.444,
+              "p25": 946.121,
+              "p75": 968.2245,
+              "min": 932.798,
+              "max": 977.005
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 245.9758,
+              "p25": 243.7652,
+              "p75": 249.489,
+              "min": 241.5545,
+              "max": 253.0023
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 30.6328,
+              "p25": 30.2439,
+              "p75": 30.7911,
+              "min": 29.855,
+              "max": 30.9493
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 3069.591,
+              "p25": 3036.623,
+              "p75": 3086.279,
+              "min": 3003.655,
+              "max": 3102.967
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 12363,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 175,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 1578.514,
+              "p25": 1551.332,
+              "p75": 1579.65,
+              "min": 1524.15,
+              "max": 1580.786
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 149.5077,
+              "p25": 149.4003,
+              "p75": 152.1741,
+              "min": 149.2928,
+              "max": 154.8404
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 80.68,
+              "p25": 80.6517,
+              "p75": 82.7082,
+              "min": 80.6235,
+              "max": 84.7365
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 2375.479,
+              "p25": 2329.4815,
+              "p75": 2376.9965,
+              "min": 2283.484,
+              "max": 2378.514
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 9414,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 168,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 858.955,
+              "p25": 839.8855,
+              "p75": 866.846,
+              "min": 820.816,
+              "max": 874.737
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 274.7525,
+              "p25": 272.2739,
+              "p75": 281.1356,
+              "min": 269.7954,
+              "max": 287.5188
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 114.4551,
+              "p25": 112.9872,
+              "p75": 116.6088,
+              "min": 111.5192,
+              "max": 118.7624
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 1422.014,
+              "p25": 1393.113,
+              "p75": 1437.4765,
+              "min": 1364.212,
+              "max": 1452.939
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 5665,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 165,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 855.712,
+              "p25": 847.46,
+              "p75": 863.1215,
+              "min": 839.208,
+              "max": 870.531
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 275.7937,
+              "p25": 273.4463,
+              "p75": 278.5056,
+              "min": 271.0989,
+              "max": 281.2175
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 28.8393,
+              "p25": 26.8617,
+              "p75": 30.1082,
+              "min": 24.8841,
+              "max": 31.377
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 3056.114,
+              "p25": 2993.1015,
+              "p75": 3235.6485,
+              "min": 2930.089,
+              "max": 3415.183
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 12322,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 191,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 1335.379,
+              "p25": 1329.9345,
+              "p75": 1335.392,
+              "min": 1324.49,
+              "max": 1335.405
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 176.7289,
+              "p25": 176.7271,
+              "p75": 177.4553,
+              "min": 176.7254,
+              "max": 178.1818
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 85.258,
+              "p25": 84.1278,
+              "p75": 85.9887,
+              "min": 82.9977,
+              "max": 86.7194
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 2090.434,
+              "p25": 2078.531,
+              "p75": 2100.407,
+              "min": 2066.628,
+              "max": 2110.38
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 8418,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "unavailable",
+          "error": "kggml_llama_context_create failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: decode threw (1 tokens): vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 308,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "unavailable",
+          "error": "kggml_llama_context_create failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: decode threw (1 tokens): vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 250,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 33.9,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 3550,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 1533.947,
+              "p25": 1532.786,
+              "p75": 1542.4175,
+              "min": 1531.625,
+              "max": 1550.888
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 153.8515,
+              "p25": 153.0112,
+              "p75": 153.9681,
+              "min": 152.1709,
+              "max": 154.0847
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 9.5644,
+              "p25": 9.5228,
+              "p75": 9.7476,
+              "min": 9.4812,
+              "max": 9.9308
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 8224.277,
+              "p25": 8104.19,
+              "p75": 8260.256,
+              "min": 7984.103,
+              "max": 8296.235
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 50,
+            "ok": true
+          },
+          "wallMs": 36341,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 5665,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 1978.68,
+              "p25": 1888.018,
+              "p75": 2061.921,
+              "min": 1797.356,
+              "max": 2145.162
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 119.2714,
+              "p25": 114.6432,
+              "p75": 125.2877,
+              "min": 110.015,
+              "max": 131.304
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 3.2695,
+              "p25": 3.0558,
+              "p75": 3.2798,
+              "min": 2.8421,
+              "max": 3.2901
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 21599.527,
+              "p25": 21479.3615,
+              "p75": 23059.924,
+              "min": 21359.196,
+              "max": 24520.321
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 95656,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "smollm2-135m-q8_0",
+        "engine": "LLAMA",
+        "family": "smollm2-135m",
+        "quantization": "Q8_0",
+        "sizeBytes": 144811360,
+        "sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83"
+      },
+      "status": "measured",
+      "runs": [
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 233,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 381.445,
+              "p25": 369.8225,
+              "p75": 384.097,
+              "min": 358.2,
+              "max": 386.749
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 618.6999,
+              "p25": 614.4574,
+              "p75": 638.7749,
+              "min": 610.2149,
+              "max": 658.8498
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 137.096,
+              "p25": 136.5544,
+              "p75": 138.5136,
+              "min": 136.0127,
+              "max": 139.9313
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 842.552,
+              "p25": 835.917,
+              "p75": 851.9955,
+              "min": 829.282,
+              "max": 861.439
+            }
+          },
+          "correctness": {
+            "isReference": true,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 3580,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 249,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 458.506,
+              "p25": 451.8445,
+              "p75": 468.9965,
+              "min": 445.183,
+              "max": 479.487
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 514.7152,
+              "p25": 503.4539,
+              "p75": 522.4171,
+              "min": 492.1927,
+              "max": 530.1191
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 36.5481,
+              "p25": 35.0113,
+              "p75": 37.4172,
+              "min": 33.4745,
+              "max": 38.2863
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 2200.153,
+              "p25": 2163.2155,
+              "p75": 2298.7255,
+              "min": 2126.278,
+              "max": 2397.298
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 9026,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 237,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 587.339,
+              "p25": 578.208,
+              "p75": 592.8075,
+              "min": 569.077,
+              "max": 598.276
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 401.8122,
+              "p25": 398.1395,
+              "p75": 408.2594,
+              "min": 394.4668,
+              "max": 414.7066
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 114.6536,
+              "p25": 113.428,
+              "p75": 114.8113,
+              "min": 112.2023,
+              "max": 114.969
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 1160.275,
+              "p25": 1145.731,
+              "p75": 1161.0155,
+              "min": 1131.187,
+              "max": 1161.756
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 4758,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 230,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 258.69,
+              "p25": 250.907,
+              "p75": 261.9555,
+              "min": 243.124,
+              "max": 265.221
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 912.2888,
+              "p25": 901.0564,
+              "p75": 941.4935,
+              "min": 889.824,
+              "max": 970.6981
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 139.4027,
+              "p25": 138.9093,
+              "p75": 139.4838,
+              "min": 138.4159,
+              "max": 139.5649
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 722.082,
+              "p25": 714.174,
+              "p75": 726.825,
+              "min": 706.266,
+              "max": 731.568
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 3054,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 8,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 244,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 366.734,
+              "p25": 359.147,
+              "p75": 377.958,
+              "min": 351.56,
+              "max": 389.182
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 643.5182,
+              "p25": 624.9591,
+              "p75": 657.4059,
+              "min": 606.4001,
+              "max": 671.2937
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 30.8722,
+              "p25": 30.6481,
+              "p75": 31.4493,
+              "min": 30.424,
+              "max": 32.0264
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 2456.516,
+              "p25": 2408.6975,
+              "p75": 2471.7865,
+              "min": 2360.879,
+              "max": 2487.057
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 9777,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 2,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 242,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 369.811,
+              "p25": 361.8695,
+              "p75": 376.7795,
+              "min": 353.928,
+              "max": 383.748
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 638.1638,
+              "p25": 626.5754,
+              "p75": 652.4831,
+              "min": 614.9869,
+              "max": 666.8023
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 113.3999,
+              "p25": 112.722,
+              "p75": 115.0921,
+              "min": 112.044,
+              "max": 116.7843
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 937.916,
+              "p25": 921.909,
+              "p75": 948.3945,
+              "min": 905.902,
+              "max": 958.873
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 3906,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "unavailable",
+          "error": "kggml_llama_context_create failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: decode threw (1 tokens): vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 273,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "unavailable",
+          "error": "kggml_llama_context_create failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: decode threw (1 tokens): vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 230,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": false
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 3112,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 746.298,
+              "p25": 737.165,
+              "p75": 749.547,
+              "min": 728.032,
+              "max": 752.796
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 316.2276,
+              "p25": 314.8628,
+              "p75": 320.1946,
+              "min": 313.4979,
+              "max": 324.1616
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 12.5969,
+              "p25": 12.5075,
+              "p75": 12.7106,
+              "min": 12.4182,
+              "max": 12.8244
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 5833.402,
+              "p25": 5777.919,
+              "p75": 5865.635,
+              "min": 5722.436,
+              "max": 5897.868
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 26510,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": true
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 5242,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 3,
+              "median": 1294.906,
+              "p25": 1136.718,
+              "p75": 1399.804,
+              "min": 978.53,
+              "max": 1504.702
+            },
+            "promptTokensPerSecond": {
+              "n": 3,
+              "median": 182.2526,
+              "p25": 169.5471,
+              "p75": 211.7154,
+              "min": 156.8417,
+              "max": 241.1781
+            },
+            "generationTokensPerSecond": {
+              "n": 3,
+              "median": 3.8475,
+              "p25": 3.6298,
+              "p75": 4.0011,
+              "min": 3.4122,
+              "max": 4.1548
+            },
+            "totalMs": {
+              "n": 3,
+              "median": 17578.565,
+              "p25": 17228.4565,
+              "p75": 18830.854,
+              "min": 16878.348,
+              "max": 20083.143
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 64,
+            "matchingPrefixTokens": 64,
+            "ok": true
+          },
+          "wallMs": 82266,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 35.1,
+            "charging": true
+          }
+        }
+      ]
+    }
+  ]
+}

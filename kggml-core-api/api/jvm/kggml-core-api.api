@@ -5,21 +5,23 @@ public final class com/donfuldauer/kggml/core/BackendConfig {
 	public static final field MAX_AUTO_THREADS I
 	public static final field MAX_CPU_THREADS I
 	public fun <init> ()V
-	public fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;Z)V
-	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZZ)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/donfuldauer/kggml/core/ComputeBackend;
 	public final fun component2 ()I
 	public final fun component3 ()I
 	public final fun component4 ()Ljava/lang/Boolean;
 	public final fun component5 ()Z
-	public final fun copy (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;Z)Lcom/donfuldauer/kggml/core/BackendConfig;
-	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/BackendConfig;
+	public final fun component6 ()Z
+	public final fun copy (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZZ)Lcom/donfuldauer/kggml/core/BackendConfig;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/BackendConfig;
 	public final fun effectiveGpuLayers (Lcom/donfuldauer/kggml/core/ComputeBackend;)I
 	public static synthetic fun effectiveGpuLayers$default (Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/core/ComputeBackend;ILjava/lang/Object;)I
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
 	public final fun getCpuThreads ()I
 	public final fun getGpuLayers ()I
+	public final fun getUseDeviceProfile ()Z
 	public final fun getUseFlashAttention ()Ljava/lang/Boolean;
 	public final fun getUseMmap ()Z
 	public fun hashCode ()I
