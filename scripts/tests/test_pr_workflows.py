@@ -156,6 +156,17 @@ class ExpectedWorkflowsTest(unittest.TestCase):
         expected, _ = pw.expected_workflows(workflows, "main", ["kggml-core-api/src/commonMain/kotlin/A.kt"])
         self.assertIn(".github/workflows/ci.yml", expected)
 
+    def test_label_only_benchmarks_workflow_is_never_required(self) -> None:
+        """benchmarks.yml runs on `labeled` only (ci:bench, #288): a push never starts it, so it is never waited for."""
+        text = (REPO_ROOT / ".github" / "workflows" / "benchmarks.yml").read_text(encoding="utf-8")
+        trigger = pw.pull_request_trigger(text)
+        self.assertIsNotNone(trigger)
+        assert trigger is not None
+        self.assertEqual(trigger.types, ("labeled",))
+        changed = ["benchmarks/models.json", "scripts/ci/benchmark.py", ".github/workflows/benchmarks.yml"]
+        expected, unknown = pw.expected_workflows({".github/workflows/benchmarks.yml": text}, "main", changed)
+        self.assertEqual((expected, unknown), ([], {}))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

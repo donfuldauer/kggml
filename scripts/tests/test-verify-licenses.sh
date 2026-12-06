@@ -4,7 +4,8 @@
 # Asserts the audit passes for a clean repository (and for this repository), and FAILS for: a modified MIT text,
 # a malformed copyright line, a submodule pin / path / URL missing from NOTICE, an unrecorded FetchContent pin,
 # a stale commit SHA in NOTICE, an unrecorded binary or model file, a non-MIT/CC0 fixture license, a missing
-# committed fixture and a missing fixture generator source.
+# committed fixture, a missing fixture generator source, and a benchmarks/models.json entry that is unpinned, has a
+# license outside the allowlist, or has no (or an incomplete) NOTICE row.
 #
 # Usage: scripts/tests/test-verify-licenses.sh
 set -euo pipefail
@@ -28,6 +29,7 @@ ko() {
 SUB_SHA=1111111111111111111111111111111111111111
 GT_SHA=2222222222222222222222222222222222222222
 STALE_SHA=3333333333333333333333333333333333333333
+HF_SHA=6666666666666666666666666666666666666666
 
 # make_repo <dir>: a clean repository the audit accepts.
 make_repo() {
@@ -53,6 +55,21 @@ FetchContent_Declare(googletest
 EOF
   echo "// generator" >"${dir}/lib/tests/gen.cpp"
   printf 'RIFF\0\0\0\0WAVE' >"${dir}/lib/fixtures/clip.wav"
+  mkdir -p "${dir}/benchmarks"
+  cat >"${dir}/benchmarks/models.json" <<EOF
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "tiny-model",
+      "engine": "llama",
+      "url": "https://huggingface.co/example/tiny/resolve/${HF_SHA}/tiny.gguf",
+      "license": "Apache-2.0",
+      "set": "ci"
+    }
+  ]
+}
+EOF
   cat >"${dir}/NOTICE" <<EOF
 # Third-Party Notices
 
@@ -60,6 +77,12 @@ EOF
 | --- | --- | --- | --- | --- |
 | up | https://github.com/example/up | MIT | \`${SUB_SHA}\` (submodule \`lib/third_party/up\`) | lib |
 | GoogleTest | https://github.com/google/googletest | BSD-3-Clause | \`${GT_SHA}\` | tests |
+
+## Benchmark models and audio (downloaded at run time, never committed or shipped)
+
+| Model id | File | Source (repository @ commit) | License | Set |
+| --- | --- | --- | --- | --- |
+| \`tiny-model\` | \`tiny.gguf\` | https://huggingface.co/example/tiny @ \`${HF_SHA}\` | Apache-2.0 | ci |
 
 ## Test Fixtures & Micro-Weights
 
@@ -115,6 +138,16 @@ expect fail unrecorded-model 'tiny.gguf is not recorded' "echo text >lib/tiny.gg
 expect fail fixture-license 'not MIT or CC0 \(GPL-3.0\)' "sed -i.bak 's/| CC0-1.0 |/| GPL-3.0 |/' NOTICE && rm NOTICE.bak"
 expect fail fixture-missing 'clip.wav in NOTICE is not tracked' "git rm -q lib/fixtures/clip.wav && printf '\\0' >lib/other.bin && echo '\`lib/other.bin\`' >>NOTICE"
 expect fail generator-missing 'lib/tests/gen.cpp in NOTICE does not exist' "git rm -q lib/tests/gen.cpp"
+expect fail bench-unpinned 'tiny-model: url is not pinned to a 40-hex' \
+  "sed -i.bak 's|/resolve/${HF_SHA}/|/resolve/main/|' benchmarks/models.json && rm benchmarks/models.json.bak"
+expect fail bench-license "license 'CC-BY-NC-4.0' is not" \
+  "sed -i.bak 's|\"Apache-2.0\"|\"CC-BY-NC-4.0\"|' benchmarks/models.json && rm benchmarks/models.json.bak"
+expect fail bench-unlisted 'other-model has no row in NOTICE' \
+  "sed -i.bak 's|\"tiny-model\"|\"other-model\"|' benchmarks/models.json && rm benchmarks/models.json.bak"
+expect fail bench-row-commit "does not record ${HF_SHA}" "sed -i.bak 's|@ .${HF_SHA}.|@ main|' NOTICE && rm NOTICE.bak"
+expect fail bench-row-file 'does not record tiny.gguf' "sed -i.bak 's|.tiny.gguf. |other.gguf |' NOTICE && rm NOTICE.bak"
+expect fail bench-stale "records commit ${HF_SHA}" "git rm -q benchmarks/models.json"
+expect pass bench-no-manifest '' "git rm -q benchmarks/models.json && sed -i.bak '/tiny-model/d' NOTICE && rm NOTICE.bak"
 
 echo "this repository:"
 if "${AUDIT}" >/dev/null 2>&1; then ok repository; else

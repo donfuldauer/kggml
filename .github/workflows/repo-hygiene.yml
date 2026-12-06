@@ -52,6 +52,7 @@ jobs:
       test_cmake_dev_checks: ${{ steps.classify.outputs.test_cmake_dev_checks }}
       test_publish_snapshot: ${{ steps.classify.outputs.test_publish_snapshot }}
       test_api_docs: ${{ steps.classify.outputs.test_api_docs }}
+      test_benchmark: ${{ steps.classify.outputs.test_benchmark }}
     steps:
       - name: Checkout repository (full history for diff)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -296,6 +297,10 @@ jobs:
       - name: Test the device-profile aggregator (scripts/bench/aggregate_profiles.py)
         if: ${{ needs.classify.outputs.test_aggregate_profiles == 'true' }}
         run: ./scripts/tests/test-aggregate-profiles.sh
+
+      - name: Test the benchmark driver and model manifest (scripts/ci/benchmark.py, benchmarks/models.json)
+        if: ${{ needs.classify.outputs.test_benchmark == 'true' }}
+        run: ./scripts/tests/test-benchmark.sh
 
       - name: Test the OSV submodule lookup (scripts/ci/osv_scan.py)
         if: ${{ needs.classify.outputs.test_osv_scan == 'true' }}

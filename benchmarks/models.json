@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "whisper-tiny-en-q8",
+      "engine": "whisper",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en-q8_0.bin",
+      "sha256": "5bc2b3860aa151a4c6e7bb095e1fcce7cf12c7b020ca08dcec0c6d018bb7dd94",
+      "sizeBytes": 43550795,
+      "license": "MIT",
+      "licenseUrl": "https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/README.md",
+      "set": "ci"
+    },
+    {
+      "id": "whisper-base-en-q8",
+      "engine": "whisper",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en-q8_0.bin",
+      "sha256": "a4d4a0768075e13cfd7e19df3ae2dbc4a68d37d36a7dad45e8410c9a34f8c87e",
+      "sizeBytes": 81781811,
+      "license": "MIT",
+      "licenseUrl": "https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/README.md",
+      "set": "extended"
+    },
+    {
+      "id": "llama-qwen05-q4km",
+      "engine": "llama",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "sizeBytes": 491400032,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/LICENSE",
+      "set": "ci"
+    },
+    {
+      "id": "llama-qwen05-q40",
+      "engine": "llama",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
+      "sha256": "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed",
+      "sizeBytes": 428730208,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/LICENSE",
+      "set": "extended"
+    },
+    {
+      "id": "llama-qwen15-q40",
+      "engine": "llama",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_0.gguf",
+      "sha256": "dcd819ff094852c38faba6873d8ff0c9d51eadb2844539e52042ae5d647bbfdb",
+      "sizeBytes": 1066227232,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE",
+      "set": "extended"
+    },
+    {
+      "id": "diffusion-sdxs-512",
+      "engine": "diffusion",
+      "url": "https://huggingface.co/akleine/sdxs-512/resolve/17ef024d73ebee1db9b0643f9c90454dae6c5772/sdxs.safetensors",
+      "sha256": "6cca5bfd11b588cdfb4602018c7e623d24c95fdfdc5ab2d4b9e6978b3186980f",
+      "sizeBytes": 882587118,
+      "license": "OpenRAIL++-M",
+      "licenseUrl": "https://huggingface.co/akleine/sdxs-512/blob/17ef024d73ebee1db9b0643f9c90454dae6c5772/README.md",
+      "set": "ci"
+    }
+  ],
+  "audio": {
+    "id": "jfk",
+    "path": "kggml-whisper/native/third_party/whisper.cpp/samples/jfk.wav",
+    "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+    "sizeBytes": 352078,
+    "durationSeconds": 11.0,
+    "license": "Public-Domain",
+    "licenseUrl": "https://github.com/ggml-org/whisper.cpp/tree/197887742188b0ca0368e350b6815e57a80e1375/samples"
+  }
+}
