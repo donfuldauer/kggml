@@ -13,7 +13,7 @@ import platform.Foundation.writeToFile
 
 @OptIn(ExperimentalForeignApi::class)
 actual object NativeTestEnvironment {
-    /** iOS test executables link the xcframeworks, so the libraries are always present when tests run. */
+    /** iOS test executables link the klibs' static libraries, so the libraries are always present when tests run. */
     actual val requireNative: Boolean = true
 
     /** The simulator cannot allocate Metal buffers; the tests run on a simulator. */

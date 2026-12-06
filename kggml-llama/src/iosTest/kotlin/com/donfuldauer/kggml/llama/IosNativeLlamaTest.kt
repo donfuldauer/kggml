@@ -13,8 +13,8 @@ import platform.Foundation.dataWithBytes
 import platform.Foundation.writeToFile
 
 /**
- * [NativeLlamaEngineContract] against KggmlLlama.framework on the iOS simulator (cinterop, `usePinned` zero-copy).
- * Only built when KggmlLlama.xcframework exists (macOS + Xcode).
+ * [NativeLlamaEngineContract] against libkggml_llama.a on the iOS simulator (cinterop, `usePinned` zero-copy).
+ * Only built when the Apple static libraries exist (macOS + Xcode, scripts/ios/build-apple-static.sh).
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosNativeLlamaTest : NativeLlamaEngineContract() {

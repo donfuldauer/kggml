@@ -61,14 +61,14 @@ make_repo() {
 # Kggml
 
 Add `com.donfuldauer:kggml-bom:0.1.0` and `com.donfuldauer:kggml-whisper`. Release `0.1.0` (tag v0.1.0,
-<https://github.com/donfuldauer/kggml/releases/download/v0.1.0/GgmlRuntime.xcframework.zip>).
+<https://github.com/donfuldauer/kggml/releases/download/v0.1.0/kggml-api-docs-0.1.0.zip>).
 Not ours: `org.example:lib:0.1.0`, version 10.1.0, 0.1.0.1.
 EOF
   printf 'Third-party: libfoo 0.1.0 (MIT)\n' >"${repo}/NOTICE"
   printf 'implementation(platform("com.donfuldauer:kggml-bom:0.1.0"))\nval kggmlVersion = "0.1.0"\n' \
     >"${repo}/docs-snippets/Snippets.kts"
   printf '[versions]\nkggml = "0.1.0"\nother = "0.1.0"\n' >"${repo}/samples/app/gradle/libs.versions.toml"
-  printf 'Downloads the published v0.1.0 XCFrameworks.\n' >"${repo}/samples/app/README.md"
+  printf 'Builds against the published v0.1.0 artifacts.\n' >"${repo}/samples/app/README.md"
   git -C "${repo}" init -q
   git -C "${repo}" add -A
 }
@@ -116,7 +116,7 @@ expect_out "VERSION_NAME untouched" 0.2.0 tool get VERSION_NAME
 expect_grep "README coordinate moved" 'com.donfuldauer:kggml-bom:0.2.0`' "${repo}/README.md"
 # shellcheck disable=SC2016 # literal backticks: Markdown code spans in the README
 expect_grep "README prose and tag mentions moved" 'Release `0.2.0` (tag v0.2.0,' "${repo}/README.md"
-expect_grep "README release URL moved" 'download/v0.2.0/GgmlRuntime' "${repo}/README.md"
+expect_grep "README release URL moved" 'download/v0.2.0/kggml-api-docs' "${repo}/README.md"
 expect_grep "other group untouched" 'org.example:lib:0.1.0' "${repo}/README.md"
 expect_grep "longer versions untouched" 'version 10.1.0, 0.1.0.1.' "${repo}/README.md"
 expect_grep "NOTICE untouched" 'libfoo 0.1.0' "${repo}/NOTICE"
@@ -124,7 +124,7 @@ expect_grep "snippet coordinate moved" 'kggml-bom:0.2.0"' "${repo}/docs-snippets
 expect_grep "snippet kggmlVersion moved" 'kggmlVersion = "0.2.0"' "${repo}/docs-snippets/Snippets.kts"
 expect_grep "sample catalog kggml moved" '^kggml = "0.2.0"' "${repo}/samples/app/gradle/libs.versions.toml"
 expect_grep "sample catalog other entry untouched" '^other = "0.1.0"' "${repo}/samples/app/gradle/libs.versions.toml"
-expect_grep "sample README moved" 'published v0.2.0 XCFrameworks' "${repo}/samples/app/README.md"
+expect_grep "sample README moved" 'published v0.2.0 artifacts' "${repo}/samples/app/README.md"
 expect_rc "the result passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
 
 # post-release.yml reads the artifact list from the released tag, whose gradle.properties may predate LATEST_RELEASE.
@@ -142,7 +142,7 @@ expect_grep "...or touching the documents" 'kggml-bom:0.1.0`' "${repo}/README.md
 expect_grep "...or the version pins" 'kggmlVersion = "0.1.0"' "${repo}/docs-snippets/Snippets.kts"
 
 # The release pull request (prepare-release.yml) pins the samples to the release it makes; on main they pin
-# LATEST_RELEASE. They also download the XCFrameworks Package.swift names.
+# LATEST_RELEASE.
 make_repo 0.2.0-SNAPSHOT 0.1.0
 expect_out "sample-version reads the samples' pin" 0.1.0 tool sample-version
 expect_rc "main with the samples at LATEST_RELEASE passes verify_docs.py's coordinate check" 0 \
@@ -171,49 +171,6 @@ expect_rc "set-latest-release 0.1.1 with the samples ahead" 0 tool set-latest-re
 expect_grep "...keeps the sample pin of the release in preparation" '^kggml = "0.2.0"' \
   "${repo}/samples/app/gradle/libs.versions.toml"
 expect_rc "...and passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
-
-sha() { printf '%064d' "$1"; }
-# write_package <version> <sha digit>: a Package.swift naming that release's GgmlRuntime and KggmlWhisper
-write_package() {
-  {
-    echo 'let package = Package(targets: ['
-    for name in GgmlRuntime KggmlWhisper; do
-      printf '    .binaryTarget(\n        name: "%s",\n' "${name}"
-      printf '        url: "https://github.com/donfuldauer/kggml/releases/download/v%s/%s.xcframework.zip",\n' "$1" "${name}"
-      printf '        checksum: "%s"\n    ),\n' "$(sha "$2")"
-    done
-    echo '])'
-  } >"${repo}/Package.swift"
-}
-make_repo 0.3.0-SNAPSHOT 0.1.0
-write_package 0.1.0 1
-{
-  echo 'val xcframeworksVersion = "0.1.0"'
-  echo 'val pins = mapOf('
-  # shellcheck disable=SC2016 # a literal Kotlin string template
-  printf '    "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|%s",\n' "$(sha 1)"
-  echo '    "KggmlWhisper" to'
-  # shellcheck disable=SC2016 # a literal Kotlin string template
-  printf '        "$releaseBaseUrl/KggmlWhisper.xcframework.zip|%s",\n' "$(sha 1)"
-  echo ')'
-} >"${repo}/samples/app/build.gradle.kts"
-git -C "${repo}" add -A
-expect_rc "sample XCFramework pins matching Package.swift pass verify_docs.py" 0 python3 -I "${AUDIT}" --only coordinates
-write_package 0.2.0 2
-expect_rc "verify_docs.py refuses pins of another release than Package.swift's" 1 python3 -I "${AUDIT}" --only coordinates
-expect_out "set-sample-xcframeworks updates the sample build" samples/app/build.gradle.kts tool set-sample-xcframeworks
-expect_grep "...xcframeworksVersion moved" '^val xcframeworksVersion = "0.2.0"' "${repo}/samples/app/build.gradle.kts"
-expect_grep "...GgmlRuntime checksum moved" "GgmlRuntime.xcframework.zip|$(sha 2)" "${repo}/samples/app/build.gradle.kts"
-expect_grep "...KggmlWhisper checksum moved (wrapped line)" "KggmlWhisper.xcframework.zip|$(sha 2)" \
-  "${repo}/samples/app/build.gradle.kts"
-expect_rc "...and passes verify_docs.py" 0 python3 -I "${AUDIT}" --only coordinates
-expect_out "set-sample-xcframeworks is idempotent" "" tool set-sample-xcframeworks
-sed -i.bak "s/GgmlRuntime.xcframework.zip|$(sha 2)/GgmlRuntime.xcframework.zip|not-a-sha/" \
-  "${repo}/samples/app/build.gradle.kts"
-expect_rc "verify_docs.py refuses a malformed checksum" 1 python3 -I "${AUDIT}" --only coordinates
-expect_grep "...naming it" "not a lowercase hex SHA-256" "${WORK}/out"
-expect_out "set-sample-xcframeworks repairs it" samples/app/build.gradle.kts tool set-sample-xcframeworks
-expect_rc "...and passes verify_docs.py" 0 python3 -I "${AUDIT}" --only coordinates
 
 echo
 echo "release_versions.py: ${passed} passed, ${failed} failed"

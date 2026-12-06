@@ -3,19 +3,22 @@
 #
 # Asserts that a shipped artifact contains
 #   1. zero llama.cpp / libmtmd / stable-diffusion.cpp symbols, native libraries or Kotlin classes, and
-#   2. single-symbol ggml linkage: every ggml_* / gguf_* symbol is defined by exactly one binary (the
+#   2. single-symbol ggml linkage. Android / ELF: every ggml_* / gguf_* symbol is defined by exactly one binary (the
 #      :kggml-runtime ggml libraries), and every Kggml engine binary links those libraries dynamically. The Android
 #      ggml CPU backend variants (libggml-cpu-<variant>.so, issue #159) are alternatives the runtime loads exactly one
 #      of, so they count as one binary: they may define the same symbols as each other, but not as anything else.
+#      iOS: the app's linked Kotlin framework holds the static Kggml libraries of the klibs (issue #285), so it must
+#      define ggml_init exactly once (one ggml copy) and no global ggml_* / gguf_* symbol twice, plus the whisper
+#      engine (whisper_full_with_state, kggml_whisper_transcribe).
 #
 # Usage:
 #   scripts/audit-binary-symbols.sh apk <app.apk> [abi ...]
 #       Android APK: extracts lib/<abi>/*.so (default: every ABI in the APK; apkanalyzer lists the files when
 #       it is on PATH, unzip otherwise) and the dex files. ELF checks use readelf + nm (llvm-* fallbacks).
 #   scripts/audit-binary-symbols.sh ios <path> [path ...]
-#       iOS: each path is a .framework, an .xcframework (every slice is audited separately, the slices of all
-#       given xcframeworks being matched by name) or a bare Mach-O file. Uses nm + otool -L
-#       (llvm-nm / llvm-otool / llvm-objdump fallbacks, so it also runs on Linux).
+#       iOS: each path is one linked Kotlin framework (.framework; static archive or dylib, by the framework's
+#       isStatic) or its bare binary, audited on its own (one per target, e.g. iosArm64 and iosSimulatorArm64). Uses
+#       nm (llvm-nm on Linux), which lists every member of a static archive.
 #   scripts/audit-binary-symbols.sh elf <dir> [dir ...]
 #       Every ELF *.so / *.so.<version> file (not symlinks) in the given directories is audited as one set
 #       (host builds, tests).
@@ -50,7 +53,7 @@ die() {
   exit 1
 }
 usage() {
-  sed -n '2,29p' "$0" >&2
+  sed -n '2,32p' "$0" >&2
   exit 2
 }
 
@@ -85,8 +88,8 @@ defined_symbols() {
 # Prints forbidden (llama / mtmd / stable-diffusion) symbol names found in the symbol list on stdin.
 forbidden_in() { grep -Ev "${GGML_SYMBOL_RE}" | grep -Eiv "${ALLOWED_SYMBOL_RE}" | grep -Ei "${FORBIDDEN_SYMBOL_RE}" || true; }
 
-# Checks one set of binaries that are loaded together (one Android ABI / one iOS slice).
-#   $1 label, $2 file listing the binaries (one path per line), $3 linkage dump command (readelf | otool).
+# Checks one set of binaries that are loaded together (one Android ABI / one set of ELF directories).
+#   $1 label, $2 file listing the binaries (one path per line), $3 linkage mode (elf: readelf -d).
 audit_set() {
   local label="$1" list="$2" mode="$3"
   local f base defs bad
@@ -137,10 +140,10 @@ audit_set() {
   for f in "${bins[@]}"; do
     base="$(basename "${f}")"
     case "${base}" in
-      libkggml_whisper.so | libkggml_whisper.so.* | libkggml_whisper*.dylib | KggmlWhisper)
+      libkggml_whisper.so | libkggml_whisper.so.*)
         local deps
         deps="$(linked_libraries "${f}" "${mode}")"
-        grep -Eq '(^|/)(lib)?ggml(\.|$)|GgmlRuntime' <<<"${deps}" \
+        grep -Eq '(^|/)(lib)?ggml(\.|$)' <<<"${deps}" \
           || fail "${label}: ${base} does not link the :kggml-runtime ggml library dynamically"
         ;;
     esac
@@ -148,19 +151,12 @@ audit_set() {
   echo "${label}: $(echo "${ggml_owners}" | xargs) own ggml; ${#bins[@]} binaries checked"
 }
 
+# The shared libraries an ELF binary links (DT_NEEDED). $2 is the audit_set mode (elf only).
 linked_libraries() {
-  local f="$1" mode="$2" tool
-  if [[ "${mode}" == "elf" ]]; then
-    tool="$(pick_tool readelf llvm-readelf)" || die "readelf not found"
-    "${tool}" -d "${f}" | sed -n 's/.*NEEDED.*\[\(.*\)\].*/\1/p'
-  else
-    if tool="$(pick_tool otool llvm-otool)"; then
-      "${tool}" -L "${f}" | tail -n +2 | awk '{print $1}'
-    else
-      tool="$(pick_tool llvm-objdump)" || die "otool / llvm-objdump not found"
-      "${tool}" --macho --dylibs-used "${f}" | tail -n +2 | awk '{print $1}'
-    fi
-  fi
+  local f="$1" tool
+  [[ "$2" == elf ]] || die "linked_libraries: unsupported mode $2"
+  tool="$(pick_tool readelf llvm-readelf)" || die "readelf not found"
+  "${tool}" -d "${f}" | sed -n 's/.*NEEDED.*\[\(.*\)\].*/\1/p'
 }
 
 is_elf() { [[ "$(head -c 4 "$1" | od -An -c | tr -d ' ')" == '177ELF' ]]; }
@@ -219,54 +215,60 @@ audit_apk() {
   [[ ${have_whisper_classes} -eq 1 ]] || fail "apk: no dex file contains com.donfuldauer.kggml.whisper classes"
 }
 
-# Prints the Mach-O binaries for one iOS path: "<slice>\t<binary>" lines.
-ios_binaries() {
-  local path="$1" slice dir name
-  path="${path%/}"
+# Audits one linked iOS binary: the Kotlin framework of an app (static archive or dylib) or a bare Mach-O file.
+audit_ios_binary() {
+  local path="${1%/}" bin label listing rc=0
   case "${path}" in
-    *.xcframework)
-      for dir in "${path}"/*/; do
-        slice="$(basename "${dir}")"
-        for fw in "${dir}"*.framework; do
-          [[ -d "${fw}" ]] || continue
-          name="$(basename "${fw}" .framework)"
-          printf '%s\t%s\n' "${slice}" "${fw}/${name}"
-        done
-        for lib in "${dir}"*.a "${dir}"*.dylib; do
-          if [[ -f "${lib}" ]]; then printf '%s\t%s\n' "${slice}" "${lib}"; fi
-        done
-      done
-      ;;
-    *.framework)
-      name="$(basename "${path}" .framework)"
-      printf '%s\t%s\n' "all" "${path}/${name}"
-      ;;
-    *)
-      [[ -f "${path}" ]] || die "not found: ${path}"
-      printf '%s\t%s\n' "all" "${path}"
-      ;;
+    *.framework) bin="${path}/$(basename "${path}" .framework)" ;;
+    *) bin="${path}" ;;
   esac
+  [[ -f "${bin}" ]] || die "not found: ${bin}"
+  label="ios/$(basename "${bin}")"
+  # "<type> <name>" per definition, every archive member included (a duplicate copy shows up as a second line).
+  listing="$("${NM}" --defined-only "${bin}" 2>/dev/null)" || rc=$?
+  [[ ${rc} -eq 0 ]] || die "${NM} cannot read ${bin}; a Mach-O audit needs llvm-nm or the macOS nm"
+  local defs="${WORK}/ios-defs.txt"
+  awk 'NF >= 3 {print $(NF - 1), $NF}' <<<"${listing}" >"${defs}"
+  [[ -s "${defs}" ]] || die "${label}: no defined symbols (not a linked binary?)"
+
+  local bad
+  bad="$(awk '{print $2}' "${defs}" | sort -u | forbidden_in)"
+  if [[ -n "${bad}" ]]; then
+    head -n 20 <<<"${bad}" >&2
+    fail "${label}: defines $(wc -l <<<"${bad}") llama / mtmd / stable-diffusion symbol(s)"
+  fi
+
+  # One ggml: ggml_init defined exactly once (any binding, so a hidden second copy counts), and no global ggml_* /
+  # gguf_* symbol defined twice (weak definitions, W / V, may repeat).
+  local inits dups
+  inits="$(awk '$2 ~ /^_?ggml_init$/' "${defs}" | wc -l | tr -d ' ')"
+  if [[ "${inits}" -eq 0 ]]; then
+    fail "${label}: does not define ggml_init (ggml runtime missing)"
+  elif [[ "${inits}" -gt 1 ]]; then
+    fail "${label}: defines ggml_init ${inits} times (duplicate ggml copy)"
+  fi
+  dups="$(awk '$1 ~ /^[A-Z]$/ && $1 != "W" && $1 != "V" {print $2}' "${defs}" | grep -E "${GGML_SYMBOL_RE}" \
+    | sort | uniq -d || true)"
+  if [[ -n "${dups}" ]]; then
+    head -n 20 <<<"${dups}" >&2
+    fail "${label}: $(wc -l <<<"${dups}") global ggml symbol(s) defined more than once (duplicate ggml copy)"
+  fi
+
+  local sym
+  for sym in whisper_full_with_state kggml_whisper_transcribe; do
+    # awk alone (no `| grep -q`: grep exiting at the first match would SIGPIPE awk and fail the pipeline).
+    awk -v re="^_?${sym}\$" '$2 ~ re {found = 1} END {exit !found}' "${defs}" \
+      || fail "${label}: does not define ${sym} (whisper engine missing)"
+  done
+  echo "${label}: one ggml, whisper present, $(wc -l <"${defs}" | tr -d ' ') definitions checked"
 }
 
 audit_ios() {
   [[ $# -gt 0 ]] || usage
-  local work="${WORK}"
   local p
   for p in "$@"; do
     [[ -e "${p}" ]] || die "not found: ${p}"
-    ios_binaries "${p}"
-  done >"${work}/all.tsv"
-  # "all" entries (single frameworks / binaries) belong to every slice.
-  local -a slices=()
-  local slice_line
-  while IFS= read -r slice_line; do
-    if [[ -n "${slice_line}" ]]; then slices+=("${slice_line}"); fi
-  done < <(awk -F'\t' '$1 != "all" {print $1}' "${work}/all.tsv" | sort -u)
-  [[ ${#slices[@]} -gt 0 ]] || slices=(all)
-  local slice
-  for slice in "${slices[@]}"; do
-    awk -F'\t' -v s="${slice}" '$1 == s || $1 == "all" {print $2}' "${work}/all.tsv" >"${work}/${slice}.list"
-    audit_set "ios/${slice}" "${work}/${slice}.list" macho
+    audit_ios_binary "${p}"
   done
 }
 

@@ -47,7 +47,7 @@ scripts/bench/package-ios-xcuitest.sh   # the unsigned .ipa pair: checks that th
 ```
 
 The Android build cross-compiles the native libraries (arm64-v8a and x86_64, plus the Vulkan and OpenCL add-ons). The
-first iOS build also compiles the xcframeworks into `build/native-ios`.
+first iOS build also compiles the Apple static libraries into `build/native-apple`.
 
 ## 3. Android phones
 

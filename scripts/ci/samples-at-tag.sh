@@ -2,8 +2,13 @@
 # Builds both standalone samples of a Kggml release against that release on Maven Central (kggml.sdk=central): no
 # Kggml checkout build, no native build, no Maven local (#305). Proves a user can `git checkout v<version>`,
 # `cd samples/<sample>` and build. The desktop tests run with -Pkggml.requireRuntime=true, so they load the native
-# libraries from the published -jvm jars. Called by samples-at-tag.yml (post-release.yml, job samples-at-tag, once
-# Maven Central serves the release) and by `./scripts/ci-local.sh --only samples-at-tag`.
+# libraries from the published -jvm jars. On macOS it also links both samples' iOS frameworks
+# (linkDebugFrameworkIosArm64, linkDebugFrameworkIosSimulatorArm64; `check` runs iosSimulatorArm64Test there) and builds
+# both Xcode apps with the tag's scripts/ios/build-sample-apps.sh all, all with KGGML_SDK=central: the Apple klibs on
+# Maven Central carry their static native libraries (#285), so iOS needs nothing else either. A tag whose samples
+# predate that (they still fetch XCFrameworks from the GitHub release) is not built on macOS: the Linux run covers it.
+# Called by samples-at-tag.yml (post-release.yml, job samples-at-tag, once Maven Central serves the release; a Linux
+# and a macOS job) and by `./scripts/ci-local.sh --only samples-at-tag`.
 #
 # Usage: scripts/ci/samples-at-tag.sh [--dry-run] [<tag>]
 #   <tag>      v<major>.<minor>.<patch>: checked out into a temporary git worktree (fetched from origin when it is
@@ -11,7 +16,7 @@
 #   --dry-run  print the Gradle commands instead of running them (scripts/tests/test-samples-at-tag.sh)
 # Fails up front when the checkout's VERSION_NAME is a -SNAPSHOT (not a release) or when Maven local holds that version
 # (~/.m2/repository/com/donfuldauer/*/<version>: it would shadow Maven Central in samples that still list mavenLocal).
-# KGGML_SAMPLES_AT_TAG_ROOT overrides the repository (tests).
+# KGGML_SAMPLES_AT_TAG_ROOT overrides the repository and KGGML_SAMPLES_AT_TAG_OS the host's `uname -s` (tests).
 set -euo pipefail
 
 REPO_ROOT="${KGGML_SAMPLES_AT_TAG_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -23,7 +28,7 @@ while (($# > 0)); do
   case "$1" in
     --dry-run) dry_run=1 ;;
     -h | --help)
-      sed -n '2,15p' "$0"
+      sed -n '2,19p' "$0"
       exit 0
       ;;
     -*)
@@ -93,25 +98,26 @@ run() {
   fi
 }
 
-common=(-Pkggml.sdk=central -Pkggml.requireRuntime=true --console=plain check :androidApp:assembleDebug)
-# A tag's sample build may fetch its iOS XCFrameworks (fetchKggmlXcframeworks, until #285). It is skipped:
-#   - off macOS, where nothing links iOS binaries (yet up to v0.2.0 the skipped iOS link tasks still fetched them);
-#   - when the build's XCFramework pins (xcframeworksVersion) name an earlier release than the tag: post-release.yml
-#     moves them only after the release, on main, so a release tag still names the previous release and the task
-#     would refuse the mismatch. Then iOS is not checked: iosSimulatorArm64Test, whose test binary links against
-#     those XCFrameworks, is left out too (off macOS it is skipped anyway).
-# On macOS with pins that match the tag the XCFrameworks are fetched, SHA-256-checked and linked as usual.
-skip_xcframeworks() {
-  local build="${dir}/samples/$1/build.gradle.kts" pin
-  grep -q fetchKggmlXcframeworks "${build}" 2>/dev/null || return 0
-  pin="$(sed -n 's/^val xcframeworksVersion = "\([^"]*\)".*/\1/p' "${build}" | head -n 1)"
-  if [[ "$(uname -s)" != Darwin || "${pin}" != "${version}" ]]; then
-    printf '%s\n' -x fetchKggmlXcframeworks -x iosSimulatorArm64Test
+host="${KGGML_SAMPLES_AT_TAG_OS:-$(uname -s)}"
+ios_args=()
+if [[ "${host}" == Darwin ]]; then
+  if grep -qs fetchKggmlXcframeworks "${dir}"/samples/*/build.gradle.kts; then
+    echo "samples-at-tag: the samples of Kggml ${version} predate the static Apple klibs (#285) and fetch XCFrameworks" \
+      "from the GitHub release: nothing to check on macOS (the Linux run covers Android and the desktop)"
+    exit 0
   fi
-}
-showcase_args=() minimal_args=()
-while IFS= read -r arg; do showcase_args+=("${arg}"); done < <(skip_xcframeworks kggml-showcase)
-while IFS= read -r arg; do minimal_args+=("${arg}"); done < <(skip_xcframeworks whisper-only-minimal)
-run kggml-showcase "${common[@]}" desktopJar ${showcase_args[@]+"${showcase_args[@]}"}
-run whisper-only-minimal "${common[@]}" ${minimal_args[@]+"${minimal_args[@]}"}
+  ios_args=(linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
+fi
+
+common=(-Pkggml.sdk=central -Pkggml.requireRuntime=true --console=plain check :androidApp:assembleDebug)
+run kggml-showcase "${common[@]}" desktopJar ${ios_args[@]+"${ios_args[@]}"}
+run whisper-only-minimal "${common[@]}" ${ios_args[@]+"${ios_args[@]}"}
+if [[ "${host}" == Darwin ]]; then
+  # The tag's own script and Xcode projects, against Maven Central (never this checkout's build).
+  if ((dry_run)); then
+    echo "KGGML_SDK=central scripts/ios/build-sample-apps.sh all"
+  else
+    KGGML_SDK=central "${dir}/scripts/ios/build-sample-apps.sh" all
+  fi
+fi
 echo "samples-at-tag: both samples of Kggml ${version} build and pass their checks against Maven Central"

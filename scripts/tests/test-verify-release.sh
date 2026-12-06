@@ -5,7 +5,9 @@
 # signed with a throwaway gpg key, and asserts the audit passes for it and FAILS for: a missing signature, a
 # signature that does not verify, a wrong checksum, a missing javadoc jar, a javadoc jar without HTML, a POM without a license, a POM without
 # scm, a dangling `available-at` target, a .module file hash mismatch, a BOM constraint at the wrong version, a
-# staged component no root coordinate reaches, and a wrong expected version. Also checks --skip-targets.
+# staged component no root coordinate reaches, a wrong expected version, an Apple klib without its static library
+# (issue #285; passes when the library is in the main klib instead of the cinterop klib), and a static library
+# expected for a target with no publication. Also checks --skip-targets.
 #
 # Usage: scripts/tests/test-verify-release.sh
 set -euo pipefail
@@ -83,13 +85,20 @@ d = comp("x-bom")
 for plat in ("x-lib-jvm", "x-lib-iosarm64"):
     d = comp(plat)
     ext = "jar" if plat.endswith("jvm") else "klib"
-    (d / f"{plat}-{V}.{ext}").write_bytes(f"binary of {plat}".encode())
+    variants = []
+    if ext == "jar":
+        (d / f"{plat}-{V}.{ext}").write_bytes(f"binary of {plat}".encode())
+    else:
+        # A klib is a zip; the cinterop klib carries the static library (issue #285).
+        jar(d / f"{plat}-{V}.klib", {"default/linkdata/module": f"klib of {plat}"})
+        jar(d / f"{plat}-{V}-cinterop-xLib.klib", {"default/included/libx_lib.a": "!<arch>\n"})
+        variants.append({"name": "cinterop", "files": [file_entry(d, f"{plat}-{V}-cinterop-xLib.klib")]})
     jar(d / f"{plat}-{V}-sources.jar", {"x/X.kt": f"sources of {plat}"})
     jar(d / f"{plat}-{V}-javadoc.jar", {"index.html": f"<html>{plat}</html>"})
     (d / f"{plat}-{V}.pom").write_text(pom(plat, None if ext == "jar" else "klib"))
     (d / f"{plat}-{V}.module").write_text(json.dumps({"formatVersion": "1.1",
         "component": {"url": f"../../x-lib/{V}/x-lib-{V}.module", "group": G, "module": "x-lib", "version": V},
-        "variants": [{"name": "main", "files": [file_entry(d, f"{plat}-{V}.{ext}")]}]}))
+        "variants": [{"name": "main", "files": [file_entry(d, f"{plat}-{V}.{ext}")]}, *variants]}))
 
 # Root
 d = comp("x-lib")
@@ -125,7 +134,10 @@ PY
   done < <(find "$1" -type f -print0)
 }
 
-audit() { python3 -I "${AUDIT}" "$1" --version "${2:-2.0.0}" --group com.example --bom x-bom --libraries x-lib --gnupg-home "${GNUPG}" "${@:3}"; }
+audit() {
+  python3 -I "${AUDIT}" "$1" --version "${2:-2.0.0}" --group com.example --bom x-bom --libraries x-lib \
+    --apple-static-libs x-lib:libx_lib.a:iosArm64 --gnupg-home "${GNUPG}" "${@:3}"
+}
 expect_pass() {
   local name="$1"
   shift
@@ -138,6 +150,17 @@ expect_fail() {
   local name="$1"
   shift
   if audit "$@" >/dev/null 2>&1; then ko "${name} (expected failure)"; else ok "${name}"; fi
+}
+# expect_fail_with <name> <message> <audit args...>: the audit fails and reports <message>.
+expect_fail_with() {
+  local name="$1" message="$2"
+  shift 2
+  if audit "$@" >"${WORK}/out" 2>&1; then ko "${name} (expected failure)"; elif grep -qF -- "${message}" "${WORK}/out"; then
+    ok "${name}"
+  else
+    ko "${name} (expected '${message}' in:)"
+    cat "${WORK}/out" >&2
+  fi
 }
 lib() { echo "$1/com/example/$2/2.0.0"; }
 
@@ -200,6 +223,50 @@ expect_fail "BOM constraint at the wrong version" "${WORK}/bom"
 make_repo "${WORK}/stray"
 cp -R "${WORK}/stray/com/example/x-lib-jvm" "${WORK}/stray/com/example/x-extra"
 expect_fail "staged component not reachable from a root" "${WORK}/stray"
+
+# rejar <klib> <entry>: rewrites a klib (zip) to hold only <entry>.
+rejar() {
+  python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").writestr(sys.argv[2], "x")' "$1" "$2"
+}
+# rehash_ios_module <repo>: drops the iOS .module's variant files that no longer exist and rewrites the sizes and
+# hashes of the others (finalize then re-signs the repository).
+rehash_ios_module() {
+  python3 -I - "$(lib "$1" x-lib-iosarm64)" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+m = d / "x-lib-iosarm64-2.0.0.module"
+module = json.loads(m.read_text())
+for variant in module["variants"]:
+    variant["files"] = [e for e in variant["files"] if (d / e["url"]).is_file()]
+module["variants"] = [v for v in module["variants"] if v["files"]]
+for variant in module["variants"]:
+    for entry in variant["files"]:
+        data = (d / entry["url"]).read_bytes()
+        entry["size"] = len(data)
+        for a in ("sha1", "sha256", "sha512", "md5"):
+            entry[a] = hashlib.new(a, data).hexdigest()
+m.write_text(json.dumps(module))
+PY
+}
+
+make_repo "${WORK}/no-static"
+rejar "$(lib "${WORK}/no-static" x-lib-iosarm64)/x-lib-iosarm64-2.0.0-cinterop-xLib.klib" default/linkdata/module
+rehash_ios_module "${WORK}/no-static"
+finalize "${WORK}/no-static"
+expect_fail_with "Apple klib without its static library" "no published .klib contains the static library libx_lib.a" \
+  "${WORK}/no-static"
+expect_pass "missing static library skipped with --skip-targets ios" "${WORK}/no-static" 2.0.0 --skip-targets ios
+expect_fail_with "static library expected for a target with no publication" \
+  "x-lib-macosarm64: no publication staged" "${WORK}/clean" 2.0.0 \
+  --apple-static-libs x-lib:libx_lib.a:iosArm64+macosArm64
+
+make_repo "${WORK}/static-in-main"
+rejar "$(lib "${WORK}/static-in-main" x-lib-iosarm64)/x-lib-iosarm64-2.0.0.klib" default/included/libx_lib.a
+rm "$(lib "${WORK}/static-in-main" x-lib-iosarm64)"/x-lib-iosarm64-2.0.0-cinterop-xLib.klib*
+rehash_ios_module "${WORK}/static-in-main"
+finalize "${WORK}/static-in-main"
+expect_pass "static library in the main klib" "${WORK}/static-in-main"
 
 echo "${passed} passed, ${failed} failed"
 [[ ${failed} -eq 0 ]]

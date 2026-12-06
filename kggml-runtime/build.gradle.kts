@@ -1,7 +1,9 @@
 import com.android.build.api.dsl.KotlinMultiplatformAndroidDeviceTestCompilation
 import com.android.build.api.withAndroid
+import com.donfuldauer.kggml.buildlogic.AppleStaticLibraries
+import com.donfuldauer.kggml.buildlogic.AppleStaticLibrariesPresentSpec
+import com.donfuldauer.kggml.buildlogic.embedAppleStaticLibrary
 import com.donfuldauer.kggml.buildlogic.enableCheckJni
-import com.donfuldauer.kggml.buildlogic.linkLocalFrameworks
 import com.donfuldauer.kggml.buildlogic.wireAndroidJniLibs
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
@@ -43,7 +45,7 @@ val hostNativeLibDir = nativeBuildDir.dir(if (isWindowsHost) "bin" else "lib")
 val nativeReleaseBuildDir = rootBuildDir.dir("native-release")
 val nativeReleaseInstallDir = rootBuildDir.dir("native-release-install")
 val androidJniLibsDir = rootBuildDir.dir("native-android-jniLibs")
-val iosXcframeworkDir = rootBuildDir.dir("native-ios/GgmlRuntime.xcframework")
+val appleStaticRequired = AppleStaticLibraries.required(project)
 val buildHostScript = nativeDir.file("scripts/build-host.sh").asFile.absolutePath
 val buildAndroidScript = nativeDir.file("scripts/build-android.sh").asFile.absolutePath
 
@@ -69,7 +71,7 @@ kotlin {
             )
         }
     }
-    // Kotlin/Native macOS (issue #93): links the macos-arm64 slice of GgmlRuntime.xcframework (Metal + Accelerate).
+    // Kotlin/Native macOS (issue #93): its klib carries the macos-arm64 libkggml_runtime.a (Metal + Accelerate).
     macosArm64()
 
     // `jniMain` is shared by androidMain + jvmMain (the JNI bridge); appleMain (iOS + macOS) uses cinterop instead.
@@ -96,20 +98,13 @@ kotlin {
     }
 
     targets.withType<KotlinNativeTarget>().configureEach {
-        val slice = when (konanTarget) {
-            KonanTarget.IOS_SIMULATOR_ARM64 -> "ios-arm64-simulator"
-            KonanTarget.MACOS_ARM64 -> "macos-arm64"
-            else -> "ios-arm64"
-        }
+        // The klib carries the prelinked Apple static library (ggml + kggml_runtime, issue #285): the one ggml every
+        // engine's archive resolves against in a consumer's final link.
+        val archive = AppleStaticLibraries.archive(rootBuildDir.asFile, konanTarget, "kggml_runtime")
         compilations.getByName("main").cinterops.create("kggmlRuntime") {
             definitionFile.set(project.file("src/nativeInterop/cinterop/kggmlRuntime.def"))
             includeDirs(nativeDir.dir("include").asFile)
-        }
-        // Test executables link against (and find at run time) the locally built dynamic framework.
-        // The slice is a link-task input too, so a rebuilt framework is never linked from a stale build-cache entry.
-        val frameworkSlice = iosXcframeworkDir.dir(slice).asFile
-        binaries.all {
-            linkLocalFrameworks(project, listOf(frameworkSlice))
+            embedAppleStaticLibrary(project, archive, appleStaticRequired)
         }
     }
 }
@@ -286,20 +281,19 @@ tasks.named<Test>("jvmTest") {
     }
 }
 
-// Apple test executables link against GgmlRuntime.xcframework (build-ios-xcframework.sh, macOS only).
-tasks.matching {
-    it.name.startsWith("linkDebugTestIos") || it.name.startsWith("linkDebugTestMacos") ||
-        it.name.matches(Regex("(ios|macos).*Test"))
-}.configureEach {
-    // Task-local vals, checked at execution time: the onlyIf spec must not capture the script object
-    // (configuration cache), and a framework built after the cache entry was stored must still be seen.
-    val xcframeworkDir = iosXcframeworkDir.asFile
-    val failWhenMissing = requireNative
-    onlyIf("GgmlRuntime.xcframework is built (kggml-runtime/native/scripts/build-ios-xcframework.sh)") {
-        val iosFrameworkPresent = xcframeworkDir.isDirectory
-        if (!iosFrameworkPresent && failWhenMissing) {
-            throw GradleException("-Pkggml.requireNative=true but $xcframeworkDir does not exist")
-        }
-        iosFrameworkPresent
+// Apple test executables link libkggml_runtime.a (scripts/ios/build-apple-static.sh, macOS only). The spec captures
+// only files and a boolean (configuration cache), and checks them when the task runs.
+mapOf(
+    KonanTarget.IOS_ARM64 to "iosArm64",
+    KonanTarget.IOS_SIMULATOR_ARM64 to "iosSimulatorArm64",
+    KonanTarget.MACOS_ARM64 to "macosArm64",
+).forEach { (target, targetName) ->
+    val spec = AppleStaticLibrariesPresentSpec(
+        archives = listOf(AppleStaticLibraries.archive(rootBuildDir.asFile, target, "kggml_runtime")),
+        requireNative = requireNative,
+    )
+    val linkTask = "linkDebugTest${targetName.replaceFirstChar(Char::uppercaseChar)}"
+    tasks.matching { it.name == linkTask || it.name == "${targetName}Test" }.configureEach {
+        onlyIf("libkggml_runtime.a is built (${AppleStaticLibraries.BUILD_SCRIPT})", spec)
     }
 }

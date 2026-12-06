@@ -10,12 +10,10 @@
 #      build/kggml-staging-repo (the `kggml.publishing` convention plugin signs every publication and adds
 #      the javadoc jars Central requires, holding each module's Dokka HTML).
 #   2. scripts/ci/verify_release.py: POM metadata, Gradle .module files, BOM constraints, sources/javadoc jars (HTML),
-#      md5/sha1/sha256/sha512 checksums, and every .asc verified with gpg against the signing key.
+#      md5/sha1/sha256/sha512 checksums, every .asc verified with gpg against the signing key, and the Apple klibs
+#      carrying their static native libraries (issue #285; not for targets in --skip-targets).
 #   3. build/kggml-central-bundle.zip: the staged files without maven-metadata*.xml and checksums of the .asc files
 #      (Central neither needs nor wants them).
-#   Before 1: scripts/ci/swift_package.py check audits the SwiftPM manifest (Package.swift: generated form, one
-#   release no newer than VERSION_NAME; on macOS also `swift package dump-package`). release.yml regenerates it for
-#   the tag from the release's SHA256SUMS (issue #162).
 #
 # Signing key: ORG_GRADLE_PROJECT_signingInMemoryKey (ASCII-armored secret key), optional
 # ORG_GRADLE_PROJECT_signingInMemoryKeyPassword / ORG_GRADLE_PROJECT_signingInMemoryKeyId. With --dry-run and no
@@ -53,7 +51,7 @@ while [[ $# -gt 0 ]]; do
       break
       ;;
     -h | --help)
-      sed -n '2,28p' "$0"
+      sed -n '2,26p' "$0"
       exit 0
       ;;
     *)
@@ -83,13 +81,6 @@ if [[ "${version}" == *-SNAPSHOT ]]; then
   version="${version%-SNAPSHOT}"
   echo "==> Dry run of a -SNAPSHOT VERSION_NAME: staging it as ${version}"
   gradle_args=(-PVERSION_NAME="${version}" ${gradle_args[@]+"${gradle_args[@]}"})
-fi
-
-echo "==> Auditing the SwiftPM manifest (Package.swift)"
-python3 -I "${REPO_ROOT}/scripts/ci/swift_package.py" check --max-version "${version}"
-if [[ "$(uname -s)" == Darwin ]] && command -v swift >/dev/null 2>&1; then
-  swift package --package-path "${REPO_ROOT}" dump-package >/dev/null
-  echo "Package.swift parses (swift package dump-package)"
 fi
 
 GNUPGHOME_DIR="$(mktemp -d)"

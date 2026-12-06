@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the :kggml-benchmark suite on Apple platforms (macOS host only) and collects the reports:
-#   ios   the iOS simulator (iosSimulatorArm64Test), after building GgmlRuntime / KggmlWhisper / KggmlLlama
-#         .xcframework when missing
+#   ios   the iOS simulator (iosSimulatorArm64Test), after building the Apple static libraries of the runtime,
+#         whisper and llama when missing (scripts/ios/build-apple-static.sh bench)
 #   jvm   the JVM desktop on this Mac (Metal + Accelerate host builds), the same harness through JNI
 #
 # Usage: scripts/bench/run-apple-benchmark.sh [ios|jvm|all] [--suite smoke|standard|full] [--models id,id] [--out DIR]
@@ -69,14 +69,7 @@ if [[ "${target}" == jvm || "${target}" == all ]]; then
 fi
 
 if [[ "${target}" == ios || "${target}" == all ]]; then
-  # module:xcframework pairs (bash 3.2 on macOS: no associative arrays, no `case` inside `$(...)`).
-  for pair in runtime:GgmlRuntime whisper:KggmlWhisper llama:KggmlLlama; do
-    module="${pair%%:*}"
-    name="${pair#*:}"
-    if [[ ! -d "build/native-ios/${name}.xcframework" ]]; then
-      "./kggml-${module}/native/scripts/build-ios-xcframework.sh"
-    fi
-  done
+  ./scripts/ios/build-apple-static.sh bench
   "${gradle[@]}" "${gradle_args[@]}" :kggml-benchmark:iosSimulatorArm64Test \
     "-Pkggml.benchmark.iosCacheDir=${REPO_ROOT}/build/benchmark-cache" 2>&1 | tee "${out}/ios.log" || rc=1
 fi

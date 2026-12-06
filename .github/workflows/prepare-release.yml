@@ -5,7 +5,7 @@ name: Prepare release
 # folds the changelog.d/ fragments into the release's CHANGELOG.md section (release_notes.py release), the source of
 # its GitHub release notes; the pull request shows a preview of them.
 # Merging it is the decision to release: tag-release.yml then tags the merge commit, the tag runs release.yml (Maven
-# Central, GitHub release, SwiftPM manifest), and post-release.yml opens the pull request that moves main to the next
+# Central, GitHub release), and post-release.yml opens the pull request that moves main to the next
 # development version and the documentation to the new release.
 #
 # Run it from the branch to release (Actions -> Prepare release -> Run workflow -> "Use workflow from"):
@@ -115,10 +115,9 @@ jobs:
 
           **Merging this pull request publishes ${version} to Maven Central, which is permanent.** After the merge:
           1. \`tag-release.yml\` tags the merge commit \`v${version}\`.
-          2. \`release.yml\` builds, signs and uploads every coordinate (automatic publishing), drafts the GitHub release and
-             pushes the SwiftPM manifest as \`swiftpm/v${version}\`.
+          2. \`release.yml\` builds, signs and uploads every coordinate (automatic publishing) and drafts the GitHub release.
           3. \`post-release.yml\` waits until Maven Central serves ${version}, publishes the GitHub release and opens the pull
-             request that updates \`main\` (\`LATEST_RELEASE\`, documented coordinates, \`Package.swift\`, next \`-SNAPSHOT\`).
+             request that updates \`main\` (\`LATEST_RELEASE\`, documented coordinates, next \`-SNAPSHOT\`).
 
           Close it unmerged (and delete the branch) to cancel. See docs/RELEASING.md.
 

@@ -143,12 +143,12 @@ Android needs the `INTERNET` permission (declared) for downloads; the camera use
 through `TakePicturePreview`, so no `CAMERA` permission is declared.
 
 iOS: `iosApp/iosApp.xcodeproj` is the Xcode host app (UIKit app delegate hosting the Compose UI, product
-`KggmlShowcaseApp`). Its first build phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and
-SHA-256-verifies the published `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama`, and `KggmlDiffusion` XCFrameworks of the
-release `xcframeworksVersion` in `build.gradle.kts` names (or, against this checkout, `kggml.sdk=checkout`, copies them
-from its `build/native-ios`, built by `scripts/ios/build-xcframeworks.sh`; `KGGML_XCFRAMEWORKS_DIR` /
-`-Pkggml.xcframeworks.dir` overrides both) into
-`build/kggml-xcframeworks/` and compiles the static `KggmlShowcase.framework`:
+`KggmlShowcaseApp`). Its first build phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which compiles the static
+`KggmlShowcase.framework` (`embedAndSignAppleFrameworkForXcode`). Kggml's native code comes in with it: the Apple klibs
+of `kggml-runtime` and the engines carry their static libraries, so the app links only that framework plus system
+frameworks (Metal, MetalKit, Accelerate, CoreML, Foundation, `libc++`). Against this checkout (`kggml.sdk=checkout`),
+build its Apple static libraries first (`./scripts/ios/build-apple-static.sh`); the iOS link tasks fail early naming
+that script when they are missing:
 
 ```bash
 open samples/kggml-showcase/iosApp/iosApp.xcodeproj
@@ -167,7 +167,7 @@ cd samples/kggml-showcase
 ./gradlew desktopTest                          # state + Compose UI + runtime inspector tests
 ./gradlew testAndroidHostTest                  # the same commonTest on Android (Robolectric)
 ./gradlew :androidApp:testDebugUnitTest        # MainActivity tests on Android (Robolectric)
-./gradlew iosSimulatorArm64Test                # macOS (downloads the published XCFrameworks automatically)
+./gradlew iosSimulatorArm64Test                # macOS (Kggml's native code comes with the klibs)
 ../../scripts/ci/run-android-instrumented.sh   # on a device / emulator, real native libraries
 ```
 

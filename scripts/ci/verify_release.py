@@ -16,7 +16,10 @@ For every published root coordinate (default: the 9 Kggml coordinates under com.
   * the BOM POM's <dependencyManagement> constrains exactly the library coordinates at the release version;
   * every artifact has .md5 and .sha1 checksums (Central requires them; .sha256/.sha512 too, as Gradle writes
     them) whose values match the file, and a .asc signature;
-  * with --gnupg-home, every .asc verifies with `gpg` against the keys in that home.
+  * with --gnupg-home, every .asc verifies with `gpg` against the keys in that home;
+  * every Apple platform component of a library that ships native code carries its static library (issue #285): some
+    published .klib of the target (the main klib or a cinterop klib, e.g. classifier `cinterop-kggmlRuntime`) holds
+    a zip entry named `lib<name>.a` (`--apple-static-libs`; targets excluded with --skip-targets are not checked).
 
 Exit status 0 when everything passes, 1 with one line per problem otherwise.
 """
@@ -45,6 +48,14 @@ DEFAULT_LIBRARIES = [
 ]
 DEFAULT_BOM = "kggml-bom"
 CHECKSUMS = ("md5", "sha1", "sha256", "sha512")
+# <root artifactId>:<static library>:<Kotlin target>[+<Kotlin target>...]: the static native library each Apple klib
+# of that library must carry, so the Kotlin/Native final link of a consumer needs nothing else (issue #285).
+DEFAULT_APPLE_STATIC_LIBS = (
+    "kggml-runtime:libkggml_runtime.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-whisper:libkggml_whisper.a:iosArm64+iosSimulatorArm64,"
+    "kggml-llama:libkggml_llama.a:iosArm64+iosSimulatorArm64,"
+    "kggml-diffusion:libkggml_diffusion.a:iosArm64+iosSimulatorArm64"
+)
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 
 
@@ -229,6 +240,37 @@ def check_bom(audit: Audit, repo: Path, group: str, bom: str, libraries: list[st
         audit.fail(f"{pom.name}: <dependencyManagement> constraints {found} != expected {expected}")
 
 
+def parse_static_libs(spec: str) -> list[tuple[str, str, list[str]]]:
+    """Parses --apple-static-libs: `<artifact>:<library>:<target>[+<target>...]`, comma-separated."""
+    result = []
+    for item in (x.strip() for x in spec.split(",")):
+        if not item:
+            continue
+        parts = item.split(":")
+        if len(parts) != 3 or not all(parts) or not all(parts[2].split("+")):
+            raise ValueError(f"--apple-static-libs: expected <artifact>:<library>:<target>[+<target>...], got {item!r}")
+        result.append((parts[0], parts[1], parts[2].split("+")))
+    return result
+
+
+def check_static_library(audit: Audit, repo: Path, group: str, artifact: str, version: str, library: str) -> None:
+    """Fails unless some published .klib of the platform component `artifact` holds an entry named `library`."""
+    comp = component_dir(repo, group, artifact, version)
+    if not comp.is_dir():
+        audit.fail(f"{artifact}: no publication staged to carry the static library {library}")
+        return
+    klibs = sorted(p for p in comp.glob("*.klib") if p.is_file())
+    for klib in klibs:
+        try:
+            with zipfile.ZipFile(klib) as z:
+                if any(Path(name).name == library for name in z.namelist()):
+                    return
+        except zipfile.BadZipFile:
+            audit.fail(f"{artifact}: {klib.name} is not a valid klib (zip)")
+    names = ", ".join(k.name for k in klibs) or "no .klib"
+    audit.fail(f"{artifact}: no published .klib contains the static library {library} (checked: {names})")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("repo", type=Path, help="staged Maven repository (e.g. build/kggml-staging-repo)")
@@ -240,6 +282,11 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--skip-targets", default="", help="comma-separated target name fragments to skip (e.g. ios)")
     parser.add_argument("--gnupg-home", default=None, help="verify every .asc with gpg using this GNUPGHOME")
+    parser.add_argument(
+        "--apple-static-libs",
+        default=DEFAULT_APPLE_STATIC_LIBS,
+        help="comma-separated <artifact>:<library>:<target>[+<target>...] (static library each Apple klib carries)",
+    )
     args = parser.parse_args(argv)
 
     repo: Path = args.repo
@@ -248,6 +295,11 @@ def main(argv: list[str]) -> int:
         return 1
     libraries = [x for x in args.libraries.split(",") if x]
     skip = [x.lower() for x in args.skip_targets.split(",") if x]
+    try:
+        static_libs = parse_static_libs(args.apple_static_libs)
+    except ValueError as e:
+        print(f"FAIL: {e}", file=sys.stderr)
+        return 2
     audit = Audit()
 
     checked: set[str] = set()
@@ -280,6 +332,18 @@ def main(argv: list[str]) -> int:
                 audit.fail(f"{artifact}.module: available-at {target} has no module metadata in the staging repository")
     check_bom(audit, repo, args.group, args.bom, libraries, args.version)
 
+    static_checked = 0
+    for artifact, library, targets in static_libs:
+        if artifact not in libraries:
+            continue
+        for target in targets:
+            platform = f"{artifact}-{target.lower()}"
+            if any(s in platform.lower() for s in skip):
+                skipped.add(platform)
+                continue
+            check_static_library(audit, repo, args.group, platform, args.version, library)
+            static_checked += 1
+
     # Anything staged that no root coordinate reaches would be uploaded without having been audited.
     group_dir = repo.joinpath(*args.group.split("."))
     staged = {p.name for p in group_dir.iterdir() if p.is_dir()} if group_dir.is_dir() else set()
@@ -297,7 +361,8 @@ def main(argv: list[str]) -> int:
     note = f"; skipped targets: {', '.join(sorted(skipped))}" if skipped else ""
     print(
         f"Release audit OK: {len(checked)} components under {args.group} at {args.version} "
-        f"({len([args.bom, *libraries])} root coordinates); checksums match; signatures {signed}{note}."
+        f"({len([args.bom, *libraries])} root coordinates); checksums match; signatures {signed}; "
+        f"{static_checked} Apple klib(s) carry their static library{note}."
     )
     return 0
 

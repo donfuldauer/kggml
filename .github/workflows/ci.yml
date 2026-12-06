@@ -8,7 +8,7 @@ name: CI
 #     Windows; pure commonMain/commonTest Kotlin -> Ubuntu + macOS (Windows deferred to nightly / native / JNI / Gradle);
 #     JVM/JNI/Desktop, native C++/CMake, Gradle/build-logic -> all three.
 #   - Step gating & prebuilt native caching (`actions/cache@v6`, keyed on `native_cache_key` from `git ls-tree`):
-#     when native files did not change (`ci_native == false`), runners restore prebuilt native libraries / XCFrameworks
+#     when native files did not change (`ci_native == false`), runners restore prebuilt native libraries / Apple static libraries
 #     (falling back to a minimal build on cache miss) and skip CTest, cross-compiles (`linux-aarch64`, Android NDK +
 #     Vulkan/OpenCL, desktop Vulkan lavapipe, `windows-arm64`), and redundant macOS host/JVM work. Signed Maven Central
 #     release dry-runs (`ci_release_dry_run`) run only on Gradle/BOM/publishing changes, and sample packaging / Xcode
@@ -102,7 +102,6 @@ on:
       - "!scripts/ci/osv_scan.py"
       - "!scripts/ci/upload-central-bundle.sh"
       - "!scripts/ci/publish-snapshot.sh"
-      - "!scripts/ci/package-xcframeworks.sh"
       - "!scripts/ci/release_versions.py"
       - "!scripts/ci/release_notes.py"
       - "!scripts/ci/drift_audit.py"
@@ -579,7 +578,7 @@ jobs:
           if-no-files-found: ignore
 
   macos:
-    name: macOS (macOS JVM, iOS XCFramework + simulator tests, CTest)
+    name: macOS (macOS JVM, Apple static libraries + iOS simulator tests, CTest)
     needs: classify
     if: ${{ !github.event.pull_request.draft && needs.classify.outputs.ci_macos == 'true' }}
     runs-on: macos-latest
@@ -593,12 +592,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Cache prebuilt Apple XCFrameworks (GgmlRuntime + Whisper + Llama + Diffusion)
-        id: xcframework-cache
+      - name: Cache prebuilt Apple static libraries (runtime + whisper + llama + diffusion, every slice)
+        id: apple-static-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/native-ios
-          key: kggml-native-xcframeworks-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
+          path: build/native-apple
+          key: kggml-native-apple-static-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
 
       - name: Cache prebuilt macOS host dylibs (for JVM / desktop tests)
         id: macos-host-cache
@@ -619,27 +618,27 @@ jobs:
           CI_MACOS_JVM: ${{ needs.classify.outputs.ci_macos_jvm }}
           # The sample desktop tests load the host libraries too (the checkout's jars bundle none).
           CI_SAMPLES_PACKAGING: ${{ needs.classify.outputs.ci_samples_packaging }}
-          XCF_HIT: ${{ steps.xcframework-cache.outputs.cache-hit }}
+          APPLE_HIT: ${{ steps.apple-static-cache.outputs.cache-hit }}
           HOST_HIT: ${{ steps.macos-host-cache.outputs.cache-hit }}
         run: |
-          build_xcframeworks=false
+          build_apple_static=false
           build_host=false
-          if [[ "${CI_NATIVE}" == "true" || "${XCF_HIT}" != "true" ]]; then
-            build_xcframeworks=true
+          if [[ "${CI_NATIVE}" == "true" || "${APPLE_HIT}" != "true" ]]; then
+            build_apple_static=true
           fi
           if [[ "${CI_NATIVE}" == "true" || ( ( "${CI_MACOS_JVM}" == "true" || "${CI_SAMPLES_PACKAGING}" == "true" ) && "${HOST_HIT}" != "true" ) ]]; then
             build_host=true
           fi
           need_native_tools=false
-          if [[ "${build_xcframeworks}" == "true" || "${build_host}" == "true" ]]; then
+          if [[ "${build_apple_static}" == "true" || "${build_host}" == "true" ]]; then
             need_native_tools=true
           fi
           {
-            echo "build_xcframeworks=${build_xcframeworks}"
+            echo "build_apple_static=${build_apple_static}"
             echo "build_host=${build_host}"
             echo "need_native_tools=${need_native_tools}"
           } >> "${GITHUB_OUTPUT}"
-          echo "macOS native plan: ci_native=${CI_NATIVE}, ci_macos_jvm=${CI_MACOS_JVM}, build_xcframeworks=${build_xcframeworks} (cache_hit=${XCF_HIT:-false}), build_host=${build_host} (cache_hit=${HOST_HIT:-false})"
+          echo "macOS native plan: ci_native=${CI_NATIVE}, ci_macos_jvm=${CI_MACOS_JVM}, build_apple_static=${build_apple_static} (cache_hit=${APPLE_HIT:-false}), build_host=${build_host} (cache_hit=${HOST_HIT:-false})"
 
       - name: Initialize first-level submodules (native build needed)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
@@ -718,28 +717,34 @@ jobs:
             ./kggml-diffusion/native/scripts/build-host.sh --clean --skip-ctest
           fi
 
-      - name: Build GgmlRuntime.xcframework (iosArm64 + iosSimulatorArm64 + macosArm64)
-        if: ${{ steps.native-plan.outputs.build_xcframeworks == 'true' }}
+      # Issue #285: one prelinked static archive per module and slice (build/native-apple), embedded in the Apple klibs.
+      - name: Build libkggml_runtime.a (iosArm64 + iosSimulatorArm64 + macosArm64, ggml + Metal + Accelerate)
+        if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
-        run: ./kggml-runtime/native/scripts/build-ios-xcframework.sh
+        run: ./kggml-runtime/native/scripts/build-apple-static.sh
 
-      - name: Build KggmlWhisper.xcframework (iosArm64 + iosSimulatorArm64, CoreML, linked to GgmlRuntime)
-        if: ${{ steps.native-plan.outputs.build_xcframeworks == 'true' }}
+      - name: Build libkggml_whisper.a (iosArm64 + iosSimulatorArm64, CoreML, ggml unresolved)
+        if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
-        run: ./kggml-whisper/native/scripts/build-ios-xcframework.sh
+        run: ./kggml-whisper/native/scripts/build-apple-static.sh
 
-      - name: Build KggmlLlama.xcframework (iosArm64 + iosSimulatorArm64, llama.cpp + libmtmd, linked to GgmlRuntime)
-        if: ${{ steps.native-plan.outputs.build_xcframeworks == 'true' }}
+      - name: Build libkggml_llama.a (iosArm64 + iosSimulatorArm64, llama.cpp + libmtmd, ggml unresolved)
+        if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
-        run: ./kggml-llama/native/scripts/build-ios-xcframework.sh
+        run: ./kggml-llama/native/scripts/build-apple-static.sh
 
-      - name: Build KggmlDiffusion.xcframework (iosArm64 + iosSimulatorArm64, stable-diffusion.cpp, linked to GgmlRuntime)
-        if: ${{ steps.native-plan.outputs.build_xcframeworks == 'true' }}
+      - name: Build libkggml_diffusion.a (iosArm64 + iosSimulatorArm64, stable-diffusion.cpp, ggml unresolved)
+        if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
-        run: ./kggml-diffusion/native/scripts/build-ios-xcframework.sh
+        run: ./kggml-diffusion/native/scripts/build-apple-static.sh
 
-      # Issue #93: Kotlin/Native macOS (core-api and runtime so far) against the framework's macos-arm64 slice, natively.
-      - name: Kotlin/Native macOS tests (macosArm64Test, core-api + runtime, real GgmlRuntime.framework)
+      # Issue #285: a second static ggml next to libkggml_runtime.a fails the link instead of mixing two ggml versions.
+      - name: One ggml per app (duplicate static ggml fails the Apple link)
+        timeout-minutes: 5
+        run: ./scripts/ci/test-apple-duplicate-ggml-link.sh
+
+      # Issue #93: Kotlin/Native macOS (core-api and runtime so far), the klib carrying the macos-arm64 libkggml_runtime.a.
+      - name: Kotlin/Native macOS tests (macosArm64Test, core-api + runtime, real libkggml_runtime.a)
         timeout-minutes: 20
         run: |
           # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
@@ -776,8 +781,8 @@ jobs:
           # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
           ./scripts/ci/gradle-strict.sh jvmTest $NATIVE_GRADLE_ARGS
 
-      # The samples build against this checkout (-Pkggml.sdk=checkout), with this job's native libraries and
-      # XCFrameworks (the build's defaults in checkout mode).
+      # The samples build against this checkout (-Pkggml.sdk=checkout), with this job's native libraries (the host
+      # builds for the desktop, the Apple static libraries in the included build's klibs for iOS).
       - name: Standalone sample desktop tests (macOS)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
         timeout-minutes: 20
@@ -835,10 +840,15 @@ jobs:
           if [[ "${CI_SAMPLES_PACKAGING}" == "true" ]]; then
             (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
             (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout --console=plain linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)
+            # Issue #285: the minimal sample's linked framework holds one ggml, whisper and no llama / diffusion symbols;
+            # the showcase's (every engine) still holds exactly one ggml.
+            ./scripts/ci/audit-minimal-sample.sh ios
+            ./scripts/ci/audit-apple-single-ggml.sh samples/kggml-showcase/build/bin/iosArm64/debugFramework/KggmlShowcase.framework/KggmlShowcase \
+              samples/kggml-showcase/build/bin/iosSimulatorArm64/debugFramework/KggmlShowcase.framework/KggmlShowcase
           fi
 
-      # The Xcode host apps of both samples (samples/*/iosApp), unsigned: they compile the Kotlin frameworks through
-      # their own build phase and embed the xcframeworks built above, as a developer's Xcode build does.
+      # The Xcode host apps of both samples (samples/*/iosApp), unsigned: they compile the Kotlin frameworks (with Kggml's
+      # native code from the klibs) through their own build phase, as a developer's Xcode build does.
       - name: Build the samples' iOS apps (simulator + device, unsigned)
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         timeout-minutes: 20

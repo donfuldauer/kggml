@@ -257,3 +257,33 @@ endfunction()
 function(kggml_test_warnings target)
     target_compile_options(${target} PRIVATE ${KGGML_WARNING_FLAGS})
 endfunction()
+
+# Apple static distribution (issue #285): the Apple klibs carry each native library as ONE prelinked static archive
+# (cmake/kggml-prelink-apple.sh), written to ${CMAKE_BINARY_DIR}/apple-static/lib<name>.a after <target> builds.
+# <target> is the project's STATIC library; ARCHIVES are more static archives prelinked with it (paths or generator
+# expressions, e.g. $<TARGET_FILE:ggml-base>), DEPENDS targets that must be built first.
+#   kggml_apple_static_prelink(<target> <name> [ARCHIVES <archive>...] [DEPENDS <target>...])
+set(KGGML_PRELINK_APPLE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/kggml-prelink-apple.sh")
+function(kggml_apple_static_prelink target name)
+    cmake_parse_arguments(_kasp "" "" "ARCHIVES;DEPENDS" ${ARGN})
+    set(_arch "${CMAKE_OSX_ARCHITECTURES}")
+    if(NOT _arch)
+        set(_arch "${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
+    list(LENGTH _arch _arch_count)
+    if(NOT _arch_count EQUAL 1)
+        message(FATAL_ERROR "kggml_apple_static_prelink: one architecture per build, got '${_arch}'")
+    endif()
+    if(_kasp_DEPENDS)
+        add_dependencies(${target} ${_kasp_DEPENDS})
+    endif()
+    set(_out "${CMAKE_BINARY_DIR}/apple-static/lib${name}.a")
+    add_custom_command(
+        TARGET ${target}
+        POST_BUILD
+        BYPRODUCTS "${_out}"
+        COMMAND sh "${KGGML_PRELINK_APPLE_SCRIPT}" "${_out}" "${_arch}" "$<TARGET_FILE:${target}>" ${_kasp_ARCHIVES}
+        COMMENT "kggml: prelinking lib${name}.a (Apple static distribution)"
+        VERBATIM
+    )
+endfunction()

@@ -38,9 +38,8 @@ import platform.posix.size_tVar
  * [NativeRuntimeBridge] calling the `kggml_runtime.h` C ABI directly through Kotlin/Native cinterop.
  *
  * Every C entry point already catches C++ exceptions and returns a status code, so nothing can unwind into
- * Kotlin/Native frames. The library is linked dynamically (`GgmlRuntime.framework`, the iOS or macOS slice of
- * GgmlRuntime.xcframework), so there is nothing to load at runtime. Shared by iosArm64, iosSimulatorArm64 and
- * macosArm64.
+ * Kotlin/Native frames. The library is linked statically (the klib's `libkggml_runtime.a` for the iOS or macOS
+ * target, issue #285), so there is nothing to load at runtime. Shared by iosArm64, iosSimulatorArm64 and macosArm64.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal object AppleRuntimeBridge : NativeRuntimeBridge {

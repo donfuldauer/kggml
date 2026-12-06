@@ -8,6 +8,7 @@
 #include "cpu_topology.hpp"
 #include "cpu_variant.hpp"
 #include "device_policy.hpp"
+#include "duplicate_ggml.hpp"
 #include "guard.hpp"
 #include "native_log.hpp"
 #include "kggml_cpu_variants.h" // generated: KGGML_CPU_BACKEND_DL, KGGML_CPU_VARIANT_LIBS
@@ -523,6 +524,8 @@ kggml_status kggml_runtime_init(void) {
         runtime_state & s = state();
         std::lock_guard<std::mutex> lock(s.mutex);
         if (s.ref_count == 0) {
+            // One ggml per app (#285): warn once per image about another ggml loaded next to this one.
+            static_cast<void>(kggml::runtime::warn_duplicate_ggml_once(log_warning)); // count: tests only
             // Android: register the best CPU backend module first (no-op when it is linked, or already loaded). The
             // CPU backend's registration calls ggml_cpu_init() (fp16 lookup tables) itself.
             load_cpu_backend_locked(s);

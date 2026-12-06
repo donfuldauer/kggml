@@ -168,6 +168,7 @@ expect_exact(
         "test_check_jni_critical",
         "test_audit_history",
         "test_audit_binary_symbols",
+        "test_audit_apple_single_ggml",
         "test_check_c_abi",
         "test_classify_changes",
         "test_gradle_strict",
@@ -207,13 +208,13 @@ expect_exact(
     {"shell_lint"},
 )
 expect_exact(
-    "snapshot.yml / post-release.yml -> workflow audit + CI waiter + snapshot pre-release test (#235)",
+    "snapshot.yml / post-release.yml -> workflow audit + CI waiter + snapshot script test",
     [".github/workflows/snapshot.yml", ".github/workflows/post-release.yml"],
     {"workflow_audit", "script_tests", "test_wait_pr_checks", "test_publish_snapshot"},
 )
 expect_exact(
-    "snapshot pre-release scripts (#235) -> their script test only",
-    ["scripts/ci/publish-snapshot.sh", "scripts/ci/package-xcframeworks.sh", "scripts/tests/test-publish-snapshot.sh"],
+    "snapshot script -> its script test only",
+    ["scripts/ci/publish-snapshot.sh", "scripts/tests/test-publish-snapshot.sh"],
     {"test_publish_snapshot", "shell_lint"},
 )
 expect_exact(
@@ -361,14 +362,14 @@ expect_exact(
     {"ci_macos", "docs_audit"},
 )
 expect_exact(
-    "iOS cinterop .def only -> macOS only (uses cached XCFrameworks)",
+    "iOS cinterop .def only -> macOS only (uses the cached Apple static libraries)",
     ["kggml-runtime/src/nativeInterop/cinterop/kggmlRuntime.def"],
     {"ci_macos"},
 )
 expect_exact(
-    "iOS xcframework build script + macos setup -> macOS + native + macos_jvm + samples_packaging",
+    "Apple static-library build script + macos setup -> macOS + native + macos_jvm + samples_packaging",
     [
-        "kggml-runtime/native/scripts/build-ios-xcframework.sh",
+        "kggml-runtime/native/scripts/build-apple-static.sh",
         "scripts/ci/setup/macos.sh",
     ],
     {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint", "format_audit"},
@@ -476,16 +477,6 @@ expect_exact(
     "verify_release.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
     ["scripts/ci/verify_release.py"],
     {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release", "python_lint"},
-)
-expect_exact(
-    "swift_package.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
-    ["scripts/ci/swift_package.py"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release", "python_lint"},
-)
-expect_exact(
-    "Package.swift -> macOS + release_dry_run + samples_packaging",
-    ["Package.swift"],
-    {"ci_macos", "ci_release_dry_run", "ci_samples_packaging"},
 )
 expect_exact(
     "check_native_arch.py -> Linux + Windows + native + samples_packaging + test_check_native_arch",
@@ -792,6 +783,22 @@ expect_exact(
         "test_classify_changes",
         "test_wait_pr_checks",
     },
+)
+expect_exact(
+    "audit-apple-single-ggml.sh -> macOS + native + its script test (#285)",
+    ["scripts/ci/audit-apple-single-ggml.sh"],
+    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "test_audit_apple_single_ggml", "shell_lint"},
+)
+expect_exact(
+    "test-audit-apple-single-ggml.sh -> its script test only",
+    ["scripts/tests/test-audit-apple-single-ggml.sh"],
+    {"test_audit_apple_single_ggml", "shell_lint"},
+)
+expect_exact(
+    "Apple static-library helpers (#285) -> macOS + native",
+    ["kggml-runtime/native/scripts/apple-static-lib.sh", "kggml-runtime/native/cmake/kggml-prelink-apple.sh",
+     "scripts/ios/build-apple-static.sh"],
+    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "scripts/audit-binary-symbols.sh -> test_audit_binary_symbols only (one-off local script, not ci.yml)",

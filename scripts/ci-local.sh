@@ -32,7 +32,8 @@
 #                            ios-apps,sample-audit,samples-at-tag,sanitizers,bench
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
 #   samples-at-tag (only with --only) both samples at a release tag built against that release on Maven Central
-#                 (scripts/ci/samples-at-tag.sh; tag from KGGML_SAMPLES_TAG, default v<LATEST_RELEASE>)
+#                 (scripts/ci/samples-at-tag.sh, on macOS also their iOS frameworks and Xcode apps; tag from
+#                 KGGML_SAMPLES_TAG, default v<LATEST_RELEASE>)
 #   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh),
 #                 then (Linux) the llvm-cov report of the native CTest suites (scripts/ci/native-coverage.sh, report-only)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
@@ -42,7 +43,7 @@
 #                 (scripts/ci/native-sanitizers.sh all; build/native*-asan, build/native*-tsan, build/native*-fuzz;
 #                 fuzzing needs Clang + libFuzzer)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
-#                 (scripts/ios/build-xcframeworks.sh + scripts/ios/build-sample-apps.sh)
+#                 (scripts/ios/build-apple-static.sh + scripts/ios/build-sample-apps.sh)
 #   bench         (only with --only) the benchmark suite on the host CPU (#288): scripts/ci/benchmark.py fetch-models
 #                 (about 1.4 GB, cached in ~/.cache/kggml/bench-models) and run --set ci on the host native builds
 #                 (--only native,bench builds them first); prints the table, writes build/benchmarks/report.json
@@ -145,7 +146,7 @@ selected() {
   fi
   in_list "${step}" "${skip}" && return 1
   # Opt-in steps: coverage re-runs every JVM test with the Kover agent; instrumented needs a device; ios-apps builds
-  # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
+  # the Apple static libraries and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
   # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI; bench downloads 1.4 GB
   # of models and runs for many minutes (benchmarks.yml, nightly).
   # samples-at-tag builds a published release's samples from Maven Central (post-release.yml, after a release).
@@ -304,7 +305,6 @@ for step in "${all_steps[@]}"; do
         missing wf-lint "pinned actionlint/zizmor/ShellCheck not installed (scripts/ci/setup/linux.sh --workflow-lint)"
       fi
       run_when test_verify_release rel-test ./scripts/tests/test-verify-release.sh
-      run_when test_verify_release spm-test ./scripts/tests/test-swift-package.sh
       run_when test_verify_release rv-test ./scripts/tests/test-release-versions.sh
       run_when test_verify_release notes-test ./scripts/tests/test-release-notes.sh
       run_when test_check_native_arch arch-test ./scripts/tests/test-check-native-arch.sh
@@ -321,6 +321,7 @@ for step in "${all_steps[@]}"; do
       run_when test_publish_snapshot snap-test ./scripts/tests/test-publish-snapshot.sh
       run_when test_api_docs apidoc-test ./scripts/tests/test-api-docs.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
+      run_when test_audit_apple_single_ggml asg-test ./scripts/tests/test-audit-apple-single-ggml.sh
       # repo-hygiene.yml job changelog (every PR): a fragment for published-module changes, `### Upgrading` for removed
       # API dump lines (Changelog: none trailer or KGGML_CHANGELOG_SKIP=1 for the no-changelog label).
       if changelog_base="$(git merge-base HEAD origin/main 2>/dev/null)"; then
@@ -547,6 +548,8 @@ for step in "${all_steps[@]}"; do
       ;;
     ios-apps)
       if [[ "$(uname -s)" == Darwin ]] && command -v xcodebuild >/dev/null 2>&1; then
+        # The Apple static libraries the checkout's klibs embed (#285; each one skipped when already built).
+        run_step apple-libs ./scripts/ios/build-apple-static.sh all
         run_step ios-apps ./scripts/ios/build-sample-apps.sh all
       else
         missing ios-apps "Xcode not found (the iOS apps build on macOS only)"

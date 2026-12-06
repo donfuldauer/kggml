@@ -7,9 +7,11 @@
 #             and audits every ABI in it.
 #   desktop   Audits the JVM desktop app: its jar plus resolved runtime classpath (no llama / diffusion / GPU add-on
 #             classes or native libraries; whisper present).
-#   ios       (macOS) Audits WhisperOnlyMinimal.framework (debug, iosArm64 + iosSimulatorArm64; link them first
-#             with `(cd samples/whisper-only-minimal && ./gradlew linkDebugFrameworkIos*)`) together with the
-#             matching slices of the downloaded GgmlRuntime.xcframework and KggmlWhisper.xcframework.
+#   ios       (macOS) Audits the linked Kotlin framework WhisperOnlyMinimal.framework (debug, iosArm64 and
+#             iosSimulatorArm64; link them first with
+#             `(cd samples/whisper-only-minimal && ./gradlew linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)`),
+#             which holds the static Kggml libraries of the klibs (issue #285): one ggml, the whisper engine, and no
+#             llama / libmtmd / stable-diffusion symbol.
 #
 # Extra arguments are passed to Gradle (android / desktop modes).
 set -euo pipefail
@@ -35,14 +37,9 @@ case "${mode}" in
     "${AUDIT}" jars "${SAMPLE_DIR}/build/desktop-dist/lib"
     ;;
   ios)
-    xcf="${SAMPLE_DIR}/build/kggml-xcframeworks"
-    for pair in iosArm64:ios-arm64 iosSimulatorArm64:ios-arm64-simulator; do
-      target="${pair%%:*}" slice="${pair##*:}"
-      echo "==> ${target} (${slice})"
-      "${AUDIT}" ios \
-        "${SAMPLE_DIR}/build/bin/${target}/debugFramework/WhisperOnlyMinimal.framework" \
-        "${xcf}/GgmlRuntime.xcframework/${slice}/GgmlRuntime.framework" \
-        "${xcf}/KggmlWhisper.xcframework/${slice}/KggmlWhisper.framework"
+    for target in iosArm64 iosSimulatorArm64; do
+      echo "==> ${target}"
+      "${AUDIT}" ios "${SAMPLE_DIR}/build/bin/${target}/debugFramework/WhisperOnlyMinimal.framework"
     done
     ;;
   *)

@@ -13,11 +13,12 @@ Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume t
   ```
 
 - **On `main`** (and any development branch) the samples build against this checkout, a Gradle included build: its
-  modules, its host native libraries and, on macOS, its iOS XCFrameworks. Build those first, then run the sample:
+  modules, its host native libraries and, on macOS, its Apple static libraries (which the iOS klibs embed). Build
+  those first, then run the sample:
 
   ```bash
   ./kggml-runtime/native/scripts/build-host.sh   # + kggml-{whisper,llama,diffusion}/native/scripts/build-host.sh
-  ./scripts/ios/build-xcframeworks.sh            # macOS, for the iOS targets
+  ./scripts/ios/build-apple-static.sh            # macOS, for the iOS targets (argument whisper: the minimal sample only)
   cd samples/kggml-showcase && ./gradlew run
   ```
 
@@ -42,8 +43,8 @@ Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume t
 (cd samples/kggml-showcase && ./gradlew :androidApp:assembleDebug)
 (cd samples/whisper-only-minimal && ./gradlew :androidApp:assembleDebug)
 
-# iOS static frameworks (macOS; at a release tag downloads the published XCFrameworks, on main takes the checkout's
-# build/native-ios; -Pkggml.xcframeworks.dir=<dir> overrides both)
+# iOS static frameworks (macOS). Kggml's native code comes with the klibs: from Maven Central at a release tag, from the
+# checkout's build/native-apple (scripts/ios/build-apple-static.sh) on main. The Xcode apps link nothing else.
 (cd samples/kggml-showcase && ./gradlew linkDebugFrameworkIosSimulatorArm64)
 (cd samples/whisper-only-minimal && ./gradlew linkDebugFrameworkIosSimulatorArm64)
 ```

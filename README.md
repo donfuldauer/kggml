@@ -121,7 +121,7 @@ The rest of the repository:
 | --- | --- | --- | --- |
 | Android 8.0+ (API 26) | `androidTarget` | `arm64-v8a`, `x86_64` | CPU (ARM NEON). GPU on Android 9+ with the optional add-ons: Vulkan (`kggml-runtime-vulkan`, any Vulkan 1.1 driver) and OpenCL (`kggml-runtime-opencl`, devices whose vendor ships OpenCL, e.g. Adreno). |
 | iOS | `iosArm64`, `iosSimulatorArm64` | device and Apple-silicon simulator | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder) |
-| macOS 13.3+ (Kotlin/Native) | `macosArm64` (`kggml-core-api` and `kggml-runtime` so far; the engines follow in issue #93) | Apple silicon | CPU (Accelerate / NEON), Metal. Link the `macos-arm64` slice of `GgmlRuntime.xcframework`. |
+| macOS 13.3+ (Kotlin/Native) | `macosArm64` (`kggml-core-api` and `kggml-runtime` so far; the engines follow in issue #93) | Apple silicon | CPU (Accelerate / NEON), Metal. The `kggml-runtime` klib carries the native code (from 0.3.0 on). |
 | JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64, Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux and Windows x86_64 with the optional `kggml-runtime-vulkan` add-on. |
 
 What each engine can use:
@@ -157,8 +157,8 @@ sourceSets {
 
 The same coordinates work in an Android-only or JVM-only module (`dependencies { implementation(platform(...)) }`);
 Gradle picks the right platform variant. Every engine depends on `kggml-core-api` and `kggml-runtime`, so you never
-declare those yourself. On iOS, also link and embed the xcframeworks (Swift package or release zips) described under
-[Native libraries](#native-libraries).
+declare those yourself. On iOS and macOS the klibs carry the native code too (from 0.3.0 on), so there is nothing else
+to set up; see [Native libraries](#native-libraries).
 
 ### Minimum Kotlin version
 
@@ -435,103 +435,23 @@ through `AUTO` on Android.
 | --- | --- |
 | Android | The AARs carry their `.so` files for `arm64-v8a` and `x86_64`: `libggml*.so` and `libkggml_runtime*.so` in `kggml-runtime`, `libkggml_whisper*.so` in `kggml-whisper`, `libggml-vulkan.so` / `libggml-opencl.so` in the GPU add-ons, and so on. Nothing to configure. |
 | JVM desktop | The `kggml-runtime` jar carries the ggml runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/` and extracts it on first use; `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points it at your own build instead. Each engine loads its JNI library from `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then from the `kggml.native.path` directory, then from `java.library.path`. The engines' `build-host.sh` scripts build these libraries on Linux and macOS; on Windows, the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang) does. |
-| iOS and macOS | The Kotlin frameworks link against `GgmlRuntime.xcframework` plus one xcframework per engine (`KggmlWhisper`, `KggmlLlama`, `KggmlDiffusion`). Your app target links and embeds the ones you use: add this repository as a Swift package (below), or embed the zips each GitHub release attaches (with a `SHA256SUMS` file). Nightly snapshots attach theirs to the pre-release `snapshot-<x.y.z>` (below). The `build-ios-xcframework.sh` scripts build them from source. |
+| iOS and macOS | The Apple klibs carry the native code as static libraries (from 0.3.0 on): `libkggml_runtime.a` (ggml with Metal, Accelerate and the CPU variants) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.2.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
 
-### iOS: Swift Package Manager and Kotlin test executables
+### One ggml per app
 
-The root [`Package.swift`](Package.swift) has one binary target per xcframework of the latest release, with the
-zip's SHA-256 (the value in that release's `SHA256SUMS`) as its checksum. In Xcode, choose File > Add Package
-Dependencies, enter `https://github.com/donfuldauer/kggml`, and add the product of each engine your Kotlin framework
-uses to the app target: `KggmlWhisper`, `KggmlLlama` or `KggmlDiffusion` (each brings `GgmlRuntime`). The branch
-`main` always names the latest release. To pin one, use the branch `swiftpm/v<version>` that the release workflow
-pushes for every release from 0.2.0 on: the tagged sources plus the manifest with that release's checksums (a tag
-cannot contain checksums of binaries built from it).
+Every Kggml engine uses the one copy of ggml in `kggml-runtime`. Your app must not ship another copy of ggml,
+whisper.cpp, llama.cpp or stable-diffusion.cpp next to Kggml, for example a separate Swift llama.cpp package or a
+third-party SDK that bundles ggml. Kggml covers those engines already, and two copies are dangerous:
 
-The Kotlin frameworks pass `-framework GgmlRuntime` and `-framework KggmlWhisper` (and so on) to the linker. A static
-Kotlin framework (`isStatic = true`) does not resolve these options: the app target links and embeds the
-xcframeworks itself (the Swift package above, or "Embed & Sign"). Kotlin/Native test executables, such as the
-`iosSimulatorArm64Test` of your shared module, are linked in full, so they need the framework search path (`-F`) of
-the matching xcframework slice. This Gradle code downloads the release's xcframeworks, checks them against its
-`SHA256SUMS`, and adds the paths.
-
-It works with a [nightly snapshot](docs/RELEASING.md#nightly-snapshots) too: with `kggmlVersion = "0.2.0-SNAPSHOT"`
-it downloads from the rolling pre-release `snapshot-0.2.0` instead of `v0.2.0`, logs the exact snapshot version it
-got (from the pre-release's `snapshot.properties`), and downloads again on every build. That pre-release holds the
-xcframeworks of the newest snapshot of the line only, so a build pinned to an older timestamped snapshot version
-(`0.2.0-20261204.151432-2`) gets the newest snapshot's frameworks and a warning. `Package.swift` names releases only.
-
-<!-- snippet: gradle-ios-xcframeworks -->
-```kotlin
-// Kotlin/Native test executables are linked in full, so they need the Kggml xcframeworks on the -F search path.
-val kggmlVersion = "0.2.0"
-val kggmlFrameworks = listOf("GgmlRuntime", "KggmlWhisper") // add "KggmlLlama" / "KggmlDiffusion" if you use them
-val kggmlXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks/$kggmlVersion")
-// A snapshot (x.y.z-SNAPSHOT, or a timestamped x.y.z-yyyyMMdd.HHmmss-n) downloads from the pre-release snapshot-x.y.z,
-// which holds the xcframeworks of the newest nightly snapshot of that line only; a release from v<version>.
-val kggmlSnapshotLine = Regex("""^(\d+\.\d+\.\d+)-(?:SNAPSHOT|\d{8}\.\d{6}-\d+)$""")
-    .find(kggmlVersion)?.groupValues?.get(1)
-
-val downloadKggmlXcframeworks = tasks.register("downloadKggmlXcframeworks") {
-    description = "Downloads the Kggml $kggmlVersion xcframeworks and checks them against the release's SHA256SUMS."
-    val releaseTag = kggmlSnapshotLine?.let { "snapshot-$it" } ?: "v$kggmlVersion"
-    val baseUrl = "https://github.com/donfuldauer/kggml/releases/download/$releaseTag"
-    val sumsUrl = uri("$baseUrl/SHA256SUMS").toURL()
-    val zipUrls = kggmlFrameworks.associateWith { uri("$baseUrl/$it.xcframework.zip").toURL() }
-    val snapshotUrl = uri("$baseUrl/snapshot.properties").toURL()
-    val isSnapshot = kggmlSnapshotLine != null
-    val requestedVersion = kggmlVersion
-    val outputDir = kggmlXcframeworksDir
-    inputs.property("baseUrl", baseUrl)
-    inputs.property("frameworks", kggmlFrameworks)
-    outputs.dir(outputDir)
-    outputs.upToDateWhen { !isSnapshot } // the snapshot pre-release changes every night: download it on every build
-    doLast {
-        val dest = outputDir.get().asFile.apply { mkdirs() }
-        fun run(vararg command: String): String {
-            val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().readText()
-            check(process.waitFor() == 0) { "${command.joinToString(" ")} failed: $output" }
-            return output
-        }
-        if (isSnapshot) {
-            val snapshot = snapshotUrl.readText().lines().map { it.split("=", limit = 2) }
-                .filter { it.size == 2 }.associate { (key, value) -> key.trim() to value.trim() }
-            logger.lifecycle("Kggml xcframeworks of snapshot ${snapshot["version"]} (commit ${snapshot["commit"]})")
-            if (!requestedVersion.endsWith("-SNAPSHOT") && requestedVersion != snapshot["version"]) {
-                logger.warn("Kggml $requestedVersion requested, but only ${snapshot["version"]} has xcframeworks")
-            }
-        }
-        val sums = sumsUrl.readText().lines()
-            .mapNotNull { line -> line.trim().split(Regex("\\s+")).takeIf { it.size == 2 } }
-            .associate { (sha, file) -> file.removePrefix("*") to sha.lowercase() }
-        zipUrls.forEach { (name, url) ->
-            val zipName = "$name.xcframework.zip"
-            val zip = dest.resolve(zipName)
-            zip.writeBytes(url.readBytes())
-            val sha = run("shasum", "-a", "256", zip.path).substringBefore(" ")
-            check(sha == sums[zipName]) { "$zipName: SHA-256 $sha does not match SHA256SUMS (${sums[zipName]})" }
-            dest.resolve("$name.xcframework").deleteRecursively()
-            run("unzip", "-q", "-o", zip.path, "-d", dest.path) // unzip keeps the macOS slice's framework symlinks
-            zip.delete()
-        }
-    }
-}
-
-kotlin {
-    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
-        .matching { it.konanTarget.family == org.jetbrains.kotlin.konan.target.Family.IOS }
-        .configureEach {
-            val slice = if (konanTarget.name.contains("simulator")) "ios-arm64-simulator" else "ios-arm64"
-            binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
-                kggmlFrameworks.forEach { name ->
-                    val sliceDir = kggmlXcframeworksDir.get().asFile.resolve("$name.xcframework/$slice").path
-                    linkerOpts("-F", sliceDir, "-rpath", sliceDir)
-                }
-                linkTaskProvider.configure { dependsOn(downloadKggmlXcframeworks) }
-            }
-        }
-}
-```
+- **Static copy (iOS, macOS).** With static libraries the linker may resolve duplicate symbols to one copy silently
+  instead of failing, which leads to undefined behaviour at run time rather than a link error. Kggml ships its ggml as
+  one prelinked object, so the linker loads all of it as soon as it needs any of it: another static ggml whose own
+  objects are needed then fails the link with `duplicate symbol '_ggml_init'` (and similar) errors. A library whose
+  objects only call ggml links cleanly and runs against Kggml's ggml version, which nothing can detect.
+- **Dynamic copy (every platform).** A second ggml in its own dynamic library is isolated by two-level namespaces
+  (Apple) or `RTLD_LOCAL` and mostly works, but doubles memory and GPU runtimes. When `kggml-runtime` starts, it looks
+  for loaded libraries that define ggml symbols of their own and logs a warning once per library: `another copy of
+  ggml is loaded in this process (<library>)`. Copies built with hidden symbols are invisible to that check.
 
 ## iOS background audio
 
@@ -639,7 +559,8 @@ kggml-diffusion/native/scripts/build-host.sh
 
 Each `native/README.md` ([runtime](kggml-runtime/native/README.md), [whisper](kggml-whisper/native/README.md),
 [llama](kggml-llama/native/README.md), [diffusion](kggml-diffusion/native/README.md)) covers the Android
-(`build-android.sh`), iOS (`build-ios-xcframework.sh`) and cross-compiled builds. The GPU add-ons are described in
+(`build-android.sh`), Apple (`build-apple-static.sh`; all of them at once: `scripts/ios/build-apple-static.sh`) and
+cross-compiled builds. The GPU add-ons are described in
 [`kggml-runtime-vulkan/README.md`](kggml-runtime-vulkan/README.md) and
 [`kggml-runtime-opencl/README.md`](kggml-runtime-opencl/README.md). [`docs/RELEASING.md`](docs/RELEASING.md) explains
 how releases are built, signed and published to Maven Central. To measure performance (load time, transcription and

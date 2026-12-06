@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # "Compile Kotlin framework" build phase of the benchmark host app (kggml-benchmark/iosApp).
-# Builds the repository's GgmlRuntime / KggmlWhisper / KggmlLlama xcframeworks into build/native-ios when missing, then
-# the static KggmlBenchmark Kotlin framework for the configuration and SDK Xcode is building.
+# Builds the Apple static libraries of :kggml-runtime / :kggml-whisper / :kggml-llama into build/native-apple when missing
+# (scripts/ios/build-apple-static.sh bench), then the static KggmlBenchmark Kotlin framework, which links them, for the
+# configuration and SDK Xcode is building.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -28,14 +29,7 @@ fi
 export PATH="/opt/homebrew/bin:/usr/local/bin:${PATH}"
 
 cd "${REPO_ROOT}"
-# module:xcframework pairs (bash 3.2: no associative arrays).
-for pair in runtime:GgmlRuntime whisper:KggmlWhisper llama:KggmlLlama; do
-  module="${pair%%:*}"
-  name="${pair#*:}"
-  if [[ ! -d "build/native-ios/${name}.xcframework" ]]; then
-    "./kggml-${module}/native/scripts/build-ios-xcframework.sh"
-  fi
-done
+./scripts/ios/build-apple-static.sh bench
 # In CI (package-ios-xcuitest.sh in device-benchmarks.yml) through the Gradle deprecation gate; local Xcode builds stay
 # lenient.
 if [[ "${CI:-}" == true ]]; then
