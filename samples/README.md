@@ -37,7 +37,8 @@ Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume t
 (cd samples/whisper-only-minimal && ./gradlew runDesktop)
 
 # Android APKs (published AARs bundle the arm64-v8a / x86_64 native libraries; against the checkout pass
-# -Pkggml.bundleNative=true to build and package them)
+# -Pkggml.bundleNative=true to build and package them: for the showcase that compiles six native projects, so allow
+# plenty of memory or add --max-workers=2)
 (cd samples/kggml-showcase && ./gradlew :androidApp:assembleDebug)
 (cd samples/whisper-only-minimal && ./gradlew :androidApp:assembleDebug)
 

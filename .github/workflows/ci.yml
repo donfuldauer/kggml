@@ -461,10 +461,13 @@ jobs:
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: ./scripts/tests/test-sample-sdk.sh
 
+      # whisper-only-minimal's APK carries its native libraries (runtime + whisper, -Pkggml.bundleNative=true), as from
+      # Maven Central; the showcase's is packaged without them: building all six Android native projects at once in the
+      # included build exhausts a hosted runner's memory.
       - name: Assemble standalone samples (Android APKs, desktop jar) against this checkout
         if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         run: |
-          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout -Pkggml.bundleNative=true --console=plain :androidApp:assembleDebug desktopJar)
+          (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout --console=plain :androidApp:assembleDebug desktopJar)
           (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout -Pkggml.bundleNative=true --console=plain :androidApp:assembleDebug)
 
       # A library main-source change compiles both samples (main and test source sets) against it, so an API change

@@ -491,10 +491,11 @@ for step in "${all_steps[@]}"; do
         run_step g-check ./scripts/ci/gradle-strict.sh check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
         # Publish first, in its own invocation: the configuration cache resolves the consumer graph while configuring.
         run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository ${mac_check_args[*]:-} --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
-        # The samples against this checkout, as the Ubuntu job does: packaged (APKs with the native libraries, desktop
-        # jar) on sample / native / release changes, only compiled (compileAllTargets) on a library main-source change.
+        # The samples against this checkout, as the Ubuntu job does: packaged (APKs, the minimal one with its native
+        # libraries; desktop jar) on sample / native / release changes, only compiled (compileAllTargets) on a library
+        # main-source change.
         if on ci_samples_packaging; then
-          run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout -Pkggml.bundleNative=true --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
+          run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
           run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout -Pkggml.bundleNative=true --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
         elif on ci_samples_compile; then
           run_step g-compile-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh compileAllTargets -Pkggml.sdk=checkout --console=plain"
