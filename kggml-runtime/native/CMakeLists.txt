@@ -473,7 +473,13 @@ if(KGGML_RUNTIME_MONOLITHIC AND APPLE)
     # Apple static distribution (issue #285): kggml_runtime and every ggml archive (plus the prelinked CPU static
     # variants) are prelinked into ONE object, packed as ${CMAKE_BINARY_DIR}/apple-static/libkggml_runtime.a. ggml's
     # public API (default visibility) stays global for the engines' archives; hidden symbols become local.
-    target_link_libraries(kggml_runtime PRIVATE "$<BUILD_INTERFACE:ggml>")
+    # No target_link_libraries(... ggml): a static library would carry $<LINK_ONLY:ggml> in its exported interface
+    # (export() fails: ggml is in no export set) and nothing links it anyway. It takes ggml's compile usage
+    # requirements (GGML_USE_<BACKEND>, ...) privately; the build order comes from DEPENDS below.
+    foreach(_t IN LISTS KGGML_GGML_TARGETS)
+        target_compile_definitions(kggml_runtime PRIVATE $<TARGET_PROPERTY:${_t},INTERFACE_COMPILE_DEFINITIONS>)
+        target_include_directories(kggml_runtime PRIVATE $<TARGET_PROPERTY:${_t},INTERFACE_INCLUDE_DIRECTORIES>)
+    endforeach()
     set(_kggml_prelink_archives "")
     foreach(_t IN LISTS KGGML_GGML_TARGETS)
         list(APPEND _kggml_prelink_archives "$<TARGET_FILE:${_t}>")

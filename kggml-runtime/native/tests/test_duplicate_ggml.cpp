@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <string>
 #include <utility>
@@ -21,17 +22,19 @@ namespace {
 using kggml::runtime::duplicate_ggml_images;
 using kggml::runtime::ggml_symbol;
 
-int g_own_init = 0;
-int g_own_count = 0;
-int g_other = 0;
+// Distinct addresses standing in for symbol definitions (only their addresses are used).
+const std::array<int, 3> g_definitions = {1, 2, 3};
+const void * const g_own_init = &g_definitions[0];
+const void * const g_own_count = &g_definitions[1];
+const void * const g_other = &g_definitions[2];
 
 TEST(DuplicateGgmlTest, ReportsOnlyImagesThatResolveASymbolElsewhere) {
-    const std::vector<ggml_symbol> own = {{"ggml_init", &g_own_init}, {"ggml_backend_reg_count", &g_own_count}};
+    const std::vector<ggml_symbol> own = {{"ggml_init", g_own_init}, {"ggml_backend_reg_count", g_own_count}};
     const std::map<std::pair<std::string, std::string>, const void *> table = {
-        {{"libggml-base.so", "ggml_init"}, &g_own_init},         // Kggml's own ggml
-        {{"libkggml_whisper.so", "ggml_init"}, &g_own_init},     // imports Kggml's ggml
-        {{"libother.so", "ggml_init"}, &g_other},                // a second ggml
-        {{"libpartial.so", "ggml_backend_reg_count"}, &g_other}, // a second registry only
+        {{"libggml-base.so", "ggml_init"}, g_own_init},         // Kggml's own ggml
+        {{"libkggml_whisper.so", "ggml_init"}, g_own_init},     // imports Kggml's ggml
+        {{"libother.so", "ggml_init"}, g_other},                // a second ggml
+        {{"libpartial.so", "ggml_backend_reg_count"}, g_other}, // a second registry only
     };
     const auto lookup = [&](const std::string & image, const char * symbol) -> const void * {
         const auto it = table.find({image, symbol});
