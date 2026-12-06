@@ -304,9 +304,9 @@ public data class DiffusionModelInfo(
     /**
      * [DiffusionGenerationParams.width] and [DiffusionGenerationParams.height] must be multiples of this for the
      * loaded model: 64 for SD 1.x / 2.x / XL, 8 or 16 for Flux, SD3 and other DiT models. [DiffusionEngine.generate]
-     * rejects other sizes with an [IllegalArgumentException] before any native work; round a size with
-     * `(size / dimensionMultiple) * dimensionMultiple`. Always a positive multiple of
-     * [DiffusionGenerationParams.DIMENSION_MULTIPLE].
+     * rejects other sizes with an [IllegalArgumentException] before any native work; fit a size with
+     * `maxOf(dimensionMultiple, size / dimensionMultiple * dimensionMultiple)` (520 -> 512, and 32 -> 64 rather than
+     * 0). Always a positive multiple of [DiffusionGenerationParams.DIMENSION_MULTIPLE].
      */
     @IntroducedAt("0.3.0") val dimensionMultiple: Int = DiffusionGenerationParams.DIMENSION_MULTIPLE,
 )
