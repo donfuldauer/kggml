@@ -69,8 +69,9 @@ callback.
   cache. The status line times each reply: `prefill 512 tok in 0.9 s (568.9 tok/s) · decode 38.2 tok/s · TTFT 0.9 s`.
   TTFT runs from the `generate` call to the first token; prefill tok/s = prompt tokens (`LlamaEngine.tokenize` of the
   whole rendered prompt) / TTFT; decode tok/s = (n − 1) / (time of the last token − time of the first) over the n
-  generated tokens. A later turn only evaluates the part of the prompt after the cached prefix, so measure the
-  prefill on the first turn of a conversation (or after **Clear**).
+  generated tokens. The prefill part is shown only when the whole prompt was evaluated: the first reply after the
+  model was loaded (or reloaded) or the conversation was cleared. A later turn only evaluates the part of the prompt
+  after the cached prefix, so its status line leaves the prefill out and shows decode and TTFT only.
 - **KV-cache snapshots:** **Save KV snapshot** stores `LlamaEngine.saveSession()` bytes in memory with the
   conversation; **Restore** loads them back with `restoreSession()` and the conversation it belonged to.
 - **Structured output:** a JSON schema (editable, checked live) is compiled to a GBNF grammar with
@@ -186,11 +187,13 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
   - `ModelChoicesTest`: which downloaded files each screen's model picker offers (kinds, other files by extension,
     projector pairing). `ModelPickerUiTest`: the pickers on the Whisper, Chat and Diffusion screens (choose, custom
     path, vision LLM + projector reaching the engine, nothing downloaded, live update after a download / delete).
-  - `LlmChatControllerTest` (`LlmFakes.kt`): multi-turn streaming and prefix-preserving prompts, prefill / decode /
-    TTFT status (virtual clock), cancel mid-stream,
+  - `LlmChatControllerTest` (`LlmFakes.kt`): multi-turn streaming and prefix-preserving prompts, cancel mid-stream,
     in-band and load errors, thread / GPU-layer / backend reloads, snapshot save / restore, clear, eviction and
     reload, JSON-schema extraction (grammar, greedy, live validation, schema violations, invalid schema), embedding
     similarity, VLM bytes from a path / gallery / camera, missing projector.
+  - `LlmChatTimingTest`: prefill / decode / TTFT status (virtual clock); the prefill only when the whole prompt was
+    evaluated (first reply after a load or **Clear**, not after a cached turn, a restored snapshot or an extraction);
+    a failing token count still ends the streaming reply.
   - `DiffusionStudioControllerTest` (`DiffusionFakes.kt`): parameter clamping, progress then image, seed handling,
     cancel mid-generation, in-band / load / parameter errors, backend reload, eviction, PNG export and its failure.
   - `JsonValidationTest`, `PromptTemplateTest`, `PngEncoderTest` (decodes the PNG and checks every CRC / Adler-32),

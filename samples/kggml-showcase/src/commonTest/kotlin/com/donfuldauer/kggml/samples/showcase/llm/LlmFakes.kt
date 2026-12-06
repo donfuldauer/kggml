@@ -33,8 +33,12 @@ class FakeChatModel(
     var promptTokens: Int? = null,
     var prefillDelayMs: Long = 0,
     var tokenDelayMs: Long = 0,
+    /** Thrown by [countTokens] when set. */
+    var countTokensFailure: Throwable? = null,
 ) : ChatModel {
     val calls = mutableListOf<GenerateCall>()
+    var countTokensCalls = 0
+        private set
     val restored = mutableListOf<ByteArray>()
     var sessionClears = 0
         private set
@@ -75,7 +79,11 @@ class FakeChatModel(
         stopReason?.let { emit(TokenEvent.Completed(pieces.size, it)) }
     }
 
-    override suspend fun countTokens(prompt: String): Int? = promptTokens
+    override suspend fun countTokens(prompt: String): Int? {
+        countTokensCalls++
+        countTokensFailure?.let { throw it }
+        return promptTokens
+    }
 
     override suspend fun saveSession(): ByteArray = "session:${calls.size}".encodeToByteArray()
 

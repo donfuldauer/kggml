@@ -82,7 +82,7 @@ internal class BenchmarkRunner(
                 model = scenario.id,
                 status = status,
                 backend = measurement?.backend ?: requestedBackend(),
-                metrics = measurement?.metrics.orEmpty().filterValues { it.isNotEmpty() }.mapValues { MetricSummary.of(it.value) },
+                metrics = summarize(measurement?.metrics.orEmpty()),
                 details = measurement?.details.orEmpty(),
                 error = error,
             ),
@@ -182,7 +182,9 @@ internal class BenchmarkRunner(
                 metrics = mapOf(
                     LOAD_MS to loads,
                     "timeToFirstTokenMs" to runs.mapNotNull { it.firstTokenMs },
-                    "prefillTokensPerSecond" to runs.mapNotNull { run -> run.firstTokenMs?.let { promptTokens / (it / MS_PER_S) } },
+                    "prefillTokensPerSecond" to runs.mapNotNull { run ->
+                        run.firstTokenMs?.takeIf { it > 0.0 }?.let { promptTokens / (it / MS_PER_S) }
+                    },
                     "decodeTokensPerSecond" to runs.mapNotNull { it.decodeTokensPerSecond },
                 ),
                 details = mapOf(
@@ -314,6 +316,15 @@ internal class BenchmarkRunner(
         const val LOAD_MS: String = "loadMs"
 
         private const val MS_PER_S = 1000.0
+
+        /**
+         * Summarizes each metric. Non-finite samples (a rate over a zero-length interval) are dropped, and so is a
+         * metric left without samples: the JSON report cannot hold NaN or Infinity.
+         */
+        fun summarize(metrics: Map<String, List<Double>>): Map<String, MetricSummary> = metrics
+            .mapValues { (_, samples) -> samples.filter { it.isFinite() } }
+            .filterValues { it.isNotEmpty() }
+            .mapValues { MetricSummary.of(it.value) }
 
         /** The thread count an engine runs with: its explicit setting, or the runtime's choice for automatic. */
         fun resolvedThreads(config: BackendConfig): Int =

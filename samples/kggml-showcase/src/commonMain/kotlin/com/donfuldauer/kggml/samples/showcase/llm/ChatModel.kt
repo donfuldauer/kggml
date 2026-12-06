@@ -90,8 +90,8 @@ class LlamaChatModel(
         if (images.isEmpty()) engine.generate(prompt, options) else engine.generate(prompt, images.map { LlamaImage.Encoded(it) }, options)
 
     // The same tokenization GenerationOptions' defaults (addSpecialTokens, parseSpecialTokens) give the prompt. With
-    // reusePromptCache a later turn only evaluates the suffix after the cached prefix, so the whole prompt is counted
-    // here as the prefill of a fresh conversation would be.
+    // reusePromptCache a later turn only evaluates the suffix after the cached prefix, so the controller asks only
+    // when the KV cache is empty (whole prompt evaluated).
     override suspend fun countTokens(prompt: String): Int? = try {
         engine.tokenize(prompt, addSpecial = true, parseSpecial = true).size
     } catch (ignored: InferenceException) {

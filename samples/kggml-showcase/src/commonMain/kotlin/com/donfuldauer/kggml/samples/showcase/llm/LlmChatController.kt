@@ -166,6 +166,14 @@ class LlmChatController(
     private var nextSnapshotId = 1
     private var closed = false
 
+    /**
+     * The engine's KV cache holds no prompt: it was just loaded or its session cleared. Only then does a chat turn
+     * evaluate its whole prompt (with [GenerationOptions.reusePromptCache] a later one evaluates just the suffix after
+     * the cached prefix), so only then does the status line show the prefill. Any generation or session restore
+     * fills the cache; embeddings run in a separate context and leave it alone.
+     */
+    private var promptCacheEmpty = false
+
     fun setModelPath(path: String) = mutableState.update { it.withModel(path) }
     fun setProjectorPath(path: String) = mutableState.update { it.copy(projectorPath = path) }
     fun setTemplate(template: PromptTemplate) = mutableState.update { it.copy(template = template) }
@@ -227,9 +235,12 @@ class LlmChatController(
                 val prompt = state.template.format(state.systemPrompt, state.messages)
                 val reply = StringBuilder()
                 mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "") }
-                // Tokenized before the clock starts, so it is not counted in the time to first token.
-                val promptTokens = model.countTokens(prompt)
+                val wholePrompt = promptCacheEmpty
+                promptCacheEmpty = false
                 try {
+                    // Tokenized before the clock starts, so it is not counted in the time to first token. Counted only
+                    // when the whole prompt is evaluated: a later turn's TTFT covers just the uncached suffix.
+                    val promptTokens = if (wholePrompt) model.countTokens(prompt) else null
                     val result = model.generate(prompt, emptyList(), chatOptions(state)).streamInto(reply) { text ->
                         mutableState.update { it.copy(streaming = state.template.clean(text)) }
                     }
@@ -258,7 +269,12 @@ class LlmChatController(
         if (mutableState.value.isBusy) return
         mutableState.update { it.copy(messages = emptyList(), streaming = null, status = "Conversation cleared", error = null) }
         if (mutableState.value.loaded == null) return
-        launchWork(ChatActivity.SNAPSHOT) { withModel { it.clearSession() } }
+        launchWork(ChatActivity.SNAPSHOT) {
+            withModel {
+                it.clearSession()
+                promptCacheEmpty = true
+            }
+        }
     }
 
     /** Saves the KV cache of the conversation as an in-memory snapshot. */
@@ -279,6 +295,7 @@ class LlmChatController(
         if (mutableState.value.isBusy) return
         launchWork(ChatActivity.SNAPSHOT) {
             withModel { model ->
+                promptCacheEmpty = false
                 model.restoreSession(snapshot.bytes)
                 mutableState.update { it.copy(messages = snapshot.messages, status = "Restored snapshot ${snapshot.label}") }
             }
@@ -314,6 +331,7 @@ class LlmChatController(
                 val prompt = current.template.format(EXTRACTION_SYSTEM_PROMPT, listOf(ChatMessage(ChatRole.USER, instruction)))
                 val options = GenerationOptions(maxTokens = current.maxTokens, temperature = 0f, grammar = grammar)
                 val output = StringBuilder()
+                promptCacheEmpty = false
                 model.generate(prompt, emptyList(), options).streamInto(output) { text ->
                     mutableState.update { it.copy(extractionOutput = text, validation = validateJson(text, it.schema)) }
                 }
@@ -376,6 +394,7 @@ class LlmChatController(
                 mutableState.update { it.copy(activity = ChatActivity.ANALYZING_IMAGE) }
                 val prompt = current.template.format("", listOf(ChatMessage(ChatRole.USER, current.visionQuestion)), imageCount = 1)
                 val answer = StringBuilder()
+                promptCacheEmpty = false
                 val result = model.generate(prompt, listOf(image.bytes), chatOptions(current)).streamInto(answer) { text ->
                     mutableState.update { it.copy(visionAnswer = current.template.clean(text)) }
                 }
@@ -510,6 +529,7 @@ class LlmChatController(
                 model.close()
                 throw CancellationException("LLM screen closed")
             }
+            promptCacheEmpty = true
             model to model.estimatedBytes
         }
         try {
@@ -556,8 +576,8 @@ class LlmChatController(
  * Timings of one generation, as the status line shows them:
  * `prefill 512 tok in 0.9 s (568.9 tok/s) · decode 38.2 tok/s · TTFT 0.9 s`.
  *
- * @property promptTokens tokens of the prompt ([ChatModel.countTokens]), `null` when unknown (the prefill part is
- *   then left out).
+ * @property promptTokens tokens of the prompt ([ChatModel.countTokens]) when the whole prompt was evaluated, `null`
+ *   when unknown or only an uncached suffix was (the prefill part is then left out).
  * @property generatedTokens number of [TokenEvent.Token]s, n.
  * @property timeToFirstToken from the start of the generation to the first token (TTFT); it covers the prefill.
  * @property decodeSpan from the first token to the last one: decode tok/s = (n - 1) / span.

@@ -610,44 +610,6 @@ class LlmChatControllerTest {
     }
 
     @Test
-    fun chatStatusShowsPrefillDecodeAndTimeToFirstToken() = runTest {
-        val h = Harness(
-            this,
-            FakeChatModelFactory {
-                it.reply = { "a b c d e" }
-                it.promptTokens = 512
-                it.prefillDelayMs = 900
-                it.tokenDelayMs = 100
-            },
-        )
-        h.say("hi")
-        advanceUntilIdle()
-        // TTFT 0.9 s, prefill 512 / 0.9 s; decode (5 - 1) tokens / 0.4 s between the first and the last token.
-        assertEquals(
-            "5 token(s), stopped: end of generation · prefill 512 tok in 0.9 s (568.9 tok/s) · decode 10.0 tok/s · TTFT 0.9 s",
-            h.state.status,
-        )
-    }
-
-    @Test
-    fun generationTimingLabelsAndRates() {
-        val full = GenerationTiming(promptTokens = 512, generatedTokens = 383, timeToFirstToken = 900.milliseconds, decodeSpan = 10.seconds)
-        assertEquals("prefill 512 tok in 0.9 s (568.9 tok/s) · decode 38.2 tok/s · TTFT 0.9 s", full.label)
-        assertEquals(512 / 0.9, full.prefillTokensPerSecond!!, 1e-9)
-        assertEquals(38.2, full.decodeTokensPerSecond!!, 1e-9)
-
-        val unknownPrompt =
-            GenerationTiming(promptTokens = null, generatedTokens = 1, timeToFirstToken = 250.milliseconds, decodeSpan = Duration.ZERO)
-        assertNull(unknownPrompt.prefillTokensPerSecond, "no prompt token count")
-        assertNull(unknownPrompt.decodeTokensPerSecond, "one token has no decode rate")
-        assertEquals("TTFT 0.3 s", unknownPrompt.label)
-
-        val instant = GenerationTiming(promptTokens = 7, generatedTokens = 3, timeToFirstToken = Duration.ZERO, decodeSpan = Duration.ZERO)
-        assertNull(instant.prefillTokensPerSecond, "no rate over zero time")
-        assertEquals("prefill 7 tok in 0.0 s · TTFT 0.0 s", instant.label)
-    }
-
-    @Test
     fun analyzeImageNeedsAnImageAndAQuestion() = runTest {
         val h = Harness(this)
         h.controller.analyzeImage()

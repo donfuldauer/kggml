@@ -41,6 +41,19 @@ class MetricSummaryTest {
     fun noSamplesIsRejected() {
         assertFailsWith<IllegalArgumentException> { MetricSummary.of(emptyList()) }
     }
+
+    @Test
+    fun summarizeDropsNonFiniteSamplesAndEmptyMetrics() {
+        val summaries = BenchmarkRunner.summarize(
+            mapOf(
+                "mixed" to listOf(1.0, Double.POSITIVE_INFINITY, 3.0, Double.NaN),
+                "allNonFinite" to listOf(Double.NaN, Double.NEGATIVE_INFINITY),
+                "empty" to emptyList(),
+            ),
+        )
+        assertEquals(setOf("mixed"), summaries.keys)
+        assertEquals(listOf(1.0, 3.0), summaries.getValue("mixed").samples)
+    }
 }
 
 class WavReaderTest {
@@ -66,6 +79,28 @@ class WavReaderTest {
         assertMessage("16-bit PCM") { WavReader.read(wav(shortArrayOf(0), bitsPerSample = 8)) }
         assertMessage("16-bit PCM") { WavReader.read(wav(shortArrayOf(0), format = 3)) }
         assertMessage("no data chunk") { WavReader.read(wav(shortArrayOf(0)).copyOfRange(0, 36)) }
+    }
+
+    @Test
+    fun rejectsADataChunkWithoutSamples() {
+        assertMessage("no samples") { WavReader.read(wav(shortArrayOf())) }
+        // A size claiming samples the file does not hold, and a lone byte (half a sample): still no samples.
+        assertMessage("no samples") { WavReader.read(wav(shortArrayOf(), dataSizeOverride = 1_000)) }
+        assertMessage("no samples") { WavReader.read(wav(shortArrayOf()) + 0) }
+    }
+
+    @Test
+    fun anEmptyWavFailsTheScenarioWithAReportTheJsonEncoderCanWrite() = runTest {
+        val empty = wav(shortArrayOf())
+        val options = BenchmarkOptions.from(
+            mapOf("scenario" to "w", "engine" to "whisper", "model" to "/models/tiny.bin", "audio" to "/audio/empty.wav"),
+        )
+        val runner = BenchmarkRunner(options, readFile = { empty })
+        val report = runner.run(BenchmarkScenario.WhisperTranscribe("w", "/models/tiny.bin", "/audio/empty.wav"))
+        assertEquals(ScenarioStatus.FAILED, report.scenario.status)
+        assertTrue("no samples" in report.scenario.error.orEmpty(), "error: ${report.scenario.error}")
+        assertTrue(report.scenario.metrics.isEmpty())
+        val _ = BenchmarkJson.encodeToString(BenchmarkReport.serializer(), report)
     }
 
     private fun assertMessage(expected: String, block: () -> Unit) {

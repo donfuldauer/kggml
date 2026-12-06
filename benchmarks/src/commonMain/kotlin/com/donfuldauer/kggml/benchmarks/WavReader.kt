@@ -45,7 +45,8 @@ internal object WavReader {
     /**
      * Decodes [bytes].
      *
-     * @throws IllegalArgumentException if it is not a RIFF/WAVE file, not 16-bit PCM, not mono or not 16 kHz.
+     * @throws IllegalArgumentException if it is not a RIFF/WAVE file, not 16-bit PCM, not mono, not 16 kHz or has no
+     *   samples.
      */
     fun read(bytes: ByteArray): WavAudio {
         require(bytes.size >= RIFF_HEADER_SIZE && bytes.tag(0) == "RIFF" && bytes.tag(WAVE_TAG_OFFSET) == "WAVE") {
@@ -90,6 +91,8 @@ internal object WavReader {
     private fun decode(bytes: ByteArray, body: Int, length: Int, format: Format?): WavAudio {
         requireNotNull(format) { "WAV data chunk before the fmt chunk" }
         val frames = length / BYTES_PER_SAMPLE
+        // No audio would make every per-audio-second metric NaN or Infinity, which the JSON report cannot hold.
+        require(frames > 0) { "WAV data chunk has no samples" }
         val samples = FloatArray(frames) { i -> bytes.u16(body + BYTES_PER_SAMPLE * i).toShort() / FULL_SCALE }
         return WavAudio(samples, format.sampleRate)
     }
