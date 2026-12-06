@@ -141,18 +141,28 @@ expect_out "...without moving LATEST_RELEASE" 0.1.0 tool get LATEST_RELEASE
 expect_grep "...or touching the documents" 'kggml-bom:0.1.0`' "${repo}/README.md"
 expect_grep "...or the version pins" 'kggmlVersion = "0.1.0"' "${repo}/docs-snippets/Snippets.kts"
 
-# The samples follow the release in preparation (prepare-release.yml) and download the XCFrameworks Package.swift names.
+# The release pull request (prepare-release.yml) pins the samples to the release it makes; on main they pin
+# LATEST_RELEASE. They also download the XCFrameworks Package.swift names.
 make_repo 0.2.0-SNAPSHOT 0.1.0
+expect_out "sample-version reads the samples' pin" 0.1.0 tool sample-version
+expect_rc "main with the samples at LATEST_RELEASE passes verify_docs.py's coordinate check" 0 \
+  python3 -I "${AUDIT}" --only coordinates
+tool set-version 0.2.0
 expect_rc "set-sample-version 0.2.0" 0 tool set-sample-version 0.2.0
-expect_grep "sample catalog kggml moved to the release in preparation" '^kggml = "0.2.0"' \
+expect_grep "sample catalog kggml moved to the release" '^kggml = "0.2.0"' \
   "${repo}/samples/app/gradle/libs.versions.toml"
 expect_grep "...other entry untouched" '^other = "0.1.0"' "${repo}/samples/app/gradle/libs.versions.toml"
+expect_out "...sample-version reads it back" 0.2.0 tool sample-version
 expect_out "...LATEST_RELEASE untouched" 0.1.0 tool get LATEST_RELEASE
-expect_rc "the release in preparation passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
+expect_rc "the release commit passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
 expect_rc "set-sample-version refuses garbage" 2 tool set-sample-version 0.2
 tool set-sample-version 0.3.0 >/dev/null
-expect_rc "verify_docs.py refuses a sample version that is neither LATEST_RELEASE nor in preparation" 1 \
+expect_rc "verify_docs.py refuses a sample version other than VERSION_NAME on a release commit" 1 \
   python3 -I "${AUDIT}" --only coordinates
+mkdir -p "${repo}/samples/other/gradle"
+printf '[versions]\nkggml = "0.2.0"\n' >"${repo}/samples/other/gradle/libs.versions.toml"
+git -C "${repo}" add -A
+expect_rc "sample-version refuses samples pinning different versions" 2 tool sample-version
 
 # A patch release while main prepares the next minor: set-latest-release keeps the samples on the release in preparation.
 make_repo 0.2.0 0.1.0

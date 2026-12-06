@@ -1,17 +1,28 @@
 # Kggml samples
 
 Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume the Kggml SDK through
-`com.donfuldauer:kggml-bom`, at the version `kggml` in their `gradle/libs.versions.toml` pins, with zero local project
-references. They are never published. That version is the newest release (`0.2.0`, from Maven Central) or, from the
-release pull request on (and earlier by hand), the release in preparation, which they resolve from **Maven local**
-(checked first) until Maven Central serves it. Publish it there from the repository root and pass the checkout's
-native libraries to the sample build ([docs/RELEASING.md, "The samples' Kggml
-version"](../docs/RELEASING.md#the-samples-kggml-version)):
+`com.donfuldauer:kggml-bom`. They are never published. Where Kggml comes from depends on where the sample is
+(`kggml.sdk`, [docs/RELEASING.md, "The samples' Kggml version"](../docs/RELEASING.md#the-samples-kggml-version)):
 
-```bash
-./scripts/ci/samples-sdk.sh publish        # ./gradlew publishToMavenLocal -PVERSION_NAME=<the samples' version>
-(cd samples/kggml-showcase && ./gradlew run $(../../scripts/ci/samples-sdk.sh gradle-args))
-```
+- **From a release tag**, everything comes from Maven Central, at the version `kggml` in the sample's
+  `gradle/libs.versions.toml` (the release itself): no Kggml build, no native build.
+
+  ```bash
+  git checkout v0.2.0
+  cd samples/kggml-showcase && ./gradlew run
+  ```
+
+- **On `main`** (and any development branch) the samples build against this checkout, a Gradle included build: its
+  modules, its host native libraries and, on macOS, its iOS XCFrameworks. Build those first, then run the sample:
+
+  ```bash
+  ./kggml-runtime/native/scripts/build-host.sh   # + kggml-{whisper,llama,diffusion}/native/scripts/build-host.sh
+  ./scripts/ios/build-xcframeworks.sh            # macOS, for the iOS targets
+  cd samples/kggml-showcase && ./gradlew run
+  ```
+
+  Pass `-Pkggml.sdk=central` (or set `KGGML_SDK=central`) to use the published version from Maven Central instead.
+  That is not supported on `main`, whose sample code may already use API that is not released yet.
 
 | Sample | Targets | Purpose |
 | --- | --- | --- |
@@ -25,13 +36,13 @@ version"](../docs/RELEASING.md#the-samples-kggml-version)):
 (cd samples/kggml-showcase && ./gradlew run)
 (cd samples/whisper-only-minimal && ./gradlew runDesktop)
 
-# Android APKs (published AARs already bundle arm64-v8a / x86_64 native libraries; a Maven local publish only with
-# -Pkggml.bundleNative=true)
+# Android APKs (published AARs bundle the arm64-v8a / x86_64 native libraries; against the checkout pass
+# -Pkggml.bundleNative=true to build and package them)
 (cd samples/kggml-showcase && ./gradlew :androidApp:assembleDebug)
 (cd samples/whisper-only-minimal && ./gradlew :androidApp:assembleDebug)
 
-# iOS static frameworks (macOS; downloads the published XCFrameworks automatically, or takes
-# -Pkggml.xcframeworks.dir=<checkout>/build/native-ios for a version not released yet)
+# iOS static frameworks (macOS; at a release tag downloads the published XCFrameworks, on main takes the checkout's
+# build/native-ios; -Pkggml.xcframeworks.dir=<dir> overrides both)
 (cd samples/kggml-showcase && ./gradlew linkDebugFrameworkIosSimulatorArm64)
 (cd samples/whisper-only-minimal && ./gradlew linkDebugFrameworkIosSimulatorArm64)
 ```

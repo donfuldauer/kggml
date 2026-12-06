@@ -1,8 +1,8 @@
 # Kggml Showcase
 
 Standalone Compose Multiplatform app (`1.0.0`) for Android, iOS, and JVM Desktop that consumes the Kggml SDK via
-`com.donfuldauer:kggml-bom` at the version in `gradle/libs.versions.toml`: from Maven local when it is there (a version
-not released yet, [samples/README.md](../README.md)), else from Maven Central. The Android app also depends on the `kggml-runtime-vulkan` and
+`com.donfuldauer:kggml-bom`: from this Kggml checkout on `main`, or the published version from Maven Central at a release
+tag ([samples/README.md](../README.md)). The Android app also depends on the `kggml-runtime-vulkan` and
 `kggml-runtime-opencl` GPU add-ons. Screens:
 
 | Screen | Phase | What it shows |
@@ -145,8 +145,9 @@ through `TakePicturePreview`, so no `CAMERA` permission is declared.
 iOS: `iosApp/iosApp.xcodeproj` is the Xcode host app (UIKit app delegate hosting the Compose UI, product
 `KggmlShowcaseApp`). Its first build phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and
 SHA-256-verifies the published `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama`, and `KggmlDiffusion` XCFrameworks of the
-release `xcframeworksVersion` in `build.gradle.kts` names (or, for a version not released yet, copies them from
-`KGGML_XCFRAMEWORKS_DIR` / `-Pkggml.xcframeworks.dir`, a checkout's `build/native-ios`) into
+release `xcframeworksVersion` in `build.gradle.kts` names (or, against this checkout, `kggml.sdk=checkout`, copies them
+from its `build/native-ios`, built by `scripts/ios/build-xcframeworks.sh`; `KGGML_XCFRAMEWORKS_DIR` /
+`-Pkggml.xcframeworks.dir` overrides both) into
 `build/kggml-xcframeworks/` and compiles the static `KggmlShowcase.framework`:
 
 ```bash

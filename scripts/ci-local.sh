@@ -29,8 +29,10 @@
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full] [--plan]
 #   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
-#                            ios-apps,sample-audit,sanitizers,bench
+#                            ios-apps,sample-audit,samples-at-tag,sanitizers,bench
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
+#   samples-at-tag (only with --only) both samples at a release tag built against that release on Maven Central
+#                 (scripts/ci/samples-at-tag.sh; tag from KGGML_SAMPLES_TAG, default v<LATEST_RELEASE>)
 #   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh),
 #                 then (Linux) the llvm-cov report of the native CTest suites (scripts/ci/native-coverage.sh, report-only)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
@@ -61,7 +63,7 @@ cd "${REPO_ROOT}"
 ./scripts/install-git-hooks.sh
 
 all_steps=(parity lint gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit
-  sanitizers bench)
+  samples-at-tag sanitizers bench)
 only=""
 skip=""
 strict=0
@@ -146,7 +148,8 @@ selected() {
   # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
   # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI; bench downloads 1.4 GB
   # of models and runs for many minutes (benchmarks.yml, nightly).
-  case "${step}" in coverage | instrumented | ios-apps | sample-audit | sanitizers | bench) return 1 ;; esac
+  # samples-at-tag builds a published release's samples from Maven Central (post-release.yml, after a release).
+  case "${step}" in coverage | instrumented | ios-apps | sample-audit | samples-at-tag | sanitizers | bench) return 1 ;; esac
   case "${step}" in
     parity | gitleaks) return 0 ;;     # repo-hygiene.yml: each sub-check is gated below; secret-scan runs on every PR
     lint | check | snippets) job_on ;; # Ubuntu job: lint, then `./gradlew check` (incl. :docs-snippets)
@@ -372,6 +375,7 @@ for step in "${all_steps[@]}"; do
       run_when test_audit_history h-test ./scripts/tests/test-audit-history.sh
       run_when test_classify_changes cls-test ./scripts/tests/test-classify-changes.sh
       run_when test_gradle_strict gs-test ./scripts/tests/test-gradle-strict.sh
+      run_when test_samples_at_tag sat-test ./scripts/tests/test-samples-at-tag.sh
       run_when test_sync_session_checkout ss-test ./scripts/tests/test-sync-session-checkout.sh
       ;;
     lint)
@@ -446,9 +450,11 @@ for step in "${all_steps[@]}"; do
     sample)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
-        run_step s-sdk ./scripts/ci/samples-sdk.sh publish --console=plain
-        run_step sc-check ./scripts/ci/samples-sdk.sh gradle kggml-showcase check --console=plain ${sample_check_args[@]+"${sample_check_args[@]}"}
-        run_step s-check ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal check --console=plain ${sample_check_args[@]+"${sample_check_args[@]}"}
+        # Against this checkout (an included build), as in CI: explicit, a release commit defaults to Maven Central.
+        run_step sc-check bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check -Pkggml.sdk=checkout --console=plain ${sample_check_args[*]:-}"
+        run_step s-check bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check -Pkggml.sdk=checkout --console=plain ${sample_check_args[*]:-}"
+        # Where Kggml comes from (kggml.sdk) in the samples' settings: checkout, central, a bad value, outside a checkout.
+        run_step s-sdk-test ./scripts/tests/test-sample-sdk.sh
       else
         missing s-check "Android SDK not found (sample checks need ANDROID_HOME)"
       fi
@@ -485,10 +491,17 @@ for step in "${all_steps[@]}"; do
         run_step g-check ./scripts/ci/gradle-strict.sh check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
         # Publish first, in its own invocation: the configuration cache resolves the consumer graph while configuring.
         run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository ${mac_check_args[*]:-} --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
-        # The samples' Kggml version, while it is the release in preparation, comes from Maven local.
-        run_step g-samples-sdk ./scripts/ci/samples-sdk.sh publish --console=plain
-        run_step g-assemble-showcase ./scripts/ci/samples-sdk.sh gradle kggml-showcase --console=plain check ${sample_check_args[@]+"${sample_check_args[@]}"} :androidApp:assembleDebug desktopJar
-        run_step g-assemble-minimal ./scripts/ci/samples-sdk.sh gradle whisper-only-minimal --console=plain check ${sample_check_args[@]+"${sample_check_args[@]}"} :androidApp:assembleDebug
+        # The samples against this checkout, as the Ubuntu job does: packaged (APKs with the native libraries, desktop
+        # jar) on sample / native / release changes, only compiled (compileAllTargets) on a library main-source change.
+        if on ci_samples_packaging; then
+          run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout -Pkggml.bundleNative=true --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
+          run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout -Pkggml.bundleNative=true --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
+        elif on ci_samples_compile; then
+          run_step g-compile-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh compileAllTargets -Pkggml.sdk=checkout --console=plain"
+          run_step g-compile-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh compileAllTargets -Pkggml.sdk=checkout --console=plain"
+        else
+          record g-samples "skipped (no sample or library main-source changes)"
+        fi
       else
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
       fi
@@ -508,6 +521,15 @@ for step in "${all_steps[@]}"; do
         Linux/x86_64 | Darwin/arm64) run_step sanitizers ./scripts/ci/native-sanitizers.sh all ${clean_flag[@]+"${clean_flag[@]}"} ;;
         *) missing sanitizers "sanitizer builds need a Linux x86_64 or macOS arm64 host" ;;
       esac
+      ;;
+    samples-at-tag)
+      if sdk="$(find_sdk)"; then
+        export ANDROID_HOME="${sdk}"
+        tag="${KGGML_SAMPLES_TAG:-v$(sed -n 's/^LATEST_RELEASE=//p' gradle.properties | tail -n 1)}"
+        run_step samples-at-tag ./scripts/ci/samples-at-tag.sh "${tag}"
+      else
+        missing samples-at-tag "Android SDK not found (the sample builds need ANDROID_HOME)"
+      fi
       ;;
     bench)
       run_step bench-fetch python3 -I scripts/ci/benchmark.py fetch-models --set ci

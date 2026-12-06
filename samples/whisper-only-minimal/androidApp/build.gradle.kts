@@ -66,34 +66,44 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
 }
 
-// Guard: this sample APK must resolve `com.donfuldauer:kggml-whisper` from Maven Central and never pull in
+// Guard: this sample APK must resolve `com.donfuldauer:kggml-whisper` from where kggml.sdk says (central: Maven
+// Central at kggmlVersion; checkout: the included Kggml checkout's project, settings.gradle.kts) and never pull in
 // llama, diffusion, or GPU add-ons.
 val forbiddenKggmlModules = setOf("kggml-llama", "kggml-diffusion", "kggml-runtime-vulkan", "kggml-runtime-opencl")
 val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
     group = "verification"
-    description = "Fails if :androidApp resolves forbidden Kggml modules or a local SDK project dependency."
+    description = "Fails if :androidApp resolves forbidden Kggml modules or Kggml from the wrong source."
     val roots = listOf("releaseRuntimeClasspath", "debugRuntimeClasspath")
         .map { configurations.getByName(it).incoming.resolutionResult.rootComponent }
+    // Task-local copies: the doLast must not capture the script object (configuration cache).
     val expectedWhisperVersion = kggmlVersion
-    // Task-local copy: the doLast must not capture the script object (configuration cache).
+    val fromCheckout = gradle.extra["kggml.sdk"] == "checkout"
     val forbidden = forbiddenKggmlModules
     doLast {
         roots.forEach { root ->
             val seen = mutableSetOf<String>()
-            var sawExternalWhisper = false
+            var sawWhisper = false
             fun visit(c: org.gradle.api.artifacts.result.ResolvedComponentResult) {
                 val mv = c.moduleVersion ?: return
                 if (!seen.add("${c.id}")) return
-                if (c.id is org.gradle.api.artifacts.component.ProjectComponentIdentifier &&
-                    mv.group == "com.donfuldauer"
-                ) {
-                    error("whisper-only-minimal:androidApp must use Maven Central Kggml dependencies, not project ${c.id}")
+                val id = c.id
+                if (mv.group == "com.donfuldauer") {
+                    val included = id is org.gradle.api.artifacts.component.ProjectComponentIdentifier &&
+                        id.build.buildPath != ":"
+                    if (fromCheckout) {
+                        check(included) { "kggml.sdk=checkout: expected the Kggml checkout's projects, got $id" }
+                    } else {
+                        check(id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                            "kggml.sdk=central: whisper-only-minimal:androidApp must use Maven Central Kggml " +
+                                "dependencies, not $id"
+                        }
+                    }
                 }
                 if (mv.group == "com.donfuldauer" && mv.name == "kggml-whisper") {
-                    check(mv.version == expectedWhisperVersion) {
+                    check(fromCheckout || mv.version == expectedWhisperVersion) {
                         "Expected com.donfuldauer:kggml-whisper:$expectedWhisperVersion, got ${mv.version}"
                     }
-                    sawExternalWhisper = true
+                    sawWhisper = true
                 }
                 c.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>()
                     .forEach { visit(it.selected) }
@@ -101,12 +111,11 @@ val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
             visit(root.get())
             val offenders = seen.filter { id -> forbidden.any { id.contains(it) } }
             check(offenders.isEmpty()) { "whisper-only-minimal:androidApp must not depend on $forbidden: $offenders" }
-            check(sawExternalWhisper) {
-                "whisper-only-minimal:androidApp did not resolve com.donfuldauer:kggml-whisper:$expectedWhisperVersion"
-            }
+            check(sawWhisper) { "whisper-only-minimal:androidApp did not resolve com.donfuldauer:kggml-whisper" }
         }
+        val source = if (fromCheckout) "the Kggml checkout" else "Maven Central $expectedWhisperVersion"
         logger.lifecycle(
-            "whisper-only-minimal:androidApp dependency audit OK (Maven Central $expectedWhisperVersion, no llama / diffusion / GPU add-on modules)",
+            "whisper-only-minimal:androidApp dependency audit OK ($source, no llama / diffusion / GPU add-on modules)",
         )
     }
 }

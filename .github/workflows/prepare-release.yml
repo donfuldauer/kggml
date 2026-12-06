@@ -83,9 +83,10 @@ jobs:
           fi
           previous="$(tool get VERSION_NAME)"
           tool set-version "${version}"
-          # The samples build against the release from here on: from Maven local in this pull request's CI
-          # (scripts/ci/samples-sdk.sh), from Maven Central once it is published.
-          samples_previous="$(scripts/ci/samples-sdk.sh version)"
+          # The release commit pins the samples to the release, so its tag builds them against it from Maven Central
+          # (kggml.sdk=central, the default at a release version). This pull request's CI builds them against its own
+          # commit (-Pkggml.sdk=checkout).
+          samples_previous="$(tool sample-version)"
           tool set-sample-version "${version}" >/dev/null
           # The release's CHANGELOG.md section, from the pending changelog.d/ fragments (deleted in the same commit) and
           # docs/KNOWN_LIMITATIONS.md; release.yml renders the GitHub release notes from it (docs/RELEASING.md).
@@ -108,9 +109,9 @@ jobs:
 
           body="$(cat <<EOF
           Releases Kggml **${version}** from \`${BASE}\`: \`VERSION_NAME\` ${previous} -> ${version}, and the standalone samples'
-          Kggml version (\`samples/*/gradle/libs.versions.toml\`) ${samples_previous} -> ${version}, nothing else. Until
-          ${version} is on Maven Central the samples resolve it from Maven local (CI publishes it there first:
-          \`scripts/ci/samples-sdk.sh\`).
+          Kggml version (\`samples/*/gradle/libs.versions.toml\`) ${samples_previous} -> ${version}, nothing else. CI builds
+          the samples from this commit's checkout (\`-Pkggml.sdk=checkout\`); at the tag they build against ${version} on
+          Maven Central.
 
           **Merging this pull request publishes ${version} to Maven Central, which is permanent.** After the merge:
           1. \`tag-release.yml\` tags the merge commit \`v${version}\`.
