@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.AbortGate
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
@@ -213,7 +214,12 @@ public class LlamaEngine internal constructor(
     override val activeBackend: ComputeBackend
         get() = loadedState().backend
 
-    /** Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]). */
+    /**
+     * Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]).
+     *
+     * Experimental: a free-text diagnostic that is likely to become a structured type before 1.0.
+     */
+    @ExperimentalKggmlApi
     override val backendFallbackReason: String?
         get() = loadedState().outcome.fallbackReason
 
@@ -233,7 +239,12 @@ public class LlamaEngine internal constructor(
     public val contextLength: Int
         get() = loadedState().contextLength
 
-    /** `true` if a projector ([LlamaEngineOptions.projectorPath]) with vision input is loaded: images are accepted. */
+    /**
+     * `true` if a projector ([LlamaEngineOptions.projectorPath]) with vision input is loaded: images are accepted.
+     *
+     * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
+     */
+    @ExperimentalKggmlApi
     public val supportsVision: Boolean
         get() = loadedState().supportsVision
 
@@ -291,8 +302,11 @@ public class LlamaEngine internal constructor(
      * Reported as [TokenEvent.Error] with [InvalidInputException]: no projector, a marker / image count mismatch, an
      * image libmtmd cannot decode, or a prompt (text + image embeddings) that does not fit the context.
      *
+     * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
+     *
      * @throws IllegalStateException immediately if the engine is closed.
      */
+    @ExperimentalKggmlApi
     public fun generate(
         prompt: String,
         images: List<LlamaImage>,
@@ -326,9 +340,12 @@ public class LlamaEngine internal constructor(
     /**
      * Runs the multimodal [generate] (with [images]) to completion and returns the generated text.
      *
+     * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
+     *
      * @throws InferenceException for the failure a [TokenEvent.Error] would report.
      * @throws IllegalStateException if the engine is closed.
      */
+    @ExperimentalKggmlApi
     public suspend fun generateText(
         prompt: String,
         images: List<LlamaImage>,
@@ -402,8 +419,11 @@ public class LlamaEngine internal constructor(
     /**
      * Serializes the session (token history + KV cache of the conversation) after all queued work.
      *
+     * Experimental: the snapshot is llama.cpp's state format, which changes with upstream bumps.
+     *
      * @return an opaque blob for [restoreSession] on an engine with the same model and a context at least as large.
      */
+    @ExperimentalKggmlApi
     public suspend fun saveSession(): ByteArray = serial {
         val bridge = bridges.get()
         val state = bridge.stateSave(context, SEQ)
@@ -415,10 +435,13 @@ public class LlamaEngine internal constructor(
      * Replaces the session with one saved by [saveSession]. A following [generate] whose prompt starts with the
      * restored tokens only evaluates the remainder.
      *
+     * Experimental: the snapshot is llama.cpp's state format, which changes with upstream bumps.
+     *
      * @throws InvalidInputException if [session] is corrupt, belongs to a different model, or does not fit this
      *   engine's context. A container rejected before reaching llama.cpp leaves the current session untouched; if
      *   llama.cpp rejects the KV-cache payload, the session is empty afterwards.
      */
+    @ExperimentalKggmlApi
     public suspend fun restoreSession(session: ByteArray): Unit = serial {
         val bridge = bridges.get()
         val decoded = SessionCodec.decode(session)
@@ -923,7 +946,12 @@ public class LlamaEngine internal constructor(
 
     /** Constants and factory functions of [LlamaEngine]. */
     public companion object {
-        /** Stands for one image in a multimodal prompt (libmtmd's default media marker). */
+        /**
+         * Stands for one image in a multimodal prompt (libmtmd's default media marker).
+         *
+         * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
+         */
+        @ExperimentalKggmlApi
         public const val MEDIA_MARKER: String = "<__media__>"
 
         /** Session entry of a KV-cache position that holds an image embedding (never a valid token id). */

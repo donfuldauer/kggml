@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.samples.showcase
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.runtime.BackendInfo
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import com.donfuldauer.kggml.runtime.RuntimeInfo
@@ -27,6 +28,7 @@ fun interface RuntimeInspector {
 
 /** Production [RuntimeInspector] querying the shared native runtime through [KggmlRuntime]. */
 object KggmlRuntimeInspector : RuntimeInspector {
+    @OptIn(ExperimentalKggmlApi::class)
     override fun inspect(): RuntimeSnapshot {
         // Hold one reference across all queries so the runtime is initialized once for the whole snapshot.
         KggmlRuntime.acquire().use {
@@ -80,6 +82,7 @@ sealed interface BackendInspectorState {
 }
 
 /** Backends always listed by the inspector, in display order, even when the runtime does not report them. */
+@OptIn(ExperimentalKggmlApi::class)
 val INSPECTED_BACKENDS: List<ComputeBackend> = listOf(
     ComputeBackend.CPU_ONLY,
     ComputeBackend.GPU_METAL,
@@ -88,6 +91,7 @@ val INSPECTED_BACKENDS: List<ComputeBackend> = listOf(
     ComputeBackend.NPU_COREML,
 )
 
+@OptIn(ExperimentalKggmlApi::class)
 fun ComputeBackend.displayName(): String = when (this) {
     ComputeBackend.AUTO -> "Auto"
     ComputeBackend.CPU_ONLY -> "CPU"

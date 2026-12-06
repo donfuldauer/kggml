@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.samples.showcase
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.runtime.BackendInfo
 import kotlin.coroutines.cancellation.CancellationException
@@ -19,6 +20,7 @@ class BackendInspectorStateTest {
     }
 
     @Test
+    @OptIn(ExperimentalKggmlApi::class)
     fun rowStatusReflectsCompiledAndAvailableFlags() {
         val snapshot = fakeSnapshot(
             backends = listOf(
@@ -36,6 +38,7 @@ class BackendInspectorStateTest {
     }
 
     @Test
+    @OptIn(ExperimentalKggmlApi::class)
     fun rowsCarryTheUnavailableReasonAndTheDeviceNames() {
         // #244: why a backend is unavailable (e.g. the PowerVR exclusion) and which GPUs back it.
         val powerVr = "PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series CXTP-48-1536"

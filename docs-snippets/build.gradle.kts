@@ -26,6 +26,9 @@ kotlin {
     // -Pkggml.werror=true: Kotlin warnings are errors, as in the SDK modules (issue #140).
     compilerOptions {
         allWarningsAsErrors.set(providers.gradleProperty("kggml.werror").map(String::toBoolean).orElse(false))
+        // Issue #293: a README snippet that uses @ExperimentalKggmlApi without opting in fails, as users would see
+        // the opt-in in the documented code.
+        freeCompilerArgs.add("-Xwarning-level=OPT_IN_USAGE:error")
     }
 
     // snippet:start gradle-dependencies

@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.whisper
 import com.donfuldauer.kggml.core.AbortGate
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InvalidInputException
@@ -181,7 +182,12 @@ public class WhisperEngine internal constructor(
     override val activeBackend: ComputeBackend
         get() = state.load().backend
 
-    /** Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]). */
+    /**
+     * Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]).
+     *
+     * Experimental: a free-text diagnostic that is likely to become a structured type before 1.0.
+     */
+    @ExperimentalKggmlApi
     override val backendFallbackReason: String?
         get() = state.load().fallbackReason
 

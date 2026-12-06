@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.runtime.vulkan
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 
 /**
@@ -11,7 +12,11 @@ import com.donfuldauer.kggml.runtime.KggmlRuntime
  * (Android 9+ with Vulkan 1.1+; on desktop any installed Vulkan driver); otherwise the engines stay on the CPU.
  *
  * On macOS and iOS (Metal) the add-on adds nothing.
+ *
+ * Experimental: GPU add-on paths depend on the device's drivers, and their AUTO policy is still settling (README,
+ * "Versioning and API stability").
  */
+@ExperimentalKggmlApi
 public object KggmlRuntimeVulkan {
     /** Whether the runtime has a Vulkan backend registered (on Android: the add-on was found and loaded). */
     public val isRegistered: Boolean

@@ -35,14 +35,16 @@ The API reference (KDoc of every module, rendered with Dokka) is published with 
 [`CHANGELOG.md`](CHANGELOG.md); current known limitations are listed in
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
-> **Status: pre-1.0.** The API may still change between minor versions. What has to happen before a stable
-> 1.0.0 is tracked in issue #104.
+> **Status: pre-1.0.** The API may still change between minor versions, as described in
+> [Versioning and API stability](#versioning-and-api-stability). What has to happen before a stable 1.0.0 is tracked
+> in issue #104.
 
 ## Contents
 
 - [Project structure](#project-structure)
 - [Platform support](#platform-support)
 - [Installation](#installation)
+- [Versioning and API stability](#versioning-and-api-stability)
 - [Usage](#usage): [Whisper](#speech-to-text-kggml-whisper), [Llama](#text-generation-kggml-llama),
   [Diffusion](#image-generation-kggml-diffusion), [Model manager](#downloads-and-memory-kggml-model-manager)
 - [Compute backends](#compute-backends)
@@ -176,6 +178,27 @@ write klibs in the previous (2.4) ABI only through an experimental compiler mode
 ([KT-76131](https://youtrack.jetbrains.com/issue/KT-76131)), which a published library does not use. Both minimums
 follow the Kotlin version Kggml is built with: a build with Kotlin 2.4.x needed one minor version less on each row.
 
+## Versioning and API stability
+
+Kggml follows [semantic versioning](https://semver.org/), with these rules for its API:
+
+- **Before 1.0**, a minor release (`0.x.0`) may contain breaking changes. Each one is listed in the
+  [CHANGELOG](CHANGELOG.md) with upgrade steps. A patch release (`0.x.y`) never breaks source or binary
+  compatibility.
+- **Experimental API** is marked `@ExperimentalKggmlApi`: using it is a compiler warning until you opt in with
+  `@OptIn(ExperimentalKggmlApi::class)`. It may change or disappear in any minor release, before and after 1.0, with a
+  CHANGELOG entry but no deprecation cycle; never in a patch release. Today that covers the GPU add-ons
+  (`ComputeBackend.GPU_VULKAN`, `GPU_OPENCL`, `KggmlRuntimeVulkan`, `KggmlRuntimeOpenCL`), vision input
+  (`LlamaImage` and what uses it), `LlamaEngine.saveSession()` / `restoreSession()`, `DiffusionModelFiles`, and the
+  diagnostics `backendFallbackReason` and `KggmlRuntime.unavailableReason`.
+- **Internal API** is marked `@InternalKggmlApi` (a compiler error) and is not public, whatever its visibility.
+- **Upstream updates** (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp) that change the supported model formats,
+  the outputs or the performance ship only in minor releases and are listed in the CHANGELOG. Patch releases take
+  upstream fixes only.
+- **Diagnostic strings** (exception messages, `backendFallbackReason`, `unavailableReason`, log lines) are not API:
+  do not parse them.
+- **Java callers** are not checked for opt-in: `javac` ignores the markers, which only Kotlin sees.
+
 ## Usage
 
 Engines are created by suspend factory functions that load the model on the engine's own thread. Always `close()`
@@ -260,12 +283,31 @@ The engine passes the prompt to the model as given, so format it with the chat t
 - vision-language models: pass `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and call
   `generate(prompt, images, options)` with in-memory `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images.
 
+Experimental: vision input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
+with `@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#versioning-and-api-stability)):
+
+<!-- snippet: llama-vision -->
+```kotlin
+// Vision input is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun describe(photo: ByteArray): String =
+    LlamaEngine(
+        modelPath = modelPath, // a vision-language GGUF, e.g. Qwen2.5-VL or Gemma 3
+        options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf
+    ).use { engine ->
+        // One LlamaEngine.MEDIA_MARKER per image marks where it goes; the image stays in memory.
+        val prompt = "${LlamaEngine.MEDIA_MARKER}\nDescribe this photo in one sentence."
+        engine.generateText(prompt, listOf(LlamaImage.Encoded(photo)), GenerationOptions(maxTokens = 64)).text
+    }
+```
+
 See [`kggml-llama/README.md`](kggml-llama/README.md) for details.
 
 ### Image generation (`kggml-diffusion`)
 
 Use a stable-diffusion.cpp model (SD 1.x / 2.x / XL checkpoints, or Flux / SD 3.5 with their component files via
-`DiffusionModelFiles`):
+`DiffusionModelFiles`; experimental: opt in with `@OptIn(ExperimentalKggmlApi::class)`, see
+[Versioning and API stability](#versioning-and-api-stability)):
 
 <!-- snippet: diffusion-generate -->
 ```kotlin
@@ -393,6 +435,11 @@ module when it is large, depends on the device's drivers, or many apps would rat
   driver (`libvulkan.so.1` / `vulkan-1.dll`, installed with any Mesa, NVIDIA, AMD or Intel GPU driver); without them
   the engines stay on the CPU. A runtime you build yourself can link Vulkan in instead (`KGGML_ENABLE_VULKAN=ON`); the
   add-on is then skipped.
+
+Experimental: the GPU add-ons (`ComputeBackend.GPU_VULKAN`, `GPU_OPENCL`, `KggmlRuntimeVulkan`, `KggmlRuntimeOpenCL`)
+depend on device drivers, and their `AUTO` policy is still settling. Naming them needs
+`@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#versioning-and-api-stability)); `AUTO` uses them
+without any opt-in.
 
 **Why an engine is not on the GPU.** Every engine reports `backendFallbackReason`: `null` when it runs on the backend
 you asked for, otherwise a short reason such as `PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): ...`,

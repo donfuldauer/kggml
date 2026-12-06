@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.benchmarks
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -222,6 +223,7 @@ class BenchmarkOptionsTest {
     }
 
     @Test
+    @OptIn(ExperimentalKggmlApi::class) // GPU_VULKAN
     fun explicitValuesAndResolvedPaths() {
         val options = BenchmarkOptions.from(
             mapOf(

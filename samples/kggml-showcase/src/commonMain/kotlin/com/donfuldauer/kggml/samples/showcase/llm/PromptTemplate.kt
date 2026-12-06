@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.samples.showcase.llm
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.LlamaEngine
 
 /** Who wrote a chat message. */
@@ -28,6 +29,8 @@ enum class PromptTemplate(val label: String, val stopSequences: List<String>) {
      */
     fun format(system: String, messages: List<ChatMessage>, imageCount: Int = 0): String = buildString {
         val lastUser = messages.indexOfLast { it.role == ChatRole.USER }
+
+        @OptIn(ExperimentalKggmlApi::class)
         fun content(index: Int, message: ChatMessage): String =
             if (index == lastUser && imageCount > 0) LlamaEngine.MEDIA_MARKER.repeat(imageCount) + "\n" + message.text else message.text
         when (this@PromptTemplate) {

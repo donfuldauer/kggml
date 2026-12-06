@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
 
@@ -78,13 +79,20 @@ public enum class LlamaPooling(internal val nativeValue: Int) {
  *   projector's default.
  * @property imageMaxTokens maximum embeddings per image for projectors with dynamic resolution, `0` = the
  *   projector's default.
+ *
+ * Experimental: [projectorPath], [imageMinTokens] and [imageMaxTokens] are vision input, which follows libmtmd, whose
+ * API and marker conventions are still changing upstream. Reading them requires `@OptIn(ExperimentalKggmlApi::class)`;
+ * passing them to the constructor or to `copy` cannot be checked by the compiler, but uses experimental API too.
  */
 public data class LlamaEngineOptions(
     val gpuDevice: Int = 0,
     val allowBackendFallback: Boolean = true,
     val useMlock: Boolean = false,
+    @property:ExperimentalKggmlApi
     val projectorPath: String? = null,
+    @property:ExperimentalKggmlApi
     val imageMinTokens: Int = 0,
+    @property:ExperimentalKggmlApi
     val imageMaxTokens: Int = 0,
 ) {
     init {
@@ -102,7 +110,10 @@ public data class LlamaEngineOptions(
  * An image attached to a multimodal prompt ([LlamaEngine.generate] with images). Images live in memory only: the
  * bytes are handed to libmtmd zero-copy (pinned for the duration of tokenization, never copied by Kotlin, never
  * written to a temporary file) and must not be modified until the `generate` collection has started evaluating.
+ *
+ * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
  */
+@ExperimentalKggmlApi
 public sealed class LlamaImage {
     /**
      * An encoded image file — PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR, PIC or PNM, as decoded by

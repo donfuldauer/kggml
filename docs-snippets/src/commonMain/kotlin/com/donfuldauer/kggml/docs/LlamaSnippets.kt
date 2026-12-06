@@ -2,11 +2,14 @@ package com.donfuldauer.kggml.docs
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaContextConfig
 import com.donfuldauer.kggml.llama.LlamaEngine
+import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.llama.LlamaGrammar
+import com.donfuldauer.kggml.llama.LlamaImage
 
 // README.md snippets for :kggml-llama. Compiled by :docs-snippets; see build.gradle.kts.
 
@@ -36,4 +39,21 @@ internal suspend fun llamaGenerate(modelPath: String) {
     engine.close()
     // snippet:end llama-generate
     println("$json ${vector.size}")
+}
+
+internal suspend fun llamaVision(modelPath: String, projectorPath: String, jpeg: ByteArray) {
+    // snippet:start llama-vision
+    // Vision input is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun describe(photo: ByteArray): String =
+        LlamaEngine(
+            modelPath = modelPath, // a vision-language GGUF, e.g. Qwen2.5-VL or Gemma 3
+            options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf
+        ).use { engine ->
+            // One LlamaEngine.MEDIA_MARKER per image marks where it goes; the image stays in memory.
+            val prompt = "${LlamaEngine.MEDIA_MARKER}\nDescribe this photo in one sentence."
+            engine.generateText(prompt, listOf(LlamaImage.Encoded(photo)), GenerationOptions(maxTokens = 64)).text
+        }
+    // snippet:end llama-vision
+    println(describe(jpeg))
 }

@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
@@ -205,6 +206,7 @@ class WhisperStudioControllerTest {
     }
 
     @Test
+    @OptIn(ExperimentalKggmlApi::class)
     fun selectingABackendReloadsAnIdleLoadedModel() = runTest {
         val h = Harness(this)
         h.controller.startLive()
@@ -268,6 +270,7 @@ class WhisperStudioControllerTest {
     }
 
     @Test
+    @OptIn(ExperimentalKggmlApi::class)
     fun loadingAnotherModelClearsTheOldModelsBackendDetails() = runTest {
         val h = Harness(this)
         h.controller.startLive()
