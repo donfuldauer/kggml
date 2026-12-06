@@ -199,7 +199,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
-            r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|"
+            r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|sast_coverage\.py|"
             r"api-docs\.sh|dokka-versioning\.init\.gradle))$"
         ),
         platforms=frozenset(),
@@ -491,8 +491,9 @@ RE_AGENT_PARITY = re.compile(
     r"scripts/ci/python\.sh)$"
 )
 
-# Workflows and Dependabot configuration, the hosted-runner audit, and the actionlint + zizmor gate
-# (scripts/ci/lint-workflows.sh, #204) with its configuration, pins and the ShellCheck it runs on `run:` blocks.
+# Workflows and Dependabot configuration, the hosted-runner audit, the actionlint + zizmor gate
+# (scripts/ci/lint-workflows.sh, #204) with its configuration, pins and the ShellCheck it runs on `run:` blocks, and the
+# SAST coverage audit (scripts/ci/sast_coverage.py, #265; it reads the workflows with pr_workflows.py's parser).
 RE_WORKFLOW_AUDIT = re.compile(
     r"^(?:\.github/workflows/.*\.ya?ml|"
     r"\.github/(?:actionlint|zizmor|dependabot)\.ya?ml|"
@@ -500,7 +501,8 @@ RE_WORKFLOW_AUDIT = re.compile(
     r"scripts/ci/(?:verify-hosted-runners|lint-workflows|lint-shell)\.sh|"
     r"scripts/ci/requirements-(?:workflow|shell)-lint\.txt|"
     r"scripts/ci/setup/(?:workflow-lint-venv|linux)\.sh|"
-    r"scripts/tests/test-(?:verify-hosted-runners|lint-workflows)\.sh)$"
+    r"scripts/tests/test-(?:verify-hosted-runners|lint-workflows)\.sh|"
+    r"scripts/ci/(?:sast_coverage|pr_workflows)\.py|scripts/tests/test_sast_coverage\.py)$"
 )
 
 # Matches the data/binary extension list audited by scripts/ci/verify-licenses.sh.

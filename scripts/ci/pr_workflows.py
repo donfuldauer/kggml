@@ -231,6 +231,28 @@ def on_block(text: str) -> Value:
     raise ParseError("no top-level `on:` key")
 
 
+def parse_document(text: str) -> Value:
+    """The whole workflow file parsed with the same YAML subset as `on:` (scripts/ci/sast_coverage.py reads its jobs).
+
+    Comments are dropped, also inside `run: |` blocks; ParseError when the file uses YAML this module does not read.
+    """
+    body: list[tuple[int, str]] = []
+    for raw in text.splitlines():
+        stripped = _strip_comment(raw)
+        if not stripped.strip():
+            continue
+        if "\t" in stripped[: len(stripped) - len(stripped.lstrip())]:
+            raise ParseError(f"tab indentation: {stripped.strip()}")
+        body.append((len(stripped) - len(stripped.lstrip(" ")), stripped.strip()))
+    if not body:
+        return None
+    parser = _Parser(body)
+    value = parser.block(body[0][0])
+    if parser.peek() is not None:
+        raise ParseError(f"unexpected line: {parser.peek()}")
+    return value
+
+
 def _string_list(value: Value, field: str) -> tuple[str, ...]:
     if isinstance(value, str):
         return (value,)
