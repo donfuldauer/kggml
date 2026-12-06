@@ -282,14 +282,14 @@ TEST(DiffusionErrors, GenerateParamsAreValidatedBeforeAnyWork) {
 
 TEST(DiffusionErrors, SizesNotAMultipleOfTheModelsSpatialMultipleAreRejectedBeforeAnyWork) {
     ContextPtr stub = make_stub();
-    kggml_diffusion_generate_params p{};
-    ASSERT_EQ(kggml_diffusion_generate_default_params(&p), KGGML_STATUS_OK);
+    kggml_diffusion_generate_params params{};
+    ASSERT_EQ(kggml_diffusion_generate_default_params(&params), KGGML_STATUS_OK);
 
     // Default stub multiple (8): 516 is not a multiple of 8 at all.
-    p.width = 516;
-    p.height = 512;
+    params.width = 516;
+    params.height = 512;
     Image img;
-    EXPECT_EQ(kggml_diffusion_generate(stub.get(), &p, nullptr, nullptr, nullptr, img.out()),
+    EXPECT_EQ(kggml_diffusion_generate(stub.get(), &params, nullptr, nullptr, nullptr, img.out()),
               KGGML_STATUS_INVALID_ARGUMENT);
 
     // A UNet model's multiple (64, SD 1.x / 2.x / XL): 520 is a multiple of 8 but not of 64 (#304).
@@ -298,10 +298,10 @@ TEST(DiffusionErrors, SizesNotAMultipleOfTheModelsSpatialMultipleAreRejectedBefo
     ASSERT_EQ(kggml_diffusion_context_get_info(stub.get(), &info), KGGML_STATUS_OK);
     EXPECT_EQ(info.spatial_multiple, 64);
     for (const auto & [w, h] : {std::pair{520, 520}, std::pair{512, 520}, std::pair{520, 512}}) {
-        p.width = w;
-        p.height = h;
+        params.width = w;
+        params.height = h;
         Image out;
-        EXPECT_EQ(kggml_diffusion_generate(stub.get(), &p, nullptr, nullptr, nullptr, out.out()),
+        EXPECT_EQ(kggml_diffusion_generate(stub.get(), &params, nullptr, nullptr, nullptr, out.out()),
                   KGGML_STATUS_INVALID_ARGUMENT)
             << w << "x" << h;
         const std::string expected =
@@ -312,20 +312,20 @@ TEST(DiffusionErrors, SizesNotAMultipleOfTheModelsSpatialMultipleAreRejectedBefo
 
     // 512x512 and 576x576 pass the size check and reach the model check (the stub has none).
     for (const int size : {512, 576}) {
-        p.width = size;
-        p.height = size;
+        params.width = size;
+        params.height = size;
         Image out;
-        EXPECT_EQ(kggml_diffusion_generate(stub.get(), &p, nullptr, nullptr, nullptr, out.out()),
+        EXPECT_EQ(kggml_diffusion_generate(stub.get(), &params, nullptr, nullptr, nullptr, out.out()),
                   KGGML_STATUS_INVALID_ARGUMENT);
         EXPECT_TRUE(contains(kggml_diffusion_last_error(), "no model")) << kggml_diffusion_last_error();
     }
 
     // A non-positive multiple (an upstream change) fails instead of dividing by zero.
     ASSERT_EQ(kggml_diffusion_test_set_stub_spatial_multiple(stub.get(), 0), KGGML_STATUS_OK);
-    p.width = 512;
-    p.height = 512;
+    params.width = 512;
+    params.height = 512;
     Image out;
-    EXPECT_EQ(kggml_diffusion_generate(stub.get(), &p, nullptr, nullptr, nullptr, out.out()),
+    EXPECT_EQ(kggml_diffusion_generate(stub.get(), &params, nullptr, nullptr, nullptr, out.out()),
               KGGML_STATUS_NATIVE_FAILURE);
     EXPECT_TRUE(contains(kggml_diffusion_last_error(), "unexpected spatial multiple 0"))
         << kggml_diffusion_last_error();
