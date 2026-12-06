@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/ci/audit-apple-single-ggml.sh with a fake nm (no Apple toolchain needed): one ggml passes; a second
-# copy, a missing ggml, a missing binary and no argument fail.
+# Tests for scripts/ci/audit-apple-single-ggml.sh with a fake nm (no Apple toolchain needed): one ggml passes (local
+# copies allowed); a second global copy, a missing ggml, a missing binary and no argument fail.
 #
 # Usage: scripts/tests/test-audit-apple-single-ggml.sh
 set -euo pipefail
@@ -41,6 +41,8 @@ cat >"${one}" <<'SYMS'
 0000000000001100 T _ggml_backend_cpu_reg
 0000000000001200 T _gguf_init_from_file
                  U _ggml_init
+0000000000001300 t _ggml_backend_cpu_reg
+0000000000001400 t _ggml_backend_cpu_reg
 0000000000002000 T _whisper_full_with_state
 0000000000003000 T _llama_decode
 SYMS
@@ -52,7 +54,7 @@ two="${WORK}/two"
 none="${WORK}/none"
 printf '0000000000002000 T _whisper_full_with_state\n                 U _ggml_init\n' >"${none}"
 
-expect pass "one ggml (undefined references ignored)" "${one}"
+expect pass "one ggml (undefined references and local CPU-variant copies ignored)" "${one}"
 expect pass "several binaries, each with one ggml" "${one}" "${one}"
 expect fail "second ggml copy" "${two}"
 expect fail "no ggml" "${none}"
