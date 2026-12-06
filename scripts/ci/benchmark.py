@@ -404,6 +404,8 @@ def local_host(runner: str) -> dict[str, Any]:
             m = re.search(r"^MemTotal:\s*(\d+) kB", meminfo, re.MULTILINE)
             memory_mb = int(m.group(1)) / 1024 if m else 0.0
         except OSError:
+            # /proc unreadable (a restricted container): the fingerprint keeps the empty CPU model / zero memory, so
+            # such hosts still compare with each other.
             pass
     elif system == "Darwin":
         cpu_model = run_text(["sysctl", "-n", "machdep.cpu.brand_string"])
