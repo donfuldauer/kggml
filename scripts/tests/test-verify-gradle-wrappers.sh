@@ -2,7 +2,7 @@
 # Tests for scripts/ci/verify-gradle-wrappers.sh against throwaway wrapper trees and a file:// checksum server.
 #
 # Passes: three matching wrappers whose jar and distribution checksums are the published ones (online and --offline).
-# Fails: a missing distributionSha256Sum, a malformed or repeated one, a repeated or re-spelled distributionUrl, escaped keys, `:` separators, continuation lines, an -all or non-services.gradle.org distribution, a sample
+# Fails: a missing distributionSha256Sum, a malformed or repeated one, a repeated or re-spelled distributionUrl, escaped keys, `:` separators, continuation lines, carriage returns, an -all or non-services.gradle.org distribution, a sample
 # on another version, checksum or jar, a missing wrapper, a jar or distribution checksum that differs from the
 # published one, and an unreadable published checksum.
 #
@@ -117,6 +117,21 @@ check "a continuation line fails" 1 "${t}" --offline
 t="$(fresh)"
 for d in "${DIRS[@]}"; do echo 'distributionUrl:https\://example.invalid/x-bin.zip' >>"$(props "${t}" "${d}")"; done
 check "a colon-separated duplicate key fails" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do
+  printf '# comment\r%s\n' 'distributionUrl=https\://example.invalid/gradle-9.9.3-bin.zip' \
+    "distributionSha256Sum=${OTHER_SUM}" >>"$(props "${t}" "${d}")"
+done
+check "keys hidden after a carriage return in a comment fail" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do
+  f="$(props "${t}" "${d}")"
+  awk '{ printf "%s\r\n", $0 }' "${f}" >"${f}.crlf"
+  mv "${f}.crlf" "${f}"
+done
+check "CRLF line ends fail" 1 "${t}" --offline
 
 t="$(fresh)"
 for d in "${DIRS[@]}"; do echo '! a Java-style comment' >>"$(props "${t}" "${d}")"; done

@@ -60,10 +60,16 @@ prop() {
 }
 
 # plain_properties <file>: every line is blank, a `#` comment, or `key=value` with a plain key ([A-Za-z0-9._-]) and no
-# trailing backslash. java.util.Properties also accepts escaped keys (`distribution\u0055rl`), `:` or whitespace
-# separators and continuation lines; rejecting those makes the simple reading in prop() the one Gradle sees.
+# trailing backslash, and the file holds only printable ASCII and line feeds. java.util.Properties also accepts escaped
+# keys (`distribution\u0055rl`), `:` or whitespace separators, continuation lines and a lone carriage return or form
+# feed as a line end (which would end a `#` comment); rejecting those makes the simple reading in prop() the one Gradle
+# sees.
 plain_properties() {
   local bad
+  if LC_ALL=C grep -q '[^ -~]' "$1"; then
+    echo "    a byte other than printable ASCII or a line feed (e.g. a carriage return)" >&2
+    return 1
+  fi
   bad="$(grep -nvE '^(#.*|[A-Za-z0-9._-]+=([^\\]|\\.)*|)$' "$1" || true)"
   [[ -z "${bad}" ]] && return 0
   printf '%s\n' "${bad}" | sed 's/^/    line /' >&2
@@ -102,7 +108,7 @@ for dir in "${wrappers[@]}"; do
     continue
   fi
   if ! plain_properties "${props}"; then
-    fail "${name}: gradle-wrapper.properties may only hold \`#\` comments and plain key=value lines (no escaped keys, \`:\` or whitespace separators, or continuation lines)"
+    fail "${name}: gradle-wrapper.properties may only hold \`#\` comments and plain key=value lines in printable ASCII with LF line ends (no escaped keys, \`:\` or whitespace separators, continuation lines or carriage returns)"
     continue
   fi
   if ! url="$(prop "${props}" distributionUrl)"; then
