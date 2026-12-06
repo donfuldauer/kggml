@@ -6,7 +6,6 @@
 #include "ggml.h"
 
 #include <algorithm>
-#include <cstring>
 #include <mutex>
 #include <set>
 
@@ -34,19 +33,14 @@ namespace {
 
 #if defined(_WIN32)
 const void * as_address(FARPROC proc) noexcept {
-    const void * address = nullptr;
-    static_assert(sizeof(address) == sizeof(proc), "function and object pointers differ in size");
-    std::memcpy(&address, &proc, sizeof(address));
-    return address;
+    return reinterpret_cast<const void *>(proc);
 }
 #endif
 
 template <typename F>
 const void * function_address(F * function) noexcept {
-    const void * address = nullptr;
-    static_assert(sizeof(address) == sizeof(function), "function and object pointers differ in size");
-    std::memcpy(&address, &function, sizeof(address));
-    return address;
+    // Function to object pointer: conditionally supported, and exact on every platform Kggml builds for (POSIX dlsym).
+    return reinterpret_cast<const void *>(function);
 }
 
 std::vector<std::string> loaded_images() {

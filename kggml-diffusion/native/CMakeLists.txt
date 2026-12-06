@@ -68,7 +68,6 @@ cmake_dependent_option(
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-
 # ---------------------------------------------------------------------------------------------------------
 # :kggml-runtime (shared ggml) - consumed, never built here
 # ---------------------------------------------------------------------------------------------------------
@@ -394,7 +393,13 @@ if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
 else()
     set(_kggml_diffusion_library_type SHARED)
 endif()
-add_library(kggml_diffusion ${_kggml_diffusion_library_type} ${_kggml_own_sources} ${_kggml_sd_src} ${_kggml_sd_zip_src})
+add_library(
+    kggml_diffusion
+    ${_kggml_diffusion_library_type}
+    ${_kggml_own_sources}
+    ${_kggml_sd_src}
+    ${_kggml_sd_zip_src}
+)
 add_library(kggml::diffusion ALIAS kggml_diffusion)
 
 target_include_directories(
