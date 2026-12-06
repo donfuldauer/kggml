@@ -106,7 +106,7 @@ const void * lookup_loaded_symbol(const std::string & image, const char * symbol
 #endif
 }
 
-}  // namespace
+} // namespace
 
 std::vector<ggml_symbol> own_ggml_symbols() {
     return {
@@ -148,4 +148,4 @@ std::size_t warn_duplicate_ggml_once(const std::function<void(const std::string 
     return warnings;
 }
 
-}  // namespace kggml::runtime
+} // namespace kggml::runtime

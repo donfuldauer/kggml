@@ -28,10 +28,10 @@ int g_other = 0;
 TEST(DuplicateGgmlTest, ReportsOnlyImagesThatResolveASymbolElsewhere) {
     const std::vector<ggml_symbol> own = {{"ggml_init", &g_own_init}, {"ggml_backend_reg_count", &g_own_count}};
     const std::map<std::pair<std::string, std::string>, const void *> table = {
-        {{"libggml-base.so", "ggml_init"}, &g_own_init},          // Kggml's own ggml
-        {{"libkggml_whisper.so", "ggml_init"}, &g_own_init},      // imports Kggml's ggml
-        {{"libother.so", "ggml_init"}, &g_other},                 // a second ggml
-        {{"libpartial.so", "ggml_backend_reg_count"}, &g_other},  // a second registry only
+        {{"libggml-base.so", "ggml_init"}, &g_own_init},         // Kggml's own ggml
+        {{"libkggml_whisper.so", "ggml_init"}, &g_own_init},     // imports Kggml's ggml
+        {{"libother.so", "ggml_init"}, &g_other},                // a second ggml
+        {{"libpartial.so", "ggml_backend_reg_count"}, &g_other}, // a second registry only
     };
     const auto lookup = [&](const std::string & image, const char * symbol) -> const void * {
         const auto it = table.find({image, symbol});
@@ -94,4 +94,4 @@ TEST(DuplicateGgmlTest, WarnsOnceAboutASecondLoadedGgml) {
 #endif
 }
 
-}  // namespace
+} // namespace

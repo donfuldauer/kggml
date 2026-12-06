@@ -39,4 +39,4 @@ std::vector<std::string> loaded_duplicate_ggml_images();
 /// before, with a message naming it. Returns the number of new warnings. Thread-safe.
 std::size_t warn_duplicate_ggml_once(const std::function<void(const std::string &)> & warn);
 
-}  // namespace kggml::runtime
+} // namespace kggml::runtime
