@@ -50,8 +50,8 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --timeout-minutes)
-      timeout_minutes="${2:?--timeout-minutes needs a value}"
-      shift
+      timeout_minutes="${2-}" # validated below (a missing value is a usage error: exit 2)
+      [[ $# -ge 2 ]] && shift
       ;;
     -h | --help)
       sed -n '2,19p' "$0"
