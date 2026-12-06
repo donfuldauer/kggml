@@ -293,3 +293,7 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#265] After the next `scorecard.yml` run on `main`, the SAST alert (12) is closed: Scorecard scores SAST 10/10
   once its 30 commits all come from pull requests with a CodeQL check run (`codeql.yml` `sast-coverage` lists them)
   — [docs/CI_WORKFLOWS.md, "Security scanning"](CI_WORKFLOWS.md#security-scanning-codeql-dependency-review-osv-scorecard)
+- [ ] [#305] After the merge, dispatch `samples-at-tag.yml` with `tag: v0.2.0` and link the run in #305 (a runtime-load
+  failure there is #329); on a Mac, `./scripts/ci-local.sh --only samples-at-tag` for a tag whose samples pin its own
+  XCFrameworks (fetched, linked, `iosSimulatorArm64Test` run) and one that pins an earlier release (iOS left out) —
+  [docs/RELEASING.md, "The samples' Kggml version"](RELEASING.md#the-samples-kggml-version)

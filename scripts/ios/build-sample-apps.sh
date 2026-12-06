@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the samples' Xcode host apps (samples/kggml-showcase/iosApp, samples/whisper-only-minimal/iosApp) with
 # xcodebuild, unsigned: for the simulator, for devices (generic iOS, arm64), or both. Each standalone sample
-# downloads the published Kggml XCFrameworks of the version it pins (an unreleased one: this checkout's, see below)
-# and builds its static Kotlin framework during the Xcode build phase. Products land in build/ios-apps/<sample>/Build/Products. Used by CI (macOS job) and locally (macOS only).
+# builds against this checkout (KGGML_SDK=checkout) with this checkout's XCFrameworks (build/native-ios) and builds
+# its static Kotlin framework during the Xcode build phase. Products land in build/ios-apps/<sample>/Build/Products.
+# Used by CI (macOS job) and locally (macOS only).
 #
 # Usage: scripts/ios/build-sample-apps.sh [simulator|device|all] [sample...]
 #   sample: kggml-showcase, whisper-only-minimal (default: both)
@@ -48,20 +49,10 @@ fi
   exit 1
 }
 
-# A Kggml version not released yet (the release in preparation) comes from Maven local and has no published
-# XCFrameworks: take this checkout's (scripts/ios/build-xcframeworks.sh). The variable reaches the Xcode build phase.
-if ./scripts/ci/samples-sdk.sh needs-local; then
-  ./scripts/ci/samples-sdk.sh publish --console=plain
-  # A directory the caller chose (KGGML_XCFRAMEWORKS_DIR) wins over this checkout's build/native-ios.
-  if [[ -z "${KGGML_XCFRAMEWORKS_DIR:-}" && -d build/native-ios ]]; then
-    export KGGML_XCFRAMEWORKS_DIR="${REPO_ROOT}/build/native-ios"
-  fi
-  [[ -n "${KGGML_XCFRAMEWORKS_DIR:-}" && -d "${KGGML_XCFRAMEWORKS_DIR}" ]] || {
-    echo "error: Kggml $(./scripts/ci/samples-sdk.sh version) is not released: run scripts/ios/build-xcframeworks.sh" \
-      "first, or set KGGML_XCFRAMEWORKS_DIR to a directory with its XCFrameworks" >&2
-    exit 1
-  }
-fi
+# The samples build against this checkout (an included build; explicit, a release commit would default to Maven
+# Central), with its XCFrameworks from build/native-ios (scripts/ios/build-xcframeworks.sh) unless
+# KGGML_XCFRAMEWORKS_DIR names others. The variable reaches the Xcode build phase's Gradle call too.
+export KGGML_SDK=checkout
 
 for sample in "${samples[@]}"; do
   project="samples/${sample}/iosApp/iosApp.xcodeproj"

@@ -162,16 +162,27 @@ d="$(case_repo wrong-version)"
 sed -i.bak 's/1\.2\.3/9.9.9/' "${d}/README.md" "${d}/docs-snippets/src/Hello.kt" && git -C "${d}" add -A
 expect "wrong BOM version fails" fail "${d}" "does not match LATEST_RELEASE=1.2.3"
 
+# The samples pin LATEST_RELEASE while VERSION_NAME is a -SNAPSHOT (they build against the checkout there), and
+# VERSION_NAME itself on a release commit (prepare-release.yml), so a release tag builds that release from Maven Central.
 d="$(case_repo wrong-sample-version)"
 mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.2.2"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
 git -C "${d}" add -A
-expect "sample version catalog behind LATEST_RELEASE fails" fail "${d}" "Kggml version 1.2.2 is neither LATEST_RELEASE"
+expect "sample version catalog behind LATEST_RELEASE fails" fail "${d}" "Kggml version 1.2.2 is not 1.2.3"
 
-# The release pull request moves the samples to the release in preparation (VERSION_NAME without -SNAPSHOT).
-d="$(case_repo sample-release-in-preparation)"
+d="$(case_repo sample-next-version-on-snapshot)"
 mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.3.0"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
 git -C "${d}" add -A
-expect "sample version catalog at the release in preparation passes" pass "${d}" ""
+expect "-SNAPSHOT with the samples at the next version fails" fail "${d}" "Kggml version 1.3.0 is not 1.2.3"
+
+d="$(case_repo sample-release-commit)"
+mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.3.0"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
+sed -i.bak 's/^VERSION_NAME=.*/VERSION_NAME=1.3.0/' "${d}/gradle.properties" && git -C "${d}" add -A
+expect "release commit with the samples at VERSION_NAME passes" pass "${d}" ""
+
+d="$(case_repo sample-release-commit-at-latest)"
+mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.2.3"\n' >"${d}/samples/demo/gradle/libs.versions.toml"
+sed -i.bak 's/^VERSION_NAME=.*/VERSION_NAME=1.3.0/' "${d}/gradle.properties" && git -C "${d}" add -A
+expect "release commit with the samples at LATEST_RELEASE fails" fail "${d}" "Kggml version 1.2.3 is not 1.3.0"
 
 d="$(case_repo right-sample-version)"
 mkdir -p "${d}/samples/demo/gradle" && printf '[versions]\nkggml = "1.2.3"\n' >"${d}/samples/demo/gradle/libs.versions.toml"

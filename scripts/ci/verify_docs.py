@@ -292,17 +292,20 @@ def check_coordinates() -> None:
     check_minimum_kotlin()
 
 
-def release_in_preparation() -> str | None:
-    """The release main is preparing: VERSION_NAME without -SNAPSHOT (a release commit's VERSION_NAME as it is)."""
-    m = re.search(r"^VERSION_NAME=(\d+\.\d+\.\d+)(?:-SNAPSHOT)?$", read("gradle.properties"), re.MULTILINE)
-    return m.group(1) if m else None
+def samples_expected_version(latest: str) -> str | None:
+    """The Kggml version the samples' catalogs must pin: LATEST_RELEASE while VERSION_NAME is a -SNAPSHOT (main and
+    development branches, where the samples build against the checkout and the pin only serves kggml.sdk=central),
+    VERSION_NAME itself on a release commit (the release pull request moves them to it, prepare-release.yml), so a
+    release tag's samples build that release from Maven Central (samples/README.md)."""
+    m = re.search(r"^VERSION_NAME=(\d+\.\d+\.\d+)(-SNAPSHOT)?$", read("gradle.properties"), re.MULTILINE)
+    if not m:
+        return latest or None
+    return (latest or None) if m.group(2) else m.group(1)
 
 
 def check_sample_versions(latest: str) -> None:
-    """The samples' version catalogs (`kggml = "x.y.z"`) pin one Kggml version: LATEST_RELEASE, from Maven Central, or
-    the release in preparation (the release pull request moves them to it, prepare-release.yml), which they resolve
-    from Maven local until it is released (scripts/ci/samples-sdk.sh)."""
-    allowed = {v for v in (latest, release_in_preparation()) if v}
+    """The samples' version catalogs (`kggml = "x.y.z"`) pin one Kggml version, samples_expected_version()."""
+    expected = samples_expected_version(latest)
     found: set[str] = set()
     for rel in tracked("samples/*/gradle/libs.versions.toml"):
         for number, line in enumerate(read(rel).split("\n"), start=1):
@@ -310,10 +313,10 @@ def check_sample_versions(latest: str) -> None:
             if not m:
                 continue
             found.add(m.group(1))
-            if allowed and m.group(1) not in allowed:
+            if expected and m.group(1) != expected:
                 err(
-                    f"{rel}:{number}: Kggml version {m.group(1)} is neither LATEST_RELEASE={latest} nor the release in "
-                    f"preparation ({release_in_preparation()}, VERSION_NAME)"
+                    f"{rel}:{number}: Kggml version {m.group(1)} is not {expected} (the samples pin LATEST_RELEASE="
+                    f"{latest} while VERSION_NAME is a -SNAPSHOT, VERSION_NAME on a release commit)"
                 )
     if len(found) > 1:
         err(f"samples/*/gradle/libs.versions.toml: the samples pin different Kggml versions {sorted(found)}")

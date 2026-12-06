@@ -1,9 +1,8 @@
 # `whisper-only-minimal`
 
 Standalone minimal Android + iOS + JVM desktop app (`1.0.0`) that depends **only** on
-`com.donfuldauer:kggml-bom` and `com.donfuldauer:kggml-whisper` (which brings `kggml-runtime`), at the version in
-`gradle/libs.versions.toml`: from Maven local when it is there (a version not released yet,
-[samples/README.md](../README.md)), else from Maven Central. It exists for two reasons:
+`com.donfuldauer:kggml-bom` and `com.donfuldauer:kggml-whisper` (which brings `kggml-runtime`): from this Kggml
+checkout on `main`, or the published version from Maven Central at a release tag ([samples/README.md](../README.md)). It exists for two reasons:
 
 1. **Binary symbol leakage verification** (AGENTS.md §2.1): its shipped binaries must contain zero `llama.cpp`,
    `libmtmd` or `stable-diffusion.cpp` symbols, no GPU add-on (`ggml-vulkan` / `ggml-opencl` libraries or the
@@ -54,8 +53,9 @@ adb shell am start -n com.donfuldauer.kggml.samples.whisper/.MainActivity --es b
 
 `iosApp/iosApp.xcodeproj` is the Xcode host app (UIKit app delegate, product `WhisperMinimalApp`). Its first build
 phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and SHA-256-verifies the published
-`GgmlRuntime.xcframework` and `KggmlWhisper.xcframework` of the release `xcframeworksVersion` names (or copies them
-from `KGGML_XCFRAMEWORKS_DIR` / `-Pkggml.xcframeworks.dir` for a version not released yet) into
+`GgmlRuntime.xcframework` and `KggmlWhisper.xcframework` of the release `xcframeworksVersion` names (or, against this
+checkout, copies them from its `build/native-ios`; `KGGML_XCFRAMEWORKS_DIR` / `-Pkggml.xcframeworks.dir` overrides
+both) into
 `build/kggml-xcframeworks/` and compiles the static
 `WhisperOnlyMinimal.framework`:
 

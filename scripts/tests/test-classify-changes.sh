@@ -42,10 +42,9 @@ def ko(name: str, detail: str = "") -> None:
     failed += 1
 
 
-def run_classify(*args: str, stdin: str | None = None, samples_sdk: str = "central") -> dict:
-    # The expectations below are for samples on Maven Central; the release-in-preparation cases pass "local".
+def run_classify(*args: str, stdin: str | None = None) -> dict:
     proc = subprocess.run(
-        [sys.executable, str(classifier), *args, "--samples-sdk", samples_sdk, "--json"],
+        [sys.executable, str(classifier), *args, "--json"],
         input=stdin,
         capture_output=True,
         text=True,
@@ -54,8 +53,8 @@ def run_classify(*args: str, stdin: str | None = None, samples_sdk: str = "centr
     return json.loads(proc.stdout)
 
 
-def expect_exact(name: str, path_specs: list[str], expected_true: set[str], samples_sdk: str = "central") -> None:
-    report = run_classify("--paths", *path_specs, samples_sdk=samples_sdk)
+def expect_exact(name: str, path_specs: list[str], expected_true: set[str]) -> None:
+    report = run_classify("--paths", *path_specs)
     actual_true = {k for k, v in report["outputs"].items() if v}
     expected = set(expected_true)
     if expected & {"ci_linux", "ci_macos", "ci_windows"}:
@@ -182,6 +181,7 @@ expect_exact(
         "test_aggregate_profiles",
         "test_api_docs",
         "test_benchmark",
+        "test_samples_at_tag",
         "shell_lint",
         "python_lint",
     },
@@ -426,9 +426,9 @@ expect_exact(
     {"ci_windows", "ci_native", "ci_samples_packaging"},
 )
 expect_exact(
-    "Android library androidMain Kotlin -> Linux + docs_audit (no native rebuild)",
+    "Android library androidMain Kotlin -> Linux + docs_audit + samples_compile (no native rebuild)",
     ["kggml-runtime/src/androidMain/kotlin/com/donfuldauer/kggml/runtime/AndroidRuntimeLoader.kt"],
-    {"ci_linux", "docs_audit"},
+    {"ci_linux", "docs_audit", "ci_samples_compile"},
 )
 expect_exact(
     "OpenCL native submodule -> Linux + native + samples_packaging + license_audit",
@@ -556,49 +556,55 @@ expect_exact(
 # ------------------------------------------------------------------------------
 # 4. Common Kotlin vs JVM/JNI/Desktop, native C++, Gradle, submodules, ci.yml
 # ------------------------------------------------------------------------------
+# A library main-source change compiles both samples against the checkout (ci_samples_compile, Linux), without the
+# sample packaging steps (#305); a sample change packages them as before; docs alone do neither.
 expect_exact(
-    "library commonMain Kotlin -> Linux + macOS + docs_audit (drops Windows, skips native/release/packaging)",
+    "library commonMain Kotlin -> Linux + macOS + docs_audit + samples_compile (no native/release/packaging)",
     ["kggml-core-api/src/commonMain/kotlin/com/donfuldauer/kggml/core/BackendConfig.kt"],
-    {"ci_linux", "ci_macos", "docs_audit"},
+    {"ci_linux", "ci_macos", "docs_audit", "ci_samples_compile"},
 )
 expect_exact(
-    "library commonMain Kotlin while the samples build the release in preparation -> also samples_packaging",
-    ["kggml-core-api/src/commonMain/kotlin/com/donfuldauer/kggml/core/BackendConfig.kt"],
-    {"ci_linux", "ci_macos", "docs_audit", "ci_samples_packaging"},
-    samples_sdk="local",
-)
-expect_exact(
-    "library jvmMain Kotlin while the samples build the release in preparation -> also samples_packaging",
+    "library jvmMain Kotlin -> samples_compile, no samples_packaging",
     ["kggml-runtime/src/jvmMain/kotlin/com/donfuldauer/kggml/runtime/JvmNativeLibraryLoader.kt"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit", "ci_samples_packaging"},
-    samples_sdk="local",
+    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit", "ci_samples_compile"},
 )
 MACOS_MAIN = "kggml-runtime/src/macosArm64Main/kotlin/com/donfuldauer/kggml/runtime/Platform.kt"
-macos_main_central = {k for k, v in run_classify("--paths", MACOS_MAIN)["outputs"].items() if v}
+macos_main = {k for k, v in run_classify("--paths", MACOS_MAIN)["outputs"].items() if v}
+if "ci_samples_compile" in macos_main and "ci_samples_packaging" not in macos_main:
+    ok("library source set with digits (macosArm64Main) -> samples_compile, no samples_packaging")
+else:
+    ko("library source set with digits (macosArm64Main) -> samples_compile, no samples_packaging", str(macos_main))
 expect_exact(
-    "library source set with digits (macosArm64Main) while the samples build the release in preparation",
-    [MACOS_MAIN],
-    (macos_main_central - {"ci_any", "script_tests"}) | {"ci_samples_packaging"},
-    samples_sdk="local",
-)
-expect_exact(
-    "library commonTest Kotlin while the samples build the release in preparation -> no samples_packaging",
+    "library commonTest Kotlin -> no samples_compile",
     ["kggml-core-api/src/commonTest/kotlin/com/donfuldauer/kggml/core/BackendConfigTest.kt"],
     {"ci_linux", "ci_macos"},
-    samples_sdk="local",
 )
 TEST_SUPPORT_MAIN = "kggml-test-support/src/commonMain/kotlin/com/donfuldauer/kggml/testing/ConcurrentLog.kt"
-test_support_central = {k for k, v in run_classify("--paths", TEST_SUPPORT_MAIN)["outputs"].items() if v}
+test_support = {k for k, v in run_classify("--paths", TEST_SUPPORT_MAIN)["outputs"].items() if v}
+if "ci_samples_compile" not in test_support:
+    ok("test-support main Kotlin (unpublished) -> no samples_compile")
+else:
+    ko("test-support main Kotlin (unpublished) -> no samples_compile", str(test_support))
+sample_only = {
+    k
+    for k, v in run_classify(
+        "--paths", "samples/kggml-showcase/src/commonMain/kotlin/com/donfuldauer/kggml/samples/showcase/App.kt"
+    )["outputs"].items()
+    if v
+}
+if "ci_samples_packaging" in sample_only and "ci_samples_compile" not in sample_only:
+    ok("sample source -> samples_packaging (as before #286), not samples_compile")
+else:
+    ko("sample source -> samples_packaging (as before #286), not samples_compile", str(sample_only))
+docs_only = {k for k, v in run_classify("--paths", "docs/RELEASING.md")["outputs"].items() if v}
+if not docs_only & {"ci_samples_packaging", "ci_samples_compile"}:
+    ok("docs only -> neither samples_packaging nor samples_compile")
+else:
+    ko("docs only -> neither samples_packaging nor samples_compile", str(docs_only))
 expect_exact(
-    "test-support main Kotlin (unpublished) while the samples build the release in preparation -> as on Central",
-    [TEST_SUPPORT_MAIN],
-    test_support_central - {"ci_any", "script_tests"} - {"ci_samples_packaging"},
-    samples_sdk="local",
-)
-expect_exact(
-    "samples-sdk.sh -> samples_packaging",
-    ["scripts/ci/samples-sdk.sh"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "shell_lint", "ci_samples_packaging"},
+    "samples-at-tag.sh + its test -> test_samples_at_tag only (no ci.yml)",
+    ["scripts/ci/samples-at-tag.sh", "scripts/tests/test-samples-at-tag.sh"],
+    {"test_samples_at_tag", "shell_lint"},
 )
 expect_exact(
     "commonTest Kotlin only -> Linux + macOS only (drops Windows, skips native/release/packaging)",
@@ -611,12 +617,12 @@ expect_exact(
     {"ci_linux", "ci_macos", "ci_samples_packaging"},
 )
 expect_exact(
-    "library jvmMain / jniMain Kotlin -> all 3 platforms + macos_jvm + docs_audit (skips native/release/packaging)",
+    "library jvmMain / jniMain Kotlin -> all 3 platforms + macos_jvm + docs_audit + samples_compile (skips native/release/packaging)",
     [
         "kggml-runtime/src/jvmMain/kotlin/com/donfuldauer/kggml/runtime/JvmNativeLibraryLoader.kt",
         "kggml-runtime/src/jniMain/kotlin/com/donfuldauer/kggml/runtime/JniRuntimeBridge.kt",
     ],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit"},
+    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "docs_audit", "ci_samples_compile"},
 )
 expect_exact(
     "SBOM finisher (#204) -> Linux + macOS release dry-run + its script test",

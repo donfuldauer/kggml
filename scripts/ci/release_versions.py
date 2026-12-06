@@ -17,9 +17,11 @@ rules it reuses so the two never disagree on what "the documented version" is).
   set-latest-release X.Y.Z Set LATEST_RELEASE and move every documented Kggml version to X.Y.Z: the com.donfuldauer
                            coordinates and version pins verify_docs.py checks, and plain mentions of the previous
                            release (`0.1.0`, v0.1.0) in the user-facing documents. Prints each changed file.
-  set-sample-version X.Y.Z Pin the standalone samples (`kggml = "..."` in samples/*/gradle/libs.versions.toml) to X.Y.Z:
-                           the release pull request moves them to the release it makes (prepare-release.yml), so they
-                           build against it from Maven local until Maven Central serves it. Prints each changed file.
+  sample-version           Print the Kggml version the standalone samples pin (fails unless they all pin the same one).
+  set-sample-version X.Y.Z Release tooling: pin the standalone samples (`kggml = "..."` in
+                           samples/*/gradle/libs.versions.toml) to X.Y.Z. The release pull request moves them to the
+                           release it makes (prepare-release.yml), so its tag builds the samples against that release
+                           on Maven Central (kggml.sdk=central, samples/README.md). Prints each changed file.
   set-sample-xcframeworks  Point the samples' XCFramework downloads (`xcframeworksVersion` and the SHA-256 pins in
                            samples/<sample>/build.gradle.kts) at the release Package.swift names, with its checksums
                            (post-release.yml, after taking the release's Package.swift). Prints each changed file.
@@ -152,6 +154,17 @@ def set_latest_release(version: str) -> list[str]:
     return [PROPERTIES, *changed]
 
 
+def sample_version() -> str:
+    found = set()
+    for rel in verify_docs.tracked("samples/*/gradle/libs.versions.toml"):
+        found.update(re.findall(r'^kggml\s*=\s*"([^"]+)"', verify_docs.read(rel), re.MULTILINE))
+    if len(found) != 1:
+        raise ReleaseError(
+            f"the samples must pin one Kggml version (samples/*/gradle/libs.versions.toml), found {sorted(found)}"
+        )
+    return found.pop()
+
+
 def set_sample_version(version: str) -> list[str]:
     parse(version)
     pin = re.compile(r'(^kggml\s*=\s*")[^"]+(")', re.MULTILINE)
@@ -209,6 +222,7 @@ def main(argv: list[str]) -> int:
     sub.add_parser("get").add_argument("name")
     sub.add_parser("set-version").add_argument("version")
     sub.add_parser("set-latest-release").add_argument("version")
+    sub.add_parser("sample-version")
     sub.add_parser("set-sample-version").add_argument("version")
     sub.add_parser("set-sample-xcframeworks")
     sub.add_parser("artifacts")
@@ -229,6 +243,8 @@ def main(argv: list[str]) -> int:
         elif args.command == "set-latest-release":
             for rel in set_latest_release(args.version):
                 print(rel)
+        elif args.command == "sample-version":
+            print(sample_version())
         elif args.command == "set-sample-version":
             for rel in set_sample_version(args.version):
                 print(rel)

@@ -9,8 +9,8 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // Kggml showcase shared module (KMP library for Android, iOS static framework, JVM Desktop app) consuming the
-// published Kggml SDK from Maven Central via `com.donfuldauer:kggml-bom`. The Android app entry point lives in
-// `:androidApp` (AGP 9 forbids combining `com.android.application` with KMP in one module).
+// Kggml SDK via `com.donfuldauer:kggml-bom` (this checkout or Maven Central, kggml.sdk). The Android app entry point
+// lives in `:androidApp` (AGP 9 forbids combining `com.android.application` with KMP in one module).
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
@@ -28,11 +28,32 @@ val appVersion: String = providers.gradleProperty("APP_VERSION").get()
 val requireNative: Boolean = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
 val requireRuntime: Boolean = providers.gradleProperty("kggml.requireRuntime").map(String::toBoolean).getOrElse(false)
 
+// Where Kggml comes from (settings.gradle.kts, kggml.sdk): "checkout", the Kggml checkout that contains this sample
+// (an included build; its root is kggmlCheckoutRoot), or "central", Maven Central at kggmlVersion.
+val kggmlSdk: String = gradle.extra["kggml.sdk"] as String
+val kggmlCheckoutRoot: File? = (gradle.extra["kggml.checkoutRoot"] as String).takeIf { it.isNotEmpty() }?.let(::File)
+
+// The JVM native library directories: -Pkggml.native.path / -Pkggml.<engine>.native.path, else, in checkout mode, the
+// checkout's host builds when they exist (kggml-runtime/native/scripts/build-host.sh and each engine's build-host.sh).
+// A jar from Maven Central bundles them; the checkout's own jars do not.
+val checkoutNativeBuilds = mapOf(
+    "kggml.native.path" to "native",
+    "kggml.whisper.native.path" to "native-whisper",
+    "kggml.llama.native.path" to "native-llama",
+    "kggml.diffusion.native.path" to "native-diffusion",
+)
+val nativeLibSubdir = if (System.getProperty("os.name").startsWith("Windows")) "bin" else "lib"
+val isMacHost = System.getProperty("os.name").startsWith("Mac")
+fun nativePath(prop: String): String? = providers.gradleProperty(prop).orNull
+    ?: kggmlCheckoutRoot?.resolve("build/${checkoutNativeBuilds.getValue(prop)}/$nativeLibSubdir")
+        ?.takeIf { it.isDirectory }?.absolutePath
+
 /**
  * Downloads and SHA-256-verifies the prebuilt iOS dynamic XCFrameworks attached to the matching Kggml GitHub
  * release so iOS app links and simulator tests work standalone without a local C/C++ build of Kggml. With
- * [localDir] set it copies `<name>.xcframework` from there instead (a Kggml checkout's `build/native-ios`): the way
- * to build against a version that is not released yet, published to Maven local.
+ * [localDir] set it copies `<name>.xcframework` from there instead: -Pkggml.xcframeworks.dir, or in checkout mode the
+ * checkout's `build/native-ios` (scripts/ios/build-xcframeworks.sh), which match the checkout. In checkout mode without
+ * that directory ([checkoutXcframeworksDir] names it) the task fails instead of downloading a release's.
  */
 abstract class FetchKggmlXcframeworksTask : DefaultTask() {
     @get:Input
@@ -42,6 +63,10 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val localDir: DirectoryProperty
+
+    @get:Input
+    @get:Optional
+    abstract val checkoutXcframeworksDir: Property<String>
 
     @get:Input
     abstract val releasedVersion: Property<String>
@@ -70,6 +95,12 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
                 source.copyRecursively(dest)
             }
             return
+        }
+        if (checkoutXcframeworksDir.isPresent) {
+            throw GradleException(
+                "${checkoutXcframeworksDir.get()} does not exist: build the checkout's XCFrameworks with " +
+                    "scripts/ios/build-xcframeworks.sh (kggml.sdk=checkout)",
+            )
         }
         if (version.get() != releasedVersion.get()) {
             throw GradleException(
@@ -127,13 +158,14 @@ abstract class FetchKggmlXcframeworksTask : DefaultTask() {
 }
 
 // The release the XCFramework checksums below belong to (post-release.yml updates both, from the release's
-// Package.swift). Another kggml version, e.g. one not released yet that comes from Maven local, needs
-// -Pkggml.xcframeworks.dir=<dir> (or KGGML_XCFRAMEWORKS_DIR, which reaches the Xcode build phase too): a Kggml
-// checkout's build/native-ios, built by scripts/ios/build-xcframeworks.sh.
+// Package.swift). In checkout mode the XCFrameworks come from the checkout's build/native-ios instead (built by
+// scripts/ios/build-xcframeworks.sh); -Pkggml.xcframeworks.dir=<dir> (or KGGML_XCFRAMEWORKS_DIR) overrides both.
 val xcframeworksVersion = "0.2.0"
 val releaseBaseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$xcframeworksVersion"
+val checkoutXcframeworks: File? = kggmlCheckoutRoot?.resolve("build/native-ios")
 val localXcframeworksDir: Provider<String> = providers.gradleProperty("kggml.xcframeworks.dir")
     .orElse(providers.environmentVariable("KGGML_XCFRAMEWORKS_DIR"))
+    .orElse(providers.provider { checkoutXcframeworks?.takeIf { it.isDirectory }?.absolutePath })
 val iosXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks")
 val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKggmlXcframeworks") {
     group = "kggml"
@@ -150,6 +182,7 @@ val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKg
         ),
     )
     localDir.set(layout.projectDirectory.dir(localXcframeworksDir))
+    checkoutXcframeworksDir.set(checkoutXcframeworks?.absolutePath)
     releasedVersion.set(xcframeworksVersion)
     version.set(kggmlVersion)
     outputDir.set(iosXcframeworksDir)
@@ -202,8 +235,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // Published Kggml SDK from Maven Central: versions come from the BOM only. The BOM and kggml-core-api are
-            // `api` because this module's public API (e.g. LlmChatEnvironment.initialBackend) uses core-api types that
+            // Kggml SDK (this checkout or Maven Central, kggml.sdk): versions come from the BOM only. The BOM and
+            // kggml-core-api are `api` because this module's public API (e.g. LlmChatEnvironment.initialBackend) uses core-api types that
             // the Android app module compiles against.
             api(project.dependencies.platform(libs.kggml.bom))
             api(libs.kggml.core.api)
@@ -270,9 +303,9 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "com.donfuldauer.kggml.samples.showcase.MainKt"
-        // Optional user-provided native library overrides (e.g. -Pkggml.whisper.native.path=...).
+        // Native library directories (-Pkggml.whisper.native.path=...; in checkout mode the checkout's host builds).
         listOf("kggml.native.path", "kggml.whisper.native.path", "kggml.llama.native.path", "kggml.diffusion.native.path")
-            .forEach { prop -> providers.gradleProperty(prop).orNull?.let { jvmArgs += "-D$prop=$it" } }
+            .forEach { prop -> nativePath(prop)?.let { jvmArgs += "-D$prop=$it" } }
         // Optional default model for the Whisper Studio: ./gradlew run -Pkggml.whisper.model=...
         providers.gradleProperty("kggml.whisper.model").orNull?.let { jvmArgs += "-Dkggml.whisper.model=$it" }
         // Optional model directory of the Model Manager (default ~/.kggml/models): -Pkggml.models.dir=...
@@ -325,7 +358,7 @@ tasks.named<Test>("desktopTest") {
     inputs.property("kggml.requireRuntime", requireRuntime)
     listOf("kggml.native.path", "kggml.whisper.native.path", "kggml.llama.native.path", "kggml.diffusion.native.path")
         .forEach { prop ->
-            providers.gradleProperty(prop).orNull?.let { path ->
+            nativePath(prop)?.let { path ->
                 systemProperty(prop, path)
                 inputs.files(fileTree(path) { include("*.so*", "*.dylib", "*.dll") })
                     .withPropertyName("nativeLibs.$prop").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -346,12 +379,32 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimu
     }
 }
 
-// Ensure published iOS XCFrameworks are downloaded before linking any iOS test binary, framework, or Xcode embed phase.
-tasks.matching {
-    (it.name.startsWith("link") && it.name.contains("Ios")) ||
-        it.name.startsWith("embedAndSignAppleFrameworkForXcode")
-}.configureEach {
-    dependsOn(fetchKggmlXcframeworks)
+// Ensure the iOS XCFrameworks are in place before linking any iOS test binary, framework, or Xcode embed phase. Only
+// macOS links iOS binaries (elsewhere those tasks are skipped), so only macOS fetches them.
+if (isMacHost) {
+    tasks.matching {
+        (it.name.startsWith("link") && it.name.contains("Ios")) ||
+            it.name.startsWith("embedAndSignAppleFrameworkForXcode")
+    }.configureEach {
+        dependsOn(fetchKggmlXcframeworks)
+    }
+}
+
+// Compiles every Kotlin source set of this build (main and test; desktop, Android, and on macOS iOS) without running
+// anything: CI runs it in checkout mode when a library's main sources change, so an API change that breaks the
+// sample or one of its test fakes fails the same pull request (#305).
+val compileAllTargets = tasks.register("compileAllTargets") {
+    group = "build"
+    description = "Compiles every Kotlin compilation of the sample (iOS ones only on macOS)."
+}
+allprojects {
+    val project = this
+    compileAllTargets.configure {
+        dependsOn(
+            project.tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>()
+                .matching { isMacHost || !it.name.contains("Ios") },
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------

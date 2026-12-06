@@ -12,9 +12,8 @@ strict="${REPO_ROOT}/scripts/ci/gradle-strict.sh"
 
 cd "${REPO_ROOT}"
 "${strict}" lint --console=plain "$@"
-# The samples' Kggml version, when it is not on Maven Central yet, comes from Maven local.
-./scripts/ci/samples-sdk.sh publish --console=plain
+# The samples against this checkout (an included build; explicit, a release commit defaults to Maven Central).
 for sample in kggml-showcase whisper-only-minimal; do
-  (cd "${REPO_ROOT}/samples/${sample}" && "${strict}" lint --console=plain "$@")
+  (cd "${REPO_ROOT}/samples/${sample}" && "${strict}" lint -Pkggml.sdk=checkout --console=plain "$@")
 done
 echo "android-lint: root build and both sample builds pass Android Lint"

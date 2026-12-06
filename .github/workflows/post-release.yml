@@ -18,6 +18,8 @@ name: Post-release
 #   5. gives GitHub's Latest label to the highest published release (job latest-label, serialized across tags), so a
 #      patch of an older line never takes it. A run whose latest-label job waited behind another tag's can show as
 #      cancelled when a third release replaced it in the queue: the replacing run sets the label, nothing to re-run.
+#   6. builds both standalone samples of the tag against the release on Maven Central (job samples-at-tag,
+#      samples-at-tag.yml, #305). A failure there cannot undo the release: its summary says what to do.
 #
 # Triggers:
 #   - workflow_call from release.yml after a real release that publishes AUTOMATIC (a tag push).
@@ -323,3 +325,16 @@ jobs:
           highest="$(printf '%s\n' "${tags[@]}" | sort -V | tail -n 1)"
           gh release edit "${highest}" --latest --repo "${GITHUB_REPOSITORY}"   # no checkout in this job
           echo "GitHub's Latest release: ${highest}." >>"${GITHUB_STEP_SUMMARY}"
+
+  # The release tag's samples against the release on Maven Central (kggml.sdk=central), as a user who checks the tag out
+  # builds them. Independent of retire-snapshot, close-milestone and latest-label; samples-at-tag.yml can also be
+  # dispatched on its own for any published tag.
+  samples-at-tag:
+    name: Samples of ${{ inputs.tag }} against Maven Central
+    needs: post-release
+    if: ${{ !cancelled() && needs.post-release.outputs.published == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/samples-at-tag.yml
+    with:
+      tag: ${{ inputs.tag }}

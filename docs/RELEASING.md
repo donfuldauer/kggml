@@ -218,8 +218,8 @@ Three workflows turn a release into one decision: merging the release pull reque
    version in `samples/*/gradle/libs.versions.toml`, [`release_versions.py`](../scripts/ci/release_versions.py)
    `set-sample-version`), and folds the pending `changelog.d/` fragments into the new `## 0.2.0` section of
    `CHANGELOG.md` ([Release notes](#release-notes)), and nothing else. Its description previews the GitHub release
-   notes. Its CI builds the samples against `0.2.0` from Maven local
-   ([the samples' Kggml version](#the-samples-kggml-version)).
+   notes. Its CI builds the samples against its own commit (`-Pkggml.sdk=checkout`,
+   [the samples' Kggml version](#the-samples-kggml-version)).
 2. **Decide:** review the pull request, including the release notes preview, and polish the `CHANGELOG.md` section
    in it if needed (a summary paragraph under the heading, order and wording of the entries). Merge it once CI passes (CI runs the release dry run on it). **Merging
    publishes `0.2.0` to Maven Central, which is permanent**: a version can never be changed or deleted. To cancel,
@@ -241,7 +241,11 @@ Three workflows turn a release into one decision: merging the release pull reque
    `scripts/ci/verify-docs.sh`'s rules), the release's `Package.swift`, and the samples' XCFramework downloads
    (`xcframeworksVersion` and the checksums in `samples/*/build.gradle.kts`, from that `Package.swift`:
    `set-sample-xcframeworks`). Approve it; with auto-merge allowed it
-   merges itself once CI passes. The next nightly publishes `0.3.0-SNAPSHOT`.
+   merges itself once CI passes. The next nightly publishes `0.3.0-SNAPSHOT`. Its job `samples-at-tag`
+   ([`samples-at-tag.yml`](../.github/workflows/samples-at-tag.yml)) then builds the samples of `v0.2.0` against
+   `0.2.0` on Maven Central, as a user who checks the tag out does. A failure there cannot undo the release: open an
+   issue (`bug`, `mod:samples`) and, if the release itself is broken, make a patch release. Dispatch
+   `samples-at-tag.yml` with a tag to re-check any published release.
 
 ### Release notes
 
@@ -300,38 +304,25 @@ rendering fails); `scripts/tests/test-release-notes.sh` tests the tool.
 
 ### The samples' Kggml version
 
-The standalone samples (`samples/kggml-showcase`, `samples/whisper-only-minimal`) pin one Kggml version, `kggml` in
-their `gradle/libs.versions.toml`, and resolve `com.donfuldauer` from **Maven local first**, then Maven Central
-(`samples/*/settings.gradle.kts`). The docs audit accepts two values: `LATEST_RELEASE`, served by Maven Central, or
-the release `main` is preparing (`VERSION_NAME` without `-SNAPSHOT`). The release pull request moves them to the
-release; they can also be moved earlier by hand (`release_versions.py set-sample-version 0.2.0`) to show features that
-are not released yet.
+The standalone samples (`samples/kggml-showcase`, `samples/whisper-only-minimal`) choose where Kggml comes from with
+the Gradle property `kggml.sdk` (or the environment variable `KGGML_SDK`), in their `settings.gradle.kts`
+([samples/README.md](../samples/README.md)):
 
-A version not on Maven Central yet comes from this checkout, through
-[`scripts/ci/samples-sdk.sh`](../scripts/ci/samples-sdk.sh):
+- `checkout`: the Kggml checkout that contains the sample, as a Gradle included build (`includeBuild("../..")`): its
+  projects replace the `com.donfuldauer` modules, and the sample uses the checkout's host native builds and iOS
+  XCFrameworks when they exist. The default inside a checkout whose `VERSION_NAME` is a `-SNAPSHOT`: `main` and every
+  development branch, so a library change that breaks a sample fails its own pull request, and new API is usable in
+  the samples as soon as it merges. The sample's Gradle, Kotlin and AGP versions must match the checkout's.
+- `central`: Maven Central, at the version `kggml` in the samples' `gradle/libs.versions.toml`. The default anywhere
+  else: a release tag or release pull request commit, or a sample copied out of the repository.
 
-- `scripts/ci/samples-sdk.sh publish` runs `./gradlew publishToMavenLocal -PVERSION_NAME=<the samples' version>` (a
-  no-op while the samples are on `LATEST_RELEASE`, and when nothing changed since its last publish). CI (Android
-  Lint and the sample steps of every OS job), `ci-local.sh`, `scripts/ios/build-sample-apps.sh` and
-  `scripts/ci/run-android-instrumented.sh` (with `-Pkggml.bundleNative=true`) call it before building a sample.
-- A local publish bundles no native libraries, so the sample builds take them from this checkout's host builds:
-  `scripts/ci/samples-sdk.sh gradle-args` prints `-Pkggml.native.path`, `-Pkggml.<engine>.native.path` and
-  `-Pkggml.xcframeworks.dir` (`build/native-ios`, from `scripts/ios/build-xcframeworks.sh`; the samples otherwise
-  download the XCFrameworks of `xcframeworksVersion` from its GitHub release). `KGGML_XCFRAMEWORKS_DIR` does the same
-  for the Xcode build phase.
-- While the samples build from the checkout, the CI classifier also runs the sample steps for changes to the
-  libraries' main sources (`classify_changes.py --samples-sdk`).
-
-By hand, from the repository root:
-
-```bash
-./scripts/ci/samples-sdk.sh publish                       # the samples' version into ~/.m2
-./kggml-runtime/native/scripts/build-host.sh               # + kggml-{whisper,llama,diffusion}/native/scripts/build-host.sh
-cd samples/kggml-showcase && ./gradlew run $(../../scripts/ci/samples-sdk.sh gradle-args)
-```
-
-A stale copy in Maven local shadows Maven Central for the same version: after the release, delete
-`~/.m2/repository/com/donfuldauer/*/<version>` to build against the published artifacts.
+That `kggml` version is exact, and the docs audit checks it: `LATEST_RELEASE` while `VERSION_NAME` is a `-SNAPSHOT`
+(post-release's `set-latest-release` keeps it there; it only serves `kggml.sdk=central`, which `main`'s sample code,
+possibly using unreleased API, does not support), and `VERSION_NAME` on a release commit: the release pull request
+moves the samples to the release it makes (`release_versions.py set-sample-version`), so the tag builds them against
+that release from Maven Central. CI builds every sample with `-Pkggml.sdk=checkout`, the release pull request's too,
+and after a release [`samples-at-tag.yml`](../.github/workflows/samples-at-tag.yml) builds the tag's samples with
+`-Pkggml.sdk=central` ([`scripts/ci/samples-at-tag.sh`](../scripts/ci/samples-at-tag.sh)).
 
 The App's tags are not signed with a personal key; the release pull request (who approved and merged it) and the
 signed artifacts on Maven Central are the release record. A step that failed can be re-run from its workflow run, or:
@@ -352,8 +343,9 @@ older line is a [patch release](#patch-releases) instead.
 
 ### By hand
 
-Without the App, the same steps work by hand: a pull request into `main` that sets `VERSION_NAME=0.2.0`; once merged,
-tag its merge commit (by its SHA, not `origin/main`, which a later merge may have moved):
+Without the App, the same steps work by hand: a pull request into `main` that sets `VERSION_NAME=0.2.0` and pins the
+samples to it (`python3 scripts/ci/release_versions.py set-version 0.2.0` and `set-sample-version 0.2.0`: the docs
+audit requires the samples at `VERSION_NAME` on a release commit); once merged, tag its merge commit (by its SHA, not `origin/main`, which a later merge may have moved):
 
 ```bash
 git fetch origin
