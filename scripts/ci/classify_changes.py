@@ -712,7 +712,7 @@ def classify_changes(
             )
             file_release = is_ci_wf or is_unclassified or bool(RE_CI_RELEASE_DRY_RUN.search(change.path))
             file_samples = file_native or file_release or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
-            # Linux compiles the samples' desktop and Android code; an Apple-only source set has nothing to compile there.
+            # Linux compiles the samples' desktop and Android code; an Apple-only source set has nothing there.
             file_samples_compile = "linux" in platforms and bool(RE_LIBRARY_MAIN_SOURCES.search(change.path))
             file_macos_jvm = "macos" in platforms and (
                 file_native
