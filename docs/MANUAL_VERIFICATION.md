@@ -264,3 +264,10 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#260] The next release's GitHub release notes equal its `CHANGELOG.md` section rendered by
   `release_notes.py render` on the tag, fixed vulnerabilities under "Security" —
   [docs/RELEASING.md, "Manual check: published release notes"](RELEASING.md#manual-check-published-release-notes)
+- [ ] [#262] The next release's `release.yml` drafts the GitHub release and pushes `swiftpm/<tag>`, and its
+  `api-docs` job attaches `kggml-api-docs-<version>.zip`, all with the release App token (each workflow's
+  `GITHUB_TOKEN` is read-only); the following nightly's `snapshot.yml` `prerelease` job updates `snapshot-<x.y.z>`
+  the same way — [docs/RELEASING.md, "Before the first release" (Release GitHub App)](RELEASING.md#before-the-first-release)
+- [ ] [#262] After the next `scorecard.yml` run on `main` (or a manual dispatch), code scanning shows no open
+  Dangerous-Workflow, Token-Permissions or Pinned-Dependencies alert; any left is dismissed with its reason in code
+  scanning (agents cannot read code scanning alerts) — https://github.com/donfuldauer/kggml/security/code-scanning

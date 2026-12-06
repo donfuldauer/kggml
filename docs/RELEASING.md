@@ -102,7 +102,10 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
    **Contents** and **Pull requests**: read and write; installed on this repository only). Store its Client ID as
    the repository **variable** `RELEASE_APP_CLIENT_ID` and a private key it generated as the **secret**
    `RELEASE_APP_PRIVATE_KEY`. The workflows act through it because pull requests and tags made with the default
-   `GITHUB_TOKEN` start no other workflow (no CI, no `release.yml`). If a tag ruleset restricts `v*` tags, add the
+   `GITHUB_TOKEN` start no other workflow (no CI, no `release.yml`), and every other release write (the draft GitHub
+   release and `swiftpm/<tag>` in `release.yml`, the API reference archive in `api-docs.yml`, the snapshot
+   pre-release in `snapshot.yml`) uses it too, so no workflow grants its `GITHUB_TOKEN` `contents: write` (OpenSSF
+   Scorecard Token-Permissions). If a tag ruleset restricts `v*` tags, add the
    App to its bypass list; keep it off the `main` ruleset's bypass list, so its pull requests still need a review.
    Allow auto-merge (Settings → General → Pull Requests) to let the post-release pull request merge itself once
    approved.
@@ -481,7 +484,7 @@ it runs on any branch and only keeps the build-local repository as a workflow ar
   `baseVersion`; `commit`) on one rolling GitHub **pre-release** per snapshot line, `snapshot-<VERSION_NAME without
   -SNAPSHOT>` (`snapshot-0.2.0`): its tag moves to the published commit and every asset is replaced, so it holds the
   newest snapshot only. It is never marked latest, and its tag never matches `v*`, so it cannot start `release.yml`.
-  The job is the workflow's only one with `contents: write`. **Immutable releases must stay disabled** in the
+  The job writes with the release GitHub App's token (the workflow's `GITHUB_TOKEN` is read-only). **Immutable releases must stay disabled** in the
   repository settings. A pre-release published while they are on is immutable: its assets cannot be replaced, and its
   tag stays reserved even after the release is deleted or the setting is turned off. The job then fails before
   changing anything, and `snapshot-<x.y.z>` keeps the snapshot it was created with until that line is released (do

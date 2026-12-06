@@ -21,7 +21,7 @@ name: Snapshot (Maven Central snapshots)
 #                    commit, every asset replaced; never a v* tag (release.yml / tag-release.yml), never "latest". It
 #                    deletes the pre-releases of older snapshot lines (and publishes none for a line already
 #                    released); post-release.yml deletes a line's pre-release once it is released. Then uploads the
-#                    published marker. The only job with contents: write. iOS consumers of a snapshot download the
+#                    published marker. Its writes use the release App token (GITHUB_TOKEN stays read-only, #262). iOS consumers of a snapshot download the
 #                    xcframeworks from it with the README's downloadKggmlXcframeworks helper.
 #
 # Triggers:
@@ -259,7 +259,8 @@ jobs:
           } >>"${GITHUB_STEP_SUMMARY}"
 
   # Issue #235: the iOS xcframeworks of the snapshot just published, on the rolling pre-release snapshot-<x.y.z>. Its
-  # own job, so contents: write never reaches the Gradle build.
+  # own job, so the release App token's contents: write never reaches the Gradle build; the job's GITHUB_TOKEN is
+  # read-only (OpenSSF Scorecard Token-Permissions, #262), like post-release.yml's retire-snapshot job.
   prerelease:
     name: Snapshot xcframeworks pre-release
     needs: [version, publish]
@@ -273,7 +274,7 @@ jobs:
       group: kggml-snapshot-prerelease
       cancel-in-progress: false
     permissions:
-      contents: write   # the snapshot-<x.y.z> pre-release and its tag
+      contents: read   # the snapshot-<x.y.z> pre-release and its tag are written with the release App token
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -287,9 +288,17 @@ jobs:
           name: kggml-snapshot-ios-${{ needs.version.outputs.ref }}
           path: build/snapshot-ios
 
+      - name: Create a release App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Update the snapshot pre-release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           ./scripts/ci/publish-snapshot.sh prerelease build/snapshot-ios
           version="$(sed -n 's/^version=//p' build/snapshot-ios/snapshot.properties)"
