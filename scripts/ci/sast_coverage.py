@@ -15,8 +15,8 @@ head commit has a completed code scanning check run (GitHub's `CodeQL` check, ap
               peter-evans/create-pull-request) authenticates with a GitHub App or personal token, never with the
               workflow's GITHUB_TOKEN: GitHub starts no `pull_request` workflow for a pull request that token opens,
               so CodeQL would never run on it. A `<token> || secrets.GITHUB_TOKEN` fallback is accepted only when the
-              step's or job's `if:` requires the first token (a plain `&&` of comparisons with `<token> != ''`), so it cannot
-              open the pull request with GITHUB_TOKEN.
+              step's or job's `if:` requires the first token (a plain `&&` of comparisons with `<token> != ''`), so
+              it cannot open the pull request with GITHUB_TOKEN.
   report  online, weekly (codeql.yml `sast-coverage`) or by hand: Scorecard's count for the last N commits of a
           branch, through `gh api` (needs contents, pull-requests and checks read). Prints one line per commit and a
           summary; exits 1 when a commit with a merged pull request is unchecked.
