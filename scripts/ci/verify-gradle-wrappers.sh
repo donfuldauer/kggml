@@ -54,7 +54,7 @@ fail() {
 # prints nothing and returns 1.
 prop() {
   local lines
-  lines="$(grep -E "^[[:space:]]*$2([[:space:]]|[=:]|\$)" "$1" || true)"
+  lines="$(LC_ALL=C grep -aE "^[[:space:]]*$2([[:space:]]|[=:]|\$)" "$1" || true)"
   [[ -n "${lines}" && "${lines}" != *$'\n'* && "${lines}" == "$2="* ]] || return 1
   printf '%s\n' "${lines#"$2="}" | sed 's/\\:/:/g'
 }
@@ -66,11 +66,12 @@ prop() {
 # sees.
 plain_properties() {
   local bad
-  if LC_ALL=C grep -q '[^ -~]' "$1"; then
-    echo "    a byte other than printable ASCII or a line feed (e.g. a carriage return)" >&2
+  # tr, not grep: GNU grep treats a file with a NUL byte as binary and can stop matching lines after it.
+  if [[ "$(LC_ALL=C tr -d ' -~\n' <"$1" | wc -c)" -ne 0 ]]; then
+    echo "    a byte other than printable ASCII or a line feed (e.g. a carriage return or NUL)" >&2
     return 1
   fi
-  bad="$(grep -nvE '^(#.*|[A-Za-z0-9._-]+=([^\\]|\\.)*|)$' "$1" || true)"
+  bad="$(LC_ALL=C grep -anvE '^(#.*|[A-Za-z0-9._-]+=([^\\]|\\.)*|)$' "$1" || true)"
   [[ -z "${bad}" ]] && return 0
   printf '%s\n' "${bad}" | sed 's/^/    line /' >&2
   return 1

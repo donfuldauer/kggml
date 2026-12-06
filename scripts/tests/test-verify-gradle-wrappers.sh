@@ -2,7 +2,7 @@
 # Tests for scripts/ci/verify-gradle-wrappers.sh against throwaway wrapper trees and a file:// checksum server.
 #
 # Passes: three matching wrappers whose jar and distribution checksums are the published ones (online and --offline).
-# Fails: a missing distributionSha256Sum, a malformed or repeated one, a repeated or re-spelled distributionUrl, escaped keys, `:` separators, continuation lines, carriage returns, an -all or non-services.gradle.org distribution, a sample
+# Fails: a missing distributionSha256Sum, a malformed or repeated one, a repeated or re-spelled distributionUrl, escaped keys, `:` separators, continuation lines, carriage returns, NUL bytes, an -all or non-services.gradle.org distribution, a sample
 # on another version, checksum or jar, a missing wrapper, a jar or distribution checksum that differs from the
 # published one, and an unreadable published checksum.
 #
@@ -124,6 +124,15 @@ for d in "${DIRS[@]}"; do
     "distributionSha256Sum=${OTHER_SUM}" >>"$(props "${t}" "${d}")"
 done
 check "keys hidden after a carriage return in a comment fail" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do
+  f="$(props "${t}" "${d}")"
+  # 256 KiB of comments, then a NUL in a comment and escaped duplicate keys (grep would treat the file as binary).
+  for _ in $(seq 4096); do printf '# %061d\n' 0 >>"${f}"; done
+  printf '# nul\0\n%s\n' 'distribution\u0055rl=https\://example.invalid/gradle-9.9.3-bin.zip' >>"${f}"
+done
+check "a late NUL byte followed by escaped keys fails" 1 "${t}" --offline
 
 t="$(fresh)"
 for d in "${DIRS[@]}"; do
