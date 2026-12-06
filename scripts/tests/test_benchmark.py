@@ -16,9 +16,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "ci"))
@@ -595,7 +595,7 @@ class FetchTest(Workspace):
         source.unlink()
         with (
             contextlib.redirect_stderr(io.StringIO()),
-            mock.patch.object(bench.time, "sleep"),  # no back-off between the failing download attempts
+            unittest.mock.patch.object(bench.time, "sleep"),  # no back-off between the failing download attempts
             self.assertRaises(bench.BenchmarkError),
         ):
             bench.verified_inputs([entry], cache)
@@ -618,15 +618,15 @@ class AndroidInputTest(unittest.TestCase):
             local.write_bytes(b"model")
             digest = hashlib.sha256(b"model").hexdigest()
             with (
-                mock.patch.object(bench, "adb", return_value=""),
-                mock.patch.object(bench, "device_input_ok", return_value=None),
+                unittest.mock.patch.object(bench, "adb", return_value=""),
+                unittest.mock.patch.object(bench, "device_input_ok", return_value=None),
             ):
-                with mock.patch.object(bench, "device_stream_sha256", return_value=digest):
+                with unittest.mock.patch.object(bench, "device_stream_sha256", return_value=digest):
                     self.assertEqual(bench.push_input("emu", local, digest), bench.device_name(digest, local))
                 for streamed in ("0" * 64, None):
                     with (
                         self.subTest(streamed=streamed),
-                        mock.patch.object(bench, "device_stream_sha256", return_value=streamed),
+                        unittest.mock.patch.object(bench, "device_stream_sha256", return_value=streamed),
                         self.assertRaises(bench.BenchmarkError),
                     ):
                         bench.push_input("emu", local, digest)
