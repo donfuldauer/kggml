@@ -7,22 +7,16 @@ name: Snapshot (Maven Central snapshots)
 #   version          scripts/ci/publish-snapshot.sh version: VERSION_NAME, which main keeps at the next release as
 #                    a -SNAPSHOT (0.2.0-SNAPSHOT after v0.1.0). A release commit (no -SNAPSHOT) publishes nothing:
 #                    release.yml publishes it once tagged. A nightly whose commit already has a published snapshot of
-#                    the same version (`snapshot-published-<version>-<sha>` artifact, uploaded by prerelease) skips the
+#                    the same version (`snapshot-published-<version>-<sha>` artifact, uploaded by publish) skips the
 #                    other jobs: no changes since the last snapshot. A manual dispatch always publishes.
 #   desktop-natives  desktop-natives.yml (shared with release.yml): the Linux and Windows desktop runtimes and the
 #                    desktop Vulkan add-on modules.
-#   publish          macos-latest (the only host that builds every KMP target), as release.yml's publish job: iOS
-#                    xcframeworks, then scripts/ci/publish-snapshot.sh publish with every native library bundled.
-#                    After the publish it zips the xcframeworks with SHA256SUMS (scripts/ci/package-xcframeworks.sh,
-#                    shared with release.yml) plus snapshot.properties (the exact timestamped Maven version of
-#                    kggml-bom and the commit) and keeps them as the kggml-snapshot-ios-<commit> artifact (dry runs too).
-#   prerelease       issue #235, real publishes only: puts that artifact on the rolling GitHub pre-release
-#                    snapshot-<VERSION_NAME without -SNAPSHOT> (e.g. snapshot-0.2.0), tag moved to the published
-#                    commit, every asset replaced; never a v* tag (release.yml / tag-release.yml), never "latest". It
-#                    deletes the pre-releases of older snapshot lines (and publishes none for a line already
-#                    released); post-release.yml deletes a line's pre-release once it is released. Then uploads the
-#                    published marker. Its writes use the release App token (GITHUB_TOKEN stays read-only, #262). iOS consumers of a snapshot download the
-#                    xcframeworks from it with the README's downloadKggmlXcframeworks helper.
+#   publish          macos-latest (the only host that builds every KMP target), as release.yml's publish job: the
+#                    Apple static native libraries the iOS / macOS klibs carry (issue #285), then
+#                    scripts/ci/publish-snapshot.sh publish with every native library bundled. A real publish then
+#                    uploads the published marker. The snapshot repository alone is then a complete snapshot: iOS
+#                    consumers need no GitHub download (the xcframework pre-releases snapshot-<x.y.z> of issue #235 are
+#                    gone; post-release.yml deletes one an earlier nightly left once its line is released).
 #
 # Triggers:
 #   - after the nightly CI run (ci.yml `schedule` on main) succeeds: the snapshot is always a commit that passed the
@@ -31,7 +25,7 @@ name: Snapshot (Maven Central snapshots)
 #     a workflow artifact; needs no credentials).
 # Secrets: MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD (Central Portal user token, as release.yml), and the
 # optional SIGNING_KEY / SIGNING_KEY_PASSWORD / SIGNING_KEY_ID (signed when set). See docs/RELEASING.md.
-# Package.swift stays release-only (SwiftPM consumers use releases). Never runs on pull requests.
+# Never runs on pull requests.
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] only a successful nightly ci.yml run on main (job `version`), never PR code
@@ -194,13 +188,10 @@ jobs:
           merge-multiple: true
           path: build/release-addons
 
-      - name: Build the iOS xcframeworks (GgmlRuntime, KggmlWhisper, KggmlLlama, KggmlDiffusion)
+      # The static libraries the Apple klibs embed (issue #285): runtime, whisper, llama, diffusion.
+      - name: Build the Apple static libraries (build/native-apple)
         timeout-minutes: 60
-        run: |
-          ./kggml-runtime/native/scripts/build-ios-xcframework.sh
-          ./kggml-whisper/native/scripts/build-ios-xcframework.sh
-          ./kggml-llama/native/scripts/build-ios-xcframework.sh
-          ./kggml-diffusion/native/scripts/build-ios-xcframework.sh
+        run: ./scripts/ios/build-apple-static.sh all --rebuild
 
       - name: Publish every coordinate (all targets)
         timeout-minutes: 60
@@ -217,24 +208,6 @@ jobs:
           ./scripts/ci/publish-snapshot.sh publish "${args[@]}" -- \
             -Pkggml.bundleNative=true -Pkggml.extraJvmNativeResources="${GITHUB_WORKSPACE}/build/release-natives" \
             -Pkggml.extraJvmAddonResources="${GITHUB_WORKSPACE}/build/release-addons"
-
-      # After the publish only, so the pre-release never names a snapshot that does not exist (dry runs: the
-      # build-local repository's version).
-      - name: Zip the iOS xcframeworks and record the published snapshot
-        run: |
-          ./scripts/ci/package-xcframeworks.sh --out build/snapshot-ios
-          args=()
-          [[ "${DRY_RUN}" == true ]] && args+=(--dry-run)
-          ./scripts/ci/publish-snapshot.sh properties build/snapshot-ios/snapshot.properties "${args[@]}"
-          cat build/snapshot-ios/snapshot.properties
-
-      - name: Keep the snapshot xcframeworks
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: kggml-snapshot-ios-${{ needs.version.outputs.ref }}
-          path: build/snapshot-ios/
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Keep the dry-run repository
         if: env.DRY_RUN == 'true'
@@ -258,61 +231,10 @@ jobs:
             echo "(consumer setup: docs/RELEASING.md, \"Nightly snapshots\")."
           } >>"${GITHUB_STEP_SUMMARY}"
 
-  # Issue #235: the iOS xcframeworks of the snapshot just published, on the rolling pre-release snapshot-<x.y.z>. Its
-  # own job, so the release App token's contents: write never reaches the Gradle build; the job's GITHUB_TOKEN is
-  # read-only (OpenSSF Scorecard Token-Permissions, #262), like post-release.yml's retire-snapshot job.
-  prerelease:
-    name: Snapshot xcframeworks pre-release
-    needs: [version, publish]
-    if: >-
-      needs.version.outputs.publish == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Shared with post-release.yml's retire-snapshot job: the released-line check and the publication run as one step
-    # that never overlaps a retirement (scripts/ci/publish-snapshot.sh prerelease).
-    concurrency:
-      group: kggml-snapshot-prerelease
-      cancel-in-progress: false
-    permissions:
-      contents: read   # the snapshot-<x.y.z> pre-release and its tag are written with the release App token
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ needs.version.outputs.ref }}
-
-      - name: Download the snapshot xcframeworks
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: kggml-snapshot-ios-${{ needs.version.outputs.ref }}
-          path: build/snapshot-ios
-
-      - name: Create a release App token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-
-      - name: Update the snapshot pre-release
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          ./scripts/ci/publish-snapshot.sh prerelease build/snapshot-ios
-          version="$(sed -n 's/^version=//p' build/snapshot-ios/snapshot.properties)"
-          base="$(sed -n 's/^baseVersion=//p' build/snapshot-ios/snapshot.properties)"
-          {
-            echo "### iOS xcframeworks of \`${version}\`"
-            echo
-            echo "On the pre-release \`snapshot-${base%-SNAPSHOT}\` (README, \"iOS: Swift Package Manager and Kotlin test executables\")."
-          } >>"${GITHUB_STEP_SUMMARY}"
-
-      # Marks the commit as published, so a nightly with no new commit skips (version job). Only once the pre-release
-      # holds its xcframeworks too: if this job fails, re-run it (the kggml-snapshot-ios artifact is kept 7 days) or
-      # let the next nightly publish the commit again. Kept as long as Central keeps snapshots.
+      # Marks the commit as published, so a nightly with no new commit skips (version job). Kept as long as Central keeps
+      # snapshots.
       - name: Mark the commit as published
+        if: env.DRY_RUN != 'true'
         env:
           REF: ${{ needs.version.outputs.ref }}
           VERSION: ${{ needs.version.outputs.version }}
@@ -321,6 +243,7 @@ jobs:
           printf '%s %s\n' "${REF}" "${VERSION}" >build/snapshot-marker/published.txt
 
       - name: Upload the published marker
+        if: env.DRY_RUN != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: snapshot-published-${{ needs.version.outputs.version }}-${{ needs.version.outputs.ref }}

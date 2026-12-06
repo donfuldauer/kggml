@@ -20,9 +20,11 @@ the README and samples document (the docs audit checks every documented coordina
 
 Every component has a POM (MIT license, SCM, developer), Gradle module metadata (`.module`), a `-sources.jar`, a
 `-javadoc.jar` (the module's Dokka HTML API reference), `.md5`/`.sha1`/`.sha256`/`.sha512` checksums and a PGP
-signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhisper`, `KggmlLlama`,
-`KggmlDiffusion`) are attached to a draft GitHub release with a `SHA256SUMS` file and the SwiftPM manifest
-(`Package.swift`) generated from it.
+signature (`.asc`) on every file. The Apple klibs (`-iosarm64`, `-iossimulatorarm64`, `-macosarm64`) of
+`kggml-runtime`, `kggml-whisper`, `kggml-llama` and `kggml-diffusion` carry their native code as one prelinked static
+library each (`libkggml_runtime.a` with the app's single ggml, `libkggml_<engine>.a` with ggml left unresolved;
+issue #285), so Maven Central alone delivers everything an iOS or macOS consumer needs. Nothing native is attached to
+the GitHub release (0.2.0 and earlier attached iOS xcframeworks and a SwiftPM manifest).
 
 ## How it works
 
@@ -31,7 +33,8 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
    MSVC ABI), stages each as JVM resources and checks every library's machine type
    ([`check_native_arch.py`](../scripts/ci/check_native_arch.py)). The `linux-x86_64` job also builds the desktop
    Vulkan add-on module for the `kggml-runtime-vulkan` jar.
-2. **`publish`** (`macos-latest`, the only host that builds every Kotlin target): builds the iOS xcframeworks, then
+2. **`publish`** (`macos-latest`, the only host that builds every Kotlin target): builds the Apple static libraries
+   (`scripts/ios/build-apple-static.sh all --rebuild`, into `build/native-apple`), then
    runs [`scripts/ci/stage-release.sh`](../scripts/ci/stage-release.sh), which
    - builds the Dokka API reference with [`scripts/ci/verify-api-docs.sh`](../scripts/ci/verify-api-docs.sh)
      (`./gradlew dokkaGenerate`: one site for every published module at `build/dokka/html`), failing on any public
@@ -41,25 +44,19 @@ signature (`.asc`) on every file. The iOS xcframeworks (`GgmlRuntime`, `KggmlWhi
      ([`KggmlPublishingPlugin.kt`](../build-logic/convention/src/main/kotlin/com/donfuldauer/kggml/buildlogic/KggmlPublishingPlugin.kt));
    - audits it with [`scripts/ci/verify_release.py`](../scripts/ci/verify_release.py): POM metadata, `.module`
      files and the platform components they point at, BOM constraints, sources/javadoc jars (each javadoc jar holds
-     the module's Dokka HTML), checksums, and every signature verified with `gpg`;
+     the module's Dokka HTML), checksums, every signature verified with `gpg`, and that each Apple klib of the
+     runtime and the engines contains its static library (`libkggml_<name>.a`);
    - zips `build/kggml-central-bundle.zip` for the Central Publisher Portal.
-3. It zips the xcframeworks, writes `SHA256SUMS`, and regenerates the root `Package.swift` from them with
-   [`scripts/ci/swift_package.py`](../scripts/ci/swift_package.py) (one remote `binaryTarget` per zip, checksum = the
-   zip's SHA-256), audited with `swift_package.py check` and `swift package dump-package`. Every release dry-run
-   (`stage-release.sh`, also on pull requests) audits the committed `Package.swift`: generated form, one release, not
-   newer than `VERSION_NAME`.
-4. It renders the GitHub release notes from the release's `CHANGELOG.md` section
+3. It renders the GitHub release notes from the release's `CHANGELOG.md` section
    ([Release notes](#release-notes)) before anything is uploaded, so a broken changelog stops the release while it
    can still be fixed (a dry run without that section previews the pending fragments instead).
    On a real release, [`scripts/ci/upload-central-bundle.sh`](../scripts/ci/upload-central-bundle.sh) uploads the
    bundle and waits until Central has validated it (and, for a tag push, started publishing it), and the job drafts
-   the GitHub release with those notes. It then commits the new
-   `Package.swift` on top of the tag and pushes it as `swiftpm/v<version>` (the branch SwiftPM users pin; the tag
-   itself cannot hold checksums of binaries built from it).
-5. **`api-docs`** (real releases only, [`api-docs.yml`](../.github/workflows/api-docs.yml)): builds the versioned API
+   the GitHub release with those notes and the [SBOMs](#sbom).
+4. **`api-docs`** (real releases only, [`api-docs.yml`](../.github/workflows/api-docs.yml)): builds the versioned API
    reference from the tag, attaches its archive to the draft release and deploys it to
    <https://donfuldauer.github.io/kggml/> ([API reference](#api-reference)).
-6. **`post-release`** (`ubuntu-latest`, [`post-release.yml`](../.github/workflows/post-release.yml), automatic
+5. **`post-release`** (`ubuntu-latest`, [`post-release.yml`](../.github/workflows/post-release.yml), automatic
    releases only): waits until Maven Central serves the release, publishes the GitHub release (GitHub's Latest label
    stays on the highest published version, so a patch of an older line never takes it), closes the release's
    `v<version>` milestone, and opens the pull request that brings `main` up to date (step 4 of [Releasing a version](#releasing-a-version)).
@@ -103,8 +100,8 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
    the repository **variable** `RELEASE_APP_CLIENT_ID` and a private key it generated as the **secret**
    `RELEASE_APP_PRIVATE_KEY`. The workflows act through it because pull requests and tags made with the default
    `GITHUB_TOKEN` start no other workflow (no CI, no `release.yml`), and every other release write (the draft GitHub
-   release and `swiftpm/<tag>` in `release.yml`, the API reference archive in `api-docs.yml`, the snapshot
-   pre-release in `snapshot.yml`) uses it too, so no workflow grants its `GITHUB_TOKEN` `contents: write` (OpenSSF
+   release in `release.yml`, the API reference archive in `api-docs.yml`, the deletion of a leftover snapshot
+   pre-release in `post-release.yml`) uses it too, so no workflow grants its `GITHUB_TOKEN` `contents: write` (OpenSSF
    Scorecard Token-Permissions). If a tag ruleset restricts `v*` tags, add the
    App to its bypass list; keep it off the `main` ruleset's bypass list, so its pull requests still need a review.
    Allow auto-merge (Settings → General → Pull Requests) to let the post-release pull request merge itself once
@@ -114,7 +111,7 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
 
 Actions → **Release (Maven Central)** → Run workflow, with **dry run** checked (the default). The run builds,
 signs (with `SIGNING_KEY` if set, otherwise a throwaway key) and audits the full release and keeps
-`kggml-central-bundle.zip` and the xcframework zips as the `kggml-release-<sha>` workflow artifact. Nothing is
+`kggml-central-bundle.zip` and the SBOMs as the `kggml-release-<sha>` workflow artifact. Nothing is
 uploaded. On `main` (a `-SNAPSHOT` `VERSION_NAME`) it stages the release that snapshot leads to (`0.2.0-SNAPSHOT` ->
 `0.2.0`), as the release dry-run of every pull request does. To check the bundle with Central's own validation, upload that zip by hand in the portal
 (Publish → Publish Component) and drop the deployment afterwards.
@@ -228,22 +225,20 @@ Three workflows turn a release into one decision: merging the release pull reque
 3. **Tag and publish (automatic):** [`tag-release.yml`](../.github/workflows/tag-release.yml) tags the pull request's
    merge commit `v0.2.0` (the commit from the merge event, after checking `VERSION_NAME` there), and the tag runs
    [`release.yml`](#how-it-works). It uploads the bundle as an **automatic** deployment (Central publishes it as soon
-   as validation passes; the deployment shows under <https://central.sonatype.com/publishing/deployments>), drafts the
-   GitHub release with the iOS xcframeworks, and pushes the SwiftPM manifest as `swiftpm/v0.2.0` (kept: SwiftPM users
-   pin it).
+   as validation passes; the deployment shows under <https://central.sonatype.com/publishing/deployments>) and drafts
+   the GitHub release.
 4. **Update `main` (automatic):** [`post-release.yml`](../.github/workflows/post-release.yml) waits until Maven Central
-   serves every coordinate, publishes the GitHub release (the `Package.swift` URLs resolve only then), closes the
+   serves every coordinate, publishes the GitHub release, closes the
    `v0.2.0` milestone (`scripts/issue-milestone.sh close`; issues still open in it are reported as a warning in the
    run: move them to the next release milestone), and opens `release: main after Kggml 0.2.0`: `VERSION_NAME=0.3.0-SNAPSHOT`, `LATEST_RELEASE=0.2.0`, every documented
    coordinate at `0.2.0` (README, module and sample READMEs, the samples' `kggml` version in
    `gradle/libs.versions.toml`, the `kggmlVersion` README snippet;
    [`release_versions.py`](../scripts/ci/release_versions.py) `set-latest-release`, which follows
-   `scripts/ci/verify-docs.sh`'s rules), the release's `Package.swift`, and the samples' XCFramework downloads
-   (`xcframeworksVersion` and the checksums in `samples/*/build.gradle.kts`, from that `Package.swift`:
-   `set-sample-xcframeworks`). Approve it; with auto-merge allowed it
+   `scripts/ci/verify-docs.sh`'s rules). Approve it; with auto-merge allowed it
    merges itself once CI passes. The next nightly publishes `0.3.0-SNAPSHOT`. Its job `samples-at-tag`
    ([`samples-at-tag.yml`](../.github/workflows/samples-at-tag.yml)) then builds the samples of `v0.2.0` against
-   `0.2.0` on Maven Central, as a user who checks the tag out does. A failure there cannot undo the release: open an
+   `0.2.0` on Maven Central, as a user who checks the tag out does: on Linux, and on macOS with both samples' iOS
+   frameworks and Xcode apps, from the Apple klibs alone. A failure there cannot undo the release: open an
    issue (`bug`, `mod:samples`) and, if the release itself is broken, make a patch release. Dispatch
    `samples-at-tag.yml` with a tag to re-check any published release.
 
@@ -254,7 +249,7 @@ Each release's GitHub release notes are rendered from its section of [`CHANGELOG
 [`scripts/ci/release-notes-template.md`](../scripts/ci/release-notes-template.md), so every release has the same
 comprehensive layout: summary, BOM snippet and minimum Kotlin versions, published coordinates, highlights (New APIs,
 Fixes, Performance, Platforms & distribution), "Security" (the vulnerabilities the release fixes, with their
-advisory or CVE ids), "Upgrading from <previous>", the iOS xcframeworks and Swift package,
+advisory or CVE ids), "Upgrading from <previous>", "iOS & macOS" (nothing to download) and the SBOMs,
 the pinned upstream libraries with the ones bumped since the previous release marked (from both tags' `NOTICE`),
 "Quality & tooling", the known limitations and the compare link.
 
@@ -309,8 +304,9 @@ the Gradle property `kggml.sdk` (or the environment variable `KGGML_SDK`), in th
 ([samples/README.md](../samples/README.md)):
 
 - `checkout`: the Kggml checkout that contains the sample, as a Gradle included build (`includeBuild("../..")`): its
-  projects replace the `com.donfuldauer` modules, and the sample uses the checkout's host native builds and iOS
-  XCFrameworks when they exist. The default inside a checkout whose `VERSION_NAME` is a `-SNAPSHOT`: `main` and every
+  projects replace the `com.donfuldauer` modules, and the sample uses the checkout's host native builds and Apple
+  static libraries (`build/native-apple`, from `scripts/ios/build-apple-static.sh`; the iOS link tasks fail early
+  naming that script when they are missing). The default inside a checkout whose `VERSION_NAME` is a `-SNAPSHOT`: `main` and every
   development branch, so a library change that breaks a sample fails its own pull request, and new API is usable in
   the samples as soon as it merges. The sample's Gradle, Kotlin and AGP versions must match the checkout's.
 - `central`: Maven Central, at the version `kggml` in the samples' `gradle/libs.versions.toml`. The default anywhere
@@ -356,19 +352,13 @@ git push origin "v${version}"
 ```
 
 `release.yml` fails if the tag and `VERSION_NAME` differ. Without the App, `post-release.yml` stops at its App token
-step, so finish step 4 by hand once `0.2.0` is on Maven Central and `release.yml` has finished (it pushes
-`swiftpm/v0.2.0`): publish the draft GitHub release, close its milestone (`./scripts/issue-milestone.sh close v0.2.0`;
+step, so finish step 4 by hand once `0.2.0` is on Maven Central and `release.yml` has finished: publish the draft GitHub release, close its milestone (`./scripts/issue-milestone.sh close v0.2.0`;
 nothing to do when there is none), then open a pull request into `main` with these changes:
 
 ```bash
 git fetch origin --tags
 git switch -c post-release/v0.2.0 origin/main
 python3 scripts/ci/release_versions.py set-latest-release 0.2.0
-# The release's manifest; no swiftpm/v0.2.0 branch means the tag already held it.
-git checkout origin/swiftpm/v0.2.0 -- Package.swift 2>/dev/null || git checkout v0.2.0 -- Package.swift
-python3 scripts/ci/swift_package.py check --version 0.2.0 --max-version 0.2.0
-# The samples download that release's XCFrameworks, with Package.swift's checksums.
-python3 scripts/ci/release_versions.py set-sample-xcframeworks
 # Only when main was preparing this release (VERSION_NAME still reads 0.2.0); otherwise leave it.
 if [[ "$(python3 scripts/ci/release_versions.py get VERSION_NAME)" == 0.2.0 ]]; then
   python3 scripts/ci/release_versions.py set-version 0.3.0-SNAPSHOT
@@ -412,7 +402,7 @@ published does not get in the way: Maven orders `0.1.2` before it, and Central k
    opens the release pull request into `release/0.1.x`. Merging it tags, publishes and runs `post-release.yml` as
    above.
 4. `post-release.yml` opens the pull request into `main` only when `0.1.2` is now the newest release (no `0.2.0` yet):
-   `LATEST_RELEASE=0.1.2`, the documented coordinates and the `0.1.2` `Package.swift`. `VERSION_NAME` on `main` stays
+   `LATEST_RELEASE=0.1.2` and the documented coordinates. `VERSION_NAME` on `main` stays
    `0.2.0-SNAPSHOT`. When a newer minor is already released, `main` keeps documenting that one and no pull request is
    opened. Port the fix itself to `main` too if step 2 did not come from `main`.
 
@@ -469,27 +459,14 @@ it runs on any branch and only keeps the build-local repository as a workflow ar
   commit and the next-development-version change (steps 1 and 4 of [Releasing a version](#releasing-a-version))
   `VERSION_NAME` has no `-SNAPSHOT` and the nightly publishes nothing.
 - **Contents:** the same Maven artifacts as a release, with every native library bundled, Dokka source links pointing
-  at `main`, and PGP signatures when `SIGNING_KEY` is set. The SwiftPM manifest (`Package.swift`) is release only.
-- **iOS xcframeworks:** after a successful publish, job `prerelease` puts the four xcframework zips (zipped by
-  [`scripts/ci/package-xcframeworks.sh`](../scripts/ci/package-xcframeworks.sh), as for a release), `SHA256SUMS` and
-  `snapshot.properties` (`version`: the exact timestamped version of `kggml-bom`, e.g. `0.2.0-20261204.151432-2`;
-  `baseVersion`; `commit`) on one rolling GitHub **pre-release** per snapshot line, `snapshot-<VERSION_NAME without
-  -SNAPSHOT>` (`snapshot-0.2.0`): its tag moves to the published commit and every asset is replaced, so it holds the
-  newest snapshot only. It is never marked latest, and its tag never matches `v*`, so it cannot start `release.yml`.
-  The job writes with the release GitHub App's token (the workflow's `GITHUB_TOKEN` is read-only). **Immutable releases must stay disabled** in the
-  repository settings. A pre-release published while they are on is immutable: its assets cannot be replaced, and its
-  tag stays reserved even after the release is deleted or the setting is turned off. The job then fails before
-  changing anything, and `snapshot-<x.y.z>` keeps the snapshot it was created with until that line is released (do
-  not delete it: the tag could not be used again). Turning the setting off makes the next line's pre-release mutable
-  again. A snapshot of a newer line deletes the pre-releases of
-  older lines, and `post-release.yml` deletes `snapshot-<version>` and its tag as soon as `v<version>` is published
-  (a nightly that reaches the job after that publishes no pre-release for the released line).
-  A dry run zips and checksums the xcframeworks into the `kggml-snapshot-ios-<commit>` artifact and changes no
-  release. The README's `downloadKggmlXcframeworks` helper downloads them when `kggmlVersion` is a snapshot.
+  at `main`, and PGP signatures when `SIGNING_KEY` is set. The Apple klibs carry their static libraries as in a
+  release, so the snapshot repository alone is a complete snapshot on every platform, iOS included.
+- **No pre-release:** nightlies before #285 also put the iOS xcframeworks on a rolling GitHub pre-release,
+  `snapshot-<x.y.z>`. That is gone; `post-release.yml` deletes one an earlier nightly left once its line is released.
 - **Setup:** snapshots must be enabled for the `com.donfuldauer` namespace (Central Portal → Namespaces → the
   namespace's menu → **Enable SNAPSHOTs**). The workflow uses the same `MAVEN_CENTRAL_USERNAME` /
   `MAVEN_CENTRAL_PASSWORD` token and optional signing secrets as `release.yml`.
-- **No changes, no publish:** each real publish uploads, once its iOS pre-release is updated too, a
+- **No changes, no publish:** each real publish uploads a
   `snapshot-published-<version>-<commit>` workflow artifact (kept 90 days, like the snapshot). A nightly whose commit
   and version already have one skips the build and says so in the run summary, so a quiet night costs one short
   Ubuntu job. A manual dispatch always publishes.

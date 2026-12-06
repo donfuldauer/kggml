@@ -14,11 +14,11 @@ dynamically and never carry their own copy of ggml.
 | `include/kggml_runtime.h` | Public C ABI: init/shutdown (refcounted), backends, backend modules (`kggml_runtime_load_backend`, `kggml_runtime_load_cpu_backend`), P-core count, versions, last error |
 | `jni/kggml_runtime_jni.cpp` | JNI bridge (`libkggml_runtime_jni`) for the Kotlin bindings on Android + JVM Desktop; links `kggml_runtime` dynamically (`KGGML_RUNTIME_BUILD_JNI`, ON when JNI headers are found / on Android, never on iOS) |
 | `src/` | Implementation. `guard.hpp` instantiates the shared FFI exception firewall for the runtime. `kggml_runtime_testing.h` holds the test-only fault hooks |
-| `shared/include/kggml/` | Internal header-only C++ shared by the runtime and the engines, never installed nor copied into an xcframework: `ffi_guard.hpp` (the `guarded()` exception firewall and per-library thread-local last-error storage, `kggml::ffi`) and `jni_pinned_array.hpp` (RAII `GetPrimitiveArrayCritical` pin). Targets add it as a `PRIVATE` include directory through `KGGML_SHARED_INCLUDE_DIR` (`cmake/kggml-common.cmake`) |
+| `shared/include/kggml/` | Internal header-only C++ shared by the runtime and the engines, never installed nor shipped in a published library: `ffi_guard.hpp` (the `guarded()` exception firewall and per-library thread-local last-error storage, `kggml::ffi`) and `jni_pinned_array.hpp` (RAII `GetPrimitiveArrayCritical` pin). Targets add it as a `PRIVATE` include directory through `KGGML_SHARED_INCLUDE_DIR` (`cmake/kggml-common.cmake`) |
 | `tests/` | GoogleTest/CTest suite (`-DKGGML_RUNTIME_BUILD_TESTS=ON`; GoogleTest v1.18.0 via FetchContent) |
 | `cmake/kggml-version.cmake` | `KGGML_VERSION`, read from `VERSION_NAME` in `gradle.properties` (the one place the version is set); the runtime and every engine use it as their CMake project version. `-DKGGML_VERSION=x.y.z` overrides it outside the repository. |
 | `cmake/kggml-runtime-config.cmake.in` | Installed package: `find_package(kggml-runtime)` → `kggml::runtime`, `kggml::ggml` |
-| `scripts/` | `build-host.sh`, `build-android.sh`, `build-ios-xcframework.sh`, `build-windows-arm64.cmd` (+ `windows-arm64-env.cmd`, shared with the engines) |
+| `scripts/` | `build-host.sh`, `build-android.sh`, `build-apple-static.sh` (+ `apple-static-lib.sh`, shared with the engines), `build-windows-arm64.cmd` (+ `windows-arm64-env.cmd`, shared with the engines) |
 
 ## Outputs
 
@@ -26,15 +26,25 @@ dynamically and never carry their own copy of ggml.
 | --- | --- |
 | Linux / macOS / Windows | `libggml-base`, `libggml-cpu`, `libggml` (+ `libggml-metal`/`-blas` on macOS, `libggml-vulkan` when enabled), `libkggml_runtime`, `libkggml_runtime_jni` |
 | Android (`arm64-v8a`, `x86_64`) | Same libraries with unversioned sonames (`libggml.so`, `libkggml_runtime.so`, `libkggml_runtime_jni.so`, …), 16 KB page aligned, `c++_shared` STL. The CPU backend is not one `libggml-cpu.so` but runtime-loaded modules: seven `libggml-cpu-android_<variant>.so` on `arm64-v8a`, one `libggml-cpu.so` on `x86_64` (see [CPU backend variants](#cpu-backend-variants-android)) |
-| iOS (device, simulator arm64), macOS arm64 | `GgmlRuntime.xcframework`. Each slice is one dynamic framework that holds ggml, its backends and `kggml_runtime` (`KGGML_RUNTIME_MONOLITHIC=ON`); the `macos-arm64` slice serves the Kotlin/Native `macosArm64` target |
+| iOS (device, simulator arm64), macOS arm64 | `libkggml_runtime.a` per slice in `<repo>/build/native-apple/{ios-arm64,ios-arm64-simulator,macos-arm64}/`. Each is one static archive with a single prelinked object (`ld -r`, [`cmake/kggml-prelink-apple.sh`](cmake/kggml-prelink-apple.sh)) that holds ggml-base, ggml-cpu (the ARMv8.0 baseline and, on iOS, the A11 / A13 / A15 variants), ggml-blas, ggml-metal with its embedded Metal library and `kggml_runtime` (`KGGML_RUNTIME_MONOLITHIC=ON`). The Apple klibs of `:kggml-runtime` carry it (cinterop `-staticLibrary`); the `macos-arm64` slice serves the Kotlin/Native `macosArm64` target |
 
-On desktop and Apple builds `GGML_BACKEND_DL` is OFF, so the runtime's own backends are linked directly and
-`libkggml_runtime` has `NEEDED` entries on `libggml`, `libggml-base` and `libggml-cpu`. On Android
+On desktop and Apple builds `GGML_BACKEND_DL` is OFF, so the runtime's own backends are linked directly. On desktop
+`libkggml_runtime` has `NEEDED` entries on `libggml`, `libggml-base` and `libggml-cpu`; on Apple everything is in the
+one static archive, and the engines' archives leave ggml unresolved, so the Kotlin/Native final link of an app or test
+executable resolves them against this single copy. Because the copy is one object, the linker loads all of it once
+any symbol is needed, and a second static ggml in the same binary fails the link with duplicate symbols (README,
+["One ggml per app"](../../README.md#one-ggml-per-app)). On Android
 (`KGGML_CPU_BACKEND_DL`, below) only `libggml` and `libggml-base` are linked and the CPU backend is loaded with
 `dlopen`. The other modules loaded with `dlopen` are the optional GPU add-ons (`:kggml-runtime-vulkan`,
-`:kggml-runtime-opencl`), which the Kotlin loaders register through `kggml_runtime_load_backend`. `libkggml_runtime`
-defines no `ggml_*` symbols. CI checks all of this with `readelf`/`nm`/`otool` (`scripts/ci/audit-android-linkage.sh`
-for Android).
+`:kggml-runtime-opencl`), which the Kotlin loaders register through `kggml_runtime_load_backend`. The shared
+`libkggml_runtime` defines no `ggml_*` symbols. CI checks all of this with `readelf`/`nm`/`otool`
+(`scripts/ci/audit-android-linkage.sh` for Android; `scripts/ci/audit-apple-single-ggml.sh` for a linked Apple
+binary).
+
+Another dynamic copy of ggml in the process (a second library that defines its own ggml symbols) is not a link error.
+`kggml_runtime_init()` scans the loaded images (dyld on Apple, `dl_iterate_phdr` on Android and Linux, the module list
+on Windows; [`src/duplicate_ggml.cpp`](src/duplicate_ggml.cpp)) and logs a one-time warning per image, `another copy
+of ggml is loaded in this process (<image>)`. Copies built with hidden visibility are invisible to the scan.
 
 ## CPU backend variants (Android)
 
@@ -133,7 +143,7 @@ compiled out on every iPhone. So the iOS presets build with `KGGML_CPU_STATIC_VA
 [`cmake/kggml-cpu-static-variants.cmake`](cmake/kggml-cpu-static-variants.cmake)):
 
 - The linked ggml CPU backend is the baseline, at the compiler's ARMv8.0 default (`armv8.0`), like all other iOS code.
-- Three more copies of ggml's CPU backend are linked into `GgmlRuntime.framework`: `apple_a11` (`-mcpu=apple-a11`:
+- Three more copies of ggml's CPU backend are linked into `libkggml_runtime.a`: `apple_a11` (`-mcpu=apple-a11`:
   FP16), `apple_a13` (+ dot product) and `apple_a15` (+ int8 matmul). Each is prelinked (`ld -r`) into one object in
   which only its renamed `ggml_backend_init` / `ggml_backend_score` stay global, so its copy of ggml-cpu cannot clash
   with the baseline. Each variant's build fails if its flags do not define the feature macros it is selected for.
@@ -146,7 +156,7 @@ compiled out on every iPhone. So the iOS presets build with `KGGML_CPU_STATIC_VA
   `kggml_runtime_cpu_backend_variant()` / `KggmlRuntime.info().cpuBackendVariant` report it. `KGGML_CPU_VARIANT=<tag>`
   prefers another supported variant (benchmarks), as on Android.
 
-Nothing is `dlopen()`ed, so the iOS distribution stays one `GgmlRuntime.xcframework` with Metal and BLAS linked in.
+Nothing is `dlopen()`ed, so each iOS slice stays one static `libkggml_runtime.a` with Metal and BLAS linked in.
 Every first-party iOS source (this runtime and the three engines) fails the device build with `#error` if a global
 `-mcpu` / `-march` raises the ARMv8.0 baseline again.
 
@@ -222,15 +232,14 @@ characters) and is what its upstream build uses; whisper.cpp and llama.cpp work 
 How it is propagated:
 
 - `CMakeLists.txt` adds `GGML_MAX_NAME=128` as a **PUBLIC** compile definition to every ggml target
-  (`ggml-base`, `ggml`, `ggml-cpu`, backends) and to `kggml_runtime` (which is `kggml::ggml` in the monolithic iOS
+  (`ggml-base`, `ggml`, `ggml-cpu`, backends) and to `kggml_runtime` (which is `kggml::ggml` in the monolithic Apple
   layout). It is therefore part of the exported targets' `INTERFACE_COMPILE_DEFINITIONS`: everything that links
   `kggml::runtime` / `kggml::ggml` (the whisper, llama and diffusion native builds, their JNI bridges and tests)
   compiles with it automatically.
 - `kggml-runtime-config.cmake` exposes `KGGML_GGML_MAX_NAME` and fails if the exported `kggml::runtime` target does
   not carry the definition; `:kggml-diffusion` refuses to configure against a runtime built with less than 128.
 - The Kotlin/Native cinterop `.def` files only include the `kggml_*.h` C ABIs, never `ggml.h`, so they are not
-  affected. Code that compiles against the installed / framework ggml headers **without** these CMake targets (for
-  example an Xcode target including `GgmlRuntime.framework/Headers/ggml.h` directly) must pass
+  affected. Code that compiles against the installed ggml headers **without** these CMake targets must pass
   `-DGGML_MAX_NAME=128` itself.
 - `tests/test_abi.cpp` asserts the compile-time value, round-trips a 100-character tensor name through
   `ggml_set_name()` / `ggml_get_name()` of the shared library and checks that the library's `sizeof(ggml_tensor)`
@@ -246,7 +255,7 @@ How it is propagated:
 | `windows-arm64` | Windows on ARM, built with LLVM clang for the MSVC ABI (ggml rejects `cl.exe` for ARM), no tests. Run [`scripts/build-windows-arm64.cmd`](scripts/build-windows-arm64.cmd), which sets up the MSVC arm64 environment through [`scripts/windows-arm64-env.cmd`](scripts/windows-arm64-env.cmd). The engines' own `windows-arm64` presets and `build-windows-arm64.cmd` link against this build (`<repo>/build/native-windows-arm64`) |
 | `android-arm64-v8a` | Every ggml CPU variant (ARMv8.0 ... ARMv9.2 + SME), the best one loaded at run time. Needs `ANDROID_NDK_HOME` |
 | `android-x86_64` | One SSE4.2 baseline CPU module (the x86_64 Android ABI guarantees nothing higher) |
-| `ios-device`, `ios-simulator-arm64`, `macos-framework` | Xcode generator, monolithic `GgmlRuntime.framework`, Metal (precompiled libraries, [Metal shader libraries](#metal-shader-libraries)) + Accelerate. `macos-framework` is the macOS arm64 slice. The iOS slices link the A11 / A13 / A15 CPU variants ([CPU variants (iOS)](#cpu-variants-ios)) |
+| `ios-device`, `ios-simulator-arm64`, `macos-static` | Xcode generator, monolithic prelinked static `libkggml_runtime.a` (`build/native-<preset>/apple-static/`, copied to `build/native-apple/<slice>/` by `build-apple-static.sh`), Metal (precompiled libraries, [Metal shader libraries](#metal-shader-libraries)) + Accelerate. `macos-static` is the macOS arm64 slice. The iOS slices link the A11 / A13 / A15 CPU variants ([CPU variants (iOS)](#cpu-variants-ios)) |
 
 Options: `KGGML_ENABLE_VULKAN` (OFF in every preset, and forced OFF when the Vulkan SDK or `glslc` is missing;
 `build-host.sh --vulkan` turns it on for a host build. Published artifacts get Vulkan from the `kggml-runtime-vulkan`
@@ -284,8 +293,9 @@ cmake --build build/native -j"$(nproc)"
 # Android (stages jniLibs under build/native-android-jniLibs/<abi>/)
 ANDROID_NDK_HOME=/path/to/ndk kggml-runtime/native/scripts/build-android.sh
 
-# iOS + macOS arm64 (macOS + Xcode) → build/native-ios/GgmlRuntime.xcframework
-kggml-runtime/native/scripts/build-ios-xcframework.sh   # --coreml to advertise the CoreML capability
+# iOS + macOS arm64 (macOS + Xcode) → build/native-apple/<slice>/libkggml_runtime.a
+kggml-runtime/native/scripts/build-apple-static.sh   # --coreml to advertise the CoreML capability
+./scripts/ios/build-apple-static.sh                  # the runtime and every engine, each skipped when already built
 
 # Gradle helpers (opt-in, not part of `check`)
 ./gradlew :kggml-runtime:buildNativeHost :kggml-runtime:nativeCtest
@@ -302,7 +312,7 @@ kggml-runtime/native/scripts/build-ios-xcframework.sh   # --coreml to advertise 
 | --- | --- | --- |
 | Android | JNI (`jniMain`) | `System.loadLibrary("kggml_runtime_jni")` from the AAR's jniLibs |
 | JVM Desktop | JNI (`jniMain`) | `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`), else extracted from the jar's `/kggml/native/<os>-<arch>/` (listed in `index.txt` in load order), else `java.library.path` |
-| iOS, macOS (`appleMain`) | cinterop (`src/nativeInterop/cinterop/kggmlRuntime.def`) | Linked against the dynamic `GgmlRuntime.framework`; the app embeds `GgmlRuntime.xcframework` |
+| iOS, macOS (`appleMain`) | cinterop (`src/nativeInterop/cinterop/kggmlRuntime.def`) | Static: the klib embeds `libkggml_runtime.a` (`-staticLibrary`) and the `.def` lists the system frameworks (Metal, MetalKit, Foundation, Accelerate, `libc++`), so the Kotlin/Native final link of a consumer's framework or test executable needs nothing else |
 
 ```bash
 # JVM tests against build/native/lib, including C++ fault injection across JNI.
@@ -312,8 +322,9 @@ kggml-runtime/native/scripts/build-ios-xcframework.sh   # --coreml to advertise 
 # Package release (no test hooks) natives: host libs into the JVM jar, arm64-v8a + x86_64 into the AAR.
 ANDROID_HOME=/path/to/sdk ./gradlew :kggml-runtime:assemble -Pkggml.bundleNative=true
 
-# iOS (macOS): build the xcframework first; iOS test tasks are skipped until it exists.
-kggml-runtime/native/scripts/build-ios-xcframework.sh && ./gradlew :kggml-runtime:iosSimulatorArm64Test
+# iOS / macOS (macOS): build the static libraries first; without them the klibs carry no native code and the Apple test
+# tasks are skipped (-Pkggml.requireNative=true or -Pkggml.release=true fails the cinterop task instead).
+kggml-runtime/native/scripts/build-apple-static.sh && ./gradlew :kggml-runtime:iosSimulatorArm64Test
 ```
 
 By default the JVM jar bundles only the host platform it was built on. `-Pkggml.extraJvmNativeResources=<dir>[,...]`

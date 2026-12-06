@@ -1,10 +1,4 @@
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.security.MessageDigest
 import java.time.Duration
-import javax.inject.Inject
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // Minimal Android + iOS + JVM desktop sample used for CI binary symbol leakage audits (AGENTS.md §2.1): it depends
@@ -50,143 +44,15 @@ fun nativePath(prop: String): String? = providers.gradleProperty(prop).orNull
     ?: kggmlCheckoutRoot?.resolve("build/${checkoutNativeBuilds.getValue(prop)}/$nativeLibSubdir")
         ?.takeIf { it.isDirectory }?.absolutePath
 
-/**
- * Downloads and SHA-256-verifies only `GgmlRuntime` and `KggmlWhisper` iOS dynamic XCFrameworks from the matching
- * Kggml GitHub release so iOS app links and simulator tests work standalone without a local C/C++ build. With
- * [localDir] set it copies `<name>.xcframework` from there instead: -Pkggml.xcframeworks.dir, or in checkout mode the
- * checkout's `build/native-ios` (scripts/ios/build-xcframeworks.sh), which match the checkout. In checkout mode without
- * that directory ([checkoutXcframeworksDir] names it) the task fails instead of downloading a release's.
- */
-abstract class FetchKggmlXcframeworksTask : DefaultTask() {
-    @get:Input
-    abstract val artifacts: MapProperty<String, String>
-
-    @get:Optional
-    @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val localDir: DirectoryProperty
-
-    @get:Input
-    @get:Optional
-    abstract val checkoutXcframeworksDir: Property<String>
-
-    @get:Input
-    abstract val releasedVersion: Property<String>
-
-    @get:Input
-    abstract val version: Property<String>
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @get:Inject
-    protected abstract val execOperations: ExecOperations
-
-    @TaskAction
-    fun fetch() {
-        val destRoot = outputDir.get().asFile.apply { mkdirs() }
-        if (localDir.isPresent) {
-            val sourceRoot = localDir.get().asFile
-            artifacts.get().keys.forEach { name ->
-                val source = sourceRoot.resolve("$name.xcframework")
-                if (!source.isDirectory) {
-                    throw GradleException("$source does not exist: build it with scripts/ios/build-xcframeworks.sh")
-                }
-                val dest = destRoot.resolve("$name.xcframework")
-                dest.deleteRecursively()
-                source.copyRecursively(dest)
-            }
-            return
-        }
-        if (checkoutXcframeworksDir.isPresent) {
-            throw GradleException(
-                "${checkoutXcframeworksDir.get()} does not exist: build the checkout's XCFrameworks with " +
-                    "scripts/ios/build-xcframeworks.sh (kggml.sdk=checkout)",
-            )
-        }
-        if (version.get() != releasedVersion.get()) {
-            throw GradleException(
-                "Kggml ${version.get()} has no pinned XCFramework checksums (they are for ${releasedVersion.get()}): " +
-                    "until it is released, build them in the Kggml checkout (scripts/ios/build-xcframeworks.sh) and " +
-                    "pass -Pkggml.xcframeworks.dir=<checkout>/build/native-ios (or KGGML_XCFRAMEWORKS_DIR)",
-            )
-        }
-        val tmpDir = temporaryDir.apply { mkdirs() }
-        val client = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(30))
-            .build()
-
-        artifacts.get().forEach { (name, spec) ->
-            val (url, expectedSha) = spec.split("|", limit = 2)
-            val xcframeworkDir = destRoot.resolve("$name.xcframework")
-
-            val zipFile = tmpDir.resolve("$name.xcframework.zip")
-            logger.lifecycle("Downloading $url")
-            val request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofMinutes(5))
-                .GET()
-                .build()
-            val response = client.send(request, HttpResponse.BodyHandlers.ofFile(zipFile.toPath()))
-            if (response.statusCode() !in 200..299) {
-                throw GradleException("Failed to download $url: HTTP ${response.statusCode()}")
-            }
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            zipFile.inputStream().use { input ->
-                val buf = ByteArray(8192)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    digest.update(buf, 0, n)
-                }
-            }
-            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!actualSha.equals(expectedSha, ignoreCase = true)) {
-                zipFile.delete()
-                throw GradleException("SHA-256 mismatch for $url: expected $expectedSha, got $actualSha")
-            }
-
-            xcframeworkDir.deleteRecursively()
-            execOperations.exec {
-                commandLine("unzip", "-q", "-o", zipFile.absolutePath, "-d", destRoot.absolutePath)
-            }
-            zipFile.delete()
-            if (!xcframeworkDir.isDirectory) {
-                throw GradleException("Expected ${xcframeworkDir.name} after extracting ${zipFile.name}")
-            }
-        }
+// iOS: the Apple klibs of kggml-runtime and the engines carry their native code as static libraries (issue #285), so the
+// framework and the test executables need nothing else. In checkout mode those klibs come from the included Kggml
+// build, which embeds the checkout's build/native-apple archives (scripts/ios/build-apple-static.sh): the iOS link tasks
+// fail early, naming that script, when they are missing.
+val checkoutAppleStaticLibraries: List<File> = kggmlCheckoutRoot?.let { root ->
+    listOf("ios-arm64", "ios-arm64-simulator").flatMap { slice ->
+        listOf("kggml_runtime", "kggml_whisper").map { root.resolve("build/native-apple/$slice/lib$it.a") }
     }
-}
-
-// The release the XCFramework checksums below belong to (post-release.yml updates both, from the release's
-// Package.swift). In checkout mode the XCFrameworks come from the checkout's build/native-ios instead (built by
-// scripts/ios/build-xcframeworks.sh); -Pkggml.xcframeworks.dir=<dir> (or KGGML_XCFRAMEWORKS_DIR) overrides both.
-val xcframeworksVersion = "0.2.0"
-val releaseBaseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$xcframeworksVersion"
-val checkoutXcframeworks: File? = kggmlCheckoutRoot?.resolve("build/native-ios")
-val localXcframeworksDir: Provider<String> = providers.gradleProperty("kggml.xcframeworks.dir")
-    .orElse(providers.environmentVariable("KGGML_XCFRAMEWORKS_DIR"))
-    .orElse(providers.provider { checkoutXcframeworks?.takeIf { it.isDirectory }?.absolutePath })
-val iosXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks")
-val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKggmlXcframeworks") {
-    group = "kggml"
-    description = "Downloads and SHA-256-verifies the published Kggml v$kggmlVersion runtime and whisper XCFrameworks " +
-        "(or copies them from -Pkggml.xcframeworks.dir)."
-    artifacts.set(
-        mapOf(
-            "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|85d603562a810449f5c9688bcc044acf2173e822ec46655f84facc7fc96f7b66",
-            "KggmlWhisper" to
-                "$releaseBaseUrl/KggmlWhisper.xcframework.zip|713a95786497652529499278c83ccf7caaddffcc0ab5fa3805794252f747dfde",
-        ),
-    )
-    localDir.set(layout.projectDirectory.dir(localXcframeworksDir))
-    checkoutXcframeworksDir.set(checkoutXcframeworks?.absolutePath)
-    releasedVersion.set(xcframeworksVersion)
-    version.set(kggmlVersion)
-    outputDir.set(iosXcframeworksDir)
-}
-val iosXcframeworkNames = listOf("KggmlWhisper", "GgmlRuntime")
+}.orEmpty()
 
 kotlin {
     android {
@@ -218,15 +84,8 @@ kotlin {
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "WhisperOnlyMinimal"
-            // Static: GgmlRuntime.framework and KggmlWhisper.framework are embedded and linked by the Xcode host
-            // app, never duplicated here.
+            // Static: the Xcode host app links it (with Kggml's native code inside) and the system frameworks it needs.
             isStatic = true
-        }
-        // Test executables are fully linked, so they need the published dynamic XCFrameworks.
-        val slice = if (target.name == "iosSimulatorArm64") "ios-arm64-simulator" else "ios-arm64"
-        val xcframeworksRoot = iosXcframeworksDir.get().asFile
-        iosXcframeworkNames.map { xcframeworksRoot.resolve("$it.xcframework/$slice").absolutePath }.forEach { path ->
-            target.binaries.getTest("DEBUG").linkerOpts("-F", path, "-rpath", path)
         }
     }
 
@@ -408,14 +267,22 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimu
     }
 }
 
-// Ensure the iOS XCFrameworks are in place before linking any iOS test binary, framework, or Xcode embed phase. Only
-// macOS links iOS binaries (elsewhere those tasks are skipped), so only macOS fetches them.
-if (isMacHost) {
+// Checkout mode on macOS: the included build's Apple klibs need the checkout's Apple static libraries.
+if (isMacHost && checkoutAppleStaticLibraries.isNotEmpty()) {
+    val requiredLibraries = checkoutAppleStaticLibraries
     tasks.matching {
         (it.name.startsWith("link") && it.name.contains("Ios")) ||
             it.name.startsWith("embedAndSignAppleFrameworkForXcode")
     }.configureEach {
-        dependsOn(fetchKggmlXcframeworks)
+        doFirst {
+            val missing = requiredLibraries.filterNot(File::isFile)
+            if (missing.isNotEmpty()) {
+                throw GradleException(
+                    "kggml.sdk=checkout: ${missing.first()} does not exist: build the checkout's Apple static " +
+                        "libraries with scripts/ios/build-apple-static.sh",
+                )
+            }
+        }
     }
 }
 

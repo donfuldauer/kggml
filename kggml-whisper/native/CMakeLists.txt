@@ -1,6 +1,6 @@
 # Kggml whisper.cpp engine (:kggml-whisper native layer).
 #
-# Builds ONE shared library, kggml_whisper (KggmlWhisper.framework on iOS), from the pinned whisper.cpp
+# Builds ONE shared library, kggml_whisper (on iOS a prelinked static libkggml_whisper.a, issue #285), from the pinned whisper.cpp
 # sources (git submodule third_party/whisper.cpp) plus the Kggml C ABI wrapper (include/kggml_whisper.h):
 # PCM resampler / downmixer, backend toggle (use_gpu), CoreML gate, abort plumbing and FFI error mapping.
 #
@@ -74,10 +74,6 @@ endif()
 # Build settings specific to this engine (the shared ones come from kggml-common.cmake above)
 # ---------------------------------------------------------------------------------------------------------
 
-# The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
-if(APPLE)
-    list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
-endif()
 
 # ---------------------------------------------------------------------------------------------------------
 # :kggml-runtime (shared ggml) - consumed, never built here
@@ -95,7 +91,7 @@ foreach(_t ggml ggml-base ggml-cpu)
     endif()
 endforeach()
 
-# Monolithic runtime (iOS GgmlRuntime.framework): kggml::ggml is an alias of kggml::runtime.
+# Monolithic runtime (Apple static libkggml_runtime.a): kggml::ggml is an alias of kggml::runtime.
 if(NOT DEFINED KGGML_RUNTIME_MONOLITHIC)
     set(KGGML_RUNTIME_MONOLITHIC OFF)
 endif()
@@ -175,7 +171,15 @@ if(KGGML_WHISPER_COREML)
     )
 endif()
 
-add_library(kggml_whisper SHARED ${KGGML_WHISPER_SOURCES})
+# Apple static distribution (issue #285): next to the runtime's Apple static layout (KGGML_RUNTIME_MONOLITHIC on
+# Apple) the engine is a static library, prelinked into ONE object (libkggml_whisper.a) with ggml left unresolved: the
+# Kotlin/Native final link resolves it against the runtime's libkggml_runtime.a, the single ggml of the app.
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    set(_kggml_whisper_library_type STATIC)
+else()
+    set(_kggml_whisper_library_type SHARED)
+endif()
+add_library(kggml_whisper ${_kggml_whisper_library_type} ${KGGML_WHISPER_SOURCES})
 add_library(kggml::whisper ALIAS kggml_whisper)
 
 target_include_directories(
@@ -238,8 +242,8 @@ if(MSVC)
 endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
-# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
-# GgmlRuntime.framework in the monolithic iOS layout.
+# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
+# layout (iOS) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
 target_link_libraries(kggml_whisper PUBLIC kggml::runtime PRIVATE kggml::ggml Threads::Threads)
 
 if(KGGML_WHISPER_COREML)
@@ -249,22 +253,8 @@ if(KGGML_WHISPER_COREML)
     set_target_properties(kggml_whisper PROPERTIES XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES)
 endif()
 
-if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    set_target_properties(
-        kggml_whisper
-        PROPERTIES
-            OUTPUT_NAME KggmlWhisper
-            FRAMEWORK TRUE
-            MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.whisper
-            MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-            MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            PUBLIC_HEADER
-                "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_whisper.h;${KGGML_WHISPER_SOURCE_DIR}/include/whisper.h"
-            XCODE_ATTRIBUTE_SKIP_INSTALL NO
-            XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
-            XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS
-                "@executable_path/Frameworks @loader_path/Frameworks @loader_path/.."
-    )
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    kggml_apple_static_prelink(kggml_whisper kggml_whisper) # -> ${CMAKE_BINARY_DIR}/apple-static/libkggml_whisper.a
 endif()
 
 # ---------------------------------------------------------------------------------------------------------

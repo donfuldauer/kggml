@@ -6,9 +6,7 @@ import java.io.File
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.Task
 import org.gradle.api.plugins.ExtensionAware
-import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.PathSensitivity
@@ -28,8 +26,8 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  * `:kggml-diffusion`) share, on top of [KggmlKmpLibraryPlugin] (which it applies).
  *
  * The engine identity is derived from the project name `kggml-<engine>` (see [KggmlEngineNames]):
- * `kggml-whisper` → native build dir `build/native-whisper`, JNI library `kggml_whisper_jni`, Apple framework
- * `KggmlWhisper.xcframework`, cinterop `kggmlWhisper` (`src/nativeInterop/cinterop/kggmlWhisper.def`) and the
+ * `kggml-whisper` → native build dir `build/native-whisper`, JNI library `kggml_whisper_jni`, Apple static library
+ * `libkggml_whisper.a`, cinterop `kggmlWhisper` (`src/nativeInterop/cinterop/kggmlWhisper.def`) and the
  * `kggml.whisper.native.path` test system property. An engine build file only sets its `description` and
  * `kotlin.android.namespace`, plus anything really engine-specific.
  *
@@ -44,15 +42,16 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  *   the `ExperimentalAtomicApi` and `InternalKggmlApi` (shared engine plumbing such as `AbortGate`) opt-ins
  *   everywhere and `ExperimentalCoroutinesApi` in test source sets,
  *   `api(:kggml-runtime)`, `api(kotlinx-coroutines-core)`, `commonTest` → `kotlinx-coroutines-test`, `:kggml-test-support`.
- * - Kotlin/Native: the engine cinterop (include dirs `native/include` + `kggml-runtime/native/include`) and
- *   `-F`/`-rpath` linker options for the engine and `GgmlRuntime` xcframework slices of each target, whose files
- *   are link-task inputs ([linkLocalFrameworks]).
+ * - Kotlin/Native: the engine cinterop (include dirs `native/include` + `kggml-runtime/native/include`), which embeds
+ *   the engine's prelinked Apple static library `build/native-apple/<slice>/libkggml_<engine>.a` in the klib
+ *   ([embedAppleStaticLibrary], issue #285); ggml in it resolves against `:kggml-runtime`'s `libkggml_runtime.a`.
  * - Tasks in group `kggml native`: `buildNativeHost` (after `:kggml-runtime:buildNativeHost`), `nativeCtest`,
  *   `buildNativeAndroid` (after `:kggml-runtime:buildNativeAndroid`) and, with `bundleNative`,
  *   `stageAndroidJniLibs` ([wireAndroidJniLibs]).
  * - `jvmTest`: `kggml.test.requireNative`, and `kggml.native.path` / `kggml.<engine>.native.path` when the host
  *   build trees contain both JNI bridges; the host libraries are tracked as task inputs.
- * - iOS test tasks run only when both xcframeworks exist (and throw with `requireNative`).
+ * - iOS test tasks run only when the engine's and the runtime's Apple static libraries exist (and throw with
+ *   `requireNative`).
  *
  * Task actions and `onlyIf` specs capture only plain values (strings, files, booleans), never the project or the
  * build script, so the build stays configuration-cache friendly.
@@ -78,8 +77,8 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
         val runtimeHostLibDir = rootBuildDir.dir("native/$hostLibSubdir").asFile
         val engineHostLibDir = engineBuildDir.dir(hostLibSubdir).asFile
         val androidJniLibsDir = rootBuildDir.dir("native-android-$engine-jniLibs")
-        val iosRuntimeXcframeworkDir = rootBuildDir.dir("native-ios/GgmlRuntime.xcframework").asFile
-        val iosEngineXcframeworkDir = rootBuildDir.dir("native-ios/${names.xcframework}.xcframework").asFile
+        val rootBuildFile = rootBuildDir.asFile
+        val appleStaticRequired = AppleStaticLibraries.required(this)
         val buildHostScript = nativeDir.file("scripts/build-host.sh").asFile.absolutePath
         val buildAndroidScript = nativeDir.file("scripts/build-android.sh").asFile.absolutePath
 
@@ -126,19 +125,11 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
             }
 
             targets.withType<KotlinNativeTarget>().configureEach {
-                val slice = when (konanTarget) {
-                    KonanTarget.IOS_SIMULATOR_ARM64 -> "ios-arm64-simulator"
-                    else -> "ios-arm64"
-                }
+                val engineArchive = AppleStaticLibraries.archive(rootBuildFile, konanTarget, names.staticLibrary)
                 compilations.getByName("main").cinterops.create(names.cinterop) {
                     definitionFile.set(layout.projectDirectory.file("src/nativeInterop/cinterop/${names.cinterop}.def"))
                     includeDirs(nativeDir.dir("include").asFile, rootDir.dir("kggml-runtime/native/include").asFile)
-                }
-                // Test executables link against (and find at run time) the locally built dynamic frameworks, which
-                // are link-task inputs so a rebuilt framework is never linked from a stale build-cache entry.
-                val frameworkSlices = listOf(iosEngineXcframeworkDir, iosRuntimeXcframeworkDir).map { it.resolve(slice) }
-                binaries.all {
-                    linkLocalFrameworks(project, frameworkSlices)
+                    embedAppleStaticLibrary(project, engineArchive, appleStaticRequired)
                 }
             }
         }
@@ -201,22 +192,23 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
             jvmArgumentProviders.add(NativeLibraryPathArguments(engine, runtimeHostLibDir, engineHostLibDir))
         }
 
-        // iOS test executables link against Kggml<Engine>.xcframework + GgmlRuntime.xcframework (macOS only).
-        val iosFrameworksSpec = XcframeworksPresentSpec(
-            frameworks = listOf(iosEngineXcframeworkDir, iosRuntimeXcframeworkDir),
-            requireNative = requireNative,
-        )
-        tasks.matching { it.name.startsWith("linkDebugTestIos") || it.name.matches(IOS_TEST_TASK) }.configureEach {
-            onlyIf(
-                "${names.xcframework}.xcframework is built (kggml-$engine/native/scripts/build-ios-xcframework.sh)",
-                iosFrameworksSpec,
+        // iOS test executables link the engine's and the runtime's Apple static libraries (macOS only).
+        mapOf(KonanTarget.IOS_ARM64 to "iosArm64", KonanTarget.IOS_SIMULATOR_ARM64 to "iosSimulatorArm64").forEach { (target, targetName) ->
+            val taskSuffix = targetName.replaceFirstChar(Char::uppercaseChar)
+            val spec = AppleStaticLibrariesPresentSpec(
+                archives = listOf(names.staticLibrary, "kggml_runtime")
+                    .map { AppleStaticLibraries.archive(rootBuildFile, target, it) },
+                requireNative = requireNative,
             )
+            tasks.matching { it.name == "linkDebugTest$taskSuffix" || it.name == "${targetName}Test" }
+                .configureEach {
+                    onlyIf("lib${names.staticLibrary}.a is built (${AppleStaticLibraries.BUILD_SCRIPT})", spec)
+                }
         }
     }
 
     private companion object {
         const val NATIVE_TASK_GROUP = "kggml native"
-        val IOS_TEST_TASK = Regex("ios.*Test")
     }
 }
 
@@ -224,13 +216,13 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
  * Names derived from an engine module's project name `kggml-<engine>`.
  *
  * @property engine the engine name, e.g. `whisper` (build dirs, library and system property names).
- * @property xcframework the PascalCase Apple framework name, e.g. `KggmlWhisper`.
+ * @property staticLibrary the Apple static library name, e.g. `kggml_whisper` (`libkggml_whisper.a`).
  * @property cinterop the camelCase cinterop name, e.g. `kggmlWhisper` (and its `.def` file name).
  * @property upstream the upstream C/C++ libraries the native build compiles, used in task descriptions.
  */
 public data class KggmlEngineNames(
     val engine: String,
-    val xcframework: String,
+    val staticLibrary: String,
     val cinterop: String,
     val upstream: String,
 ) {
@@ -256,7 +248,7 @@ public data class KggmlEngineNames(
             val pascal = engine.replaceFirstChar(Char::uppercaseChar)
             return KggmlEngineNames(
                 engine = engine,
-                xcframework = "Kggml$pascal",
+                staticLibrary = "kggml_$engine",
                 cinterop = "kggml$pascal",
                 upstream = UPSTREAM[engine] ?: engine,
             )
@@ -282,17 +274,5 @@ internal class NativeLibraryPathArguments(
             "-Dkggml.native.path=${runtimeDir.absolutePath}",
             "-Dkggml.$engine.native.path=${engineDir.absolutePath}",
         )
-    }
-}
-
-/** `onlyIf` spec: true when every framework directory exists; throws instead when [requireNative] is set. */
-internal class XcframeworksPresentSpec(
-    private val frameworks: List<File>,
-    private val requireNative: Boolean,
-) : Spec<Task> {
-    override fun isSatisfiedBy(element: Task): Boolean {
-        val missing = frameworks.firstOrNull { !it.isDirectory } ?: return true
-        if (requireNative) throw GradleException("-Pkggml.requireNative=true but $missing does not exist")
-        return false
     }
 }

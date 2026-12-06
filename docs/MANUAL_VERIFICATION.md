@@ -151,12 +151,6 @@ when it has been run; a failed check becomes a new issue.
   transcribes on `CPU_ONLY` without `SIGILL`; A11+ / A13+ / A15+ devices log `apple_a11` / `apple_a13` / `apple_a15`;
   `CPU_ONLY` whisper time and llama tokens/s with and without `KGGML_CPU_VARIANT=armv8.0` recorded in the issue —
   [kggml-runtime/native/README.md, "CPU variants (iOS)"](../kggml-runtime/native/README.md#cpu-variants-ios)
-- [ ] [#162] SwiftPM package on macOS with Xcode: in a fresh iOS app project, File > Add Package Dependencies with
-  `https://github.com/donfuldauer/kggml` (branch `main`) resolves `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama` and
-  `KggmlDiffusion` (checksums accepted), the `KggmlWhisper` product links and embeds both frameworks, and a sample
-  app built against the package instead of `build/kggml-xcframeworks` runs on the simulator; a shared module using
-  the README's `downloadKggmlXcframeworks` helper links and runs `iosSimulatorArm64Test` —
-  [README.md, "iOS: Swift Package Manager and Kotlin test executables"](../README.md#ios-swift-package-manager-and-kotlin-test-executables)
 - [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
   --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
   "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
@@ -211,11 +205,6 @@ when it has been run; a failed check becomes a new issue.
   264 ms, transcription 395 / 391 / 401 ms). Buffer device addresses: `device Vulkan 1.1.128, driver version
   0x80267062, VK_KHR_buffer_device_address offered, not enabled`. Llama on Vulkan also fails
   (`mul_mat_vec_q8_0_f32_f32`) and falls back to the CPU at load (#223).
-- [ ] [#235] A consumer project on `0.2.0-SNAPSHOT` (the snapshot repository from docs/RELEASING.md, "Nightly
-  snapshots") links and runs `iosSimulatorArm64Test` with the README's `downloadKggmlXcframeworks` helper, which logs
-  the snapshot version of the `snapshot-0.2.0` pre-release; check that pre-release holds the four zips, `SHA256SUMS`
-  and `snapshot.properties` naming the snapshot the nightly published —
-  [README](../README.md#ios-swift-package-manager-and-kotlin-test-executables)
 - [ ] [#238] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on a Galaxy S22+ (Adreno 730) with the OpenCL add-on:
   on `Auto` the engine reports `CPU_ONLY` (or `GPU_VULKAN`) and generates the image; on `OpenCL` it either generates the
   image or fails the generation with `NativeFailureException` without killing the process, and logcat names the
@@ -277,16 +266,18 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#304] `DiffusionEngine` with a real SD 1.5 model: `modelInfo.dimensionMultiple` is 64, 520×520 fails at once
   with `IllegalArgumentException` (no progress, no generation), 512×512 and 576×576 generate images of exactly that
   size — procedure in [kggml-diffusion/README.md, "Manual verification", step 9](../kggml-diffusion/README.md#manual-verification-real-model-physical-devices)
+- [ ] [#285] An iOS app built from a shared module that depends only on the Maven Central coordinates (`kggml-bom` +
+  `kggml-whisper`, no Kggml download, Swift package or embedded framework) runs Whisper on a real iPhone on Metal,
+  Core ML and `CPU_ONLY` — [samples/whisper-only-minimal/README.md, "Manual check: a Maven-only iOS app on an
+  iPhone"](../samples/whisper-only-minimal/README.md#manual-check-a-maven-only-ios-app-on-an-iphone)
 
 ## Releases
 
 - [ ] [#260] The next release's GitHub release notes equal its `CHANGELOG.md` section rendered by
   `release_notes.py render` on the tag, fixed vulnerabilities under "Security" —
   [docs/RELEASING.md, "Manual check: published release notes"](RELEASING.md#manual-check-published-release-notes)
-- [ ] [#262] The next release's `release.yml` drafts the GitHub release and pushes `swiftpm/<tag>`, and its
-  `api-docs` job attaches `kggml-api-docs-<version>.zip`, all with the release App token (each workflow's
-  `GITHUB_TOKEN` is read-only); the following nightly's `snapshot.yml` `prerelease` job updates `snapshot-<x.y.z>`
-  the same way — [docs/RELEASING.md, "Before the first release" (Release GitHub App)](RELEASING.md#before-the-first-release)
+- [ ] [#262] The next release's `release.yml` drafts the GitHub release, and its `api-docs` job attaches
+  `kggml-api-docs-<version>.zip`, both with the release App token (each workflow's `GITHUB_TOKEN` is read-only) — [docs/RELEASING.md, "Before the first release" (Release GitHub App)](RELEASING.md#before-the-first-release)
 - [ ] [#262] After the next `scorecard.yml` run on `main` (or a manual dispatch), code scanning shows no open
   Dangerous-Workflow, Token-Permissions or Pinned-Dependencies alert; any left is dismissed with its reason in code
   scanning (agents cannot read code scanning alerts) — https://github.com/donfuldauer/kggml/security/code-scanning
@@ -294,6 +285,7 @@ when it has been run; a failed check becomes a new issue.
   once its 30 commits all come from pull requests with a CodeQL check run (`codeql.yml` `sast-coverage` lists them)
   — [docs/CI_WORKFLOWS.md, "Security scanning"](CI_WORKFLOWS.md#security-scanning-codeql-dependency-review-osv-scorecard)
 - [ ] [#305] After the merge, dispatch `samples-at-tag.yml` with `tag: v0.2.0` and link the run in #305 (a runtime-load
-  failure there is #329); on a Mac, `./scripts/ci-local.sh --only samples-at-tag` for a tag whose samples pin its own
-  XCFrameworks (fetched, linked, `iosSimulatorArm64Test` run) and one that pins an earlier release (iOS left out) —
+  failure there is #329); on a Mac, `./scripts/ci-local.sh --only samples-at-tag` for the first release tag with #285
+  (iOS frameworks linked, `iosSimulatorArm64Test` run and both Xcode apps built from Maven Central) and for `v0.2.0`
+  (macOS checks nothing: its samples predate the static Apple klibs) —
   [docs/RELEASING.md, "The samples' Kggml version"](RELEASING.md#the-samples-kggml-version)

@@ -1,6 +1,6 @@
 # `:kggml-diffusion` native layer
 
-`libkggml_diffusion` (`KggmlDiffusion.framework` on iOS) is one shared library that contains:
+`libkggml_diffusion` (a static `libkggml_diffusion.a` on iOS) is one library that contains:
 
 - `stable-diffusion.cpp` at **`3b4d26f3d92c8db0199d7326f66260f4c18f4b41`** (2026-05-17, no release tag; `git describe`
   = `master-612-d7ecbe1-2-g3b4d26f`; git submodule `third_party/stable-diffusion.cpp`, recorded in `NOTICE`). It is
@@ -17,9 +17,10 @@
 
 stable-diffusion.cpp's own `CMakeLists.txt`, its nested submodules (its `ggml` copy, `libwebp`, `libwebm`, the web
 UI) and its examples / server are never initialised or built (`git submodule update --init` of this submodule only;
-CI checks out first-level submodules). ggml is **not** built here: the library links the shared ggml of
-`:kggml-runtime` dynamically through the runtime's CMake package (`find_package(kggml-runtime CONFIG)` →
-`kggml::runtime`, `kggml::ggml`):
+CI checks out first-level submodules). ggml is **not** built here: the library uses the single ggml of
+`:kggml-runtime` through the runtime's CMake package (`find_package(kggml-runtime CONFIG)` → `kggml::runtime`,
+`kggml::ggml`): linked dynamically everywhere except on Apple, where both are static and ggml is resolved in the app's
+final link:
 
 | Platform | Links | Output |
 | --- | --- | --- |
@@ -27,13 +28,14 @@ CI checks out first-level submodules). ggml is **not** built here: the library l
 | Android | `NEEDED libggml.so, libggml-base.so, libkggml_runtime.so` (the CPU backend is a runtime-loaded module; stable-diffusion.cpp's direct `ggml-cpu.h` calls go through the backend registry via the generated `sd_ggml_cpu_dl.h`) | `libkggml_diffusion.so` (unversioned) |
 | macOS | `LC_LOAD_DYLIB libggml*.dylib, libkggml_runtime.dylib` | `libkggml_diffusion.dylib` |
 | Windows | `ggml.dll, ggml-base.dll, ggml-cpu.dll, kggml_runtime.dll` imports | `kggml_diffusion.dll` (x86_64 with MSVC; arm64 with LLVM clang) |
-| iOS | `GgmlRuntime.framework` (monolithic runtime) | `KggmlDiffusion.xcframework` |
+| iOS | nothing: ggml left unresolved, resolved against the runtime's `libkggml_runtime.a` by the Kotlin/Native final link | `libkggml_diffusion.a` per slice in `build/native-apple/{ios-arm64,ios-arm64-simulator}/`: stable-diffusion.cpp + the C ABI, prelinked into one object (internal helpers made local), embedded in the `:kggml-diffusion` iOS klibs |
 
 `scripts/ci/audit-diffusion-linkage.sh` checks that none of the `ggml_*` / `gguf_*` symbols exported by the runtime
 is *defined* in `libkggml_diffusion`, at any binding (so a hidden static copy is caught too), that no `whisper_*` /
 `llama_*` / `mtmd_*` symbol is defined, that the vendored zip / miniz symbols stay hidden, and that the
-stable-diffusion.cpp and Kggml entry points are exported (Android: unversioned soname, no test hooks). The iOS
-script runs the same check against `GgmlRuntime.framework`. `:kggml-diffusion`, `:kggml-llama` and `:kggml-whisper`
+stable-diffusion.cpp and Kggml entry points are exported (Android: unversioned soname, no test hooks). The Apple
+build script runs the same checks against `libkggml_runtime.a` (ggml referenced, none of its symbols defined, no
+`whisper_*` / `llama_*` / `mtmd_*` symbol). `:kggml-diffusion`, `:kggml-llama` and `:kggml-whisper`
 are independent libraries: an app that only depends on `:kggml-whisper` ships no stable-diffusion.cpp code.
 
 ### ggml internals: `ggml-impl.h`
@@ -89,8 +91,9 @@ ctest --test-dir build/native-diffusion --output-on-failure
 kggml-diffusion/native/scripts/build-android.sh
 ./scripts/ci/audit-diffusion-linkage.sh android
 
-# iOS (macOS + Xcode): KggmlDiffusion.xcframework (device + simulator) linked to GgmlRuntime.framework.
-kggml-diffusion/native/scripts/build-ios-xcframework.sh
+# iOS (macOS + Xcode): build/native-apple/<slice>/libkggml_diffusion.a (device + simulator), ggml unresolved. Builds
+# the runtime's Apple slices first when they are missing.
+kggml-diffusion/native/scripts/build-apple-static.sh
 
 # Windows (MSVC developer prompt, after building the runtime with its windows-x64 preset):
 cmake -S kggml-diffusion/native --preset windows-x64 -B build/native-diffusion

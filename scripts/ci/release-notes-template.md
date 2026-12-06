@@ -40,7 +40,7 @@ dependencies {
 | --- | --- |
 | `com.donfuldauer:kggml-bom` | BOM (`pom`) aligning every library coordinate below |
 | `com.donfuldauer:kggml-core-api` | Pure Kotlin: Android, JVM, `iosArm64`, `iosSimulatorArm64`, `macosArm64` |
-| `com.donfuldauer:kggml-runtime` | Shared `ggml` runtime (CPU everywhere, Metal on Apple). Android AAR (`arm64-v8a` with run-time selected CPU variants, `x86_64`), JVM jar (`linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`), iOS & `macosArm64` |
+| `com.donfuldauer:kggml-runtime` | Shared `ggml` runtime (CPU everywhere, Metal on Apple). Android AAR (`arm64-v8a` with run-time selected CPU variants, `x86_64`), JVM jar (`linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`), iOS & `macosArm64` klibs with the static libraries |
 | `com.donfuldauer:kggml-runtime-vulkan` | Optional Vulkan GPU add-on: Android AAR (`arm64-v8a`, `x86_64`), JVM jar (`linux-x86_64`, `windows-x86_64`); no-op on other platforms |
 | `com.donfuldauer:kggml-runtime-opencl` | Optional OpenCL GPU add-on: Android AAR (`arm64-v8a`, `x86_64`); no-op on other platforms |
 | `com.donfuldauer:kggml-whisper` | `WhisperEngine` (one-shot + live streaming with native resampler & VAD, iOS Core ML encoder & CPU-only background safety) |
@@ -68,21 +68,11 @@ Vulnerabilities fixed in this release:
 {{upgrading}}
 <!-- end:upgrading -->
 
-## iOS & macOS XCFrameworks
+## iOS & macOS
 
-Prebuilt dynamic XCFrameworks are attached to this release with `SHA256SUMS` and the release's `Package.swift`:
-- `GgmlRuntime.xcframework.zip` (`ios-arm64`, `ios-arm64-simulator`, `macos-arm64`)
-- `KggmlWhisper.xcframework.zip` (`ios-arm64`, `ios-arm64-simulator`)
-- `KggmlLlama.xcframework.zip` (`ios-arm64`, `ios-arm64-simulator`)
-- `KggmlDiffusion.xcframework.zip` (`ios-arm64`, `ios-arm64-simulator`)
+Nothing to download: the iOS (`iosArm64`, `iosSimulatorArm64`) and `macosArm64` klibs on Maven Central carry their static native libraries, so the Kotlin/Native link of your shared module's framework or test executable pulls them in. Your app's binary must hold no other copy of ggml, `whisper.cpp`, `llama.cpp` or `stable-diffusion.cpp`; see the [README](https://github.com/{{repo}}/blob/v{{version}}/README.md).
 
-Add them as a Swift package (`https://github.com/{{repo}}`, pinned to this release by the branch [`swiftpm/v{{version}}`](https://github.com/{{repo}}/tree/swiftpm/v{{version}})), or verify the zips before embedding them in your Xcode target:
-
-```bash
-shasum -a 256 -c SHA256SUMS
-```
-
-A CycloneDX SBOM of every module is attached as well (`*.cdx.json`).
+A CycloneDX SBOM of every module is attached to this release (`*.cdx.json`).
 
 ## Pinned upstream libraries
 

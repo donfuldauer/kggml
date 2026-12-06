@@ -7,23 +7,24 @@ name: Release (Maven Central)
 #   desktop-natives  desktop-natives.yml (shared with snapshot.yml): ubuntu-latest + windows-latest build the release
 #                    ggml runtime for linux-x86_64, windows-x86_64 and (cross-compiled, issue #91) linux-aarch64 and
 #                    windows-aarch64, and stage it as JVM resources (kggml/native/<platform>/).
-#   publish          macos-latest (the only host that builds every KMP target) builds the iOS xcframeworks, then
-#                    scripts/ci/stage-release.sh publishes every publication signed into build/kggml-staging-repo
-#                    with the macOS + Android runtimes bundled and the two desktop runtimes above added to the
-#                    kggml-runtime jar, audits it (scripts/ci/verify_release.py) and zips the Central bundle.
+#   publish          macos-latest (the only host that builds every KMP target) builds the Apple static native
+#                    libraries the iOS / macOS klibs carry (issue #285), then scripts/ci/stage-release.sh publishes
+#                    every publication signed into build/kggml-staging-repo with the macOS + Android runtimes bundled
+#                    and the two desktop runtimes above added to the kggml-runtime jar, audits it
+#                    (scripts/ci/verify_release.py, incl. the static libraries in the Apple klibs) and zips the
+#                    Central bundle.
 #                    It renders the GitHub release notes from the release's CHANGELOG.md section
 #                    (scripts/ci/release_notes.py render; docs/RELEASING.md "Release notes"). A real release then uploads
 #                    the bundle with scripts/ci/upload-central-bundle.sh (a tag push publishes AUTOMATIC: the tag is the
-#                    approval; a dispatch chooses, USER_MANAGED by default), drafts the GitHub release with those notes
-#                    and the xcframework zips, and pushes the regenerated SwiftPM manifest (Package.swift,
-#                    scripts/ci/swift_package.py) as branch swiftpm/<tag> (issue #162).
+#                    approval; a dispatch chooses, USER_MANAGED by default) and drafts the GitHub release with those
+#                    notes and the CycloneDX SBOMs.
 #                    stage-release.sh also builds the Dokka API reference (scripts/ci/verify-api-docs.sh).
 #   api-docs         api-docs.yml, real releases only: builds the versioned API reference from the tag (its version
 #                    label and dropdown), attaches its archive kggml-api-docs-<version>.zip to the draft release and
 #                    deploys the site to GitHub Pages (Settings -> Pages -> Source: GitHub Actions, see docs/RELEASING.md).
 #   post-release     post-release.yml, AUTOMATIC releases only: waits until Maven Central serves the release, publishes
 #                    the GitHub release, closes its milestone, and opens the pull request that moves main's
-#                    LATEST_RELEASE, documented coordinates, Package.swift and (for a release from main) VERSION_NAME on.
+#                    LATEST_RELEASE, documented coordinates and (for a release from main) VERSION_NAME on.
 #
 # Triggers:
 #   - push of a tag `v<VERSION_NAME>`: real release. The tag must match gradle.properties. Normally pushed by
@@ -72,8 +73,8 @@ jobs:
     needs: desktop-natives
     runs-on: macos-latest
     timeout-minutes: 120
-    # Read-only GITHUB_TOKEN (OpenSSF Scorecard Token-Permissions, #262): the draft GitHub release and the
-    # swiftpm/<tag> branch are written with a short-lived release App token created right before those steps.
+    # Read-only GITHUB_TOKEN (OpenSSF Scorecard Token-Permissions, #262): the draft GitHub release is written with a
+    # short-lived release App token created right before that step.
     permissions:
       contents: read
     steps:
@@ -119,13 +120,10 @@ jobs:
           merge-multiple: true
           path: build/release-addons
 
-      - name: Build the iOS xcframeworks (GgmlRuntime, KggmlWhisper, KggmlLlama, KggmlDiffusion)
+      # The static libraries the Apple klibs embed (issue #285): runtime, whisper, llama, diffusion.
+      - name: Build the Apple static libraries (build/native-apple)
         timeout-minutes: 60
-        run: |
-          ./kggml-runtime/native/scripts/build-ios-xcframework.sh
-          ./kggml-whisper/native/scripts/build-ios-xcframework.sh
-          ./kggml-llama/native/scripts/build-ios-xcframework.sh
-          ./kggml-diffusion/native/scripts/build-ios-xcframework.sh
+        run: ./scripts/ios/build-apple-static.sh all --rebuild
 
       - name: Stage, sign and audit every coordinate (all targets)
         timeout-minutes: 60
@@ -150,7 +148,7 @@ jobs:
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
           version="${version%-SNAPSHOT}"
           if [[ ! -f CHANGELOG.md ]]; then   # a maintenance line cut from a tag older than CHANGELOG.md (v0.2.0)
-            echo "Maven Central: com.donfuldauer:kggml-bom:${version}. iOS xcframeworks attached (see SHA256SUMS); CycloneDX SBOM per module (*.cdx.json)." >build/release-notes.md
+            echo "Maven Central: com.donfuldauer:kggml-bom:${version}. CycloneDX SBOM per module (*.cdx.json)." >build/release-notes.md
             exit 0
           fi
           args=(--out build/release-notes.md)
@@ -183,23 +181,7 @@ jobs:
               || { echo "kggml-runtime-vulkan-jvm jar is missing the Vulkan module ${module}" >&2; exit 1; }
           done
 
-      # Shared with snapshot.yml's rolling pre-release (issue #235).
-      - name: Zip the iOS xcframeworks
-        run: ./scripts/ci/package-xcframeworks.sh --out build/release-ios
-
-      # Issue #162: Package.swift (repository root) gives SwiftPM one binaryTarget per xcframework zip of this release;
-      # its checksums are the zips' SHA-256 from SHA256SUMS. Regenerated for every run (dry runs too) and audited.
-      - name: Regenerate and audit the SwiftPM manifest (Package.swift)
-        run: |
-          version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
-          version="${version%-SNAPSHOT}"   # a dry run of main stages the release it leads to (stage-release.sh)
-          python3 -I scripts/ci/swift_package.py render --version "${version}" --sums build/release-ios/SHA256SUMS
-          python3 -I scripts/ci/swift_package.py check --version "${version}" --sums build/release-ios/SHA256SUMS
-          swift package dump-package >/dev/null
-          cp Package.swift build/release-ios/Package.swift
-          git diff --stat -- Package.swift
-
-      - name: Keep the bundle and xcframeworks
+      - name: Keep the bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kggml-release-${{ github.sha }}
@@ -207,7 +189,6 @@ jobs:
             build/kggml-central-bundle.zip
             build/kggml-sbom/
             build/release-notes.md
-            build/release-ios/
           if-no-files-found: error
           retention-days: 14
 
@@ -221,7 +202,7 @@ jobs:
           ./scripts/ci/upload-central-bundle.sh build/kggml-central-bundle.zip
           "kggml ${GITHUB_REF_NAME}" "${{ github.event_name == 'workflow_dispatch' && inputs.publishing_type || 'AUTOMATIC' }}"
 
-      # Created after the Maven Central upload (an installation token lives one hour), only for the two writes below.
+      # Created after the Maven Central upload (an installation token lives one hour), only for the write below.
       - name: Create a release App token
         if: env.DRY_RUN != 'true'
         id: app-token
@@ -231,36 +212,13 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
 
-      - name: Draft a GitHub release with the iOS xcframeworks
+      - name: Draft a GitHub release with the SBOMs
         if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: >
           gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "Kggml ${GITHUB_REF_NAME}"
-          --notes-file build/release-notes.md
-          build/release-ios/*.zip build/release-ios/SHA256SUMS build/release-ios/Package.swift build/kggml-sbom/*.cdx.json
-
-      # The tag cannot hold its own checksums (they exist only after this build), so the manifest goes out as one
-      # commit on top of the tag, branch swiftpm/<tag>: what SwiftPM consumers pin, kept. main takes the same
-      # Package.swift through post-release.yml's pull request when this is the newest release.
-      - name: Push the SwiftPM manifest (swiftpm/<tag> branch)
-        if: env.DRY_RUN != 'true'
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          if git diff --quiet -- Package.swift; then
-            echo "Package.swift at ${GITHUB_REF_NAME} already names this release's xcframeworks"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Package.swift
-          git commit -m "release: SwiftPM manifest for ${GITHUB_REF_NAME}"
-          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64)"
-          auth="${auth//$'\n'/}"
-          echo "::add-mask::${auth}"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
-            push origin "HEAD:refs/heads/swiftpm/${GITHUB_REF_NAME}"
+          --notes-file build/release-notes.md build/kggml-sbom/*.cdx.json
 
   # After an AUTOMATIC upload (a tag push, or a dispatch that chose it): wait for Maven Central, publish the GitHub
   # release, open the pull request that updates main. A USER_MANAGED release runs post-release.yml by hand once it is

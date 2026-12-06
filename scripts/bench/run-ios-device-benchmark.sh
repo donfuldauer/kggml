@@ -124,7 +124,7 @@ run_started_ms="$(python3 -c 'import time; print(int(time.time() * 1000))')"
 
 run_tests() {
   echo "Running BenchmarkUITests/${test_name} on the iPhone (team ${team}, bundle ${bundle})…"
-  echo "(the first run also builds the iOS xcframeworks and the Kotlin framework: about 30 minutes)"
+  echo "(the first run also builds the Apple static libraries and the Kotlin framework: about 30 minutes)"
   # TEST_RUNNER_<name> variables reach the UI test runner as <name> (BenchmarkUITests passes them to the app).
   TEST_RUNNER_KGGML_SKIP_BACKENDS="${skip_backends}" TEST_RUNNER_KGGML_MODELS="${models}" \
     xcodebuild test -project kggml-benchmark/iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release \

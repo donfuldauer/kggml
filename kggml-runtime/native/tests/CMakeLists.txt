@@ -39,8 +39,10 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/src/cpu_topology.cpp
     ${PROJECT_SOURCE_DIR}/src/cpu_variant.cpp
     ${PROJECT_SOURCE_DIR}/src/device_policy.cpp
+    ${PROJECT_SOURCE_DIR}/src/duplicate_ggml.cpp
     ${PROJECT_SOURCE_DIR}/src/native_log.cpp
     test_native_log.cpp
+    test_duplicate_ggml.cpp
     test_cpu_variant.cpp
     test_cpu_backend.cpp
     test_device_policy.cpp
@@ -97,9 +99,19 @@ foreach(_probe IN ITEMS a b)
     )
     add_dependencies(kggml_runtime_tests kggml_ffi_probe_${_probe})
 endforeach()
+# A second, unrelated "ggml" (two exported ggml symbols, nothing else) for the duplicate-ggml scan (#285).
+add_library(kggml_fake_second_ggml MODULE fake_second_ggml.cpp)
+set_target_properties(
+    kggml_fake_second_ggml
+    PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-modules"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-modules"
+)
+add_dependencies(kggml_runtime_tests kggml_fake_second_ggml)
 target_compile_definitions(
     kggml_runtime_tests
     PRIVATE
+        KGGML_TEST_FAKE_SECOND_GGML="$<TARGET_FILE:kggml_fake_second_ggml>"
         KGGML_TEST_FFI_PROBE_A="$<TARGET_FILE:kggml_ffi_probe_a>"
         KGGML_TEST_FFI_PROBE_B="$<TARGET_FILE:kggml_ffi_probe_b>"
 )

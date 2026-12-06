@@ -40,6 +40,7 @@ jobs:
       test_check_jni_critical: ${{ steps.classify.outputs.test_check_jni_critical }}
       test_audit_history: ${{ steps.classify.outputs.test_audit_history }}
       test_audit_binary_symbols: ${{ steps.classify.outputs.test_audit_binary_symbols }}
+      test_audit_apple_single_ggml: ${{ steps.classify.outputs.test_audit_apple_single_ggml }}
       test_check_c_abi: ${{ steps.classify.outputs.test_check_c_abi }}
       test_classify_changes: ${{ steps.classify.outputs.test_classify_changes }}
       test_gradle_strict: ${{ steps.classify.outputs.test_gradle_strict }}
@@ -267,10 +268,6 @@ jobs:
         if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
         run: ./scripts/tests/test-verify-release.sh
 
-      - name: Test the SwiftPM manifest generator (scripts/ci/swift_package.py)
-        if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
-        run: ./scripts/tests/test-swift-package.sh
-
       - name: Test the release version helper (scripts/ci/release_versions.py)
         if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
         run: ./scripts/tests/test-release-versions.sh
@@ -319,7 +316,7 @@ jobs:
         if: ${{ needs.classify.outputs.test_cmake_dev_checks == 'true' }}
         run: ./scripts/tests/test-cmake-dev-checks.sh
 
-      - name: Test the snapshot xcframework pre-release (scripts/ci/publish-snapshot.sh, package-xcframeworks.sh)
+      - name: Test the nightly snapshot helper (scripts/ci/publish-snapshot.sh)
         if: ${{ needs.classify.outputs.test_publish_snapshot == 'true' }}
         run: ./scripts/tests/test-publish-snapshot.sh
 
@@ -334,6 +331,10 @@ jobs:
       - name: Test the binary symbol audit (scripts/audit-binary-symbols.sh)
         if: ${{ needs.classify.outputs.test_audit_binary_symbols == 'true' }}
         run: ./scripts/tests/test-audit-binary-symbols.sh
+
+      - name: Test the Apple single-ggml audit (scripts/ci/audit-apple-single-ggml.sh)
+        if: ${{ needs.classify.outputs.test_audit_apple_single_ggml == 'true' }}
+        run: ./scripts/tests/test-audit-apple-single-ggml.sh
 
       - name: Test the exported C ABI snapshot check (scripts/ci/check-c-abi.sh)
         if: ${{ needs.classify.outputs.test_check_c_abi == 'true' }}

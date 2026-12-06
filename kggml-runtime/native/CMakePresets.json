@@ -179,8 +179,8 @@
       }
     },
     {
-      "name": "macos-framework",
-      "displayName": "macOS arm64 (GgmlRuntime.framework for Kotlin/Native macosArm64, Metal + Accelerate)",
+      "name": "macos-static",
+      "displayName": "macOS arm64 (static libkggml_runtime.a for the Kotlin/Native macosArm64 klib, Metal + Accelerate)",
       "inherits": "base",
       "generator": "Xcode",
       "binaryDir": "${sourceDir}/../../build/native-${presetName}",
@@ -199,7 +199,7 @@
     },
     {
       "name": "ios-device",
-      "displayName": "iOS device arm64 (GgmlRuntime.framework)",
+      "displayName": "iOS device arm64 (static libkggml_runtime.a)",
       "inherits": "ios-base",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "iphoneos"
@@ -207,7 +207,7 @@
     },
     {
       "name": "ios-simulator-arm64",
-      "displayName": "iOS simulator arm64 (GgmlRuntime.framework)",
+      "displayName": "iOS simulator arm64 (static libkggml_runtime.a)",
       "inherits": "ios-base",
       "cacheVariables": {
         "CMAKE_OSX_SYSROOT": "iphonesimulator"
@@ -227,7 +227,7 @@
     { "name": "windows-arm64", "configurePreset": "windows-arm64" },
     { "name": "android-arm64-v8a", "configurePreset": "android-arm64-v8a" },
     { "name": "android-x86_64", "configurePreset": "android-x86_64" },
-    { "name": "macos-framework", "configurePreset": "macos-framework", "configuration": "Release" },
+    { "name": "macos-static", "configurePreset": "macos-static", "configuration": "Release" },
     { "name": "ios-device", "configurePreset": "ios-device", "configuration": "Release" },
     { "name": "ios-simulator-arm64", "configurePreset": "ios-simulator-arm64", "configuration": "Release" }
   ],

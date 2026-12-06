@@ -45,6 +45,7 @@ SCRIPT_TEST_KEYS = (
     "test_check_jni_critical",
     "test_audit_history",
     "test_audit_binary_symbols",
+    "test_audit_apple_single_ggml",
     "test_check_c_abi",
     "test_classify_changes",
     "test_gradle_strict",
@@ -220,7 +221,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
-            r"upload-central-bundle\.sh|publish-snapshot\.sh|package-xcframeworks\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|sast_coverage\.py|"
+            r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|sast_coverage\.py|"
             r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py|samples-at-tag\.sh))$"
         ),
         platforms=frozenset(),
@@ -258,10 +259,13 @@ CI_RULES: tuple[CiRule, ...] = (
             r"^(?:scripts/ci/setup/macos\.sh|"
             r"scripts/ci/check-kotlin-abi\.sh|"
             r"scripts/ios/.*\.sh|"
-            r"kggml-[^/]+/native/scripts/build-ios-xcframework\.sh)$"
+            r"scripts/ci/audit-apple-single-ggml\.sh|"
+            r"kggml-runtime/native/scripts/apple-static-lib\.sh|"
+            r"kggml-runtime/native/cmake/kggml-prelink-apple\.sh|"
+            r"kggml-[^/]+/native/scripts/build-apple-static\.sh)$"
         ),
         platforms=frozenset({"macos"}),
-        description="macOS/iOS-only CI setup, full Kotlin ABI (klib) check, XCFramework, and Xcode build scripts",
+        description="macOS/iOS-only CI setup, full Kotlin ABI (klib) check, Apple static-lib and Xcode build scripts",
     ),
     CiRule(
         category="scripts-ci-windows-only",
@@ -284,7 +288,6 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/stage-release\.sh|"
             r"scripts/ci/verify-api-docs\.sh|"
             r"scripts/ci/verify_release\.py|"
-            r"scripts/ci/swift_package\.py|"
             r"scripts/ci/sbom\.py|"
             r"kggml-(?!runtime-vulkan/)[^/]+/native/scripts/build-host\.sh)$"
         ),
@@ -441,20 +444,21 @@ CI_RULES: tuple[CiRule, ...] = (
 # Layer 1b: Step-level CI flags (applied only to files that trigger at least one CI platform)
 # --------------------------------------------------------------------------------------------------------------
 
-# Files that require rebuilding native C/C++ libraries, CTest, cross-compiles, and XCFrameworks.
+# Files that require rebuilding native C/C++ libraries, CTest, cross-compiles, and the Apple static libraries.
 RE_CI_NATIVE_EXTRA = re.compile(
     r"(?:\.(?:metal|m|mm)$|"
     r"^scripts/ci/setup/(?:linux\.sh|macos\.sh|windows\.ps1)$|"
     r"^scripts/ci/verify-(?:ggml|whisper|llama|diffusion)-pin\.sh$|"
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
+    r"^scripts/ci/audit-apple-single-ggml\.sh$|"
     r"^scripts/ci/check-c-abi\.sh$|"
     r"^scripts/ci/test-cpu-static-variants\.sh$|"
     r"^scripts/ci/cmake-dev-checks\.sh$|"
     r"^\.clang-tidy$|"
     r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
     r"^scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py$|"
-    r"^scripts/ios/build-xcframeworks\.sh$|"
+    r"^scripts/ios/build-apple-static\.sh$|"
     r"^kggml-[^/]+/native/scripts/)"
 )
 
@@ -465,7 +469,7 @@ RE_CI_RELEASE_DRY_RUN = re.compile(
     r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
     r"scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
-    r"scripts/ci/swift_package\.py|scripts/ci/sbom\.py|Package\.swift|kggml-[^/]+/Module\.md|docs/api/.*)$"
+    r"scripts/ci/sbom\.py|kggml-[^/]+/Module\.md|docs/api/.*)$"
 )
 
 # Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
@@ -482,7 +486,7 @@ RE_LIBRARY_MAIN_SOURCES = re.compile(r"^kggml-(?!test-support/)[^/]+/src/[A-Za-z
 
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
 RE_RELEASE_SCRIPT_ONLY = re.compile(
-    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|swift_package\.py|sbom\.py)$"
+    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|sbom\.py)$"
 )
 
 # --------------------------------------------------------------------------------------------------------------
@@ -580,8 +584,8 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
         r"\.github/workflows/[^/]+\.ya?ml)$"
     ),
     "test_verify_release": re.compile(
-        r"^scripts/(?:ci/verify_release\.py|ci/swift_package\.py|ci/python\.sh|tests/test-verify-release\.sh|"
-        r"tests/test-swift-package\.sh|ci/release_versions\.py|ci/verify_docs\.py|tests/test-release-versions\.sh|"
+        r"^scripts/(?:ci/verify_release\.py|ci/python\.sh|tests/test-verify-release\.sh|"
+        r"ci/release_versions\.py|ci/verify_docs\.py|tests/test-release-versions\.sh|"
         r"ci/release_notes\.py|ci/release-notes-template\.md|tests/test-release-notes\.sh)$"
     ),
     "test_check_native_arch": re.compile(
@@ -593,6 +597,9 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_check_jni_critical": re.compile(r"^scripts/(?:ci/check-jni-critical|tests/test-check-jni-critical)\.sh$"),
     "test_audit_history": re.compile(r"^scripts/(?:ci/audit-history|tests/test-audit-history)\.sh$"),
     "test_audit_binary_symbols": re.compile(r"^scripts/(?:audit-binary-symbols|tests/test-audit-binary-symbols)\.sh$"),
+    "test_audit_apple_single_ggml": re.compile(
+        r"^scripts/(?:ci/audit-apple-single-ggml|tests/test-audit-apple-single-ggml)\.sh$"
+    ),
     "test_check_c_abi": re.compile(r"^scripts/(?:ci/check-c-abi|tests/test-check-c-abi)\.sh$"),
     "test_gradle_strict": re.compile(
         r"^scripts/(?:ci/gradle-strict\.sh|ci/gradle-deprecations-allowlist\.txt|tests/test-gradle-strict\.sh)$"
@@ -602,9 +609,9 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
     "test_audit_hardening": re.compile(r"^scripts/(?:ci/audit-hardening\.sh|tests/test-audit-hardening\.sh)$"),
-    # Its test also checks the concurrency group snapshot.yml and post-release.yml share.
+    # Its test also checks snapshot.yml's publish job and post-release.yml's retire-snapshot job.
     "test_publish_snapshot": re.compile(
-        r"^(?:scripts/(?:ci/publish-snapshot\.sh|ci/package-xcframeworks\.sh|tests/test-publish-snapshot\.sh)|"
+        r"^(?:scripts/(?:ci/publish-snapshot\.sh|tests/test-publish-snapshot\.sh)|"
         r"\.github/workflows/(?:snapshot|post-release)\.yml)$"
     ),
     # The versioned API reference of api-docs.yml (scripts/ci/api-docs.sh and its init script for older tags).

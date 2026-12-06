@@ -15,8 +15,8 @@ import com.donfuldauer.kggml.core.InternalKggmlApi
  * - **Android / JVM Desktop:** calls go through the `kggml_runtime_jni` JNI bridge. On the JVM the native
  *   libraries are loaded from the directory named by the `kggml.native.path` system property, else
  *   extracted from the jar (`/kggml/native/<os>-<arch>/`), else from `java.library.path`.
- * - **iOS:** calls go straight to the C ABI through Kotlin/Native cinterop, linked against the dynamic
- *   `GgmlRuntime.framework` (`GgmlRuntime.xcframework`).
+ * - **iOS / macOS (Kotlin/Native):** calls go straight to the C ABI through cinterop; the klib carries the static
+ *   `libkggml_runtime.a` (ggml + the C ABI), linked into the app's binary.
  *
  * Every native failure surfaces as a typed [com.donfuldauer.kggml.core.InferenceException]; status codes
  * `0..6` map onto their `NativeErrorCode` counterparts and runtime-specific codes (`100+`) onto

@@ -9,7 +9,7 @@ import java.io.File
 //   JVM:      ./gradlew :kggml-benchmark:jvmTest -Pkggml.benchmark=true [-Pkggml.benchmark.suite=smoke|standard|full]
 //   Android:  the host app :kggml-benchmark-app runs it as its instrumentation test (scripts/bench/run-android-apks.sh;
 //             no CI job invokes it); Sauce Labs needs an application APK, which a library's test APK is not
-//   iOS sim:  ./gradlew :kggml-benchmark:iosSimulatorArm64Test -Pkggml.benchmark=true (macOS, xcframeworks built)
+//   iOS sim:  ./gradlew :kggml-benchmark:iosSimulatorArm64Test -Pkggml.benchmark=true (macOS, scripts/ios/build-apple-static.sh bench)
 // Results are printed as KGGML_BENCH lines; scripts/bench/collect_results.py turns any log into JSON reports.
 plugins {
     alias(libs.plugins.kggml.kmp.test.support)
@@ -76,25 +76,17 @@ tasks.named<Test>("jvmTest") {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// iOS: test executables link the locally built dynamic frameworks (scripts/ios/build-xcframeworks.sh), like the engines.
+// iOS: the runtime's and the engines' klibs carry their Apple static libraries (scripts/ios/build-apple-static.sh,
+// issue #285), so the test executables and the host app's framework link them with nothing else to configure.
 // ---------------------------------------------------------------------------------------------------------------------
-val iosFrameworks: List<File> = listOf("GgmlRuntime", "KggmlWhisper", "KggmlLlama")
-    .map { rootBuild.dir("native-ios/$it.xcframework").asFile }
+val iosStaticLibraries: List<File> = listOf("kggml_runtime", "kggml_whisper", "kggml_llama")
+    .map { rootBuild.dir("native-apple/ios-arm64-simulator/lib$it.a").asFile }
 
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
-    // Static framework of the iOS host app (iosApp/, IosBenchmarkHost): the app links and embeds the xcframeworks.
+    // Static framework of the iOS host app (iosApp/, IosBenchmarkHost), with Kggml's native code linked in.
     binaries.framework {
         baseName = "KggmlBenchmark"
         isStatic = true
-    }
-    val slice = if (konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.IOS_SIMULATOR_ARM64) {
-        "ios-arm64-simulator"
-    } else {
-        "ios-arm64"
-    }
-    val searchPaths = iosFrameworks.map { it.resolve(slice).absolutePath }
-    binaries.all {
-        searchPaths.forEach { linkerOpts("-F", it, "-rpath", it) }
     }
 }
 
@@ -107,8 +99,10 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimu
     // Optional host directory with already verified models (scripts/bench/run-apple-benchmark.sh passes the JVM run's).
     environment("SIMCTL_CHILD_KGGML_BENCHMARK_CACHE_DIR", providers.gradleProperty("kggml.benchmark.iosCacheDir").getOrElse(""))
     if (benchmarkEnabled) outputs.upToDateWhen { false }
-    val frameworks = iosFrameworks
-    onlyIf("the iOS xcframeworks are built (scripts/ios/build-xcframeworks.sh)") { frameworks.all(File::isDirectory) }
+    val staticLibraries = iosStaticLibraries
+    onlyIf("the Apple static libraries are built (scripts/ios/build-apple-static.sh)") {
+        staticLibraries.all(File::isFile)
+    }
     testLogging {
         showStandardStreams = true
         events("passed", "skipped", "failed")

@@ -13,8 +13,8 @@ import platform.Foundation.dataWithBytes
 import platform.Foundation.writeToFile
 
 /**
- * [NativeDiffusionEngineContract] against KggmlDiffusion.framework on the iOS simulator (cinterop).
- * Only built when KggmlDiffusion.xcframework exists (macOS + Xcode).
+ * [NativeDiffusionEngineContract] against libkggml_diffusion.a on the iOS simulator (cinterop).
+ * Only built when the Apple static libraries exist (macOS + Xcode, scripts/ios/build-apple-static.sh).
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosNativeDiffusionTest : NativeDiffusionEngineContract() {

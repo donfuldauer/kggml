@@ -7,10 +7,12 @@
 # copy of ggml: they consume `kggml::ggml` / `kggml::runtime` from this build tree or from the installed
 # `kggml-runtime` CMake package.
 #
-# On iOS the same sources are linked into one dynamic framework (`GgmlRuntime.framework`, see
-# KGGML_RUNTIME_MONOLITHIC) because an XCFramework slice carries a single binary.
+# On Apple (iOS, and the Kotlin/Native macosArm64 slice) the same sources are built statically and prelinked into
+# ONE static archive, libkggml_runtime.a (KGGML_RUNTIME_MONOLITHIC, issue #285), which the Apple klibs of
+# :kggml-runtime carry; the engines' Apple archives leave ggml unresolved and the Kotlin/Native final link resolves
+# them against this single copy.
 
-cmake_minimum_required(VERSION 3.24) # $<LINK_LIBRARY:WHOLE_ARCHIVE,...> for the monolithic iOS framework
+cmake_minimum_required(VERSION 3.24) # $<LINK_LIBRARY:WHOLE_ARCHIVE,...> for the monolithic layout
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-version.cmake") # KGGML_VERSION from gradle.properties
 
@@ -55,7 +57,7 @@ cmake_dependent_option(
 )
 option(
     KGGML_RUNTIME_MONOLITHIC
-    "kggml: link ggml statically into ONE shared kggml_runtime binary (GgmlRuntime framework on Apple)"
+    "kggml: ggml + kggml_runtime as ONE binary (Apple: the prelinked static libkggml_runtime.a; else one shared library)"
     ${_kggml_monolithic_default}
 )
 option(KGGML_RUNTIME_PORTABLE_CPU "kggml: portable CPU flags instead of -march=native" ON)
@@ -397,13 +399,20 @@ endif()
 # kggml_runtime C ABI library
 # ---------------------------------------------------------------------------------------------------------
 
+# Apple monolithic layout (issue #285): a static library, prelinked with every ggml archive below.
+if(KGGML_RUNTIME_MONOLITHIC AND APPLE)
+    set(_kggml_runtime_library_type STATIC)
+else()
+    set(_kggml_runtime_library_type SHARED)
+endif()
 add_library(
     kggml_runtime
-    SHARED
+    ${_kggml_runtime_library_type}
     src/kggml_runtime.cpp
     src/cpu_topology.cpp
     src/cpu_variant.cpp
     src/device_policy.cpp
+    src/duplicate_ggml.cpp
     src/native_log.cpp
 )
 add_library(kggml::runtime ALIAS kggml_runtime)
@@ -415,6 +424,9 @@ target_include_directories(
 ) # kggml/ffi_guard.hpp (internal, never installed)
 if(KGGML_CPU_MODULE_TARGETS)
     add_dependencies(kggml_runtime ${KGGML_CPU_MODULE_TARGETS}) # built (and staged next to it) with the runtime
+endif()
+# dlopen(RTLD_NOLOAD) / dlsym: the CPU backend modules and the duplicate-ggml scan (src/duplicate_ggml.cpp, #285).
+if(CMAKE_DL_LIBS)
     target_link_libraries(kggml_runtime PRIVATE ${CMAKE_DL_LIBS})
 endif()
 if(ANDROID)
@@ -457,40 +469,34 @@ if(MSVC)
 endif()
 kggml_target_warnings(kggml_runtime)
 
-if(KGGML_RUNTIME_MONOLITHIC)
-    # One binary carries ggml + kggml_runtime. ggml's public API stays exported (default visibility, not
+if(KGGML_RUNTIME_MONOLITHIC AND APPLE)
+    # Apple static distribution (issue #285): kggml_runtime and every ggml archive (plus the prelinked CPU static
+    # variants) are prelinked into ONE object, packed as ${CMAKE_BINARY_DIR}/apple-static/libkggml_runtime.a. ggml's
+    # public API (default visibility) stays global for the engines' archives; hidden symbols become local.
+    target_link_libraries(kggml_runtime PRIVATE "$<BUILD_INTERFACE:ggml>")
+    set(_kggml_prelink_archives "")
+    foreach(_t IN LISTS KGGML_GGML_TARGETS)
+        list(APPEND _kggml_prelink_archives "$<TARGET_FILE:${_t}>")
+    endforeach()
+    kggml_apple_static_prelink(
+        kggml_runtime
+        kggml_runtime
+        ARCHIVES ${_kggml_prelink_archives} ${KGGML_CPU_STATIC_VARIANT_ARCHIVES}
+        DEPENDS ${KGGML_GGML_TARGETS}
+    )
+    target_include_directories(kggml_runtime SYSTEM PUBLIC $<BUILD_INTERFACE:${KGGML_GGML_SOURCE_DIR}/include>)
+    # Downstream consumers see the same logical targets in both layouts.
+    add_library(kggml::ggml ALIAS kggml_runtime)
+elseif(KGGML_RUNTIME_MONOLITHIC)
+    # One shared binary carries ggml + kggml_runtime. ggml's public API stays exported (default visibility, not
     # affected by kggml_runtime's hidden preset because it is compiled in ggml's own targets).
     # Every ggml archive (including the ones pulled in transitively through `ggml`) is linked whole, so
     # the full ggml API is exported and no backend object is dropped by the linker. The regular link
-    # item still carries the transitive system deps (Accelerate, Metal, Foundation, Threads, ...).
+    # item still carries the transitive system deps (Threads, ...).
     target_link_libraries(kggml_runtime PRIVATE "$<BUILD_INTERFACE:ggml>")
-    if(APPLE)
-        # ld64 -force_load works with every generator, including Xcode (used for the iOS presets).
-        foreach(_t IN LISTS KGGML_GGML_TARGETS)
-            target_link_options(kggml_runtime PRIVATE "LINKER:-force_load,$<TARGET_FILE:${_t}>")
-        endforeach()
-    else()
-        string(REPLACE ";" "," _kggml_whole_archive "${KGGML_GGML_TARGETS}")
-        set_property(TARGET kggml_runtime PROPERTY LINK_LIBRARY_OVERRIDE "WHOLE_ARCHIVE,${_kggml_whole_archive}")
-    endif()
+    string(REPLACE ";" "," _kggml_whole_archive "${KGGML_GGML_TARGETS}")
+    set_property(TARGET kggml_runtime PROPERTY LINK_LIBRARY_OVERRIDE "WHOLE_ARCHIVE,${_kggml_whole_archive}")
     target_include_directories(kggml_runtime SYSTEM PUBLIC $<BUILD_INTERFACE:${KGGML_GGML_SOURCE_DIR}/include>)
-    set_target_properties(kggml_runtime PROPERTIES OUTPUT_NAME GgmlRuntime)
-    if(APPLE)
-        # Framework Headers/ carry the kggml C ABI plus ggml's public headers, so engine frameworks
-        # (whisper / llama / diffusion) compile against exactly the ggml they link to.
-        file(GLOB _kggml_ggml_public_headers "${KGGML_GGML_SOURCE_DIR}/include/*.h")
-        set_target_properties(
-            kggml_runtime
-            PROPERTIES
-                FRAMEWORK TRUE
-                MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.runtime
-                MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-                MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-                PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_runtime.h;${_kggml_ggml_public_headers}"
-                XCODE_ATTRIBUTE_SKIP_INSTALL NO
-                XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
-        )
-    endif()
 
     # Downstream consumers see the same logical targets in both layouts.
     add_library(kggml::ggml ALIAS kggml_runtime)

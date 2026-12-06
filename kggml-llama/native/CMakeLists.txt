@@ -1,6 +1,6 @@
 # Kggml llama.cpp + libmtmd engine (:kggml-llama native layer).
 #
-# Builds ONE shared library, kggml_llama (KggmlLlama.framework on iOS), from the pinned llama.cpp sources
+# Builds ONE shared library, kggml_llama (on iOS a prelinked static libkggml_llama.a, issue #285), from the pinned llama.cpp sources
 # (git submodule third_party/llama.cpp: src/ = libllama, tools/mtmd/ = libmtmd) plus the Kggml C ABI wrapper
 # (include/kggml_llama.h): model / context lifecycle, backend selection, abort plumbing, KV-cache state
 # serialization, GBNF grammar samplers, embeddings, in-memory multimodal (libmtmd) evaluation and FFI error mapping.
@@ -66,10 +66,6 @@ endif()
 # Build settings specific to this engine (the shared ones come from kggml-common.cmake above)
 # ---------------------------------------------------------------------------------------------------------
 
-# The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
-if(APPLE)
-    list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
-endif()
 
 # ---------------------------------------------------------------------------------------------------------
 # :kggml-runtime (shared ggml) - consumed, never built here
@@ -202,7 +198,15 @@ set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY OBJECT_DEPENDS "$
 
 set(_kggml_own_sources src/kggml_llama.cpp src/mtmd_bridge.cpp src/projector_alloc.cpp src/errors.cpp)
 
-add_library(kggml_llama SHARED ${_kggml_own_sources} ${_kggml_llama_src} ${_kggml_mtmd_src})
+# Apple static distribution (issue #285): next to the runtime's Apple static layout (KGGML_RUNTIME_MONOLITHIC on
+# Apple) the engine is a static library, prelinked into ONE object (libkggml_llama.a) with ggml left unresolved: the
+# Kotlin/Native final link resolves it against the runtime's libkggml_runtime.a, the single ggml of the app.
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    set(_kggml_llama_library_type STATIC)
+else()
+    set(_kggml_llama_library_type SHARED)
+endif()
+add_library(kggml_llama ${_kggml_llama_library_type} ${_kggml_own_sources} ${_kggml_llama_src} ${_kggml_mtmd_src})
 add_library(kggml::llama ALIAS kggml_llama)
 
 target_include_directories(
@@ -258,25 +262,12 @@ else()
 endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
-# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
-# GgmlRuntime.framework in the monolithic iOS layout.
+# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
+# layout (iOS) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
 target_link_libraries(kggml_llama PUBLIC kggml::runtime kggml::ggml PRIVATE Threads::Threads)
 
-if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    set_target_properties(
-        kggml_llama
-        PROPERTIES
-            OUTPUT_NAME KggmlLlama
-            FRAMEWORK TRUE
-            MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.llama
-            MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-            MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_llama.h"
-            XCODE_ATTRIBUTE_SKIP_INSTALL NO
-            XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
-            XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS
-                "@executable_path/Frameworks @loader_path/Frameworks @loader_path/.."
-    )
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    kggml_apple_static_prelink(kggml_llama kggml_llama) # -> ${CMAKE_BINARY_DIR}/apple-static/libkggml_llama.a
 endif()
 
 # ---------------------------------------------------------------------------------------------------------

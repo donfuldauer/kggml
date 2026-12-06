@@ -1,6 +1,6 @@
 # Kggml stable-diffusion.cpp engine (:kggml-diffusion native layer).
 #
-# Builds ONE shared library, kggml_diffusion (KggmlDiffusion.framework on iOS), from the pinned stable-diffusion.cpp
+# Builds ONE shared library, kggml_diffusion (on iOS a prelinked static libkggml_diffusion.a, issue #285), from the pinned stable-diffusion.cpp
 # sources (git submodule third_party/stable-diffusion.cpp: src/, include/ and the vendored thirdparty/zip.c) plus the
 # Kggml C ABI wrapper (include/kggml_diffusion.h): context lifecycle, backend selection, txt2img generation with a
 # per-step progress callback and a mid-generation abort, and FFI error mapping.
@@ -68,10 +68,6 @@ cmake_dependent_option(
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
-if(APPLE)
-    list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
-endif()
 
 # ---------------------------------------------------------------------------------------------------------
 # :kggml-runtime (shared ggml) - consumed, never built here
@@ -390,7 +386,15 @@ elseif(ANDROID)
     set_property(SOURCE ${_kggml_sd_zip_src} APPEND PROPERTY COMPILE_OPTIONS "-Wno-#pragma-messages")
 endif()
 
-add_library(kggml_diffusion SHARED ${_kggml_own_sources} ${_kggml_sd_src} ${_kggml_sd_zip_src})
+# Apple static distribution (issue #285): next to the runtime's Apple static layout (KGGML_RUNTIME_MONOLITHIC on
+# Apple) the engine is a static library, prelinked into ONE object (libkggml_diffusion.a) with ggml left unresolved: the
+# Kotlin/Native final link resolves it against the runtime's libkggml_runtime.a, the single ggml of the app.
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    set(_kggml_diffusion_library_type STATIC)
+else()
+    set(_kggml_diffusion_library_type SHARED)
+endif()
+add_library(kggml_diffusion ${_kggml_diffusion_library_type} ${_kggml_own_sources} ${_kggml_sd_src} ${_kggml_sd_zip_src})
 add_library(kggml::diffusion ALIAS kggml_diffusion)
 
 target_include_directories(
@@ -458,25 +462,13 @@ if(MSVC)
 endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
-# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
-# GgmlRuntime.framework in the monolithic iOS layout. kggml::runtime also carries GGML_MAX_NAME=128.
+# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
+# layout (iOS) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
+# kggml::runtime also carries GGML_MAX_NAME=128.
 target_link_libraries(kggml_diffusion PUBLIC kggml::runtime kggml::ggml PRIVATE Threads::Threads)
 
-if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    set_target_properties(
-        kggml_diffusion
-        PROPERTIES
-            OUTPUT_NAME KggmlDiffusion
-            FRAMEWORK TRUE
-            MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.diffusion
-            MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-            MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_diffusion.h"
-            XCODE_ATTRIBUTE_SKIP_INSTALL NO
-            XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
-            XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS
-                "@executable_path/Frameworks @loader_path/Frameworks @loader_path/.."
-    )
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    kggml_apple_static_prelink(kggml_diffusion kggml_diffusion) # -> ${CMAKE_BINARY_DIR}/apple-static/libkggml_diffusion.a
 endif()
 
 # ---------------------------------------------------------------------------------------------------------

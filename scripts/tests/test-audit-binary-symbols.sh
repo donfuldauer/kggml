@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Tests for scripts/audit-binary-symbols.sh with tiny synthetic binaries (no real ggml / whisper build needed).
 #
-# Builds fake ELF shared libraries (host cc; the NDK's clang on macOS) and, when clang can target iOS, fake Mach-O objects, packs them the
-# way an APK / framework would, and asserts the audit passes for a clean whisper-only set and FAILS for:
-# a forbidden llama / stable-diffusion / mtmd symbol, a hidden (local) llama symbol, a forbidden native library
-# file, a duplicate ggml definition (statically embedded ggml), an engine library without a dynamic ggml link,
-# Kotlin llama / diffusion classes in the dex, and a missing ggml runtime / whisper engine / whisper classes.
+# Builds fake ELF shared libraries (host cc; the NDK's clang on macOS) and, when clang can target iOS, fake Mach-O
+# objects archived into a static Kotlin framework (issue #285), packs them the way an APK / framework would, and
+# asserts the audit passes for a clean whisper-only set and FAILS for: a forbidden llama / stable-diffusion / mtmd
+# symbol, a hidden (local) llama symbol, a forbidden native library file, a duplicate ggml definition (statically
+# embedded ggml; on iOS a second ggml_init, also a local one, or a global ggml symbol defined twice), an engine library
+# without a dynamic ggml link, Kotlin llama / diffusion classes in the dex, and a missing ggml runtime / whisper engine
+# / whisper classes.
 #
 # Usage: scripts/tests/test-audit-binary-symbols.sh
 set -euo pipefail
@@ -180,21 +182,47 @@ if command -v llvm-nm >/dev/null 2>&1; then macho_nm=llvm-nm; elif [[ "$(uname -
 if [[ -n "${NM:-}" ]]; then macho_nm="${NM}"; fi
 if command -v clang >/dev/null 2>&1 && macho "${WORK}/probe.o" 'int f(void){return 0;}' 2>/dev/null \
   && [[ -n "${macho_nm}" ]] && "${macho_nm}" --defined-only "${WORK}/probe.o" >/dev/null 2>&1; then
-  for slice in ios-arm64 ios-arm64-simulator; do
-    macho "${WORK}/ios/GgmlRuntime.xcframework/${slice}/GgmlRuntime.framework/GgmlRuntime" "${GGML_SRC}"
-    macho "${WORK}/ios/Whisper.xcframework/${slice}/Whisper.framework/Whisper" "${WHISPER_SRC}"
-  done
-  macho "${WORK}/ios/App.framework/App" 'extern int whisper_full_with_state(void); int kfun_main(void){return whisper_full_with_state();}'
-  expect pass "clean iOS slices pass" 'ios/ios-arm64-simulator' ios \
-    "${WORK}/ios/App.framework" "${WORK}/ios/GgmlRuntime.xcframework" "${WORK}/ios/Whisper.xcframework"
+  # framework <name> <member.o ...>: <name>.framework whose binary is a static archive of the members, as the
+  # Kotlin framework of an app with isStatic = true (issue #285).
+  ar_tool="$(command -v llvm-ar || command -v ar)"
+  framework() {
+    local name="$1"
+    shift
+    mkdir -p "${WORK}/ios/${name}.framework"
+    rm -f "${WORK}/ios/${name}.framework/${name}"
+    "${ar_tool}" rc "${WORK}/ios/${name}.framework/${name}" "$@"
+  }
+  m="${WORK}/ios/o"
+  macho "${m}/ggml.o" "${GGML_SRC}"
+  macho "${m}/whisper.o" "${WHISPER_SRC} int kggml_whisper_transcribe(void){return whisper_full_with_state();}"
+  macho "${m}/kotlin.o" 'extern int kggml_whisper_transcribe(void); int kfun_main(void){return kggml_whisper_transcribe();}'
+  macho "${m}/llama.o" 'int llama_decode(void){return 0;}'
+  macho "${m}/ggml2.o" 'int ggml_init(void){return 4;}'
+  macho "${m}/hidden.o" 'static int ggml_init(void){return 5;} int other_entry(void){return ggml_init();}'
+  macho "${m}/gguf2.o" 'int gguf_init_empty(void){return 6;}'
+  macho "${m}/sd.o" 'int new_sd_ctx(void){return 0;}'
 
-  macho "${WORK}/ios/LlamaApp.framework/LlamaApp" 'int llama_decode(void){return 0;}'
-  expect fail "iOS framework with llama symbols fails" 'llama_decode' ios \
-    "${WORK}/ios/LlamaApp.framework" "${WORK}/ios/GgmlRuntime.xcframework" "${WORK}/ios/Whisper.xcframework"
-
-  macho "${WORK}/ios/DupApp.framework/DupApp" 'int ggml_init(void){return 0;}'
-  expect fail "iOS framework embedding ggml fails" 'defined in more than one binary' ios \
-    "${WORK}/ios/DupApp.framework" "${WORK}/ios/GgmlRuntime.xcframework" "${WORK}/ios/Whisper.xcframework"
+  framework App "${m}/kotlin.o" "${m}/whisper.o" "${m}/ggml.o"
+  expect pass "clean static Kotlin framework passes" 'ios/App: one ggml' ios "${WORK}/ios/App.framework"
+  expect pass "the framework's bare binary passes too" 'binary symbol audit: OK' ios "${WORK}/ios/App.framework/App"
+  framework LlamaApp "${m}/kotlin.o" "${m}/whisper.o" "${m}/ggml.o" "${m}/llama.o"
+  expect fail "framework with llama symbols fails" 'llama_decode' ios "${WORK}/ios/LlamaApp.framework"
+  framework SdApp "${m}/kotlin.o" "${m}/whisper.o" "${m}/ggml.o" "${m}/sd.o"
+  expect fail "framework with stable-diffusion symbols fails" 'new_sd_ctx' ios "${WORK}/ios/SdApp.framework"
+  framework DupApp "${m}/kotlin.o" "${m}/whisper.o" "${m}/ggml.o" "${m}/ggml2.o"
+  expect fail "framework with a second ggml copy fails" 'defines ggml_init 2 times' ios "${WORK}/ios/DupApp.framework"
+  framework HiddenApp "${m}/kotlin.o" "${m}/whisper.o" "${m}/ggml.o" "${m}/hidden.o"
+  expect fail "framework with a hidden (local) second ggml_init fails" 'defines ggml_init 2 times' ios \
+    "${WORK}/ios/HiddenApp.framework"
+  framework GgufApp "${m}/kotlin.o" "${m}/whisper.o" "${m}/ggml.o" "${m}/gguf2.o"
+  expect fail "framework with a global ggml symbol defined twice fails" 'gguf_init_empty|defined more than once' ios \
+    "${WORK}/ios/GgufApp.framework"
+  framework NoGgml "${m}/kotlin.o" "${m}/whisper.o"
+  expect fail "framework without ggml fails" 'ggml runtime missing' ios "${WORK}/ios/NoGgml.framework"
+  framework NoWhisper "${m}/kotlin.o" "${m}/ggml.o"
+  expect fail "framework without the whisper engine fails" 'whisper engine missing' ios "${WORK}/ios/NoWhisper.framework"
+  expect pass "each framework is audited on its own (one per target)" 'ios/App: one ggml' ios \
+    "${WORK}/ios/App.framework" "${WORK}/ios/App.framework"
 else
   echo "  skip no clang targeting arm64-apple-ios or no Mach-O capable nm"
   if command -v clang >/dev/null 2>&1 && macho "${WORK}/probe.o" 'int f(void){return 0;}' 2>/dev/null; then

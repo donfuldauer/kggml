@@ -1,6 +1,6 @@
 # `:kggml-llama` native layer
 
-`libkggml_llama` (`KggmlLlama.framework` on iOS) is one shared library that contains:
+`libkggml_llama` (a static `libkggml_llama.a` on iOS) is one library that contains:
 
 - `llama.cpp` release **b12816** (`7b74cb92d67384373e87512f4ffd2dbef756b944`, git submodule `third_party/llama.cpp`,
   recorded in `NOTICE`). Its vendored `ggml/include/*` matches ggml **v1.1.1**, the exact ggml `:kggml-runtime` pins,
@@ -13,20 +13,22 @@
   multimodal evaluation and FFI error mapping.
 
 llama.cpp's vendored `ggml/` directory, its `common/` helpers and its own `CMakeLists.txt` are never used. ggml is
-**not** built here: the library links the shared ggml of `:kggml-runtime` dynamically through the runtime's CMake
-package (`find_package(kggml-runtime CONFIG)` → `kggml::runtime`, `kggml::ggml`):
+**not** built here: the library uses the single ggml of `:kggml-runtime` through the runtime's CMake package
+(`find_package(kggml-runtime CONFIG)` → `kggml::runtime`, `kggml::ggml`): linked dynamically everywhere except on
+Apple, where both are static and ggml is resolved in the app's final link:
 
 | Platform | Links | Output |
 | --- | --- | --- |
 | Linux / Android | `NEEDED libggml.so, libggml-base.so, libkggml_runtime.so` | `libkggml_llama.so` (unversioned on Android) |
 | macOS | `LC_LOAD_DYLIB libggml*.dylib, libkggml_runtime.dylib` | `libkggml_llama.dylib` |
 | Windows | `ggml.dll, ggml-base.dll, kggml_runtime.dll` imports | `kggml_llama.dll` (x86_64 with MSVC; arm64 with LLVM clang) |
-| iOS | `GgmlRuntime.framework` (monolithic runtime) | `KggmlLlama.xcframework` |
+| iOS | nothing: ggml left unresolved, resolved against the runtime's `libkggml_runtime.a` by the Kotlin/Native final link | `libkggml_llama.a` per slice in `build/native-apple/{ios-arm64,ios-arm64-simulator}/`: llama.cpp + libmtmd + the C ABI, prelinked into one object, embedded in the `:kggml-llama` iOS klibs |
 
 `scripts/ci/audit-llama-linkage.sh` checks that none of the `ggml_*` / `gguf_*` symbols exported by the runtime is
 *defined* in `libkggml_llama`, at any binding (so a hidden static copy is caught too), that no `whisper_*` symbol is
-defined, and that the llama.cpp, libmtmd and Kggml entry points are exported. The iOS script runs the same check
-against `GgmlRuntime.framework`. `:kggml-llama` and `:kggml-whisper` are independent libraries: an app that only
+defined, and that the llama.cpp, libmtmd and Kggml entry points are exported. The Apple build script runs the same
+checks against `libkggml_runtime.a` (ggml referenced, none of its symbols defined, no `whisper_*` / `sd_*` symbol).
+`:kggml-llama` and `:kggml-whisper` are independent libraries: an app that only
 depends on `:kggml-whisper` ships no llama.cpp code at all (audited on `:samples:whisper-only-minimal`).
 
 ## Build
@@ -43,8 +45,9 @@ ctest --test-dir build/native-llama --output-on-failure
 kggml-llama/native/scripts/build-android.sh
 ./scripts/ci/audit-llama-linkage.sh android
 
-# iOS (macOS + Xcode): KggmlLlama.xcframework (device + simulator) linked to GgmlRuntime.framework.
-kggml-llama/native/scripts/build-ios-xcframework.sh
+# iOS (macOS + Xcode): build/native-apple/<slice>/libkggml_llama.a (device + simulator), ggml unresolved. Builds the
+# runtime's Apple slices first when they are missing.
+kggml-llama/native/scripts/build-apple-static.sh
 
 # Windows (MSVC developer prompt, after building the runtime with its windows-x64 preset):
 cmake -S kggml-llama/native --preset windows-x64 -B build/native-llama

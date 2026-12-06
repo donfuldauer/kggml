@@ -13,10 +13,10 @@ import platform.Foundation.dataWithBytes
 import platform.Foundation.writeToFile
 
 /**
- * [NativeWhisperEngineContract] against KggmlWhisper.framework on the iOS simulator: cinterop with `usePinned`
+ * [NativeWhisperEngineContract] against libkggml_whisper.a on the iOS simulator: cinterop with `usePinned`
  * zero-copy PCM, `kggml_whisper_transcribe_with_state` with a `staticCFunction` new-segment callback and a `StableRef`
- * listener, pinned prompt tokens and the native streaming resampler. Only built when KggmlWhisper.xcframework exists
- * (macOS + Xcode).
+ * listener, pinned prompt tokens and the native streaming resampler. Only built when the Apple static libraries exist
+ * (macOS + Xcode, scripts/ios/build-apple-static.sh).
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosNativeWhisperTest : NativeWhisperEngineContract() {

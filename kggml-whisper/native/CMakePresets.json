@@ -150,13 +150,13 @@
     },
     {
       "name": "ios-device",
-      "displayName": "iOS device arm64 (KggmlWhisper.framework, CoreML)",
+      "displayName": "iOS device arm64 (static libkggml_whisper.a, CoreML)",
       "inherits": "ios-base",
       "cacheVariables": { "CMAKE_OSX_SYSROOT": "iphoneos" }
     },
     {
       "name": "ios-simulator-arm64",
-      "displayName": "iOS simulator arm64 (KggmlWhisper.framework, CoreML)",
+      "displayName": "iOS simulator arm64 (static libkggml_whisper.a, CoreML)",
       "inherits": "ios-base",
       "cacheVariables": { "CMAKE_OSX_SYSROOT": "iphonesimulator" }
     }

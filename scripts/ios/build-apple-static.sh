@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Builds the Apple static libraries the Apple klibs carry (issue #285) into build/native-apple (macOS only): one
+# prelinked archive per module and slice (ios-arm64, ios-arm64-simulator; macos-arm64 for the runtime).
+#   all (default)   runtime, whisper, llama, diffusion   (samples/kggml-showcase, every SDK module's Apple tests)
+#   whisper         runtime, whisper                     (samples/whisper-only-minimal)
+#   bench           runtime, whisper, llama              (kggml-benchmark)
+# Gradle's Apple cinterops embed them in the klibs (-staticLibrary), so build them before compiling, testing or
+# publishing an Apple target from this checkout. Each one is skipped when it is already built; pass --rebuild to
+# build them again.
+#
+# Usage: scripts/ios/build-apple-static.sh [all|whisper|bench] [--rebuild]
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "${REPO_ROOT}"
+set_name="all"
+rebuild=false
+for arg in "$@"; do
+  case "${arg}" in
+    all | whisper | bench) set_name="${arg}" ;;
+    --rebuild) rebuild=true ;;
+    *)
+      echo "usage: $0 [all|whisper|bench] [--rebuild]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+modules=(runtime whisper)
+case "${set_name}" in
+  all) modules+=(llama diffusion) ;;
+  bench) modules+=(llama) ;;
+esac
+for module in "${modules[@]}"; do
+  slices=(ios-arm64 ios-arm64-simulator)
+  [[ "${module}" == runtime ]] && slices+=(macos-arm64)
+  built=true
+  for slice in "${slices[@]}"; do
+    [[ -f "build/native-apple/${slice}/libkggml_${module}.a" ]] || built=false
+  done
+  if [[ "${rebuild}" == false && "${built}" == true ]]; then
+    echo "libkggml_${module}.a: already built (--rebuild to build it again)"
+    continue
+  fi
+  "./kggml-${module}/native/scripts/build-apple-static.sh"
+done

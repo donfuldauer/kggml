@@ -52,12 +52,12 @@ adb shell am start -n com.donfuldauer.kggml.samples.whisper/.MainActivity --es b
 ## iOS
 
 `iosApp/iosApp.xcodeproj` is the Xcode host app (UIKit app delegate, product `WhisperMinimalApp`). Its first build
-phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and SHA-256-verifies the published
-`GgmlRuntime.xcframework` and `KggmlWhisper.xcframework` of the release `xcframeworksVersion` names (or, against this
-checkout, copies them from its `build/native-ios`; `KGGML_XCFRAMEWORKS_DIR` / `-Pkggml.xcframeworks.dir` overrides
-both) into
-`build/kggml-xcframeworks/` and compiles the static
-`WhisperOnlyMinimal.framework`:
+phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which compiles the static `WhisperOnlyMinimal.framework`
+(`embedAndSignAppleFrameworkForXcode`). Kggml's native code comes in with it: the Apple klibs of `kggml-runtime` and
+`kggml-whisper` carry their static libraries, so the app links only that framework plus system frameworks (Metal,
+MetalKit, Accelerate, CoreML, Foundation, `libc++`). Against this checkout, build its Apple static libraries first
+(`./scripts/ios/build-apple-static.sh whisper`); the iOS link tasks fail early naming that script when they are
+missing.
 
 ```bash
 open samples/whisper-only-minimal/iosApp/iosApp.xcodeproj
@@ -98,6 +98,30 @@ needs a **physical device** (the simulator does not revoke GPU access).
 Record the device model, iOS version, model file, the summary line and the commit SHA in the Phase 2 gate
 issue / PR.
 
+## Manual check: a Maven-only iOS app on an iPhone
+
+Goal (#285): an iOS app whose shared module depends only on the Maven Central coordinates (`kggml-bom` +
+`kggml-whisper`), with no Kggml download, Swift package, embedded framework or search path, links and runs Whisper on
+a **physical iPhone** with Metal, Core ML and `CPU_ONLY`. CI covers the simulator and unsigned device builds
+(`samples-at-tag.yml`); this needs a real device and a signing team.
+
+1. On a Mac with Xcode, copy this sample out of the repository at the first release tag that includes #285 (outside
+   a checkout it builds with `kggml.sdk=central`, at the `kggml` version in `gradle/libs.versions.toml`):
+   `git checkout v<version> && cp -R samples/whisper-only-minimal ~/kggml-ios-check`. Check that nothing besides the
+   static `WhisperOnlyMinimal.framework` and system frameworks is linked or embedded (Xcode, target `iosApp`,
+   *Build Phases*).
+2. Open `~/kggml-ios-check/iosApp/iosApp.xcodeproj`, choose your team under *Signing & Capabilities*, pick the
+   iPhone and run. The build must need no other step.
+3. Copy `ggml-tiny.en.bin`, its Core ML encoder `ggml-tiny.en-encoder.mlmodelc` (whisper.cpp's
+   `models/generate-coreml-model.sh`) and `jfk.wav` into the app's Documents ([iOS](#ios)).
+4. Transcribe `jfk.wav` with each backend; each gives the expected text and the result line names the backend it ran
+   on: **CPU only** `ran on CPU_ONLY (use_gpu=false)`, **GPU (Metal)** `ran on GPU_METAL`, **Auto** `ran on
+   NPU_COREML` (the Core ML encoder next to the model).
+5. In Console.app, while the device is attached, no `another copy of ggml is loaded in this process` warning appears
+   and the app does not crash.
+
+Record the device model, iOS version, Kggml version and the three result lines in #285.
+
 ## Desktop (macOS, Linux, Windows)
 
 A Swing window (`WhisperSamplePanel`) with the same controls; the model folder is `-Dkggml.models.dir`, else
@@ -114,7 +138,7 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 ```bash
 # Android: self-test of the audit + release APK + audit of every ABI
 ./scripts/ci/audit-minimal-sample.sh android
-# iOS (macOS, after linkDebugFrameworkIos* and fetchKggmlXcframeworks)
+# iOS (macOS, after linkDebugFrameworkIos*): the linked WhisperOnlyMinimal.framework, one ggml and no llama / diffusion
 ./scripts/ci/audit-minimal-sample.sh ios
 # Desktop: app jar + runtime classpath
 ./scripts/ci/audit-minimal-sample.sh desktop
@@ -122,7 +146,7 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 ./scripts/ci-local.sh --only sample-audit
 # Direct use
 ./scripts/audit-binary-symbols.sh apk <app.apk> [abi ...]
-./scripts/audit-binary-symbols.sh ios <x.framework | x.xcframework | mach-o> ...
+./scripts/audit-binary-symbols.sh ios <x.framework | mach-o> ...
 ./scripts/audit-binary-symbols.sh elf <dir> ...
 ./scripts/audit-binary-symbols.sh jars <dir>
 ```
@@ -131,7 +155,7 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 
 ```bash
 (cd samples/whisper-only-minimal && ./gradlew check)                  # commonTest + MainActivityTest (Robolectric) + desktopTest + dependency audits
-(cd samples/whisper-only-minimal && ./gradlew iosSimulatorArm64Test)  # macOS (downloads the published XCFrameworks automatically)
+(cd samples/whisper-only-minimal && ./gradlew iosSimulatorArm64Test)  # macOS (Kggml's native code comes with the klibs)
 ./scripts/ci/run-android-instrumented.sh                              # on a device / emulator, real native libraries
 ./scripts/tests/test-audit-binary-symbols.sh                          # audit script incl. negative (forbidden symbol) cases
 ```

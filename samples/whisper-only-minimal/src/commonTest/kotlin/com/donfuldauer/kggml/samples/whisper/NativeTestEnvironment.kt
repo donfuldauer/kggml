@@ -8,7 +8,7 @@ import kotlin.coroutines.cancellation.CancellationException
 expect object NativeTestEnvironment {
     /**
      * `true` when the native runtime and whisper MUST load (the `kggml.requireNative` instrumentation argument on an
-     * Android device; always on iOS, whose test binaries only build when the xcframeworks exist).
+     * Android device; always on iOS, whose test binaries link the klibs' native code).
      */
     val requireNative: Boolean
 

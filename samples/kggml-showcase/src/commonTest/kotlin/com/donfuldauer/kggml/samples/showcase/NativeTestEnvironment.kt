@@ -10,7 +10,7 @@ import kotlin.coroutines.cancellation.CancellationException
 expect object NativeTestEnvironment {
     /**
      * `true` when the native engines MUST be present (`-Pkggml.requireNative=true` on desktop and for Android
-     * instrumented runs; always on iOS, whose test binaries only build when the xcframeworks exist).
+     * instrumented runs; always on iOS, whose test binaries link the klibs' native code).
      */
     val requireNative: Boolean
 

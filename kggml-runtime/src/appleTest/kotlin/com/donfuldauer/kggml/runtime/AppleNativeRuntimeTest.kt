@@ -13,8 +13,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Exercises the cinterop bindings against the real GgmlRuntime.framework (iosSimulatorArm64Test, macosArm64Test).
- * The test binary only links when GgmlRuntime.xcframework has been built; otherwise Gradle skips the Apple test tasks.
+ * Exercises the cinterop bindings against the real libkggml_runtime.a (iosSimulatorArm64Test, macosArm64Test).
+ * The test binary only links when the Apple static library has been built (scripts/ios/build-apple-static.sh);
+ * otherwise Gradle skips the Apple test tasks.
  */
 class AppleNativeRuntimeTest {
     @AfterTest
@@ -54,8 +55,8 @@ class AppleNativeRuntimeTest {
             backends.map { it.backend },
         )
         assertTrue(backends.first().available)
-        // The Apple frameworks are built with Metal and without Vulkan.
-        assertTrue(backends[1].compiled, "Metal must be compiled into GgmlRuntime.framework")
+        // The Apple static libraries are built with Metal and without Vulkan.
+        assertTrue(backends[1].compiled, "Metal must be compiled into libkggml_runtime.a")
         assertFalse(backends[2].compiled, "Vulkan is never built for Apple platforms")
         val available = KggmlRuntime.availableBackends()
         assertTrue(ComputeBackend.CPU_ONLY in available)
@@ -80,7 +81,7 @@ class AppleNativeRuntimeTest {
     fun cpuBackendVariantIsChosenOnIos() {
         val variant = KggmlRuntime.acquire().use { KggmlRuntime.info().cpuBackendVariant }
         if (Platform.osFamily == OsFamily.IOS) {
-            // GgmlRuntime.framework for iOS links the ARMv8.0 baseline plus the A11 / A13 / A15 variants (#161) and
+            // libkggml_runtime.a for iOS links the ARMv8.0 baseline plus the A11 / A13 / A15 variants (#161) and
             // picks the best this CPU supports: on the simulator (Apple silicon) at least the A13 one.
             assertTrue(variant in setOf("armv8.0", "apple_a11", "apple_a13", "apple_a15"), "variant: $variant")
             if (Platform.cpuArchitecture == CpuArchitecture.ARM64) {
