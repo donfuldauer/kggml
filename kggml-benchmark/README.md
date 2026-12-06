@@ -34,7 +34,7 @@ The report (JSON, schema 1) is written to the platform log as `KGGML_BENCH|<runI
 recovered from any log: Gradle output, `adb logcat`, Sauce Labs device logs, JUnit XML. Besides every run's raw timing
 samples and correctness data, it records what was measured: Kggml's versions and the ggml, llama.cpp and whisper.cpp
 pins (`sdk`), and the device (`device`: model, OS and build; Android SoC, GPU renderer and per-core maximum frequencies;
-iOS machine, Metal GPU and performance / efficiency cores). Turn logs into reports and a
+iOS machine and Metal GPU). Turn logs into reports and a
 Markdown summary with:
 
 ```bash
