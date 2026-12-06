@@ -270,6 +270,9 @@ when it has been run; a failed check becomes a new issue.
   `kggml-whisper`, no Kggml download, Swift package or embedded framework) runs Whisper on a real iPhone on Metal,
   Core ML and `CPU_ONLY` — [samples/whisper-only-minimal/README.md, "Manual check: a Maven-only iOS app on an
   iPhone"](../samples/whisper-only-minimal/README.md#manual-check-a-maven-only-ios-app-on-an-iphone)
+- [ ] [#93] Metal and Core ML Whisper on a real Apple-silicon Mac (Kotlin/Native `macosArm64`): an executable that
+  depends only on the Maven coordinates transcribes `jfk.wav` on `GPU_METAL`, `NPU_COREML` and `CPU_ONLY`, with one
+  ggml linked — [README.md, "Manual check: Whisper on a Mac (Kotlin/Native)"](../README.md#manual-check-whisper-on-a-mac-kotlinnative)
 
 ## Releases
 

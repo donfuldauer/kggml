@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Apple static libraries the Apple klibs carry (issue #285) into build/native-apple (macOS only): one
-# prelinked archive per module and slice (ios-arm64, ios-arm64-simulator; macos-arm64 for the runtime).
+# prelinked archive per module and slice (ios-arm64, ios-arm64-simulator, macos-arm64).
 #   all (default)   runtime, whisper, llama, diffusion   (samples/kggml-showcase, every SDK module's Apple tests)
 #   whisper         runtime, whisper                     (samples/whisper-only-minimal)
 #   bench           runtime, whisper, llama              (kggml-benchmark)
@@ -32,8 +32,7 @@ case "${set_name}" in
   bench) modules+=(llama) ;;
 esac
 for module in "${modules[@]}"; do
-  slices=(ios-arm64 ios-arm64-simulator)
-  [[ "${module}" == runtime ]] && slices+=(macos-arm64)
+  slices=(ios-arm64 ios-arm64-simulator macos-arm64)
   built=true
   for slice in "${slices[@]}"; do
     [[ -f "build/native-apple/${slice}/libkggml_${module}.a" ]] || built=false

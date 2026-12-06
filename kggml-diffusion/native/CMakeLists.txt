@@ -1,6 +1,6 @@
 # Kggml stable-diffusion.cpp engine (:kggml-diffusion native layer).
 #
-# Builds ONE shared library, kggml_diffusion (on iOS a prelinked static libkggml_diffusion.a, issue #285), from the pinned stable-diffusion.cpp
+# Builds ONE shared library, kggml_diffusion (for Apple Kotlin/Native a prelinked static libkggml_diffusion.a, issue #285), from the pinned stable-diffusion.cpp
 # sources (git submodule third_party/stable-diffusion.cpp: src/, include/ and the vendored thirdparty/zip.c) plus the
 # Kggml C ABI wrapper (include/kggml_diffusion.h): context lifecycle, backend selection, txt2img generation with a
 # per-step progress callback and a mid-generation abort, and FFI error mapping.
@@ -468,7 +468,7 @@ endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
 # Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
-# layout (iOS) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
+# layout (iOS, macOS Kotlin/Native) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
 # kggml::runtime also carries GGML_MAX_NAME=128.
 target_link_libraries(kggml_diffusion PUBLIC kggml::runtime kggml::ggml PRIVATE Threads::Threads)
 
@@ -521,14 +521,14 @@ install(
 export(EXPORT kggmlDiffusionTargets NAMESPACE kggml:: FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-targets.cmake")
 
 # ---------------------------------------------------------------------------------------------------------
-# kggml_diffusion_jni: JNI bridge for the Kotlin DiffusionEngine on Android + JVM Desktop (not used on iOS, where
-# Kotlin/Native calls the C ABI directly through cinterop). Links kggml_diffusion dynamically.
+# kggml_diffusion_jni: JNI bridge for the Kotlin DiffusionEngine on Android + JVM Desktop (not used in the Apple static
+# slices for iOS and macOS Kotlin/Native, which call the C ABI directly through cinterop). Links kggml_diffusion dynamically.
 # ---------------------------------------------------------------------------------------------------------
 
 set(KGGML_DIFFUSION_JNI_INCLUDE_DIRS "")
 if(ANDROID)
     set(_kggml_diffusion_jni_default ON) # jni.h ships in the NDK sysroot
-elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif(KGGML_RUNTIME_MONOLITHIC OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_diffusion_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time).

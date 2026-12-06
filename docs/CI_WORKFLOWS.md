@@ -71,7 +71,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `scripts-ci-all-platforms` | Any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
 | `scripts-cloud-session` | `^scripts/gradle/` (Gradle init scripts that `scripts/install-gradle-mirror.sh` installs only in cloud agent sessions; never used by CI) | None |
 | `scripts-dev-other` | `^scripts/[^/]+\.sh$` (other top-level helper scripts) | None |
-| `apple-ios-sources` | `^(.+/)?src/(ios\|apple\|macos)(Main\|Test)/` | `macos` |
+| `apple-ios-sources` | `^(.+/)?src/(ios\|apple\|macos)[A-Za-z0-9]*(Main\|Test)/` | `macos` |
 | `apple-cinterop-and-xcode` | `\.(def\|swift\|pbxproj\|plist\|xcscheme\|xcworkspacedata\|xib\|storyboard\|entitlements\|metal\|m\|mm)$` or `^(samples/[^/]+\|kggml-benchmark)/iosApp/` | `macos` |
 | `android-sources-and-config` | `^(.+/)?src/android(Main\|UnitTest\|HostTest\|SharedTest\|InstrumentedTest\|DeviceTest)/`, `^samples/[^/]+/androidApp/`, `AndroidManifest.xml`, `consumer-rules.pro`, `robolectric.properties` | `linux` |
 | `linux-android-native-only` | `kggml-runtime-opencl/native/**`, `aarch64-linux-gnu.cmake`, `kggml-*/native/jni/*.map` | `linux` |

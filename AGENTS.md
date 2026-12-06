@@ -1,6 +1,6 @@
 # Kggml Engineering & Agent Guidelines
 
-This is the canonical repository instruction file for **Kggml** (`com.donfuldauer.kggml`), a modular on-device AI SDK for Kotlin Multiplatform wrapping `ggml` (`whisper.cpp`, `llama.cpp`, `libmtmd`, and `stable-diffusion.cpp`) across **Android**, **iOS**, and **JVM Desktop** (plus Kotlin/Native `macosArm64` for `:kggml-core-api` and `:kggml-runtime` so far, #93).
+This is the canonical repository instruction file for **Kggml** (`com.donfuldauer.kggml`), a modular on-device AI SDK for Kotlin Multiplatform wrapping `ggml` (`whisper.cpp`, `llama.cpp`, `libmtmd`, and `stable-diffusion.cpp`) across **Android**, **iOS**, **macOS** (Kotlin/Native `macosArm64`, every module), and **JVM Desktop**.
 
 > **Multi-Harness Sync:** `AGENTS.md`, `.agents/agents/`, and `.agents/skills/` are the canonical sources of truth. After editing any of them, run `./scripts/sync-agent-mirrors.sh` and verify parity with `./scripts/verify-agent-parity.sh`. CI enforces strict parity across `CLAUDE.md`, `GEMINI.md`, `.gemini/`, `.claude/`, `.antigravity/`, and `.codex/`.
 
@@ -202,7 +202,7 @@ python3 -I scripts/ci/benchmark.py run --set ci
 - **Pure Kotlin Logic (`:kggml-core-api`, ring buffer, VAD, GGUF/Whisper header parser, `BackendConfig`):** Thorough `commonTest` unit tests with deterministic fakes and high statement/branch coverage.
 - **Native C++ & Bridge Layers (`:kggml-runtime`, `:kggml-whisper`, `:kggml-llama`, `:kggml-diffusion`):** CTest/GoogleTest suites (resampling, short-buffer padding, abort callbacks, exception handling) + platform integration tests (`androidHostTest`, `iosSimulatorArm64Test`, `jvmTest`) using tiny CC0/MIT synthetic fixtures and PCM arrays.
 - **Modularity & UI:** CI binary symbol audit on `:samples:whisper-only-minimal` (`nm`/`otool` on iOS, `apkanalyzer`/`readelf` on Android) and Compose UI tests on `:samples:kggml-showcase`.
-- **Every platform:** put tests in `commonTest` unless they need a platform API. Library `commonTest` and the shared native contracts (`Native*EngineContract`) run on the JVM, the iOS simulator and Android devices (`androidDeviceTest` subclasses); the showcase's Compose UI tests (`UiTestBase`) run on desktop, the iOS simulator, Robolectric and Android devices. Real-engine tests skip without native libraries and fail with `-Pkggml.requireNative=true`.
+- **Every platform:** put tests in `commonTest` unless they need a platform API. Library `commonTest` and the shared native contracts (`Native*EngineContract`) run on the JVM, the iOS simulator, Kotlin/Native macOS (`macosArm64Test`) and Android devices (`androidDeviceTest` subclasses); the showcase's Compose UI tests (`UiTestBase`) run on desktop, the iOS simulator, Robolectric and Android devices. Real-engine tests skip without native libraries and fail with `-Pkggml.requireNative=true`.
 
 ### Deferred Manual & Physical Verification
 Agent sessions never wait on a person to test anything by hand. Manual and physical-device checks (real iPhone/Android hardware, backgrounding on a device, thermal/battery behaviour, listening to audio, eyeballing UI on a real screen) are reserved for an owner acceptance pass **before a release is published**.

@@ -17,7 +17,7 @@ expect object NativeTestEnvironment {
 
     /**
      * Whether a GPU (or `AUTO`) backend may be requested. `false` on the iOS simulator, which cannot allocate Metal
-     * buffers (whisper.cpp aborts in model load; see `IosNativeWhisperTest`). Android builds have no GPU backend
+     * buffers (whisper.cpp aborts in model load; see `AppleNativeWhisperTest`). Android builds have no GPU backend
      * compiled in, so `AUTO` resolves to the CPU there.
      */
     val gpuBackendsUsable: Boolean

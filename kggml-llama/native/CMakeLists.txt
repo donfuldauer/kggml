@@ -1,6 +1,6 @@
 # Kggml llama.cpp + libmtmd engine (:kggml-llama native layer).
 #
-# Builds ONE shared library, kggml_llama (on iOS a prelinked static libkggml_llama.a, issue #285), from the pinned llama.cpp sources
+# Builds ONE shared library, kggml_llama (for Apple Kotlin/Native a prelinked static libkggml_llama.a, issue #285), from the pinned llama.cpp sources
 # (git submodule third_party/llama.cpp: src/ = libllama, tools/mtmd/ = libmtmd) plus the Kggml C ABI wrapper
 # (include/kggml_llama.h): model / context lifecycle, backend selection, abort plumbing, KV-cache state
 # serialization, GBNF grammar samplers, embeddings, in-memory multimodal (libmtmd) evaluation and FFI error mapping.
@@ -262,7 +262,7 @@ endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
 # Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
-# layout (iOS) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
+# layout (iOS, macOS Kotlin/Native) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
 target_link_libraries(kggml_llama PUBLIC kggml::runtime kggml::ggml PRIVATE Threads::Threads)
 
 if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
@@ -313,14 +313,14 @@ install(
 export(EXPORT kggmlLlamaTargets NAMESPACE kggml:: FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-llama-targets.cmake")
 
 # ---------------------------------------------------------------------------------------------------------
-# kggml_llama_jni: JNI bridge for the Kotlin LlamaEngine on Android + JVM Desktop (not used on iOS, where
-# Kotlin/Native calls the C ABI directly through cinterop). Links kggml_llama dynamically.
+# kggml_llama_jni: JNI bridge for the Kotlin LlamaEngine on Android + JVM Desktop (not used in the Apple static
+# slices for iOS and macOS Kotlin/Native, which call the C ABI directly through cinterop). Links kggml_llama dynamically.
 # ---------------------------------------------------------------------------------------------------------
 
 set(KGGML_LLAMA_JNI_INCLUDE_DIRS "")
 if(ANDROID)
     set(_kggml_llama_jni_default ON) # jni.h ships in the NDK sysroot
-elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif(KGGML_RUNTIME_MONOLITHIC OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_llama_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time).

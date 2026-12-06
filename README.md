@@ -47,6 +47,7 @@ The API reference (KDoc of every module, rendered with Dokka) is published with 
   [Diffusion](#image-generation-kggml-diffusion), [Model manager](#downloads-and-memory-kggml-model-manager)
 - [Compute backends](#compute-backends)
 - [Native libraries](#native-libraries)
+- [macOS (Kotlin/Native)](#macos-kotlinnative)
 - [iOS background audio](#ios-background-audio)
 - [Memory and quantization](#memory-and-quantization)
 - [Threading, cancellation and errors](#threading-cancellation-and-errors)
@@ -121,7 +122,7 @@ The rest of the repository:
 | --- | --- | --- | --- |
 | Android 8.0+ (API 26) | `androidTarget` | `arm64-v8a`, `x86_64` | CPU (ARM NEON). GPU on Android 9+ with the optional add-ons: Vulkan (`kggml-runtime-vulkan`, any Vulkan 1.1 driver) and OpenCL (`kggml-runtime-opencl`, devices whose vendor ships OpenCL, e.g. Adreno). |
 | iOS | `iosArm64`, `iosSimulatorArm64` | device and Apple-silicon simulator | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder) |
-| macOS 13.3+ (Kotlin/Native) | `macosArm64` (`kggml-core-api` and `kggml-runtime` so far; the engines follow in issue #93) | Apple silicon | CPU (Accelerate / NEON), Metal. The `kggml-runtime` klib carries the native code (from 0.3.0 on). |
+| macOS 13.3+ (Kotlin/Native) | `macosArm64` (every module from 0.3.0 on) | Apple silicon | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder). See [macOS (Kotlin/Native)](#macos-kotlinnative). |
 | JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64, Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux and Windows x86_64 with the optional `kggml-runtime-vulkan` add-on. |
 
 What each engine can use:
@@ -435,7 +436,7 @@ through `AUTO` on Android.
 | --- | --- |
 | Android | The AARs carry their `.so` files for `arm64-v8a` and `x86_64`: `libggml*.so` and `libkggml_runtime*.so` in `kggml-runtime`, `libkggml_whisper*.so` in `kggml-whisper`, `libggml-vulkan.so` / `libggml-opencl.so` in the GPU add-ons, and so on. Nothing to configure. |
 | JVM desktop | The `kggml-runtime` jar carries the ggml runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/` and extracts it on first use; `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points it at your own build instead. Each engine loads its JNI library from `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then from the `kggml.native.path` directory, then from `java.library.path`. The engines' `build-host.sh` scripts build these libraries on Linux and macOS; on Windows, the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang) does. |
-| iOS and macOS | The Apple klibs carry the native code as static libraries (from 0.3.0 on): `libkggml_runtime.a` (ggml with Metal, Accelerate and the CPU variants) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.2.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
+| iOS and macOS (Kotlin/Native) | The Apple klibs (`iosArm64`, `iosSimulatorArm64`, `macosArm64`) carry the native code as static libraries (from 0.3.0 on): `libkggml_runtime.a` (ggml with Metal, Accelerate and the CPU variants) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.2.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
 
 ### One ggml per app
 
@@ -452,6 +453,29 @@ third-party SDK that bundles ggml. Kggml covers those engines already, and two c
   (Apple) or `RTLD_LOCAL` and mostly works, but doubles memory and GPU runtimes. When `kggml-runtime` starts, it looks
   for loaded libraries that define ggml symbols of their own and logs a warning once per library: `another copy of
   ggml is loaded in this process (<library>)`. Copies built with hidden symbols are invisible to that check.
+
+## macOS (Kotlin/Native)
+
+Every module has a `macosArm64` target, so a Kotlin/Native macOS app or command-line tool adds the same dependencies
+as an iOS one and links the engines' native code from the klibs ([Native libraries](#native-libraries)). It runs on
+Apple silicon with macOS 13.3 or later, on the CPU (Accelerate / NEON), Metal, and Core ML for the Whisper encoder
+(`ComputeBackend.NPU_COREML` with a `<model>-encoder.mlmodelc` next to the model, falling back to Metal, then the
+CPU, as on iOS). Two iOS helpers have no macOS counterpart: `WhisperEngine.observeAppLifecycle` (macOS does not
+revoke GPU access from background apps) and `IosMemoryPressureObserver`; on macOS use `ManualMemoryPressureObserver`
+and feed it from your own `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE` source.
+
+### Manual check: Whisper on a Mac (Kotlin/Native)
+
+Run before a release on an Apple-silicon Mac (the CI's hosted macOS runners have no real GPU):
+
+1. Create a Kotlin Multiplatform project with only a `macosArm64` target and an executable binary, depending on
+   `kggml-bom` and `kggml-whisper` from Maven Central (or the release dry-run's staging repository).
+2. Download `ggml-base.en.bin` and its Core ML encoder `ggml-base.en-encoder.mlmodelc` into one directory, and take
+   `jfk.wav` from whisper.cpp's `samples/` (16 kHz mono PCM).
+3. Transcribe `jfk.wav` with `ComputeBackend.GPU_METAL`, `ComputeBackend.NPU_COREML` and `ComputeBackend.CPU_ONLY`:
+   each prints the JFK quote, `activeBackend` is the requested backend (with `backendFallbackReason` `null`), and
+   `usesGpu` is `false` for `CPU_ONLY`.
+4. `nm -gU` on the linked executable shows `_ggml_init` exactly once (`scripts/ci/audit-apple-single-ggml.sh`).
 
 ## iOS background audio
 
@@ -509,7 +533,8 @@ Guidelines:
 - **Context length.** The KV cache grows with `LlamaContextConfig.contextLength`. `MODEL_CONTEXT_LENGTH` uses the
   model's training length, which can be very large; set an explicit length on mobile.
 - **Memory pressure.** `AndroidMemoryPressureObserver` (`onTrimMemory`) and `IosMemoryPressureObserver` (memory
-  warnings), together with `ResidentModelCache`, close idle engines when the OS runs low on memory.
+  warnings), together with `ResidentModelCache`, close idle engines when the OS runs low on memory. On macOS and the
+  JVM desktop, feed a `ManualMemoryPressureObserver` yourself.
 
 ## Threading, cancellation and errors
 

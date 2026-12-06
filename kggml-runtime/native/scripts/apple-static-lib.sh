@@ -7,7 +7,7 @@
 #   CMake preset           slice                  Kotlin/Native target
 #   ios-device             ios-arm64              iosArm64
 #   ios-simulator-arm64    ios-arm64-simulator    iosSimulatorArm64
-#   macos-static           macos-arm64            macosArm64 (:kggml-runtime only, so far: #93)
+#   macos-static           macos-arm64            macosArm64 (#93)
 
 # shellcheck disable=SC2034 # used by the scripts that source this file
 KGGML_APPLE_OUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/build/native-apple"

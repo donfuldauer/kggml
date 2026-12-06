@@ -84,7 +84,7 @@ Every change ships with tests:
 | --- | --- |
 | Pure Kotlin | `commonTest` with deterministic fakes (`./gradlew :<module>:allTests`) |
 | C/C++ | CTest / GoogleTest suites in `native/tests`, run by each `build-host.sh` |
-| Bindings | `jvmTest`, `androidUnitTest`, `iosSimulatorArm64Test` and (core-api, runtime) `macosArm64Test` against the real native libraries |
+| Bindings | `jvmTest`, `androidUnitTest`, `iosSimulatorArm64Test` and `macosArm64Test` against the real native libraries |
 | Samples and UI | Compose UI tests and the binary symbol audit of `samples/whisper-only-minimal` |
 
 Test fixtures must be small, synthetic or MIT / CC0 licensed, and recorded in [NOTICE](NOTICE). Never commit model

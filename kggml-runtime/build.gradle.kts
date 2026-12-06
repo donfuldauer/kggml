@@ -71,8 +71,6 @@ kotlin {
             )
         }
     }
-    // Kotlin/Native macOS (issue #93): its klib carries the macos-arm64 libkggml_runtime.a (Metal + Accelerate).
-    macosArm64()
 
     // `jniMain` is shared by androidMain + jvmMain (the JNI bridge); appleMain (iOS + macOS) uses cinterop instead.
     @OptIn(ExperimentalKotlinGradlePluginApi::class)

@@ -597,7 +597,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/native-apple
-          key: kggml-native-apple-static-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
+          key: kggml-native-apple-static-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
 
       - name: Cache prebuilt macOS host dylibs (for JVM / desktop tests)
         id: macos-host-cache
@@ -723,17 +723,17 @@ jobs:
         timeout-minutes: 20
         run: ./kggml-runtime/native/scripts/build-apple-static.sh
 
-      - name: Build libkggml_whisper.a (iosArm64 + iosSimulatorArm64, CoreML, ggml unresolved)
+      - name: Build libkggml_whisper.a (iosArm64 + iosSimulatorArm64 + macosArm64, CoreML, ggml unresolved)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
         run: ./kggml-whisper/native/scripts/build-apple-static.sh
 
-      - name: Build libkggml_llama.a (iosArm64 + iosSimulatorArm64, llama.cpp + libmtmd, ggml unresolved)
+      - name: Build libkggml_llama.a (iosArm64 + iosSimulatorArm64 + macosArm64, llama.cpp + libmtmd, ggml unresolved)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
         run: ./kggml-llama/native/scripts/build-apple-static.sh
 
-      - name: Build libkggml_diffusion.a (iosArm64 + iosSimulatorArm64, stable-diffusion.cpp, ggml unresolved)
+      - name: Build libkggml_diffusion.a (iosArm64 + iosSimulatorArm64 + macosArm64, stable-diffusion.cpp, ggml unresolved)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
         run: ./kggml-diffusion/native/scripts/build-apple-static.sh
@@ -743,12 +743,19 @@ jobs:
         timeout-minutes: 5
         run: ./scripts/ci/test-apple-duplicate-ggml-link.sh
 
-      # Issue #93: Kotlin/Native macOS (core-api and runtime so far), the klib carrying the macos-arm64 libkggml_runtime.a.
-      - name: Kotlin/Native macOS tests (macosArm64Test, core-api + runtime, real libkggml_runtime.a)
-        timeout-minutes: 20
+      # Issue #93: Kotlin/Native macOS for every module, the klibs carrying the macos-arm64 static libraries. Each
+      # macosArm64Test task is capped in Gradle (kggml.iosTestTimeoutMinutes, root build.gradle.kts) like the iOS ones.
+      - name: Kotlin/Native macOS tests (macosArm64Test, every module, real Apple static libraries)
+        timeout-minutes: 30
         run: |
           # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
-          ./scripts/ci/gradle-strict.sh :kggml-core-api:macosArm64Test :kggml-runtime:macosArm64Test $NATIVE_GRADLE_ARGS
+          ./scripts/ci/gradle-strict.sh macosArm64Test $NATIVE_GRADLE_ARGS --continue -Pkggml.iosTestTimeoutMinutes=12
+
+      # Issue #93: rule 1 on the macOS target. The whisper test executable links the klibs' static libraries: exactly one
+      # ggml, whisper, and no llama / libmtmd / stable-diffusion symbols.
+      - name: macOS whisper test executable symbol audit (one ggml, no llama / mtmd / sd)
+        timeout-minutes: 5
+        run: ./scripts/audit-binary-symbols.sh ios kggml-whisper/build/bin/macosArm64/debugTest/test.kexe
 
       - name: Release dry-run (signed Maven Central staging + audit, every target incl. iOS klibs)
         if: ${{ needs.classify.outputs.ci_release_dry_run == 'true' }}

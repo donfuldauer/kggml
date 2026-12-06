@@ -84,9 +84,21 @@ val iosStaticLibraries: List<File> = listOf("kggml_runtime", "kggml_whisper", "k
 
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
     // Static framework of the iOS host app (iosApp/, IosBenchmarkHost), with Kggml's native code linked in.
-    binaries.framework {
-        baseName = "KggmlBenchmark"
-        isStatic = true
+    if (konanTarget.family == org.jetbrains.kotlin.konan.target.Family.IOS) {
+        binaries.framework {
+            baseName = "KggmlBenchmark"
+            isStatic = true
+        }
+    }
+}
+
+// Kotlin/Native macOS (issue #93): only the pure-logic commonTest runs there; its executable links the macos-arm64 slices.
+val macosStaticLibraries: List<File> = listOf("kggml_runtime", "kggml_whisper", "kggml_llama")
+    .map { rootBuild.dir("native-apple/macos-arm64/lib$it.a").asFile }
+tasks.matching { it.name == "macosArm64Test" || it.name == "linkDebugTestMacosArm64" }.configureEach {
+    val staticLibraries = macosStaticLibraries
+    onlyIf("the Apple static libraries are built (scripts/ios/build-apple-static.sh)") {
+        staticLibraries.all(File::isFile)
     }
 }
 

@@ -1,6 +1,6 @@
 # Kggml whisper.cpp engine (:kggml-whisper native layer).
 #
-# Builds ONE shared library, kggml_whisper (on iOS a prelinked static libkggml_whisper.a, issue #285), from the pinned whisper.cpp
+# Builds ONE shared library, kggml_whisper (for Apple Kotlin/Native a prelinked static libkggml_whisper.a, issue #285), from the pinned whisper.cpp
 # sources (git submodule third_party/whisper.cpp) plus the Kggml C ABI wrapper (include/kggml_whisper.h):
 # PCM resampler / downmixer, backend toggle (use_gpu), CoreML gate, abort plumbing and FFI error mapping.
 #
@@ -41,6 +41,8 @@ endif()
 
 include(CMakeDependentOption)
 
+# Core ML by default on iOS; the macOS static slice (macos-static preset, issue #93) turns it on too, the JVM desktop
+# macOS host build stays without it.
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_whisper_coreml_default ON)
 else()
@@ -242,7 +244,7 @@ endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
 # Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
-# layout (iOS) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
+# layout (iOS, macOS Kotlin/Native) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
 target_link_libraries(kggml_whisper PUBLIC kggml::runtime PRIVATE kggml::ggml Threads::Threads)
 
 if(KGGML_WHISPER_COREML)
@@ -257,14 +259,14 @@ if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
-# kggml_whisper_jni: JNI bridge for the Kotlin WhisperEngine on Android + JVM Desktop (not used on iOS, where
-# Kotlin/Native calls the C ABI directly through cinterop). Links kggml_whisper dynamically.
+# kggml_whisper_jni: JNI bridge for the Kotlin WhisperEngine on Android + JVM Desktop (not used in the Apple static
+# slices for iOS and macOS Kotlin/Native, which call the C ABI directly through cinterop). Links kggml_whisper dynamically.
 # ---------------------------------------------------------------------------------------------------------
 
 set(KGGML_WHISPER_JNI_INCLUDE_DIRS "")
 if(ANDROID)
     set(_kggml_whisper_jni_default ON) # jni.h ships in the NDK sysroot
-elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif(KGGML_RUNTIME_MONOLITHIC OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_whisper_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time).

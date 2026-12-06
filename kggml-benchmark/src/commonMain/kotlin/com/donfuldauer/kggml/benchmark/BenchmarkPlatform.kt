@@ -2,7 +2,7 @@ package com.donfuldauer.kggml.benchmark
 
 /** What the benchmark needs from the platform it runs on. */
 expect object BenchmarkPlatform {
-    /** Platform name: `android`, `ios`, `jvm`. */
+    /** Platform name: `android`, `ios`, `jvm`, `macos` (Kotlin/Native). */
     val name: String
 
     /**

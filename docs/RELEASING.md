@@ -10,10 +10,10 @@ the README and samples document (the docs audit checks every documented coordina
 | --- | --- |
 | `com.donfuldauer:kggml-bom` | BOM (`pom` packaging) constraining the eight libraries below |
 | `com.donfuldauer:kggml-core-api` | Kotlin Multiplatform library: root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64` |
-| `com.donfuldauer:kggml-runtime` | same (with `-macosarm64`); the `-jvm` jar carries the runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`; the AAR carries `arm64-v8a` and `x86_64` |
-| `com.donfuldauer:kggml-runtime-vulkan` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`; optional GPU add-on: the AAR carries `libggml-vulkan.so` (`arm64-v8a`, `x86_64`), the `-jvm` jar the `linux-x86_64` and `windows-x86_64` Vulkan modules (the Windows one built with the pinned Vulkan SDK, `scripts/ci/setup/windows.ps1 -Vulkan`); no-op on iOS |
-| `com.donfuldauer:kggml-runtime-opencl` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`; optional Android GPU add-on: the AAR carries `libggml-opencl.so` (`arm64-v8a`, `x86_64`); no-op on JVM and iOS |
-| `com.donfuldauer:kggml-whisper` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`; the AAR carries the whisper JNI libraries |
+| `com.donfuldauer:kggml-runtime` | same; the `-jvm` jar carries the runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`; the AAR carries `arm64-v8a` and `x86_64` |
+| `com.donfuldauer:kggml-runtime-vulkan` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; optional GPU add-on: the AAR carries `libggml-vulkan.so` (`arm64-v8a`, `x86_64`), the `-jvm` jar the `linux-x86_64` and `windows-x86_64` Vulkan modules (the Windows one built with the pinned Vulkan SDK, `scripts/ci/setup/windows.ps1 -Vulkan`); no-op on iOS and macOS |
+| `com.donfuldauer:kggml-runtime-opencl` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; optional Android GPU add-on: the AAR carries `libggml-opencl.so` (`arm64-v8a`, `x86_64`); no-op on JVM, iOS and macOS |
+| `com.donfuldauer:kggml-whisper` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; the AAR carries the whisper JNI libraries |
 | `com.donfuldauer:kggml-llama` | same; the AAR carries the llama JNI libraries |
 | `com.donfuldauer:kggml-diffusion` | same; the AAR carries the diffusion JNI libraries |
 | `com.donfuldauer:kggml-model-manager` | same (pure Kotlin) |
@@ -43,7 +43,8 @@ the GitHub release (0.2.0 and earlier attached iOS xcframeworks and a SwiftPM ma
      `build/kggml-staging-repo`, signed by the `kggml.publishing` convention plugin
      ([`KggmlPublishingPlugin.kt`](../build-logic/convention/src/main/kotlin/com/donfuldauer/kggml/buildlogic/KggmlPublishingPlugin.kt));
    - audits it with [`scripts/ci/verify_release.py`](../scripts/ci/verify_release.py): POM metadata, `.module`
-     files and the platform components they point at, BOM constraints, sources/javadoc jars (each javadoc jar holds
+     files and the platform components they point at (every library with its `-android`, `-jvm`, `-iosarm64`,
+     `-iossimulatorarm64` and `-macosarm64` component, unless skipped), BOM constraints, sources/javadoc jars (each javadoc jar holds
      the module's Dokka HTML), checksums, every signature verified with `gpg`, and that each Apple klib of the
      runtime and the engines contains its static library (`libkggml_<name>.a`);
    - zips `build/kggml-central-bundle.zip` for the Central Publisher Portal.
