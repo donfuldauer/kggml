@@ -17,6 +17,11 @@
 #      <out>/kggml-api-docs-<version>.zip;
 #   4. with --upload, attaches the zip to <tag>'s GitHub release (draft or published; replaces an earlier one).
 #
+# Every site it handles (the older releases' and the one built) gets this checkout's Kggml branding files
+# (BRANDING below: the header logo for each theme, the accent colour, the favicons and the link-preview image), so a
+# site built before the branding (0.2.0) shows the current logo and favicon too; its pages' HTML (footer, link-preview
+# tags) stays as built.
+#
 # Needs git, unzip, zip, and gh signed in (GH_TOKEN): the downloads use the REST API, the upload `gh release upload`.
 #
 # Usage: scripts/ci/api-docs.sh --tag v<X.Y.Z> [--src <checkout of the tag>] [--out <dir>] [--repo <owner/name>]
@@ -28,6 +33,26 @@ set -euo pipefail
 
 TOOLS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INIT_SCRIPT="${TOOLS_ROOT}/scripts/ci/dokka-versioning.init.gradle"
+
+# Branding files copied into every site: <site path>=<file in this checkout>. Dokka's own pages link
+# styles/logo-styles.css and images/logo-icon.svg, so replacing them rebrands an older site without touching its HTML.
+BRANDING=(
+  "styles/logo-styles.css=docs/api/styles/logo-styles.css"
+  "images/logo-icon.svg=docs/api/images/logo-icon.svg"
+  "images/kggml-icon-light.svg=docs/assets/logo/kggml-icon-light.svg"
+  "images/kggml-icon-dark.svg=docs/assets/logo/kggml-icon-dark.svg"
+  "images/favicon-32.png=docs/api/images/favicon-32.png"
+  "images/apple-touch-icon.png=docs/api/images/apple-touch-icon.png"
+  "images/kggml-social.png=docs/api/images/kggml-social.png"
+)
+
+brand_site() { # brand_site <site dir>
+  local entry
+  for entry in "${BRANDING[@]}"; do
+    mkdir -p "$1/$(dirname "${entry%%=*}")"
+    cp "${TOOLS_ROOT}/${entry#*=}" "$1/${entry%%=*}"
+  done
+}
 
 usage() { sed -n '/^# Usage:/,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2; }
 
@@ -113,6 +138,7 @@ while IFS= read -r older_tag; do
     echo "${asset}: version.json names '${got}', expected ${older_version}" >&2
     exit 1
   }
+  brand_site "${older}/${older_version}"
   older_versions+=("${older_version}")
   echo "==> ${older_tag}: ${asset}"
 done < <(git -C "${src}" tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V \
@@ -128,6 +154,7 @@ fi
 
 # 3. Checks and outputs.
 site="${src}/build/dokka/html"
+brand_site "${site}"
 errors=0
 fail() {
   echo "FAIL: $*" >&2
