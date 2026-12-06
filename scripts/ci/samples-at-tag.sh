@@ -94,10 +94,17 @@ run() {
 }
 
 common=(-Pkggml.sdk=central -Pkggml.requireRuntime=true --console=plain check :androidApp:assembleDebug)
-# iOS is not checked off macOS (nothing links there), but a tag's sample build may still fetch its XCFrameworks for
-# the skipped iOS link tasks, and up to v0.2.0 it refused a release whose checksums post-release had not pinned yet.
+# A tag's sample build may fetch its iOS XCFrameworks (fetchKggmlXcframeworks, until #285). It is skipped:
+#   - off macOS, where nothing links iOS binaries (yet up to v0.2.0 the skipped iOS link tasks still fetched them);
+#   - when the build's XCFramework pins (xcframeworksVersion) name an earlier release than the tag: post-release.yml
+#     moves them only after the release, on main, so a release tag still names the previous release and the task
+#     would refuse the mismatch. Then iOS is not checked.
+# On macOS with pins that match the tag the XCFrameworks are fetched, SHA-256-checked and linked as usual.
 skip_xcframeworks() {
-  if [[ "$(uname -s)" != Darwin ]] && grep -q fetchKggmlXcframeworks "${dir}/samples/$1/build.gradle.kts" 2>/dev/null; then
+  local build="${dir}/samples/$1/build.gradle.kts" pin
+  grep -q fetchKggmlXcframeworks "${build}" 2>/dev/null || return 0
+  pin="$(sed -n 's/^val xcframeworksVersion = "\([^"]*\)".*/\1/p' "${build}" | head -n 1)"
+  if [[ "$(uname -s)" != Darwin || "${pin}" != "${version}" ]]; then
     printf '%s\n' -x fetchKggmlXcframeworks
   fi
 }

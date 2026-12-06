@@ -15,6 +15,9 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SAMPLE="${REPO_ROOT}/samples/whisper-only-minimal"
+STRICT="${REPO_ROOT}/scripts/ci/gradle-strict.sh"
+# The defaults are under test: an inherited KGGML_SDK would override them (the KGGML_SDK case sets its own).
+unset KGGML_SDK
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
@@ -34,7 +37,7 @@ expect() {
   shift 5
   [[ "${1:-}" == "--" ]] && shift
   local rc=0
-  (cd "${dir}" && ./gradlew --console=plain --no-configuration-cache -q projects "$@") >"${WORK}/out" 2>&1 || rc=$?
+  (cd "${dir}" && "${STRICT}" --console=plain --no-configuration-cache -q projects "$@") >"${WORK}/out" 2>&1 || rc=$?
   local result=pass
   [[ ${rc} -eq 0 ]] || result=fail
   if [[ "${result}" == "${want}" ]] && grep -qF -- "${present}" "${WORK}/out" \

@@ -332,7 +332,7 @@ jobs:
   samples-at-tag:
     name: Samples of ${{ inputs.tag }} against Maven Central
     needs: post-release
-    if: ${{ !cancelled() && needs.post-release.result == 'success' }}
+    if: ${{ !cancelled() && needs.post-release.outputs.published == 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/samples-at-tag.yml

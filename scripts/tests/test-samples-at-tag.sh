@@ -41,6 +41,9 @@ git -C "${repo}" config user.name test
 git -C "${repo}" config commit.gpgsign false
 git -C "${repo}" config core.hooksPath /dev/null
 printf 'VERSION_NAME=0.9.0\nLATEST_RELEASE=0.8.0\n' >"${repo}/gradle.properties"
+# The tag's showcase still pins the previous release's XCFrameworks (post-release moves them after the release).
+mkdir -p "${repo}/samples/kggml-showcase"
+printf 'val xcframeworksVersion = "0.8.0"\nval fetchKggmlXcframeworks = 1\n' >"${repo}/samples/kggml-showcase/build.gradle.kts"
 git -C "${repo}" add -A && git -C "${repo}" commit -qm release && git -C "${repo}" tag v0.9.0
 printf 'VERSION_NAME=0.10.0-SNAPSHOT\nLATEST_RELEASE=0.9.0\n' >"${repo}/gradle.properties"
 git -C "${repo}" commit -qam snapshot && git -C "${repo}" tag v0.9.1
@@ -61,10 +64,17 @@ expect "a tag whose VERSION_NAME is a -SNAPSHOT is refused" 1 "'0.10.0-SNAPSHOT'
 expect "a release tag builds both samples against Maven Central" 0 \
   "(cd samples/whisper-only-minimal && gradle-strict.sh -Pkggml.sdk=central -Pkggml.requireRuntime=true" \
   at_tag --dry-run v0.9.0
-if grep -qF "(cd samples/kggml-showcase && gradle-strict.sh -Pkggml.sdk=central -Pkggml.requireRuntime=true \
---console=plain check :androidApp:assembleDebug desktopJar)" "${WORK}/out"; then
+if grep -qF "check :androidApp:assembleDebug desktopJar" "${WORK}/out"; then
   ok "...the showcase also builds its desktop jar"
 else ko "...the showcase also builds its desktop jar"; fi
+if grep -qF "(cd samples/kggml-showcase && gradle-strict.sh -Pkggml.sdk=central -Pkggml.requireRuntime=true \
+--console=plain check :androidApp:assembleDebug desktopJar -x fetchKggmlXcframeworks)" "${WORK}/out"; then
+  ok "...skipping the XCFramework fetch whose pins name an earlier release"
+else ko "...skipping the XCFramework fetch whose pins name an earlier release"; fi
+if grep -qF "(cd samples/whisper-only-minimal && gradle-strict.sh -Pkggml.sdk=central -Pkggml.requireRuntime=true \
+--console=plain check :androidApp:assembleDebug)" "${WORK}/out"; then
+  ok "...and not naming a task the minimal build does not have"
+else ko "...and not naming a task the minimal build does not have"; fi
 if [[ "$(git -C "${repo}" worktree list | wc -l)" -eq 1 ]]; then ok "...and the temporary worktree is removed"; else
   ko "...and the temporary worktree is removed"
   git -C "${repo}" worktree list >&2
