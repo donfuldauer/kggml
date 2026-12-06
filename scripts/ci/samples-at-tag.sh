@@ -98,14 +98,15 @@ common=(-Pkggml.sdk=central -Pkggml.requireRuntime=true --console=plain check :a
 #   - off macOS, where nothing links iOS binaries (yet up to v0.2.0 the skipped iOS link tasks still fetched them);
 #   - when the build's XCFramework pins (xcframeworksVersion) name an earlier release than the tag: post-release.yml
 #     moves them only after the release, on main, so a release tag still names the previous release and the task
-#     would refuse the mismatch. Then iOS is not checked.
+#     would refuse the mismatch. Then iOS is not checked: iosSimulatorArm64Test, whose test binary links against
+#     those XCFrameworks, is left out too (off macOS it is skipped anyway).
 # On macOS with pins that match the tag the XCFrameworks are fetched, SHA-256-checked and linked as usual.
 skip_xcframeworks() {
   local build="${dir}/samples/$1/build.gradle.kts" pin
   grep -q fetchKggmlXcframeworks "${build}" 2>/dev/null || return 0
   pin="$(sed -n 's/^val xcframeworksVersion = "\([^"]*\)".*/\1/p' "${build}" | head -n 1)"
   if [[ "$(uname -s)" != Darwin || "${pin}" != "${version}" ]]; then
-    printf '%s\n' -x fetchKggmlXcframeworks
+    printf '%s\n' -x fetchKggmlXcframeworks -x iosSimulatorArm64Test
   fi
 }
 showcase_args=() minimal_args=()

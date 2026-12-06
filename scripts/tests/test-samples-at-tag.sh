@@ -68,7 +68,7 @@ if grep -qF "check :androidApp:assembleDebug desktopJar" "${WORK}/out"; then
   ok "...the showcase also builds its desktop jar"
 else ko "...the showcase also builds its desktop jar"; fi
 if grep -qF "(cd samples/kggml-showcase && gradle-strict.sh -Pkggml.sdk=central -Pkggml.requireRuntime=true \
---console=plain check :androidApp:assembleDebug desktopJar -x fetchKggmlXcframeworks)" "${WORK}/out"; then
+--console=plain check :androidApp:assembleDebug desktopJar -x fetchKggmlXcframeworks -x iosSimulatorArm64Test)" "${WORK}/out"; then
   ok "...skipping the XCFramework fetch whose pins name an earlier release"
 else ko "...skipping the XCFramework fetch whose pins name an earlier release"; fi
 if grep -qF "(cd samples/whisper-only-minimal && gradle-strict.sh -Pkggml.sdk=central -Pkggml.requireRuntime=true \
