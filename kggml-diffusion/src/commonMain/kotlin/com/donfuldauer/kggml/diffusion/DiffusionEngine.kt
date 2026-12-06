@@ -12,6 +12,7 @@ import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.runtime.BackendFallbackTracker
+import com.donfuldauer.kggml.runtime.DeviceProfiles
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -63,6 +64,9 @@ public suspend fun DiffusionEngine(
  * [BackendConfig.useFlashAttention] flash attention in every module (off when `null`), and [BackendConfig.useMmap] whether the weight
  * files are memory-mapped.
  *
+ * With [BackendConfig.useDeviceProfile] (the default), the settings left on automatic are first filled from Kggml's
+ * measured profile for this device, when one exists; the engine's `backendConfig` shows the result.
+ *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if a file is missing or not a loadable diffusion model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
  * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights cannot be allocated.
@@ -74,7 +78,7 @@ public suspend fun DiffusionEngine(
     options: DiffusionEngineOptions = DiffusionEngineOptions(),
 ): DiffusionEngine = DiffusionEngine.open(
     model = model,
-    backendConfig = backendConfig,
+    backendConfig = DeviceProfiles.apply(DeviceProfiles.DIFFUSION, backendConfig),
     options = options,
     bridges = DiffusionBridgeHolder.platform,
     availableBackends = { platformAvailableBackends() },

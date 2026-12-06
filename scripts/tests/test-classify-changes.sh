@@ -179,6 +179,7 @@ expect_exact(
         "test_audit_hardening",
         "test_cmake_dev_checks",
         "test_publish_snapshot",
+        "test_aggregate_profiles",
         "test_api_docs",
         "shell_lint",
         "python_lint",
@@ -615,6 +616,16 @@ expect_exact(
     "SBOM finisher (#204) -> Linux + macOS release dry-run + its script test",
     ["scripts/ci/sbom.py"],
     {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_sbom", "python_lint"},
+)
+expect_exact(
+    "device benchmark tooling and data (#315) -> no ci.yml platform, only the aggregator test",
+    [
+        "scripts/bench/aggregate_profiles.py",
+        "kggml-benchmark/results/s22-full/report.json",
+        "kggml-runtime/profiles/device-profiles.json",
+        ".sauce/espresso.yml",
+    ],
+    {"test_aggregate_profiles", "python_lint"},
 )
 expect_exact(
     "OSV submodule lookup (#204) -> its script test only",

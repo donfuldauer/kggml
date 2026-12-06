@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The benchmark downloads its pinned models on the device. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- A benchmark host: no launcher icon assets, no backups. -->
+    <application
+        tools:ignore="MissingApplicationIcon"
+        android:allowBackup="false"
+        android:label="Kggml Benchmark"
+        android:theme="@android:style/Theme.Material.Light">
+        <activity
+            android:name=".BenchmarkActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

@@ -329,7 +329,7 @@ restart, and the size and SHA-256 are checked before the file is renamed into pl
 ## Compute backends
 
 Every engine takes a `BackendConfig` when it is created and reports the backend it actually got.
-`BackendConfig(backend, gpuLayers, cpuThreads, useFlashAttention, useMmap)` is applied when the engine loads its
+`BackendConfig(backend, gpuLayers, cpuThreads, useFlashAttention, useMmap, useDeviceProfile)` is applied when the engine loads its
 model:
 
 | Field | Default | Meaning |
@@ -339,12 +339,26 @@ model:
 | `cpuThreads` | `AUTO_THREADS` (`-1`) | CPU threads. `AUTO_THREADS` uses the number of processors, capped at 8. |
 | `useFlashAttention` | `null` | Flash-attention kernels where the backend supports them. `null` uses the engine's default: on for Whisper (about 2× faster on mobile CPUs, same text), llama.cpp's automatic choice for `LlamaEngine`, off for `DiffusionEngine`. `true` / `false` force it on or off. |
 | `useMmap` | `true` | Memory-map the weights instead of reading them into memory. |
+| `useDeviceProfile` | `true` | Fill the settings left on automatic (`backend = AUTO`, `cpuThreads = AUTO_THREADS`, `useFlashAttention = null`) from Kggml's measured profile for this device, when there is one ([below](#device-profiles)). Explicit settings are never changed; `false` keeps the plain automatic choices. |
 
 `BackendConfig.CPU` and `BackendConfig.DEFAULT` are ready-made configurations. If the requested backend is not
 available, the engine falls back along `ComputeBackend.fallback` (Core ML → Metal → CPU; Vulkan, OpenCL → CPU). Set
 `allowBackendFallback = false` in the engine options to get a `BackendUnavailableException` instead. After loading,
 `engine.activeBackend` tells you what was chosen, and `KggmlRuntime.availableBackends()` lists what this device and
 build support.
+
+### Device profiles
+
+The fastest correct configuration differs between devices. On an iPhone 13, llama.cpp generates up to twice as fast on
+two CPU threads as on the Metal GPU backend `AUTO` picks there. On a Galaxy S22+, the CPU with flash attention on (the
+automatic choice) gives wrong output for some models (#311). Kggml therefore benchmarks real devices (`kggml-benchmark`) and builds a profile per device from the results. A profile
+replaces the automatic choice only when that choice gave wrong output, or when a configuration that was correct for
+every benchmarked model was at least 10 % faster.
+
+With `useDeviceProfile = true` (the default), an engine created on a profiled device takes the profile's backend,
+thread count and flash-attention setting for every setting left on automatic. The engine's `backendConfig` shows what
+was applied, and `engine.activeBackend` the backend that actually loaded. Devices without a profile, desktops and
+simulators keep the plain automatic choices.
 
 ### Built-in backends and GPU add-ons
 

@@ -1,0 +1,70 @@
+# Sauce Labs Espresso run of the device benchmark (saucectl run -c .sauce/espresso.yml --select-suite <name>).
+#
+# Sauce Labs takes an application APK plus a test APK: the host app :kggml-benchmark-app and its instrumentation test,
+# which drives :kggml-benchmark in the app's process. Build both with
+#   ./gradlew -Pkggml.bundleNative=true :kggml-benchmark-app:assembleDebug :kggml-benchmark-app:assembleDebugAndroidTest
+# Sauce Labs runs `am instrument` with each suite's testOptions as `-e` arguments, exactly what
+# scripts/bench/run-android-apks.sh does on a local device. The harness logs its report to logcat (tag KGGML_BENCH),
+# which real-device jobs return as `device.log`; scripts/bench/collect_results.py reads the downloaded artifacts.
+#
+# Credentials: SAUCE_USERNAME / SAUCE_ACCESS_KEY in the environment (never in this file). Emulator jobs authenticate
+# against ondemand.<region>.saucelabs.com, real-device jobs against api.<region>.saucelabs.com.
+apiVersion: v1alpha
+kind: espresso
+sauce:
+  region: us-west-1
+  concurrency: 2
+  metadata:
+    tags:
+      - kggml
+      - benchmark
+defaults:
+  # Real-device native test runs are capped at 90 minutes by Sauce Labs.
+  timeout: 85m
+espresso:
+  app: kggml-benchmark-app/build/outputs/apk/debug/kggml-benchmark-app-debug.apk
+  testApp: kggml-benchmark-app/build/outputs/apk/androidTest/debug/kggml-benchmark-app-debug-androidTest.apk
+suites:
+  - name: emulators-smoke
+    emulators:
+      - name: Android GoogleAPI Emulator
+        platformVersions:
+          - "14.0"
+    testOptions:
+      class:
+        - com.donfuldauer.kggml.benchmark.app.AndroidBenchmarkTest
+      kggml.benchmark.suite: smoke
+
+  # Any free Android 14-16 phone. Trial accounts only get Sauce Labs' `*_free` device pool, so a query naming a specific
+  # device fails there with "There is no device that matches the query"; this one matches whatever the account may use.
+  - name: real-devices-smoke
+    devices:
+      - name: ".*"
+        platformVersion: "^1[4-6].*"
+    testOptions:
+      class:
+        - com.donfuldauer.kggml.benchmark.app.AndroidBenchmarkTest
+      kggml.benchmark.suite: smoke
+
+  # One device per GPU / SoC family the profiles need to cover (the standard suite fits the 90-minute limit with the
+  # harness's per-run time budget: about 15 minutes on a Galaxy S22+). `name` accepts regular expressions.
+  - name: real-devices-standard
+    devices:
+      - name: Samsung Galaxy S24.* # Snapdragon 8 Gen 3 (Adreno 750) or Exynos 2400 (Xclipse 940)
+      - name: Samsung Galaxy S23.* # Snapdragon 8 Gen 2 (Adreno 740)
+      - name: Google Pixel 9.* # Tensor G4 (Mali-G715)
+      - name: Google Pixel 7.* # Tensor G2 (Mali-G710)
+      - name: OnePlus.* # Snapdragon
+      - name: Xiaomi.* # Snapdragon / Dimensity
+      - name: Samsung Galaxy A.* # mid-range Exynos / Dimensity (Mali)
+    testOptions:
+      class:
+        - com.donfuldauer.kggml.benchmark.app.AndroidBenchmarkTest
+      kggml.benchmark.suite: standard
+
+artifacts:
+  download:
+    when: always
+    match:
+      - "*"
+    directory: build/benchmark-sauce
