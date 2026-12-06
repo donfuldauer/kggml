@@ -131,9 +131,15 @@ subprojects {
         }
     }
 }
-// The same cap and per-test logging for the Kotlin/Native host tests (macosArm64Test, issue #93).
+// The same cap and per-test logging for the Kotlin/Native host tests (macosArm64Test, issue #93). Each task gets its own
+// TMPDIR (build/tmp/<task>/native-tmp, which NSTemporaryDirectory() returns), as the JVM tests do: Gradle runs the
+// modules' test executables in parallel, and a test asserting "no temporary files left behind" (the whisper streaming
+// contract) must not see another module's fixtures in the shared per-user temporary directory.
 subprojects {
     tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeHostTest>().configureEach {
+        val nativeTmpDir = temporaryDir.resolve("native-tmp")
+        environment("TMPDIR", nativeTmpDir.absolutePath + "/")
+        doFirst { nativeTmpDir.mkdirs() }
         timeout.set(iosTestTimeoutMinutes.map { java.time.Duration.ofMinutes(it) })
         testLogging {
             events("started", "passed", "skipped", "failed")

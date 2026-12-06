@@ -266,7 +266,7 @@ endif()
 set(KGGML_WHISPER_JNI_INCLUDE_DIRS "")
 if(ANDROID)
     set(_kggml_whisper_jni_default ON) # jni.h ships in the NDK sysroot
-elseif(KGGML_RUNTIME_MONOLITHIC OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif((APPLE AND KGGML_RUNTIME_MONOLITHIC) OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_whisper_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time).
