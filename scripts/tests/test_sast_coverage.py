@@ -143,6 +143,8 @@ class AuditTokensTest(unittest.TestCase):
             "${{ secrets.PAT == '' }}",
             "${{ secrets.PAT != '' || github.event_name == 'push' }}",
             "${{ !secrets.PAT }}",
+            "${{ !(true && secrets.PAT && true) }}",
+            "${{ !(secrets.PAT != '') }}",
             "${{ secrets.PAT != 'x' }}",
             "${{ secrets.PATX != '' }}",
         ):

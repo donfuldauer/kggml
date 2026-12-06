@@ -131,7 +131,7 @@ def _requires_token(condition: object, token: str) -> bool:
     inner = condition.strip()
     if inner.startswith("${{") and inner.endswith("}}"):
         inner = inner[3:-2]
-    if "||" in inner:
+    if "||" in inner or re.search(r"!(?!=)", inner):  # an OR or a negation can run the step without the token
         return False
     for raw in inner.split("&&"):
         term = raw.strip()
