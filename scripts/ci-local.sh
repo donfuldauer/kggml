@@ -284,6 +284,9 @@ for step in "${all_steps[@]}"; do
       run_when test_wait_pr_checks waiter ./scripts/tests/test-wait-pr-checks.sh
       run_when workflow_audit runners ./scripts/ci/verify-hosted-runners.sh
       run_when workflow_audit rn-test ./scripts/tests/test-verify-hosted-runners.sh
+      # CodeQL on every ready PR, no PR opened with GITHUB_TOKEN (OpenSSF Scorecard SAST, #265).
+      run_when workflow_audit sast python3 -I ./scripts/ci/sast_coverage.py audit
+      run_when workflow_audit sast-test python3 -I ./scripts/tests/test_sast_coverage.py
       # actionlint + zizmor on the workflows and dependabot.yml with the pinned versions (#204).
       if ! on workflow_audit; then
         record wf-lint "skipped (no relevant changes)"

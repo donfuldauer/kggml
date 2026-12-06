@@ -271,3 +271,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#262] After the next `scorecard.yml` run on `main` (or a manual dispatch), code scanning shows no open
   Dangerous-Workflow, Token-Permissions or Pinned-Dependencies alert; any left is dismissed with its reason in code
   scanning (agents cannot read code scanning alerts) — https://github.com/donfuldauer/kggml/security/code-scanning
+- [ ] [#265] After the next `scorecard.yml` run on `main`, the SAST alert (12) is closed: Scorecard scores SAST 10/10
+  once its 30 commits all come from pull requests with a CodeQL check run (`codeql.yml` `sast-coverage` lists them)
+  — [docs/CI_WORKFLOWS.md, "Security scanning"](CI_WORKFLOWS.md#security-scanning-codeql-dependency-review-osv-scorecard)

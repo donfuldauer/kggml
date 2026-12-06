@@ -271,9 +271,14 @@ expect_exact(
     {"test_wait_pr_checks", "shell_lint"},
 )
 expect_exact(
-    "pr_workflows.py and its unit test trigger only test_wait_pr_checks (+ python_lint), not ci.yml",
+    "pr_workflows.py and its unit test trigger only test_wait_pr_checks + workflow_audit (+ python_lint), not ci.yml",
     ["scripts/ci/pr_workflows.py", "scripts/tests/test_pr_workflows.py"],
-    {"test_wait_pr_checks", "python_lint"},
+    {"test_wait_pr_checks", "workflow_audit", "python_lint"},
+)
+expect_exact(
+    "sast_coverage.py and its unit test trigger only workflow_audit (+ python_lint), not ci.yml",
+    ["scripts/ci/sast_coverage.py", "scripts/tests/test_sast_coverage.py"],
+    {"workflow_audit", "python_lint"},
 )
 expect_exact(
     "audit-history.sh triggers only test_audit_history",

@@ -112,6 +112,14 @@ jobs:
       - name: Test the hosted-runner audit (scripts/ci/verify-hosted-runners.sh)
         run: ./scripts/tests/test-verify-hosted-runners.sh
 
+      # CodeQL must run on every ready PR and no workflow may open a PR with GITHUB_TOKEN (no pull_request workflow,
+      # so no CodeQL run): OpenSSF Scorecard's SAST check (#265).
+      - name: Audit the CodeQL coverage of merged pull requests (scripts/ci/sast_coverage.py)
+        run: python3 -I scripts/ci/sast_coverage.py audit
+
+      - name: Test the SAST coverage audit (scripts/tests/test_sast_coverage.py)
+        run: python3 -I scripts/tests/test_sast_coverage.py
+
       # Pinned actionlint + zizmor (scripts/ci/requirements-workflow-lint.txt) and the ShellCheck actionlint runs on
       # `run:` blocks (scripts/ci/requirements-shell-lint.txt), in virtual environments.
       - name: Install the pinned workflow linters (scripts/ci/setup/linux.sh)
