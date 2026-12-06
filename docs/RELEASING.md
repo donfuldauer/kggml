@@ -343,8 +343,9 @@ older line is a [patch release](#patch-releases) instead.
 
 ### By hand
 
-Without the App, the same steps work by hand: a pull request into `main` that sets `VERSION_NAME=0.2.0`; once merged,
-tag its merge commit (by its SHA, not `origin/main`, which a later merge may have moved):
+Without the App, the same steps work by hand: a pull request into `main` that sets `VERSION_NAME=0.2.0` and pins the
+samples to it (`python3 scripts/ci/release_versions.py set-version 0.2.0` and `set-sample-version 0.2.0`: the docs
+audit requires the samples at `VERSION_NAME` on a release commit); once merged, tag its merge commit (by its SHA, not `origin/main`, which a later merge may have moved):
 
 ```bash
 git fetch origin
