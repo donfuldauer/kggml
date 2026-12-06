@@ -14,8 +14,8 @@ head commit has a completed code scanning check run (GitHub's `CodeQL` check, ap
             - Every workflow step that opens a pull request (`gh pr create`, `gh api .../pulls ... base=`,
               peter-evans/create-pull-request) authenticates with a GitHub App or personal token, never with the
               workflow's GITHUB_TOKEN: GitHub starts no `pull_request` workflow for a pull request that token opens,
-              so CodeQL would never run on it. A `<token> || secrets.GITHUB_TOKEN` fallback is accepted when the
-              step does not open the pull request without the first token (kggml-drift-audit.yml stops `blocked`).
+              so CodeQL would never run on it. A `<token> || secrets.GITHUB_TOKEN` fallback is accepted only when the
+              step's or job's `if:` names the first token, so it cannot open the pull request with GITHUB_TOKEN.
   report  online, weekly (codeql.yml `sast-coverage`) or by hand: Scorecard's count for the last N commits of a
           branch, through `gh api` (needs contents, pull-requests and checks read). Prints one line per commit and a
           summary; exits 1 when a commit with a merged pull request is unchecked.
@@ -47,7 +47,11 @@ DEFAULT_TOKENS = frozenset({"github.token", "secrets.github_token"})
 
 # A shell command that opens a pull request: `gh pr create`, or a REST call to .../pulls with a base branch.
 _RE_GH_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
-_RE_GH_API_PULLS = re.compile(r"""\bgh\s+api\s+["']?[^\s"']*/pulls["']?(?=\s)[^\n]*?\bbase=""")
+# A `gh api` command line whose endpoint is exactly .../pulls (not /pulls/<n>/..., not /pulls?query), with flags such as
+# `--method POST` anywhere on it; it opens a pull request when it also sends a base branch or uses POST.
+_RE_GH_API = re.compile(r"\bgh\s+api\b[^\n]*")
+_RE_PULLS_ENDPOINT = re.compile(r"""(?:^|\s)["']?[^\s"'-][^\s"']*/pulls["']?(?=\s|$)""")
+_RE_CREATE_ARGS = re.compile(r"""\bbase=|(?:-X|--method)[\s=]+["']?POST\b""", re.IGNORECASE)
 _RE_CREATE_PR_ACTION = re.compile(r"^peter-evans/create-pull-request@")
 
 
@@ -64,8 +68,11 @@ def _uses_analyze(job: dict[str, object]) -> bool:
     steps = job.get("steps")
     if not isinstance(steps, list):
         return False
+    # The analyze step itself must run whenever the job does: no `if:` beyond the job's draft-only one.
     return any(
-        isinstance(step, dict) and str(step.get("uses", "")).startswith("github/codeql-action/analyze@")
+        isinstance(step, dict)
+        and str(step.get("uses", "")).startswith("github/codeql-action/analyze@")
+        and (step.get("if") is None or str(step.get("if")).strip() in DRAFT_ONLY_CONDITIONS)
         for step in steps
     )
 
@@ -106,12 +113,36 @@ def audit_codeql(text: str) -> list[str]:
     return problems
 
 
-def _first_token(expression: str) -> str:
-    """The token an expression such as `${{ secrets.A || secrets.GITHUB_TOKEN }}` uses first, lower-cased."""
+def _alternatives(expression: str) -> list[str]:
+    """The tokens of an expression such as `${{ secrets.A || secrets.GITHUB_TOKEN }}`, in order, lower-cased."""
     inner = expression.strip()
     if inner.startswith("${{") and inner.endswith("}}"):
         inner = inner[3:-2]
-    return inner.split("||")[0].strip().lower()
+    return [alt.strip().lower() for alt in inner.split("||")]
+
+
+def _token_problem(token: object, conditions: list[object]) -> str | None:
+    """Why a PR-opening step's token can start no pull_request workflow; None when it is fine.
+
+    A `<token> || secrets.GITHUB_TOKEN` fallback passes only when the step's or job's `if:` names the first token
+    (e.g. `if: ${{ secrets.PAT != '' }}`), so the step cannot open the pull request with GITHUB_TOKEN.
+    """
+    if not isinstance(token, str) or not token.strip():
+        return "opens a pull request without an explicit App / personal token"
+    alternatives = _alternatives(token)
+    if alternatives[0] in DEFAULT_TOKENS:
+        return (
+            "opens a pull request with the workflow's GITHUB_TOKEN, which starts no pull_request workflow (no CodeQL "
+            "run); use the release App token or a personal token"
+        )
+    if any(alt in DEFAULT_TOKENS for alt in alternatives[1:]):
+        guards = " ".join(str(c).lower() for c in conditions if c is not None)
+        if alternatives[0] not in guards:
+            return (
+                f"falls back to GITHUB_TOKEN when {alternatives[0]} is empty, and would then open a pull request no "
+                f"pull_request workflow runs on; guard the step with `if: ${{{{ {alternatives[0]} != '' }}}}`"
+            )
+    return None
 
 
 def _opens_pull_request(step: dict[str, object]) -> bool:
@@ -121,7 +152,12 @@ def _opens_pull_request(step: dict[str, object]) -> bool:
     if not isinstance(run, str):
         return False
     joined = re.sub(r"\\\n\s*", " ", run)  # follow `\` line continuations
-    return bool(_RE_GH_PR_CREATE.search(joined) or _RE_GH_API_PULLS.search(joined))
+    if _RE_GH_PR_CREATE.search(joined):
+        return True
+    return any(
+        _RE_PULLS_ENDPOINT.search(m.group(0)) and _RE_CREATE_ARGS.search(m.group(0))
+        for m in _RE_GH_API.finditer(joined)
+    )
 
 
 def audit_pr_tokens(path: str, text: str) -> list[str]:
@@ -146,13 +182,9 @@ def audit_pr_tokens(path: str, text: str) -> list[str]:
             else:
                 env = {**workflow_env, **job_env, **_mapping(step.get("env"))}
                 token = env.get("GH_TOKEN", env.get("GITHUB_TOKEN"))
-            if not isinstance(token, str) or not token.strip():
-                problems.append(f"{where}: opens a pull request without an explicit App / personal token")
-            elif _first_token(token) in DEFAULT_TOKENS:
-                problems.append(
-                    f"{where}: opens a pull request with the workflow's GITHUB_TOKEN, which starts no pull_request "
-                    "workflow (no CodeQL run); use the release App token or a personal token"
-                )
+            problem = _token_problem(token, [job.get("if"), step.get("if")])
+            if problem:
+                problems.append(f"{where}: {problem}")
     return problems
 
 
@@ -205,10 +237,18 @@ def coverage(fetch: Fetch, repo: str, branch: str, count: int) -> list[CommitCov
         pr = merged[0]
         head = str(pr["head"]["sha"])
         if head not in heads:
-            runs = _mapping(fetch(f"repos/{repo}/commits/{head}/check-runs?per_page=100")).get("check_runs", [])
+            runs: list[dict[str, object]] = []
+            for page in range(1, 11):  # at most 1000 check runs per head
+                batch = _mapping(fetch(f"repos/{repo}/commits/{head}/check-runs?per_page=100&page={page}"))
+                items = batch.get("check_runs")
+                if not isinstance(items, list):
+                    raise ValueError(f"unexpected check-runs response for {head}: {batch!r:.200}")
+                runs += [run for run in items if isinstance(run, dict)]
+                if len(items) < 100:
+                    break
             heads[head] = tuple(
-                f"{run.get('name')} ({run['app']['slug']})"
-                for run in (runs if isinstance(runs, list) else [])
+                f"{run.get('name')} ({_mapping(run.get('app')).get('slug')})"
+                for run in runs
                 if run.get("status") == "completed"
                 and run.get("conclusion") in SAST_CONCLUSIONS
                 and _mapping(run.get("app")).get("slug") in SAST_APPS

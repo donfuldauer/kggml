@@ -164,12 +164,13 @@ class _Parser:
                 items.append(_scalar(rest))
         return items
 
-    def block_scalar(self, indent: int) -> str:
+    def block_scalar(self, indent: int, folded: bool = False) -> str:
+        """A `|` (lines kept) or `>` (folded: lines joined with spaces) block scalar, each line stripped."""
         parts: list[str] = []
         while (line := self.peek()) is not None and line[0] > indent:
             parts.append(line[1])
             self.i += 1
-        return "\n".join(parts)
+        return (" " if folded else "\n").join(parts)
 
     def mapping(self, indent: int) -> dict[str, Value]:
         result: dict[str, Value] = {}
@@ -183,7 +184,7 @@ class _Parser:
             value = (m.group(2) or "").strip()
             self.i += 1
             if value[:1] in ("|", ">"):
-                result[key] = self.block_scalar(indent)
+                result[key] = self.block_scalar(indent, folded=value[:1] == ">")
             elif value:
                 result[key] = _scalar(value)
             else:

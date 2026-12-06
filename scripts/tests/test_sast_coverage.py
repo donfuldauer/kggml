@@ -87,6 +87,15 @@ class AuditCodeqlTest(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("no job runs github/codeql-action/analyze", problems[0])
 
+    def test_conditional_analyze_step(self) -> None:
+        text = CODEQL_OK.replace(
+            "      - uses: github/codeql-action/analyze@abc # v4\n  weekly:",
+            "      - uses: github/codeql-action/analyze@abc # v4\n        if: ${{ false }}\n  weekly:",
+        )
+        problems = sc.audit_codeql(text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no job runs github/codeql-action/analyze", problems[0])
+
     def test_pr_job_without_condition(self) -> None:
         text = CODEQL_OK.replace("    if: ${{ !github.event.pull_request.draft }}\n", "")
         self.assertEqual(sc.audit_codeql(text), [])
@@ -108,9 +117,18 @@ class AuditTokensTest(unittest.TestCase):
             self.assertIn("job open, step Open it", problems[0])
             self.assertIn("GITHUB_TOKEN", problems[0])
 
-    def test_pat_with_fallback_passes(self) -> None:
+    def test_unguarded_fallback_fails(self) -> None:
         text = opener("        env:\n          GH_TOKEN: ${{ secrets.PAT || secrets.GITHUB_TOKEN }}\n")
-        self.assertEqual(sc.audit_pr_tokens("w.yml", text), [])
+        problems = sc.audit_pr_tokens("w.yml", text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("falls back to GITHUB_TOKEN when secrets.pat is empty", problems[0])
+
+    def test_guarded_fallback_passes(self) -> None:
+        env = "        env:\n          GH_TOKEN: ${{ secrets.PAT || secrets.GITHUB_TOKEN }}\n"
+        step_guard = "        if: ${{ secrets.PAT != '' }}\n" + env
+        self.assertEqual(sc.audit_pr_tokens("w.yml", opener(step_guard)), [])
+        job_guard = opener(env).replace("    runs-on:", "    if: ${{ secrets.PAT != '' }}\n    runs-on:")
+        self.assertEqual(sc.audit_pr_tokens("w.yml", job_guard), [])
 
     def test_job_env_and_step_override(self) -> None:
         job_env = "    env:\n      GH_TOKEN: ${{ github.token }}\n"
@@ -127,8 +145,39 @@ class AuditTokensTest(unittest.TestCase):
         text = opener("        env:\n          GH_TOKEN: ${{ github.token }}\n", command="gh pr create --fill")
         self.assertEqual(len(sc.audit_pr_tokens("w.yml", text)), 1)
 
+    def test_method_flag_before_endpoint(self) -> None:
+        env = "        env:\n          GH_TOKEN: ${{ github.token }}\n"
+        for command in (
+            "gh api --method POST repos/o/r/pulls -f head=b",
+            'gh api -X POST "repos/${R}/pulls" -f title=t',
+            "gh api -H 'Accept: x' repos/o/r/pulls -f base=main",
+        ):
+            self.assertEqual(len(sc.audit_pr_tokens("w.yml", opener(env, command=command))), 1, command)
+
+    def test_folded_run_block(self) -> None:
+        text = """on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api repos/o/r/pulls
+          -f base=main -f head=b
+"""
+        self.assertEqual(len(sc.audit_pr_tokens("w.yml", text)), 1)
+        self.assertEqual(
+            pw.parse_document(text)["jobs"]["j"]["steps"][0]["run"],  # type: ignore[index]  # test data
+            "gh api repos/o/r/pulls -f base=main -f head=b",
+        )
+
     def test_other_pulls_calls_are_ignored(self) -> None:
-        for command in ('gh api "repos/${R}/pulls/1/reviews"', 'gh api "repos/${R}/pulls?state=open"'):
+        for command in (
+            'gh api "repos/${R}/pulls/1/reviews"',
+            'gh api "repos/${R}/pulls?state=open"',
+            'gh api "repos/${R}/pulls" --jq ".[].number"',  # a GET listing
+        ):
             text = opener("        env:\n          GH_TOKEN: ${{ github.token }}\n", command=command)
             self.assertEqual(sc.audit_pr_tokens("w.yml", text), [], command)
 
@@ -170,13 +219,13 @@ class ReportTest(unittest.TestCase):
                 {"number": 11, "merged_at": "t", "head": {"sha": "h11"}},
             ],
             f"repos/{repo}/commits/c4/pulls": [{"number": 10, "merged_at": "t", "head": {"sha": "h10"}}],
-            f"repos/{repo}/commits/h10/check-runs?per_page=100": {
+            f"repos/{repo}/commits/h10/check-runs?per_page=100&page=1": {
                 "check_runs": [
                     check_run("github-actions", name="CodeQL (c-cpp)"),
                     check_run("github-advanced-security", conclusion="neutral"),
                 ]
             },
-            f"repos/{repo}/commits/h11/check-runs?per_page=100": {
+            f"repos/{repo}/commits/h11/check-runs?per_page=100&page=1": {
                 "check_runs": [
                     check_run("github-actions", name="CodeQL (c-cpp)"),  # the job, not the code scanning check
                     check_run("github-advanced-security", conclusion="failure"),
@@ -198,13 +247,24 @@ class ReportTest(unittest.TestCase):
             ("c1", 10, True), ("c2", None, True), ("c3", 11, False), ("c4", 10, True)
         ])  # fmt: skip
         self.assertEqual(rows[0].checks, ("CodeQL (github-advanced-security)",))
-        self.assertEqual(calls.count("repos/o/r/commits/h10/check-runs?per_page=100"), 1)  # cached per head
+        self.assertEqual(calls.count("repos/o/r/commits/h10/check-runs?per_page=100&page=1"), 1)  # cached per head
 
         text = sc.render(rows, "o/r", "main")
         self.assertIn("2 of 3 commits with a merged pull request are checked", text)
         self.assertIn("1 without a pull request are skipped", text)
         self.assertIn("| `c3` | #11 | **none** |", text)
         self.assertIn("| `c2` | none (skipped) | — |", text)
+
+    def test_check_runs_are_paged(self) -> None:
+        other = [check_run("github-actions", name=f"job {i}") for i in range(100)]
+        responses = {
+            "repos/o/r/commits?sha=main&per_page=1": [{"sha": "c1"}],
+            "repos/o/r/commits/c1/pulls": [{"number": 1, "merged_at": "t", "head": {"sha": "h"}}],
+            "repos/o/r/commits/h/check-runs?per_page=100&page=1": {"check_runs": other},
+            "repos/o/r/commits/h/check-runs?per_page=100&page=2": {"check_runs": [check_run("github-code-scanning")]},
+        }
+        rows = sc.coverage(fake_fetch(responses), "o/r", "main", 1)
+        self.assertEqual(rows[0].checks, ("CodeQL (github-code-scanning)",))
 
     def test_bad_commits_response(self) -> None:
         with self.assertRaises(ValueError):
