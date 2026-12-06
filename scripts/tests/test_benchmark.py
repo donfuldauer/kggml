@@ -612,6 +612,25 @@ class AndroidInputTest(unittest.TestCase):
         self.assertIsNone(bench.parse_sha256sum("/system/bin/sh: sha256sum: inaccessible or not found"))
         self.assertIsNone(bench.parse_sha256sum(""))
 
+    def test_fresh_copy_without_device_sha256sum_is_hashed_on_the_host(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "m.gguf"
+            local.write_bytes(b"model")
+            digest = hashlib.sha256(b"model").hexdigest()
+            with (
+                mock.patch.object(bench, "adb", return_value=""),
+                mock.patch.object(bench, "device_input_ok", return_value=None),
+            ):
+                with mock.patch.object(bench, "device_stream_sha256", return_value=digest):
+                    self.assertEqual(bench.push_input("emu", local, digest), bench.device_name(digest, local))
+                for streamed in ("0" * 64, None):
+                    with (
+                        self.subTest(streamed=streamed),
+                        mock.patch.object(bench, "device_stream_sha256", return_value=streamed),
+                        self.assertRaises(bench.BenchmarkError),
+                    ):
+                        bench.push_input("emu", local, digest)
+
 
 class ChildTimeoutTest(Workspace):
     @unittest.skipUnless(os.name == "posix", "process groups are POSIX")

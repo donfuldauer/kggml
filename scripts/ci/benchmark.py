@@ -923,7 +923,7 @@ class AdbTimeout(BenchmarkError):
         self.output = output
 
 
-def adb(serial: str, *args: str, check: bool = True, timeout: float | None = None) -> str:
+def adb_path() -> str:
     adb_bin = shutil.which("adb")
     if adb_bin is None:
         sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
@@ -931,6 +931,11 @@ def adb(serial: str, *args: str, check: bool = True, timeout: float | None = Non
         if candidate is None or not candidate.is_file():
             raise BenchmarkError("adb not found (put platform-tools on PATH or set ANDROID_HOME)")
         adb_bin = str(candidate)
+    return adb_bin
+
+
+def adb(serial: str, *args: str, check: bool = True, timeout: float | None = None) -> str:
+    adb_bin = adb_path()
     try:
         proc = subprocess.run(
             [adb_bin, "-s", serial, *args], capture_output=True, text=True, check=False, timeout=timeout
@@ -977,12 +982,28 @@ def push_input(serial: str, local: Path, sha256: str) -> str:
     adb(serial, "shell", "run-as", ANDROID_PACKAGE, "cp", staged, target)
     adb(serial, "shell", "rm", "-f", staged, check=False)
     verified = device_input_ok(serial, target, size, sha256)
-    if verified is False:
-        raise BenchmarkError(f"the device copy of {local.name} does not match its size / SHA-256")
     if verified is None:
-        # No sha256sum on the device: the size matched after a fresh copy; such a copy is never reused unverified.
-        log(f"{name}: sha256sum is not available on the device, size verified after a fresh copy")
+        # No sha256sum on the device: stream the copy back and hash it here, so an unverified input never runs.
+        log(f"{name}: sha256sum is not available on the device, hashing the copy on the host")
+        verified = device_stream_sha256(serial, target) == sha256
+    if not verified:
+        raise BenchmarkError(f"the device copy of {local.name} does not match its size / SHA-256")
     return name
+
+
+def device_stream_sha256(serial: str, target: str) -> str | None:
+    """SHA-256 of a file in the APK's files directory, read back with `adb exec-out run-as … cat` (None: unreadable)."""
+    proc = subprocess.Popen(
+        [adb_path(), "-s", serial, "exec-out", "run-as", ANDROID_PACKAGE, "cat", target],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    digest = hashlib.sha256()
+    stdout = proc.stdout
+    if stdout is not None:
+        while chunk := stdout.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest() if proc.wait() == 0 and stdout is not None else None
 
 
 def parse_instrumentation(output: str, package: str) -> str | None:
