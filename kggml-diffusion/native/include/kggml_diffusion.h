@@ -143,6 +143,8 @@ typedef struct kggml_diffusion_context_info {
     int32_t n_threads;                 /* resolved CPU thread count                                       */
     int32_t supports_image_generation; /* sd_ctx_supports_image_generation()                             */
     int32_t default_sample_method;     /* sd_get_default_sample_method() (sample_method_t)               */
+    int32_t spatial_multiple;          /* width / height must be multiples of this (64 for SD 1.x / 2.x /
+                                          XL; 8 or 16 for DiT models; 8 for test stubs), see generate()  */
 } kggml_diffusion_context_info;
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_get_info(const kggml_diffusion_context * context,
@@ -225,7 +227,9 @@ typedef struct kggml_diffusion_image {
  * computing when the abort arrives finishes first.
  *
  * On KGGML_STATUS_OK `*out_image` holds the RGB8 result (free it with kggml_diffusion_image_free()); on any other
- * status it is zeroed. Returns KGGML_STATUS_INVALID_ARGUMENT for NULL / out-of-range arguments,
+ * status it is zeroed. Returns KGGML_STATUS_INVALID_ARGUMENT for NULL / out-of-range arguments, including a
+ * width / height that is not a multiple of the model's kggml_diffusion_context_info.spatial_multiple (checked before
+ * any work, since stable-diffusion.cpp would otherwise round the size up and return a larger image),
  * KGGML_STATUS_CANCELLED when aborted, KGGML_STATUS_NATIVE_FAILURE when stable-diffusion.cpp fails to generate.
  */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_context * context,

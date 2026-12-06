@@ -285,8 +285,9 @@ DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
 }
 ```
 
-`generate(params)` returns a `Flow<DiffusionEvent>` with `Progress`, `Completed` and `Error` events if you prefer a
-stream. Cancellation takes effect between denoising steps. See
+`width` and `height` must be multiples of `engine.modelInfo.dimensionMultiple` (64 for SD 1.x / 2.x / XL, 8 or 16 for
+Flux / SD 3.5): other sizes throw `IllegalArgumentException` before any work. `generate(params)` returns a
+`Flow<DiffusionEvent>` with `Progress`, `Completed` and `Error` events if you prefer a stream. Cancellation takes effect between denoising steps. See
 [`kggml-diffusion/README.md`](kggml-diffusion/README.md).
 
 ### Downloads and memory (`kggml-model-manager`)

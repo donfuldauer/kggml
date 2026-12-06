@@ -65,3 +65,15 @@ if(WIN32)
 endif()
 
 gtest_discover_tests(kggml_diffusion_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-diffusion")
+
+# #304: the build-tree patch of stable-diffusion.cpp adds kggml_sd_spatial_multiple() and refuses sources that lack the
+# accessors it relies on.
+add_test(
+    NAME DiffusionSdPatch.SpatialMultipleAccessor
+    COMMAND
+        ${CMAKE_COMMAND} "-DKGGML_SD_SRC_DIR=${KGGML_DIFFUSION_SOURCE_DIR}/src"
+        "-DKGGML_SD_PATCH_SCRIPT=${PROJECT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake"
+        "-DKGGML_SD_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/sd-patch-test" -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/sd_patch_test.cmake"
+)
+set_tests_properties(DiffusionSdPatch.SpatialMultipleAccessor PROPERTIES LABELS "kggml-diffusion")

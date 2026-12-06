@@ -22,6 +22,13 @@
 # init() itself also holds a raw ggml_init() context (alphas_cumprod, 10 MiB) that it frees only on its own return
 # paths; a guard declared right after it frees it when init() is left by an exception (LeakSanitizer, nightly CI).
 #
+# #304: stable-diffusion.cpp rounds a generation request up to a "spatial multiple" (align_image_size(): the VAE scale
+# factor times the diffusion model's down factor, 64 for SD 1.x / 2.x / XL) and only logs a warning, so a size that is
+# a multiple of 8 but not of that one came back larger than requested, after the whole generation. sd_ctx_t is opaque
+# in the public header, so kggml_sd_spatial_multiple() is appended to the patched copy (declared in src/sd_spatial.hpp,
+# hidden visibility); kggml_diffusion_context_get_info() reports it and kggml_diffusion_generate() rejects other sizes
+# before any stable-diffusion.cpp call. Configuring fails when the accessors it calls or align_image_size() are gone.
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -133,6 +140,34 @@ function(_kggml_sd_free_init_ctx_on_throw content_var)
     set(${content_var} "#include <exception>\n${_patched}" PARENT_SCOPE)
 endfunction()
 
+# #304: appends kggml_sd_spatial_multiple() (src/sd_spatial.hpp); fails unless the accessors it relies on still exist.
+function(_kggml_sd_append_spatial_multiple content_var)
+    foreach(_needle "int get_vae_scale_factor() {" "int get_diffusion_model_down_factor() {" "void align_image_size(")
+        string(FIND "${${content_var}}" "${_needle}" _position)
+        if(_position EQUAL -1)
+            message(
+                FATAL_ERROR
+                "kggml stable-diffusion.cpp patch (#304): stable-diffusion.cpp no longer contains `${_needle}`; "
+                "stable-diffusion.cpp changed, update kggml-diffusion/native/cmake/kggml-sd-patch.cmake"
+            )
+        endif()
+    endforeach()
+    cmake_path(SET _kggml_sd_spatial_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_spatial.hpp")
+    set(${content_var}
+        "${${content_var}}
+// Appended by kggml-sd-patch.cmake (#304): the size multiple align_image_size() rounds a request up to.
+#include \"${_kggml_sd_spatial_header}\"
+int kggml_sd_spatial_multiple(const sd_ctx_t* sd_ctx) {
+    if (sd_ctx == nullptr || sd_ctx->sd == nullptr) {
+        return 0;
+    }
+    return sd_ctx->sd->get_vae_scale_factor() * sd_ctx->sd->get_diffusion_model_down_factor();
+}
+"
+        PARENT_SCOPE
+    )
+endfunction()
+
 function(kggml_patch_stable_diffusion src_dir out_dir)
     file(MAKE_DIRECTORY "${out_dir}")
 
@@ -144,6 +179,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_assert_to_throw(_sd 3 "stable-diffusion.cpp")
     _kggml_sd_free_on_init_throw(_sd)
     _kggml_sd_free_init_ctx_on_throw(_sd)
+    _kggml_sd_append_spatial_multiple(_sd)
     _kggml_sd_write_if_changed("${out_dir}/stable-diffusion.cpp" "${_sd}")
 
     # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` resolve to this directory.

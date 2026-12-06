@@ -43,7 +43,53 @@ class DiffusionEdgeCaseTest {
         val bridge = FakeDiffusionBridge(imageDims = { Triple(it.width, it.height + 8, 3) })
         openTestEngine(bridge).use { engine ->
             val e = assertFailsWith<NativeFailureException> { engine.generateImage(params) }
-            assertEquals("kggml_diffusion_generate returned 64x40x3, expected 64x32x3", e.message)
+            assertEquals(
+                "kggml_diffusion_generate returned 64x40x3, expected 64x32x3 " +
+                    "(sizes must be multiples of DiffusionModelInfo.dimensionMultiple = 8)",
+                e.message,
+            )
+        }
+    }
+
+    // ---- model size multiple (#304) ------------------------------------------------------------------
+
+    @Test
+    fun aSizeThatIsNotAMultipleOfTheModelsDimensionMultipleIsRejectedBeforeAnyNativeCall() = runTest {
+        val bridge = FakeDiffusionBridge(spatialMultiple = 64)
+        openTestEngine(bridge).use { engine ->
+            assertEquals(64, engine.modelInfo.dimensionMultiple)
+            val odd = DiffusionGenerationParams(prompt = "a red barn", width = 520, height = 520, sampleSteps = 2)
+            val expected = "width and height must be multiples of 64 for this model " +
+                "(DiffusionModelInfo.dimensionMultiple), got 520x520"
+            // Thrown synchronously at the call, before the flow is even collected.
+            assertEquals(expected, assertFailsWith<IllegalArgumentException> { engine.generate(odd) }.message)
+            assertEquals(expected, assertFailsWith<IllegalArgumentException> { engine.generateImage(odd) }.message)
+            assertFailsWith<IllegalArgumentException> { engine.generate(odd.copy(width = 512)) }
+            assertFailsWith<IllegalArgumentException> { engine.generate(odd.copy(height = 512)) }
+            assertTrue(bridge.generates.items.isEmpty(), "no generation may reach the native layer")
+
+            val image = engine.generateImage(odd.copy(width = 512, height = 576))
+            assertEquals(512 to 576, image.width to image.height)
+            assertEquals(1, bridge.generates.items.size)
+        }
+    }
+
+    @Test
+    fun theDefaultMultipleOf8AcceptsEveryValidSize() = runTest {
+        openTestEngine(FakeDiffusionBridge()).use { engine ->
+            assertEquals(DiffusionGenerationParams.DIMENSION_MULTIPLE, engine.modelInfo.dimensionMultiple)
+            assertEquals(64 to 32, engine.generateImage(params).let { it.width to it.height })
+        }
+    }
+
+    @Test
+    fun anUnexpectedSpatialMultipleFailsTheLoadAndFreesTheContext() = runTest {
+        for (multiple in listOf(0, -8, 12)) {
+            val bridge = FakeDiffusionBridge(spatialMultiple = multiple)
+            val e = assertFailsWith<ModelLoadException> { openTestEngine(bridge) }
+            assertEquals("unexpected spatial multiple $multiple", e.message)
+            assertEquals(1, bridge.frees.items.size, "multiple $multiple")
+            assertTrue(bridge.live.isEmpty())
         }
     }
 
