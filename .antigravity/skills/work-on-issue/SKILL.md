@@ -9,8 +9,8 @@ Execute a Kggml GitHub issue from selection through implementation, verification
 
 ## Trigger Forms
 
-- `"work on next issue"` — select the open issue whose status is **Todo** that comes first by release milestone, then priority label, then lowest number (Step 1), with zero unresolved `Blocked by` dependencies and no `human-action` label. Issues in **Backlog** (or any other status) are ignored, and so are issues labelled `human-action` (work only the owner can do: settings, accounts, decisions, external forms).
-- `"work on issue #X"` — verify issue `#X` is open, in **Todo**, has no `human-action` label, and has all `Blocked by` prerequisites closed.
+- `"work on next issue"` — select the open issue whose status is **Todo** that comes first by release milestone, then priority label, then lowest number (Step 1), with zero open blocking issues (GitHub issue dependencies, "Blocked by" relations) and no `human-action` label. Issues in **Backlog** (or any other status) are ignored, and so are issues labelled `human-action` (work only the owner can do: settings, accounts, decisions, external forms).
+- `"work on issue #X"` — verify issue `#X` is open, in **Todo**, has no `human-action` label, and every issue blocking it (GitHub issue dependencies) is closed.
 
 The status is the issue's GitHub status field (Backlog, Todo, In progress, In review, Done, Not planned, Duplicate), not a label. Read and set it with `scripts/issue-status.sh` (`get <N>`, `set <N> "<status>"`, `list "<status>"`).
 
@@ -39,7 +39,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
    # For "work on issue #X": it must be in Todo
    ./scripts/issue-status.sh get <N>
    ```
-   Drop every candidate labelled `human-action`: only the owner can do it. If `#X` is not in Todo or is labelled `human-action`, stop and report that instead of working on it. Order the remaining candidates by these keys, in turn, and take the first one with zero open `Blocked by #Y` dependencies:
+   Drop every candidate labelled `human-action`: only the owner can do it. If `#X` is not in Todo or is labelled `human-action`, stop and report that instead of working on it. Order the remaining candidates by these keys, in turn, and take the first one with zero open blocking issues (Step 1.2):
    1. **Release milestone:** issues in a release milestone (`v<MAJOR.MINOR.PATCH>`) first, the lowest version first (every eligible `v0.2.0` issue before any `v0.3.0` issue). Issues with no milestone, or with a milestone that is not a release, come last: take one only when no issue in a release milestone is eligible.
    2. **Priority label,** within the same milestone: `priority:high`, then `priority:medium`, then `priority:low`; an issue with no `priority:*` label counts as `priority:medium`.
    3. **Issue number,** lowest first.
@@ -47,14 +47,12 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
    The historical `phase-*` labels do not affect the order. An issue skipped for an open blocker does not stop the search: take the next issue in the order.
 
 2. **Verify dependencies:**
+   Blockers are GitHub issue dependencies ("Blocked by" relations), not text in the issue body. List the issues blocking `#<N>` that are still open:
    ```bash
-   gh issue view <N> --json number,title,body,state,labels,milestone
+   gh api "repos/donfuldauer/kggml/issues/<N>/dependencies/blocked_by?per_page=100" \
+     --jq '[.[] | select(.state == "open") | .number]'
    ```
-   Parse every `Blocked by #<DEP>` line in `## Dependencies` and confirm each `<DEP>` is `CLOSED`:
-   ```bash
-   gh issue view <DEP> --json state --jq .state
-   ```
-   If any blocker is still `OPEN`, skip the issue (for `"work on next issue"`, try the next one) or stop and report the blocker, without changing its status.
+   It must print `[]`. If any blocker is still `OPEN`, skip the issue (for `"work on next issue"`, try the next one) or stop and report the blocker, without changing its status.
 
 3. **Claim the issue:** first re-read its status and labels; if it is no longer Todo, another session claimed it meanwhile, and if it now has `human-action`, the owner reserved it. In either case pick the next issue (or, for `#X`, stop and report). Moving the issue to In progress is what keeps other sessions off it, so do it before anything else. If `set` fails, stop and report instead of working on the issue unclaimed.
    ```bash
@@ -169,4 +167,4 @@ Perform this step autonomously (see **Standing Authorization**): once the gates 
    ./scripts/issue-milestone.sh assign <N> <PR_NUMBER>   # prints the milestone; prints nothing when no such milestone exists
    ```
    When it prints nothing, leave the milestone alone and mention it in the completion summary: the owner creates release milestones. Never create, close or delete milestones.
-5. **Downstream issues:** nothing to relabel. Issues that list `Blocked by #<N>` become eligible on their own once all their blockers are closed, because Step 1 checks the blockers of every Todo issue (except those labelled `human-action`, which stay with the owner). If one of them is in Backlog only because it waited for `#<N>`, mention that in the completion summary instead of moving it; the owner decides what goes into Todo.
+5. **Downstream issues:** nothing to relabel. Issues blocked by `#<N>` (GitHub issue dependencies) become eligible on their own once all their blockers are closed, because Step 1 checks the blockers of every Todo issue (except those labelled `human-action`, which stay with the owner). If one of them is in Backlog only because it waited for `#<N>`, mention that in the completion summary instead of moving it; the owner decides what goes into Todo.

@@ -10,7 +10,7 @@ description = "Kotlin Multiplatform and native C++ engineer. Implements producti
 config_file = "agents/implementer.toml"
 
 [agents."issue-triager"]
-description = "Issue analyst and dependency verifier. Reads target GitHub issue specifications, confirms all Blocked-by prerequisites are closed, inspects current codebase state, identifies edge cases or API impacts, and produces a concise execution blueprint."
+description = "Issue analyst and dependency verifier. Reads target GitHub issue specifications, confirms every blocking issue (GitHub issue dependencies) is closed, inspects current codebase state, identifies edge cases or API impacts, and produces a concise execution blueprint."
 config_file = "agents/issue-triager.toml"
 
 [agents."orchestrator"]

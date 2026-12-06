@@ -58,24 +58,24 @@ The API reference (KDoc of every module, rendered with Dokka) is published with 
 
 Kggml is split into small Gradle modules so an app includes only the native code it uses.
 
-```text
-                         your app
-                            │  com.donfuldauer:kggml-bom (one version for everything)
-   ┌──────────────┬─────────┴─────┬──────────────────┐
-   ▼              ▼               ▼                  ▼
-kggml-whisper  kggml-llama     kggml-diffusion    kggml-model-manager
-whisper.cpp    llama.cpp       stable-diffusion   (pure Kotlin)
-               + libmtmd       .cpp
-   │              │               │                  │
-   └──────────────┴───────┬───────┘                  │
-                          ▼                          │
-                    kggml-runtime  ◄── optional GPU add-ons:
-        the one shared copy of ggml     kggml-runtime-vulkan
-        (CPU everywhere, Metal on       kggml-runtime-opencl
-         Apple platforms)                            │
-                          │                          │
-                          ▼                          ▼
-                    kggml-core-api  (pure Kotlin API types)
+```mermaid
+flowchart TD
+    app["your app"] --> W & L & D & MM
+
+    W["kggml-whisper<br/>whisper.cpp"]
+    L["kggml-llama<br/>llama.cpp + libmtmd"]
+    D["kggml-diffusion<br/>stable-diffusion.cpp"]
+    MM["kggml-model-manager<br/>pure Kotlin, optional"]
+
+    R["kggml-runtime<br/>the one shared copy of ggml<br/>CPU everywhere, Metal on Apple platforms"]
+    VK["kggml-runtime-vulkan"]
+    CL["kggml-runtime-opencl"]
+    API["kggml-core-api<br/>pure Kotlin API types"]
+
+    W & L & D --> R
+    VK & CL -.->|"optional GPU add-ons,<br/>registered at load"| R
+    R --> API
+    MM --> API
 ```
 
 | Module | What it contains |
