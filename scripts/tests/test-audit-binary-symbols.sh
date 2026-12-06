@@ -229,7 +229,7 @@ else
     # With an ELF-only nm the audit must refuse Mach-O input instead of passing it with no symbols.
     mkdir -p "${WORK}/ios-elfnm/App.framework" && cp "${WORK}/probe.o" "${WORK}/ios-elfnm/App.framework/App"
     if nm --defined-only "${WORK}/probe.o" >/dev/null 2>&1; then :; else
-      NM="nm" expect fail "ELF-only nm refuses Mach-O input" 'cannot read App' ios "${WORK}/ios-elfnm/App.framework"
+      NM="nm" expect fail "ELF-only nm refuses Mach-O input" 'nm cannot read .*App\.framework/App' ios "${WORK}/ios-elfnm/App.framework"
     fi
   fi
 fi
