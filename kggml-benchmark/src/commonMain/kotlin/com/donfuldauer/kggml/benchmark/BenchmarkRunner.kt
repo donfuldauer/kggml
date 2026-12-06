@@ -139,6 +139,13 @@ class BenchmarkRunner(
                     val wer = wers?.maxOrNull()
                     val text = wers?.let { texts[it.indexOf(wer)] } ?: texts.last()
                     val verdict = wers?.let { worst(it.map(::whisperVerdict)) }
+                    // A reference must agree with itself: one whose repetitions differ is no reference (its status
+                    // shows the disagreement) and the next CPU run is tried instead.
+                    val keptReference = isReference && verdict == Verdict.OK
+                    if (isReference && !keptReference) {
+                        referenceText = null
+                        referenceMs = null
+                    }
                     Measured(
                         activeBackend = engine.activeBackend,
                         usesGpu = engine.usesGpu,
@@ -148,7 +155,7 @@ class BenchmarkRunner(
                             "realTimeFactor" to Summary.of(times.map { it / audio.durationMs }),
                         ),
                         correctness = Json.obj(
-                            "isReference" to isReference,
+                            "isReference" to keptReference,
                             "wordErrorRate" to wer,
                             "verdict" to verdict,
                             "text" to text.trim(),
@@ -196,9 +203,13 @@ class BenchmarkRunner(
                     val reference = referenceTokens
                     val check = reference?.let { worstLlamaCheck(it, samples.map(Generation::tokens)) }
                     val last = check?.let { samples[it.index] } ?: samples.last()
-                    val tokens = last.tokens
-                    val prefix = check?.matchingPrefix
                     val verdict = check?.verdict
+                    // A reference must agree with itself (as for whisper): otherwise the next CPU run is tried.
+                    val keptReference = isReference && verdict == Verdict.OK
+                    if (isReference && !keptReference) {
+                        referenceTokens = null
+                        referenceMs = null
+                    }
                     Measured(
                         activeBackend = engine.activeBackend,
                         usesGpu = engine.usesGpu,
@@ -210,11 +221,11 @@ class BenchmarkRunner(
                             "totalMs" to Summary.of(samples.map { it.totalMs }),
                         ),
                         correctness = Json.obj(
-                            "isReference" to isReference,
+                            "isReference" to keptReference,
                             "promptTokens" to promptTokens,
-                            "generatedTokens" to tokens.size,
+                            "generatedTokens" to last.tokens.size,
                             "referenceTokens" to reference?.size,
-                            "matchingPrefixTokens" to prefix,
+                            "matchingPrefixTokens" to check?.matchingPrefix,
                             "verdict" to verdict,
                             // Enough to see what went wrong (#311, #312) without bloating the report.
                             "text" to last.text.take(LLAMA_TEXT_CHARS),

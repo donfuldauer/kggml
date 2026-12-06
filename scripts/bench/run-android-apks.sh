@@ -65,6 +65,12 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+# A positive decimal number of minutes (leading zeros allowed: 08 is 8, not an invalid octal number).
+if [[ ! "${timeout_minutes}" =~ ^[0-9]+$ ]] || ((10#${timeout_minutes} == 0)); then
+  echo "--timeout-minutes needs a positive whole number of minutes, got '${timeout_minutes}'" >&2
+  exit 2
+fi
+timeout_minutes=$((10#${timeout_minutes}))
 
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [[ -z "${sdk}" && -f local.properties ]]; then sdk="$(sed -n 's/^sdk\.dir=//p' local.properties | tail -n 1)"; fi

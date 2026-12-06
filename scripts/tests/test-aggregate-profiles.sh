@@ -60,14 +60,15 @@ from pathlib import Path
 work = Path(sys.argv[1])
 
 
-def run(backend, threads, fa, tps, prefix=128, status=None, active=None, reference=False, generated=128):
+def run(backend, threads, fa, tps, prefix=128, status=None, active=None, reference=False, generated=128, ref_len=None):
     return {
         "config": {"backend": backend, "gpuLayers": -1 if backend != "CPU_ONLY" else 0, "cpuThreads": threads,
                    "useFlashAttention": fa},
         "status": status or "ok",
         "activeBackend": active or backend,
         "metrics": {"generationTokensPerSecond": {"median": tps}},
-        "correctness": {"isReference": reference, "generatedTokens": generated, "matchingPrefixTokens": prefix},
+        "correctness": {"isReference": reference, "generatedTokens": generated, "matchingPrefixTokens": prefix,
+                        **({"referenceTokens": ref_len} if ref_len is not None else {})},
     }
 
 
@@ -123,11 +124,20 @@ report("slowdefault", "SOC_SLOW", {"m1": [run("CPU_ONLY", 1, False, 30, referenc
                                          {**run("GPU_METAL", -1, True, 0, status="too_slow"), "metrics": {}}]})
 # A smoke suite measures flash attention as null (left to the engine): that run is the default.
 report("smoke", "SOC_SMOKE", {"m1": [run("CPU_ONLY", 4, None, 100, reference=True), run("GPU_METAL", -1, None, 30)]})
+# A run is judged against the reference length it records (referenceTokens), never a run's worst-repetition length:
+# a 10-token output that matches a 128-token reference's first 10 tokens is drift, so only CPU 4 threads FA off is
+# correct, a 1.5x gain over the Metal default.
+report("reflen", "SOC_REFLEN", {"m1": [run("CPU_ONLY", 4, False, 150, reference=True, generated=10, ref_len=128),
+                                      run("CPU_ONLY", 2, False, 300, prefix=10, generated=10, ref_len=128),
+                                      run("GPU_METAL", -1, True, 100, ref_len=128)]})
+# A reference that disagrees with itself (status drift) verifies nothing: no profile, however fast a run.
+report("badref", "SOC_BADREF", {"m1": [run("CPU_ONLY", 4, False, 100, reference=True, status="drift"),
+                                      run("CPU_ONLY", 2, False, 300), run("GPU_METAL", -1, True, 100)]})
 # An emulator never gets a profile.
 report("emulator", "SOC_EMU", {"m1": [ref(150), run("CPU_ONLY", 4, True, 150), run("GPU_VULKAN", -1, True, 100)]},
        emulator=True)
 PY
-python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,android,fallback,slowdefault,smoke,emulator}.json >/dev/null
+python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,android,fallback,slowdefault,smoke,reflen,badref,emulator}.json >/dev/null
 expect "${WORK}/synthetic.json" "'apple:machine:SOC_KEEP' not in p" "a correct default is kept when the best is < 10 % faster"
 expect "${WORK}/synthetic.json" "p['apple:machine:SOC_FAST']['llama']['reason'] == 'faster' and p['apple:machine:SOC_FAST']['llama']['backend'] == 'CPU_ONLY'" \
   "a correct default is replaced by a >= 10 % faster configuration (reason: faster)"
@@ -145,6 +155,9 @@ expect "${WORK}/synthetic.json" "p['apple:machine:SOC_SLOW']['llama']['cpuThread
   "a default without a metric still ranks candidates by speed, with no speed-up over it"
 expect "${WORK}/synthetic.json" "p['apple:machine:SOC_SMOKE']['llama']['backend'] == 'CPU_ONLY' and p['apple:machine:SOC_SMOKE']['llama']['useFlashAttention'] is None" \
   "a smoke report's null flash attention run is found as the default"
+expect "${WORK}/synthetic.json" "(p['apple:machine:SOC_REFLEN']['llama']['cpuThreads'], p['apple:machine:SOC_REFLEN']['llama']['useFlashAttention']) == (4, False)" \
+  "a run is judged against its recorded reference length, not a worst-repetition length"
+expect "${WORK}/synthetic.json" "'apple:machine:SOC_BADREF' not in p" "a reference that disagrees with itself verifies nothing"
 expect "${WORK}/synthetic.json" "'apple:machine:SOC_EMU' not in p" "emulators get no profile"
 if grep -q '"apple:machine:SOC_FAST" to mapOf' "${WORK}/synthetic.kt" && grep -q 'ComputeBackend.CPU_ONLY' "${WORK}/synthetic.kt"; then
   ok "the generated Kotlin table carries the entries"

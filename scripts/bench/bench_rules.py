@@ -47,10 +47,19 @@ def metric(engine: str, run: dict[str, Any] | None) -> float | None:
     return 1000.0 / float(ms) if ms else None
 
 
-def reference_tokens(result: dict[str, Any]) -> int:
-    """The length of a llama result's CPU reference output (LLAMA_OK_TOKENS when unknown)."""
+def reference_run(result: dict[str, Any]) -> dict[str, Any] | None:
+    """A result's CPU reference run, if it has a usable one: a reference must agree with itself (status ok)."""
     reference = next((r for r in result.get("runs", []) if r.get("correctness", {}).get("isReference")), None)
-    return int((reference or {}).get("correctness", {}).get("generatedTokens", LLAMA_OK_TOKENS))
+    return reference if reference is not None and reference.get("status") == "ok" else None
+
+
+def reference_tokens(result: dict[str, Any]) -> int:
+    """The length of a llama result's CPU reference output (LLAMA_OK_TOKENS when unknown).
+
+    `referenceTokens` is the reference's own (first repetition's) length; `generatedTokens`, a run's worst
+    repetition's length, is used only for older reports that lack the former."""
+    correctness = (reference_run(result) or {}).get("correctness", {})
+    return int(correctness.get("referenceTokens") or correctness.get("generatedTokens") or LLAMA_OK_TOKENS)
 
 
 def verdict(engine: str, run: dict[str, Any] | None, ref_tokens: int) -> str:
@@ -63,6 +72,8 @@ def verdict(engine: str, run: dict[str, Any] | None, ref_tokens: int) -> str:
         return "substituted"
     correctness = run.get("correctness", {})
     if engine == "LLAMA":
+        # The length this run was checked against, when the report records it.
+        ref_tokens = int(correctness.get("referenceTokens") or ref_tokens)
         prefix = correctness.get("matchingPrefixTokens")
         if prefix is None:
             return "mismatch"

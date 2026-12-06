@@ -34,6 +34,7 @@ from bench_rules import (  # noqa: E402  # sibling scripts, imported after the p
     config_of,
     default_config,
     metric,
+    reference_run,
     reference_tokens,
     verdict,
 )
@@ -137,8 +138,11 @@ def decide(engine: str, models: list[tuple[dict[str, Any], dict[str, Any]]]) -> 
     for report, result in models:
         runs = {config_of(run): run for run in result.get("runs", [])}
         ref_tokens = reference_tokens(result)
-        reference = next((r for r in runs.values() if r.get("correctness", {}).get("isReference")), None)
-        correct = {config for config, run in runs.items() if verdict(engine, run, ref_tokens) == "ok"}
+        reference = reference_run(result)
+        # Without a usable CPU reference (missing, or disagreeing with itself) nothing for this model is verified.
+        correct = (
+            {config for config, run in runs.items() if verdict(engine, run, ref_tokens) == "ok"} if reference else set()
+        )
         default = default_config(report, engine, runs)
         default_verdicts[result["model"]["id"]] = verdict(engine, runs.get(default) if default else None, ref_tokens)
         per_model.append((result["model"]["id"], runs, correct, default, reference))

@@ -64,6 +64,12 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+# A positive decimal number of minutes (leading zeros allowed: 08 is 8, not an invalid octal number).
+if [[ ! "${timeout_minutes}" =~ ^[0-9]+$ ]] || ((10#${timeout_minutes} == 0)); then
+  echo "--timeout-minutes needs a positive whole number of minutes, got '${timeout_minutes}'" >&2
+  exit 2
+fi
+timeout_minutes=$((10#${timeout_minutes}))
 
 [[ "$(uname -s)" == Darwin ]] || {
   echo "run-ios-device-benchmark.sh needs a macOS host with Xcode" >&2
@@ -128,8 +134,8 @@ run_tests() {
     KGGML_BUNDLE_ID="${bundle}" CODE_SIGN_STYLE=Automatic >"${out}/test.log" 2>&1 &
   local pid=$!
   # Never wait open-endedly: signing, device preparation or a locked phone ("Unlock … to Continue") can stall before
-  # the UI test's own time limit applies. macOS has no `timeout`, so a watchdog loop stops xcodebuild at the deadline.
-  local deadline=$((SECONDS + timeout_minutes * 60))
+  # the UI test's own time limit applies. macOS has no `timeout`, so a watchdog loop stops xcodebuild at the deadline
+  # (one deadline for the whole run, retry included).
   while kill -0 "${pid}" 2>/dev/null; do
     if ((SECONDS > deadline)); then
       echo "Time limit (${timeout_minutes} min) reached: stopping xcodebuild (log: ${out}/test.log)" >&2
@@ -144,8 +150,9 @@ run_tests() {
   wait "${pid}"
 }
 rc=0
+deadline=$((SECONDS + timeout_minutes * 60))
 if ! run_tests; then
-  if [[ -z "${KGGML_IOS_BUNDLE_ID:-}" ]] && grep -qiE "bundle identifier|not available|cannot be registered" "${out}/test.log"; then
+  if ((SECONDS < deadline)) && [[ -z "${KGGML_IOS_BUNDLE_ID:-}" ]] && grep -qiE "bundle identifier|not available|cannot be registered" "${out}/test.log"; then
     bundle="com.donfuldauer.kggml.benchmark.$(printf '%s' "${team}" | tr '[:upper:]' '[:lower:]')"
     echo "The default bundle identifier was rejected; retrying with ${bundle}"
     rm -rf "${out}/result.xcresult"
