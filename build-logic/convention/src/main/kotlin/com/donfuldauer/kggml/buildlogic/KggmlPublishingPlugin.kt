@@ -187,6 +187,10 @@ public class KggmlPublishingPlugin : Plugin<Project> {
         val sourceRef = if (version.toString().endsWith(SNAPSHOT_SUFFIX)) "main" else "v$version"
         val brandingAssets: List<File> = DOKKA_BRANDING_ASSETS.map(rootDir::resolve)
         val brandingStylesheet: File = rootDir.resolve(DOKKA_BRANDING_STYLESHEET)
+        val brandingTemplates: File = rootDir.resolve(DOKKA_BRANDING_TEMPLATES)
+        // Read now (a configuration input): a provider of another project's file cannot be stored in the configuration cache.
+        val footer: String =
+            providers.fileContents(rootProject.layout.projectDirectory.file(DOKKA_BRANDING_FOOTER)).asText.get().trim()
         extensions.configure<DokkaExtension> {
             dokkaSourceSets.configureEach {
                 if (moduleDoc.isFile) includes.from(moduleDoc)
@@ -209,10 +213,14 @@ public class KggmlPublishingPlugin : Plugin<Project> {
                     remoteLineSuffix.set("#L")
                 }
             }
-            // Kggml logo and favicon, as in the root build's aggregated site (docs/api/styles/logo-styles.css).
+            // Kggml branding, as in the root build's aggregated site: logo, accent colour, favicons, link previews,
+            // footer and a header link to the repository.
             pluginsConfiguration.withType<DokkaHtmlPluginParameters>().configureEach {
                 customAssets.from(brandingAssets)
                 customStyleSheets.from(brandingStylesheet)
+                templatesDir.set(brandingTemplates)
+                homepageLink.set(pomUrl)
+                footerMessage.set(footer)
             }
         }
         if (providers.gradleProperty(DOKKA_VERIFY_PROPERTY).map(String::toBoolean).getOrElse(false)) {
@@ -268,10 +276,22 @@ public class KggmlPublishingPlugin : Plugin<Project> {
             "docs/assets/logo/kggml-icon-light.svg",
             "docs/assets/logo/kggml-icon-dark.svg",
             "docs/api/images/logo-icon.svg",
+            "docs/api/images/favicon-32.png",
+            "docs/api/images/apple-touch-icon.png",
+            "docs/api/images/kggml-social.png",
         )
 
-        /** Stylesheet replacing Dokka's `logo-styles.css` (same name): points the header logo at the Kggml icons. */
+        /**
+         * Stylesheet replacing Dokka's `logo-styles.css` (same name): the header logo for each theme and the accent
+         * colour.
+         */
         public const val DOKKA_BRANDING_STYLESHEET: String = "docs/api/styles/logo-styles.css"
+
+        /** Dokka templates overriding the defaults: `includes/page_metadata.ftl` (favicons, link-preview tags). */
+        public const val DOKKA_BRANDING_TEMPLATES: String = "docs/api/templates"
+
+        /** HTML footer message of every API reference page. */
+        public const val DOKKA_BRANDING_FOOTER: String = "docs/api/footer.html"
 
         /** Gradle property (`-Pkggml.dokkaVerify=true`) that re-runs every Dokka task so its warnings are logged. */
         public const val DOKKA_VERIFY_PROPERTY: String = "kggml.dokkaVerify"

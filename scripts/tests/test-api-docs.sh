@@ -4,6 +4,7 @@
 # lists the older versions it was given) and a stub `gh` serving the older releases' kggml-api-docs-<version>.zip.
 #   - older releases come from their archives (a release without one, a tag without a release, a newer release and a
 #     non-release tag are left out); the site and the zip are written, the zip without older/; --upload attaches it;
+#   - every site (the one built and each older release's) gets the Kggml branding files;
 #   - the init script is passed only to a build that does not read kggml.dokkaOlderVersionsDir itself;
 #   - a GitHub API error, an archive of the wrong version, a checkout that is not the tag, a VERSION_NAME that is not
 #     the tag's, a malformed tag and a site without the version dropdown fail.
@@ -152,6 +153,12 @@ check "0.2.0 and 0.2.1 are under older/" test -f "${WORK}/new-out/site/older/0.2
 check "0.1.0 (no archive) and 0.4.0 (newer) are left out" test ! -e "${WORK}/new-out/site/older/0.1.0" -a \
   ! -e "${WORK}/new-out/site/older/0.4.0"
 check "0.4.0 is never looked up" bash -c "! grep -q 'tags/v0.4.0' '${WORK}/gh-new/log'"
+check "the site's logo stylesheet is this checkout's" cmp -s "${REPO_ROOT}/docs/api/styles/logo-styles.css" \
+  "${WORK}/new-out/site/styles/logo-styles.css"
+for branded in styles/logo-styles.css images/logo-icon.svg images/kggml-icon-dark.svg images/kggml-social.png; do
+  check "the site has ${branded}" test -f "${WORK}/new-out/site/${branded}"
+  check "0.2.0's site has ${branded}" test -f "${WORK}/new-out/site/older/0.2.0/${branded}"
+done
 check "the build gets the older versions" grep -qx -- "-Pkggml.dokkaOlderVersionsDir=${WORK}/new-out/older" "${WORK}/new.args"
 check "no init script" bash -c "! grep -q -- '--init-script' '${WORK}/new.args'"
 check "the archive holds the site" bash -c "unzip -l '${WORK}/new-out/kggml-api-docs-0.3.0.zip' | grep -q ' version.json$'"

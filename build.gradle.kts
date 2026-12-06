@@ -45,15 +45,23 @@ dokka {
     dokkaPublications.html {
         includes.from("docs/api/Kggml.md")
     }
-    // Kggml logo (follows Dokka's light / dark theme) and favicon; the module sites get the same files from
-    // KggmlPublishingPlugin (DOKKA_BRANDING_ASSETS).
+    // Kggml branding: logo (follows Dokka's light / dark theme), accent colour, favicons, link previews, footer and a
+    // header link to the repository. The module sites get the same from KggmlPublishingPlugin (DOKKA_BRANDING_*).
     pluginsConfiguration.html {
         customAssets.from(
             "docs/assets/logo/kggml-icon-light.svg",
             "docs/assets/logo/kggml-icon-dark.svg",
             "docs/api/images/logo-icon.svg",
+            "docs/api/images/favicon-32.png",
+            "docs/api/images/apple-touch-icon.png",
+            "docs/api/images/kggml-social.png",
         )
         customStyleSheets.from("docs/api/styles/logo-styles.css")
+        templatesDir.set(layout.projectDirectory.dir("docs/api/templates"))
+        homepageLink.set(providers.gradleProperty("POM_URL"))
+        footerMessage.set(
+            providers.fileContents(layout.projectDirectory.file("docs/api/footer.html")).asText.map(String::trim),
+        )
     }
     pluginsConfiguration.versioning {
         version.set(dokkaVersion)
