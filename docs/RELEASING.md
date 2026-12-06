@@ -272,9 +272,16 @@ the pinned upstream libraries with the ones bumped since the previous release ma
 
 #### Manual check: published release notes
 
-During the owner's release acceptance, open the new GitHub release and compare it with the output of
-`python3 scripts/ci/release_notes.py render <version>` run on the release tag: the text must be the same (the release's
-`CHANGELOG.md` section rendered through the template, nothing else), with every vulnerability the release fixes listed
+During the owner's release acceptance, open the new GitHub release and compare it with the notes `release.yml` renders,
+reproduced locally on the release tag with the previous release's tag present (without it the upstream "bumped" marks
+are left out):
+
+```bash
+git fetch --tags origin && git checkout v<version>
+python3 scripts/ci/release_notes.py render <version> --require-previous
+```
+
+The text must be the same (the release's `CHANGELOG.md` section rendered through the template, nothing else), with every vulnerability the release fixes listed
 under "Security" with its advisory or CVE id. A difference means `release.yml` drafted the notes from something other
 than the tag's `CHANGELOG.md`; fix the release by hand and open an issue.
 
