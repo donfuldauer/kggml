@@ -256,7 +256,9 @@ audit_ios_binary() {
 
   local sym
   for sym in whisper_full_with_state kggml_whisper_transcribe; do
-    awk '{print $2}' "${defs}" | grep -Eq "^_?${sym}\$" || fail "${label}: does not define ${sym} (whisper engine missing)"
+    # awk alone (no `| grep -q`: grep exiting at the first match would SIGPIPE awk and fail the pipeline).
+    awk -v re="^_?${sym}\$" '$2 ~ re {found = 1} END {exit !found}' "${defs}" \
+      || fail "${label}: does not define ${sym} (whisper engine missing)"
   done
   echo "${label}: one ggml, whisper present, $(wc -l <"${defs}" | tr -d ' ') definitions checked"
 }
