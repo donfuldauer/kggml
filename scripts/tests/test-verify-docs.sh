@@ -309,6 +309,16 @@ d="$(case_repo undocumented-ctor-property)"
 sed -i.bak '/@property size the size./d' "${d}/kggml-demo/src/commonMain/kotlin/Demo.kt" && git -C "${d}" add -A
 expect "constructor property without @property fails" fail "${d}" "public property 'size' has no KDoc"
 
+d="$(case_repo multiline-annotation)"
+printf '\n/** Documented above a multi-line annotation. */\n@RequiresOptIn(\n    message = "experimental",\n)\n@Retention(AnnotationRetention.BINARY)\npublic annotation class Marker\n' \
+  >>"${d}/kggml-demo/src/commonMain/kotlin/Demo.kt" && git -C "${d}" add -A
+expect "KDoc above a multi-line annotation passes" pass "${d}"
+
+d="$(case_repo multiline-annotation-undocumented)"
+printf '\n@RequiresOptIn(\n    message = "experimental",\n)\npublic annotation class Marker\n' \
+  >>"${d}/kggml-demo/src/commonMain/kotlin/Demo.kt" && git -C "${d}" add -A
+expect "multi-line annotation without KDoc fails" fail "${d}" "public class 'Marker' has no KDoc"
+
 expect "this repository passes" pass "${REPO_ROOT}"
 
 echo "${passed} passed, ${failed} failed"

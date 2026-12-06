@@ -572,10 +572,22 @@ CLASS_START = re.compile(
 )
 
 
+def annotation_start(lines: list[str], j: int) -> int | None:
+    """The first line of the annotation that ends on line [j] (one line, or a multi-line `@A(...)`), else None."""
+    if re.match(r"^\s*@[\w.]+", lines[j]) and lines[j].count("(") >= lines[j].count(")"):
+        return j
+    depth = 0
+    for k in range(j, -1, -1):
+        depth += lines[k].count(")") - lines[k].count("(")
+        if depth <= 0:
+            return k if k != j and re.match(r"^\s*@[\w.]+\(", lines[k]) else None
+    return None
+
+
 def kdoc_above(lines: list[str], i: int) -> str | None:
     j = i - 1
-    while j >= 0 and re.match(r"^\s*@[\w.]+", lines[j]):
-        j -= 1
+    while j >= 0 and (start := annotation_start(lines, j)) is not None:
+        j = start - 1
     if j < 0 or not lines[j].strip().endswith("*/"):
         return None
     end = j
