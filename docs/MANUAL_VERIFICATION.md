@@ -254,3 +254,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#244] GPU fallback reasons on a Pixel 11 Pro (`GPU_VULKAN` shows the PowerVR exclusion) and a Galaxy S22+ (the
   Vulkan warm-up reason), in logcat (`kggml`), and in the showcase (Backend Inspector, Whisper studio `Fallback:` line, #280) —
   [samples/kggml-showcase/README.md, "GPU fallback reasons on Android phones"](../samples/kggml-showcase/README.md#gpu-fallback-reasons-on-android-phones)
+
+## Releases
+
+- [ ] [#260] The next release's GitHub release notes equal its `CHANGELOG.md` section rendered by
+  `release_notes.py render` on the tag, fixed vulnerabilities under "Security" —
+  [docs/RELEASING.md, "Manual check: published release notes"](RELEASING.md#manual-check-published-release-notes)

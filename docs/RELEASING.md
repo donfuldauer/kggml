@@ -246,12 +246,13 @@ Each release's GitHub release notes are rendered from its section of [`CHANGELOG
 [`scripts/ci/release_notes.py`](../scripts/ci/release_notes.py) and the template
 [`scripts/ci/release-notes-template.md`](../scripts/ci/release-notes-template.md), so every release has the same
 comprehensive layout: summary, BOM snippet and minimum Kotlin versions, published coordinates, highlights (New APIs,
-Fixes, Performance, Platforms & distribution), "Upgrading from <previous>", the iOS xcframeworks and Swift package,
+Fixes, Performance, Platforms & distribution), "Security" (the vulnerabilities the release fixes, with their
+advisory or CVE ids), "Upgrading from <previous>", the iOS xcframeworks and Swift package,
 the pinned upstream libraries with the ones bumped since the previous release marked (from both tags' `NOTICE`),
 "Quality & tooling", the known limitations and the compare link.
 
 - **While developing:** every pull request with a change users can notice adds a fragment,
-  `changelog.d/<name>.md`, with `### New APIs` / `### Fixes` / `### Performance` / `### Platforms & distribution` /
+  `changelog.d/<name>.md`, with `### New APIs` / `### Fixes` / `### Security` / `### Performance` / `### Platforms & distribution` /
   `### Upgrading` / `### Internal` headings and bullets under them ([`changelog.d/README.md`](../changelog.d/README.md)).
   `release_notes.py check` (every pull request, job `changelog` of `repo-hygiene.yml`; `./scripts/ci-local.sh`)
   requires one when a change touches a published module's main sources, native code (not its tests or submodule
@@ -268,6 +269,14 @@ the pinned upstream libraries with the ones bumped since the previous release ma
   release with the result; `post-release.yml` copies the section of a release made from a maintenance branch into
   `main`'s `CHANGELOG.md`. To fix the notes of a published release, edit the GitHub release by hand and correct its
   `CHANGELOG.md` section in a pull request.
+
+#### Manual check: published release notes
+
+During the owner's release acceptance, open the new GitHub release and compare it with the output of
+`python3 scripts/ci/release_notes.py render <version>` run on the release tag: the text must be the same (the release's
+`CHANGELOG.md` section rendered through the template, nothing else), with every vulnerability the release fixes listed
+under "Security" with its advisory or CVE id. A difference means `release.yml` drafted the notes from something other
+than the tag's `CHANGELOG.md`; fix the release by hand and open an issue.
 
 Preview the next release's notes, or render a published one, locally:
 

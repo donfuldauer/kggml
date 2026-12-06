@@ -111,6 +111,11 @@ Kotlin: {{minimum_kotlin}}
 ## Highlights
 {{highlights}}
 <!-- end:highlights -->
+<!-- if:security -->
+## Security
+
+{{security}}
+<!-- end:security -->
 <!-- if:upgrading -->
 ## {{upgrading_title}}
 {{upgrading}}
@@ -295,7 +300,8 @@ expect_rc "release refuses a bad date" 2 tool release 0.3.0 --date 2026-02-30 --
 echo "== render"
 make_repo
 printf '### Summary\n\nThis release is\nwrapped.\n\n### New APIs\n\n- **X** (#5): a long\n  entry.\n' >"${repo}/changelog.d/x.md"
-printf '### Internal\n\n- Lint (#6).\n' >"${repo}/changelog.d/y.md"
+printf '### Security\n\n- Out-of-bounds read in the GGUF parser (GHSA-xxxx-yyyy-zzzz, #8).\n\n### Internal\n\n- Lint (#6).\n' \
+  >"${repo}/changelog.d/y.md"
 notice 1978877400000000000000000000000000000000 184-g19788774 \
   '| `zlib` | https://github.com/madler/zlib | Zlib | `abcdef0123456789abcdef0123456789abcdef01` (tag `v1.3`) | x |' \
   >"${repo}/NOTICE"
@@ -313,6 +319,8 @@ expect_no_grep "  no Upgrading link without an Upgrading entry" "Upgrading from"
 expect_grep "  minimum Kotlin from the README" "**2.4.0** for Android, JVM; **2.5.0** for iOS, macOS (Kotlin/Native)" "${WORK}/notes"
 expect_grep "  highlights" "## Highlights" "${WORK}/notes"
 expect_grep "  internal" "- Lint (#6)." "${WORK}/notes"
+expect_grep "  a Security section" "## Security" "${WORK}/notes"
+expect_grep "  with the fixed vulnerability" "- Out-of-bounds read in the GGUF parser (GHSA-xxxx-yyyy-zzzz, #8)." "${WORK}/notes"
 expect_grep "  an unchanged pin" '- `ggml`: `v1.1.1` (`bb877c0`)' "${WORK}/notes"
 expect_grep "  a bumped pin" '- `whisper.cpp`: `v1.9.6-184-g19788774` (`1978877`) — **bumped** from `v1.9.6-181-g79b11911`' "${WORK}/notes"
 expect_grep "  a new pin" '- `zlib`: `v1.3` (`abcdef0`) — **new**' "${WORK}/notes"
@@ -330,6 +338,7 @@ expect_no_grep "1.0.0: no pre-1.0 status" "PRE-1.0" "${WORK}/notes1"
 expect_grep "1.0.0: Upgrading from the previous release" "## Upgrading from 0.2.0" "${WORK}/notes1"
 expect_grep "1.0.0: without the previous tag, a warning" "no tag v0.2.0" "${WORK}/err1"
 expect_no_grep "  and no bump marks" "bumped" "${WORK}/notes1"
+expect_no_grep "  no Security section without a Security entry" "## Security" "${WORK}/notes1"
 expect_rc "1.0.0 --require-previous fails without the tag" 2 tool render 1.0.0 --require-previous
 expect_rc "render of a version CHANGELOG.md lacks fails" 2 tool render 9.9.9
 sed -i 's/com.donfuldauer:kggml-whisper//' "${repo}/scripts/ci/release-notes-template.md"

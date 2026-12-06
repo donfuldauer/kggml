@@ -21,7 +21,10 @@ Include:
 - the impact you expect, and a suggested fix if you have one.
 
 You can expect an acknowledgement within 7 days and an assessment within 30 days. Once a fix is released, the
-advisory is published and credits the reporter unless you prefer to stay anonymous.
+advisory is published and credits the reporter unless you prefer to stay anonymous. Every fixed vulnerability is
+listed, with its advisory or CVE id, under **Security** in that release's section of [CHANGELOG.md](CHANGELOG.md) and
+in its GitHub release notes. Because only the latest release receives fixes, the **Upgrading** section of each
+release in [CHANGELOG.md](CHANGELOG.md) says what to change when you move to it.
 
 ## Scope
 

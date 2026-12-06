@@ -11,6 +11,7 @@ A fragment holds one or more of these headings, each with Markdown bullets under
 | --- | --- |
 | `### New APIs` | A new public class, function, property, parameter or configuration option. |
 | `### Fixes` | A bug fix users would notice: a crash, a wrong result, a hang, a leak. |
+| `### Security` | A fixed vulnerability, with its GitHub advisory (`GHSA-…`) or CVE id once it is published, what was affected and since which version. The release notes give it its own "Security" section. |
 | `### Performance` | Faster, smaller or less memory, with the number when one was measured. |
 | `### Platforms & distribution` | A new target, architecture, GPU add-on, artifact, packaging change, or upstream library bump worth explaining. |
 | `### Upgrading` | Anything a user has to change when upgrading: a removed or changed API, a changed default or behaviour. |
