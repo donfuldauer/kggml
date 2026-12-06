@@ -1,0 +1,60 @@
+package com.donfuldauer.kggml.benchmarks
+
+/** What one benchmark process measures. Paths are only used to open files and never reach the report. */
+internal sealed interface BenchmarkScenario {
+    /** The scenario id, echoed into the report (it also names the model there). */
+    val id: String
+
+    /** Loads `kggml-runtime` and reads its `RuntimeInfo`: the process baseline the driver subtracts from peak RSS. */
+    data class Noop(override val id: String) : BenchmarkScenario
+
+    /** `WhisperEngine.transcribe` of [audioPath], language `en`, greedy. */
+    data class WhisperTranscribe(override val id: String, val modelPath: String, val audioPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val LANGUAGE: String = "en"
+        }
+    }
+
+    /** `LlamaEngine.generate` of the [PromptBuilder] prompt, greedy, [MAX_TOKENS] tokens, full prefill each time. */
+    data class LlamaGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val CONTEXT_LENGTH: Int = 2048
+            const val BATCH_SIZE: Int = 512
+            const val MAX_TOKENS: Int = 128
+            const val SEED: Long = 42
+
+            /** A repetition generating fewer tokens makes the scenario `invalid`: the workload changed. */
+            const val MIN_GENERATED_TOKENS: Int = 64
+        }
+    }
+
+    /** `DiffusionEngine.generateImage`, [WIDTH]x[HEIGHT], one step, CFG 1 (SDXS needs both). */
+    data class DiffusionGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
+        internal companion object {
+            const val PROMPT: String = "a lighthouse on a cliff at sunset"
+            const val WIDTH: Int = 512
+            const val HEIGHT: Int = 512
+            const val SAMPLE_STEPS: Int = 1
+            const val CFG_SCALE: Float = 1.0f
+            const val SEED: Long = 42
+        }
+    }
+
+    companion object {
+        /** The scenario [options] describe; file options are resolved to paths with [resolve]. */
+        fun from(options: BenchmarkOptions, resolve: (String) -> String = { it }): BenchmarkScenario {
+            val id = options.scenarioId
+            fun model() = resolve(requireNotNull(options.model) { "--${BenchmarkOptions.MODEL} is required" })
+            return when (options.engine) {
+                BenchmarkEngine.NOOP -> Noop(id)
+                BenchmarkEngine.WHISPER -> WhisperTranscribe(
+                    id,
+                    model(),
+                    resolve(requireNotNull(options.audio) { "--${BenchmarkOptions.AUDIO} is required" }),
+                )
+                BenchmarkEngine.LLAMA -> LlamaGenerate(id, model())
+                BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
+            }
+        }
+    }
+}
