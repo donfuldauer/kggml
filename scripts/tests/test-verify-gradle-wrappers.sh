@@ -2,7 +2,7 @@
 # Tests for scripts/ci/verify-gradle-wrappers.sh against throwaway wrapper trees and a file:// checksum server.
 #
 # Passes: three matching wrappers whose jar and distribution checksums are the published ones (online and --offline).
-# Fails: a missing distributionSha256Sum, a malformed or repeated one, a repeated or re-spelled distributionUrl, an -all or non-services.gradle.org distribution, a sample
+# Fails: a missing distributionSha256Sum, a malformed or repeated one, a repeated or re-spelled distributionUrl, escaped keys, `:` separators, continuation lines, an -all or non-services.gradle.org distribution, a sample
 # on another version, checksum or jar, a missing wrapper, a jar or distribution checksum that differs from the
 # published one, and an unreadable published checksum.
 #
@@ -102,6 +102,25 @@ check "a re-spelled distributionUrl key fails" 1 "${t}" --offline
 t="$(fresh)"
 for d in "${DIRS[@]}"; do echo 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.9.2-bin.zip' >>"$(props "${t}" "${d}")"; done
 check "a repeated distributionUrl fails" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do
+  printf '%s\n' 'distribution\u0055rl=https\://example.invalid/gradle-9.9.3-bin.zip' \
+    "distributionSha256\\u0053um=${OTHER_SUM}" >>"$(props "${t}" "${d}")"
+done
+check "Unicode-escaped duplicate keys fail" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do printf '%s\n' "networkTimeout=10000\\" 'distributionUrl=x' >>"$(props "${t}" "${d}")"; done
+check "a continuation line fails" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do echo 'distributionUrl:https\://example.invalid/x-bin.zip' >>"$(props "${t}" "${d}")"; done
+check "a colon-separated duplicate key fails" 1 "${t}" --offline
+
+t="$(fresh)"
+for d in "${DIRS[@]}"; do echo '! a Java-style comment' >>"$(props "${t}" "${d}")"; done
+check "a ! comment line fails" 1 "${t}" --offline
 
 t="$(fresh)"
 for d in "${DIRS[@]}"; do edit 's/-bin\.zip/-all.zip/' "$(props "${t}" "${d}")"; done

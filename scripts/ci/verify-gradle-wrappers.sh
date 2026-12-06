@@ -59,6 +59,17 @@ prop() {
   printf '%s\n' "${lines#"$2="}" | sed 's/\\:/:/g'
 }
 
+# plain_properties <file>: every line is blank, a `#` comment, or `key=value` with a plain key ([A-Za-z0-9._-]) and no
+# trailing backslash. java.util.Properties also accepts escaped keys (`distribution\u0055rl`), `:` or whitespace
+# separators and continuation lines; rejecting those makes the simple reading in prop() the one Gradle sees.
+plain_properties() {
+  local bad
+  bad="$(grep -nvE '^(#.*|[A-Za-z0-9._-]+=([^\\]|\\.)*|)$' "$1" || true)"
+  [[ -z "${bad}" ]] && return 0
+  printf '%s\n' "${bad}" | sed 's/^/    line /' >&2
+  return 1
+}
+
 # sha256 <file>: the file's SHA-256 (sha256sum, or shasum -a 256 on macOS).
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -88,6 +99,10 @@ for dir in "${wrappers[@]}"; do
   name="${name#./}"
   if [[ ! -f "${props}" || ! -f "${jar}" ]]; then
     fail "${name}: gradle-wrapper.properties or gradle-wrapper.jar is missing"
+    continue
+  fi
+  if ! plain_properties "${props}"; then
+    fail "${name}: gradle-wrapper.properties may only hold \`#\` comments and plain key=value lines (no escaped keys, \`:\` or whitespace separators, or continuation lines)"
     continue
   fi
   if ! url="$(prop "${props}" distributionUrl)"; then
