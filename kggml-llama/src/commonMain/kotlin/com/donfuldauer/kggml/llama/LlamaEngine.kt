@@ -140,8 +140,39 @@ private class LlamaLoaded(
     val info: LlamaModelInfo,
     val contextLength: Int,
     val supportsVision: Boolean,
+    val chatTemplate: String?,
 ) {
     val backend: ComputeBackend get() = outcome.backend
+}
+
+/** What [LlamaEngine]'s single decode path evaluates: a prompt, its images, and how to tokenize it. */
+private class PromptInput(
+    val text: String,
+    val images: List<LlamaImage>,
+    val addSpecial: Boolean,
+    val parseSpecial: Boolean,
+    /** Prepend one media marker per image when [text] has none ([LlamaEngine.generate]); a rendered chat has them. */
+    val prependMarkers: Boolean,
+) {
+    /** [text] for libmtmd: with one [marker] per image (each on its own line) prepended if it has none and may get them. */
+    fun textWithMarkers(marker: String): String = if (!prependMarkers || text.contains(marker)) {
+        text
+    } else {
+        buildString {
+            repeat(images.size) { append(marker).append('\n') }
+            append(text)
+        }
+    }
+
+    companion object {
+        /** A [LlamaEngine.generate] prompt, tokenized as [options] say. */
+        fun raw(prompt: String, images: List<LlamaImage>, options: GenerationOptions): PromptInput =
+            PromptInput(prompt, images, options.addSpecialTokens, options.parseSpecialTokens, prependMarkers = true)
+
+        /** A rendered [LlamaEngine.chat] prompt: BOS as the vocabulary requires, control tokens parsed, markers in place. */
+        fun chat(rendered: RenderedChat): PromptInput =
+            PromptInput(rendered.text, rendered.images, addSpecial = true, parseSpecial = true, prependMarkers = false)
+    }
 }
 
 /**
@@ -161,6 +192,9 @@ private class LlamaLoaded(
  *
  * **Images.** With a projector ([LlamaEngineOptions.projectorPath]) prompts may carry in-memory [LlamaImage]s
  * (vision-language models such as LLaVA, Gemma 3, Qwen-VL or SmolVLM): see [generate] with images.
+ *
+ * **Chat.** [chat] takes a list of [ChatMessage]s instead of a prompt and renders it with the model's chat template
+ * (or an override, [ChatOptions.template]); the rendered prompt then takes the same path as [generate].
  *
  * **Cancellation** is cooperative and prompt: cancelling the collector of [generate] sets the native abort flag
  * that llama.cpp polls inside every ggml graph computation (`llama_set_abort_callback`), so a running decode stops
@@ -186,7 +220,6 @@ public class LlamaEngine internal constructor(
     private val loaded = AtomicReference<LlamaLoaded?>(null)
     private val closed = AtomicBoolean(false)
     private val abortGate = AbortGate()
-    private val sessionSize = AtomicInt(0)
 
     /** [generate] collections between entering and leaving the engine thread (see [close]). */
     private val activeGenerations = AtomicInt(0)
@@ -197,6 +230,9 @@ public class LlamaEngine internal constructor(
     private var embeddingContext: Long = 0L
     private var projector: Long = 0L
 
+    /** Parsed chat templates of [model]: created lazily, freed in [freeAll] before the model. */
+    private val chatTemplates = ChatTemplateCache()
+
     /**
      * Sampler of the generation in progress, freed exactly once (via `exchange`) by the generation itself or by
      * [freeAll] if the engine closes first: after close the generation may resume off the engine thread.
@@ -204,9 +240,8 @@ public class LlamaEngine internal constructor(
     private val activeSampler = AtomicLong(0L)
     private var fingerprint = SessionCodec.Fingerprint(0, 0, 0)
 
-    /** Tokens currently held in sequence 0 of the KV cache, positions `0 until session.size`. */
-    private var session = IntArray(16)
-    private var sessionLength = 0
+    /** Tokens currently held in sequence 0 of the KV cache. */
+    private val session = SessionTokens()
 
     private fun loadedState(): LlamaLoaded = loaded.load() ?: error("LlamaEngine is not loaded")
 
@@ -248,9 +283,19 @@ public class LlamaEngine internal constructor(
     public val supportsVision: Boolean
         get() = loadedState().supportsVision
 
+    /**
+     * The model's `tokenizer.chat_template` (Jinja source, or a builtin format's name such as llama.cpp's
+     * `"mistral-v7-tekken"` for GGUFs without one), or `null` if the GGUF has none. Read at load; [chat] renders with
+     * it by default ([ChatTemplate.Model]).
+     * Experimental: the chat API (#289) is new and may still change.
+     */
+    @ExperimentalKggmlApi
+    public val chatTemplate: String?
+        get() = loadedState().chatTemplate
+
     /** Number of tokens (KV-cache positions, including image embeddings) currently held in the session. */
     public val sessionTokenCount: Int
-        get() = sessionSize.load()
+        get() = session.size
 
     /** `true` once [close] has been called. */
     override val isClosed: Boolean
@@ -279,7 +324,7 @@ public class LlamaEngine internal constructor(
      * @throws IllegalStateException immediately if the engine is closed.
      */
     public fun generate(prompt: String, options: GenerationOptions = GenerationOptions.DEFAULT): Flow<TokenEvent> =
-        generation(prompt, emptyList(), options)
+        generation(options) { PromptInput.raw(prompt, emptyList(), options) }
 
     /**
      * Streams the continuation of a multimodal [prompt] with in-memory [images], like [generate] without images.
@@ -311,9 +356,92 @@ public class LlamaEngine internal constructor(
         prompt: String,
         images: List<LlamaImage>,
         options: GenerationOptions = GenerationOptions.DEFAULT,
-    ): Flow<TokenEvent> = generation(prompt, images.toList(), options)
+    ): Flow<TokenEvent> = images.toList().let { attached -> generation(options) { PromptInput.raw(prompt, attached, options) } }
 
-    private fun generation(prompt: String, images: List<LlamaImage>, options: GenerationOptions): Flow<TokenEvent> {
+    /**
+     * Streams the assistant's reply to the conversation [messages], rendered with [ChatOptions.template] (by default
+     * the model's own [chatTemplate]) and the template's generation prompt. Events, cancellation, [abortActiveGeneration],
+     * [close] and the session behave exactly as for [generate].
+     *
+     * - **History.** The app owns the conversation and passes all of it on every call; the engine keeps no chat state
+     *   besides the session. The rendered prompt reuses the longest common token prefix with the session
+     *   ([GenerationOptions.reusePromptCache]): the reply's end-of-turn token is never decoded, so after appending the
+     *   reply as [ChatRole.ASSISTANT] and a new [ChatRole.USER] message, normally only the end-of-turn marker and the
+     *   new turn are evaluated. A template that renders earlier turns differently (e.g. one dropping the reasoning of
+     *   older assistant turns), or a reply whose text tokenizes differently from the sampled tokens, ends the shared
+     *   prefix earlier: the rest is re-evaluated, which is correct, only slower. To continue later, [saveSession] after
+     *   a turn, then [restoreSession] and call [chat] with the full history.
+     * - **Messages.** [messages] must not be empty and must end with a [ChatRole.USER] message; [ChatRole.SYSTEM]
+     *   messages are only allowed at the start. A template without a system role gets the system text merged into the
+     *   first user message.
+     * - **Stopping.** Generation stops on the model's end-of-generation tokens (every common end-of-turn token), which
+     *   are not emitted; [GenerationOptions.stopSequences] still apply.
+     * - **Special tokens.** The rendered prompt is tokenized with BOS as the vocabulary requires and with control-token
+     *   text parsed; [GenerationOptions.addSpecialTokens] and [GenerationOptions.parseSpecialTokens] are ignored.
+     *   Control-token text inside a message's content is parsed as a control token too, so do not pass untrusted text
+     *   that could contain such markers.
+     * - **Images.** [ChatMessage.images] need a projector with vision ([supportsVision]). A message's content holds one
+     *   [MEDIA_MARKER] per image, or none (one marker per image is then prepended, without a separator). A
+     *   conversation with images is evaluated like [generate] with images: it starts a new session, so every turn
+     *   re-encodes its images.
+     *
+     * Reported as a terminal [TokenEvent.Error] with [InvalidInputException]: invalid messages, a model without a chat
+     * template (use [ChatTemplate.Builtin] or [ChatTemplate.Jinja]), a template that does not parse or raises an error
+     * itself, an unknown builtin name, invalid [ChatOptions.templateVariablesJson], or the errors of [generate].
+     * Rendering is not abortable (it is brief and runs before any decode).
+     * Experimental: the chat API (#289) is new and may still change.
+     * @throws IllegalStateException immediately if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public fun chat(
+        messages: List<ChatMessage>,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+        chatOptions: ChatOptions = ChatOptions.DEFAULT,
+    ): Flow<TokenEvent> {
+        val request = ChatRenderRequest(messages.toList(), chatOptions, addGenerationPrompt = true, requireUserLast = true)
+        return generation(options) { bridge -> PromptInput.chat(renderChat(bridge, request)) }
+    }
+
+    /**
+     * Runs [chat] to completion and returns the reply.
+     * Experimental: the chat API (#289) is new and may still change.
+     * @throws InferenceException for the failure a [TokenEvent.Error] would report.
+     * @throws IllegalStateException if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun chatText(
+        messages: List<ChatMessage>,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+        chatOptions: ChatOptions = ChatOptions.DEFAULT,
+    ): GenerationResult = chat(messages, options, chatOptions).collectResult()
+
+    /**
+     * Returns the prompt [chat] would evaluate for [messages] (after BOS / EOS stripping, media markers in place),
+     * without generating. Runs on the engine thread, serialized with every other call. Unlike [chat], the last message
+     * may have any role; [addGenerationPrompt] `false` renders without the template's generation prompt.
+     * Experimental: the chat API (#289) is new and may still change.
+     * @throws InvalidInputException for the message and template failures [chat] reports.
+     * @throws IllegalStateException if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun formatChat(
+        messages: List<ChatMessage>,
+        chatOptions: ChatOptions = ChatOptions.DEFAULT,
+        addGenerationPrompt: Boolean = true,
+    ): String {
+        val request = ChatRenderRequest(messages.toList(), chatOptions, addGenerationPrompt, requireUserLast = false)
+        return serial { renderChat(bridges.get(), request).text }
+    }
+
+    /** Renders [request] on the engine thread with the cached templates of [model] ([ChatTemplateCache.render]). */
+    private fun renderChat(bridge: NativeLlamaBridge, request: ChatRenderRequest): RenderedChat =
+        chatTemplates.render(bridge, model, loadedState().chatTemplate != null, request)
+
+    /**
+     * One collection of the single decode path ([runGeneration]); [input] runs first on the engine thread, so its
+     * failures are reported in-band.
+     */
+    private fun generation(options: GenerationOptions, input: (NativeLlamaBridge) -> PromptInput): Flow<TokenEvent> {
         check(!isClosed) { "LlamaEngine is closed" }
         return channelFlow {
             // A generation suspends on the engine thread (in send()) while the collector is slow. close() must not shut
@@ -321,7 +449,7 @@ public class LlamaEngine internal constructor(
             // and the flow would hang. So the last generation to leave shuts the executor down instead (see close()).
             activeGenerations += 1
             try {
-                serial { runGeneration(prompt, images, options, this@channelFlow) }
+                serial { runGeneration(input, options, this@channelFlow) }
             } finally {
                 if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
             }
@@ -350,22 +478,7 @@ public class LlamaEngine internal constructor(
         prompt: String,
         images: List<LlamaImage>,
         options: GenerationOptions = GenerationOptions.DEFAULT,
-    ): GenerationResult {
-        val text = StringBuilder()
-        val tokens = ArrayList<Int>()
-        var reason: StopReason? = null
-        generate(prompt, images, options).collect { event ->
-            when (event) {
-                is TokenEvent.Token -> {
-                    text.append(event.text)
-                    tokens += event.tokenId
-                }
-                is TokenEvent.Completed -> reason = event.stopReason
-                is TokenEvent.Error -> throw event.exception
-            }
-        }
-        return GenerationResult(text.toString(), tokens.toIntArray(), reason ?: error("generation ended without completion"))
-    }
+    ): GenerationResult = generate(prompt, images, options).collectResult()
 
     /**
      * Tokenizes UTF-8 [text] with the model's vocabulary.
@@ -379,15 +492,7 @@ public class LlamaEngine internal constructor(
     /** Concatenates the pieces of [tokens] and decodes them as UTF-8. */
     public suspend fun detokenize(tokens: IntArray, renderSpecial: Boolean = false): String = serial {
         val bridge = bridges.get()
-        val bytes = ArrayList<ByteArray>(tokens.size)
-        for (token in tokens) bytes += piece(bridge, token, renderSpecial)
-        val out = ByteArray(bytes.sumOf { it.size })
-        var p = 0
-        for (b in bytes) {
-            b.copyInto(out, p)
-            p += b.size
-        }
-        out.decodeToString()
+        tokens.map { piece(bridge, it, renderSpecial) }.concatenate().decodeToString()
     }
 
     /**
@@ -428,7 +533,7 @@ public class LlamaEngine internal constructor(
         val bridge = bridges.get()
         val state = bridge.stateSave(context, SEQ)
         bridge.check(state.status, "kggml_llama_state_save")
-        SessionCodec.encode(fingerprint, session.copyOf(sessionLength), state.bytes)
+        SessionCodec.encode(fingerprint, session.snapshot(), state.bytes)
     }
 
     /**
@@ -459,7 +564,7 @@ public class LlamaEngine internal constructor(
             if (posMax.value + 1 != decoded.tokens.size) {
                 throw InvalidInputException("session KV cache holds ${posMax.value + 1} positions, token history ${decoded.tokens.size}")
             }
-            setSession(decoded.tokens, decoded.tokens.size)
+            this.session.set(decoded.tokens, decoded.tokens.size)
         } catch (failure: Throwable) {
             runCatching { clearSessionOnThread(bridge) }.onFailure(failure::addSuppressed)
             throw failure
@@ -581,6 +686,7 @@ public class LlamaEngine internal constructor(
             val raw = bridge.modelInfo(newModel)
             bridge.check(raw.status, "kggml_llama_model_get_info", requested)
             if (!raw.hasDecoder) throw InvalidInputException("model cannot generate text (no decoder)")
+            val template = bridge.modelChatTemplateOrNull(newModel, requested)
             val info = LlamaModelInfo(
                 description = bridge.modelDescription(newModel),
                 vocabularySize = raw.vocabularySize,
@@ -621,6 +727,7 @@ public class LlamaEngine internal constructor(
                         info = info,
                         contextLength = nCtx.value,
                         supportsVision = vision,
+                        chatTemplate = template,
                     ),
                 )
             } else {
@@ -685,6 +792,8 @@ public class LlamaEngine internal constructor(
         abortGate.disarm()
         val bridge = runCatching { bridges.get() }.getOrNull() ?: return
         activeSampler.exchange(0L).let { if (it != 0L) bridge.samplerFree(it) }
+        // Chat templates are created from the model: freed before it, like every other child object.
+        chatTemplates.free(bridge)
         if (embeddingContext != 0L) bridge.contextFree(embeddingContext)
         if (context != 0L) bridge.contextFree(context)
         if (projector != 0L) bridge.mtmdFree(projector)
@@ -693,7 +802,7 @@ public class LlamaEngine internal constructor(
         context = 0L
         projector = 0L
         model = 0L
-        setSession(IntArray(0), 0)
+        session.set(IntArray(0), 0)
     }
 
     private fun tokenizeOnThread(text: String, addSpecial: Boolean, parseSpecial: Boolean): IntArray {
@@ -709,55 +818,44 @@ public class LlamaEngine internal constructor(
         return result.bytes
     }
 
-    private fun setSession(tokens: IntArray, length: Int) {
-        session = tokens
-        sessionLength = length
-        sessionSize.store(length)
-    }
-
-    private fun appendSession(tokens: IntArray, from: Int, count: Int) {
-        if (sessionLength + count > session.size) session = session.copyOf(maxOf(session.size * 2, sessionLength + count))
-        tokens.copyInto(session, sessionLength, from, from + count)
-        sessionLength += count
-        sessionSize.store(sessionLength)
-    }
-
     /**
      * Drops KV-cache positions `>= length` and the matching token history. Also used after a failed decode, whose
      * partially evaluated batch sits in the KV cache beyond the tracked session.
      */
     private fun truncateSession(bridge: NativeLlamaBridge, length: Int) {
         bridge.check(bridge.memorySeqRemove(context, SEQ, length, -1), "kggml_llama_memory_seq_rm")
-        if (length < sessionLength) {
-            sessionLength = length
-            sessionSize.store(length)
-        }
+        session.truncate(length)
     }
 
     private fun clearSessionOnThread(bridge: NativeLlamaBridge) {
         bridge.check(bridge.memoryClear(context), "kggml_llama_memory_clear")
-        setSession(session, 0)
+        session.clear()
     }
 
+    /**
+     * The single decode path of [generate] and [chat]: builds the prompt with [input], evaluates it (reusing the
+     * session prefix for text) and streams the generated tokens into [out]. Every [InferenceException] is reported
+     * in-band as a terminal [TokenEvent.Error].
+     */
     private suspend fun runGeneration(
-        prompt: String,
-        images: List<LlamaImage>,
+        input: (NativeLlamaBridge) -> PromptInput,
         options: GenerationOptions,
         out: ProducerScope<TokenEvent>,
     ) {
         val bridge = bridges.get()
         var chunks = 0L
         try {
+            val prompt = input(bridge)
             val nCtx = contextLength
             var promptTokens = IntArray(0)
-            if (images.isEmpty()) {
-                promptTokens = tokenizeOnThread(prompt, options.addSpecialTokens, options.parseSpecialTokens)
+            if (prompt.images.isEmpty()) {
+                promptTokens = tokenizeOnThread(prompt.text, prompt.addSpecial, prompt.parseSpecial)
                 if (promptTokens.isEmpty()) throw InvalidInputException("prompt produced no tokens")
                 if (promptTokens.size >= nCtx) {
                     throw InvalidInputException("prompt is ${promptTokens.size} tokens; the context fits $nCtx (incl. output)")
                 }
             } else {
-                chunks = tokenizeMultimodal(bridge, prompt, images, options)
+                chunks = tokenizeMultimodal(bridge, prompt)
                 val info = bridge.mtmdChunksInfo(chunks)
                 bridge.check(info.status, "kggml_llama_mtmd_chunks_info")
                 if (info.positions >= nCtx) {
@@ -800,21 +898,13 @@ public class LlamaEngine internal constructor(
     }
 
     /** Tokenizes a multimodal prompt (images preprocessed in memory) and returns the chunks handle. */
-    private fun tokenizeMultimodal(bridge: NativeLlamaBridge, prompt: String, images: List<LlamaImage>, options: GenerationOptions): Long {
+    private fun tokenizeMultimodal(bridge: NativeLlamaBridge, prompt: PromptInput): Long {
         if (projector == 0L) {
             throw InvalidInputException("this LlamaEngine has no multimodal projector; set LlamaEngineOptions.projectorPath")
         }
         if (!loadedState().supportsVision) throw InvalidInputException("the loaded projector does not accept images")
-        val marker = bridge.mtmdDefaultMarker()
-        val text = if (prompt.contains(marker)) {
-            prompt
-        } else {
-            buildString {
-                repeat(images.size) { append(marker).append('\n') }
-                append(prompt)
-            }
-        }
-        val result = bridge.mtmdTokenize(projector, text, images.map { it.toRaw() }, options.addSpecialTokens, options.parseSpecialTokens)
+        val text = prompt.textWithMarkers(bridge.mtmdDefaultMarker())
+        val result = bridge.mtmdTokenize(projector, text, prompt.images.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)
         bridge.check(result.status, "kggml_llama_mtmd_tokenize")
         return result.handle
     }
@@ -835,21 +925,17 @@ public class LlamaEngine internal constructor(
             bestEffort { clearSessionOnThread(bridge) } // drop partially evaluated chunks
             throwOnFailure(bridge, result.status, "kggml_llama_mtmd_eval_chunks")
         }
-        setSession(IntArray(maxOf(result.value, 16)) { IMAGE_POSITION }, result.value)
+        session.set(IntArray(maxOf(result.value, 16)) { IMAGE_POSITION }, result.value)
     }
 
     /** Evaluates the part of [tokens] not already in the session, leaving the logits of the last token readable. */
     private suspend fun evaluatePrompt(bridge: NativeLlamaBridge, tokens: IntArray, options: GenerationOptions) {
-        var keep = 0
-        if (options.reusePromptCache) {
-            val limit = minOf(sessionLength, tokens.size)
-            while (keep < limit && session[keep] == tokens[keep]) keep++
-        }
+        var keep = if (options.reusePromptCache) session.commonPrefix(tokens) else 0
         // At least the last prompt token is re-evaluated: its logits are not part of the KV cache.
         if (keep == tokens.size) keep--
         if (keep == 0) {
             clearSessionOnThread(bridge)
-        } else if (keep < sessionLength) {
+        } else if (keep < session.length) {
             truncateSession(bridge, keep)
         }
         val status = bridge.decode(context, tokens, keep, tokens.size - keep, keep, SEQ, true)
@@ -857,7 +943,7 @@ public class LlamaEngine internal constructor(
             bestEffort { truncateSession(bridge, keep) } // drop a partially evaluated batch
             throwOnFailure(bridge, status, "kggml_llama_decode")
         }
-        appendSession(tokens, keep, tokens.size - keep)
+        session.append(tokens, keep, tokens.size - keep)
     }
 
     private suspend fun generateTokens(
@@ -895,19 +981,19 @@ public class LlamaEngine internal constructor(
                 }
                 if (text.length > STOP_WINDOW + maxStop) text.deleteRange(0, text.length - maxStop)
             }
-            if (sessionLength >= nCtx) return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
+            if (session.length >= nCtx) return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
 
             one[0] = token
-            val status = bridge.decode(context, one, 0, 1, sessionLength, SEQ, true)
+            val status = bridge.decode(context, one, 0, 1, session.length, SEQ, true)
             if (status == LlamaStatus.BUFFER_TOO_SMALL) {
-                bestEffort { truncateSession(bridge, sessionLength) }
+                bestEffort { truncateSession(bridge, session.length) }
                 return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
             }
             if (status != LlamaStatus.OK) {
-                bestEffort { truncateSession(bridge, sessionLength) }
+                bestEffort { truncateSession(bridge, session.length) }
                 throwOnFailure(bridge, status, "kggml_llama_decode")
             }
-            appendSession(one, 0, 1)
+            session.append(one, 0, 1)
         }
     }
 
@@ -959,6 +1045,17 @@ public class LlamaEngine internal constructor(
         private const val SEQ = 0
         private const val STOP_WINDOW = 4096
         private val nextInstanceId = AtomicInt(0)
+
+        /**
+         * Names accepted by [ChatTemplate.Builtin]: llama.cpp's built-in chat formats (`llama_chat_builtin_templates`),
+         * e.g. `chatml`, `gemma`, `llama3`.
+         *
+         * Experimental: the chat API (#289) is new and may still change.
+         *
+         * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
+         */
+        @ExperimentalKggmlApi
+        public fun builtinChatTemplates(): List<String> = LlamaBridgeHolder.platform.get().chatBuiltinTemplates()
 
         /** Version information of the loaded native llama library. */
         public fun nativeInfo(): LlamaNativeInfo = nativeInfo(LlamaBridgeHolder.platform.get())
@@ -1019,6 +1116,35 @@ private fun llamaContextParams(
         embeddings = embeddings,
         pooling = if (embeddings) contextConfig.embeddingPooling.nativeValue else LlamaPooling.MODEL_DEFAULT.nativeValue,
     )
+}
+
+/** The bytes of every array, in order, in one array. */
+private fun List<ByteArray>.concatenate(): ByteArray {
+    val out = ByteArray(sumOf { it.size })
+    var p = 0
+    for (b in this) {
+        b.copyInto(out, p)
+        p += b.size
+    }
+    return out
+}
+
+/** Collects a generation flow into its [GenerationResult]; a [TokenEvent.Error] is thrown. */
+private suspend fun Flow<TokenEvent>.collectResult(): GenerationResult {
+    val text = StringBuilder()
+    val tokens = ArrayList<Int>()
+    var reason: StopReason? = null
+    collect { event ->
+        when (event) {
+            is TokenEvent.Token -> {
+                text.append(event.text)
+                tokens += event.tokenId
+            }
+            is TokenEvent.Completed -> reason = event.stopReason
+            is TokenEvent.Error -> throw event.exception
+        }
+    }
+    return GenerationResult(text.toString(), tokens.toIntArray(), reason ?: error("generation ended without completion"))
 }
 
 /**

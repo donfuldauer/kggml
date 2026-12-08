@@ -14,8 +14,9 @@
  *   - Variable-size outputs use the BUFFER_TOO_SMALL protocol: when `capacity` is too small (or the buffer is
  *     NULL), KGGML_STATUS_BUFFER_TOO_SMALL is returned and the required size is stored in the `out_*` count.
  *
- * Object graph: kggml_llama_model -> kggml_llama_context / kggml_llama_sampler / kggml_llama_mtmd. Free every
- * context, sampler and mtmd object BEFORE the model it was created from.
+ * Object graph: kggml_llama_model -> kggml_llama_context / kggml_llama_sampler / kggml_llama_mtmd /
+ * kggml_llama_chat_template. Free every context, sampler, mtmd and chat template object BEFORE the model it was
+ * created from.
  *
  * Threading: none of these objects is thread-safe. Callers serialize every call on a model and the objects
  * created from it on one thread (the Kotlin engines use a dedicated single-threaded dispatcher per instance).
@@ -454,6 +455,116 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd
 KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
                                                           const kggml_llama_mtmd_chunks * chunks, int32_t n_past,
                                                           int32_t seq_id, int32_t logits_last, int32_t * out_n_past);
+
+/* ------------------------------------------------------------------------------------------------------ */
+/* Chat templates                                                                                          */
+/* ------------------------------------------------------------------------------------------------------ */
+
+/*
+ * Renders a conversation into a prompt with a model's chat template, as llama.cpp's server does
+ * (common/chat.cpp at the pinned commit; only its Jinja engine common/jinja/ and common/json.cpp /
+ * common/unicode.cpp are compiled in, the rest of common/ is not):
+ *
+ *   - Jinja templates (the GGUF's tokenizer.chat_template, or any template text) run in llama.cpp's Jinja engine
+ *     with the variables `messages` (a list of {"role", "content"} objects, roles "system" / "user" /
+ *     "assistant"), `bos_token` / `eos_token` (the model's BOS / EOS token texts, "" when the vocabulary has none),
+ *     `add_generation_prompt`, `enable_thinking` (only when requested) and the caller's extra variables. Built-in
+ *     functions such as raise_exception() and strftime_now() work; recursion depth is bounded.
+ *   - A template that never renders a system message (the engine's capability probe, jinja::caps) gets the leading
+ *     system message(s) merged into the next message as "<system>\n<content>"; a lone system message is dropped.
+ *   - A template that only accepts typed content gets each content as [{"type": "text", "text": <content>}].
+ *   - A template text that is exactly one of llama.cpp's builtin format names (kggml_llama_chat_builtin_templates(),
+ *     e.g. "chatml", or "mistral-v7-tekken", which llama.cpp reports for some GGUFs without a template) is rendered
+ *     by llama_chat_apply_template() instead. Builtin formats ignore `enable_thinking` and extra variables, and
+ *     their message contents end at an embedded NUL byte.
+ *   - In both cases one leading BOS text is removed when the vocabulary adds BOS while tokenizing
+ *     (llama_vocab_get_add_bos), and one trailing EOS text when it adds EOS, so tokenizing the result with
+ *     add_special = 1 gives exactly one BOS. Tokenize it with parse_special = 1, so the template's control tokens
+ *     (and any control-token text inside a message) become control tokens.
+ *
+ * Media markers (kggml_llama_mtmd_default_marker()) inside a message are plain text here: the result can go to
+ * kggml_llama_mtmd_tokenize() unchanged. Rendering is not abortable, and a template can be untrusted input (a GGUF
+ * from the internet): every engine error is reported as KGGML_STATUS_INVALID_ARGUMENT with the engine's message.
+ */
+
+#define KGGML_LLAMA_CHAT_ROLE_SYSTEM    0
+#define KGGML_LLAMA_CHAT_ROLE_USER      1
+#define KGGML_LLAMA_CHAT_ROLE_ASSISTANT 2
+
+/** One message of a conversation. */
+typedef struct kggml_llama_chat_message {
+    int32_t role;         /* KGGML_LLAMA_CHAT_ROLE_*                                   */
+    const char * content; /* UTF-8, `content_len` bytes, need not be NUL-terminated    */
+    size_t content_len;
+} kggml_llama_chat_message;
+
+/** A parsed chat template (Jinja program or builtin format) plus the model's BOS / EOS texts. */
+typedef struct kggml_llama_chat_template kggml_llama_chat_template;
+
+#define KGGML_LLAMA_CHAT_TEMPLATE_AUTO    0 /* builtin if `source` is a builtin name, otherwise Jinja */
+#define KGGML_LLAMA_CHAT_TEMPLATE_BUILTIN 1 /* `source` must be a builtin name                      */
+
+/**
+ * The model's tokenizer.chat_template (llama_model_chat_template(model, NULL)): Jinja source or a builtin name.
+ * `*out_present` = 0 (and `*out_length` = 0) when the GGUF has none. BUFFER_TOO_SMALL protocol on `out_length`
+ * (bytes, no NUL; when `capacity` exceeds the length a NUL is written after the text).
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_model_chat_template(const kggml_llama_model * model, char * buffer,
+                                                             size_t capacity, size_t * out_length,
+                                                             int32_t * out_present);
+
+/**
+ * Parses a chat template for `model`: `source` = NULL uses the model's own template, otherwise `source_len` bytes of
+ * template text or a builtin name. A Jinja template is tokenized, parsed and probed for its capabilities here, once.
+ * Captures the model's BOS / EOS texts and add-BOS / add-EOS flags, so the template does not reference the model
+ * afterwards (still free it first, like every object created from a model). INVALID_ARGUMENT: the model has no
+ * template, `source` is empty, the Jinja source does not parse (the message gives the position), or `kind` =
+ * KGGML_LLAMA_CHAT_TEMPLATE_BUILTIN and the name is unknown (the message lists the builtin names).
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_chat_template_init(const kggml_llama_model * model, const char * source,
+                                                            size_t source_len, int32_t kind,
+                                                            kggml_llama_chat_template ** out_template);
+
+/** Frees a chat template. NULL is a no-op. */
+KGGML_LLAMA_API void kggml_llama_chat_template_free(kggml_llama_chat_template * tmpl);
+
+/** `*out_is_jinja` = 1 if the template is rendered by the Jinja engine, 0 for a llama.cpp builtin format. */
+KGGML_LLAMA_API kggml_status kggml_llama_chat_template_is_jinja(const kggml_llama_chat_template * tmpl,
+                                                                int32_t * out_is_jinja);
+
+/**
+ * Renders `n_messages` `messages` (any order of roles; the template decides what it accepts) and keeps the result in
+ * `tmpl` until the next apply / free; `*out_length` = its size in bytes. Read it with
+ * kggml_llama_chat_template_result(). `add_generation_prompt` = 1 ends the prompt with the opening of an assistant
+ * turn. `enable_thinking` -1 = leave the variable undefined (the template's default), 0 / 1 = false / true.
+ * `variables_json` (may be NULL; `variables_json_len` bytes) is a JSON object whose keys become extra template
+ * variables, like llama-server's chat_template_kwargs; `messages`, `bos_token`, `eos_token`, `add_generation_prompt`
+ * and a requested `enable_thinking` always take precedence over keys of the same name. Applies the system-role merge,
+ * typed-content normalisation and BOS / EOS stripping described above. INVALID_ARGUMENT for an invalid role, a NULL
+ * content with a non-zero length, `enable_thinking` outside -1..1, JSON that does not parse or is not an object, or a
+ * template error (raise_exception(), an invalid operation), with the template's message; the stored result is then
+ * empty.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_template * tmpl,
+                                                             const kggml_llama_chat_message * messages,
+                                                             int32_t n_messages, int32_t add_generation_prompt,
+                                                             int32_t enable_thinking, const char * variables_json,
+                                                             size_t variables_json_len, size_t * out_length);
+
+/**
+ * Copies the last kggml_llama_chat_template_apply() result (UTF-8 as rendered, may contain NUL bytes from the
+ * messages). BUFFER_TOO_SMALL protocol on `out_length` (bytes, no NUL; when `capacity` exceeds the length a NUL is
+ * written after the text).
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_chat_template_result(const kggml_llama_chat_template * tmpl, char * buffer,
+                                                              size_t capacity, size_t * out_length);
+
+/**
+ * Names of llama.cpp's builtin templates (llama_chat_builtin_templates(); static strings, valid for the life of the
+ * process), in llama.cpp's order. BUFFER_TOO_SMALL protocol on `out_count`.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_chat_builtin_templates(const char ** out_names, int32_t capacity,
+                                                                int32_t * out_count);
 
 #ifdef __cplusplus
 }

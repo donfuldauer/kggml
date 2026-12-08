@@ -1,19 +1,24 @@
 // make_corpus.cpp - writes the seed corpus of the kggml-llama fuzz targets (issue #204).
 //
-// Usage: kggml_llama_fuzz_corpus <dir>  ->  <dir>/grammar/seed-*, <dir>/state/seed-*, <dir>/image/seed-*
+// Usage: kggml_llama_fuzz_corpus <dir>  ->  <dir>/grammar/seed-*, <dir>/state/seed-*, <dir>/image/seed-*,
+//                                         <dir>/chat_template/seed-*
 //
 // The repository commits no binary fixtures (NOTICE, scripts/ci/verify-licenses.sh): the seeds are generated here at
 // test time, in the layouts fuzz_grammar.cpp / fuzz_state.cpp / fuzz_image.cpp read. The state seeds are real
-// snapshots of the tiny model's context (tests/tiny_model.cpp), so the fuzzer starts from the accepted format.
+// snapshots of the tiny model's context (tests/tiny_model.cpp), so the fuzzer starts from the accepted format. The
+// chat_template seeds wrap the real templates of the llama.cpp submodule (third_party/llama.cpp/models/templates,
+// KGGML_TEST_TEMPLATES_DIR, read here: nothing is copied into this repository) plus builtin names and broken templates.
 // A crash libFuzzer finds becomes a GoogleTest case in test_sampler.cpp / test_context.cpp / test_mtmd.cpp
 // (bytes inline), not a committed file.
 #include "fuzz_fixture.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -69,6 +74,15 @@ Bytes bmp(uint32_t w, uint32_t h) {
     return b;
 }
 
+/// fuzz_chat_template input: flags byte, u16 message length, message, template source.
+Bytes chat_seed(uint8_t flags, const std::string & message, const std::string & source) {
+    Bytes b{flags};
+    le16(b, static_cast<uint32_t>(message.size()));
+    b.insert(b.end(), message.begin(), message.end());
+    b.insert(b.end(), source.begin(), source.end());
+    return b;
+}
+
 /// fuzz_image header: format byte, u16 width, u16 height.
 Bytes image_header(uint8_t format, uint32_t w, uint32_t h) {
     Bytes b{format};
@@ -85,7 +99,7 @@ int main(int argc, char ** argv) {
         return 2;
     }
     const std::filesystem::path root(argv[1]);
-    for (const char * dir : {"grammar", "state", "image"}) {
+    for (const char * dir : {"grammar", "state", "image", "chat_template"}) {
         std::filesystem::create_directories(root / dir);
     }
     int written = 0;
@@ -173,6 +187,58 @@ int main(int argc, char ** argv) {
     const Bytes full = bmp(16, 16);
     encoded("bmp-truncated", Bytes(full.begin(), full.begin() + 80));
     encoded("not-an-image", Bytes{'G', 'I', 'F', '8', '9', 'a', 0, 0});
+
+    // fuzz_chat_template: flags (bit 0 generation prompt, bits 1-2 enable_thinking, bit 3 BUILTIN, bit 4 variables,
+    // bits 5-6 role of the third message), u16 message length, message, template source.
+    {
+        std::vector<std::filesystem::path> templates;
+        for (const auto & entry : std::filesystem::directory_iterator(KGGML_TEST_TEMPLATES_DIR)) {
+            if (entry.path().extension() == ".jinja") templates.push_back(entry.path());
+        }
+        std::sort(templates.begin(), templates.end());
+        if (templates.empty()) {
+            std::fprintf(stderr, "no chat templates in %s\n", KGGML_TEST_TEMPLATES_DIR);
+            return 1;
+        }
+        uint8_t flags = 0;
+        for (const auto & path : templates) {
+            std::ifstream in(path, std::ios::binary);
+            const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (source.size() + 64 > 65536) continue; // over the target's input limit
+            // Cycle generation prompt / thinking / variables; the third message alternates assistant and user.
+            const uint8_t seed_flags = static_cast<uint8_t>((flags & 0x17) | ((flags & 1) != 0 ? 0x40 : 0x20));
+            put(root / "chat_template" / ("seed-" + path.stem().string()),
+                chat_seed(seed_flags, "How are you?", source), written);
+            ++flags;
+        }
+        const struct {
+            const char * name;
+            uint8_t flags;
+            const char * message;
+            const char * source;
+        } chats[] = {
+            {"tiny", 1 | 0x40, "ab z", kggml::test::kTinyChatTemplate},
+            {"builtin-chatml", 1 | 8 | 0x40, "Hi", "chatml"},
+            {"builtin-llama3-auto", 1 | 0x20, "Hi", "llama3"},
+            {"builtin-unknown", 8 | 0x40, "Hi", "not-a-builtin-format"},
+            {"invalid-role", 0x60, "Hi", "{{ messages | length }}"},
+            {"raise", 1 | 0x40, "Hi", "{{ raise_exception('nope: ' ~ messages[0].content) }}"},
+            {"unterminated", 1, "", "{% for m in messages %}{{ m.content "},
+            {"recursion", 1 | 0x40, "", "{% macro f(n) %}{{ f(n + 1) }}{% endmacro %}{{ f(0) }}"},
+            {"filters", 1 | 2 | 16 | 0x40, "  MiXeD  ",
+             "{% for m in messages %}{{ m.content | trim | lower | tojson }}{{ x is none }}"
+             "{{ tools | length }}{% endfor %}{{ strftime_now('%Y') }}{{ date_string }}"},
+            {"typed-content", 0x40, "parts", "{% for m in messages %}{{ m.content[0].text }}{% endfor %}"},
+            {"utf8", 1 | 4 | 0x20,
+             "a\xC3\xA9\xF0\x9F\x98\x80"
+             "b",
+             "{{ messages[2].content | upper }}"},
+        };
+        for (const auto & c : chats) {
+            put(root / "chat_template" / (std::string("seed-") + c.name), chat_seed(c.flags, c.message, c.source),
+                written);
+        }
+    }
 
     std::printf("wrote %d seed(s) to %s\n", written, root.string().c_str());
     return 0;

@@ -8,7 +8,7 @@
 #
 # Checks: NEEDED / LC_LOAD_DYLIB entries on libggml, libggml-base and libkggml_runtime; no symbol that ggml
 # exports is *defined* in libkggml_llama (any binding, so a static copy hidden by visibility is caught too);
-# the llama.cpp + libmtmd + kggml C ABI is exported; no whisper.cpp symbol is defined; Android sonames are
+# the llama.cpp + libmtmd + kggml C ABI is exported and no Jinja / JSON symbol is; no whisper.cpp symbol is defined; Android sonames are
 # unversioned and test hooks are absent from release (Android) builds; the libkggml_llama_jni bridge (ELF) links
 # libkggml_llama dynamically and exports only Java_* entry points. Shared by CI and ./scripts/ci-local.sh.
 set -euo pipefail
@@ -39,7 +39,19 @@ REQUIRED_EXPORTS=(llama_decode llama_model_load_from_file llama_set_abort_callba
   llama_state_seq_get_data mtmd_init_from_file mtmd_tokenize mtmd_helper_bitmap_init_from_buf
   kggml_llama_model_load kggml_llama_decode kggml_llama_request_abort kggml_llama_state_save
   kggml_llama_sampler_create kggml_llama_get_embeddings kggml_llama_mtmd_eval kggml_llama_mtmd_tokenize
-  kggml_llama_mtmd_eval_chunks kggml_llama_mtmd_chunks_free)
+  kggml_llama_mtmd_eval_chunks kggml_llama_mtmd_chunks_free kggml_llama_chat_template_apply)
+
+# llama.cpp's Jinja chat-template engine and its JSON wrapper (common/jinja, common/json.cpp; nlohmann/json) are
+# compiled into libkggml_llama but must stay hidden (issue #289): no exported symbol may name them (the C ABI's own
+# kggml_llama_* functions, e.g. kggml_llama_chat_template_is_jinja, excepted).
+check_no_chat_exports() {
+  local label="$1" exports="$2" leaked
+  leaked="$(grep -E 'jinja|common_json|nlohmann' <<<"${exports}" | grep -Ev '^_?kggml_llama_' || true)"
+  if [[ -n "${leaked}" ]]; then
+    echo "${leaked}" | head -n 10 >&2
+    fail "${label}: libkggml_llama exports $(wc -l <<<"${leaked}") Jinja / JSON symbol(s) (must be hidden)"
+  fi
+}
 
 elf_audit() {
   local label="$1" llama_so="$2" ggml_dir="$3" expect_versioned="$4"
@@ -63,6 +75,7 @@ elf_audit() {
   for sym in "${REQUIRED_EXPORTS[@]}"; do
     contains "${exports}" "^${sym}$" || fail "${label}: ${sym} is not exported"
   done
+  check_no_chat_exports "${label}" "${exports}"
   if [[ "${expect_versioned}" == "no" ]] && contains "${exports}" '^kggml_llama_test_'; then
     fail "${label}: release build exports test hooks"
   fi
@@ -113,6 +126,7 @@ macho_audit() {
   for sym in "${REQUIRED_EXPORTS[@]}"; do
     contains "${exports}" "^_${sym}$" || fail "${label}: _${sym} is not exported"
   done
+  check_no_chat_exports "${label}" "${exports}"
   echo "${label}: OK"
 }
 

@@ -1,17 +1,20 @@
 # Kggml llama.cpp + libmtmd engine (:kggml-llama native layer).
 #
 # Builds ONE shared library, kggml_llama (for Apple Kotlin/Native a prelinked static libkggml_llama.a, issue #285), from the pinned llama.cpp sources
-# (git submodule third_party/llama.cpp: src/ = libllama, tools/mtmd/ = libmtmd) plus the Kggml C ABI wrapper
-# (include/kggml_llama.h): model / context lifecycle, backend selection, abort plumbing, KV-cache state
-# serialization, GBNF grammar samplers, embeddings, in-memory multimodal (libmtmd) evaluation and FFI error mapping.
+# (git submodule third_party/llama.cpp: src/ = libllama, tools/mtmd/ = libmtmd, and from common/ only the Jinja chat
+# template engine common/jinja/ with its helpers common/json.cpp and common/unicode.cpp, issue #289) plus the Kggml C
+# ABI wrapper (include/kggml_llama.h): model / context lifecycle, backend selection, abort plumbing, KV-cache state
+# serialization, GBNF grammar samplers, embeddings, in-memory multimodal (libmtmd) evaluation, chat templates and FFI
+# error mapping.
 #
 # ggml is NOT built here. The library links the shared ggml of :kggml-runtime dynamically, found through the
 # runtime's CMake package (build tree or install prefix):
 #
 #   cmake -S kggml-llama/native -B build/native-llama -Dkggml-runtime_DIR=<repo>/build/native
 #
-# llama.cpp's vendored ggml/ copy, its common/ helpers and its own CMakeLists.txt are never used, so the binary
-# cannot contain a second set of ggml symbols (audited by scripts/ci/audit-llama-linkage.sh).
+# llama.cpp's vendored ggml/ copy, the rest of its common/ helpers (common.cpp, chat.cpp, sampling, logging, ...) and
+# its own CMakeLists.txt are never used, so the binary cannot contain a second set of ggml symbols (audited by
+# scripts/ci/audit-llama-linkage.sh, which also checks that the Jinja / JSON code stays hidden).
 
 cmake_minimum_required(VERSION 3.24)
 
@@ -195,7 +198,44 @@ else()
 endif()
 set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY OBJECT_DEPENDS "${_kggml_mtmd_alloc_shim}")
 
-set(_kggml_own_sources src/kggml_llama.cpp src/mtmd_bridge.cpp src/projector_alloc.cpp src/errors.cpp)
+# Chat templates (issue #289): llama.cpp's Jinja engine and its two helpers, the only common/ sources built (verified
+# against the jinja/ entries of upstream common/CMakeLists.txt at the pinned commit; json.cpp wraps the vendored
+# nlohmann/json 3.12.0, whose JSON_ASSERT is GGML_ASSERT, so it needs ggml.h and ggml_abort from the runtime).
+# They are an OBJECT library with their own include order: common/jinja/lexer.cpp and value.cpp include "unicode.h",
+# which must be common/unicode.h, while libllama's src/ (first on kggml_llama's include path) has a different
+# unicode.h. Compiled with upstream's defaults (no Kggml warning flags), hidden like the rest of kggml_llama; the
+# objects go into kggml_llama.
+set(_kggml_common_dir "${KGGML_LLAMA_SOURCE_DIR}/common")
+set(_kggml_chat_src
+    "${_kggml_common_dir}/jinja/lexer.cpp"
+    "${_kggml_common_dir}/jinja/parser.cpp"
+    "${_kggml_common_dir}/jinja/runtime.cpp"
+    "${_kggml_common_dir}/jinja/value.cpp"
+    "${_kggml_common_dir}/jinja/string.cpp"
+    "${_kggml_common_dir}/jinja/caps.cpp"
+    "${_kggml_common_dir}/json.cpp"
+    "${_kggml_common_dir}/unicode.cpp"
+)
+add_library(kggml_llama_chat OBJECT ${_kggml_chat_src})
+target_include_directories(kggml_llama_chat SYSTEM PRIVATE ${_kggml_common_dir} ${KGGML_LLAMA_SOURCE_DIR}/vendor)
+target_compile_definitions(kggml_llama_chat PRIVATE $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>)
+# ggml.h only (usage requirements of the imported target; an OBJECT library links nothing).
+target_link_libraries(kggml_llama_chat PRIVATE kggml::ggml)
+set_target_properties(
+    kggml_llama_chat
+    PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+)
+if(MSVC)
+    target_compile_options(kggml_llama_chat PRIVATE /EHsc /utf-8 /bigobj)
+endif()
+
+set(_kggml_own_sources
+    src/kggml_llama.cpp
+    src/mtmd_bridge.cpp
+    src/projector_alloc.cpp
+    src/errors.cpp
+    src/chat_template.cpp
+)
 
 # Apple static distribution (issue #285): next to the runtime's Apple static layout (KGGML_RUNTIME_MONOLITHIC on
 # Apple) the engine is a static library, prelinked into ONE object (libkggml_llama.a) with ggml left unresolved: the
@@ -205,7 +245,14 @@ if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
 else()
     set(_kggml_llama_library_type SHARED)
 endif()
-add_library(kggml_llama ${_kggml_llama_library_type} ${_kggml_own_sources} ${_kggml_llama_src} ${_kggml_mtmd_src})
+add_library(
+    kggml_llama
+    ${_kggml_llama_library_type}
+    ${_kggml_own_sources}
+    ${_kggml_llama_src}
+    ${_kggml_mtmd_src}
+    $<TARGET_OBJECTS:kggml_llama_chat>
+)
 add_library(kggml::llama ALIAS kggml_llama)
 
 target_include_directories(
@@ -226,6 +273,7 @@ target_include_directories(
         ${KGGML_LLAMA_SOURCE_DIR}
         ${KGGML_LLAMA_SOURCE_DIR}/vendor
         ${KGGML_LLAMA_SOURCE_DIR}/vendor/hash
+        ${_kggml_common_dir} # jinja/*.h and json.h for src/chat_template.cpp (after src/: see kggml_llama_chat)
 )
 
 target_compile_definitions(

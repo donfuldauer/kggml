@@ -147,10 +147,45 @@ internal object KggmlLlamaJni {
         out: IntArray,
     ): Int
 
+    /** `out[0]` receives the model's `tokenizer.chat_template` as UTF-8, `outPresent[0]` whether the GGUF has one. */
+    @JvmStatic external fun nativeModelChatTemplate(model: Long, out: Array<ByteArray?>, outPresent: IntArray): Int
+
+    /** [sourceUtf8] is copied (`GetByteArrayRegion`) and passed with its exact length; `null` = the model's template. */
+    @JvmStatic external fun nativeChatTemplateInit(
+        model: Long,
+        sourceUtf8: ByteArray?,
+        kind: Int,
+        outHandle: LongArray,
+    ): Int
+
+    @JvmStatic external fun nativeChatTemplateFree(handle: Long)
+
+    @JvmStatic external fun nativeChatTemplateIsJinja(handle: Long, out: IntArray): Int
+
+    /**
+     * Renders [contents] (one UTF-8 `byte[]` per message, copied with `GetByteArrayRegion`, never pinned) with the
+     * roles in [roles]; `out[0]` receives the rendered prompt as UTF-8.
+     */
+    @JvmStatic external fun nativeChatTemplateApply(
+        handle: Long,
+        roles: IntArray,
+        contents: Array<ByteArray>,
+        addGenerationPrompt: Int,
+        enableThinking: Int,
+        variablesUtf8: ByteArray?,
+        out: Array<ByteArray?>,
+    ): Int
+
+    /** Names of llama.cpp's builtin chat templates, or `null` on failure. */
+    @JvmStatic external fun nativeChatBuiltinTemplates(): Array<String>?
+
     /** `true` only in builds with `KGGML_LLAMA_TEST_HOOKS` (never in release libraries). */
     @JvmStatic external fun nativeTestHooksAvailable(): Boolean
 
-    /** Test hook: live native models / contexts / samplers / projectors / chunks in this process, or -1 when unavailable. */
+    /**
+     * Test hook: live native models / contexts / samplers / projectors / chunks / chat templates in this process, or -1
+     * when unavailable.
+     */
     @JvmStatic external fun nativeTestLiveObjects(): Long
 
     /** Test hook: abort-callback polls on the context since it was created, or -1 when unavailable. */

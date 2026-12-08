@@ -40,7 +40,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_abort_after_polls(kggml_llama_cont
 KGGML_LLAMA_API kggml_status kggml_llama_test_abort_poll_count(const kggml_llama_context * context,
                                                                int64_t * out_polls);
 
-/** Number of kggml_llama models / contexts / samplers / mtmd objects currently alive in this process. */
+/** Number of kggml_llama models / contexts / samplers / mtmd objects / chat templates currently alive. */
 KGGML_LLAMA_API int64_t kggml_llama_test_live_objects(void);
 
 /**

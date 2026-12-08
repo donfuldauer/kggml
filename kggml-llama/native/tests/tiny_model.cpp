@@ -59,8 +59,10 @@ struct Rng {
     }
 };
 
-std::string write_tiny_model() {
-    const std::string path = temp_path("kggml-llama-tiny-", ".gguf");
+/// The tiny model; with `chat_template` != NULL plus a `tokenizer.chat_template` KV (see tiny_chat_model_path()).
+std::string write_tiny_model(const char * chat_template) {
+    const std::string path =
+        temp_path(chat_template != nullptr ? "kggml-llama-tiny-chat-" : "kggml-llama-tiny-", ".gguf");
 
     gguf_context * gguf = gguf_init_empty();
     gguf_set_val_str(gguf, "general.architecture", "llama");
@@ -117,6 +119,11 @@ std::string write_tiny_model() {
     gguf_set_val_u32(gguf, "tokenizer.ggml.eos_token_id", kTinyEos);
     gguf_set_val_bool(gguf, "tokenizer.ggml.add_bos_token", true);
     gguf_set_val_bool(gguf, "tokenizer.ggml.add_eos_token", false);
+    if (chat_template != nullptr) {
+        // Appended LAST, after every other KV (gguf keeps insertion order). See tiny_chat_model_path() in
+        // tiny_model.hpp for the exact byte layout the Kotlin port (TinyLlamaModel.bytes(chatTemplate)) mirrors.
+        gguf_set_val_str(gguf, "tokenizer.chat_template", chat_template);
+    }
 
     // Tensors (F32). ggml ne0 is the input dimension.
     const int32_t n_embd_kv = kTinyEmbd / kHeads * kHeadsKv;
@@ -233,7 +240,12 @@ const std::string & tiny_mmproj_path() {
 }
 
 const std::string & tiny_model_path() {
-    static const std::string path = write_tiny_model();
+    static const std::string path = write_tiny_model(nullptr);
+    return path;
+}
+
+const std::string & tiny_chat_model_path() {
+    static const std::string path = write_tiny_model(kTinyChatTemplate);
     return path;
 }
 

@@ -212,6 +212,37 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
     override fun mtmdEvalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): RawIntResult =
         intResult { KggmlLlamaJni.nativeMtmdEvalChunks(mtmd, context, chunks, nPast, seqId, logitsLast.toInt(), it) }
 
+    override fun modelChatTemplate(model: Long): RawStringResult {
+        val out = arrayOfNulls<ByteArray>(1)
+        val present = IntArray(1)
+        val status = KggmlLlamaJni.nativeModelChatTemplate(model, out, present)
+        if (status != LlamaStatus.OK) return RawStringResult(status)
+        return RawStringResult(status, present[0] != 0, out[0]?.decodeToString().orEmpty())
+    }
+
+    override fun chatTemplateInit(model: Long, source: ByteArray?, kind: Int): RawHandleResult =
+        handleResult { KggmlLlamaJni.nativeChatTemplateInit(model, source, kind, it) }
+
+    override fun chatTemplateFree(template: Long) = KggmlLlamaJni.nativeChatTemplateFree(template)
+
+    override fun chatTemplateIsJinja(template: Long): RawIntResult = intResult { KggmlLlamaJni.nativeChatTemplateIsJinja(template, it) }
+
+    override fun chatTemplateApply(template: Long, request: RawChatRequest): RawBytesResult {
+        val out = arrayOfNulls<ByteArray>(1)
+        val status = KggmlLlamaJni.nativeChatTemplateApply(
+            template,
+            request.roles,
+            request.contents,
+            request.addGenerationPrompt.toInt(),
+            request.enableThinking,
+            request.variablesJson,
+            out,
+        )
+        return RawBytesResult(status, if (status == LlamaStatus.OK) out[0] ?: ByteArray(0) else ByteArray(0))
+    }
+
+    override fun chatBuiltinTemplates(): List<String> = KggmlLlamaJni.nativeChatBuiltinTemplates()?.toList().orEmpty()
+
     private fun version(which: Int): String = KggmlLlamaJni.nativeVersionString(which).orEmpty()
 
     private inline fun intResult(call: (IntArray) -> Int): RawIntResult {
