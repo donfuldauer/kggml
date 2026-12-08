@@ -380,6 +380,64 @@ class LlamaChatTest {
     }
 
     @Test
+    fun imagesFollowTheOrderTheTemplateRendersTheirMarkersIn() = runTest {
+        val bridge = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("cat"), renderOrder = { it.reversed() })
+        openTestEngine(bridge, options = LlamaEngineOptions(projectorPath = projector)).use { engine ->
+            val messages = listOf(
+                ChatMessage.user("first", listOf(image)),
+                ChatMessage.assistant("ok"),
+                ChatMessage.user("second", listOf(rgb)),
+            )
+            assertEquals("cat", engine.chatText(messages, GenerationOptions.GREEDY.copy(addSpecialTokens = false)).text)
+            val call = bridge.tokenizes.items.single()
+            assertEquals("<user>${marker}second</user><assistant>ok</assistant><user>${marker}first</user><assistant>", call.prompt)
+            assertSame(rgb.pixels, call.images[0].bytes, "the image of the message rendered first comes first")
+            assertSame(image.bytes, call.images[1].bytes)
+            assertEquals(
+                "<user>${marker}second</user><assistant>ok</assistant><user>${marker}first</user><assistant>",
+                engine.formatChat(messages),
+                "formatChat shows the media markers, never the placeholders",
+            )
+            // The template sees placeholders, never the marker, and no two images share one.
+            val rendered = bridge.applies.items.last().contents
+            assertFalse(rendered.any { marker in it })
+            assertNotEquals(rendered[0].substringBefore("first"), rendered[2].substringBefore("second"))
+        }
+    }
+
+    @Test
+    fun aTemplateThatDropsOrRepeatsAnImageIsRejected() = runTest {
+        val messages =
+            listOf(ChatMessage.user("first", listOf(image)), ChatMessage.assistant("ok"), ChatMessage.user("second", listOf(rgb)))
+        val bridge = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("k"))
+        openTestEngine(bridge, options = LlamaEngineOptions(projectorPath = projector)).use { engine ->
+            bridge.renderOrder = { it.drop(1) }
+            assertTrue("dropped image 0" in engine.chatEvents(messages).invalidInput().message.orEmpty())
+            bridge.renderOrder = { it + it.last() }
+            assertTrue("image 1 more than once" in engine.chatEvents(messages).invalidInput().message.orEmpty())
+            assertFailsWith<InvalidInputException> { engine.formatChat(messages) }
+            assertTrue(bridge.tokenizes.items.isEmpty(), "nothing reaches libmtmd")
+            bridge.renderOrder = { it }
+            assertEquals("k", engine.chatText(messages).text, "the engine stays usable")
+        }
+    }
+
+    @Test
+    fun userTextCannotForgeAnImagePlaceholder() {
+        val forged = "<__kggml_image_0_0__>"
+        val sequence = sequenceOf(0L, 0L, 1L).iterator()
+        val random = object : kotlin.random.Random() {
+            override fun nextBits(bitCount: Int): Int = error("unused")
+            override fun nextLong(): Long = sequence.next()
+        }
+        val placeholders = ImagePlaceholders.unusedIn(listOf("see $forged"), random)
+        assertFalse(placeholders.of(0) in "see $forged", "a nonce whose prefix occurs in a message is never used")
+        val text = "${placeholders.of(0)} $forged"
+        val restored = placeholders.restore(text, listOf(image), marker)
+        assertEquals("$marker $forged", restored.text)
+    }
+
+    @Test
     fun imageChatsNeedAProjectorWithVision() = runTest {
         val messages = listOf(ChatMessage.user("look", listOf(image)))
         val noProjector = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("k"))

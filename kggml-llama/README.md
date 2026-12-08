@@ -72,8 +72,9 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   differently (Qwen3 drops the `<think>` part of older assistant turns), or when the reply's text tokenizes
   differently from the sampled tokens (e.g. after trimming it).
 - **Sessions.** The engine keeps no chat state besides the KV cache. To continue a conversation later,
-  `saveSession()` after a turn; then `restoreSession(bytes)` and call `chat` with the full history: only the new turn
-  is evaluated.
+  `saveSession()` after a turn; then `restoreSession(bytes)` and call `chat` with the full history: the restored
+  session's matching token prefix is reused, so normally only the new turn is evaluated (see "Prefix reuse" for the
+  templates that re-evaluate from the first mismatch).
 - **Images.** `ChatMessage.user(text, images)` needs a projector (`supportsVision`). Put one
   `LlamaEngine.MEDIA_MARKER` per image in the text, or none (one marker per image is then prepended). A conversation
   with images starts a new session like `generate` with images, so every turn re-encodes its images.
@@ -88,7 +89,9 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   template's own `raise_exception` (e.g. "Conversation roles must alternate user/assistant..."), an unknown builtin
   name and invalid `templateVariablesJson` end the flow with a terminal `TokenEvent.Error(InvalidInputException)`
   carrying the template engine's message; `chatText` / `formatChat` throw it. No C++ exception crosses the native
-  boundary, and a GGUF's template is treated as untrusted input (bounded recursion, fuzzed).
+  boundary, and a GGUF's template is treated as untrusted input (bounded recursion, fuzzed). Loop work is not
+  bounded and rendering cannot be cancelled, so a hostile template can keep the engine thread busy for a long time:
+  load models only from sources you trust (#335, [known limitations](../docs/KNOWN_LIMITATIONS.md)).
 - **Control tokens.** The rendered prompt is tokenized with BOS as the vocabulary requires and with control-token
   text parsed (`GenerationOptions.addSpecialTokens` / `parseSpecialTokens` are ignored), as in `llama-server`. That
   includes control-token text inside a message's content: a user who types `<|im_end|>` ends the turn. Do not pass
@@ -166,12 +169,15 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
 3. Chat (#289) with `chat(messages, GenerationOptions(maxTokens = 128))` and the model's own template, with several
    instruct GGUFs (e.g. Qwen2.5-0.5B, Gemma 3 1B, Llama 3.2 1B; SmolVLM with an image): text must be coherent, arrive
    token by token and stop at the end of the turn (`StopReason.END_OF_GENERATION`, no template markers in the text).
-   Append the reply and a second question: the second turn must answer in context and its first token must arrive
-   visibly faster than the first turn's. Cancel the collecting coroutine mid-stream and confirm generation stops
-   within ~100 ms.
+   Text conversations: append the reply and a second question; the second turn must answer in context and its first
+   token must arrive visibly faster than the first turn's. Image chats (SmolVLM): ask a follow-up about the image; the
+   answer must be coherent and stop at the end of the turn, but it is not faster (a conversation with images starts a
+   new session and re-encodes everything every turn). Cancel the collecting coroutine mid-stream and confirm
+   generation stops within ~100 ms.
 4. Generate with `LlamaGrammar.jsonSchema(...)` for a small object schema; the output must parse and match the schema.
-5. `saveSession()` after a first `chat` answer, `restoreSession()` on a fresh engine and `chat` with the full history
-   plus a follow-up: it must answer in context without re-evaluating the earlier turns (visibly faster first token).
+5. Text conversation only: `saveSession()` after a first `chat` answer, `restoreSession()` on a fresh engine and
+   `chat` with the full history plus a follow-up: it must answer in context without re-evaluating the earlier turns
+   (visibly faster first token).
 6. `embed()` two paraphrases and one unrelated sentence with an embedding GGUF: the paraphrases' cosine similarity
    must be clearly higher.
 7. VLM (#15): load a small vision model and its projector (e.g. SmolVLM-500M-Instruct Q8_0 + `mmproj`) with

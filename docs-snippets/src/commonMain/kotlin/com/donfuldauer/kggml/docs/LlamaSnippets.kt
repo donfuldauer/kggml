@@ -84,7 +84,8 @@ internal suspend fun llamaChat(modelPath: String, projectorPath: String, jpeg: B
             }
         }
 
-        // Follow-up turn: the earlier turns are still in the KV cache, so only the new one is evaluated.
+        // Follow-up turn: the engine reuses the KV cache's matching token prefix, so normally only the new turn is
+        // evaluated (a template that re-renders earlier turns differently re-evaluates from the first mismatch).
         messages += ChatMessage.assistant(reply.toString())
         messages += ChatMessage.user("Which one is the most surprising?")
         println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)

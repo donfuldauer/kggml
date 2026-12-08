@@ -13,13 +13,14 @@
 #include "fuzz_fixture.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace f = kggml::llama::fuzz;
@@ -202,8 +203,20 @@ int main(int argc, char ** argv) {
         }
         uint8_t flags = 0;
         for (const auto & path : templates) {
+            // A template that cannot be read fails the corpus instead of seeding a truncated or empty source.
+            std::error_code size_error;
+            const auto size = std::filesystem::file_size(path, size_error);
             std::ifstream in(path, std::ios::binary);
-            const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (size_error || !in) {
+                std::fprintf(stderr, "cannot open chat template %s\n", path.string().c_str());
+                return 1;
+            }
+            std::string source(static_cast<std::size_t>(size), '\0');
+            in.read(source.data(), static_cast<std::streamsize>(source.size()));
+            if (in.bad() || static_cast<std::size_t>(in.gcount()) != source.size()) {
+                std::fprintf(stderr, "cannot read chat template %s\n", path.string().c_str());
+                return 1;
+            }
             if (source.size() + 64 > 65536) continue; // over the target's input limit
             // Cycle generation prompt / thinking / variables; the third message alternates assistant and user.
             const uint8_t seed_flags = static_cast<uint8_t>((flags & 0x17) | ((flags & 1) != 0 ? 0x40 : 0x20));

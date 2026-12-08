@@ -240,7 +240,9 @@ class LlmChatController(
         launchWork(ChatActivity.GENERATING) {
             withModel { model ->
                 val state = mutableState.value
-                val conversation = withSystemPrompt(state.systemPrompt, state.messages)
+                // A turn cancelled or failed before any reply text left its user message unanswered (it stays on screen);
+                // strict templates (Gemma, Mistral) reject two user turns in a row, so the model never sees it.
+                val conversation = withSystemPrompt(state.systemPrompt, withoutUnansweredTurns(state.messages))
                 val chatOptions = chatOptionsFor(model)
                 val reply = StringBuilder()
                 mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "") }
@@ -681,3 +683,14 @@ internal fun chatOptionsFor(model: ChatModel): ChatOptions =
 @OptIn(ExperimentalKggmlApi::class)
 internal fun withSystemPrompt(systemPrompt: String, messages: List<ChatMessage>): List<ChatMessage> =
     if (systemPrompt.isBlank()) messages else listOf(ChatMessage.system(systemPrompt.trim())) + messages
+
+/**
+ * [messages] without every [ChatRole.USER] message that the next message follows as another user turn: a send
+ * cancelled or failed before the first reply token leaves its user message unanswered, and strict chat templates
+ * (Gemma, Mistral) reject consecutive user turns. A nonblank partial reply is an answer and keeps its user turn.
+ */
+@OptIn(ExperimentalKggmlApi::class)
+internal fun withoutUnansweredTurns(messages: List<ChatMessage>): List<ChatMessage> =
+    messages.filterIndexed { index, message ->
+        message.role != ChatRole.USER || messages.getOrNull(index + 1)?.role != ChatRole.USER
+    }

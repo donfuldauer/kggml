@@ -4,7 +4,9 @@
   `ChatMessage`s (`ChatRole.SYSTEM` / `USER` / `ASSISTANT`, in-memory images on `USER` messages) with the chat template
   stored in the model's GGUF and streams the reply as `Flow<TokenEvent>`, like `generate`. Replies stop on the model's
   end-of-turn token, which is not emitted, so no stop sequences or clean-up are needed, and each turn reuses the KV
-  cache of the earlier ones: pass the whole conversation every time and only the new turn is evaluated. `chatText()`
+  cache of the earlier ones: pass the whole conversation every time and the engine reuses the matching token prefix,
+  so normally only the new turn is evaluated (templates that re-render earlier turns differently, e.g. Qwen3 dropping
+  older `<think>` blocks, re-evaluate from the first mismatch). `chatText()`
   collects the reply, `formatChat()` returns the rendered prompt. Experimental (`@ExperimentalKggmlApi`).
 - **Chat template choice and variables** (#289): `ChatOptions.template` selects the model's own template
   (`ChatTemplate.Model`, the default), a Jinja override (`ChatTemplate.Jinja(source)`) or one of llama.cpp's builtin

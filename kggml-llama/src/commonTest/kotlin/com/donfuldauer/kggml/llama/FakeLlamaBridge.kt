@@ -67,6 +67,7 @@ internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos
  *   `<role>content</role>` per message plus `<assistant>` for the generation prompt, prefixed with the template's
  *   name in brackets unless it is the model's own (e.g. `[chatml]`). A source containing `{% bad` fails to parse,
  *   a `kind` BUILTIN source must be in [BUILTINS], and [applyStatus] / [applyError] inject render failures.
+ *   [renderOrder] reorders (or drops / repeats) the rendered messages.
  * - Every handle is tracked so tests can assert that everything is freed exactly once, samplers / contexts first.
  */
 internal class FakeLlamaBridge(
@@ -94,6 +95,8 @@ internal class FakeLlamaBridge(
     /** Status of every chat-template render (e.g. INVALID_ARGUMENT for a template's `raise_exception`). */
     var applyStatus: Int = LlamaStatus.OK,
     var applyError: String = "Conversation roles must alternate user/assistant",
+    /** Rewrites the message contents a template renders, in the order it renders them (e.g. reversed, like a Jinja loop). */
+    var renderOrder: (List<String>) -> List<String> = { it },
 ) : NativeLlamaBridge {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
@@ -439,10 +442,11 @@ internal class FakeLlamaBridge(
         }
         val rendered = buildString {
             append(templatePrefixes.getValue(template))
-            roles.forEachIndexed { i, role ->
-                val name = ROLE_NAMES.getValue(role)
-                append('<').append(name).append('>').append(texts[i]).append("</").append(name).append('>')
+            val parts = roles.indices.map { i ->
+                val name = ROLE_NAMES.getValue(roles[i])
+                "<$name>${texts[i]}</$name>"
             }
+            renderOrder(parts).forEach { append(it) }
             if (request.addGenerationPrompt) append("<assistant>")
         }
         return RawBytesResult(LlamaStatus.OK, rendered.encodeToByteArray())
