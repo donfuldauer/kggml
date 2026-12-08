@@ -33,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.llama.ChatMessage
+import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.samples.showcase.BackendChips
 import com.donfuldauer.kggml.samples.showcase.ErrorCard
 import com.donfuldauer.kggml.samples.showcase.InfoCard
@@ -54,7 +57,7 @@ object LlmChatTags {
     const val MODEL_PATH = "llm-model-path"
     const val PROJECTOR_PATH = "llm-projector-path"
     const val SYSTEM_PROMPT = "llm-system-prompt"
-    const val TEMPLATE_WARNING = "llm-template-warning"
+    const val CHAT_TEMPLATE = "llm-chat-template"
     const val BACKEND = "llm-backend"
     const val THREADS = "llm-threads"
     const val GPU_LAYERS = "llm-gpu-layers"
@@ -94,7 +97,6 @@ object LlmChatTags {
     const val VISION_ANSWER = "llm-vision-answer"
 
     fun panel(panel: LlmPanel) = "llm-tab-${panel.name.lowercase()}"
-    fun template(template: PromptTemplate) = "llm-template-${template.name.lowercase()}"
     fun message(index: Int) = "chat-msg-$index"
     fun snapshotRestore(id: Int) = "snapshot-$id-restore"
     fun snapshotDelete(id: Int) = "snapshot-$id-delete"
@@ -170,7 +172,6 @@ fun LlmChatContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelControls(
     state: LlmChatState,
@@ -203,24 +204,12 @@ private fun ModelControls(
         onPathChange = actions::setProjectorPath,
         onChoose = { actions.useProjector(it.path) },
     )
-    Text("Prompt template", fontWeight = FontWeight.Bold)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PromptTemplate.entries.forEach { template ->
-            FilterChip(
-                selected = state.template == template,
-                onClick = { actions.setTemplate(template) },
-                enabled = editable,
-                label = { Text(template.label) },
-                modifier = Modifier.testTag(LlmChatTags.template(template)),
-            )
-        }
-    }
-    val expected = state.suggestedTemplate
-    if (state.templateMismatch && expected != null) {
+    state.loaded?.let { loaded ->
+        // The engine renders every conversation with the model's own chat template (GGUF tokenizer.chat_template).
         Text(
-            "This model expects the ${expected.label} template; with ${state.template.label} its replies may never stop.",
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag(LlmChatTags.TEMPLATE_WARNING),
+            if (loaded.hasChatTemplate) "Chat template: from the model" else "Model has no chat template: using ChatML",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag(LlmChatTags.CHAT_TEMPLATE),
         )
     }
     OutlinedTextField(
@@ -312,6 +301,7 @@ private fun ModelControls(
 
 private const val GPU_LAYER_STEP = 4
 
+@OptIn(ExperimentalKggmlApi::class)
 @Composable
 private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
     SectionTitle("Conversation")
@@ -371,6 +361,7 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
     }
 }
 
+@OptIn(ExperimentalKggmlApi::class)
 @Composable
 private fun MessageBubble(message: ChatMessage, tag: String) {
     val user = message.role == ChatRole.USER
@@ -382,7 +373,7 @@ private fun MessageBubble(message: ChatMessage, tag: String) {
     ) {
         Column(Modifier.padding(12.dp)) {
             Text(if (user) "You" else "Assistant", style = MaterialTheme.typography.labelSmall)
-            Text(message.text)
+            Text(message.content.trim())
         }
     }
 }

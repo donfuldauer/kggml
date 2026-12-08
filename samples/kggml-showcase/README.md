@@ -58,17 +58,22 @@ callback.
 ## LLM Chat, Structured Output & Vision
 
 - **Model controls:** GGUF model and optional vision projector (`mmproj`), each picked from the downloaded models or
-  given as a custom path, prompt template (ChatML, Gemma,
-  User / Assistant for SmolVLM), system prompt, compute backend, **CPU threads** (Auto or 1…), **GPU layers** (All,
+  given as a custom path, system prompt, compute backend, **CPU threads** (Auto or 1…), **GPU layers** (All,
   or a count; always 0 on CPU) and max tokens. **Load model / Reload with these settings** applies them right away;
   otherwise a changed setting reloads the engine on next use (the old one is closed). The card shows the backend in
   use, threads, GPU layers, context, vision support and whether the engine is resident or was evicted.
-- **Chat:** every turn re-renders the whole conversation with the template and streams `Flow<TokenEvent>` into an
-  italic "streaming" bubble; the engine reuses the KV cache of the common prefix, so only the new turn is evaluated.
+- **Chat template:** the screen never formats prompts itself. Chat, structured output and vision all call
+  `LlamaEngine.chat` (experimental, #289) with the conversation as `ChatMessage`s, and the engine renders it with the
+  chat template stored in the model's GGUF. Once a model is loaded, a line reads *Chat template: from the model*, or
+  *Model has no chat template: using ChatML* for a GGUF without one (the screen then passes
+  `ChatTemplate.Builtin("chatml")`).
+- **Chat:** every turn passes the whole conversation (system prompt first) to `chat`, which streams
+  `Flow<TokenEvent>` into an italic "streaming" bubble and stops at the model's end-of-turn token; the engine reuses
+  the KV cache of the common prefix, so only the new turn is evaluated.
   **Cancel** aborts the decode natively (the partial reply is kept). **Clear** empties the conversation and the KV
   cache. The status line times each reply: `prefill 512 tok in 0.9 s (568.9 tok/s) · decode 38.2 tok/s · TTFT 0.9 s`.
-  TTFT runs from the `generate` call to the first token; prefill tok/s = prompt tokens (`LlamaEngine.tokenize` of the
-  whole rendered prompt) / TTFT; decode tok/s = (n − 1) / (time of the last token − time of the first) over the n
+  TTFT runs from the `chat` call to the first token; prefill tok/s = prompt tokens (`LlamaEngine.tokenize` of the
+  whole rendered prompt, `LlamaEngine.formatChat`) / TTFT; decode tok/s = (n − 1) / (time of the last token − time of the first) over the n
   generated tokens. The prefill part is shown only when the whole prompt was evaluated: the first reply after the
   model was loaded (or reloaded) or the conversation was cleared. A later turn only evaluates the part of the prompt
   after the cached prefix, so its status line leaves the prefill out and shows decode and TTFT only.
@@ -188,7 +193,8 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
   - `ModelChoicesTest`: which downloaded files each screen's model picker offers (kinds, other files by extension,
     projector pairing). `ModelPickerUiTest`: the pickers on the Whisper, Chat and Diffusion screens (choose, custom
     path, vision LLM + projector reaching the engine, nothing downloaded, live update after a download / delete).
-  - `LlmChatControllerTest` (`LlmFakes.kt`): multi-turn streaming and prefix-preserving prompts, cancel mid-stream,
+  - `LlmChatControllerTest` (`LlmFakes.kt`): multi-turn streaming with the whole conversation passed to `chat`
+    (system prompt first), the model's own template or the ChatML fallback for a model without one, cancel mid-stream,
     in-band and load errors, thread / GPU-layer / backend reloads, snapshot save / restore, clear, eviction and
     reload, JSON-schema extraction (grammar, greedy, live validation, schema violations, invalid schema), embedding
     similarity, VLM bytes from a path / gallery / camera, missing projector.
@@ -197,7 +203,7 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
     a failing token count still ends the streaming reply.
   - `DiffusionStudioControllerTest` (`DiffusionFakes.kt`): parameter clamping, progress then image, seed handling,
     cancel mid-generation, in-band / load / parameter errors, backend reload, eviction, PNG export and its failure.
-  - `JsonValidationTest`, `PromptTemplateTest`, `PngEncoderTest` (decodes the PNG and checks every CRC / Adler-32),
+  - `JsonValidationTest`, `PngEncoderTest` (decodes the PNG and checks every CRC / Adler-32),
     `FormatTest`.
   - Compose UI (`runComposeUiTest` with `UiTestSupport.kt`'s `FakeShowcase`): `ModelManagerUiTest`, `LlmChatUiTest`,
     `DiffusionStudioUiTest`, `WhisperStudioUiTest`, `ShowcaseAppUiTest` (every screen reachable, work continues
@@ -241,9 +247,11 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 
 ### LLM Chat, structured output and vision on hardware
 
-1. Desktop (macOS Metal, Linux Vulkan / CPU), Android and iPhone with *Qwen2.5 0.5B Instruct* (ChatML): hold a
-   3-turn conversation. Expected: coherent streamed replies; the second turn starts streaming faster than the first
-   (prefix reuse). **Cancel** mid-reply stops within ~1 token.
+1. Desktop (macOS Metal, Linux Vulkan / CPU), Android and iPhone with *Qwen2.5 0.5B Instruct*, *Gemma 3 1B* and
+   *Llama 3.2 1B*: the chat-template line reads *Chat template: from the model*; hold a 3-turn conversation.
+   Expected: coherent streamed replies that end at the end of the turn (no template markers such as `<|im_end|>` in
+   the text); the second turn starts streaming faster than the first (prefix reuse). **Cancel** mid-reply stops
+   within ~1 token.
 2. Set **CPU threads** to 2 and **GPU layers** to 0, **Reload**: the card shows the new values and generation still
    works (slower); set **CPU** backend: card shows `CPU (GPU off)`.
 3. **Save KV snapshot**, send two more turns, **Restore**: the conversation returns to the snapshot and the next reply
@@ -252,7 +260,7 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    (or equivalent) and the validation line reads *Valid JSON matching the schema*.
 5. **Embeddings**: the default pair scores clearly higher than "The cat sat on the mat." vs "Quarterly revenue
    grew 4%.".
-6. **Vision** with *SmolVLM 256M* + its projector (User / Assistant template): pick a photo from the library and take
+6. **Vision** with *SmolVLM 256M* + its projector: pick a photo from the library and take
    one with the camera; **Analyze image** describes each correctly. Confirm no image file appeared in the app's cache /
    temp directories (Android `adb shell run-as … ls cache files`, iOS app container `tmp/`).
 

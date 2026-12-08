@@ -1,29 +1,45 @@
 package com.donfuldauer.kggml.samples.showcase.llm
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.ChatMessage
+import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.GenerationOptions
+import com.donfuldauer.kggml.llama.LlamaImage
 import kotlin.math.sqrt
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
-/** One recorded [FakeChatModel.generate] call. */
-class GenerateCall(val prompt: String, val images: List<ByteArray>, val options: GenerationOptions)
+/** One recorded [FakeChatModel.chat] call. */
+@OptIn(ExperimentalKggmlApi::class)
+class ChatCall(val messages: List<ChatMessage>, val options: GenerationOptions, val chatOptions: ChatOptions) {
+    /** The encoded bytes of every image of the conversation, in order. */
+    val images: List<ByteArray>
+        get() = messages.flatMap { it.images }.map { (it as LlamaImage.Encoded).bytes }
+
+    /** The text of the last [ChatRole.USER] message. */
+    val lastUserText: String
+        get() = messages.last { it.role == ChatRole.USER }.content
+}
 
 /**
- * Deterministic LLM. Each generation streams [reply] (by default `"Echo: <last user line>"`) as one token per
+ * Deterministic LLM. Each chat streams [reply] (by default `"Echo: <last user message>"`) as one token per
  * word. With [tokenGate] set, every token waits for an element from the channel, so a test can observe streaming
  * and cancel mid-generation. JSON-schema (grammar) generations stream [jsonReply]. [prefillDelayMs] and
  * [tokenDelayMs] advance the test scheduler's virtual clock before the first token and before each later one.
+ * [chatTemplate] is the GGUF template it reports (`null`: none, the controller then falls back to ChatML).
  */
+@OptIn(ExperimentalKggmlApi::class)
 class FakeChatModel(
     override val spec: ChatModelSpec,
-    var reply: (String) -> String = { prompt -> "Echo: " + lastUserLine(prompt) },
+    var reply: (List<ChatMessage>) -> String = { messages -> "Echo: " + messages.last { it.role == ChatRole.USER }.content },
     var jsonReply: String = """{"name": "Maria", "age": 34, "city": "Lisbon"}""",
     var streamError: InferenceException? = null,
     var tokenGate: Channel<Unit>? = null,
@@ -35,8 +51,9 @@ class FakeChatModel(
     var tokenDelayMs: Long = 0,
     /** Thrown by [countTokens] when set. */
     var countTokensFailure: Throwable? = null,
+    override var chatTemplate: String? = FAKE_CHAT_TEMPLATE,
 ) : ChatModel {
-    val calls = mutableListOf<GenerateCall>()
+    val calls = mutableListOf<ChatCall>()
     var countTokensCalls = 0
         private set
     val restored = mutableListOf<ByteArray>()
@@ -53,8 +70,10 @@ class FakeChatModel(
     override val description: String = "fake-llm 0.5B Q4_K_M"
     override val estimatedBytes: Long = 1000
 
-    override fun generate(prompt: String, images: List<ByteArray>, options: GenerationOptions): Flow<TokenEvent> = flow {
-        calls += GenerateCall(prompt, images, options)
+    override fun chat(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<TokenEvent> = flow {
+        val call = ChatCall(messages, options, chatOptions)
+        calls += call
+        val images = call.images
         if (images.isNotEmpty() && !supportsVision) {
             emit(TokenEvent.Error(InvalidInputException("no projector")))
             return@flow
@@ -62,7 +81,7 @@ class FakeChatModel(
         val text = when {
             options.grammar != null -> jsonReply
             images.isNotEmpty() -> "An image of ${images.size} picture(s), ${images.first().size} bytes."
-            else -> reply(prompt)
+            else -> reply(messages)
         }
         val pieces = text.split(" ").mapIndexed { i, word -> if (i == 0) word else " $word" }
         pieces.forEachIndexed { i, piece ->
@@ -79,7 +98,7 @@ class FakeChatModel(
         stopReason?.let { emit(TokenEvent.Completed(pieces.size, it)) }
     }
 
-    override suspend fun countTokens(prompt: String): Int? {
+    override suspend fun countTokens(messages: List<ChatMessage>, chatOptions: ChatOptions): Int? {
         countTokensCalls++
         countTokensFailure?.let { throw it }
         return promptTokens
@@ -108,9 +127,8 @@ class FakeChatModel(
     }
 
     companion object {
-        /** The last user turn of a ChatML prompt (or the whole prompt). */
-        fun lastUserLine(prompt: String): String =
-            prompt.substringAfterLast("<|im_start|>user\n", prompt).substringBefore("<|im_end|>").trim()
+        /** The chat template a fake model reports by default. */
+        const val FAKE_CHAT_TEMPLATE: String = "{% for m in messages %}{{ m.content }}{% endfor %}"
     }
 }
 
@@ -121,6 +139,7 @@ class FakeChatModelFactory(
 ) : ChatModelFactory {
     val opened = mutableListOf<FakeChatModel>()
 
+    @OptIn(ExperimentalKggmlApi::class)
     override suspend fun open(spec: ChatModelSpec): ChatModel {
         failure?.let { throw it }
         return FakeChatModel(spec).also(configure).also { opened += it }

@@ -26,6 +26,7 @@ engine.close()
 | Feature | API | Notes |
 | --- | --- | --- |
 | Streaming generation | `generate(prompt, options): Flow<TokenEvent>` | Cold flow; tokens stream as they are sampled, multi-byte UTF-8 characters split across tokens are held back until complete. Stops on end of generation, `maxTokens`, `stopSequences` or a full context (`StopReason`). `generateText()` collects it into a `GenerationResult`. |
+| Chat | `chat(messages, options, chatOptions): Flow<TokenEvent>`, `chatText()`, `formatChat()` | Experimental. Renders a `ChatMessage` list (`SYSTEM` / `USER` / `ASSISTANT`, images on `USER` messages) with the chat template stored in the GGUF (`chatTemplate`), a Jinja override or a llama.cpp builtin format (`ChatOptions.template`), then streams like `generate`. Stops on the model's end-of-turn token (not emitted) and reuses the KV cache of the earlier turns. See [Chat templates](#chat-templates). |
 | Cancellation | cancel the collector, `abortActiveGeneration()`, `close()` | Wired to `llama_set_abort_callback`: a running `llama_decode` stops within one graph step. Collector cancellation throws `CancellationException`; `abortActiveGeneration()` / `close()` end the flow with a terminal `TokenEvent.Error(InferenceCancelledException)`. |
 | Sampling | `GenerationOptions` | temperature (`<= 0` = greedy), top-k, top-p, min-p, repetition penalty, seed. |
 | Constrained decoding | `GenerationOptions.grammar` | `LlamaGrammar.gbnf(text)`, `LlamaGrammar.jsonSchema(schema)` (JSON Schema → GBNF in common Kotlin), `LlamaGrammar.json()`. |
@@ -34,6 +35,66 @@ engine.close()
 | Embeddings | `embed(text, normalize = true): FloatArray` | Separate lazily created embedding context (pooling: `LlamaContextConfig.embeddingPooling`), never disturbs the generation session. |
 | Tokenizer | `tokenize()`, `detokenize()` | |
 | Vision-language models | `LlamaEngineOptions(projectorPath)`, `generate(prompt, images, options)` | libmtmd projector (`mmproj-*.gguf`) loaded next to the model on the same backend. `LlamaImage.Encoded` (PNG / JPEG / BMP / GIF / ... bytes) or `LlamaImage.Rgb` (packed RGB888) — in memory only, never written to a temporary file. One `LlamaEngine.MEDIA_MARKER` per image in the prompt (prepended when absent). |
+
+## Chat templates
+
+Experimental (`@OptIn(ExperimentalKggmlApi::class)`, #289). `chat` takes the whole conversation on every call, renders
+it with a chat template and the template's generation prompt, and hands the result to the same decode loop as
+`generate`:
+
+```kotlin
+val messages = mutableListOf(ChatMessage.system("Be brief."), ChatMessage.user("Hi"))
+val first = engine.chatText(messages, GenerationOptions(maxTokens = 128))
+messages += ChatMessage.assistant(first.text)
+messages += ChatMessage.user("And in French?")
+engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error, as for generate */ }
+```
+
+- **Template sources** (`ChatOptions.template`):
+  - `ChatTemplate.Model` (default): the GGUF's `tokenizer.chat_template` (`engine.chatTemplate`).
+  - `ChatTemplate.Jinja(source)`: a template text, as in a GGUF or a Hugging Face `tokenizer_config.json`.
+  - `ChatTemplate.Builtin(name)`: one of llama.cpp's fixed formats (`LlamaEngine.builtinChatTemplates()`, e.g.
+    `"chatml"`, `"gemma"`, `"llama3"`).
+
+  Jinja templates are rendered by llama.cpp's own Jinja engine (`common/jinja`, the one `llama-server` uses), so a
+  template's system-prompt defaults, dates and `raise_exception` checks work as the model author wrote them. A template
+  text that is exactly a builtin name (llama.cpp reports `"mistral-v7-tekken"` for some GGUFs without a template)
+  uses that builtin format. A model **without** a template is an error, not a silent ChatML guess: a wrong format makes
+  small models ramble without ever ending their turn. Pass `ChatTemplate.Builtin("chatml")` (or the right format) when
+  you know it.
+- **Messages.** The list must not be empty and must end with a `USER` message; `SYSTEM` messages are only allowed at
+  the start. A template without a system role (e.g. Gemma 2) gets the system text merged into the first user message,
+  as `llama-server` does. Continuing a partial assistant message ("prefill") is not supported.
+- **Prefix reuse.** The rendered prompt reuses the longest common token prefix with the session
+  (`GenerationOptions.reusePromptCache`). The reply's end-of-turn token is never decoded, so after appending the reply
+  as `ASSISTANT` and a new `USER` message, normally only the end-of-turn marker and the new turn are evaluated. Reuse
+  stops early, and the rest is re-evaluated (correct, only slower), when the template renders earlier turns
+  differently (Qwen3 drops the `<think>` part of older assistant turns), or when the reply's text tokenizes
+  differently from the sampled tokens (e.g. after trimming it).
+- **Sessions.** The engine keeps no chat state besides the KV cache. To continue a conversation later,
+  `saveSession()` after a turn; then `restoreSession(bytes)` and call `chat` with the full history: only the new turn
+  is evaluated.
+- **Images.** `ChatMessage.user(text, images)` needs a projector (`supportsVision`). Put one
+  `LlamaEngine.MEDIA_MARKER` per image in the text, or none (one marker per image is then prepended). A conversation
+  with images starts a new session like `generate` with images, so every turn re-encodes its images.
+- **Thinking and template variables.** `ChatOptions.enableThinking` sets the template variable `enable_thinking`
+  (Qwen3, SmolLM3, ...; `null` keeps the template's default). `ChatOptions.templateVariablesJson` is a JSON object
+  whose keys become template variables (`llama-server`'s `chat_template_kwargs`), e.g. `{"date_string":"26 Jul 2024"}`
+  for Llama 3.x. Builtin formats ignore both.
+- **Stopping.** Generation stops on the vocabulary's end-of-generation tokens (`<|im_end|>`, `<|eot_id|>`,
+  `<end_of_turn>`, `<end_of_utterance>`, ...), which are not emitted: no stop sequences or clean-up are needed.
+  `GenerationOptions.stopSequences` still apply, for older GGUFs whose end-of-turn token is not marked.
+- **Errors.** Invalid messages, a model without a template, a template that does not parse (with its position), a
+  template's own `raise_exception` (e.g. "Conversation roles must alternate user/assistant..."), an unknown builtin
+  name and invalid `templateVariablesJson` end the flow with a terminal `TokenEvent.Error(InvalidInputException)`
+  carrying the template engine's message; `chatText` / `formatChat` throw it. No C++ exception crosses the native
+  boundary, and a GGUF's template is treated as untrusted input (bounded recursion, fuzzed).
+- **Control tokens.** The rendered prompt is tokenized with BOS as the vocabulary requires and with control-token
+  text parsed (`GenerationOptions.addSpecialTokens` / `parseSpecialTokens` are ignored), as in `llama-server`. That
+  includes control-token text inside a message's content: a user who types `<|im_end|>` ends the turn. Do not pass
+  untrusted text that could contain such markers, or strip them first.
+- `formatChat(messages, chatOptions, addGenerationPrompt)` returns the prompt `chat` would evaluate (leading BOS text
+  removed when the vocabulary adds it), for logging or for building prompts by hand.
 
 ## Images (VLM)
 
@@ -44,9 +105,12 @@ val vlm = LlamaEngine(
 )
 check(vlm.supportsVision)
 val photo: ByteArray = readJpegFromCameraOrGallery() // stays in memory
-val prompt = "<|im_start|>User:${LlamaEngine.MEDIA_MARKER}What is in this picture?<end_of_utterance>\nAssistant:"
-println(vlm.generateText(prompt, listOf(LlamaImage.Encoded(photo)), GenerationOptions(maxTokens = 96)).text)
+val question = ChatMessage.user("What is in this picture?", listOf(LlamaImage.Encoded(photo)))
+println(vlm.chatText(listOf(question), GenerationOptions(maxTokens = 96)).text)
 ```
+
+`generate(prompt, images, options)` takes a hand-formatted prompt with one `LlamaEngine.MEDIA_MARKER` per image
+instead.
 
 The projector uses the engine's backend (`CPU_ONLY` creates no GPU backend for the image encoder either) and its
 `cpuThreads` / `useFlashAttention`; `imageMinTokens` / `imageMaxTokens` bound dynamic-resolution projectors. An image
@@ -76,11 +140,15 @@ concurrently. `abortActiveGeneration()` and `close()` are safe from any thread.
 
 - `commonTest`: engine lifecycle, generation, cancellation, sessions, embeddings and image prompts (projector
   loading, marker handling, chunk release, abort, invalid images) against a deterministic fake of the C ABI;
-  JSON-schema → GBNF conversion; UTF-8 streaming; session container; option validation.
+  JSON-schema → GBNF conversion; UTF-8 streaming; session container; option validation. `LlamaChatTest`: chat
+  message / option validation, special-token handling, prefix reuse across turns and after `restoreSession`, image
+  chats, template-handle caching and release, errors, `chatText` / `formatChat`.
 - `jvmTest` / `iosSimulatorArm64Test`: `NativeLlamaEngineContract` against the real library, driven by
   `TinyLlamaModel` (a synthetic 100 KB GGUF generated at test time, byte-identical to the native CTest fixture) and
   `TinyMmproj` (a synthetic 64 KB LLaVA-style vision projector for it, likewise byte-identical): real libmtmd
-  in-memory RGB / BMP decoding, encoding, generation, cancellation and error codes. `jvmTest` also checks that no
+  in-memory RGB / BMP decoding, encoding, generation, cancellation and error codes, and `chat` on a variant of
+  `TinyLlamaModel` with a Jinja chat template (rendering, BOS handling, prefix reuse across turns, `Builtin("chatml")`,
+  a missing template, a vision chat with `TinyMmproj`). `jvmTest` also checks that no
   temporary file is written and that projector / chunk objects return to their live-object baseline.
   `jvmTest` needs the host build (`native/scripts/build-host.sh`); `-Pkggml.requireNative=true` turns a missing
   library into a failure instead of a skip.
@@ -95,11 +163,15 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
 2. Load it with `BackendConfig.DEFAULT` and with `BackendConfig.CPU`; check `activeBackend` / `usesGpu` (Metal on
    iPhone / Apple Silicon, OpenCL on an Adreno GPU or Vulkan on a supported Android GPU with the matching add-on,
    CPU otherwise).
-3. Stream a chat-formatted prompt with `GenerationOptions(maxTokens = 128)`: text must be coherent and arrive token by
-   token; cancel the collecting coroutine mid-stream and confirm generation stops within ~100 ms.
+3. Chat (#289) with `chat(messages, GenerationOptions(maxTokens = 128))` and the model's own template, with several
+   instruct GGUFs (e.g. Qwen2.5-0.5B, Gemma 3 1B, Llama 3.2 1B; SmolVLM with an image): text must be coherent, arrive
+   token by token and stop at the end of the turn (`StopReason.END_OF_GENERATION`, no template markers in the text).
+   Append the reply and a second question: the second turn must answer in context and its first token must arrive
+   visibly faster than the first turn's. Cancel the collecting coroutine mid-stream and confirm generation stops
+   within ~100 ms.
 4. Generate with `LlamaGrammar.jsonSchema(...)` for a small object schema; the output must parse and match the schema.
-5. `saveSession()` after a first answer, `restoreSession()` on a fresh engine and ask a follow-up: it must answer in
-   context without re-evaluating the earlier prompt (visibly faster first token).
+5. `saveSession()` after a first `chat` answer, `restoreSession()` on a fresh engine and `chat` with the full history
+   plus a follow-up: it must answer in context without re-evaluating the earlier turns (visibly faster first token).
 6. `embed()` two paraphrases and one unrelated sentence with an embedding GGUF: the paraphrases' cosine similarity
    must be clearly higher.
 7. VLM (#15): load a small vision model and its projector (e.g. SmolVLM-500M-Instruct Q8_0 + `mmproj`) with
