@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.diffusion
 import com.donfuldauer.kggml.core.AbortGate
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
@@ -67,11 +68,15 @@ public suspend fun DiffusionEngine(
  * With [BackendConfig.useDeviceProfile] (the default), the settings left on automatic are first filled from Kggml's
  * measured profile for this device, when one exists; the engine's `backendConfig` shows the result.
  *
+ * Experimental: the component-file set follows stable-diffusion.cpp's per-architecture loader, which still changes
+ * (Flux, SD 3.5, new VAEs). The single-file `DiffusionEngine(modelPath)` factory is stable.
+ *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if a file is missing or not a loadable diffusion model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
  * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights cannot be allocated.
  * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
  */
+@ExperimentalKggmlApi
 public suspend fun DiffusionEngine(
     model: DiffusionModelFiles,
     backendConfig: BackendConfig = BackendConfig.DEFAULT,
@@ -121,7 +126,8 @@ internal class DiffusionBackendSource(
  * outlives a call, and the engine stays usable afterwards.
  */
 public class DiffusionEngine internal constructor(
-    /** The model files this engine was loaded from. */
+    /** The model files this engine was loaded from. Experimental: see [DiffusionModelFiles]. */
+    @property:ExperimentalKggmlApi
     public val model: DiffusionModelFiles,
     /** The backend configuration this engine was loaded with. */
     override val backendConfig: BackendConfig,
@@ -153,7 +159,12 @@ public class DiffusionEngine internal constructor(
 
     private fun loadedState(): Loaded = loaded.load() ?: error("DiffusionEngine is not loaded")
 
-    /** Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]). */
+    /**
+     * Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]).
+     *
+     * Experimental: a free-text diagnostic that is likely to become a structured type before 1.0.
+     */
+    @ExperimentalKggmlApi
     override val backendFallbackReason: String?
         get() = loadedState().fallbackReason
 

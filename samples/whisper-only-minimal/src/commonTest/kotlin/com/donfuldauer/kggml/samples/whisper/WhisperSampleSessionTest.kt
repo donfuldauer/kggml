@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.whisper.TranscriptionResult
 import com.donfuldauer.kggml.whisper.WhisperEngine
@@ -31,6 +32,7 @@ class FakeSpeechEngine(
     override val usesGpu: Boolean get() = activeBackend != ComputeBackend.CPU_ONLY
     override val whisperEngine: WhisperEngine? = null
 
+    @OptIn(ExperimentalKggmlApi::class) // GPU_VULKAN
     private fun resolve(backend: ComputeBackend) = when (backend) {
         ComputeBackend.AUTO -> ComputeBackend.GPU_VULKAN
         in unavailable -> ComputeBackend.CPU_ONLY
@@ -66,6 +68,7 @@ class WhisperSampleSessionTest {
     private val audio = PcmAudio.S16(ShortArray(16_000), 16_000, 1)
 
     @Test
+    @OptIn(ExperimentalKggmlApi::class) // GPU_VULKAN
     fun reusesEngineAndReinitializesOnBackendChange() = runTest {
         val opened = mutableListOf<FakeSpeechEngine>()
         val time = TestTimeSource()
@@ -161,6 +164,7 @@ class WhisperSampleSessionTest {
     }
 
     @Test
+    @OptIn(ExperimentalKggmlApi::class) // GPU_VULKAN
     fun backendChoicesMapToComputeBackends() {
         assertEquals(ComputeBackend.CPU_ONLY, BackendChoice.CPU_ONLY.toComputeBackend(ComputeBackend.GPU_METAL))
         assertEquals(ComputeBackend.GPU_METAL, BackendChoice.GPU.toComputeBackend(ComputeBackend.GPU_METAL))

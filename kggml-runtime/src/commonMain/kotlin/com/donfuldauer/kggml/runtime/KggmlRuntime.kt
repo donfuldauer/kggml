@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.runtime
 
 import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InternalKggmlApi
 
 /**
@@ -50,7 +51,10 @@ public object KggmlRuntime {
      * `"PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series CXTP-48-1536"`,
      * `"OpenCL is not available (no kggml-runtime-opencl add-on)"`. Diagnostic text for logs and UIs, not a stable
      * format. The engines report it as `InferenceEngine.backendFallbackReason` when they fall back from [backend].
+     *
+     * Experimental: a free-text diagnostic that is likely to become a structured type before 1.0.
      */
+    @ExperimentalKggmlApi
     public fun unavailableReason(backend: ComputeBackend): String? = client.unavailableReason(backend)
 
     /**

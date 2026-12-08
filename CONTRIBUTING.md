@@ -75,6 +75,32 @@ every platform.
   than suppressing it; a `@Suppress("...")` needs a comment saying why the warning can't be fixed.
 - **Public API needs KDoc.** Every public class, function and property needs a `/** */` comment, or an `@property`
   / `@param` line in its class's KDoc.
+- **New API starts experimental.** See [Experimental API](#experimental-api).
+
+### Experimental API
+
+New public API is marked `@ExperimentalKggmlApi` unless the pull request says why it is stable
+([README, "Versioning and API stability"](README.md#versioning-and-api-stability)). Give each marked declaration a KDoc
+sentence starting "Experimental:" with the reason. The library modules opt in module-wide, so never write
+`@OptIn(ExperimentalKggmlApi::class)` in library code; samples and README snippets opt in at the narrowest scope.
+
+The compiler warns a caller about any call whose signature names an experimental class, even through a defaulted
+parameter it does not pass, and cannot gate a value parameter. So an experimental option on a released options
+class (`GenerationOptions`, `LlamaEngineOptions`, `LlamaContextConfig`, `WhisperOptions`,
+`DiffusionGenerationParams`, ...) follows one pattern that keeps existing call sites warning-free:
+
+- **A scalar or enum option** is a new defaulted constructor property annotated `@property:ExperimentalKggmlApi`,
+  e.g. `@property:ExperimentalKggmlApi val contextShift: Boolean = false`. Reading it needs the opt-in; passing it to
+  the constructor or to `copy` cannot be checked, so its KDoc says that doing so uses experimental API. An
+  experimental enum type marks its entries (or the property), never the enum class.
+- **An option object** is a class whose constructors and properties are annotated, never the class itself:
+  `public class SamplerOptions @ExperimentalKggmlApi constructor(@property:ExperimentalKggmlApi val ...)`. The stable
+  class holds it as `@property:ExperimentalKggmlApi val sampler: SamplerOptions? = null`.
+- **Standalone API** (a new engine method, a class not stored in a stable class) annotates the declaration or class.
+
+An override of an experimental member, and a public declaration whose parameter, receiver or return type names an
+experimental class, is marked too. `ExperimentalApiTest` in `:architecture-tests` checks these rules, because the
+module-wide opt-in turns off the compiler's own check for overrides.
 
 ## Tests
 

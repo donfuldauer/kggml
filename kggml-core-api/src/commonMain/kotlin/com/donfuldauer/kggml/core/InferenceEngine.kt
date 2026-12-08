@@ -36,7 +36,10 @@ public interface InferenceEngine : AutoCloseable {
      *
      * Diagnostic text for logs and UIs, not a stable format: do not parse it. Engines that do not report reasons
      * return `null`.
+     *
+     * Experimental: a free-text diagnostic that is likely to become a structured type before 1.0.
      */
+    @ExperimentalKggmlApi
     public val backendFallbackReason: String?
         get() = null
 

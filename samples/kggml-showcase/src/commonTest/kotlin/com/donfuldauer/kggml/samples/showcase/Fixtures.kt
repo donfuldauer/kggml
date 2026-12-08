@@ -1,10 +1,12 @@
 package com.donfuldauer.kggml.samples.showcase
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.runtime.BackendInfo
 import com.donfuldauer.kggml.runtime.RuntimeInfo
 
 /** Deterministic snapshot resembling an Apple-silicon desktop: CPU + Metal available, Vulkan not compiled. */
+@OptIn(ExperimentalKggmlApi::class)
 fun fakeSnapshot(
     backends: List<BackendInfo> = listOf(
         BackendInfo(ComputeBackend.CPU_ONLY, "CPU", compiled = true, available = true, deviceCount = 1),

@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.llm
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.GenerationOptions
@@ -82,10 +83,13 @@ class LlamaChatModel(
 ) : ChatModel {
     override val activeBackend: ComputeBackend get() = engine.activeBackend
     override val usesGpu: Boolean get() = engine.usesGpu
+
+    @OptIn(ExperimentalKggmlApi::class)
     override val supportsVision: Boolean get() = engine.supportsVision
     override val contextLength: Int get() = engine.contextLength
     override val description: String get() = engine.modelInfo.description
 
+    @OptIn(ExperimentalKggmlApi::class)
     override fun generate(prompt: String, images: List<ByteArray>, options: GenerationOptions): Flow<TokenEvent> =
         if (images.isEmpty()) engine.generate(prompt, options) else engine.generate(prompt, images.map { LlamaImage.Encoded(it) }, options)
 
@@ -98,8 +102,10 @@ class LlamaChatModel(
         null // The status line then leaves the prefill out; generate reports the failure, if it persists.
     }
 
+    @OptIn(ExperimentalKggmlApi::class)
     override suspend fun saveSession(): ByteArray = engine.saveSession()
 
+    @OptIn(ExperimentalKggmlApi::class)
     override suspend fun restoreSession(session: ByteArray) = engine.restoreSession(session)
 
     override suspend fun clearSession() = engine.clearSession()

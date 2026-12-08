@@ -7,6 +7,10 @@
 // - Show declarations: true
 
 // Library unique name: <com.donfuldauer:kggml-core-api>
+open annotation class com.donfuldauer.kggml.core/ExperimentalKggmlApi : kotlin/Annotation { // com.donfuldauer.kggml.core/ExperimentalKggmlApi|null[0]
+    constructor <init>() // com.donfuldauer.kggml.core/ExperimentalKggmlApi.<init>|<init>(){}[0]
+}
+
 open annotation class com.donfuldauer.kggml.core/InternalKggmlApi : kotlin/Annotation { // com.donfuldauer.kggml.core/InternalKggmlApi|null[0]
     constructor <init>() // com.donfuldauer.kggml.core/InternalKggmlApi.<init>|<init>(){}[0]
 }

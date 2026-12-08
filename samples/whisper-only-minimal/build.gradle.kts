@@ -89,7 +89,12 @@ kotlin {
         }
     }
 
-    compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+        // Experimental Kggml API (@ExperimentalKggmlApi, issue #293) needs an explicit opt-in at the narrowest scope,
+        // as in an app: a missing one is an error here, not a warning.
+        freeCompilerArgs.add("-Xwarning-level=OPT_IN_USAGE:error")
+    }
 
     sourceSets {
         commonMain.dependencies {

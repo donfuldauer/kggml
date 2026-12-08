@@ -40,7 +40,11 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
  *   annotated with `@InternalKggmlApi` are excluded. The klib dump covers every target. Linux/Windows hosts cannot
  *   compile any (Apple) klib target, so there the committed klib dump is kept as it is (KGP's inference from it would
  *   rewrite target-specific declarations, e.g. iOS-only ones next to `macosArm64`, as common ones); the macOS CI job
- *   checks it for real (`scripts/ci/check-kotlin-abi.sh`).
+ *   checks it for real (`scripts/ci/check-kotlin-abi.sh`). `@ExperimentalKggmlApi` declarations stay in the dumps:
+ *   they are public, binary API, and a change to them must show in review (issue #293).
+ * - Every source set (main and test) opts in to `@ExperimentalKggmlApi` (issue #293): a module may use experimental
+ *   API in its implementation and tests without `@OptIn`. That module-wide opt-in also drops the compiler's check that
+ *   an override of an experimental member keeps the marker, so `:architecture-tests` (`ExperimentalApiTest`) checks it.
  *
  * Each module sets its own `kotlin.android.namespace` (see AGENTS.md §1 for the package table). The native engine
  * modules (`:kggml-whisper`, `:kggml-llama`, `:kggml-diffusion`) apply [KggmlKmpEnginePlugin] (`kggml.kmp.engine`)
@@ -111,6 +115,9 @@ internal fun Project.configureKmpLibrary(publish: Boolean) {
             allWarningsAsErrors.set(kggmlWerror())
         }
 
+        // Issue #293: experimental Kggml API needs no opt-in inside Kggml's own library modules (and their tests).
+        sourceSets.all { languageSettings.optIn(EXPERIMENTAL_API_ANNOTATION) }
+
         sourceSets.getByName("commonTest").dependencies {
             implementation(catalog.findLibrary("kotlin-test").get())
         }
@@ -165,6 +172,11 @@ private fun Project.keepCommittedKlibDump() {
 
 /** Opt-in marker of public-but-internal SDK plumbing (#144); kept out of the committed ABI dumps. */
 private const val INTERNAL_API_ANNOTATION = "com.donfuldauer.kggml.core.InternalKggmlApi"
+
+/**
+ * Opt-in marker of experimental public API (#293): opted in module-wide, kept in the ABI dumps and shown by Dokka.
+ */
+private const val EXPERIMENTAL_API_ANNOTATION = "com.donfuldauer.kggml.core.ExperimentalKggmlApi"
 
 /**
  * Shared Android Lint options (issue #204): every warning is an error. The modules had no finding when lint was

@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +56,8 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
     override val modelPath: String get() = engine.modelPath
     override val activeBackend: ComputeBackend get() = engine.activeBackend
     override val usesGpu: Boolean get() = engine.usesGpu
+
+    @OptIn(ExperimentalKggmlApi::class)
     override val backendFallbackReason: String? get() = engine.backendFallbackReason
     override val activeDeviceName: String? get() = engine.activeDeviceName
 

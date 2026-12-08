@@ -161,6 +161,12 @@ commit them. Review the diff of the dumps: a new entry must be intended public A
 `@InternalKggmlApi`), and every **removed or changed** declaration or C function is a breaking change that the pull
 request description must call out.
 
+Declarations marked `@ExperimentalKggmlApi` stay in the dumps (only `@InternalKggmlApi` is left out): they are public,
+binary API, so changing them still regenerates the dumps and shows in review. The dumps do not record annotations, so
+marking a declaration experimental leaves them unchanged. What makes such a change acceptable in a minor release is the
+marker and its changelog entry ([README, "Versioning and API stability"](../README.md#versioning-and-api-stability)),
+not a missing dump line.
+
 ### Minimum consumer Kotlin version
 
 The Kotlin compiler Kggml is built with sets the oldest Kotlin its consumers can use (issue #246), and the README's

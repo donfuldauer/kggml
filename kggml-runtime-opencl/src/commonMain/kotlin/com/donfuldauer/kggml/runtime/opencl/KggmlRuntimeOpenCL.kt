@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.runtime.opencl
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 
 /**
@@ -13,7 +14,11 @@ import com.donfuldauer.kggml.runtime.KggmlRuntime
  * or the CPU, and logcat (`kggml`) says why.
  *
  * On JVM desktop and iOS the add-on adds nothing.
+ *
+ * Experimental: GPU add-on paths depend on the device's drivers, and their AUTO policy is still settling (README,
+ * "Versioning and API stability").
  */
+@ExperimentalKggmlApi
 public object KggmlRuntimeOpenCL {
     /** Whether the runtime has an OpenCL backend registered (on Android: the add-on was found and the device has OpenCL). */
     public val isRegistered: Boolean

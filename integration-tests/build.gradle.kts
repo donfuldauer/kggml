@@ -39,6 +39,8 @@ kotlin {
     }
 
     sourceSets {
+        // Issue #293: these are tests of experimental API too (vision, sessions, GPU backends); no @OptIn noise.
+        all { languageSettings.optIn("com.donfuldauer.kggml.core.ExperimentalKggmlApi") }
         jvmTest {
             kotlin.srcDir(syncEngineFixtures)
             dependencies {

@@ -62,6 +62,9 @@ public final class com/donfuldauer/kggml/core/ComputeBackend$Companion {
 	public static synthetic fun resolve$default (Lcom/donfuldauer/kggml/core/ComputeBackend$Companion;Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/util/Set;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/ComputeBackend;
 }
 
+public abstract interface annotation class com/donfuldauer/kggml/core/ExperimentalKggmlApi : java/lang/annotation/Annotation {
+}
+
 public final class com/donfuldauer/kggml/core/InferenceCancelledException : com/donfuldauer/kggml/core/InferenceException {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V

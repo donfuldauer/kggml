@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import kotlin.time.Duration
@@ -87,6 +88,7 @@ data class WhisperStudioState(
 }
 
 /** Backends offered by the runtime backend switcher, in display order. */
+@OptIn(ExperimentalKggmlApi::class)
 val STUDIO_BACKENDS: List<ComputeBackend> = listOf(
     ComputeBackend.AUTO,
     ComputeBackend.CPU_ONLY,

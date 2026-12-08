@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.diffusion
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
 
 /**
@@ -16,7 +17,11 @@ import com.donfuldauer.kggml.core.InferenceException
  * @property clipGPath optional CLIP-G text encoder (SD 3).
  * @property t5xxlPath optional T5-XXL text encoder (SD 3 / Flux).
  * @property llmPath optional LLM text encoder (Qwen-Image, Z-Image, ...).
+ *
+ * Experimental: the component-file set follows stable-diffusion.cpp's per-architecture loader, which still changes
+ * (Flux, SD 3.5, new VAEs). The single-file `DiffusionEngine(modelPath)` factory is stable.
  */
+@ExperimentalKggmlApi
 public data class DiffusionModelFiles(
     val modelPath: String? = null,
     val diffusionModelPath: String? = null,
