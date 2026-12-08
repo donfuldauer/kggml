@@ -175,9 +175,10 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
    new session and re-encodes everything every turn). Cancel the collecting coroutine mid-stream and confirm
    generation stops within ~100 ms.
 4. Generate with `LlamaGrammar.jsonSchema(...)` for a small object schema; the output must parse and match the schema.
-5. Text conversation only: `saveSession()` after a first `chat` answer, `restoreSession()` on a fresh engine and
-   `chat` with the full history plus a follow-up: it must answer in context without re-evaluating the earlier turns
-   (visibly faster first token).
+5. Text conversation only, with a template that renders earlier turns unchanged (e.g. Qwen2.5, Llama 3.2, Gemma; not
+   Qwen3 with thinking, which drops earlier `<think>` blocks): `saveSession()` after a first `chat` answer,
+   `restoreSession()` on a fresh engine and `chat` with the full history plus a follow-up: it must answer in context and
+   reuse the restored prefix instead of re-evaluating the earlier turns (visibly faster first token).
 6. `embed()` two paraphrases and one unrelated sentence with an embedding GGUF: the paraphrases' cosine similarity
    must be clearly higher.
 7. VLM (#15): load a small vision model and its projector (e.g. SmolVLM-500M-Instruct Q8_0 + `mmproj`) with
