@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -549,10 +550,17 @@ TEST_F(ChatTemplate, RunawayTemplatesFailApplyWithinTheBudget) {
         ASSERT_TRUE(t);
         EXPECT_EQ(render(t.get(), {user_msg("a")}), "ok");
         const auto start = std::chrono::steady_clock::now();
-        std::string out;
-        EXPECT_EQ(apply(t.get(), {user_msg("a")}, out, 1, -1, &heavy), KGGML_STATUS_INVALID_ARGUMENT);
-        EXPECT_TRUE(out.empty());
+        const auto m = raw({user_msg("a")});
+        size_t n = 123;
+        EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), m.data(), 1, 1, -1, heavy.data(), heavy.size(), &n),
+                  KGGML_STATUS_INVALID_ARGUMENT);
         EXPECT_TRUE(budget_error()) << kggml_llama_last_error();
+        EXPECT_EQ(n, 0U);
+        // The earlier "ok" is gone: a failed apply leaves an empty result.
+        size_t got = 123;
+        char buffer[4] = {};
+        EXPECT_EQ(kggml_llama_chat_template_result(t.get(), buffer, sizeof buffer, &got), KGGML_STATUS_OK);
+        EXPECT_EQ(got, 0U);
         EXPECT_LT(std::chrono::steady_clock::now() - start, kBoundedTime);
         // The budget is per call: the template still renders afterwards.
         EXPECT_EQ(render(t.get(), {user_msg("a")}), "ok");
@@ -563,9 +571,13 @@ TEST_F(ChatTemplate, BudgetedBuiltinsKeepTheirResults) {
     auto t = init(model_.get(),
                   "{{ 'abcab'.replace('ab', 'X') }}|{{ 'ab'.replace('', '-') }}|{{ 'aaa'.replace('a', 'aa') }}|"
                   "{{ range(5, 0, -2) | join(',') }}|{{ 'x' * 3 }}|{{ 'a\\nb' | indent(2) }}|"
-                  "{{ [1, [2]] | tojson(indent=1) }}");
+                  "{{ [1, [2]] | tojson(indent=1) }}|{{ range(9223372036854775806, 9223372036854775807, 2) | list }}|"
+                  "{{ range(9223372036854775805, 9223372036854775807, 2) | join(',') }}|{{ 'abc'.replace('x', 'yy') }}|"
+                  "{{ ['a', 'b'] | join }}");
     ASSERT_TRUE(t);
-    EXPECT_EQ(render(t.get(), {user_msg("a")}), "XcX|-a-b-|aaaaaa|5,3,1|xxx|a\n  b|[\n 1,\n [\n  2\n ]\n]");
+    EXPECT_EQ(render(t.get(), {user_msg("a")}),
+              "XcX|-a-b-|aaaaaa|5,3,1|xxx|a\n  b|[\n 1,\n [\n  2\n ]\n]|9223372036854775806|"
+              "9223372036854775805|abc|ab");
 }
 
 TEST_F(ChatTemplate, ReferenceTemplatesStayWithinTheBudget) {
@@ -580,26 +592,28 @@ TEST_F(ChatTemplate, ReferenceTemplatesStayWithinTheBudget) {
         }
         return msgs;
     };
-    const std::vector<std::vector<Msg>> conversations{conversation(64, 4096), conversation(1000, 64)};
+    const std::vector<std::vector<Msg>> conversations{
+        conversation(64, 4096), conversation(1000, 64), {user_msg("Hello")}};
+    // Templates no chat through this API can render, for reasons unrelated to the budget: the text-to-speech ones call
+    // helpers only llama-server registers (tts_norm_sub, ...), translategemma requires typed content with language
+    // codes. They must still load and fail without hitting the budget.
+    static const std::set<std::string> kUnrenderable{
+        "MiniMaxAI-MiniMax-Music3-tts.jinja", "Zyphra-ZONOS3-Mini-tts.jinja", "google-translategemma-4b-it.jinja",
+        "hexgrad-Kokoro-82M-tts.jinja",       "n4ze3m-tiny-voca-tts.jinja",
+    };
     std::vector<std::filesystem::path> files;
     for (const auto & entry : std::filesystem::directory_iterator(KGGML_TEST_TEMPLATES_DIR)) {
         if (entry.path().extension() == ".jinja") files.push_back(entry.path());
     }
     std::sort(files.begin(), files.end());
     ASSERT_GE(files.size(), 80U);
-    size_t rendered = 0;
     for (const auto & file : files) {
         SCOPED_TRACE(file.filename().string());
         std::ifstream in(file, std::ios::binary);
         const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        kggml_llama_chat_template * raw_t = nullptr;
-        const kggml_status s = kggml_llama_chat_template_init(model_.get(), source.data(), source.size(),
-                                                              KGGML_LLAMA_CHAT_TEMPLATE_AUTO, &raw_t);
-        if (s != KGGML_STATUS_OK) {
-            EXPECT_FALSE(budget_error()) << kggml_llama_last_error();
-            continue;
-        }
-        TemplatePtr t(raw_t);
+        auto t = init(model_.get(), source);
+        ASSERT_TRUE(t);
+        size_t rendered = 0;
         for (const auto & msgs : conversations) {
             std::string out;
             // Some reference templates reject a conversation on purpose (raise_exception); none may hit the budget.
@@ -609,6 +623,8 @@ TEST_F(ChatTemplate, ReferenceTemplatesStayWithinTheBudget) {
                 EXPECT_FALSE(budget_error()) << kggml_llama_last_error();
             }
         }
+        if (kUnrenderable.count(file.filename().string()) == 0) {
+            EXPECT_GE(rendered, 1U) << "renders no conversation";
+        }
     }
-    EXPECT_GE(rendered, files.size());
 }

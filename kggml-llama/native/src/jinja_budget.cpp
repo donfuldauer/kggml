@@ -25,6 +25,11 @@ constexpr std::chrono::milliseconds kMaxTime{10'000};
 /// Steps between two deadline checks (a clock read costs more than a step).
 constexpr std::uint64_t kClockInterval = 256;
 
+std::string timeout_message(const Limits & limits) {
+    return "the chat template exceeded its execution budget (ran longer than " + std::to_string(limits.time.count()) +
+           " ms); it may loop or build huge values: use a template from a trusted source";
+}
+
 } // namespace
 
 struct Budget::State {
@@ -59,9 +64,7 @@ struct Budget::State {
         if (steps >= next_clock) {
             next_clock = add_sat(steps, kClockInterval);
             if (std::chrono::steady_clock::now() > deadline) {
-                fail("the chat template exceeded its execution budget (ran longer than " +
-                     std::to_string(limits.time.count()) +
-                     " ms); it may loop or build huge values: use a template from a trusted source");
+                fail(timeout_message(limits));
             }
         }
     }
@@ -95,6 +98,8 @@ Budget::~Budget() {
 
 void Budget::check() const {
     state_->throw_if_exhausted();
+    // The run may have ended between two sampled deadline checks.
+    if (std::chrono::steady_clock::now() > state_->deadline) state_->fail(timeout_message(state_->limits));
 }
 
 std::uint64_t mul_sat(std::uint64_t a, std::uint64_t b) noexcept {

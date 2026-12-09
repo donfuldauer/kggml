@@ -89,8 +89,8 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   template's own `raise_exception` (e.g. "Conversation roles must alternate user/assistant..."), an unknown builtin
   name and invalid `templateVariablesJson` end the flow with a terminal `TokenEvent.Error(InvalidInputException)`
   carrying the template engine's message; `chatText` / `formatChat` throw it. No C++ exception crosses the native
-  boundary, and a GGUF's template is treated as untrusted input (bounded recursion, fuzzed). Every template load and
-  render runs under an execution budget (#335): a template that loops too long, builds huge strings or lists, or
+  boundary, and a GGUF's template is treated as untrusted input (bounded recursion, fuzzed). Every Jinja template load
+  and render runs under an execution budget (#335): a template that loops too long, builds huge strings or lists, or
   runs past 10 seconds fails with `InvalidInputException` ("the chat template exceeded its execution budget ...")
   instead of holding the engine thread. The limits sit far above what real templates use and grow with the
   conversation (the 84 reference templates of llama.cpp use under a third of them with 1000 messages of 4 KiB).

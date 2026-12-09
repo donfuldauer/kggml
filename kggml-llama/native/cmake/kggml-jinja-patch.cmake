@@ -10,11 +10,14 @@
 #                they hold); concatenation charges what it appends (`s ~ t`: t's bytes, `l + m`: m's entries and
 #                strings); blocks and loops charge the strings they emit; `str * n` charges n steps and its bytes
 #                before building them.
-#   value.cpp    range() charges its length (steps and items) before building the list; replace() charges its
-#                largest possible output before building it and builds it in linear time (upstream replaced in place,
-#                quadratic in the number of hits; the result is identical: non-overlapping, left to right);
+#   value.cpp    range() charges its length (steps and items) before building the list and builds exactly that many
+#                elements (upstream's increment could overflow near the int64 limits and keep going); replace()
+#                charges each replacement (an empty needle: all of them up front) and builds its result in linear time
+#                (upstream replaced in place, quadratic in the number of hits; the result is identical: non-overlapping,
+#                left to right);
 #                indent(width) charges the width before allocating it and the indentation before indenting;
-#                append() charges the value it keeps; join() charges the separators and tojson(indent=...) its
+#                append() charges the value it keeps; join() charges the separators and each element's text, and
+#                tojson(indent=...) its
 #                indentation before building the string.
 #
 # Each pattern must match exactly once: if a llama.cpp bump changes this code, configuring fails here instead of
@@ -146,35 +149,39 @@ function(kggml_patch_jinja src_dir out_dir)
 
     # --- value.cpp ---------------------------------------------------------------------------------------------------
     file(READ "${src_dir}/value.cpp" _value)
-    # range(): the list length, before the list is built.
+    # range(): the list length, charged before the list is built, which then has exactly that many elements, each
+    # computed from its index (upstream's `i += step` could overflow past the last element near the int64 limits).
     _kggml_jinja_replace_once(_value value.cpp
-        "            auto out = mk_val<value_array>();
-            if (step == 0) {
-                throw raised_exception(\"range() step argument must not be zero\");
-            }"
-        "            auto out = mk_val<value_array>();
-            if (step == 0) {
-                throw raised_exception(\"range() step argument must not be zero\");
-            }
-            {
-                uint64_t kggml_count = 0;
-                if (step > 0 && start < stop) {
-                    kggml_count = (static_cast<uint64_t>(stop) - static_cast<uint64_t>(start) - 1) / static_cast<uint64_t>(step) + 1;
-                } else if (step < 0 && start > stop) {
-                    kggml_count = (static_cast<uint64_t>(start) - static_cast<uint64_t>(stop) - 1) / (0 - static_cast<uint64_t>(step)) + 1;
+        "            if (step > 0) {
+                for (int64_t i = start; i < stop; i += step) {
+                    out->push_back(mk_val<value_int>(i));
                 }
-                ${_b}::charge_steps(kggml_count);
-                ${_b}::charge_items(kggml_count);
+            } else {
+                for (int64_t i = start; i > stop; i += step) {
+                    out->push_back(mk_val<value_int>(i));
+                }
+            }"
+        "            uint64_t kggml_count = 0;
+            if (step > 0 && start < stop) {
+                kggml_count = (static_cast<uint64_t>(stop) - static_cast<uint64_t>(start) - 1) / static_cast<uint64_t>(step) + 1;
+            } else if (step < 0 && start > stop) {
+                kggml_count = (static_cast<uint64_t>(start) - static_cast<uint64_t>(stop) - 1) / (0 - static_cast<uint64_t>(step)) + 1;
+            }
+            ${_b}::charge_steps(kggml_count);
+            ${_b}::charge_items(kggml_count);
+            for (uint64_t kggml_k = 0; kggml_k < kggml_count; ++kggml_k) {
+                // modulo 2^64: start + k * step, which lies between start and the last element
+                out->push_back(mk_val<value_int>(static_cast<int64_t>(static_cast<uint64_t>(start) + kggml_k * static_cast<uint64_t>(step))));
             }"
     )
-    # replace(): charge the largest output, then build it in linear time.
+    # replace(): an empty needle inserts at every position, charged up front; otherwise each match is charged before it
+    # is appended. The result is built in linear time.
     _kggml_jinja_replace_once(_value value.cpp
         "            if (old_str != new_str) {
                 size_t pos = 0;
                 if (old_str.empty()) {"
-        "            if (old_str != new_str) {
-                const uint64_t kggml_hits = old_str.empty() ? str.length() + 1 : str.length() / old_str.length();
-                ${_b}::charge_bytes(${_b}::mul_sat(kggml_hits, new_str.length()));
+        "            if (old_str != new_str && old_str.empty()) {
+                ${_b}::charge_bytes(${_b}::mul_sat(str.length() + 1, new_str.length()));
             }
             if (old_str != new_str) {
                 size_t pos = 0;
@@ -189,6 +196,7 @@ function(kggml_patch_jinja src_dir out_dir)
                     size_t kggml_from = 0;
                     while ((pos = str.find(old_str, kggml_from)) != std::string::npos) {
                         kggml_out.append(str, kggml_from, pos - kggml_from);
+                        ${_b}::charge_bytes(new_str.length());
                         kggml_out += new_str;
                         kggml_from = pos + old_str.length();
                     }
@@ -224,6 +232,13 @@ function(kggml_patch_jinja src_dir out_dir)
         "            const std::string delim = val_delim->is_undefined() ? \"\" : val_delim->as_string().str();
             ${_b}::charge_bytes(${_b}::mul_sat(delim.size(), arr.size()));
             std::string result;"
+    )
+    # join(): each element's text before it is appended (many entries can share one large string).
+    _kggml_jinja_replace_once(_value value.cpp
+        "                result += val_arr->as_string().str();"
+        "                const std::string kggml_item = val_arr->as_string().str();
+                ${_b}::charge_bytes(kggml_item.size());
+                result += kggml_item;"
     )
     # tojson(): the indentation and separators.
     _kggml_jinja_replace_once(_value value.cpp
