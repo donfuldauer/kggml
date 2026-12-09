@@ -169,6 +169,10 @@ class BenchmarkLogicTest {
         val ruledOut = klDivergence(floatArrayOf(0f), floatArrayOf(Float.NEGATIVE_INFINITY))
         assertTrue(ruledOut > 10 && ruledOut.isFinite())
         assertFailsWith<IllegalArgumentException> { klDivergence(p, top) }
+        // NaN logits (a broken kernel) count as ruled-out tokens: large and finite, never NaN (written as null).
+        val nan = klDivergence(floatArrayOf(0f), floatArrayOf(Float.NaN))
+        assertTrue(nan > 10 && nan.isFinite())
+        assertTrue(perplexity(listOf(0.0, Double.NaN))!!.isFinite())
     }
 
     @Test

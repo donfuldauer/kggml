@@ -8,7 +8,8 @@ import kotlin.math.ln
  * tokens only (#347): [referenceLogProbabilities] are P's log-probabilities of its top tokens and
  * [candidateLogProbabilities] Q's of the same tokens. The tokens outside P's top count as one more outcome, with P's and
  * Q's remaining probability mass, so the result never exceeds the exact divergence (log-sum inequality) and equals it
- * when the top tokens hold all of P's mass. Zero for identical distributions.
+ * when the top tokens hold all of P's mass. Zero for identical distributions. A NaN log-probability (a broken kernel's
+ * NaN logits) counts as a ruled-out token, so the result stays finite and large instead of NaN.
  */
 fun klDivergence(referenceLogProbabilities: FloatArray, candidateLogProbabilities: FloatArray): Double {
     require(referenceLogProbabilities.size == candidateLogProbabilities.size) {
@@ -18,10 +19,10 @@ fun klDivergence(referenceLogProbabilities: FloatArray, candidateLogProbabilitie
     var referenceMass = 0.0
     var candidateMass = 0.0
     for (i in referenceLogProbabilities.indices) {
-        val lp = referenceLogProbabilities[i].toDouble()
-        val lq = candidateLogProbabilities[i].toDouble()
+        val lp = floored(referenceLogProbabilities[i].toDouble())
+        val lq = floored(candidateLogProbabilities[i].toDouble())
         val p = exp(lp)
-        if (p > 0.0) divergence += p * (lp - maxOf(lq, MIN_LOG_PROBABILITY))
+        if (p > 0.0) divergence += p * (lp - lq)
         referenceMass += p
         candidateMass += exp(lq)
     }
@@ -33,12 +34,16 @@ fun klDivergence(referenceLogProbabilities: FloatArray, candidateLogProbabilitie
 
 /**
  * Perplexity of a sequence whose tokens have the natural-log probabilities [logProbabilities]; `null` when empty. A
- * token ruled out (log-probability -inf, or below [MIN_LOG_PROBABILITY]) counts at that floor, so the perplexity stays
- * finite (huge) and a report can carry it: an infinite value would be written as JSON `null`, which reads as "not
- * measured".
+ * token ruled out (log-probability -inf or NaN, or below [MIN_LOG_PROBABILITY]) counts at that floor, so the perplexity
+ * stays finite (huge) and a report can carry it: a non-finite value would be written as JSON `null`, which reads as
+ * "not measured".
  */
 fun perplexity(logProbabilities: List<Double>): Double? =
-    if (logProbabilities.isEmpty()) null else exp(-logProbabilities.map { maxOf(it, MIN_LOG_PROBABILITY) }.average())
+    if (logProbabilities.isEmpty()) null else exp(-logProbabilities.map(::floored).average())
+
+/** [logProbability] floored at [MIN_LOG_PROBABILITY]; NaN counts as the floor too. */
+private fun floored(logProbability: Double): Double =
+    if (logProbability.isNaN()) MIN_LOG_PROBABILITY else maxOf(logProbability, MIN_LOG_PROBABILITY)
 
 /** A floor for log-probabilities (a token the candidate rules out costs a large but finite divergence). */
 private const val MIN_LOG_PROBABILITY: Double = -100.0

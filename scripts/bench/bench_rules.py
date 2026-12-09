@@ -122,6 +122,13 @@ def teacher_forced_verdict(correctness: dict[str, Any]) -> str | None:
         return "mismatch"
     kl = correctness.get("teacherForcedMeanKlDivergence")
     if kl is None:
+        # A report that has the field but no value measured something non-finite: a failed measure, not an absent one
+        # (Accuracy.kt keeps its measures finite, so only a broken writer gets here). Older reports lack the field.
+        if (
+            "teacherForcedMeanKlDivergence" in correctness
+            or correctness.get("teacherForcedPerplexityChange", 0) is None
+        ):
+            return "mismatch"
         return "ok" if agreement >= LLAMA_OK_AGREEMENT and not missed_end else "drift"
     change = correctness.get("teacherForcedPerplexityChange")
     change = None if change is None else abs(float(change))

@@ -158,14 +158,16 @@ report("forced", "SOC_FORCED", {"m1": [run("CPU_ONLY", 4, False, 100, reference=
        gpu="GPU_OPENCL", platform="android")
 # The distribution measures of #347 decide over top-1 agreement: OpenCL agrees at 26 of 32 steps (81 %, drift by
 # agreement alone) but its KL divergence and perplexity are within the CPU's (ok, chosen); Vulkan agrees at every step
-# but its distribution is far off (mismatch); CPU 2 threads is close in KL but its perplexity drifts by 10 % (drift).
+# but its distribution is far off (mismatch); CPU 2 threads is close in KL but its perplexity drifts by 10 % (drift);
+# CPU 6 threads has the fields but no values (a non-finite measure written as null: mismatch, not a legacy report).
 measured = lambda kl, change, agreed=32: {**forced(agreed, steps=32), "teacherForcedMeanKlDivergence": kl,  # noqa: E731
                                           "teacherForcedPerplexityChange": change}
 report("scored", "SOC_SCORED", {"m1": [run("CPU_ONLY", 4, False, 100, reference=True, extra=measured(0.0, 0.0)),
                                       run("CPU_ONLY", 4, True, 100, extra=measured(0.002, 0.001)),
                                       run("GPU_OPENCL", -1, True, 300, prefix=2, extra=measured(0.006, -0.01, 26)),
                                       run("GPU_VULKAN", -1, True, 400, extra=measured(0.4, 0.5)),
-                                      run("CPU_ONLY", 2, True, 500, extra=measured(0.01, 0.1))]},
+                                      run("CPU_ONLY", 2, True, 500, extra=measured(0.01, 0.1)),
+                                      run("CPU_ONLY", 6, True, 900, extra=measured(None, None))]},
        gpu="GPU_OPENCL", platform="android")
 # An emulator never gets a profile.
 report("emulator", "SOC_EMU", {"m1": [ref(150), run("CPU_ONLY", 4, True, 150), run("GPU_VULKAN", -1, True, 100)]},
