@@ -237,7 +237,8 @@ and `build/native-vulkan-jvm`, and then
 [`scripts/ci/audit-glibc-baseline.sh`](../scripts/ci/audit-glibc-baseline.sh) fails every library that references a
 `GLIBC_` / `GLIBCXX_` / `CXXABI_` version above the baseline, naming the symbols. `desktop-natives.yml` builds the
 release this way; the Ubuntu job of `ci.yml` runs the same build (x86_64 with the Vulkan add-on, then aarch64) on
-`ci_native` and `ci_release_dry_run` changes, the Dockerfile and both scripts included.
+`ci_native` and `ci_release_dry_run` changes, the Dockerfile and both scripts included, as its last step; `ci-local.sh`
+step `baseline` runs it under the same condition (Docker on a Linux x86_64 host, else `SKIPPED`).
 `scripts/tests/test-audit-glibc-baseline.sh` (repo-hygiene `script-tests`, ci-local `glibc-test`) proves the audit
 fails on each kind of version above a baseline. Locally: `./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan`
 (Docker on an x86_64 Linux host).
