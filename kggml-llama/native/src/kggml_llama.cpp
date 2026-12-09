@@ -25,6 +25,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #ifndef KGGML_LLAMA_VERSION_STRING
@@ -426,8 +427,9 @@ void write_score_row(const float * logits, int32_t n_vocab, int32_t position, co
         const auto k = static_cast<size_t>(out.top_k);
         order.resize(static_cast<size_t>(n_vocab));
         for (int32_t i = 0; i < n_vocab; ++i) order[static_cast<size_t>(i)] = i;
-        const auto by_logit = [logits](int32_t a, int32_t b) {
-            return logits[a] > logits[b] || (logits[a] == logits[b] && a < b);
+        // Most likely first; equal logits: lower id first. As one lexicographic comparison of (logit desc, id asc).
+        const auto by_logit = [logits](int32_t lhs, int32_t rhs) {
+            return std::make_tuple(logits[rhs], lhs) < std::make_tuple(logits[lhs], rhs);
         };
         std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k), order.end(), by_logit);
         for (size_t j = 0; j < k; ++j) {
