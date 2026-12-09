@@ -284,6 +284,18 @@ when it has been run; a failed check becomes a new issue.
   on Android, iPhone and desktop: replies stop at the end of the turn; in text conversations the second turn's first
   token arrives visibly faster, and an image chat's follow-up is coherent and stops at the end of the turn (no speed-up:
   image chats re-encode the conversation every turn) — [kggml-llama/README.md, "Manual verification", step 3](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#312] llama on OpenCL on an SM8450 phone (Galaxy S22+, Adreno 730):
+  `scripts/bench/run-android-apks.sh --suite full --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m`. Delete the #312
+  line of `docs/KNOWN_LIMITATIONS.md` only if the report has a measured `GPU_OPENCL` run with verdict `ok` against
+  the CPU reference for both models. Keep it if either run is missing, failed or not measured. Attach the OpenCL
+  `text` of each `mismatch` run to #312 —
+  [kggml-benchmark/RUNBOOK.md, "3. Android phones"](../kggml-benchmark/RUNBOOK.md#3-android-phones)
+- [ ] [#312] llama `AUTO` on the same phone, with the OpenCL add-on installed (the benchmark sweep never runs
+  `AUTO`). Load a Qwen2.5 model in an app twice. With `BackendConfig.DEFAULT`, `engine.backendConfig.backend` is
+  `CPU_ONLY` (the SM8450 device profile). With `BackendConfig(backend = ComputeBackend.AUTO, useDeviceProfile =
+  false)`, `activeBackend` is `CPU_ONLY`, and both `backendFallbackReason` and the `kggml` logcat line name #312.
+  Record that logcat line in #312 —
+  [README.md, "Whisper and llama on Android GPUs"](../README.md#whisper-and-llama-on-android-gpus)
 
 ## Releases
 

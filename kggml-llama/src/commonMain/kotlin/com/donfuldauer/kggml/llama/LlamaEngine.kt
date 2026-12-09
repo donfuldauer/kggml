@@ -114,6 +114,8 @@ internal enum class LlamaAutoPolicy {
      * 730), Qwen2.5-0.5B-Instruct Q4_K_M with a 1,180-token prompt and 24 greedy tokens took 16.4 s on ggml's OpenCL
      * backend against 12.5 s on the CPU, and the first OpenCL load spent 26.3 s compiling kernels (4.2 s on later
      * loads). Whisper's OpenCL and Vulkan runs on the same phone were slower than the CPU too (issue #160).
+     * OpenCL is also wrong there for some models: Qwen2.5-0.5B Q4_0 and Q4_K_M diverge from the CPU's greedy tokens
+     * at the first or second token on an Adreno 730 (issue #312), so `AUTO` must stay off it until that is fixed.
      */
     CPU,
     ;
@@ -122,7 +124,9 @@ internal enum class LlamaAutoPolicy {
     val autoReason: String?
         get() = when (this) {
             BEST_AVAILABLE -> null
-            CPU -> "AUTO prefers the CPU for llama on Android (faster than ggml's OpenCL backend, #245)"
+            CPU ->
+                "AUTO prefers the CPU for llama on Android (faster than ggml's OpenCL backend, #245, " +
+                    "which also generates wrong tokens for Qwen2.5 on Adreno 730, #312)"
         }
 
     /** The backends [ComputeBackend.AUTO] may resolve to, given the backends [available] on this device. */
