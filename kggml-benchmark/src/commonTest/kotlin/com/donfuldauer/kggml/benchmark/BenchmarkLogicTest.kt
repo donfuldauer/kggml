@@ -130,6 +130,11 @@ class BenchmarkLogicTest {
         assertNull(teacherForcedVerdict(fewScored))
         assertEquals(Verdict.DRIFT, llamaRunVerdict(null, Verdict.OK, Verdict.OK, fewScored.missedEnd))
         assertEquals(Verdict.OK, llamaRunVerdict(null, Verdict.OK, Verdict.OK, missedEnd = false))
+        // An end step that could not be scored proves nothing: it counts as missed.
+        val unscoredEnd = teacherForcing(longer, longer.indices.map { if (it < 10) it else null })
+        assertTrue(unscoredEnd.missedEnd)
+        assertEquals(10, unscoredEnd.scored)
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(unscoredEnd))
         // A disagreement elsewhere is not a missed end.
         val earlySplit = teacherForcing(longer, longer.indices.map { if (it == 3) 99 else longer[it] })
         assertEquals(false, earlySplit.missedEnd)

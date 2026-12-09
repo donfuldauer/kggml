@@ -111,7 +111,8 @@ fun llamaVerdict(matchingPrefix: Int, referenceSize: Int, candidateSize: Int): V
  *   tokens is skipped).
  * @property agreed the scored steps at which the candidate predicted the reference's token.
  * @property disagreements the positions of the scored steps at which it did not.
- * @property missedEnd the reference stopped before its token limit and the candidate, at that scored step, did not.
+ * @property missedEnd the reference stopped before its token limit and the candidate did not stop there, or that step
+ *   could not be scored (nothing then shows that the candidate stopped).
  */
 data class TeacherForcing(
     val steps: Int,
@@ -138,7 +139,9 @@ fun teacherForcing(expected: IntArray, predicted: List<Int?>): TeacherForcing {
             if (token != expected[i]) disagreements += i
         }
     }
-    val missedEnd = expected.lastOrNull() == END_OF_GENERATION && disagreements.lastOrNull() == expected.lastIndex
+    // An end step that could not be scored cannot show that the candidate stopped: it counts as missed.
+    val missedEnd = expected.lastOrNull() == END_OF_GENERATION &&
+        (predicted.last() == null || disagreements.lastOrNull() == expected.lastIndex)
     return TeacherForcing(expected.size, scored, scored - disagreements.size, disagreements, missedEnd)
 }
 
