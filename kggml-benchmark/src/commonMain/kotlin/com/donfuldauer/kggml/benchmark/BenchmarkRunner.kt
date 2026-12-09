@@ -195,18 +195,14 @@ class BenchmarkRunner(
                     val samples = List(settings.suite.repetitions) { withinBudget(budget) { generate(engine, generation) } }
                     // Only a successful CPU run becomes the reference: a GPU result must never be checked against itself.
                     val isReference = referenceDistribution == null && isCpuRun(config, engine.activeBackend)
-                    // The reference run records its own distribution at every step first (#347).
                     val distribution = if (isReference) {
                         withinBudget(budget) { referenceDistribution(engine, LLAMA_PROMPT, samples.first().tokens, generation.maxTokens) }
                     } else {
                         referenceDistribution
                     }
-                    val reference = distribution?.reference
-                    val outputs = samples.map(Generation::tokens)
-                    // The verdict comes from teacher forcing on the reference's tokens (#344, scored: #347), and the
-                    // repetitions.
+                    // The verdict: teacher forcing on the reference's tokens (#344, scored: #347), and the repetitions.
                     val forced = distribution?.let { withinBudget(budget) { teacherForce(engine, it) } }
-                    val checks = llamaChecks(reference, outputs, forced)
+                    val checks = llamaChecks(distribution?.reference, samples.map(Generation::tokens), forced)
                     val last = checks.freeRun?.let { samples[it.index] } ?: samples.last()
                     val verdict = checks.verdict
                     // A reference must agree with itself (as for whisper): otherwise the next CPU run is tried. It is

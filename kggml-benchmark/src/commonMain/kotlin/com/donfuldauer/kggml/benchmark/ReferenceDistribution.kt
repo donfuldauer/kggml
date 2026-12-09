@@ -13,8 +13,6 @@ import com.donfuldauer.kggml.llama.TokenScores
  * @property reference the reference's greedy tokens.
  * @property expected the token expected at each step: [reference], plus [END_OF_GENERATION] when the reference stopped
  *   before its token limit.
- * @property endToken the token the reference predicts after its last token (the end-of-generation token it stopped
- *   on when [expected] ends with [END_OF_GENERATION]).
  * @property topTokens per row (one per step, plus the row after the last token), the reference's [LLAMA_SCORE_TOP_K]
  *   most likely tokens.
  * @property topLogProbabilities their log-probabilities, row by row.
@@ -24,11 +22,16 @@ class ReferenceDistribution(
     val promptTokens: IntArray,
     val reference: IntArray,
     val expected: IntArray,
-    val endToken: Int,
     val topTokens: List<IntArray>,
     val topLogProbabilities: List<FloatArray>,
     val logProbabilities: List<Double>,
-)
+) {
+    /**
+     * The token the reference predicts after its last token (the end-of-generation token it stopped on when [expected]
+     * ends with [END_OF_GENERATION]).
+     */
+    val endToken: Int get() = topTokens[reference.size].first()
+}
 
 /** The scoring options of the teacher-forced steps: the prompt is tokenized as greedy generation does. */
 private val STEP: GenerationOptions = GenerationOptions.GREEDY
@@ -49,12 +52,10 @@ internal suspend fun referenceDistribution(
     val scores = engine.score(promptTokens + reference, firstScored = promptTokens.size, topK = LLAMA_SCORE_TOP_K)
     val expected = if (reference.size < maxTokens) reference + END_OF_GENERATION else reference
     val rows = List(scores.rows) { it }
-    val endToken = scores.topTokens(reference.size).first()
     return ReferenceDistribution(
         promptTokens = promptTokens,
         reference = reference,
         expected = expected,
-        endToken = endToken,
         topTokens = rows.map(scores::topTokens),
         topLogProbabilities = rows.map(scores::topLogProbabilities),
         logProbabilities = expected.indices.map { i ->

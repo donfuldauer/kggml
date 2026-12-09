@@ -107,21 +107,13 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
     override fun decode(context: Long, tokens: IntArray, offset: Int, count: Int, pos0: Int, seqId: Int, logitsLast: Boolean): Int =
         KggmlLlamaJni.nativeDecode(context, tokens, offset, count, pos0, seqId, logitsLast.toInt())
 
-    override fun score(
-        context: Long,
-        tokens: IntArray,
-        seqId: Int,
-        firstScored: Int,
-        topK: Int,
-        queries: IntArray,
-        queriesPerRow: Int,
-    ): RawScoreResult {
-        val out = RawScoreResult.allocate(tokens.size - firstScored + 1, topK, queriesPerRow)
+    override fun score(context: Long, request: RawScoreRequest): RawScoreResult = with(request) {
+        val out = RawScoreResult.allocate(rows, topK, queriesPerRow)
         val status = KggmlLlamaJni.nativeScore(
             context, tokens, seqId, firstScored, topK, queries, queriesPerRow,
             out.tokenLogProbabilities, out.topTokens, out.topLogProbabilities, out.queryLogProbabilities,
         )
-        return if (status == LlamaStatus.OK) out else RawScoreResult(status)
+        if (status == LlamaStatus.OK) out else RawScoreResult(status)
     }
 
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int = KggmlLlamaJni.nativeMemorySeqRm(context, seqId, p0, p1)

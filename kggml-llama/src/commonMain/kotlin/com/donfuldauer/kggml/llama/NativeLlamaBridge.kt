@@ -70,20 +70,8 @@ internal interface NativeLlamaBridge {
     /** `kggml_llama_decode()` on `tokens[offset, offset + count)`, read in place. */
     fun decode(context: Long, tokens: IntArray, offset: Int, count: Int, pos0: Int, seqId: Int, logitsLast: Boolean): Int
 
-    /**
-     * `kggml_llama_score()`: evaluates [tokens] as [seqId] from position 0 and returns the next-token distribution
-     * rows `firstScored .. tokens.size` ([queries] holds [queriesPerRow] ids per row). Callers validate the arguments
-     * ([firstScored] in `1..tokens.size`, [topK] >= 0, `queries.size == rows * queriesPerRow`).
-     */
-    fun score(
-        context: Long,
-        tokens: IntArray,
-        seqId: Int,
-        firstScored: Int,
-        topK: Int,
-        queries: IntArray,
-        queriesPerRow: Int,
-    ): RawScoreResult
+    /** `kggml_llama_score()` of [request] on [context]. */
+    fun score(context: Long, request: RawScoreRequest): RawScoreResult
 
     fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int
 
@@ -258,6 +246,23 @@ internal data class RawModelInfo(
     val sizeBytes: Long = 0,
     val parameterCount: Long = 0,
 )
+
+/**
+ * The arguments of `kggml_llama_score()`: evaluate [tokens] as [seqId] from position 0 and report the next-token
+ * distribution rows `firstScored .. tokens.size` ([queries] holds [queriesPerRow] ids per row, row by row). Callers
+ * validate them ([firstScored] in `1..tokens.size`, [topK] >= 0, `queries.size == rows * queriesPerRow`).
+ */
+internal class RawScoreRequest(
+    val tokens: IntArray,
+    val seqId: Int,
+    val firstScored: Int,
+    val topK: Int,
+    val queries: IntArray,
+    val queriesPerRow: Int,
+) {
+    /** The number of rows: `tokens.size - firstScored + 1`. */
+    val rows: Int get() = tokens.size - firstScored + 1
+}
 
 /** `kggml_llama_score()`: a status code plus its row-major outputs (empty unless [status] is OK). */
 internal class RawScoreResult(

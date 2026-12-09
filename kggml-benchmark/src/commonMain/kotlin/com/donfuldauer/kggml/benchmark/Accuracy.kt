@@ -1,8 +1,6 @@
 package com.donfuldauer.kggml.benchmark
 
 import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.ln
 
 /** Word error rate of [hypothesis] against [reference] (word-level Levenshtein distance / reference words). */
 fun wordErrorRate(reference: String, hypothesis: String): Double {
@@ -212,44 +210,6 @@ fun teacherForcing(expected: IntArray, predicted: List<Int?>): TeacherForcing {
 }
 
 /**
- * The KL divergence KL(P || Q) in nats of a candidate's next-token distribution Q from the reference's P, from P's top
- * tokens only (#347): [referenceLogProbabilities] are P's log-probabilities of its top tokens and
- * [candidateLogProbabilities] Q's of the same tokens. The tokens outside P's top count as one more outcome, with P's and
- * Q's remaining probability mass, so the result never exceeds the exact divergence (log-sum inequality) and equals it
- * when the top tokens hold all of P's mass. Zero for identical distributions.
- */
-fun klDivergence(referenceLogProbabilities: FloatArray, candidateLogProbabilities: FloatArray): Double {
-    require(referenceLogProbabilities.size == candidateLogProbabilities.size) {
-        "${candidateLogProbabilities.size} candidate log-probabilities for ${referenceLogProbabilities.size} tokens"
-    }
-    var divergence = 0.0
-    var referenceMass = 0.0
-    var candidateMass = 0.0
-    for (i in referenceLogProbabilities.indices) {
-        val lp = referenceLogProbabilities[i].toDouble()
-        val lq = candidateLogProbabilities[i].toDouble()
-        val p = exp(lp)
-        if (p > 0.0) divergence += p * (lp - maxOf(lq, MIN_LOG_PROBABILITY))
-        referenceMass += p
-        candidateMass += exp(lq)
-    }
-    val referenceTail = (1.0 - referenceMass).coerceAtLeast(0.0)
-    val candidateTail = (1.0 - candidateMass).coerceAtLeast(MIN_PROBABILITY)
-    if (referenceTail > MIN_PROBABILITY) divergence += referenceTail * ln(referenceTail / candidateTail)
-    return divergence.coerceAtLeast(0.0)
-}
-
-/** Perplexity of a sequence whose tokens have the natural-log probabilities [logProbabilities]; `null` when empty. */
-fun perplexity(logProbabilities: List<Double>): Double? =
-    if (logProbabilities.isEmpty()) null else exp(-logProbabilities.average())
-
-/** A floor for log-probabilities (a token the candidate rules out costs a large but finite divergence). */
-private const val MIN_LOG_PROBABILITY: Double = -100.0
-
-/** Probability mass below which a tail is treated as empty (float rounding of a full top-k). */
-private const val MIN_PROBABILITY: Double = 1e-9
-
-/**
  * The verdict of [result], or `null` when too few steps were scored to judge ([LLAMA_MIN_SCORED_STEPS]); a candidate
  * with no steps at all (an empty reference that stopped at its limit) agrees. With distribution measures (#347) the
  * KL divergence and perplexity change decide, and top-1 agreement below [LLAMA_DRIFT_AGREEMENT] is a
@@ -260,16 +220,20 @@ private const val MIN_PROBABILITY: Double = 1e-9
 fun teacherForcedVerdict(result: TeacherForcing): Verdict? {
     val agreement = result.agreement
     val kl = result.meanKlDivergence
-    val change = result.perplexityChange?.let(::abs)
     return when {
         result.steps == 0 -> Verdict.OK
         agreement == null || result.scored < minOf(LLAMA_MIN_SCORED_STEPS, result.steps) -> null
         agreement < LLAMA_DRIFT_AGREEMENT -> Verdict.MISMATCH
         kl == null -> if (agreement >= LLAMA_OK_AGREEMENT && !result.missedEnd) Verdict.OK else Verdict.DRIFT
-        kl > LLAMA_DRIFT_KL || (change != null && change > LLAMA_DRIFT_PERPLEXITY_CHANGE) -> Verdict.MISMATCH
-        kl <= LLAMA_OK_KL && (change == null || change <= LLAMA_OK_PERPLEXITY_CHANGE) && !result.missedEnd -> Verdict.OK
-        else -> Verdict.DRIFT
+        else -> distributionVerdict(kl, result.perplexityChange?.let(::abs), result.missedEnd)
     }
+}
+
+/** The verdict of a mean KL divergence [kl] and an absolute perplexity [change] (#347); [missedEnd] is never OK. */
+private fun distributionVerdict(kl: Double, change: Double?, missedEnd: Boolean): Verdict = when {
+    kl > LLAMA_DRIFT_KL || (change ?: 0.0) > LLAMA_DRIFT_PERPLEXITY_CHANGE -> Verdict.MISMATCH
+    kl <= LLAMA_OK_KL && (change ?: 0.0) <= LLAMA_OK_PERPLEXITY_CHANGE && !missedEnd -> Verdict.OK
+    else -> Verdict.DRIFT
 }
 
 /**

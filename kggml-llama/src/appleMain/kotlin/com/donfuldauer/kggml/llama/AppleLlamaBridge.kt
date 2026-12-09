@@ -242,20 +242,9 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         }
     }
 
-    override fun score(
-        context: Long,
-        tokens: IntArray,
-        seqId: Int,
-        firstScored: Int,
-        topK: Int,
-        queries: IntArray,
-        queriesPerRow: Int,
-    ): RawScoreResult {
-        if (tokens.isEmpty() || firstScored !in 1..tokens.size || topK < 0 || queriesPerRow < 0) {
-            return RawScoreResult(LlamaStatus.INVALID_ARGUMENT)
-        }
-        val rows = tokens.size - firstScored + 1
-        if (queries.size.toLong() != rows.toLong() * queriesPerRow) return RawScoreResult(LlamaStatus.INVALID_ARGUMENT)
+    override fun score(context: Long, request: RawScoreRequest): RawScoreResult = with(request) {
+        val valid = firstScored in 1..tokens.size && topK >= 0 && queriesPerRow >= 0
+        if (!valid || queries.size.toLong() != rows.toLong() * queriesPerRow) return RawScoreResult(LlamaStatus.INVALID_ARGUMENT)
         val out = RawScoreResult.allocate(rows, topK, queriesPerRow)
         // Pinned for the call only: usePinned does not block the GC on Kotlin/Native.
         val status = tokens.usePinned { pinnedTokens ->
@@ -275,7 +264,7 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
                 }
             }
         }
-        return if (status == LlamaStatus.OK) out else RawScoreResult(status)
+        if (status == LlamaStatus.OK) out else RawScoreResult(status)
     }
 
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int =
