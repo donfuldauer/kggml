@@ -178,11 +178,14 @@ SD-Turbo's Q8_0 `GET_ROWS` (#238). On a Snapdragon phone (Galaxy S22+) with `kgg
    `ggml_opencl: op not supported, graph not computed: op GET_ROWS, node '...', src0 q8_0, src1 i32, dst f32`.
 3. Model load (#317): the same `GPU_OPENCL` engine construction no longer kills the process during model load
    (`GGML_ASSERT(0)` at the `clCreateSubBuffer` of ggml-opencl's `transpose_2d()`, from stable-diffusion.cpp's
-   multi-threaded weight upload racing the backend's weight repack). It either loads on `GPU_OPENCL`, or falls back to
-   the CPU with `backendFallbackReason` naming the failed upload (`failed to upload the model weights to the GPU:
-   ggml_opencl: <call> error <code> at ...`). `adb logcat -s ggml` shows that `ggml_opencl: ... error ...` line at
-   ERROR priority; if anything in ggml still aborts, its `GGML_ASSERT` message is logged at FATAL priority (tag `ggml`)
-   before the crash dump.
+   multi-threaded weight upload racing the backend's weight repack). It either loads on `GPU_OPENCL`, falls back to
+   the CPU with `backendFallbackReason` naming the failed upload, or throws a typed `InferenceException` (e.g.
+   `OutOfMemoryException` when the CPU retry cannot allocate the weights either), and the process keeps running.
+   Watch `adb logcat -s kggml ggml`: a fallback is logged under tag `kggml` as `GPU_OPENCL requested, using
+   CPU_ONLY: ... failed to upload the model weights to the GPU: ggml_opencl: <call> error <code> at ...` (the showcase
+   Image screen shows only the active backend), the failed OpenCL call itself as `ggml_opencl: ... error ...` under tag
+   `ggml` at ERROR priority, and if anything in ggml still aborts, its `GGML_ASSERT` message under tag `ggml` at FATAL
+   priority before the crash dump.
 
 ### Manual check: Vulkan pipeline failure during the load on an Adreno phone
 

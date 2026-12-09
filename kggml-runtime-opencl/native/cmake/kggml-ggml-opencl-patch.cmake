@@ -245,6 +245,32 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
     if(NOT EXISTS "${_kggml_transfer_header}")
         message(FATAL_ERROR "kggml OpenCL patch (#317): missing ${_kggml_transfer_header}")
     endif()
+    # A throwing CL_CHECK makes a failed scratch allocation recoverable, so ggml_cl_buffer::allocate must not keep
+    # claiming the capacity of a buffer it failed to create (upstream sets `size` first): the next transfer of the same
+    # size would skip the allocation and use a null buffer. Capacity is committed only once the buffer exists.
+    _kggml_opencl_replace_once(_content
+[=[        if (new_size > size) {
+            size = new_size;
+            if (buffer) {
+                CL_CHECK(clReleaseMemObject(buffer));
+            }
+            cl_int err;
+            CL_CHECK((buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, size, NULL, &err), err));
+        }]=]
+[=[        if (new_size > size) {
+            // kggml #317: commit the capacity only after the buffer was created (CL_CHECK may throw).
+            cl_mem old = buffer;
+            buffer = nullptr;
+            size = 0;
+            if (old) {
+                CL_CHECK(clReleaseMemObject(old));
+            }
+            cl_int err;
+            CL_CHECK((buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, new_size, NULL, &err), err));
+            size = new_size;
+        }]=]
+        "cl_buffer_allocate_commit"
+    )
     _kggml_opencl_replace_once(_content
         "#define CL_CHECK(err)"
         "// kggml #317: serialized transfers; CL_CHECK throws inside them (kggml-ggml-opencl-patch.cmake).
