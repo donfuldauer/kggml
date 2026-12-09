@@ -215,6 +215,8 @@ when it has been run; a failed check becomes a new issue.
   under tag `kggml`), or throws a typed `InferenceException`, without killing the process; a failed OpenCL call reaches
   `adb logcat -s ggml` at ERROR priority —
   [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone), step 3
+- [ ] [#317] CI re-run on macOS (the `macOS` job of PR #340 passed CTest and the iOS simulator tests but was still linking the iOS
+  frameworks at the 60-minute deadline and was cancelled) — [PR #340](https://github.com/donfuldauer/kggml/pull/340)
 - [ ] [#239] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on an iPhone 13 with `GPU_METAL` and `AUTO`: either a
   correct image on Metal, or the load falls back to `CPU_ONLY` with the `Metal backend skipped` warning; a generation that
   hits a nil Metal buffer throws `NativeFailureException` and a second one throws again without aborting the app —
