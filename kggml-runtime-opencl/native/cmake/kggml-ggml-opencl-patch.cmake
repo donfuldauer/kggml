@@ -239,7 +239,8 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
     # to the CPU. Everywhere else CL_CHECK still asserts.
     cmake_path(
         SET _kggml_transfer_header
-        NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../kggml-runtime/native/shared/include/kggml/backend_transfer.hpp"
+        NORMALIZE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../kggml-runtime/native/shared/include/kggml/backend_transfer.hpp"
     )
     if(NOT EXISTS "${_kggml_transfer_header}")
         message(FATAL_ERROR "kggml OpenCL patch (#317): missing ${_kggml_transfer_header}")

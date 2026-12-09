@@ -234,7 +234,10 @@ function(_kggml_sd_patch_model_loader content_var)
 ]=]
         "#317 load_tensors worker join"
     )
-    set(${content_var} "// kggml #317: patched copy (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)\n${_content}" PARENT_SCOPE)
+    set(${content_var}
+        "// kggml #317: patched copy (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)\n${_content}"
+        PARENT_SCOPE
+    )
 endfunction()
 
 function(kggml_patch_stable_diffusion src_dir out_dir)
