@@ -162,8 +162,10 @@ class BenchmarkLogicTest {
         assertEquals(setOf(4, 8, 2), cpu.map { it.cpuThreads }.toSet())
         assertEquals(6, cpu.size)
         assertEquals(2, candidates.count { it.backend == ComputeBackend.GPU_OPENCL })
+        // The reference: the CPU at the recommended thread count with flash attention on (#311).
         assertEquals(ComputeBackend.CPU_ONLY, candidates.first().backend)
-        assertEquals(false, candidates.first().useFlashAttention)
+        assertEquals(4, candidates.first().cpuThreads)
+        assertEquals(true, candidates.first().useFlashAttention)
     }
 
     @Test

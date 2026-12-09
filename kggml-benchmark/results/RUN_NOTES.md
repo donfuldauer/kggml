@@ -32,6 +32,11 @@ S22+ (no crashes):
 
 - GPU_VULKAN unavailable for every model (clean failure, not an abort): `Vulkan backend failed the load-time warm-up: decode threw (64 tokens): vk::Device::createComputePipeline: ErrorUnknown` (llama) and the whisper equivalent from `kggml_whisper_init_from_file`. This is the Adreno 730 shader-link failure already tracked.
 - Qwen2.5-0.5B (Q4_0 and Q4_K_M), CPU_ONLY with flash attention on, at 2, 4 and 8 threads: **mismatch**, `matchingPrefixTokens` 1 of 128. Flash attention off is correct (128/128) at every thread count. SmolLM2 with flash attention on is correct, and the same Qwen configs are correct on the iPhone, so this looks specific to the Android armv8.6 CPU path with flash attention.
+  **Correction (#311):** not a kernel fault. Reproduced bit-exactly with qemu on the Android armv8.6 *and* armv8.0
+  CPU builds: Qwen2.5 Q4_0 continues "The passage describes…" with flash attention off and "The report describes…"
+  with it on (Q4_K_M: "The report describes…" / "The report is about…"), and an F32 KV cache gives the flash-attention-on
+  text with flash attention on or off. The reference (flash attention off) is the less precise path: it rounds the
+  softmax probabilities to F16. The harness now uses flash attention on as the CPU reference.
 - Qwen2.5-0.5B GPU_OPENCL: Q4_0 FA off and Q4_K_M FA off/on **mismatch** (prefix 1/128); Q4_0 FA on **too_slow** (one run over the 30253 ms budget).
 - SmolLM2-135M Q4_0, Q4_K_M, Q8_0 GPU_OPENCL FA on: **too_slow** (one run over the 30000 ms budget) in `full`.
 

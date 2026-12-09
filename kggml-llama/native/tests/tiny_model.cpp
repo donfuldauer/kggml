@@ -59,27 +59,9 @@ struct Rng {
     }
 };
 
-/// The tiny model; with `chat_template` != NULL plus a `tokenizer.chat_template` KV (see tiny_chat_model_path()).
-std::string write_tiny_model(const char * chat_template) {
-    const std::string path =
-        temp_path(chat_template != nullptr ? "kggml-llama-tiny-chat-" : "kggml-llama-tiny-", ".gguf");
-
-    gguf_context * gguf = gguf_init_empty();
-    gguf_set_val_str(gguf, "general.architecture", "llama");
-    gguf_set_val_str(gguf, "general.name", "kggml-tiny-llama");
-    gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
-    gguf_set_val_u32(gguf, "llama.context_length", kTinyCtxTrain);
-    gguf_set_val_u32(gguf, "llama.embedding_length", kTinyEmbd);
-    gguf_set_val_u32(gguf, "llama.block_count", kLayers);
-    gguf_set_val_u32(gguf, "llama.feed_forward_length", kFf);
-    gguf_set_val_u32(gguf, "llama.attention.head_count", kHeads);
-    gguf_set_val_u32(gguf, "llama.attention.head_count_kv", kHeadsKv);
-    gguf_set_val_f32(gguf, "llama.attention.layer_norm_rms_epsilon", 1e-5f);
-    gguf_set_val_u32(gguf, "llama.rope.dimension_count", kTinyEmbd / kHeads);
-    gguf_set_val_f32(gguf, "llama.rope.freq_base", 10000.0f);
-    gguf_set_val_u32(gguf, "llama.vocab_size", kTinyVocab);
-
-    // SentencePiece vocabulary with byte fallback.
+/// The tiny SentencePiece vocabulary with byte fallback (kTinyVocab tokens, see tiny_model.hpp) and its special
+/// token KVs, appended in this order (the tiny model's byte layout depends on it).
+void set_spm_vocab(gguf_context * gguf) {
     std::vector<std::string> tokens;
     std::vector<float> scores;
     std::vector<int32_t> types;
@@ -119,6 +101,29 @@ std::string write_tiny_model(const char * chat_template) {
     gguf_set_val_u32(gguf, "tokenizer.ggml.eos_token_id", kTinyEos);
     gguf_set_val_bool(gguf, "tokenizer.ggml.add_bos_token", true);
     gguf_set_val_bool(gguf, "tokenizer.ggml.add_eos_token", false);
+}
+
+/// The tiny model; with `chat_template` != NULL plus a `tokenizer.chat_template` KV (see tiny_chat_model_path()).
+std::string write_tiny_model(const char * chat_template) {
+    const std::string path =
+        temp_path(chat_template != nullptr ? "kggml-llama-tiny-chat-" : "kggml-llama-tiny-", ".gguf");
+
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", "llama");
+    gguf_set_val_str(gguf, "general.name", "kggml-tiny-llama");
+    gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
+    gguf_set_val_u32(gguf, "llama.context_length", kTinyCtxTrain);
+    gguf_set_val_u32(gguf, "llama.embedding_length", kTinyEmbd);
+    gguf_set_val_u32(gguf, "llama.block_count", kLayers);
+    gguf_set_val_u32(gguf, "llama.feed_forward_length", kFf);
+    gguf_set_val_u32(gguf, "llama.attention.head_count", kHeads);
+    gguf_set_val_u32(gguf, "llama.attention.head_count_kv", kHeadsKv);
+    gguf_set_val_f32(gguf, "llama.attention.layer_norm_rms_epsilon", 1e-5f);
+    gguf_set_val_u32(gguf, "llama.rope.dimension_count", kTinyEmbd / kHeads);
+    gguf_set_val_f32(gguf, "llama.rope.freq_base", 10000.0f);
+    gguf_set_val_u32(gguf, "llama.vocab_size", kTinyVocab);
+
+    set_spm_vocab(gguf);
     if (chat_template != nullptr) {
         // Appended LAST, after every other KV (gguf keeps insertion order). See tiny_chat_model_path() in
         // tiny_model.hpp for the exact byte layout the Kotlin port (TinyLlamaModel.bytes(chatTemplate)) mirrors.
@@ -153,6 +158,70 @@ std::string write_tiny_model(const char * chat_template) {
     tensor("blk.0.ffn_gate.weight", kTinyEmbd, kFf, false);
     tensor("blk.0.ffn_down.weight", kFf, kTinyEmbd, false);
     tensor("blk.0.ffn_up.weight", kTinyEmbd, kFf, false);
+
+    const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    ggml_free(ctx);
+    gguf_free(gguf);
+    if (!ok) throw std::runtime_error("could not write " + path);
+    return path;
+}
+
+/// The tiny Qwen2-architecture model (see tiny_qwen2_model_path()).
+std::string write_tiny_qwen2_model() {
+    const std::string path = temp_path("kggml-llama-tiny-qwen2-", ".gguf");
+
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", "qwen2");
+    gguf_set_val_str(gguf, "general.name", "kggml-tiny-qwen2");
+    gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
+    gguf_set_val_u32(gguf, "qwen2.context_length", kTinyQwen2CtxTrain);
+    gguf_set_val_u32(gguf, "qwen2.embedding_length", kTinyQwen2Embd);
+    gguf_set_val_u32(gguf, "qwen2.block_count", kTinyQwen2Layers);
+    gguf_set_val_u32(gguf, "qwen2.feed_forward_length", kTinyQwen2Ff);
+    gguf_set_val_u32(gguf, "qwen2.attention.head_count", kTinyQwen2Heads);
+    gguf_set_val_u32(gguf, "qwen2.attention.head_count_kv", kTinyQwen2HeadsKv);
+    gguf_set_val_f32(gguf, "qwen2.attention.layer_norm_rms_epsilon", 1e-6f);
+    gguf_set_val_u32(gguf, "qwen2.rope.dimension_count", kTinyQwen2Embd / kTinyQwen2Heads);
+    gguf_set_val_f32(gguf, "qwen2.rope.freq_base", 1000000.0f);
+    gguf_set_val_u32(gguf, "qwen2.vocab_size", kTinyVocab);
+    set_spm_vocab(gguf);
+
+    const int32_t n_embd_kv = kTinyQwen2Embd / kTinyQwen2Heads * kTinyQwen2HeadsKv;
+    ggml_init_params ip{};
+    ip.mem_size = 4 * 1024 * 1024;
+    ip.mem_buffer = nullptr;
+    ip.no_alloc = false;
+    ggml_context * ctx = ggml_init(ip);
+    Rng rng{0x2545F491u};
+    // offset + uniform [-scale, scale]; scale 0 with offset 1 is a norm weight.
+    auto tensor = [&](const std::string & name, int64_t ne0, int64_t ne1, float scale, float offset) {
+        ggml_tensor * t =
+            ne1 > 0 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne0);
+        ggml_set_name(t, name.c_str());
+        auto * d = static_cast<float *>(t->data);
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = offset + (scale != 0.0f ? rng.next(scale) : 0.0f);
+        gguf_add_tensor(gguf, t);
+    };
+    tensor("token_embd.weight", kTinyQwen2Embd, kTinyVocab, 1.0f, 0.0f);
+    tensor("output_norm.weight", kTinyQwen2Embd, 0, 0.0f, 1.0f);
+    // No output.weight: tied to token_embd, as in Qwen2.5-0.5B.
+    for (int32_t il = 0; il < kTinyQwen2Layers; ++il) {
+        const std::string b = "blk." + std::to_string(il) + ".";
+        tensor(b + "attn_norm.weight", kTinyQwen2Embd, 0, 0.0f, 1.0f);
+        tensor(b + "attn_q.weight", kTinyQwen2Embd, kTinyQwen2Embd, 0.25f, 0.0f);
+        tensor(b + "attn_q.bias", kTinyQwen2Embd, 0, 0.5f, 0.0f);
+        tensor(b + "attn_k.weight", kTinyQwen2Embd, n_embd_kv, 0.25f, 0.0f);
+        // Qwen2's K projection has large biases, so attention scores are large and sharply peaked: the regime in
+        // which the F16 rounding of the two attention paths differs most.
+        tensor(b + "attn_k.bias", n_embd_kv, 0, 4.0f, 0.0f);
+        tensor(b + "attn_v.weight", kTinyQwen2Embd, n_embd_kv, 0.25f, 0.0f);
+        tensor(b + "attn_v.bias", n_embd_kv, 0, 0.5f, 0.0f);
+        tensor(b + "attn_output.weight", kTinyQwen2Embd, kTinyQwen2Embd, 0.15f, 0.0f);
+        tensor(b + "ffn_norm.weight", kTinyQwen2Embd, 0, 0.0f, 1.0f);
+        tensor(b + "ffn_gate.weight", kTinyQwen2Embd, kTinyQwen2Ff, 0.15f, 0.0f);
+        tensor(b + "ffn_down.weight", kTinyQwen2Ff, kTinyQwen2Embd, 0.15f, 0.0f);
+        tensor(b + "ffn_up.weight", kTinyQwen2Embd, kTinyQwen2Ff, 0.15f, 0.0f);
+    }
 
     const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
     ggml_free(ctx);
@@ -241,6 +310,11 @@ const std::string & tiny_mmproj_path() {
 
 const std::string & tiny_model_path() {
     static const std::string path = write_tiny_model(nullptr);
+    return path;
+}
+
+const std::string & tiny_qwen2_model_path() {
+    static const std::string path = write_tiny_qwen2_model();
     return path;
 }
 

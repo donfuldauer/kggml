@@ -132,7 +132,11 @@ data class SweepHardware(val backends: Set<ComputeBackend>, val recommendedThrea
  * candidate exactly as recorded, never a device profile's settings): every available backend; for the CPU, the thread
  * variants of the suite; flash attention on / off when the suite sweeps it. GPU backends offload every layer and use the automatic thread
  * count (the CPU only feeds the GPU there). The first candidate is the CPU reference every other result is checked
- * against.
+ * against. When the suite sweeps flash attention, the reference runs with it on: it is the engines' default on the CPU,
+ * and the more precise CPU path (ggml's flash attention kernels accumulate softmax x V in F32, while without it the
+ * softmax probabilities are rounded to F16 first). With flash attention off as the reference, Qwen2.5-0.5B's runs
+ * with it on were reported as `mismatch` at a near-tie greedy token where an F32 KV cache agrees with flash attention
+ * on (#311).
  */
 fun candidateConfigs(suite: BenchmarkSuite, hardware: SweepHardware): List<BackendConfig> {
     val threadCounts = if (suite.sweepVariants) {
@@ -142,7 +146,7 @@ fun candidateConfigs(suite: BenchmarkSuite, hardware: SweepHardware): List<Backe
     } else {
         listOf(hardware.recommendedThreads.coerceIn(1, BackendConfig.MAX_CPU_THREADS))
     }
-    val flash: List<Boolean?> = if (suite.sweepVariants) listOf(false, true) else listOf(null)
+    val flash: List<Boolean?> = if (suite.sweepVariants) listOf(true, false) else listOf(null)
     val backends = (hardware.backends - ComputeBackend.AUTO + ComputeBackend.CPU_ONLY)
         .sortedBy { if (it == ComputeBackend.CPU_ONLY) -1 else it.ordinal }
 
