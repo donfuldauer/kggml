@@ -33,8 +33,8 @@ void fake_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const v
     auto * fake = static_cast<FakeGpuBuffer *>(buffer->context);
     fake->uploads.fetch_add(1);
     for (const ggml_tensor * f : fake->failing) {
-        if (f == tensor) throw std::runtime_error(std::string("ggml_opencl: clCreateSubBuffer error -13 for ") +
-                                                  tensor->name);
+        if (f == tensor)
+            throw std::runtime_error(std::string("ggml_opencl: clCreateSubBuffer error -13 for ") + tensor->name);
     }
     std::memcpy(static_cast<uint8_t *>(tensor->data) + offset, data, size);
 }

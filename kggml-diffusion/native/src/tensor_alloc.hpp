@@ -73,8 +73,8 @@ private:
     void record(const char * cause) noexcept;
 
     mutable std::mutex mutex_;
-    bool failed_ = false;    // guarded by mutex_
-    std::string first_;      // guarded by mutex_
+    bool failed_ = false; // guarded by mutex_
+    std::string first_;   // guarded by mutex_
 };
 
 /// Test hook: the next `n` UploadFailures::set_tensor() calls fail as if the backend threw. 0 disarms. Process-wide;

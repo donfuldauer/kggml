@@ -146,8 +146,8 @@ TEST(NativeLogTest, GgmlLoggerSwallowsSinkExceptions) {
 
 TEST(NativeLogTest, AbortMessageIsFatalAndSplitIntoLines) {
     recorder r;
-    kggml::runtime::log_abort_message(
-        "/src/ggml-opencl.cpp:10048: GGML_ASSERT(0) failed\r\nsecond line\n\nthird", 100, r.sink());
+    kggml::runtime::log_abort_message("/src/ggml-opencl.cpp:10048: GGML_ASSERT(0) failed\r\nsecond line\n\nthird", 100,
+                                      r.sink());
     EXPECT_EQ(r.lines, (std::vector<entry>{{log_priority::fatal, "/src/ggml-opencl.cpp:10048: GGML_ASSERT(0) failed"},
                                            {log_priority::fatal, "second line"},
                                            {log_priority::fatal, "third"}}));
@@ -156,9 +156,8 @@ TEST(NativeLogTest, AbortMessageIsFatalAndSplitIntoLines) {
 TEST(NativeLogTest, AbortMessageChunksOverlongLines) {
     recorder r;
     kggml::runtime::log_abort_message("abcdefghij", 4, r.sink());
-    EXPECT_EQ(r.lines, (std::vector<entry>{{log_priority::fatal, "abcd"},
-                                           {log_priority::fatal, "efgh"},
-                                           {log_priority::fatal, "ij"}}));
+    EXPECT_EQ(r.lines, (std::vector<entry>{
+                           {log_priority::fatal, "abcd"}, {log_priority::fatal, "efgh"}, {log_priority::fatal, "ij"}}));
 }
 
 TEST(NativeLogTest, AbortMessageWithoutTextStillLogs) {

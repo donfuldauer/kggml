@@ -65,8 +65,7 @@ inline std::string format_error(const char * backend, const char * call, long co
 }
 
 /// Throws backend_error for a failed backend call.
-[[noreturn]] inline void throw_error(const char * backend, const char * call, long code, const char * file,
-                                     int line) {
+[[noreturn]] inline void throw_error(const char * backend, const char * call, long code, const char * file, int line) {
     throw backend_error(format_error(backend, call, code, file, line), code);
 }
 
