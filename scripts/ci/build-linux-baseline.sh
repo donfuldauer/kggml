@@ -8,7 +8,8 @@
 #   build/native-vulkan-jvm        with --vulkan: the desktop Vulkan add-on module (linux-x86_64 only, #92)
 # The container's CMake trees never share a directory with a host build, whose configure would otherwise reuse the
 # container's compilers: the runtime is configured in build/native-release-baseline, and the add-on's preset tree
-# (build/native-vulkan-linux-x64) is removed again when the script exits.
+# (build/native-vulkan-linux-x64) is removed again when the script exits, after the add-on audit
+# (scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64) has run here.
 #
 # Usage: scripts/ci/build-linux-baseline.sh <linux-x86_64|linux-aarch64> [--vulkan]
 #   Needs Docker on an x86_64 Linux host (hosted ubuntu-* runners have it). The container runs as the calling user on
@@ -26,7 +27,7 @@ while [[ $# -gt 0 ]]; do
     linux-x86_64 | linux-aarch64) platform="$1" ;;
     --vulkan) vulkan=1 ;;
     -h | --help)
-      sed -n '2,17p' "$0"
+      sed -n '2,18p' "$0"
       exit 0
       ;;
     *)
@@ -83,3 +84,5 @@ audited=("${REPO_ROOT}/build/native-release-install/lib")
 [[ ${vulkan} -eq 0 ]] || audited+=("${REPO_ROOT}/build/native-vulkan-jvm/kggml/native-addons/linux-x86_64/ggml-vulkan")
 # On the host: its readelf reads the version references of an ELF file of any architecture.
 "${REPO_ROOT}/scripts/ci/audit-glibc-baseline.sh" "${audited[@]}"
+# The add-on's own audit reads the preset tree's compile_commands.json, so it runs before the EXIT trap removes it.
+[[ ${vulkan} -eq 0 ]] || "${REPO_ROOT}/scripts/ci/audit-gpu-addon.sh" vulkan --desktop linux-x86_64

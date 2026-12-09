@@ -127,11 +127,7 @@ jobs:
           retention-days: 7
 
       # Issue #92: the desktop Vulkan add-on modules for the kggml-runtime-vulkan jar (Linux and Windows x86_64).
-      # Built with the runtime in the glibc-baseline container above.
-      - name: Desktop Vulkan add-on audit (linux-x86_64)
-        if: matrix.platform == 'linux-x86_64'
-        run: ./scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64
-
+      # linux-x86_64: built and audited (audit-gpu-addon.sh) with the runtime in the glibc-baseline container above.
       # Windows: in cmd with MSVC (as the runtime build above), against the Vulkan SDK installed by the runner setup.
       - name: Desktop Vulkan add-on module (windows-x86_64, MSVC)
         if: matrix.platform == 'windows-x86_64'

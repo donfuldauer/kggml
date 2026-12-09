@@ -486,7 +486,6 @@ jobs:
         run: |
           git submodule update --init
           ./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan
-          ./scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64
           ./scripts/ci/build-linux-baseline.sh linux-aarch64
 
       - name: Print JVM crash reports on failure
