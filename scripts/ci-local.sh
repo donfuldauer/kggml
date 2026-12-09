@@ -18,7 +18,9 @@
 #                                            verifyMinimalDependencies), :docs-snippets compile (README code
 #                                            against the published artifacts), Maven Central release dry-run
 #                                            (signed staging + audit; iOS components only on macOS), `./gradlew
-#                                            check` + BOM consumer resolution + the sample assemble tasks
+#                                            check` + BOM consumer resolution + the sample assemble tasks,
+#                                            then the Linux desktop natives in the glibc-baseline container
+#                                            + glibc audit (`baseline`, Docker on Linux x86_64)
 # The macOS/iOS job (ci.yml macOS) cannot run on a Linux host;
 # on a macOS host the host build, CTest, linkage audit and jvmTest steps below cover the macOS job.
 #
@@ -28,8 +30,8 @@
 # everything runs. Steps CI does not run on a PR (coverage aside, which ci.yml runs after `check`) are opt-in.
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full] [--plan]
-#   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
-#                            ios-apps,sample-audit,samples-at-tag,sanitizers,bench
+#   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,baseline,coverage,
+#                            instrumented,ios-apps,sample-audit,samples-at-tag,sanitizers,bench
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
 #   samples-at-tag (only with --only) both samples at a release tag built against that release on Maven Central
 #                 (scripts/ci/samples-at-tag.sh, on macOS also their iOS frameworks and Xcode apps; tag from
@@ -63,8 +65,8 @@ cd "${REPO_ROOT}"
 # Make sure commit attribution hooks (.githooks/) are active in this clone.
 ./scripts/install-git-hooks.sh
 
-all_steps=(parity lint gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit
-  samples-at-tag sanitizers bench)
+all_steps=(parity lint gitleaks pin native jvm android sample snippets release check baseline coverage instrumented ios-apps
+  sample-audit samples-at-tag sanitizers bench)
 only=""
 skip=""
 strict=0
@@ -158,6 +160,8 @@ selected() {
     jvm) job_on && { on ci_native || { [[ "$(uname -s)" == Darwin ]] && on ci_macos_jvm; }; } ;;
     sample) job_on && on ci_samples_packaging ;;
     release) job_on && on ci_release_dry_run ;;
+    # ci.yml Ubuntu job, last step (it replaces the release trees the steps before use; #329).
+    baseline) on ci_linux && { on ci_native || on ci_release_dry_run; } ;;
     *) return 0 ;;
   esac
 }
@@ -317,6 +321,7 @@ for step in "${all_steps[@]}"; do
       run_when test_benchmark bench-test ./scripts/tests/test-benchmark.sh
       run_when test_sbom sbom-test ./scripts/tests/test-sbom.sh
       run_when test_audit_hardening hard-test ./scripts/tests/test-audit-hardening.sh
+      run_when test_audit_glibc_baseline glibc-test ./scripts/tests/test-audit-glibc-baseline.sh
       run_when test_cmake_dev_checks cdc-test ./scripts/tests/test-cmake-dev-checks.sh
       run_when test_publish_snapshot snap-test ./scripts/tests/test-publish-snapshot.sh
       run_when test_api_docs apidoc-test ./scripts/tests/test-api-docs.sh
@@ -516,6 +521,18 @@ for step in "${all_steps[@]}"; do
         run_step n-cov ./scripts/ci/native-coverage.sh ${clean_flag[@]+"${clean_flag[@]}"}
       else
         missing n-cov "native coverage needs a Linux host with clang++ and llvm-cov (scripts/ci/setup/linux.sh --fuzz)"
+      fi
+      ;;
+    baseline)
+      # The Linux desktop natives as desktop-natives.yml builds them: in the glibc-baseline container, then audited
+      # against glibc 2.35 / GCC 12's libstdc++ (scripts/ci/build-linux-baseline.sh, #329).
+      if [[ "$(uname -s)/$(uname -m)" != Linux/x86_64 ]]; then
+        missing baseline "the glibc-baseline container build needs a Linux x86_64 host"
+      elif ! docker info >/dev/null 2>&1; then
+        missing baseline "Docker not found or its daemon is not running (scripts/ci/build-linux-baseline.sh)"
+      else
+        run_step baseline-x64 ./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan
+        run_step baseline-arm64 ./scripts/ci/build-linux-baseline.sh linux-aarch64
       fi
       ;;
     sanitizers)

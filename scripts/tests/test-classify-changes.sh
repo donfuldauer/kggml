@@ -177,6 +177,7 @@ expect_exact(
         "test_osv_scan",
         "test_sbom",
         "test_audit_hardening",
+        "test_audit_glibc_baseline",
         "test_cmake_dev_checks",
         "test_publish_snapshot",
         "test_aggregate_profiles",
@@ -538,6 +539,29 @@ expect_exact(
     "test-audit-hardening.sh -> test_audit_hardening only",
     ["scripts/tests/test-audit-hardening.sh"],
     {"test_audit_hardening", "shell_lint"},
+)
+expect_exact(
+    "test-audit-glibc-baseline.sh -> test_audit_glibc_baseline only",
+    ["scripts/tests/test-audit-glibc-baseline.sh"],
+    {"test_audit_glibc_baseline", "shell_lint"},
+)
+expect_exact(
+    "glibc-baseline build script, Dockerfile and audit -> Linux job + release dry-run (its baseline build step)",
+    [
+        "scripts/ci/build-linux-baseline.sh",
+        "scripts/ci/audit-glibc-baseline.sh",
+        "scripts/ci/linux-baseline/Dockerfile",
+        "scripts/ci/linux-baseline/requirements.txt",
+    ],
+    {
+        "ci_linux",
+        "ci_any",
+        "ci_release_dry_run",
+        "ci_samples_packaging",
+        "shell_lint",
+        "script_tests",
+        "test_audit_glibc_baseline",
+    },
 )
 expect_exact(
     "clang-tidy config + script -> Linux + native + samples_packaging",

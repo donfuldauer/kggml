@@ -477,6 +477,17 @@ jobs:
           (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh compileAllTargets -Pkggml.sdk=checkout --console=plain)
           (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh compileAllTargets -Pkggml.sdk=checkout --console=plain)
 
+      # The Linux desktop natives exactly as desktop-natives.yml builds them for the JVM jars: in the pinned Ubuntu
+      # 22.04 container, audited against the glibc 2.35 baseline (#329). Last, because it replaces the release trees
+      # (build/native-release*, build/native-vulkan-*) of the steps above.
+      - name: Linux desktop natives in the glibc-baseline container (linux-x86_64 + Vulkan add-on, linux-aarch64)
+        if: ${{ needs.classify.outputs.ci_native == 'true' || needs.classify.outputs.ci_release_dry_run == 'true' }}
+        timeout-minutes: 30
+        run: |
+          git submodule update --init
+          ./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan
+          ./scripts/ci/build-linux-baseline.sh linux-aarch64
+
       - name: Print JVM crash reports on failure
         if: failure()
         shell: bash

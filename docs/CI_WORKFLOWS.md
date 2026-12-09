@@ -223,6 +223,26 @@ the ELF audit fails on every one. Measured cost on the Linux x86_64 host (ggml
 CPU mat-mul, 2048x2048 weights x 32 columns, median of 6 alternating runs per build): F16 +0.8%, Q4_0 +3.4%, Q8_0
 -2.5%, within the run-to-run noise of the measurement.
 
+### glibc baseline of the Linux desktop natives
+
+The `linux-x86_64` and `linux-aarch64` libraries in the JVM jars (`kggml-runtime`, `kggml-runtime-vulkan`) must load
+on Ubuntu 22.04 / Debian 12 and newer (#329): glibc 2.35 and GCC 12's libstdc++ (`GLIBCXX_3.4.30`, `CXXABI_1.3.13`).
+A library built on the runner's own image needs that image's glibc (0.2.0, built on `ubuntu-latest`, needed 2.43),
+so [`scripts/ci/build-linux-baseline.sh`](../scripts/ci/build-linux-baseline.sh) builds them in a container from
+[`scripts/ci/linux-baseline/Dockerfile`](../scripts/ci/linux-baseline/Dockerfile): Ubuntu 22.04 pinned by digest, GCC
+12 (the same hardening flags as every other build), CMake from PyPI (22.04's is older than 3.24) and the glslc of the
+LunarG Vulkan SDK that `setup/windows.ps1` pins (22.04 has no glslc package; the NDK's lacks cooperative matrix
+support). The container runs as the calling user on the checkout, writes the usual `build/native-release-install`
+and `build/native-vulkan-jvm`, and then
+[`scripts/ci/audit-glibc-baseline.sh`](../scripts/ci/audit-glibc-baseline.sh) fails every library that references a
+`GLIBC_` / `GLIBCXX_` / `CXXABI_` version above the baseline, naming the symbols. `desktop-natives.yml` builds the
+release this way; the Ubuntu job of `ci.yml` runs the same build (x86_64 with the Vulkan add-on, then aarch64) on
+`ci_native` and `ci_release_dry_run` changes, the Dockerfile and both scripts included, as its last step; `ci-local.sh`
+step `baseline` runs it under the same condition (Docker on a Linux x86_64 host, else `SKIPPED`).
+`scripts/tests/test-audit-glibc-baseline.sh` (repo-hygiene `script-tests`, ci-local `glibc-test`) proves the audit
+fails on each kind of version above a baseline. Locally: `./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan`
+(Docker on an x86_64 Linux host).
+
 ### Kover coverage gate
 
 The Linux job runs [`scripts/ci/coverage.sh`](../scripts/ci/coverage.sh) right after `./gradlew check` on **every** run
