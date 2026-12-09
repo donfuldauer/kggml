@@ -60,7 +60,8 @@ from pathlib import Path
 work = Path(sys.argv[1])
 
 
-def run(backend, threads, fa, tps, prefix=128, status=None, active=None, reference=False, generated=128, ref_len=None):
+def run(backend, threads, fa, tps, prefix=128, status=None, active=None, reference=False, generated=128, ref_len=None,
+        extra=None):
     return {
         "config": {"backend": backend, "gpuLayers": -1 if backend != "CPU_ONLY" else 0, "cpuThreads": threads,
                    "useFlashAttention": fa},
@@ -68,8 +69,15 @@ def run(backend, threads, fa, tps, prefix=128, status=None, active=None, referen
         "activeBackend": active or backend,
         "metrics": {"generationTokensPerSecond": {"median": tps}},
         "correctness": {"isReference": reference, "generatedTokens": generated, "matchingPrefixTokens": prefix,
-                        **({"referenceTokens": ref_len} if ref_len is not None else {})},
+                        **({"referenceTokens": ref_len} if ref_len is not None else {}), **(extra or {})},
     }
+
+
+def forced(agreed, steps=128, scored=None, rep_prefix=128):
+    """Teacher-forced correctness fields (#344): `agreed` of `scored` (default: all) steps, repetitions agreeing."""
+    scored = steps if scored is None else scored
+    return {"teacherForcedSteps": steps, "teacherForcedScoredSteps": scored, "teacherForcedAgreedSteps": agreed,
+            "repetitionReferenceTokens": 128, "repetitionTokens": 128, "repetitionMatchingPrefixTokens": rep_prefix}
 
 
 def report(name, machine, runs_by_model, emulator=False, gpu="GPU_METAL", platform="ios"):
@@ -133,11 +141,21 @@ report("reflen", "SOC_REFLEN", {"m1": [run("CPU_ONLY", 4, False, 150, reference=
 # A reference that disagrees with itself (status drift) verifies nothing: no profile, however fast a run.
 report("badref", "SOC_BADREF", {"m1": [run("CPU_ONLY", 4, False, 100, reference=True, status="drift"),
                                       run("CPU_ONLY", 2, False, 300), run("GPU_METAL", -1, True, 100)]})
+# Teacher forcing (#344) decides over the free-running prefix: OpenCL splits at a near-tie at step 2 but agrees at
+# 124 of 128 steps (ok, chosen); Vulkan is garbage (mismatch); CPU 2 threads agrees but its repetitions disagree with
+# each other (mismatch); CPU 8 threads had too few scored steps, so its free-running prefix of 2 decides (mismatch).
+report("forced", "SOC_FORCED", {"m1": [run("CPU_ONLY", 4, False, 100, reference=True, extra=forced(128)),
+                                      run("CPU_ONLY", 4, True, 100, extra=forced(128)),
+                                      run("GPU_OPENCL", -1, True, 300, prefix=2, extra=forced(124)),
+                                      run("GPU_VULKAN", -1, True, 400, prefix=1, extra=forced(3)),
+                                      run("CPU_ONLY", 2, True, 500, extra=forced(128, rep_prefix=1)),
+                                      run("CPU_ONLY", 8, True, 600, prefix=2, extra=forced(5, scored=5))]},
+       gpu="GPU_OPENCL", platform="android")
 # An emulator never gets a profile.
 report("emulator", "SOC_EMU", {"m1": [ref(150), run("CPU_ONLY", 4, True, 150), run("GPU_VULKAN", -1, True, 100)]},
        emulator=True)
 PY
-python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,android,fallback,slowdefault,smoke,reflen,badref,emulator}.json >/dev/null
+python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,android,fallback,slowdefault,smoke,reflen,badref,forced,emulator}.json >/dev/null
 expect "${WORK}/synthetic.json" "'apple:machine:SOC_KEEP' not in p" "a correct default is kept when the best is < 10 % faster"
 expect "${WORK}/synthetic.json" "p['apple:machine:SOC_FAST']['llama']['reason'] == 'faster' and p['apple:machine:SOC_FAST']['llama']['backend'] == 'CPU_ONLY'" \
   "a correct default is replaced by a >= 10 % faster configuration (reason: faster)"
@@ -158,6 +176,8 @@ expect "${WORK}/synthetic.json" "p['apple:machine:SOC_SMOKE']['llama']['backend'
 expect "${WORK}/synthetic.json" "(p['apple:machine:SOC_REFLEN']['llama']['cpuThreads'], p['apple:machine:SOC_REFLEN']['llama']['useFlashAttention']) == (4, False)" \
   "a run is judged against its recorded reference length, not a worst-repetition length"
 expect "${WORK}/synthetic.json" "'apple:machine:SOC_BADREF' not in p" "a reference that disagrees with itself verifies nothing"
+expect "${WORK}/synthetic.json" "p['android:soc:SOC_FORCED']['llama']['backend'] == 'GPU_OPENCL' and p['android:soc:SOC_FORCED']['llama']['speedupOverDefault'] == 3.0" \
+  "teacher forcing: a near-tie split is ok; garbage, disagreeing repetitions and too few scored steps are not"
 expect "${WORK}/synthetic.json" "'apple:machine:SOC_EMU' not in p" "emulators get no profile"
 if grep -q '"apple:machine:SOC_FAST" to mapOf' "${WORK}/synthetic.kt" && grep -q 'ComputeBackend.CPU_ONLY' "${WORK}/synthetic.kt"; then
   ok "the generated Kotlin table carries the entries"

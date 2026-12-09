@@ -299,8 +299,10 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#312] llama on OpenCL on an SM8450 phone (Galaxy S22+, Adreno 730):
   `scripts/bench/run-android-apks.sh --suite full --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m`. Delete the #312
   line of `docs/KNOWN_LIMITATIONS.md` only if the report has a measured `GPU_OPENCL` run with verdict `ok` against
-  the CPU reference for both models. Keep it if either run is missing, failed or not measured. Attach the OpenCL
-  `text` of each `mismatch` run to #312 —
+  the CPU reference for both models: teacher-forced top-1 agreement of 90 % or more (`teacherForcedAgreement`, #344;
+  a split from the reference's free-running greedy text at a near-tie is expected and does not fail it). Keep it if
+  either run is missing, failed or not measured. Attach the OpenCL `text` and `teacherForcedDisagreements` of each
+  `mismatch` or `drift` run to #312 —
   [kggml-benchmark/RUNBOOK.md, "3. Android phones"](../kggml-benchmark/RUNBOOK.md#3-android-phones)
 - [ ] [#312] llama `AUTO` on the same phone, with the OpenCL add-on installed (the benchmark sweep never runs
   `AUTO`). Load a Qwen2.5 model in an app twice. With `BackendConfig.DEFAULT`, `engine.backendConfig.backend` is

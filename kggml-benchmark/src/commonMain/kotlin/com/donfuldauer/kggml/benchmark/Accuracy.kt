@@ -33,25 +33,56 @@ fun commonPrefixLength(a: IntArray, b: IntArray): Int {
 /**
  * How a configuration's output compares with the CPU reference.
  *
- * Only [OK] configurations may become a device default; [DRIFT] is kept in the report (backends legitimately round
- * differently, so long greedy generations drift apart) but never wins; [MISMATCH] is wrong output.
+ * Only [OK] configurations may become a device default; [DRIFT] is kept in the report but never wins; [MISMATCH] is
+ * wrong output.
+ *
+ * llama is judged by teacher forcing (#344): the candidate is fed the reference's greedy tokens one step at a time and
+ * must predict the reference's next token at [LLAMA_OK_AGREEMENT] of the steps ([teacherForcedVerdict]). Backends round
+ * differently, so a free-running greedy generation splits from the reference at the first near-tie (a 0.04-logit tie
+ * at step 2 for Qwen2.5-0.5B, #339) even when its output distribution is as close as another CPU kernel's; teacher
+ * forcing counts such a tie as one disagreeing step instead of failing everything after it. A broken kernel (#343)
+ * still predicts the wrong token at most steps.
  */
 enum class Verdict {
-    /** Same output as the reference (llama: at least [LLAMA_OK_TOKENS] leading tokens; whisper: WER <= 10 %). */
+    /**
+     * Same output as the reference (llama: at least [LLAMA_OK_AGREEMENT] teacher-forced top-1 agreement and
+     * repetitions that agree with each other; whisper: WER <= 10 %).
+     */
     OK,
 
-    /** Close but not the same (llama: 8 to 31 leading tokens; whisper: WER <= 25 %). */
+    /** Close but not the same (llama: at least [LLAMA_DRIFT_AGREEMENT] agreement; whisper: WER <= 25 %). */
     DRIFT,
 
-    /** Different output (llama: fewer than [LLAMA_DRIFT_TOKENS] leading tokens; whisper: WER > 25 %). */
+    /** Different output (llama: less than [LLAMA_DRIFT_AGREEMENT] agreement; whisper: WER > 25 %). */
     MISMATCH,
 }
 
-/** Leading greedy tokens that must match the CPU reference for [Verdict.OK]. */
+/**
+ * Leading greedy tokens two free-running generations must share for [Verdict.OK] ([llamaVerdict]): the check of a
+ * configuration's repetitions against each other, and of reports without teacher forcing.
+ */
 const val LLAMA_OK_TOKENS: Int = 32
 
-/** Leading greedy tokens that must match the CPU reference for [Verdict.DRIFT] (fewer is [Verdict.MISMATCH]). */
+/** Leading greedy tokens two free-running generations must share for [Verdict.DRIFT] (fewer is [Verdict.MISMATCH]). */
 const val LLAMA_DRIFT_TOKENS: Int = 8
+
+/**
+ * Smallest teacher-forced top-1 agreement with the CPU reference for [Verdict.OK]. Swapping CPU kernels alone, or the
+ * correct OpenCL backend, agrees at about 97 % on a Galaxy S22+ (#344): one near-tie in 32 steps.
+ */
+const val LLAMA_OK_AGREEMENT: Double = 0.9
+
+/** Smallest teacher-forced top-1 agreement with the CPU reference for [Verdict.DRIFT] (less is [Verdict.MISMATCH]). */
+const val LLAMA_DRIFT_AGREEMENT: Double = 0.7
+
+/**
+ * Teacher-forced steps that must be scored for a teacher-forced verdict (all of them when there are fewer); with fewer
+ * the free-running prefix check ([llamaVerdict]) decides.
+ */
+const val LLAMA_MIN_SCORED_STEPS: Int = LLAMA_DRIFT_TOKENS
+
+/** The "token" of a teacher-forced step at which generation ends (the reference stopped before its token limit). */
+const val END_OF_GENERATION: Int = -1
 
 /** Highest word error rate against the CPU reference transcript for [Verdict.OK]. */
 const val WHISPER_OK_WER: Double = 0.1
@@ -60,7 +91,7 @@ const val WHISPER_OK_WER: Double = 0.1
 const val WHISPER_DRIFT_WER: Double = 0.25
 
 /**
- * The verdict of a llama run whose greedy output of [candidateSize] tokens shares [matchingPrefix] leading tokens with
+ * The verdict of a free-running llama generation whose greedy output of [candidateSize] tokens shares [matchingPrefix] leading tokens with
  * a reference of [referenceSize] tokens. A reference shorter than [LLAMA_OK_TOKENS] ended early (end of generation), so
  * it only counts as matched when the candidate also stopped there: same tokens, same length.
  */
@@ -70,6 +101,61 @@ fun llamaVerdict(matchingPrefix: Int, referenceSize: Int, candidateSize: Int): V
     matchingPrefix >= minOf(LLAMA_DRIFT_TOKENS, referenceSize) -> Verdict.DRIFT
     else -> Verdict.MISMATCH
 }
+
+/**
+ * A candidate's teacher-forced predictions against the reference (#344).
+ *
+ * @property steps the steps: one per reference token, plus one expecting [END_OF_GENERATION] when the reference
+ *   stopped before its token limit.
+ * @property scored the steps that could be checked (a step whose context does not tokenize back to the reference's
+ *   tokens is skipped).
+ * @property agreed the scored steps at which the candidate predicted the reference's token.
+ * @property disagreements the positions of the scored steps at which it did not.
+ */
+data class TeacherForcing(val steps: Int, val scored: Int, val agreed: Int, val disagreements: List<Int>) {
+    /** [agreed] / [scored], `null` when no step was scored. */
+    val agreement: Double? get() = if (scored == 0) null else agreed.toDouble() / scored
+}
+
+/**
+ * Scores [predicted] (the candidate's token at each step, [END_OF_GENERATION] when it stopped, `null` for a step that
+ * could not be checked) against [expected] (the reference's).
+ */
+fun teacherForcing(expected: IntArray, predicted: List<Int?>): TeacherForcing {
+    require(predicted.size == expected.size) { "${predicted.size} predictions for ${expected.size} steps" }
+    val disagreements = mutableListOf<Int>()
+    var scored = 0
+    predicted.forEachIndexed { i, token ->
+        if (token != null) {
+            scored++
+            if (token != expected[i]) disagreements += i
+        }
+    }
+    return TeacherForcing(expected.size, scored, scored - disagreements.size, disagreements)
+}
+
+/**
+ * The verdict of [result], or `null` when too few steps were scored to judge ([LLAMA_MIN_SCORED_STEPS]); a candidate
+ * with no steps at all (an empty reference that stopped at its limit) agrees.
+ */
+fun teacherForcedVerdict(result: TeacherForcing): Verdict? {
+    if (result.steps == 0) return Verdict.OK
+    if (result.scored < minOf(LLAMA_MIN_SCORED_STEPS, result.steps)) return null
+    val agreement = result.agreement ?: return null
+    return when {
+        agreement >= LLAMA_OK_AGREEMENT -> Verdict.OK
+        agreement >= LLAMA_DRIFT_AGREEMENT -> Verdict.DRIFT
+        else -> Verdict.MISMATCH
+    }
+}
+
+/**
+ * The verdict of a llama configuration: the worst of its teacher-forced verdict and its [repetitions] check (its timed
+ * generations against its own first one: an intermittently wrong output fails). Without a teacher-forced verdict, its
+ * worst free-running generation against the reference ([freeRun]) decides instead of teacher forcing.
+ */
+fun llamaRunVerdict(teacherForced: Verdict?, repetitions: Verdict, freeRun: Verdict): Verdict =
+    worst(listOf(teacherForced ?: freeRun, repetitions)) ?: repetitions
 
 /** The worst of [verdicts] ([Verdict.MISMATCH] over [Verdict.DRIFT] over [Verdict.OK]); `null` when empty. */
 fun worst(verdicts: Iterable<Verdict>): Verdict? = verdicts.maxByOrNull { it.ordinal }

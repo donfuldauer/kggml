@@ -179,7 +179,7 @@ def summarize(report: dict[str, Any]) -> str:
             f"{' / '.join(map(str, counts))} |"
         )
     failures = [
-        f"- {res['model']['id']} {describe(r['config'])}: **{v}** {r.get('error') or ''}".rstrip()
+        f"- {res['model']['id']} {describe(r['config'])}: **{v}**{agreement(r)} {r.get('error') or ''}".rstrip()
         for res in report.get("results", [])
         for r in res.get("runs", [])
         if (v := verdict(res["model"]["engine"], r, reference_tokens(res))) not in ("ok", "unavailable")
@@ -187,6 +187,17 @@ def summarize(report: dict[str, Any]) -> str:
     if failures:
         lines += ["", "Mismatches and errors:", "", *failures]
     return "\n".join(lines) + "\n"
+
+
+def agreement(run: dict[str, Any]) -> str:
+    """A llama run's teacher-forced top-1 agreement with the reference (#344), e.g. " (teacher-forced 31/32 agree,
+    split at steps 2)", or "" without one."""
+    c = run.get("correctness", {})
+    agreed, scored = c.get("teacherForcedAgreedSteps"), c.get("teacherForcedScoredSteps")
+    if agreed is None or not scored:
+        return ""
+    split = ", ".join(str(step) for step in (c.get("teacherForcedDisagreements") or [])[:8])
+    return f" (teacher-forced {agreed}/{scored} agree{f', split at steps {split}' if split else ''})"
 
 
 def read_text(path: Path) -> str:

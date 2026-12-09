@@ -199,11 +199,19 @@ class BenchmarkRunner(
                         referenceTokens = samples.first().tokens
                         referenceMs = Summary.of(samples.map { it.totalMs })?.median
                     }
-                    // Every timed repetition is checked; the worst one is reported (an intermittently wrong output fails).
+                    val outputs = samples.map(Generation::tokens)
+                    // Every timed repetition is checked against the first one (an intermittently wrong output fails)...
+                    val repetitions = worstLlamaCheck(outputs.first(), outputs)
+                        ?: error("no timed repetitions") // BenchmarkSuite.repetitions is at least 1.
+                    // ...and, free-running, against the reference: the worst one is reported.
                     val reference = referenceTokens
-                    val check = reference?.let { worstLlamaCheck(it, samples.map(Generation::tokens)) }
-                    val last = check?.let { samples[it.index] } ?: samples.last()
-                    val verdict = check?.verdict
+                    val freeRun = reference?.let { worstLlamaCheck(it, outputs) }
+                    val last = freeRun?.let { samples[it.index] } ?: samples.last()
+                    // The verdict itself comes from teacher forcing on the reference's tokens (#344).
+                    val forced = reference?.let { withinBudget(budget) { teacherForce(engine, it, generation.maxTokens) } }
+                    val verdict = freeRun?.let {
+                        llamaRunVerdict(forced?.let(::teacherForcedVerdict), repetitions.verdict, it.verdict)
+                    }
                     // A reference must agree with itself (as for whisper): otherwise the next CPU run is tried.
                     val keptReference = isReference && verdict == Verdict.OK
                     if (isReference && !keptReference) {
@@ -225,7 +233,16 @@ class BenchmarkRunner(
                             "promptTokens" to promptTokens,
                             "generatedTokens" to last.tokens.size,
                             "referenceTokens" to reference?.size,
-                            "matchingPrefixTokens" to check?.matchingPrefix,
+                            "matchingPrefixTokens" to freeRun?.matchingPrefix,
+                            // The repetitions against the first one: its length, the worst one's length and shared prefix.
+                            "repetitionReferenceTokens" to outputs.first().size,
+                            "repetitionTokens" to outputs[repetitions.index].size,
+                            "repetitionMatchingPrefixTokens" to repetitions.matchingPrefix,
+                            "teacherForcedSteps" to forced?.steps,
+                            "teacherForcedScoredSteps" to forced?.scored,
+                            "teacherForcedAgreedSteps" to forced?.agreed,
+                            "teacherForcedAgreement" to forced?.agreement,
+                            "teacherForcedDisagreements" to forced?.disagreements,
                             "verdict" to verdict,
                             // Enough to see what went wrong (#311, #312) without bloating the report.
                             "text" to last.text.take(LLAMA_TEXT_CHARS),
@@ -236,6 +253,39 @@ class BenchmarkRunner(
             }
         }
         return Json.obj("model" to modelJson(model), "status" to "measured", "runs" to runs)
+    }
+
+    /**
+     * Feeds [engine] the [reference]'s tokens one step at a time and records the greedy token it predicts after each
+     * prefix ([teacherForcing]). The reuse of the session's common prefix ([GenerationOptions.reusePromptCache]) makes
+     * each step evaluate about one token. A reference that stopped before [maxTokens] adds a step that expects the end
+     * of generation. A step whose context text does not tokenize back to the prompt and the reference's tokens is not
+     * scored: the engine takes text, not tokens.
+     */
+    private suspend fun teacherForce(engine: LlamaEngine, reference: IntArray, maxTokens: Int): TeacherForcing {
+        val step = GenerationOptions.GREEDY.copy(maxTokens = 1, reusePromptCache = true)
+        val promptTokens = engine.tokenize(LLAMA_PROMPT, step.addSpecialTokens, step.parseSpecialTokens)
+        val expected = if (reference.size < maxTokens) reference + END_OF_GENERATION else reference
+        val predicted = expected.indices.map { i ->
+            val prefix = reference.copyOf(i)
+            val context = LLAMA_PROMPT + engine.detokenize(prefix)
+            val tokens = engine.tokenize(context, step.addSpecialTokens, step.parseSpecialTokens)
+            if (tokens.contentEquals(promptTokens + prefix)) nextToken(engine, context, step) else null
+        }
+        return teacherForcing(expected, predicted)
+    }
+
+    /** The greedy token [engine] generates after [context], or [END_OF_GENERATION]. */
+    private suspend fun nextToken(engine: LlamaEngine, context: String, options: GenerationOptions): Int {
+        var token = END_OF_GENERATION
+        engine.generate(context, options).collect { event ->
+            when (event) {
+                is TokenEvent.Token -> if (token == END_OF_GENERATION) token = event.tokenId
+                is TokenEvent.Error -> throw event.exception
+                is TokenEvent.Completed -> Unit
+            }
+        }
+        return token
     }
 
     private class Generation(
