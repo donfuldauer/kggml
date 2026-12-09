@@ -98,6 +98,9 @@ TEST_P(LlamaFlashAttentionTest, FlashAttentionOnMatchesOffOnTheCpu) {
         const auto got = last_logits(on.get());
         ASSERT_EQ(ref.size(), static_cast<size_t>(kTinyVocab));
         ASSERT_EQ(got.size(), ref.size());
+        for (size_t i = 0; i < ref.size(); ++i) {
+            ASSERT_TRUE(std::isfinite(ref[i])) << "flash attention off, step " << step << " token " << i;
+        }
 
         const auto [lo, hi] = std::minmax_element(ref.begin(), ref.end());
         const float range = *hi - *lo;
