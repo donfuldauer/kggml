@@ -70,13 +70,17 @@ Needs an Adreno phone (Galaxy S22+, Adreno 730, or newer), `adb` and the Android
    256, 1, 128, {8, 1}, {nr, 1})` for `type_a` in `GGML_TYPE_F16`, `GGML_TYPE_BF16` and `nr` in 4, 8.
 3. Configure that copy for `arm64-v8a` with the NDK's `android.toolchain.cmake` (`ANDROID_PLATFORM=android-28`),
    `GGML_BACKEND_DL=ON`, `GGML_BUILD_TESTS=ON`, `GGML_OPENCL=OFF`, and build `test-backend-ops`.
-4. Push `test-backend-ops`, that build's `libggml.so`, `libggml-base.so` and `libggml-cpu*.so`, and the add-on's
+4. Push `test-backend-ops`, that build's `libggml.so`, `libggml-base.so` and `libggml-cpu*.so`, the NDK's
+   `libc++_shared.so` (`toolchains/llvm/prebuilt/<host>/sysroot/usr/lib/aarch64-linux-android/`; the add-on is built
+   with `ANDROID_STL=c++_shared`), and the add-on's
    `build/native-android-opencl-jniLibs/arm64-v8a/libggml-opencl.so` into one directory under `/data/local/tmp`, then
    run `adb shell "cd /data/local/tmp/<dir> && LD_LIBRARY_PATH=. ./test-backend-ops -o MUL_MAT -b GPUOpenCL"` (the
    OpenCL backend's name: `test-backend-ops` lists them when `-b` matches none).
-5. Pass: no `k=128, n=1, nr=4` or `nr=8` case fails. Run it once more with `GGML_OPENCL_MM_KQ_GQA_IMG=1
-   GGML_OPENCL_MM_KQ_GQA_R4_IMG=1` in front of the command: those cases fail again while upstream's kernels are
-   broken. Record both summaries in #343.
+5. Pass: no `k=128, n=1, nr=4` or `nr=8` case fails. Run it once more with both kernels turned on, the variables set
+   inside the device command (in front of `adb shell` they would reach only the host's `adb`):
+   `adb shell "cd /data/local/tmp/<dir> && GGML_OPENCL_MM_KQ_GQA_IMG=1 GGML_OPENCL_MM_KQ_GQA_R4_IMG=1
+   LD_LIBRARY_PATH=. ./test-backend-ops -o MUL_MAT -b GPUOpenCL"`. Those cases fail again while upstream's kernels
+   are broken. Record both summaries in #343.
 
 The link-time ICD loader's `loader/linux/icd_linux_envvars.c` prints a `#pragma message` on Android because bionic has
 no `secure_getenv`, so it falls back to `getenv`. That loader is never packaged (the device's own `libOpenCL.so` is
