@@ -299,7 +299,8 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#312] [#339] llama on OpenCL on an SM8450 phone (Galaxy S22+, Adreno 730), with a Kggml build (its OpenCL
   patches and its run-time CPU variant, which the upstream builds of #339's findings lacked):
   `scripts/bench/run-android-apks.sh --suite full --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m`. Delete the
-  "llama on Android OpenCL is not yet verified" line of `docs/KNOWN_LIMITATIONS.md` only if the report has a measured `GPU_OPENCL` run with verdict `ok` against
+  "llama on Android OpenCL is not yet verified" line of `docs/KNOWN_LIMITATIONS.md` only if the `AUTO` check below
+  passes too and the report has a measured `GPU_OPENCL` run with verdict `ok` against
   the CPU reference for both models: teacher-forced top-1 agreement of 90 % or more (`teacherForcedAgreement`, #344;
   a split from the reference's free-running greedy text at a near-tie is expected and does not fail it). Keep it if
   either run is missing, failed or not measured. Attach the OpenCL `text` and `teacherForcedDisagreements` of each

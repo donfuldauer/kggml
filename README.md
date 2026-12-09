@@ -520,7 +520,9 @@ use the GPU anyway.
 on the CPU and 16.4 s on OpenCL, whose first load also spent 26.3 s compiling kernels (4.2 s on later loads). Its
 greedy text for Qwen2.5-0.5B leaves the CPU's at the third token, where two candidates are within 0.04 logits: like any
 two backends, OpenCL and the CPU round differently, and its token distribution is as close to the CPU's as another CPU
-kernel's (top-1 agreement 96.7 %, #339). Greedy output is reproducible on one backend, not across backends. Two Adreno
+kernel's (top-1 agreement 96.7 %, #339). Those numbers come from upstream builds at Kggml's pins, without Kggml's OpenCL
+patches and against another CPU variant; the same comparison on a Kggml build is still pending, so they do not verify
+`GPU_OPENCL` in Kggml. Greedy output is reproducible on one backend, not across backends. Two Adreno
 OpenCL kernels did give wrong results for some larger models (head dim 128, #343); Kggml turns them off.
 
 `AUTO` on iOS (Core ML → Metal → CPU) and on the desktop is unchanged, and `DiffusionEngine` keeps using Vulkan
