@@ -1,11 +1,16 @@
 package com.donfuldauer.kggml.diffusion
 
 import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.testing.FakeBackendDiagnostics
+import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /** `backendFallbackReason` / `activeDeviceName` of [DiffusionEngine] (#244). */
@@ -56,6 +61,73 @@ class DiffusionFallbackReasonTest {
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         assertEquals("create failed for backend ${DiffusionBackendKind.VULKAN}", engine.backendFallbackReason)
         engine.close()
+    }
+
+    /** #318: ggml-vulkan cannot build a pipeline during new_sd_ctx() (SD 2.x v-prediction probe) on an Adreno 730. */
+    private val vulkanLoadFailure = "Vulkan backend failed while loading the model: " +
+        "vk::Device::createComputePipeline: ErrorUnknown"
+
+    private fun vulkanFailsWhileLoading(cpuStatus: Int = DiffusionStatus.OK) = FakeDiffusionBridge(
+        createStatus = { if (it == DiffusionBackendKind.VULKAN) DiffusionStatus.BACKEND_UNAVAILABLE else cpuStatus },
+        createError = {
+            if (it == DiffusionBackendKind.VULKAN) {
+                vulkanLoadFailure
+            } else {
+                "stable-diffusion.cpp could not parse the model: [json.exception.parse_error.101]"
+            }
+        },
+    )
+
+    @Test
+    fun gpuFailureWhileLoadingFallsBackToTheCpuWithTheDriverError() = runTest {
+        val android = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_VULKAN, ComputeBackend.GPU_OPENCL)
+        for (config in listOf(BackendConfig.DEFAULT, BackendConfig(ComputeBackend.GPU_VULKAN))) {
+            val bridge = vulkanFailsWhileLoading()
+            val engine = openTestEngine(
+                bridge,
+                config,
+                android,
+                autoExcluded = setOf(ComputeBackend.GPU_OPENCL),
+                diagnostics = diagnostics,
+            )
+            assertEquals(listOf(DiffusionBackendKind.VULKAN, DiffusionBackendKind.CPU), bridge.creates.items.map { it.backend })
+            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend, "$config")
+            assertEquals(vulkanLoadFailure, engine.backendFallbackReason, "$config")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun gpuFailureWhileLoadingWithoutFallbackIsBackendUnavailable() = runTest {
+        val bridge = vulkanFailsWhileLoading()
+        val e = assertFailsWith<BackendUnavailableException> {
+            openTestEngine(
+                bridge,
+                BackendConfig(ComputeBackend.GPU_VULKAN),
+                setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_VULKAN),
+                options = DiffusionEngineOptions(allowBackendFallback = false),
+                diagnostics = diagnostics,
+            )
+        }
+        assertEquals(ComputeBackend.GPU_VULKAN, e.backend)
+        assertTrue(e.message!!.contains("createComputePipeline"), e.message)
+        assertEquals(listOf(DiffusionBackendKind.VULKAN), bridge.creates.items.map { it.backend })
+    }
+
+    @Test
+    fun malformedModelStillFailsAsAModelLoadErrorAfterTheCpuRetry() = runTest {
+        val bridge = vulkanFailsWhileLoading(cpuStatus = DiffusionStatus.MODEL_LOAD_FAILED)
+        val e = assertFailsWith<ModelLoadException> {
+            openTestEngine(
+                bridge,
+                BackendConfig(ComputeBackend.GPU_VULKAN),
+                setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_VULKAN),
+                diagnostics = diagnostics,
+            )
+        }
+        assertTrue(e.message!!.contains("could not parse the model"), e.message)
+        assertEquals(listOf(DiffusionBackendKind.VULKAN, DiffusionBackendKind.CPU), bridge.creates.items.map { it.backend })
+        awaitCondition { bridge.live.isEmpty() }
     }
 
     @Test

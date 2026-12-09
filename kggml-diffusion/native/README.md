@@ -134,20 +134,39 @@ through Kotlin/Native cinterop. See [`../README.md`](../README.md) for the Kotli
 
 Weights stay resident between generations (`free_params_immediately = false`).
 
-### No load-time GPU warm-up
+### GPU failures during the load (#318)
 
 Whisper (#219) and llama (#223, every GPU model except encoder-decoder ones) run a short warm-up on a GPU context
 before the load returns, so a compute pipeline the GPU driver cannot build (ggml-vulkan builds pipelines lazily, on first
 use; `createComputePipeline: ErrorUnknown` on the Adreno 730) fails the load with `BACKEND_UNAVAILABLE`; with backend
 fallback allowed (the default) and a next backend in `ComputeBackend.fallback`, the engine then loads on the CPU,
-otherwise the load throws `BackendUnavailableException`. The diffusion context does not (#223): stable-diffusion.cpp has
-no cheaper entry point than a whole generation, and reaching the pipelines that matter means a text-encoder pass, at
-least one UNet / DiT step and a VAE decode at the requested resolution, several seconds to minutes on a phone GPU and as
-much memory as a real generation, at every load. A smaller warm-up image would build different pipeline variants (matmul
-tile sizes depend on the shapes) and so prove little. A pipeline the driver cannot build (on the Adreno 730, ggml's
-quantized matmul shaders fail to link at every tile size, #231,
-[kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md)) surfaces as a `NativeFailureException` from that generation (as it can for a llama encoder-decoder
-model, which skips the warm-up); the caller can reload with `ComputeBackend.CPU_ONLY`.
+otherwise the load throws `BackendUnavailableException`.
+
+The diffusion context adds no warm-up of its own, but `new_sd_ctx()` already computes on the backend for **SD 2.x
+models** (SD 2.1, SD-Turbo): without a prediction type, stable-diffusion.cpp runs one small UNet pass to detect
+v-prediction. An exception thrown from `new_sd_ctx()` after every model file was found is therefore classified:
+
+| Exception from `new_sd_ctx()` | Status | Message |
+| --- | --- | --- |
+| A JSON parse error (`nlohmann::json::exception`: a malformed safetensors / tokenizer header) | `MODEL_LOAD_FAILED` on every backend | `stable-diffusion.cpp could not parse the model: ...` |
+| A refused weight buffer (#276) | `BACKEND_UNAVAILABLE` on a GPU, `OUT_OF_MEMORY` on the CPU | `stable-diffusion.cpp could not allocate the model weights: ...` |
+| Anything else on a GPU context, e.g. ggml-vulkan's `vk::SystemError` | `BACKEND_UNAVAILABLE` | `<Backend> backend failed while loading the model: <error>` |
+| Anything else on the CPU | `MODEL_LOAD_FAILED` | `stable-diffusion.cpp failed while loading the model: ...` |
+
+So with `AUTO` or `GPU_VULKAN` an SD 2.x model whose pipelines the driver cannot build loads on the CPU, with the error
+in `backendFallbackReason` (a model that is really broken fails again on the CPU, with `ModelLoadException`, at the
+cost of one more parse). A `new_sd_ctx()` that returns `NULL` (unknown model type, missing tensors) stays
+`MODEL_LOAD_FAILED`: upstream reports load problems that way, not backend ones.
+
+Other model families (SD 1.x, SDXL, SD3, Flux, ...) compute nothing during the load, and no warm-up is added for them
+(#223): stable-diffusion.cpp has no cheaper entry point than a whole generation, and reaching the pipelines that matter
+means a text-encoder pass, at least one UNet / DiT step and a VAE decode at the requested resolution, several seconds to
+minutes on a phone GPU and as much memory as a real generation, at every load. A smaller warm-up image would build
+different pipeline variants (matmul tile sizes depend on the shapes) and so prove little. For those models a pipeline the
+driver cannot build (on the Adreno 730, ggml's quantized matmul shaders fail to link at every tile size, #231,
+[kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md)) surfaces as a `NativeFailureException` from the
+first generation (as it can for a llama encoder-decoder model, which skips the warm-up); the caller can reload with
+`ComputeBackend.CPU_ONLY`. This is a known limitation ([docs/KNOWN_LIMITATIONS.md](../../docs/KNOWN_LIMITATIONS.md)).
 
 ### GPU memory and nil Metal buffers (#239)
 

@@ -60,6 +60,13 @@ public suspend fun DiffusionEngine(
  *   Metal is unavailable (its Metal device aborts on ggml's buffer allocations), so `AUTO` resolves to the CPU there
  *   and an explicit `GPU_METAL` falls back to it, or fails when [DiffusionEngineOptions.allowBackendFallback] is
  *   `false`.
+ * - A GPU failure while the weights load is handled like an unavailable backend: SD 2.x models (SD 2.1, SD-Turbo) run
+ *   a small UNet pass during the load, so a GPU driver that cannot build a compute pipeline (Vulkan on an Adreno 730)
+ *   makes the engine fall back along [ComputeBackend.fallback] (to the CPU), with the driver error in
+ *   [backendFallbackReason], or fail with [com.donfuldauer.kggml.core.BackendUnavailableException] when
+ *   [DiffusionEngineOptions.allowBackendFallback] is `false`. Other model families compute nothing during the load:
+ *   on such a GPU they load on it and the first generation fails with
+ *   [com.donfuldauer.kggml.core.NativeFailureException]; reload with [ComputeBackend.CPU_ONLY].
  *
  * [BackendConfig.cpuThreads] sets the CPU threads ([BackendConfig.AUTO_THREADS] = performance cores),
  * [BackendConfig.useFlashAttention] flash attention in every module (off when `null`), and [BackendConfig.useMmap] whether the weight

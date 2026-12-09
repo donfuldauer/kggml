@@ -49,6 +49,8 @@ internal data class GenerateCall(val context: Long, val params: RawGenerateParam
 internal class FakeDiffusionBridge(
     /** Status returned by contextCreate per requested backend kind. */
     val createStatus: (backendKind: Int) -> Int = { DiffusionStatus.OK },
+    /** The [lastError] text a failed create leaves (the native layer's message). */
+    val createError: (backendKind: Int) -> String = { "create failed for backend $it" },
     /** Effective backend reported by contextInfo (`null` = the requested one). */
     var reportedBackend: Int? = null,
     var supportsImageGeneration: Boolean = true,
@@ -98,7 +100,7 @@ internal class FakeDiffusionBridge(
         creates.add(params)
         val status = createStatus(params.backend)
         if (status != DiffusionStatus.OK) {
-            lastErrorText = "create failed for backend ${params.backend}"
+            lastErrorText = createError(params.backend)
             return RawHandleResult(status, 0L)
         }
         val handle = nextHandle.addAndFetch(1).toLong()

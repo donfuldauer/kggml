@@ -112,6 +112,18 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_set_ggml_log_tap_target(ggml_log_c
  */
 KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void);
 
+/** Kinds of exception kggml_diffusion_test_throw_in_next_sd_ctx_as() throws. */
+#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_RUNTIME_ERROR    1 /* std::runtime_error                                */
+#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_JSON_PARSE_ERROR 2 /* nlohmann::json::parse_error (a malformed header) */
+#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR     3 /* std::system_error, as ggml-vulkan's vk::SystemError   */
+
+/**
+ * Like kggml_diffusion_test_throw_in_next_sd_ctx(), throwing a `kind` (KGGML_DIFFUSION_TEST_SD_CTX_THROW_*; 0
+ * disarms) and classifying it as if the context ran on `gpu_backend` (a kggml_backend_kind; KGGML_BACKEND_CPU: as
+ * resolved), so a GPU-side load failure (#318) can be tested on a host without that GPU.
+ */
+KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx_as(int32_t kind, int32_t gpu_backend);
+
 /**
  * Makes the next `n` stable-diffusion.cpp tensor-buffer allocations (with tensors to allocate) fail as if ggml could
  * not allocate them (#276), process-wide; 0 disarms. A context create then fails with OUT_OF_MEMORY on the CPU
