@@ -354,7 +354,8 @@ TEST_F(ChatTemplate, InvalidVariablesAndArgumentsAreInvalidArgument) {
     const std::string vars = R"({"x": "value of x"})";
     EXPECT_EQ(render(t.get(), {user_msg("a")}, 1, -1, &vars), "value of x");
 
-    const auto m = raw({user_msg("a")});
+    const std::vector<Msg> msgs{user_msg("a")};
+    const auto m = raw(msgs);
     size_t n = 0;
     kggml_llama_chat_message bad_role = m[0];
     bad_role.role = 7;
@@ -459,7 +460,8 @@ TEST_F(ChatTemplate, FaultInjectionAndRecursionLimitNeverEscape) {
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     kggml_llama_test_inject_fault(KGGML_LLAMA_TEST_FAULT_BAD_ALLOC);
     size_t n = 0;
-    const auto m = raw({user_msg("a")});
+    const std::vector<Msg> msgs{user_msg("a")};
+    const auto m = raw(msgs);
     EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), m.data(), 1, 1, -1, nullptr, 0, &n), KGGML_STATUS_OUT_OF_MEMORY);
     kggml_llama_test_inject_fault(KGGML_LLAMA_TEST_FAULT_RUNTIME_ERROR);
     kggml_llama_chat_template * other = nullptr;
@@ -556,7 +558,8 @@ TEST_F(ChatTemplate, RunawayTemplatesFailApplyWithinTheBudget) {
         ASSERT_TRUE(t);
         EXPECT_EQ(render(t.get(), {user_msg("a")}), "ok");
         const auto start = std::chrono::steady_clock::now();
-        const auto m = raw({user_msg("a")});
+        const std::vector<Msg> msgs{user_msg("a")};
+        const auto m = raw(msgs);
         size_t n = 123;
         EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), m.data(), 1, 1, -1, heavy.data(), heavy.size(), &n),
                   KGGML_STATUS_INVALID_ARGUMENT);
