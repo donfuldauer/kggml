@@ -517,9 +517,11 @@ backend ran it in real time; the text was identical. Request `ComputeBackend.GPU
 use the GPU anyway.
 
 **llama.** On the same phone, Qwen2.5-0.5B-Instruct Q4_K_M with a 1,180-token prompt and 24 greedy tokens took 12.5 s
-on the CPU and 16.4 s on OpenCL, whose first load also spent 26.3 s compiling kernels (4.2 s on later loads). OpenCL
-was also wrong there for Qwen2.5-0.5B: with Q4_0 and Q4_K_M its greedy output left the CPU's at the first or second
-token (#312), so check the output of a model before you request `GPU_OPENCL` for it on an Adreno phone.
+on the CPU and 16.4 s on OpenCL, whose first load also spent 26.3 s compiling kernels (4.2 s on later loads). Its
+greedy text for Qwen2.5-0.5B leaves the CPU's at the third token, where two candidates are within 0.04 logits: like any
+two backends, OpenCL and the CPU round differently, and its token distribution is as close to the CPU's as another CPU
+kernel's (top-1 agreement 96.7 %, #339). Greedy output is reproducible on one backend, not across backends. Two Adreno
+OpenCL kernels did give wrong results for some larger models (head dim 128, #343); Kggml turns them off.
 
 `AUTO` on iOS (Core ML → Metal → CPU) and on the desktop is unchanged, and `DiffusionEngine` keeps using Vulkan
 through `AUTO` on Android.
