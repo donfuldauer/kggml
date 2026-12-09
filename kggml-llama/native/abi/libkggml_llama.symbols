@@ -41,6 +41,7 @@ kggml_llama_sampler_default_params
 kggml_llama_sampler_free
 kggml_llama_sampler_reset
 kggml_llama_sampler_sample
+kggml_llama_score
 kggml_llama_state_load
 kggml_llama_state_save
 kggml_llama_state_size

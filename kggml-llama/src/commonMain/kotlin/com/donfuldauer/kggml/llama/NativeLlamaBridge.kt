@@ -70,6 +70,13 @@ internal interface NativeLlamaBridge {
     /** `kggml_llama_decode()` on `tokens[offset, offset + count)`, read in place. */
     fun decode(context: Long, tokens: IntArray, offset: Int, count: Int, pos0: Int, seqId: Int, logitsLast: Boolean): Int
 
+    /**
+     * `kggml_llama_score()`: evaluates [tokens] as [seqId] from position 0 and returns the next-token distribution
+     * rows `firstScored .. tokens.size` ([queries] holds [queriesPerRow] ids per row). Callers validate the arguments
+     * ([firstScored] in `1..tokens.size`, [topK] >= 0, `queries.size == rows * queriesPerRow`).
+     */
+    fun score(context: Long, tokens: IntArray, seqId: Int, firstScored: Int, topK: Int, queries: IntArray, queriesPerRow: Int): RawScoreResult
+
     fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int
 
     fun memoryClear(context: Long): Int
@@ -243,6 +250,26 @@ internal data class RawModelInfo(
     val sizeBytes: Long = 0,
     val parameterCount: Long = 0,
 )
+
+/** `kggml_llama_score()`: a status code plus its row-major outputs (empty unless [status] is OK). */
+internal class RawScoreResult(
+    val status: Int,
+    val tokenLogProbabilities: FloatArray = FloatArray(0),
+    val topTokens: IntArray = IntArray(0),
+    val topLogProbabilities: FloatArray = FloatArray(0),
+    val queryLogProbabilities: FloatArray = FloatArray(0),
+) {
+    companion object {
+        /** An OK result with zeroed arrays sized for [rows] rows of [topK] top tokens and [queriesPerRow] queries. */
+        fun allocate(rows: Int, topK: Int, queriesPerRow: Int): RawScoreResult = RawScoreResult(
+            LlamaStatus.OK,
+            FloatArray(rows),
+            IntArray(rows * topK),
+            FloatArray(rows * topK),
+            FloatArray(rows * queriesPerRow),
+        )
+    }
+}
 
 /** A status code plus one `int32_t` out-parameter. */
 internal data class RawIntResult(val status: Int, val value: Int)

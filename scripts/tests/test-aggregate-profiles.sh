@@ -156,11 +156,22 @@ report("forced", "SOC_FORCED", {"m1": [run("CPU_ONLY", 4, False, 100, reference=
                                       run("CPU_ONLY", 3, True, 800,
                                           extra={**forced(5, scored=5), "teacherForcedMissedEnd": True})]},
        gpu="GPU_OPENCL", platform="android")
+# The distribution measures of #347 decide over top-1 agreement: OpenCL agrees at 26 of 32 steps (81 %, drift by
+# agreement alone) but its KL divergence and perplexity are within the CPU's (ok, chosen); Vulkan agrees at every step
+# but its distribution is far off (mismatch); CPU 2 threads is close in KL but its perplexity drifts by 10 % (drift).
+measured = lambda kl, change, agreed=32: {**forced(agreed, steps=32), "teacherForcedMeanKlDivergence": kl,  # noqa: E731
+                                          "teacherForcedPerplexityChange": change}
+report("scored", "SOC_SCORED", {"m1": [run("CPU_ONLY", 4, False, 100, reference=True, extra=measured(0.0, 0.0)),
+                                      run("CPU_ONLY", 4, True, 100, extra=measured(0.002, 0.001)),
+                                      run("GPU_OPENCL", -1, True, 300, prefix=2, extra=measured(0.006, -0.01, 26)),
+                                      run("GPU_VULKAN", -1, True, 400, extra=measured(0.4, 0.5)),
+                                      run("CPU_ONLY", 2, True, 500, extra=measured(0.01, 0.1))]},
+       gpu="GPU_OPENCL", platform="android")
 # An emulator never gets a profile.
 report("emulator", "SOC_EMU", {"m1": [ref(150), run("CPU_ONLY", 4, True, 150), run("GPU_VULKAN", -1, True, 100)]},
        emulator=True)
 PY
-python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,android,fallback,slowdefault,smoke,reflen,badref,forced,emulator}.json >/dev/null
+python3 "${AGGREGATE}" --json "${WORK}/synthetic.json" --kotlin "${WORK}/synthetic.kt" "${WORK}"/{keep,faster,wrong,exclude,unverified,android,fallback,slowdefault,smoke,reflen,badref,forced,scored,emulator}.json >/dev/null
 expect "${WORK}/synthetic.json" "'apple:machine:SOC_KEEP' not in p" "a correct default is kept when the best is < 10 % faster"
 expect "${WORK}/synthetic.json" "p['apple:machine:SOC_FAST']['llama']['reason'] == 'faster' and p['apple:machine:SOC_FAST']['llama']['backend'] == 'CPU_ONLY'" \
   "a correct default is replaced by a >= 10 % faster configuration (reason: faster)"
@@ -183,6 +194,8 @@ expect "${WORK}/synthetic.json" "(p['apple:machine:SOC_REFLEN']['llama']['cpuThr
 expect "${WORK}/synthetic.json" "'apple:machine:SOC_BADREF' not in p" "a reference that disagrees with itself verifies nothing"
 expect "${WORK}/synthetic.json" "p['android:soc:SOC_FORCED']['llama']['backend'] == 'GPU_OPENCL' and p['android:soc:SOC_FORCED']['llama']['speedupOverDefault'] == 3.0" \
   "teacher forcing: a near-tie split is ok; garbage, disagreeing repetitions, too few scored steps and a missed end are not"
+expect "${WORK}/synthetic.json" "p['android:soc:SOC_SCORED']['llama']['backend'] == 'GPU_OPENCL' and p['android:soc:SOC_SCORED']['llama']['speedupOverDefault'] == 3.0" \
+  "KL divergence and perplexity (#347): a close distribution is ok below 90 % agreement; a far one, or a perplexity drift, is not"
 expect "${WORK}/synthetic.json" "'apple:machine:SOC_EMU' not in p" "emulators get no profile"
 if grep -q '"apple:machine:SOC_FAST" to mapOf' "${WORK}/synthetic.kt" && grep -q 'ComputeBackend.CPU_ONLY' "${WORK}/synthetic.kt"; then
   ok "the generated Kotlin table carries the entries"

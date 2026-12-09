@@ -250,6 +250,33 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
 KGGML_LLAMA_API kggml_status kggml_llama_get_logits(kggml_llama_context * context, const float ** out_logits,
                                                     int32_t * out_n_vocab);
 
+/**
+ * Teacher-forced scoring (#347): evaluates `tokens` as sequence `seq_id` from position 0 (positions already stored
+ * for `seq_id` are removed first) and reports the model's next-token distribution after each prefix
+ * tokens[0, i) for i = first_scored .. n_tokens: n_rows = n_tokens - first_scored + 1 rows, row r describing the
+ * distribution at position first_scored + r. Log-probabilities are natural-log softmax values of the raw logits
+ * (no sampler, temperature or grammar).
+ *
+ * Per row, written when the pointer is non-NULL (row-major, capacities are the caller's):
+ *   - out_token_logprobs[n_rows]: log p(tokens[first_scored + r]); NaN in the last row, which has no next token;
+ *   - out_top_tokens / out_top_logprobs[n_rows * top_k]: the `top_k` most likely tokens, most likely first (equal
+ *     logits: lower id first);
+ *   - out_query_logprobs[n_rows * n_queries]: log p of queries[r * n_queries + q], token ids the caller asks about
+ *     (e.g. another run's top tokens).
+ *
+ * Requires 1 <= first_scored <= n_tokens, 0 <= top_k <= n_vocab, n_queries >= 0 (queries non-NULL when > 0), valid
+ * token ids, and output pointers for every array the arguments size above 0 (out_top_* when top_k > 0,
+ * out_query_logprobs when n_queries > 0). Afterwards the KV cache of `seq_id` holds `tokens` and the logits of the
+ * last token are readable with kggml_llama_get_logits(). Returns KGGML_STATUS_CANCELLED on an abort (as
+ * kggml_llama_decode(); `seq_id` then holds a partial batch), KGGML_STATUS_BUFFER_TOO_SMALL when the tokens do not
+ * fit in the KV cache, and KGGML_STATUS_INVALID_ARGUMENT for invalid arguments or an embeddings = 1 context.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_score(kggml_llama_context * context, const kggml_llama_token * tokens,
+                                               int32_t n_tokens, int32_t seq_id, int32_t first_scored, int32_t top_k,
+                                               const kggml_llama_token * queries, int32_t n_queries,
+                                               float * out_token_logprobs, kggml_llama_token * out_top_tokens,
+                                               float * out_top_logprobs, float * out_query_logprobs);
+
 /** Removes positions [p0, p1) of `seq_id` from the KV cache (p1 < 0 = to the end, seq_id < 0 = all sequences). */
 KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_rm(kggml_llama_context * context, int32_t seq_id, int32_t p0,
                                                        int32_t p1);

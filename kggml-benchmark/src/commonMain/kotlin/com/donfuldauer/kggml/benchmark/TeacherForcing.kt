@@ -1,38 +1,91 @@
 package com.donfuldauer.kggml.benchmark
 
-import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaEngine
+import com.donfuldauer.kggml.llama.TokenScores
 
 /**
- * Feeds [engine] the [reference]'s tokens one step at a time after [prompt] and records the greedy token it predicts
- * after each prefix ([teacherForcing], #344). The reuse of the session's common prefix
- * ([GenerationOptions.reusePromptCache]) makes each step evaluate about one token. A reference that stopped before
- * [maxTokens] adds a step that expects [END_OF_GENERATION]. A step whose context text does not tokenize back to the
- * prompt's and the reference's tokens is not scored: the engine takes text, not tokens.
+ * The CPU reference's next-token distribution at every teacher-forced step (#347), recorded once on the reference run
+ * and compared with each candidate's ([teacherForce]).
+ *
+ * @property promptTokens the prompt's tokens, as generation tokenizes them.
+ * @property reference the reference's greedy tokens.
+ * @property expected the token expected at each step: [reference], plus [END_OF_GENERATION] when the reference stopped
+ *   before its token limit.
+ * @property endToken the token the reference predicts after its last token (the end-of-generation token it stopped
+ *   on when [expected] ends with [END_OF_GENERATION]).
+ * @property topTokens per row (one per step, plus the row after the last token), the reference's [LLAMA_SCORE_TOP_K]
+ *   most likely tokens.
+ * @property topLogProbabilities their log-probabilities, row by row.
+ * @property logProbabilities per step, the reference's log-probability of the expected token.
  */
-internal suspend fun teacherForce(engine: LlamaEngine, prompt: String, reference: IntArray, maxTokens: Int): TeacherForcing {
-    val step = GenerationOptions.GREEDY.copy(maxTokens = 1, reusePromptCache = true)
-    val promptTokens = engine.tokenize(prompt, step.addSpecialTokens, step.parseSpecialTokens)
+class ReferenceDistribution(
+    val promptTokens: IntArray,
+    val reference: IntArray,
+    val expected: IntArray,
+    val endToken: Int,
+    val topTokens: List<IntArray>,
+    val topLogProbabilities: List<FloatArray>,
+    val logProbabilities: List<Double>,
+)
+
+/** The scoring options of the teacher-forced steps: the prompt is tokenized as greedy generation does. */
+private val STEP: GenerationOptions = GenerationOptions.GREEDY
+
+/**
+ * Scores [reference] (the greedy tokens [engine] generated after [prompt]) on [engine] itself: its distribution at every
+ * step ([ReferenceDistribution]). A reference that stopped before [maxTokens] adds a step expecting
+ * [END_OF_GENERATION].
+ */
+@OptIn(ExperimentalKggmlApi::class)
+internal suspend fun referenceDistribution(engine: LlamaEngine, prompt: String, reference: IntArray, maxTokens: Int): ReferenceDistribution {
+    val promptTokens = engine.tokenize(prompt, STEP.addSpecialTokens, STEP.parseSpecialTokens)
+    val scores = engine.score(promptTokens + reference, firstScored = promptTokens.size, topK = LLAMA_SCORE_TOP_K)
     val expected = if (reference.size < maxTokens) reference + END_OF_GENERATION else reference
-    val predicted = expected.indices.map { i ->
-        val prefix = reference.copyOf(i)
-        val context = prompt + engine.detokenize(prefix)
-        val tokens = engine.tokenize(context, step.addSpecialTokens, step.parseSpecialTokens)
-        if (tokens.contentEquals(promptTokens + prefix)) nextToken(engine, context, step) else null
-    }
-    return teacherForcing(expected, predicted)
+    val rows = List(scores.rows) { it }
+    val endToken = scores.topTokens(reference.size).first()
+    return ReferenceDistribution(
+        promptTokens = promptTokens,
+        reference = reference,
+        expected = expected,
+        endToken = endToken,
+        topTokens = rows.map(scores::topTokens),
+        topLogProbabilities = rows.map(scores::topLogProbabilities),
+        logProbabilities = expected.indices.map { i ->
+            if (i < reference.size) scores.tokenLogProbabilities[i].toDouble() else scores.topLogProbabilities(i).first().toDouble()
+        },
+    )
 }
 
-/** The greedy token [engine] generates after [context], or [END_OF_GENERATION]. */
-private suspend fun nextToken(engine: LlamaEngine, context: String, options: GenerationOptions): Int {
-    var token = END_OF_GENERATION
-    engine.generate(context, options).collect { event ->
-        when (event) {
-            is TokenEvent.Token -> if (token == END_OF_GENERATION) token = event.tokenId
-            is TokenEvent.Error -> throw event.exception
-            is TokenEvent.Completed -> Unit
-        }
+/**
+ * Teacher-forces [engine] on the reference's tokens in one [LlamaEngine.score] pass (#347): at every step the candidate
+ * predicts its most likely next token after the prompt and the reference's first `i` tokens ([teacherForcing], #344),
+ * and its distribution is compared with the [reference]'s ([klDivergence], perplexity of the reference's tokens). At an
+ * end step the candidate stops when its most likely token is the reference's [ReferenceDistribution.endToken].
+ */
+@OptIn(ExperimentalKggmlApi::class)
+internal suspend fun teacherForce(engine: LlamaEngine, reference: ReferenceDistribution): TeacherForcing {
+    val tokens = reference.promptTokens + reference.reference
+    val scores = engine.score(tokens, firstScored = reference.promptTokens.size, topK = 1, queries = reference.topTokens)
+    return compareScores(reference, scores)
+}
+
+/** The [TeacherForcing] of a candidate's [scores] against the [reference]'s distribution. */
+@OptIn(ExperimentalKggmlApi::class)
+internal fun compareScores(reference: ReferenceDistribution, scores: TokenScores): TeacherForcing {
+    val expected = reference.expected
+    val predicted = expected.indices.map { i ->
+        val top = scores.topTokens(i).first()
+        if (expected[i] == END_OF_GENERATION && top == reference.endToken) END_OF_GENERATION else top
     }
-    return token
+    val logProbabilities = expected.indices.map { i ->
+        // The end step's expected token is the reference's end token, its first queried (top) token.
+        if (i < reference.reference.size) scores.tokenLogProbabilities[i].toDouble() else scores.queryLogProbabilities(i).first().toDouble()
+    }
+    return teacherForcing(expected, predicted).copy(
+        klDivergences = expected.indices.map { i -> klDivergence(reference.topLogProbabilities[i], scores.queryLogProbabilities(i)) },
+        referencePerplexity = perplexity(reference.logProbabilities),
+        perplexity = perplexity(logProbabilities),
+    )
 }

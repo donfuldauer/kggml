@@ -52,6 +52,19 @@ internal data class ApplyCall(
     val variablesJson: String?,
 )
 
+internal data class ScoreCall(
+    val context: Long,
+    val tokens: List<Int>,
+    val seqId: Int,
+    val firstScored: Int,
+    val topK: Int,
+    val queries: List<Int>,
+    val queriesPerRow: Int,
+)
+
+/** The fake's log-probability of [token] in score row [row]: highest for ids with `(token + row) % 5 == 0`. */
+internal fun fakeLogProbability(row: Int, token: Int): Float = -0.5f - ((token + row) % 5)
+
 internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos0: Int, val seqId: Int, val logitsLast: Boolean)
 
 /**
@@ -110,6 +123,7 @@ internal class FakeLlamaBridge(
     val contexts = ConcurrentLog<RawContextParams>()
     val samplers = ConcurrentLog<RawSamplerParams>()
     val decodes = ConcurrentLog<DecodeCall>()
+    val scores = ConcurrentLog<ScoreCall>()
     val frees = ConcurrentLog<String>()
     val accepted = ConcurrentLog<Pair<Int, Boolean>>()
     val projectors = ConcurrentLog<Pair<String, RawMtmdParams>>()
@@ -235,6 +249,38 @@ internal class FakeLlamaBridge(
                 else -> LlamaStatus.OK
             }
         }
+    }
+
+    override fun score(context: Long, tokens: IntArray, seqId: Int, firstScored: Int, topK: Int, queries: IntArray, queriesPerRow: Int): RawScoreResult {
+        checkLive(context, "context")
+        scores.add(ScoreCall(context, tokens.toList(), seqId, firstScored, topK, queries.toList(), queriesPerRow))
+        if (abortRequested(context)) return RawScoreResult(LlamaStatus.CANCELLED)
+        if (tokens.size > contextSize) return RawScoreResult(LlamaStatus.BUFFER_TOO_SMALL)
+        kv[context] = tokens.size
+        val status = gate.run({ abortRequested(context) }) {
+            val hook = onDecode(this, context, 0)
+            when {
+                hook != LlamaStatus.OK -> hook
+                abortRequested(context) -> LlamaStatus.CANCELLED
+                else -> LlamaStatus.OK
+            }
+        }
+        if (status != LlamaStatus.OK) return RawScoreResult(status)
+        val rows = tokens.size - firstScored + 1
+        val out = RawScoreResult.allocate(rows, topK, queriesPerRow)
+        val ranked = (0 until vocab).toList()
+        for (row in 0 until rows) {
+            val position = firstScored + row
+            out.tokenLogProbabilities[row] = if (position < tokens.size) fakeLogProbability(row, tokens[position]) else Float.NaN
+            ranked.sortedWith(compareByDescending<Int> { fakeLogProbability(row, it) }.thenBy { it }).take(topK).forEachIndexed { j, id ->
+                out.topTokens[row * topK + j] = id
+                out.topLogProbabilities[row * topK + j] = fakeLogProbability(row, id)
+            }
+            for (q in 0 until queriesPerRow) {
+                out.queryLogProbabilities[row * queriesPerRow + q] = fakeLogProbability(row, queries[row * queriesPerRow + q])
+            }
+        }
+        return out
     }
 
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int {

@@ -2,10 +2,11 @@
 
 Both judge a benchmark run the same way, from its raw data and never from the status the device wrote:
 
-- verdict(): Accuracy.kt's thresholds (llama: teacher-forced top-1 agreement with the CPU reference and repetitions that
-  agree with each other, #344; reports without teacher forcing: matching prefix with the CPU reference, and a candidate
-  that keeps going past a reference that stopped early is not OK; whisper: word error rate), plus the backend-identity
-  check (a run that ended up on another backend is "substituted").
+- verdict(): Accuracy.kt's thresholds (llama: teacher-forced comparison with the CPU reference, #344, by mean KL
+  divergence and perplexity change with top-1 agreement as a floor, #347, or by top-1 agreement alone in reports from
+  before #347, and repetitions that agree with each other; reports without teacher forcing: matching prefix with the CPU
+  reference, and a candidate that keeps going past a reference that stopped early is not OK; whisper: word error rate),
+  plus the backend-identity check (a run that ended up on another backend is "substituted").
 - default_config(): the configuration BackendConfig.DEFAULT resolves to on the device, the way the engines resolve it:
   AUTO over the device's available backends (on Android both whisper and llama choose the CPU: WhisperAutoPolicy /
   LlamaAutoPolicy), then the engines' fallback chain when the chosen backend's load-time warm-up fails (Core ML ->
@@ -23,6 +24,10 @@ LLAMA_OK_TOKENS = 32
 LLAMA_DRIFT_TOKENS = 8
 LLAMA_OK_AGREEMENT = 0.9
 LLAMA_DRIFT_AGREEMENT = 0.7
+LLAMA_OK_KL = 0.02
+LLAMA_DRIFT_KL = 0.1
+LLAMA_OK_PERPLEXITY_CHANGE = 0.05
+LLAMA_DRIFT_PERPLEXITY_CHANGE = 0.25
 LLAMA_MIN_SCORED_STEPS = LLAMA_DRIFT_TOKENS
 WHISPER_OK_WER = 0.1
 WHISPER_DRIFT_WER = 0.25
@@ -95,7 +100,12 @@ def prefix_verdict(prefix: int, ref_tokens: int, generated: int) -> str:
 
 
 def teacher_forced_verdict(correctness: dict[str, Any]) -> str | None:
-    """Accuracy.kt teacherForcedVerdict(); None when the run was not teacher-forced or too few steps were scored."""
+    """Accuracy.kt teacherForcedVerdict(); None when the run was not teacher-forced or too few steps were scored.
+
+    With the distribution measures of #347 (teacherForcedMeanKlDivergence, teacherForcedPerplexityChange) they
+    decide and top-1 agreement below LLAMA_DRIFT_AGREEMENT is a mismatch; older reports are judged by top-1 agreement
+    alone.
+    """
     steps = correctness.get("teacherForcedSteps")
     scored = correctness.get("teacherForcedScoredSteps")
     agreed = correctness.get("teacherForcedAgreedSteps")
@@ -107,9 +117,19 @@ def teacher_forced_verdict(correctness: dict[str, Any]) -> str | None:
         return None
     agreement = int(agreed) / int(scored)
     # A candidate that kept going where the reference stopped is never ok.
-    if agreement >= LLAMA_OK_AGREEMENT and not correctness.get("teacherForcedMissedEnd"):
+    missed_end = bool(correctness.get("teacherForcedMissedEnd"))
+    if agreement < LLAMA_DRIFT_AGREEMENT:
+        return "mismatch"
+    kl = correctness.get("teacherForcedMeanKlDivergence")
+    if kl is None:
+        return "ok" if agreement >= LLAMA_OK_AGREEMENT and not missed_end else "drift"
+    change = correctness.get("teacherForcedPerplexityChange")
+    change = None if change is None else abs(float(change))
+    if float(kl) > LLAMA_DRIFT_KL or (change is not None and change > LLAMA_DRIFT_PERPLEXITY_CHANGE):
+        return "mismatch"
+    if float(kl) <= LLAMA_OK_KL and (change is None or change <= LLAMA_OK_PERPLEXITY_CHANGE) and not missed_end:
         return "ok"
-    return "drift" if agreement >= LLAMA_DRIFT_AGREEMENT else "mismatch"
+    return "drift"
 
 
 def llama_verdict(correctness: dict[str, Any], ref_tokens: int) -> str:

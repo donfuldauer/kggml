@@ -190,14 +190,21 @@ def summarize(report: dict[str, Any]) -> str:
 
 
 def agreement(run: dict[str, Any]) -> str:
-    """A llama run's teacher-forced top-1 agreement with the reference (#344), e.g. " (teacher-forced 31/32 agree,
-    split at steps 2)", or "" without one."""
+    """A llama run's teacher-forced comparison with the reference (#344, #347), e.g. " (teacher-forced 31/32 agree,
+    split at steps 2; KL 0.0031 mean, 0.0712 max at step 2; perplexity +0.8 %)", or "" without one."""
     c = run.get("correctness", {})
     agreed, scored = c.get("teacherForcedAgreedSteps"), c.get("teacherForcedScoredSteps")
     if agreed is None or not scored:
         return ""
     split = ", ".join(str(step) for step in (c.get("teacherForcedDisagreements") or [])[:8])
-    return f" (teacher-forced {agreed}/{scored} agree{f', split at steps {split}' if split else ''})"
+    text = f"teacher-forced {agreed}/{scored} agree{f', split at steps {split}' if split else ''}"
+    if (kl := c.get("teacherForcedMeanKlDivergence")) is not None:
+        text += f"; KL {float(kl):.4f} mean"
+        if (kl_max := c.get("teacherForcedMaxKlDivergence")) is not None:
+            text += f", {float(kl_max):.4f} max at step {c.get('teacherForcedMaxKlDivergenceStep')}"
+    if (change := c.get("teacherForcedPerplexityChange")) is not None:
+        text += f"; perplexity {float(change) * 100:+.1f} %"
+    return f" ({text})"
 
 
 def read_text(path: Path) -> str:

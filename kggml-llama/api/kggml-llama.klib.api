@@ -284,6 +284,7 @@ final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core
     final suspend fun generateText(kotlin/String, kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage>, com.donfuldauer.kggml.llama/GenerationOptions = ...): com.donfuldauer.kggml.llama/GenerationResult // com.donfuldauer.kggml.llama/LlamaEngine.generateText|generateText(kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaImage>;com.donfuldauer.kggml.llama.GenerationOptions){}[0]
     final suspend fun restoreSession(kotlin/ByteArray) // com.donfuldauer.kggml.llama/LlamaEngine.restoreSession|restoreSession(kotlin.ByteArray){}[0]
     final suspend fun saveSession(): kotlin/ByteArray // com.donfuldauer.kggml.llama/LlamaEngine.saveSession|saveSession(){}[0]
+    final suspend fun score(kotlin/IntArray, kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/IntArray> = ...): com.donfuldauer.kggml.llama/TokenScores // com.donfuldauer.kggml.llama/LlamaEngine.score|score(kotlin.IntArray;kotlin.Int;kotlin.Int;kotlin.collections.List<kotlin.IntArray>){}[0]
     final suspend fun tokenize(kotlin/String, kotlin/Boolean = ..., kotlin/Boolean = ...): kotlin/IntArray // com.donfuldauer.kggml.llama/LlamaEngine.tokenize|tokenize(kotlin.String;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final object Companion { // com.donfuldauer.kggml.llama/LlamaEngine.Companion|null[0]
@@ -400,6 +401,23 @@ final class com.donfuldauer.kggml.llama/LlamaNativeInfo { // com.donfuldauer.kgg
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaNativeInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaNativeInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaNativeInfo.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.llama/TokenScores { // com.donfuldauer.kggml.llama/TokenScores|null[0]
+    final val firstScored // com.donfuldauer.kggml.llama/TokenScores.firstScored|{}firstScored[0]
+        final fun <get-firstScored>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.firstScored.<get-firstScored>|<get-firstScored>(){}[0]
+    final val queriesPerRow // com.donfuldauer.kggml.llama/TokenScores.queriesPerRow|{}queriesPerRow[0]
+        final fun <get-queriesPerRow>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.queriesPerRow.<get-queriesPerRow>|<get-queriesPerRow>(){}[0]
+    final val rows // com.donfuldauer.kggml.llama/TokenScores.rows|{}rows[0]
+        final fun <get-rows>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.rows.<get-rows>|<get-rows>(){}[0]
+    final val tokenLogProbabilities // com.donfuldauer.kggml.llama/TokenScores.tokenLogProbabilities|{}tokenLogProbabilities[0]
+        final fun <get-tokenLogProbabilities>(): kotlin/FloatArray // com.donfuldauer.kggml.llama/TokenScores.tokenLogProbabilities.<get-tokenLogProbabilities>|<get-tokenLogProbabilities>(){}[0]
+    final val topK // com.donfuldauer.kggml.llama/TokenScores.topK|{}topK[0]
+        final fun <get-topK>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.topK.<get-topK>|<get-topK>(){}[0]
+
+    final fun queryLogProbabilities(kotlin/Int): kotlin/FloatArray // com.donfuldauer.kggml.llama/TokenScores.queryLogProbabilities|queryLogProbabilities(kotlin.Int){}[0]
+    final fun topLogProbabilities(kotlin/Int): kotlin/FloatArray // com.donfuldauer.kggml.llama/TokenScores.topLogProbabilities|topLogProbabilities(kotlin.Int){}[0]
+    final fun topTokens(kotlin/Int): kotlin/IntArray // com.donfuldauer.kggml.llama/TokenScores.topTokens|topTokens(kotlin.Int){}[0]
 }
 
 sealed class com.donfuldauer.kggml.llama/LlamaImage { // com.donfuldauer.kggml.llama/LlamaImage|null[0]

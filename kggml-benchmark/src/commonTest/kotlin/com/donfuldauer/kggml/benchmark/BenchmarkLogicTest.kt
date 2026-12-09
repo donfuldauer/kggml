@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.benchmark
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import kotlin.math.ln
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -152,6 +153,63 @@ class BenchmarkLogicTest {
         assertEquals(Verdict.OK, teacherForcedVerdict(someUnscored))
         assertNull(teacherForcing(IntArray(1), listOf(null)).agreement)
         assertFailsWith<IllegalArgumentException> { teacherForcing(reference, emptyList()) }
+    }
+
+    @Test
+    fun klDivergenceOfTopTokens() {
+        val p = floatArrayOf(ln(0.5f), ln(0.3f), ln(0.2f))
+        assertEquals(0.0, klDivergence(p, p), 1e-9)
+        // The whole distribution in the top tokens: the exact divergence.
+        val q = floatArrayOf(ln(0.4f), ln(0.4f), ln(0.2f))
+        assertEquals(0.5 * ln(0.5 / 0.4) + 0.3 * ln(0.3 / 0.4), klDivergence(p, q), 1e-6)
+        // A partial top: the rest of the mass counts as one more outcome.
+        val top = floatArrayOf(ln(0.6f))
+        assertEquals(0.6 * ln(0.6 / 0.3) + 0.4 * ln(0.4 / 0.7), klDivergence(top, floatArrayOf(ln(0.3f))), 1e-6)
+        // A token the candidate rules out costs a large, finite divergence; mismatched sizes are a bug.
+        val ruledOut = klDivergence(floatArrayOf(0f), floatArrayOf(Float.NEGATIVE_INFINITY))
+        assertTrue(ruledOut > 10 && ruledOut.isFinite())
+        assertFailsWith<IllegalArgumentException> { klDivergence(p, top) }
+    }
+
+    @Test
+    fun perplexityOfLogProbabilities() {
+        assertNull(perplexity(emptyList()))
+        assertEquals(4.0, perplexity(listOf(ln(0.25), ln(0.25)))!!, 1e-9)
+        assertEquals(1.0, perplexity(listOf(0.0))!!, 1e-9)
+    }
+
+    @Test
+    fun distributionMeasuresDecideTheTeacherForcedVerdict() {
+        // #347: with KL divergence and perplexity the near-tie of #339 (one disagreeing step, tiny divergence) is OK
+        // even below the old 90 % agreement, and a confident wrong token is not.
+        val reference = IntArray(10) { it }
+        val oneTie = teacherForcing(reference, reference.indices.map { if (it < 2) -2 else it })
+        fun measured(base: TeacherForcing, kl: Double, perplexity: Double = 10.0) =
+            base.copy(klDivergences = List(base.steps) { kl }, referencePerplexity = 10.0, perplexity = perplexity)
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(oneTie)) // 80 % without measures
+        assertEquals(Verdict.OK, teacherForcedVerdict(measured(oneTie, kl = 0.004)))
+        assertEquals(Verdict.OK, teacherForcedVerdict(measured(oneTie, kl = LLAMA_OK_KL, perplexity = 10.0 * (1 + LLAMA_OK_PERPLEXITY_CHANGE / 2))))
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(measured(oneTie, kl = LLAMA_OK_KL * 2)))
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(measured(oneTie, kl = 0.004, perplexity = 11.0)))
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(measured(oneTie, kl = 0.004, perplexity = 9.0)))
+        assertEquals(Verdict.MISMATCH, teacherForcedVerdict(measured(oneTie, kl = LLAMA_DRIFT_KL * 1.5)))
+        assertEquals(Verdict.MISMATCH, teacherForcedVerdict(measured(oneTie, kl = 0.004, perplexity = 13.0)))
+        // #343: a broken kernel is a mismatch whatever the divergence says.
+        val garbage = teacherForcing(reference, reference.indices.map { if (it < 4) -2 else it })
+        assertEquals(Verdict.MISMATCH, teacherForcedVerdict(measured(garbage, kl = 0.0)))
+        // A missed end is never OK.
+        val expected = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, END_OF_GENERATION)
+        val missed = teacherForcing(expected, listOf(1, 2, 3, 4, 5, 6, 7, 8, 9))
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(measured(missed, kl = 0.001)))
+
+        val summary = measured(oneTie, kl = 0.0).copy(klDivergences = listOf(0.0, 0.3, 0.1) + List(7) { 0.0 }, perplexity = 12.0)
+        assertEquals(0.04, summary.meanKlDivergence!!, 1e-12)
+        assertEquals(0.3, summary.maxKlDivergence)
+        assertEquals(1, summary.maxKlDivergenceStep)
+        assertEquals(0.2, summary.perplexityChange!!, 1e-12)
+        assertNull(oneTie.meanKlDivergence)
+        assertNull(oneTie.maxKlDivergenceStep)
+        assertNull(oneTie.perplexityChange)
     }
 
     @Test

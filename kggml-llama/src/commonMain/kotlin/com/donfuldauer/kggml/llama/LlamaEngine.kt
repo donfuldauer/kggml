@@ -532,6 +532,79 @@ public class LlamaEngine internal constructor(
     }
 
     /**
+     * Teacher-forced scoring (#347): evaluates [tokens] on the generation context in one pass and returns the model's
+     * next-token distribution after each prefix `tokens[0, i)` for `i` in `firstScored..tokens.size`, from the raw
+     * logits (no sampler, temperature, penalties or grammar). Each [TokenScores] row holds the natural-log probability
+     * of the token that follows in [tokens] (none for the last row, which predicts the token after the sequence), the
+     * [topK] most likely tokens, and the log-probabilities of the row's [queries], e.g. another run's top tokens, so
+     * two distributions can be compared (KL divergence, perplexity).
+     *
+     * The tokens replace the session: afterwards it holds [tokens] (a following [generate] whose prompt starts with
+     * them reuses their KV cache), and an aborted or failed call leaves it empty. Cancellation and
+     * [abortActiveGeneration] stop the evaluation like a generation.
+     *
+     * Experimental: new in 0.3 (#347) for backend accuracy checks; its shape may still change.
+     *
+     * @param tokens the sequence, e.g. a prompt's [tokenize]d tokens followed by a continuation; at most
+     *   [contextLength] tokens.
+     * @param firstScored the first position whose distribution is reported (`1..tokens.size`): the prompt's length to
+     *   score only the continuation.
+     * @param topK how many of the most likely tokens to report per row (`0..`[LlamaModelInfo.vocabularySize]).
+     * @param queries empty, or one array per row (`tokens.size - firstScored + 1` of them), all of the same size, of
+     *   token ids whose log-probabilities to report.
+     * @throws InvalidInputException if an argument is out of range or a token id is not in the vocabulary.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun score(
+        tokens: IntArray,
+        firstScored: Int = 1,
+        topK: Int = 0,
+        queries: List<IntArray> = emptyList(),
+    ): TokenScores = serial {
+        val bridge = bridges.get()
+        val rows = tokens.size - firstScored + 1
+        validateScoring(tokens, firstScored, topK, queries)
+        val width = queries.firstOrNull()?.size ?: 0
+        val flatQueries = IntArray(rows * width)
+        queries.forEachIndexed { row, ids -> ids.copyInto(flatQueries, row * width) }
+        clearSessionOnThread(bridge)
+        val result = abortable(bridge, context) { bridge.score(context, tokens, SEQ, firstScored, topK, flatQueries, width) }
+        if (result.status != LlamaStatus.OK) {
+            bestEffort { clearSessionOnThread(bridge) } // drop a partially evaluated batch
+            throwOnFailure(bridge, result.status, "kggml_llama_score")
+        }
+        session.set(tokens.copyOf(), tokens.size)
+        TokenScores(
+            firstScored = firstScored,
+            tokenLogProbabilities = result.tokenLogProbabilities,
+            topK = topK,
+            topTokenIds = result.topTokens,
+            topTokenLogProbabilities = result.topLogProbabilities,
+            queriesPerRow = width,
+            queryLogProbabilityValues = result.queryLogProbabilities,
+        )
+    }
+
+    private fun validateScoring(tokens: IntArray, firstScored: Int, topK: Int, queries: List<IntArray>) {
+        if (tokens.isEmpty()) throw InvalidInputException("tokens is empty")
+        if (tokens.size > contextLength) {
+            throw InvalidInputException("${tokens.size} tokens do not fit the context ($contextLength)")
+        }
+        if (firstScored !in 1..tokens.size) throw InvalidInputException("firstScored must be in 1..${tokens.size}, was $firstScored")
+        val vocabulary = loadedState().info.vocabularySize
+        if (topK !in 0..vocabulary) throw InvalidInputException("topK must be in 0..$vocabulary, was $topK")
+        val rows = tokens.size - firstScored + 1
+        if (queries.isNotEmpty()) {
+            if (queries.size != rows) throw InvalidInputException("${queries.size} query rows for $rows scored rows")
+            val width = queries.first().size
+            if (queries.any { it.size != width }) throw InvalidInputException("query rows must all have the same size")
+        }
+        val outOfVocabulary = tokens.firstOrNull { it !in 0 until vocabulary }
+            ?: queries.firstNotNullOfOrNull { ids -> ids.firstOrNull { it !in 0 until vocabulary } }
+        if (outOfVocabulary != null) throw InvalidInputException("token $outOfVocabulary is not in the vocabulary (0 until $vocabulary)")
+    }
+
+    /**
      * Serializes the session (token history + KV cache of the conversation) after all queued work.
      *
      * Experimental: the snapshot is llama.cpp's state format, which changes with upstream bumps.

@@ -60,6 +60,7 @@ struct kggml_llama_context {
     llama_context * ctx = nullptr;
     uint32_t n_seq_max = 1;
     bool logits_valid = false; // the last decode computed outputs for its final token
+    bool embeddings = false;   // created with embeddings = 1 (no logits for kggml_llama_score)
 
     std::atomic<bool> abort{false};
     std::atomic<int64_t> abort_polls{0};
