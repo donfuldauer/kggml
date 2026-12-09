@@ -36,7 +36,7 @@ while [[ $# -gt 0 ]]; do
 done
 kggml_apple_require_xcode
 
-for preset in ios-device ios-simulator-arm64 macos-static; do
+for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
   lib="$(kggml_apple_build "${NATIVE_DIR}" "${REPO_ROOT}/build/native-${preset}" "${preset}" kggml_runtime \
     ${extra_args[@]+"${extra_args[@]}"})"
   # Sanity: the kggml C ABI and ggml's API (incl. the Metal backend) are defined globally in the one archive.

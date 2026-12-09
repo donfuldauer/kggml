@@ -13,8 +13,14 @@ name: CI
 #     Vulkan/OpenCL, desktop Vulkan lavapipe, `windows-arm64`), and redundant macOS host/JVM work. Signed Maven Central
 #     release dry-runs (`ci_release_dry_run`) run only on Gradle/BOM/publishing changes, and sample packaging / Xcode
 #     host apps (`ci_samples_packaging`) run on native, release, manifest, or sample changes.
-#   - Full matrix (`--all`): runs nightly (`schedule`, keeping Windows + full native CTest + main-branch caches warm),
-#     on manual `workflow_dispatch`, or on any PR carrying the `ci:full` label.
+#   - CI tiers (docs/CI_WORKFLOWS.md, "CI tiers"): a pull request runs the fast tier: lint, commonTest/jvmTest, host
+#     native builds + CTest + audits, the Android NDK build, and on macOS the simulator + macOS slices of the Apple
+#     static libraries with macosArm64Test / iosSimulatorArm64Test. Sample packaging, the release dry-run, the desktop
+#     Vulkan add-on and the glibc-baseline build run on a pull request only when it changes them; cross-compiles
+#     (linux-aarch64, windows-arm64), the iOS device slice and the sanitizers are left to the full matrix.
+#   - Full matrix (`--all`, `ci_full`): runs nightly (`schedule`, keeping Windows + full native CTest + main-branch
+#     caches warm; a failure files an issue, job `nightly-report`), on manual `workflow_dispatch`, on any PR carrying
+#     the `ci:full` label, and on every release pull request (`prepare-release/v*`), which cannot merge without it.
 # Android instrumented suites need an emulator and are run by hand (scripts/ci/run-android-instrumented.sh).
 # Submodules are initialized first-level only (`git submodule update --init`) and only when a native build runs:
 # stable-diffusion.cpp's own nested submodules (its ggml copy, libwebp, libwebm, web UI) are never built.
@@ -109,6 +115,7 @@ on:
       - "!scripts/ci/api-docs.sh"
       - "!scripts/ci/dokka-versioning.init.gradle"
       - "!scripts/ci/benchmark.py"
+      - "!scripts/ci/report-nightly-failure.sh"
       - "!benchmarks/models.json"
   schedule:
     # Nightly full cross-platform matrix (07:17 UTC) on main: verifies Windows, full native CTest, Android NDK + GPU
@@ -153,11 +160,14 @@ jobs:
       ci_macos: ${{ steps.classify.outputs.ci_macos }}
       ci_windows: ${{ steps.classify.outputs.ci_windows }}
       ci_any: ${{ steps.classify.outputs.ci_any }}
+      ci_full: ${{ steps.classify.outputs.ci_full }}
       ci_native: ${{ steps.classify.outputs.ci_native }}
       ci_macos_jvm: ${{ steps.classify.outputs.ci_macos_jvm }}
       ci_release_dry_run: ${{ steps.classify.outputs.ci_release_dry_run }}
       ci_samples_packaging: ${{ steps.classify.outputs.ci_samples_packaging }}
       ci_samples_compile: ${{ steps.classify.outputs.ci_samples_compile }}
+      ci_vulkan_desktop: ${{ steps.classify.outputs.ci_vulkan_desktop }}
+      ci_apple_device: ${{ steps.classify.outputs.ci_apple_device }}
       native_cache_key: ${{ steps.classify.outputs.native_cache_key }}
     steps:
       - name: Checkout repository (full history for diff, no submodules)
@@ -173,7 +183,13 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          # A release pull request (prepare-release.yml) runs the full matrix: what pull requests skip is checked
+          # before anything reaches Maven Central.
+          HEAD_REF: ${{ github.head_ref }}
         run: |
+          if [[ "${HEAD_REF}" == prepare-release/v* ]]; then
+            FORCE_FULL=true
+          fi
           if [[ "${EVENT_NAME}" == "workflow_dispatch" || "${EVENT_NAME}" == "schedule" || "${FORCE_FULL}" == "true" ]]; then
             python3 scripts/ci/classify_changes.py --all \
               --github-output "${GITHUB_OUTPUT}" --summary "${GITHUB_STEP_SUMMARY}"
@@ -243,17 +259,18 @@ jobs:
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
         run: git submodule update --init
 
-      # Everything the native build needs (Ninja, CMake; plus aarch64 cross toolchain, qemu-user & clang-tidy on ci_native).
+      # Everything the native build needs (Ninja, CMake; plus clang-tidy on ci_native, the aarch64 cross toolchain and
+      # qemu-user on ci_full).
       - name: Runner setup (installs missing build tools)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
         env:
           CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
+          CI_FULL: ${{ needs.classify.outputs.ci_full }}
         run: |
-          if [[ "${CI_NATIVE}" == "true" ]]; then
-            ./scripts/ci/setup/linux.sh --arm64-cross --clang-tidy
-          else
-            ./scripts/ci/setup/linux.sh
-          fi
+          args=()
+          if [[ "${CI_NATIVE}" == "true" ]]; then args+=(--clang-tidy); fi
+          if [[ "${CI_FULL}" == "true" ]]; then args+=(--arm64-cross); fi
+          ./scripts/ci/setup/linux.sh ${args[@]+"${args[@]}"}
 
       - name: Set up ccache
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
@@ -302,8 +319,9 @@ jobs:
 
       # Issue #91: the JVM jar also ships linux-aarch64. Cross-compiled here (no arm64 Linux runner); CTest runs the
       # aarch64 test binaries under qemu-user, and the release staging path is checked for the right ELF machine.
+      # Full matrix only (nightly, `ci:full`, release pull requests).
       - name: Native runtime (linux-aarch64 cross, CTest under qemu-aarch64) + linkage audit + staged arch check
-        if: ${{ needs.classify.outputs.ci_native == 'true' }}
+        if: ${{ needs.classify.outputs.ci_full == 'true' }}
         run: |
           ./kggml-runtime/native/scripts/build-host.sh --target linux-aarch64
           READELF=aarch64-linux-gnu-readelf NM=aarch64-linux-gnu-nm \
@@ -430,9 +448,10 @@ jobs:
 
       # Issue #92: the JVM desktop Vulkan add-on (kggml-runtime-vulkan's jar module), built against the runtime's ggml and
       # registered by the JVM loader. Mesa's lavapipe is a software Vulkan device, so the runtime must report Vulkan
-      # available and AUTO must resolve to it (GGML_VK_VISIBLE_DEVICES=0 lets ggml use a CPU-type device).
+      # available and AUTO must resolve to it (GGML_VK_VISIBLE_DEVICES=0 lets ggml use a CPU-type device). On a pull
+      # request only when the add-on's native code changes (ci_vulkan_desktop); always in the full matrix.
       - name: Desktop Vulkan add-on (linux-x86_64 module) + JVM runtime test on Mesa lavapipe
-        if: ${{ needs.classify.outputs.ci_native == 'true' }}
+        if: ${{ needs.classify.outputs.ci_native == 'true' && needs.classify.outputs.ci_vulkan_desktop == 'true' }}
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
           ./scripts/ci/setup/linux.sh --vulkan
@@ -479,9 +498,10 @@ jobs:
 
       # The Linux desktop natives exactly as desktop-natives.yml builds them for the JVM jars: in the pinned Ubuntu
       # 22.04 container, audited against the glibc 2.35 baseline (#329). Last, because it replaces the release trees
-      # (build/native-release*, build/native-vulkan-*) of the steps above.
+      # (build/native-release*, build/native-vulkan-*) of the steps above. Full matrix, or a pull request that changes the
+      # release tooling (baseline scripts included, ci_release_dry_run).
       - name: Linux desktop natives in the glibc-baseline container (linux-x86_64 + Vulkan add-on, linux-aarch64)
-        if: ${{ needs.classify.outputs.ci_native == 'true' || needs.classify.outputs.ci_release_dry_run == 'true' }}
+        if: ${{ needs.classify.outputs.ci_full == 'true' || needs.classify.outputs.ci_release_dry_run == 'true' }}
         timeout-minutes: 30
         run: |
           git submodule update --init
@@ -513,9 +533,9 @@ jobs:
   sanitizers:
     name: Ubuntu native sanitizers (ASan+UBSan, TSan CTest, fuzzing, native coverage)
     needs: classify
-    # Nightly / manual / `ci:full` only (issue #138): two sanitized rebuilds of every native project are too slow for
-    # every PR. Same script as `./scripts/ci-local.sh --only sanitizers`.
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+    # Full matrix only (issue #138; nightly, manual, `ci:full`, release pull requests): two sanitized rebuilds of every
+    # native project are too slow for every PR. Same script as `./scripts/ci-local.sh --only sanitizers`.
+    if: ${{ needs.classify.outputs.ci_full == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90 # two sanitized rebuilds, two fuzz builds, a coverage build
     env:
@@ -597,18 +617,26 @@ jobs:
     # PR (and the agent waiting on it) for hours; the job cap is only a backstop. Agents treat a timed-out or
     # runner-lost job per AGENTS.md "When a runner fails or hangs".
     timeout-minutes: 140
+    env:
+      # The Apple static library slices to build (kggml-runtime/native/scripts/apple-static-lib.sh): the tested
+      # simulator and macOS slices on a pull request, plus the iOS device slice (iosArm64) when something publishes or
+      # links it (full matrix, release dry-run, sample packaging: ci_apple_device).
+      KGGML_APPLE_PRESETS: ${{ needs.classify.outputs.ci_apple_device == 'true' && 'ios-device ios-simulator-arm64 macos-static' || 'ios-simulator-arm64 macos-static' }}
     steps:
       - name: Checkout repository (submodules fetched on demand if native build runs)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Cache prebuilt Apple static libraries (runtime + whisper + llama + diffusion, every slice)
+      # Every slice under the plain key; a pull request's simulator + macOS slices under `-pr`, and it also takes the
+      # every-slice entry of the same native sources (restore-keys), e.g. the one the nightly run on main saved.
+      - name: Cache prebuilt Apple static libraries (runtime + whisper + llama + diffusion)
         id: apple-static-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/native-apple
-          key: kggml-native-apple-static-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
+          key: kggml-native-apple-static-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}${{ needs.classify.outputs.ci_apple_device != 'true' && '-pr' || '' }}
+          restore-keys: ${{ needs.classify.outputs.ci_apple_device != 'true' && format('kggml-native-apple-static-v2-{0}-{1}-{2}', runner.os, runner.arch, needs.classify.outputs.native_cache_key) || '' }}
 
       - name: Cache prebuilt macOS host dylibs (for JVM / desktop tests)
         id: macos-host-cache
@@ -629,13 +657,28 @@ jobs:
           CI_MACOS_JVM: ${{ needs.classify.outputs.ci_macos_jvm }}
           # The sample desktop tests load the host libraries too (the checkout's jars bundle none).
           CI_SAMPLES_PACKAGING: ${{ needs.classify.outputs.ci_samples_packaging }}
-          APPLE_HIT: ${{ steps.apple-static-cache.outputs.cache-hit }}
           HOST_HIT: ${{ steps.macos-host-cache.outputs.cache-hit }}
         run: |
           build_apple_static=false
           build_host=false
-          if [[ "${CI_NATIVE}" == "true" || "${APPLE_HIT}" != "true" ]]; then
+          # The cache key hashes every native source, so a restored archive matches this commit: build only the
+          # archives of the slices this run needs (KGGML_APPLE_PRESETS) that no cache entry provided.
+          apple_missing=()
+          for preset in ${KGGML_APPLE_PRESETS}; do
+            case "${preset}" in
+              ios-device) slice=ios-arm64 ;;
+              ios-simulator-arm64) slice=ios-arm64-simulator ;;
+              macos-static) slice=macos-arm64 ;;
+              *) echo "unknown Apple preset ${preset}" >&2; exit 1 ;;
+            esac
+            for module in runtime whisper llama diffusion; do
+              [[ -f "build/native-apple/${slice}/libkggml_${module}.a" ]] || apple_missing+=("${slice}/libkggml_${module}.a")
+            done
+          done
+          if [[ ${#apple_missing[@]} -gt 0 ]]; then
             build_apple_static=true
+            # Rebuild every module of these slices: the engines build against the runtime's CMake tree.
+            rm -rf build/native-apple
           fi
           if [[ "${CI_NATIVE}" == "true" || ( ( "${CI_MACOS_JVM}" == "true" || "${CI_SAMPLES_PACKAGING}" == "true" ) && "${HOST_HIT}" != "true" ) ]]; then
             build_host=true
@@ -649,7 +692,7 @@ jobs:
             echo "build_host=${build_host}"
             echo "need_native_tools=${need_native_tools}"
           } >> "${GITHUB_OUTPUT}"
-          echo "macOS native plan: ci_native=${CI_NATIVE}, ci_macos_jvm=${CI_MACOS_JVM}, build_apple_static=${build_apple_static} (cache_hit=${APPLE_HIT:-false}), build_host=${build_host} (cache_hit=${HOST_HIT:-false})"
+          echo "macOS native plan: ci_native=${CI_NATIVE}, ci_macos_jvm=${CI_MACOS_JVM}, slices=${KGGML_APPLE_PRESETS}, build_apple_static=${build_apple_static} (missing: ${apple_missing[*]:-none}), build_host=${build_host} (cache_hit=${HOST_HIT:-false})"
 
       - name: Initialize first-level submodules (native build needed)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
@@ -729,22 +772,22 @@ jobs:
           fi
 
       # Issue #285: one prelinked static archive per module and slice (build/native-apple), embedded in the Apple klibs.
-      - name: Build libkggml_runtime.a (iosArm64 + iosSimulatorArm64 + macosArm64, ggml + Metal + Accelerate)
+      - name: Build libkggml_runtime.a (KGGML_APPLE_PRESETS slices, ggml + Metal + Accelerate)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
         run: ./kggml-runtime/native/scripts/build-apple-static.sh
 
-      - name: Build libkggml_whisper.a (iosArm64 + iosSimulatorArm64 + macosArm64, CoreML, ggml unresolved)
+      - name: Build libkggml_whisper.a (KGGML_APPLE_PRESETS slices, CoreML, ggml unresolved)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
         run: ./kggml-whisper/native/scripts/build-apple-static.sh
 
-      - name: Build libkggml_llama.a (iosArm64 + iosSimulatorArm64 + macosArm64, llama.cpp + libmtmd, ggml unresolved)
+      - name: Build libkggml_llama.a (KGGML_APPLE_PRESETS slices, llama.cpp + libmtmd, ggml unresolved)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
         run: ./kggml-llama/native/scripts/build-apple-static.sh
 
-      - name: Build libkggml_diffusion.a (iosArm64 + iosSimulatorArm64 + macosArm64, stable-diffusion.cpp, ggml unresolved)
+      - name: Build libkggml_diffusion.a (KGGML_APPLE_PRESETS slices, stable-diffusion.cpp, ggml unresolved)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
         run: ./kggml-diffusion/native/scripts/build-apple-static.sh
@@ -777,12 +820,17 @@ jobs:
 
       # Issue #150: the full Kotlin ABI check, klib dumps of the Apple targets included (Linux can only infer them).
       # On a mismatch the script also writes the regenerated dumps to build/kotlin-abi-dumps (artifact below), so a
-      # PR without a macOS host can commit them.
+      # PR without a macOS host can commit them. The ABI does not depend on the embedded native code, so without the iOS
+      # device slice (a pull request) the iosArm64 klibs are dumped without it (no -Pkggml.requireNative=true).
       - name: Kotlin ABI check incl. Apple klibs (checkKotlinAbi)
         timeout-minutes: 20
+        env:
+          CI_APPLE_DEVICE: ${{ needs.classify.outputs.ci_apple_device }}
         run: |
-          # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
-          ./scripts/ci/check-kotlin-abi.sh -- $NATIVE_GRADLE_ARGS
+          args="${NATIVE_GRADLE_ARGS}"
+          if [[ "${CI_APPLE_DEVICE}" != "true" ]]; then args="${args/-Pkggml.requireNative=true/}"; fi
+          # shellcheck disable=SC2086 # a list of Gradle arguments, split on purpose
+          ./scripts/ci/check-kotlin-abi.sh -- $args
 
       - name: Upload regenerated Kotlin ABI dumps on mismatch
         if: ${{ failure() && hashFiles('build/kotlin-abi-dumps/**') != '' }}
@@ -802,7 +850,7 @@ jobs:
       # The samples build against this checkout (-Pkggml.sdk=checkout), with this job's native libraries (the host
       # builds for the desktop, the Apple static libraries in the included build's klibs for iOS).
       - name: Standalone sample desktop tests (macOS)
-        if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' || needs.classify.outputs.ci_macos_jvm == 'true' }}
+        if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
         timeout-minutes: 20
         run: |
           (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.sdk=checkout -Pkggml.requireRuntime=true --console=plain)
@@ -929,26 +977,35 @@ jobs:
         id: native-plan
         env:
           CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
+          CI_FULL: ${{ needs.classify.outputs.ci_full }}
+          CI_VULKAN_DESKTOP: ${{ needs.classify.outputs.ci_vulkan_desktop }}
           HOST_HIT: ${{ steps.win-host-cache.outputs.cache-hit }}
         run: |
           build_host=false
           build_arm64=false
+          build_vulkan=false
           if [[ "${CI_NATIVE}" == "true" || "${HOST_HIT}" != "true" ]]; then
             build_host=true
           fi
-          if [[ "${CI_NATIVE}" == "true" ]]; then
+          # windows-arm64 cross-compiles: full matrix only. The desktop Vulkan add-on: full matrix, or a pull request
+          # that changes its native code.
+          if [[ "${CI_FULL}" == "true" ]]; then
             build_arm64=true
           fi
+          if [[ "${CI_NATIVE}" == "true" && "${CI_VULKAN_DESKTOP}" == "true" ]]; then
+            build_vulkan=true
+          fi
           need_native_tools=false
-          if [[ "${build_host}" == "true" || "${build_arm64}" == "true" ]]; then
+          if [[ "${build_host}" == "true" || "${build_arm64}" == "true" || "${build_vulkan}" == "true" ]]; then
             need_native_tools=true
           fi
           {
             echo "build_host=${build_host}"
             echo "build_arm64=${build_arm64}"
+            echo "build_vulkan=${build_vulkan}"
             echo "need_native_tools=${need_native_tools}"
           } >> "${GITHUB_OUTPUT}"
-          echo "Windows native plan: ci_native=${CI_NATIVE}, build_host=${build_host} (cache_hit=${HOST_HIT:-false}), build_arm64=${build_arm64}"
+          echo "Windows native plan: ci_native=${CI_NATIVE}, build_host=${build_host} (cache_hit=${HOST_HIT:-false}), build_arm64=${build_arm64}, build_vulkan=${build_vulkan}"
 
       - name: Initialize first-level submodules (native build needed)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
@@ -960,19 +1017,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Everything the native build needs (Visual Studio C++ x64; on ci_native also ARM64 tools + clang, and the pinned
-      # Vulkan SDK for the desktop Vulkan add-on, issue #92).
+      # Everything the native build needs (Visual Studio C++ x64; for the windows-arm64 cross-compiles also ARM64 tools +
+      # clang, and for the desktop Vulkan add-on the pinned Vulkan SDK, issue #92).
       - name: Runner setup (installs missing build tools)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
         shell: powershell
         env:
           BUILD_ARM64: ${{ steps.native-plan.outputs.build_arm64 }}
+          BUILD_VULKAN: ${{ steps.native-plan.outputs.build_vulkan }}
         run: |
-          if ($env:BUILD_ARM64 -eq 'true') {
-            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 -Arm64 -Vulkan
-          } else {
-            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1
-          }
+          $setupArgs = @()
+          if ($env:BUILD_ARM64 -eq 'true') { $setupArgs += '-Arm64' }
+          if ($env:BUILD_VULKAN -eq 'true') { $setupArgs += '-Vulkan' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/setup/windows.ps1 @setupArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up MSVC developer environment (x64)
@@ -1055,13 +1112,13 @@ jobs:
       # loader (installed with the SDK) but no GPU or Vulkan driver, so the JVM test checks that the loader finds and
       # tries the module and that AUTO falls back to the CPU without a device (Linux tests a device on lavapipe).
       - name: Desktop Vulkan add-on (windows-x86_64 module) build
-        if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
+        if: ${{ steps.native-plan.outputs.build_vulkan == 'true' }}
         timeout-minutes: 30
         shell: cmd # zizmor: ignore[misfeature] cmd so the MSVC tools win over Git Bash's coreutils `link`
         run: call kggml-runtime-vulkan\native\scripts\build-windows-x64.cmd
 
       - name: Desktop Vulkan add-on audit + JVM runtime test (module tried, CPU fallback without a driver)
-        if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
+        if: ${{ steps.native-plan.outputs.build_vulkan == 'true' }}
         run: |
           ./scripts/ci/audit-gpu-addon.sh vulkan --desktop windows-x86_64
           report=kggml-runtime/build/test-results/jvmTest/TEST-com.donfuldauer.kggml.runtime.JvmNativeRuntimeTest.xml
@@ -1139,3 +1196,30 @@ jobs:
             **/build/reports/
             **/hs_err_pid*.log
           if-no-files-found: ignore
+
+  # The nightly full matrix covers what pull requests skip (docs/CI_WORKFLOWS.md, "CI tiers"), so its failure is a
+  # breakage that merged: file it as an issue (or comment on the open one) with the failed jobs and the pull requests
+  # merged since the last green nightly.
+  nightly-report:
+    name: Report a failed nightly run
+    needs: [classify, linux, sanitizers, macos, windows]
+    # !cancelled(), not always(): a superseded pull request run then skips this job instead of showing it cancelled.
+    if: ${{ !cancelled() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: File the failure (scripts/ci/report-nightly-failure.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+        run: ./scripts/ci/report-nightly-failure.sh

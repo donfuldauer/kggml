@@ -161,7 +161,7 @@ selected() {
     sample) job_on && on ci_samples_packaging ;;
     release) job_on && on ci_release_dry_run ;;
     # ci.yml Ubuntu job, last step (it replaces the release trees the steps before use; #329).
-    baseline) on ci_linux && { on ci_native || on ci_release_dry_run; } ;;
+    baseline) on ci_linux && { on ci_full || on ci_release_dry_run; } ;;
     *) return 0 ;;
   esac
 }
@@ -382,6 +382,7 @@ for step in "${all_steps[@]}"; do
       run_when test_classify_changes cls-test ./scripts/tests/test-classify-changes.sh
       run_when test_gradle_strict gs-test ./scripts/tests/test-gradle-strict.sh
       run_when test_samples_at_tag sat-test ./scripts/tests/test-samples-at-tag.sh
+      run_when test_report_nightly_failure nr-test ./scripts/tests/test-report-nightly-failure.sh
       run_when test_sync_session_checkout ss-test ./scripts/tests/test-sync-session-checkout.sh
       ;;
     lint)

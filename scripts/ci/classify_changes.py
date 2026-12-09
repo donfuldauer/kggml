@@ -30,11 +30,16 @@ from pathlib import Path
 PLATFORMS = ("linux", "macos", "windows")
 
 CI_STEP_KEYS = (
+    # The full matrix (`--all`: nightly, manual dispatch, the `ci:full` label, a release pull request): cross-compiles,
+    # sample packaging and the iOS device slice, which pull requests leave to it (docs/CI_WORKFLOWS.md, "CI tiers").
+    "ci_full",
     "ci_native",
     "ci_macos_jvm",
     "ci_release_dry_run",
     "ci_samples_packaging",
     "ci_samples_compile",
+    "ci_vulkan_desktop",
+    "ci_apple_device",
 )
 
 SCRIPT_TEST_KEYS = (
@@ -61,6 +66,7 @@ SCRIPT_TEST_KEYS = (
     "test_api_docs",
     "test_benchmark",
     "test_samples_at_tag",
+    "test_report_nightly_failure",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -223,7 +229,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|sast_coverage\.py|"
-            r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py|samples-at-tag\.sh))$"
+            r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py|samples-at-tag\.sh|report-nightly-failure\.sh))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
@@ -465,18 +471,18 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^kggml-[^/]+/native/scripts/)"
 )
 
-# Files that affect Maven Central release publications, BOM constraints, or release staging/audit. The Gradle
-# deprecation gate (gradle-strict.sh + allowlist) wraps the release dry-run and the sample builds too (issue #152).
+# Release tooling: the publishing convention, BOM constraints, release staging/audit and the Dokka inputs. A pull
+# request runs the release dry-run only when it changes these; any other change (Gradle, native, sources) leaves it to
+# the full matrix (nightly, `ci:full`, the release pull request; docs/CI_WORKFLOWS.md, "CI tiers").
 RE_CI_RELEASE_DRY_RUN = re.compile(
-    r"^(?:build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradlew|"
-    r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
-    r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
-    r"scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
+    r"^(?:build-logic/convention/src/main/kotlin/com/donfuldauer/kggml/buildlogic/KggmlPublishingPlugin\.kt|"
+    r"kggml-bom/.*|scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
     r"scripts/ci/sbom\.py|kggml-[^/]+/Module\.md|docs/api/.*|"
     r"scripts/ci/(?:build-linux-baseline|audit-glibc-baseline)\.sh|scripts/ci/linux-baseline/[^/]+)$"
 )
 
-# Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
+# The samples and their packaging (Android APKs, desktop jar, Xcode apps). A pull request packages the samples only
+# when it changes these; library changes compile them instead (ci_samples_compile), the full matrix packages them.
 RE_CI_SAMPLES_PACKAGING = re.compile(
     r"(?:^samples/|"
     r"(?:^|/)(?:AndroidManifest\.xml|consumer-rules\.pro)$|"
@@ -487,6 +493,10 @@ RE_CI_SAMPLES_PACKAGING = re.compile(
 # these changes compile both samples on Linux (ci_samples_compile: `compileAllTargets`), without packaging them (#305).
 RE_LIBRARY_MAIN_SOURCES = re.compile(r"^kggml-(?!test-support/)[^/]+/src/[A-Za-z0-9]+Main/")
 
+
+# The desktop Vulkan add-on (#92): its Linux lavapipe and Windows module steps run on a pull request only when the
+# add-on itself changes.
+RE_CI_VULKAN_DESKTOP = re.compile(r"^(?:kggml-runtime-vulkan/native/|scripts/ci/audit-gpu-addon\.sh$)")
 
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
 RE_RELEASE_SCRIPT_ONLY = re.compile(
@@ -642,6 +652,10 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     # The release tag's samples against Maven Central (#305; post-release.yml via samples-at-tag.yml).
     "test_samples_at_tag": re.compile(r"^scripts/(?:ci/samples-at-tag\.sh|tests/test-samples-at-tag\.sh)$"),
+    # The nightly full-matrix failure issue (ci.yml job `nightly-report`, docs/CI_WORKFLOWS.md "CI tiers").
+    "test_report_nightly_failure": re.compile(
+        r"^scripts/(?:ci/report-nightly-failure\.sh|tests/test-report-nightly-failure\.sh)$"
+    ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"
         r"\.github/workflows/(?:ci|repo-hygiene)\.yml)$"
@@ -725,7 +739,8 @@ def classify_changes(
                 or bool(RE_CI_NATIVE_EXTRA.search(change.path))
             )
             file_release = is_ci_wf or is_unclassified or bool(RE_CI_RELEASE_DRY_RUN.search(change.path))
-            file_samples = file_native or file_release or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
+            file_samples = is_ci_wf or is_unclassified or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
+            file_vulkan_desktop = is_ci_wf or is_unclassified or bool(RE_CI_VULKAN_DESKTOP.search(change.path))
             # Linux compiles the samples' desktop and Android code; an Apple-only source set has nothing there.
             file_samples_compile = "linux" in platforms and bool(RE_LIBRARY_MAIN_SOURCES.search(change.path))
             file_macos_jvm = "macos" in platforms and (
@@ -756,6 +771,9 @@ def classify_changes(
             if file_samples_compile:
                 outputs["ci_samples_compile"] = True
                 triggers.append("step:samples-compile")
+            if file_vulkan_desktop:
+                outputs["ci_vulkan_desktop"] = True
+                triggers.append("step:vulkan-desktop")
 
         if is_hygiene_wf or RE_AGENT_PARITY.search(change.path):
             outputs["agent_parity"] = True
@@ -808,6 +826,8 @@ def classify_changes(
         )
 
     outputs["ci_any"] = outputs["ci_linux"] or outputs["ci_macos"] or outputs["ci_windows"]
+    # The iOS device slice (iosArm64) of the Apple static libraries: the steps that publish or link it need it.
+    outputs["ci_apple_device"] = outputs["ci_release_dry_run"] or outputs["ci_samples_packaging"]
     outputs["script_tests"] = any(outputs[k] for k in SCRIPT_TEST_KEYS)
     return {
         "outputs": outputs,
@@ -1163,8 +1183,8 @@ def write_summary(path: Path, report: dict) -> None:
     lines = ["### Change Classification", ""]
     if report["forced_all"]:
         lines.append(
-            "Full matrix (`--all`: schedule, manual dispatch, or `ci:full` label): all CI platforms, steps, and "
-            "repo-hygiene checks enabled."
+            "Full matrix (`--all`: schedule, manual dispatch, `ci:full` label, or a release pull request): all CI "
+            "platforms, steps, and repo-hygiene checks enabled."
         )
         lines.append("")
     else:
@@ -1205,7 +1225,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--paths", nargs="*", help="explicit changed file paths (or STATUS\\tpath[\\tbinary])")
     parser.add_argument("--paths-stdin", action="store_true", help="read path specs from stdin (one per line)")
     parser.add_argument(
-        "--all", action="store_true", dest="force_all", help="enable every output (workflow_dispatch/schedule/ci:full)"
+        "--all",
+        action="store_true",
+        dest="force_all",
+        help="enable every output (workflow_dispatch/schedule/ci:full/release pull request)",
     )
     parser.add_argument("--github-output", help="append key=value lines to this file ($GITHUB_OUTPUT)")
     parser.add_argument("--summary", help="append Markdown classification table to this file ($GITHUB_STEP_SUMMARY)")

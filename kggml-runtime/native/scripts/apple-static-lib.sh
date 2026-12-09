@@ -8,6 +8,8 @@
 #   ios-device             ios-arm64              iosArm64
 #   ios-simulator-arm64    ios-arm64-simulator    iosSimulatorArm64
 #   macos-static           macos-arm64            macosArm64 (#93)
+# KGGML_APPLE_PRESETS (space-separated presets, default all three) limits a build to some slices: pull request CI
+# builds `ios-simulator-arm64 macos-static` (the tested slices) and leaves the iOS device slice to the full matrix.
 
 # shellcheck disable=SC2034 # used by the scripts that source this file
 KGGML_APPLE_OUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/build/native-apple"
@@ -35,6 +37,13 @@ kggml_apple_slice() {
       ;;
   esac
 }
+
+# The CMake presets to build (KGGML_APPLE_PRESETS, default every slice), checked when this file is sourced.
+read -r -a KGGML_APPLE_PRESET_LIST <<<"${KGGML_APPLE_PRESETS:-ios-device ios-simulator-arm64 macos-static}"
+for _kggml_preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
+  kggml_apple_slice "${_kggml_preset}" >/dev/null || exit 2
+done
+unset _kggml_preset
 
 # kggml_apple_build <native dir> <build dir> <preset> <lib name> [cmake args...]: configures and builds one slice,
 # then copies its prelinked archive to build/native-apple/<slice>/lib<lib name>.a and prints that path.

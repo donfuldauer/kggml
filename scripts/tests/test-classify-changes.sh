@@ -68,6 +68,21 @@ def expect_exact(name: str, path_specs: list[str], expected_true: set[str]) -> N
 
 
 # ------------------------------------------------------------------------------
+# 0. CI tiers (docs/CI_WORKFLOWS.md, "CI tiers"): ci_full only with --all
+# ------------------------------------------------------------------------------
+full_report = run_classify("--all")
+if full_report["outputs"]["ci_full"] and all(full_report["outputs"].values()):
+    ok("--all sets ci_full (and every other output)")
+else:
+    ko("--all sets ci_full (and every other output)", str(full_report["outputs"]))
+tier_report = run_classify("--paths", ".github/workflows/ci.yml", "unknown/file.xyz", "samples/kggml-showcase/x.kt")
+if not tier_report["outputs"]["ci_full"]:
+    ok("no pull request diff sets ci_full, not even ci.yml or an unclassified file")
+else:
+    ko("no pull request diff sets ci_full, not even ci.yml or an unclassified file")
+
+
+# ------------------------------------------------------------------------------
 # 1. Whole-repo audit (--verify-repo on this repository)
 # ------------------------------------------------------------------------------
 verify = subprocess.run(
@@ -157,35 +172,36 @@ expect_exact(
     [".github/workflows/repo-hygiene.yml"],
     {
         "agent_parity",
-        "workflow_audit",
-        "license_audit",
         "docs_audit",
         "format_audit",
-        "test_wait_pr_checks",
-        "test_verify_release",
-        "test_check_native_arch",
-        "test_audit_pe_linkage",
-        "test_check_jni_critical",
-        "test_audit_history",
-        "test_audit_binary_symbols",
-        "test_audit_apple_single_ggml",
-        "test_check_c_abi",
-        "test_classify_changes",
-        "test_gradle_strict",
-        "test_sync_session_checkout",
-        "test_native_werror",
-        "test_osv_scan",
-        "test_sbom",
-        "test_audit_hardening",
-        "test_audit_glibc_baseline",
-        "test_cmake_dev_checks",
-        "test_publish_snapshot",
+        "license_audit",
+        "python_lint",
+        "shell_lint",
         "test_aggregate_profiles",
         "test_api_docs",
+        "test_audit_apple_single_ggml",
+        "test_audit_binary_symbols",
+        "test_audit_glibc_baseline",
+        "test_audit_hardening",
+        "test_audit_history",
+        "test_audit_pe_linkage",
         "test_benchmark",
+        "test_check_c_abi",
+        "test_check_jni_critical",
+        "test_check_native_arch",
+        "test_classify_changes",
+        "test_cmake_dev_checks",
+        "test_gradle_strict",
+        "test_native_werror",
+        "test_osv_scan",
+        "test_publish_snapshot",
+        "test_report_nightly_failure",
         "test_samples_at_tag",
-        "shell_lint",
-        "python_lint",
+        "test_sbom",
+        "test_sync_session_checkout",
+        "test_verify_release",
+        "test_wait_pr_checks",
+        "workflow_audit",
     },
 )
 expect_exact(
@@ -296,7 +312,7 @@ expect_exact(
 expect_exact(
     "check-c-abi.sh -> Linux native step (C ABI snapshot check) + its script test",
     ["scripts/ci/check-c-abi.sh"],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_c_abi", "shell_lint"},
+    {"ci_linux", "ci_native", "shell_lint", "test_check_c_abi"},
 )
 expect_exact(
     "check-kotlin-abi.sh -> macOS job only (full klib ABI check)",
@@ -319,17 +335,15 @@ expect_exact(
     {"test_gradle_strict", "shell_lint"},
 )
 expect_exact(
-    "gradle-strict.sh -> every OS + macos_jvm + release dry-run + samples + test_gradle_strict",
+    "gradle-strict.sh -> every OS + macos_jvm + release dry-run + test_gradle_strict",
     ["scripts/ci/gradle-strict.sh"],
     {
         "ci_linux",
         "ci_macos",
-        "ci_windows",
         "ci_macos_jvm",
-        "ci_release_dry_run",
-        "ci_samples_packaging",
-        "test_gradle_strict",
+        "ci_windows",
         "shell_lint",
+        "test_gradle_strict",
     },
 )
 expect_exact(
@@ -338,10 +352,8 @@ expect_exact(
     {
         "ci_linux",
         "ci_macos",
-        "ci_windows",
         "ci_macos_jvm",
-        "ci_release_dry_run",
-        "ci_samples_packaging",
+        "ci_windows",
         "test_gradle_strict",
     },
 )
@@ -355,7 +367,7 @@ expect_exact(
         "samples/kggml-showcase/iosApp/iosApp/AppDelegate.swift",
         "samples/kggml-showcase/iosApp/iosApp.xcodeproj/project.pbxproj",
     ],
-    {"ci_macos", "ci_samples_packaging"},
+    {"ci_apple_device", "ci_macos", "ci_samples_packaging"},
 )
 expect_exact(
     "iOS library main Kotlin -> macOS + docs_audit (no native rebuild, no samples packaging)",
@@ -384,25 +396,25 @@ expect_exact(
     {"ci_macos"},
 )
 expect_exact(
-    "Apple static-library build script + macos setup -> macOS + native + macos_jvm + samples_packaging",
+    "Apple static-library build script + macos setup -> macOS + native + macos_jvm",
     [
         "kggml-runtime/native/scripts/build-apple-static.sh",
         "scripts/ci/setup/macos.sh",
     ],
-    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint", "format_audit"},
+    {"ci_macos", "ci_macos_jvm", "ci_native", "format_audit", "shell_lint"},
 )
 expect_exact(
     "scripts/ios/build-sample-apps.sh -> macOS + samples_packaging (no native rebuild)",
     ["scripts/ios/build-sample-apps.sh"],
-    {"ci_macos", "ci_samples_packaging", "shell_lint"},
+    {"ci_apple_device", "ci_macos", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
-    "Windows setup + arm64 cmd -> Windows + native + samples_packaging",
+    "Windows setup + arm64 cmd -> Windows + native",
     [
         "scripts/ci/setup/windows.ps1",
         "kggml-runtime/native/scripts/build-windows-arm64.cmd",
     ],
-    {"ci_windows", "ci_native", "ci_samples_packaging"},
+    {"ci_native", "ci_windows"},
 )
 expect_exact(
     "gradlew.bat only -> Windows only (no native rebuild)",
@@ -410,9 +422,9 @@ expect_exact(
     {"ci_windows"},
 )
 expect_exact(
-    "Windows arm64 toolchain cmake -> Windows + native + samples_packaging + license_audit",
+    "Windows arm64 toolchain cmake -> Windows + native + license_audit",
     ["kggml-runtime/native/cmake/toolchains/arm64-windows-llvm.cmake"],
-    {"ci_windows", "ci_native", "ci_samples_packaging", "license_audit", "format_audit"},
+    {"ci_native", "ci_windows", "format_audit", "license_audit"},
 )
 expect_exact(
     "Android sample + manifest + ProGuard -> Linux + samples_packaging (no native rebuild)",
@@ -421,27 +433,27 @@ expect_exact(
         "samples/kggml-showcase/src/androidUnitTest/resources/robolectric.properties",
         "kggml-whisper/consumer-rules.pro",
     ],
-    {"ci_linux", "ci_samples_packaging"},
+    {"ci_apple_device", "ci_linux", "ci_samples_packaging"},
 )
 expect_exact(
-    "Android/Linux native build & audit scripts -> Linux + native + samples_packaging",
+    "Android/Linux native build & audit scripts -> Linux + native",
     [
         "kggml-whisper/native/scripts/build-android.sh",
         "scripts/ci/setup/linux.sh",
         "scripts/ci/audit-android-linkage.sh",
         "kggml-llama/native/jni/kggml_llama_jni.map",
     ],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "format_audit", "shell_lint", "workflow_audit"},
+    {"ci_linux", "ci_native", "format_audit", "shell_lint", "workflow_audit"},
 )
 expect_exact(
-    "GPU add-on audit + desktop Vulkan staging scripts (#92) -> Linux + Windows + native + samples_packaging",
+    "GPU add-on audit + desktop Vulkan staging scripts (#92) -> Linux + Windows + native",
     ["scripts/ci/audit-gpu-addon.sh", "kggml-runtime-vulkan/native/scripts/build-host.sh"],
-    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "shell_lint"},
+    {"ci_linux", "ci_native", "ci_vulkan_desktop", "ci_windows", "shell_lint"},
 )
 expect_exact(
-    "Windows desktop Vulkan add-on build script (#92) -> Windows + native + samples_packaging",
+    "Windows desktop Vulkan add-on build script (#92) -> Windows + native",
     ["kggml-runtime-vulkan/native/scripts/build-windows-x64.cmd"],
-    {"ci_windows", "ci_native", "ci_samples_packaging"},
+    {"ci_native", "ci_vulkan_desktop", "ci_windows"},
 )
 expect_exact(
     "Android library androidMain Kotlin -> Linux + docs_audit + samples_compile (no native rebuild)",
@@ -449,17 +461,17 @@ expect_exact(
     {"ci_linux", "docs_audit", "ci_samples_compile"},
 )
 expect_exact(
-    "OpenCL native submodule -> Linux + native + samples_packaging + license_audit",
+    "OpenCL native submodule -> Linux + native + license_audit",
     ["kggml-runtime-opencl/native/third_party/OpenCL-Headers"],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "license_audit"},
+    {"ci_linux", "ci_native", "license_audit"},
 )
 expect_exact(
-    "Vulkan native CMake + submodule (Android + desktop Linux / Windows, #92) -> Linux + Windows + native + samples_packaging + license_audit",
+    "Vulkan native CMake + submodule (Android + desktop Linux / Windows, #92) -> Linux + Windows + native + license_audit",
     [
         "kggml-runtime-vulkan/native/CMakeLists.txt",
         "kggml-runtime-vulkan/native/third_party/Vulkan-Headers",
     ],
-    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "license_audit", "format_audit"},
+    {"ci_linux", "ci_native", "ci_vulkan_desktop", "ci_windows", "format_audit", "license_audit"},
 )
 expect_exact(
     "docs-snippets Kotlin source -> Linux + docs_audit (no native rebuild)",
@@ -467,43 +479,43 @@ expect_exact(
     {"ci_linux", "docs_audit"},
 )
 expect_exact(
-    "host build + linkage audit -> Linux + macOS + native + macos_jvm + samples_packaging",
+    "host build + linkage audit -> Linux + macOS + native + macos_jvm",
     [
         "kggml-runtime/native/scripts/build-host.sh",
         "scripts/ci/audit-host-linkage.sh",
         "scripts/ci/test-cpu-static-variants.sh",
     ],
-    {"ci_linux", "ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint"},
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_native", "shell_lint"},
 )
 expect_exact(
-    "stage-release.sh only -> Linux + macOS + release_dry_run + samples_packaging (no native rebuild, no macos_jvm)",
+    "stage-release.sh only -> Linux + macOS + release_dry_run (no native rebuild, no macos_jvm)",
     ["scripts/ci/stage-release.sh"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "shell_lint"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_release_dry_run", "shell_lint"},
 )
 expect_exact(
-    "verify-api-docs.sh -> Linux + macOS + release_dry_run + samples_packaging (no native rebuild, no macos_jvm)",
+    "verify-api-docs.sh -> Linux + macOS + release_dry_run (no native rebuild, no macos_jvm)",
     ["scripts/ci/verify-api-docs.sh"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "shell_lint"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_release_dry_run", "shell_lint"},
 )
 expect_exact(
-    "Dokka overview pages (Module.md, docs/api/) -> Linux + release_dry_run + samples_packaging + docs_audit",
+    "Dokka overview pages (Module.md, docs/api/) -> Linux + release_dry_run + docs_audit",
     ["kggml-whisper/Module.md", "docs/api/Kggml.md"],
-    {"ci_linux", "ci_release_dry_run", "ci_samples_packaging", "docs_audit"},
+    {"ci_apple_device", "ci_linux", "ci_release_dry_run", "docs_audit"},
 )
 expect_exact(
-    "verify_release.py -> Linux + macOS + release_dry_run + samples_packaging + test_verify_release",
+    "verify_release.py -> Linux + macOS + release_dry_run + test_verify_release",
     ["scripts/ci/verify_release.py"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_verify_release", "python_lint"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_release_dry_run", "python_lint", "test_verify_release"},
 )
 expect_exact(
-    "check_native_arch.py -> Linux + Windows + native + samples_packaging + test_check_native_arch",
+    "check_native_arch.py -> Linux + Windows + native + test_check_native_arch",
     ["scripts/ci/check_native_arch.py"],
-    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_check_native_arch", "python_lint"},
+    {"ci_linux", "ci_native", "ci_windows", "python_lint", "test_check_native_arch"},
 )
 expect_exact(
-    "audit_pe_linkage.py -> Linux + Windows + native + samples_packaging + test_audit_pe_linkage",
+    "audit_pe_linkage.py -> Linux + Windows + native + test_audit_pe_linkage",
     ["scripts/ci/audit_pe_linkage.py"],
-    {"ci_linux", "ci_windows", "ci_native", "ci_samples_packaging", "test_audit_pe_linkage", "python_lint"},
+    {"ci_linux", "ci_native", "ci_windows", "python_lint", "test_audit_pe_linkage"},
 )
 expect_exact(
     "test-audit-pe-linkage.sh -> test_audit_pe_linkage only",
@@ -511,9 +523,9 @@ expect_exact(
     {"test_audit_pe_linkage", "shell_lint"},
 )
 expect_exact(
-    "engine build-windows-arm64.cmd -> Windows + native + samples_packaging",
+    "engine build-windows-arm64.cmd -> Windows + native",
     ["kggml-llama/native/scripts/build-windows-arm64.cmd"],
-    {"ci_windows", "ci_native", "ci_samples_packaging"},
+    {"ci_native", "ci_windows"},
 )
 expect_exact(
     "python.sh -> Linux + Windows + agent_parity + the Python-script tests",
@@ -554,24 +566,22 @@ expect_exact(
         "scripts/ci/linux-baseline/requirements.txt",
     ],
     {
+        "ci_apple_device",
         "ci_linux",
-        "ci_any",
         "ci_release_dry_run",
-        "ci_samples_packaging",
         "shell_lint",
-        "script_tests",
         "test_audit_glibc_baseline",
     },
 )
 expect_exact(
-    "clang-tidy config + script -> Linux + native + samples_packaging",
+    "clang-tidy config + script -> Linux + native",
     [".clang-tidy", "scripts/ci/clang-tidy.sh"],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "shell_lint"},
+    {"ci_linux", "ci_native", "shell_lint"},
 )
 expect_exact(
-    "check-jni-critical.sh -> Linux + native + samples_packaging + test_check_jni_critical",
+    "check-jni-critical.sh -> Linux + native + test_check_jni_critical",
     ["scripts/ci/check-jni-critical.sh"],
-    {"ci_linux", "ci_native", "ci_samples_packaging", "test_check_jni_critical", "shell_lint"},
+    {"ci_linux", "ci_native", "shell_lint", "test_check_jni_critical"},
 )
 expect_exact(
     "test-check-jni-critical.sh -> test_check_jni_critical only",
@@ -646,7 +656,7 @@ expect_exact(
 expect_exact(
     "sample commonMain Kotlin -> Linux + macOS + samples_packaging (drops Windows, skips native/release)",
     ["samples/kggml-showcase/src/commonMain/kotlin/com/donfuldauer/kggml/samples/showcase/ShowcaseApp.kt"],
-    {"ci_linux", "ci_macos", "ci_samples_packaging"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_samples_packaging"},
 )
 expect_exact(
     "library jvmMain / jniMain Kotlin -> all 3 platforms + macos_jvm + docs_audit + samples_compile (skips native/release/packaging)",
@@ -659,7 +669,7 @@ expect_exact(
 expect_exact(
     "SBOM finisher (#204) -> Linux + macOS release dry-run + its script test",
     ["scripts/ci/sbom.py"],
-    {"ci_linux", "ci_macos", "ci_release_dry_run", "ci_samples_packaging", "test_sbom", "python_lint"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_release_dry_run", "python_lint", "test_sbom"},
 )
 expect_exact(
     "device benchmark tooling and data (#315) -> no ci.yml platform, only the aggregator test",
@@ -724,40 +734,38 @@ expect_exact(
 expect_exact(
     "sample desktopMain Kotlin -> all 3 platforms + macos_jvm + samples_packaging (skips native/release)",
     ["samples/kggml-showcase/src/desktopMain/kotlin/com/donfuldauer/kggml/samples/showcase/Main.kt"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_samples_packaging"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_macos_jvm", "ci_samples_packaging", "ci_windows"},
 )
 expect_exact(
-    "native C++ source edit -> all 3 platforms + native + macos_jvm + samples_packaging (skips release_dry_run)",
+    "native C++ source edit -> all 3 platforms + native + macos_jvm (skips release_dry_run)",
     ["kggml-diffusion/native/src/kggml_diffusion.cpp"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "format_audit"},
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_native", "ci_windows", "format_audit"},
 )
 expect_exact(
-    "core CMakeLists.txt + ggml submodule -> all 3 platforms + native + macos_jvm + samples_packaging + license_audit",
+    "core CMakeLists.txt + ggml submodule -> all 3 platforms + native + macos_jvm + license_audit",
     ["kggml-runtime/native/CMakeLists.txt", "kggml-runtime/native/third_party/ggml"],
     {
         "ci_linux",
         "ci_macos",
-        "ci_windows",
-        "ci_native",
         "ci_macos_jvm",
-        "ci_samples_packaging",
-        "license_audit",
+        "ci_native",
+        "ci_windows",
         "format_audit",
+        "license_audit",
     },
 )
 expect_exact(
-    "shared native CMake include (kggml-common.cmake, #137) -> all 3 platforms + native + macos_jvm + samples_packaging + license_audit",
+    "shared native CMake include (kggml-common.cmake, #137) -> all 3 platforms + native + macos_jvm + license_audit",
     ["kggml-runtime/native/cmake/kggml-common.cmake"],
     {
         "ci_linux",
         "ci_macos",
-        "ci_windows",
-        "ci_native",
         "ci_macos_jvm",
-        "ci_samples_packaging",
+        "ci_native",
+        "ci_windows",
+        "format_audit",
         "license_audit",
         "test_native_werror",
-        "format_audit",
     },
 )
 expect_exact(
@@ -776,24 +784,24 @@ expect_exact(
     {"test_native_werror", "shell_lint"},
 )
 expect_exact(
-    "build-logic Kotlin convention plugin -> all 3 platforms + macos_jvm + release_dry_run + samples_packaging (skips native)",
+    "build-logic Kotlin convention plugin -> all 3 platforms + macos_jvm + release_dry_run (skips native)",
     ["build-logic/convention/src/main/kotlin/com/donfuldauer/kggml/buildlogic/KggmlPublishingPlugin.kt"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_release_dry_run", "ci_samples_packaging"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_macos_jvm", "ci_release_dry_run", "ci_windows"},
 )
 expect_exact(
-    "kggml-bom/build.gradle.kts + gradle.properties -> all 3 platforms + macos_jvm + release_dry_run + samples_packaging + docs_audit",
+    "kggml-bom/build.gradle.kts + gradle.properties -> all 3 platforms + macos_jvm + release_dry_run + docs_audit",
     ["kggml-bom/build.gradle.kts", "gradle.properties"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_release_dry_run", "ci_samples_packaging", "docs_audit"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_macos_jvm", "ci_release_dry_run", "ci_windows", "docs_audit"},
 )
 expect_exact(
-    "root version catalog -> all 3 platforms + macos_jvm + release_dry_run + samples_packaging + docs_audit (README versions)",
+    "root version catalog -> all 3 platforms + macos_jvm + release_dry_run + docs_audit (README versions)",
     ["gradle/libs.versions.toml"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_release_dry_run", "ci_samples_packaging", "docs_audit"},
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_windows", "docs_audit"},
 )
 expect_exact(
     "sample build.gradle.kts only -> all 3 platforms + macos_jvm + samples_packaging (skips release_dry_run & native)",
     ["samples/kggml-showcase/build.gradle.kts"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_samples_packaging"},
+    {"ci_apple_device", "ci_linux", "ci_macos", "ci_macos_jvm", "ci_samples_packaging", "ci_windows"},
 )
 expect_exact(
     "standalone sample version catalog & wrapper -> all 3 platforms + macos_jvm + samples_packaging + license_audit (skips release_dry_run)",
@@ -802,33 +810,43 @@ expect_exact(
         "samples/kggml-showcase/gradle/wrapper/gradle-wrapper.jar",
         "samples/whisper-only-minimal/gradlew",
     ],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+    {
+        "ci_apple_device",
+        "ci_linux",
+        "ci_macos",
+        "ci_macos_jvm",
+        "ci_samples_packaging",
+        "ci_windows",
+        "license_audit",
+    },
 )
 expect_exact(
     "standalone sample Xcode Kotlin script -> macos + samples_packaging only",
     ["samples/kggml-showcase/iosApp/scripts/xcode-kotlin-framework.sh"],
-    {"ci_macos", "ci_samples_packaging", "shell_lint"},
+    {"ci_apple_device", "ci_macos", "ci_samples_packaging", "shell_lint"},
 )
 expect_exact(
     "ci.yml edit -> all 3 platforms + all CI step flags + workflow_audit + test_classify_changes",
     [".github/workflows/ci.yml"],
     {
+        "ci_apple_device",
         "ci_linux",
         "ci_macos",
-        "ci_windows",
-        "ci_native",
         "ci_macos_jvm",
+        "ci_native",
         "ci_release_dry_run",
         "ci_samples_packaging",
-        "workflow_audit",
+        "ci_vulkan_desktop",
+        "ci_windows",
         "test_classify_changes",
         "test_wait_pr_checks",
+        "workflow_audit",
     },
 )
 expect_exact(
     "audit-apple-single-ggml.sh -> macOS + native + its script test (#285)",
     ["scripts/ci/audit-apple-single-ggml.sh"],
-    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "test_audit_apple_single_ggml", "shell_lint"},
+    {"ci_macos", "ci_macos_jvm", "ci_native", "shell_lint", "test_audit_apple_single_ggml"},
 )
 expect_exact(
     "test-audit-apple-single-ggml.sh -> its script test only",
@@ -839,7 +857,7 @@ expect_exact(
     "Apple static-library helpers (#285) -> macOS + native",
     ["kggml-runtime/native/scripts/apple-static-lib.sh", "kggml-runtime/native/cmake/kggml-prelink-apple.sh",
      "scripts/ios/build-apple-static.sh"],
-    {"ci_macos", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "shell_lint"},
+    {"ci_macos", "ci_macos_jvm", "ci_native", "shell_lint"},
 )
 expect_exact(
     "scripts/audit-binary-symbols.sh -> test_audit_binary_symbols only (one-off local script, not ci.yml)",
@@ -858,7 +876,16 @@ expect_exact(
 expect_exact(
     "deleted native C++ file triggers native + docs_audit (links) + license_audit (NOTICE fixtures)",
     ["D\tkggml-whisper/native/tests/tiny_model.cpp"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "docs_audit", "license_audit", "format_audit"},
+    {
+        "ci_linux",
+        "ci_macos",
+        "ci_macos_jvm",
+        "ci_native",
+        "ci_windows",
+        "docs_audit",
+        "format_audit",
+        "license_audit",
+    },
 )
 expect_exact(
     "added binary file triggers license_audit even with non-standard extension",
@@ -869,16 +896,18 @@ expect_exact(
     "unknown/unclassified file fails safe (all 3 CI platforms + all step flags + license_audit + docs_audit)",
     ["A\tsome-unknown-top-level.xyz"],
     {
+        "ci_apple_device",
         "ci_linux",
         "ci_macos",
-        "ci_windows",
-        "ci_native",
         "ci_macos_jvm",
+        "ci_native",
         "ci_release_dry_run",
         "ci_samples_packaging",
-        "license_audit",
+        "ci_vulkan_desktop",
+        "ci_windows",
         "docs_audit",
         "format_audit",
+        "license_audit",
         "python_lint",
         "shell_lint",
     },
@@ -893,12 +922,12 @@ expect_exact(
         "kggml-diffusion/native/tests/test_errors.cpp",
         "kggml-runtime/native/shared/include/kggml/jni_pinned_array.hpp",
     ],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "format_audit"},
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_native", "ci_windows", "format_audit"},
 )
 expect_exact(
     "third_party/ C/C++ sources never trigger format_audit",
     ["kggml-runtime/native/third_party/ggml/src/ggml.c"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_native", "ci_windows", "license_audit"},
 )
 expect_exact(
     ".clang-format / .git-blame-ignore-revs / check-clang-format.sh -> format_audit only (no ci.yml)",
@@ -971,7 +1000,7 @@ expect_exact(
 expect_exact(
     "third_party/ Python scripts never trigger python_lint",
     ["kggml-llama/native/third_party/llama.cpp/convert_hf_to_gguf.py"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_native", "ci_windows", "license_audit"},
 )
 expect_exact(
     "git hooks without an extension trigger shell_lint",
@@ -981,7 +1010,17 @@ expect_exact(
 expect_exact(
     "third_party/ shell scripts never trigger shell_lint",
     ["kggml-llama/native/third_party/llama.cpp/scripts/sync-ggml.sh"],
-    {"ci_linux", "ci_macos", "ci_windows", "ci_native", "ci_macos_jvm", "ci_samples_packaging", "license_audit"},
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_native", "ci_windows", "license_audit"},
+)
+expect_exact(
+    "CI tiers: a Kotlin-side change in the Vulkan add-on does not run the desktop Vulkan steps",
+    ["kggml-runtime-vulkan/build.gradle.kts"],
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_windows"},
+)
+expect_exact(
+    "CI tiers: a Gradle build file no longer runs the release dry-run or sample packaging on a pull request",
+    ["build.gradle.kts"],
+    {"ci_linux", "ci_macos", "ci_macos_jvm", "ci_windows"},
 )
 
 all_report = run_classify("--all")
@@ -1047,7 +1086,7 @@ diff_proc = subprocess.run(
     text=True,
 )
 diff_report = json.loads(diff_proc.stdout)
-expected_diff = {"ci_macos", "ci_any", "ci_samples_packaging", "docs_audit", "license_audit"}
+expected_diff = {"ci_macos", "ci_any", "ci_samples_packaging", "ci_apple_device", "docs_audit", "license_audit"}
 actual_diff = {k for k, v in diff_report["outputs"].items() if v}
 key_v2 = diff_report["native_cache_key"]
 gh_out_text = gh_out.read_text()

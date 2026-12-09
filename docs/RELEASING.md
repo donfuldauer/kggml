@@ -228,7 +228,7 @@ Three workflows turn a release into one decision: merging the release pull reque
    notes. Its CI builds the samples against its own commit (`-Pkggml.sdk=checkout`,
    [the samples' Kggml version](#the-samples-kggml-version)).
 2. **Decide:** review the pull request, including the release notes preview, and polish the `CHANGELOG.md` section
-   in it if needed (a summary paragraph under the heading, order and wording of the entries). Merge it once CI passes (CI runs the release dry run on it). **Merging
+   in it if needed (a summary paragraph under the heading, order and wording of the entries). Merge it once CI passes: on a `prepare-release/v*` branch `ci.yml` runs the full matrix (every platform, the release dry run, sample packaging, cross-compiles, the iOS device slice, sanitizers; [CI tiers](CI_WORKFLOWS.md#ci-tiers)), which ordinary pull requests leave to the nightly run. **Merging
    publishes `0.2.0` to Maven Central, which is permanent**: a version can never be changed or deleted. To cancel,
    close it unmerged and delete its branch. Until the release is done the nightly publishes no snapshot (its run
    summary says why).
