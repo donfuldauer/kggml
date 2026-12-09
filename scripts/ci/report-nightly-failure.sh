@@ -41,8 +41,8 @@ last_green="$("${GH}" api "repos/${repo}/actions/workflows/ci.yml/runs?event=sch
   --jq '.workflow_runs[0].head_sha // empty')"
 if [[ -n "${last_green}" && "${last_green}" != "${HEAD_SHA}" ]]; then
   merged="$("${GH}" api "repos/${repo}/compare/${last_green}...${HEAD_SHA}" \
-    --jq '.commits[] | select((.parents | length) > 1) | .commit.message | split("\n")[0]' |
-    sed -nE 's/^Merge pull request #([0-9]+) from (.*)$/- #\1 (\2)/p')"
+    --jq '.commits[] | select((.parents | length) > 1) | .commit.message | split("\n")[0]' \
+    | sed -nE 's/^Merge pull request #([0-9]+) from (.*)$/- #\1 (\2)/p')"
   [[ -n "${merged}" ]] || merged="- (no merged pull request found)"
   range="Merged since the last green nightly (\`${last_green:0:12}\`):"
 else

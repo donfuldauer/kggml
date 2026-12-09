@@ -85,8 +85,8 @@ else
 fi
 
 expect "opens an issue when none is open" 0 "https://example/issues/100" run STUB_LAST_GREEN=a "${SCRIPT}"
-if grep -q "labels\[\]=nightly-failure" "${WORK}/calls.log" && grep -q "labels\[\]=priority:high" "${WORK}/calls.log" &&
-  grep -q "title=Nightly CI failed on main (bbbbbbbbbbbb)" "${WORK}/calls.log"; then
+if grep -q "labels\[\]=nightly-failure" "${WORK}/calls.log" && grep -q "labels\[\]=priority:high" "${WORK}/calls.log" \
+  && grep -q "title=Nightly CI failed on main (bbbbbbbbbbbb)" "${WORK}/calls.log"; then
   ok "the new issue carries the title and labels"
 else
   ko "the new issue carries the title and labels"
