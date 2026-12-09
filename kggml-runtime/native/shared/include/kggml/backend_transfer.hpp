@@ -11,7 +11,8 @@
 //   device goes through one in-order queue anyway);
 // - a throwing scope (the transfer callbacks) makes errors_throw() true on its thread, and the patched CL_CHECK then
 //   throws backend_error instead of GGML_ASSERT(0). ggml_backend_tensor_set() / _get() pass it on to their caller
-//   (C++ all the way; every Android library uses the shared libc++), which can fail the load and fall back to the CPU
+//   (C++ all the way; every Android library uses the shared libc++; MSVC's /EHsc could not unwind through
+//   ggml's extern "C" API, but ggml-opencl is built for Android only), which can fail the load and fall back to the CPU
 //   instead of the process dying. graph_compute keeps upstream's abort.
 //
 // NOT a public header: never installed. The patched ggml-opencl.cpp includes it by absolute path; the runtime's CTest

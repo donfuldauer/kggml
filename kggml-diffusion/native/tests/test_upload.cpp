@@ -107,6 +107,11 @@ TEST_F(UploadFailuresTest, SuccessfulUploadsBehaveLikeTensorSet) {
 }
 
 TEST_F(UploadFailuresTest, AWorkerFailureIsRethrownOnTheLoadingThread) {
+#if defined(_MSC_VER)
+    // MSVC's /EHsc assumes extern "C" functions (ggml_backend_tensor_set) never throw and drops the handler; the
+    // throwing transfers only exist in Android's ggml-opencl (Clang, shared libc++), where they unwind through it.
+    GTEST_SKIP() << "an exception through ggml's extern \"C\" API needs Clang / GCC unwinding";
+#endif
     fake_.failing = {tensors_[5], tensors_[6], tensors_[7]};
     ta::UploadFailures failures;
     upload_all(failures, 4); // no std::terminate: nothing escaped a worker
@@ -126,6 +131,11 @@ TEST_F(UploadFailuresTest, AWorkerFailureIsRethrownOnTheLoadingThread) {
 }
 
 TEST_F(UploadFailuresTest, NonStandardExceptionsAreKeptToo) {
+#if defined(_MSC_VER)
+    // MSVC's /EHsc assumes extern "C" functions (ggml_backend_tensor_set) never throw and drops the handler; the
+    // throwing transfers only exist in Android's ggml-opencl (Clang, shared libc++), where they unwind through it.
+    GTEST_SKIP() << "an exception through ggml's extern \"C\" API needs Clang / GCC unwinding";
+#endif
     ggml_backend_buffer_i iface{};
     iface.set_tensor = [](ggml_backend_buffer_t, ggml_tensor *, const void *, size_t, size_t) { throw 42; };
     ggml_backend_buffer_t odd = ggml_backend_buffer_init(nullptr, iface, nullptr, 0);

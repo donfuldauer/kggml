@@ -115,6 +115,11 @@ TEST_F(BackendTransferTest, ConcurrentUploadsAreSerializedAndIntact) {
 }
 
 TEST_F(BackendTransferTest, FailureThrowsThroughTensorSet) {
+#if defined(_MSC_VER)
+    // MSVC's /EHsc assumes extern "C" functions (ggml_backend_tensor_set) never throw and drops the handler; the
+    // throwing transfers only exist in Android's ggml-opencl (Clang, shared libc++), where they unwind through it.
+    GTEST_SKIP() << "an exception through ggml's extern \"C\" API needs Clang / GCC unwinding";
+#endif
     fake_.fail = true;
     std::vector<float> source(kElements, 1.0F);
     ggml_tensor * t = tensors_.front();
@@ -132,6 +137,11 @@ TEST_F(BackendTransferTest, FailureThrowsThroughTensorSet) {
 }
 
 TEST_F(BackendTransferTest, ConcurrentFailuresEachReachTheirCaller) {
+#if defined(_MSC_VER)
+    // MSVC's /EHsc assumes extern "C" functions (ggml_backend_tensor_set) never throw and drops the handler; the
+    // throwing transfers only exist in Android's ggml-opencl (Clang, shared libc++), where they unwind through it.
+    GTEST_SKIP() << "an exception through ggml's extern \"C\" API needs Clang / GCC unwinding";
+#endif
     fake_.fail = true;
     std::atomic<int> caught{0};
     std::vector<std::thread> workers;
