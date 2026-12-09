@@ -12,7 +12,8 @@
 //   - bytes: the string bytes every expression produces (plus the bookkeeping of their parts), checked before the builtins whose output an argument
 //     multiplies (str * n, replace(), indent(), join(), tojson(indent=...)) allocate it;
 //   - items: the array / object entries every expression produces, checked before range() builds its list;
-//   - time: a wall-clock deadline, checked every few hundred steps, as a backstop for builtins that only read.
+//   - time: a wall-clock deadline (10 s, plus 20 us per message pair for long conversations, at most 120 s), checked
+//     every few hundred steps and every MiB copied, as a backstop for builtins that only read.
 // What is charged is what a template can keep: every new value once, when it is made. Lookups (identifiers,
 // attributes, indexes) return values that already exist and cost nothing; a concatenation (`s ~ t`, `l + m`) charges
 // what it appends, not its whole result, so a template that builds its prompt in a variable (`ns.out = ns.out ~ x`,

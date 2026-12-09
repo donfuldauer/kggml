@@ -22,6 +22,11 @@ constexpr std::uint64_t kBytesPerInputByte = 64;
 constexpr std::uint64_t kStepsPerMessagePair = 64; // x messages^2
 constexpr std::uint64_t kItemsPerMessagePair = 16; // x messages^2
 constexpr std::chrono::milliseconds kMaxTime{10'000};
+/// Deadline per message pair, in microseconds: templates that look at every message for every message are quadratic
+/// (google-gemma-4-31B-it takes 1.5 s for 1000 messages on a desktop CPU, many times that on a slow device).
+constexpr std::uint64_t kMicrosPerMessagePair = 20;
+/// Upper bound of the deadline, however long the conversation.
+constexpr std::chrono::milliseconds kMaxTimeCap{120'000};
 /// Steps between two deadline checks (a clock read costs more than a step).
 constexpr std::uint64_t kClockInterval = 256;
 /// Copy work (bytes, or kCopyUnitsPerItem per entry) between two deadline checks.
@@ -99,7 +104,11 @@ Limits limits_for_input(std::size_t input_bytes, std::size_t messages) noexcept 
         return Budget::State::add_sat(Budget::State::add_sat(base, mul_sat(in, per_byte)), mul_sat(pairs, per_pair));
     };
     return Limits{limit(kBaseSteps, kStepsPerInputByte, kStepsPerMessagePair), limit(kBaseBytes, kBytesPerInputByte, 0),
-                  limit(kBaseItems, kItemsPerInputByte, kItemsPerMessagePair), kMaxTime};
+                  limit(kBaseItems, kItemsPerInputByte, kItemsPerMessagePair),
+                  std::min(kMaxTimeCap,
+                           kMaxTime + std::chrono::milliseconds(static_cast<std::int64_t>(
+                                          std::min<std::uint64_t>(mul_sat(pairs, kMicrosPerMessagePair) / 1000,
+                                                                  static_cast<std::uint64_t>(kMaxTimeCap.count())))))};
 }
 
 Budget::Budget(const Limits & limits) : state_(std::make_unique<State>()) {

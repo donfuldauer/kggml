@@ -91,7 +91,7 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   carrying the template engine's message; `chatText` / `formatChat` throw it. No C++ exception crosses the native
   boundary, and a GGUF's template is treated as untrusted input (bounded recursion, fuzzed). Every Jinja template load
   and render runs under an execution budget (#335): a template that loops too long, builds huge strings or lists, or
-  runs past 10 seconds fails with `InvalidInputException` ("the chat template exceeded its execution budget ...")
+  runs past its deadline (10 seconds, longer for long conversations) fails with `InvalidInputException` ("the chat template exceeded its execution budget ...")
   instead of holding the engine thread. The limits sit far above what real templates use and grow with the
   conversation (the 84 reference templates of llama.cpp use under a third of them with 1000 messages of 4 KiB).
 - **Control tokens.** The rendered prompt is tokenized with BOS as the vocabulary requires and with control-token
