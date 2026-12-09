@@ -275,15 +275,57 @@ val vector: FloatArray = engine.embed("on-device inference") // L2-normalized by
 engine.close()
 ```
 
-The engine passes the prompt to the model as given, so format it with the chat template your model expects.
+`generate` passes the prompt to the model as given. To talk to an instruct model, use `chat` instead: it formats the
+conversation with the chat template stored in the model's GGUF, stops at the end of the model's turn and reuses the KV
+cache of the earlier turns (experimental: opt in with `@OptIn(ExperimentalKggmlApi::class)`, see
+[Versioning and API stability](#versioning-and-api-stability)):
+
+<!-- snippet: llama-chat -->
+```kotlin
+// The chat API is experimental (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun chat(photo: ByteArray) = LlamaEngine(
+    modelPath = modelPath, // an instruct GGUF: its chat template formats the conversation
+    options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf, only for the image turn
+).use { engine ->
+    // The app keeps the conversation and passes all of it on every turn.
+    val messages = mutableListOf(
+        ChatMessage.system("You are a concise assistant."),
+        ChatMessage.user("Name three uses of a paperclip."),
+    )
+    val reply = StringBuilder()
+    engine.chat(messages, GenerationOptions(maxTokens = 128)).collect { event ->
+        when (event) {
+            is TokenEvent.Token -> {
+                print(event.text)
+                reply.append(event.text)
+            }
+            is TokenEvent.Completed -> println() // at the model's end-of-turn token, which is not emitted
+            is TokenEvent.Error -> throw event.exception
+        }
+    }
+
+    // Follow-up turn: the engine reuses the KV cache's matching token prefix, so normally only the new turn is
+    // evaluated (a template that re-renders earlier turns differently re-evaluates from the first mismatch).
+    messages += ChatMessage.assistant(reply.toString())
+    messages += ChatMessage.user("Which one is the most surprising?")
+    println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)
+
+    // A vision model takes in-memory images on a user message.
+    val question = ChatMessage.user("What is in this photo?", images = listOf(LlamaImage.Encoded(photo)))
+    println(engine.chatText(listOf(question), GenerationOptions(maxTokens = 64)).text)
+}
+```
+
 `kggml-llama` also provides:
 
 - sampling controls in `GenerationOptions` (temperature, top-k, top-p, min-p, repetition penalty, seed, stop
   sequences);
 - grammars: `LlamaGrammar.gbnf(...)`, `LlamaGrammar.jsonSchema(...)` and `LlamaGrammar.json()`;
 - prompt-prefix reuse, and `saveSession()` / `restoreSession()` to persist the KV cache of a conversation;
-- vision-language models: pass `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and call
-  `generate(prompt, images, options)` with in-memory `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images.
+- vision-language models: pass `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and attach in-memory
+  `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images to a `ChatMessage.user(...)`, or call
+  `generate(prompt, images, options)`.
 
 Experimental: vision input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
 with `@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#versioning-and-api-stability)):

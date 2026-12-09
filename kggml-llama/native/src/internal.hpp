@@ -12,7 +12,7 @@
 namespace kggml::llama {
 
 #if defined(KGGML_LLAMA_TEST_HOOKS)
-/// Live kggml_llama_{model,context,sampler,mtmd} objects (leak / deterministic-free checks).
+/// Live kggml_llama_{model,context,sampler,mtmd,mtmd_chunks,chat_template} objects (leak / deterministic-free checks).
 extern std::atomic<int64_t> g_live_objects;
 #endif
 

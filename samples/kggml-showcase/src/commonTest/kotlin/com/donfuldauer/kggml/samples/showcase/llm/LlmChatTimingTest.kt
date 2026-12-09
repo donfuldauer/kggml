@@ -1,6 +1,9 @@
 package com.donfuldauer.kggml.samples.showcase.llm
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
+import com.donfuldauer.kggml.llama.ChatMessage
+import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -20,7 +23,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 
 /** The chat status line's timings: prefill (only when the whole prompt is evaluated), decode and TTFT. */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalKggmlApi::class)
 class LlmChatTimingTest {
     private class Harness(scope: TestScope, val factory: FakeChatModelFactory) {
         val controller = LlmChatController(

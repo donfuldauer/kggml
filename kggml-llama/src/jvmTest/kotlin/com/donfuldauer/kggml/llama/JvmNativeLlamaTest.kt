@@ -53,6 +53,40 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     }
 
     @Test
+    fun kotlinChatFixtureIsByteIdenticalToTheNativeTestChatModel() {
+        val bytes = TinyLlamaModel.bytes(TinyLlamaModel.CHAT_TEMPLATE)
+        val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        // SHA-256 of the GGUF written by tiny_chat_model_path() in kggml-llama/native/tests/tiny_model.cpp.
+        assertEquals("4ff95d6ab2980ce9e0eef31575ea7b5bea153b856d7321716efd47d795f80c73", sha)
+    }
+
+    @Test
+    fun chatTemplatesAreReleasedAndChatWritesNoTemporaryFiles() = runBlocking {
+        assumeTrue(KggmlLlamaJni.nativeTestHooksAvailable(), "host build without KGGML_LLAMA_TEST_HOOKS")
+        awaitLiveObjects(0)
+        val tmp = File(System.getProperty("java.io.tmpdir"))
+        fun entries() = tmp.list()!!.filterNot { it.startsWith("kggml-") }.toSet()
+        val before = entries()
+        val engine = chatEngine(vision = true)
+        assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects(), "model + context + projector")
+        val messages = listOf(ChatMessage.user("ab"))
+        engine.chatText(messages, TWO_LETTERS)
+        assertEquals(4, KggmlLlamaJni.nativeTestLiveObjects(), "+ the model's chat template")
+        engine.chatText(messages, TWO_LETTERS)
+        assertEquals(4, KggmlLlamaJni.nativeTestLiveObjects(), "the parsed template is cached")
+        val pixels = TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 2)
+        val image = LlamaImage.Rgb(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, pixels)
+        engine.chatText(listOf(ChatMessage.user("ab", listOf(image))), GenerationOptions.GREEDY.copy(maxTokens = 2))
+        engine.formatChat(messages, ChatOptions(ChatTemplate.Builtin("chatml")))
+        assertEquals(5, KggmlLlamaJni.nativeTestLiveObjects(), "+ the override slot")
+        engine.formatChat(messages, ChatOptions(ChatTemplate.Jinja(TinyLlamaModel.CHAT_TEMPLATE)))
+        assertEquals(5, KggmlLlamaJni.nativeTestLiveObjects(), "a new override replaces the previous one")
+        assertEquals(emptySet(), entries() - before, "chat renders in memory, nothing is written to disk")
+        engine.close()
+        awaitLiveObjects(0)
+    }
+
+    @Test
     fun kotlinProjectorFixtureIsByteIdenticalToTheNativeTestProjector() {
         val sha = MessageDigest.getInstance("SHA-256").digest(TinyMmproj.bytes()).joinToString("") { "%02x".format(it) }
         // SHA-256 of the GGUF written by write_tiny_mmproj() in kggml-llama/native/tests/tiny_model.cpp.

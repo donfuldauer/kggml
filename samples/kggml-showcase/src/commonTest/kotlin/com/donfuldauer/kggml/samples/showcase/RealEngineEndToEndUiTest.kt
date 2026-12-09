@@ -202,6 +202,8 @@ class RealEngineEndToEndUiTest : UiTestBase() {
         onNodeWithTag(LlmChatTags.LOADED).assertTextContains("llama", substring = true)
         onNodeWithTag(LlmChatTags.LOADED).assertTextContains("GPU layers 0", substring = true)
         onNodeWithTag(LlmChatTags.LOADED).assertTextContains("context ${LlamaContextConfig().contextLength}", substring = true)
+        // The synthetic model's GGUF has no chat template: the screen chats with llama.cpp's builtin ChatML instead.
+        onNodeWithTag(LlmChatTags.CHAT_TEMPLATE).assertTextContains("Model has no chat template: using ChatML")
 
         typeInto(LlmChatTags.DRAFT, "ab ab")
         click(LlmChatTags.SEND)

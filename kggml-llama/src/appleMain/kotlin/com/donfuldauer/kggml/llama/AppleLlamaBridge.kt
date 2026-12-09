@@ -1,11 +1,19 @@
 package com.donfuldauer.kggml.llama
 
+import cnames.structs.kggml_llama_chat_template
 import cnames.structs.kggml_llama_context
 import cnames.structs.kggml_llama_model
 import cnames.structs.kggml_llama_mtmd
 import cnames.structs.kggml_llama_mtmd_chunks
 import cnames.structs.kggml_llama_sampler
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_abort_requested
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_builtin_templates
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_message
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_template_apply
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_template_free
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_template_init
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_template_is_jinja
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_template_result
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_clear_abort
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_create
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_default_params
@@ -19,6 +27,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_last_error
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_clear
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_pos_max
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_rm
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_chat_template
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_default_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_desc
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_free
@@ -54,6 +63,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_tokenize
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_upstream_commit
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_upstream_version
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_version
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -64,6 +74,7 @@ import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.get
@@ -82,7 +93,8 @@ import platform.posix.size_tVar
  * [NativeLlamaBridge] calling the `kggml_llama.h` C ABI directly through Kotlin/Native cinterop.
  *
  * Token arrays are pinned with `usePinned { it.addressOf(offset) }` and read in place (zero-copy); image bytes are
- * pinned the same way, only for [mtmdTokenize]. Every C entry
+ * pinned the same way, only for [mtmdTokenize]. Chat-template text is small and is copied into `memScoped` native
+ * memory (`allocArrayOf`), passed with its exact length. Every C entry
  * point catches C++ exceptions and returns a status code, so nothing can unwind into Kotlin/Native frames. The
  * library is linked dynamically (`KggmlLlama.framework`), so there is nothing to load at runtime.
  */
@@ -391,6 +403,91 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
             ).toInt()
             RawIntResult(status, next.value)
         }
+
+    override fun modelChatTemplate(model: Long): RawStringResult = memScoped {
+        val length = alloc<size_tVar>()
+        val present = alloc<IntVar>()
+        length.value = 0u.convert()
+        present.value = 0
+        val probe = kggml_llama_model_chat_template(modelPtr(model), null, 0u.convert(), length.ptr, present.ptr).toInt()
+        if (probe != LlamaStatus.OK && probe != LlamaStatus.BUFFER_TOO_SMALL) return@memScoped RawStringResult(probe)
+        if (present.value == 0) return@memScoped RawStringResult(LlamaStatus.OK, present = false)
+        if (length.value > Int.MAX_VALUE.toULong() - 1u) return@memScoped RawStringResult(LlamaStatus.OUT_OF_MEMORY)
+        val capacity = length.value.toInt() + 1 // room for a NUL, should the C ABI write one
+        val buffer = ByteArray(capacity)
+        val status = buffer.usePinned {
+            kggml_llama_model_chat_template(modelPtr(model), it.addressOf(0), capacity.convert(), length.ptr, present.ptr).toInt()
+        }
+        if (status != LlamaStatus.OK) return@memScoped RawStringResult(status)
+        RawStringResult(status, present.value != 0, buffer.decodeToString(0, length.value.toInt().coerceAtMost(capacity)))
+    }
+
+    override fun chatTemplateInit(model: Long, source: ByteArray?, kind: Int): RawHandleResult = memScoped {
+        val out = alloc<CPointerVar<kggml_llama_chat_template>>()
+        // allocArrayOf needs an element; the length passed stays source.size.
+        val text = source?.let { allocArrayOf(if (it.isEmpty()) ByteArray(1) else it) }
+        val status = kggml_llama_chat_template_init(modelPtr(model), text, (source?.size ?: 0).convert(), kind, out.ptr).toInt()
+        RawHandleResult(status, if (status == LlamaStatus.OK) out.value.toLong() else 0L)
+    }
+
+    override fun chatTemplateFree(template: Long) = kggml_llama_chat_template_free(templatePtr(template))
+
+    override fun chatTemplateIsJinja(template: Long): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        out.value = 0
+        val status = kggml_llama_chat_template_is_jinja(templatePtr(template), out.ptr).toInt()
+        RawIntResult(status, out.value)
+    }
+
+    override fun chatTemplateApply(template: Long, request: RawChatRequest): RawBytesResult = memScoped {
+        val roles = request.roles
+        val contents = request.contents
+        val variablesJson = request.variablesJson
+        if (roles.size != contents.size) return@memScoped RawBytesResult(LlamaStatus.INVALID_ARGUMENT)
+        val messages = if (contents.isEmpty()) null else allocArray<kggml_llama_chat_message>(contents.size)
+        contents.forEachIndexed { i, bytes ->
+            val m = messages!![i]
+            m.role = roles[i]
+            m.content = allocArrayOf(if (bytes.isEmpty()) ByteArray(1) else bytes) // the length passed stays bytes.size
+            m.content_len = bytes.size.convert()
+        }
+        val variables = variablesJson?.let { allocArrayOf(if (it.isEmpty()) ByteArray(1) else it) }
+        val length = alloc<size_tVar>()
+        val applied = kggml_llama_chat_template_apply(
+            templatePtr(template),
+            messages,
+            contents.size,
+            request.addGenerationPrompt.toInt(),
+            request.enableThinking,
+            variables,
+            (variablesJson?.size ?: 0).convert(),
+            length.ptr,
+        ).toInt()
+        if (applied != LlamaStatus.OK) return@memScoped RawBytesResult(applied)
+        if (length.value > Int.MAX_VALUE.toULong() - 1u) return@memScoped RawBytesResult(LlamaStatus.OUT_OF_MEMORY)
+        val capacity = length.value.toInt() + 1 // room for a NUL, should the C ABI write one
+        val buffer = ByteArray(capacity)
+        val status = buffer.usePinned {
+            kggml_llama_chat_template_result(templatePtr(template), it.addressOf(0), capacity.convert(), length.ptr).toInt()
+        }
+        if (status != LlamaStatus.OK) return@memScoped RawBytesResult(status)
+        RawBytesResult(status, buffer.copyOf(length.value.toInt().coerceAtMost(capacity)))
+    }
+
+    override fun chatBuiltinTemplates(): List<String> = memScoped {
+        val count = alloc<IntVar>()
+        count.value = 0
+        val probe = kggml_llama_chat_builtin_templates(null, 0, count.ptr).toInt()
+        if (probe != LlamaStatus.OK && probe != LlamaStatus.BUFFER_TOO_SMALL) return@memScoped emptyList()
+        val capacity = count.value
+        if (capacity <= 0) return@memScoped emptyList()
+        val names = allocArray<CPointerVar<ByteVar>>(capacity)
+        val status = kggml_llama_chat_builtin_templates(names, capacity, count.ptr).toInt()
+        if (status != LlamaStatus.OK) return@memScoped emptyList()
+        (0 until count.value.coerceAtMost(capacity)).mapNotNull { names[it]?.toKString() }
+    }
+
+    private fun templatePtr(handle: Long): CPointer<kggml_llama_chat_template>? = handle.toCPointer()
 
     private fun mtmdPtr(handle: Long): CPointer<kggml_llama_mtmd>? = handle.toCPointer()
 

@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaContextConfig
 import com.donfuldauer.kggml.llama.LlamaEngine
@@ -56,4 +57,43 @@ internal suspend fun llamaVision(modelPath: String, projectorPath: String, jpeg:
         }
     // snippet:end llama-vision
     println(describe(jpeg))
+}
+
+internal suspend fun llamaChat(modelPath: String, projectorPath: String, jpeg: ByteArray) {
+    // snippet:start llama-chat
+    // The chat API is experimental (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun chat(photo: ByteArray) = LlamaEngine(
+        modelPath = modelPath, // an instruct GGUF: its chat template formats the conversation
+        options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf, only for the image turn
+    ).use { engine ->
+        // The app keeps the conversation and passes all of it on every turn.
+        val messages = mutableListOf(
+            ChatMessage.system("You are a concise assistant."),
+            ChatMessage.user("Name three uses of a paperclip."),
+        )
+        val reply = StringBuilder()
+        engine.chat(messages, GenerationOptions(maxTokens = 128)).collect { event ->
+            when (event) {
+                is TokenEvent.Token -> {
+                    print(event.text)
+                    reply.append(event.text)
+                }
+                is TokenEvent.Completed -> println() // at the model's end-of-turn token, which is not emitted
+                is TokenEvent.Error -> throw event.exception
+            }
+        }
+
+        // Follow-up turn: the engine reuses the KV cache's matching token prefix, so normally only the new turn is
+        // evaluated (a template that re-renders earlier turns differently re-evaluates from the first mismatch).
+        messages += ChatMessage.assistant(reply.toString())
+        messages += ChatMessage.user("Which one is the most surprising?")
+        println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)
+
+        // A vision model takes in-memory images on a user message.
+        val question = ChatMessage.user("What is in this photo?", images = listOf(LlamaImage.Encoded(photo)))
+        println(engine.chatText(listOf(question), GenerationOptions(maxTokens = 64)).text)
+    }
+    // snippet:end llama-chat
+    chat(jpeg)
 }

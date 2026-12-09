@@ -18,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -50,12 +51,16 @@ abstract class NativeLlamaEngineContract {
 
     protected lateinit var modelPath: String
     protected lateinit var mmprojPath: String
+
+    /** The tiny model plus [TinyLlamaModel.CHAT_TEMPLATE] as its `tokenizer.chat_template`. */
+    protected lateinit var chatModelPath: String
     private lateinit var garbagePath: String
 
     @BeforeTest
     fun writeFixtures() {
         modelPath = writeTempFile("kggml-llama-tiny-", TinyLlamaModel.bytes())
         mmprojPath = writeTempFile("kggml-llama-tiny-mmproj-", TinyMmproj.bytes())
+        chatModelPath = writeTempFile("kggml-llama-tiny-chat-", TinyLlamaModel.bytes(TinyLlamaModel.CHAT_TEMPLATE))
         garbagePath = writeTempFile("kggml-llama-garbage-", "this is not a GGUF model".encodeToByteArray())
     }
 
@@ -63,6 +68,7 @@ abstract class NativeLlamaEngineContract {
     fun deleteFixtures() {
         if (::modelPath.isInitialized) deleteFile(modelPath)
         if (::mmprojPath.isInitialized) deleteFile(mmprojPath)
+        if (::chatModelPath.isInitialized) deleteFile(chatModelPath)
         if (::garbagePath.isInitialized) deleteFile(garbagePath)
     }
 
@@ -79,6 +85,14 @@ abstract class NativeLlamaEngineContract {
         BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2),
         contextConfig,
         LlamaEngineOptions(projectorPath = mmprojPath),
+    )
+
+    /** CPU engine on the tiny chat model, optionally with the tiny vision projector. */
+    protected suspend fun chatEngine(vision: Boolean = false): LlamaEngine = LlamaEngine(
+        chatModelPath,
+        BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2),
+        SMALL,
+        LlamaEngineOptions(projectorPath = if (vision) mmprojPath else null),
     )
 
     private suspend fun LlamaEngine.greedy(prompt: String, maxTokens: Int = 8, reuse: Boolean = true): GenerationResult =
@@ -428,7 +442,124 @@ abstract class NativeLlamaEngineContract {
         }
     }
 
+    // ---- chat templates ------------------------------------------------------------------------------------
+
+    @Test
+    fun chatTemplateIsReadFromTheGguf() = nativeTest {
+        chatEngine().use { assertEquals(TinyLlamaModel.CHAT_TEMPLATE, it.chatTemplate) }
+        cpuEngine().use { assertNull(it.chatTemplate) }
+        assertTrue("chatml" in LlamaEngine.builtinChatTemplates())
+    }
+
+    @Test
+    fun formatChatRendersTheModelTemplateWithExactlyOneBos() = nativeTest {
+        chatEngine().use { engine ->
+            val messages = listOf(ChatMessage.system("Be brief."), ChatMessage.user("ab"))
+            val prompt = engine.formatChat(messages)
+            assertEquals("system Be brief.</s>user ab</s>assistant ", prompt)
+            assertEquals("system Be brief.</s>user ab</s>", engine.formatChat(messages, addGenerationPrompt = false))
+            val tokens = engine.tokenize(prompt, addSpecial = true, parseSpecial = true)
+            assertEquals(TinyLlamaModel.BOS, tokens[0])
+            assertEquals(1, tokens.count { it == TinyLlamaModel.BOS }, "no double BOS")
+            assertEquals(2, tokens.count { it == TinyLlamaModel.EOS }, "</s> is parsed as the end-of-turn token")
+        }
+    }
+
+    @Test
+    fun chatStreamsAndStopsAtTheEndOfTurnToken() = nativeTest {
+        chatEngine().use { engine ->
+            val events = engine.chat(listOf(ChatMessage.system("Be brief."), ChatMessage.user("ab")), TWO_LETTERS).toList()
+            val completed = assertIs<TokenEvent.Completed>(events.last())
+            assertEquals(StopReason.END_OF_GENERATION, completed.stopReason, "a completed grammar admits only </s>")
+            assertEquals(2, events.filterIsInstance<TokenEvent.Token>().size)
+            assertTrue(events.filterIsInstance<TokenEvent.Token>().none { it.tokenId == TinyLlamaModel.EOS })
+        }
+    }
+
+    @Test
+    fun followUpTurnsReuseTheSessionAndMatchAFreshEvaluation() = nativeTest {
+        val first = listOf(ChatMessage.user("ab"))
+        lateinit var second: List<ChatMessage>
+        lateinit var reused: GenerationResult
+        chatEngine().use { engine ->
+            val reply = engine.chatText(first, TWO_LETTERS)
+            assertEquals(StopReason.END_OF_GENERATION, reply.stopReason)
+            val prompt = engine.tokenize(engine.formatChat(first), addSpecial = true, parseSpecial = true)
+            assertEquals(prompt.size + reply.tokens.size, engine.sessionTokenCount, "the end-of-turn token is never decoded")
+            second = first + ChatMessage.assistant(reply.text) + ChatMessage.user("z")
+            reused = engine.chatText(second, TWO_LETTERS)
+            val prompt2 = engine.tokenize(engine.formatChat(second), addSpecial = true, parseSpecial = true)
+            assertEquals(prompt2.size + reused.tokens.size, engine.sessionTokenCount)
+            var shared = 0
+            while (shared < prompt.size && prompt[shared] == prompt2[shared]) shared++
+            assertTrue(shared > 1, "the second turn shares a prefix with the first ($shared tokens)")
+        }
+        chatEngine().use { fresh ->
+            assertEquals(reused, fresh.chatText(second, TWO_LETTERS.copy(reusePromptCache = false)), "prefix reuse must not change results")
+        }
+    }
+
+    @Test
+    fun builtinTemplatesRenderModelsWithoutATemplate() = nativeTest {
+        cpuEngine().use { engine ->
+            val messages = listOf(ChatMessage.user("ab"))
+            val missing = engine.chat(messages, TWO_LETTERS).toList()
+            val error = assertIs<InvalidInputException>(assertIs<TokenEvent.Error>(missing.single()).exception)
+            assertTrue("ChatTemplate.Builtin" in error.message.orEmpty(), error.message)
+            assertFailsWith<InvalidInputException> { engine.formatChat(messages) }
+
+            val chatml = ChatOptions(ChatTemplate.Builtin("chatml"))
+            assertEquals("<|im_start|>user\nab<|im_end|>\n<|im_start|>assistant\n", engine.formatChat(messages, chatml))
+            val result = engine.chatText(messages, GenerationOptions.GREEDY.copy(maxTokens = 3, grammar = LETTERS), chatml)
+            assertEquals(3, result.tokens.size)
+        }
+    }
+
+    @Test
+    fun templateErrorsAreInvalidInputAndKeepTheEngineUsable() = nativeTest {
+        chatEngine().use { engine ->
+            val messages = listOf(ChatMessage.user("ab"))
+            val failures = listOf(
+                ChatOptions(ChatTemplate.Jinja("{% if %}")),
+                ChatOptions(ChatTemplate.Jinja("{{ raise_exception('no chats today') }}")),
+                ChatOptions(ChatTemplate.Builtin("no-such-template")),
+                ChatOptions(templateVariablesJson = "[1, 2]"),
+                ChatOptions(templateVariablesJson = "{not json"),
+            )
+            for (options in failures) {
+                assertFailsWith<InvalidInputException>(options.toString()) { engine.formatChat(messages, options) }
+                val events = engine.chat(messages, TWO_LETTERS, options).toList()
+                assertIs<InvalidInputException>(assertIs<TokenEvent.Error>(events.single()).exception, options.toString())
+            }
+            val raised = assertFailsWith<InvalidInputException> {
+                engine.formatChat(messages, ChatOptions(ChatTemplate.Jinja("{{ raise_exception('no chats today') }}")))
+            }
+            assertTrue("no chats today" in raised.message.orEmpty(), raised.message)
+            assertEquals(2, engine.chatText(messages, TWO_LETTERS).tokens.size)
+        }
+    }
+
+    @Test
+    fun visionChatCompletes() = nativeTest {
+        val image = LlamaImage.Rgb(
+            TinyMmproj.IMAGE_SIZE,
+            TinyMmproj.IMAGE_SIZE,
+            TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 1),
+        )
+        chatEngine(vision = true).use { engine ->
+            val messages = listOf(ChatMessage.user("ab", listOf(image)))
+            assertEquals("user ${LlamaEngine.MEDIA_MARKER}ab</s>assistant ", engine.formatChat(messages))
+            val result = engine.chatText(messages, GenerationOptions.GREEDY.copy(maxTokens = 4, grammar = LETTERS))
+            assertEquals(4, result.tokens.size)
+            assertTrue(engine.sessionTokenCount >= TinyMmproj.IMAGE_TOKENS + 4, "session ${engine.sessionTokenCount}")
+        }
+    }
+
     protected companion object {
+        /** Two letters, then the grammar is complete and only an end-of-generation token is admissible. */
+        val TWO_LETTERS: GenerationOptions =
+            GenerationOptions.GREEDY.copy(maxTokens = 8, grammar = LlamaGrammar.gbnf("root ::= [a-z] [a-z]"))
+
         /**
          * Greedy, unlimited and constrained by a grammar that never completes, so end-of-generation is inadmissible:
          * generation only stops on cancellation or a full context, whatever the model would emit on this CPU.

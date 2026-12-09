@@ -2,12 +2,18 @@ package com.donfuldauer.kggml.samples.showcase.llm
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.llama.ChatMessage
+import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ChatRole
+import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaGrammar
+import com.donfuldauer.kggml.llama.LlamaImage
 import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatBytes
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
@@ -47,9 +53,12 @@ data class LoadedChatModel(
     val contextLength: Int,
     val description: String,
     val config: BackendConfig,
+    /** The GGUF carries a chat template; without one the screen chats with llama.cpp's builtin ChatML format. */
+    val hasChatTemplate: Boolean = true,
 )
 
 /** A saved KV-cache session plus the conversation it belongs to. */
+@OptIn(ExperimentalKggmlApi::class)
 class SessionSnapshot(val id: Int, val modelKey: String, val messages: List<ChatMessage>, val bytes: ByteArray) {
     val label: String get() = "#$id · ${messages.size} message(s) · ${formatBytes(bytes.size.toLong())}"
 }
@@ -60,10 +69,10 @@ class AttachedImage(val bytes: ByteArray, val source: String) {
 }
 
 /** View state of the LLM Chat, Structured Output & Vision screen. */
+@OptIn(ExperimentalKggmlApi::class)
 data class LlmChatState(
     val modelPath: String = "",
     val projectorPath: String = "",
-    val template: PromptTemplate = PromptTemplate.CHATML,
     val systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
     val backend: ComputeBackend = ComputeBackend.AUTO,
     /** [BackendConfig.AUTO_THREADS] or `1..`. */
@@ -72,6 +81,7 @@ data class LlmChatState(
     val gpuLayers: Int = BackendConfig.ALL_GPU_LAYERS,
     val maxTokens: Int = 256,
     val loaded: LoadedChatModel? = null,
+    /** The conversation without the system prompt: [ChatRole.USER] and [ChatRole.ASSISTANT] turns. */
     val messages: List<ChatMessage> = emptyList(),
     /** Assistant text streaming in, `null` when no reply is being generated. */
     val streaming: String? = null,
@@ -95,11 +105,6 @@ data class LlmChatState(
 ) {
     val isBusy: Boolean get() = activity != ChatActivity.IDLE
 
-    /** The template [modelPath] was trained on, when its name tells ([PromptTemplate.forModel]). */
-    val suggestedTemplate: PromptTemplate? get() = PromptTemplate.forModel(modelPath.trim())
-
-    /** The chosen [template] is not the one the model expects: replies may never stop. */
-    val templateMismatch: Boolean get() = suggestedTemplate.let { it != null && it != template }
     val hasModel: Boolean get() = modelPath.isNotBlank()
     val canSend: Boolean get() = !isBusy && hasModel && draft.isNotBlank()
     val canExtract: Boolean get() = !isBusy && hasModel && schema.isNotBlank() && extractionInput.isNotBlank()
@@ -142,7 +147,11 @@ const val DEFAULT_EXTRACTION_INPUT: String = "Maria is 34 years old and lives in
  * leased from [residents] for every operation, so an OS low-memory signal can evict it while the screen is idle
  * (it is reloaded on the next use). [timeSource] times chat replies for the status line ([GenerationTiming]): a
  * monotonic clock in the app, the test scheduler's virtual clock in tests.
+ *
+ * Every prompt is a conversation for [ChatModel.chat]: the engine renders it with the model's own chat template (or
+ * llama.cpp's builtin ChatML when the GGUF has none), so the screen needs no knowledge of model families' formats.
  */
+@OptIn(ExperimentalKggmlApi::class)
 class LlmChatController(
     private val scope: CoroutineScope,
     private val factory: ChatModelFactory,
@@ -156,7 +165,7 @@ class LlmChatController(
     initialBackend: ComputeBackend = ComputeBackend.AUTO,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : AutoCloseable {
-    private val mutableState = MutableStateFlow(LlmChatState(backend = initialBackend).withModel(initialModelPath))
+    private val mutableState = MutableStateFlow(LlmChatState(backend = initialBackend, modelPath = initialModelPath))
     val state: StateFlow<LlmChatState> = mutableState.asStateFlow()
 
     val canPickFromGallery: Boolean get() = imageSource.canPickFromGallery
@@ -174,9 +183,8 @@ class LlmChatController(
      */
     private var promptCacheEmpty = false
 
-    fun setModelPath(path: String) = mutableState.update { it.withModel(path) }
+    fun setModelPath(path: String) = mutableState.update { it.copy(modelPath = path) }
     fun setProjectorPath(path: String) = mutableState.update { it.copy(projectorPath = path) }
-    fun setTemplate(template: PromptTemplate) = mutableState.update { it.copy(template = template) }
     fun setSystemPrompt(text: String) = mutableState.update { it.copy(systemPrompt = text) }
     fun setDraft(text: String) = mutableState.update { it.copy(draft = text) }
     fun setBackend(backend: ComputeBackend) = mutableState.update { it.copy(backend = backend) }
@@ -212,7 +220,7 @@ class LlmChatController(
      * carried over: without [projectorPath] the projector is cleared.
      */
     fun useModel(path: String, projectorPath: String? = null) = mutableState.update {
-        it.withModel(path).copy(projectorPath = projectorPath.orEmpty())
+        it.copy(modelPath = path, projectorPath = projectorPath.orEmpty())
     }
 
     fun useProjector(path: String) = mutableState.update { it.copy(projectorPath = path) }
@@ -228,11 +236,14 @@ class LlmChatController(
         val current = mutableState.value
         if (!current.canSend) return
         val text = current.draft.trim()
-        mutableState.update { it.copy(draft = "", messages = it.messages + ChatMessage(ChatRole.USER, text), status = null) }
+        mutableState.update { it.copy(draft = "", messages = it.messages + ChatMessage.user(text), status = null) }
         launchWork(ChatActivity.GENERATING) {
             withModel { model ->
                 val state = mutableState.value
-                val prompt = state.template.format(state.systemPrompt, state.messages)
+                // A turn cancelled or failed before any reply text left its user message unanswered (it stays on screen);
+                // strict templates (Gemma, Mistral) reject two user turns in a row, so the model never sees it.
+                val conversation = withSystemPrompt(state.systemPrompt, withoutUnansweredTurns(state.messages))
+                val chatOptions = chatOptionsFor(model)
                 val reply = StringBuilder()
                 mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "") }
                 val wholePrompt = promptCacheEmpty
@@ -240,18 +251,20 @@ class LlmChatController(
                 try {
                     // Tokenized before the clock starts, so it is not counted in the time to first token. Counted only
                     // when the whole prompt is evaluated: a later turn's TTFT covers just the uncached suffix.
-                    val promptTokens = if (wholePrompt) model.countTokens(prompt) else null
-                    val result = model.generate(prompt, emptyList(), chatOptions(state)).streamInto(reply) { text ->
-                        mutableState.update { it.copy(streaming = state.template.clean(text)) }
+                    val promptTokens = if (wholePrompt) model.countTokens(conversation, chatOptions) else null
+                    val result = model.chat(conversation, generationOptions(state), chatOptions).streamInto(reply) { text ->
+                        mutableState.update { it.copy(streaming = text.trim()) }
                     }
                     val timing = result.timing(promptTokens)?.let { " · ${it.label}" }.orEmpty()
                     mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing") }
                 } finally {
-                    val cleaned = state.template.clean(reply.toString())
+                    // Kept as generated (not trimmed): the next turn re-renders it, and the same text keeps the shared
+                    // prefix with the KV cache as long as possible. The end-of-turn token is never emitted.
+                    val text = reply.toString()
                     mutableState.update {
                         it.copy(
                             streaming = null,
-                            messages = if (cleaned.isEmpty()) it.messages else it.messages + ChatMessage(ChatRole.ASSISTANT, cleaned),
+                            messages = if (text.isBlank()) it.messages else it.messages + ChatMessage.assistant(text),
                         )
                     }
                 }
@@ -328,11 +341,11 @@ class LlmChatController(
                 mutableState.update { it.copy(activity = ChatActivity.EXTRACTING) }
                 val instruction = "Extract the data described by this JSON schema from the text. Reply with JSON only.\n\n" +
                     "Schema:\n${current.schema}\n\nText:\n${current.extractionInput}"
-                val prompt = current.template.format(EXTRACTION_SYSTEM_PROMPT, listOf(ChatMessage(ChatRole.USER, instruction)))
+                val conversation = listOf(ChatMessage.system(EXTRACTION_SYSTEM_PROMPT), ChatMessage.user(instruction))
                 val options = GenerationOptions(maxTokens = current.maxTokens, temperature = 0f, grammar = grammar)
                 val output = StringBuilder()
                 promptCacheEmpty = false
-                model.generate(prompt, emptyList(), options).streamInto(output) { text ->
+                model.chat(conversation, options, chatOptionsFor(model)).streamInto(output) { text ->
                     mutableState.update { it.copy(extractionOutput = text, validation = validateJson(text, it.schema)) }
                 }
                 val validation = mutableState.value.validation
@@ -392,14 +405,15 @@ class LlmChatController(
                     throw IllegalStateException("This model has no vision projector: set the mmproj path and reload")
                 }
                 mutableState.update { it.copy(activity = ChatActivity.ANALYZING_IMAGE) }
-                val prompt = current.template.format("", listOf(ChatMessage(ChatRole.USER, current.visionQuestion)), imageCount = 1)
+                // The image is decoded in memory by libmtmd; the template places its marker in the user turn.
+                val question = ChatMessage.user(current.visionQuestion, listOf(LlamaImage.Encoded(image.bytes)))
                 val answer = StringBuilder()
                 promptCacheEmpty = false
-                val result = model.generate(prompt, listOf(image.bytes), chatOptions(current)).streamInto(answer) { text ->
-                    mutableState.update { it.copy(visionAnswer = current.template.clean(text)) }
+                val result = model.chat(listOf(question), generationOptions(current), chatOptionsFor(model)).streamInto(answer) { text ->
+                    mutableState.update { it.copy(visionAnswer = text.trim()) }
                 }
                 mutableState.update {
-                    it.copy(visionAnswer = current.template.clean(answer.toString()), status = "Image analyzed: ${result.tokens} token(s)")
+                    it.copy(visionAnswer = answer.toString().trim(), status = "Image analyzed: ${result.tokens} token(s)")
                 }
             }
         }
@@ -435,13 +449,14 @@ class LlmChatController(
         }
     }
 
-    private fun chatOptions(state: LlmChatState) = GenerationOptions(
+    // Replies stop on the model's end-of-turn token (chat stops on every end-of-generation token and never emits it),
+    // so no stop sequences are needed.
+    private fun generationOptions(state: LlmChatState) = GenerationOptions(
         maxTokens = state.maxTokens,
         temperature = 0.7f,
         // A light penalty keeps a small model from looping on one phrase (the usual llama.cpp chat setting).
         repeatPenalty = CHAT_REPEAT_PENALTY,
         seed = chatSeed,
-        stopSequences = state.template.stopSequences,
     )
 
     /**
@@ -544,6 +559,7 @@ class LlmChatController(
                         model.contextLength,
                         model.description,
                         spec.config,
+                        hasChatTemplate = model.chatTemplate != null,
                     ),
                     status = if (reloaded) {
                         if (previous?.key ==
@@ -655,6 +671,26 @@ internal fun projectorHint(failure: Throwable, projectorPath: String): String =
 /** Repetition penalty of chat and vision replies; structured extraction runs without one (JSON repeats quotes). */
 internal const val CHAT_REPEAT_PENALTY = 1.1f
 
-/** Selects [path] and, when its name tells, the template that model expects (the user can still change it). */
-private fun LlmChatState.withModel(path: String): LlmChatState =
-    copy(modelPath = path, template = PromptTemplate.forModel(path.trim()) ?: template)
+/**
+ * The template options of every chat with [model]: its own template, or llama.cpp's builtin ChatML format when the GGUF
+ * has none (the engine would otherwise report the missing template as an error).
+ */
+@OptIn(ExperimentalKggmlApi::class)
+internal fun chatOptionsFor(model: ChatModel): ChatOptions =
+    if (model.chatTemplate != null) ChatOptions.DEFAULT else ChatOptions(template = ChatTemplate.Builtin("chatml"))
+
+/** [messages] behind a [ChatRole.SYSTEM] message with [systemPrompt], or [messages] alone when it is blank. */
+@OptIn(ExperimentalKggmlApi::class)
+internal fun withSystemPrompt(systemPrompt: String, messages: List<ChatMessage>): List<ChatMessage> =
+    if (systemPrompt.isBlank()) messages else listOf(ChatMessage.system(systemPrompt.trim())) + messages
+
+/**
+ * [messages] without every [ChatRole.USER] message that the next message follows as another user turn: a send
+ * cancelled or failed before the first reply token leaves its user message unanswered, and strict chat templates
+ * (Gemma, Mistral) reject consecutive user turns. A nonblank partial reply is an answer and keeps its user turn.
+ */
+@OptIn(ExperimentalKggmlApi::class)
+internal fun withoutUnansweredTurns(messages: List<ChatMessage>): List<ChatMessage> =
+    messages.filterIndexed { index, message ->
+        message.role != ChatRole.USER || messages.getOrNull(index + 1)?.role != ChatRole.USER
+    }

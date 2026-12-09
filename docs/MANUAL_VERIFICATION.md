@@ -273,6 +273,10 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#93] Metal and Core ML Whisper on a real Apple-silicon Mac (Kotlin/Native `macosArm64`): an executable that
   depends only on the Maven coordinates transcribes `jfk.wav` on `GPU_METAL`, `NPU_COREML` and `CPU_ONLY`, with one
   ggml linked — [README.md, "Manual check: Whisper on a Mac (Kotlin/Native)"](../README.md#manual-check-whisper-on-a-mac-kotlinnative)
+- [ ] [#289] Multi-turn chat with real instruct GGUFs (Qwen2.5-0.5B, Gemma 3 1B, Llama 3.2 1B, SmolVLM with an image)
+  on Android, iPhone and desktop: replies stop at the end of the turn; in text conversations the second turn's first
+  token arrives visibly faster, and an image chat's follow-up is coherent and stops at the end of the turn (no speed-up:
+  image chats re-encode the conversation every turn) — [kggml-llama/README.md, "Manual verification", step 3](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
 
 ## Releases
 

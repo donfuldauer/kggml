@@ -8,12 +8,12 @@
     <ID>CyclomaticComplexMethod:JsonValidation.kt:MiniJson.Parser$private fun number: Any</ID>
     <ID>CyclomaticComplexMethod:JsonValidation.kt:MiniJson.Parser$private fun string: String</ID>
     <ID>CyclomaticComplexMethod:JsonValidation.kt:private fun checkSchema</ID>
-    <ID>CyclomaticComplexMethod:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun ModelControls</ID>
+    <ID>CyclomaticComplexMethod:LlmChatScreen.kt:@Composable private fun ModelControls</ID>
     <ID>CyclomaticComplexMethod:ModelManagerScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun CatalogRowCard</ID>
     <ID>CyclomaticComplexMethod:PcmAudio.kt:private fun parseWav: PcmAudio</ID>
     <ID>LongMethod:DiffusionStudioController.kt:DiffusionStudioController$fun generate</ID>
     <ID>LongMethod:DiffusionStudioScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun DiffusionStudioContent</ID>
-    <ID>LongMethod:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun ModelControls</ID>
+    <ID>LongMethod:LlmChatScreen.kt:@Composable private fun ModelControls</ID>
     <ID>LongMethod:ShowcaseApp.kt:@Composable fun ShowcaseApp</ID>
     <ID>LongMethod:WhisperStudioScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun WhisperStudioContent</ID>
     <ID>MagicNumber:AndroidImageSource.kt:AndroidImageSource$92</ID>
@@ -111,11 +111,11 @@
     <ID>ModifierMissing:Widgets.kt:@Composable fun SectionTitle</ID>
     <ID>ModifierMissing:Widgets.kt:@Composable fun Stepper</ID>
     <ID>ModifierMissing:Widgets.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun BackendChips</ID>
-    <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun ChatPanel</ID>
+    <ID>MultipleEmitters:LlmChatScreen.kt:@OptIn(ExperimentalKggmlApi::class) @Composable private fun ChatPanel</ID>
     <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun EmbeddingsPanel</ID>
     <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun StructuredPanel</ID>
     <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun VisionPanel</ID>
-    <ID>MultipleEmitters:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun ModelControls</ID>
+    <ID>MultipleEmitters:LlmChatScreen.kt:@Composable private fun ModelControls</ID>
     <ID>MultipleEmitters:ModelManagerScreen.kt:@Composable private fun MetadataLines</ID>
     <ID>MultipleEmitters:ModelManagerScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun ResidentPanel</ID>
     <ID>ReturnCount:DiffusionStudioController.kt:DiffusionStudioController$fun generate</ID>
