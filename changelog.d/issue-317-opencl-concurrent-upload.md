@@ -1,4 +1,0 @@
-### Fixes
-
-- **Diffusion on Android OpenCL no longer aborts during model load** (#317): `DiffusionEngine` with an explicit `GPU_OPENCL` killed the process with `SIGABRT` inside the constructor on an Adreno 730 (SD-Turbo Q8_0), because stable-diffusion.cpp uploads weights from several threads and ggml's OpenCL weight repack is not thread-safe. Uploads into the OpenCL backend are now serialized, and an OpenCL error while uploading or reading tensors fails the operation instead of aborting: a diffusion load then falls back to the CPU with `backendFallbackReason` naming the failed call.
-- **ggml errors reach logcat during a diffusion load** (#317): stable-diffusion.cpp no longer resets ggml's logger while a model loads, so ggml's error lines (e.g. a failed OpenCL call) are written to logcat at ERROR priority (tag `ggml`) as they happen, and on Android a ggml abort message is written to logcat at FATAL priority before the process ends.
