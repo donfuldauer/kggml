@@ -14,6 +14,9 @@
 # It also serializes tensor transfers and graph compute behind one mutex and makes an OpenCL error inside a transfer
 # throw instead of aborting (#317, see below).
 #
+# It also turns off by default the Adreno KQ GQA image kernels that give wrong results for head dim 128 with GQA 4 or 8
+# (#343, see below); their environment variables can still turn them on.
+#
 # It also turns upstream's informational `#pragma message` TODO in supports_op into a comment (#197: it printed as a
 # compiler warning in every build).
 #
@@ -311,6 +314,23 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
     const kggml::backend_transfer::transfer_scope kggml_transfer(true); // kggml #317: serialized, errors throw
 ]=]
         "clear_transfer_scope"
+    )
+
+    # #343: the Adreno KQ GQA image kernels kernel_mul_mat_f16_f32_l4_x8_gqa4_img (GQA ratio 8) and
+    # kernel_mul_mat_f16_f32_l4_x8_gqa_r4_img (ratio 4) compute garbage for single-token decode KQ products with head
+    # dim 128 on an Adreno 730 (test-backend-ops MUL_MAT f16/bf16, k=128, n=1, nr=4/8; error ~1.0). Both are now off
+    # unless GGML_OPENCL_MM_KQ_GQA_IMG / GGML_OPENCL_MM_KQ_GQA_R4_IMG is set to a value not starting with '0'; the
+    # matmul then takes the generic path. Kggml never calls setenv: the environment is process-wide and ggml caches
+    # the values in function statics. Drop this once upstream fixes the kernels.
+    _kggml_opencl_replace_once(_content
+        [=[static const bool mm_kq_gqa_img_on = (mm_kq_gqa_img_env == nullptr || mm_kq_gqa_img_env[0] != '0');]=]
+        [=[static const bool mm_kq_gqa_img_on = (mm_kq_gqa_img_env != nullptr && mm_kq_gqa_img_env[0] != '0'); // kggml #343: off by default]=]
+        "mm_kq_gqa_img_default_off"
+    )
+    _kggml_opencl_replace_once(_content
+        [=[static const bool mm_kq_gqa_r4_img_on = (mm_kq_gqa_r4_img_env == nullptr || mm_kq_gqa_r4_img_env[0] != '0');]=]
+        [=[static const bool mm_kq_gqa_r4_img_on = (mm_kq_gqa_r4_img_env != nullptr && mm_kq_gqa_r4_img_env[0] != '0'); // kggml #343: off by default]=]
+        "mm_kq_gqa_r4_img_default_off"
     )
 
     # Write only when the content changed, so reconfiguring does not force a rebuild of the (large) backend.

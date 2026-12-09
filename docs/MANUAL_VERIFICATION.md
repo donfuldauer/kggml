@@ -308,6 +308,10 @@ when it has been run; a failed check becomes a new issue.
   false)`, `activeBackend` is `CPU_ONLY`, and both `backendFallbackReason` and the `kggml` logcat line name #312.
   Record that logcat line in #312 —
   [README.md, "Whisper and llama on Android GPUs"](../README.md#whisper-and-llama-on-android-gpus)
+- [ ] [#343] `test-backend-ops -o MUL_MAT` on an Adreno phone (Galaxy S22+, Adreno 730) with the patched OpenCL add-on:
+  no `k=128, n=1, nr=4/8` failures, and the same cases fail with `GGML_OPENCL_MM_KQ_GQA_IMG=1
+  GGML_OPENCL_MM_KQ_GQA_R4_IMG=1` —
+  [kggml-runtime-opencl/README.md, "Manual check: the KQ GQA kernels on an Adreno phone"](../kggml-runtime-opencl/README.md#manual-check-the-kq-gqa-kernels-on-an-adreno-phone)
 
 ## Releases
 
