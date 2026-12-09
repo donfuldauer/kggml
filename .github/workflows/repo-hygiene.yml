@@ -51,6 +51,7 @@ jobs:
       test_aggregate_profiles: ${{ steps.classify.outputs.test_aggregate_profiles }}
       test_sbom: ${{ steps.classify.outputs.test_sbom }}
       test_audit_hardening: ${{ steps.classify.outputs.test_audit_hardening }}
+      test_audit_glibc_baseline: ${{ steps.classify.outputs.test_audit_glibc_baseline }}
       test_cmake_dev_checks: ${{ steps.classify.outputs.test_cmake_dev_checks }}
       test_publish_snapshot: ${{ steps.classify.outputs.test_publish_snapshot }}
       test_api_docs: ${{ steps.classify.outputs.test_api_docs }}
@@ -311,6 +312,10 @@ jobs:
       - name: Test the binary-hardening audit (scripts/ci/audit-hardening.sh)
         if: ${{ needs.classify.outputs.test_audit_hardening == 'true' }}
         run: ./scripts/tests/test-audit-hardening.sh
+
+      - name: Test the glibc baseline audit of the Linux desktop natives (scripts/ci/audit-glibc-baseline.sh)
+        if: ${{ needs.classify.outputs.test_audit_glibc_baseline == 'true' }}
+        run: ./scripts/tests/test-audit-glibc-baseline.sh
 
       - name: Test the CMake developer-check arguments (scripts/ci/cmake-dev-checks.sh)
         if: ${{ needs.classify.outputs.test_cmake_dev_checks == 'true' }}

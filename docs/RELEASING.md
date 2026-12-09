@@ -32,7 +32,10 @@ the GitHub release (0.2.0 and earlier attached iOS xcframeworks and a SwiftPM ma
    `windows-x86_64`, cross-compiles it for `linux-aarch64` (GNU aarch64 toolchain) and `windows-aarch64` (LLVM clang,
    MSVC ABI), stages each as JVM resources and checks every library's machine type
    ([`check_native_arch.py`](../scripts/ci/check_native_arch.py)). The `linux-x86_64` job also builds the desktop
-   Vulkan add-on module for the `kggml-runtime-vulkan` jar.
+   Vulkan add-on module for the `kggml-runtime-vulkan` jar. Both Linux jobs build in the pinned Ubuntu 22.04
+   container of [`build-linux-baseline.sh`](../scripts/ci/build-linux-baseline.sh), not on the runner's image, and
+   [`audit-glibc-baseline.sh`](../scripts/ci/audit-glibc-baseline.sh) fails a library that needs more than glibc 2.35
+   or GCC 12's libstdc++ (#329).
 2. **`publish`** (`macos-latest`, the only host that builds every Kotlin target): builds the Apple static libraries
    (`scripts/ios/build-apple-static.sh all --rebuild`, into `build/native-apple`), then
    runs [`scripts/ci/stage-release.sh`](../scripts/ci/stage-release.sh), which

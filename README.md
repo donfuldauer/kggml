@@ -125,7 +125,7 @@ The rest of the repository:
 | Android 8.0+ (API 26) | `androidTarget` | `arm64-v8a`, `x86_64` | CPU (ARM NEON). GPU on Android 9+ with the optional add-ons: Vulkan (`kggml-runtime-vulkan`, any Vulkan 1.1 driver) and OpenCL (`kggml-runtime-opencl`, devices whose vendor ships OpenCL, e.g. Adreno). |
 | iOS | `iosArm64`, `iosSimulatorArm64` | device and Apple-silicon simulator | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder) |
 | macOS 13.3+ (Kotlin/Native) | `macosArm64` (every module from 0.3.0 on) | Apple silicon | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder). See [macOS (Kotlin/Native)](#macos-kotlinnative). |
-| JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64, Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux and Windows x86_64 with the optional `kggml-runtime-vulkan` add-on. |
+| JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64 (glibc 2.35+ with GCC 12's libstdc++ or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later), Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux and Windows x86_64 with the optional `kggml-runtime-vulkan` add-on. |
 
 What each engine can use:
 

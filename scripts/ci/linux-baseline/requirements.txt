@@ -1,0 +1,3 @@
+# CMake of the Linux desktop natives' build image (scripts/ci/linux-baseline/Dockerfile, issue #329): Ubuntu 22.04's
+# own CMake (3.22) is older than the runtime's minimum (3.24).
+cmake==3.31.6

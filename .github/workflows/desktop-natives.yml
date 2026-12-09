@@ -5,6 +5,9 @@ name: Desktop runtimes (reusable)
 # artifacts; also builds the desktop Vulkan add-on modules (issue #92, jvm-addons-<platform>). Called by release.yml
 # (Maven Central release) and snapshot.yml (nightly -SNAPSHOT), whose macOS publish job bundles these artifacts into
 # the kggml-runtime / kggml-runtime-vulkan jars. Never runs on its own.
+#
+# Linux builds run in the pinned Ubuntu 22.04 container of scripts/ci/build-linux-baseline.sh, never on the runner's
+# own image, so the jars need at most glibc 2.35 whatever ubuntu-latest is (issue #329; the script audits it).
 
 on:
   workflow_call:
@@ -59,7 +62,14 @@ jobs:
 
       - name: Runner setup (Linux; installs missing build tools)
         if: runner.os == 'Linux'
-        run: ./scripts/ci/setup/linux.sh ${{ matrix.platform == 'linux-aarch64' && '--arm64-cross' || '' }}
+        run: ./scripts/ci/setup/linux.sh
+
+      # The release runtime (and, for linux-x86_64, the desktop Vulkan add-on, #92) in the glibc-baseline container,
+      # then the glibc 2.35 / GCC 12 libstdc++ audit of every library built.
+      - name: Release runtime build (Linux, glibc-baseline container)
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
+        run: ./scripts/ci/build-linux-baseline.sh ${{ matrix.platform }} ${{ matrix.platform == 'linux-x86_64' && '--vulkan' || '' }}
 
       - name: Runner setup (Windows; installs missing build tools, ARM64 + clang for windows-aarch64, Vulkan SDK for x86_64)
         if: runner.os == 'Windows'
@@ -92,8 +102,8 @@ jobs:
       - name: Stage the runtime as JVM resources
         timeout-minutes: 30
         run: |
-          skip=()
-          [[ "${RUNNER_OS}" == Windows ]] && skip=(-x :kggml-runtime:buildNativeHostRelease)
+          # Built above (Windows: MSVC / clang; Linux: the glibc-baseline container): Gradle only stages.
+          skip=(-x :kggml-runtime:buildNativeHostRelease)
           # Through gradle-strict.sh: a Gradle deprecation outside the allowlist fails the run (issue #152).
           ./scripts/ci/gradle-strict.sh :kggml-runtime:stageJvmNativeResources --console=plain "${skip[@]}" \
             -Pkggml.nativePlatform=${{ matrix.platform }}
@@ -112,12 +122,10 @@ jobs:
           retention-days: 7
 
       # Issue #92: the desktop Vulkan add-on modules for the kggml-runtime-vulkan jar (Linux and Windows x86_64).
-      - name: Desktop Vulkan add-on module (linux-x86_64)
+      # Built with the runtime in the glibc-baseline container above.
+      - name: Desktop Vulkan add-on audit (linux-x86_64)
         if: matrix.platform == 'linux-x86_64'
-        run: |
-          ./scripts/ci/setup/linux.sh --vulkan
-          ./kggml-runtime-vulkan/native/scripts/build-host.sh
-          ./scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64
+        run: ./scripts/ci/audit-gpu-addon.sh vulkan --desktop linux-x86_64
 
       # Windows: in cmd with MSVC (as the runtime build above), against the Vulkan SDK installed by the runner setup.
       - name: Desktop Vulkan add-on module (windows-x86_64, MSVC)

@@ -54,6 +54,7 @@ SCRIPT_TEST_KEYS = (
     "test_osv_scan",
     "test_sbom",
     "test_audit_hardening",
+    "test_audit_glibc_baseline",
     "test_cmake_dev_checks",
     "test_publish_snapshot",
     "test_aggregate_profiles",
@@ -245,12 +246,14 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/android-lint\.sh|"
             r"scripts/ci/check-c-abi\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
+            r"scripts/ci/(?:build-linux-baseline|audit-glibc-baseline)\.sh|scripts/ci/linux-baseline/[^/]+|"
             r"kggml-[^/]+/native/scripts/build-android\.sh)$"
         ),
         platforms=frozenset({"linux"}),
         description=(
             "Linux/Android-only CI setup, audit, pin, C ABI snapshot, clang-tidy / JNI critical checks, Kover "
-            "coverage, sanitizer, and native build scripts"
+            "coverage, sanitizer, and native build scripts (incl. the glibc-baseline container build of the desktop "
+            "natives)"
         ),
     ),
     CiRule(
@@ -469,7 +472,8 @@ RE_CI_RELEASE_DRY_RUN = re.compile(
     r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
     r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
     r"scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
-    r"scripts/ci/sbom\.py|kggml-[^/]+/Module\.md|docs/api/.*)$"
+    r"scripts/ci/sbom\.py|kggml-[^/]+/Module\.md|docs/api/.*|"
+    r"scripts/ci/(?:build-linux-baseline|audit-glibc-baseline)\.sh|scripts/ci/linux-baseline/[^/]+)$"
 )
 
 # Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
@@ -609,6 +613,9 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
     "test_audit_hardening": re.compile(r"^scripts/(?:ci/audit-hardening\.sh|tests/test-audit-hardening\.sh)$"),
+    "test_audit_glibc_baseline": re.compile(
+        r"^scripts/(?:ci/audit-glibc-baseline\.sh|tests/test-audit-glibc-baseline\.sh)$"
+    ),
     # Its test also checks snapshot.yml's publish job and post-release.yml's retire-snapshot job.
     "test_publish_snapshot": re.compile(
         r"^(?:scripts/(?:ci/publish-snapshot\.sh|tests/test-publish-snapshot\.sh)|"

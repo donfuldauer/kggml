@@ -317,6 +317,7 @@ for step in "${all_steps[@]}"; do
       run_when test_benchmark bench-test ./scripts/tests/test-benchmark.sh
       run_when test_sbom sbom-test ./scripts/tests/test-sbom.sh
       run_when test_audit_hardening hard-test ./scripts/tests/test-audit-hardening.sh
+      run_when test_audit_glibc_baseline glibc-test ./scripts/tests/test-audit-glibc-baseline.sh
       run_when test_cmake_dev_checks cdc-test ./scripts/tests/test-cmake-dev-checks.sh
       run_when test_publish_snapshot snap-test ./scripts/tests/test-publish-snapshot.sh
       run_when test_api_docs apidoc-test ./scripts/tests/test-api-docs.sh
