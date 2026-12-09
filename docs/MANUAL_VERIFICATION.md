@@ -342,3 +342,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#344] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #346 never got a hosted runner and was cancelled after
   15 min with no steps; the Apple-silicon `iOS simulator + macOS JVM` check passed) —
   [PR #346](https://github.com/donfuldauer/kggml/pull/346)
+- [ ] [#339] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #349 never got a hosted runner and was cancelled after
+  15 min with no steps, run 48392972539; every other check passed) —
+  [PR #349](https://github.com/donfuldauer/kggml/pull/349)
