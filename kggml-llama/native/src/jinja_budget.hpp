@@ -89,6 +89,12 @@ void charge_items(std::uint64_t n);
 /// A string about to be produced: its bytes plus the bookkeeping of each of its parts (a Jinja string is a list of
 /// parts, so a string built one character at a time costs far more than its bytes).
 void charge_string(const jinja::string & s);
+/// Copy work: a copied operand (`a ~ b` copies `a`, `a + b` on arrays copies both). Never limited, since templates
+/// that accumulate copy quadratically; it only samples the deadline about every MiB copied, so a run of large copies
+/// cannot overshoot the time limit by more than one copy.
+void charge_copy(const jinja::string & s);
+/// Copy work of copying n array entries (see charge_copy()).
+void charge_copy_items(std::uint64_t n);
 /// `s * n`: n steps and n copies of the string.
 void charge_repeat(const jinja::string & s, std::uint64_t n);
 /// A value an expression produced: its string bytes, or its array / object entries.

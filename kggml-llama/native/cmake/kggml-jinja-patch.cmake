@@ -116,19 +116,23 @@ function(kggml_patch_jinja src_dir out_dir)
         ${_b}::charge_repeat(str, static_cast<uint64_t>(repeat));
         for (int64_t i = 0; i < repeat; ++i) {"
     )
-    # concatenation: what it appends (charging the whole result would make templates that accumulate quadratic)
+    # concatenation: what it appends (charging the whole result would make templates that accumulate quadratic);
+    # the copied left operand is copy work, which only samples the deadline
     _kggml_jinja_replace_once(_runtime runtime.cpp
         "        auto output = left_val->as_string().append(right_val->as_string());"
         "        const auto kggml_right = right_val->as_string();
         ${_b}::charge_string(kggml_right);
-        auto output = left_val->as_string().append(kggml_right);"
+        auto output = left_val->as_string();
+        ${_b}::charge_copy(output);
+        output.append(kggml_right);"
     )
     _kggml_jinja_replace_once(_runtime runtime.cpp
         "            auto & left_arr = left_val->as_array();
             auto & right_arr = right_val->as_array();"
         "            ${_b}::charge_container(right_val);
             auto & left_arr = left_val->as_array();
-            auto & right_arr = right_val->as_array();"
+            auto & right_arr = right_val->as_array();
+            ${_b}::charge_copy_items(static_cast<uint64_t>(left_arr.size()) + static_cast<uint64_t>(right_arr.size()));"
     )
     # output emitted by blocks and loops
     _kggml_jinja_replace_once(_runtime runtime.cpp

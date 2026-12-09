@@ -24,6 +24,10 @@ constexpr std::uint64_t kItemsPerMessagePair = 16; // x messages^2
 constexpr std::chrono::milliseconds kMaxTime{10'000};
 /// Steps between two deadline checks (a clock read costs more than a step).
 constexpr std::uint64_t kClockInterval = 256;
+/// Copy work (bytes, or kCopyUnitsPerItem per entry) between two deadline checks.
+constexpr std::uint64_t kCopyClockInterval = std::uint64_t{1} << 20;
+/// Copy work of one array entry (a shared_ptr copy).
+constexpr std::uint64_t kCopyUnitsPerItem = 16;
 
 std::string timeout_message(const Limits & limits) {
     return "the chat template exceeded its execution budget (ran longer than " + std::to_string(limits.time.count()) +
@@ -39,6 +43,8 @@ struct Budget::State {
     std::uint64_t bytes = 0;
     std::uint64_t items = 0;
     std::uint64_t next_clock = kClockInterval;
+    std::uint64_t copied = 0; // copy work, never limited: it only moves the deadline check forward
+    std::uint64_t next_copy_clock = kCopyClockInterval;
     std::string exhausted; // the first limit hit; empty while within the budget
 
     [[noreturn]] void fail(std::string what) {
@@ -63,6 +69,16 @@ struct Budget::State {
         add(steps, n, limits.steps, "execution steps");
         if (steps >= next_clock) {
             next_clock = add_sat(steps, kClockInterval);
+            if (std::chrono::steady_clock::now() > deadline) {
+                fail(timeout_message(limits));
+            }
+        }
+    }
+    void copy(std::uint64_t n) {
+        throw_if_exhausted();
+        copied = add_sat(copied, n);
+        if (copied >= next_copy_clock) {
+            next_copy_clock = add_sat(copied, kCopyClockInterval);
             if (std::chrono::steady_clock::now() > deadline) {
                 fail(timeout_message(limits));
             }
@@ -136,6 +152,14 @@ std::uint64_t string_cost(const jinja::string & s) noexcept {
 }
 
 } // namespace
+
+void charge_copy_items(std::uint64_t n) {
+    if (active != nullptr) active->copy(mul_sat(n, kCopyUnitsPerItem));
+}
+
+void charge_copy(const jinja::string & s) {
+    if (active != nullptr) active->copy(string_cost(s));
+}
 
 void charge_string(const jinja::string & s) {
     if (active != nullptr) charge_bytes(string_cost(s));

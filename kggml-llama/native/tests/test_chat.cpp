@@ -504,6 +504,12 @@ const std::vector<std::pair<const char *, std::string>> & runaway_templates() {
         {"doubling list",
          "{% set ns = namespace(l=[1]) %}{% for i in range(64) %}{% set ns.l = ns.l + ns.l %}{% endfor %}"
          "{{ ns.l | length }}"},
+        {"accumulating string",
+         "{% set ns = namespace(s='') %}{% for i in range(100000000) %}{% set ns.s = ns.s ~ 'x' %}{% endfor %}"
+         "{{ ns.s | length }}"},
+        {"accumulating list",
+         "{% set ns = namespace(l=[]) %}{% for i in range(100000000) %}{% set ns.l = ns.l + [i] %}{% endfor %}"
+         "{{ ns.l | length }}"},
         {"string repetition", "{{ ('x' * 10000000000) | length }}"},
         {"empty string repetition", "{{ ('' * 10000000000) | length }}"},
         {"huge range", "{{ range(10000000000) | length }}"},
