@@ -333,3 +333,6 @@ when it has been run; a failed check becomes a new issue.
   (iOS frameworks linked, `iosSimulatorArm64Test` run and both Xcode apps built from Maven Central) and for `v0.2.0`
   (macOS checks nothing: its samples predate the static Apple klibs) —
   [docs/RELEASING.md, "The samples' Kggml version"](RELEASING.md#the-samples-kggml-version)
+- [ ] [#344] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #346 never got a hosted runner and was cancelled after
+  15 min with no steps; the Apple-silicon `iOS simulator + macOS JVM` check passed) —
+  [PR #346](https://github.com/donfuldauer/kggml/pull/346)
