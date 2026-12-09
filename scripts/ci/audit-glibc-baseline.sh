@@ -81,8 +81,8 @@ for lib in "${libs[@]}"; do
     continue
   }
   # Version references (.gnu.version_r): "  0x0010:   Name: GLIBC_2.34  Flags: none  Version: 3".
-  versions="$("${READELF}" -VW "${lib}" | sed -n 's/.*Name: \(GLIBC_[0-9.]*\|GLIBCXX_[0-9.]*\|CXXABI_[0-9.]*\) .*/\1/p' |
-    sort -u)"
+  versions="$("${READELF}" -VW "${lib}" | sed -n 's/.*Name: \(GLIBC_[0-9.]*\|GLIBCXX_[0-9.]*\|CXXABI_[0-9.]*\) .*/\1/p' \
+    | sort -u)"
   for v in ${versions}; do
     number="${v#*_}"
     case "${v}" in
@@ -92,8 +92,8 @@ for lib in "${libs[@]}"; do
     esac
     if [[ "${v}" == GLIBC_* ]] && above "${number}" "${newest_glibc}"; then newest_glibc="${number}"; fi
     if above "${number}" "${max}"; then
-      symbols="$("${READELF}" --dyn-syms -W "${lib}" | awk -v v="${v}" '{ n = split($8, a, "@"); if (n > 1 && a[n] == v) print a[1] }' |
-        sort -u | awk 'NR <= 5' | paste -sd ' ' -)"
+      symbols="$("${READELF}" --dyn-syms -W "${lib}" | awk -v v="${v}" '{ n = split($8, a, "@"); if (n > 1 && a[n] == v) print a[1] }' \
+        | sort -u | awk 'NR <= 5' | paste -sd ' ' -)"
       echo "FAIL: ${name} needs ${v} (baseline ${v%%_*} ${max})${symbols:+: ${symbols}}" >&2
       errors=$((errors + 1))
     fi
