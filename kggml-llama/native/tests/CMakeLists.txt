@@ -32,6 +32,7 @@ add_executable(
     test_sampler.cpp
     test_mtmd.cpp
     test_chat.cpp
+    test_flash_attention.cpp
     tiny_model.cpp
 )
 

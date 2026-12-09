@@ -55,6 +55,19 @@ inline constexpr const char * kTinyChatTemplate =
 /// bytes, SHA-256 202f373d8244ac6b885fb1717b4e5ade4b66c4f4ee85507594d8f21ace31adbb, unchanged).
 const std::string & tiny_chat_model_path();
 
+// Tiny Qwen2-architecture model (tiny_qwen2_model_path()): the shape of Qwen2.5-0.5B's attention at a fraction of its
+// size: 64-wide heads, grouped-query attention (2 query heads per KV head), Q/K/V biases with a large K bias, NEOX RoPE
+// and the output tied to the token embedding; two blocks, F32 weights, the tiny SentencePiece vocabulary.
+constexpr int32_t kTinyQwen2Embd = 128;
+constexpr int32_t kTinyQwen2Heads = 2;
+constexpr int32_t kTinyQwen2HeadsKv = 1;
+constexpr int32_t kTinyQwen2Ff = 256;
+constexpr int32_t kTinyQwen2Layers = 2;
+constexpr int32_t kTinyQwen2CtxTrain = 2048;
+
+/// Path of the tiny Qwen2-architecture GGUF, generated once per test process (flash attention tests, #311).
+const std::string & tiny_qwen2_model_path();
+
 /// The first half of the tiny model's bytes (valid GGUF header, truncated tensor data).
 const std::string & truncated_model_path();
 

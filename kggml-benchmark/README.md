@@ -3,7 +3,10 @@
 On-device benchmark harness for per-device backend profiles (unpublished). For every model of a suite it measures
 every candidate `BackendConfig` the device supports: each available backend, and with `standard` / `full` also CPU
 thread counts and flash attention on / off. Fallback is disabled, so each result is for the backend that was requested.
-Every result is checked against the CPU reference (`Accuracy.kt`). Each configuration gets one status:
+Every result is checked against the CPU reference (`Accuracy.kt`): preferably the first CPU candidate, at the
+recommended thread count and, when the suite sweeps it, with flash attention on (the engines' CPU default and the more
+precise CPU path; #311). When that run fails or its repetitions disagree, the next CPU candidate becomes the reference,
+which may use another thread count or flash attention off. Each configuration gets one status:
 
 | Status | Meaning |
 | --- | --- |

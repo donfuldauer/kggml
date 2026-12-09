@@ -10,8 +10,8 @@
 
 - **llama.cpp on an iPhone 13 and a Galaxy S22+ (Snapdragon 8 Gen 1)** (#315): the default configuration now runs
   llama models on the CPU with flash attention off (iPhone 13: 2 threads, 1.4× faster over five models than Metal,
-  which drifted for Qwen2.5 Q4_K_M; S22+: 4 threads, as fast as before and correct for Qwen2.5, where flash attention
-  on the CPU gave wrong output, #311).
+  which drifted for Qwen2.5 Q4_K_M; S22+: 4 threads, as fast as before; its benchmark counted Qwen2.5 with flash attention
+  on as wrong, which #311 traced to a near-tie token rounded differently by the two attention paths).
 
 ### Upgrading
 

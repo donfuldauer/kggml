@@ -247,6 +247,13 @@ when it has been run; a failed check becomes a new issue.
   `.sauce/espresso.yml` suite `real-devices-standard` and `.sauce/xcuitest.yml` suite `iphones-standard`, reports
   committed and profiles regenerated —
   [kggml-benchmark/RUNBOOK.md, "Sauce Labs"](../kggml-benchmark/RUNBOOK.md#6-sauce-labs)
+- [ ] [#311] Qwen2.5 on the CPU of an SM8450 phone (Galaxy S22+) with the flash-attention-on reference:
+  `scripts/bench/run-android-apks.sh --suite full --timeout-minutes 150 --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m --out build/bench/s22-full-311`
+  (collected with the other `build/bench/*/` runs) reports `ok` for every flash-attention-on CPU configuration (flash
+  attention off may report `mismatch` at the near-tie token #311 describes: compare the report's `text`); then the
+  reports are committed and the profiles regenerated (the S22+ and iPhone 13 profiles' `useFlashAttention = false`
+  came from the old flash-attention-off reference) —
+  [kggml-benchmark/RUNBOOK.md, "Android phones"](../kggml-benchmark/RUNBOOK.md#3-android-phones)
 - [ ] [#288] Benchmark suite on Android phones: `python3 -I scripts/ci/benchmark.py android --serial "$ANDROID_SERIAL"
   --backends cpu,vulkan,opencl` on an Adreno, a Mali and a Tensor phone, every scenario `ok`, reports attached to #288 —
   [benchmarks/README.md, "Android (device or emulator)"](../benchmarks/README.md#android-device-or-emulator)

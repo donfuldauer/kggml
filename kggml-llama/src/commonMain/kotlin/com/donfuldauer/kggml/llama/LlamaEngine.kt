@@ -52,8 +52,10 @@ import kotlinx.coroutines.job
  *
  * [BackendConfig.cpuThreads] sets the generation and prompt threads ([BackendConfig.AUTO_THREADS] = performance
  * cores), [BackendConfig.useFlashAttention] llama.cpp's flash attention (`null`: llama.cpp's automatic choice,
- * `LLAMA_FLASH_ATTN_TYPE_AUTO`), and [BackendConfig.useMmap] whether the
- * GGUF file is memory-mapped.
+ * `LLAMA_FLASH_ATTN_TYPE_AUTO`, which turns it on wherever the backend supports it, the CPU included), and
+ * [BackendConfig.useMmap] whether the GGUF file is memory-mapped. Flash attention on and off round differently (on the
+ * CPU, flash attention accumulates in F32 and is the more precise of the two), so greedy decoding may pick a different
+ * token where the two best candidates are nearly tied, and the outputs differ from there on (#311).
  *
  * With [LlamaEngineOptions.projectorPath] a multimodal projector (libmtmd) is loaded as well, on the backend the model
  * runs on, enabling image prompts (see [LlamaEngine.generate] with images). If the GPU refuses the projector weights,
