@@ -195,20 +195,19 @@ class BenchmarkRunner(
                     val samples = List(settings.suite.repetitions) { withinBudget(budget) { generate(engine, generation) } }
                     // Only a successful CPU run becomes the reference: a GPU result must never be checked against itself.
                     val isReference = referenceTokens == null && isCpuRun(config, engine.activeBackend)
-                    if (isReference) {
-                        referenceTokens = samples.first().tokens
-                        referenceMs = Summary.of(samples.map { it.totalMs })?.median
-                    }
-                    // Every timed repetition is checked; the worst one is reported (an intermittently wrong output fails).
-                    val reference = referenceTokens
-                    val check = reference?.let { worstLlamaCheck(it, samples.map(Generation::tokens)) }
-                    val last = check?.let { samples[it.index] } ?: samples.last()
-                    val verdict = check?.verdict
-                    // A reference must agree with itself (as for whisper): otherwise the next CPU run is tried.
+                    val reference = if (isReference) samples.first().tokens else referenceTokens
+                    val outputs = samples.map(Generation::tokens)
+                    // The verdict comes from teacher forcing on the reference's tokens (#344), and the repetitions.
+                    val forced = reference?.let { withinBudget(budget) { teacherForce(engine, LLAMA_PROMPT, it, generation.maxTokens) } }
+                    val checks = llamaChecks(reference, outputs, forced)
+                    val last = checks.freeRun?.let { samples[it.index] } ?: samples.last()
+                    val verdict = checks.verdict
+                    // A reference must agree with itself (as for whisper): otherwise the next CPU run is tried. It is
+                    // only kept once every check passed, so a run that throws on the way leaves no reference behind.
                     val keptReference = isReference && verdict == Verdict.OK
-                    if (isReference && !keptReference) {
-                        referenceTokens = null
-                        referenceMs = null
+                    if (keptReference) {
+                        referenceTokens = reference
+                        referenceMs = Summary.of(samples.map { it.totalMs })?.median
                     }
                     Measured(
                         activeBackend = engine.activeBackend,
@@ -220,15 +219,12 @@ class BenchmarkRunner(
                             "generationTokensPerSecond" to Summary.of(samples.mapNotNull { it.decodeTokensPerSecond }),
                             "totalMs" to Summary.of(samples.map { it.totalMs }),
                         ),
-                        correctness = Json.obj(
-                            "isReference" to keptReference,
-                            "promptTokens" to promptTokens,
-                            "generatedTokens" to last.tokens.size,
-                            "referenceTokens" to reference?.size,
-                            "matchingPrefixTokens" to check?.matchingPrefix,
-                            "verdict" to verdict,
-                            // Enough to see what went wrong (#311, #312) without bloating the report.
-                            "text" to last.text.take(LLAMA_TEXT_CHARS),
+                        correctness = llamaCorrectness(
+                            isReference = keptReference,
+                            promptTokens = promptTokens,
+                            generatedTokens = last.tokens.size,
+                            text = last.text,
+                            checks = checks,
                         ),
                         verdict = verdict,
                     )
@@ -431,6 +427,61 @@ class BenchmarkRunner(
         private fun headline(metrics: Map<String, Summary?>): String =
             metrics.entries.mapNotNull { (k, v) -> v?.let { "$k=${Json.Num(it.median).encode()}" } }.joinToString(", ")
     }
+}
+
+/** What a llama run was checked with: the reference, its timed outputs, and the checks of #344. */
+private class LlamaChecks(
+    val reference: IntArray?,
+    val outputs: List<IntArray>,
+    val freeRun: LlamaCheck?,
+    val repetitions: LlamaCheck,
+    val forced: TeacherForcing?,
+    val verdict: Verdict?,
+)
+
+/**
+ * Checks a llama run's timed [outputs]: every one against the first (an intermittently wrong output fails) and,
+ * free-running, against the [reference] (the worst one is reported); the verdict also takes the teacher-forced
+ * result [forced] (#344). No verdict without a reference.
+ */
+private fun llamaChecks(reference: IntArray?, outputs: List<IntArray>, forced: TeacherForcing?): LlamaChecks {
+    // BenchmarkSuite.repetitions is at least 1.
+    val repetitions = worstLlamaCheck(outputs.first(), outputs) ?: error("no timed repetitions")
+    val freeRun = reference?.let { worstLlamaCheck(it, outputs) }
+    val verdict = freeRun?.let {
+        llamaRunVerdict(forced?.let(::teacherForcedVerdict), repetitions.verdict, it.verdict, forced?.missedEnd == true)
+    }
+    return LlamaChecks(reference, outputs, freeRun, repetitions, forced, verdict)
+}
+
+/** The correctness block of a llama run (#344: teacher forcing, the repetitions and the free-running check). */
+private fun llamaCorrectness(
+    isReference: Boolean,
+    promptTokens: Int,
+    generatedTokens: Int,
+    text: String,
+    checks: LlamaChecks,
+): Json = with(checks) {
+    Json.obj(
+        "isReference" to isReference,
+        "promptTokens" to promptTokens,
+        "generatedTokens" to generatedTokens,
+        "referenceTokens" to reference?.size,
+        "matchingPrefixTokens" to freeRun?.matchingPrefix,
+        // The repetitions against the first one: its length, the worst one's length and shared prefix.
+        "repetitionReferenceTokens" to outputs.first().size,
+        "repetitionTokens" to outputs[repetitions.index].size,
+        "repetitionMatchingPrefixTokens" to repetitions.matchingPrefix,
+        "teacherForcedSteps" to forced?.steps,
+        "teacherForcedScoredSteps" to forced?.scored,
+        "teacherForcedAgreedSteps" to forced?.agreed,
+        "teacherForcedAgreement" to forced?.agreement,
+        "teacherForcedDisagreements" to forced?.disagreements,
+        "teacherForcedMissedEnd" to forced?.missedEnd,
+        "verdict" to verdict,
+        // Enough to see what went wrong (#311, #312) without bloating the report.
+        "text" to text.take(BenchmarkRunner.LLAMA_TEXT_CHARS),
+    )
 }
 
 /** A run that measured the CPU as requested, and so may serve as the reference. */

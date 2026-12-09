@@ -71,6 +71,96 @@ class BenchmarkLogicTest {
     }
 
     @Test
+    fun nearTieIsOneDisagreeingStepNotAMismatch() {
+        // #339 / #344: Qwen2.5-0.5B, a 0.04-logit tie at greedy step 2 ("describes" vs "is"). Free-running, the GPU splits
+        // there (prefix 2: MISMATCH); teacher-forced, it disagrees at that step only.
+        val reference = IntArray(32) { 100 + it }
+        val predicted = reference.indices.map { if (it == 2) 7 else reference[it] }
+        val forced = teacherForcing(reference, predicted)
+        assertEquals(TeacherForcing(steps = 32, scored = 32, agreed = 31, disagreements = listOf(2), missedEnd = false), forced)
+        assertEquals(Verdict.OK, teacherForcedVerdict(forced))
+        val freeRun = llamaVerdict(matchingPrefix = 2, referenceSize = 32, candidateSize = 32)
+        assertEquals(Verdict.MISMATCH, freeRun)
+        assertEquals(Verdict.OK, llamaRunVerdict(teacherForcedVerdict(forced), Verdict.OK, freeRun))
+    }
+
+    @Test
+    fun garbageOutputIsStillAMismatch() {
+        // #343: a broken kernel predicts the reference's token at almost no step.
+        val reference = IntArray(32) { 100 + it }
+        val predicted = reference.indices.map { if (it == 0) reference[0] else 5 }
+        val forced = teacherForcing(reference, predicted)
+        assertEquals(1, forced.agreed)
+        assertEquals(Verdict.MISMATCH, teacherForcedVerdict(forced))
+        assertEquals(Verdict.MISMATCH, llamaRunVerdict(teacherForcedVerdict(forced), Verdict.OK, Verdict.MISMATCH))
+    }
+
+    @Test
+    fun teacherForcedThresholds() {
+        fun verdictWith(disagreements: Int) =
+            teacherForcedVerdict(teacherForcing(IntArray(10) { it }, List(10) { if (it < disagreements) -2 else it }))
+        assertEquals(Verdict.OK, verdictWith(0))
+        assertEquals(Verdict.OK, verdictWith(1)) // 90 %
+        assertEquals(Verdict.DRIFT, verdictWith(2))
+        assertEquals(Verdict.DRIFT, verdictWith(3)) // 70 %
+        assertEquals(Verdict.MISMATCH, verdictWith(4))
+    }
+
+    @Test
+    fun endOfGenerationIsAStepToo() {
+        // The reference stopped after 3 tokens: the candidate must stop there as well.
+        val expected = intArrayOf(1, 2, 3, END_OF_GENERATION)
+        val keepsGoing = teacherForcing(expected, listOf(1, 2, 3, 4))
+        assertEquals(listOf(3), keepsGoing.disagreements)
+        assertTrue(keepsGoing.missedEnd)
+        assertEquals(0.75, keepsGoing.agreement)
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(keepsGoing)) // never OK, as with the free-running check
+        assertEquals(Verdict.OK, teacherForcedVerdict(teacherForcing(expected, listOf(1, 2, 3, END_OF_GENERATION))))
+        assertEquals(Verdict.OK, teacherForcedVerdict(teacherForcing(IntArray(0), emptyList())))
+        // 10 of 11 steps agree (91 %), but the candidate kept going where the reference stopped: never OK.
+        val longer = IntArray(10) { it } + END_OF_GENERATION
+        val missed = teacherForcing(longer, longer.indices.map { if (it < 10) it else 99 })
+        assertTrue(missed.missedEnd)
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(missed))
+        assertEquals(Verdict.DRIFT, llamaRunVerdict(teacherForcedVerdict(missed), Verdict.OK, Verdict.DRIFT))
+        // Too few scored steps: the free-running check decides, but a scored missed end still caps it at DRIFT.
+        val reference40 = IntArray(40) { it } + END_OF_GENERATION
+        val fewScored = teacherForcing(reference40, reference40.indices.map { if (it >= 34) 99 else null })
+        assertTrue(fewScored.missedEnd)
+        assertNull(teacherForcedVerdict(fewScored))
+        assertEquals(Verdict.DRIFT, llamaRunVerdict(null, Verdict.OK, Verdict.OK, fewScored.missedEnd))
+        assertEquals(Verdict.OK, llamaRunVerdict(null, Verdict.OK, Verdict.OK, missedEnd = false))
+        // An end step that could not be scored proves nothing: it counts as missed.
+        val unscoredEnd = teacherForcing(longer, longer.indices.map { if (it < 10) it else null })
+        assertTrue(unscoredEnd.missedEnd)
+        assertEquals(10, unscoredEnd.scored)
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(unscoredEnd))
+        // A disagreement elsewhere is not a missed end.
+        val earlySplit = teacherForcing(longer, longer.indices.map { if (it == 3) 99 else longer[it] })
+        assertEquals(false, earlySplit.missedEnd)
+        assertEquals(Verdict.OK, teacherForcedVerdict(earlySplit))
+    }
+
+    @Test
+    fun unscoredStepsAreSkippedAndTooFewFallBackToTheFreeRun() {
+        val reference = IntArray(32) { it }
+        val mostlyUnscored = teacherForcing(reference, reference.indices.map { if (it < 7) it else null })
+        assertEquals(7, mostlyUnscored.scored)
+        assertNull(teacherForcedVerdict(mostlyUnscored))
+        assertEquals(Verdict.DRIFT, llamaRunVerdict(null, Verdict.OK, Verdict.DRIFT))
+        val someUnscored = teacherForcing(reference, reference.indices.map { if (it % 2 == 0) it else null })
+        assertEquals(Verdict.OK, teacherForcedVerdict(someUnscored))
+        assertNull(teacherForcing(IntArray(1), listOf(null)).agreement)
+        assertFailsWith<IllegalArgumentException> { teacherForcing(reference, emptyList()) }
+    }
+
+    @Test
+    fun inconsistentRepetitionsFailEvenWithPerfectTeacherForcing() {
+        assertEquals(Verdict.MISMATCH, llamaRunVerdict(Verdict.OK, Verdict.MISMATCH, Verdict.OK))
+        assertEquals(Verdict.DRIFT, llamaRunVerdict(Verdict.OK, Verdict.DRIFT, Verdict.MISMATCH))
+    }
+
+    @Test
     fun worstVerdictWins() {
         assertEquals(Verdict.MISMATCH, worst(listOf(Verdict.OK, Verdict.MISMATCH, Verdict.DRIFT)))
         assertEquals(Verdict.OK, worst(listOf(Verdict.OK, Verdict.OK)))

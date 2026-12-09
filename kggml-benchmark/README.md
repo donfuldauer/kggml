@@ -10,15 +10,28 @@ which may use another thread count or flash attention off. Each configuration ge
 
 | Status | Meaning |
 | --- | --- |
-| `ok` | Same output: llama matches at least 32 leading greedy tokens, whisper has a word error rate of 10 % or less. Only `ok` may become a default. |
-| `drift` | Close but not the same: llama matches 8–31 tokens, whisper's word error rate is 25 % or less. Backends round differently, so long greedy generations drift. Kept in the report, never a default. |
+| `ok` | Same output: llama predicts the reference's next token at 90 % or more of the teacher-forced steps (below) and its repetitions agree with each other, whisper has a word error rate of 10 % or less. Only `ok` may become a default. |
+| `drift` | Close but not the same: llama agrees at 70–89 % of the steps, whisper's word error rate is 25 % or less. Kept in the report, never a default. |
 | `mismatch` | Wrong output. Never a default. |
 | `substituted` | The engine ran on a different backend than requested, e.g. whisper's Core ML request running on Metal. The numbers belong to that other backend. |
 | `too_slow` | Cut short at the time budget: 10× the CPU reference, at least 30 s. |
 | `unavailable` | The backend could not load. |
 | `error` | The configuration failed in some other way. |
 
-llama runs also keep the first 400 characters of the generated text.
+llama is judged by teacher forcing (#344), not by comparing free-running generations: after the timed runs, the
+candidate is fed the CPU reference's greedy tokens one at a time (the prompt plus the reference's first `i` tokens) and
+must predict the reference's token `i`; a reference that stopped early adds a step at which the candidate must stop too (one that keeps going there is never
+`ok`).
+Backends round differently, so a free-running generation splits from the reference at the first near-tie (Qwen2.5-0.5B
+has a 0.04-logit tie at its third token, #339) even when its distribution is as close as another CPU kernel's;
+teacher-forced, that tie is one disagreeing step out of 32 or more. A broken kernel (#343) disagrees at most steps. A
+step whose context text does not tokenize back to the reference's tokens is skipped; with fewer than 8 steps scored,
+the free-running check decides (32 leading tokens for `ok`, 8 for `drift`). The timed repetitions must also agree with
+each other by that free-running check, so an intermittently wrong output still fails. Each llama run reports
+`teacherForcedSteps`, `teacherForcedScoredSteps`, `teacherForcedAgreedSteps`, `teacherForcedAgreement`,
+`teacherForcedDisagreements` (the step positions), `teacherForcedMissedEnd`, the free-running `matchingPrefixTokens` against the reference, and
+the first 400 characters of the generated text. The engine exposes no logits, so the KL divergence and perplexity
+change of #339's analysis are not measured.
 
 Models are downloaded at run time from immutable revision URLs and verified by SHA-256 (`BenchmarkAssets.kt`); nothing is
 committed. All are permissively licensed: whisper.cpp models MIT, SmolLM2 / Qwen2.5 Apache-2.0, `jfk.wav` public domain.

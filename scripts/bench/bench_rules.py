@@ -2,9 +2,10 @@
 
 Both judge a benchmark run the same way, from its raw data and never from the status the device wrote:
 
-- verdict(): Accuracy.kt's thresholds (llama: matching prefix with the CPU reference, and a candidate that keeps going
-  past a reference that stopped early is not OK; whisper: word error rate), plus the backend-identity check (a run that
-  ended up on another backend is "substituted").
+- verdict(): Accuracy.kt's thresholds (llama: teacher-forced top-1 agreement with the CPU reference and repetitions that
+  agree with each other, #344; reports without teacher forcing: matching prefix with the CPU reference, and a candidate
+  that keeps going past a reference that stopped early is not OK; whisper: word error rate), plus the backend-identity
+  check (a run that ended up on another backend is "substituted").
 - default_config(): the configuration BackendConfig.DEFAULT resolves to on the device, the way the engines resolve it:
   AUTO over the device's available backends (on Android both whisper and llama choose the CPU: WhisperAutoPolicy /
   LlamaAutoPolicy), then the engines' fallback chain when the chosen backend's load-time warm-up fails (Core ML ->
@@ -20,12 +21,17 @@ from typing import Any
 # Accuracy.kt
 LLAMA_OK_TOKENS = 32
 LLAMA_DRIFT_TOKENS = 8
+LLAMA_OK_AGREEMENT = 0.9
+LLAMA_DRIFT_AGREEMENT = 0.7
+LLAMA_MIN_SCORED_STEPS = LLAMA_DRIFT_TOKENS
 WHISPER_OK_WER = 0.1
 WHISPER_DRIFT_WER = 0.25
 # ComputeBackend.AUTO_PREFERENCE_ORDER
 AUTO_PREFERENCE_ORDER = ["NPU_COREML", "GPU_METAL", "GPU_OPENCL", "GPU_VULKAN", "CPU_ONLY"]
 # Where an engine goes when a backend's load-time warm-up fails.
 FALLBACK = {"NPU_COREML": "GPU_METAL", "GPU_METAL": "CPU_ONLY", "GPU_OPENCL": "CPU_ONLY", "GPU_VULKAN": "CPU_ONLY"}
+# Verdicts from best to worst (Accuracy.kt's worst()).
+VERDICT_ORDER = ["ok", "drift", "mismatch"]
 # Statuses of a run that has no usable measurement or could not be checked.
 FAILED = ("unavailable", "error", "too_slow", "unverified")
 
@@ -72,21 +78,60 @@ def verdict(engine: str, run: dict[str, Any] | None, ref_tokens: int) -> str:
         return "substituted"
     correctness = run.get("correctness", {})
     if engine == "LLAMA":
-        # The length this run was checked against, when the report records it.
-        ref_tokens = int(correctness.get("referenceTokens") or ref_tokens)
-        prefix = correctness.get("matchingPrefixTokens")
-        if prefix is None:
-            return "mismatch"
-        # A reference that ended early is matched whole, and the candidate must have stopped there too. (Reports record
-        # the worst repetition's tokens; older reports have no candidate length: the reference's then.)
-        generated = int(correctness.get("generatedTokens", ref_tokens))
-        if prefix >= min(LLAMA_OK_TOKENS, ref_tokens) and (ref_tokens >= LLAMA_OK_TOKENS or generated == ref_tokens):
-            return "ok"
-        return "drift" if prefix >= min(LLAMA_DRIFT_TOKENS, ref_tokens) else "mismatch"
+        return llama_verdict(correctness, ref_tokens)
     wer = correctness.get("wordErrorRate")
     if wer is None:
         return "mismatch"
     return "ok" if wer <= WHISPER_OK_WER else "drift" if wer <= WHISPER_DRIFT_WER else "mismatch"
+
+
+def prefix_verdict(prefix: int, ref_tokens: int, generated: int) -> str:
+    """Accuracy.kt llamaVerdict(): a free-running generation sharing `prefix` leading tokens with a reference.
+
+    A reference that ended early is matched whole, and the candidate must have stopped there too."""
+    if prefix >= min(LLAMA_OK_TOKENS, ref_tokens) and (ref_tokens >= LLAMA_OK_TOKENS or generated == ref_tokens):
+        return "ok"
+    return "drift" if prefix >= min(LLAMA_DRIFT_TOKENS, ref_tokens) else "mismatch"
+
+
+def teacher_forced_verdict(correctness: dict[str, Any]) -> str | None:
+    """Accuracy.kt teacherForcedVerdict(); None when the run was not teacher-forced or too few steps were scored."""
+    steps = correctness.get("teacherForcedSteps")
+    scored = correctness.get("teacherForcedScoredSteps")
+    agreed = correctness.get("teacherForcedAgreedSteps")
+    if steps is None or scored is None or agreed is None:
+        return None
+    if int(steps) == 0:
+        return "ok"
+    if int(scored) < min(LLAMA_MIN_SCORED_STEPS, int(steps)) or int(scored) == 0:
+        return None
+    agreement = int(agreed) / int(scored)
+    # A candidate that kept going where the reference stopped is never ok.
+    if agreement >= LLAMA_OK_AGREEMENT and not correctness.get("teacherForcedMissedEnd"):
+        return "ok"
+    return "drift" if agreement >= LLAMA_DRIFT_AGREEMENT else "mismatch"
+
+
+def llama_verdict(correctness: dict[str, Any], ref_tokens: int) -> str:
+    """Accuracy.kt llamaRunVerdict() over a run's raw correctness data."""
+    # The length this run was checked against, when the report records it.
+    ref_tokens = int(correctness.get("referenceTokens") or ref_tokens)
+    prefix = correctness.get("matchingPrefixTokens")
+    if prefix is None:
+        return "mismatch"
+    # Reports record the worst repetition's tokens; older reports have no candidate length: the reference's then.
+    generated = int(correctness.get("generatedTokens", ref_tokens))
+    free_run = prefix_verdict(int(prefix), ref_tokens, generated)
+    # Teacher forcing decides when the report has it (#344), the free-running prefix check otherwise.
+    verdicts = [teacher_forced_verdict(correctness) or free_run]
+    # The repetitions against the first one (reports from before #344 checked them only against the reference).
+    if (rep_prefix := correctness.get("repetitionMatchingPrefixTokens")) is not None:
+        rep_ref = int(correctness.get("repetitionReferenceTokens", ref_tokens))
+        verdicts.append(prefix_verdict(int(rep_prefix), rep_ref, int(correctness.get("repetitionTokens", rep_ref))))
+    # A scored stop step the candidate missed caps it at drift, even when the free-running check decides.
+    if correctness.get("teacherForcedMissedEnd"):
+        verdicts.append("drift")
+    return max(verdicts, key=VERDICT_ORDER.index)
 
 
 def default_config(report: dict[str, Any], engine: str, runs: dict[Config, dict[str, Any]]) -> Config | None:
