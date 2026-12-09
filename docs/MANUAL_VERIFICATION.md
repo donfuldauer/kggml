@@ -309,6 +309,10 @@ when it has been run; a failed check becomes a new issue.
   Record that logcat line in #312 —
   [README.md, "Whisper and llama on Android GPUs"](../README.md#whisper-and-llama-on-android-gpus)
 
+- [ ] [#335] CI re-run on Ubuntu (the glibc baseline image step, `scripts/ci/build-linux-baseline.sh`, failed in its
+  `apt-get install` before any build: every other step and job passed) —
+  [PR #342](https://github.com/donfuldauer/kggml/pull/342)
+
 ## Releases
 
 - [ ] [#260] The next release's GitHub release notes equal its `CHANGELOG.md` section rendered by
