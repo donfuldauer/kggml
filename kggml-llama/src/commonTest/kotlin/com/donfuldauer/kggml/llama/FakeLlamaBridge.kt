@@ -251,7 +251,15 @@ internal class FakeLlamaBridge(
         }
     }
 
-    override fun score(context: Long, tokens: IntArray, seqId: Int, firstScored: Int, topK: Int, queries: IntArray, queriesPerRow: Int): RawScoreResult {
+    override fun score(
+        context: Long,
+        tokens: IntArray,
+        seqId: Int,
+        firstScored: Int,
+        topK: Int,
+        queries: IntArray,
+        queriesPerRow: Int,
+    ): RawScoreResult {
         checkLive(context, "context")
         scores.add(ScoreCall(context, tokens.toList(), seqId, firstScored, topK, queries.toList(), queriesPerRow))
         if (abortRequested(context)) return RawScoreResult(LlamaStatus.CANCELLED)

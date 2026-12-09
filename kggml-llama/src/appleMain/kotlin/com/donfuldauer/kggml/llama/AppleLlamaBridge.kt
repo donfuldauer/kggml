@@ -242,7 +242,15 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         }
     }
 
-    override fun score(context: Long, tokens: IntArray, seqId: Int, firstScored: Int, topK: Int, queries: IntArray, queriesPerRow: Int): RawScoreResult {
+    override fun score(
+        context: Long,
+        tokens: IntArray,
+        seqId: Int,
+        firstScored: Int,
+        topK: Int,
+        queries: IntArray,
+        queriesPerRow: Int,
+    ): RawScoreResult {
         if (tokens.isEmpty() || firstScored !in 1..tokens.size || topK < 0 || queriesPerRow < 0) {
             return RawScoreResult(LlamaStatus.INVALID_ARGUMENT)
         }
