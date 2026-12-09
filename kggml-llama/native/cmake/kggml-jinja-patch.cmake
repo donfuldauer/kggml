@@ -60,8 +60,7 @@ endfunction()
 # let its string.h shadow the C library's <string.h>.
 function(_kggml_jinja_local_includes var)
     string(
-        REGEX REPLACE
-        "#include \"(caps|lexer|parser|runtime|string|utils|value)\\.h\""
+        REGEX REPLACE "#include \"(caps|lexer|parser|runtime|string|utils|value)\\.h\""
         "#include \"jinja/\\1.h\""
         _text
         "${${var}}"
