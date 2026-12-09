@@ -6,6 +6,9 @@
 # Output (the same places as the host builds, so Gradle stages them with `-x :kggml-runtime:buildNativeHostRelease`):
 #   build/native-release-install   the release runtime (:kggml-runtime:stageJvmNativeResources)
 #   build/native-vulkan-jvm        with --vulkan: the desktop Vulkan add-on module (linux-x86_64 only, #92)
+# The container's CMake trees never share a directory with a host build, whose configure would otherwise reuse the
+# container's compilers: the runtime is configured in build/native-release-baseline, and the add-on's preset tree
+# (build/native-vulkan-linux-x64) is removed again when the script exits.
 #
 # Usage: scripts/ci/build-linux-baseline.sh <linux-x86_64|linux-aarch64> [--vulkan]
 #   Needs Docker on an x86_64 Linux host (hosted ubuntu-* runners have it). The container runs as the calling user on
@@ -23,7 +26,7 @@ while [[ $# -gt 0 ]]; do
     linux-x86_64 | linux-aarch64) platform="$1" ;;
     --vulkan) vulkan=1 ;;
     -h | --help)
-      sed -n '2,14p' "$0"
+      sed -n '2,17p' "$0"
       exit 0
       ;;
     *)
@@ -61,15 +64,18 @@ mounts=(--volume "${REPO_ROOT}:${REPO_ROOT}")
 envs=(--env HOME=/tmp --env "KGGML_WERROR=${KGGML_WERROR:-}")
 target=()
 [[ "${platform}" == linux-x86_64 ]] || target=(--target "${platform}")
-build=(./kggml-runtime/native/scripts/build-host.sh --no-tests --build-dir build/native-release
+build=(./kggml-runtime/native/scripts/build-host.sh --no-tests --build-dir build/native-release-baseline
   --install build/native-release-install ${target[@]+"${target[@]}"})
 script="$(printf '%q ' "${build[@]}")"
 [[ ${vulkan} -eq 0 ]] || script+=" && ./kggml-runtime-vulkan/native/scripts/build-host.sh"
 
 echo "==> ${platform} release runtime$([[ ${vulkan} -eq 0 ]] || echo ' + desktop Vulkan add-on') in ${image}"
-# A fresh release tree: a CMake cache written by a host build points at the host's compilers.
-rm -rf "${REPO_ROOT}/build/native-release" "${REPO_ROOT}/build/native-release-install"
-[[ ${vulkan} -eq 0 ]] || rm -rf "${REPO_ROOT}/build/native-vulkan-linux-x64" "${REPO_ROOT}/build/native-vulkan-jvm"
+# Fresh trees: a CMake cache written by a host build points at the host's compilers, and the reverse.
+rm -rf "${REPO_ROOT}/build/native-release-baseline" "${REPO_ROOT}/build/native-release-install"
+if [[ ${vulkan} -eq 1 ]]; then
+  rm -rf "${REPO_ROOT}/build/native-vulkan-linux-x64" "${REPO_ROOT}/build/native-vulkan-jvm"
+  trap 'rm -rf "${REPO_ROOT}/build/native-vulkan-linux-x64"' EXIT
+fi
 docker run --rm --user "$(id -u):$(id -g)" "${mounts[@]}" "${envs[@]}" --workdir "${REPO_ROOT}" "${image}" \
   bash -c "git config --global --add safe.directory '*' && ${script}"
 
