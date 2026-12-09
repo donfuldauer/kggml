@@ -296,19 +296,21 @@ when it has been run; a failed check becomes a new issue.
   on Android, iPhone and desktop: replies stop at the end of the turn; in text conversations the second turn's first
   token arrives visibly faster, and an image chat's follow-up is coherent and stops at the end of the turn (no speed-up:
   image chats re-encode the conversation every turn) — [kggml-llama/README.md, "Manual verification", step 3](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
-- [ ] [#312] llama on OpenCL on an SM8450 phone (Galaxy S22+, Adreno 730):
-  `scripts/bench/run-android-apks.sh --suite full --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m`. Delete the #312
-  line of `docs/KNOWN_LIMITATIONS.md` only if the report has a measured `GPU_OPENCL` run with verdict `ok` against
+- [ ] [#312] [#339] llama on OpenCL on an SM8450 phone (Galaxy S22+, Adreno 730), with a Kggml build (its OpenCL
+  patches and its run-time CPU variant, which the upstream builds of #339's findings lacked):
+  `scripts/bench/run-android-apks.sh --suite full --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m`. Delete the
+  "llama on Android OpenCL is not yet verified" line of `docs/KNOWN_LIMITATIONS.md` only if the `AUTO` check below
+  passes too and the report has a measured `GPU_OPENCL` run with verdict `ok` against
   the CPU reference for both models: teacher-forced top-1 agreement of 90 % or more (`teacherForcedAgreement`, #344;
   a split from the reference's free-running greedy text at a near-tie is expected and does not fail it). Keep it if
   either run is missing, failed or not measured. Attach the OpenCL `text` and `teacherForcedDisagreements` of each
-  `mismatch` or `drift` run to #312 —
+  `mismatch` or `drift` run to #339 —
   [kggml-benchmark/RUNBOOK.md, "3. Android phones"](../kggml-benchmark/RUNBOOK.md#3-android-phones)
 - [ ] [#312] llama `AUTO` on the same phone, with the OpenCL add-on installed (the benchmark sweep never runs
   `AUTO`). Load a Qwen2.5 model in an app twice. With `BackendConfig.DEFAULT`, `engine.backendConfig.backend` is
   `CPU_ONLY` (the SM8450 device profile). With `BackendConfig(backend = ComputeBackend.AUTO, useDeviceProfile =
-  false)`, `activeBackend` is `CPU_ONLY`, and both `backendFallbackReason` and the `kggml` logcat line name #312.
-  Record that logcat line in #312 —
+  false)`, `activeBackend` is `CPU_ONLY`, and both `backendFallbackReason` and the `kggml` logcat line name #245 and
+  #343. Record that logcat line in #339 —
   [README.md, "Whisper and llama on Android GPUs"](../README.md#whisper-and-llama-on-android-gpus)
 - [ ] [#343] `test-backend-ops -o MUL_MAT` on an Adreno phone (Galaxy S22+, Adreno 730) with the patched OpenCL add-on:
   no `k=128, n=1, nr=4/8` failures, and the same cases fail with `GGML_OPENCL_MM_KQ_GQA_IMG=1
@@ -340,3 +342,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#344] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #346 never got a hosted runner and was cancelled after
   15 min with no steps; the Apple-silicon `iOS simulator + macOS JVM` check passed) —
   [PR #346](https://github.com/donfuldauer/kggml/pull/346)
+- [ ] [#339] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #349 never got a hosted runner and was cancelled after
+  15 min with no steps, run 48392972539; every other check passed) —
+  [PR #349](https://github.com/donfuldauer/kggml/pull/349)
