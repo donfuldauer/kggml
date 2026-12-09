@@ -359,6 +359,59 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeDecode)(JNIEnv * env, jclass, jlong handl
     });
 }
 
+/// kggml_llama_score() on `tokens` (copied into native memory, no critical region during the decode: #218). The
+/// rows are computed into native buffers and copied into the caller-sized output arrays afterwards (n_rows =
+/// tokens.length - first_scored + 1 entries in out_token_logprobs, n_rows * top_k in out_top_*, n_rows * n_queries in
+/// out_query_logprobs; `queries` holds n_rows * n_queries ids).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeScore)(JNIEnv * env, jclass, jlong handle, jintArray tokens, jint seq_id,
+                                              jint first_scored, jint top_k, jintArray queries, jint n_queries,
+                                              jfloatArray out_token_logprobs, jintArray out_top_tokens,
+                                              jfloatArray out_top_logprobs, jfloatArray out_query_logprobs) {
+    return jni_guard([&]() -> jint {
+        if (tokens == nullptr || queries == nullptr || out_token_logprobs == nullptr || out_top_tokens == nullptr ||
+            out_top_logprobs == nullptr || out_query_logprobs == nullptr) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const jsize count = env->GetArrayLength(tokens);
+        if (count <= 0 || first_scored < 1 || first_scored > count || top_k < 0 || n_queries < 0) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const int64_t rows = static_cast<int64_t>(count) - first_scored + 1;
+        const int64_t top = rows * top_k;
+        const int64_t asked = rows * n_queries;
+        if (top > INT32_MAX || asked > INT32_MAX || env->GetArrayLength(out_token_logprobs) != rows ||
+            env->GetArrayLength(out_top_tokens) != top || env->GetArrayLength(out_top_logprobs) != top ||
+            env->GetArrayLength(queries) != asked || env->GetArrayLength(out_query_logprobs) != asked) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        static_assert(sizeof(jint) == sizeof(kggml_llama_token), "token ids are int32");
+        std::vector<kggml_llama_token> ids(static_cast<size_t>(count));
+        env->GetIntArrayRegion(tokens, 0, count, reinterpret_cast<jint *>(ids.data()));
+        std::vector<kggml_llama_token> asked_ids(static_cast<size_t>(asked));
+        if (asked > 0) {
+            env->GetIntArrayRegion(queries, 0, static_cast<jsize>(asked), reinterpret_cast<jint *>(asked_ids.data()));
+        }
+        std::vector<float> token_logprobs(static_cast<size_t>(rows));
+        std::vector<kggml_llama_token> top_tokens(static_cast<size_t>(top));
+        std::vector<float> top_logprobs(static_cast<size_t>(top));
+        std::vector<float> query_logprobs(static_cast<size_t>(asked));
+        const kggml_status s = kggml_llama_score(
+            from_handle<kggml_llama_context>(handle), ids.data(), count, seq_id, first_scored, top_k, asked_ids.data(),
+            n_queries, token_logprobs.data(), top_tokens.data(), top_logprobs.data(), query_logprobs.data());
+        if (s != KGGML_STATUS_OK) return s;
+        env->SetFloatArrayRegion(out_token_logprobs, 0, static_cast<jsize>(rows), token_logprobs.data());
+        if (top > 0) {
+            env->SetIntArrayRegion(out_top_tokens, 0, static_cast<jsize>(top),
+                                   reinterpret_cast<const jint *>(top_tokens.data()));
+            env->SetFloatArrayRegion(out_top_logprobs, 0, static_cast<jsize>(top), top_logprobs.data());
+        }
+        if (asked > 0) {
+            env->SetFloatArrayRegion(out_query_logprobs, 0, static_cast<jsize>(asked), query_logprobs.data());
+        }
+        return KGGML_STATUS_OK;
+    });
+}
+
 JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqRm)(JNIEnv *, jclass, jlong handle, jint seq_id, jint p0, jint p1) {
     return jni_guard(
         [&]() -> jint { return kggml_llama_memory_seq_rm(from_handle<kggml_llama_context>(handle), seq_id, p0, p1); });

@@ -89,6 +89,20 @@ internal object KggmlLlamaJni {
 
     @JvmStatic external fun nativeMemoryClear(handle: Long): Int
 
+    @JvmStatic external fun nativeScore(
+        handle: Long,
+        tokens: IntArray,
+        seqId: Int,
+        firstScored: Int,
+        topK: Int,
+        queries: IntArray,
+        queriesPerRow: Int,
+        outTokenLogProbabilities: FloatArray,
+        outTopTokens: IntArray,
+        outTopLogProbabilities: FloatArray,
+        outQueryLogProbabilities: FloatArray,
+    ): Int
+
     @JvmStatic external fun nativeMemorySeqPosMax(handle: Long, seqId: Int, out: IntArray): Int
 
     @JvmStatic external fun nativeGetEmbeddings(handle: Long, seqId: Int, normalize: Int, out: Array<FloatArray?>): Int

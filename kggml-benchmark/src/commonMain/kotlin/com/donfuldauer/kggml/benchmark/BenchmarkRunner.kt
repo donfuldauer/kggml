@@ -176,7 +176,7 @@ class BenchmarkRunner(
         val backends = KggmlRuntime.availableBackends() - ComputeBackend.NPU_COREML - settings.skippedBackends
         val candidates = candidateConfigs(settings.suite, sweepHardware(backends))
         val generation = GenerationOptions.GREEDY.copy(maxTokens = settings.suite.generatedTokens, reusePromptCache = false)
-        var referenceTokens: IntArray? = null
+        var referenceDistribution: ReferenceDistribution? = null
         var referenceMs: Double? = null
 
         val runs = candidates.map { config ->
@@ -194,19 +194,22 @@ class BenchmarkRunner(
                     repeat(settings.suite.warmups) { val _ = withinBudget(budget) { generate(engine, generation) } }
                     val samples = List(settings.suite.repetitions) { withinBudget(budget) { generate(engine, generation) } }
                     // Only a successful CPU run becomes the reference: a GPU result must never be checked against itself.
-                    val isReference = referenceTokens == null && isCpuRun(config, engine.activeBackend)
-                    val reference = if (isReference) samples.first().tokens else referenceTokens
-                    val outputs = samples.map(Generation::tokens)
-                    // The verdict comes from teacher forcing on the reference's tokens (#344), and the repetitions.
-                    val forced = reference?.let { withinBudget(budget) { teacherForce(engine, LLAMA_PROMPT, it, generation.maxTokens) } }
-                    val checks = llamaChecks(reference, outputs, forced)
+                    val isReference = referenceDistribution == null && isCpuRun(config, engine.activeBackend)
+                    val distribution = if (isReference) {
+                        withinBudget(budget) { referenceDistribution(engine, LLAMA_PROMPT, samples.first().tokens, generation.maxTokens) }
+                    } else {
+                        referenceDistribution
+                    }
+                    // The verdict: teacher forcing on the reference's tokens (#344, scored: #347), and the repetitions.
+                    val forced = distribution?.let { withinBudget(budget) { teacherForce(engine, it) } }
+                    val checks = llamaChecks(distribution?.reference, samples.map(Generation::tokens), forced)
                     val last = checks.freeRun?.let { samples[it.index] } ?: samples.last()
                     val verdict = checks.verdict
                     // A reference must agree with itself (as for whisper): otherwise the next CPU run is tried. It is
                     // only kept once every check passed, so a run that throws on the way leaves no reference behind.
                     val keptReference = isReference && verdict == Verdict.OK
                     if (keptReference) {
-                        referenceTokens = reference
+                        referenceDistribution = distribution
                         referenceMs = Summary.of(samples.map { it.totalMs })?.median
                     }
                     Measured(
@@ -478,6 +481,16 @@ private fun llamaCorrectness(
         "teacherForcedAgreement" to forced?.agreement,
         "teacherForcedDisagreements" to forced?.disagreements,
         "teacherForcedMissedEnd" to forced?.missedEnd,
+        // The distribution measures of #347 (KL divergence from the reference, top-k approximation; perplexity of the
+        // reference's tokens), per step and summarized.
+        // At full precision: the aggregator recomputes the verdict from them.
+        "teacherForcedMeanKlDivergence" to forced?.meanKlDivergence?.let(Json::Exact),
+        "teacherForcedMaxKlDivergence" to forced?.maxKlDivergence?.let(Json::Exact),
+        "teacherForcedMaxKlDivergenceStep" to forced?.maxKlDivergenceStep,
+        "teacherForcedKlDivergences" to forced?.klDivergences?.takeIf { it.isNotEmpty() }?.map(Json::Exact),
+        "teacherForcedReferencePerplexity" to forced?.referencePerplexity?.let(Json::Exact),
+        "teacherForcedPerplexity" to forced?.perplexity?.let(Json::Exact),
+        "teacherForcedPerplexityChange" to forced?.perplexityChange?.let(Json::Exact),
         "verdict" to verdict,
         // Enough to see what went wrong (#311, #312) without bloating the report.
         "text" to text.take(BenchmarkRunner.LLAMA_TEXT_CHARS),

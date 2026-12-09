@@ -350,3 +350,44 @@ public data class LlamaNativeInfo(
     val llamaCppCommit: String,
     val systemInfo: String,
 )
+
+/**
+ * The outcome of [LlamaEngine.score]: the next-token distribution after each scored prefix, as natural-log
+ * probabilities of the raw logits. Row `r` is the distribution at position [firstScored] `+ r` of the scored tokens
+ * (after the prefix `tokens[0, firstScored + r)`); the last row predicts the token after the sequence.
+ *
+ * Experimental: new in 0.3 (#347) for backend accuracy checks; its shape may still change.
+ *
+ * @property firstScored the position of row 0.
+ * @property topK the number of top tokens per row.
+ * @property queriesPerRow the number of queried tokens per row.
+ */
+@ExperimentalKggmlApi
+public class TokenScores internal constructor(
+    public val firstScored: Int,
+    public val topK: Int,
+    public val queriesPerRow: Int,
+    private val raw: RawScoreResult,
+) {
+    /** Per row, the log-probability of the token that follows at that position; `NaN` in the last row, which has none. */
+    public val tokenLogProbabilities: FloatArray get() = raw.tokenLogProbabilities
+
+    /** The number of rows: `tokens.size - firstScored + 1`. */
+    public val rows: Int get() = raw.tokenLogProbabilities.size
+
+    /** The [topK] most likely token ids of [row], most likely first (equal logits: lower id first). */
+    public fun topTokens(row: Int): IntArray = raw.topTokens.copyOfRange(checkRow(row) * topK, (row + 1) * topK)
+
+    /** The log-probabilities of [topTokens] of [row], in the same order. */
+    public fun topLogProbabilities(row: Int): FloatArray =
+        raw.topLogProbabilities.copyOfRange(checkRow(row) * topK, (row + 1) * topK)
+
+    /** The log-probabilities of the tokens queried for [row], in the order they were given. */
+    public fun queryLogProbabilities(row: Int): FloatArray =
+        raw.queryLogProbabilities.copyOfRange(checkRow(row) * queriesPerRow, (row + 1) * queriesPerRow)
+
+    private fun checkRow(row: Int): Int {
+        if (row !in 0 until rows) throw IndexOutOfBoundsException("row $row is not in 0 until $rows")
+        return row
+    }
+}

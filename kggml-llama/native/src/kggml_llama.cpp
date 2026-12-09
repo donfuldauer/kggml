@@ -22,8 +22,10 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #ifndef KGGML_LLAMA_VERSION_STRING
@@ -334,6 +336,24 @@ bool any_admissible(const llama_token_data_array & arr) {
     return false;
 }
 
+/// Runs llama_process() (decode) on `batch` and maps its result to a status (#cancel / context full / invalid).
+kggml_status process_batch(kggml_llama_context * context, llama_batch_ext * batch) {
+    const int32_t ret = llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+    if (ret == 0) return KGGML_STATUS_OK;
+    if (ret == 2 || context->abort.load(std::memory_order_acquire)) {
+        return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
+    }
+    if (ret == 1) {
+        return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
+                    "no KV cache slot for the batch (context full: remove tokens or increase n_ctx)");
+    }
+    if (ret == -1) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    "llama_process rejected the batch (invalid positions / sequence, see llama.cpp log)");
+    }
+    return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_process (decode) failed with " + std::to_string(ret)).c_str());
+}
+
 /// Feeds `tokens` to llama_process() in llama_n_batch() slices at positions pos0.. of `seq_id` and records whether
 /// the last token's logits were computed. The arguments are validated by the caller (kggml_llama_decode(), the
 /// load-time warm-up).
@@ -360,22 +380,115 @@ kggml_status decode_tokens(kggml_llama_context * context, const kggml_llama_toke
                 return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_batch_ext_set_output_logits failed");
             }
         }
-        const int32_t ret = llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
-        if (ret == 0) continue;
-        if (ret == 2 || context->abort.load(std::memory_order_acquire)) {
-            return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
-        }
-        if (ret == 1) {
-            return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
-                        "no KV cache slot for the batch (context full: remove tokens or increase n_ctx)");
-        }
-        if (ret == -1) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                        "llama_process rejected the batch (invalid positions / sequence, see llama.cpp log)");
-        }
-        return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_process (decode) failed with " + std::to_string(ret)).c_str());
+        if (const auto s = process_batch(context, batch); s != KGGML_STATUS_OK) return s;
     }
     context->logits_valid = logits_last != 0;
+    return KGGML_STATUS_OK;
+}
+
+/// Log-softmax statistics of one row of logits: log(sum(exp(logit))) computed in double around the maximum.
+double log_sum_exp(const float * logits, int32_t n_vocab) {
+    float max_logit = -std::numeric_limits<float>::infinity();
+    for (int32_t i = 0; i < n_vocab; ++i) max_logit = std::max(max_logit, logits[i]);
+    if (!std::isfinite(max_logit)) return static_cast<double>(max_logit);
+    double sum = 0.0;
+    for (int32_t i = 0; i < n_vocab; ++i) sum += std::exp(static_cast<double>(logits[i]) - max_logit);
+    return static_cast<double>(max_logit) + std::log(sum);
+}
+
+/// Where kggml_llama_score() writes its rows; see kggml_llama.h.
+struct ScoreOutputs {
+    const kggml_llama_token * tokens;
+    int32_t n_tokens;
+    int32_t first_scored;
+    int32_t top_k;
+    const kggml_llama_token * queries;
+    int32_t n_queries;
+    float * token_logprobs;
+    kggml_llama_token * top_tokens;
+    float * top_logprobs;
+    float * query_logprobs;
+};
+
+/// Writes the row of the distribution at position `position` (logits of the token before it) into `out`.
+/// `order` is scratch space for the top-k selection.
+void write_score_row(const float * logits, int32_t n_vocab, int32_t position, const ScoreOutputs & out,
+                     std::vector<int32_t> & order) {
+    const auto row = static_cast<size_t>(position - out.first_scored);
+    const double lse = log_sum_exp(logits, n_vocab);
+    const auto logprob = [&](kggml_llama_token token) {
+        return static_cast<float>(static_cast<double>(logits[token]) - lse);
+    };
+    if (out.token_logprobs != nullptr) {
+        out.token_logprobs[row] =
+            position < out.n_tokens ? logprob(out.tokens[position]) : std::numeric_limits<float>::quiet_NaN();
+    }
+    if (out.top_k > 0) {
+        const auto k = static_cast<size_t>(out.top_k);
+        order.resize(static_cast<size_t>(n_vocab));
+        for (int32_t i = 0; i < n_vocab; ++i) order[static_cast<size_t>(i)] = i;
+        // Most likely first; equal logits: lower id first. As one lexicographic comparison of (logit desc, id asc).
+        const auto by_logit = [logits](int32_t lhs, int32_t rhs) {
+            return std::make_tuple(logits[rhs], lhs) < std::make_tuple(logits[lhs], rhs);
+        };
+        std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k), order.end(), by_logit);
+        for (size_t j = 0; j < k; ++j) {
+            out.top_tokens[row * k + j] = order[j];
+            out.top_logprobs[row * k + j] = logprob(order[j]);
+        }
+    }
+    const auto nq = static_cast<size_t>(out.n_queries);
+    for (size_t q = 0; q < nq; ++q) {
+        out.query_logprobs[row * nq + q] = logprob(out.queries[row * nq + q]);
+    }
+}
+
+/// The scoring loop of kggml_llama_score() (arguments validated there): decodes `tokens` from position 0 in
+/// llama_n_batch() slices with logits for every token from first_scored - 1 on, and writes each row as soon as its
+/// batch is processed (the next batch overwrites the logits).
+kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const ScoreOutputs & out) {
+    context->logits_valid = false;
+    // The whole sequence (p0 = p1 = -1): supported by every memory type, unlike a partial removal.
+    if (!llama_memory_seq_rm(llama_get_memory(context->ctx), seq_id, -1, -1)) {
+        return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_memory_seq_rm could not clear the sequence");
+    }
+    const int32_t n_vocab = llama_vocab_n_tokens(context->owner->vocab);
+    const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+    const int32_t first_output = out.first_scored - 1;
+    llama_batch_ext * batch = context->batch;
+    std::vector<int32_t> order;
+    std::vector<int32_t> output_index; // batch index of each output token of the current slice
+    for (int32_t start = 0; start < out.n_tokens; start += n_batch) {
+        if (context->abort.load(std::memory_order_acquire)) {
+            return fail(KGGML_STATUS_CANCELLED, "score cancelled");
+        }
+        const int32_t n = std::min(n_batch, out.n_tokens - start);
+        llama_batch_ext_clear(batch);
+        output_index.clear();
+        for (int32_t i = 0; i < n; ++i) {
+            const llama_pos pos = start + i;
+            const int32_t idx = llama_batch_ext_add_token(batch, seq_id, out.tokens[pos]);
+            if (idx < 0 || !llama_batch_ext_set_pos(batch, idx, &pos)) {
+                return fail(KGGML_STATUS_NATIVE_FAILURE,
+                            ("llama_batch_ext rejected token " + std::to_string(pos) + " (" + std::to_string(idx) + ")")
+                                .c_str());
+            }
+            if (pos >= first_output) {
+                if (!llama_batch_ext_set_output_logits(batch, idx, true)) {
+                    return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_batch_ext_set_output_logits failed");
+                }
+                output_index.push_back(idx);
+            }
+        }
+        if (const auto s = process_batch(context, batch); s != KGGML_STATUS_OK) return s;
+        int32_t position = std::max(start, first_output) + 1; // the token the first output's logits predict
+        for (const int32_t idx : output_index) {
+            const float * logits = llama_get_logits_ith(context->ctx, idx);
+            if (logits == nullptr) return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_get_logits_ith returned NULL");
+            write_score_row(logits, n_vocab, position++, out, order);
+        }
+    }
+    context->logits_valid = true;
     return KGGML_STATUS_OK;
 }
 
@@ -717,6 +830,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         auto context = std::make_unique<kggml_llama_context>();
         context->owner = model;
         context->n_seq_max = p.n_seq_max;
+        context->embeddings = p.embeddings != 0;
 
         llama_context_params cparams = llama_context_default_params();
         cparams.n_ctx = p.n_ctx;
@@ -839,6 +953,47 @@ KGGML_LLAMA_API kggml_status kggml_llama_get_logits(kggml_llama_context * contex
         *out_logits = logits;
         *out_n_vocab = llama_vocab_n_tokens(context->owner->vocab);
         return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_LLAMA_API kggml_status kggml_llama_score(kggml_llama_context * context, const kggml_llama_token * tokens,
+                                               int32_t n_tokens, int32_t seq_id, int32_t first_scored, int32_t top_k,
+                                               const kggml_llama_token * queries, int32_t n_queries,
+                                               float * out_token_logprobs, kggml_llama_token * out_top_tokens,
+                                               float * out_top_logprobs, float * out_query_logprobs) {
+    return guarded(__func__, [&]() -> kggml_status {
+        if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (context->embeddings) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "scoring needs logits: the context was created with embeddings = 1");
+        }
+        if (tokens == nullptr || n_tokens <= 0)
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "tokens is NULL or n_tokens <= 0");
+        if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
+        if (first_scored < 1 || first_scored > n_tokens) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "first_scored must be in [1, n_tokens]");
+        }
+        const int32_t n_vocab = llama_vocab_n_tokens(context->owner->vocab);
+        if (top_k < 0 || top_k > n_vocab) return fail(KGGML_STATUS_INVALID_ARGUMENT, "top_k must be in [0, n_vocab]");
+        if (top_k > 0 && (out_top_tokens == nullptr || out_top_logprobs == nullptr)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "top_k > 0 needs out_top_tokens and out_top_logprobs");
+        }
+        if (n_queries < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_queries must be >= 0");
+        if (n_queries > 0 && (queries == nullptr || out_query_logprobs == nullptr)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_queries > 0 needs queries and out_query_logprobs");
+        }
+        for (int32_t i = 0; i < n_tokens; ++i) {
+            if (const auto s = kggml::llama::check_token(context->owner, tokens[i]); s != KGGML_STATUS_OK) return s;
+        }
+        const auto n_rows = static_cast<int64_t>(n_tokens) - first_scored + 1;
+        const int64_t n_query_ids = n_rows * n_queries;
+        for (int64_t i = 0; i < n_query_ids; ++i) {
+            if (const auto s = kggml::llama::check_token(context->owner, queries[i]); s != KGGML_STATUS_OK) return s;
+        }
+        const kggml::llama::ScoreOutputs out{tokens,           n_tokens,          first_scored,       top_k,
+                                             queries,          n_queries,         out_token_logprobs, out_top_tokens,
+                                             out_top_logprobs, out_query_logprobs};
+        return kggml::llama::score_tokens(context, seq_id, out);
     });
 }
 

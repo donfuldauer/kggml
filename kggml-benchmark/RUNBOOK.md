@@ -109,8 +109,8 @@ find kggml-benchmark/results -size +900k   # must print nothing (the history aud
 - **Run notes:** add a section to `kggml-benchmark/results/RUN_NOTES.md` with:
   - the environment (preflight output, device models and SoCs);
   - a run table: suite, duration, complete or partial, skipped backends;
-  - every crash, `mismatch`, `drift` and `too_slow` (for llama with its teacher-forced agreement and the steps it
-    disagreed at, `collect_results.py`'s "Mismatches and errors"; the verdict rules: `kggml-benchmark/README.md`);
+  - every crash, `mismatch`, `drift` and `too_slow` (for llama with its teacher-forced agreement, the steps it
+    disagreed at, its KL divergence and perplexity change, `collect_results.py`'s "Mismatches and errors"; the verdict rules: `kggml-benchmark/README.md`);
   - the blockers.
 - **Personal data:** keep it out (no Apple team ids, no local paths).
 - **Commit:** commit the results with the regenerated profiles. Never commit `build/`, logs, `.xcresult` bundles, APKs,

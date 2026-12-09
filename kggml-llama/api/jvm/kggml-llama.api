@@ -217,6 +217,8 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun isGenerating ()Z
 	public final fun restoreSession ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun saveSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun score ([IIILjava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun score$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;[IIILjava/util/List;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun tokenize (Ljava/lang/String;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun tokenize$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;ZZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -342,5 +344,16 @@ public final class com/donfuldauer/kggml/llama/LlamaPooling : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/LlamaPooling;
 	public static fun values ()[Lcom/donfuldauer/kggml/llama/LlamaPooling;
+}
+
+public final class com/donfuldauer/kggml/llama/TokenScores {
+	public final fun getFirstScored ()I
+	public final fun getQueriesPerRow ()I
+	public final fun getRows ()I
+	public final fun getTokenLogProbabilities ()[F
+	public final fun getTopK ()I
+	public final fun queryLogProbabilities (I)[F
+	public final fun topLogProbabilities (I)[F
+	public final fun topTokens (I)[I
 }
 

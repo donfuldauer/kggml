@@ -532,6 +532,56 @@ public class LlamaEngine internal constructor(
     }
 
     /**
+     * Teacher-forced scoring (#347): evaluates [tokens] on the generation context in one pass and returns the model's
+     * next-token distribution after each prefix `tokens[0, i)` for `i` in `firstScored..tokens.size`, from the raw
+     * logits (no sampler, temperature, penalties or grammar). Each [TokenScores] row holds the natural-log probability
+     * of the token that follows in [tokens] (none for the last row, which predicts the token after the sequence), the
+     * [topK] most likely tokens, and the log-probabilities of the row's [queries], e.g. another run's top tokens, so
+     * two distributions can be compared (KL divergence, perplexity).
+     *
+     * The tokens replace the session: afterwards it holds [tokens] (a following [generate] whose prompt starts with
+     * them reuses their KV cache), and an aborted or failed call leaves it empty. Cancellation and
+     * [abortActiveGeneration] stop the evaluation like a generation.
+     *
+     * Experimental: new in 0.3 (#347) for backend accuracy checks; its shape may still change.
+     *
+     * @param tokens the sequence, e.g. a prompt's [tokenize]d tokens followed by a continuation; at most
+     *   [contextLength] tokens.
+     * @param firstScored the first position whose distribution is reported (`1..tokens.size`): the prompt's length to
+     *   score only the continuation.
+     * @param topK how many of the most likely tokens to report per row (`0..`[LlamaModelInfo.vocabularySize]).
+     * @param queries empty, or one array per row (`tokens.size - firstScored + 1` of them), all of the same size, of
+     *   token ids whose log-probabilities to report.
+     * @throws InvalidInputException if an argument is out of range or a token id is not in the vocabulary.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun score(
+        tokens: IntArray,
+        firstScored: Int = 1,
+        topK: Int = 0,
+        queries: List<IntArray> = emptyList(),
+    ): TokenScores = serial {
+        val bridge = bridges.get()
+        loadedState().info.scoringError(tokens, firstScored, topK, queries, contextLength)?.let {
+            throw InvalidInputException(it)
+        }
+        val width = queries.firstOrNull()?.size ?: 0
+        clearSessionOnThread(bridge)
+        val result =
+            abortable(bridge, context) {
+                bridge.score(context, RawScoreRequest(tokens, SEQ, firstScored, topK, queries.flatten(width), width))
+            }
+        if (result.status != LlamaStatus.OK) {
+            // The error first: the cleanup's native call would replace the thread-local diagnostic.
+            val failure = runCatching { throwOnFailure(bridge, result.status, "kggml_llama_score") }.exceptionOrNull()
+            bestEffort { clearSessionOnThread(bridge) } // drop a partially evaluated batch
+            throw failure ?: error("kggml_llama_score failed with ${result.status}")
+        }
+        session.set(tokens.copyOf(), tokens.size)
+        result.toTokenScores(firstScored, topK, width)
+    }
+
+    /**
      * Serializes the session (token history + KV cache of the conversation) after all queued work.
      *
      * Experimental: the snapshot is llama.cpp's state format, which changes with upstream bumps.
@@ -697,18 +747,7 @@ public class LlamaEngine internal constructor(
             bridge.check(raw.status, "kggml_llama_model_get_info", requested)
             if (!raw.hasDecoder) throw InvalidInputException("model cannot generate text (no decoder)")
             val template = bridge.modelChatTemplateOrNull(newModel, requested)
-            val info = LlamaModelInfo(
-                description = bridge.modelDescription(newModel),
-                vocabularySize = raw.vocabularySize,
-                trainContextLength = raw.trainContextLength,
-                embeddingSize = raw.embeddingSize,
-                layerCount = raw.layerCount,
-                parameterCount = raw.parameterCount,
-                sizeBytes = raw.sizeBytes,
-                bosToken = raw.bos,
-                eosToken = raw.eos,
-                hasEncoder = raw.hasEncoder,
-            )
+            val info = raw.toModelInfo(bridge.modelDescription(newModel))
             val created = bridge.contextCreate(
                 newModel,
                 contextParams(contextConfig.contextLength, contextConfig.batchSize, embeddings = false),
@@ -761,18 +800,7 @@ public class LlamaEngine internal constructor(
         fallback: BackendFallbackTracker,
         mayFallBack: Boolean,
     ): Boolean? {
-        val created = bridge.mtmdInit(
-            model,
-            path,
-            RawMtmdParams(
-                backend = LlamaBackendKind.of(backend),
-                threads = if (backendConfig.cpuThreads == BackendConfig.AUTO_THREADS) 0 else backendConfig.cpuThreads,
-                flashAttention = flashAttentionMode(backendConfig),
-                imageMinTokens = options.imageMinTokens,
-                imageMaxTokens = options.imageMaxTokens,
-                warmup = false,
-            ),
-        )
+        val created = bridge.mtmdInit(model, path, projectorParams(backendConfig, options, backend))
         if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && mayFallBack) {
             fallback.failed(backend, bridge::lastError) // the thread-local message of the refused projector
             return null
@@ -1127,6 +1155,31 @@ private fun llamaContextParams(
         pooling = if (embeddings) contextConfig.embeddingPooling.nativeValue else LlamaPooling.MODEL_DEFAULT.nativeValue,
     )
 }
+
+/** The libmtmd parameters of a projector on [backend] for an engine built with [config] and [options]. */
+private fun projectorParams(config: BackendConfig, options: LlamaEngineOptions, backend: ComputeBackend): RawMtmdParams =
+    RawMtmdParams(
+        backend = LlamaBackendKind.of(backend),
+        threads = if (config.cpuThreads == BackendConfig.AUTO_THREADS) 0 else config.cpuThreads,
+        flashAttention = flashAttentionMode(config),
+        imageMinTokens = options.imageMinTokens,
+        imageMaxTokens = options.imageMaxTokens,
+        warmup = false,
+    )
+
+/** The public [LlamaModelInfo] of a `kggml_llama_model_get_info()` result and the model's [description]. */
+private fun RawModelInfo.toModelInfo(description: String): LlamaModelInfo = LlamaModelInfo(
+    description = description,
+    vocabularySize = vocabularySize,
+    trainContextLength = trainContextLength,
+    embeddingSize = embeddingSize,
+    layerCount = layerCount,
+    parameterCount = parameterCount,
+    sizeBytes = sizeBytes,
+    bosToken = bos,
+    eosToken = eos,
+    hasEncoder = hasEncoder,
+)
 
 /** The bytes of every array, in order, in one array. */
 private fun List<ByteArray>.concatenate(): ByteArray {

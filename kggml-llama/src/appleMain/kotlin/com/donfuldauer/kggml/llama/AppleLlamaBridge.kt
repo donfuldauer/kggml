@@ -53,6 +53,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_free
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_reset
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_sample
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_score
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_state_load
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_state_save
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_state_size
@@ -67,6 +68,7 @@ import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.FloatVar
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.Pinned
 import kotlinx.cinterop.UByteVar
@@ -238,6 +240,31 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         return tokens.usePinned {
             kggml_llama_decode(contextPtr(context), it.addressOf(offset), count, pos0, seqId, logitsLast.toInt()).toInt()
         }
+    }
+
+    override fun score(context: Long, request: RawScoreRequest): RawScoreResult = with(request) {
+        val valid = firstScored in 1..tokens.size && topK >= 0 && queriesPerRow >= 0
+        if (!valid || queries.size.toLong() != rows.toLong() * queriesPerRow) return RawScoreResult(LlamaStatus.INVALID_ARGUMENT)
+        val out = RawScoreResult.allocate(rows, topK, queriesPerRow)
+        // Pinned for the call only: usePinned does not block the GC on Kotlin/Native.
+        val status = tokens.usePinned { pinnedTokens ->
+            out.tokenLogProbabilities.usePinned { tokenLogProbabilities ->
+                queries.pinnedOrNull { pinnedQueries ->
+                    out.topTokens.pinnedOrNull { topTokens ->
+                        out.topLogProbabilities.pinnedOrNull { topLogProbabilities ->
+                            out.queryLogProbabilities.pinnedOrNull { queryLogProbabilities ->
+                                kggml_llama_score(
+                                    contextPtr(context), pinnedTokens.addressOf(0), tokens.size, seqId, firstScored, topK,
+                                    pinnedQueries, queriesPerRow, tokenLogProbabilities.addressOf(0), topTokens,
+                                    topLogProbabilities, queryLogProbabilities,
+                                ).toInt()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (status == LlamaStatus.OK) out else RawScoreResult(status)
     }
 
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int =
@@ -500,6 +527,14 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
     private fun samplerPtr(handle: Long): CPointer<kggml_llama_sampler>? = handle.toCPointer()
 
     private fun Boolean.toInt(): Int = if (this) 1 else 0
+
+    /** The address of the pinned array, `null` for an empty one (which has no element to point at). */
+    private inline fun <R> IntArray.pinnedOrNull(block: (CPointer<IntVar>?) -> R): R =
+        if (isEmpty()) block(null) else usePinned { block(it.addressOf(0)) }
+
+    /** The address of the pinned array, `null` for an empty one (which has no element to point at). */
+    private inline fun <R> FloatArray.pinnedOrNull(block: (CPointer<FloatVar>?) -> R): R =
+        if (isEmpty()) block(null) else usePinned { block(it.addressOf(0)) }
 
     // kggml_status_name() is bound by :kggml-runtime's cinterop, not this one.
     private val STATUS_NAMES: Map<Int, String> = mapOf(

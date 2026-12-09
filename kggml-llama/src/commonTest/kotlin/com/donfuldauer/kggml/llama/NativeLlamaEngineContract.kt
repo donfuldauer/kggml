@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.grammar.Json
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sqrt
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -278,6 +279,33 @@ abstract class NativeLlamaEngineContract {
             assertEquals(session, engine.sessionTokenCount, "embeddings never touch the generation session")
         }
         cpuEngine().use { lastToken -> assertEquals(TinyLlamaModel.EMBD, lastToken.embed("ab").size) }
+    }
+
+    @Test
+    fun scoringIsANormalizedDeterministicDistribution() = nativeTest {
+        cpuEngine(SMALL).use { engine ->
+            val tokens = engine.tokenize("ab z ab z ab", addSpecial = true)
+            val first = 2
+            val rows = tokens.size - first + 1
+            // Each row queries the token that follows it (the last row: token 0) and a fixed one.
+            val queries = List(rows) { r -> intArrayOf(tokens.getOrElse(first + r) { 0 }, 0) }
+            val scores = engine.score(tokens, firstScored = first, topK = TinyLlamaModel.VOCAB, queries = queries)
+            assertEquals(rows, scores.rows)
+            assertEquals(tokens.size, engine.sessionTokenCount, "the scored tokens are the session")
+            for (r in 0 until rows) {
+                val lp = scores.topLogProbabilities(r)
+                assertTrue(abs(lp.sumOf { exp(it.toDouble()) } - 1.0) < 1e-3, "row $r sums to 1")
+                assertTrue((1 until lp.size).all { lp[it - 1] >= lp[it] }, "row $r is sorted")
+                val queried = scores.queryLogProbabilities(r)
+                val top = scores.topTokens(r)
+                assertEquals(lp[top.indexOf(queries[r][1])], queried[1], 1e-6f)
+                if (r < rows - 1) assertEquals(scores.tokenLogProbabilities[r], queried[0], 1e-6f)
+            }
+            assertTrue(scores.tokenLogProbabilities.last().isNaN())
+            val again = engine.score(tokens, firstScored = first, topK = 3)
+            for (r in 0 until rows) assertContentEquals(scores.topTokens(r).copyOf(3), again.topTokens(r), "deterministic")
+            engine.greedy("ab z ab z ab", 2) // generation reuses the scored session
+        }
     }
 
     @Test
