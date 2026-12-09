@@ -123,6 +123,10 @@ endif()
 # shared libggml: backend modules (the Android GPU add-ons) link it, and the test queries its registry directly.
 if(NOT KGGML_RUNTIME_MONOLITHIC)
     target_sources(kggml_runtime_tests PRIVATE test_backend_modules.cpp)
+    # #317: kggml/backend_transfer.hpp through a fake backend buffer (ggml-backend-impl.h) and libggml-base's
+    # ggml_backend_tensor_set().
+    target_sources(kggml_runtime_tests PRIVATE test_backend_transfer.cpp)
+    target_include_directories(kggml_runtime_tests SYSTEM PRIVATE ${KGGML_GGML_SOURCE_DIR}/src)
     foreach(_fake IN ITEMS good bad)
         add_library(kggml_fake_backend_${_fake} MODULE fake_backend_module.cpp)
         target_include_directories(

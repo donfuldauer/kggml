@@ -171,13 +171,20 @@ set_property(
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/diffusion_model.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/hidream_o1.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/model.cpp"
 )
-list(FIND _kggml_sd_src "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp" _kggml_sd_main_index)
-if(_kggml_sd_main_index EQUAL -1)
-    message(FATAL_ERROR "src/stable-diffusion.cpp is not among the stable-diffusion.cpp sources: ${_kggml_sd_src}")
-endif()
-list(REMOVE_AT _kggml_sd_src ${_kggml_sd_main_index})
-list(INSERT _kggml_sd_src ${_kggml_sd_main_index} "${_kggml_sd_patched_dir}/stable-diffusion.cpp")
+# The patched copies of src/stable-diffusion.cpp and (#317) src/model.cpp replace the submodule's.
+foreach(_kggml_sd_patched_source stable-diffusion.cpp model.cpp)
+    list(FIND _kggml_sd_src "${KGGML_DIFFUSION_SOURCE_DIR}/src/${_kggml_sd_patched_source}" _kggml_sd_main_index)
+    if(_kggml_sd_main_index EQUAL -1)
+        message(
+            FATAL_ERROR
+            "src/${_kggml_sd_patched_source} is not among the stable-diffusion.cpp sources: ${_kggml_sd_src}"
+        )
+    endif()
+    list(REMOVE_AT _kggml_sd_src ${_kggml_sd_main_index})
+    list(INSERT _kggml_sd_src ${_kggml_sd_main_index} "${_kggml_sd_patched_dir}/${_kggml_sd_patched_source}")
+endforeach()
 
 set(_kggml_sd_zip_src "${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty/zip.c")
 # UBSan builds (KGGML_SANITIZE, issue #138): miniz.h deliberately reads unaligned 32-bit words on x86/arm64

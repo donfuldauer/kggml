@@ -169,6 +169,13 @@ SD-Turbo's Q8_0 `GET_ROWS` (#238). On a Snapdragon phone (Galaxy S22+) with `kgg
    returns the image or throws `NativeFailureException`, and the process keeps running (a CPU engine generates
    afterwards). `adb logcat | grep ggml_opencl` names the op the backend could not run, e.g.
    `ggml_opencl: op not supported, graph not computed: op GET_ROWS, node '...', src0 q8_0, src1 i32, dst f32`.
+3. Model load (#317): the same `GPU_OPENCL` engine construction no longer kills the process during model load
+   (`GGML_ASSERT(0)` at the `clCreateSubBuffer` of ggml-opencl's `transpose_2d()`, from stable-diffusion.cpp's
+   multi-threaded weight upload racing the backend's weight repack). It either loads on `GPU_OPENCL`, or falls back to
+   the CPU with `backendFallbackReason` naming the failed upload (`failed to upload the model weights to the GPU:
+   ggml_opencl: <call> error <code> at ...`). `adb logcat -s ggml` shows that `ggml_opencl: ... error ...` line at
+   ERROR priority; if anything in ggml still aborts, its `GGML_ASSERT` message is logged at FATAL priority (tag `ggml`)
+   before the crash dump.
 
 ### Manual check: Metal on an iPhone with little GPU memory
 

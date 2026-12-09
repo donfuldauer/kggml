@@ -222,6 +222,8 @@ private:
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
 /// kggml_diffusion_test_throw_in_next_sd_ctx(): the next create on this thread replaces the logger and throws.
 thread_local bool t_throw_in_next_sd_ctx = false;
+/// kggml_diffusion_test_upload_error_in_next_sd_ctx(): the next create on this thread fails a GPU weight upload.
+thread_local bool t_upload_error_in_next_sd_ctx = false;
 #endif
 
 /// Sends `text` to ggml's current logger (the tap, logcat on Android, stderr elsewhere).
@@ -839,9 +841,9 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
         sp.params_backend = nullptr; // weights live on the runtime backend (or the CPU with offload_params_to_cpu)
 
         {
-            // new_sd_ctx() resets the process-wide ggml logger to ggml's stderr default; restore whatever was
-            // installed before (other engines' routing). Serialized so concurrent creates cannot interleave the
-            // save / restore.
+            // Upstream new_sd_ctx() resets the process-wide ggml logger to ggml's stderr default (the patched copy no
+            // longer does, #317, but a backend created inside it may); restore whatever was installed before (other
+            // engines' routing). Serialized so concurrent creates cannot interleave the save / restore.
             std::lock_guard<std::mutex> lock(d::create_mutex());
             const d::LoggerSwapWindow window;
             try {
@@ -849,6 +851,9 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                 if (std::exchange(d::t_throw_in_next_sd_ctx, false)) {
                     ggml_log_set(nullptr, nullptr); // as new_sd_ctx() does before it can throw
                     throw std::runtime_error("injected new_sd_ctx() failure (test hook)");
+                }
+                if (std::exchange(d::t_upload_error_in_next_sd_ctx, false)) {
+                    throw d::tensor_alloc::UploadError("injected GPU upload failure (test hook)");
                 }
 #endif
                 context->sd = new_sd_ctx(&sp);
@@ -860,6 +865,11 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                 return fail(
                     e.gpu() ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
                     (std::string("stable-diffusion.cpp could not allocate the model weights: ") + e.what()).c_str());
+            } catch (const kggml::diffusion::tensor_alloc::UploadError & e) {
+                // #317: a GPU backend failed a weight upload (e.g. an OpenCL error in ggml-opencl's weight repack,
+                // thrown instead of aborting); new_sd_ctx() (patched) freed what it had built. The engine may fall
+                // back to the CPU.
+                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, e.what());
             } catch (const std::exception & e) {
                 // e.g. a malformed safetensors JSON header (nlohmann::json) inside the model loader.
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
@@ -1136,6 +1146,10 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_fail_tensor_allocs(int32_t n) {
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void) {
     kggml::diffusion::t_throw_in_next_sd_ctx = true;
+}
+
+KGGML_DIFFUSION_API void kggml_diffusion_test_upload_error_in_next_sd_ctx(void) {
+    kggml::diffusion::t_upload_error_in_next_sd_ctx = true;
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_logger_swap_window(int32_t open) {

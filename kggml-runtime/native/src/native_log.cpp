@@ -95,6 +95,33 @@ void line_splitter::emit(log_priority priority, std::string_view line) {
     if (!line.empty()) out_(priority, line);
 }
 
+void log_abort_message(const char * message, std::size_t max_line, const line_splitter::sink & out) noexcept {
+    if (max_line == 0) max_line = 1;
+    std::string_view text = message != nullptr ? std::string_view(message) : std::string_view();
+    bool emitted = false;
+    try {
+        while (!text.empty()) {
+            const std::size_t newline = text.find('\n');
+            std::string_view line = text.substr(0, newline);
+            if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+            while (line.size() > max_line) {
+                const std::size_t n = chunk_length(line, max_line);
+                out(log_priority::fatal, line.substr(0, n));
+                emitted = true;
+                line.remove_prefix(n);
+            }
+            if (!line.empty()) {
+                out(log_priority::fatal, line);
+                emitted = true;
+            }
+            if (newline == std::string_view::npos) break;
+            text.remove_prefix(newline + 1);
+        }
+        if (!emitted) out(log_priority::fatal, "(no message)");
+    } catch (...) { // NOLINT(bugprone-empty-catch): the process is aborting; a failing sink just ends the message
+    }
+}
+
 ggml_line_logger::ggml_line_logger(std::size_t max_line, line_splitter::sink out)
     : splitter_(max_line, std::move(out)) {}
 
@@ -161,6 +188,7 @@ int android_priority(log_priority priority) noexcept {
         case log_priority::info: return ANDROID_LOG_INFO;
         case log_priority::warn: return ANDROID_LOG_WARN;
         case log_priority::error: return ANDROID_LOG_ERROR;
+        case log_priority::fatal: return ANDROID_LOG_FATAL;
     }
     return ANDROID_LOG_INFO;
 }
@@ -197,6 +225,12 @@ void install_stderr_forwarding() {
     }
 }
 
+// ggml_abort_callback_t: the abort message to logcat, synchronously (#317). ggml calls abort() right after it; the
+// crash dump (debuggerd) still logs the backtrace.
+void abort_to_logcat(const char * message) {
+    log_abort_message(message, kLogcatMaxLine, logcat_sink);
+}
+
 void install_ggml_logger() {
     // Never destroyed: ggml may log from any thread until the process exits.
     static auto * const logger = new ggml_line_logger(kLogcatMaxLine, logcat_sink);
@@ -217,6 +251,7 @@ void install_native_logging() noexcept {
                 // keep stderr as it was
             }
             install_ggml_logger();
+            static_cast<void>(ggml_set_abort_callback(&abort_to_logcat)); // the previous callback (none) is not chained
         });
     } catch (...) { // NOLINT(bugprone-empty-catch): logging setup must never fail runtime init
         // ggml keeps its default logger

@@ -29,6 +29,20 @@
 # hidden visibility); kggml_diffusion_context_get_info() reports it and kggml_diffusion_generate() rejects other sizes
 # before any stable-diffusion.cpp call. Configuring fails when the accessors it calls or align_image_size() are gone.
 #
+# #317: ModelLoader::load_tensors() (src/model.cpp) uploads weights into GPU buffers from several worker threads, and a
+# GPU backend may now throw from such an upload (the patched ggml-opencl reports an OpenCL error inside a transfer that
+# way instead of aborting: kggml-runtime/native/shared/include/kggml/backend_transfer.hpp). An exception escaping a
+# std::thread would std::terminate, so the patched copy of src/model.cpp uploads through
+# kggml::diffusion::tensor_alloc::UploadFailures (src/tensor_alloc.hpp): a failing upload stops the workers like
+# upstream's own read errors, and the loading thread rethrows it as UploadError after joining them. new_sd_ctx()
+# (patched, #276) frees the context; kggml_diffusion_context_create() reports BACKEND_UNAVAILABLE and the engine may
+# fall back to the CPU. Every upload that succeeds behaves exactly as before.
+#
+# #317: StableDiffusionGGML::init() also resets ggml's process-wide logger to ggml's stderr default before creating
+# its backends, so every ggml log line of a model load (e.g. ggml-opencl's failed-call line) bypassed Kggml's logcat
+# logger and reached logcat only through the asynchronous stderr pipe (#220), if at all. The patched copy keeps the
+# logger the process has (kggml_diffusion_context_create() still restores it around new_sd_ctx()).
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -168,6 +182,61 @@ int kggml_sd_spatial_multiple(const sd_ctx_t* sd_ctx) {
     )
 endfunction()
 
+# Replaces the single occurrence of `old` in `content_var` with `new`; fails unless it occurs exactly once.
+function(_kggml_sd_replace_once content_var old new label)
+    string(LENGTH "${${content_var}}" _before)
+    string(REPLACE "${old}" "" _without "${${content_var}}")
+    string(LENGTH "${_without}" _after)
+    string(LENGTH "${old}" _old_length)
+    math(EXPR _count "(${_before} - ${_after}) / ${_old_length}")
+    if(NOT _count EQUAL 1)
+        message(
+            FATAL_ERROR
+            "kggml stable-diffusion.cpp patch (${label}): found ${_count} times, expected 1; stable-diffusion.cpp "
+            "changed, update kggml-diffusion/native/cmake/kggml-sd-patch.cmake"
+        )
+    endif()
+    string(REPLACE "${old}" "${new}" _patched "${${content_var}}")
+    set(${content_var} "${_patched}" PARENT_SCOPE)
+endfunction()
+
+# #317: ModelLoader::load_tensors() uploads through UploadFailures and rethrows a failed upload after the join.
+function(_kggml_sd_patch_model_loader content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+[=[        std::atomic<bool> failed(false);
+]=]
+[=[        std::atomic<bool> failed(false);
+        // kggml #317: keeps the first GPU upload a worker failed; rethrown after the join.
+        ::kggml::diffusion::tensor_alloc::UploadFailures kggml_upload_failures;
+]=]
+        "#317 load_tensors failed flag"
+    )
+    _kggml_sd_replace_once(_content
+[=[                        ggml_backend_tensor_set(dst_tensor, convert_buf, 0, ggml_nbytes(dst_tensor));
+]=]
+[=[                        if (!kggml_upload_failures.set_tensor(dst_tensor, convert_buf, 0, ggml_nbytes(dst_tensor))) {
+                            failed = true; // kggml #317: stop every worker, like a read error
+                            break;
+                        }
+]=]
+        "#317 load_tensors GPU upload"
+    )
+    _kggml_sd_replace_once(_content
+[=[        for (auto& w : workers) {
+            w.join();
+        }
+]=]
+[=[        for (auto& w : workers) {
+            w.join();
+        }
+        kggml_upload_failures.rethrow_first(); // kggml #317
+]=]
+        "#317 load_tensors worker join"
+    )
+    set(${content_var} "// kggml #317: patched copy (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)\n${_content}" PARENT_SCOPE)
+endfunction()
+
 function(kggml_patch_stable_diffusion src_dir out_dir)
     file(MAKE_DIRECTORY "${out_dir}")
 
@@ -180,7 +249,16 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_free_on_init_throw(_sd)
     _kggml_sd_free_init_ctx_on_throw(_sd)
     _kggml_sd_append_spatial_multiple(_sd)
+    _kggml_sd_replace_once(_sd
+        "        ggml_log_set(ggml_log_callback_default, nullptr);\n"
+        "        // kggml #317: keeps the process's ggml logger (upstream reset it to ggml's stderr default here).\n"
+        "#317 init logger reset"
+    )
     _kggml_sd_write_if_changed("${out_dir}/stable-diffusion.cpp" "${_sd}")
+
+    file(READ "${src_dir}/model.cpp" _model)
+    _kggml_sd_patch_model_loader(_model)
+    _kggml_sd_write_if_changed("${out_dir}/model.cpp" "${_model}")
 
     # Verbatim copies, so their quoted `#include "conditioner.hpp"` / `"hidream_o1.hpp"` resolve to this directory.
     foreach(_header diffusion_model.hpp hidream_o1.hpp)

@@ -210,6 +210,10 @@ when it has been run; a failed check becomes a new issue.
   image or fails the generation with `NativeFailureException` without killing the process, and logcat names the
   unsupported op (`ggml_opencl: op not supported, graph not computed: op ...`) —
   [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone)
+- [ ] [#317] SD-Turbo (`sd_turbo-f16-q8_0.gguf`) with an explicit `GPU_OPENCL` on a Galaxy S22+ (Adreno 730): the
+  `DiffusionEngine` constructor either loads on OpenCL or falls back to the CPU with `backendFallbackReason` set,
+  without killing the process; a failed OpenCL call reaches `adb logcat -s ggml` at ERROR priority —
+  [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone), step 3
 - [ ] [#239] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on an iPhone 13 with `GPU_METAL` and `AUTO`: either a
   correct image on Metal, or the load falls back to `CPU_ONLY` with the `Metal backend skipped` warning; a generation that
   hits a nil Metal buffer throws `NativeFailureException` and a second one throws again without aborting the app —
