@@ -28,7 +28,7 @@ constexpr std::uint64_t kClockInterval = 256;
 } // namespace
 
 struct Budget::State {
-    Limits limits;
+    Limits limits{};
     std::chrono::steady_clock::time_point deadline;
     std::uint64_t steps = 0;
     std::uint64_t bytes = 0;
