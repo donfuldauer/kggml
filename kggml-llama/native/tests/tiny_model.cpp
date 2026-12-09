@@ -61,7 +61,7 @@ struct Rng {
 
 /// The tiny SentencePiece vocabulary with byte fallback (kTinyVocab tokens, see tiny_model.hpp) and its special
 /// token KVs, appended in this order (the tiny model's byte layout depends on it).
-void set_spm_vocab(gguf_context * gguf) {
+void set_spm_vocab(struct gguf_context * gguf) {
     std::vector<std::string> tokens;
     std::vector<float> scores;
     std::vector<int32_t> types;
