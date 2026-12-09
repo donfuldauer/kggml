@@ -79,8 +79,7 @@ Limits limits_for_input(std::size_t input_bytes, std::size_t messages) noexcept 
     const auto limit = [&](std::uint64_t base, std::uint64_t per_byte, std::uint64_t per_pair) {
         return Budget::State::add_sat(Budget::State::add_sat(base, mul_sat(in, per_byte)), mul_sat(pairs, per_pair));
     };
-    return Limits{limit(kBaseSteps, kStepsPerInputByte, kStepsPerMessagePair),
-                  limit(kBaseBytes, kBytesPerInputByte, 0),
+    return Limits{limit(kBaseSteps, kStepsPerInputByte, kStepsPerMessagePair), limit(kBaseBytes, kBytesPerInputByte, 0),
                   limit(kBaseItems, kItemsPerInputByte, kItemsPerMessagePair), kMaxTime};
 }
 
@@ -165,7 +164,8 @@ void charge_container(const std::shared_ptr<jinja::value_t> & v) {
     } else if (const auto * o = dynamic_cast<const jinja::value_object_t *>(v.get())) {
         charge_items(o->val_obj.size());
         for (const auto & kv : o->val_obj) {
-            if (const auto * s = as_string(kv.second.get())) bytes = Budget::State::add_sat(bytes, string_cost(s->val_str));
+            if (const auto * s = as_string(kv.second.get()))
+                bytes = Budget::State::add_sat(bytes, string_cost(s->val_str));
         }
     } else {
         charge_value(v);
