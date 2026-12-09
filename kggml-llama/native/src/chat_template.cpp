@@ -7,11 +7,13 @@
 // every piece cites the upstream lines (llama.cpp b12816, 7b74cb92d) it mirrors. Every entry point runs behind
 // kggml::llama::guarded(); errors of the template engine (lexer / parser / runtime exceptions, raise_exception(),
 // common_json_error) become KGGML_STATUS_INVALID_ARGUMENT with the engine's message, std::bad_alloc stays
-// KGGML_STATUS_OUT_OF_MEMORY.
+// KGGML_STATUS_OUT_OF_MEMORY. The engine runs under an execution budget (jinja_budget.hpp, issue #335): a template that
+// loops too long or builds too much fails with INVALID_ARGUMENT instead of holding the engine thread.
 #include "kggml_llama.h"
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "jinja_budget.hpp"
 
 #include "llama.h"
 
@@ -331,11 +333,16 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_init(const kggml_llama_mo
         } else {
             // common_chat_template::common_chat_template (common/chat.cpp:1536-1545): lex, parse, probe the caps.
             const kggml_status parsed = kggml::llama::template_guarded(where, [&] {
+                // caps_get() runs the template on probe conversations and ignores their failures, so a budget hit
+                // during the probes is only seen through check().
+                const kggml::llama::jinja_budget::Budget budget(
+                    kggml::llama::jinja_budget::limits_for_input(text.size(), 0));
                 jinja::lexer lexer;
                 jinja::lexer_result lexed = lexer.tokenize(text);
                 t->program = jinja::parse_from_tokens(lexed);
                 t->source = std::move(lexed.source);
                 t->caps = jinja::caps_get(t->program);
+                budget.check();
                 return KGGML_STATUS_OK;
             });
             if (parsed != KGGML_STATUS_OK) return parsed;
@@ -426,8 +433,13 @@ KGGML_LLAMA_API kggml_status kggml_llama_chat_template_apply(kggml_llama_chat_te
                     return fail(KGGML_STATUS_INVALID_ARGUMENT, "variables_json must be a JSON object");
                 }
             }
+            size_t input_bytes = variables_json_len;
+            for (const auto & m : msgs) input_bytes += m.role.size() + m.content.size();
+            const kggml::llama::jinja_budget::Budget budget(
+                kggml::llama::jinja_budget::limits_for_input(input_bytes, msgs.size()));
             out = kggml::llama::render_jinja(*tmpl, std::move(msgs), add_generation_prompt != 0, enable_thinking,
                                              variables.get());
+            budget.check();
             return KGGML_STATUS_OK;
         });
         if (rendered != KGGML_STATUS_OK) return rendered;

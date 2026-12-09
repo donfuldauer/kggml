@@ -1,13 +1,17 @@
 // Chat templates (issue #289): the model's tokenizer.chat_template, Jinja rendering of real templates shipped in the
 // llama.cpp submodule (models/templates/*.jinja, read at test time: nothing is copied into this repository), builtin
-// formats, the system-role merge, typed content, BOS / EOS stripping, template variables, error mapping and the
-// result buffer protocol.
+// formats, the system-role merge, typed content, BOS / EOS stripping, template variables, error mapping, the
+// result buffer protocol and the engine's execution budget (issue #335).
 #include "fixtures.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -350,7 +354,8 @@ TEST_F(ChatTemplate, InvalidVariablesAndArgumentsAreInvalidArgument) {
     const std::string vars = R"({"x": "value of x"})";
     EXPECT_EQ(render(t.get(), {user_msg("a")}, 1, -1, &vars), "value of x");
 
-    const auto m = raw({user_msg("a")});
+    const std::vector<Msg> msgs{user_msg("a")};
+    const auto m = raw(msgs);
     size_t n = 0;
     kggml_llama_chat_message bad_role = m[0];
     bad_role.role = 7;
@@ -455,7 +460,8 @@ TEST_F(ChatTemplate, FaultInjectionAndRecursionLimitNeverEscape) {
 #if defined(KGGML_LLAMA_TEST_HOOKS)
     kggml_llama_test_inject_fault(KGGML_LLAMA_TEST_FAULT_BAD_ALLOC);
     size_t n = 0;
-    const auto m = raw({user_msg("a")});
+    const std::vector<Msg> msgs{user_msg("a")};
+    const auto m = raw(msgs);
     EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), m.data(), 1, 1, -1, nullptr, 0, &n), KGGML_STATUS_OUT_OF_MEMORY);
     kggml_llama_test_inject_fault(KGGML_LLAMA_TEST_FAULT_RUNTIME_ERROR);
     kggml_llama_chat_template * other = nullptr;
@@ -484,3 +490,150 @@ TEST_F(ChatTemplate, TemplatesAreLiveObjects) {
     EXPECT_EQ(kggml_llama_test_live_objects(), baseline);
 }
 #endif
+
+// Issue #335: templates that loop too long or build huge values fail with INVALID_ARGUMENT in bounded time, both
+// while init probes the template's capabilities and while apply renders it.
+namespace {
+
+/// Runaway templates, each guarded by `heavy` so that the init test can run it unguarded and the apply test can let
+/// the capability probes of init pass first.
+const std::vector<std::pair<const char *, std::string>> & runaway_templates() {
+    static const std::vector<std::pair<const char *, std::string>> templates = {
+        {"nested range loops", "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}"},
+        {"doubling string",
+         "{% set ns = namespace(s='x') %}{% for i in range(64) %}{% set ns.s = ns.s ~ ns.s %}{% endfor %}"
+         "{{ ns.s | length }}"},
+        {"doubling list",
+         "{% set ns = namespace(l=[1]) %}{% for i in range(64) %}{% set ns.l = ns.l + ns.l %}{% endfor %}"
+         "{{ ns.l | length }}"},
+        {"accumulating string",
+         "{% set ns = namespace(s='') %}{% for i in range(100000000) %}{% set ns.s = ns.s ~ 'x' %}{% endfor %}"
+         "{{ ns.s | length }}"},
+        {"accumulating list",
+         "{% set ns = namespace(l=[]) %}{% for i in range(100000000) %}{% set ns.l = ns.l + [i] %}{% endfor %}"
+         "{{ ns.l | length }}"},
+        {"string repetition", "{{ ('x' * 10000000000) | length }}"},
+        {"empty string repetition", "{{ ('' * 10000000000) | length }}"},
+        {"huge range", "{{ range(10000000000) | length }}"},
+        {"replace with an empty needle",
+         "{% set ns = namespace(s='x' * 1000) %}{% for i in range(8) %}{% set ns.s = ns.s.replace('', ns.s) %}"
+         "{% endfor %}{{ ns.s | length }}"},
+        {"indent width", "{{ 'a\\nb' | indent(10000000000) | length }}"},
+        {"join separator", "{{ range(100000) | join('x' * 100000) | length }}"},
+        {"tojson indent", "{{ range(100000) | list | tojson(indent=100000) | length }}"},
+        {"macro loop", "{% macro f() %}{% for i in range(1000) %}x{% endfor %}{% endmacro %}"
+                       "{% for i in range(1000000) %}{{ f() }}{% endfor %}"},
+    };
+    return templates;
+}
+
+bool budget_error() {
+    return std::string(kggml_llama_last_error()).find("execution budget") != std::string::npos;
+}
+
+constexpr auto kBoundedTime = std::chrono::seconds(60); // the engine's deadline is 10 s; sanitizer builds are slower
+
+} // namespace
+
+TEST_F(ChatTemplate, RunawayTemplatesFailInitWithinTheBudget) {
+    for (const auto & [name, body] : runaway_templates()) {
+        SCOPED_TRACE(name);
+        const auto start = std::chrono::steady_clock::now();
+        kggml_llama_chat_template * t = nullptr;
+        EXPECT_EQ(
+            kggml_llama_chat_template_init(model_.get(), body.data(), body.size(), KGGML_LLAMA_CHAT_TEMPLATE_AUTO, &t),
+            KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(t, nullptr);
+        EXPECT_TRUE(budget_error()) << kggml_llama_last_error();
+        EXPECT_LT(std::chrono::steady_clock::now() - start, kBoundedTime);
+        kggml_llama_chat_template_free(t);
+    }
+}
+
+TEST_F(ChatTemplate, RunawayTemplatesFailApplyWithinTheBudget) {
+    const std::string heavy = R"({"heavy": true})";
+    for (const auto & [name, body] : runaway_templates()) {
+        SCOPED_TRACE(name);
+        auto t = init(model_.get(), "{% if heavy %}" + body + "{% else %}ok{% endif %}");
+        ASSERT_TRUE(t);
+        EXPECT_EQ(render(t.get(), {user_msg("a")}), "ok");
+        const auto start = std::chrono::steady_clock::now();
+        const std::vector<Msg> msgs{user_msg("a")};
+        const auto m = raw(msgs);
+        size_t n = 123;
+        EXPECT_EQ(kggml_llama_chat_template_apply(t.get(), m.data(), 1, 1, -1, heavy.data(), heavy.size(), &n),
+                  KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_TRUE(budget_error()) << kggml_llama_last_error();
+        EXPECT_EQ(n, 0U);
+        // The earlier "ok" is gone: a failed apply leaves an empty result.
+        size_t got = 123;
+        char buffer[4] = {};
+        EXPECT_EQ(kggml_llama_chat_template_result(t.get(), buffer, sizeof buffer, &got), KGGML_STATUS_OK);
+        EXPECT_EQ(got, 0U);
+        EXPECT_LT(std::chrono::steady_clock::now() - start, kBoundedTime);
+        // The budget is per call: the template still renders afterwards.
+        EXPECT_EQ(render(t.get(), {user_msg("a")}), "ok");
+    }
+}
+
+TEST_F(ChatTemplate, BudgetedBuiltinsKeepTheirResults) {
+    auto t = init(model_.get(),
+                  "{{ 'abcab'.replace('ab', 'X') }}|{{ 'ab'.replace('', '-') }}|{{ 'aaa'.replace('a', 'aa') }}|"
+                  "{{ range(5, 0, -2) | join(',') }}|{{ 'x' * 3 }}|{{ 'a\\nb' | indent(2) }}|"
+                  "{{ [1, [2]] | tojson(indent=1) }}|{{ range(9223372036854775806, 9223372036854775807, 2) | list }}|"
+                  "{{ range(9223372036854775805, 9223372036854775807, 2) | join(',') }}|{{ 'abc'.replace('x', 'yy') }}|"
+                  "{{ ['a', 'b'] | join }}");
+    ASSERT_TRUE(t);
+    EXPECT_EQ(render(t.get(), {user_msg("a")}),
+              "XcX|-a-b-|aaaaaa|5,3,1|xxx|a\n  b|[\n 1,\n [\n  2\n ]\n]|9223372036854775806|"
+              "9223372036854775805|abc|ab");
+}
+
+TEST_F(ChatTemplate, ReferenceTemplatesStayWithinTheBudget) {
+    // Every reference template of the llama.cpp submodule, with a long conversation (64 turns of 4 KiB) and a
+    // conversation of many short messages (1000 turns: many templates look at every message for every message).
+    const auto conversation = [](int turns, size_t length) {
+        std::vector<Msg> msgs{system_msg("You are a helpful assistant.")};
+        for (int i = 0; i < turns; ++i) {
+            const std::string text(length, static_cast<char>('a' + i % 26));
+            msgs.push_back(i % 2 == 0 ? user_msg("question " + std::to_string(i) + " " + text)
+                                      : assistant_msg("answer " + std::to_string(i) + " " + text));
+        }
+        return msgs;
+    };
+    const std::vector<std::vector<Msg>> conversations{
+        conversation(64, 4096), conversation(1000, 64), {user_msg("Hello")}};
+    // Templates no chat through this API can render, for reasons unrelated to the budget: the text-to-speech ones call
+    // helpers only llama-server registers (tts_norm_sub, ...), translategemma requires typed content with language
+    // codes. They must still load and fail without hitting the budget.
+    static const std::set<std::string> kUnrenderable{
+        "MiniMaxAI-MiniMax-Music3-tts.jinja", "Zyphra-ZONOS3-Mini-tts.jinja", "google-translategemma-4b-it.jinja",
+        "hexgrad-Kokoro-82M-tts.jinja",       "n4ze3m-tiny-voca-tts.jinja",
+    };
+    std::vector<std::filesystem::path> files;
+    for (const auto & entry : std::filesystem::directory_iterator(KGGML_TEST_TEMPLATES_DIR)) {
+        if (entry.path().extension() == ".jinja") files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+    ASSERT_GE(files.size(), 80U);
+    for (const auto & file : files) {
+        SCOPED_TRACE(file.filename().string());
+        std::ifstream in(file, std::ios::binary);
+        const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        auto t = init(model_.get(), source);
+        ASSERT_TRUE(t);
+        size_t rendered = 0;
+        for (const auto & msgs : conversations) {
+            std::string out;
+            // Some reference templates reject a conversation on purpose (raise_exception); none may hit the budget.
+            if (apply(t.get(), msgs, out) == KGGML_STATUS_OK) {
+                ++rendered;
+            } else {
+                EXPECT_FALSE(budget_error()) << kggml_llama_last_error();
+            }
+        }
+        if (kUnrenderable.count(file.filename().string()) == 0) {
+            EXPECT_GE(rendered, 1U) << "renders no conversation";
+        }
+    }
+}

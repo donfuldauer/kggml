@@ -313,6 +313,10 @@ when it has been run; a failed check becomes a new issue.
   GGML_OPENCL_MM_KQ_GQA_R4_IMG=1` —
   [kggml-runtime-opencl/README.md, "Manual check: the KQ GQA kernels on an Adreno phone"](../kggml-runtime-opencl/README.md#manual-check-the-kq-gqa-kernels-on-an-adreno-phone)
 
+- [ ] [#335] CI re-run on Ubuntu (the glibc baseline image step, `scripts/ci/build-linux-baseline.sh`, failed in its
+  `apt-get install` before any build: every other step and job passed) —
+  [PR #342](https://github.com/donfuldauer/kggml/pull/342)
+
 ## Releases
 
 - [ ] [#260] The next release's GitHub release notes equal its `CHANGELOG.md` section rendered by

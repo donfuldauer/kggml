@@ -393,8 +393,10 @@ public class LlamaEngine internal constructor(
      *
      * Reported as a terminal [TokenEvent.Error] with [InvalidInputException]: invalid messages, a model without a chat
      * template (use [ChatTemplate.Builtin] or [ChatTemplate.Jinja]), a template that does not parse or raises an error
-     * itself, an unknown builtin name, invalid [ChatOptions.templateVariablesJson], or the errors of [generate].
-     * Rendering is not abortable (it is brief and runs before any decode).
+     * itself or exceeds the template engine's execution budget (#335: a template that loops too long or builds huge
+     * values, as only a hostile one does), an unknown builtin name, invalid [ChatOptions.templateVariablesJson], or the
+     * errors of [generate]. Rendering is not abortable, but the budget bounds it (it is brief and runs before any
+     * decode).
      * Experimental: the chat API (#289) is new and may still change.
      * @throws IllegalStateException immediately if the engine is closed.
      */
