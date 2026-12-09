@@ -277,6 +277,11 @@ when it has been run; a failed check becomes a new issue.
   on Android, iPhone and desktop: replies stop at the end of the turn; in text conversations the second turn's first
   token arrives visibly faster, and an image chat's follow-up is coherent and stops at the end of the turn (no speed-up:
   image chats re-encode the conversation every turn) — [kggml-llama/README.md, "Manual verification", step 3](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#312] llama on OpenCL on an SM8450 phone (Galaxy S22+, Adreno 730): `scripts/bench/run-android-apks.sh --suite
+  full --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m` reports no OpenCL `mismatch` (then delete the #312 line of
+  `docs/KNOWN_LIMITATIONS.md`), or still does (keep it, and attach the report's OpenCL `text` to #312); either way the
+  `AUTO` runs resolve to `CPU_ONLY` and logcat (`kggml`) names #312 in the fallback reason —
+  [kggml-benchmark/RUNBOOK.md, "3. Android phones"](../kggml-benchmark/RUNBOOK.md#3-android-phones)
 
 ## Releases
 
