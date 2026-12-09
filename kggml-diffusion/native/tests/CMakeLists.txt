@@ -33,10 +33,15 @@ add_executable(
     test_context.cpp
     test_progress_abort.cpp
     test_gpu_failure.cpp
+    test_upload.cpp
     fixtures.cpp
+    # #317: UploadFailures (internal, hidden visibility) is compiled straight into the test binary.
+    ${PROJECT_SOURCE_DIR}/src/tensor_alloc.cpp
 )
 
 target_include_directories(kggml_diffusion_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR})
+# test_upload.cpp builds a fake GPU backend buffer (ggml-backend-impl.h).
+target_include_directories(kggml_diffusion_tests SYSTEM PRIVATE ${KGGML_DIFFUSION_GGML_SOURCE_DIR}/src)
 # kggml::diffusion carries kggml::runtime / kggml::ggml (and GGML_MAX_NAME=128) for the gguf_* fixture writer.
 target_link_libraries(kggml_diffusion_tests PRIVATE kggml::diffusion GTest::gtest_main Threads::Threads)
 target_compile_definitions(

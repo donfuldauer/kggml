@@ -131,6 +131,12 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx_as(int32_t ki
  */
 KGGML_DIFFUSION_API void kggml_diffusion_test_fail_tensor_allocs(int32_t n);
 
+/**
+ * Makes the next kggml_diffusion_context_create() on this thread that reaches new_sd_ctx() fail as if a GPU backend
+ * had failed a weight upload (#317) -> BACKEND_UNAVAILABLE (the engine may fall back to the CPU).
+ */
+KGGML_DIFFUSION_API void kggml_diffusion_test_upload_error_in_next_sd_ctx(void);
+
 /** Number of kggml_diffusion contexts currently alive in this process. */
 KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);
 

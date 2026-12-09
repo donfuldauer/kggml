@@ -4,6 +4,7 @@
 #include "ggml.h"
 
 #include <atomic>
+#include <exception>
 
 namespace kggml::diffusion::tensor_alloc {
 
@@ -11,14 +12,21 @@ namespace {
 
 /// Allocations still to fail (test hook); 0 in production.
 std::atomic<int32_t> g_fail_next{0};
+/// Uploads still to fail (test hook); 0 in production.
+std::atomic<int32_t> g_fail_next_uploads{0};
 
-/// Consumes one forced failure, if any is armed.
-bool take_forced_failure() noexcept {
-    int32_t remaining = g_fail_next.load(std::memory_order_relaxed);
+/// Consumes one forced failure of `counter`, if any is armed.
+bool take_forced(std::atomic<int32_t> & counter) noexcept {
+    int32_t remaining = counter.load(std::memory_order_relaxed);
     while (remaining > 0) {
-        if (g_fail_next.compare_exchange_weak(remaining, remaining - 1, std::memory_order_relaxed)) return true;
+        if (counter.compare_exchange_weak(remaining, remaining - 1, std::memory_order_relaxed)) return true;
     }
     return false;
+}
+
+/// Consumes one forced allocation failure, if any is armed.
+bool take_forced_failure() noexcept {
+    return take_forced(g_fail_next);
 }
 
 /// Whether ggml would allocate anything for `ctx`: a tensor without data that is not a view (ggml-backend.cpp's own
@@ -53,6 +61,48 @@ ggml_backend_buffer_t alloc_ctx_tensors(ggml_context * ctx, ggml_backend_t backe
 
 void fail_next(int32_t n) noexcept {
     g_fail_next.store(n > 0 ? n : 0, std::memory_order_relaxed);
+}
+
+UploadError::UploadError(const std::string & cause)
+    : std::runtime_error("kggml: failed to upload the model weights to the GPU: " + cause) {}
+
+bool UploadFailures::set_tensor(ggml_tensor * tensor, const void * data, size_t offset, size_t size) noexcept {
+    try {
+        if (take_forced(g_fail_next_uploads)) {
+            throw std::runtime_error("injected GPU upload failure (test hook)");
+        }
+        ggml_backend_tensor_set(tensor, data, offset, size);
+        return true;
+    } catch (const std::exception & e) {
+        record(e.what());
+    } catch (...) {
+        record("unknown exception");
+    }
+    return false;
+}
+
+void UploadFailures::record(const char * cause) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (failed_) return;
+    failed_ = true;
+    try {
+        first_ = cause != nullptr ? cause : "";
+    } catch (...) { // NOLINT(bugprone-empty-catch): out of memory: keep the failure, without its message
+    }
+}
+
+void UploadFailures::rethrow_first() const {
+    std::string cause;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!failed_) return;
+        cause = first_;
+    }
+    throw UploadError(cause.empty() ? "unknown error" : cause);
+}
+
+void fail_next_uploads(int32_t n) noexcept {
+    g_fail_next_uploads.store(n > 0 ? n : 0, std::memory_order_relaxed);
 }
 
 } // namespace kggml::diffusion::tensor_alloc

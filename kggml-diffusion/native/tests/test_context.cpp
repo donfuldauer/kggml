@@ -145,6 +145,17 @@ TEST(DiffusionContext, RefusedWeightBufferIsOutOfMemoryInsteadOfAnAbort) {
     EXPECT_TRUE(contains(msg, "CPU tensor buffer (out of memory)")) << msg;
 }
 
+TEST(DiffusionContext, FailedGpuWeightUploadIsBackendUnavailableInsteadOfAnAbort) {
+    // #317: a GPU backend that fails a weight upload in stable-diffusion.cpp's loader (ggml-opencl's repack, patched to
+    // throw instead of aborting) makes new_sd_ctx() throw UploadError; the create reports BACKEND_UNAVAILABLE, which
+    // DiffusionEngine answers with a CPU fallback. The hook throws it where new_sd_ctx() would run.
+    const std::string path = write_gguf("kggml-diffusion-upload-", "kggml.test.weight", 64);
+    kggml_diffusion_test_upload_error_in_next_sd_ctx();
+    const std::string msg = expect_create_fails(cpu_params(path), KGGML_STATUS_BACKEND_UNAVAILABLE);
+    EXPECT_TRUE(contains(msg, "failed to upload the model weights to the GPU")) << msg;
+    EXPECT_TRUE(contains(msg, "injected GPU upload failure")) << msg;
+}
+
 // #318: new_sd_ctx() computes on the backend while loading (SD 2.x v-prediction probe), so a GPU driver failure such
 // as ggml-vulkan's vk::SystemError can be thrown from it. On a GPU that is BACKEND_UNAVAILABLE (the engine falls back
 // to the CPU); a JSON parse error is the model's fault on every backend.

@@ -226,6 +226,8 @@ private:
 thread_local int32_t t_throw_in_next_sd_ctx = 0;
 /// ... and classifies it as if the context used this GPU backend (KGGML_BACKEND_CPU: as resolved).
 thread_local int32_t t_throw_in_next_sd_ctx_gpu_backend = KGGML_BACKEND_CPU;
+/// kggml_diffusion_test_upload_error_in_next_sd_ctx(): the next create on this thread fails a GPU weight upload.
+thread_local bool t_upload_error_in_next_sd_ctx = false;
 #endif
 
 /// Sends `text` to ggml's current logger (the tap, logcat on Android, stderr elsewhere).
@@ -877,9 +879,9 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
         sp.params_backend = nullptr; // weights live on the runtime backend (or the CPU with offload_params_to_cpu)
 
         {
-            // new_sd_ctx() resets the process-wide ggml logger to ggml's stderr default; restore whatever was
-            // installed before (other engines' routing). Serialized so concurrent creates cannot interleave the
-            // save / restore.
+            // Upstream new_sd_ctx() resets the process-wide ggml logger to ggml's stderr default (the patched copy no
+            // longer does, #317, but a backend created inside it may); restore whatever was installed before (other
+            // engines' routing). Serialized so concurrent creates cannot interleave the save / restore.
             std::lock_guard<std::mutex> lock(d::create_mutex());
             const d::LoggerSwapWindow window;
             bool classify_as_gpu = context->uses_gpu;
@@ -895,6 +897,9 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                     ggml_log_set(nullptr, nullptr); // as new_sd_ctx() does before it can throw
                     d::throw_injected_sd_ctx_failure(kind);
                 }
+                if (std::exchange(d::t_upload_error_in_next_sd_ctx, false)) {
+                    throw d::tensor_alloc::UploadError("injected GPU upload failure (test hook)");
+                }
 #endif
                 context->sd = new_sd_ctx(&sp);
             } catch (const std::bad_alloc &) {
@@ -905,6 +910,11 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                 return fail(
                     e.gpu() ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
                     (std::string("stable-diffusion.cpp could not allocate the model weights: ") + e.what()).c_str());
+            } catch (const kggml::diffusion::tensor_alloc::UploadError & e) {
+                // #317: a GPU backend failed a weight upload (e.g. an OpenCL error in ggml-opencl's weight repack,
+                // thrown instead of aborting); new_sd_ctx() (patched) freed what it had built. The engine may fall
+                // back to the CPU.
+                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, e.what());
             } catch (const nlohmann::json::exception & e) {
                 // A malformed JSON header (safetensors, tokenizer data) inside the model loader: the file is bad on
                 // every backend.
@@ -1193,6 +1203,10 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void) {
 KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx_as(int32_t kind, int32_t gpu_backend) {
     kggml::diffusion::t_throw_in_next_sd_ctx = kind;
     kggml::diffusion::t_throw_in_next_sd_ctx_gpu_backend = kind != 0 ? gpu_backend : KGGML_BACKEND_CPU;
+}
+
+KGGML_DIFFUSION_API void kggml_diffusion_test_upload_error_in_next_sd_ctx(void) {
+    kggml::diffusion::t_upload_error_in_next_sd_ctx = true;
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_logger_swap_window(int32_t open) {

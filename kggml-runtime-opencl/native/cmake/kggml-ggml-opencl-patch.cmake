@@ -11,6 +11,9 @@
 # It also makes graph_compute fail an op the backend cannot run instead of aborting and logs the node in front of
 # every remaining "not implemented" abort (#238, see below).
 #
+# It also serializes tensor transfers and graph compute behind one mutex and makes an OpenCL error inside a transfer
+# throw instead of aborting (#317, see below).
+#
 # It also turns upstream's informational `#pragma message` TODO in supports_op into a comment (#197: it printed as a
 # compiler warning in every build).
 #
@@ -177,6 +180,8 @@ static bool kggml_cl_skips_node(const ggml_tensor * node) {
 }
 
 static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
+    // kggml #317: serialized with tensor transfers (shared kernels and scratch buffers); errors still abort here.
+    const kggml::backend_transfer::transfer_scope kggml_transfer(false);
     ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
 
     // kggml #238: callers that compute a whole graph here without ggml_backend_sched (stable-diffusion.cpp) never
@@ -219,6 +224,93 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
     return GGML_STATUS_SUCCESS;
 }"
         "graph_compute_failed_status"
+    )
+
+    # kggml #317: tensor transfers into the OpenCL backend are serialized, and an OpenCL error inside one throws
+    # instead of aborting. stable-diffusion.cpp's ModelLoader::load_tensors() uploads weights from several threads;
+    # set_tensor repacks quantized (Adreno) weights through function-level `static` scratch buffers and clSetKernelArg
+    # on cl_kernel objects shared by every caller, none of it thread-safe, so concurrent repacks raced and
+    # clCreateSubBuffer in transpose_2d() failed: CL_CHECK -> GGML_ASSERT(0) killed the app during model load.
+    # kggml/backend_transfer.hpp (kggml-runtime/native/shared/include) holds one process-wide recursive mutex, taken by
+    # set_tensor, get_tensor, clear and graph_compute (which share those kernels and statics). Inside set_tensor,
+    # get_tensor and clear a failing CL_CHECK throws kggml::backend_transfer::backend_error (after logging the failed
+    # call as before) through ggml_backend_tensor_set() / _get() to the caller; stable-diffusion.cpp's loader (patched,
+    # kggml-diffusion/native/cmake/kggml-sd-patch.cmake) turns that into a failed GPU load, and the engine falls back
+    # to the CPU. Everywhere else CL_CHECK still asserts.
+    cmake_path(
+        SET _kggml_transfer_header
+        NORMALIZE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../kggml-runtime/native/shared/include/kggml/backend_transfer.hpp"
+    )
+    if(NOT EXISTS "${_kggml_transfer_header}")
+        message(FATAL_ERROR "kggml OpenCL patch (#317): missing ${_kggml_transfer_header}")
+    endif()
+    # A throwing CL_CHECK makes a failed scratch allocation recoverable, so ggml_cl_buffer::allocate must not keep
+    # claiming the capacity of a buffer it failed to create (upstream sets `size` first): the next transfer of the same
+    # size would skip the allocation and use a null buffer. Capacity is committed only once the buffer exists.
+    _kggml_opencl_replace_once(_content
+[=[        if (new_size > size) {
+            size = new_size;
+            if (buffer) {
+                CL_CHECK(clReleaseMemObject(buffer));
+            }
+            cl_int err;
+            CL_CHECK((buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, size, NULL, &err), err));
+        }]=]
+[=[        if (new_size > size) {
+            // kggml #317: commit the capacity only after the buffer was created (CL_CHECK may throw).
+            cl_mem old = buffer;
+            buffer = nullptr;
+            size = 0;
+            if (old) {
+                CL_CHECK(clReleaseMemObject(old));
+            }
+            cl_int err;
+            CL_CHECK((buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, new_size, NULL, &err), err));
+            size = new_size;
+        }]=]
+        "cl_buffer_allocate_commit"
+    )
+    _kggml_opencl_replace_once(_content
+        "#define CL_CHECK(err)"
+        "// kggml #317: serialized transfers; CL_CHECK throws inside them (kggml-ggml-opencl-patch.cmake).
+#include \"${_kggml_transfer_header}\"
+
+#define CL_CHECK(err)"
+        "cl_check_include"
+    )
+    _kggml_opencl_replace_once(_content
+        [=[            GGML_ASSERT(0);                                         \]=]
+        [=[            if (kggml::backend_transfer::errors_throw()) {                    \
+                kggml::backend_transfer::throw_error(                       \
+                    "ggml_opencl", #err, (long) err_, __FILE__, __LINE__);  \
+            }                                                               \
+            GGML_ASSERT(0);                                         \]=]
+        "cl_check_throw"
+    )
+    _kggml_opencl_replace_once(_content
+[=[static void ggml_backend_opencl_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+]=]
+[=[static void ggml_backend_opencl_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+    const kggml::backend_transfer::transfer_scope kggml_transfer(true); // kggml #317: serialized, errors throw
+]=]
+        "set_tensor_transfer_scope"
+    )
+    _kggml_opencl_replace_once(_content
+[=[static void ggml_backend_opencl_buffer_get_tensor(ggml_backend_buffer_t buffer, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
+]=]
+[=[static void ggml_backend_opencl_buffer_get_tensor(ggml_backend_buffer_t buffer, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
+    const kggml::backend_transfer::transfer_scope kggml_transfer(true); // kggml #317: serialized, errors throw
+]=]
+        "get_tensor_transfer_scope"
+    )
+    _kggml_opencl_replace_once(_content
+[=[static void ggml_backend_opencl_buffer_clear(ggml_backend_buffer_t buffer, uint8_t value) {
+]=]
+[=[static void ggml_backend_opencl_buffer_clear(ggml_backend_buffer_t buffer, uint8_t value) {
+    const kggml::backend_transfer::transfer_scope kggml_transfer(true); // kggml #317: serialized, errors throw
+]=]
+        "clear_transfer_scope"
     )
 
     # Write only when the content changed, so reconfiguring does not force a rebuild of the (large) backend.
