@@ -111,8 +111,15 @@ fun llamaVerdict(matchingPrefix: Int, referenceSize: Int, candidateSize: Int): V
  *   tokens is skipped).
  * @property agreed the scored steps at which the candidate predicted the reference's token.
  * @property disagreements the positions of the scored steps at which it did not.
+ * @property missedEnd the reference stopped before its token limit and the candidate, at that scored step, did not.
  */
-data class TeacherForcing(val steps: Int, val scored: Int, val agreed: Int, val disagreements: List<Int>) {
+data class TeacherForcing(
+    val steps: Int,
+    val scored: Int,
+    val agreed: Int,
+    val disagreements: List<Int>,
+    val missedEnd: Boolean = false,
+) {
     /** [agreed] / [scored], `null` when no step was scored. */
     val agreement: Double? get() = if (scored == 0) null else agreed.toDouble() / scored
 }
@@ -131,19 +138,21 @@ fun teacherForcing(expected: IntArray, predicted: List<Int?>): TeacherForcing {
             if (token != expected[i]) disagreements += i
         }
     }
-    return TeacherForcing(expected.size, scored, scored - disagreements.size, disagreements)
+    val missedEnd = expected.lastOrNull() == END_OF_GENERATION && disagreements.lastOrNull() == expected.lastIndex
+    return TeacherForcing(expected.size, scored, scored - disagreements.size, disagreements, missedEnd)
 }
 
 /**
  * The verdict of [result], or `null` when too few steps were scored to judge ([LLAMA_MIN_SCORED_STEPS]); a candidate
- * with no steps at all (an empty reference that stopped at its limit) agrees.
+ * with no steps at all (an empty reference that stopped at its limit) agrees. A candidate that keeps going where the
+ * reference stopped ([TeacherForcing.missedEnd]) is never [Verdict.OK], however well it agrees otherwise.
  */
 fun teacherForcedVerdict(result: TeacherForcing): Verdict? {
     val agreement = result.agreement
     return when {
         result.steps == 0 -> Verdict.OK
         agreement == null || result.scored < minOf(LLAMA_MIN_SCORED_STEPS, result.steps) -> null
-        agreement >= LLAMA_OK_AGREEMENT -> Verdict.OK
+        agreement >= LLAMA_OK_AGREEMENT && !result.missedEnd -> Verdict.OK
         agreement >= LLAMA_DRIFT_AGREEMENT -> Verdict.DRIFT
         else -> Verdict.MISMATCH
     }

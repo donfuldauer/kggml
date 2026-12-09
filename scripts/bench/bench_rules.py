@@ -106,7 +106,10 @@ def teacher_forced_verdict(correctness: dict[str, Any]) -> str | None:
     if int(scored) < min(LLAMA_MIN_SCORED_STEPS, int(steps)) or int(scored) == 0:
         return None
     agreement = int(agreed) / int(scored)
-    return "ok" if agreement >= LLAMA_OK_AGREEMENT else "drift" if agreement >= LLAMA_DRIFT_AGREEMENT else "mismatch"
+    # A candidate that kept going where the reference stopped is never ok.
+    if agreement >= LLAMA_OK_AGREEMENT and not correctness.get("teacherForcedMissedEnd"):
+        return "ok"
+    return "drift" if agreement >= LLAMA_DRIFT_AGREEMENT else "mismatch"
 
 
 def llama_verdict(correctness: dict[str, Any], ref_tokens: int) -> str:

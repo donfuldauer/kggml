@@ -195,22 +195,19 @@ class BenchmarkRunner(
                     val samples = List(settings.suite.repetitions) { withinBudget(budget) { generate(engine, generation) } }
                     // Only a successful CPU run becomes the reference: a GPU result must never be checked against itself.
                     val isReference = referenceTokens == null && isCpuRun(config, engine.activeBackend)
-                    if (isReference) {
-                        referenceTokens = samples.first().tokens
-                        referenceMs = Summary.of(samples.map { it.totalMs })?.median
-                    }
-                    val reference = referenceTokens
+                    val reference = if (isReference) samples.first().tokens else referenceTokens
                     val outputs = samples.map(Generation::tokens)
                     // The verdict comes from teacher forcing on the reference's tokens (#344), and the repetitions.
                     val forced = reference?.let { withinBudget(budget) { teacherForce(engine, LLAMA_PROMPT, it, generation.maxTokens) } }
                     val checks = llamaChecks(reference, outputs, forced)
                     val last = checks.freeRun?.let { samples[it.index] } ?: samples.last()
                     val verdict = checks.verdict
-                    // A reference must agree with itself (as for whisper): otherwise the next CPU run is tried.
+                    // A reference must agree with itself (as for whisper): otherwise the next CPU run is tried. It is
+                    // only kept once every check passed, so a run that throws on the way leaves no reference behind.
                     val keptReference = isReference && verdict == Verdict.OK
-                    if (isReference && !keptReference) {
-                        referenceTokens = null
-                        referenceMs = null
+                    if (keptReference) {
+                        referenceTokens = reference
+                        referenceMs = Summary.of(samples.map { it.totalMs })?.median
                     }
                     Measured(
                         activeBackend = engine.activeBackend,
@@ -478,6 +475,7 @@ private fun llamaCorrectness(
         "teacherForcedAgreedSteps" to forced?.agreed,
         "teacherForcedAgreement" to forced?.agreement,
         "teacherForcedDisagreements" to forced?.disagreements,
+        "teacherForcedMissedEnd" to forced?.missedEnd,
         "verdict" to verdict,
         // Enough to see what went wrong (#311, #312) without bloating the report.
         "text" to text.take(BenchmarkRunner.LLAMA_TEXT_CHARS),

@@ -77,7 +77,7 @@ class BenchmarkLogicTest {
         val reference = IntArray(32) { 100 + it }
         val predicted = reference.indices.map { if (it == 2) 7 else reference[it] }
         val forced = teacherForcing(reference, predicted)
-        assertEquals(TeacherForcing(steps = 32, scored = 32, agreed = 31, disagreements = listOf(2)), forced)
+        assertEquals(TeacherForcing(steps = 32, scored = 32, agreed = 31, disagreements = listOf(2), missedEnd = false), forced)
         assertEquals(Verdict.OK, teacherForcedVerdict(forced))
         val freeRun = llamaVerdict(matchingPrefix = 2, referenceSize = 32, candidateSize = 32)
         assertEquals(Verdict.MISMATCH, freeRun)
@@ -112,10 +112,21 @@ class BenchmarkLogicTest {
         val expected = intArrayOf(1, 2, 3, END_OF_GENERATION)
         val keepsGoing = teacherForcing(expected, listOf(1, 2, 3, 4))
         assertEquals(listOf(3), keepsGoing.disagreements)
+        assertTrue(keepsGoing.missedEnd)
         assertEquals(0.75, keepsGoing.agreement)
         assertEquals(Verdict.DRIFT, teacherForcedVerdict(keepsGoing)) // never OK, as with the free-running check
         assertEquals(Verdict.OK, teacherForcedVerdict(teacherForcing(expected, listOf(1, 2, 3, END_OF_GENERATION))))
         assertEquals(Verdict.OK, teacherForcedVerdict(teacherForcing(IntArray(0), emptyList())))
+        // 10 of 11 steps agree (91 %), but the candidate kept going where the reference stopped: never OK.
+        val longer = IntArray(10) { it } + END_OF_GENERATION
+        val missed = teacherForcing(longer, longer.indices.map { if (it < 10) it else 99 })
+        assertTrue(missed.missedEnd)
+        assertEquals(Verdict.DRIFT, teacherForcedVerdict(missed))
+        assertEquals(Verdict.DRIFT, llamaRunVerdict(teacherForcedVerdict(missed), Verdict.OK, Verdict.DRIFT))
+        // A disagreement elsewhere is not a missed end.
+        val earlySplit = teacherForcing(longer, longer.indices.map { if (it == 3) 99 else longer[it] })
+        assertEquals(false, earlySplit.missedEnd)
+        assertEquals(Verdict.OK, teacherForcedVerdict(earlySplit))
     }
 
     @Test
