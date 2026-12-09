@@ -161,10 +161,12 @@ fun teacherForcedVerdict(result: TeacherForcing): Verdict? {
 /**
  * The verdict of a llama configuration: the worst of its teacher-forced verdict and its [repetitions] check (its timed
  * generations against its own first one: an intermittently wrong output fails). Without a teacher-forced verdict, its
- * worst free-running generation against the reference ([freeRun]) decides instead of teacher forcing.
+ * worst free-running generation against the reference ([freeRun]) decides instead of teacher forcing. A scored
+ * teacher-forced step at which the candidate kept going where the reference stopped ([missedEnd]) caps it at
+ * [Verdict.DRIFT] either way.
  */
-fun llamaRunVerdict(teacherForced: Verdict?, repetitions: Verdict, freeRun: Verdict): Verdict =
-    worst(listOf(teacherForced ?: freeRun, repetitions)) ?: repetitions
+fun llamaRunVerdict(teacherForced: Verdict?, repetitions: Verdict, freeRun: Verdict, missedEnd: Boolean = false): Verdict =
+    worst(listOf(teacherForced ?: freeRun, repetitions, if (missedEnd) Verdict.DRIFT else Verdict.OK)) ?: repetitions
 
 /** The worst of [verdicts] ([Verdict.MISMATCH] over [Verdict.DRIFT] over [Verdict.OK]); `null` when empty. */
 fun worst(verdicts: Iterable<Verdict>): Verdict? = verdicts.maxByOrNull { it.ordinal }

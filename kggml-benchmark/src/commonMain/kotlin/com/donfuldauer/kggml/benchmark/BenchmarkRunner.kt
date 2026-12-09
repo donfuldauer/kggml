@@ -448,7 +448,9 @@ private fun llamaChecks(reference: IntArray?, outputs: List<IntArray>, forced: T
     // BenchmarkSuite.repetitions is at least 1.
     val repetitions = worstLlamaCheck(outputs.first(), outputs) ?: error("no timed repetitions")
     val freeRun = reference?.let { worstLlamaCheck(it, outputs) }
-    val verdict = freeRun?.let { llamaRunVerdict(forced?.let(::teacherForcedVerdict), repetitions.verdict, it.verdict) }
+    val verdict = freeRun?.let {
+        llamaRunVerdict(forced?.let(::teacherForcedVerdict), repetitions.verdict, it.verdict, forced?.missedEnd == true)
+    }
     return LlamaChecks(reference, outputs, freeRun, repetitions, forced, verdict)
 }
 

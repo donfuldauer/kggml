@@ -128,6 +128,9 @@ def llama_verdict(correctness: dict[str, Any], ref_tokens: int) -> str:
     if (rep_prefix := correctness.get("repetitionMatchingPrefixTokens")) is not None:
         rep_ref = int(correctness.get("repetitionReferenceTokens", ref_tokens))
         verdicts.append(prefix_verdict(int(rep_prefix), rep_ref, int(correctness.get("repetitionTokens", rep_ref))))
+    # A scored stop step the candidate missed caps it at drift, even when the free-running check decides.
+    if correctness.get("teacherForcedMissedEnd"):
+        verdicts.append("drift")
     return max(verdicts, key=VERDICT_ORDER.index)
 
 

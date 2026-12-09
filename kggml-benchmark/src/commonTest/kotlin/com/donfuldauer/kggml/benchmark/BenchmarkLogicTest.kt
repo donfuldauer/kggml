@@ -123,6 +123,13 @@ class BenchmarkLogicTest {
         assertTrue(missed.missedEnd)
         assertEquals(Verdict.DRIFT, teacherForcedVerdict(missed))
         assertEquals(Verdict.DRIFT, llamaRunVerdict(teacherForcedVerdict(missed), Verdict.OK, Verdict.DRIFT))
+        // Too few scored steps: the free-running check decides, but a scored missed end still caps it at DRIFT.
+        val reference40 = IntArray(40) { it } + END_OF_GENERATION
+        val fewScored = teacherForcing(reference40, reference40.indices.map { if (it >= 34) 99 else null })
+        assertTrue(fewScored.missedEnd)
+        assertNull(teacherForcedVerdict(fewScored))
+        assertEquals(Verdict.DRIFT, llamaRunVerdict(null, Verdict.OK, Verdict.OK, fewScored.missedEnd))
+        assertEquals(Verdict.OK, llamaRunVerdict(null, Verdict.OK, Verdict.OK, missedEnd = false))
         // A disagreement elsewhere is not a missed end.
         val earlySplit = teacherForcing(longer, longer.indices.map { if (it == 3) 99 else longer[it] })
         assertEquals(false, earlySplit.missedEnd)
