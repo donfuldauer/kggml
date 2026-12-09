@@ -131,6 +131,8 @@ def teacher_forced_verdict(correctness: dict[str, Any]) -> str | None:
             return "mismatch"
         return "ok" if agreement >= LLAMA_OK_AGREEMENT and not missed_end else "drift"
     change = correctness.get("teacherForcedPerplexityChange")
+    if change is None and "teacherForcedPerplexityChange" in correctness:
+        return "mismatch"  # the field without a value: a failed (non-finite) measure, not an absent one
     change = None if change is None else abs(float(change))
     if float(kl) > LLAMA_DRIFT_KL or (change is not None and change > LLAMA_DRIFT_PERPLEXITY_CHANGE):
         return "mismatch"
