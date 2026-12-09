@@ -133,16 +133,16 @@ TEST_F(LlamaScoreTest, ReplacesTheSequenceAndIsDeterministic) {
     std::vector<float> first(12);
     std::vector<float> second(12);
     // Output arrays the call does not size (top_k = 0, no queries) may be NULL.
-    ASSERT_EQ(kggml_llama_score(ctx.get(), tokens.data(), 12, 0, 1, 0, nullptr, 0, first.data(), nullptr, nullptr,
-                                nullptr),
-              KGGML_STATUS_OK)
+    ASSERT_EQ(
+        kggml_llama_score(ctx.get(), tokens.data(), 12, 0, 1, 0, nullptr, 0, first.data(), nullptr, nullptr, nullptr),
+        KGGML_STATUS_OK)
         << kggml_llama_last_error();
     int32_t pos_max = -2;
     ASSERT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &pos_max), KGGML_STATUS_OK);
     EXPECT_EQ(pos_max, 11) << "the earlier 30 positions are gone";
-    ASSERT_EQ(kggml_llama_score(ctx.get(), tokens.data(), 12, 0, 1, 0, nullptr, 0, second.data(), nullptr, nullptr,
-                                nullptr),
-              KGGML_STATUS_OK);
+    ASSERT_EQ(
+        kggml_llama_score(ctx.get(), tokens.data(), 12, 0, 1, 0, nullptr, 0, second.data(), nullptr, nullptr, nullptr),
+        KGGML_STATUS_OK);
     for (size_t i = 0; i + 1 < first.size(); ++i) {
         EXPECT_TRUE(std::isfinite(first[i]));
         EXPECT_LE(first[i], 0.0F);
@@ -181,12 +181,11 @@ TEST_F(LlamaScoreTest, ValidatesArguments) {
     EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, -1, nullptr, 0, lp, ids, top, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, kTinyVocab + 1, nullptr, 0, lp, ids, top, nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, 1, nullptr, 0, lp, nullptr, top, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, 0, nullptr, 1, lp, nullptr, nullptr, top),
-              KGGML_STATUS_INVALID_ARGUMENT)
+    EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, 1, nullptr, 0, lp, nullptr, top, nullptr),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, 0, nullptr, 1, lp, nullptr, nullptr, top), KGGML_STATUS_INVALID_ARGUMENT)
         << "queries NULL";
-    EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, 0, bad, 1, lp, nullptr, nullptr, nullptr),
-              KGGML_STATUS_INVALID_ARGUMENT)
+    EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, 0, bad, 1, lp, nullptr, nullptr, nullptr), KGGML_STATUS_INVALID_ARGUMENT)
         << "out_query_logprobs NULL";
     EXPECT_EQ(kggml_llama_score(c, t, 8, 0, 8, 0, nullptr, -1, lp, nullptr, nullptr, nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
