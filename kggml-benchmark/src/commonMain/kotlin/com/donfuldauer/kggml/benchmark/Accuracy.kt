@@ -139,10 +139,10 @@ fun teacherForcing(expected: IntArray, predicted: List<Int?>): TeacherForcing {
  * with no steps at all (an empty reference that stopped at its limit) agrees.
  */
 fun teacherForcedVerdict(result: TeacherForcing): Verdict? {
-    if (result.steps == 0) return Verdict.OK
-    if (result.scored < minOf(LLAMA_MIN_SCORED_STEPS, result.steps)) return null
-    val agreement = result.agreement ?: return null
+    val agreement = result.agreement
     return when {
+        result.steps == 0 -> Verdict.OK
+        agreement == null || result.scored < minOf(LLAMA_MIN_SCORED_STEPS, result.steps) -> null
         agreement >= LLAMA_OK_AGREEMENT -> Verdict.OK
         agreement >= LLAMA_DRIFT_AGREEMENT -> Verdict.DRIFT
         else -> Verdict.MISMATCH
