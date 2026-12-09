@@ -296,6 +296,7 @@ internal class FakeLlamaBridge(
         checkLive(context, "context")
         clears += 1
         kv[context] = 0
+        lastErrorText = "" // the native guard clears the thread-local diagnostic on entry
         return LlamaStatus.OK
     }
 

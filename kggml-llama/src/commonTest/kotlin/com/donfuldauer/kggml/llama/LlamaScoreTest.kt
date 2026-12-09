@@ -102,6 +102,31 @@ class LlamaScoreTest {
     }
 
     @Test
+    fun rejectsOutputsTooLargeForAnArray() {
+        val info = LlamaModelInfo("big", 70_000, 0, 0, 0, 0, 0, -1, -1, false)
+        val tokens = IntArray(40_000) { 1 }
+        // 40 000 rows x 60 000 top tokens = 2.4e9 values: more than an IntArray holds (the product would wrap).
+        assertTrue(info.scoringError(tokens, 1, 60_000, emptyList(), contextLength = 50_000)!!.contains("too many"))
+        val row = IntArray(60_000)
+        val queries = List(40_000) { row } // one shared row: the check needs only the sizes
+        assertTrue(info.scoringError(tokens, 1, 0, queries, contextLength = 50_000)!!.contains("too many"))
+        assertEquals(null, info.scoringError(tokens, 1, 50_000, emptyList(), contextLength = 50_000))
+    }
+
+    @Test
+    fun aFailedScoreReportsItsOwnDiagnostic() = runTest {
+        val bridge = FakeLlamaBridge()
+        openTestEngine(bridge).use { engine ->
+            bridge.onDecode = { b, _, _ ->
+                b.lastErrorText = "score went wrong"
+                LlamaStatus.NATIVE_FAILURE
+            }
+            val failure = assertFailsWith<NativeFailureException> { engine.score(intArrayOf(1, 2, 3)) }
+            assertTrue(failure.message!!.contains("score went wrong"), failure.message)
+        }
+    }
+
+    @Test
     fun aFailedScoreLeavesAnEmptySession() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("z"))
         openTestEngine(bridge).use { engine ->

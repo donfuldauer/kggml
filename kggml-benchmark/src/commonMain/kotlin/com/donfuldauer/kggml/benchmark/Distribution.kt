@@ -31,9 +31,14 @@ fun klDivergence(referenceLogProbabilities: FloatArray, candidateLogProbabilitie
     return divergence.coerceAtLeast(0.0)
 }
 
-/** Perplexity of a sequence whose tokens have the natural-log probabilities [logProbabilities]; `null` when empty. */
+/**
+ * Perplexity of a sequence whose tokens have the natural-log probabilities [logProbabilities]; `null` when empty. A
+ * token ruled out (log-probability -inf, or below [MIN_LOG_PROBABILITY]) counts at that floor, so the perplexity stays
+ * finite (huge) and a report can carry it: an infinite value would be written as JSON `null`, which reads as "not
+ * measured".
+ */
 fun perplexity(logProbabilities: List<Double>): Double? =
-    if (logProbabilities.isEmpty()) null else exp(-logProbabilities.average())
+    if (logProbabilities.isEmpty()) null else exp(-logProbabilities.map { maxOf(it, MIN_LOG_PROBABILITY) }.average())
 
 /** A floor for log-probabilities (a token the candidate rules out costs a large but finite divergence). */
 private const val MIN_LOG_PROBABILITY: Double = -100.0

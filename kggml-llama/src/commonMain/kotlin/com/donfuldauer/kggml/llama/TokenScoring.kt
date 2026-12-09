@@ -23,6 +23,7 @@ internal fun LlamaModelInfo.scoringError(
         topK !in 0..vocabulary -> "topK must be in 0..$vocabulary, was $topK"
         queries.isNotEmpty() && queries.size != rows -> "${queries.size} query rows for $rows scored rows"
         queries.any { it.size != width } -> "query rows must all have the same size"
+        rows.toLong() * maxOf(topK, width) > Int.MAX_VALUE -> "$rows rows of $topK top tokens / $width queries are too many values"
         outOfVocabulary != null -> "token $outOfVocabulary is not in the vocabulary (0 until $vocabulary)"
         else -> null
     }

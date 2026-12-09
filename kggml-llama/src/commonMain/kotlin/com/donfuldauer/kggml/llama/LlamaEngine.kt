@@ -572,8 +572,10 @@ public class LlamaEngine internal constructor(
                 bridge.score(context, RawScoreRequest(tokens, SEQ, firstScored, topK, queries.flatten(width), width))
             }
         if (result.status != LlamaStatus.OK) {
+            // The error first: the cleanup's native call would replace the thread-local diagnostic.
+            val failure = runCatching { throwOnFailure(bridge, result.status, "kggml_llama_score") }.exceptionOrNull()
             bestEffort { clearSessionOnThread(bridge) } // drop a partially evaluated batch
-            throwOnFailure(bridge, result.status, "kggml_llama_score")
+            throw failure ?: error("kggml_llama_score failed with ${result.status}")
         }
         session.set(tokens.copyOf(), tokens.size)
         result.toTokenScores(firstScored, topK, width)

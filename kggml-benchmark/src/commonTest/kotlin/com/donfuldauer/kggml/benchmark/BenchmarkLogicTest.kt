@@ -176,6 +176,16 @@ class BenchmarkLogicTest {
         assertNull(perplexity(emptyList()))
         assertEquals(4.0, perplexity(listOf(ln(0.25), ln(0.25)))!!, 1e-9)
         assertEquals(1.0, perplexity(listOf(0.0))!!, 1e-9)
+        // A ruled-out token keeps the perplexity finite (a report writes an infinite one as null, "not measured").
+        val ruledOut = perplexity(listOf(0.0, Double.NEGATIVE_INFINITY))!!
+        assertTrue(ruledOut.isFinite() && ruledOut > 1e20)
+    }
+
+    @Test
+    fun verdictInputsKeepFullPrecisionInReports() {
+        // 0.02004 is above LLAMA_OK_KL; rounded to 4 decimals (0.02) the aggregator would recompute ok (#347).
+        val json = Json.obj("kl" to Json.Exact(0.02004), "rounded" to 0.02004, "inf" to Json.Exact(Double.POSITIVE_INFINITY))
+        assertEquals("""{"kl":0.02004,"rounded":0.02,"inf":null}""", json.encode())
     }
 
     @Test

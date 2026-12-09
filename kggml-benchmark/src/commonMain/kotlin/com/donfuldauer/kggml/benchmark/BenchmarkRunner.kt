@@ -483,13 +483,14 @@ private fun llamaCorrectness(
         "teacherForcedMissedEnd" to forced?.missedEnd,
         // The distribution measures of #347 (KL divergence from the reference, top-k approximation; perplexity of the
         // reference's tokens), per step and summarized.
-        "teacherForcedMeanKlDivergence" to forced?.meanKlDivergence,
-        "teacherForcedMaxKlDivergence" to forced?.maxKlDivergence,
+        // At full precision: the aggregator recomputes the verdict from them.
+        "teacherForcedMeanKlDivergence" to forced?.meanKlDivergence?.let(Json::Exact),
+        "teacherForcedMaxKlDivergence" to forced?.maxKlDivergence?.let(Json::Exact),
         "teacherForcedMaxKlDivergenceStep" to forced?.maxKlDivergenceStep,
-        "teacherForcedKlDivergences" to forced?.klDivergences?.takeIf { it.isNotEmpty() },
-        "teacherForcedReferencePerplexity" to forced?.referencePerplexity,
-        "teacherForcedPerplexity" to forced?.perplexity,
-        "teacherForcedPerplexityChange" to forced?.perplexityChange,
+        "teacherForcedKlDivergences" to forced?.klDivergences?.takeIf { it.isNotEmpty() }?.map(Json::Exact),
+        "teacherForcedReferencePerplexity" to forced?.referencePerplexity?.let(Json::Exact),
+        "teacherForcedPerplexity" to forced?.perplexity?.let(Json::Exact),
+        "teacherForcedPerplexityChange" to forced?.perplexityChange?.let(Json::Exact),
         "verdict" to verdict,
         // Enough to see what went wrong (#311, #312) without bloating the report.
         "text" to text.take(BenchmarkRunner.LLAMA_TEXT_CHARS),

@@ -11,6 +11,12 @@ sealed interface Json {
     /** A JSON number; non-finite values are written as `null`. */
     data class Num(val value: Double) : Json
 
+    /**
+     * A JSON number written at full precision (no 4-decimal rounding), for values a verdict is recomputed from
+     * (#347: KL divergences of 0.001, thresholds of 0.02); non-finite values are written as `null`.
+     */
+    data class Exact(val value: Double) : Json
+
     /** A JSON integer. */
     data class Int64(val value: Long) : Json
 
@@ -55,6 +61,7 @@ private fun Json.appendTo(out: StringBuilder) {
     when (this) {
         is Json.Str -> appendString(out, value)
         is Json.Num -> out.append(if (value.isFinite()) formatNumber(value) else "null")
+        is Json.Exact -> out.append(if (value.isFinite()) value.toString() else "null")
         is Json.Int64 -> out.append(value)
         is Json.Bool -> out.append(value)
         Json.Null -> out.append("null")
