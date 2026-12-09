@@ -188,7 +188,17 @@ class BenchmarkLogicTest {
             base.copy(klDivergences = List(base.steps) { kl }, referencePerplexity = 10.0, perplexity = perplexity)
         assertEquals(Verdict.DRIFT, teacherForcedVerdict(oneTie)) // 80 % without measures
         assertEquals(Verdict.OK, teacherForcedVerdict(measured(oneTie, kl = 0.004)))
-        assertEquals(Verdict.OK, teacherForcedVerdict(measured(oneTie, kl = LLAMA_OK_KL, perplexity = 10.0 * (1 + LLAMA_OK_PERPLEXITY_CHANGE / 2))))
+        assertEquals(
+            Verdict.OK,
+            teacherForcedVerdict(
+                measured(
+                    oneTie,
+                    kl = LLAMA_OK_KL,
+                    perplexity =
+                    10.0 * (1 + LLAMA_OK_PERPLEXITY_CHANGE / 2),
+                ),
+            ),
+        )
         assertEquals(Verdict.DRIFT, teacherForcedVerdict(measured(oneTie, kl = LLAMA_OK_KL * 2)))
         assertEquals(Verdict.DRIFT, teacherForcedVerdict(measured(oneTie, kl = 0.004, perplexity = 11.0)))
         assertEquals(Verdict.DRIFT, teacherForcedVerdict(measured(oneTie, kl = 0.004, perplexity = 9.0)))

@@ -94,8 +94,9 @@ const val LLAMA_DRIFT_AGREEMENT: Double = 0.7
 /**
  * Largest mean teacher-forced KL divergence (nats per step, [klDivergence]) from the CPU reference for [Verdict.OK]
  * (#347). CPU kernel swaps measure about 0.002 over a whole text and the correct OpenCL backend 0.0036 (#339, Galaxy
- * S22+); CPU-vs-CPU runs of the benchmark's 32-step greedy continuations stay below 0.005 (thread counts, flash
- * attention on / off, `kggml-benchmark/README.md`). 0.02 leaves room for a GPU's coarser rounding.
+ * S22+). On the benchmark's own greedy continuations the CPU with flash attention off measured 0.0006-0.0019 against
+ * the CPU reference with it on (five models, Linux x86_64; `kggml-benchmark/README.md`). 0.02 leaves about 10x room for
+ * a GPU's coarser rounding.
  */
 const val LLAMA_OK_KL: Double = 0.02
 
@@ -104,7 +105,7 @@ const val LLAMA_DRIFT_KL: Double = 0.1
 
 /**
  * Largest relative change of the perplexity of the reference's tokens (candidate / reference - 1, either direction)
- * for [Verdict.OK] (#347).
+ * for [Verdict.OK] (#347). The CPU-vs-CPU calibration of [LLAMA_OK_KL] changed it by at most 1.2 %.
  */
 const val LLAMA_OK_PERPLEXITY_CHANGE: Double = 0.05
 

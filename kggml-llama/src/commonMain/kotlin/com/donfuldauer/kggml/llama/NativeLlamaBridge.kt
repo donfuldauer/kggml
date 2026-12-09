@@ -75,7 +75,15 @@ internal interface NativeLlamaBridge {
      * rows `firstScored .. tokens.size` ([queries] holds [queriesPerRow] ids per row). Callers validate the arguments
      * ([firstScored] in `1..tokens.size`, [topK] >= 0, `queries.size == rows * queriesPerRow`).
      */
-    fun score(context: Long, tokens: IntArray, seqId: Int, firstScored: Int, topK: Int, queries: IntArray, queriesPerRow: Int): RawScoreResult
+    fun score(
+        context: Long,
+        tokens: IntArray,
+        seqId: Int,
+        firstScored: Int,
+        topK: Int,
+        queries: IntArray,
+        queriesPerRow: Int,
+    ): RawScoreResult
 
     fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int
 

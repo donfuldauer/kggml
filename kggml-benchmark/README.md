@@ -38,7 +38,11 @@ Backends round differently, so a free-running generation splits from the referen
 has a 0.04-logit tie at its third token, #339) even when its distribution is as close as another CPU kernel's;
 teacher-forced, that tie is one disagreeing step, and it barely moves the KL divergence, while a confidently wrong
 token moves it a lot. Swapping CPU kernels measured about 0.002 KL over a whole text, the correct OpenCL backend 0.0036
-(#339); CALIBRATION. Reports from before #347 have no distribution measures and keep the
+(#339). On the benchmark's own greedy continuations (`standard` suite, Linux x86_64 desktop, SmolLM2-135M Q4_0 /
+Q4_K_M / Q8_0 and Qwen2.5-0.5B Q4_0 / Q4_K_M), the CPU with flash attention off against the CPU reference with it on
+measured a mean KL divergence of 0.0006–0.0019 (worst single step 0.0145) and a perplexity change of at most 1.2 %;
+other thread counts matched the reference exactly. The `ok` limits leave about 10× (KL) and 4× (perplexity) room for a
+GPU's coarser rounding. Reports from before #347 have no distribution measures and keep the
 top-1 rule (`ok` from 90 % agreement, `drift` from 70 %). The timed repetitions must also agree with each other by the
 free-running check (32 leading tokens for `ok`, 8 for `drift`), so an intermittently wrong output still fails. Each
 llama run reports `teacherForcedSteps`, `teacherForcedScoredSteps`, `teacherForcedAgreedSteps`,

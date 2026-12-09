@@ -39,7 +39,12 @@ private val STEP: GenerationOptions = GenerationOptions.GREEDY
  * [END_OF_GENERATION].
  */
 @OptIn(ExperimentalKggmlApi::class)
-internal suspend fun referenceDistribution(engine: LlamaEngine, prompt: String, reference: IntArray, maxTokens: Int): ReferenceDistribution {
+internal suspend fun referenceDistribution(
+    engine: LlamaEngine,
+    prompt: String,
+    reference: IntArray,
+    maxTokens: Int,
+): ReferenceDistribution {
     val promptTokens = engine.tokenize(prompt, STEP.addSpecialTokens, STEP.parseSpecialTokens)
     val scores = engine.score(promptTokens + reference, firstScored = promptTokens.size, topK = LLAMA_SCORE_TOP_K)
     val expected = if (reference.size < maxTokens) reference + END_OF_GENERATION else reference
