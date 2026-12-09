@@ -6,7 +6,8 @@
 #   bench           runtime, whisper, llama              (kggml-benchmark)
 # Gradle's Apple cinterops embed them in the klibs (-staticLibrary), so build them before compiling, testing or
 # publishing an Apple target from this checkout. Each one is skipped when it is already built; pass --rebuild to
-# build them again.
+# build them again. KGGML_APPLE_PRESETS (kggml-runtime/native/scripts/apple-static-lib.sh) limits the slices, e.g.
+# KGGML_APPLE_PRESETS="ios-simulator-arm64 macos-static" for the simulator and macOS tests only.
 #
 # Usage: scripts/ios/build-apple-static.sh [all|whisper|bench] [--rebuild]
 set -euo pipefail
@@ -32,7 +33,18 @@ case "${set_name}" in
   bench) modules+=(llama) ;;
 esac
 for module in "${modules[@]}"; do
-  slices=(ios-arm64 ios-arm64-simulator macos-arm64)
+  slices=()
+  for preset in ${KGGML_APPLE_PRESETS:-ios-device ios-simulator-arm64 macos-static}; do
+    case "${preset}" in
+      ios-device) slices+=(ios-arm64) ;;
+      ios-simulator-arm64) slices+=(ios-arm64-simulator) ;;
+      macos-static) slices+=(macos-arm64) ;;
+      *)
+        echo "unknown Apple preset in KGGML_APPLE_PRESETS: ${preset}" >&2
+        exit 2
+        ;;
+    esac
+  done
   built=true
   for slice in "${slices[@]}"; do
     [[ -f "build/native-apple/${slice}/libkggml_${module}.a" ]] || built=false

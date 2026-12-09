@@ -45,6 +45,7 @@ jobs:
       test_classify_changes: ${{ steps.classify.outputs.test_classify_changes }}
       test_gradle_strict: ${{ steps.classify.outputs.test_gradle_strict }}
       test_samples_at_tag: ${{ steps.classify.outputs.test_samples_at_tag }}
+      test_report_nightly_failure: ${{ steps.classify.outputs.test_report_nightly_failure }}
       test_sync_session_checkout: ${{ steps.classify.outputs.test_sync_session_checkout }}
       test_native_werror: ${{ steps.classify.outputs.test_native_werror }}
       test_osv_scan: ${{ steps.classify.outputs.test_osv_scan }}
@@ -356,6 +357,10 @@ jobs:
       - name: Test the release tag's sample build against Maven Central (scripts/ci/samples-at-tag.sh)
         if: ${{ needs.classify.outputs.test_samples_at_tag == 'true' }}
         run: ./scripts/tests/test-samples-at-tag.sh
+
+      - name: Test the nightly failure issue (scripts/ci/report-nightly-failure.sh)
+        if: ${{ needs.classify.outputs.test_report_nightly_failure == 'true' }}
+        run: ./scripts/tests/test-report-nightly-failure.sh
 
       - name: Test the cloud-session SessionStart checkout sync (scripts/sync-session-checkout.sh)
         if: ${{ needs.classify.outputs.test_sync_session_checkout == 'true' }}

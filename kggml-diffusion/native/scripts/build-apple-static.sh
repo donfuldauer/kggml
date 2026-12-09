@@ -38,7 +38,7 @@ if [[ ! -f "${REPO_ROOT}/${SUBMODULE}/src/stable-diffusion.cpp" ]]; then
   git -C "${REPO_ROOT}" submodule update --init "${SUBMODULE}"
 fi
 
-for preset in ios-device ios-simulator-arm64 macos-static; do
+for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
   slice="$(kggml_apple_slice "${preset}")"
   if [[ ! -f "${REPO_ROOT}/build/native-${preset}/kggml-runtime-config.cmake" ||
     ! -f "${KGGML_APPLE_OUT_ROOT}/${slice}/libkggml_runtime.a" ]]; then
@@ -48,7 +48,7 @@ for preset in ios-device ios-simulator-arm64 macos-static; do
   fi
 done
 
-for preset in ios-device ios-simulator-arm64 macos-static; do
+for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
   lib="$(kggml_apple_build "${NATIVE_DIR}" "${REPO_ROOT}/build/native-diffusion-${preset}" "${preset}" kggml_diffusion \
     ${extra_args[@]+"${extra_args[@]}"})"
   runtime_lib="${KGGML_APPLE_OUT_ROOT}/$(kggml_apple_slice "${preset}")/libkggml_runtime.a"
