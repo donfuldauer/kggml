@@ -72,6 +72,13 @@ the reason in the warning log. A generation during which ggml-metal reports an u
 (close it and load again, e.g. on `CPU_ONLY`); details in
 [native/README.md](native/README.md#gpu-memory-and-nil-metal-buffers-239).
 
+A GPU driver failure while the model loads is `BACKEND_UNAVAILABLE` too (#318): SD 2.x models (SD 2.1, SD-Turbo) run a
+small UNet pass on the backend during the load, so a Vulkan pipeline the driver cannot build (Adreno 730:
+`createComputePipeline: ErrorUnknown`) makes `AUTO` / `GPU_VULKAN` load on the CPU, with the driver error in
+`backendFallbackReason`. Other model families compute nothing during the load: on such a device their first generation
+throws `NativeFailureException` instead; reload with `CPU_ONLY`
+([native/README.md](native/README.md#gpu-failures-during-the-load-318)).
+
 ## Cancellation
 
 Cancellation is cooperative at **denoising-step granularity**. Cancelling the collecting coroutine (or calling
@@ -169,6 +176,20 @@ SD-Turbo's Q8_0 `GET_ROWS` (#238). On a Snapdragon phone (Galaxy S22+) with `kgg
    returns the image or throws `NativeFailureException`, and the process keeps running (a CPU engine generates
    afterwards). `adb logcat | grep ggml_opencl` names the op the backend could not run, e.g.
    `ggml_opencl: op not supported, graph not computed: op GET_ROWS, node '...', src0 q8_0, src1 i32, dst f32`.
+
+### Manual check: Vulkan pipeline failure during the load on an Adreno phone
+
+On the Adreno 730, ggml-vulkan cannot build the quantized matmul pipelines, and SD-Turbo's load-time UNet pass failed
+the load with `ModelLoadException` (#318). On a Galaxy S22+ (or another Adreno 730 phone) with `kggml-runtime-vulkan`
+in the showcase and `Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf` (`gpuLayers = ALL_GPU_LAYERS`, 512×512,
+`sampleSteps = 4`, `cfgScale = 1f`, `seed = 42`):
+
+1. `DiffusionEngine(model, BackendConfig.DEFAULT)` and `DiffusionEngine(model, BackendConfig(ComputeBackend.GPU_VULKAN))`
+   each load (no `ModelLoadException`), report `activeBackend == CPU_ONLY` and a `backendFallbackReason` starting
+   `Vulkan backend failed while loading the model:` and naming the driver error
+   (`vk::Device::createComputePipeline: ErrorUnknown`), and generate the image.
+2. `DiffusionEngine(model, BackendConfig(ComputeBackend.GPU_VULKAN), DiffusionEngineOptions(allowBackendFallback = false))`
+   throws `BackendUnavailableException` with the same driver error.
 
 ### Manual check: Metal on an iPhone with little GPU memory
 

@@ -23,6 +23,7 @@
 
 #include "ggml-backend.h"
 #include "ggml.h"
+#include "json.hpp" // nlohmann::json::exception: stable-diffusion.cpp's model-file parse errors (#318)
 #include "stable-diffusion.h"
 
 #include <atomic>
@@ -220,8 +221,11 @@ private:
 };
 
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
-/// kggml_diffusion_test_throw_in_next_sd_ctx(): the next create on this thread replaces the logger and throws.
-thread_local bool t_throw_in_next_sd_ctx = false;
+/// kggml_diffusion_test_throw_in_next_sd_ctx_as(): the next create on this thread replaces the logger and throws an
+/// exception of this kind (KGGML_DIFFUSION_TEST_SD_CTX_THROW_*; 0: none) ...
+thread_local int32_t t_throw_in_next_sd_ctx = 0;
+/// ... and classifies it as if the context used this GPU backend (KGGML_BACKEND_CPU: as resolved).
+thread_local int32_t t_throw_in_next_sd_ctx_gpu_backend = KGGML_BACKEND_CPU;
 #endif
 
 /// Sends `text` to ggml's current logger (the tap, logcat on Android, stderr elsewhere).
@@ -369,6 +373,40 @@ const char * backend_name(int32_t backend) {
         default: return "unknown";
     }
 }
+
+/// The status for an exception (other than a JSON parse error or a refused weight buffer) thrown by new_sd_ctx()
+/// after every model file was checked (#318): on a GPU context the backend failed while loading (e.g. ggml-vulkan's
+/// vk::SystemError from a compute pipeline the driver cannot build, during the SD 2.x v-prediction probe), so it is
+/// BACKEND_UNAVAILABLE and the engine may fall back; on the CPU it is MODEL_LOAD_FAILED.
+kggml_status fail_load_exception(bool uses_gpu, int32_t backend, const char * what) {
+    const std::string detail = what != nullptr ? what : "unknown error";
+    if (uses_gpu) {
+        return fail(
+            KGGML_STATUS_BACKEND_UNAVAILABLE,
+            (std::string(backend_name(backend)) + " backend failed while loading the model: " + detail).c_str());
+    }
+    return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                ("stable-diffusion.cpp failed while loading the model: " + detail).c_str());
+}
+
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+/// Throws what kggml_diffusion_test_throw_in_next_sd_ctx_as() asked for, as new_sd_ctx() could.
+[[noreturn]] void throw_injected_sd_ctx_failure(int32_t kind) {
+    switch (kind) {
+        case KGGML_DIFFUSION_TEST_SD_CTX_THROW_JSON_PARSE_ERROR:
+            // A real parse error from the same library stable-diffusion.cpp parses headers with.
+            {
+                const nlohmann::json parsed = nlohmann::json::parse("{\"injected\": ");
+                throw std::logic_error("nlohmann::json::parse accepted " + parsed.dump()); // unreachable
+            }
+        case KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR:
+            // The shape of ggml-vulkan's vk::SystemError (a std::system_error) on an Adreno 730 (#318).
+            throw std::system_error(std::make_error_code(std::errc::io_error),
+                                    "vk::Device::createComputePipeline: ErrorUnknown (test hook)");
+        default: throw std::runtime_error("injected new_sd_ctx() failure (test hook)");
+    }
+}
+#endif
 
 bool iequals_prefix(const char * s, const char * prefix) {
     if (s == nullptr) return false;
@@ -844,11 +882,18 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
             // save / restore.
             std::lock_guard<std::mutex> lock(d::create_mutex());
             const d::LoggerSwapWindow window;
+            bool classify_as_gpu = context->uses_gpu;
+            int32_t classify_backend = context->backend;
             try {
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
-                if (std::exchange(d::t_throw_in_next_sd_ctx, false)) {
+                if (const int32_t kind = std::exchange(d::t_throw_in_next_sd_ctx, 0); kind != 0) {
+                    if (const int32_t gpu = std::exchange(d::t_throw_in_next_sd_ctx_gpu_backend, KGGML_BACKEND_CPU);
+                        gpu != KGGML_BACKEND_CPU) {
+                        classify_as_gpu = true;
+                        classify_backend = gpu;
+                    }
                     ggml_log_set(nullptr, nullptr); // as new_sd_ctx() does before it can throw
-                    throw std::runtime_error("injected new_sd_ctx() failure (test hook)");
+                    d::throw_injected_sd_ctx_failure(kind);
                 }
 #endif
                 context->sd = new_sd_ctx(&sp);
@@ -860,10 +905,17 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                 return fail(
                     e.gpu() ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
                     (std::string("stable-diffusion.cpp could not allocate the model weights: ") + e.what()).c_str());
-            } catch (const std::exception & e) {
-                // e.g. a malformed safetensors JSON header (nlohmann::json) inside the model loader.
+            } catch (const nlohmann::json::exception & e) {
+                // A malformed JSON header (safetensors, tokenizer data) inside the model loader: the file is bad on
+                // every backend.
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                             (std::string("stable-diffusion.cpp could not parse the model: ") + e.what()).c_str());
+            } catch (const std::exception & e) {
+                // #318: new_sd_ctx() also computes on the backend (SD 2.x models run a UNet probe to detect
+                // v-prediction), so a GPU driver failure, e.g. ggml-vulkan's vk::SystemError for a compute pipeline
+                // the driver cannot build, surfaces here. The files were read and checked above: on a GPU this is
+                // BACKEND_UNAVAILABLE so the engine falls back (a model that is really broken fails again on the CPU).
+                return d::fail_load_exception(classify_as_gpu, classify_backend, e.what());
             }
         }
         if (context->sd == nullptr) {
@@ -1135,7 +1187,12 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_fail_tensor_allocs(int32_t n) {
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void) {
-    kggml::diffusion::t_throw_in_next_sd_ctx = true;
+    kggml_diffusion_test_throw_in_next_sd_ctx_as(KGGML_DIFFUSION_TEST_SD_CTX_THROW_RUNTIME_ERROR, KGGML_BACKEND_CPU);
+}
+
+KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx_as(int32_t kind, int32_t gpu_backend) {
+    kggml::diffusion::t_throw_in_next_sd_ctx = kind;
+    kggml::diffusion::t_throw_in_next_sd_ctx_gpu_backend = kind != 0 ? gpu_backend : KGGML_BACKEND_CPU;
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_test_logger_swap_window(int32_t open) {

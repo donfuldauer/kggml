@@ -214,6 +214,11 @@ when it has been run; a failed check becomes a new issue.
   correct image on Metal, or the load falls back to `CPU_ONLY` with the `Metal backend skipped` warning; a generation that
   hits a nil Metal buffer throws `NativeFailureException` and a second one throws again without aborting the app —
   [kggml-diffusion/README.md, "Manual check: Metal on an iPhone with little GPU memory"](../kggml-diffusion/README.md#manual-check-metal-on-an-iphone-with-little-gpu-memory)
+- [ ] [#318] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on a Galaxy S22+ (Adreno 730) with the Vulkan
+  add-on: `AUTO` and `GPU_VULKAN` load on `CPU_ONLY` with `backendFallbackReason` naming the Vulkan pipeline failure
+  (`createComputePipeline: ErrorUnknown`) and generate; with `allowBackendFallback = false` the load throws
+  `BackendUnavailableException` —
+  [kggml-diffusion/README.md, "Manual check: Vulkan pipeline failure during the load on an Adreno phone"](../kggml-diffusion/README.md#manual-check-vulkan-pipeline-failure-during-the-load-on-an-adreno-phone)
 - [ ] [#241] `AUTO_THREADS` on three-tier phones: on a Pixel 11 Pro (Tensor G6) Whisper `tiny.en-q8_0` on `CPU_ONLY`
   with Auto threads (4) is within about 20% of the best fixed thread count, and a Galaxy S22+ is no slower than before
   #241 — [kggml-runtime/native/README.md, "Default thread count
