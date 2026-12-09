@@ -1,10 +1,13 @@
 // Chat templates (issue #289): the model's tokenizer.chat_template, Jinja rendering of real templates shipped in the
 // llama.cpp submodule (models/templates/*.jinja, read at test time: nothing is copied into this repository), builtin
-// formats, the system-role merge, typed content, BOS / EOS stripping, template variables, error mapping and the
-// result buffer protocol.
+// formats, the system-role merge, typed content, BOS / EOS stripping, template variables, error mapping, the
+// result buffer protocol and the engine's execution budget (issue #335).
 #include "fixtures.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -484,3 +487,128 @@ TEST_F(ChatTemplate, TemplatesAreLiveObjects) {
     EXPECT_EQ(kggml_llama_test_live_objects(), baseline);
 }
 #endif
+
+// Issue #335: templates that loop too long or build huge values fail with INVALID_ARGUMENT in bounded time, both
+// while init probes the template's capabilities and while apply renders it.
+namespace {
+
+/// Runaway templates, each guarded by `heavy` so that the init test can run it unguarded and the apply test can let
+/// the capability probes of init pass first.
+const std::vector<std::pair<const char *, std::string>> & runaway_templates() {
+    static const std::vector<std::pair<const char *, std::string>> templates = {
+        {"nested range loops", "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}"},
+        {"doubling string",
+         "{% set ns = namespace(s='x') %}{% for i in range(64) %}{% set ns.s = ns.s ~ ns.s %}{% endfor %}"
+         "{{ ns.s | length }}"},
+        {"doubling list",
+         "{% set ns = namespace(l=[1]) %}{% for i in range(64) %}{% set ns.l = ns.l + ns.l %}{% endfor %}"
+         "{{ ns.l | length }}"},
+        {"string repetition", "{{ ('x' * 10000000000) | length }}"},
+        {"empty string repetition", "{{ ('' * 10000000000) | length }}"},
+        {"huge range", "{{ range(10000000000) | length }}"},
+        {"replace with an empty needle",
+         "{% set ns = namespace(s='x' * 1000) %}{% for i in range(8) %}{% set ns.s = ns.s.replace('', ns.s) %}"
+         "{% endfor %}{{ ns.s | length }}"},
+        {"indent width", "{{ 'a\\nb' | indent(10000000000) | length }}"},
+        {"join separator", "{{ range(100000) | join('x' * 100000) | length }}"},
+        {"tojson indent", "{{ range(100000) | list | tojson(indent=100000) | length }}"},
+        {"macro loop", "{% macro f() %}{% for i in range(1000) %}x{% endfor %}{% endmacro %}"
+                       "{% for i in range(1000000) %}{{ f() }}{% endfor %}"},
+    };
+    return templates;
+}
+
+bool budget_error() {
+    return std::string(kggml_llama_last_error()).find("execution budget") != std::string::npos;
+}
+
+constexpr auto kBoundedTime = std::chrono::seconds(60); // the engine's deadline is 10 s; sanitizer builds are slower
+
+} // namespace
+
+TEST_F(ChatTemplate, RunawayTemplatesFailInitWithinTheBudget) {
+    for (const auto & [name, body] : runaway_templates()) {
+        SCOPED_TRACE(name);
+        const auto start = std::chrono::steady_clock::now();
+        kggml_llama_chat_template * t = nullptr;
+        EXPECT_EQ(
+            kggml_llama_chat_template_init(model_.get(), body.data(), body.size(), KGGML_LLAMA_CHAT_TEMPLATE_AUTO, &t),
+            KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(t, nullptr);
+        EXPECT_TRUE(budget_error()) << kggml_llama_last_error();
+        EXPECT_LT(std::chrono::steady_clock::now() - start, kBoundedTime);
+        kggml_llama_chat_template_free(t);
+    }
+}
+
+TEST_F(ChatTemplate, RunawayTemplatesFailApplyWithinTheBudget) {
+    const std::string heavy = R"({"heavy": true})";
+    for (const auto & [name, body] : runaway_templates()) {
+        SCOPED_TRACE(name);
+        auto t = init(model_.get(), "{% if heavy %}" + body + "{% else %}ok{% endif %}");
+        ASSERT_TRUE(t);
+        EXPECT_EQ(render(t.get(), {user_msg("a")}), "ok");
+        const auto start = std::chrono::steady_clock::now();
+        std::string out;
+        EXPECT_EQ(apply(t.get(), {user_msg("a")}, out, 1, -1, &heavy), KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_TRUE(out.empty());
+        EXPECT_TRUE(budget_error()) << kggml_llama_last_error();
+        EXPECT_LT(std::chrono::steady_clock::now() - start, kBoundedTime);
+        // The budget is per call: the template still renders afterwards.
+        EXPECT_EQ(render(t.get(), {user_msg("a")}), "ok");
+    }
+}
+
+TEST_F(ChatTemplate, BudgetedBuiltinsKeepTheirResults) {
+    auto t = init(model_.get(),
+                  "{{ 'abcab'.replace('ab', 'X') }}|{{ 'ab'.replace('', '-') }}|{{ 'aaa'.replace('a', 'aa') }}|"
+                  "{{ range(5, 0, -2) | join(',') }}|{{ 'x' * 3 }}|{{ 'a\\nb' | indent(2) }}|"
+                  "{{ [1, [2]] | tojson(indent=1) }}");
+    ASSERT_TRUE(t);
+    EXPECT_EQ(render(t.get(), {user_msg("a")}), "XcX|-a-b-|aaaaaa|5,3,1|xxx|a\n  b|[\n 1,\n [\n  2\n ]\n]");
+}
+
+TEST_F(ChatTemplate, ReferenceTemplatesStayWithinTheBudget) {
+    // Every reference template of the llama.cpp submodule, with a long conversation (64 turns of 4 KiB) and a
+    // conversation of many short messages (1000 turns: many templates look at every message for every message).
+    const auto conversation = [](int turns, size_t length) {
+        std::vector<Msg> msgs{system_msg("You are a helpful assistant.")};
+        for (int i = 0; i < turns; ++i) {
+            const std::string text(length, static_cast<char>('a' + i % 26));
+            msgs.push_back(i % 2 == 0 ? user_msg("question " + std::to_string(i) + " " + text)
+                                      : assistant_msg("answer " + std::to_string(i) + " " + text));
+        }
+        return msgs;
+    };
+    const std::vector<std::vector<Msg>> conversations{conversation(64, 4096), conversation(1000, 64)};
+    std::vector<std::filesystem::path> files;
+    for (const auto & entry : std::filesystem::directory_iterator(KGGML_TEST_TEMPLATES_DIR)) {
+        if (entry.path().extension() == ".jinja") files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+    ASSERT_GE(files.size(), 80U);
+    size_t rendered = 0;
+    for (const auto & file : files) {
+        SCOPED_TRACE(file.filename().string());
+        std::ifstream in(file, std::ios::binary);
+        const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        kggml_llama_chat_template * raw_t = nullptr;
+        const kggml_status s = kggml_llama_chat_template_init(model_.get(), source.data(), source.size(),
+                                                              KGGML_LLAMA_CHAT_TEMPLATE_AUTO, &raw_t);
+        if (s != KGGML_STATUS_OK) {
+            EXPECT_FALSE(budget_error()) << kggml_llama_last_error();
+            continue;
+        }
+        TemplatePtr t(raw_t);
+        for (const auto & msgs : conversations) {
+            std::string out;
+            // Some reference templates reject a conversation on purpose (raise_exception); none may hit the budget.
+            if (apply(t.get(), msgs, out) == KGGML_STATUS_OK) {
+                ++rendered;
+            } else {
+                EXPECT_FALSE(budget_error()) << kggml_llama_last_error();
+            }
+        }
+    }
+    EXPECT_GE(rendered, files.size());
+}

@@ -205,12 +205,26 @@ set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY OBJECT_DEPENDS "$
 # which must be common/unicode.h, while libllama's src/ (first on kggml_llama's include path) has a different
 # unicode.h. Compiled with upstream's defaults (no Kggml warning flags), hidden like the rest of kggml_llama; the
 # objects go into kggml_llama.
+# runtime.cpp and value.cpp are compiled from copies patched at configure time so the engine charges the execution
+# budget of src/jinja_budget.hpp (issue #335: loops and value sizes of untrusted templates are bounded).
 set(_kggml_common_dir "${KGGML_LLAMA_SOURCE_DIR}/common")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-jinja-patch.cmake")
+set(_kggml_jinja_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-jinja-patched")
+kggml_patch_jinja("${_kggml_common_dir}/jinja" "${_kggml_jinja_patched_dir}")
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY
+        CMAKE_CONFIGURE_DEPENDS
+            "${_kggml_common_dir}/jinja/runtime.cpp"
+            "${_kggml_common_dir}/jinja/value.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-jinja-patch.cmake"
+)
 set(_kggml_chat_src
     "${_kggml_common_dir}/jinja/lexer.cpp"
     "${_kggml_common_dir}/jinja/parser.cpp"
-    "${_kggml_common_dir}/jinja/runtime.cpp"
-    "${_kggml_common_dir}/jinja/value.cpp"
+    "${_kggml_jinja_patched_dir}/runtime.cpp"
+    "${_kggml_jinja_patched_dir}/value.cpp"
     "${_kggml_common_dir}/jinja/string.cpp"
     "${_kggml_common_dir}/jinja/caps.cpp"
     "${_kggml_common_dir}/json.cpp"
@@ -218,6 +232,8 @@ set(_kggml_chat_src
 )
 add_library(kggml_llama_chat OBJECT ${_kggml_chat_src})
 target_include_directories(kggml_llama_chat SYSTEM PRIVATE ${_kggml_common_dir} ${KGGML_LLAMA_SOURCE_DIR}/vendor)
+# src/jinja_budget.hpp for the patched runtime.cpp / value.cpp.
+target_include_directories(kggml_llama_chat PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(kggml_llama_chat PRIVATE $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>)
 # ggml.h only (usage requirements of the imported target; an OBJECT library links nothing).
 target_link_libraries(kggml_llama_chat PRIVATE kggml::ggml)
@@ -235,6 +251,7 @@ set(_kggml_own_sources
     src/projector_alloc.cpp
     src/errors.cpp
     src/chat_template.cpp
+    src/jinja_budget.cpp
 )
 
 # Apple static distribution (issue #285): next to the runtime's Apple static layout (KGGML_RUNTIME_MONOLITHIC on

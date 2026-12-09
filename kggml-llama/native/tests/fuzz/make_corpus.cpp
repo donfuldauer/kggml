@@ -238,6 +238,18 @@ int main(int argc, char ** argv) {
             {"raise", 1 | 0x40, "Hi", "{{ raise_exception('nope: ' ~ messages[0].content) }}"},
             {"unterminated", 1, "", "{% for m in messages %}{{ m.content "},
             {"recursion", 1 | 0x40, "", "{% macro f(n) %}{{ f(n + 1) }}{% endmacro %}{{ f(0) }}"},
+            // Templates that exceed the engine's execution budget (#335): loops, growth, size arguments.
+            {"budget-nested-loops", 1 | 0x40, "",
+             "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}"},
+            {"budget-doubling", 1 | 0x40, "x",
+             "{% set ns = namespace(s=messages[0].content) %}{% for i in range(64) %}{% set ns.s = ns.s ~ ns.s %}"
+             "{% endfor %}{{ ns.s | length }}"},
+            {"budget-repeat", 1 | 0x40, "", "{{ ('x' * 10000000000) | length }}"},
+            {"budget-range", 1 | 0x40, "", "{{ range(10000000000) | length }}"},
+            {"budget-indent", 1 | 0x40, "a\nb", "{{ messages[0].content | indent(10000000000) }}"},
+            {"budget-join", 1 | 0x40, "", "{{ range(100000) | join('x' * 100000) }}"},
+            {"budget-replace", 1 | 0x40, "abc", "{{ messages[0].content.replace('', 'y' * 100000000) }}"},
+            {"budget-tojson", 1 | 0x40, "", "{{ range(100000) | list | tojson(indent=100000) }}"},
             {"filters", 1 | 2 | 16 | 0x40, "  MiXeD  ",
              "{% for m in messages %}{{ m.content | trim | lower | tojson }}{{ x is none }}"
              "{{ tools | length }}{% endfor %}{{ strftime_now('%Y') }}{{ date_string }}"},
