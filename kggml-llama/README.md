@@ -29,7 +29,7 @@ engine.close()
 | Chat | `chat(messages, options, chatOptions): Flow<TokenEvent>`, `chatText()`, `formatChat()` | Experimental. Renders a `ChatMessage` list (`SYSTEM` / `USER` / `ASSISTANT`, images on `USER` messages) with the chat template stored in the GGUF (`chatTemplate`), a Jinja override or a llama.cpp builtin format (`ChatOptions.template`), then streams like `generate`. Stops on the model's end-of-turn token (not emitted) and reuses the KV cache of the earlier turns. See [Chat templates](#chat-templates). |
 | Context shifting (experimental, #290) | `generate(prompt, options, ContextShift())`, `ChatOptions.contextShift`, `supportsContextShift`, `chatDroppedMessages` | When the context fills, discard old tokens from the KV cache and continue instead of ending with `CONTEXT_FULL` (llama-server's `--context-shift`); `chat` discards whole exchanges and trims a conversation longer than the context. See [Context shifting](#context-shifting). |
 | Cancellation | cancel the collector, `abortActiveGeneration()`, `close()` | Wired to `llama_set_abort_callback`: a running `llama_decode` stops within one graph step. Collector cancellation throws `CancellationException`; `abortActiveGeneration()` / `close()` end the flow with a terminal `TokenEvent.Error(InferenceCancelledException)`. |
-| Sampling | `GenerationOptions` | temperature (`<= 0` = greedy), top-k, top-p, min-p, repetition penalty, seed. |
+| Sampling | `GenerationOptions`, `SamplerOptions` | temperature (`<= 0` = greedy), top-k, top-p, min-p, repetition penalty, seed; experimental (#298): presence / frequency penalties, logit bias, DRY, XTC, typical-p, top-n-sigma, dynamic temperature, mirostat v1 / v2 and token log-probabilities ([Sampling](#sampling)). |
 | Constrained decoding | `GenerationOptions.grammar` | `LlamaGrammar.gbnf(text)`, `LlamaGrammar.jsonSchema(schema)` (JSON Schema → GBNF in common Kotlin), `LlamaGrammar.json()`. |
 | Prompt cache | `GenerationOptions.reusePromptCache` | The engine keeps one conversation in its KV cache; a new prompt only evaluates the part after the longest common token prefix. |
 | KV-cache sessions | `saveSession(): ByteArray`, `restoreSession(bytes)`, `clearSession()` | Token history + `llama_state_seq_*` data in a versioned, CRC-32-checked container with a model fingerprint and the KV cache types. Restore on any engine with the same model and the same `kvCacheConfig`. Only restore sessions from trusted storage. |
@@ -103,6 +103,67 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   untrusted text that could contain such markers, or strip them first.
 - `formatChat(messages, chatOptions, addGenerationPrompt)` returns the prompt `chat` would evaluate (leading BOS text
   removed when the vocabulary adds it), for logging or for building prompts by hand.
+
+## Sampling
+
+`GenerationOptions` holds the classic samplers (temperature, top-k, top-p, min-p, repetition penalty, seed). Its
+experimental `sampler: SamplerOptions` (#298) adds the rest of llama.cpp's sampler chain and token log-probabilities.
+Every option defaults to off: `SamplerOptions.DEFAULT` builds exactly the classic chain, so existing code samples the
+same tokens. Each stage below is added only when it is enabled; a GBNF grammar (`GenerationOptions.grammar`) is applied
+before the chain.
+
+| Mode | Chain |
+| --- | --- |
+| sampling (`temperature > 0`) | logit bias → penalties → DRY → top-n-sigma → top-k → typical-p → top-p → min-p → XTC → temperature (dynamic with `dynamicTemperatureRange`) → distribution (`seed`) |
+| mirostat (`temperature > 0`, `mirostat = Mirostat.V1()` / `V2()`) | logit bias → penalties → DRY → temperature → mirostat |
+| greedy (`temperature <= 0`) | logit bias → penalties → DRY → argmax |
+
+| Option | Default (off) | Notes |
+| --- | --- | --- |
+| `presencePenalty`, `frequencyPenalty` | `0` | Share `GenerationOptions.repeatLastN`'s window with `repeatPenalty`. |
+| `logitBias: Map<Int, Float>` | empty | Added to the token's logit; `Float.NEGATIVE_INFINITY` bans it. An id outside the vocabulary, or banning an end-of-generation token while a grammar is set, ends the generation with `InvalidInputException`. |
+| `dry: DryOptions?` | `null` | `multiplier`, `base` (1.75), `allowedLength` (2), `penaltyLastN` (64), `sequenceBreakers` (`\n`, `:`, `"`, `*`). |
+| `xtc: XtcOptions?` | `null` | `probability`, `threshold` (0.1). |
+| `typicalP` | `1` | Locally typical sampling. |
+| `topNSigma` | `0` | Keeps tokens within `n` standard deviations of the largest logit. |
+| `dynamicTemperatureRange`, `dynamicTemperatureExponent` | `0`, `1` | Temperature in `temperature ± range`, by entropy. |
+| `mirostat: Mirostat?` | `null` | `Mirostat.V1(tau, eta)` / `Mirostat.V2(tau, eta)` (5, 0.1); needs `temperature > 0`. |
+| `topLogprobs` | `0` | `1..20`: report log-probabilities (below). |
+
+- **Penalties and DRY apply in every mode**, mirostat included (llama.cpp's own sampler drops them with mirostat).
+  Their history starts with the prompt's last `repeatLastN` (penalties) or `DryOptions.penaltyLastN` (DRY) tokens;
+  multimodal prompts contribute only the generated tokens.
+- **Mirostat ignores the truncation samplers** (top-k, typical-p, top-p, min-p, XTC, top-n-sigma): it picks its own
+  cut-off. XTC and mirostat use `GenerationOptions.seed`, so seeded runs are reproducible.
+- **Greedy decoding stays deterministic argmax:** XTC, typical-p, top-n-sigma, the dynamic temperature and the
+  truncation samplers are ignored; the logit bias, the penalties and DRY still change which token is the argmax.
+- **Log-probabilities** (`topLogprobs = n`): every `TokenEvent.Token` carries `logprobs: TokenLogprobs` with the
+  token's `logprob` and the `n` most likely alternatives (`top`, most likely first), and `GenerationResult.logprobs`
+  lists them index-aligned with `tokens`. They are natural-log probabilities under the model's **raw** distribution
+  (the log-softmax of the logits, before grammar, bias, penalties and temperature), as llama-server reports by
+  default: they score the text independently of the sampling settings, so a token forced by a grammar or a bias can
+  have a very low `logprob`, and a banned token can still be among the alternatives. Computing them costs one pass
+  over the vocabulary per token; with `topLogprobs = 0` (the default) `logprobs` is `null`.
+
+```kotlin
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun creative(engine: LlamaEngine, bannedTokenId: Int): GenerationResult {
+    val options = GenerationOptions(
+        temperature = 0.9f,
+        seed = 42,
+        sampler = SamplerOptions(
+            presencePenalty = 0.3f,
+            dry = DryOptions(multiplier = 0.8f),
+            xtc = XtcOptions(probability = 0.5f),
+            logitBias = mapOf(bannedTokenId to Float.NEGATIVE_INFINITY),
+            topLogprobs = 3,
+        ),
+    )
+    val result = engine.generateText("Once upon a time", options)
+    result.logprobs?.forEachIndexed { i, lp -> println("${result.tokens[i]}: ${lp.logprob} ${lp.top.map { it.text }}") }
+    return result
+}
+```
 
 ## Context shifting
 

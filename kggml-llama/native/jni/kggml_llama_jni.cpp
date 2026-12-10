@@ -46,8 +46,12 @@ constexpr jsize kModelInfoInts = 10;     // n_vocab, n_ctx_train, n_embd, n_laye
 constexpr jsize kModelInfoLongs = 2;     // size_bytes, n_params
 constexpr jsize kContextParamCount = 11; // n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch,
                                          // flash_attn, embeddings, pooling, type_k, type_v
-constexpr jsize kSamplerIntCount = 3;    // top_k, repeat_last_n, seed (uint32 bits)
-constexpr jsize kSamplerFloatCount = 4;  // temperature, top_p, min_p, repeat_penalty
+constexpr jsize kSamplerIntCount = 7;    // top_k, repeat_last_n, seed (uint32 bits), dry_allowed_length,
+                                         // dry_penalty_last_n, mirostat, n_top_logprobs
+constexpr jsize kSamplerFloatCount = 16; // temperature, top_p, min_p, repeat_penalty, frequency_penalty,
+                                         // presence_penalty, dry_multiplier, dry_base, xtc_probability,
+                                         // xtc_threshold, typical_p, top_n_sigma, dynatemp_range,
+                                         // dynatemp_exponent, mirostat_tau, mirostat_eta
 constexpr jsize kMtmdParamCount = 6;     // backend, n_threads, flash_attn, image_min_tokens, image_max_tokens, warmup
 constexpr jsize kMtmdCapsCount = 3;      // vision, audio, audio_sample_rate
 constexpr jsize kImageMetaStride = 3;    // per image: format, width, height
@@ -507,32 +511,87 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeStateLoad)(JNIEnv * env, jclass, jlong ha
 // Sampler
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `ints`: top_k, repeat_last_n, seed; `floats`: temperature, top_p, min_p, repeat_penalty. Grammar strings are UTF-8.
+/// `ints` / `floats`: see kSamplerIntCount / kSamplerFloatCount. Grammar strings are UTF-8. `bias_tokens` /
+/// `bias_values`: the logit biases (same length). `breakers_utf8`: the DRY sequence breakers as UTF-8, null = llama.cpp's
+/// defaults. Everything is copied before kggml_llama_sampler_create() runs (no critical regions).
 JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlong model, jintArray ints,
                                                       jfloatArray floats, jbyteArray grammar_utf8, jbyteArray root_utf8,
-                                                      jlongArray out_handle) {
+                                                      jintArray bias_tokens, jfloatArray bias_values,
+                                                      jobjectArray breakers_utf8, jlongArray out_handle) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, ints, kSamplerIntCount) || !has_length(env, floats, kSamplerFloatCount) ||
-            !has_length(env, out_handle, 1)) {
+            !has_length(env, out_handle, 1) || bias_tokens == nullptr || bias_values == nullptr) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
+        const jsize n_bias = env->GetArrayLength(bias_tokens);
+        if (env->GetArrayLength(bias_values) != n_bias) return KGGML_STATUS_INVALID_ARGUMENT;
         jint iv[kSamplerIntCount] = {};
         jfloat fv[kSamplerFloatCount] = {};
         env->GetIntArrayRegion(ints, 0, kSamplerIntCount, iv);
         env->GetFloatArrayRegion(floats, 0, kSamplerFloatCount, fv);
         const Utf8Bytes grammar(env, grammar_utf8);
         const Utf8Bytes root(env, root_utf8);
+
+        std::vector<jint> bias_ids(static_cast<size_t>(n_bias));
+        std::vector<jfloat> bias_amounts(static_cast<size_t>(n_bias));
+        if (n_bias > 0) {
+            env->GetIntArrayRegion(bias_tokens, 0, n_bias, bias_ids.data());
+            env->GetFloatArrayRegion(bias_values, 0, n_bias, bias_amounts.data());
+        }
+        std::vector<kggml_llama_logit_bias> biases(static_cast<size_t>(n_bias));
+        for (size_t i = 0; i < biases.size(); ++i)
+            biases[i] = kggml_llama_logit_bias{static_cast<kggml_llama_token>(bias_ids[i]), bias_amounts[i]};
+
+        std::vector<std::string> breakers;
+        if (breakers_utf8 != nullptr) {
+            const jsize n = env->GetArrayLength(breakers_utf8);
+            breakers.reserve(static_cast<size_t>(n));
+            for (jsize i = 0; i < n; ++i) {
+                auto * element = static_cast<jbyteArray>(env->GetObjectArrayElement(breakers_utf8, i));
+                if (element == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
+                const Utf8Bytes breaker(env, element);
+                env->DeleteLocalRef(element);
+                breakers.push_back(breaker.value);
+            }
+        }
+        std::vector<const char *> breaker_ptrs;
+        breaker_ptrs.reserve(breakers.size());
+        for (const auto & b : breakers) breaker_ptrs.push_back(b.c_str());
+
         kggml_llama_sampler_params params{};
         if (const auto s = kggml_llama_sampler_default_params(&params); s != KGGML_STATUS_OK) return s;
         params.top_k = iv[0];
         params.repeat_last_n = iv[1];
         params.seed = static_cast<uint32_t>(iv[2]);
+        params.dry_allowed_length = iv[3];
+        params.dry_penalty_last_n = iv[4];
+        params.mirostat = iv[5];
+        params.n_top_logprobs = iv[6];
         params.temperature = fv[0];
         params.top_p = fv[1];
         params.min_p = fv[2];
         params.repeat_penalty = fv[3];
+        params.frequency_penalty = fv[4];
+        params.presence_penalty = fv[5];
+        params.dry_multiplier = fv[6];
+        params.dry_base = fv[7];
+        params.xtc_probability = fv[8];
+        params.xtc_threshold = fv[9];
+        params.typical_p = fv[10];
+        params.top_n_sigma = fv[11];
+        params.dynatemp_range = fv[12];
+        params.dynatemp_exponent = fv[13];
+        params.mirostat_tau = fv[14];
+        params.mirostat_eta = fv[15];
         params.grammar = grammar.c_str();
         params.grammar_root = root.c_str();
+        params.logit_bias = biases.empty() ? nullptr : biases.data();
+        params.n_logit_bias = n_bias;
+        const char * no_breaker = nullptr; // an explicit empty list: non-NULL with count 0 (NULL = the defaults)
+        if (breakers_utf8 != nullptr) {
+            params.dry_sequence_breakers = breaker_ptrs.empty() ? &no_breaker : breaker_ptrs.data();
+            params.n_dry_sequence_breakers = static_cast<int32_t>(breaker_ptrs.size());
+        }
         kggml_llama_sampler * sampler = nullptr;
         const kggml_status s =
             kggml_llama_sampler_create(from_handle<const kggml_llama_model>(model), &params, &sampler);
@@ -560,6 +619,52 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerSample)(JNIEnv * env, jclass, jlon
 JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerAccept)(JNIEnv *, jclass, jlong sampler, jint token, jint apply_grammar) {
     return jni_guard([&]() -> jint {
         return kggml_llama_sampler_accept(from_handle<kggml_llama_sampler>(sampler), token, apply_grammar);
+    });
+}
+
+/// Accepts `tokens[offset, offset + count)` (copied out of the Java array first).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerAcceptTokens)(JNIEnv * env, jclass, jlong sampler, jintArray tokens,
+                                                            jint offset, jint count, jint apply_grammar) {
+    return jni_guard([&]() -> jint {
+        if (tokens == nullptr || offset < 0 || count < 0 ||
+            static_cast<int64_t>(offset) + count > env->GetArrayLength(tokens)) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        static_assert(sizeof(jint) == sizeof(kggml_llama_token), "token ids are int32");
+        std::vector<kggml_llama_token> ids(static_cast<size_t>(count));
+        if (count > 0) env->GetIntArrayRegion(tokens, offset, count, reinterpret_cast<jint *>(ids.data()));
+        return kggml_llama_sampler_accept_tokens(from_handle<kggml_llama_sampler>(sampler), ids.data(), count,
+                                                 apply_grammar);
+    });
+}
+
+/// Log-probabilities of sample `record`: `out_logprob[0]`, the alternatives in `out_tokens` / `out_logprobs` (equal
+/// lengths, the capacity), their number in `out_count[0]` (also on BUFFER_TOO_SMALL).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerLogprobs)(JNIEnv * env, jclass, jlong sampler, jint record,
+                                                        jfloatArray out_logprob, jintArray out_tokens,
+                                                        jfloatArray out_logprobs, jintArray out_count) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out_logprob, 1) || !has_length(env, out_count, 1) || out_tokens == nullptr ||
+            out_logprobs == nullptr) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const jsize capacity = env->GetArrayLength(out_tokens);
+        if (env->GetArrayLength(out_logprobs) != capacity) return KGGML_STATUS_INVALID_ARGUMENT;
+        std::vector<kggml_llama_token> tokens(static_cast<size_t>(capacity));
+        std::vector<float> logprobs(static_cast<size_t>(capacity));
+        float logprob = 0.0f;
+        int32_t count = 0;
+        const kggml_status s = kggml_llama_sampler_get_logprobs(
+            from_handle<const kggml_llama_sampler>(sampler), record, &logprob, capacity > 0 ? tokens.data() : nullptr,
+            capacity > 0 ? logprobs.data() : nullptr, capacity, &count);
+        set_int(env, out_count, count);
+        if (s != KGGML_STATUS_OK) return s;
+        env->SetFloatArrayRegion(out_logprob, 0, 1, &logprob);
+        if (count > 0) {
+            env->SetIntArrayRegion(out_tokens, 0, count, reinterpret_cast<const jint *>(tokens.data()));
+            env->SetFloatArrayRegion(out_logprobs, 0, count, logprobs.data());
+        }
+        return KGGML_STATUS_OK;
     });
 }
 

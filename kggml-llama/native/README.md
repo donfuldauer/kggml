@@ -136,8 +136,25 @@ it would not build a pipeline either.
   (one sequence, restorable into another sequence id). Corrupt or truncated data is rejected with
   `KGGML_STATUS_INVALID_ARGUMENT`. Logits are not part of the restored state: decode the next token before sampling.
 - `kggml_llama_sampler_create` builds `[grammar] → [penalties] → top-k → top-p → min-p → temperature → dist`
-  (or greedy for `temperature <= 0`). The GBNF grammar (`llama_sampler_init_grammar`) constrains every sampled token;
-  JSON output is a GBNF grammar (JSON-schema → GBNF conversion lives in the Kotlin layer, `LlamaGrammar.jsonSchema()`).
+  (or greedy for `temperature <= 0`) with the default params. The GBNF grammar (`llama_sampler_init_grammar`)
+  constrains every sampled token; JSON output is a GBNF grammar (JSON-schema → GBNF conversion lives in the Kotlin
+  layer, `LlamaGrammar.jsonSchema()`).
+- #298 appended the rest of llama.cpp's samplers to `kggml_llama_sampler_params` (append-only: fill it with
+  `kggml_llama_sampler_default_params()` first): frequency / presence penalties, logit biases
+  (`kggml_llama_logit_bias`, sorted by token id), DRY, XTC, typical-p, top-n-sigma, dynamic temperature
+  (`llama_sampler_init_temp_ext`) and mirostat v1 / v2. The chain order per mode (sampling, mirostat, greedy) is in
+  the header's `kggml_llama_sampler_create` comment; every stage is added only when enabled, so the default chain is
+  unchanged. Every field is validated (`INVALID_ARGUMENT` with a message), the bias array and breaker strings are
+  copied, and `repeat_last_n` / `dry_penalty_last_n` are clamped to `KGGML_LLAMA_MAX_PENALTY_LAST_N` (llama.cpp
+  allocates the whole window). Finite logit biases are clamped to `KGGML_LLAMA_MAX_LOGIT_BIAS`, `repeat_penalty` to at
+  least `KGGML_LLAMA_MIN_REPEAT_PENALTY`, and the presence / frequency penalties must be within
+  `KGGML_LLAMA_MAX_PENALTY`, so no logit grows past what llama.cpp's bucket sort can place.
+- `n_top_logprobs > 0` makes `kggml_llama_sampler_sample` record the log-softmax of the raw logits (before grammar
+  and chain) for the sampled token and the top `n` tokens; `kggml_llama_sampler_get_logprobs(sampler, record, ...)`
+  reads record 0 of the last sample (`BUFFER_TOO_SMALL` protocol). `kggml_llama_sampler_accept_tokens` accepts a
+  whole slice into the history in one call (the prompt's penalty / DRY history). The test hook
+  `kggml_llama_test_sampler_chain` lists the chain's `llama_sampler_name`s, and `tests/fuzz/fuzz_sampler.cpp` fuzzes
+  every field.
 - `kggml_llama_get_embeddings` returns the pooled sequence embedding (or the last token's for `POOLING_NONE`),
   optionally L2-normalized.
 - `kggml_llama_mtmd_eval` takes images as raw RGB888 buffers (wrapped with `mtmd_bitmap_init`) or encoded bytes

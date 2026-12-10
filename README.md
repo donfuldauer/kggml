@@ -343,7 +343,9 @@ suspend fun longChat(engine: LlamaEngine, messages: MutableList<ChatMessage>) {
 `kggml-llama` also provides:
 
 - sampling controls in `GenerationOptions` (temperature, top-k, top-p, min-p, repetition penalty, seed, stop
-  sequences);
+  sequences), plus, experimental, presence / frequency penalties, logit bias, DRY, XTC, typical-p, top-n-sigma,
+  dynamic temperature, mirostat and token log-probabilities in its `SamplerOptions`
+  ([details](kggml-llama/README.md#sampling));
 - grammars: `LlamaGrammar.gbnf(...)`, `LlamaGrammar.jsonSchema(...)` and `LlamaGrammar.json()`;
 - prompt-prefix reuse, and `saveSession()` / `restoreSession()` to persist the KV cache of a conversation;
 - vision-language models: pass `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and attach in-memory

@@ -1,7 +1,7 @@
 // make_corpus.cpp - writes the seed corpus of the kggml-llama fuzz targets (issue #204).
 //
 // Usage: kggml_llama_fuzz_corpus <dir>  ->  <dir>/grammar/seed-*, <dir>/state/seed-*, <dir>/image/seed-*,
-//                                         <dir>/chat_template/seed-*
+//                                         <dir>/chat_template/seed-*, <dir>/sampler/seed-*
 //
 // The repository commits no binary fixtures (NOTICE, scripts/ci/verify-licenses.sh): the seeds are generated here at
 // test time, in the layouts fuzz_grammar.cpp / fuzz_state.cpp / fuzz_image.cpp read. The state seeds are real
@@ -13,14 +13,18 @@
 #include "fuzz_fixture.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace f = kggml::llama::fuzz;
@@ -100,7 +104,7 @@ int main(int argc, char ** argv) {
         return 2;
     }
     const std::filesystem::path root(argv[1]);
-    for (const char * dir : {"grammar", "state", "image", "chat_template"}) {
+    for (const char * dir : {"grammar", "state", "image", "chat_template", "sampler"}) {
         std::filesystem::create_directories(root / dir);
     }
     int written = 0;
@@ -131,6 +135,55 @@ int main(int argc, char ** argv) {
             b.push_back(static_cast<uint8_t>(*c));
         }
         put(root / "grammar" / (std::string("seed-") + g.name), b, written);
+    }
+
+    // fuzz_sampler: flags byte, 16 float32, 6 int32, logit biases, NUL-separated DRY breakers (fuzz_sampler.cpp).
+    {
+        //                         temp  top_p  min_p  rep   freq  pres  dry   base   xtc_p xtc_t typ   sigma range exp
+        //                         tau   eta
+        const float classic[16] = {0.8f, 0.95f, 0.05f, 1.1f, 0.0f, 0.0f, 0.0f, 1.75f,
+                                   0.0f, 0.1f,  1.0f,  0.0f, 0.0f, 1.0f, 5.0f, 0.1f};
+        const float all_on[16] = {0.9f, 0.9f, 0.05f, 1.2f, 0.3f, 0.2f, 0.8f, 1.75f,
+                                  0.5f, 0.1f, 0.9f,  1.5f, 0.3f, 1.0f, 5.0f, 0.1f};
+        const float nan = std::nanf("");
+        const float bad[16] = {nan,  INFINITY, -INFINITY, 0.0f, nan,   1.0f, -1.0f, 0.5f,
+                               2.0f, 0.9f,     0.0f,      nan,  -1.0f, 0.0f, 0.0f,  0.0f};
+        struct SamplerSeed {
+            const char * name;
+            uint8_t flags;
+            const float * floats;
+            std::array<int32_t, 5> ints; // top_k, repeat_last_n, dry_allowed_length, dry_penalty_last_n, n_top_logprobs
+            std::vector<std::pair<int32_t, float>> biases;
+            std::string breakers;
+        };
+        const std::vector<SamplerSeed> seeds = {
+            {"classic", 4 << 4, classic, {40, 64, 2, 64, 0}, {}, ""},
+            {"all-on", 7 << 4, all_on, {40, 64, 2, 64, 5}, {{263, 2.0f}, {2, -INFINITY}}, std::string("\n\0:\0*", 5)},
+            {"mirostat-v1", 1 | (5 << 4), classic, {0, 64, 2, 64, 3}, {}, ""},
+            {"mirostat-v2-default-breakers", 2 | 128 | (5 << 4), all_on, {0, 64, 2, 64, 0}, {}, ""},
+            {"greedy-grammar-bias", 4 | 8 | (6 << 4), all_on, {40, 64, 2, 64, 20}, {{261, 40.0f}, {270, 1.0f}}, ""},
+            {"out-of-vocabulary-bias", 4 << 4, classic, {40, 64, 2, 64, 0}, {{300, 1.0f}}, ""},
+            {"invalid-floats", 3 | (2 << 4), bad, {-5, -2, -1, -1, 21}, {{-1, nan}}, std::string("\0\0", 2)},
+        };
+        for (const auto & seed : seeds) {
+            const float * floats = seed.floats;
+            Bytes b{seed.flags};
+            for (int i = 0; i < 16; ++i) {
+                uint32_t bits = 0;
+                std::memcpy(&bits, &floats[i], sizeof(bits));
+                le32(b, bits);
+            }
+            for (const int32_t v : seed.ints) le32(b, static_cast<uint32_t>(v));
+            le32(b, static_cast<uint32_t>(seed.biases.size()));
+            for (const auto & [token, bias] : seed.biases) {
+                le32(b, static_cast<uint32_t>(token));
+                uint32_t bits = 0;
+                std::memcpy(&bits, &bias, sizeof(bits));
+                le32(b, bits);
+            }
+            b.insert(b.end(), seed.breakers.begin(), seed.breakers.end());
+            put(root / "sampler" / (std::string("seed-") + seed.name), b, written);
+        }
     }
 
     // fuzz_state: scope byte (0 whole context, 1 sequence 0, 2 sequence 1, 3 sequence 7; + 4: the Q8_0 KV cache

@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
@@ -19,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -337,6 +339,10 @@ abstract class NativeLlamaEngineContract {
         }
         cpuEngine().use { lastToken -> assertEquals(TinyLlamaModel.EMBD, lastToken.embed("ab").size) }
     }
+
+    /** #298: advanced samplers and log-probabilities, each check on a fresh engine (bodies in NativeSamplingChecks.kt). */
+    @Test
+    fun advancedSamplersAndLogprobs() = nativeTest { NativeSamplingChecks.all.forEach { check -> cpuEngine().use { check(it) } } }
 
     @Test
     fun scoringIsANormalizedDeterministicDistribution() = nativeTest {

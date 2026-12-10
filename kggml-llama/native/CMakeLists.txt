@@ -173,6 +173,20 @@ if(KGGML_SANITIZE MATCHES "undefined")
     )
 endif()
 
+# UBSan builds (#298, fuzz_sampler): llama_token_data_array_partial_sort (src/llama-sampler.cpp) buckets every
+# candidate with int(bucket_scale * logit + bucket_inter) before clamping the bucket, so a -INFINITY logit (a grammar's
+# or a logit bias's ban) or a huge one (a large bias or penalty) is an out-of-range float-to-int conversion once a
+# top-p / typical / mirostat sort covers more than 128 candidates. The clamp makes the result the first or last bucket
+# on every supported CPU, but UBSan's float-cast-overflow check aborts under -fno-sanitize-recover. That one check is
+# off for that upstream file in sanitizer builds only; release builds are unchanged.
+if(KGGML_SANITIZE MATCHES "undefined")
+    set_property(
+        SOURCE "${KGGML_LLAMA_SOURCE_DIR}/src/llama-sampler.cpp"
+        APPEND
+        PROPERTY COMPILE_OPTIONS -fno-sanitize=float-cast-overflow
+    )
+endif()
+
 # #276: libmtmd's projector loader (tools/mtmd/mtmd-model.cpp) hands an unchecked
 # ggml_backend_alloc_ctx_tensors_from_buft() result to ggml_backend_buffer_set_usage(), whose GGML_ASSERT(buffer) ends
 # the process when a GPU refuses the projector weights. src/mtmd_alloc_shim.h, force-included into that one source,

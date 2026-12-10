@@ -8,7 +8,8 @@
 #         KGGML_FUZZ_SECONDS (default 60) from a generated seed corpus (issue #151). Needs Clang with libFuzzer
 #         (KGGML_FUZZ_CXX, else clang++; Linux: scripts/ci/setup/linux.sh --fuzz; macOS: Homebrew llvm). Crashing
 #         inputs land in build/native-whisper-fuzz/artifacts/. Then the kggml-llama targets (kggml-llama/native/tests/fuzz:
-#         fuzz_llama_grammar, fuzz_llama_state, fuzz_llama_image, issue #204; fuzz_llama_chat_template, issue #289),
+#         fuzz_llama_grammar, fuzz_llama_state, fuzz_llama_image, issue #204; fuzz_llama_chat_template, issue #289;
+#         fuzz_llama_sampler, issue #298),
 #         which drive the real library on the generated tiny model: a Clang ASan + UBSan runtime in
 #         build/native-fuzz, then kggml-llama with KGGML_LLAMA_FUZZ=ON in build/native-llama-fuzz (crashing inputs
 #         in build/native-llama-fuzz/artifacts/).
@@ -108,7 +109,7 @@ run_fuzz_llama() {
   cmake -S kggml-llama/native --preset "${preset}" -B "${dir}" "${compilers[@]}" -Dkggml-runtime_DIR="${runtime}" \
     -DKGGML_LLAMA_FUZZ=ON || return 1
   cmake --build "${dir}" --target kggml_llama_fuzz_corpus fuzz_llama_grammar fuzz_llama_state fuzz_llama_image \
-    fuzz_llama_chat_template || return 1
+    fuzz_llama_chat_template fuzz_llama_sampler || return 1
   # shellcheck source=sanitizers/env.sh
   source "${REPO_ROOT}/scripts/ci/sanitizers/env.sh"
   kggml_sanitizer_env asan
@@ -126,7 +127,7 @@ run_fuzz_llama() {
   # libFuzzer's fork mode exits with the code of its last job even when that job's timeout / OOM was ignored
   # (-timeout_exitcode, 70; OOM: 71), so those two codes pass when that target saved a matching artifact.
   local rc
-  for target in grammar state image chat_template; do
+  for target in grammar state image chat_template sampler; do
     mkdir -p "${dir}/corpus/${target}"
     echo "==> [fuzz] fuzz_llama_${target} for ${seconds} s"
     rc=0
@@ -159,7 +160,7 @@ for kind in "${kinds[@]}"; do
   if [[ "${kind}" == fuzz ]]; then
     echo "==> [fuzz] :kggml-whisper PCM fuzz targets"
     run_fuzz || failed+=("fuzz:whisper-pcm")
-    echo "==> [fuzz] :kggml-llama grammar / state / image / chat template fuzz targets"
+    echo "==> [fuzz] :kggml-llama grammar / state / image / chat template / sampler fuzz targets"
     (run_fuzz_llama) || failed+=("fuzz:llama")
     continue
   fi

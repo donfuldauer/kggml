@@ -66,8 +66,16 @@ public sealed interface TokenEvent {
      * @property index zero-based position of this token within the generation.
      * @property tokenId vocabulary id of the token.
      * @property text detokenized text piece (may be empty for partial UTF-8 sequences).
+     * @property logprobs log-probabilities of this token and its most likely alternatives when the engine was asked
+     *   for them (e.g. llama's `SamplerOptions.topLogprobs > 0`), otherwise `null`. Experimental (#298): reading it
+     *   requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or `copy` uses experimental API.
      */
-    public data class Token(val index: Int, val tokenId: Int, val text: String) : TokenEvent {
+    public data class Token(
+        val index: Int,
+        val tokenId: Int,
+        val text: String,
+        @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val logprobs: TokenLogprobs? = null,
+    ) : TokenEvent {
         init {
             require(index >= 0) { "index must be >= 0, was $index" }
         }
@@ -92,6 +100,35 @@ public sealed interface TokenEvent {
      */
     public data class Error(val exception: InferenceException) : TokenEvent
 }
+
+/**
+ * Log-probabilities of a generated token (#298): natural-log probabilities under the model's raw next-token
+ * distribution (the log-softmax of the logits, before any grammar, bias, penalty or temperature), so they score the
+ * text independently of the sampling settings. A token forced by a grammar or a bias may have a very low [logprob],
+ * and a banned token may still appear among the [top] alternatives.
+ *
+ * Experimental: the constructor and the properties are marked `@ExperimentalKggmlApi` (not the class, which the
+ * stable [TokenEvent.Token] constructor names).
+ *
+ * @property logprob the log-probability of the generated token (`<= 0`).
+ * @property top the most likely tokens with their log-probabilities, most likely first (equal logits: lower id first).
+ *   It may or may not contain the generated token.
+ */
+public data class TokenLogprobs @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi val logprob: Float,
+    @property:ExperimentalKggmlApi val top: List<TokenAlternative>,
+)
+
+/**
+ * One alternative of [TokenLogprobs.top] (#298).
+ *
+ * @property tokenId vocabulary id.
+ * @property text the token's piece decoded as UTF-8 (leniently: a piece holding part of a multi-byte character decodes
+ *   to U+FFFD).
+ * @property logprob its log-probability under the model's raw distribution (`<= 0`).
+ */
+@ExperimentalKggmlApi
+public data class TokenAlternative(val tokenId: Int, val text: String, val logprob: Float)
 
 /** Why text generation stopped. Cancellation is reported through coroutine cancellation, not here. */
 public enum class StopReason {

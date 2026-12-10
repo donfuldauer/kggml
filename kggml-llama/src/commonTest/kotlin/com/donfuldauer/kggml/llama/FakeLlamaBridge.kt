@@ -77,7 +77,8 @@ internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos
  * - Vocabulary: `BOS` = 1, `EOS` = 2, and token `b + BYTE_BASE` is the single byte `b` (so any UTF-8 text round-trips).
  * - Each context tracks the KV-cache length of sequence 0 and *validates* that decodes continue it contiguously,
  *   which checks the engine's session bookkeeping.
- * - Samplers emit [script] in order, then [EOS].
+ * - Samplers emit [script] in order, then [EOS]. With `topLogprobs = n`, sample `i` reports logprob
+ *   `-(i + 1) / 10` and the alternatives `a`, `b`, ... (byte tokens) with logprobs `-1/10`, `-2/10`, ... ([logprobsOf]).
  * - Projectors (`mtmd`) turn every media marker into [IMAGE_TOKENS] positions; encoded images must start with
  *   [IMAGE_MAGIC] to "decode". Chunks are tracked like every other handle.
  * - Chat templates: a model has [chatTemplate] (`null` = none). Every template renders
@@ -127,6 +128,7 @@ internal class FakeLlamaBridge(
     private val aborts = ConcurrentSet<Long>()
     private val kv = HashMap<Long, Int>()
     private val samplerPos = HashMap<Long, Int>()
+    private val samplerTop = HashMap<Long, Int>()
     private val chunkPositions = HashMap<Long, Pair<Int, Int>>() // positions, images
     private val templatePrefixes = HashMap<Long, String>()
 
@@ -138,6 +140,12 @@ internal class FakeLlamaBridge(
     val shifts = ConcurrentLog<ShiftCall>()
     val frees = ConcurrentLog<String>()
     val accepted = ConcurrentLog<Pair<Int, Boolean>>()
+
+    /** Every `samplerAcceptTokens` call: the accepted slice and `applyGrammar` (its tokens are in [accepted] too). */
+    val acceptCalls = ConcurrentLog<Pair<List<Int>, Boolean>>()
+
+    /** Token ids passed to `tokenToPiece`, in order. */
+    val pieces = ConcurrentLog<Int>()
     val projectors = ConcurrentLog<Pair<String, RawMtmdParams>>()
     val tokenizes = ConcurrentLog<TokenizeCall>()
     val evals = ConcurrentLog<EvalCall>()
@@ -213,7 +221,12 @@ internal class FakeLlamaBridge(
         return RawTokensResult(LlamaStatus.OK, (if (addSpecial) listOf(BOS) + body else body).toIntArray())
     }
 
-    override fun tokenToPiece(model: Long, token: Int, special: Boolean): RawBytesResult = when {
+    override fun tokenToPiece(model: Long, token: Int, special: Boolean): RawBytesResult {
+        pieces.add(token)
+        return tokenPiece(token, special)
+    }
+
+    private fun tokenPiece(token: Int, special: Boolean): RawBytesResult = when {
         token >= BYTE_BASE -> RawBytesResult(LlamaStatus.OK, byteArrayOf((token - BYTE_BASE).toByte()))
         special && token == BOS -> RawBytesResult(LlamaStatus.OK, "<s>".encodeToByteArray())
         else -> RawBytesResult(LlamaStatus.OK)
@@ -366,6 +379,7 @@ internal class FakeLlamaBridge(
         }
         val h = alloc("sampler")
         samplerPos[h] = 0
+        samplerTop[h] = params.topLogprobs
         return RawHandleResult(LlamaStatus.OK, h)
     }
 
@@ -382,6 +396,23 @@ internal class FakeLlamaBridge(
     override fun samplerAccept(sampler: Long, token: Int, applyGrammar: Boolean): Int {
         accepted.add(token to applyGrammar)
         return LlamaStatus.OK
+    }
+
+    override fun samplerAcceptTokens(sampler: Long, tokens: IntArray, offset: Int, count: Int, applyGrammar: Boolean): Int {
+        checkLive(sampler, "sampler")
+        val slice = tokens.copyOfRange(offset, offset + count).toList()
+        acceptCalls.add(slice to applyGrammar)
+        slice.forEach { accepted.add(it to applyGrammar) }
+        return LlamaStatus.OK
+    }
+
+    override fun samplerLogprobs(sampler: Long, record: Int, capacity: Int): RawLogprobsResult {
+        checkLive(sampler, "sampler")
+        val n = samplerTop.getValue(sampler)
+        val samples = samplerPos.getValue(sampler)
+        if (n == 0 || record != 0 || samples == 0) return RawLogprobsResult(LlamaStatus.INVALID_ARGUMENT)
+        if (capacity < n) return RawLogprobsResult(LlamaStatus.BUFFER_TOO_SMALL, count = n)
+        return logprobsOf(samples - 1, n)
     }
 
     override fun samplerReset(sampler: Long): Int = LlamaStatus.OK
@@ -551,6 +582,15 @@ internal class FakeLlamaBridge(
         const val BOS = 1
         const val EOS = 2
         const val BYTE_BASE = 10
+
+        /** The log-probabilities the fake reports for sample [sample] with `topLogprobs = n` (see the class KDoc). */
+        fun logprobsOf(sample: Int, n: Int): RawLogprobsResult = RawLogprobsResult(
+            LlamaStatus.OK,
+            -(sample + 1) / 10f,
+            IntArray(n) { 'a'.code + it + BYTE_BASE },
+            FloatArray(n) { -(it + 1) / 10f },
+            n,
+        )
 
         /** Token ids spelling [text] in the fake vocabulary. */
         fun tokensOf(text: String): List<Int> = text.encodeToByteArray().map { (it.toInt() and 0xFF) + BYTE_BASE }

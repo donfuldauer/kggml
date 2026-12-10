@@ -147,9 +147,12 @@ sealed interface com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggm
 
     final class Token : com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent.Token|null[0]
         constructor <init>(kotlin/Int, kotlin/Int, kotlin/String) // com.donfuldauer.kggml.core/TokenEvent.Token.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.String){}[0]
+        constructor <init>(kotlin/Int, kotlin/Int, kotlin/String, com.donfuldauer.kggml.core/TokenLogprobs? = ...) // com.donfuldauer.kggml.core/TokenEvent.Token.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.String;com.donfuldauer.kggml.core.TokenLogprobs?){}[0]
 
         final val index // com.donfuldauer.kggml.core/TokenEvent.Token.index|{}index[0]
             final fun <get-index>(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.index.<get-index>|<get-index>(){}[0]
+        final val logprobs // com.donfuldauer.kggml.core/TokenEvent.Token.logprobs|{}logprobs[0]
+            final fun <get-logprobs>(): com.donfuldauer.kggml.core/TokenLogprobs? // com.donfuldauer.kggml.core/TokenEvent.Token.logprobs.<get-logprobs>|<get-logprobs>(){}[0]
         final val text // com.donfuldauer.kggml.core/TokenEvent.Token.text|{}text[0]
             final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/TokenEvent.Token.text.<get-text>|<get-text>(){}[0]
         final val tokenId // com.donfuldauer.kggml.core/TokenEvent.Token.tokenId|{}tokenId[0]
@@ -158,7 +161,9 @@ sealed interface com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggm
         final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.component1|component1(){}[0]
         final fun component2(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.component2|component2(){}[0]
         final fun component3(): kotlin/String // com.donfuldauer.kggml.core/TokenEvent.Token.component3|component3(){}[0]
+        final fun component4(): com.donfuldauer.kggml.core/TokenLogprobs? // com.donfuldauer.kggml.core/TokenEvent.Token.component4|component4(){}[0]
         final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/String = ...): com.donfuldauer.kggml.core/TokenEvent.Token // com.donfuldauer.kggml.core/TokenEvent.Token.copy|copy(kotlin.Int;kotlin.Int;kotlin.String){}[0]
+        final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/String = ..., com.donfuldauer.kggml.core/TokenLogprobs? = ...): com.donfuldauer.kggml.core/TokenEvent.Token // com.donfuldauer.kggml.core/TokenEvent.Token.copy|copy(kotlin.Int;kotlin.Int;kotlin.String;com.donfuldauer.kggml.core.TokenLogprobs?){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TokenEvent.Token.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TokenEvent.Token.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TokenEvent.Token.toString|toString(){}[0]
@@ -312,6 +317,41 @@ final class com.donfuldauer.kggml.core/NativeFailureException : com.donfuldauer.
 
 final class com.donfuldauer.kggml.core/OutOfMemoryException : com.donfuldauer.kggml.core/InferenceException { // com.donfuldauer.kggml.core/OutOfMemoryException|null[0]
     constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/OutOfMemoryException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class com.donfuldauer.kggml.core/TokenAlternative { // com.donfuldauer.kggml.core/TokenAlternative|null[0]
+    constructor <init>(kotlin/Int, kotlin/String, kotlin/Float) // com.donfuldauer.kggml.core/TokenAlternative.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Float){}[0]
+
+    final val logprob // com.donfuldauer.kggml.core/TokenAlternative.logprob|{}logprob[0]
+        final fun <get-logprob>(): kotlin/Float // com.donfuldauer.kggml.core/TokenAlternative.logprob.<get-logprob>|<get-logprob>(){}[0]
+    final val text // com.donfuldauer.kggml.core/TokenAlternative.text|{}text[0]
+        final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/TokenAlternative.text.<get-text>|<get-text>(){}[0]
+    final val tokenId // com.donfuldauer.kggml.core/TokenAlternative.tokenId|{}tokenId[0]
+        final fun <get-tokenId>(): kotlin/Int // com.donfuldauer.kggml.core/TokenAlternative.tokenId.<get-tokenId>|<get-tokenId>(){}[0]
+
+    final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/TokenAlternative.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.core/TokenAlternative.component2|component2(){}[0]
+    final fun component3(): kotlin/Float // com.donfuldauer.kggml.core/TokenAlternative.component3|component3(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/String = ..., kotlin/Float = ...): com.donfuldauer.kggml.core/TokenAlternative // com.donfuldauer.kggml.core/TokenAlternative.copy|copy(kotlin.Int;kotlin.String;kotlin.Float){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TokenAlternative.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TokenAlternative.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TokenAlternative.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.core/TokenLogprobs { // com.donfuldauer.kggml.core/TokenLogprobs|null[0]
+    constructor <init>(kotlin/Float, kotlin.collections/List<com.donfuldauer.kggml.core/TokenAlternative>) // com.donfuldauer.kggml.core/TokenLogprobs.<init>|<init>(kotlin.Float;kotlin.collections.List<com.donfuldauer.kggml.core.TokenAlternative>){}[0]
+
+    final val logprob // com.donfuldauer.kggml.core/TokenLogprobs.logprob|{}logprob[0]
+        final fun <get-logprob>(): kotlin/Float // com.donfuldauer.kggml.core/TokenLogprobs.logprob.<get-logprob>|<get-logprob>(){}[0]
+    final val top // com.donfuldauer.kggml.core/TokenLogprobs.top|{}top[0]
+        final fun <get-top>(): kotlin.collections/List<com.donfuldauer.kggml.core/TokenAlternative> // com.donfuldauer.kggml.core/TokenLogprobs.top.<get-top>|<get-top>(){}[0]
+
+    final fun component1(): kotlin/Float // com.donfuldauer.kggml.core/TokenLogprobs.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<com.donfuldauer.kggml.core/TokenAlternative> // com.donfuldauer.kggml.core/TokenLogprobs.component2|component2(){}[0]
+    final fun copy(kotlin/Float = ..., kotlin.collections/List<com.donfuldauer.kggml.core/TokenAlternative> = ...): com.donfuldauer.kggml.core/TokenLogprobs // com.donfuldauer.kggml.core/TokenLogprobs.copy|copy(kotlin.Float;kotlin.collections.List<com.donfuldauer.kggml.core.TokenAlternative>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TokenLogprobs.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TokenLogprobs.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TokenLogprobs.toString|toString(){}[0]
 }
 
 open class com.donfuldauer.kggml.core/ManualMemoryPressureObserver : com.donfuldauer.kggml.core/MemoryPressureObserver { // com.donfuldauer.kggml.core/ManualMemoryPressureObserver|null[0]

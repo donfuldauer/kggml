@@ -70,6 +70,14 @@ KGGML_LLAMA_API void kggml_llama_test_fail_projector_allocs(int32_t n);
  */
 KGGML_LLAMA_API kggml_status kggml_llama_test_force_no_shift(kggml_llama_context * context);
 
+/**
+ * The llama_sampler_name()s of `sampler`'s chain (#298), in order, joined by ',' (the separate grammar sampler is not
+ * part of it), NUL-terminated into `buf`. `*out_len` = the length without the NUL; BUFFER_TOO_SMALL when `cap` is
+ * smaller than `*out_len + 1`.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_test_sampler_chain(kggml_llama_sampler * sampler, char * buf, size_t cap,
+                                                            size_t * out_len);
+
 #ifdef __cplusplus
 }
 #endif

@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.StopReason
+import com.donfuldauer.kggml.core.TokenLogprobs
 import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
 
 /**
@@ -159,14 +160,16 @@ public sealed class LlamaImage {
  * Options of one [LlamaEngine.generate] call.
  *
  * Sampling runs `[grammar] -> [repetition penalty] -> top-k -> top-p -> min-p -> temperature -> distribution`,
- * or greedy argmax when [temperature] is `<= 0`.
+ * or greedy argmax when [temperature] is `<= 0`. [sampler] adds llama.cpp's other samplers (logit bias, frequency
+ * and presence penalties, DRY, XTC, typical-p, top-n-sigma, dynamic temperature, mirostat) and token
+ * log-probabilities; its KDoc ([SamplerOptions]) has the full chain order per mode.
  *
  * @property maxTokens maximum number of generated tokens, or [UNLIMITED] (until end of generation or a full context).
  * @property temperature sampling temperature; `<= 0` selects greedy (deterministic) decoding.
  * @property topK keep the `k` most likely tokens, `<= 0` disables.
  * @property topP nucleus sampling threshold, `>= 1` disables.
  * @property minP minimum probability relative to the most likely token, `<= 0` disables.
- * @property repeatPenalty repetition penalty, `1` disables.
+ * @property repeatPenalty repetition penalty, `1` disables; values below `0.01` act as `0.01`.
  * @property repeatLastN how many recent tokens the repetition penalty considers.
  * @property seed RNG seed of the final distribution sampler (`0..4294967294`), `null` for a random seed.
  * @property grammar constrains every sampled token (GBNF or JSON schema), `null` for unconstrained text.
@@ -178,6 +181,9 @@ public sealed class LlamaImage {
  * @property reusePromptCache reuse the KV cache of the longest common token prefix between this prompt and the
  *   tokens already in the engine's session (previous prompts, generations, or a restored session), so only the new
  *   suffix is evaluated. `false` clears the session first.
+ * @property sampler advanced samplers and log-probability reporting (#298); [SamplerOptions.DEFAULT] keeps the classic
+ *   chain above. Experimental: reading it requires `@OptIn(ExperimentalKggmlApi::class)`, and passing it to the
+ *   constructor or `copy` uses experimental API. Its [SamplerOptions.mirostat] requires [temperature] `> 0`.
  */
 public data class GenerationOptions(
     val maxTokens: Int = 256,
@@ -194,6 +200,7 @@ public data class GenerationOptions(
     val parseSpecialTokens: Boolean = true,
     val renderSpecialTokens: Boolean = false,
     val reusePromptCache: Boolean = true,
+    @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val sampler: SamplerOptions = SamplerOptions.DEFAULT,
 ) {
     init {
         require(maxTokens == UNLIMITED || maxTokens >= 1) { "maxTokens must be >= 1 or UNLIMITED (-1), was $maxTokens" }
@@ -204,21 +211,24 @@ public data class GenerationOptions(
         require(repeatLastN >= 0) { "repeatLastN must be >= 0, was $repeatLastN" }
         require(seed == null || seed in 0L..MAX_SEED) { "seed must be in 0..$MAX_SEED or null (random), was $seed" }
         require(stopSequences.none { it.isEmpty() }) { "stopSequences must not contain empty strings" }
+        require(!(isGreedy && sampler.mirostat != null)) { "mirostat needs temperature > 0 (greedy decoding was requested)" }
     }
 
     /** `true` when [temperature] selects greedy decoding. */
     public val isGreedy: Boolean get() = temperature <= 0f
 
-    internal fun toRaw(): RawSamplerParams = RawSamplerParams(
-        temperature = temperature,
-        topK = topK,
-        topP = topP,
-        minP = minP,
-        repeatPenalty = repeatPenalty,
-        repeatLastN = repeatLastN,
-        seed = (seed ?: RANDOM_SEED).toInt(), // uint32 bits
-        grammar = grammar?.gbnf,
-        grammarRoot = grammar?.root,
+    internal fun toRaw(): RawSamplerParams = sampler.applyTo(
+        RawSamplerParams(
+            temperature = temperature,
+            topK = topK,
+            topP = topP,
+            minP = minP,
+            repeatPenalty = repeatPenalty,
+            repeatLastN = repeatLastN,
+            seed = (seed ?: RANDOM_SEED).toInt(), // uint32 bits
+            grammar = grammar?.gbnf,
+            grammarRoot = grammar?.root,
+        ),
     )
 
     /** Constants and factory functions of [GenerationOptions]. */
@@ -321,18 +331,24 @@ public data class LlamaModelInfo(
  * @property text the generated text (complete UTF-8 characters only).
  * @property tokens ids of the generated tokens, in order.
  * @property stopReason why generation stopped.
+ * @property logprobs the log-probabilities of [tokens], index-aligned with it, when they were requested
+ *   ([SamplerOptions.topLogprobs] `> 0`), otherwise `null`. Experimental (#298): reading it requires
+ *   `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or `copy` uses experimental API.
  */
 public data class GenerationResult(
     val text: String,
     val tokens: IntArray,
     val stopReason: StopReason,
+    @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val logprobs: List<TokenLogprobs>? = null,
 ) {
-    /** Results are equal when their [text], [tokens] (by content) and [stopReason] are equal. */
+    /** Results are equal when their [text], [tokens] (by content), [stopReason] and [logprobs] are equal. */
     override fun equals(other: Any?): Boolean =
-        other is GenerationResult && other.text == text && other.tokens.contentEquals(tokens) && other.stopReason == stopReason
+        other is GenerationResult && other.text == text && other.tokens.contentEquals(tokens) &&
+            other.stopReason == stopReason && other.logprobs == logprobs
 
-    /** Hash of [text], [tokens] (by content) and [stopReason], consistent with [equals]. */
-    override fun hashCode(): Int = (text.hashCode() * 31 + tokens.contentHashCode()) * 31 + stopReason.hashCode()
+    /** Hash of [text], [tokens] (by content), [stopReason] and [logprobs], consistent with [equals]. */
+    override fun hashCode(): Int =
+        ((text.hashCode() * 31 + tokens.contentHashCode()) * 31 + stopReason.hashCode()) * 31 + logprobs.hashCode()
 }
 
 /**

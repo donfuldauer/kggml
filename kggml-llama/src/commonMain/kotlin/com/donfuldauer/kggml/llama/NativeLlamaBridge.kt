@@ -102,6 +102,12 @@ internal interface NativeLlamaBridge {
 
     fun samplerAccept(sampler: Long, token: Int, applyGrammar: Boolean): Int
 
+    /** Accepts `tokens[offset, offset + count)` in order (`kggml_llama_sampler_accept_tokens`, #298). */
+    fun samplerAcceptTokens(sampler: Long, tokens: IntArray, offset: Int, count: Int, applyGrammar: Boolean): Int
+
+    /** Log-probabilities of sample [record] of the last sampling call, at most [capacity] alternatives (#298). */
+    fun samplerLogprobs(sampler: Long, record: Int, capacity: Int): RawLogprobsResult
+
     fun samplerReset(sampler: Long): Int
 
     // ---- multimodal (libmtmd) ----
@@ -236,6 +242,45 @@ internal data class RawSamplerParams(
     val seed: Int,
     val grammar: String?,
     val grammarRoot: String?,
+    // ---- #298: neutral defaults keep the classic chain ----
+    val frequencyPenalty: Float = 0f,
+    val presencePenalty: Float = 0f,
+    val logitBias: Map<Int, Float> = emptyMap(),
+    val dryMultiplier: Float = 0f,
+    val dryBase: Float = 1.75f,
+    val dryAllowedLength: Int = 2,
+    val dryPenaltyLastN: Int = 64,
+    /** `null` = llama.cpp's default breakers. */
+    val drySequenceBreakers: List<String>? = null,
+    val xtcProbability: Float = 0f,
+    val xtcThreshold: Float = 0.1f,
+    val typicalP: Float = 1f,
+    val topNSigma: Float = 0f,
+    val dynamicTemperatureRange: Float = 0f,
+    val dynamicTemperatureExponent: Float = 1f,
+    /** `KGGML_LLAMA_MIROSTAT_*`: 0 off, 1 v1, 2 v2. */
+    val mirostat: Int = 0,
+    val mirostatTau: Float = 5f,
+    val mirostatEta: Float = 0.1f,
+    val topLogprobs: Int = 0,
+) {
+    internal companion object {
+        const val MIROSTAT_OFF: Int = 0
+        const val MIROSTAT_V1: Int = 1
+        const val MIROSTAT_V2: Int = 2
+    }
+}
+
+/**
+ * `kggml_llama_sampler_get_logprobs()`: the sampled token's [logprob] and the alternatives ([tokens] with their
+ * [logprobs], most likely first). [count] is the number of alternatives, also on `BUFFER_TOO_SMALL`.
+ */
+internal class RawLogprobsResult(
+    val status: Int,
+    val logprob: Float = 0f,
+    val tokens: IntArray = IntArray(0),
+    val logprobs: FloatArray = FloatArray(0),
+    val count: Int = 0,
 )
 
 /** `kggml_llama_model_info`. */
