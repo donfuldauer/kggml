@@ -87,6 +87,9 @@ TEST_F(LlamaShiftTest, ShiftedCacheMatchesAFreshEvaluationOfTheCompactedTokens) 
     const auto a = last_logits(shifted.get());
     const auto b = last_logits(fresh.get());
     ASSERT_EQ(a.size(), b.size());
+    for (size_t i = 0; i < a.size(); ++i) {
+        ASSERT_TRUE(std::isfinite(a[i]) && std::isfinite(b[i])) << i; // a NaN would pass the max-difference check
+    }
     // The rotated keys are rounded to F16 once more than freshly computed ones: close, not bit-identical.
     constexpr float kTolerance = 2e-2f;
     float worst = 0.0f;
@@ -119,6 +122,12 @@ TEST_F(LlamaShiftTest, SaveAfterShiftRestoresIntoANewContext) {
     const auto tokens = letter_prompt(60);
     ASSERT_EQ(kggml_llama_decode(ctx.get(), tokens.data(), 60, 0, 0, 1), KGGML_STATUS_OK);
     ASSERT_EQ(kggml_llama_memory_seq_shift(ctx.get(), 0, 4, 20), KGGML_STATUS_OK);
+    // The K rotation is pending until the next decode: saving now would store keys rotated for the old positions.
+    size_t pending_written = 0;
+    std::vector<uint8_t> early(1 << 20);
+    EXPECT_EQ(kggml_llama_state_save(ctx.get(), 0, early.data(), early.size(), &pending_written),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_last_error()).find("context shift is pending"), std::string::npos);
     const kggml_llama_token next = kTinyLetterBase;
     ASSERT_EQ(kggml_llama_decode(ctx.get(), &next, 1, 40, 0, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
 

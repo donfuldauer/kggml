@@ -299,7 +299,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_can_shift(const kggml_llama_con
 /**
  * Context shift of sequence `seq_id` (#290): removes positions [n_keep, n_keep + n_discard) and moves every later
  * position down by n_discard (llama_memory_seq_rm + llama_memory_seq_add; the K rotation runs in the next decode).
- * Afterwards the sequence holds positions [0, old_pos_max + 1 - n_discard). Invalidates the logits.
+ * A sequence that occupied [0, old_pos_max + 1) then holds [0, old_pos_max + 1 - n_discard); in general the stored
+ * positions >= n_keep + n_discard move down by n_discard. Invalidates the logits. Until the next successful
+ * kggml_llama_decode() (or kggml_llama_memory_clear()) the rotation is pending and kggml_llama_state_save() returns
+ * KGGML_STATUS_INVALID_ARGUMENT, since llama.cpp would save the moved positions with keys rotated for the old ones.
  * KGGML_STATUS_INVALID_ARGUMENT, with nothing changed: the context cannot shift (kggml_llama_context_can_shift() = 0),
  * n_keep < 0, n_discard < 1, or n_keep + n_discard > kggml_llama_memory_seq_pos_max() + 1.
  */

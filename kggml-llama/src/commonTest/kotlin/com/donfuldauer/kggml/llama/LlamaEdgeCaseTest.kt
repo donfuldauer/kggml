@@ -34,14 +34,14 @@ class LlamaEdgeCaseTest {
             assertEquals(8, engine.sessionTokenCount) // BOS hello a b
             engine.saveSession()
         }
-        val target = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("z"), contextSize = 8)
-        openTestEngine(target, contextConfig = LlamaContextConfig(contextLength = 8, batchSize = 8)).use { engine ->
+        val target = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("z"), contextSize = 7)
+        openTestEngine(target, contextConfig = LlamaContextConfig(contextLength = 7, batchSize = 8)).use { engine ->
             engine.generateText("ab", GenerationOptions.GREEDY.copy(maxTokens = 1))
             val before = engine.sessionTokenCount
             assertEquals(4, before) // BOS a b z
             val clears = target.clears.load()
             val e = assertFailsWith<InvalidInputException> { engine.restoreSession(saved) }
-            assertEquals("session holds 8 tokens; the context fits 8", e.message)
+            assertEquals("session holds 8 tokens; the context fits 7", e.message)
             assertEquals(before, engine.sessionTokenCount)
             assertEquals(clears, target.clears.load(), "rejected before reaching llama.cpp: the KV cache is not cleared")
             assertEquals(before, target.kvLength(target.decodes.items.first().context))

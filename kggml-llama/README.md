@@ -115,15 +115,20 @@ as `llama-server --context-shift` does:
   half) of the rest each time the context fills. Token indices keep counting, `maxTokens` counts generated tokens, and
   with `GenerationOptions.UNLIMITED` only an end-of-generation token, a stop sequence or cancellation ends it. A
   prompt longer than the context is still rejected.
-- **`chat(messages, options, ChatOptions(contextShift = ContextShift.DEFAULT))`** never cuts a message: it discards the
-  oldest whole exchanges (a `USER` message and the replies after it), never the leading `SYSTEM` messages or the
-  current turn, so the KV cache always matches the template's rendering of the shortened conversation.
+- **`chat(messages, options, ChatOptions(contextShift = ContextShift.DEFAULT))`** prefers whole exchanges: it
+  discards the oldest exchanges (a `USER` message and the replies after it) when the template's rendering of the
+  shortened conversation matches the KV cache exactly, and never the leading `SYSTEM` messages or the current request.
   `keepTokens` is ignored; `discardFraction` is the minimum share discarded per shift. A conversation longer than the
-  context is trimmed the same way before generating; if the system messages and the last user message alone do not
-  fit, that is an `InvalidInputException`. A template that renders the shortened conversation differently from the
-  cache (e.g. one that merges the system prompt into the first user message, or rewrites older turns) falls back to a
-  token-level shift after the system messages; the next turn then re-evaluates from the cut, which is correct, only
-  slower.
+  context is trimmed by whole exchanges before generating (a binary search, a few renderings even for long histories);
+  if the system messages and the last user message alone do not fit, that is an `InvalidInputException`. When no
+  older exchange can go (only one turn so far, or a template that merges the system prompt into the first user message
+  or rewrites older turns), the start of the reply being generated is discarded instead, after the whole rendered
+  prompt; if the prompt leaves fewer than 2 positions for that, the reply ends with `CONTEXT_FULL`. The next turn then
+  re-evaluates from the cut inside the reply, which is correct, only slower; the discarded earlier exchanges stay
+  skipped.
+- **Cancellation right after a shift.** The cached keys are rotated for their new positions by the next decode. When
+  that decode fails or is cancelled (rare: it directly follows the shift), the session is emptied rather than kept
+  half-rotated, and the next call evaluates its prompt from scratch.
 - **Dropped messages.** `chatDroppedMessages` counts the messages discarded from the front of the conversation (show
   "N earlier messages are no longer in context"). Keep passing the full history: when it starts with the discarded
   messages, the engine skips them and only the new turn is evaluated. It resets on `clearSession`, `restoreSession`,
@@ -226,7 +231,10 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
    and an `Rgb` bitmap converted from a platform image: the answers must describe the pictures. Abort a description
    mid-stream (stops promptly after the image encode) and confirm the app's cache / temp directories gain no files.
 8. Context shifting (#290): chat past the context in the showcase ("Continue when the context is full" on) with a
-   2048-token context and Qwen2.5-0.5B and Gemma 3 1B, on Android, iPhone and desktop. Ask for long answers until the
+   the showcase's default 4096-token context (`LlamaContextConfig.DEFAULT_CONTEXT_LENGTH`; for a quicker check set
+   `contextConfig = LlamaContextConfig(contextLength = 1024)` in `LlamaChatModelFactory.open`,
+   `samples/kggml-showcase/src/commonMain/kotlin/com/donfuldauer/kggml/samples/showcase/llm/ChatModel.kt`, and rebuild)
+   and Qwen2.5-0.5B and Gemma 3 1B, on Android, iPhone and desktop. Raise "Max tokens" and ask for long answers until the
    status shows "earlier messages dropped": replies must stay coherent and keep answering in context of the recent
    turns, and the turn after a drop must not re-evaluate the whole conversation (its first token arrives about as fast
    as before the drop).

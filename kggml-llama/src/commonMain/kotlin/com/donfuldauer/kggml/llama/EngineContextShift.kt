@@ -41,27 +41,34 @@ internal interface ShiftHost {
     /** Applies [plan] to the KV cache (`kggml_llama_memory_seq_shift`) and the session. */
     fun shiftCache(plan: ShiftPlan)
 
+    /** Empties the KV cache and the session (a shift whose K rotation never ran must not be saved). */
+    fun discardSession()
+
     /** Logs one `kggml` warning. */
     fun warn(message: String)
 }
 
 /**
- * The conversation a shifting [LlamaEngine.chat] holds in the KV cache (#290). [turnAligned] turns `false` after a
- * token-level fallback shift, after which the cache no longer matches any rendering of the conversation.
+ * The conversation a shifting [LlamaEngine.chat] holds in the KV cache (#290) and the messages its prompt left out to
+ * fit ([trimmed], recorded once the prompt is evaluated).
  */
 internal class ChatShiftState(
     var conversation: ChatConversation,
     val options: ChatOptions,
-    /** The tokens of the leading SYSTEM messages rendered alone, or `null` (none, or the template failed). */
-    val systemTokens: IntArray?,
-) {
-    var turnAligned: Boolean = true
-}
+    val trimmed: List<ChatMessage>,
+)
 
-/** The context shifting of one generation: the call's [ContextShift] and its prompt length (for [ContextShift.KEEP_PROMPT]). */
-internal class GenerationShift(val shift: ContextShift, val promptLength: Int, val chat: ChatShiftState?) {
-    /** The tokens generated and decoded so far (only recorded for a chat, which compares them against renderings). */
-    val reply: SessionTokens? = if (chat != null) SessionTokens() else null
+/**
+ * The context shifting of one generation: the call's [ContextShift], the length of the prompt at the start of the
+ * session (the whole prompt of a [LlamaEngine.generate], for [ContextShift.KEEP_PROMPT]; the rendered conversation of a
+ * chat, which a token-level shift never cuts) and, for a chat, the conversation.
+ */
+internal class GenerationShift(val shift: ContextShift, var promptLength: Int, val chat: ChatShiftState?) {
+    /**
+     * The tokens generated and decoded so far, while a turn-aligned shift is still possible (a chat whose cache matches
+     * its rendering); `null` otherwise.
+     */
+    var reply: SessionTokens? = if (chat != null) SessionTokens() else null
 }
 
 /**
@@ -95,7 +102,7 @@ internal class EngineContextShift(private val host: ShiftHost) {
         val prefix = droppedPrefix
         if (prefix.size >= others.size || others.subList(0, prefix.size) != prefix) reset()
         val conversation = ChatConversation.of(system + others.subList(droppedPrefix.size, others.size))
-        val systemTokens = if (system.isEmpty()) null else tokensOf(system, chatOptions, generationPrompt = false)
+        val systemLength = if (system.isEmpty()) 0 else tokensOf(system, chatOptions, generationPrompt = false)?.size ?: 0
         var last: Pair<List<ChatMessage>, RenderedChat>? = null
         val measure = { candidate: List<ChatMessage> ->
             val rendered = host.render(ChatRenderRequest(candidate, chatOptions, true, requireUserLast = true))
@@ -103,11 +110,20 @@ internal class EngineContextShift(private val host: ShiftHost) {
             host.positions(rendered)
         }
         val fitted = ChatHistoryTrimmer(measure) { null }
-            .fit(conversation, host.contextLength, shift.discardFraction, systemTokens?.size ?: 0)
-        if (fitted.dropped.isNotEmpty()) setDropped(droppedPrefix + fitted.dropped)
+            .fit(conversation, host.contextLength, shift.discardFraction, systemLength)
         val rendered = last?.takeIf { it.first == fitted.messages }?.second
             ?: host.render(ChatRenderRequest(fitted.messages, chatOptions, true, requireUserLast = true))
-        return PromptInput.chat(rendered, ChatShiftState(ChatConversation.of(fitted.messages), chatOptions, systemTokens))
+        return PromptInput.chat(rendered, ChatShiftState(ChatConversation.of(fitted.messages), chatOptions, fitted.dropped))
+    }
+
+    /**
+     * The shifting of a generation with [contextShift] whose prompt of [promptLength] positions was just evaluated;
+     * a chat's trimmed messages count as discarded from now on. `null` without [contextShift].
+     */
+    fun begin(contextShift: ContextShift?, promptLength: Int, chat: ChatShiftState?): GenerationShift? {
+        if (contextShift == null) return null
+        if (chat != null && chat.trimmed.isNotEmpty()) setDropped(droppedPrefix + chat.trimmed)
+        return GenerationShift(contextShift, promptLength, chat)
     }
 
     /**
@@ -127,7 +143,7 @@ internal class EngineContextShift(private val host: ShiftHost) {
         val planned = if (unsupported == null) plan(generation, contextLength) else null
         planned?.let { (plan, turn) ->
             host.shiftCache(plan)
-            generation.chat?.let { chat -> recordChatShift(chat, turn) }
+            recordChatShift(generation, plan, turn)
         }
         return planned != null
     }
@@ -139,14 +155,18 @@ internal class EngineContextShift(private val host: ShiftHost) {
      * status.
      */
     fun decodeNext(one: IntArray, generation: GenerationShift?, contextLength: Int): Int {
-        val room = host.session.length < contextLength || (generation != null && shift(generation, contextLength))
+        var shifted = host.session.length >= contextLength && generation != null && shift(generation, contextLength)
+        val room = host.session.length < contextLength
         var status = if (room) host.decode(one) else LlamaStatus.BUFFER_TOO_SMALL
         if (room && status == LlamaStatus.BUFFER_TOO_SMALL) {
             host.dropUndecoded()
             val retry = generation != null && shift(generation, contextLength)
+            shifted = shifted || retry
             status = if (retry) host.decode(one) else status
             if (retry && status == LlamaStatus.BUFFER_TOO_SMALL) host.dropUndecoded()
         }
+        // A shift's K rotation runs in the next successful decode; without one the cache must not be saved or reused.
+        if (shifted && status != LlamaStatus.OK) host.discardSession()
         if (status == LlamaStatus.OK) generation?.reply?.append(one, 0, one.size)
         return status
     }
@@ -159,32 +179,33 @@ internal class EngineContextShift(private val host: ShiftHost) {
         val fraction = generation.shift.discardFraction
         val chat = generation.chat
         val turn = turnShift(chat, generation.reply, fraction)
-        val keep = if (chat == null) generation.shift.keepFor(generation.promptLength, bos) else chatKeep(chat, bos)
-        val plan = turn?.plan ?: tokenShiftPlan(length, keep, bos, fraction, contextLength)
+        // A chat's token-level shift keeps its whole rendered conversation and only discards from the reply.
+        val keep = if (chat == null) generation.shift.keepFor(generation.promptLength, bos) else generation.promptLength
+        val plan =
+            turn?.plan ?: tokenShiftPlan(length, keep, bos, fraction, if (chat == null) serverMaxKeep(contextLength) else Int.MAX_VALUE)
         return plan?.let { it to turn }
     }
 
     /** The turn-aligned shift of a [chat] whose cache still matches its rendering, or `null`. */
     private fun turnShift(chat: ChatShiftState?, reply: SessionTokens?, fraction: Float): ChatHistoryTrimmer.Shift? {
-        if (chat == null || reply == null || !chat.turnAligned) return null
+        if (chat == null || reply == null) return null
         val session = host.session
         return ChatHistoryTrimmer({ 0 }) { tokensOf(it, chat.options, generationPrompt = true) }
             .shift(chat.conversation, session.snapshot(), session.length, reply.snapshot(), fraction)
     }
 
-    /** The positions a token-level chat shift keeps: the system messages when they start the session, else BOS. */
-    private fun chatKeep(chat: ChatShiftState, bos: Int): Int =
-        chat.systemTokens?.takeIf { it.isNotEmpty() && host.session.commonPrefix(it) == it.size }?.size ?: bos
-
-    /** Updates [chat] and the discarded messages after a shift that dropped [turn] (`null`: a token-level shift). */
-    private fun recordChatShift(chat: ChatShiftState, turn: ChatHistoryTrimmer.Shift?) {
+    /**
+     * Updates [generation]'s chat and the discarded messages after [plan], which dropped [turn] (`null`: a token-level
+     * shift inside the reply, after which no rendering matches the cache, so the reply is no longer recorded).
+     */
+    private fun recordChatShift(generation: GenerationShift, plan: ShiftPlan, turn: ChatHistoryTrimmer.Shift?) {
+        val chat = generation.chat ?: return
         if (turn != null) {
             chat.conversation = ChatConversation.of(turn.messages)
+            generation.promptLength -= plan.discard
             setDropped(droppedPrefix + turn.dropped)
         } else {
-            // The cache now holds a cut inside a message: no rendering matches it any more.
-            chat.turnAligned = false
-            reset()
+            generation.reply = null
         }
     }
 

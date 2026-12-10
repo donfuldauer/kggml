@@ -109,6 +109,12 @@ internal class LlamaShiftHost(
         val _ = runCatching { bridge.memorySeqRemove(handles().context, SESSION_SEQ, session.length, -1) } // best effort
     }
 
+    override fun discardSession() {
+        val bridge = bridges.get()
+        val _ = runCatching { bridge.memoryClear(handles().context) } // best effort: the generation reports its own error
+        session.clear()
+    }
+
     override fun shiftCache(plan: ShiftPlan) {
         val bridge = bridges.get()
         bridge.check(bridge.memorySeqShift(handles().context, SESSION_SEQ, plan.keep, plan.discard), "kggml_llama_memory_seq_shift")

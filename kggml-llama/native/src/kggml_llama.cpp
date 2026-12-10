@@ -936,7 +936,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
             if (const auto s = kggml::llama::check_token(context->owner, tokens[i]); s != KGGML_STATUS_OK) return s;
         }
 
-        return kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id, logits_last);
+        const kggml_status status = kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id, logits_last);
+        // llama_decode() applies pending K rotations before the batch: after a successful decode none is left.
+        if (status == KGGML_STATUS_OK) context->shift_pending = false;
+        return status;
     });
 }
 
@@ -1023,6 +1026,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_clear(kggml_llama_context * cont
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         llama_memory_clear(llama_get_memory(context->ctx), true);
         context->logits_valid = false;
+        context->shift_pending = false;
         return KGGML_STATUS_OK;
     });
 }
@@ -1074,6 +1078,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * 
         }
         llama_memory_seq_add(memory, seq_id, end, -1, -n_discard);
         context->logits_valid = false;
+        context->shift_pending = true;
         return KGGML_STATUS_OK;
     });
 }
@@ -1139,6 +1144,12 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_save(kggml_llama_context * contex
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_written == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_written is NULL");
+        if (context->shift_pending) {
+            // llama.cpp would write the moved positions with the keys still rotated for the old ones.
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "a context shift is pending: decode at least one token after kggml_llama_memory_seq_shift() "
+                        "before saving the state");
+        }
         if (seq_id >= 0) {
             if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
         }

@@ -58,14 +58,18 @@ internal data class ShiftPlan(val keep: Int, val discard: Int)
 /** Positions every shift keeps free at the end of the context (llama-server clamps `n_keep` to `n_ctx - 4`). */
 private const val SHIFT_TAIL = 4
 
+/** The most positions a [LlamaEngine.generate] shift keeps in a context of [contextLength] (llama-server's clamp). */
+internal fun serverMaxKeep(contextLength: Int): Int = contextLength - SHIFT_TAIL
+
 /**
- * llama-server's shift arithmetic for a session of [length] positions in a context of [contextLength]: keep the first
- * [keep] positions (clamped to `[bos, contextLength - 4]`, [bos] = 1 when the session starts with BOS) and discard
+ * llama-server's shift arithmetic for a session of [length] positions: keep the first [keep] positions (at least [bos],
+ * 1 when the session starts with BOS, and at most [maxKeep]: llama-server's `contextLength - 4` ([serverMaxKeep]) for
+ * [LlamaEngine.generate]; [Int.MAX_VALUE] for a chat, whose protected prompt is never cut) and discard
  * `floor((length - keep) * fraction)` of the rest, at least 1 and leaving at least 1. `null` when fewer than 2
  * positions are discardable.
  */
-internal fun tokenShiftPlan(length: Int, keep: Int, bos: Int, fraction: Float, contextLength: Int): ShiftPlan? {
-    val kept = keep.coerceAtMost(contextLength - SHIFT_TAIL).coerceAtLeast(bos)
+internal fun tokenShiftPlan(length: Int, keep: Int, bos: Int, fraction: Float, maxKeep: Int): ShiftPlan? {
+    val kept = keep.coerceAtMost(maxKeep).coerceAtLeast(bos)
     val left = length - kept
     if (left < 2) return null
     val discard = floor(left * fraction.toDouble()).toInt().coerceIn(1, left - 1)
@@ -74,7 +78,7 @@ internal fun tokenShiftPlan(length: Int, keep: Int, bos: Int, fraction: Float, c
 
 /** The positions [ContextShift] keeps for a [LlamaEngine.generate] prompt of [promptLength] tokens (before clamping). */
 internal fun ContextShift.keepFor(promptLength: Int, bos: Int): Int =
-    if (keepTokens == ContextShift.KEEP_PROMPT) promptLength else keepTokens + bos
+    if (keepTokens == ContextShift.KEEP_PROMPT) promptLength else (keepTokens.toLong() + bos).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
 /**
  * A chat conversation split for turn-aligned shifting (#290): the leading SYSTEM messages, the [exchanges] that may be
@@ -120,26 +124,34 @@ internal class ChatHistoryTrimmer(
     class Fitted(val messages: List<ChatMessage>, val dropped: List<ChatMessage>)
 
     /**
-     * Drops the oldest exchanges of [conversation] when it needs `>= contextLength` positions, until it needs at most
-     * `contextLength - reserve`, `reserve = max(1, ceil(fraction * (contextLength - systemLength)))`.
+     * Drops the fewest oldest exchanges of [conversation] when it needs `>= contextLength` positions, so that it needs
+     * at most `contextLength - reserve`, `reserve = max(1, ceil(fraction * (contextLength - systemLength)))`, or all of
+     * them. A binary search over the number dropped (shorter conversations need fewer positions), so a long history
+     * costs `O(log n)` renderings.
      *
      * @throws InvalidInputException when the system messages and the current USER message alone do not fit.
      */
     fun fit(conversation: ChatConversation, contextLength: Int, fraction: Float, systemLength: Int): Fitted {
-        var dropped = 0
-        var size = measure(conversation.withoutFirst(0))
-        if (size < contextLength) return Fitted(conversation.withoutFirst(0), emptyList())
-        val reserve = maxOf(1, ceil(fraction.toDouble() * (contextLength - systemLength)).toInt())
-        while (size > contextLength - reserve && dropped < conversation.exchanges.size) {
-            dropped++
-            size = measure(conversation.withoutFirst(dropped))
-        }
-        if (size >= contextLength) {
+        if (measure(conversation.withoutFirst(0)) < contextLength) return Fitted(conversation.withoutFirst(0), emptyList())
+        val all = conversation.exchanges.size
+        val minimal = measure(conversation.withoutFirst(all))
+        if (minimal >= contextLength) {
             throw InvalidInputException(
-                "system messages and the last user message need $size tokens; the context fits $contextLength",
+                "system messages and the last user message need $minimal tokens; the context fits $contextLength",
             )
         }
-        return Fitted(conversation.withoutFirst(dropped), conversation.firstExchanges(dropped))
+        val target = contextLength - maxOf(1, ceil(fraction.toDouble() * (contextLength - systemLength)).toInt())
+        var low = minOf(1, all)
+        var high = all
+        if (minimal <= target) {
+            while (low < high) {
+                val middle = (low + high) / 2
+                if (measure(conversation.withoutFirst(middle)) <= target) high = middle else low = middle + 1
+            }
+        } else {
+            low = all
+        }
+        return Fitted(conversation.withoutFirst(low), conversation.firstExchanges(low))
     }
 
     /** A turn-aligned shift: the [plan], the conversation the KV cache then holds, and the messages it discarded. */

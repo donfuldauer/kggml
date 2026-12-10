@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.testing.FakeBackendDiagnostics
+import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -57,19 +58,25 @@ class LlamaContextShiftTest {
     @Test
     fun shiftArithmeticFollowsLlamaServer() {
         // keep BOS, discard half of the rest.
-        assertEquals(ShiftPlan(1, 31), tokenShiftPlan(length = 64, keep = 1, bos = 1, fraction = 0.5f, contextLength = 64))
+        assertEquals(ShiftPlan(1, 31), tokenShiftPlan(length = 64, keep = 1, bos = 1, fraction = 0.5f, maxKeep = serverMaxKeep(64)))
         // keep is clamped to [bos, n_ctx - 4].
-        assertEquals(ShiftPlan(60, 2), tokenShiftPlan(64, keep = 100, bos = 1, fraction = 0.5f, contextLength = 64))
-        assertEquals(ShiftPlan(1, 31), tokenShiftPlan(64, keep = 0, bos = 1, fraction = 0.5f, contextLength = 64))
-        assertEquals(ShiftPlan(0, 32), tokenShiftPlan(64, keep = 0, bos = 0, fraction = 0.5f, contextLength = 64))
+        assertEquals(ShiftPlan(60, 2), tokenShiftPlan(64, keep = 100, bos = 1, fraction = 0.5f, maxKeep = serverMaxKeep(64)))
+        assertEquals(ShiftPlan(1, 31), tokenShiftPlan(64, keep = 0, bos = 1, fraction = 0.5f, maxKeep = serverMaxKeep(64)))
+        assertEquals(ShiftPlan(0, 32), tokenShiftPlan(64, keep = 0, bos = 0, fraction = 0.5f, maxKeep = serverMaxKeep(64)))
         // At least 1, at most n_left - 1 discarded.
-        assertEquals(ShiftPlan(1, 1), tokenShiftPlan(64, keep = 1, bos = 1, fraction = 0.001f, contextLength = 64))
-        assertEquals(ShiftPlan(1, 62), tokenShiftPlan(64, keep = 1, bos = 1, fraction = 0.999f, contextLength = 64))
+        assertEquals(ShiftPlan(1, 1), tokenShiftPlan(64, keep = 1, bos = 1, fraction = 0.001f, maxKeep = serverMaxKeep(64)))
+        assertEquals(ShiftPlan(1, 62), tokenShiftPlan(64, keep = 1, bos = 1, fraction = 0.999f, maxKeep = serverMaxKeep(64)))
         // Fewer than 2 discardable positions: no shift.
-        assertNull(tokenShiftPlan(61, keep = 60, bos = 1, fraction = 0.5f, contextLength = 64))
+        assertNull(tokenShiftPlan(61, keep = 60, bos = 1, fraction = 0.5f, maxKeep = serverMaxKeep(64)))
         assertEquals(6, ContextShift(keepTokens = ContextShift.KEEP_PROMPT).keepFor(promptLength = 6, bos = 1))
         assertEquals(6, ContextShift(keepTokens = 5).keepFor(promptLength = 100, bos = 1))
         assertEquals(5, ContextShift(keepTokens = 5).keepFor(promptLength = 100, bos = 0))
+        // No overflow: Int.MAX_VALUE tokens after BOS clamp like any large value.
+        val huge = ContextShift(keepTokens = Int.MAX_VALUE).keepFor(promptLength = 3, bos = 1)
+        assertEquals(ShiftPlan(60, 2), tokenShiftPlan(64, keep = huge, bos = 1, fraction = 0.5f, maxKeep = serverMaxKeep(64)))
+        // A chat's protected prompt is never clamped: with fewer than 2 positions after it there is no shift.
+        assertNull(tokenShiftPlan(64, keep = 63, bos = 1, fraction = 0.5f, maxKeep = Int.MAX_VALUE))
+        assertEquals(ShiftPlan(61, 1), tokenShiftPlan(64, keep = 61, bos = 1, fraction = 0.5f, maxKeep = Int.MAX_VALUE))
     }
 
     // ---- generate ----------------------------------------------------------------------------------------------
@@ -191,16 +198,47 @@ class LlamaContextShiftTest {
     @Test
     fun sessionSavedAfterAShiftRestoresOnAFreshEngine() = runTest {
         val bridge = shiftingBridge()
-        openTestEngine(bridge).use { engine ->
+        val saved = openTestEngine(bridge).use { engine ->
             engine.generateText("hi", greedy.copy(maxTokens = 100), ContextShift())
-            val saved = engine.saveSession()
-            val count = engine.sessionTokenCount
-            openTestEngine(bridge).use { other ->
-                other.restoreSession(saved)
-                assertEquals(count, other.sessionTokenCount)
-                bridge.script = FakeLlamaBridge.tokensOf("ab")
-                assertEquals("ab", other.generateText("hi", greedy).text)
-            }
+            engine.saveSession() to engine.sessionTokenCount
+        }
+        val restored = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ab"))
+        openTestEngine(restored).use { other ->
+            other.restoreSession(saved.first)
+            assertEquals(saved.second, other.sessionTokenCount)
+            assertEquals("ab", other.generateText("hi", greedy).text)
+        }
+        awaitCondition { bridge.live.isEmpty() && restored.live.isEmpty() }
+    }
+
+    @Test
+    fun aSessionThatFillsTheContextExactlyRestores() = runTest {
+        val bridge = shiftingBridge()
+        val saved = openTestEngine(bridge).use { engine ->
+            assertEquals(StopReason.CONTEXT_FULL, engine.generateText("hi", greedy.copy(maxTokens = 200)).stopReason)
+            assertEquals(64, engine.sessionTokenCount)
+            engine.saveSession()
+        }
+        openTestEngine(FakeLlamaBridge()).use { other ->
+            other.restoreSession(saved)
+            assertEquals(64, other.sessionTokenCount)
+        }
+    }
+
+    @Test
+    fun aFailedDecodeRightAfterAShiftEmptiesTheSession() = runTest {
+        // The shift's K rotation only runs in a successful decode: the cache must not be kept (or saved) without it.
+        val bridge = shiftingBridge()
+        bridge.onDecode = { b, _, pos0 ->
+            if (pos0 == 63) b.decodeStatusQueue.addLast(LlamaStatus.NATIVE_FAILURE)
+            LlamaStatus.OK
+        }
+        openTestEngine(bridge).use { engine ->
+            val events = engine.generate("hi", greedy.copy(maxTokens = 200), ContextShift()).events()
+            assertIs<TokenEvent.Error>(events.last())
+            assertEquals(1, bridge.shifts.items.size)
+            assertEquals(0, engine.sessionTokenCount)
+            assertEquals(0, bridge.kvLength(bridge.decodes.items.first().context))
         }
     }
 
@@ -254,13 +292,13 @@ class LlamaContextShiftTest {
     }
 
     @Test
-    fun chatShiftFallsBackToATokenShiftAfterTheSystemMessages() = runTest {
+    fun chatShiftFallsBackToATokenShiftInsideTheReply() = runTest {
         // fraction 0.9 asks for ceil(0.9 * 135) = 122 positions; no whole-exchange cut frees that many.
         val bridge = shiftingBridge(count = 15, contextSize = 160)
         openTestEngine(bridge).use { engine ->
             engine.chatText(conversation, greedy.copy(maxTokens = 15), chatOptions(0.9f))
-            // keep = "<s><system>S</system>" (19, the system messages rendered alone); discard floor(0.9 * 141) = 126.
-            assertEquals(ShiftPlan(19, 126), bridge.shifts.items.single().let { ShiftPlan(it.keep, it.discard) })
+            // The whole rendered conversation (150) is kept; floor(0.9f * 10) = 8 of the reply's 10 positions go.
+            assertEquals(ShiftPlan(150, 8), bridge.shifts.items.single().let { ShiftPlan(it.keep, it.discard) })
             assertEquals(0, engine.chatDroppedMessages)
         }
 
@@ -273,18 +311,57 @@ class LlamaContextShiftTest {
             }
             val result = engine.chatText(conversation, greedy.copy(maxTokens = 15), chatOptions())
             assertEquals(StopReason.MAX_TOKENS, result.stopReason)
-            assertEquals(ShiftPlan(19, 70), failing.shifts.items.single().let { ShiftPlan(it.keep, it.discard) })
+            assertEquals(ShiftPlan(150, 5), failing.shifts.items.single().let { ShiftPlan(it.keep, it.discard) })
         }
     }
 
     @Test
-    fun chatWithASingleExchangeFallsBackAndKeepsTheSystemPrompt() = runTest {
+    fun chatWithoutOlderExchangesKeepsTheSystemMessagesAndTheCurrentRequest() = runTest {
+        // Only the reply can go: the 44-position prompt "<s><system>S</system><user>e</user><assistant>" is never cut.
         val bridge = shiftingBridge(count = 100, contextSize = 64)
         openTestEngine(bridge).use { engine ->
             val result = engine.chatText(listOf(system, current), greedy.copy(maxTokens = 100), chatOptions())
             assertEquals(StopReason.MAX_TOKENS, result.stopReason)
-            assertTrue(bridge.shifts.items.all { it.keep == 19 }, "${bridge.shifts.items}")
+            assertTrue(bridge.shifts.items.isNotEmpty())
+            assertTrue(bridge.shifts.items.all { it.keep == 44 && it.discard == 10 }, "${bridge.shifts.items}")
             assertEquals(0, engine.chatDroppedMessages)
+        }
+        // A prompt that leaves fewer than 2 positions for the reply cannot shift: the reply ends with CONTEXT_FULL.
+        val tight = shiftingBridge(count = 100, contextSize = 45)
+        openTestEngine(tight).use { engine ->
+            val result = engine.chatText(listOf(system, current), greedy.copy(maxTokens = 100), chatOptions())
+            assertEquals(StopReason.CONTEXT_FULL, result.stopReason)
+            assertTrue(tight.shifts.items.isEmpty())
+        }
+    }
+
+    @Test
+    fun trimmedMessagesCountOnlyOnceThePromptIsEvaluated() = runTest {
+        // An invalid grammar fails before the prompt is evaluated: nothing is recorded as discarded.
+        val bridge = FakeLlamaBridge(
+            script = FakeLlamaBridge.tokensOf("ok"),
+            contextSize = 100,
+            samplerStatus = LlamaStatus.INVALID_ARGUMENT,
+        )
+        openTestEngine(bridge).use { engine ->
+            val events = engine.chat(conversation, greedy, chatOptions()).events()
+            assertIs<TokenEvent.Error>(events.single())
+            assertEquals(0, engine.chatDroppedMessages)
+            bridge.samplerStatus = LlamaStatus.OK
+            engine.chatText(conversation, greedy, chatOptions())
+            assertEquals(4, engine.chatDroppedMessages)
+        }
+    }
+
+    @Test
+    fun trimmingALongHistoryRendersLogarithmicallyMany() = runTest {
+        val long = listOf(system) + (0 until 200).flatMap { listOf(ChatMessage.user("q$it"), ChatMessage.assistant("a$it")) } + current
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 200)
+        openTestEngine(bridge).use { engine ->
+            assertEquals("ok", engine.chatText(long, greedy, chatOptions()).text)
+            assertTrue(bridge.applies.items.size < 20, "${bridge.applies.items.size} renderings for 200 exchanges")
+            assertEquals(0, engine.chatDroppedMessages % 2)
+            assertTrue(bridge.decodes.items.first().tokens.size < 200)
         }
     }
 

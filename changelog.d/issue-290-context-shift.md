@@ -6,8 +6,9 @@
   `StopReason.CONTEXT_FULL`. `ContextShift(keepTokens, discardFraction)` sets what is kept (`ContextShift.KEEP_PROMPT`
   keeps the whole prompt) and how much goes per shift.
 - **Long chats** (#290, experimental): `ChatOptions.contextShift` makes `chat` discard the oldest whole exchanges
-  (never the system messages or the current turn) when the context fills, and trim a conversation longer than the
-  context the same way instead of rejecting it. `LlamaEngine.chatDroppedMessages` counts the discarded messages; the
+  (never the system messages or the current request; with no older exchange left, the start of the reply being
+  generated) when the context fills, and trim a conversation longer than the context by whole exchanges instead of
+  rejecting it. `LlamaEngine.chatDroppedMessages` counts the discarded messages; the
   next turn with the full history skips them and reuses the KV cache. `LlamaEngine.supportsContextShift` tells whether
   the model can shift (not M-RoPE vision models such as Qwen2-VL, nor recurrent or hybrid models such as Mamba).
 

@@ -329,7 +329,8 @@ level. Models that cannot shift (M-RoPE vision models, recurrent and hybrid mode
 @OptIn(ExperimentalKggmlApi::class)
 suspend fun longChat(engine: LlamaEngine, messages: MutableList<ChatMessage>) {
     // When the context fills, the oldest whole exchanges are discarded (never the system messages or the current
-    // turn) and the reply continues; a conversation longer than the context is trimmed the same way first.
+    // request; with no older exchange left, the start of the reply goes) and the reply continues. A conversation
+    // longer than the context is trimmed by whole exchanges first.
     val chatOptions = ChatOptions(contextShift = ContextShift.DEFAULT)
     val reply = engine.chatText(messages, GenerationOptions(maxTokens = 512), chatOptions)
     messages += ChatMessage.assistant(reply.text)

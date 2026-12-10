@@ -115,13 +115,14 @@ public sealed interface ChatTemplate {
  *   `chat_template_kwargs`), e.g. `{"date_string":"26 Jul 2024"}`; `null` for none. Invalid JSON or a non-object is
  *   reported by [LlamaEngine.chat] as [com.donfuldauer.kggml.core.InvalidInputException].
  * @property contextShift continue when the context fills (#290): the oldest whole exchanges (a USER message and the
- *   replies after it) are discarded from the KV cache, never the leading SYSTEM messages or the current turn, and a
- *   conversation longer than the context is trimmed the same way before generating (if the system messages and the
- *   last user message alone do not fit, that is an [com.donfuldauer.kggml.core.InvalidInputException]).
- *   [ContextShift.keepTokens] is ignored; [ContextShift.discardFraction] is the minimum share discarded per shift. A
- *   template that renders the shortened conversation differently from the cache (e.g. one merging the system prompt
- *   into the first user turn) falls back to a token-level shift after the system messages; the next call then
- *   re-evaluates from the cut. A conversation with images is trimmed but not shifted while generating.
+ *   replies after it) are discarded from the KV cache when the shortened conversation's rendering matches it, never
+ *   the leading SYSTEM messages or the current request, and a conversation longer than the context is trimmed by whole
+ *   exchanges before generating (if the system messages and the last user message alone do not fit, that is an
+ *   [com.donfuldauer.kggml.core.InvalidInputException]). [ContextShift.keepTokens] is ignored;
+ *   [ContextShift.discardFraction] is the minimum share discarded per shift. When no older exchange can go (a single
+ *   turn, or a template that merges the system prompt into the first user turn), the start of the reply being
+ *   generated is discarded instead, and the next call re-evaluates from that cut. A conversation with images is
+ *   trimmed but not shifted while generating.
  *   [LlamaEngine.chatDroppedMessages] counts the discarded messages: keep passing the full history, and when it starts
  *   with them the engine skips them, so only the new turn is evaluated. That count is reset by
  *   [LlamaEngine.clearSession], [LlamaEngine.restoreSession], [LlamaEngine.score], any [LlamaEngine.generate], and a

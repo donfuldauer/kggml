@@ -659,7 +659,7 @@ public class LlamaEngine internal constructor(
         if (decoded.fingerprint != fingerprint) {
             throw InvalidInputException("session was saved with a different model (${decoded.fingerprint} != $fingerprint)")
         }
-        if (decoded.tokens.size >= contextLength) {
+        if (decoded.tokens.size > contextLength) {
             throw InvalidInputException("session holds ${decoded.tokens.size} tokens; the context fits $contextLength")
         }
         shifting.reset()
@@ -957,7 +957,7 @@ public class LlamaEngine internal constructor(
                         }
                     }
                 }
-                val shift = contextShift?.let { GenerationShift(it, promptTokens.size, prompt.chat) }
+                val shift = shifting.begin(contextShift, promptTokens.size, prompt.chat)
                 generateTokens(bridge, sampler, options, shift, out)
             }
         } catch (e: InferenceException) {
