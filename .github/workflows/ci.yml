@@ -116,6 +116,7 @@ on:
       - "!scripts/ci/dokka-versioning.init.gradle"
       - "!scripts/ci/benchmark.py"
       - "!scripts/ci/report-nightly-failure.sh"
+      - "!scripts/ci/codeql-kotlin-diagnose.sh"
       - "!scripts/ci/build-native-cache.sh"
       - "!benchmarks/models.json"
   schedule:
