@@ -117,6 +117,7 @@ internal class EngineContextShift(private val host: ShiftHost) {
         }
         val fitted = ChatHistoryTrimmer(measure) { null }
             .fit(conversation, host.contextLength, shift.discardFraction, systemLength)
+        job.ensureActive()
         val rendered = last?.takeIf { it.first == fitted.messages }?.second
             ?: host.render(ChatRenderRequest(fitted.messages, chatOptions, true, requireUserLast = true))
         return PromptInput.chat(rendered, ChatShiftState(ChatConversation.of(fitted.messages), chatOptions, fitted.dropped))

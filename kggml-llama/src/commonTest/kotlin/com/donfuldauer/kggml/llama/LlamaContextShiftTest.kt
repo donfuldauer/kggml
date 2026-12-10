@@ -15,6 +15,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.take
@@ -263,6 +264,31 @@ class LlamaContextShiftTest {
             assertTrue(job.isCancelled)
             assertTrue(bridge.applies.items.size <= 2, "${bridge.applies.items.size} renderings after the cancel")
             assertTrue(bridge.decodes.items.isEmpty())
+        }
+    }
+
+    @Test
+    fun cancellingDuringAnyTrimRenderingStopsAllLaterRenderings() = runTest {
+        // Count the renderings of an uncancelled trim, then cancel inside each of them in turn (the last one is the
+        // final prompt's own rendering when the best candidate was not the last one measured).
+        val long = listOf(system) + (0 until 50).flatMap { listOf(ChatMessage.user("q$it"), ChatMessage.assistant("a$it")) } + current
+        val counting = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 200)
+        openTestEngine(counting).use { it.chatText(long, greedy, chatOptions()) }
+        val renderings = counting.applies.items.size
+        for (cancelAt in 1..renderings) {
+            val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 200)
+            openTestEngine(bridge).use { engine ->
+                val job = launch(Dispatchers.Default, start = CoroutineStart.LAZY) { engine.chat(long, greedy, chatOptions()).toList() }
+                bridge.renderOrder = { parts ->
+                    if (bridge.applies.items.size == cancelAt) job.cancel()
+                    parts
+                }
+                job.join()
+                assertEquals(cancelAt, bridge.applies.items.size, "cancelled in rendering $cancelAt of $renderings")
+                assertTrue(job.isCancelled)
+                // A cancel in the final rendering reaches at most the prompt decode, which aborts at once.
+                assertTrue(bridge.decodes.items.size <= 1, "${bridge.decodes.items.size} decodes")
+            }
         }
     }
 
