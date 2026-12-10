@@ -22,6 +22,7 @@ data class ScoredToken(val text: String, val logProbability: Float, val alternat
  * The outcome of scoring a text after a context (`LlamaEngine.score`, teacher-forced: one pass, no sampling).
  *
  * @property contextTokens tokens of the context (including a BOS token the vocabulary adds); they are not scored.
+ *   With none, the text's first token has nothing to be predicted from and is not scored either.
  * @property tokens the scored tokens of the text, in order.
  */
 data class TextScore(val contextTokens: Int, val tokens: List<ScoredToken>) {
@@ -36,6 +37,7 @@ data class TextScore(val contextTokens: Int, val tokens: List<ScoredToken>) {
     val summary: String
         get() = buildList {
             add("${tokens.size} token(s) after $contextTokens context token(s)")
+            if (contextTokens == 0) add("first token not scored (no context)")
             meanLogProbability?.let { add("mean log-prob ${formatDecimal(it, 2)}") }
             perplexity?.let { add("perplexity ${formatDecimal(it, 2)}") }
             add("${tokens.count { it.isTopChoice }} top-1")

@@ -177,7 +177,7 @@ class LlamaChatModel(
         val ids = (tokens.drop(firstScored) + rows.flatMap { scores.topTokens(it).asList() }).toSet()
         val pieces = ids.associateWith { engine.detokenize(intArrayOf(it), renderSpecial = true) }
         return TextScore(
-            contextTokens = firstScored,
+            contextTokens = contextTokens.size,
             tokens = scoredTokens(
                 tokens,
                 firstScored,

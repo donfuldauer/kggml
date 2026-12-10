@@ -52,6 +52,10 @@ class TokenScoringTest {
         val empty = TextScore(1, emptyList())
         assertNull(empty.perplexity)
         assertEquals("0 token(s) after 1 context token(s) · 0 top-1", empty.summary)
+        assertEquals(
+            "0 token(s) after 0 context token(s) · first token not scored (no context) · 0 top-1",
+            TextScore(contextTokens = 0, tokens = emptyList()).summary,
+        )
     }
 
     @Test
