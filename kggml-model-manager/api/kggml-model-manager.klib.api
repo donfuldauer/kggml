@@ -540,9 +540,9 @@ final class com.donfuldauer.kggml.models/HuggingFaceResolver { // com.donfuldaue
 
     final fun downloadRequest(com.donfuldauer.kggml.models/ResolvedHuggingFaceFile, com.donfuldauer.kggml.models/ModelCache, kotlin/String = ...): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/HuggingFaceResolver.downloadRequest|downloadRequest(com.donfuldauer.kggml.models.ResolvedHuggingFaceFile;com.donfuldauer.kggml.models.ModelCache;kotlin.String){}[0]
     final fun downloadRequest(com.donfuldauer.kggml.models/ResolvedHuggingFaceFile, kotlin/String): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/HuggingFaceResolver.downloadRequest|downloadRequest(com.donfuldauer.kggml.models.ResolvedHuggingFaceFile;kotlin.String){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceResolver.toString|toString(){}[0]
     final suspend fun resolve(com.donfuldauer.kggml.models/HuggingFaceFile): com.donfuldauer.kggml.models/ResolvedHuggingFaceFile // com.donfuldauer.kggml.models/HuggingFaceResolver.resolve|resolve(com.donfuldauer.kggml.models.HuggingFaceFile){}[0]
     final suspend fun resolve(com.donfuldauer.kggml.models/HuggingFaceFile, com.donfuldauer.kggml.models/ModelCache, kotlin/String = ...): com.donfuldauer.kggml.models/ResolvedHuggingFaceFile // com.donfuldauer.kggml.models/HuggingFaceResolver.resolve|resolve(com.donfuldauer.kggml.models.HuggingFaceFile;com.donfuldauer.kggml.models.ModelCache;kotlin.String){}[0]
-    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceResolver.toString|toString(){}[0]
 
     final object Companion { // com.donfuldauer.kggml.models/HuggingFaceResolver.Companion|null[0]
         final const val DEFAULT_ENDPOINT // com.donfuldauer.kggml.models/HuggingFaceResolver.Companion.DEFAULT_ENDPOINT|{}DEFAULT_ENDPOINT[0]
