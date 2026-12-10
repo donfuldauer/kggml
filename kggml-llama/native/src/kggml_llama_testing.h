@@ -64,6 +64,12 @@ KGGML_LLAMA_API void kggml_llama_test_warmup_mode(int32_t mode);
  */
 KGGML_LLAMA_API void kggml_llama_test_fail_projector_allocs(int32_t n);
 
+/**
+ * Marks `context` as unable to shift (#290): kggml_llama_context_can_shift() then reports 0 and
+ * kggml_llama_memory_seq_shift() returns INVALID_ARGUMENT, as for an M-RoPE, recurrent or hybrid model.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_test_force_no_shift(kggml_llama_context * context);
+
 #ifdef __cplusplus
 }
 #endif

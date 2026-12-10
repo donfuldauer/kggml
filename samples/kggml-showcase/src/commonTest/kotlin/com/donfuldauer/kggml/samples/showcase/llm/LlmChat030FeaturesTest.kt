@@ -8,6 +8,7 @@ import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatTemplate
+import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -55,7 +56,8 @@ class LlmChat030FeaturesTest {
         val h = Harness(this)
         h.say("hi")
         advanceUntilIdle()
-        assertEquals(ChatOptions.DEFAULT, h.model.calls.single().chatOptions)
+        // Chat turns also shift the context when it is full ("Continue when the context is full", on by default).
+        assertEquals(ChatOptions(contextShift = ContextShift.DEFAULT), h.model.calls.single().chatOptions)
         assertEquals("Chat template: from the model", h.state.templates.describe(h.state.loaded!!.hasChatTemplate))
     }
 
@@ -77,7 +79,8 @@ class LlmChat030FeaturesTest {
             templateVariablesJson = """{"date_string": "10 Dec 2026"}""",
         )
         assertEquals(2, h.model.calls.size)
-        h.model.calls.forEach { assertEquals(expected, it.chatOptions) }
+        assertEquals(expected.copy(contextShift = ContextShift.DEFAULT), h.model.calls[0].chatOptions, "the chat turn")
+        assertEquals(expected, h.model.calls[1].chatOptions, "the extraction")
         assertEquals("Chat template: builtin gemma", h.state.templates.describe(hasModelTemplate = true))
     }
 

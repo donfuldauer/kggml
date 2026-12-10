@@ -65,6 +65,8 @@ internal data class ScoreCall(
 /** The fake's log-probability of [token] in score row [row]: highest for ids with `(token + row) % 5 == 0`. */
 internal fun fakeLogProbability(row: Int, token: Int): Float = -0.5f - ((token + row) % 5)
 
+internal data class ShiftCall(val context: Long, val seqId: Int, val keep: Int, val discard: Int)
+
 internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos0: Int, val seqId: Int, val logitsLast: Boolean)
 
 /**
@@ -110,7 +112,14 @@ internal class FakeLlamaBridge(
     var applyError: String = "Conversation roles must alternate user/assistant",
     /** Rewrites the message contents a template renders, in the order it renders them (e.g. reversed, like a Jinja loop). */
     var renderOrder: (List<String>) -> List<String> = { it },
+    /** What `kggml_llama_context_can_shift` reports (#290). */
+    var canShift: Boolean = true,
+    /** Status of every `kggml_llama_memory_seq_shift` (failure injection). */
+    var shiftStatus: Int = LlamaStatus.OK,
 ) : NativeLlamaBridge {
+    /** Statuses the next decodes return, one each, instead of evaluating (e.g. BUFFER_TOO_SMALL: "no free KV slot"). */
+    val decodeStatusQueue = ArrayDeque<Int>()
+
     private val nextHandle = AtomicInt(1000)
     private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
     private val aborts = ConcurrentSet<Long>()
@@ -124,6 +133,7 @@ internal class FakeLlamaBridge(
     val samplers = ConcurrentLog<RawSamplerParams>()
     val decodes = ConcurrentLog<DecodeCall>()
     val scores = ConcurrentLog<ScoreCall>()
+    val shifts = ConcurrentLog<ShiftCall>()
     val frees = ConcurrentLog<String>()
     val accepted = ConcurrentLog<Pair<Int, Boolean>>()
     val projectors = ConcurrentLog<Pair<String, RawMtmdParams>>()
@@ -240,6 +250,7 @@ internal class FakeLlamaBridge(
         check(pos0 == kvLength(context)) { "decode at $pos0 but the KV cache holds ${kvLength(context)}" }
         if (abortRequested(context)) return LlamaStatus.CANCELLED
         if (pos0 + count > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
+        decodeStatusQueue.removeFirstOrNull()?.let { return it }
         kv[context] = pos0 + count // the batch lands in the cache before the hook may fail it (partial batch)
         return gate.run({ abortRequested(context) }) {
             val hook = onDecode(this, context, pos0)
@@ -301,6 +312,27 @@ internal class FakeLlamaBridge(
     }
 
     override fun memorySeqPosMax(context: Long, seqId: Int): RawIntResult = RawIntResult(LlamaStatus.OK, kvLength(context) - 1)
+
+    override fun contextCanShift(context: Long): RawIntResult {
+        checkLive(context, "context")
+        return RawIntResult(LlamaStatus.OK, if (canShift) 1 else 0)
+    }
+
+    override fun memorySeqShift(context: Long, seqId: Int, nKeep: Int, nDiscard: Int): Int {
+        checkLive(context, "context")
+        shifts.add(ShiftCall(context, seqId, nKeep, nDiscard))
+        if (!canShift) {
+            lastErrorText = "this model's memory does not support context shifting"
+            return LlamaStatus.INVALID_ARGUMENT
+        }
+        check(nKeep >= 0 && nDiscard >= 1 && nKeep + nDiscard <= kvLength(context)) { "invalid shift $nKeep + $nDiscard" }
+        if (shiftStatus != LlamaStatus.OK) {
+            lastErrorText = "shift failed"
+            return shiftStatus
+        }
+        kv[context] = kvLength(context) - nDiscard
+        return LlamaStatus.OK
+    }
 
     override fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult {
         checkLive(context, "context")

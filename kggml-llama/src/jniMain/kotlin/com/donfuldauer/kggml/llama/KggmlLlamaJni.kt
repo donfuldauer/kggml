@@ -105,6 +105,10 @@ internal object KggmlLlamaJni {
 
     @JvmStatic external fun nativeMemorySeqPosMax(handle: Long, seqId: Int, out: IntArray): Int
 
+    @JvmStatic external fun nativeContextCanShift(handle: Long, out: IntArray): Int
+
+    @JvmStatic external fun nativeMemorySeqShift(handle: Long, seqId: Int, nKeep: Int, nDiscard: Int): Int
+
     @JvmStatic external fun nativeGetEmbeddings(handle: Long, seqId: Int, normalize: Int, out: Array<FloatArray?>): Int
 
     @JvmStatic external fun nativeStateSave(handle: Long, seqId: Int, out: Array<ByteArray?>): Int
@@ -207,4 +211,7 @@ internal object KggmlLlamaJni {
 
     /** Test hook: the context requests abort on itself after [n] further polls (-1 disarms). */
     @JvmStatic external fun nativeTestAbortAfterPolls(handle: Long, n: Int): Int
+
+    /** Test hook: the context reports that it cannot shift (#290); BACKEND_UNAVAILABLE without test hooks. */
+    @JvmStatic external fun nativeTestForceNoShift(handle: Long): Int
 }

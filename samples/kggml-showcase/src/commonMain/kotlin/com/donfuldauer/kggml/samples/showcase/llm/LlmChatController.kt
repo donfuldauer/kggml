@@ -10,6 +10,7 @@ import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatRole
+import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.llama.LlamaImage
@@ -98,6 +99,8 @@ data class LlmChatState(
     val builtinTemplates: List<String> = listOf(ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE),
     /** The prompt the template renders for the conversation ("Show rendered prompt"), `null` when hidden. */
     val renderedPrompt: String? = null,
+    /** Chat turns shift the context instead of stopping when it is full ([ChatOptions.contextShift], #290). */
+    val continueWhenFull: Boolean = true,
     val loaded: LoadedChatModel? = null,
     /** The conversation without the system prompt: [ChatRole.USER] and [ChatRole.ASSISTANT] turns. */
     val messages: List<ChatMessage> = emptyList(),
@@ -227,6 +230,7 @@ class LlmChatController(
     }
 
     fun setMaxTokens(tokens: Int) = mutableState.update { it.copy(maxTokens = tokens.coerceIn(16, 4096)) }
+    fun setContinueWhenFull(enabled: Boolean) = mutableState.update { it.copy(continueWhenFull = enabled) }
 
     /** Sets `BackendConfig.useDeviceProfile`; takes effect on the next (re)load. */
     fun setUseDeviceProfile(enabled: Boolean) = mutableState.update { it.copy(useDeviceProfile = enabled) }
@@ -298,7 +302,9 @@ class LlmChatController(
                 // A turn cancelled or failed before any reply text left its user message unanswered (it stays on screen);
                 // strict templates (Gemma, Mistral) reject two user turns in a row, so the model never sees it.
                 val conversation = withSystemPrompt(state.systemPrompt, withoutUnansweredTurns(state.messages))
-                val chatOptions = state.chatOptionsFor(model)
+                val chatOptions = state.chatOptionsFor(model).let {
+                    if (state.continueWhenFull) it.copy(contextShift = ContextShift.DEFAULT) else it
+                }
                 val reply = StringBuilder()
                 mutableState.update { it.copy(activity = ChatActivity.GENERATING, streaming = "") }
                 val wholePrompt = promptCacheEmpty
@@ -311,7 +317,8 @@ class LlmChatController(
                         mutableState.update { it.copy(streaming = text.trim()) }
                     }
                     val timing = result.timing(promptTokens)?.let { " · ${it.label}" }.orEmpty()
-                    mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing") }
+                    val dropped = droppedLabel(model.chatDroppedMessages)
+                    mutableState.update { it.copy(status = "${result.tokens} token(s), stopped: ${result.reason.label()}$timing$dropped") }
                 } finally {
                     // Kept as generated (not trimmed): the next turn re-renders it, and the same text keeps the shared
                     // prefix with the KV cache as long as possible. The end-of-turn token is never emitted.
@@ -791,6 +798,13 @@ internal const val CHAT_REPEAT_PENALTY = 1.1f
  */
 @OptIn(ExperimentalKggmlApi::class)
 internal fun LlmChatState.chatOptionsFor(model: ChatModel): ChatOptions = templates.chatOptions(model.chatTemplate)
+
+/** The status-line note for [count] messages a shifting chat discarded (#290), empty for none. */
+internal fun droppedLabel(count: Int): String = when (count) {
+    0 -> ""
+    1 -> " · 1 earlier message dropped"
+    else -> " · $count earlier messages dropped"
+}
 
 /** [messages] behind a [ChatRole.SYSTEM] message with [systemPrompt], or [messages] alone when it is blank. */
 @OptIn(ExperimentalKggmlApi::class)

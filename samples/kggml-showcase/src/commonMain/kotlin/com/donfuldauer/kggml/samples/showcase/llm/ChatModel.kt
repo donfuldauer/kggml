@@ -83,6 +83,9 @@ interface ChatModel : ReleasableEngine {
      */
     suspend fun scoreText(context: String, text: String, topK: Int): TextScore
 
+    /** Messages a shifting [chat] discarded from the front of the conversation (`LlamaEngine.chatDroppedMessages`). */
+    val chatDroppedMessages: Int get() = 0
+
     /** Serializes the KV cache + token history. */
     suspend fun saveSession(): ByteArray
 
@@ -185,6 +188,9 @@ class LlamaChatModel(
             ),
         )
     }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override val chatDroppedMessages: Int get() = engine.chatDroppedMessages
 
     @OptIn(ExperimentalKggmlApi::class)
     override suspend fun saveSession(): ByteArray = engine.saveSession()

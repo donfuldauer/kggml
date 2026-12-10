@@ -14,6 +14,7 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatTemplate
+import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModel
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
@@ -143,7 +144,15 @@ class LlmChatUiTest : UiTestBase() {
         send("hi")
         waitForTag(LlmChatTags.message(1))
         val options = fakes.chatFactory.opened.single().calls.single().chatOptions
-        assertEquals(ChatOptions(ChatTemplate.Builtin("llama3"), enableThinking = true, templateVariablesJson = "{\"x\": 1}"), options)
+        assertEquals(
+            ChatOptions(
+                ChatTemplate.Builtin("llama3"),
+                enableThinking = true,
+                templateVariablesJson = "{\"x\": 1}",
+                contextShift = ContextShift.DEFAULT,
+            ),
+            options,
+        )
 
         click(LlmChatTags.templateChoice(TemplateChoice.JINJA))
         onNodeWithTag(LlmChatTags.SEND).assertIsNotEnabled()

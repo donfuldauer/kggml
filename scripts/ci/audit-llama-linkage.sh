@@ -39,7 +39,8 @@ REQUIRED_EXPORTS=(llama_decode llama_model_load_from_file llama_set_abort_callba
   llama_state_seq_get_data mtmd_init_from_file mtmd_tokenize mtmd_helper_bitmap_init_from_buf
   kggml_llama_model_load kggml_llama_decode kggml_llama_request_abort kggml_llama_state_save
   kggml_llama_sampler_create kggml_llama_get_embeddings kggml_llama_mtmd_eval kggml_llama_mtmd_tokenize
-  kggml_llama_mtmd_eval_chunks kggml_llama_mtmd_chunks_free kggml_llama_chat_template_apply)
+  kggml_llama_mtmd_eval_chunks kggml_llama_mtmd_chunks_free kggml_llama_chat_template_apply
+  kggml_llama_memory_seq_shift)
 
 # llama.cpp's Jinja chat-template engine and its JSON wrapper (common/jinja, common/json.cpp; nlohmann/json) are
 # compiled into libkggml_llama but must stay hidden (issue #289): no exported symbol may name them (the C ABI's own

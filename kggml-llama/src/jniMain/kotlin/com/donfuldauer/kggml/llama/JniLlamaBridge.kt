@@ -123,6 +123,11 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
     override fun memorySeqPosMax(context: Long, seqId: Int): RawIntResult =
         intResult { KggmlLlamaJni.nativeMemorySeqPosMax(context, seqId, it) }
 
+    override fun contextCanShift(context: Long): RawIntResult = intResult { KggmlLlamaJni.nativeContextCanShift(context, it) }
+
+    override fun memorySeqShift(context: Long, seqId: Int, nKeep: Int, nDiscard: Int): Int =
+        KggmlLlamaJni.nativeMemorySeqShift(context, seqId, nKeep, nDiscard)
+
     override fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult {
         val out = arrayOfNulls<FloatArray>(1)
         val status = KggmlLlamaJni.nativeGetEmbeddings(context, seqId, normalize.toInt(), out)

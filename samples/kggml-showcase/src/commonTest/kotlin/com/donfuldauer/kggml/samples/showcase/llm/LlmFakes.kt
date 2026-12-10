@@ -60,6 +60,8 @@ class FakeChatModel(
     override var activeDeviceName: String? = null,
     /** Thrown by [formatChat] and [chat] when set, like a template error. */
     var templateFailure: InferenceException? = null,
+    /** What [chatDroppedMessages] reports after the next chat: messages a shifting engine discarded. */
+    override var chatDroppedMessages: Int = 0,
 ) : ChatModel {
     val calls = mutableListOf<ChatCall>()
     val formatCalls = mutableListOf<ChatCall>()

@@ -1,0 +1,139 @@
+package com.donfuldauer.kggml.llama
+
+import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+// Native helpers of LlamaEngine that need none of its private state.
+
+/** Session entry of a KV-cache position that holds an image embedding (never a valid token id). */
+internal const val IMAGE_POSITION: Int = -1
+
+/** The KV-cache sequence of a [LlamaEngine]'s session. */
+internal const val SESSION_SEQ: Int = 0
+
+/** Throws the right exception for a non-OK [status] of [bridge]. Must run right after the native call. */
+internal suspend fun LlamaEngine.throwOnFailure(bridge: NativeLlamaBridge, status: Int, operation: String) {
+    if (status == LlamaStatus.OK) return
+    val error = bridge.nativeError(status, operation, activeBackend)
+    if (status == LlamaStatus.CANCELLED) {
+        currentCoroutineContext().ensureActive() // caller cancelled -> CancellationException
+        if (isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation", error)
+    }
+    throw error
+}
+
+/** Tokenizes a multimodal prompt (images preprocessed in memory) with [projector] and returns the chunks handle. */
+internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, supportsVision: Boolean, prompt: PromptInput): Long {
+    if (projector == 0L) {
+        throw InvalidInputException("this LlamaEngine has no multimodal projector; set LlamaEngineOptions.projectorPath")
+    }
+    if (!supportsVision) throw InvalidInputException("the loaded projector does not accept images")
+    val text = prompt.textWithMarkers(mtmdDefaultMarker())
+    val result = mtmdTokenize(projector, text, prompt.images.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)
+    check(result.status, "kggml_llama_mtmd_tokenize")
+    return result.handle
+}
+
+/** The native handles and loaded state of a [LlamaEngine], read on its thread. */
+internal class ShiftHandles(val model: Long, val context: Long, val projector: Long, val loaded: LoadedModelView)
+
+/** The load-time facts of a [LlamaEngine] that its context shifting reads. */
+internal interface LoadedModelView {
+    /** The effective context window in tokens. */
+    val contextLength: Int
+
+    /** Whether the context can shift (`kggml_llama_context_can_shift`). */
+    val supportsContextShift: Boolean
+
+    /** The model's BOS token id. */
+    val bosToken: Int
+
+    /** Whether the GGUF has a chat template. */
+    val modelHasTemplate: Boolean
+
+    /** Whether a projector with vision input is loaded. */
+    val supportsVision: Boolean
+}
+
+/** A context's effective length and whether it can shift (#290). */
+internal class ContextWindow(val length: Int, val canShift: Boolean)
+
+/** The [ShiftHost] of a [LlamaEngine]: its templates, session and native handles ([handles]). */
+internal class LlamaShiftHost(
+    private val bridges: LlamaBridgeHolder,
+    private val chatTemplates: ChatTemplateCache,
+    override val session: SessionTokens,
+    private val diagnostics: BackendDiagnostics,
+    private val handles: () -> ShiftHandles,
+) : ShiftHost {
+    override val contextLength: Int get() = handles().loaded.contextLength
+    override val supportsContextShift: Boolean get() = handles().loaded.supportsContextShift
+    override val bosToken: Int get() = handles().loaded.bosToken
+
+    override fun sessionHasImages(): Boolean = session.containsValue(IMAGE_POSITION)
+
+    override fun render(request: ChatRenderRequest): RenderedChat {
+        val h = handles()
+        return chatTemplates.render(bridges.get(), h.model, h.loaded.modelHasTemplate, request)
+    }
+
+    override fun tokens(rendered: RenderedChat): IntArray =
+        bridges.get().tokenizeText(handles().model, rendered.text, addSpecial = true, parseSpecial = true)
+
+    override fun positions(rendered: RenderedChat): Int {
+        if (rendered.images.isEmpty()) return tokens(rendered).size
+        val bridge = bridges.get()
+        val h = handles()
+        val chunks = bridge.tokenizeMultimodal(h.projector, h.loaded.supportsVision, PromptInput.chat(rendered))
+        try {
+            val info = bridge.mtmdChunksInfo(chunks)
+            bridge.check(info.status, "kggml_llama_mtmd_chunks_info")
+            return info.positions
+        } finally {
+            bridge.mtmdChunksFree(chunks)
+        }
+    }
+
+    override fun decode(one: IntArray): Int {
+        val bridge = bridges.get()
+        val status = bridge.decode(handles().context, one, 0, one.size, session.length, SESSION_SEQ, true)
+        if (status == LlamaStatus.OK) session.append(one, 0, one.size)
+        return status
+    }
+
+    override fun dropUndecoded() {
+        val bridge = bridges.get()
+        val _ = runCatching { bridge.memorySeqRemove(handles().context, SESSION_SEQ, session.length, -1) } // best effort
+    }
+
+    override fun discardSession() {
+        val bridge = bridges.get()
+        val _ = runCatching { bridge.memoryClear(handles().context) } // best effort: the generation reports its own error
+        session.clear()
+    }
+
+    override fun shiftCache(plan: ShiftPlan) {
+        val bridge = bridges.get()
+        bridge.check(bridge.memorySeqShift(handles().context, SESSION_SEQ, plan.keep, plan.discard), "kggml_llama_memory_seq_shift")
+        session.remove(plan.keep, plan.discard)
+    }
+
+    override fun warn(message: String) = diagnostics.log(message)
+}
+
+/** [text] tokenized with [model]'s vocabulary (`kggml_llama_tokenize`). */
+internal fun NativeLlamaBridge.tokenizeText(model: Long, text: String, addSpecial: Boolean, parseSpecial: Boolean): IntArray {
+    val result = tokenize(model, text.encodeToByteArray(), addSpecial, parseSpecial)
+    check(result.status, "kggml_llama_tokenize")
+    return result.tokens
+}
+
+/** The raw UTF-8 bytes of [token] (`kggml_llama_token_to_piece`). */
+internal fun NativeLlamaBridge.piece(model: Long, token: Int, special: Boolean): ByteArray {
+    val result = tokenToPiece(model, token, special)
+    check(result.status, "kggml_llama_token_to_piece")
+    return result.bytes
+}
