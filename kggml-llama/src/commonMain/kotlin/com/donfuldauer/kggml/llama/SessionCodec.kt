@@ -8,21 +8,51 @@ import com.donfuldauer.kggml.core.InvalidInputException
  *
  * Layout (little-endian):
  * ```
- * magic "KGLS" | u32 version (1) | i32 n_vocab | i32 n_embd | i32 n_layer | i32 n_tokens | i32 tokens[n_tokens]
- *   | u32 native_size | u32 crc32(native) | u8 native[native_size]
+ * magic "KGLS" | u32 version (2) | i32 n_vocab | i32 n_embd | i32 n_layer | i32 type_k | i32 type_v | i32 n_tokens
+ *   | i32 tokens[n_tokens] | u32 native_size | u32 crc32(native) | u8 native[native_size]
  * ```
- * The model fingerprint (`n_vocab`, `n_embd`, `n_layer`) rejects sessions saved with a different model, and the
+ * Version 1 (before #295) has no `type_k` / `type_v` and decodes as F16 / F16, the only KV cache types then.
+ * The model fingerprint (`n_vocab`, `n_embd`, `n_layer`) rejects sessions saved with a different model, the KV cache
+ * types ([CacheTypes], ggml type ids) sessions saved by an engine with other cache types, and the
  * CRC-32 rejects damaged payloads, before llama.cpp parses any of it (upstream trusts the sizes inside the payload,
  * so corrupt data could otherwise request huge allocations). It is an integrity check, not authentication: only
  * restore sessions from trusted storage.
  */
 internal object SessionCodec {
     private val MAGIC = byteArrayOf('K'.code.toByte(), 'G'.code.toByte(), 'L'.code.toByte(), 'S'.code.toByte())
-    const val VERSION: Int = 1
-    private const val HEADER_SIZE = 4 + 4 * 5
+    const val VERSION: Int = 2
+    private const val VERSION_1 = 1
+
+    /** magic, version, fingerprint, n_tokens; version 2 adds type_k, type_v. */
+    private const val HEADER_SIZE_V1 = 4 + 4 * 5
+    private const val HEADER_SIZE = HEADER_SIZE_V1 + 4 * 2
+
+    /** u32 native_size, u32 crc32: the fixed fields after the tokens. */
+    private const val TRAILER_SIZE = 8
+
+    /** `GGML_TYPE_F16`: the KV cache type of every version 1 session. */
+    private const val GGML_TYPE_F16 = 1
 
     /** Identifies the model a session belongs to. */
     data class Fingerprint(val vocabularySize: Int, val embeddingSize: Int, val layerCount: Int)
+
+    /** The KV cache storage types (ggml type ids, `type_k` / `type_v`) of the context a session was saved from. */
+    data class CacheTypes(val key: Int, val value: Int) {
+        override fun toString(): String = "${typeName(key)} / ${typeName(value)}"
+
+        /** "K cache <key> / V cache <value>". */
+        fun describe(): String = "K cache ${typeName(key)} / V cache ${typeName(value)}"
+
+        private fun typeName(id: Int): String = KvCacheType.fromGgmlTypeId(id)?.nativeName ?: "ggml type $id"
+
+        companion object {
+            /** F16 / F16, the default (and the only types of version 1 sessions). */
+            val F16: CacheTypes = CacheTypes(GGML_TYPE_F16, GGML_TYPE_F16)
+
+            /** The types of [config]. */
+            fun of(config: KvCacheConfig): CacheTypes = CacheTypes(config.keyType.ggmlTypeId, config.valueType.ggmlTypeId)
+        }
+    }
 
     /** CRC-32 (IEEE 802.3, as zlib's `crc32`). */
     fun crc32(data: ByteArray): Int {
@@ -37,9 +67,16 @@ internal object SessionCodec {
         c
     }
 
-    class Session(val fingerprint: Fingerprint, val tokens: IntArray, val nativeState: ByteArray)
+    class Session(val fingerprint: Fingerprint, val cacheTypes: CacheTypes, val tokens: IntArray, val nativeState: ByteArray) {
+        /** @throws InvalidInputException if the session was saved with other KV cache types than [engine]'s. */
+        fun requireCacheTypes(engine: CacheTypes) {
+            if (cacheTypes != engine) {
+                throw InvalidInputException("session was saved with ${cacheTypes.describe()}; this engine uses $engine")
+            }
+        }
+    }
 
-    fun encode(fingerprint: Fingerprint, tokens: IntArray, nativeState: ByteArray): ByteArray {
+    fun encode(fingerprint: Fingerprint, cacheTypes: CacheTypes, tokens: IntArray, nativeState: ByteArray): ByteArray {
         val size = HEADER_SIZE.toLong() + 4L * tokens.size + 8L + nativeState.size
         check(size <= Int.MAX_VALUE - 8) { "session state is too large to serialize ($size bytes)" }
         val out = ByteArray(size.toInt())
@@ -57,6 +94,8 @@ internal object SessionCodec {
         i32(fingerprint.vocabularySize)
         i32(fingerprint.embeddingSize)
         i32(fingerprint.layerCount)
+        i32(cacheTypes.key)
+        i32(cacheTypes.value)
         i32(tokens.size)
         tokens.forEach(::i32)
         i32(nativeState.size)
@@ -67,27 +106,48 @@ internal object SessionCodec {
 
     /** @throws InvalidInputException if [data] is not a well-formed session container. */
     fun decode(data: ByteArray): Session {
-        fun fail(reason: String): Nothing = throw InvalidInputException("Invalid LlamaEngine session data: $reason")
-        if (data.size < HEADER_SIZE + 8) fail("too short (${data.size} bytes)")
-        for (i in MAGIC.indices) if (data[i] != MAGIC[i]) fail("bad magic")
-        var p = 4
+        val r = Reader(data)
+        val version = r.header()
+        val fingerprint = Fingerprint(r.i32(), r.i32(), r.i32())
+        val cacheTypes = if (version == VERSION_1) CacheTypes.F16 else CacheTypes(r.i32(), r.i32())
+        val count = r.i32()
+        if (count < 0 || count.toLong() * 4 > r.remaining - 8) fail("token count $count exceeds the data")
+        val tokens = IntArray(count) { r.i32() }
+        val nativeSize = r.i32()
+        val crc = r.i32()
+        if (nativeSize < 0 || nativeSize != r.remaining) fail("native state size $nativeSize does not match the data")
+        val native = data.copyOfRange(data.size - nativeSize, data.size)
+        if (crc32(native) != crc) fail("KV-cache payload checksum mismatch (damaged data)")
+        return Session(fingerprint, cacheTypes, tokens, native)
+    }
+
+    private fun fail(reason: String): Nothing = throw InvalidInputException("Invalid LlamaEngine session data: $reason")
+
+    /** Little-endian reader of a session container. */
+    private class Reader(private val data: ByteArray) {
+        private var p = 0
+        val remaining: Int get() = data.size - p
+
+        /** Checks the magic and that [data] holds at least the header of its version; returns the version. */
+        fun header(): Int {
+            if (data.size < HEADER_SIZE_V1 + TRAILER_SIZE) fail("too short (${data.size} bytes)")
+            for (i in MAGIC.indices) if (data[i] != MAGIC[i]) fail("bad magic")
+            p = MAGIC.size
+            val version = i32()
+            val headerSize = when (version) {
+                VERSION -> HEADER_SIZE
+                VERSION_1 -> HEADER_SIZE_V1
+                else -> fail("unsupported version $version")
+            }
+            if (data.size < headerSize + TRAILER_SIZE) fail("too short (${data.size} bytes)")
+            return version
+        }
+
         fun i32(): Int {
             val v = (data[p].toInt() and 0xFF) or ((data[p + 1].toInt() and 0xFF) shl 8) or
                 ((data[p + 2].toInt() and 0xFF) shl 16) or ((data[p + 3].toInt() and 0xFF) shl 24)
-            p += 4
+            p += Int.SIZE_BYTES
             return v
         }
-        val version = i32()
-        if (version != VERSION) fail("unsupported version $version")
-        val fingerprint = Fingerprint(i32(), i32(), i32())
-        val count = i32()
-        if (count < 0 || count.toLong() * 4 > data.size - p - 8) fail("token count $count exceeds the data")
-        val tokens = IntArray(count) { i32() }
-        val nativeSize = i32()
-        val crc = i32()
-        if (nativeSize < 0 || nativeSize != data.size - p) fail("native state size $nativeSize does not match the data")
-        val native = data.copyOfRange(p, data.size)
-        if (crc32(native) != crc) fail("KV-cache payload checksum mismatch (damaged data)")
-        return Session(fingerprint, tokens, native)
     }
 }

@@ -65,6 +65,8 @@ import kotlinx.coroutines.job
  * With [BackendConfig.useDeviceProfile] (the default), the settings left on automatic are first filled from Kggml's
  * measured profile for this device, when one exists; the engine's `backendConfig` shows the result.
  *
+ * The KV cache is stored as F16; see the overload with a [KvCacheConfig] for 8-bit or 4-bit caches.
+ *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing or not a loadable GGUF model, or
  *   the projector is missing or does not match the model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
@@ -88,6 +90,53 @@ public suspend fun LlamaEngine(
     autoPolicy = platformLlamaAutoPolicy(),
     diagnostics = BackendDiagnostics.Runtime,
 )
+
+/**
+ * [LlamaEngine] factory with a [kvCache] storage configuration; otherwise identical to the factory without it.
+ *
+ * A quantized [KvCacheConfig.valueType] needs flash attention: [BackendConfig.useFlashAttention] `null` lets llama.cpp
+ * turn it on, and a device profile that would turn it off (see [BackendConfig.useDeviceProfile]) is not applied to
+ * that setting. Every context the engine creates for generation uses [kvCache], also after a backend fallback; the
+ * context of [LlamaEngine.embed] stays F16.
+ *
+ * Experimental (#295): llama.cpp marks the KV cache types experimental.
+ *
+ * @param modelPath path of the GGUF model.
+ * @param kvCache the KV cache storage types, see [LlamaEngine.kvCacheConfig].
+ * @param backendConfig compute backend settings.
+ * @param contextConfig context window and batch settings.
+ * @param options LLM-specific construction options.
+ * @throws IllegalArgumentException if [KvCacheConfig.valueType] is quantized and [BackendConfig.useFlashAttention] is
+ *   `false`.
+ * @throws InvalidInputException if the model cannot use the types (a head size that is not a multiple of the block
+ *   size, or unequal types on an MLA model).
+ * @throws com.donfuldauer.kggml.core.ModelLoadException as the factory without [kvCache].
+ * @throws com.donfuldauer.kggml.core.BackendUnavailableException as the factory without [kvCache].
+ * @throws com.donfuldauer.kggml.core.OutOfMemoryException as the factory without [kvCache].
+ * @throws com.donfuldauer.kggml.core.NativeFailureException as the factory without [kvCache].
+ */
+@ExperimentalKggmlApi
+public suspend fun LlamaEngine(
+    modelPath: String,
+    kvCache: KvCacheConfig,
+    backendConfig: BackendConfig = BackendConfig.DEFAULT,
+    contextConfig: LlamaContextConfig = LlamaContextConfig.DEFAULT,
+    options: LlamaEngineOptions = LlamaEngineOptions(),
+): LlamaEngine {
+    requireFlashAttentionFor(kvCache, backendConfig)
+    return LlamaEngine.open(
+        modelPath = modelPath,
+        backendConfig = kvCacheProfiled(kvCache, DeviceProfiles.apply(DeviceProfiles.LLAMA, backendConfig)),
+        contextConfig = contextConfig,
+        options = options,
+        bridges = LlamaBridgeHolder.platform,
+        availableBackends = { platformAvailableBackends() },
+        dispatcherFactory = SerialDispatcherFactory.Default,
+        autoPolicy = platformLlamaAutoPolicy(),
+        diagnostics = BackendDiagnostics.Runtime,
+        kvCache = kvCache,
+    )
+}
 
 /**
  * The native `flash_attn` value for [config]: `1` on, `0` off, `-1` (`LLAMA_FLASH_ATTN_TYPE_AUTO`) when
@@ -229,6 +278,9 @@ public class LlamaEngine internal constructor(
     dispatcherFactory: SerialDispatcherFactory,
     private val autoPolicy: LlamaAutoPolicy,
     private val diagnostics: BackendDiagnostics,
+    /** The KV cache storage types of the generation context (F16 from the factory without `kvCache`). Experimental (#295). */
+    @property:ExperimentalKggmlApi
+    public val kvCacheConfig: KvCacheConfig = KvCacheConfig.DEFAULT,
 ) : InferenceEngine {
 
     private val executor = SerialExecutor("kggml-llama-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
@@ -632,14 +684,15 @@ public class LlamaEngine internal constructor(
      *
      * Experimental: the snapshot is llama.cpp's state format, which changes with upstream bumps.
      *
-     * @return an opaque blob for [restoreSession] on an engine with the same model and a context at least as large.
+     * @return an opaque blob for [restoreSession] on an engine with the same model, the same [kvCacheConfig] and a
+     *   context at least as large.
      */
     @ExperimentalKggmlApi
     public suspend fun saveSession(): ByteArray = serial {
         val bridge = bridges.get()
         val state = bridge.stateSave(context, SESSION_SEQ)
         bridge.check(state.status, "kggml_llama_state_save")
-        SessionCodec.encode(fingerprint, session.snapshot(), state.bytes)
+        SessionCodec.encode(fingerprint, SessionCodec.CacheTypes.of(kvCacheConfig), session.snapshot(), state.bytes)
     }
 
     /**
@@ -648,8 +701,11 @@ public class LlamaEngine internal constructor(
      *
      * Experimental: the snapshot is llama.cpp's state format, which changes with upstream bumps.
      *
-     * @throws InvalidInputException if [session] is corrupt, belongs to a different model, or does not fit this
-     *   engine's context. A container rejected before reaching llama.cpp leaves the current session untouched; if
+     * A session is tied to the KV cache types ([kvCacheConfig]) of the engine that saved it: one saved with other types
+     * is rejected before the current session is touched.
+     *
+     * @throws InvalidInputException if [session] is corrupt, belongs to a different model or other KV cache types, or
+     *   does not fit this engine's context. A container rejected before reaching llama.cpp leaves the current session untouched; if
      *   llama.cpp rejects the KV-cache payload, the session is empty afterwards.
      */
     @ExperimentalKggmlApi
@@ -659,6 +715,7 @@ public class LlamaEngine internal constructor(
         if (decoded.fingerprint != fingerprint) {
             throw InvalidInputException("session was saved with a different model (${decoded.fingerprint} != $fingerprint)")
         }
+        decoded.requireCacheTypes(SessionCodec.CacheTypes.of(kvCacheConfig))
         if (decoded.tokens.size > contextLength) {
             throw InvalidInputException("session holds ${decoded.tokens.size} tokens; the context fits $contextLength")
         }
@@ -797,7 +854,7 @@ public class LlamaEngine internal constructor(
             val info = raw.toModelInfo(bridge.modelDescription(newModel))
             val created = bridge.contextCreate(
                 newModel,
-                llamaContextParams(backendConfig, contextConfig, contextConfig.contextLength, contextConfig.batchSize, false),
+                llamaContextParams(backendConfig, contextConfig, contextConfig.contextLength, contextConfig.batchSize, kvCacheConfig),
             )
             // A GPU context that failed its warm-up (#223) or a projector the GPU refused (#276): try the next backend.
             val adopted = created.status != LlamaStatus.BACKEND_UNAVAILABLE || !mayFallBack
@@ -863,7 +920,7 @@ public class LlamaEngine internal constructor(
         if (embeddingContext != 0L) return embeddingContext
         val length = contextConfig.embeddingContextLength
         // n_batch = n_ubatch = the whole window: pooled (non-causal) embeddings need the input in one micro-batch.
-        val created = bridge.contextCreate(model, llamaContextParams(backendConfig, contextConfig, length, length, embeddings = true))
+        val created = bridge.contextCreate(model, llamaContextParams(backendConfig, contextConfig, length, length, kvCache = null))
         bridge.check(created.status, "kggml_llama_context_create (embeddings)", activeBackend)
         embeddingContext = created.handle
         return embeddingContext
@@ -1117,6 +1174,7 @@ public class LlamaEngine internal constructor(
             dispatcherFactory: SerialDispatcherFactory,
             autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
             diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
+            kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
         ): LlamaEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
             val engine = LlamaEngine(
@@ -1129,6 +1187,7 @@ public class LlamaEngine internal constructor(
                 dispatcherFactory,
                 autoPolicy,
                 diagnostics,
+                kvCache,
             )
             engine.start()
             return engine
@@ -1136,14 +1195,19 @@ public class LlamaEngine internal constructor(
     }
 }
 
-/** The native context parameters of a [LlamaEngine] context of [length] tokens (the embedding context when [embeddings]). */
+/**
+ * The native context parameters of a [LlamaEngine] context of [length] tokens: the generation context with the
+ * [kvCache] types, or the embedding context (F16) when [kvCache] is `null`.
+ */
 private fun llamaContextParams(
     backendConfig: BackendConfig,
     contextConfig: LlamaContextConfig,
     length: Int,
     batch: Int,
-    embeddings: Boolean,
+    kvCache: KvCacheConfig?,
 ): RawContextParams {
+    val embeddings = kvCache == null
+    val cache = kvCache ?: KvCacheConfig.DEFAULT
     val threads = if (backendConfig.cpuThreads == BackendConfig.AUTO_THREADS) 0 else backendConfig.cpuThreads
     return RawContextParams(
         contextLength = length,
@@ -1155,6 +1219,8 @@ private fun llamaContextParams(
         flashAttention = flashAttentionMode(backendConfig),
         embeddings = embeddings,
         pooling = if (embeddings) contextConfig.embeddingPooling.nativeValue else LlamaPooling.MODEL_DEFAULT.nativeValue,
+        keyCacheType = cache.keyType.ggmlTypeId,
+        valueCacheType = cache.valueType.ggmlTypeId,
     )
 }
 

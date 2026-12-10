@@ -32,7 +32,8 @@ engine.close()
 | Sampling | `GenerationOptions` | temperature (`<= 0` = greedy), top-k, top-p, min-p, repetition penalty, seed. |
 | Constrained decoding | `GenerationOptions.grammar` | `LlamaGrammar.gbnf(text)`, `LlamaGrammar.jsonSchema(schema)` (JSON Schema → GBNF in common Kotlin), `LlamaGrammar.json()`. |
 | Prompt cache | `GenerationOptions.reusePromptCache` | The engine keeps one conversation in its KV cache; a new prompt only evaluates the part after the longest common token prefix. |
-| KV-cache sessions | `saveSession(): ByteArray`, `restoreSession(bytes)`, `clearSession()` | Token history + `llama_state_seq_*` data in a versioned, CRC-32-checked container with a model fingerprint. Restore on any engine with the same model. Only restore sessions from trusted storage. |
+| KV-cache sessions | `saveSession(): ByteArray`, `restoreSession(bytes)`, `clearSession()` | Token history + `llama_state_seq_*` data in a versioned, CRC-32-checked container with a model fingerprint and the KV cache types. Restore on any engine with the same model and the same `kvCacheConfig`. Only restore sessions from trusted storage. |
+| KV cache types (experimental, #295) | `LlamaEngine(modelPath, KvCacheConfig(keyType, valueType), …)`, `kvCacheConfig` | Store keys and values as F16 (default), `Q8_0` or `Q4_0` (llama.cpp `type_k` / `type_v`): about 1/2 or 1/4 of the F16 cache memory, so a longer context fits. See [KV cache types](#kv-cache-types). |
 | Embeddings | `embed(text, normalize = true): FloatArray` | Separate lazily created embedding context (pooling: `LlamaContextConfig.embeddingPooling`), never disturbs the generation session. |
 | Token scoring (experimental, #347) | `score(tokens, firstScored, topK, queries): TokenScores` | Teacher-forced, one pass over the generation context: per position the log-probability of the next token, the top-k tokens and any queried tokens (perplexity, KL divergence between backends or models). The last row predicts the token after the sequence, so its `tokenLogProbabilities` entry is `NaN`: leave it out of a perplexity. The scored tokens become the session. |
 | Tokenizer | `tokenize()`, `detokenize()` | |
@@ -144,6 +145,38 @@ as `llama-server --context-shift` does:
   each shift dequantizes, rotates and re-quantizes the keys, so error accumulates over many shifts (the default F16
   cache only rounds to F16).
 
+## KV cache types
+
+The experimental factory overload `LlamaEngine(modelPath, kvCache = KvCacheConfig(keyType, valueType), …)` (#295)
+chooses how the generation context stores its KV cache; the factory without it, and every engine before 0.4, use F16.
+
+| `KvCacheType` | Bytes per 32 values | Memory vs. F16 |
+| --- | --- | --- |
+| `F16` (default) | 64 | 1 |
+| `Q8_0` | 34 | 0.53 |
+| `Q4_0` | 18 | 0.28 |
+
+- **Rules.** A quantized value cache needs flash attention: `BackendConfig.useFlashAttention = false` throws
+  `IllegalArgumentException` from the factory, `null` (automatic) lets llama.cpp turn it on, and a device profile that
+  turns it off is not applied to that setting. A quantized key works with or without it. Quantized types store 32
+  values per block, so the model's key / value head sizes must be multiples of 32 (most models' are 64 or 128);
+  otherwise, and for unequal types on an MLA model (DeepSeek-V2/V3 style), loading throws `InvalidInputException`.
+- **Mixed types.** Keys are the more sensitive half: `KvCacheConfig(Q8_0, Q4_0)` is a common trade-off. Metal's flash
+  attention needs equal types, so on Apple GPUs mixed types run attention on the CPU: prefer equal types there.
+- **Backends.** F16, Q8_0 and Q4_0 are the types every bundled backend writes and reads on the device: CPU (all),
+  Metal (flash attention with equal K / V types), Vulkan (mixed allowed; needs subgroup shuffle + vote or coopmat2,
+  otherwise attention runs on the CPU), OpenCL (Q8_0 / Q4_0, same or mixed; Adreno A7x runs quantized attention on
+  the CPU). An op a backend lacks falls back to the CPU, which is slower but never wrong.
+- **Scope.** Only the generation context uses the types; the embedding context of `embed()` stays F16. After a
+  backend fallback (e.g. a failed GPU warm-up with `AUTO`) the CPU context keeps them.
+- **Sessions.** `saveSession()` records the types; `restoreSession()` of a session saved with other types throws
+  `InvalidInputException` and leaves the current session untouched. Sessions from before 0.4 restore into F16
+  engines.
+- **Estimate.** `kggml-model-manager`'s `estimateLlmPeakRam(header, options, keyCacheType, valueCacheType)` sizes the
+  cache with the same block arithmetic (`GgmlType.entries.first { it.id == type.ggmlTypeId }`).
+- **Shifting.** With a quantized K cache each [context shift](#context-shifting) dequantizes, rotates and
+  re-quantizes the keys.
+
 ## Images (VLM)
 
 ```kotlin
@@ -238,3 +271,17 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
    status shows "earlier messages dropped": replies must stay coherent and keep answering in context of the recent
    turns, and the turn after a drop must not re-evaluate the whole conversation (its first token arrives about as fast
    as before the drop).
+9. Quantized KV cache (#295): load Llama 3.2 1B Q4_K_M with `LlamaContextConfig(contextLength = 8192)` three times,
+   with the F16 factory, `LlamaEngine(path, KvCacheConfig(KvCacheType.Q8_0), backendConfig, contextConfig)` and the
+   same with `KvCacheConfig(KvCacheType.Q4_0)`, for each of these `backendConfig`s:
+   - Android with `:kggml-runtime-opencl` on an Adreno GPU: `BackendConfig(ComputeBackend.GPU_OPENCL)`;
+   - Android with `:kggml-runtime-vulkan`: `BackendConfig(ComputeBackend.GPU_VULKAN)` (on Android `AUTO` picks the CPU);
+   - iPhone: `BackendConfig(ComputeBackend.GPU_METAL)`;
+   - desktop GPU: `BackendConfig(ComputeBackend.GPU_METAL)` on a Mac, `BackendConfig(ComputeBackend.GPU_VULKAN)` with
+     the Vulkan add-on elsewhere;
+   - desktop CPU: `BackendConfig.CPU`.
+
+   A GPU run passes when `activeBackend` is the requested GPU and `backendFallbackReason` is `null`; the CPU run when
+   `activeBackend` is `CPU_ONLY` and `usesGpu` is `false`. Each run must answer a few chat questions sensibly, and the
+   resident memory of the Q8_0 / Q4_0 runs must be lower than the F16 run's by about the difference of the
+   `kvCacheBytes` of `estimateLlmPeakRam(header, options, GgmlType.Q8_0)` / `GgmlType.Q4_0` and of the F16 estimate.

@@ -20,6 +20,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -176,7 +177,95 @@ kggml_llama_context_params default_context_params() {
     p.flash_attn = -1;
     p.embeddings = 0;
     p.pooling = KGGML_LLAMA_POOLING_UNSPECIFIED;
+    p.type_k = KGGML_LLAMA_KV_CACHE_F16;
+    p.type_v = KGGML_LLAMA_KV_CACHE_F16;
     return p;
+}
+
+/// ggml_type_name() of a KGGML_LLAMA_KV_CACHE_* value, nullptr for anything else.
+const char * kv_cache_type_name(int32_t type) {
+    switch (type) {
+        case KGGML_LLAMA_KV_CACHE_F16: return "f16";
+        case KGGML_LLAMA_KV_CACHE_Q8_0: return "q8_0";
+        case KGGML_LLAMA_KV_CACHE_Q4_0: return "q4_0";
+        default: return nullptr;
+    }
+}
+
+bool kv_cache_type_is_quantized(int32_t type) {
+    return type != KGGML_LLAMA_KV_CACHE_F16;
+}
+
+/// Block size of a quantized KV cache type (both Q8_0 and Q4_0 store 32 values per block).
+constexpr uint32_t kKvCacheBlockSize = 32;
+
+/// Unsigned integer GGUF metadata value of `key`, or `fallback` when the model has no such (scalar) key.
+uint32_t meta_u32(const llama_model * model, const std::string & key, uint32_t fallback) {
+    std::array<char, 32> buf{};
+    if (llama_model_meta_val_str(model, key.c_str(), buf.data(), buf.size()) < 0) return fallback;
+    char * end = nullptr;
+    const unsigned long long v = std::strtoull(buf.data(), &end, 10);
+    if (end == buf.data() || *end != '\0' || v > std::numeric_limits<uint32_t>::max()) return fallback;
+    return static_cast<uint32_t>(v);
+}
+
+bool has_meta(const llama_model * model, const std::string & key) {
+    std::array<char, 8> buf{};
+    return llama_model_meta_val_str(model, key.c_str(), buf.data(), buf.size()) >= 0;
+}
+
+std::string check_kv_cache_types(const llama_model * model, const kggml_llama_context_params & p) {
+    const char * name_k = kv_cache_type_name(p.type_k);
+    const char * name_v = kv_cache_type_name(p.type_v);
+    if (name_k == nullptr || name_v == nullptr) {
+        return "unknown KV cache type " + std::to_string(name_k == nullptr ? p.type_k : p.type_v) +
+               " (supported: 1 = f16, 8 = q8_0, 2 = q4_0)";
+    }
+    if (kv_cache_type_is_quantized(p.type_v) && p.flash_attn == 0) {
+        return std::string("a quantized value cache (") + name_v + ") needs flash attention (flash_attn -1 or 1)";
+    }
+    if (!kv_cache_type_is_quantized(p.type_k) && !kv_cache_type_is_quantized(p.type_v)) return {};
+
+    std::array<char, 64> arch_buf{};
+    const std::string arch =
+        llama_model_meta_val_str(model, "general.architecture", arch_buf.data(), arch_buf.size()) >= 0
+            ? std::string(arch_buf.data())
+            : std::string();
+    const bool mla = has_meta(model, arch + ".attention.key_length_mla") || arch == "deepseek4" || arch == "deepseek41";
+    if (mla && p.type_k != p.type_v) return "this model (MLA attention) needs equal K and V cache types";
+    // llama.cpp turns flash attention off for Grok (src/llama-context.cpp), which a quantized value cache needs.
+    if (arch == "grok" && kv_cache_type_is_quantized(p.type_v)) {
+        return std::string("this model (grok) cannot use flash attention, which a quantized value cache (") + name_v +
+               ") needs; use an f16 value cache";
+    }
+
+    // Head sizes as llama.cpp derives them (src/llama-model.cpp): the GGUF key, else n_embd / n_head. Models without
+    // attention heads (pure recurrent) do not store K / V in a cache of these types.
+    const int32_t n_head = llama_model_n_head(model);
+    if (n_head <= 0) return {};
+    const auto head_default = static_cast<uint32_t>(llama_model_n_embd(model) / n_head);
+    const uint32_t head_k = meta_u32(model, arch + ".attention.key_length", head_default);
+    const uint32_t head_v = meta_u32(model, arch + ".attention.value_length", head_default);
+    const std::array<std::tuple<const char *, int32_t, uint32_t>, 4> checks{{
+        {"K", p.type_k, head_k},
+        {"V", p.type_v, head_v},
+        {"K", p.type_k, meta_u32(model, arch + ".attention.key_length_swa", head_k)},
+        {"V", p.type_v, meta_u32(model, arch + ".attention.value_length_swa", head_v)},
+    }};
+    for (const auto & [which, type, head] : checks) {
+        if (kv_cache_type_is_quantized(type) && head % kKvCacheBlockSize != 0) {
+            return std::string(which) + " cache type " + kv_cache_type_name(type) + " (block size " +
+                   std::to_string(kKvCacheBlockSize) + ") does not divide the model's " +
+                   (which[0] == 'K' ? "key" : "value") + " head size " + std::to_string(head);
+        }
+    }
+    return {};
+}
+
+std::string kv_cache_types_note(const kggml_llama_context_params & p) {
+    if (!kv_cache_type_is_quantized(p.type_k) && !kv_cache_type_is_quantized(p.type_v)) return {};
+    return std::string(" (K cache ") + kv_cache_type_name(p.type_k) + ", V cache " + kv_cache_type_name(p.type_v) +
+           "; see the llama.cpp log)";
 }
 
 kggml_llama_sampler_params default_sampler_params() {
@@ -826,6 +915,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         if (llama_model_n_layer(model->model) == 0 || llama_model_n_embd(model->model) == 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "model was loaded with vocab_only = 1 (no weights)");
         }
+        if (const std::string why = kggml::llama::check_kv_cache_types(model->model, p); !why.empty()) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, why.c_str());
+        }
 
         auto context = std::make_unique<kggml_llama_context>();
         context->owner = model;
@@ -842,6 +934,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         cparams.flash_attn_type = static_cast<llama_flash_attn_type>(p.flash_attn);
         cparams.embeddings = p.embeddings != 0;
         cparams.pooling_type = static_cast<enum llama_pooling_type>(p.pooling);
+        cparams.type_k = static_cast<ggml_type>(p.type_k);
+        cparams.type_v = static_cast<ggml_type>(p.type_v);
         cparams.no_perf = true;
         cparams.abort_callback = kggml::llama::abort_callback;
         cparams.abort_callback_data = context.get();
@@ -853,9 +947,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
 
         context->ctx = llama_init_from_model(model->model, cparams);
         if (context->ctx == nullptr) {
-            return fail(
-                KGGML_STATUS_NATIVE_FAILURE,
-                "llama_init_from_model failed (invalid context parameters or KV cache / compute buffer allocation)");
+            const std::string message =
+                "llama_init_from_model failed (invalid context parameters or KV cache / compute buffer allocation)" +
+                kggml::llama::kv_cache_types_note(p);
+            return fail(KGGML_STATUS_NATIVE_FAILURE, message.c_str());
         }
         // Registered again explicitly so the abort hook does not depend on llama_context_params plumbing.
         llama_set_abort_callback(context->ctx, kggml::llama::abort_callback, context.get());

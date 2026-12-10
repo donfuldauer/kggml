@@ -15,6 +15,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.ContextShift
+import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModel
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
@@ -196,6 +197,21 @@ class LlmChatUiTest : UiTestBase() {
         onNodeWithTag(LlmChatTags.scoredToken(0)).assertTextContains("\"blue\"  90.5%", substring = true)
         onNodeWithTag(LlmChatTags.scoredToken(1)).assertTextContains("top: \"other\"", substring = true)
         assertEquals(Triple("The sky is", "blue today", 3), fakes.chatFactory.opened.single().scoreCalls.single())
+    }
+
+    @Test
+    fun theKvCacheSelectorReloadsTheModelWithThatType() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        click(LlmChatTags.LOAD)
+        waitForText(LlmChatTags.LOADED, "Resident")
+        assertEquals(KvCacheType.F16, fakes.chatFactory.opened.single().spec.kvCache)
+        click("${LlmChatTags.KV_CACHE}-q4_0")
+        waitForText(LlmChatTags.LOADED, "Settings changed: reloads on next use")
+        click(LlmChatTags.LOAD)
+        waitForText(LlmChatTags.LOADED, "Resident")
+        assertEquals(2, fakes.chatFactory.opened.size)
+        assertEquals(KvCacheType.Q4_0, fakes.chatFactory.opened.last().spec.kvCache)
     }
 
     @Test

@@ -13,3 +13,15 @@ kotlin {
         namespace = "com.donfuldauer.kggml.llama"
     }
 }
+
+// #295: -Pkggml.test.vulkanAddonDir=<dir holding the desktop ggml-vulkan module> registers the desktop Vulkan add-on in
+// jvmTest, and JvmNativeLlamaTest's GPU_VULKAN quantized KV cache test runs on it (CI Linux: Mesa lavapipe, which ggml
+// only uses when GGML_VK_VISIBLE_DEVICES selects it). Relative paths are from the repository root.
+tasks.named<Test>("jvmTest") {
+    providers.gradleProperty("kggml.test.vulkanAddonDir").orNull?.let { arg -> rootProject.file(arg) }?.let { dir ->
+        systemProperty("kggml.native.addons.path", dir.absolutePath)
+        systemProperty("kggml.test.expectVulkanAddon", "true")
+        environment("GGML_VK_VISIBLE_DEVICES", providers.gradleProperty("kggml.test.vulkanDevices").getOrElse("0"))
+        inputs.files(fileTree(dir)).withPropertyName("vulkanAddonDir").withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+}

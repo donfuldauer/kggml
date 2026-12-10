@@ -12,6 +12,7 @@ import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
+import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.llama.LlamaImage
 import com.donfuldauer.kggml.samples.showcase.describe
@@ -101,6 +102,8 @@ data class LlmChatState(
     val renderedPromptSnapshot: RenderedPrompt? = null,
     /** Chat turns shift the context instead of stopping when it is full ([ChatOptions.contextShift], #290). */
     val continueWhenFull: Boolean = true,
+    /** KV cache storage of keys and values (#295); F16 is the engine's default. */
+    val kvCache: KvCacheType = KvCacheType.F16,
     val loaded: LoadedChatModel? = null,
     /** The conversation without the system prompt: [ChatRole.USER] and [ChatRole.ASSISTANT] turns. */
     val messages: List<ChatMessage> = emptyList(),
@@ -160,9 +163,13 @@ data class LlmChatState(
             BackendConfig(backend = backend, gpuLayers = gpuLayers, cpuThreads = cpuThreads, useDeviceProfile = useDeviceProfile)
         }
 
-    /** The key of the engine the next operation uses: the selected files and [requestedConfig]. */
+    /** What the next load opens: the selected files, [requestedConfig] and [kvCache]. */
+    val requestedSpec: ChatModelSpec
+        get() = ChatModelSpec(modelPath.trim(), projectorPath.trim().ifEmpty { null }, requestedConfig, kvCache)
+
+    /** The key of the engine the next operation uses ([requestedSpec]). */
     val selectedModelKey: String
-        get() = ChatModelSpec(modelPath.trim(), projectorPath.trim().ifEmpty { null }, requestedConfig).key
+        get() = requestedSpec.key
 
     /** The loaded engine was created with a different file or configuration than currently selected. */
     val needsReload: Boolean get() = loaded != null && loaded.key != selectedModelKey
@@ -260,6 +267,10 @@ class LlmChatController(
 
     fun setMaxTokens(tokens: Int) = mutableState.update { it.copy(maxTokens = tokens.coerceIn(16, 4096)) }
     fun setContinueWhenFull(enabled: Boolean) = mutableState.update { it.copy(continueWhenFull = enabled) }
+
+    /** Sets the KV cache type of keys and values (#295); takes effect on the next (re)load. */
+    @OptIn(ExperimentalKggmlApi::class)
+    fun setKvCache(type: KvCacheType) = mutableState.update { it.copy(kvCache = type) }
 
     /** Sets `BackendConfig.useDeviceProfile`; takes effect on the next (re)load. */
     fun setUseDeviceProfile(enabled: Boolean) = mutableState.update { it.copy(useDeviceProfile = enabled) }
@@ -402,8 +413,9 @@ class LlmChatController(
         if (mutableState.value.isBusy) return
         launchWork(ChatActivity.SNAPSHOT) {
             withModel { model ->
-                promptCacheEmpty = false
                 model.restoreSession(snapshot.bytes)
+                // Only once it succeeded: a rejected session (another model or KV cache type) leaves the cache as it was.
+                promptCacheEmpty = false
                 mutableState.update { it.copy(messages = snapshot.messages, status = "Restored snapshot ${snapshot.label}") }
             }
         }
@@ -675,10 +687,10 @@ class LlmChatController(
      */
     private suspend fun withModel(block: suspend (ChatModel) -> Unit) {
         val state = mutableState.value
-        val spec = ChatModelSpec(state.modelPath.trim(), state.projectorPath.trim().ifEmpty { null }, state.requestedConfig)
+        val spec = state.requestedSpec
         val previous = state.loaded
         if (previous != null && previous.key != spec.key) {
-            // Configuration changed (backend / threads / GPU layers / files): free the old engine's native memory
+            // Configuration changed (backend / threads / GPU layers / KV cache / files): free the old engine's native memory
             // (closeAndAwait) before the new one loads, so the two models are never resident together.
             mutableState.update { it.copy(loaded = null) }
             residents.removeAndAwait(previous.key)

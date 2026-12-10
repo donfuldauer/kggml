@@ -10,7 +10,8 @@ package com.donfuldauer.kggml.llama
  * meaningless; tests use it to drive the real llama.cpp load / decode / sampling / state paths.
  *
  * `bytes(CHAT_TEMPLATE)` is the tiny chat model of `tiny_chat_model_path()`: the same file plus a
- * `tokenizer.chat_template` KV appended last.
+ * `tokenizer.chat_template` KV appended last. `bytes(heads = 1)` is the head-32 variant of `tiny_head32_model_path()`
+ * (one 32-wide attention head, for quantized KV caches, #295): the same tensors with other head counts.
  */
 internal object TinyLlamaModel {
     const val VOCAB = 288
@@ -32,8 +33,8 @@ internal object TinyLlamaModel {
         "{{ bos_token }}{% for m in messages %}{{ m['role'] }} {{ m['content'] }}</s>{% endfor %}" +
             "{% if add_generation_prompt %}assistant {% endif %}"
 
-    private const val HEADS = 2
-    private const val HEADS_KV = 2
+    /** Attention heads of the plain model (16 wide); `bytes(heads = 1)` is the head-32 variant. */
+    const val HEADS = 2
     private const val FF = 64
     private const val ALIGNMENT = 32
 
@@ -51,8 +52,12 @@ internal object TinyLlamaModel {
     private const val TYPE_CONTROL = 3
     private const val TYPE_BYTE = 6
 
-    /** The model file contents; with [chatTemplate] plus a `tokenizer.chat_template` KV appended after every other KV. */
-    fun bytes(chatTemplate: String? = null): ByteArray {
+    /**
+     * The model file contents; with [chatTemplate] plus a `tokenizer.chat_template` KV appended after every other KV,
+     * with [heads] attention heads (and as many KV heads) of `EMBD / heads` values each.
+     */
+    fun bytes(chatTemplate: String? = null, heads: Int = HEADS): ByteArray {
+        val headsKv = heads
         val kv = GgufWriter()
         var kvCount = 0
         fun key(name: String, type: Int) {
@@ -84,10 +89,10 @@ internal object TinyLlamaModel {
         u32("llama.embedding_length", EMBD)
         u32("llama.block_count", 1)
         u32("llama.feed_forward_length", FF)
-        u32("llama.attention.head_count", HEADS)
-        u32("llama.attention.head_count_kv", HEADS_KV)
+        u32("llama.attention.head_count", heads)
+        u32("llama.attention.head_count_kv", headsKv)
         f32("llama.attention.layer_norm_rms_epsilon", 1e-5f)
-        u32("llama.rope.dimension_count", EMBD / HEADS)
+        u32("llama.rope.dimension_count", EMBD / heads)
         f32("llama.rope.freq_base", 10000.0f)
         u32("llama.vocab_size", VOCAB)
 
@@ -130,7 +135,7 @@ internal object TinyLlamaModel {
         if (chatTemplate != null) str("tokenizer.chat_template", chatTemplate)
 
         // Tensors (F32), created in the same order (and drawing from the same xorshift stream) as tiny_model.cpp.
-        val nEmbdKv = EMBD / HEADS * HEADS_KV
+        val nEmbdKv = EMBD / heads * headsKv
         val rng = XorShiftRng(0x9E3779B9.toInt())
         class Tensor(val name: String, val ne: LongArray, val data: FloatArray)
         val tensors = ArrayList<Tensor>()

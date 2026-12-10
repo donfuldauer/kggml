@@ -54,6 +54,33 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         assertEquals("202f373d8244ac6b885fb1717b4e5ade4b66c4f4ee85507594d8f21ace31adbb", sha)
     }
 
+    /**
+     * #295: with `-Pkggml.test.vulkanAddonDir` (CI Linux: the desktop Vulkan add-on on Mesa lavapipe) a Q8_0 KV cache on
+     * `GPU_VULKAN` generates the greedy tokens of the CPU. Lavapipe may lack the subgroup features of Vulkan flash
+     * attention; the ggml scheduler then runs attention on the CPU, and the output must still match.
+     */
+    @Test
+    fun vulkanQuantizedKvCacheGeneratesTheCpuTokens() = runBlocking {
+        assumeTrue(System.getProperty("kggml.test.expectVulkanAddon").toBoolean(), "no -Pkggml.test.vulkanAddonDir")
+        val kvCache = KvCacheConfig(KvCacheType.Q8_0)
+        val options = GenerationOptions.GREEDY.copy(maxTokens = 8)
+        val context = LlamaContextConfig(contextLength = 128, batchSize = 32)
+        val cpu = LlamaEngine(head32ModelPath, kvCache, BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0), context)
+            .use { it.generateText("ab z ab", options) }
+        val vulkan = BackendConfig(ComputeBackend.GPU_VULKAN, useDeviceProfile = false)
+        LlamaEngine(head32ModelPath, kvCache, vulkan, context, LlamaEngineOptions(allowBackendFallback = false)).use { engine ->
+            assertEquals(ComputeBackend.GPU_VULKAN, engine.activeBackend)
+            assertEquals(cpu.text, engine.generateText("ab z ab", options).text)
+        }
+    }
+
+    @Test
+    fun kotlinHead32FixtureIsByteIdenticalToTheNativeTestModel() {
+        val sha = MessageDigest.getInstance("SHA-256").digest(TinyLlamaModel.bytes(heads = 1)).joinToString("") { "%02x".format(it) }
+        // SHA-256 of the GGUF written by tiny_head32_model_path() in kggml-llama/native/tests/tiny_model.cpp.
+        assertEquals("a127959b221240975a701bc087e80d38f4b4db075833f62680122aecb6442d75", sha)
+    }
+
     @Test
     fun kotlinChatFixtureIsByteIdenticalToTheNativeTestChatModel() {
         val bytes = TinyLlamaModel.bytes(TinyLlamaModel.CHAT_TEMPLATE)

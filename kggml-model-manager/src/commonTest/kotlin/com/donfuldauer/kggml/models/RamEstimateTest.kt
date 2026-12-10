@@ -112,4 +112,170 @@ class RamEstimateTest {
         }
         assertEquals(0.5, LlmRamEstimateOptions(kvCacheElementBytes = 0.5).kvCacheElementBytes)
     }
+
+    // Typed KV cache overload (#295). The module opts in to @ExperimentalKggmlApi module-wide (kggml.kmp.library).
+
+    private fun model(keyLength: Int = 64, valueLength: Int = 64, ctx: Int = 4096) = GgufModelHeader.parse(
+        ByteArrayModelSource(
+            GgufBuilder()
+                .string("general.architecture", "llama")
+                .u32("llama.context_length", ctx)
+                .u32("llama.embedding_length", 2048)
+                .u32("llama.block_count", 16)
+                .u32("llama.attention.head_count", 32)
+                .u32("llama.attention.head_count_kv", 8)
+                .u32("llama.attention.key_length", keyLength)
+                .u32("llama.attention.value_length", valueLength)
+                .u32("llama.vocab_size", 32_000)
+                .tensor("w", listOf(2048, 2048), GgmlType.Q4_K)
+                .build(),
+        ),
+    )
+
+    private val f16KvBytes = 16L * 4096 * 8 * (64 + 64) * 2
+    private val logitsAndActivations = 32_000L * 512 * 4 + 2048L * 512 * 4 * 8
+    private val scores = 32L * 512 * 4096 * 4
+
+    @Test
+    fun f16CacheTypesMatchElementBytesOverload() {
+        val optionSets = listOf(
+            LlmRamEstimateOptions(),
+            LlmRamEstimateOptions(contextLength = 2048, flashAttention = true),
+            LlmRamEstimateOptions(contextLength = 0, batchSize = 64),
+        )
+        for (h in listOf(llama(131_072), llama(256), model())) {
+            for (options in optionSets) {
+                // kvCacheElementBytes is ignored by the typed overload.
+                val typed = estimateLlmPeakRam(h, options.copy(kvCacheElementBytes = 1.0), keyCacheType = GgmlType.F16)
+                assertEquals(estimateLlmPeakRam(h, options), typed, "$options")
+            }
+        }
+        assertEquals(estimateLlmPeakRam(model()), estimateLlmPeakRam(model(), keyCacheType = GgmlType.F16, valueCacheType = GgmlType.F16))
+        assertEquals(f16KvBytes, estimateLlmPeakRam(model(), keyCacheType = GgmlType.F16).kvCacheBytes)
+    }
+
+    @Test
+    fun q8CacheIsBlockSized() {
+        val e = estimateLlmPeakRam(model(), keyCacheType = GgmlType.Q8_0)
+        // 34 bytes per 32-element block instead of 64 bytes of F16.
+        assertEquals(f16KvBytes / 64 * 34, e.kvCacheBytes)
+        assertEquals(16L * 4096 * 2 * (8 * 64 / 32 * 34), e.kvCacheBytes)
+        assertEquals(logitsAndActivations, e.computeBytes, "a quantized V cache implies flash attention")
+        assertEquals(model().tensorDataBytes, e.weightsBytes)
+        assertEquals(64 * mib, e.overheadBytes)
+    }
+
+    @Test
+    fun q4CacheIsBlockSized() {
+        val e = estimateLlmPeakRam(model(), LlmRamEstimateOptions(contextLength = 1024), keyCacheType = GgmlType.Q4_0)
+        assertEquals(16L * 1024 * 2 * (8 * 64 / 32 * 18), e.kvCacheBytes)
+        assertEquals(32_000L * 512 * 4 + 2048L * 512 * 4 * 8, e.computeBytes)
+    }
+
+    @Test
+    fun mixedCacheTypes() {
+        val quantizedK = estimateLlmPeakRam(model(), keyCacheType = GgmlType.Q8_0, valueCacheType = GgmlType.F16)
+        assertEquals(16L * 4096 * (8 * 64 / 32 * 34 + 8 * 64 * 2), quantizedK.kvCacheBytes)
+        assertEquals(logitsAndActivations + scores, quantizedK.computeBytes, "an F16 V cache keeps the score buffer")
+        val quantizedKFlash = estimateLlmPeakRam(
+            model(),
+            LlmRamEstimateOptions(flashAttention = true),
+            keyCacheType = GgmlType.Q8_0,
+            valueCacheType = GgmlType.F16,
+        )
+        assertEquals(logitsAndActivations, quantizedKFlash.computeBytes)
+
+        val quantizedV = estimateLlmPeakRam(model(), keyCacheType = GgmlType.F16, valueCacheType = GgmlType.Q4_0)
+        assertEquals(16L * 4096 * (8 * 64 * 2 + 8 * 64 / 32 * 18), quantizedV.kvCacheBytes)
+        assertEquals(logitsAndActivations, quantizedV.computeBytes)
+
+        val distinctHeads = estimateLlmPeakRam(model(keyLength = 192, valueLength = 128), keyCacheType = GgmlType.Q4_0)
+        assertEquals(16L * 4096 * (8 * 192 / 32 * 18 + 8 * 128 / 32 * 18), distinctHeads.kvCacheBytes)
+    }
+
+    @Test
+    fun unsupportedCacheTypesAreRejected() {
+        for (type in listOf(GgmlType.F32, GgmlType.Q4_1, GgmlType.Q5_0, GgmlType.BF16, GgmlType.Q4_K)) {
+            assertFailsWith<IllegalArgumentException>("K $type") { estimateLlmPeakRam(model(), keyCacheType = type) }
+            assertFailsWith<IllegalArgumentException>("V $type") {
+                estimateLlmPeakRam(model(), keyCacheType = GgmlType.F16, valueCacheType = type)
+            }
+        }
+    }
+
+    @Test
+    fun indivisibleHeadSizesAreRejected() {
+        val h = model(keyLength = 80, valueLength = 64)
+        assertFailsWith<IllegalArgumentException> { estimateLlmPeakRam(h, keyCacheType = GgmlType.Q8_0) }
+        assertFailsWith<IllegalArgumentException> {
+            estimateLlmPeakRam(h, keyCacheType = GgmlType.Q4_0, valueCacheType = GgmlType.F16)
+        }
+        // F16 has no block constraint, and the value head size (64) divides into Q8_0 blocks.
+        val e = estimateLlmPeakRam(h, keyCacheType = GgmlType.F16, valueCacheType = GgmlType.Q8_0)
+        assertEquals(16L * 4096 * (8 * 80 * 2 + 8 * 64 / 32 * 34), e.kvCacheBytes)
+
+        val v = model(keyLength = 64, valueLength = 80)
+        assertFailsWith<IllegalArgumentException> {
+            estimateLlmPeakRam(v, keyCacheType = GgmlType.Q8_0, valueCacheType = GgmlType.Q8_0)
+        }
+        // The default head size n_embd / n_head (here 40) is checked too.
+        val derived = GgufModelHeader.parse(
+            ByteArrayModelSource(
+                GgufBuilder()
+                    .string("general.architecture", "llama")
+                    .u32("llama.embedding_length", 160)
+                    .u32("llama.block_count", 2)
+                    .u32("llama.attention.head_count", 4)
+                    .build(),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> { estimateLlmPeakRam(derived, keyCacheType = GgmlType.Q8_0) }
+    }
+
+    @Test
+    fun unknownHeadSizeSkipsTheCheck() {
+        val h = GgufModelHeader.parse(ByteArrayModelSource(GgufBuilder().tensor("w", listOf(64), GgmlType.F16).build()))
+        val e = estimateLlmPeakRam(h, keyCacheType = GgmlType.Q4_0)
+        assertEquals(0L, e.kvCacheBytes)
+        assertEquals(0L, e.computeBytes)
+    }
+
+    @Test
+    fun typedOverflowIsAModelFormatError() {
+        assertFailsWith<ModelFormatException> {
+            estimateLlmPeakRam(model(), LlmRamEstimateOptions(contextLength = Long.MAX_VALUE / 2), keyCacheType = GgmlType.Q8_0)
+        }
+        val huge = GgufModelHeader.parse(
+            ByteArrayModelSource(
+                GgufBuilder()
+                    .string("general.architecture", "llama")
+                    .u32("llama.block_count", 1)
+                    .u64("llama.attention.head_count_kv", Long.MAX_VALUE / 32)
+                    .u32("llama.attention.key_length", 64)
+                    .u32("llama.attention.value_length", 64)
+                    .build(),
+            ),
+        )
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(huge, keyCacheType = GgmlType.Q4_0) }
+    }
+
+    @Test
+    fun aNegativeHeadCountIsRejectedEvenWhenNoScoresAreCounted() {
+        val corrupt = GgufModelHeader.parse(
+            ByteArrayModelSource(
+                GgufBuilder()
+                    .string("general.architecture", "llama")
+                    .u32("llama.block_count", 16)
+                    .i32("llama.attention.head_count", -1)
+                    .u32("llama.attention.head_count_kv", 8)
+                    .u32("llama.attention.key_length", 64)
+                    .u32("llama.attention.value_length", 64)
+                    .build(),
+            ),
+        )
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(corrupt) }
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(corrupt, LlmRamEstimateOptions(flashAttention = true)) }
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(corrupt, keyCacheType = GgmlType.Q8_0) }
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(corrupt, keyCacheType = GgmlType.F16) }
+    }
 }

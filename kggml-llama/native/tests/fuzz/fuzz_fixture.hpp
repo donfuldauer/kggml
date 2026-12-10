@@ -31,16 +31,33 @@ inline kggml_llama_model * tiny_model() {
     return model;
 }
 
-/// A small two-sequence context (sequence ids 0 and 1).
-inline kggml_llama_context * new_context() {
+/// The head-32 variant of the tiny model, whose heads fit the 32-value blocks of a quantized KV cache (#295).
+inline kggml_llama_model * tiny_head32_model() {
+    static kggml_llama_model * model = [] {
+        kggml_llama_model * m = nullptr;
+        require(kggml_llama_model_load(kggml::test::tiny_head32_model_path().c_str(), nullptr, &m),
+                "model_load head32");
+        return m;
+    }();
+    return model;
+}
+
+/// A small two-sequence context (sequence ids 0 and 1): F16 KV cache on the tiny model, or with `q8_0_cache` a Q8_0
+/// cache (keys and values, flash attention on) on its head-32 variant.
+inline kggml_llama_context * new_context(bool q8_0_cache = false) {
     kggml_llama_context_params p{};
     require(kggml_llama_context_default_params(&p), "context_default_params");
     p.n_ctx = 128;
     p.n_batch = 16;
     p.n_seq_max = 2;
     p.n_threads = 1;
+    if (q8_0_cache) {
+        p.type_k = KGGML_LLAMA_KV_CACHE_Q8_0;
+        p.type_v = KGGML_LLAMA_KV_CACHE_Q8_0;
+        p.flash_attn = 1;
+    }
     kggml_llama_context * c = nullptr;
-    require(kggml_llama_context_create(tiny_model(), &p, &c), "context_create");
+    require(kggml_llama_context_create(q8_0_cache ? tiny_head32_model() : tiny_model(), &p, &c), "context_create");
     return c;
 }
 

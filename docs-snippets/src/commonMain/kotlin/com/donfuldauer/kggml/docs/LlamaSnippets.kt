@@ -8,11 +8,18 @@ import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
+import com.donfuldauer.kggml.llama.KvCacheConfig
+import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.llama.LlamaContextConfig
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.llama.LlamaImage
+import com.donfuldauer.kggml.models.GgmlType
+import com.donfuldauer.kggml.models.LlmRamEstimateOptions
+import com.donfuldauer.kggml.models.ModelHeaderInfo
+import com.donfuldauer.kggml.models.ModelInspector
+import com.donfuldauer.kggml.models.estimateLlmPeakRam
 
 // README.md snippets for :kggml-llama. Compiled by :docs-snippets; see build.gradle.kts.
 
@@ -115,4 +122,23 @@ internal object LlamaContextShiftSnippet {
         if (engine.chatDroppedMessages > 0) println("${engine.chatDroppedMessages} earlier messages are no longer in context")
     }
     // snippet:end llama-context-shift
+}
+
+internal object LlamaKvCacheSnippet {
+    // snippet:start llama-kv-cache
+    // KV cache types are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun longContextEngine(modelPath: String): LlamaEngine {
+        // Keys and values in 8-bit blocks: about half the cache memory of F16, so twice the context fits.
+        val kvCache = KvCacheConfig(KvCacheType.Q8_0)
+        // Estimate first: the model manager sizes the cache with the same types (GgmlType ids match ggmlTypeId).
+        val header = (ModelInspector.inspectFile(modelPath) as ModelHeaderInfo.Gguf).header
+        val keyType = GgmlType.entries.first { it.id == kvCache.keyType.ggmlTypeId }
+        val valueType = GgmlType.entries.first { it.id == kvCache.valueType.ggmlTypeId }
+        val estimate = estimateLlmPeakRam(header, LlmRamEstimateOptions(contextLength = 8192), keyType, valueType)
+        println("KV cache ${estimate.kvCacheBytes shr 20} MiB, ~${estimate.totalBytes shr 20} MiB peak")
+        // A quantized value cache needs flash attention: leave useFlashAttention on automatic (null) or true.
+        return LlamaEngine(modelPath, kvCache, contextConfig = LlamaContextConfig(contextLength = 8192))
+    }
+    // snippet:end llama-kv-cache
 }
