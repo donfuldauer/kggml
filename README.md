@@ -189,10 +189,11 @@ Kggml follows [semantic versioning](https://semver.org/), with these rules for i
   `@OptIn(ExperimentalKggmlApi::class)`. It may change or disappear in any minor release, before and after 1.0, with a
   CHANGELOG entry but no deprecation cycle; never in a patch release. Today that covers the GPU add-ons
   (`ComputeBackend.GPU_VULKAN`, `GPU_OPENCL`, `KggmlRuntimeVulkan`, `KggmlRuntimeOpenCL`), vision input
-  (`LlamaImage` and what uses it), `LlamaEngine.saveSession()` / `restoreSession()`, `DiffusionModelFiles`, and the
-  diagnostics `backendFallbackReason` and `KggmlRuntime.unavailableReason`. The compiler checks reads of an
-  experimental constructor property, not the argument: `LlamaEngineOptions(projectorPath = path)` uses experimental
-  API without a warning, so the warnings do not flag every experimental use.
+  (`LlamaImage` and what uses it), `LlamaEngine.saveSession()` / `restoreSession()`, `DiffusionModelFiles`, the
+  Hugging Face resolver (`HuggingFaceResolver` and its types), and the diagnostics `backendFallbackReason` and
+  `KggmlRuntime.unavailableReason`. The compiler checks reads of an experimental constructor property, not the argument:
+  `LlamaEngineOptions(projectorPath = path)` uses experimental API without a warning, so the warnings do not flag every
+  experimental use.
 - **Internal API** is marked `@InternalKggmlApi` (a compiler error) and is not public, whatever its visibility.
 - **Upstream updates** (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp) that change the supported model formats,
   the outputs or the performance ship only in minor releases and are listed in the CHANGELOG. Patch releases take
@@ -437,6 +438,24 @@ restart, and the size and SHA-256 are checked before the file is renamed into pl
 accepted unless the request sets `allowInsecureHttp = true` (for a local test server); a redirect from HTTPS to plain
 HTTP fails, and request headers such as `Authorization` are not sent to a redirect target on another origin. See
 [`kggml-model-manager/README.md`](kggml-model-manager/README.md).
+
+Models on the Hugging Face Hub can be resolved instead of downloaded from hand-built URLs: `HuggingFaceResolver` pins
+a reference to a commit, reads the file's size and SHA-256 from the Hub API, and returns a verified `DownloadRequest`
+(experimental; tokens for gated repositories, offline use and errors:
+[Hugging Face Hub](kggml-model-manager/README.md#hugging-face-hub)):
+
+<!-- snippet: model-manager-hf -->
+```kotlin
+// Resolving Hugging Face Hub files is experimental (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun downloadFromHub(cache: ModelCache): String {
+    val resolver = HuggingFaceResolver() // HuggingFaceResolver(token = hfToken) for gated or private repos
+    // Pinned to the commit "main" points to now, with the size and SHA-256 the Hub reports for the file.
+    val file = HuggingFaceFile.parse("hf://ggml-org/SmolVLM-256M-Instruct-GGUF/SmolVLM-256M-Instruct-Q8_0.gguf")
+    val resolved = resolver.resolve(file, cache)
+    return ModelDownloader().downloadTo(resolver.downloadRequest(resolved, cache)).path
+}
+```
 
 ## Compute backends
 

@@ -1,8 +1,10 @@
 package com.donfuldauer.kggml.samples.showcase.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /** Which downloaded files each feature screen's model picker offers ([choicesFor] / [ModelSlot.accepts]). */
@@ -17,7 +19,7 @@ class ModelChoicesTest {
         id = id,
         displayName = "Model $id",
         kind = kind,
-        url = "https://example.invalid/$fileName",
+        source = CatalogSource.Direct("https://example.invalid/$fileName"),
         fileName = fileName,
         approxSizeBytes = 1,
         license = "MIT",
@@ -93,8 +95,7 @@ class ModelChoicesTest {
     fun theCatalogsFastDiffusionModelIsPinnedVerifiedAndPreset() {
         val turbo = DEFAULT_MODEL_CATALOG.single { it.id == "sd-turbo-q8" }
         assertEquals(ModelKind.DIFFUSION, turbo.kind)
-        assertTrue(Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(turbo.url), "pinned to a revision: ${turbo.url}")
-        assertTrue(turbo.url.endsWith("/${turbo.fileName}"))
+        assertTrue(turbo.source is CatalogSource.Hub, "resolved on the Hugging Face Hub")
         assertEquals(64, turbo.sha256?.length, "the upstream SHA-256 is verified on download")
         val preset = turbo.diffusionPreset!!
         assertEquals(1f, preset.cfgScale, "turbo models run without classifier-free guidance")
@@ -104,6 +105,17 @@ class ModelChoicesTest {
         // Offered before the slow SD 1.5 model.
         val diffusion = DEFAULT_MODEL_CATALOG.filter { it.kind == ModelKind.DIFFUSION }.map { it.id }
         assertEquals("sd-turbo-q8", diffusion.first())
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun everyCatalogModelIsAHubFilePinnedToACommitWithItsDigest() {
+        DEFAULT_MODEL_CATALOG.forEach { model ->
+            val source = assertIs<CatalogSource.Hub>(model.source, model.id)
+            assertTrue(source.file.isPinned, "${model.id} is pinned to a commit: ${source.file}")
+            assertEquals(source.file.fileName, model.fileName, model.id)
+            assertTrue(Regex("^[0-9a-f]{64}$").matches(model.sha256.orEmpty()), "${model.id} has the Hub's SHA-256")
+        }
     }
 
     @Test

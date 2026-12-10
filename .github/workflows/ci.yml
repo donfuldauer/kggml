@@ -240,6 +240,7 @@ jobs:
         env:
           CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
           HOST_HIT: ${{ steps.host-native-cache.outputs.cache-hit }}
+          CI_SAMPLES_PACKAGING: ${{ needs.classify.outputs.ci_samples_packaging }}
         run: |
           build_host=false
           build_android_full=false
@@ -249,8 +250,10 @@ jobs:
           if [[ "${CI_NATIVE}" == "true" ]]; then
             build_android_full=true
           fi
+          # The sample APKs build Android native code through the included build (CMAKE_<LANG>_COMPILER_LAUNCHER=ccache
+          # above), so sample packaging needs the native tools (ccache) even when the host libraries come from the cache.
           need_native_tools=false
-          if [[ "${build_host}" == "true" || "${build_android_full}" == "true" ]]; then
+          if [[ "${build_host}" == "true" || "${build_android_full}" == "true" || "${CI_SAMPLES_PACKAGING}" == "true" ]]; then
             need_native_tools=true
           fi
           {

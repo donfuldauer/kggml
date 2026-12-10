@@ -340,6 +340,81 @@ public abstract interface class com/donfuldauer/kggml/models/HttpTransport {
 	public abstract fun get (Ljava/lang/String;Ljava/util/Map;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class com/donfuldauer/kggml/models/HuggingFaceAccessException : com/donfuldauer/kggml/models/HuggingFaceException {
+	public fun <init> (Lcom/donfuldauer/kggml/models/HuggingFaceFile;IZ)V
+	public final fun getFile ()Lcom/donfuldauer/kggml/models/HuggingFaceFile;
+	public final fun getGated ()Z
+	public final fun getStatusCode ()I
+}
+
+public class com/donfuldauer/kggml/models/HuggingFaceException : com/donfuldauer/kggml/models/ModelManagerException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class com/donfuldauer/kggml/models/HuggingFaceFile {
+	public static final field Companion Lcom/donfuldauer/kggml/models/HuggingFaceFile$Companion;
+	public static final field DEFAULT_REVISION Ljava/lang/String;
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/donfuldauer/kggml/models/HuggingFaceFile;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/models/HuggingFaceFile;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/HuggingFaceFile;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFileName ()Ljava/lang/String;
+	public final fun getPath ()Ljava/lang/String;
+	public final fun getRepo ()Ljava/lang/String;
+	public final fun getRevision ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isPinned ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/models/HuggingFaceFile$Companion {
+	public final fun parse (Ljava/lang/String;)Lcom/donfuldauer/kggml/models/HuggingFaceFile;
+}
+
+public final class com/donfuldauer/kggml/models/HuggingFaceNotFoundException : com/donfuldauer/kggml/models/HuggingFaceException {
+	public fun <init> (Lcom/donfuldauer/kggml/models/HuggingFaceFile;Lcom/donfuldauer/kggml/models/HuggingFaceNotFoundException$Kind;)V
+	public final fun getFile ()Lcom/donfuldauer/kggml/models/HuggingFaceFile;
+	public final fun getKind ()Lcom/donfuldauer/kggml/models/HuggingFaceNotFoundException$Kind;
+}
+
+public final class com/donfuldauer/kggml/models/HuggingFaceNotFoundException$Kind : java/lang/Enum {
+	public static final field FILE Lcom/donfuldauer/kggml/models/HuggingFaceNotFoundException$Kind;
+	public static final field REPOSITORY Lcom/donfuldauer/kggml/models/HuggingFaceNotFoundException$Kind;
+	public static final field REVISION Lcom/donfuldauer/kggml/models/HuggingFaceNotFoundException$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/models/HuggingFaceNotFoundException$Kind;
+	public static fun values ()[Lcom/donfuldauer/kggml/models/HuggingFaceNotFoundException$Kind;
+}
+
+public final class com/donfuldauer/kggml/models/HuggingFaceResolver {
+	public static final field Companion Lcom/donfuldauer/kggml/models/HuggingFaceResolver$Companion;
+	public static final field DEFAULT_ENDPOINT Ljava/lang/String;
+	public fun <init> ()V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/models/HttpTransport;Ljava/lang/String;Ljava/lang/String;IJLkotlinx/coroutines/CoroutineDispatcher;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/models/HttpTransport;Ljava/lang/String;Ljava/lang/String;IJLkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun downloadRequest (Lcom/donfuldauer/kggml/models/ResolvedHuggingFaceFile;Lcom/donfuldauer/kggml/models/ModelCache;Ljava/lang/String;)Lcom/donfuldauer/kggml/models/DownloadRequest;
+	public final fun downloadRequest (Lcom/donfuldauer/kggml/models/ResolvedHuggingFaceFile;Ljava/lang/String;)Lcom/donfuldauer/kggml/models/DownloadRequest;
+	public static synthetic fun downloadRequest$default (Lcom/donfuldauer/kggml/models/HuggingFaceResolver;Lcom/donfuldauer/kggml/models/ResolvedHuggingFaceFile;Lcom/donfuldauer/kggml/models/ModelCache;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/DownloadRequest;
+	public final fun getEndpoint ()Ljava/lang/String;
+	public final fun resolve (Lcom/donfuldauer/kggml/models/HuggingFaceFile;Lcom/donfuldauer/kggml/models/ModelCache;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun resolve (Lcom/donfuldauer/kggml/models/HuggingFaceFile;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun resolve$default (Lcom/donfuldauer/kggml/models/HuggingFaceResolver;Lcom/donfuldauer/kggml/models/HuggingFaceFile;Lcom/donfuldauer/kggml/models/ModelCache;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/models/HuggingFaceResolver$Companion {
+}
+
+public final class com/donfuldauer/kggml/models/HuggingFaceResponseException : com/donfuldauer/kggml/models/HuggingFaceException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
 public final class com/donfuldauer/kggml/models/JavaModelFileSystem : com/donfuldauer/kggml/models/ModelFileSystem {
 	public static final field INSTANCE Lcom/donfuldauer/kggml/models/JavaModelFileSystem;
 	public fun atomicMove (Ljava/lang/String;Ljava/lang/String;)V
@@ -383,6 +458,8 @@ public abstract interface class com/donfuldauer/kggml/models/ModelByteSource : j
 }
 
 public final class com/donfuldauer/kggml/models/ModelCache {
+	public static final field Companion Lcom/donfuldauer/kggml/models/ModelCache$Companion;
+	public static final field METADATA_SUFFIX Ljava/lang/String;
 	public fun <init> (Ljava/lang/String;Lcom/donfuldauer/kggml/models/ModelFileSystem;JLkotlin/jvm/functions/Function0;)V
 	public synthetic fun <init> (Ljava/lang/String;Lcom/donfuldauer/kggml/models/ModelFileSystem;JLkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun clearPartialDownloads ()Ljava/util/List;
@@ -401,6 +478,9 @@ public final class com/donfuldauer/kggml/models/ModelCache {
 	public final fun touch (Ljava/lang/String;)V
 	public final fun trimToSize (J)Ljava/util/List;
 	public static synthetic fun trimToSize$default (Lcom/donfuldauer/kggml/models/ModelCache;JILjava/lang/Object;)Ljava/util/List;
+}
+
+public final class com/donfuldauer/kggml/models/ModelCache$Companion {
 }
 
 public final class com/donfuldauer/kggml/models/ModelCacheEntry {
@@ -564,6 +644,30 @@ public final class com/donfuldauer/kggml/models/ResidentModelCache : java/lang/A
 	public final fun getResidentBytes ()J
 	public final fun put (Ljava/lang/String;JLjava/lang/AutoCloseable;)Lcom/donfuldauer/kggml/models/ModelLease;
 	public final fun remove (Ljava/lang/String;)Z
+}
+
+public final class com/donfuldauer/kggml/models/ResolvedHuggingFaceFile {
+	public fun <init> (Lcom/donfuldauer/kggml/models/HuggingFaceFile;Ljava/lang/String;JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/models/HuggingFaceFile;Ljava/lang/String;JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/models/HuggingFaceFile;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()J
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Z
+	public final fun copy (Lcom/donfuldauer/kggml/models/HuggingFaceFile;Ljava/lang/String;JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Lcom/donfuldauer/kggml/models/ResolvedHuggingFaceFile;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/models/ResolvedHuggingFaceFile;Lcom/donfuldauer/kggml/models/HuggingFaceFile;Ljava/lang/String;JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/models/ResolvedHuggingFaceFile;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCommitSha ()Ljava/lang/String;
+	public final fun getDownloadUrl ()Ljava/lang/String;
+	public final fun getFile ()Lcom/donfuldauer/kggml/models/HuggingFaceFile;
+	public final fun getFromCache ()Z
+	public final fun getGitBlobSha1 ()Ljava/lang/String;
+	public final fun getSha256 ()Ljava/lang/String;
+	public final fun getSizeBytes ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/donfuldauer/kggml/models/Sha256 {

@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.MemoryPressureLevel
 import com.donfuldauer.kggml.samples.showcase.ErrorCard
 import com.donfuldauer.kggml.samples.showcase.InfoCard
@@ -156,9 +157,15 @@ private fun CatalogRowCard(
                 "${row.model.kind.label} · ${row.model.license} · ≈${formatBytes(row.model.approxSizeBytes)} · ${row.model.fileName}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            Text(
+                sourceText(row.model.source),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("$tag-source"),
+            )
             Text(phaseText(row), modifier = Modifier.testTag("$tag-phase"))
             if (row.isTransferring || row.phase == DownloadPhase.PARTIAL) {
-                val fraction = row.fraction
+                // Resolving has no byte progress yet: indeterminate.
+                val fraction = row.fraction.takeIf { row.phase != DownloadPhase.RESOLVING }
                 if (fraction != null) {
                     LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().testTag("$tag-progress"))
                 } else {
@@ -198,6 +205,21 @@ private fun CatalogRowCard(
             }
         }
     }
+}
+
+/** Where the file comes from: `Hugging Face · owner/name @ 1234567 · path`, or the direct URL. */
+@OptIn(ExperimentalKggmlApi::class)
+private fun sourceText(source: CatalogSource): String = when (source) {
+    is CatalogSource.Hub -> {
+        val file = source.file
+        "Hugging Face · ${file.repo} @ ${file.revision.take(RowText.SHORT_COMMIT_LENGTH)} · ${file.path}"
+    }
+    is CatalogSource.Direct -> source.url
+}
+
+private object RowText {
+    /** Hex digits of a commit shown in a row (git's short form). */
+    const val SHORT_COMMIT_LENGTH = 7
 }
 
 private fun phaseText(row: CatalogRow): String = when (row.phase) {

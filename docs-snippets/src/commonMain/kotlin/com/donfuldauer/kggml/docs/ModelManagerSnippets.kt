@@ -1,8 +1,11 @@
 package com.donfuldauer.kggml.docs
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.models.DownloadEvent
+import com.donfuldauer.kggml.models.HuggingFaceFile
+import com.donfuldauer.kggml.models.HuggingFaceResolver
 import com.donfuldauer.kggml.models.ModelCache
 import com.donfuldauer.kggml.models.ModelDownloader
 import com.donfuldauer.kggml.models.ModelInspector
@@ -40,4 +43,19 @@ internal suspend fun modelManager(appFilesDir: String, modelUrl: String, sha256:
         }
     }
     // snippet:end model-manager
+}
+
+internal suspend fun modelManagerHub(appFilesDir: String) {
+    // snippet:start model-manager-hf
+    // Resolving Hugging Face Hub files is experimental (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun downloadFromHub(cache: ModelCache): String {
+        val resolver = HuggingFaceResolver() // HuggingFaceResolver(token = hfToken) for gated or private repos
+        // Pinned to the commit "main" points to now, with the size and SHA-256 the Hub reports for the file.
+        val file = HuggingFaceFile.parse("hf://ggml-org/SmolVLM-256M-Instruct-GGUF/SmolVLM-256M-Instruct-Q8_0.gguf")
+        val resolved = resolver.resolve(file, cache)
+        return ModelDownloader().downloadTo(resolver.downloadRequest(resolved, cache)).path
+    }
+    // snippet:end model-manager-hf
+    println(downloadFromHub(ModelCache(directory = "$appFilesDir/models")))
 }

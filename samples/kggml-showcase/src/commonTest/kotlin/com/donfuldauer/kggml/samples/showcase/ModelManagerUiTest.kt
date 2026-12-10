@@ -8,24 +8,29 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.models.ChecksumMismatchException
 import com.donfuldauer.kggml.models.DownloadEvent
+import com.donfuldauer.kggml.models.HuggingFaceAccessException
+import com.donfuldauer.kggml.models.HuggingFaceFile
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
 import com.donfuldauer.kggml.samples.showcase.models.FakeModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerTags
 import com.donfuldauer.kggml.samples.showcase.models.TEST_METADATA
+import com.donfuldauer.kggml.samples.showcase.models.TestHub
 import com.donfuldauer.kggml.samples.showcase.models.modelRowTag
 import kotlin.test.Test
 
 /**
- * Compose UI tests of the Model Manager against an in-memory store with scripted downloads: progress, pause /
- * resume, SHA-256 status, header metadata with the RAM estimate, handing a model to the Chat screen, and resident
+ * Compose UI tests of the Model Manager against an in-memory store with scripted downloads: Hugging Face resolution,
+ * progress, pause / resume, SHA-256 status, header metadata with the RAM estimate, handing a model to the Chat screen, and resident
  * engine eviction (manual and simulated OS signal).
  */
 @OptIn(ExperimentalTestApi::class)
 class ModelManagerUiTest : UiTestBase() {
     private val llm = modelRowTag("llm")
     private val whisper = modelRowTag("whisper")
+    private val hub = modelRowTag("hub")
 
     @Test
     fun catalogShowsInstalledModelsWithMetadataAndRamEstimate() = runComposeUiTest {
@@ -86,6 +91,47 @@ class ModelManagerUiTest : UiTestBase() {
         onNodeWithTag("$llm-verification").assertTextContains("SHA-256 mismatch", substring = true)
         onNodeWithTag("$llm-phase").assertTextEquals("Failed")
         onNodeWithTag("$llm-download").assertExists()
+    }
+
+    @Test
+    fun hubModelShowsItsSourceAndResolvesBeforeDownloading() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.MODEL_MANAGER)
+        onNodeWithTag("$hub-source").assertTextEquals("Hugging Face · owner/repo @ 0123456 · hub.gguf")
+        onNodeWithTag("$llm-source").assertTextEquals("https://example.invalid/llm.gguf")
+        click("$hub-download")
+        waitForText("$hub-phase", "Resolving on Hugging Face…")
+        onNodeWithTag("$hub-progress").assertExists()
+        onNodeWithTag("$hub-cancel").assertExists()
+        val script = fakes.store.script("hub.gguf")
+        script.trySend(DownloadEvent.Started(0, 3))
+        waitForText("$hub-phase", "Downloading: 0 B / 3 B (0%)")
+        script.trySend(
+            DownloadEvent.Completed(
+                "/data/models/hub.gguf",
+                3,
+                TestHub.SHA256,
+                0,
+                false,
+            ),
+        )
+        waitForText("$hub-phase", "Installed")
+        onNodeWithTag("$hub-verification").assertTextContains("SHA-256 verified", substring = true)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun hubErrorIsShownOnTheRow() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.MODEL_MANAGER)
+        click("$hub-download")
+        waitForText("$hub-phase", "Resolving")
+        val file = HuggingFaceFile("owner/repo", "hub.gguf", TestHub.COMMIT)
+        fakes.store.script("hub.gguf").trySend(HuggingFaceAccessException(file, 401, gated = true))
+        waitForTag("$hub-error")
+        onNodeWithTag("$hub-error").assertTextContains("owner/repo is gated (HTTP 401)", substring = true)
+        onNodeWithTag("$hub-phase").assertTextEquals("Failed")
+        onNodeWithTag("$hub-download").assertExists()
     }
 
     @Test
