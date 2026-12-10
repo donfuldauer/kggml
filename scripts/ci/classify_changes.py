@@ -829,8 +829,14 @@ def classify_changes(
     changes: Iterable[ChangedFile],
     force_all: bool = False,
     native_cache_key: str = "none",
+    local: bool = False,
 ) -> dict:
-    """Classifies a sequence of ChangedFile objects into workflow outputs and per-file details."""
+    """Classifies a sequence of ChangedFile objects into workflow outputs and per-file details.
+
+    `local` (./scripts/ci-local.sh, `--local`): ci.yml runs no platform job or step. The local gate never executes
+    ci.yml, only its own commands and the shared scripts, which are classified on their own; a ci.yml edit still gets
+    the workflow audit and the script tests that read it (repo-hygiene routing is unchanged).
+    """
     outputs: dict[str, bool] = {key: force_all for key in ALL_OUTPUT_KEYS}
     details: list[dict] = []
 
@@ -855,6 +861,8 @@ def classify_changes(
 
     for change in changes:
         category, platforms = classify_file(change)
+        if local and category == "workflow-ci":
+            platforms = frozenset()
         triggers: list[str] = []
 
         for platform in PLATFORMS:
@@ -1422,6 +1430,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summary", help="append Markdown classification table to this file ($GITHUB_STEP_SUMMARY)")
     parser.add_argument("--json", action="store_true", dest="as_json", help="print JSON report to stdout")
     parser.add_argument("--verify-repo", action="store_true", help="audit all tracked files and ci.yml paths parity")
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="classify for ./scripts/ci-local.sh: a ci.yml edit runs no platform job (ci-local never executes ci.yml)",
+    )
     args = parser.parse_args(argv)
 
     repo = Path(args.repo).resolve()
@@ -1435,11 +1448,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.force_all:
         report = classify_changes([], force_all=True, native_cache_key=native_cache_key)
     elif args.paths is not None:
-        report = classify_changes(parse_path_specs(args.paths), native_cache_key=native_cache_key)
+        report = classify_changes(parse_path_specs(args.paths), native_cache_key=native_cache_key, local=args.local)
     elif args.paths_stdin:
-        report = classify_changes(parse_path_specs(sys.stdin), native_cache_key=native_cache_key)
+        report = classify_changes(parse_path_specs(sys.stdin), native_cache_key=native_cache_key, local=args.local)
     elif args.base and args.head:
-        report = classify_changes(git_changed_files(repo, args.base, args.head), native_cache_key=native_cache_key)
+        report = classify_changes(
+            git_changed_files(repo, args.base, args.head), native_cache_key=native_cache_key, local=args.local
+        )
     else:
         parser.error("specify --verify-repo, --all, --base/--head, --paths, or --paths-stdin")
 

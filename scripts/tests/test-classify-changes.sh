@@ -1380,6 +1380,27 @@ if all(
 else:
     ko("--github-output writes the module scopes", scope_text)
 
+# --local (./scripts/ci-local.sh): a ci.yml edit runs no platform step, but keeps its workflow and script checks.
+local_ci = run_classify("--local", "--paths", ".github/workflows/ci.yml")
+local_true = {k for k, v in local_ci["outputs"].items() if v}
+if local_true == {"workflow_audit", "script_tests", "test_wait_pr_checks", "test_classify_changes"} and (
+    local_ci["native_modules"],
+    local_ci["apple_test_modules"],
+) == ("", ""):
+    ok("--local: ci.yml alone runs only the workflow audit and the script tests that read it")
+else:
+    ko("--local: ci.yml alone", f"{sorted(local_true)} {local_ci['native_modules']!r}")
+local_mixed = run_classify("--local", "--paths", ".github/workflows/ci.yml", "kggml-llama/native/src/a.cpp")
+if local_mixed["outputs"]["ci_native"] and local_mixed["native_modules"] == "llama":
+    ok("--local: ci.yml does not widen another file's native scope")
+else:
+    ko("--local: ci.yml with llama native", f"{local_mixed['native_modules']!r}")
+pr_ci = run_classify("--paths", ".github/workflows/ci.yml")
+if pr_ci["outputs"]["ci_native"] and pr_ci["native_modules"] == "all":
+    ok("without --local ci.yml still fails safe to every step (pull request CI)")
+else:
+    ko("without --local ci.yml fails safe", str(pr_ci["outputs"]))
+
 # --verify-repo: native-cache.yml's push paths must equal NATIVE_CACHE_TREE_PATHS, and every kggml-* project is mapped.
 good_cache_paths = "".join(
     f'      - "{p if p in (".gitmodules", "gradle.properties") else p + "/**"}"\n' for p in cc.NATIVE_CACHE_TREE_PATHS

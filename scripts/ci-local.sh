@@ -28,6 +28,10 @@
 # classifies every file that differs from the merge base with origin/main (commits, staged, unstaged and untracked
 # changes), and each step or hygiene sub-check runs only when the matching CI job/step would. No origin/main means
 # everything runs. Steps CI does not run on a PR (coverage aside, which ci.yml runs after `check`) are opt-in.
+# Two differences from CI (classify_changes.py --local): a ci.yml edit alone runs only the workflow checks (this script
+# never executes ci.yml), and the pin, native and jvm steps cover only the native modules that changed (native_modules:
+# the runtime and every engine when the runtime or anything outside an engine's native/ changed). Native builds go
+# through ccache when it is installed (KGGML_CCACHE=0 turns that off).
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full] [--plan]
 #   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,baseline,coverage,
@@ -65,6 +69,15 @@ cd "${REPO_ROOT}"
 # Make sure commit attribution hooks (.githooks/) are active in this clone.
 ./scripts/install-git-hooks.sh
 
+# ccache for every native build, as in CI (the host builds read the launcher variables, the Xcode-generated Apple
+# static builds KGGML_APPLE_CCACHE): repeat runs, and fresh cloud-session checkouts with a warm ~/.cache/ccache,
+# recompile only what changed. An explicit launcher setting wins; KGGML_CCACHE=0 turns it off.
+if [[ "${KGGML_CCACHE:-1}" != "0" ]] && command -v ccache >/dev/null 2>&1; then
+  export CMAKE_C_COMPILER_LAUNCHER="${CMAKE_C_COMPILER_LAUNCHER:-ccache}"
+  export CMAKE_CXX_COMPILER_LAUNCHER="${CMAKE_CXX_COMPILER_LAUNCHER:-ccache}"
+  export KGGML_APPLE_CCACHE="${KGGML_APPLE_CCACHE:-1}"
+fi
+
 all_steps=(parity lint gitleaks pin native jvm android sample snippets release check baseline coverage instrumented ios-apps
   sample-audit samples-at-tag sanitizers bench)
 only=""
@@ -89,7 +102,7 @@ while [[ $# -gt 0 ]]; do
     --full) full=1 ;;
     --plan) plan=1 ;;
     -h | --help)
-      sed -n '2,49p' "$0"
+      sed -n '2,53p' "$0"
       exit 0
       ;;
     *)
@@ -124,7 +137,8 @@ classify() {
         done
         git -c core.quotePath=false ls-files --others --exclude-standard | sed $'s/^/A\t/'
       )"
-      args=(--paths-stdin)
+      # --local: a ci.yml edit runs no platform step here (nothing below executes ci.yml).
+      args=(--paths-stdin --local)
     else
       echo "classify: no merge base with origin/main; running every check (--all)" >&2
     fi
@@ -134,10 +148,13 @@ classify() {
     out="$(python3 scripts/ci/classify_changes.py --all)"
   fi
   ci_on=" $(sed -n 's/^\([a-z_]*\)=true$/\1/p' <<<"${out}" | tr '\n' ' ')"
-  # The native libraries the change needs on Android (classify_changes.py output native_modules; "all" or a list).
+  # The native modules the change needs (classify_changes.py output native_modules; "all" or a list).
   native_modules="$(sed -n 's/^native_modules=//p' <<<"${out}")"
+  [[ -n "${native_modules}" ]] || native_modules=all
 }
 on() { [[ "${ci_on}" == *" $1 "* ]]; }
+# native_in <module>: the change needs this native module (whisper, llama, diffusion, vulkan, opencl; runtime = all).
+native_in() { [[ "${native_modules}" == "all" || " ${native_modules} " == *" $1 "* ]]; }
 
 # The CI job this host stands in for: the Ubuntu job, and on a macOS host also the macOS job (host build, CTest,
 # linkage audits, jvmTest; ci.yml gates those on the same outputs).
@@ -280,6 +297,7 @@ classify
 ci_list="${ci_on# }"
 ci_list="${ci_list% }"
 echo "==== classification (scripts/ci/classify_changes.py): ${ci_list:-(none: secret scan only)}"
+echo "==== native modules (pin, native, jvm, android): ${native_modules}"
 if [[ ${plan} -eq 1 ]]; then
   for step in "${all_steps[@]}"; do
     if selected "${step}"; then echo "run   ${step}"; else echo "skip  ${step}"; fi
@@ -402,33 +420,65 @@ for step in "${all_steps[@]}"; do
       fi
       ;;
     pin)
-      run_step pin ./scripts/ci/verify-ggml-pin.sh
+      # The pins of the changed native modules (every one when the runtime / ggml or .gitmodules changed).
+      if [[ "${native_modules}" == "all" ]]; then run_step pin ./scripts/ci/verify-ggml-pin.sh; fi
       # Known OSV advisories for the pinned submodule commits (#204): report-only, needs the network.
       run_step osv ./scripts/ci/osv-scan.sh
-      run_step w-pin ./scripts/ci/verify-whisper-pin.sh
-      run_step l-pin ./scripts/ci/verify-llama-pin.sh
-      run_step d-pin ./scripts/ci/verify-diffusion-pin.sh
+      if native_in whisper; then run_step w-pin ./scripts/ci/verify-whisper-pin.sh; fi
+      if native_in llama; then run_step l-pin ./scripts/ci/verify-llama-pin.sh; fi
+      if native_in diffusion; then run_step d-pin ./scripts/ci/verify-diffusion-pin.sh; fi
       ;;
     native)
-      run_step native ./kggml-runtime/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
-      run_step audit ./scripts/ci/audit-host-linkage.sh
-      run_step cpu-static ./scripts/ci/test-cpu-static-variants.sh
-      run_step whisper ./kggml-whisper/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
-      run_step w-audit ./scripts/ci/audit-whisper-linkage.sh host
-      run_step llama ./kggml-llama/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
-      run_step l-audit ./scripts/ci/audit-llama-linkage.sh host
-      run_step diffusion ./kggml-diffusion/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
-      run_step d-audit ./scripts/ci/audit-diffusion-linkage.sh host
-      run_step c-abi ./scripts/ci/check-c-abi.sh
+      # The runtime and the changed engines (native_modules). The engines link the runtime, so it is always built,
+      # but tested and audited only when it is in scope; a GPU add-on alone has no host build here.
+      host_engines=()
+      for engine in whisper llama diffusion; do
+        if native_in "${engine}"; then host_engines+=("${engine}"); fi
+      done
       run_step jni-crit ./scripts/ci/check-jni-critical.sh
+      if [[ "${native_modules}" != "all" && ${#host_engines[@]} -eq 0 ]]; then
+        echo "native: no host native module changed (native_modules: ${native_modules}); host builds skipped"
+        continue
+      fi
+      tidy_modules=()
+      if [[ "${native_modules}" == "all" ]]; then
+        run_step native ./kggml-runtime/native/scripts/build-host.sh ${clean_flag[@]+"${clean_flag[@]}"}
+        run_step audit ./scripts/ci/audit-host-linkage.sh
+        run_step cpu-static ./scripts/ci/test-cpu-static-variants.sh
+        tidy_modules+=(kggml-runtime)
+      else
+        run_step native ./kggml-runtime/native/scripts/build-host.sh --skip-ctest ${clean_flag[@]+"${clean_flag[@]}"}
+      fi
+      abi_modules="kggml-runtime"
+      for engine in "${host_engines[@]}"; do
+        run_step "${engine}" "./kggml-${engine}/native/scripts/build-host.sh" ${clean_flag[@]+"${clean_flag[@]}"}
+        run_step "${engine:0:1}-audit" "./scripts/ci/audit-${engine}-linkage.sh" host
+        abi_modules+=" kggml-${engine}"
+        tidy_modules+=("kggml-${engine}")
+      done
+      run_step c-abi ./scripts/ci/check-c-abi.sh --modules "${abi_modules}"
       if [[ -n "${CLANG_TIDY:-}" ]] || compgen -c clang-tidy | grep -qE '^clang-tidy(-[0-9]+)?$'; then
-        run_step tidy ./scripts/ci/clang-tidy.sh
+        run_step tidy ./scripts/ci/clang-tidy.sh "${tidy_modules[@]}"
       else
         missing tidy "clang-tidy not installed (scripts/ci/setup/linux.sh --clang-tidy)"
       fi
       ;;
     jvm)
-      run_step jvm ./scripts/ci/gradle-strict.sh :kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest -Pkggml.requireNative=true -Pkggml.werror=true --console=plain
+      # Every native-backed JVM test, or only the changed engines' (the runtime's and the cross-engine
+      # :integration-tests need every host library, which a scoped native step does not build).
+      if [[ "${native_modules}" == "all" ]]; then
+        jvm_tasks=(:kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest)
+      else
+        jvm_tasks=()
+        for engine in whisper llama diffusion; do
+          if native_in "${engine}"; then jvm_tasks+=(":kggml-${engine}:jvmTest"); fi
+        done
+      fi
+      if [[ ${#jvm_tasks[@]} -gt 0 ]]; then
+        run_step jvm ./scripts/ci/gradle-strict.sh "${jvm_tasks[@]}" -Pkggml.requireNative=true -Pkggml.werror=true --console=plain
+      else
+        echo "jvm: no host native module changed (native_modules: ${native_modules}); native JVM tests skipped"
+      fi
       ;;
     android)
       # Android Lint on the library modules and both samples (#204): needs only the SDK.

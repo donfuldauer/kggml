@@ -120,6 +120,10 @@ expect "missing library fails" 1
 expect_out "missing library is named" "libkggml_diffusion\.${ext} not found"
 expect "partial --update fails" 1 --update
 expect_out "partial --update says so" '--update was partial: 1 snapshot'
+expect "--modules skips the modules not named (the missing diffusion build)" 0 --modules "kggml-runtime kggml-llama"
+expect "--modules still checks a named module that is missing" 1 --modules "kggml-diffusion"
+lib native-llama kggml_llama kggml_llama_new_function
+expect "--modules still compares a named module" 1 --modules "kggml-llama"
 
 if [[ $fails -eq 0 ]]; then
   echo "check-c-abi tests: all passed"
