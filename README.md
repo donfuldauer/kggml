@@ -318,7 +318,7 @@ suspend fun chat(photo: ByteArray) = LlamaEngine(
 ```
 
 Long conversations: with `ChatOptions(contextShift = ContextShift.DEFAULT)` a full context no longer ends the reply
-with `StopReason.CONTEXT_FULL`. The engine discards the oldest whole exchanges from the KV cache, as llama.cpp's
+with `StopReason.CONTEXT_FULL`. The engine discards old tokens (preferably whole exchanges) from the KV cache, as llama.cpp's
 `llama-server --context-shift` does, and continues; `generate(prompt, options, ContextShift())` does the same at token
 level. Models that cannot shift (M-RoPE vision models, recurrent and hybrid models: `supportsContextShift`) still stop
 (experimental; see [`kggml-llama/README.md`, "Context shifting"](kggml-llama/README.md#context-shifting)):
