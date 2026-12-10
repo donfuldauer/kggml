@@ -37,15 +37,13 @@ std::size_t chunk_length(std::string_view text, std::size_t max_line) noexcept {
 } // namespace
 
 log_priority priority_for(ggml_log_level level, log_priority previous) noexcept {
-    switch (level) {
-        case GGML_LOG_LEVEL_DEBUG: return log_priority::debug;
-        case GGML_LOG_LEVEL_WARN: return log_priority::warn;
-        case GGML_LOG_LEVEL_ERROR: return log_priority::error;
-        case GGML_LOG_LEVEL_CONT: return previous;
-        case GGML_LOG_LEVEL_NONE:
-        case GGML_LOG_LEVEL_INFO:
-        default: return log_priority::info;
-    }
+    // An if chain rather than a switch: CodeQL's build-less extraction cannot resolve ggml's enum constants and
+    // reported the switch as trivial (#353). NONE, INFO and any future level map to info.
+    if (level == GGML_LOG_LEVEL_DEBUG) return log_priority::debug;
+    if (level == GGML_LOG_LEVEL_WARN) return log_priority::warn;
+    if (level == GGML_LOG_LEVEL_ERROR) return log_priority::error;
+    if (level == GGML_LOG_LEVEL_CONT) return previous;
+    return log_priority::info;
 }
 
 line_splitter::line_splitter(std::size_t max_line, sink out)

@@ -234,10 +234,11 @@ TEST_F(LlamaContextTest, EmbeddingsArePooledAndNormalized) {
     ASSERT_EQ(kggml_llama_get_embeddings(ctx.get(), 0, 1, unit.data(), n, &n), KGGML_STATUS_OK);
     double norm = 0.0;
     double raw_norm = 0.0;
-    for (int32_t i = 0; i < n; ++i) {
-        ASSERT_TRUE(std::isfinite(raw[static_cast<size_t>(i)]));
-        norm += static_cast<double>(unit[static_cast<size_t>(i)]) * unit[static_cast<size_t>(i)];
-        raw_norm += static_cast<double>(raw[static_cast<size_t>(i)]) * raw[static_cast<size_t>(i)];
+    ASSERT_EQ(unit.size(), raw.size());
+    for (size_t i = 0; i < raw.size(); ++i) {
+        ASSERT_TRUE(std::isfinite(raw[i]));
+        norm += static_cast<double>(unit[i]) * unit[i];
+        raw_norm += static_cast<double>(raw[i]) * raw[i];
     }
     EXPECT_NEAR(norm, 1.0, 1e-4);
     EXPECT_GT(raw_norm, 0.0);
