@@ -59,31 +59,29 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
             transcribeFloats(params),
         )
 
-    private fun transcribeInts(params: RawTranscribeParams): IntArray {
-        val ints = IntArray(KggmlWhisperJni.TRANSCRIBE_INT_COUNT)
-        ints[0] = params.threads
-        ints[1] = params.translate.toInt()
-        ints[2] = params.noContext.toInt()
-        ints[3] = params.singleSegment.toInt()
-        ints[4] = params.noTimestamps.toInt()
-        ints[5] = params.maxTokens
-        ints[6] = params.decoding
-        ints[7] = params.bestOf
-        ints[8] = params.beamSize
-        ints[9] = params.suppressBlank.toInt()
-        ints[10] = params.suppressNonSpeechTokens.toInt()
-        return ints
-    }
+    /** The `ints` argument of [KggmlWhisperJni.nativeTranscribe], in [KggmlWhisperJni.TRANSCRIBE_INT_COUNT] order. */
+    private fun transcribeInts(params: RawTranscribeParams): IntArray = intArrayOf(
+        params.threads,
+        params.translate.toInt(),
+        params.noContext.toInt(),
+        params.singleSegment.toInt(),
+        params.noTimestamps.toInt(),
+        params.maxTokens,
+        params.decoding,
+        params.bestOf,
+        params.beamSize,
+        params.suppressBlank.toInt(),
+        params.suppressNonSpeechTokens.toInt(),
+    )
 
-    private fun transcribeFloats(params: RawTranscribeParams): FloatArray {
-        val floats = FloatArray(KggmlWhisperJni.TRANSCRIBE_FLOAT_COUNT)
-        floats[0] = params.temperature
-        floats[1] = params.temperatureIncrement
-        floats[2] = params.noSpeechThreshold
-        floats[3] = params.entropyThreshold
-        floats[4] = params.logProbThreshold
-        return floats
-    }
+    /** The `floats` argument of [KggmlWhisperJni.nativeTranscribe], in [KggmlWhisperJni.TRANSCRIBE_FLOAT_COUNT] order. */
+    private fun transcribeFloats(params: RawTranscribeParams): FloatArray = floatArrayOf(
+        params.temperature,
+        params.temperatureIncrement,
+        params.noSpeechThreshold,
+        params.entropyThreshold,
+        params.logProbThreshold,
+    )
 
     override fun segmentCount(handle: Long): RawIntResult = intResult { KggmlWhisperJni.nativeSegmentCount(handle, it) }
 
