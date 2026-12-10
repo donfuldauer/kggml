@@ -142,7 +142,7 @@ jobs:
     if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/desktop-natives.yml
     with:
-      ref: ${{ needs.version.outputs.ref }}
+      commit: ${{ needs.version.outputs.ref }}
 
   publish:
     name: Publish ${{ needs.version.outputs.version }}${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && ' (dry run)' || '' }}
