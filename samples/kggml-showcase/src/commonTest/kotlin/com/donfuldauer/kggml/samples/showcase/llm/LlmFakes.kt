@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.samples.showcase.llm
 
+import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
@@ -9,6 +10,7 @@ import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatRole
+import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaImage
 import kotlin.math.sqrt
@@ -52,8 +54,18 @@ class FakeChatModel(
     /** Thrown by [countTokens] when set. */
     var countTokensFailure: Throwable? = null,
     override var chatTemplate: String? = FAKE_CHAT_TEMPLATE,
+    /** What the device profile filled in; `null` reports the requested configuration unchanged. */
+    var profileConfig: BackendConfig? = null,
+    override var backendFallbackReason: String? = null,
+    override var activeDeviceName: String? = null,
+    /** Thrown by [formatChat] and [chat] when set, like a template error. */
+    var templateFailure: InferenceException? = null,
 ) : ChatModel {
     val calls = mutableListOf<ChatCall>()
+    val formatCalls = mutableListOf<ChatCall>()
+    val scoreCalls = mutableListOf<Triple<String, String, Int>>()
+    var awaitedClose = false
+        private set
     var countTokensCalls = 0
         private set
     val restored = mutableListOf<ByteArray>()
@@ -69,10 +81,16 @@ class FakeChatModel(
     override val contextLength: Int = 4096
     override val description: String = "fake-llm 0.5B Q4_K_M"
     override val estimatedBytes: Long = 1000
+    override val appliedConfig: BackendConfig get() = profileConfig ?: spec.config
+    override val builtinTemplates: List<String> = listOf("chatml", "gemma", "llama3")
 
     override fun chat(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<TokenEvent> = flow {
         val call = ChatCall(messages, options, chatOptions)
         calls += call
+        templateFailure?.let {
+            emit(TokenEvent.Error(it))
+            return@flow
+        }
         val images = call.images
         if (images.isNotEmpty() && !supportsVision) {
             emit(TokenEvent.Error(InvalidInputException("no projector")))
@@ -104,6 +122,37 @@ class FakeChatModel(
         return promptTokens
     }
 
+    /** `[template] role: content` lines, one per message, then `assistant:` (the generation prompt). */
+    override suspend fun formatChat(messages: List<ChatMessage>, chatOptions: ChatOptions): String {
+        formatCalls += ChatCall(messages, GenerationOptions(), chatOptions)
+        templateFailure?.let { throw it }
+        val name = when (val template = chatOptions.template) {
+            ChatTemplate.Model -> "model"
+            is ChatTemplate.Builtin -> template.name
+            is ChatTemplate.Jinja -> "jinja"
+        }
+        val lines = messages.map { "[$name] ${it.role.name.lowercase()}: ${it.content}" }
+        return (lines + "[$name] assistant:").joinToString("\n")
+    }
+
+    /**
+     * Scores every word of [text] as one token: the first word with log-probability `-0.1`, each later one `0.1` lower;
+     * the top alternative is the word itself except for the last, whose top choice is `"other"`.
+     */
+    override suspend fun scoreText(context: String, text: String, topK: Int): TextScore {
+        scoreCalls += Triple(context, text, topK)
+        if (text.isBlank()) throw InvalidInputException("the text to score produced no tokens")
+        val words = text.trim().split(" ")
+        return TextScore(
+            contextTokens = context.split(" ").count { it.isNotEmpty() } + 1,
+            tokens = words.mapIndexed { i, word ->
+                val logProb = -0.1f * (i + 1)
+                val top = if (i == words.lastIndex) "other" else word
+                ScoredToken(word, logProb, List(topK) { k -> TokenAlternative(if (k == 0) top else "alt$k", logProb - k) })
+            },
+        )
+    }
+
     override suspend fun saveSession(): ByteArray = "session:${calls.size}".encodeToByteArray()
 
     override suspend fun restoreSession(session: ByteArray) {
@@ -120,6 +169,11 @@ class FakeChatModel(
         text.lowercase().forEach { c -> if (c in 'a'..'z') v[c - 'a'] += 1f }
         val norm = sqrt(v.sumOf { (it * it).toDouble() }).toFloat().takeIf { it > 0 } ?: 1f
         return FloatArray(26) { v[it] / norm }
+    }
+
+    override suspend fun closeAndAwait() {
+        awaitedClose = true
+        close()
     }
 
     override fun close() {

@@ -1,6 +1,8 @@
 package com.donfuldauer.kggml.samples.showcase.diffusion
 
+import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.core.MemoryPressureLevel
 import com.donfuldauer.kggml.core.ModelLoadException
@@ -210,10 +212,85 @@ class DiffusionStudioControllerTest {
     fun invalidDimensionsAreRejectedBeforeLoading() = runTest {
         val h = Harness(this)
         h.controller.setSize(100)
+        assertEquals("Width and height must be multiples of 8", h.state.sizeProblem)
+        assertFalse(h.state.canGenerate)
         h.controller.generate()
         advanceUntilIdle()
-        assertContains(h.state.error!!, "Invalid parameters")
         assertTrue(h.factory.opened.isEmpty())
+        h.controller.setWidth(0)
+        assertEquals("Width and height must be between 8 and ${DiffusionStudioController.MAX_SIZE}", h.state.sizeProblem)
+        h.controller.setWidth(DiffusionStudioController.MAX_SIZE + 8)
+        assertNotNull(h.state.sizeProblem)
+    }
+
+    @Test
+    fun aSizeTheModelCannotProduceFailsAtOnceAndCanBeSnapped() = runTest {
+        val h = Harness(this)
+        h.controller.setSteps(1)
+        h.controller.setWidth(200)
+        h.controller.setHeight(320)
+        assertNull(h.state.sizeProblem, "a multiple of 8: valid until the model says otherwise")
+        assertNull(h.state.size, "not square")
+        h.controller.generate()
+        advanceUntilIdle()
+        // The engine rejects it before any native work (DiffusionModelInfo.dimensionMultiple = 64, #304).
+        assertContains(h.state.error!!, "IllegalArgumentException: width and height must be multiples of 64")
+        assertTrue(h.generator.requests.isEmpty())
+        assertEquals(64, h.state.dimensionMultiple)
+        assertEquals(64, h.state.sizeMultiple)
+        assertEquals("This model needs width and height in multiples of 64 (DiffusionModelInfo.dimensionMultiple)", h.state.sizeProblem)
+        assertFalse(h.state.canGenerate)
+
+        h.controller.snapSize()
+        assertEquals(192 to 320, h.state.width to h.state.height)
+        assertTrue(h.state.canGenerate)
+        h.controller.generate()
+        advanceUntilIdle()
+        assertEquals(192 to 320, h.generator.requests.single().let { it.width to it.height })
+        assertEquals(1, h.factory.opened.size, "the loaded engine is reused")
+
+        // Another model may need another multiple: it is unknown again until that model loads.
+        h.controller.setModelPath("/models/flux.gguf")
+        assertNull(h.state.dimensionMultiple)
+        assertEquals(8, h.state.sizeMultiple)
+    }
+
+    @Test
+    fun snappingRoundsToTheNearestMultipleWithinRange() {
+        assertEquals(192, DiffusionStudioController.snapToMultiple(200, 64))
+        assertEquals(256, DiffusionStudioController.snapToMultiple(224, 64))
+        assertEquals(64, DiffusionStudioController.snapToMultiple(8, 64))
+        assertEquals(DiffusionStudioController.MAX_SIZE, DiffusionStudioController.snapToMultiple(5000, 64))
+        assertEquals(1008, DiffusionStudioController.snapToMultiple(1010, 16))
+    }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    @Test
+    fun theDeviceProfileAndFallbackAreShownAndAChangedConfigurationAwaitsTheOldEngine() = runTest {
+        val profile = BackendConfig(backend = ComputeBackend.GPU_VULKAN, useFlashAttention = false)
+        val h = Harness(
+            this,
+            FakeImageGeneratorFactory {
+                if (it.requested.useDeviceProfile) it.profileConfig = profile
+                it.backendFallbackReason = "Vulkan backend failed the load-time warm-up; loaded on the CPU"
+                it.activeDeviceName = "Adreno (TM) 730"
+            },
+        )
+        h.controller.setSteps(1)
+        h.controller.generate()
+        advanceUntilIdle()
+        val first = h.generator
+        assertEquals(BackendConfig(), h.state.requestedConfig)
+        assertEquals(profile, h.state.appliedConfig)
+        assertEquals("Vulkan backend failed the load-time warm-up; loaded on the CPU", h.state.fallbackReason)
+        assertEquals("Adreno (TM) 730", h.state.deviceName)
+
+        h.controller.setUseDeviceProfile(false)
+        h.controller.generate()
+        advanceUntilIdle()
+        assertTrue(first.awaitedClose, "the old engine's native memory is released before the next load")
+        assertEquals(2, h.factory.opened.size)
+        assertEquals(BackendConfig(useDeviceProfile = false), h.state.appliedConfig)
     }
 
     @Test
@@ -227,6 +304,7 @@ class DiffusionStudioControllerTest {
         h.controller.generate()
         advanceUntilIdle()
         assertTrue(first.closed)
+        assertTrue(first.awaitedClose)
         assertEquals(ComputeBackend.CPU_ONLY, h.generator.config.backend)
         assertEquals(ComputeBackend.CPU_ONLY, h.state.loadedBackend)
         assertFalse(h.state.usesGpu)

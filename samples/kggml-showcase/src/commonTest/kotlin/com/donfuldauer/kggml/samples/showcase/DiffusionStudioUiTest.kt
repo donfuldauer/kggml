@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -121,5 +122,42 @@ class DiffusionStudioUiTest : UiTestBase() {
 
         typeInto(DiffusionStudioTags.PROMPT, " ")
         onNodeWithTag(DiffusionStudioTags.GENERATE).assertIsNotEnabled()
+    }
+
+    @Test
+    fun aSizeTheModelRejectsIsExplainedAndSnapped() = runComposeUiTest {
+        val fakes = FakeShowcase(
+            generatorFactory = FakeImageGeneratorFactory {
+                it.dimensionMultiple = 128
+                it.activeDeviceName = "Fake GPU"
+            },
+        )
+        showFakeShowcase(fakes, ShowcaseDestination.DIFFUSION_STUDIO)
+        setSlider(DiffusionStudioTags.STEPS, 1f)
+        click(DiffusionStudioTags.size(256))
+        onNodeWithTag(DiffusionStudioTags.WIDTH).assertTextEquals("256")
+        click("${DiffusionStudioTags.WIDTH}-inc")
+        onNodeWithTag(DiffusionStudioTags.WIDTH).assertTextEquals("320")
+        click(DiffusionStudioTags.GENERATE)
+
+        // The engine rejects the size at once (DiffusionModelInfo.dimensionMultiple, #304); the screen explains it.
+        waitForTag(DiffusionStudioTags.SIZE_PROBLEM)
+        onNodeWithTag(DiffusionStudioTags.ERROR).assertTextContains("multiples of 128", substring = true)
+        onNodeWithTag(DiffusionStudioTags.SIZE_PROBLEM)
+            .assertTextEquals("This model needs width and height in multiples of 128 (DiffusionModelInfo.dimensionMultiple)")
+        onNodeWithTag(DiffusionStudioTags.ACTIVE).assertTextEquals("Active: Metal on Fake GPU (GPU on) · sizes in multiples of 128")
+        onNodeWithTag(DiffusionStudioTags.APPLIED_CONFIG).assertTextContains("device profile: no change", substring = true)
+        onNodeWithTag(DiffusionStudioTags.GENERATE).assertIsNotEnabled()
+
+        click(DiffusionStudioTags.SNAP_SIZE)
+        onNodeWithTag(DiffusionStudioTags.WIDTH).assertTextEquals("384")
+        onNodeWithTag(DiffusionStudioTags.SIZE_PROBLEM).assertDoesNotExist()
+        click(DiffusionStudioTags.GENERATE)
+        waitForTag(DiffusionStudioTags.IMAGE)
+        onNodeWithTag(DiffusionStudioTags.IMAGE_INFO).assertTextContains("384×256", substring = true)
+
+        onNodeWithTag(DiffusionStudioTags.DEVICE_PROFILE).assertIsOn()
+        click(DiffusionStudioTags.DEVICE_PROFILE)
+        onNodeWithTag(DiffusionStudioTags.DEVICE_PROFILE).assertIsOff()
     }
 }

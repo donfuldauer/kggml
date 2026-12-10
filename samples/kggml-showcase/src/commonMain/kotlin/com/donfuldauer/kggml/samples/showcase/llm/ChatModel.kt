@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
+import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
@@ -12,18 +13,35 @@ import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.models.ModelInspector
 import com.donfuldauer.kggml.models.defaultModelFileSystem
+import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
 import kotlinx.coroutines.flow.Flow
 
 /** What to load: a GGUF model, an optional libmtmd projector, and the compute configuration. */
 data class ChatModelSpec(val modelPath: String, val projectorPath: String?, val config: BackendConfig) {
     /** Resident-cache key: a different file or configuration is a different engine. */
     val key: String
-        get() = "llm:$modelPath|${projectorPath.orEmpty()}|${config.backend}|gpu=${config.gpuLayers}|threads=${config.cpuThreads}"
+        get() = "llm:$modelPath|${projectorPath.orEmpty()}|${config.backend}|gpu=${config.gpuLayers}|threads=${config.cpuThreads}" +
+            if (config.useDeviceProfile) "" else "|no-profile"
 }
 
 /** A loaded LLM used by the chat screen ([LlamaChatModel] in the app, fakes in tests). */
-interface ChatModel : AutoCloseable {
+interface ChatModel : ReleasableEngine {
     val spec: ChatModelSpec
+
+    /**
+     * The configuration the engine runs with (`InferenceEngine.backendConfig`): [ChatModelSpec.config] with the
+     * settings left on automatic filled from the device profile when [BackendConfig.useDeviceProfile] is set.
+     */
+    val appliedConfig: BackendConfig get() = spec.config
+
+    /** Why [activeBackend] is not the requested backend, or `null` (`InferenceEngine.backendFallbackReason`). */
+    val backendFallbackReason: String? get() = null
+
+    /** The GPU the model runs on, or `null` on the CPU (`InferenceEngine.activeDeviceName`). */
+    val activeDeviceName: String? get() = null
+
+    /** Names of llama.cpp's builtin chat formats (`LlamaEngine.builtinChatTemplates()`). */
+    val builtinTemplates: List<String> get() = listOf(FALLBACK_BUILTIN_TEMPLATE)
 
     /** The backend the model actually runs on (never [ComputeBackend.AUTO]). */
     val activeBackend: ComputeBackend
@@ -54,6 +72,16 @@ interface ChatModel : AutoCloseable {
      */
     @OptIn(ExperimentalKggmlApi::class)
     suspend fun countTokens(messages: List<ChatMessage>, chatOptions: ChatOptions): Int? = null
+
+    /** The prompt [chat] would evaluate for [messages]: the conversation rendered by the template (`formatChat`). */
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun formatChat(messages: List<ChatMessage>, chatOptions: ChatOptions): String
+
+    /**
+     * Scores [text] after [context] in one teacher-forced pass (`LlamaEngine.score`): the log-probability of each
+     * token of [text] and the [topK] tokens the model found most likely in its place. Replaces the KV cache.
+     */
+    suspend fun scoreText(context: String, text: String, topK: Int): TextScore
 
     /** Serializes the KV cache + token history. */
     suspend fun saveSession(): ByteArray
@@ -95,6 +123,15 @@ class LlamaChatModel(
 ) : ChatModel {
     override val activeBackend: ComputeBackend get() = engine.activeBackend
     override val usesGpu: Boolean get() = engine.usesGpu
+    override val appliedConfig: BackendConfig get() = engine.backendConfig
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override val backendFallbackReason: String? get() = engine.backendFallbackReason
+    override val activeDeviceName: String? get() = engine.activeDeviceName
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override val builtinTemplates: List<String>
+        get() = LlamaEngine.builtinChatTemplates().ifEmpty { listOf(FALLBACK_BUILTIN_TEMPLATE) }
 
     @OptIn(ExperimentalKggmlApi::class)
     override val supportsVision: Boolean get() = engine.supportsVision
@@ -119,6 +156,37 @@ class LlamaChatModel(
     }
 
     @OptIn(ExperimentalKggmlApi::class)
+    override suspend fun formatChat(messages: List<ChatMessage>, chatOptions: ChatOptions): String =
+        engine.formatChat(messages, chatOptions)
+
+    // The context is tokenized like a prompt (BOS as the vocabulary requires, control tokens parsed), the text as a
+    // continuation of it (no BOS, control tokens as plain text). With no context token the first token of the text
+    // has nothing before it to be predicted from, so scoring starts at the second.
+    @OptIn(ExperimentalKggmlApi::class)
+    override suspend fun scoreText(context: String, text: String, topK: Int): TextScore {
+        val contextTokens = engine.tokenize(context, addSpecial = true, parseSpecial = true)
+        val textTokens = engine.tokenize(text, addSpecial = false, parseSpecial = false)
+        if (textTokens.isEmpty()) throw InvalidInputException("the text to score produced no tokens")
+        val tokens = contextTokens + textTokens
+        val firstScored = contextTokens.size.coerceAtLeast(1)
+        val scores = engine.score(tokens, firstScored = firstScored, topK = topK)
+        val rows = 0 until scores.rows
+        val ids = (tokens.drop(firstScored) + rows.flatMap { scores.topTokens(it).asList() }).toSet()
+        val pieces = ids.associateWith { engine.detokenize(intArrayOf(it), renderSpecial = true) }
+        return TextScore(
+            contextTokens = firstScored,
+            tokens = scoredTokens(
+                tokens,
+                firstScored,
+                scores.tokenLogProbabilities,
+                topTokens = scores::topTokens,
+                topLogProbabilities = scores::topLogProbabilities,
+                piece = { pieces.getValue(it) },
+            ),
+        )
+    }
+
+    @OptIn(ExperimentalKggmlApi::class)
     override suspend fun saveSession(): ByteArray = engine.saveSession()
 
     @OptIn(ExperimentalKggmlApi::class)
@@ -127,6 +195,8 @@ class LlamaChatModel(
     override suspend fun clearSession() = engine.clearSession()
 
     override suspend fun embed(text: String): FloatArray = engine.embed(text, normalize = true)
+
+    override suspend fun closeAndAwait() = engine.closeAndAwait()
 
     override fun close() = engine.close()
 }

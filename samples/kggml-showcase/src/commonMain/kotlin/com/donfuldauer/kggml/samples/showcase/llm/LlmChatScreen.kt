@@ -37,11 +37,13 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.samples.showcase.BackendChips
+import com.donfuldauer.kggml.samples.showcase.DeviceProfileToggle
 import com.donfuldauer.kggml.samples.showcase.ErrorCard
 import com.donfuldauer.kggml.samples.showcase.InfoCard
 import com.donfuldauer.kggml.samples.showcase.SectionTitle
 import com.donfuldauer.kggml.samples.showcase.ShowcaseDestination
 import com.donfuldauer.kggml.samples.showcase.Stepper
+import com.donfuldauer.kggml.samples.showcase.appliedConfigLine
 import com.donfuldauer.kggml.samples.showcase.displayName
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
@@ -50,7 +52,13 @@ import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import com.donfuldauer.kggml.samples.showcase.models.ResidentState
 
 /** Panels of the LLM screen below the model controls. */
-enum class LlmPanel(val label: String) { CHAT("Chat"), STRUCTURED("Structured output"), EMBEDDINGS("Embeddings"), VISION("Vision") }
+enum class LlmPanel(val label: String) {
+    CHAT("Chat"),
+    STRUCTURED("Structured output"),
+    EMBEDDINGS("Embeddings"),
+    VISION("Vision"),
+    SCORING("Token scoring"),
+}
 
 /** Test tags of the LLM Chat, Structured Output & Vision controls. */
 object LlmChatTags {
@@ -58,6 +66,16 @@ object LlmChatTags {
     const val PROJECTOR_PATH = "llm-projector-path"
     const val SYSTEM_PROMPT = "llm-system-prompt"
     const val CHAT_TEMPLATE = "llm-chat-template"
+    const val JINJA = "llm-jinja"
+    const val COPY_MODEL_TEMPLATE = "llm-jinja-copy"
+    const val TEMPLATE_VARIABLES = "llm-template-variables"
+    const val TEMPLATE_PROBLEM = "llm-template-problem"
+    const val SHOW_PROMPT = "llm-show-prompt"
+    const val HIDE_PROMPT = "llm-hide-prompt"
+    const val RENDERED_PROMPT = "llm-rendered-prompt"
+    const val DEVICE_PROFILE = "llm-device-profile"
+    const val APPLIED_CONFIG = "llm-applied-config"
+    const val FALLBACK_REASON = "llm-fallback-reason"
     const val BACKEND = "llm-backend"
     const val THREADS = "llm-threads"
     const val GPU_LAYERS = "llm-gpu-layers"
@@ -96,11 +114,22 @@ object LlmChatTags {
     const val ANALYZE = "llm-analyze"
     const val VISION_ANSWER = "llm-vision-answer"
 
+    const val SCORE_CONTEXT = "llm-score-context"
+    const val SCORE_TEXT = "llm-score-text"
+    const val SCORE_TOP_K = "llm-score-top-k"
+    const val SCORE_LAST_REPLY = "llm-score-last-reply"
+    const val SCORE = "llm-score"
+    const val SCORE_SUMMARY = "llm-score-summary"
+
     fun panel(panel: LlmPanel) = "llm-tab-${panel.name.lowercase()}"
     fun message(index: Int) = "chat-msg-$index"
     fun snapshotRestore(id: Int) = "snapshot-$id-restore"
     fun snapshotDelete(id: Int) = "snapshot-$id-delete"
     fun snapshot(id: Int) = "snapshot-$id"
+    fun templateChoice(choice: TemplateChoice) = "llm-template-${choice.name.lowercase()}"
+    fun builtinTemplate(name: String) = "llm-builtin-$name"
+    fun thinking(mode: ThinkingMode) = "llm-thinking-${mode.name.lowercase()}"
+    fun scoredToken(index: Int) = "llm-scored-$index"
 }
 
 @Composable
@@ -168,6 +197,7 @@ fun LlmChatContent(
             LlmPanel.STRUCTURED -> StructuredPanel(state, actions)
             LlmPanel.EMBEDDINGS -> EmbeddingsPanel(state, actions)
             LlmPanel.VISION -> VisionPanel(state, canPickFromGallery, canCapture, actions)
+            LlmPanel.SCORING -> ScoringPanel(state, actions)
         }
     }
 }
@@ -204,14 +234,6 @@ private fun ModelControls(
         onPathChange = actions::setProjectorPath,
         onChoose = { actions.useProjector(it.path) },
     )
-    state.loaded?.let { loaded ->
-        // The engine renders every conversation with the model's own chat template (GGUF tokenizer.chat_template).
-        Text(
-            if (loaded.hasChatTemplate) "Chat template: from the model" else "Model has no chat template: using ChatML",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag(LlmChatTags.CHAT_TEMPLATE),
-        )
-    }
     OutlinedTextField(
         value = state.systemPrompt,
         onValueChange = actions::setSystemPrompt,
@@ -219,8 +241,10 @@ private fun ModelControls(
         enabled = editable,
         modifier = Modifier.fillMaxWidth().testTag(LlmChatTags.SYSTEM_PROMPT),
     )
+    TemplateControls(state, actions)
     Text("Compute backend", fontWeight = FontWeight.Bold)
     BackendChips(state.backend, LlmChatTags.BACKEND, editable, actions::setBackend)
+    DeviceProfileToggle(state.useDeviceProfile, LlmChatTags.DEVICE_PROFILE, editable, actions::setUseDeviceProfile)
     Stepper(
         label = "CPU threads",
         valueText = if (state.cpuThreads == BackendConfig.AUTO_THREADS) "Auto" else state.cpuThreads.toString(),
@@ -280,7 +304,8 @@ private fun ModelControls(
             val threads = if (loaded.config.cpuThreads == BackendConfig.AUTO_THREADS) "auto" else loaded.config.cpuThreads.toString()
             val layers = if (loaded.config.gpuLayers == BackendConfig.ALL_GPU_LAYERS) "all" else loaded.config.gpuLayers.toString()
             Text(
-                "${loaded.description} · ${loaded.backend.displayName()} (GPU ${if (loaded.usesGpu) "on" else "off"})",
+                "${loaded.description} · ${loaded.backend.displayName()}" + loaded.deviceName?.let { " on $it" }.orEmpty() +
+                    " (GPU ${if (loaded.usesGpu) "on" else "off"})",
                 fontWeight = FontWeight.Medium,
             )
             Text(
@@ -294,6 +319,131 @@ private fun ModelControls(
                     else -> "Resident"
                 },
                 style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    loaded?.let {
+        Text(
+            appliedConfigLine(it.config, it.appliedConfig),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag(LlmChatTags.APPLIED_CONFIG),
+        )
+        it.fallbackReason?.let { reason ->
+            Text(
+                "Fallback: $reason",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(LlmChatTags.FALLBACK_REASON),
+            )
+        }
+    }
+}
+
+/**
+ * Chat-template controls (`ChatOptions`): the template (the model's, a builtin format or custom Jinja), the
+ * `enable_thinking` variable, extra template variables, and the rendered prompt.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TemplateControls(state: LlmChatState, actions: LlmChatController) {
+    val editable = !state.isBusy
+    val templates = state.templates
+    Text("Chat template", fontWeight = FontWeight.Bold)
+    state.loaded?.let { loaded ->
+        Text(
+            templates.describe(loaded.hasChatTemplate),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag(LlmChatTags.CHAT_TEMPLATE),
+        )
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TemplateChoice.entries.forEach { choice ->
+            FilterChip(
+                selected = templates.choice == choice,
+                onClick = { actions.setTemplateChoice(choice) },
+                enabled = editable,
+                label = { Text(choice.label) },
+                modifier = Modifier.testTag(LlmChatTags.templateChoice(choice)),
+            )
+        }
+    }
+    when (templates.choice) {
+        TemplateChoice.MODEL -> Unit
+        TemplateChoice.BUILTIN -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.builtinTemplates.forEach { name ->
+                FilterChip(
+                    selected = templates.builtinName == name,
+                    onClick = { actions.setBuiltinTemplate(name) },
+                    enabled = editable,
+                    label = { Text(name) },
+                    modifier = Modifier.testTag(LlmChatTags.builtinTemplate(name)),
+                )
+            }
+        }
+        TemplateChoice.JINJA -> {
+            OutlinedTextField(
+                value = templates.jinjaSource,
+                onValueChange = actions::setJinjaTemplate,
+                label = { Text("Jinja chat template") },
+                enabled = editable,
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp).testTag(LlmChatTags.JINJA),
+            )
+            if (state.loaded?.modelTemplate != null) {
+                OutlinedButton(
+                    onClick = actions::copyModelTemplate,
+                    enabled = editable,
+                    modifier = Modifier.testTag(LlmChatTags.COPY_MODEL_TEMPLATE),
+                ) { Text("Start from the model's template") }
+            }
+        }
+    }
+    Text("Thinking (enable_thinking)", style = MaterialTheme.typography.bodySmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ThinkingMode.entries.forEach { mode ->
+            FilterChip(
+                selected = templates.thinking == mode,
+                onClick = { actions.setThinking(mode) },
+                enabled = editable,
+                label = { Text(mode.label) },
+                modifier = Modifier.testTag(LlmChatTags.thinking(mode)),
+            )
+        }
+    }
+    OutlinedTextField(
+        value = templates.variablesJson,
+        onValueChange = actions::setTemplateVariables,
+        label = { Text("Template variables (JSON object, optional)") },
+        placeholder = { Text("{\"date_string\": \"10 Dec 2026\"}") },
+        enabled = editable,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+        modifier = Modifier.fillMaxWidth().testTag(LlmChatTags.TEMPLATE_VARIABLES),
+    )
+    templates.problem?.let {
+        Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag(LlmChatTags.TEMPLATE_PROBLEM))
+    }
+    FlowRowButtons {
+        OutlinedButton(
+            onClick = actions::showRenderedPrompt,
+            enabled = state.canRenderPrompt,
+            modifier = Modifier.testTag(LlmChatTags.SHOW_PROMPT),
+        ) { Text("Show rendered prompt") }
+        if (state.renderedPrompt != null) {
+            OutlinedButton(onClick = actions::hideRenderedPrompt, modifier = Modifier.testTag(LlmChatTags.HIDE_PROMPT)) {
+                Text("Hide prompt")
+            }
+        }
+    }
+    state.renderedPrompt?.let { prompt ->
+        Card(
+            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(LlmChatTags.RENDERED_PROMPT),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Text(
+                prompt,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.padding(12.dp),
             )
         }
     }
@@ -506,6 +656,66 @@ private fun VisionPanel(state: LlmChatState, canPickFromGallery: Boolean, canCap
         Text(state.visionAnswer, modifier = Modifier.testTag(LlmChatTags.VISION_ANSWER))
     }
 }
+
+@OptIn(ExperimentalKggmlApi::class)
+@Composable
+private fun ScoringPanel(state: LlmChatState, actions: LlmChatController) {
+    SectionTitle("Teacher-forced token scoring")
+    Text(
+        "LlamaEngine.score evaluates the text after the context in one pass, without sampling: how likely the model " +
+            "found each token, and what it would have picked there instead. Lower perplexity means less surprising text.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedTextField(
+        value = state.scoreContext,
+        onValueChange = actions::setScoreContext,
+        label = { Text("Context (not scored)") },
+        modifier = Modifier.fillMaxWidth().testTag(LlmChatTags.SCORE_CONTEXT),
+    )
+    OutlinedTextField(
+        value = state.scoreText,
+        onValueChange = actions::setScoreText,
+        label = { Text("Text to score") },
+        modifier = Modifier.fillMaxWidth().testTag(LlmChatTags.SCORE_TEXT),
+    )
+    Stepper(
+        label = "Alternatives",
+        valueText = state.scoreTopK.toString(),
+        tag = LlmChatTags.SCORE_TOP_K,
+        enabled = !state.isBusy,
+        onDecrement = { actions.setScoreTopK(state.scoreTopK - 1) },
+        onIncrement = { actions.setScoreTopK(state.scoreTopK + 1) },
+    )
+    FlowRowButtons {
+        Button(onClick = actions::score, enabled = state.canScore, modifier = Modifier.testTag(LlmChatTags.SCORE)) { Text("Score") }
+        OutlinedButton(
+            onClick = actions::useLastReplyForScoring,
+            enabled = !state.isBusy && state.messages.any { it.role == ChatRole.ASSISTANT },
+            modifier = Modifier.testTag(LlmChatTags.SCORE_LAST_REPLY),
+        ) { Text("Use the last chat reply") }
+    }
+    val score = state.textScore ?: return
+    Text(score.summary, fontWeight = FontWeight.Medium, modifier = Modifier.testTag(LlmChatTags.SCORE_SUMMARY))
+    score.tokens.forEachIndexed { index, token ->
+        val alternatives = token.alternatives.joinToString("  ") { "${visibleToken(it.text)} ${formatPercent(it.logProbability)}" }
+        Text(
+            "${visibleToken(
+                token.text,
+            )}  ${formatPercent(token.logProbability)} (log-prob ${formatDecimal(token.logProbability.toDouble(), 2)})" +
+                if (alternatives.isEmpty()) "" else "  ·  top: $alternatives",
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = if (token.isTopChoice) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag(LlmChatTags.scoredToken(index)),
+        )
+    }
+}
+
+/** A token's text with its whitespace visible: `"·Paris"` for `" Paris"`, `"\\n"` for a newline. */
+internal fun visibleToken(text: String): String = "\"" + text.replace(" ", "·").replace("\n", "\\n") + "\""
+
+/** The probability of a log-probability as a percentage: `"87.5%"`. */
+internal fun formatPercent(logProbability: Float): String =
+    "${formatDecimal(kotlin.math.exp(logProbability.toDouble()) * 100, 1)}%"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

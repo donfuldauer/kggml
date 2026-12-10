@@ -3,6 +3,8 @@ package com.donfuldauer.kggml.samples.showcase
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
@@ -10,11 +12,15 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatTemplate
+import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModel
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
 import com.donfuldauer.kggml.samples.showcase.llm.LlmPanel
+import com.donfuldauer.kggml.samples.showcase.llm.TemplateChoice
+import com.donfuldauer.kggml.samples.showcase.llm.ThinkingMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -110,6 +116,77 @@ class LlmChatUiTest : UiTestBase() {
         click(LlmChatTags.LOAD)
         waitForText(LlmChatTags.LOADED, "CPU (GPU off)")
         assertEquals(ComputeBackend.CPU_ONLY, fakes.chatFactory.opened.last().spec.config.backend)
+    }
+
+    @Test
+    fun templateChoiceVariablesAndTheRenderedPrompt() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        click(LlmChatTags.LOAD)
+        waitForText(LlmChatTags.CHAT_TEMPLATE, "Chat template: from the model")
+        click(LlmChatTags.templateChoice(TemplateChoice.BUILTIN))
+        click(LlmChatTags.builtinTemplate("llama3"))
+        onNodeWithTag(LlmChatTags.CHAT_TEMPLATE).assertTextEquals("Chat template: builtin llama3")
+        click(LlmChatTags.thinking(ThinkingMode.ON))
+        typeInto(LlmChatTags.TEMPLATE_VARIABLES, "[]")
+        onNodeWithTag(LlmChatTags.TEMPLATE_PROBLEM).assertTextEquals("Template variables must be a JSON object")
+        onNodeWithTag(LlmChatTags.SHOW_PROMPT).assertIsNotEnabled()
+        typeInto(LlmChatTags.TEMPLATE_VARIABLES, "{\"x\": 1}")
+        onNodeWithTag(LlmChatTags.TEMPLATE_PROBLEM).assertDoesNotExist()
+
+        click(LlmChatTags.SHOW_PROMPT)
+        waitForTag(LlmChatTags.RENDERED_PROMPT)
+        onNodeWithTag(LlmChatTags.RENDERED_PROMPT).assertTextContains("[llama3] user: Hello!", substring = true)
+        click(LlmChatTags.HIDE_PROMPT)
+        onNodeWithTag(LlmChatTags.RENDERED_PROMPT).assertDoesNotExist()
+
+        send("hi")
+        waitForTag(LlmChatTags.message(1))
+        val options = fakes.chatFactory.opened.single().calls.single().chatOptions
+        assertEquals(ChatOptions(ChatTemplate.Builtin("llama3"), enableThinking = true, templateVariablesJson = "{\"x\": 1}"), options)
+
+        click(LlmChatTags.templateChoice(TemplateChoice.JINJA))
+        onNodeWithTag(LlmChatTags.SEND).assertIsNotEnabled()
+        click(LlmChatTags.COPY_MODEL_TEMPLATE)
+        onNodeWithTag(LlmChatTags.JINJA).assertTextContains(FakeChatModel.FAKE_CHAT_TEMPLATE)
+    }
+
+    @Test
+    fun deviceProfileAppliedConfigAndFallbackAreShown() = runComposeUiTest {
+        val fakes = FakeShowcase(
+            chatFactory = FakeChatModelFactory {
+                it.backendFallbackReason = "no Vulkan device"
+                it.activeDeviceName = "Fake GPU"
+            },
+        )
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        onNodeWithTag(LlmChatTags.DEVICE_PROFILE).assertIsOn()
+        click(LlmChatTags.DEVICE_PROFILE)
+        onNodeWithTag(LlmChatTags.DEVICE_PROFILE).assertIsOff()
+        click(LlmChatTags.LOAD)
+        waitForTag(LlmChatTags.APPLIED_CONFIG)
+        onNodeWithTag(LlmChatTags.APPLIED_CONFIG).assertTextEquals(
+            "Runs with: Auto · threads auto · flash attention engine default · GPU layers all (device profile off)",
+        )
+        onNodeWithTag(LlmChatTags.FALLBACK_REASON).assertTextEquals("Fallback: no Vulkan device")
+        onNodeWithTag(LlmChatTags.LOADED).assertTextContains("Metal on Fake GPU (GPU on)", substring = true)
+        assertEquals(false, fakes.chatFactory.opened.single().spec.config.useDeviceProfile)
+    }
+
+    @Test
+    fun tokenScoringListsEveryToken() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        click(LlmChatTags.panel(LlmPanel.SCORING))
+        onNodeWithTag(LlmChatTags.SCORE_LAST_REPLY).assertIsNotEnabled()
+        typeInto(LlmChatTags.SCORE_CONTEXT, "The sky is")
+        typeInto(LlmChatTags.SCORE_TEXT, "blue today")
+        click(LlmChatTags.SCORE)
+        waitForTag(LlmChatTags.SCORE_SUMMARY)
+        onNodeWithTag(LlmChatTags.SCORE_SUMMARY).assertTextContains("2 token(s) after 4 context token(s)", substring = true)
+        onNodeWithTag(LlmChatTags.scoredToken(0)).assertTextContains("\"blue\"  90.5%", substring = true)
+        onNodeWithTag(LlmChatTags.scoredToken(1)).assertTextContains("top: \"other\"", substring = true)
+        assertEquals(Triple("The sky is", "blue today", 3), fakes.chatFactory.opened.single().scoreCalls.single())
     }
 
     @Test

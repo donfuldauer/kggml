@@ -13,6 +13,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/**
+ * An engine whose native memory can be awaited when it is closed (`InferenceEngine.closeAndAwait`), so a screen that
+ * swaps one model for another frees the old one before it loads the next.
+ */
+interface ReleasableEngine : AutoCloseable {
+    /** Closes the engine and suspends until its native memory has been released; fakes just [close]. */
+    suspend fun closeAndAwait() = close()
+}
+
 /** A loaded engine held by [ResidentModels]. */
 data class ResidentEntry(val key: String, val estimatedBytes: Long)
 
@@ -77,6 +86,20 @@ class ResidentModels(
 
     /** Closes the idle engine under [key] (for example after its configuration changed). */
     fun remove(key: String): Boolean = cache.remove(key).also { refresh() }
+
+    /**
+     * Like [remove], and then suspends until the engine's native memory has been released when it is a
+     * [ReleasableEngine] (`InferenceEngine.closeAndAwait`): used before loading the engine that replaces it, so the
+     * two are never resident at the same time.
+     */
+    suspend fun removeAndAwait(key: String): Boolean {
+        val lease = cache.acquire<AutoCloseable>(key) ?: return false
+        val engine = lease.resource
+        lease.close()
+        val removed = remove(key)
+        if (removed) (engine as? ReleasableEngine)?.closeAndAwait()
+        return removed
+    }
 
     /** Evicts idle engines right away, as an OS signal of [level] would. */
     fun evict(level: MemoryPressureLevel): List<String> {

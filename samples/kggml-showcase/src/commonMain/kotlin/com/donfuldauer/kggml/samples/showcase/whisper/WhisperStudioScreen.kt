@@ -34,7 +34,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.samples.showcase.DeviceProfileToggle
 import com.donfuldauer.kggml.samples.showcase.ShowcaseDestination
+import com.donfuldauer.kggml.samples.showcase.appliedConfigLine
 import com.donfuldauer.kggml.samples.showcase.displayName
 import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
 import com.donfuldauer.kggml.samples.showcase.models.ModelPathPicker
@@ -53,6 +55,8 @@ object WhisperStudioTags {
     const val ACTIVITY = "whisper-activity"
     const val ACTIVE_BACKEND = "whisper-active-backend"
     const val FALLBACK_REASON = "whisper-fallback-reason"
+    const val DEVICE_PROFILE = "whisper-device-profile"
+    const val APPLIED_CONFIG = "whisper-applied-config"
     const val PARTIAL = "whisper-partial"
     const val STATUS = "whisper-status"
     const val ERROR = "whisper-error"
@@ -71,6 +75,7 @@ fun WhisperStudioScreen(controller: WhisperStudioController, modelChoices: List<
         onFilePathChange = controller::setFilePath,
         onSelectBackend = controller::selectBackend,
         onBackgroundStressChange = controller::setBackgroundStress,
+        onUseDeviceProfileChange = controller::setUseDeviceProfile,
         onStart = controller::startLive,
         onStop = controller::stop,
         onCancel = controller::cancel,
@@ -88,6 +93,7 @@ fun WhisperStudioContent(
     onFilePathChange: (String) -> Unit = {},
     onSelectBackend: (ComputeBackend) -> Unit = {},
     onBackgroundStressChange: (Boolean) -> Unit = {},
+    onUseDeviceProfileChange: (Boolean) -> Unit = {},
     onStart: () -> Unit = {},
     onStop: () -> Unit = {},
     onCancel: () -> Unit = {},
@@ -129,6 +135,7 @@ fun WhisperStudioContent(
                 )
             }
         }
+        DeviceProfileToggle(state.useDeviceProfile, WhisperStudioTags.DEVICE_PROFILE, !state.isBusy, onUseDeviceProfileChange)
         ActiveBackendLines(state)
 
         if (state.backgroundStressSupported) {
@@ -256,6 +263,15 @@ private fun ActiveBackendLines(state: WhisperStudioState) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.testTag(WhisperStudioTags.ACTIVE_BACKEND),
         )
+        val requested = state.requestedConfig
+        val applied = state.appliedConfig
+        if (state.activeBackend != null && requested != null && applied != null) {
+            Text(
+                text = appliedConfigLine(requested, applied),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(WhisperStudioTags.APPLIED_CONFIG),
+            )
+        }
         state.fallbackReason?.let { reason ->
             Text(
                 text = "Fallback: $reason",

@@ -1,0 +1,267 @@
+package com.donfuldauer.kggml.samples.showcase.llm
+
+import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
+import com.donfuldauer.kggml.llama.ChatMessage
+import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ChatTemplate
+import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+
+/**
+ * The LLM screen's use of the 0.3.0 APIs (#371): chat-template choice and variables (`ChatOptions`), the rendered
+ * prompt (`formatChat`), teacher-forced token scoring (`score`), device profiles (`useDeviceProfile`,
+ * `backendConfig`) and `closeAndAwait` when the engine is replaced.
+ */
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalKggmlApi::class)
+class LlmChat030FeaturesTest {
+    private class Harness(scope: TestScope, val factory: FakeChatModelFactory = FakeChatModelFactory()) {
+        val residents = ResidentModels(1L shl 40, ManualMemoryPressureObserver())
+        val controller = LlmChatController(
+            scope = CoroutineScope(StandardTestDispatcher(scope.testScheduler) + Job()),
+            factory = factory,
+            residents = residents,
+            ioDispatcher = StandardTestDispatcher(scope.testScheduler),
+            initialModelPath = "/models/qwen.gguf",
+            timeSource = scope.testScheduler.timeSource,
+        )
+        val state get() = controller.state.value
+        val model get() = factory.opened.last()
+
+        fun say(text: String) {
+            controller.setDraft(text)
+            controller.send()
+        }
+    }
+
+    @Test
+    fun theDefaultTemplateSettingsAreTheModelsOwnTemplate() = runTest {
+        val h = Harness(this)
+        h.say("hi")
+        advanceUntilIdle()
+        assertEquals(ChatOptions.DEFAULT, h.model.calls.single().chatOptions)
+        assertEquals("Chat template: from the model", h.state.templates.describe(h.state.loaded!!.hasChatTemplate))
+    }
+
+    @Test
+    fun builtinFormatThinkingAndVariablesReachEveryChatCall() = runTest {
+        val h = Harness(this)
+        h.controller.setTemplateChoice(TemplateChoice.BUILTIN)
+        h.controller.setBuiltinTemplate("gemma")
+        h.controller.setThinking(ThinkingMode.OFF)
+        h.controller.setTemplateVariables(""" {"date_string": "10 Dec 2026"} """)
+        h.say("hi")
+        advanceUntilIdle()
+        h.controller.extract()
+        advanceUntilIdle()
+        assertNull(h.state.error)
+        val expected = ChatOptions(
+            template = ChatTemplate.Builtin("gemma"),
+            enableThinking = false,
+            templateVariablesJson = """{"date_string": "10 Dec 2026"}""",
+        )
+        assertEquals(2, h.model.calls.size)
+        h.model.calls.forEach { assertEquals(expected, it.chatOptions) }
+        assertEquals("Chat template: builtin gemma", h.state.templates.describe(hasModelTemplate = true))
+    }
+
+    @Test
+    fun theBuiltinFormatsAreReadFromTheLoadedModel() = runTest {
+        val h = Harness(this)
+        assertEquals(listOf(FALLBACK_BUILTIN_TEMPLATE), h.state.builtinTemplates)
+        h.controller.loadModel()
+        advanceUntilIdle()
+        assertEquals(listOf("chatml", "gemma", "llama3"), h.state.builtinTemplates)
+    }
+
+    @Test
+    fun aCustomJinjaTemplateIsRequiredBeforeSendingAndCanStartFromTheModels() = runTest {
+        val h = Harness(this)
+        h.controller.setTemplateChoice(TemplateChoice.JINJA)
+        h.controller.setDraft("hi")
+        assertEquals("Enter a Jinja chat template, or pick another template", h.state.templates.problem)
+        assertFalse(h.state.canSend)
+        assertFalse(h.state.canRenderPrompt)
+        h.controller.send()
+        advanceUntilIdle()
+        assertTrue(h.factory.opened.isEmpty(), "nothing is sent with an unusable template")
+
+        h.controller.copyModelTemplate()
+        assertEquals("", h.state.templates.jinjaSource, "no model loaded yet: nothing to copy")
+        h.controller.loadModel()
+        advanceUntilIdle()
+        h.controller.copyModelTemplate()
+        assertEquals(FakeChatModel.FAKE_CHAT_TEMPLATE, h.state.templates.jinjaSource)
+        assertTrue(h.state.canSend)
+        h.controller.send()
+        advanceUntilIdle()
+        assertEquals(ChatTemplate.Jinja(FakeChatModel.FAKE_CHAT_TEMPLATE), h.model.calls.single().chatOptions.template)
+    }
+
+    @Test
+    fun invalidTemplateVariablesAreReportedBeforeSending() = runTest {
+        val h = Harness(this)
+        h.controller.setTemplateVariables("[1, 2]")
+        assertEquals("Template variables must be a JSON object", h.state.templates.problem)
+        h.controller.setTemplateVariables("{oops")
+        assertContains(h.state.templates.problem!!, "Template variables are not valid JSON")
+        h.controller.setDraft("hi")
+        assertFalse(h.state.canSend)
+        h.controller.setTemplateVariables(" ")
+        assertNull(h.state.templates.problem)
+        assertTrue(h.state.canSend)
+    }
+
+    @Test
+    fun aTemplateErrorFromTheEngineIsShownOnScreen() = runTest {
+        val h = Harness(this, FakeChatModelFactory { it.templateFailure = InvalidInputException("chat template: unknown filter 'x'") })
+        h.say("hi")
+        advanceUntilIdle()
+        assertEquals("InvalidInputException: chat template: unknown filter 'x'", h.state.error)
+        h.controller.showRenderedPrompt()
+        advanceUntilIdle()
+        assertNull(h.state.renderedPrompt)
+        assertEquals("InvalidInputException: chat template: unknown filter 'x'", h.state.error)
+    }
+
+    @Test
+    fun theRenderedPromptShowsWhatTheNextTurnEvaluates() = runTest {
+        val h = Harness(this)
+        h.controller.setSystemPrompt("Be brief.")
+        h.controller.showRenderedPrompt()
+        advanceUntilIdle()
+        // Nothing to send yet: a sample user message shows where turns go.
+        assertEquals(
+            "[model] system: Be brief.\n[model] user: $SAMPLE_USER_MESSAGE\n[model] assistant:",
+            h.state.renderedPrompt,
+        )
+        assertEquals("Rendered prompt: ${h.state.renderedPrompt!!.length} characters, 1 turn(s)", h.state.status)
+
+        h.say("hi")
+        advanceUntilIdle()
+        h.controller.setDraft("and then?")
+        h.controller.setTemplateChoice(TemplateChoice.BUILTIN)
+        h.controller.showRenderedPrompt()
+        advanceUntilIdle()
+        val call = h.model.formatCalls.last()
+        assertEquals(
+            listOf(
+                ChatMessage.system("Be brief."),
+                ChatMessage.user("hi"),
+                ChatMessage.assistant("Echo: hi"),
+                ChatMessage.user("and then?"),
+            ),
+            call.messages,
+        )
+        assertEquals(ChatTemplate.Builtin("chatml"), call.chatOptions.template)
+        assertEquals("and then?", h.state.draft, "rendering does not send the draft")
+
+        // A template change hides the prompt: it no longer matches.
+        h.controller.setThinking(ThinkingMode.ON)
+        assertNull(h.state.renderedPrompt)
+        h.controller.showRenderedPrompt()
+        advanceUntilIdle()
+        h.controller.hideRenderedPrompt()
+        assertNull(h.state.renderedPrompt)
+    }
+
+    @Test
+    fun scoringReportsEveryTokenWithItsAlternatives() = runTest {
+        val h = Harness(this)
+        assertTrue(h.state.canScore)
+        h.controller.setScoreContext("The capital of France is")
+        h.controller.setScoreText("Paris today")
+        h.controller.setScoreTopK(2)
+        h.controller.score()
+        advanceUntilIdle()
+        assertNull(h.state.error)
+        assertEquals(Triple("The capital of France is", "Paris today", 2), h.model.scoreCalls.single())
+        val score = assertNotNull(h.state.textScore)
+        assertEquals(6, score.contextTokens)
+        assertEquals(listOf("Paris", "today"), score.tokens.map { it.text })
+        assertTrue(score.tokens[0].isTopChoice)
+        assertFalse(score.tokens[1].isTopChoice)
+        assertEquals(listOf("Paris", "alt1"), score.tokens[0].alternatives.map { it.text })
+        assertEquals("Scored ${score.summary}", h.state.status)
+        assertContains(score.summary, "2 token(s) after 6 context token(s)")
+        assertContains(score.summary, "1 top-1")
+
+        // Editing an input drops the stale score; the top-K stays in range.
+        h.controller.setScoreText("Rome")
+        assertNull(h.state.textScore)
+        h.controller.setScoreTopK(0)
+        assertEquals(1, h.state.scoreTopK)
+        h.controller.setScoreTopK(99)
+        assertEquals(LlmChatController.MAX_SCORE_TOP_K, h.state.scoreTopK)
+        h.controller.setScoreText(" ")
+        assertFalse(h.state.canScore)
+    }
+
+    @Test
+    fun theLastChatReplyCanBeScored() = runTest {
+        val h = Harness(this)
+        h.controller.useLastReplyForScoring()
+        assertEquals(DEFAULT_SCORE_TEXT, h.state.scoreText, "no reply yet: inputs unchanged")
+        h.say("first")
+        advanceUntilIdle()
+        h.say("second")
+        advanceUntilIdle()
+        h.controller.useLastReplyForScoring()
+        assertEquals("second", h.state.scoreContext)
+        assertEquals("Echo: second", h.state.scoreText)
+    }
+
+    @Test
+    fun theDeviceProfileSettingReachesTheEngineAndItsResultIsShown() = runTest {
+        val profile = BackendConfig(backend = ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 4, useFlashAttention = true)
+        val h = Harness(
+            this,
+            FakeChatModelFactory {
+                if (it.spec.config.useDeviceProfile) it.profileConfig = profile
+                it.activeDeviceName = "Fake GPU"
+            },
+        )
+        h.controller.loadModel()
+        advanceUntilIdle()
+        val first = h.model
+        assertTrue(first.spec.config.useDeviceProfile)
+        val loaded = h.state.loaded!!
+        assertEquals(profile, loaded.appliedConfig)
+        assertEquals("Fake GPU", loaded.deviceName)
+
+        // Turning the profile off is a different engine: the old one's memory is released first (closeAndAwait).
+        h.controller.setUseDeviceProfile(false)
+        assertTrue(h.state.needsReload)
+        h.controller.loadModel()
+        advanceUntilIdle()
+        assertTrue(first.awaitedClose)
+        assertEquals(2, h.factory.opened.size)
+        assertFalse(h.model.spec.config.useDeviceProfile)
+        assertEquals(h.model.spec.config, h.state.loaded!!.appliedConfig)
+    }
+
+    @Test
+    fun aBackendFallbackIsShownWithTheLoadedModel() = runTest {
+        val h = Harness(this, FakeChatModelFactory { it.backendFallbackReason = "no Vulkan device" })
+        h.controller.setBackend(ComputeBackend.GPU_VULKAN)
+        h.controller.loadModel()
+        advanceUntilIdle()
+        assertEquals("no Vulkan device", h.state.loaded!!.fallbackReason)
+    }
+}
