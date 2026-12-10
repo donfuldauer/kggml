@@ -323,40 +323,42 @@ private fun Waveform(levels: List<Float>) {
 @Composable
 private fun DecodingControls(state: WhisperStudioState, onBeamSearchChange: (Boolean) -> Unit, onBeamSizeChange: (Int) -> Unit) {
     val decoding = state.decoding
-    Text("Decoding (file transcription)", fontWeight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilterChip(
-            selected = !decoding.beamSearch,
-            onClick = { onBeamSearchChange(false) },
-            enabled = !state.isBusy,
-            label = { Text("Greedy") },
-            modifier = Modifier.testTag(WhisperStudioTags.DECODING_GREEDY),
-        )
-        FilterChip(
-            selected = decoding.beamSearch,
-            onClick = { onBeamSearchChange(true) },
-            enabled = !state.isBusy,
-            label = { Text("Beam search") },
-            modifier = Modifier.testTag(WhisperStudioTags.DECODING_BEAM),
-        )
-    }
-    if (decoding.beamSearch) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Decoding (file transcription)", fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(
-                onClick = { onBeamSizeChange(decoding.beamSize - 1) },
-                enabled = !state.isBusy && decoding.beamSize > 1,
-                modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE_DOWN),
-            ) { Text("−") }
-            Text("Beam size ${decoding.beamSize}", modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE))
-            OutlinedButton(
-                onClick = { onBeamSizeChange(decoding.beamSize + 1) },
-                enabled = !state.isBusy && decoding.beamSize < StudioDecoding.MAX_BEAM_SIZE,
-                modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE_UP),
-            ) { Text("+") }
+            FilterChip(
+                selected = !decoding.beamSearch,
+                onClick = { onBeamSearchChange(false) },
+                enabled = !state.isBusy,
+                label = { Text("Greedy") },
+                modifier = Modifier.testTag(WhisperStudioTags.DECODING_GREEDY),
+            )
+            FilterChip(
+                selected = decoding.beamSearch,
+                onClick = { onBeamSearchChange(true) },
+                enabled = !state.isBusy,
+                label = { Text("Beam search") },
+                modifier = Modifier.testTag(WhisperStudioTags.DECODING_BEAM),
+            )
         }
+        if (decoding.beamSearch) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { onBeamSizeChange(decoding.beamSize - 1) },
+                    enabled = !state.isBusy && decoding.beamSize > 1,
+                    modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE_DOWN),
+                ) { Text("−") }
+                Text("Beam size ${decoding.beamSize}", modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE))
+                OutlinedButton(
+                    onClick = { onBeamSizeChange(decoding.beamSize + 1) },
+                    enabled = !state.isBusy && decoding.beamSize < StudioDecoding.MAX_BEAM_SIZE,
+                    modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE_UP),
+                ) { Text("+") }
+            }
+        }
+        Text(
+            "Beam search is slower and uses more memory; compare both on the same file. Live dictation stays greedy.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
-    Text(
-        "Beam search is slower and uses more memory; compare both on the same file. Live dictation stays greedy.",
-        style = MaterialTheme.typography.bodySmall,
-    )
 }
