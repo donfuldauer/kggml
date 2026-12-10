@@ -355,7 +355,8 @@ when it has been run; a failed check becomes a new issue.
   15 min with no steps, run 48392972539; every other check passed) —
   [PR #349](https://github.com/donfuldauer/kggml/pull/349)
 - [ ] [#371] The showcase's chat-template controls, rendered prompt and token scoring on desktop, Android and iPhone
-  with a reasoning model — procedure in `samples/kggml-showcase/README.md` ("LLM Chat, structured output and vision
-  on hardware", step 4)
+  with a reasoning model — step 4 of
+  [samples/kggml-showcase/README.md, "LLM Chat, structured output and vision on hardware"](../samples/kggml-showcase/README.md#llm-chat-structured-output-and-vision-on-hardware)
 - [ ] [#371] The showcase's diffusion sizes, device-profile switch and load-time GPU fallback line on a Galaxy S22+ —
-  procedure in `samples/kggml-showcase/README.md` ("Diffusion Image Studio on hardware", step 5)
+  step 5 of
+  [samples/kggml-showcase/README.md, "Diffusion Image Studio on hardware"](../samples/kggml-showcase/README.md#diffusion-image-studio-on-hardware)

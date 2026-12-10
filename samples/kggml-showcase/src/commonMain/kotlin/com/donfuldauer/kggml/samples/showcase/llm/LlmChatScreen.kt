@@ -77,6 +77,7 @@ object LlmChatTags {
     const val SHOW_PROMPT = "llm-show-prompt"
     const val HIDE_PROMPT = "llm-hide-prompt"
     const val RENDERED_PROMPT = "llm-rendered-prompt"
+    const val RENDERED_PROMPT_NOTE = "llm-rendered-prompt-note"
     const val DEVICE_PROFILE = "llm-device-profile"
     const val APPLIED_CONFIG = "llm-applied-config"
     const val FALLBACK_REASON = "llm-fallback-reason"

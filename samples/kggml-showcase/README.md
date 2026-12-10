@@ -87,8 +87,9 @@ callback.
   - **Template variables** (`ChatOptions.templateVariablesJson`): a JSON object of extra variables, e.g.
     `{"date_string": "10 Dec 2026"}`, checked as you type.
   - **Show rendered prompt** shows `LlamaEngine.formatChat` of the conversation with the draft as the next user turn
-    (or a sample *Hello!* when there is nothing yet): exactly the text the next turn evaluates, special tokens
-    included. An empty Jinja template or invalid variables disable sending and say why; an error the template itself
+    (or a sample *Hello!* when there is nothing yet): the text the next turn evaluates, special tokens included,
+    except that a turn that no longer fits the context first drops the oldest messages (**Continue when the context
+    is full**). The prompt is hidden once the draft, system prompt, conversation, model or template changes. An empty Jinja template or invalid variables disable sending and say why; an error the template itself
     raises (`InvalidInputException`) is shown in the error card.
 - **Chat:** every turn passes the whole conversation (system prompt first) to `chat`, which streams
   `Flow<TokenEvent>` into an italic "streaming" bubble and stops at the model's end-of-turn token; the engine reuses

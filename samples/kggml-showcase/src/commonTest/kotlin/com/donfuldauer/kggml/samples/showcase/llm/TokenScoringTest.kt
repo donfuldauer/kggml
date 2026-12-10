@@ -9,6 +9,7 @@ import kotlin.math.ln
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -31,8 +32,16 @@ class TokenScoringTest {
         assertEquals(listOf(" sky", " is", " blue"), scored.map { it.text })
         assertEquals(listOf(-0.5f, -0.1f, -1.5f), scored.map { it.logProbability })
         assertEquals(listOf(true, true, false), scored.map { it.isTopChoice })
-        assertEquals(listOf(TokenAlternative(" grey", -0.4f), TokenAlternative(" blue", -1.5f)), scored[2].alternatives)
+        assertEquals(listOf(TokenAlternative(14, " grey", -0.4f), TokenAlternative(13, " blue", -1.5f)), scored[2].alternatives)
         assertTrue(abs(scored[0].probability - exp(-0.5)) < 1e-6)
+    }
+
+    @Test
+    fun theTopChoiceComparesTokenIdsNotTheirText() {
+        // Two byte tokens that both decode to U+FFFD: the model's top choice is the other one.
+        val token = ScoredToken(7, "\uFFFD", -2f, listOf(TokenAlternative(8, "\uFFFD", -0.5f)))
+        assertFalse(token.isTopChoice)
+        assertTrue(token.copy(alternatives = listOf(TokenAlternative(7, "\uFFFD", -0.5f))).isTopChoice)
     }
 
     @Test
@@ -46,7 +55,7 @@ class TokenScoringTest {
 
     @Test
     fun perplexityIsTheExponentOfTheNegativeMeanLogProbability() {
-        val score = TextScore(3, listOf(ScoredToken("a", ln(0.5f), emptyList()), ScoredToken("b", ln(0.25f), emptyList())))
+        val score = TextScore(3, listOf(ScoredToken(1, "a", ln(0.5f), emptyList()), ScoredToken(2, "b", ln(0.25f), emptyList())))
         assertTrue(abs(score.perplexity!! - exp(-(ln(0.5) + ln(0.25)) / 2)) < 1e-4)
         assertEquals("2 token(s) after 3 context token(s) · mean log-prob -1.04 · perplexity 2.83 · 0 top-1", score.summary)
         val empty = TextScore(1, emptyList())

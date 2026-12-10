@@ -97,8 +97,8 @@ data class LlmChatState(
     val templates: ChatTemplateSettings = ChatTemplateSettings(),
     /** llama.cpp's builtin chat formats, read once a model is loaded. */
     val builtinTemplates: List<String> = listOf(ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE),
-    /** The prompt the template renders for the conversation ("Show rendered prompt"), `null` when hidden. */
-    val renderedPrompt: String? = null,
+    /** The last "Show rendered prompt" result with what it was rendered from, `null` when hidden. */
+    val renderedPromptSnapshot: RenderedPrompt? = null,
     /** Chat turns shift the context instead of stopping when it is full ([ChatOptions.contextShift], #290). */
     val continueWhenFull: Boolean = true,
     val loaded: LoadedChatModel? = null,
@@ -139,6 +139,13 @@ data class LlmChatState(
         get() = !isBusy && hasModel && image != null && visionQuestion.isNotBlank() && templates.problem == null
     val canSaveSnapshot: Boolean get() = !isBusy && loaded != null && messages.isNotEmpty()
     val canRenderPrompt: Boolean get() = !isBusy && hasModel && templates.problem == null
+
+    /** What a rendered prompt depends on: once any of it changes, the shown prompt is out of date. */
+    val promptInputs: PromptInputs get() = PromptInputs(systemPrompt, draft, messages, loaded?.key, templates)
+
+    /** The rendered prompt while it still matches [promptInputs], `null` when hidden or out of date. */
+    val renderedPrompt: String? get() = renderedPromptSnapshot?.takeIf { it.inputs == promptInputs }?.text
+
     val canScore: Boolean get() = !isBusy && hasModel && scoreText.isNotBlank()
     val schemaError: String? get() = schemaProblem(schema)
 
@@ -154,6 +161,19 @@ data class LlmChatState(
     val needsReload: Boolean
         get() = loaded != null && loaded.key != ChatModelSpec(modelPath.trim(), projectorPath.trim().ifEmpty { null }, requestedConfig).key
 }
+
+/** The inputs of a rendered prompt: system prompt, draft, conversation, loaded model and template settings. */
+@OptIn(ExperimentalKggmlApi::class)
+data class PromptInputs(
+    val systemPrompt: String,
+    val draft: String,
+    val messages: List<ChatMessage>,
+    val modelKey: String?,
+    val templates: ChatTemplateSettings,
+)
+
+/** A prompt "Show rendered prompt" rendered ([text]) and the [inputs] it was rendered from. */
+data class RenderedPrompt(val text: String, val inputs: PromptInputs)
 
 const val DEFAULT_SYSTEM_PROMPT: String = "You are a concise, helpful assistant running fully on-device."
 
@@ -250,7 +270,10 @@ class LlmChatController(
 
     fun setScoreContext(text: String) = mutableState.update { it.copy(scoreContext = text, textScore = null) }
     fun setScoreText(text: String) = mutableState.update { it.copy(scoreText = text, textScore = null) }
-    fun setScoreTopK(topK: Int) = mutableState.update { it.copy(scoreTopK = topK.coerceIn(1, MAX_SCORE_TOP_K)) }
+    fun setScoreTopK(topK: Int) = mutableState.update {
+        val clamped = topK.coerceIn(1, MAX_SCORE_TOP_K)
+        if (clamped == it.scoreTopK) it else it.copy(scoreTopK = clamped, textScore = null)
+    }
 
     /** Fills the scoring inputs with the last exchange: the user message as context, the reply as the text. */
     fun useLastReplyForScoring() {
@@ -484,7 +507,9 @@ class LlmChatController(
 
     /**
      * Shows the prompt the template renders for the conversation (system prompt first, the draft as the next user turn,
-     * or [LlmChatController.SAMPLE_USER_MESSAGE] when there is nothing to send yet): exactly what [send] would evaluate.
+     * or [LlmChatController.SAMPLE_USER_MESSAGE] when there is nothing to send yet): what [send] would evaluate, except
+     * that a turn that no longer fits the context drops the oldest messages first ([LlmChatState.continueWhenFull]).
+     * The prompt stays shown only while its inputs ([LlmChatState.promptInputs]) are unchanged.
      */
     fun showRenderedPrompt() {
         val current = mutableState.value
@@ -497,13 +522,16 @@ class LlmChatController(
                 val turns = withoutUnansweredTurns(state.messages + listOfNotNull(pending.ifEmpty { null }?.let(ChatMessage::user)))
                 val prompt = model.formatChat(withSystemPrompt(state.systemPrompt, turns), state.chatOptionsFor(model))
                 mutableState.update {
-                    it.copy(renderedPrompt = prompt, status = "Rendered prompt: ${prompt.length} characters, ${turns.size} turn(s)")
+                    it.copy(
+                        renderedPromptSnapshot = RenderedPrompt(prompt, state.promptInputs),
+                        status = "Rendered prompt: ${prompt.length} characters, ${turns.size} turn(s)",
+                    )
                 }
             }
         }
     }
 
-    fun hideRenderedPrompt() = mutableState.update { it.copy(renderedPrompt = null) }
+    fun hideRenderedPrompt() = mutableState.update { it.copy(renderedPromptSnapshot = null) }
 
     /**
      * Scores [LlmChatState.scoreText] after [LlmChatState.scoreContext] in one teacher-forced pass
@@ -519,7 +547,12 @@ class LlmChatController(
                 mutableState.update { it.copy(activity = ChatActivity.SCORING) }
                 promptCacheEmpty = false
                 val score = model.scoreText(current.scoreContext, current.scoreText, current.scoreTopK)
-                mutableState.update { it.copy(textScore = score, status = "Scored ${score.summary}") }
+                mutableState.update {
+                    // The inputs stay editable while scoring runs: a score of text the fields no longer hold is dropped.
+                    val unchanged = it.scoreContext == current.scoreContext && it.scoreText == current.scoreText &&
+                        it.scoreTopK == current.scoreTopK
+                    if (unchanged) it.copy(textScore = score, status = "Scored ${score.summary}") else it
+                }
             }
         }
     }
@@ -534,7 +567,7 @@ class LlmChatController(
     // ----------------------------------------------------------------------------------------------------------
 
     private fun updateTemplates(change: (ChatTemplateSettings) -> ChatTemplateSettings) =
-        mutableState.update { it.copy(templates = change(it.templates), renderedPrompt = null) }
+        mutableState.update { it.copy(templates = change(it.templates)) }
 
     private fun attach(bytes: ByteArray, source: String) {
         if (bytes.isEmpty()) {

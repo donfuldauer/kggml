@@ -147,6 +147,14 @@ private fun RenderedPrompt(state: LlmChatState, actions: LlmChatController) {
                 }
             }
         }
+        if (state.renderedPrompt != null && state.continueWhenFull) {
+            Text(
+                "The whole conversation as the template renders it. When a turn no longer fits the context, the next " +
+                    "chat drops the oldest messages first, so its prompt can be shorter than this.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(LlmChatTags.RENDERED_PROMPT_NOTE),
+            )
+        }
         state.renderedPrompt?.let { prompt ->
             Card(
                 modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(LlmChatTags.RENDERED_PROMPT),

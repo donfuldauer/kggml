@@ -256,6 +256,19 @@ class DiffusionStudioControllerTest {
     }
 
     @Test
+    fun aModelChosenWhileAnotherLoadsDoesNotInheritItsSizeMultiple() = runTest {
+        val h = Harness(this)
+        h.controller.setSteps(1)
+        h.controller.generate()
+        // Picked in the Model Manager while the first model still loads.
+        h.controller.useModel("/models/flux.gguf")
+        advanceUntilIdle()
+        assertEquals(1, h.factory.opened.size)
+        assertNull(h.state.dimensionMultiple, "64 belongs to the model that loaded, not to the one selected now")
+        assertEquals(8, h.state.sizeMultiple)
+    }
+
+    @Test
     fun snappingRoundsToTheNearestMultipleWithinRange() {
         assertEquals(192, DiffusionStudioController.snapToMultiple(200, 64))
         assertEquals(256, DiffusionStudioController.snapToMultiple(224, 64))

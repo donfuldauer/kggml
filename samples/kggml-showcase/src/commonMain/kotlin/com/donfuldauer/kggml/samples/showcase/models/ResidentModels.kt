@@ -8,10 +8,12 @@ import com.donfuldauer.kggml.models.ModelLease
 import com.donfuldauer.kggml.models.ResidentModelCache
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 
 /**
  * An engine whose native memory can be awaited when it is closed (`InferenceEngine.closeAndAwait`), so a screen that
@@ -90,14 +92,15 @@ class ResidentModels(
     /**
      * Like [remove], and then suspends until the engine's native memory has been released when it is a
      * [ReleasableEngine] (`InferenceEngine.closeAndAwait`): used before loading the engine that replaces it, so the
-     * two are never resident at the same time.
+     * two are never resident at the same time. The wait is not cancellable: the engine is already out of the cache, so a
+     * cancelled wait would let a retry load the replacement while the old engine's memory is still being released.
      */
     suspend fun removeAndAwait(key: String): Boolean {
         val lease = cache.acquire<AutoCloseable>(key) ?: return false
         val engine = lease.resource
         lease.close()
         val removed = remove(key)
-        if (removed) (engine as? ReleasableEngine)?.closeAndAwait()
+        if (removed) withContext(NonCancellable) { (engine as? ReleasableEngine)?.closeAndAwait() }
         return removed
     }
 

@@ -237,7 +237,8 @@ class DiffusionStudioController(
                             appliedConfig = generator.config,
                             fallbackReason = generator.backendFallbackReason,
                             deviceName = generator.activeDeviceName,
-                            dimensionMultiple = generator.dimensionMultiple,
+                            // Another model may have been chosen while this one loaded: its multiple is not this one's.
+                            dimensionMultiple = if (it.modelPath.trim() == path) generator.dimensionMultiple else it.dimensionMultiple,
                         )
                     }
                     generator.generate(params).collect { event ->

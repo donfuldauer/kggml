@@ -3,19 +3,22 @@ package com.donfuldauer.kggml.samples.showcase.llm
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import kotlin.math.exp
 
-/** A token the model found likely at a position, with its natural-log probability. */
-data class TokenAlternative(val text: String, val logProbability: Float)
+/** A token ([id], its text [text]) the model found likely at a position, with its natural-log probability. */
+data class TokenAlternative(val id: Int, val text: String, val logProbability: Float)
 
 /**
  * One scored token of the text: how likely the model found it after everything before it, and the tokens it found
  * most likely there instead.
  */
-data class ScoredToken(val text: String, val logProbability: Float, val alternatives: List<TokenAlternative>) {
+data class ScoredToken(val id: Int, val text: String, val logProbability: Float, val alternatives: List<TokenAlternative>) {
     /** The probability, `0..1`. */
     val probability: Double get() = exp(logProbability.toDouble())
 
-    /** The model's most likely token here was this one. */
-    val isTopChoice: Boolean get() = alternatives.firstOrNull()?.text == text
+    /**
+     * The model's most likely token here was this one. Ids are compared, not texts: distinct byte tokens can decode to
+     * the same replacement character.
+     */
+    val isTopChoice: Boolean get() = alternatives.firstOrNull()?.id == id
 }
 
 /**
@@ -66,9 +69,10 @@ fun scoredTokens(
         val ids = topTokens(row)
         val logProbs = topLogProbabilities(row)
         ScoredToken(
+            id = tokens[firstScored + row],
             text = piece(tokens[firstScored + row]),
             logProbability = logProbabilities[row],
-            alternatives = ids.indices.map { TokenAlternative(piece(ids[it]), logProbs[it]) },
+            alternatives = ids.indices.map { TokenAlternative(ids[it], piece(ids[it]), logProbs[it]) },
         )
     }
 }

@@ -17,6 +17,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -217,6 +218,45 @@ class LlmChat030FeaturesTest {
     }
 
     @Test
+    fun aScoreNoLongerMatchingItsInputsIsDropped() = runTest {
+        val h = Harness(this)
+        h.controller.setScoreTopK(2)
+        h.controller.score()
+        // Edited while the score is still running: the result is for text the fields no longer hold.
+        h.controller.setScoreText(" Lyon")
+        advanceUntilIdle()
+        assertEquals(LlmChatController.DEFAULT_SCORE_TEXT, h.model.scoreCalls.single().second)
+        assertNull(h.state.textScore)
+
+        h.controller.score()
+        advanceUntilIdle()
+        assertNotNull(h.state.textScore)
+        h.controller.setScoreTopK(2)
+        assertNotNull(h.state.textScore, "the same number of alternatives keeps the score")
+        h.controller.setScoreTopK(3)
+        assertNull(h.state.textScore, "another number of alternatives drops it")
+    }
+
+    @Test
+    fun aRenderedPromptIsHiddenOnceItsInputsChange() = runTest {
+        val h = Harness(this)
+        h.controller.setDraft("first")
+        h.controller.showRenderedPrompt()
+        advanceUntilIdle()
+        assertNotNull(h.state.renderedPrompt)
+        h.controller.setDraft("second")
+        assertNull(h.state.renderedPrompt, "the draft changed")
+        h.controller.setDraft("first")
+        assertNotNull(h.state.renderedPrompt, "the same inputs again")
+        h.controller.setSystemPrompt("Be terse.")
+        assertNull(h.state.renderedPrompt, "the system prompt changed")
+        h.controller.setSystemPrompt(DEFAULT_SYSTEM_PROMPT)
+        h.say("first")
+        advanceUntilIdle()
+        assertNull(h.state.renderedPrompt, "the conversation changed")
+    }
+
+    @Test
     fun theLastChatReplyCanBeScored() = runTest {
         val h = Harness(this)
         h.controller.useLastReplyForScoring()
@@ -257,6 +297,29 @@ class LlmChat030FeaturesTest {
         assertEquals(2, h.factory.opened.size)
         assertFalse(h.model.spec.config.useDeviceProfile)
         assertEquals(h.model.spec.config, h.state.loaded!!.appliedConfig)
+    }
+
+    @Test
+    fun cancellingAReplacementStillWaitsForTheOldEngineToBeReleased() = runTest {
+        val h = Harness(this)
+        h.controller.loadModel()
+        advanceUntilIdle()
+        val first = h.model
+        val gate = CompletableDeferred<Unit>()
+        first.releaseGate = gate
+        h.controller.setUseDeviceProfile(false)
+        h.controller.loadModel()
+        advanceUntilIdle()
+        assertTrue(first.awaitedClose)
+        h.controller.cancel()
+        advanceUntilIdle()
+        // The old engine is out of the cache but its memory is not free yet: the screen stays busy until it is.
+        assertTrue(h.state.isBusy)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(first.released)
+        assertFalse(h.state.isBusy)
+        assertEquals(1, h.factory.opened.size, "the cancelled load never opened the replacement")
     }
 
     @Test

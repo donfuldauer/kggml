@@ -14,6 +14,7 @@ import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaImage
 import kotlin.math.sqrt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -67,6 +68,12 @@ class FakeChatModel(
     val formatCalls = mutableListOf<ChatCall>()
     val scoreCalls = mutableListOf<Triple<String, String, Int>>()
     var awaitedClose = false
+
+    /** When set, [closeAndAwait] suspends until it completes, like an engine whose native release takes a while. */
+    var releaseGate: CompletableDeferred<Unit>? = null
+
+    /** [closeAndAwait] returned: the native memory is released. */
+    var released = false
         private set
     var countTokensCalls = 0
         private set
@@ -150,7 +157,21 @@ class FakeChatModel(
             tokens = words.mapIndexed { i, word ->
                 val logProb = -0.1f * (i + 1)
                 val top = if (i == words.lastIndex) "other" else word
-                ScoredToken(word, logProb, List(topK) { k -> TokenAlternative(if (k == 0) top else "alt$k", logProb - k) })
+                val topId = if (i == words.lastIndex) OTHER_TOKEN else i
+                ScoredToken(
+                    i,
+                    word,
+                    logProb,
+                    List(topK) { k ->
+                        if (k ==
+                            0
+                        ) {
+                            TokenAlternative(topId, top, logProb)
+                        } else {
+                            TokenAlternative(ALT_TOKEN + k, "alt$k", logProb - k)
+                        }
+                    },
+                )
             },
         )
     }
@@ -176,6 +197,8 @@ class FakeChatModel(
     override suspend fun closeAndAwait() {
         awaitedClose = true
         close()
+        releaseGate?.await()
+        released = true
     }
 
     override fun close() {
@@ -185,6 +208,10 @@ class FakeChatModel(
     companion object {
         /** The chat template a fake model reports by default. */
         const val FAKE_CHAT_TEMPLATE: String = "{% for m in messages %}{{ m.content }}{% endfor %}"
+
+        /** Token ids of the fake scores: word `i` is token `i`, the last word's top choice "other" and "altK". */
+        const val OTHER_TOKEN: Int = 900
+        const val ALT_TOKEN: Int = 1000
     }
 }
 

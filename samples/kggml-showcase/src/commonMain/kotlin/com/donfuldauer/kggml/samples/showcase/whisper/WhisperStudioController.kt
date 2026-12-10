@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -317,16 +318,20 @@ class WhisperStudioController(
             }
             current
         } else {
-            // Wait for the old model's native memory to be freed (closeAndAwait) before the next one loads.
-            releaseTranscriberAndAwait()
+            // The old model is going away: stop showing it before waiting, so a cancelled or failed release never
+            // leaves its backend and configuration on an idle screen.
             mutableState.update {
                 it.copy(
                     activity = StudioActivity.LOADING_MODEL,
                     activeBackend = null,
                     fallbackReason = null,
                     activeDevice = null,
+                    requestedConfig = null,
+                    appliedConfig = null,
                 )
             }
+            // Wait for the old model's native memory to be freed (closeAndAwait) before the next one loads.
+            releaseTranscriberAndAwait()
             // If the job is cancelled after the model loaded but before withContext resumes, the result would be
             // discarded; keep a handle so it is closed instead of leaked.
             var opened: Transcriber? = null
@@ -368,10 +373,14 @@ class WhisperStudioController(
         }
     }
 
+    /**
+     * Closes the loaded model and waits until its native memory is free. The wait is not cancellable: the model is
+     * already detached, so a cancelled wait would let the next load start while the old one is still being released.
+     */
     private suspend fun releaseTranscriberAndAwait() {
         val old = transcriber ?: return
         releaseTranscriber()
-        old.closeAndAwait()
+        withContext(NonCancellable) { old.closeAndAwait() }
     }
 
     private fun releaseTranscriber() {
