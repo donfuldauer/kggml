@@ -60,7 +60,8 @@ TEST_F(LlamaShiftTest, ShiftFreesPositionsAndDecodingContinues) {
 
     // The cache accepts tokens up to the full context again: 34 more positions (30 .. 63).
     const auto more = letter_prompt(35);
-    ASSERT_EQ(kggml_llama_decode(ctx.get(), more.data() + 1, 34, 30, 0, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), more.data() + 1, 34, 30, 0, 1), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
     EXPECT_EQ(pos_max(ctx.get()), 63);
     for (float v : last_logits(ctx.get())) ASSERT_TRUE(std::isfinite(v));
 }
