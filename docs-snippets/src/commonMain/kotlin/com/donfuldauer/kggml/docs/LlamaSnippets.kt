@@ -105,9 +105,9 @@ internal object LlamaContextShiftSnippet {
     // Context shifting is experimental API (README, "Versioning and API stability").
     @OptIn(ExperimentalKggmlApi::class)
     suspend fun longChat(engine: LlamaEngine, messages: MutableList<ChatMessage>) {
-        // When the context fills, the oldest whole exchanges are discarded (never the system messages or the current
-        // request; with no older exchange left, the start of the reply goes) and the reply continues. A conversation
-        // longer than the context is trimmed by whole exchanges first.
+        // When the context fills, the oldest whole exchanges are preferably discarded (never the system messages or
+        // the current request; when no older exchange can go, or the shortened rendering does not match the cache,
+        // the start of the reply goes) and the reply continues. Longer conversations are trimmed by exchanges first.
         val chatOptions = ChatOptions(contextShift = ContextShift.DEFAULT)
         val reply = engine.chatText(messages, GenerationOptions(maxTokens = 512), chatOptions)
         messages += ChatMessage.assistant(reply.text)
