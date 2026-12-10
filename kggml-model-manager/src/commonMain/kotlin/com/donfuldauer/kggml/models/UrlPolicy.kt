@@ -18,10 +18,8 @@ internal object UrlPolicy {
     private const val HTTPS_PORT = 443
 
     // scheme://[userinfo@]host[:port][/path|?query|#fragment]; host is a bracketed IPv6 literal or a reg-name.
-    private val ABSOLUTE_URL = Regex(
-        """^([A-Za-z][A-Za-z0-9+.\-]*)://(?:[^@/?#]*@)?(\[[^\]/?#]*]|[^:/?#\[\]@]+)(?::(\d*))?(?:[/?#].*)?$""",
-        RegexOption.DOT_MATCHES_ALL,
-    )
+    private val ABSOLUTE_URL =
+        Regex("""^([A-Za-z][A-Za-z0-9+.\-]*)://(?:[^@/?#]*@)?(\[[^\]/?#]*]|[^:/?#\[\]@]+)(?::(\d*))?(?:[/?#][\s\S]*)?$""")
 
     /** The scheme, host and effective port of an `http`/`https` URL. */
     data class Origin(val scheme: String, val host: String, val port: Int?)
