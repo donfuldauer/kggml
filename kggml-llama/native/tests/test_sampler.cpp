@@ -387,6 +387,8 @@ TEST_F(LlamaSamplerTest, CreateValidatesEveryField) {
     rejected([&](auto & p) { p.logit_bias = out_of_vocab, p.n_logit_bias = 1; }, "out of range");
     rejected([&](auto & p) { p.logit_bias = negative_id, p.n_logit_bias = 1; }, "out of range");
     rejected([&](auto & p) { p.logit_bias = nan_bias, p.n_logit_bias = 1; }, "NaN or +infinity");
+    const kggml_llama_logit_bias repeated[] = {{7, 1e4f}, {9, 0.0f}, {7, 1e4f}};
+    rejected([&](auto & p) { p.logit_bias = repeated, p.n_logit_bias = 3; }, "more than once");
     rejected([&](auto & p) { p.logit_bias = plus_inf, p.n_logit_bias = 1; }, "NaN or +infinity");
     rejected(
         [&](auto & p) {
@@ -470,9 +472,9 @@ TEST_F(LlamaSamplerTest, LogitBiasBansAndForcesTokens) {
         EXPECT_NE(t, best) << "seed " << seed;
     }
 
-    // A large positive bias forces a token under greedy decoding; ids may come in any order and repeat.
+    // A large positive bias forces a token under greedy decoding; ids may come in any order.
     const kggml_llama_token forced = kTinyLetterBase + 25;
-    const kggml_llama_logit_bias force[] = {{forced, 50.0f}, {3, 0.0f}, {forced, 50.0f}};
+    const kggml_llama_logit_bias force[] = {{forced, 50.0f}, {3, 0.0f}, {kTinyLetterBase, -1.0f}};
     p.logit_bias = force;
     p.n_logit_bias = 3;
     auto forcing = make(p);

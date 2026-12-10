@@ -533,6 +533,15 @@ kggml_status validate_sampler_params(const kggml_llama_sampler_params & p, const
                            " while a grammar is set: the grammar could never complete");
         }
     }
+    if (p.n_logit_bias > 1) {
+        // llama.cpp adds repeated entries together, which would bypass the per-entry clamp (KGGML_LLAMA_MAX_LOGIT_BIAS).
+        std::vector<kggml_llama_token> ids(static_cast<size_t>(p.n_logit_bias));
+        for (int32_t i = 0; i < p.n_logit_bias; ++i) ids[static_cast<size_t>(i)] = p.logit_bias[i].token;
+        std::sort(ids.begin(), ids.end());
+        if (const auto dup = std::adjacent_find(ids.begin(), ids.end()); dup != ids.end()) {
+            return invalid("logit_bias lists token " + std::to_string(*dup) + " more than once");
+        }
+    }
     if (!std::isfinite(p.dry_multiplier) || p.dry_multiplier < 0.0f || !std::isfinite(p.dry_base)) {
         return invalid("dry_multiplier must be finite and >= 0, dry_base finite");
     }
@@ -595,7 +604,7 @@ void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params
     const int32_t repeat_last_n = std::min(p.repeat_last_n, kMaxPenaltyWindow);
     const int32_t dry_last_n = std::min(p.dry_penalty_last_n, kMaxPenaltyWindow);
     if (p.n_logit_bias > 0) {
-        // Sorted by token id (stable: a repeated id keeps the caller's order), so the chain is deterministic.
+        // Sorted by token id (ids are distinct: validated), so the chain does not depend on the caller's order.
         std::vector<llama_logit_bias> biases(static_cast<size_t>(p.n_logit_bias));
         for (int32_t i = 0; i < p.n_logit_bias; ++i) {
             // Finite biases are clamped (a -INFINITY ban stays): llama.cpp's bucket sort converts each logit to an
@@ -605,8 +614,8 @@ void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params
                                    : std::clamp(p.logit_bias[i].bias, -kMaxLogitBias, kMaxLogitBias);
             biases[static_cast<size_t>(i)] = llama_logit_bias{p.logit_bias[i].token, bias};
         }
-        std::stable_sort(biases.begin(), biases.end(),
-                         [](const llama_logit_bias & a, const llama_logit_bias & b) { return a.token < b.token; });
+        std::sort(biases.begin(), biases.end(),
+                  [](const llama_logit_bias & a, const llama_logit_bias & b) { return a.token < b.token; });
         llama_sampler_chain_add(chain, llama_sampler_init_logit_bias(n_vocab, p.n_logit_bias, biases.data()));
     }
     const bool penalties = p.repeat_penalty != 1.0f || p.frequency_penalty != 0.0f || p.presence_penalty != 0.0f;

@@ -441,7 +441,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_default_params(kggml_llama_samp
  * With the defaults the chain is [penalties] -> top_k -> top_p -> min_p -> temp -> dist (or [penalties] -> greedy).
  * The grammar, logit biases and DRY breakers are copied. Returns KGGML_STATUS_INVALID_ARGUMENT (with a
  * kggml_llama_last_error() message) when the GBNF fails to parse or does not define the root symbol, or a field is
- * out of range: non-finite floats (a logit bias may be -INFINITY), |frequency_penalty| or |presence_penalty| > 100, a logit-bias token outside [0, n_vocab), an
+ * out of range: non-finite floats (a logit bias may be -INFINITY), |frequency_penalty| or |presence_penalty| > 100, a logit-bias token outside [0, n_vocab) or listed twice, an
  * end-of-generation token banned with -INFINITY while a grammar is set, dry_base < 1 / dry_allowed_length < 0 /
  * dry_penalty_last_n < 0 / a NULL or empty breaker / more than 64 breakers, an xtc_threshold outside (0, 0.5] while
  * XTC is on, typical_p outside (0, 1], dynatemp_exponent <= 0, mirostat outside 0..2 (or with temperature <= 0),
