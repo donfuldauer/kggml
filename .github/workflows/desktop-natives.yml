@@ -12,8 +12,8 @@ name: Desktop runtimes (reusable)
 on:
   workflow_call:
     inputs:
-      ref:
-        description: "Commit to build (default: the caller's commit)"
+      commit:
+        description: "Commit id (40 hex digits) to build; must be the caller's commit or an ancestor of it (default: the caller's commit)"
         type: string
         default: ""
 
@@ -44,12 +44,36 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Checkout repository (with first-level submodules)
+      # Checks out the caller's own commit (release.yml: the tag; snapshot.yml: main's tip or the dispatched ref), never a
+      # ref taken from an input, so nothing this workflow runs comes from outside what the caller already trusts (CodeQL
+      # actions/untrusted-checkout and cache-poisoning, #352). A requested `commit` (snapshot.yml: the nightly's commit)
+      # is checked out below only once it is proven to be that commit or one of its ancestors. Full history (~6 MiB, no
+      # submodules) for that ancestry check; the submodules follow, at the pins of the commit actually built.
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref }}
-          submodules: true
+          fetch-depth: 0
+
+      - name: Check out the requested commit (only once it is proven to be in the caller's history) and its submodules
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if [[ -n "${COMMIT}" ]]; then
+            if [[ ! "${COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "The requested commit is not a commit id: '${COMMIT}'." >&2
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "${COMMIT}" HEAD; then
+              echo "${COMMIT} is not in the history of the caller's commit ($(git rev-parse HEAD)): refusing to build it." >&2
+              exit 1
+            fi
+            git checkout --quiet --detach "${COMMIT}"
+          fi
+          echo "Building $(git rev-parse HEAD)"
+          # First-level submodules, as actions/checkout's `submodules: true` would (public repositories, no credentials).
+          git submodule sync
+          git submodule update --init --force --depth=1
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
