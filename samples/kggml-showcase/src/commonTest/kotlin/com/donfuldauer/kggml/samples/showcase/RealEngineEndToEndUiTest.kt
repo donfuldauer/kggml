@@ -21,6 +21,7 @@ import com.donfuldauer.kggml.samples.showcase.llm.LlamaChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
 import com.donfuldauer.kggml.samples.showcase.llm.LlmPanel
 import com.donfuldauer.kggml.samples.showcase.llm.NoImageSource
+import com.donfuldauer.kggml.samples.showcase.llm.TemplateChoice
 import com.donfuldauer.kggml.samples.showcase.models.DiskModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerTags
 import com.donfuldauer.kggml.samples.showcase.models.TEST_CATALOG
@@ -260,6 +261,37 @@ class RealEngineEndToEndUiTest : UiTestBase() {
             validation.startsWith("Valid JSON matching the schema") || validation.startsWith("Incomplete JSON"),
             "grammar-constrained output failed validation: '$validation' for '$output'",
         )
+    }
+
+    @Test
+    fun llmChatTemplatesAndTokenScoringRunOnTheRealEngine() = runComposeUiTest(ComposeUiTestConfig(testTimeout = 5.minutes)) {
+        if (!nativeEnginesAvailable("llmChatTemplatesAndTokenScoringRunOnTheRealEngine")) return@runComposeUiTest
+        showRealShowcase(Files(NativeTestEnvironment.newTempDirectory()), ShowcaseDestination.LLM_CHAT)
+        click("${LlmChatTags.BACKEND}-cpu_only")
+        click(LlmChatTags.LOAD)
+        awaitText(LlmChatTags.LOADED, "(GPU off)")
+        failOnError(LlmChatTags.ERROR)
+        onNodeWithTag(LlmChatTags.APPLIED_CONFIG).assertTextContains("Runs with: CPU", substring = true)
+
+        // llama.cpp's builtin formats (LlamaEngine.builtinChatTemplates) render the prompt through formatChat.
+        click(LlmChatTags.templateChoice(TemplateChoice.BUILTIN))
+        click(LlmChatTags.builtinTemplate("chatml"))
+        click(LlmChatTags.SHOW_PROMPT)
+        awaitText(LlmChatTags.RENDERED_PROMPT, "<|im_start|>user")
+        failOnError(LlmChatTags.ERROR)
+
+        // Teacher-forced scoring (LlamaEngine.score) of a short text after a context.
+        click(LlmChatTags.panel(LlmPanel.SCORING))
+        typeInto(LlmChatTags.SCORE_CONTEXT, "ab ab")
+        typeInto(LlmChatTags.SCORE_TEXT, " ab ab")
+        click(LlmChatTags.SCORE)
+        waitUntil(timeoutMillis = 120_000) {
+            onAllNodes(hasTestTag(LlmChatTags.SCORE_SUMMARY)).fetchSemanticsNodes().isNotEmpty() ||
+                onAllNodes(hasTestTag(LlmChatTags.ERROR)).fetchSemanticsNodes().isNotEmpty()
+        }
+        failOnError(LlmChatTags.ERROR)
+        onNodeWithTag(LlmChatTags.SCORE_SUMMARY).assertTextContains("perplexity", substring = true)
+        onNodeWithTag(LlmChatTags.scoredToken(0)).assertExists()
     }
 
     @Test

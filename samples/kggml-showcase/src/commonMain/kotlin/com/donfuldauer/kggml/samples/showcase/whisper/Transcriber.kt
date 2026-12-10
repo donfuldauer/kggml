@@ -4,12 +4,13 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
 /** A loaded speech-to-text model used by the Whisper Studio ([WhisperTranscriber] in the app, fakes in tests). */
-interface Transcriber : AutoCloseable {
+interface Transcriber : ReleasableEngine {
     val modelPath: String
 
     /** The backend the model actually runs on (never [ComputeBackend.AUTO]). */
@@ -23,6 +24,12 @@ interface Transcriber : AutoCloseable {
 
     /** The GPU the model runs on, or `null` on the CPU (`InferenceEngine.activeDeviceName`). */
     val activeDeviceName: String? get() = null
+
+    /**
+     * What the model runs with (`InferenceEngine.backendConfig`): the requested configuration with the device profile
+     * applied when it was opened; `null` when unknown.
+     */
+    val appliedConfig: BackendConfig? get() = null
 
     /** Streams [audio] (interleaved float PCM in [format]) into transcription events. */
     fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent>
@@ -60,6 +67,7 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
     @OptIn(ExperimentalKggmlApi::class)
     override val backendFallbackReason: String? get() = engine.backendFallbackReason
     override val activeDeviceName: String? get() = engine.activeDeviceName
+    override val appliedConfig: BackendConfig get() = engine.backendConfig
 
     override fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent> =
         engine.transcribeStream(audio, sampleRate = format.sampleRate, channels = format.channels)
@@ -76,6 +84,8 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
 
     override fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): AutoCloseable? =
         platformBackgroundFallback(engine, scope, onError)
+
+    override suspend fun closeAndAwait() = engine.closeAndAwait()
 
     override fun close() = engine.close()
 }

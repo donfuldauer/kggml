@@ -53,10 +53,14 @@ class FakeTranscriber(
     var fallbackFailure: Throwable? = null,
     /** Virtual time a file [transcribe] takes on the test scheduler. */
     var transcribeDelayMs: Long = 0,
+    /** What the device profile filled in when the model was opened; `null` reports [config] unchanged. */
+    var profileConfig: BackendConfig? = null,
 ) : Transcriber {
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
     var closed = false
+        private set
+    var awaitedClose = false
         private set
     var fallbackInstalls = 0
         private set
@@ -72,6 +76,7 @@ class FakeTranscriber(
         get() = if (activeBackend == config.backend || config.backend == ComputeBackend.AUTO) null else "no ${config.backend} device"
 
     override val activeDeviceName: String? get() = if (usesGpu) "Fake GPU" else null
+    override val appliedConfig: BackendConfig get() = profileConfig ?: config
 
     override fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent> = flow {
         var samples = 0L
@@ -105,6 +110,7 @@ class FakeTranscriber(
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend {
         reinitialized += config
         this.config = config
+        profileConfig = null // reinitialize takes the configuration as given
         return activeBackend
     }
 
@@ -112,6 +118,11 @@ class FakeTranscriber(
         fallbackInstalls++
         fallbackFailure?.let(onError)
         return AutoCloseable { fallbackCloses++ }
+    }
+
+    override suspend fun closeAndAwait() {
+        awaitedClose = true
+        close()
     }
 
     override fun close() {

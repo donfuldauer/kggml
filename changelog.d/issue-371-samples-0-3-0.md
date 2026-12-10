@@ -1,0 +1,3 @@
+### Internal
+
+- **The showcase sample demonstrates the 0.3 APIs** (#371): the LLM screen chooses the chat template (the model's, a builtin format from `LlamaEngine.builtinChatTemplates()` or custom Jinja), switches `enableThinking`, passes template variables, shows the rendered prompt (`formatChat`) and scores text with `LlamaEngine.score` (per-token probabilities, top alternatives, perplexity). Every engine screen has a **Use device profile** switch and shows the configuration the engine runs with (`backendConfig`) and its fallback reason; the diffusion screen checks width and height against `DiffusionModelInfo.dimensionMultiple` and snaps them; a replaced engine is released with `closeAndAwait()` before the next one loads.

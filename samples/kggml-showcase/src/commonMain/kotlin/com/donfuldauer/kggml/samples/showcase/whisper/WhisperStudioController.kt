@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +63,11 @@ data class WhisperStudioState(
     val fallbackReason: String? = null,
     /** The GPU of the loaded model, or `null` on the CPU. */
     val activeDevice: String? = null,
+    /** `BackendConfig.useDeviceProfile` of the next load. */
+    val useDeviceProfile: Boolean = true,
+    /** The configuration of the last load, and what the model runs with (device profile applied). */
+    val requestedConfig: BackendConfig? = null,
+    val appliedConfig: BackendConfig? = null,
     val micAvailable: Boolean = false,
     val backgroundStressSupported: Boolean = false,
     /**
@@ -98,9 +104,12 @@ val STUDIO_BACKENDS: List<ComputeBackend> = listOf(
     ComputeBackend.NPU_COREML,
 )
 
-/** The engine configuration requested for [backend]. */
-fun studioBackendConfig(backend: ComputeBackend): BackendConfig =
-    if (backend == ComputeBackend.CPU_ONLY) BackendConfig.CPU else BackendConfig(backend = backend)
+/** The engine configuration requested for [backend], with or without the device profile. */
+fun studioBackendConfig(backend: ComputeBackend, useDeviceProfile: Boolean = true): BackendConfig = BackendConfig(
+    backend = backend,
+    gpuLayers = if (backend == ComputeBackend.CPU_ONLY) 0 else BackendConfig.ALL_GPU_LAYERS,
+    useDeviceProfile = useDeviceProfile,
+)
 
 /**
  * State holder of the Whisper Studio. All public methods must be called from the thread of [scope] (the UI
@@ -148,6 +157,15 @@ class WhisperStudioController(
         mutableState.update { it.copy(selectedBackend = backend, error = null) }
         val loaded = transcriber ?: return
         if (loaded.modelPath != current.modelPath.trim()) return
+        launchWork(StudioActivity.LOADING_MODEL) { ensureTranscriber() }
+    }
+
+    /** Sets `BackendConfig.useDeviceProfile`; an already loaded idle model is opened again with it right away. */
+    fun setUseDeviceProfile(enabled: Boolean) {
+        val current = mutableState.value
+        if (current.isBusy || current.useDeviceProfile == enabled) return
+        mutableState.update { it.copy(useDeviceProfile = enabled, error = null) }
+        if (transcriber?.modelPath != current.modelPath.trim()) return
         launchWork(StudioActivity.LOADING_MODEL) { ensureTranscriber() }
     }
 
@@ -287,9 +305,12 @@ class WhisperStudioController(
     private suspend fun ensureTranscriber(): Transcriber {
         val state = mutableState.value
         val path = state.modelPath.trim()
-        val config = studioBackendConfig(state.selectedBackend)
+        val config = studioBackendConfig(state.selectedBackend, state.useDeviceProfile)
         val current = transcriber
-        val loaded = if (current != null && current.modelPath == path) {
+        // reinitialize keeps the engine and takes the configuration as given; the device profile is applied when an
+        // engine is opened, so turning the profile on or off opens the model again.
+        val profileChanged = loadedConfig?.useDeviceProfile != config.useDeviceProfile
+        val loaded = if (current != null && current.modelPath == path && !profileChanged) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
                 current.reinitialize(config)
@@ -297,15 +318,20 @@ class WhisperStudioController(
             }
             current
         } else {
-            releaseTranscriber()
+            // The old model is going away: stop showing it before waiting, so a cancelled or failed release never
+            // leaves its backend and configuration on an idle screen.
             mutableState.update {
                 it.copy(
                     activity = StudioActivity.LOADING_MODEL,
                     activeBackend = null,
                     fallbackReason = null,
                     activeDevice = null,
+                    requestedConfig = null,
+                    appliedConfig = null,
                 )
             }
+            // Wait for the old model's native memory to be freed (closeAndAwait) before the next one loads.
+            releaseTranscriberAndAwait()
             // If the job is cancelled after the model loaded but before withContext resumes, the result would be
             // discarded; keep a handle so it is closed instead of leaked.
             var opened: Transcriber? = null
@@ -329,6 +355,8 @@ class WhisperStudioController(
                 usesGpu = loaded.usesGpu,
                 fallbackReason = loaded.backendFallbackReason,
                 activeDevice = loaded.activeDeviceName,
+                requestedConfig = config,
+                appliedConfig = loaded.appliedConfig,
             )
         }
         updateBackgroundFallback()
@@ -343,6 +371,16 @@ class WhisperStudioController(
         backgroundFallback = loaded.installBackgroundFallback(scope) { failure ->
             mutableState.update { it.copy(error = "Background fallback failed: ${failure.describe()}") }
         }
+    }
+
+    /**
+     * Closes the loaded model and waits until its native memory is free. The wait is not cancellable: the model is
+     * already detached, so a cancelled wait would let the next load start while the old one is still being released.
+     */
+    private suspend fun releaseTranscriberAndAwait() {
+        val old = transcriber ?: return
+        releaseTranscriber()
+        withContext(NonCancellable) { old.closeAndAwait() }
     }
 
     private fun releaseTranscriber() {
