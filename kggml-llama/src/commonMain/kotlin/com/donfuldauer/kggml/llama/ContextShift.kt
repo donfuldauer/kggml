@@ -17,6 +17,12 @@ import kotlin.math.floor
  * many shifts. With [GenerationOptions.UNLIMITED] tokens a shifting generation only ends on an end-of-generation
  * token, a stop sequence or cancellation.
  *
+ * With [LlamaEngine.generate] (`generate(prompt, options, contextShift)`), the positions after [keepTokens] (plus BOS)
+ * or the whole prompt ([KEEP_PROMPT]) lose their oldest [discardFraction] each time the context fills. Token indices
+ * keep counting across shifts and [GenerationOptions.maxTokens] counts generated tokens. On a model that cannot shift
+ * or a session holding images the generation ends with `CONTEXT_FULL` as without a shift, and a warning is logged once
+ * per engine. A prompt that does not fit the context is still an [com.donfuldauer.kggml.core.InvalidInputException].
+ *
  * Experimental: new in #290; the shifting policy may still change.
  *
  * @property keepTokens tokens after BOS that are never discarded (e.g. a system prompt), or [KEEP_PROMPT] for the
@@ -145,21 +151,23 @@ internal class ChatHistoryTrimmer(
      * by [reply], minus one contiguous block of at least `max(1, ceil(fraction * (length - keep)))` positions. `null`
      * when no number of exchanges does (a template that rewrites earlier turns, a single exchange, render failures).
      */
-    fun shift(conversation: ChatConversation, session: IntArray, length: Int, reply: IntArray, fraction: Float): Shift? {
-        for (j in 1..conversation.exchanges.size) {
-            val rendered = tokens(conversation.withoutFirst(j)) ?: continue
-            val full = rendered + reply
-            val discard = length - full.size
-            if (discard < 1) continue
-            var keep = 0
-            while (keep < full.size && session[keep] == full[keep]) keep++
-            val needed = maxOf(1, ceil(fraction.toDouble() * (length - keep)).toInt())
-            if (discard < needed) continue
-            val tailMatches = (keep until full.size).all { session[it + discard] == full[it] }
-            if (tailMatches) {
-                return Shift(ShiftPlan(keep, discard), conversation.withoutFirst(j), conversation.firstExchanges(j))
+    fun shift(conversation: ChatConversation, session: IntArray, length: Int, reply: IntArray, fraction: Float): Shift? =
+        (1..conversation.exchanges.size).firstNotNullOfOrNull { j ->
+            tokens(conversation.withoutFirst(j))?.let { cut(it + reply, session, length, fraction) }?.let { plan ->
+                Shift(plan, conversation.withoutFirst(j), conversation.firstExchanges(j))
             }
         }
-        return null
+
+    /**
+     * The block whose removal turns [session] (`[0, length)`) into [full], if it frees at least
+     * `max(1, ceil(fraction * (length - keep)))` positions.
+     */
+    private fun cut(full: IntArray, session: IntArray, length: Int, fraction: Float): ShiftPlan? {
+        val discard = length - full.size
+        var keep = 0
+        while (keep < minOf(full.size, length) && session[keep] == full[keep]) keep++
+        val needed = maxOf(1, ceil(fraction.toDouble() * (length - keep)).toInt())
+        val matches = discard >= needed && (keep until full.size).all { session[it + discard] == full[it] }
+        return if (matches) ShiftPlan(keep, discard) else null
     }
 }
