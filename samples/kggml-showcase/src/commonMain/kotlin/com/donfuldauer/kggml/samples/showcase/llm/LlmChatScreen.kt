@@ -315,24 +315,26 @@ private const val GPU_LAYER_STEP = 4
 @OptIn(ExperimentalKggmlApi::class)
 @Composable
 private fun KvCacheChips(state: LlmChatState, editable: Boolean, actions: LlmChatController) {
-    Text("KV cache", fontWeight = FontWeight.Bold)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        KvCacheType.entries.forEach { type ->
-            FilterChip(
-                selected = state.kvCache == type,
-                onClick = { actions.setKvCache(type) },
-                enabled = editable,
-                label = { Text(type.name) },
-                modifier = Modifier.testTag("${LlmChatTags.KV_CACHE}-${type.name.lowercase()}"),
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("KV cache", fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KvCacheType.entries.forEach { type ->
+                FilterChip(
+                    selected = state.kvCache == type,
+                    onClick = { actions.setKvCache(type) },
+                    enabled = editable,
+                    label = { Text(type.name) },
+                    modifier = Modifier.testTag("${LlmChatTags.KV_CACHE}-${type.name.lowercase()}"),
+                )
+            }
+        }
+        if (state.kvCache != KvCacheType.F16) {
+            Text(
+                "Keys and values in ${if (state.kvCache == KvCacheType.Q8_0) "8" else "4"}-bit blocks: less memory per " +
+                    "token, flash attention on, model head sizes must be multiples of 32",
+                style = MaterialTheme.typography.bodySmall,
             )
         }
-    }
-    if (state.kvCache != KvCacheType.F16) {
-        Text(
-            "Keys and values in ${if (state.kvCache == KvCacheType.Q8_0) "8" else "4"}-bit blocks: less memory per token, " +
-                "flash attention on, model head sizes must be multiples of 32",
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }
 
