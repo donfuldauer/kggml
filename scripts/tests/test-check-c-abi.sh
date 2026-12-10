@@ -124,6 +124,8 @@ expect "--modules skips the modules not named (the missing diffusion build)" 0 -
 expect "--modules still checks a named module that is missing" 1 --modules "kggml-diffusion"
 lib native-llama kggml_llama kggml_llama_new_function
 expect "--modules still compares a named module" 1 --modules "kggml-llama"
+expect "--modules rejects an unknown module" 2 --modules "kggml-lamma"
+expect "--modules rejects a Gradle path" 2 --modules ":kggml-llama"
 
 if [[ $fails -eq 0 ]]; then
   echo "check-c-abi tests: all passed"

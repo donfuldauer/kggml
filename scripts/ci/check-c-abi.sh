@@ -80,6 +80,18 @@ targets=(
   "kggml-diffusion native-diffusion kggml_diffusion kggml_diffusion_jni"
 )
 
+# Every --modules name must be a target: a typo (or a Gradle path) would otherwise check nothing and pass.
+for wanted in ${modules}; do
+  known=false
+  for entry in "${targets[@]}"; do
+    if [[ "${entry%% *}" == "${wanted}" ]]; then known=true; fi
+  done
+  if [[ "${known}" != true ]]; then
+    echo "unknown --modules entry: ${wanted} (known: kggml-runtime kggml-whisper kggml-llama kggml-diffusion)" >&2
+    exit 2
+  fi
+done
+
 failures=0
 for entry in "${targets[@]}"; do
   read -r module dir libs <<<"${entry}"

@@ -74,8 +74,8 @@ cd "${REPO_ROOT}"
 # static builds KGGML_APPLE_CCACHE): repeat runs, and fresh cloud-session checkouts with a warm ~/.cache/ccache,
 # recompile only what changed. An explicit launcher setting wins; KGGML_CCACHE=0 turns it off.
 if [[ "${KGGML_CCACHE:-1}" != "0" ]] && command -v ccache >/dev/null 2>&1; then
-  export CMAKE_C_COMPILER_LAUNCHER="${CMAKE_C_COMPILER_LAUNCHER:-ccache}"
-  export CMAKE_CXX_COMPILER_LAUNCHER="${CMAKE_CXX_COMPILER_LAUNCHER:-ccache}"
+  export CMAKE_C_COMPILER_LAUNCHER="${CMAKE_C_COMPILER_LAUNCHER-ccache}"
+  export CMAKE_CXX_COMPILER_LAUNCHER="${CMAKE_CXX_COMPILER_LAUNCHER-ccache}"
   export KGGML_APPLE_CCACHE="${KGGML_APPLE_CCACHE:-1}"
 fi
 

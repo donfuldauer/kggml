@@ -50,11 +50,18 @@ unset _kggml_preset
 # ignores CMAKE_<LANG>_COMPILER_LAUNCHER, so its CC / CXX build settings point at wrappers running ccache with Xcode's
 # clang; linking stays on clang itself. Only ccache's configuration changes (sloppiness for Xcode's index store and
 # clang modules, depend mode), never the compile flags, so the archives are the ones a plain build produces.
+# Without ccache it prints -U arguments instead, so a build tree configured with the wrappers before drops them.
 kggml_apple_ccache_args() {
   local build_dir="$1" wrappers clang clangxx ccache_bin
-  [[ "${KGGML_APPLE_CCACHE:-0}" == "1" ]] || return 0
+  local -a clear=(-UCMAKE_XCODE_ATTRIBUTE_CC -UCMAKE_XCODE_ATTRIBUTE_CXX -UCMAKE_XCODE_ATTRIBUTE_LD
+    -UCMAKE_XCODE_ATTRIBUTE_LDPLUSPLUS)
+  if [[ "${KGGML_APPLE_CCACHE:-0}" != "1" ]]; then
+    printf '%s\n' "${clear[@]}"
+    return 0
+  fi
   ccache_bin="$(command -v ccache)" || {
     echo "KGGML_APPLE_CCACHE=1 but ccache is not on PATH; building without it" >&2
+    printf '%s\n' "${clear[@]}"
     return 0
   }
   clang="$(xcrun -f clang)"
