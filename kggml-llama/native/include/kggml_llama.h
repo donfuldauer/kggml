@@ -288,6 +288,27 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_clear(kggml_llama_context * cont
 KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_pos_max(kggml_llama_context * context, int32_t seq_id,
                                                             int32_t * out_pos);
 
+/**
+ * `*out_can_shift` = 1 if kggml_llama_memory_seq_shift() is supported on `context` (#290): llama_memory_can_shift()
+ * and the model is neither recurrent nor hybrid (their partial removal fails). M-RoPE models (Qwen2-VL and later)
+ * cannot shift. Computed once when the context is created.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_context_can_shift(const kggml_llama_context * context,
+                                                           int32_t * out_can_shift);
+
+/**
+ * Context shift of sequence `seq_id` (#290): removes positions [n_keep, n_keep + n_discard) and moves every later
+ * position down by n_discard (llama_memory_seq_rm + llama_memory_seq_add; the K rotation runs in the next decode).
+ * A sequence that occupied [0, old_pos_max + 1) then holds [0, old_pos_max + 1 - n_discard); in general the stored
+ * positions >= n_keep + n_discard move down by n_discard. Invalidates the logits. Until the next successful
+ * kggml_llama_decode() (or kggml_llama_memory_clear()) the rotation is pending and kggml_llama_state_save() returns
+ * KGGML_STATUS_INVALID_ARGUMENT, since llama.cpp would save the moved positions with keys rotated for the old ones.
+ * KGGML_STATUS_INVALID_ARGUMENT, with nothing changed: the context cannot shift (kggml_llama_context_can_shift() = 0),
+ * n_keep < 0, n_discard < 1, or n_keep + n_discard > kggml_llama_memory_seq_pos_max() + 1.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * context, int32_t seq_id, int32_t n_keep,
+                                                          int32_t n_discard);
+
 /* ------------------------------------------------------------------------------------------------------ */
 /* Embeddings                                                                                              */
 /* ------------------------------------------------------------------------------------------------------ */

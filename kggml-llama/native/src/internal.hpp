@@ -59,8 +59,10 @@ struct kggml_llama_context {
     kggml_llama_model * owner = nullptr;
     llama_context * ctx = nullptr;
     uint32_t n_seq_max = 1;
-    bool logits_valid = false; // the last decode computed outputs for its final token
-    bool embeddings = false;   // created with embeddings = 1 (no logits for kggml_llama_score)
+    bool logits_valid = false;  // the last decode computed outputs for its final token
+    bool embeddings = false;    // created with embeddings = 1 (no logits for kggml_llama_score)
+    bool can_shift = false;     // kggml_llama_memory_seq_shift() is supported (kggml_llama_context_can_shift)
+    bool shift_pending = false; // a shift's K rotation waits for the next successful decode (state save refuses)
 
     std::atomic<bool> abort{false};
     std::atomic<int64_t> abort_polls{0};

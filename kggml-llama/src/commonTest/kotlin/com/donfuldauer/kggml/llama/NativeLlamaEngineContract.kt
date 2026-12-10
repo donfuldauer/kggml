@@ -320,6 +320,64 @@ abstract class NativeLlamaEngineContract {
     }
 
     @Test
+    fun contextShiftingGeneratesPastTheContext() = nativeTest {
+        cpuEngine(LlamaContextConfig(contextLength = 64, batchSize = 8)).use { engine ->
+            assertTrue(engine.supportsContextShift, "the tiny llama model can shift")
+            // llama.cpp pads the KV cache (64 becomes 256): generate well past whatever it holds.
+            val count = engine.contextLength * 3
+            val options = GenerationOptions.GREEDY.copy(maxTokens = count, grammar = LETTERS)
+            val result = engine.generateText("ab z", options, ContextShift())
+            assertEquals(StopReason.MAX_TOKENS, result.stopReason)
+            assertEquals(count, result.tokens.size)
+            assertTrue(engine.sessionTokenCount <= engine.contextLength, "session ${engine.sessionTokenCount}")
+            assertEquals(StopReason.CONTEXT_FULL, engine.generateText("ab z", options).stopReason, "without a shift")
+
+            // A session saved after shifts restores on a fresh engine and generation continues from it.
+            engine.generateText(
+                "ab z",
+                GenerationOptions.GREEDY.copy(maxTokens = engine.contextLength + 20, grammar = LETTERS),
+                ContextShift(),
+            )
+            val saved = engine.saveSession()
+            cpuEngine(LlamaContextConfig(contextLength = 64, batchSize = 8)).use { other ->
+                other.restoreSession(saved)
+                assertEquals(engine.sessionTokenCount, other.sessionTokenCount)
+                val more = other.generateText("ab z", GenerationOptions.GREEDY.copy(maxTokens = 20, grammar = LETTERS), ContextShift())
+                assertEquals(20, more.tokens.size)
+            }
+        }
+    }
+
+    @Test
+    fun longChatsDropWholeExchangesAndTheNextTurnReusesTheShortenedSession() = nativeTest {
+        val shift = ChatOptions(contextShift = ContextShift())
+        LlamaEngine(
+            chatModelPath,
+            BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2),
+            LlamaContextConfig(contextLength = 64, batchSize = 8),
+        ).use { engine ->
+            val history = mutableListOf<ChatMessage>()
+            // Replies of a fifth of the (padded) context: a few turns fill it, mid-reply and before generating.
+            val replyLength = engine.contextLength / 5
+            for (turn in 0 until 12) {
+                history += ChatMessage.user(if (turn % 2 == 0) "ab" else "z")
+                val reply = engine.chatText(history, GenerationOptions.GREEDY.copy(maxTokens = replyLength, grammar = LETTERS), shift)
+                assertEquals(StopReason.MAX_TOKENS, reply.stopReason)
+                assertEquals(replyLength, reply.tokens.size)
+                assertTrue(engine.sessionTokenCount <= engine.contextLength)
+                // The session is exactly the conversation without the dropped (whole) exchanges, plus the reply.
+                val dropped = engine.chatDroppedMessages
+                assertEquals(0, dropped % 2, "whole exchanges only ($dropped)")
+                val kept = history.drop(dropped)
+                val prompt = engine.tokenize(engine.formatChat(kept), addSpecial = true, parseSpecial = true)
+                assertEquals(prompt.size + reply.tokens.size, engine.sessionTokenCount, "turn $turn, $dropped dropped")
+                history += ChatMessage.assistant(reply.text)
+            }
+            assertTrue(engine.chatDroppedMessages > 0, "twelve turns exceed the context")
+        }
+    }
+
+    @Test
     fun collectorCancellationStopsGenerationAndKeepsTheEngineUsable() = nativeTest {
         cpuEngine().use { engine ->
             val taken = engine.generate("ab", ENDLESS)

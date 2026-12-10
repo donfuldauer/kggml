@@ -52,6 +52,8 @@ class FakeChatModel(
     /** Thrown by [countTokens] when set. */
     var countTokensFailure: Throwable? = null,
     override var chatTemplate: String? = FAKE_CHAT_TEMPLATE,
+    /** What [chatDroppedMessages] reports after the next chat: messages a shifting engine discarded. */
+    override var chatDroppedMessages: Int = 0,
 ) : ChatModel {
     val calls = mutableListOf<ChatCall>()
     var countTokensCalls = 0

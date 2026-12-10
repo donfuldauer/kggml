@@ -34,6 +34,7 @@ add_executable(
     test_mtmd.cpp
     test_chat.cpp
     test_flash_attention.cpp
+    test_shift.cpp
     tiny_model.cpp
 )
 

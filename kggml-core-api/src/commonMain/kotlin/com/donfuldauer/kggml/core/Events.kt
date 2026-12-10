@@ -104,7 +104,10 @@ public enum class StopReason {
     /** A configured stop sequence was produced. */
     STOP_SEQUENCE,
 
-    /** The context window is full. */
+    /**
+     * The context window is full, or, for an engine asked to shift the context when it fills (llama's
+     * `ContextShift`), the model cannot shift (llama's `supportsContextShift`) or the session holds images.
+     */
     CONTEXT_FULL,
 }
 

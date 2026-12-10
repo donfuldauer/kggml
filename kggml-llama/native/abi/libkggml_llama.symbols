@@ -7,6 +7,7 @@ kggml_llama_chat_template_is_jinja
 kggml_llama_chat_template_result
 kggml_llama_clear_abort
 kggml_llama_clear_last_error
+kggml_llama_context_can_shift
 kggml_llama_context_create
 kggml_llama_context_default_params
 kggml_llama_context_free
@@ -18,6 +19,7 @@ kggml_llama_last_error
 kggml_llama_memory_clear
 kggml_llama_memory_seq_pos_max
 kggml_llama_memory_seq_rm
+kggml_llama_memory_seq_shift
 kggml_llama_model_chat_template
 kggml_llama_model_default_params
 kggml_llama_model_desc

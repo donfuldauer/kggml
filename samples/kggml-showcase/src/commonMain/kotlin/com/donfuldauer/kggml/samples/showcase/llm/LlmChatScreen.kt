@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +18,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -24,8 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -74,6 +78,7 @@ object LlmChatTags {
     const val CLEAR = "llm-clear"
     const val STREAMING = "chat-streaming"
     const val SAVE_SNAPSHOT = "llm-save-snapshot"
+    const val CONTEXT_SHIFT = "llm-context-shift"
 
     const val SCHEMA = "llm-schema"
     const val SCHEMA_ERROR = "llm-schema-error"
@@ -301,6 +306,22 @@ private fun ModelControls(
 
 private const val GPU_LAYER_STEP = 4
 
+/** "Continue when the context is full": chat turns shift the context (#290) instead of stopping. */
+@Composable
+private fun ContextShiftSwitch(state: LlmChatState, actions: LlmChatController) {
+    val label = "Continue when the context is full (drops the oldest exchanges)"
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Switch(
+            checked = state.continueWhenFull,
+            onCheckedChange = actions::setContinueWhenFull,
+            enabled = !state.isBusy,
+            // The label next to it is a sibling: name the switch itself for accessibility services.
+            modifier = Modifier.testTag(LlmChatTags.CONTEXT_SHIFT).semantics { contentDescription = label },
+        )
+        Text(label)
+    }
+}
+
 @OptIn(ExperimentalKggmlApi::class)
 @Composable
 private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
@@ -326,6 +347,7 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
         label = { Text("Message") },
         modifier = Modifier.fillMaxWidth().testTag(LlmChatTags.DRAFT),
     )
+    ContextShiftSwitch(state, actions)
     FlowRowButtons {
         Button(onClick = actions::send, enabled = state.canSend, modifier = Modifier.testTag(LlmChatTags.SEND)) { Text("Send") }
         OutlinedButton(onClick = actions::clearConversation, enabled = !state.isBusy, modifier = Modifier.testTag(LlmChatTags.CLEAR)) {

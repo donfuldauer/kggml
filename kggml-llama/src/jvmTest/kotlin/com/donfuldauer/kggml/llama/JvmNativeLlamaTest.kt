@@ -2,6 +2,8 @@ package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import java.io.File
 import java.nio.file.Files
@@ -150,6 +152,32 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         assertTrue(KggmlLlamaJni.nativeTestAbortPollCount(context) > 0, "llama_set_abort_callback is polled during decode")
         engine.close()
         awaitLiveObjects(0)
+    }
+
+    @Test
+    fun aContextThatCannotShiftRefusesInsteadOfAborting() = runBlocking {
+        assumeTrue(KggmlLlamaJni.nativeTestHooksAvailable(), "host build without KGGML_LLAMA_TEST_HOOKS")
+        val engine = LlamaEngine(
+            modelPath,
+            BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2),
+            LlamaContextConfig(contextLength = 64, batchSize = 8),
+        )
+        engine.use {
+            val context = contextHandleOf(engine)
+            val out = IntArray(1)
+            assertEquals(LlamaStatus.OK, KggmlLlamaJni.nativeContextCanShift(context, out))
+            assertEquals(1, out[0])
+            assertEquals(LlamaStatus.OK, KggmlLlamaJni.nativeTestForceNoShift(context))
+            assertEquals(LlamaStatus.OK, KggmlLlamaJni.nativeContextCanShift(context, out))
+            assertEquals(0, out[0])
+            // The engine read "can shift" at load, so it asks; llama.cpp's GGML_ABORT is never reached, the call is refused.
+            val endless = LlamaGrammar.gbnf("root ::= [a-z] root")
+            val options = GenerationOptions.GREEDY.copy(maxTokens = engine.contextLength + 50, grammar = endless)
+            val events = engine.generate("ab z", options, ContextShift()).toList()
+            val error = assertIs<TokenEvent.Error>(events.last())
+            assertIs<InvalidInputException>(error.exception)
+            assertEquals(StopReason.CONTEXT_FULL, engine.generateText("ab z", options).stopReason, "the engine stays usable")
+        }
     }
 
     private fun awaitLiveObjects(expected: Long) {

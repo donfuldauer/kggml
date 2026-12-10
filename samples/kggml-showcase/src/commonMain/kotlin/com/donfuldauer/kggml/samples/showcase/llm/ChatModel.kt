@@ -55,6 +55,9 @@ interface ChatModel : AutoCloseable {
     @OptIn(ExperimentalKggmlApi::class)
     suspend fun countTokens(messages: List<ChatMessage>, chatOptions: ChatOptions): Int? = null
 
+    /** Messages a shifting [chat] discarded from the front of the conversation (`LlamaEngine.chatDroppedMessages`). */
+    val chatDroppedMessages: Int get() = 0
+
     /** Serializes the KV cache + token history. */
     suspend fun saveSession(): ByteArray
 
@@ -117,6 +120,9 @@ class LlamaChatModel(
     } catch (ignored: InferenceException) {
         null // The status line then leaves the prefill out; chat reports the failure, if it persists.
     }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override val chatDroppedMessages: Int get() = engine.chatDroppedMessages
 
     @OptIn(ExperimentalKggmlApi::class)
     override suspend fun saveSession(): ByteArray = engine.saveSession()
