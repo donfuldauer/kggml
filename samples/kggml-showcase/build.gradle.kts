@@ -321,3 +321,19 @@ allprojects {
     }
     dependencies { "detektPlugins"(composeRules) }
 }
+
+// Build-tool guava floor (issue #356, Dependabot alert 65: guava < 33.7.2 uncontrolled allocation on deserialization).
+// AGP 9.5.3's Android Lint (androidLintTool) still resolves guava 33.4.0-jre; Detekt's tool classpath is covered as well
+// so a Detekt update cannot bring an older guava back. These tools only read Kggml's own sources and nothing the SDK
+// ships contains them, but the alert is raised on the dependency graph. Remove this block once the pinned AGP depends
+// on guava >= 33.7.2 itself.
+allprojects {
+    configurations.matching { it.name == "androidLintTool" || it.name == "detekt" }.configureEach {
+        dependencyConstraints.add(
+            project.dependencies.constraints.create("com.google.guava:guava") {
+                version { require("33.7.2-jre") }
+                because("Dependabot alert 65 (issue #356): guava < 33.7.2 in the build tools")
+            },
+        )
+    }
+}
