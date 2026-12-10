@@ -1,6 +1,6 @@
 # kggml-llama fuzz targets (issue #204): fuzz_grammar (GBNF constraints), fuzz_state (KV-cache snapshot restore),
 # fuzz_image (in-memory images handed to libmtmd), fuzz_chat_template (chat templates run by the Jinja engine, issue
-# #289). Added by tests/CMakeLists.txt with the GoogleTest suite.
+# #289), fuzz_sampler (every kggml_llama_sampler_params field, issue #298). Added by tests/CMakeLists.txt with the GoogleTest suite.
 #
 # Unlike the whisper PCM targets they drive the real library (kggml::llama, llama.cpp and libmtmd) on the generated
 # tiny model and projector (tests/tiny_model.cpp), so they are built inside the kggml-llama project:
@@ -18,7 +18,13 @@ target_compile_definitions(kggml_llama_fuzz_fixture PUBLIC KGGML_TINY_MODEL_STAN
 target_include_directories(kggml_llama_fuzz_fixture PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(kggml_llama_fuzz_fixture PUBLIC kggml::llama kggml::ggml)
 
-set(_kggml_llama_fuzz_targets grammar state image chat_template)
+set(_kggml_llama_fuzz_targets
+    grammar
+    state
+    image
+    chat_template
+    sampler
+)
 foreach(_target IN LISTS _kggml_llama_fuzz_targets)
     if(KGGML_LLAMA_FUZZ)
         add_executable(fuzz_llama_${_target} fuzz_${_target}.cpp)
@@ -42,7 +48,13 @@ kggml_test_warnings(kggml_llama_fuzz_corpus)
 foreach(
     _exe
     IN
-    ITEMS kggml_llama_fuzz_corpus fuzz_llama_grammar fuzz_llama_state fuzz_llama_image fuzz_llama_chat_template
+    ITEMS
+        kggml_llama_fuzz_corpus
+        fuzz_llama_grammar
+        fuzz_llama_state
+        fuzz_llama_image
+        fuzz_llama_chat_template
+        fuzz_llama_sampler
 )
     kggml_copy_runtime_dlls(${_exe})
 endforeach()

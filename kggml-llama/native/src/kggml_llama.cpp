@@ -62,12 +62,25 @@ kggml_llama_context::~kggml_llama_context() {
     }
 }
 
+namespace kggml::llama {
+/// Log-probabilities of one sample (#298): the chosen token's and the top alternatives', from the raw logits.
+struct LogprobRecord {
+    float logprob = 0.0f;
+    std::vector<llama_token> top_tokens;
+    std::vector<float> top_logprobs;
+};
+} // namespace kggml::llama
+
 struct kggml_llama_sampler {
     kggml::llama::LiveCounter live;
     const llama_vocab * vocab = nullptr;
     llama_sampler * grammar = nullptr; // applied first, separately, so an empty admissible set is detectable
     llama_sampler * chain = nullptr;
     std::vector<llama_token_data> candidates;
+    int32_t n_top_logprobs = 0;
+    /// One record per sample taken by the most recent sampling call (#298); empty before the first one.
+    std::vector<kggml::llama::LogprobRecord> records;
+    std::vector<int32_t> order; // scratch space of the top-N selection
 
     kggml_llama_sampler() = default;
     kggml_llama_sampler(const kggml_llama_sampler &) = delete;
@@ -190,6 +203,26 @@ kggml_llama_sampler_params default_sampler_params() {
     p.seed = LLAMA_DEFAULT_SEED;
     p.grammar = nullptr;
     p.grammar_root = nullptr;
+    p.frequency_penalty = 0.0f;
+    p.presence_penalty = 0.0f;
+    p.logit_bias = nullptr;
+    p.n_logit_bias = 0;
+    p.dry_multiplier = 0.0f;
+    p.dry_base = 1.75f;
+    p.dry_allowed_length = 2;
+    p.dry_penalty_last_n = 64;
+    p.dry_sequence_breakers = nullptr;
+    p.n_dry_sequence_breakers = 0;
+    p.xtc_probability = 0.0f;
+    p.xtc_threshold = 0.1f;
+    p.typical_p = 1.0f;
+    p.top_n_sigma = 0.0f;
+    p.dynatemp_range = 0.0f;
+    p.dynatemp_exponent = 1.0f;
+    p.mirostat = KGGML_LLAMA_MIROSTAT_OFF;
+    p.mirostat_tau = 5.0f;
+    p.mirostat_eta = 0.1f;
+    p.n_top_logprobs = 0;
     return p;
 }
 
@@ -441,6 +474,199 @@ void write_score_row(const float * logits, int32_t n_vocab, int32_t position, co
     for (size_t q = 0; q < nq; ++q) {
         out.query_logprobs[row * nq + q] = logprob(out.queries[row * nq + q]);
     }
+}
+
+/// Starts the log-probability record of a sample from the raw `logits` (#298): the top `n` tokens (logit
+/// descending, then id ascending) and their log-probabilities. Returns the log-sum-exp the chosen token's
+/// log-probability is completed with once it is known.
+double begin_logprob_record(const float * logits, int32_t n_vocab, int32_t n, LogprobRecord & record,
+                            std::vector<int32_t> & order) {
+    const double lse = log_sum_exp(logits, n_vocab);
+    const auto k = static_cast<size_t>(std::min(n, n_vocab));
+    order.resize(static_cast<size_t>(n_vocab));
+    for (int32_t i = 0; i < n_vocab; ++i) order[static_cast<size_t>(i)] = i;
+    const auto by_logit = [logits](int32_t lhs, int32_t rhs) {
+        return std::make_tuple(logits[rhs], lhs) < std::make_tuple(logits[lhs], rhs);
+    };
+    std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k), order.end(), by_logit);
+    record.top_tokens.assign(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k));
+    record.top_logprobs.resize(k);
+    for (size_t j = 0; j < k; ++j) {
+        record.top_logprobs[j] = static_cast<float>(static_cast<double>(logits[order[j]]) - lse);
+    }
+    return lse;
+}
+
+/// llama.cpp's default DRY sequence breakers (common_params_sampling::dry_sequence_breakers).
+constexpr std::array<const char *, 4> kDefaultDryBreakers = {"\n", ":", "\"", "*"};
+
+/// Validates the #298 fields of `p` against `vocab` (see kggml_llama_sampler_create() in kggml_llama.h).
+kggml_status validate_sampler_params(const kggml_llama_sampler_params & p, const llama_vocab * vocab,
+                                     bool has_grammar) {
+    const auto invalid = [](const std::string & message) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, message.c_str());
+    };
+    if (!std::isfinite(p.temperature) || !std::isfinite(p.top_p) || !std::isfinite(p.min_p) ||
+        !std::isfinite(p.repeat_penalty) || p.repeat_penalty <= 0.0f || p.repeat_last_n < -1) {
+        return invalid("temperature / top_p / min_p must be finite, repeat_penalty > 0, repeat_last_n >= -1");
+    }
+    if (!std::isfinite(p.frequency_penalty) || !std::isfinite(p.presence_penalty)) {
+        return invalid("frequency_penalty / presence_penalty must be finite");
+    }
+    if (p.n_logit_bias < 0 || (p.n_logit_bias > 0 && p.logit_bias == nullptr)) {
+        return invalid("n_logit_bias must be >= 0, and logit_bias non-NULL when it is > 0");
+    }
+    const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+    for (int32_t i = 0; i < p.n_logit_bias; ++i) {
+        const kggml_llama_logit_bias & b = p.logit_bias[i];
+        if (b.token < 0 || b.token >= n_vocab) {
+            return invalid("logit_bias token " + std::to_string(b.token) + " out of range [0, " +
+                           std::to_string(n_vocab) + ")");
+        }
+        if (std::isnan(b.bias) || b.bias == std::numeric_limits<float>::infinity()) {
+            return invalid("logit_bias of token " + std::to_string(b.token) + " must not be NaN or +infinity");
+        }
+        if (has_grammar && std::isinf(b.bias) && llama_vocab_is_eog(vocab, b.token)) {
+            return invalid("logit_bias bans end-of-generation token " + std::to_string(b.token) +
+                           " while a grammar is set: the grammar could never complete");
+        }
+    }
+    if (!std::isfinite(p.dry_multiplier) || p.dry_multiplier < 0.0f || !std::isfinite(p.dry_base)) {
+        return invalid("dry_multiplier must be finite and >= 0, dry_base finite");
+    }
+    if (p.dry_multiplier != 0.0f && p.dry_base < 1.0f) return invalid("dry_base must be >= 1 when DRY is on");
+    if (p.dry_allowed_length < 0 || p.dry_penalty_last_n < 0) {
+        return invalid("dry_allowed_length and dry_penalty_last_n must be >= 0");
+    }
+    if (p.n_dry_sequence_breakers < 0 || p.n_dry_sequence_breakers > KGGML_LLAMA_MAX_DRY_SEQUENCE_BREAKERS ||
+        (p.n_dry_sequence_breakers > 0 && p.dry_sequence_breakers == nullptr)) {
+        return invalid("n_dry_sequence_breakers must be in 0..64, and dry_sequence_breakers non-NULL when it is > 0");
+    }
+    for (int32_t i = 0; i < p.n_dry_sequence_breakers; ++i) {
+        const char * breaker = p.dry_sequence_breakers[i];
+        if (breaker == nullptr || breaker[0] == '\0') {
+            return invalid("DRY sequence breaker " + std::to_string(i) + " is NULL or empty");
+        }
+    }
+    if (!std::isfinite(p.xtc_probability) || p.xtc_probability < 0.0f || p.xtc_probability > 1.0f ||
+        !std::isfinite(p.xtc_threshold)) {
+        return invalid("xtc_probability must be in [0, 1], xtc_threshold finite");
+    }
+    if (p.xtc_probability > 0.0f && (p.xtc_threshold <= 0.0f || p.xtc_threshold > 0.5f)) {
+        return invalid("xtc_threshold must be in (0, 0.5] when XTC is on");
+    }
+    if (!std::isfinite(p.typical_p) || p.typical_p <= 0.0f || p.typical_p > 1.0f) {
+        return invalid("typical_p must be in (0, 1]");
+    }
+    if (!std::isfinite(p.top_n_sigma)) return invalid("top_n_sigma must be finite");
+    if (!std::isfinite(p.dynatemp_range) || p.dynatemp_range < 0.0f || !std::isfinite(p.dynatemp_exponent) ||
+        p.dynatemp_exponent <= 0.0f) {
+        return invalid("dynatemp_range must be finite and >= 0, dynatemp_exponent finite and > 0");
+    }
+    if (p.mirostat < KGGML_LLAMA_MIROSTAT_OFF || p.mirostat > KGGML_LLAMA_MIROSTAT_V2) {
+        return invalid("mirostat must be 0 (off), 1 or 2, was " + std::to_string(p.mirostat));
+    }
+    if (p.mirostat != KGGML_LLAMA_MIROSTAT_OFF) {
+        if (!std::isfinite(p.mirostat_tau) || p.mirostat_tau <= 0.0f || !std::isfinite(p.mirostat_eta) ||
+            p.mirostat_eta <= 0.0f) {
+            return invalid("mirostat_tau and mirostat_eta must be finite and > 0 when mirostat is on");
+        }
+        if (p.temperature <= 0.0f) return invalid("mirostat needs temperature > 0 (greedy decoding was requested)");
+    }
+    if (p.n_top_logprobs < 0 || p.n_top_logprobs > KGGML_LLAMA_MAX_TOP_LOGPROBS) {
+        return invalid("n_top_logprobs must be in 0..20, was " + std::to_string(p.n_top_logprobs));
+    }
+    return KGGML_STATUS_OK;
+}
+
+/// Longest repetition / DRY window (kggml_llama.h): llama.cpp allocates the whole window up front.
+constexpr int32_t kMaxPenaltyWindow = KGGML_LLAMA_MAX_PENALTY_LAST_N;
+
+/// Adds the enabled samplers of `p` to `chain` in the order of kggml_llama_sampler_create() (kggml_llama.h).
+void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params & p, const llama_vocab * vocab) {
+    const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+    const int32_t repeat_last_n = std::min(p.repeat_last_n, kMaxPenaltyWindow);
+    const int32_t dry_last_n = std::min(p.dry_penalty_last_n, kMaxPenaltyWindow);
+    if (p.n_logit_bias > 0) {
+        // Sorted by token id (stable: a repeated id keeps the caller's order), so the chain is deterministic.
+        std::vector<llama_logit_bias> biases(static_cast<size_t>(p.n_logit_bias));
+        for (int32_t i = 0; i < p.n_logit_bias; ++i) {
+            biases[static_cast<size_t>(i)] = llama_logit_bias{p.logit_bias[i].token, p.logit_bias[i].bias};
+        }
+        std::stable_sort(biases.begin(), biases.end(),
+                         [](const llama_logit_bias & a, const llama_logit_bias & b) { return a.token < b.token; });
+        llama_sampler_chain_add(chain, llama_sampler_init_logit_bias(n_vocab, p.n_logit_bias, biases.data()));
+    }
+    const bool penalties = p.repeat_penalty != 1.0f || p.frequency_penalty != 0.0f || p.presence_penalty != 0.0f;
+    if (penalties && repeat_last_n != 0) {
+        llama_sampler_chain_add(chain, llama_sampler_init_penalties(n_vocab, repeat_last_n, p.repeat_penalty,
+                                                                    p.frequency_penalty, p.presence_penalty));
+    }
+    if (p.dry_multiplier != 0.0f && dry_last_n != 0) {
+        std::vector<std::string> copies;
+        if (p.dry_sequence_breakers == nullptr) {
+            copies.assign(kDefaultDryBreakers.begin(), kDefaultDryBreakers.end());
+        } else {
+            copies.assign(p.dry_sequence_breakers, p.dry_sequence_breakers + p.n_dry_sequence_breakers);
+        }
+        std::vector<const char *> breakers;
+        breakers.reserve(copies.size());
+        for (const auto & b : copies) breakers.push_back(b.c_str());
+        llama_sampler_chain_add(chain, llama_sampler_init_dry(vocab, p.dry_multiplier, p.dry_base, p.dry_allowed_length,
+                                                              dry_last_n, breakers.data(), breakers.size()));
+    }
+    if (p.temperature <= 0.0f) {
+        llama_sampler_chain_add(chain, llama_sampler_init_greedy());
+        return;
+    }
+    if (p.mirostat != KGGML_LLAMA_MIROSTAT_OFF) {
+        llama_sampler_chain_add(chain, llama_sampler_init_temp(p.temperature));
+        if (p.mirostat == KGGML_LLAMA_MIROSTAT_V1) {
+            constexpr int32_t kMirostatM = 100; // llama.cpp's common_sampler_init()
+            llama_sampler_chain_add(
+                chain, llama_sampler_init_mirostat(n_vocab, p.seed, p.mirostat_tau, p.mirostat_eta, kMirostatM));
+        } else {
+            llama_sampler_chain_add(chain, llama_sampler_init_mirostat_v2(p.seed, p.mirostat_tau, p.mirostat_eta));
+        }
+        return;
+    }
+    if (p.top_n_sigma > 0.0f) llama_sampler_chain_add(chain, llama_sampler_init_top_n_sigma(p.top_n_sigma));
+    if (p.top_k > 0) llama_sampler_chain_add(chain, llama_sampler_init_top_k(p.top_k));
+    if (p.typical_p < 1.0f) llama_sampler_chain_add(chain, llama_sampler_init_typical(p.typical_p, 1));
+    if (p.top_p < 1.0f) llama_sampler_chain_add(chain, llama_sampler_init_top_p(p.top_p, 1));
+    if (p.min_p > 0.0f) llama_sampler_chain_add(chain, llama_sampler_init_min_p(p.min_p, 1));
+    if (p.xtc_probability > 0.0f) {
+        llama_sampler_chain_add(chain, llama_sampler_init_xtc(p.xtc_probability, p.xtc_threshold, 1, p.seed));
+    }
+    if (p.dynatemp_range != 0.0f) {
+        llama_sampler_chain_add(chain,
+                                llama_sampler_init_temp_ext(p.temperature, p.dynatemp_range, p.dynatemp_exponent));
+    } else {
+        llama_sampler_chain_add(chain, llama_sampler_init_temp(p.temperature));
+    }
+    llama_sampler_chain_add(chain, llama_sampler_init_dist(p.seed));
+}
+
+/// kggml_llama_sampler_accept() for one token (validated); see kggml_llama.h.
+kggml_status accept_token(kggml_llama_sampler * sampler, kggml_llama_token token, int32_t apply_grammar) {
+    const int32_t n_vocab = llama_vocab_n_tokens(sampler->vocab);
+    if (token < 0 || token >= n_vocab) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("token " + std::to_string(token) + " out of range [0, " + std::to_string(n_vocab) + ")").c_str());
+    }
+    if (apply_grammar != 0 && sampler->grammar != nullptr) {
+        // Probe first: accepting a token the grammar rejects would throw (or abort for EOG) inside llama.cpp.
+        llama_token_data probe{token, 0.0f, 0.0f};
+        llama_token_data_array arr{&probe, 1, -1, false};
+        llama_sampler_apply(sampler->grammar, &arr);
+        if (!std::isfinite(probe.logit)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("token " + std::to_string(token) + " is not admitted by the grammar").c_str());
+        }
+        llama_sampler_accept(sampler->grammar, token);
+    }
+    llama_sampler_accept(sampler->chain, token);
+    return KGGML_STATUS_OK;
 }
 
 /// The scoring loop of kggml_llama_score() (arguments validated there): decodes `tokens` from position 0 in
@@ -1222,15 +1448,15 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
         *out_sampler = nullptr;
         if (const auto s = kggml::llama::check_model(model); s != KGGML_STATUS_OK) return s;
         const kggml_llama_sampler_params p = params != nullptr ? *params : kggml::llama::default_sampler_params();
-        if (!std::isfinite(p.temperature) || !std::isfinite(p.top_p) || !std::isfinite(p.min_p) ||
-            !std::isfinite(p.repeat_penalty) || p.repeat_penalty <= 0.0f || p.repeat_last_n < -1) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                        "temperature / top_p / min_p must be finite, repeat_penalty > 0, repeat_last_n >= -1");
+        const bool has_grammar = p.grammar != nullptr && p.grammar[0] != '\0';
+        if (const auto s = kggml::llama::validate_sampler_params(p, model->vocab, has_grammar); s != KGGML_STATUS_OK) {
+            return s;
         }
 
         auto sampler = std::make_unique<kggml_llama_sampler>();
         sampler->vocab = model->vocab;
-        if (p.grammar != nullptr && p.grammar[0] != '\0') {
+        sampler->n_top_logprobs = p.n_top_logprobs;
+        if (has_grammar) {
             const char * root = p.grammar_root != nullptr && p.grammar_root[0] != '\0' ? p.grammar_root : "root";
             sampler->grammar = llama_sampler_init_grammar(model->vocab, p.grammar, root);
             if (sampler->grammar == nullptr) {
@@ -1244,20 +1470,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
         chain_params.no_perf = true;
         sampler->chain = llama_sampler_chain_init(chain_params);
         if (sampler->chain == nullptr) return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_sampler_chain_init failed");
-        if (p.repeat_penalty != 1.0f && p.repeat_last_n != 0) {
-            llama_sampler_chain_add(sampler->chain,
-                                    llama_sampler_init_penalties(llama_vocab_n_tokens(model->vocab), p.repeat_last_n,
-                                                                 p.repeat_penalty, 0.0f, 0.0f));
-        }
-        if (p.temperature <= 0.0f) {
-            llama_sampler_chain_add(sampler->chain, llama_sampler_init_greedy());
-        } else {
-            if (p.top_k > 0) llama_sampler_chain_add(sampler->chain, llama_sampler_init_top_k(p.top_k));
-            if (p.top_p < 1.0f) llama_sampler_chain_add(sampler->chain, llama_sampler_init_top_p(p.top_p, 1));
-            if (p.min_p > 0.0f) llama_sampler_chain_add(sampler->chain, llama_sampler_init_min_p(p.min_p, 1));
-            llama_sampler_chain_add(sampler->chain, llama_sampler_init_temp(p.temperature));
-            llama_sampler_chain_add(sampler->chain, llama_sampler_init_dist(p.seed));
-        }
+        kggml::llama::build_sampler_chain(sampler->chain, p, model->vocab);
         sampler->candidates.reserve(static_cast<size_t>(llama_vocab_n_tokens(model->vocab)));
         *out_sampler = sampler.release();
         return KGGML_STATUS_OK;
@@ -1275,6 +1488,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sa
                                                         int32_t idx, kggml_llama_token * out_token) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
+        sampler->records.clear(); // the records describe the most recent call, even a failed one
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_token == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_token is NULL");
         if (sampler->vocab != context->owner->vocab) {
@@ -1288,6 +1502,12 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sa
         if (logits == nullptr) return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_get_logits_ith returned NULL");
 
         const int32_t n_vocab = llama_vocab_n_tokens(sampler->vocab);
+        kggml::llama::LogprobRecord record;
+        double lse = 0.0;
+        if (sampler->n_top_logprobs > 0) {
+            // From the raw logits, before the grammar and the chain change the candidates (#298).
+            lse = kggml::llama::begin_logprob_record(logits, n_vocab, sampler->n_top_logprobs, record, sampler->order);
+        }
         auto & cand = sampler->candidates;
         cand.resize(static_cast<size_t>(n_vocab));
         for (int32_t t = 0; t < n_vocab; ++t) {
@@ -1312,6 +1532,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sa
             llama_sampler_accept(sampler->grammar, token);
         }
         llama_sampler_accept(sampler->chain, token);
+        if (sampler->n_top_logprobs > 0) {
+            record.logprob = static_cast<float>(static_cast<double>(logits[token]) - lse);
+            sampler->records.push_back(std::move(record));
+        }
         *out_token = token;
         return KGGML_STATUS_OK;
     });
@@ -1321,24 +1545,54 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_accept(kggml_llama_sampler * sa
                                                         int32_t apply_grammar) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
-        const int32_t n_vocab = llama_vocab_n_tokens(sampler->vocab);
-        if (token < 0 || token >= n_vocab) {
-            return fail(
-                KGGML_STATUS_INVALID_ARGUMENT,
-                ("token " + std::to_string(token) + " out of range [0, " + std::to_string(n_vocab) + ")").c_str());
+        return kggml::llama::accept_token(sampler, token, apply_grammar);
+    });
+}
+
+KGGML_LLAMA_API kggml_status kggml_llama_sampler_accept_tokens(kggml_llama_sampler * sampler,
+                                                               const kggml_llama_token * tokens, int32_t n,
+                                                               int32_t apply_grammar) {
+    return guarded(__func__, [&]() -> kggml_status {
+        if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
+        if (n < 0 || (n > 0 && tokens == nullptr)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "n must be >= 0, and tokens non-NULL when it is > 0");
         }
-        if (apply_grammar != 0 && sampler->grammar != nullptr) {
-            // Probe first: accepting a token the grammar rejects would throw (or abort for EOG) inside llama.cpp.
-            llama_token_data probe{token, 0.0f, 0.0f};
-            llama_token_data_array arr{&probe, 1, -1, false};
-            llama_sampler_apply(sampler->grammar, &arr);
-            if (!std::isfinite(probe.logit)) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                            ("token " + std::to_string(token) + " is not admitted by the grammar").c_str());
+        for (int32_t i = 0; i < n; ++i) {
+            if (const auto s = kggml::llama::accept_token(sampler, tokens[i], apply_grammar); s != KGGML_STATUS_OK) {
+                return s;
             }
-            llama_sampler_accept(sampler->grammar, token);
         }
-        llama_sampler_accept(sampler->chain, token);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_LLAMA_API kggml_status kggml_llama_sampler_get_logprobs(const kggml_llama_sampler * sampler, int32_t record,
+                                                              float * out_logprob, kggml_llama_token * out_top_tokens,
+                                                              float * out_top_logprobs, int32_t capacity,
+                                                              int32_t * out_count) {
+    return guarded(__func__, [&]() -> kggml_status {
+        if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
+        if (sampler->n_top_logprobs <= 0) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "the sampler was created with n_top_logprobs = 0");
+        }
+        if (record < 0 || static_cast<size_t>(record) >= sampler->records.size()) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("record " + std::to_string(record) + " out of range [0, " +
+                                                        std::to_string(sampler->records.size()) + ")")
+                                                           .c_str());
+        }
+        if (out_logprob == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_logprob is NULL");
+        const auto & r = sampler->records[static_cast<size_t>(record)];
+        const size_t n = r.top_tokens.size();
+        if (const auto s =
+                kggml::llama::copy_out(r.top_tokens.data(), n, out_top_tokens, capacity, out_count, "top tokens");
+            s != KGGML_STATUS_OK) {
+            return s;
+        }
+        if (n > 0 && out_top_logprobs == nullptr) {
+            return fail(KGGML_STATUS_BUFFER_TOO_SMALL, "top logprobs buffer is NULL");
+        }
+        std::copy(r.top_logprobs.begin(), r.top_logprobs.end(), out_top_logprobs);
+        *out_logprob = r.logprob;
         return KGGML_STATUS_OK;
     });
 }
@@ -1348,6 +1602,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_reset(kggml_llama_sampler * sam
         if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
         if (sampler->grammar != nullptr) llama_sampler_reset(sampler->grammar);
         llama_sampler_reset(sampler->chain);
+        sampler->records.clear();
         return KGGML_STATUS_OK;
     });
 }
@@ -1416,6 +1671,26 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_force_no_shift(kggml_llama_context
     return guarded(__func__, [&] {
         if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
         context->can_shift = false;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_LLAMA_API kggml_status kggml_llama_test_sampler_chain(kggml_llama_sampler * sampler, char * buf, size_t cap,
+                                                            size_t * out_len) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
+        if (out_len == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_len is NULL");
+        std::string names;
+        const int32_t n = llama_sampler_chain_n(sampler->chain);
+        for (int32_t i = 0; i < n; ++i) {
+            if (i > 0) names += ',';
+            names += llama_sampler_name(llama_sampler_chain_get(sampler->chain, i));
+        }
+        *out_len = names.size();
+        if (buf == nullptr || cap < names.size() + 1) {
+            return fail(KGGML_STATUS_BUFFER_TOO_SMALL, "chain name buffer too small");
+        }
+        std::memcpy(buf, names.c_str(), names.size() + 1);
         return KGGML_STATUS_OK;
     });
 }

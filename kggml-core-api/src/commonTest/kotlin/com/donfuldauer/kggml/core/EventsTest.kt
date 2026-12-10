@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 
 class EventsTest {
 
@@ -78,5 +79,21 @@ class EventsTest {
             listOf("END_OF_GENERATION", "MAX_TOKENS", "STOP_SEQUENCE", "CONTEXT_FULL"),
             StopReason.entries.map { it.name },
         )
+    }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    @Test
+    fun tokenLogprobsDefaultToNullAndTakePartInEquality() {
+        val plain = TokenEvent.Token(0, 7, "hi")
+        assertEquals(null, plain.logprobs)
+        val logprobs = TokenLogprobs(-0.5f, listOf(TokenAlternative(7, "hi", -0.5f), TokenAlternative(3, "\uFFFD", -1.5f)))
+        val withLogprobs = TokenEvent.Token(0, 7, "hi", logprobs)
+        assertEquals(logprobs, withLogprobs.logprobs)
+        assertEquals(TokenEvent.Token(0, 7, "hi", TokenLogprobs(-0.5f, logprobs.top.toList())), withLogprobs)
+        assertEquals(withLogprobs.hashCode(), withLogprobs.copy().hashCode())
+        assertNotEquals(plain, withLogprobs)
+        assertNotEquals(withLogprobs, withLogprobs.copy(logprobs = TokenLogprobs(-0.4f, logprobs.top)))
+        assertEquals(plain, withLogprobs.copy(logprobs = null))
+        assertEquals(TokenAlternative(3, "\uFFFD", -1.5f), logprobs.top[1])
     }
 }

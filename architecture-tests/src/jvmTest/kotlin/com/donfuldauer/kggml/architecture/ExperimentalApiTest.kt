@@ -112,8 +112,12 @@ class ExperimentalApiTest {
 
     @Test
     fun optionObjectsAreComplete() {
-        // No option object exists yet (#298 adds the first); the rule must hold vacuously on the library.
-        assertNoViolations(ExperimentalApiRules.optionObjectsAreComplete(library))
+        val result = ExperimentalApiRules.optionObjectsAreComplete(library)
+        assertNoViolations(result)
+        // #298's option objects and the stable classes holding them.
+        listOf("GenerationOptions.sampler", "TokenEvent.Token.logprobs").forEach {
+            assertTrue(it in result.checked, "$it holds an option object: ${result.checked}")
+        }
         val fixture = ExperimentalApiRules.optionObjectsAreComplete(fixture("OptionObjects"))
         assertEquals(
             setOf(

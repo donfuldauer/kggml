@@ -25,11 +25,15 @@ internal object KggmlLlamaJni {
     /** n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch, flash_attn, embeddings, pooling. */
     const val CONTEXT_PARAM_COUNT: Int = 9
 
-    /** top_k, repeat_last_n, seed. */
-    const val SAMPLER_INT_COUNT: Int = 3
+    /** top_k, repeat_last_n, seed, dry_allowed_length, dry_penalty_last_n, mirostat, n_top_logprobs. */
+    const val SAMPLER_INT_COUNT: Int = 7
 
-    /** temperature, top_p, min_p, repeat_penalty. */
-    const val SAMPLER_FLOAT_COUNT: Int = 4
+    /**
+     * temperature, top_p, min_p, repeat_penalty, frequency_penalty, presence_penalty, dry_multiplier, dry_base,
+     * xtc_probability, xtc_threshold, typical_p, top_n_sigma, dynatemp_range, dynatemp_exponent, mirostat_tau,
+     * mirostat_eta.
+     */
+    const val SAMPLER_FLOAT_COUNT: Int = 16
 
     /** backend, n_threads, flash_attn, image_min_tokens, image_max_tokens, warmup. */
     const val MTMD_PARAM_COUNT: Int = 6
@@ -121,6 +125,9 @@ internal object KggmlLlamaJni {
         floats: FloatArray,
         grammarUtf8: ByteArray?,
         rootUtf8: ByteArray?,
+        biasTokens: IntArray,
+        biasValues: FloatArray,
+        breakersUtf8: Array<ByteArray>?,
         outHandle: LongArray,
     ): Int
 
@@ -129,6 +136,17 @@ internal object KggmlLlamaJni {
     @JvmStatic external fun nativeSamplerSample(sampler: Long, context: Long, idx: Int, out: IntArray): Int
 
     @JvmStatic external fun nativeSamplerAccept(sampler: Long, token: Int, applyGrammar: Int): Int
+
+    @JvmStatic external fun nativeSamplerAcceptTokens(sampler: Long, tokens: IntArray, offset: Int, count: Int, applyGrammar: Int): Int
+
+    @JvmStatic external fun nativeSamplerLogprobs(
+        sampler: Long,
+        record: Int,
+        outLogprob: FloatArray,
+        outTokens: IntArray,
+        outLogprobs: FloatArray,
+        outCount: IntArray,
+    ): Int
 
     @JvmStatic external fun nativeSamplerReset(sampler: Long): Int
 

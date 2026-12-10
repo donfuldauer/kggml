@@ -25,6 +25,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_decode
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_get_embeddings
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_image
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_last_error
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_logit_bias
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_clear
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_pos_max
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_rm
@@ -49,9 +50,11 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_mtmd_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_mtmd_tokenize
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_request_abort
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_accept
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_accept_tokens
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_create
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_default_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_free
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_get_logprobs
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_reset
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_sample
@@ -333,6 +336,34 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         p.seed = params.seed.toUInt()
         p.grammar = params.grammar?.cstr?.ptr
         p.grammar_root = params.grammarRoot?.cstr?.ptr
+        p.frequency_penalty = params.frequencyPenalty
+        p.presence_penalty = params.presencePenalty
+        val biases = params.logitBias.entries.toList()
+        if (biases.isNotEmpty()) {
+            p.logit_bias = allocArray<kggml_llama_logit_bias>(biases.size) { i ->
+                token = biases[i].key
+                bias = biases[i].value
+            }
+        }
+        p.n_logit_bias = biases.size
+        p.dry_multiplier = params.dryMultiplier
+        p.dry_base = params.dryBase
+        p.dry_allowed_length = params.dryAllowedLength
+        p.dry_penalty_last_n = params.dryPenaltyLastN
+        params.drySequenceBreakers?.let { breakers ->
+            if (breakers.isNotEmpty()) p.dry_sequence_breakers = allocArrayOf(breakers.map { it.cstr.ptr })
+            p.n_dry_sequence_breakers = breakers.size
+        }
+        p.xtc_probability = params.xtcProbability
+        p.xtc_threshold = params.xtcThreshold
+        p.typical_p = params.typicalP
+        p.top_n_sigma = params.topNSigma
+        p.dynatemp_range = params.dynamicTemperatureRange
+        p.dynatemp_exponent = params.dynamicTemperatureExponent
+        p.mirostat = params.mirostat
+        p.mirostat_tau = params.mirostatTau
+        p.mirostat_eta = params.mirostatEta
+        p.n_top_logprobs = params.topLogprobs
         val out = alloc<CPointerVar<kggml_llama_sampler>>()
         val status = kggml_llama_sampler_create(modelPtr(model), p.ptr, out.ptr).toInt()
         RawHandleResult(status, if (status == LlamaStatus.OK) out.value.toLong() else 0L)
@@ -348,6 +379,38 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
 
     override fun samplerAccept(sampler: Long, token: Int, applyGrammar: Boolean): Int =
         kggml_llama_sampler_accept(samplerPtr(sampler), token, applyGrammar.toInt()).toInt()
+
+    override fun samplerAcceptTokens(sampler: Long, tokens: IntArray, offset: Int, count: Int, applyGrammar: Boolean): Int {
+        if (offset < 0 || count < 0 || offset.toLong() + count > tokens.size) return LlamaStatus.INVALID_ARGUMENT
+        if (count == 0) return kggml_llama_sampler_accept_tokens(samplerPtr(sampler), null, 0, applyGrammar.toInt()).toInt()
+        // Pinned for the call only: usePinned does not block the GC on Kotlin/Native.
+        return tokens.usePinned {
+            kggml_llama_sampler_accept_tokens(samplerPtr(sampler), it.addressOf(offset), count, applyGrammar.toInt()).toInt()
+        }
+    }
+
+    override fun samplerLogprobs(sampler: Long, record: Int, capacity: Int): RawLogprobsResult = memScoped {
+        val logprob = alloc<FloatVar>()
+        val count = alloc<IntVar>()
+        val tokens = IntArray(capacity)
+        val logprobs = FloatArray(capacity)
+        val status = tokens.pinnedOrNull { pinnedTokens ->
+            logprobs.pinnedOrNull { pinnedLogprobs ->
+                kggml_llama_sampler_get_logprobs(
+                    samplerPtr(sampler),
+                    record,
+                    logprob.ptr,
+                    pinnedTokens,
+                    pinnedLogprobs,
+                    capacity,
+                    count.ptr,
+                ).toInt()
+            }
+        }
+        if (status != LlamaStatus.OK) return@memScoped RawLogprobsResult(status, count = count.value)
+        val n = count.value
+        RawLogprobsResult(status, logprob.value, tokens.copyOf(n), logprobs.copyOf(n), n)
+    }
 
     override fun samplerReset(sampler: Long): Int = kggml_llama_sampler_reset(samplerPtr(sampler)).toInt()
 

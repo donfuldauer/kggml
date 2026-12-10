@@ -11,7 +11,9 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.StopReason
+import com.donfuldauer.kggml.core.TokenAlternative
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.core.TokenLogprobs
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import com.donfuldauer.kggml.runtime.BackendOutcome
@@ -253,6 +255,12 @@ public class LlamaEngine internal constructor(
      * [freeAll] if the engine closes first: after close the generation may resume off the engine thread.
      */
     private val activeSampler = AtomicLong(0L)
+
+    /**
+     * Decoded pieces of the log-probability alternatives (#298), by token id, plain and with special tokens rendered:
+     * filled lazily, so steady-state generation costs one extra bridge call per token. Cleared in [freeAll].
+     */
+    private val alternativePieces = arrayOf(HashMap<Int, String>(), HashMap<Int, String>())
     private var fingerprint = SessionCodec.Fingerprint(0, 0, 0)
 
     /** Tokens currently held in sequence 0 of the KV cache. */
@@ -459,7 +467,7 @@ public class LlamaEngine internal constructor(
         messages: List<ChatMessage>,
         options: GenerationOptions = GenerationOptions.DEFAULT,
         chatOptions: ChatOptions = ChatOptions.DEFAULT,
-    ): GenerationResult = chat(messages, options, chatOptions).collectResult()
+    ): GenerationResult = chat(messages, options, chatOptions).collectResult(options)
 
     /**
      * Returns the prompt [chat] would evaluate for [messages] (after BOS / EOS stripping, media markers in place),
@@ -518,7 +526,7 @@ public class LlamaEngine internal constructor(
     /** Runs the shifting [generate] to completion (experimental, #290); throws as [generateText] without it. */
     @ExperimentalKggmlApi
     public suspend fun generateText(prompt: String, options: GenerationOptions, contextShift: ContextShift): GenerationResult =
-        generate(prompt, options, contextShift).collectResult()
+        generate(prompt, options, contextShift).collectResult(options)
 
     /**
      * Runs the multimodal [generate] (with [images]) to completion and returns the generated text.
@@ -533,7 +541,7 @@ public class LlamaEngine internal constructor(
         prompt: String,
         images: List<LlamaImage>,
         options: GenerationOptions = GenerationOptions.DEFAULT,
-    ): GenerationResult = generate(prompt, images, options).collectResult()
+    ): GenerationResult = generate(prompt, images, options).collectResult(options)
 
     /**
      * Tokenizes UTF-8 [text] with the model's vocabulary.
@@ -874,6 +882,7 @@ public class LlamaEngine internal constructor(
         abortGate.disarm()
         val bridge = runCatching { bridges.get() }.getOrNull() ?: return
         activeSampler.exchange(0L).let { if (it != 0L) bridge.samplerFree(it) }
+        alternativePieces.forEach { it.clear() }
         // Chat templates are created from the model: freed before it, like every other child object.
         chatTemplates.free(bridge)
         if (embeddingContext != 0L) bridge.contextFree(embeddingContext)
@@ -947,14 +956,13 @@ public class LlamaEngine internal constructor(
                     evaluateMultimodal(bridge, evaluated)
                 } else {
                     evaluatePrompt(bridge, promptTokens, options)
-                    if (options.repeatPenalty != 1f) {
-                        val from = maxOf(0, promptTokens.size - options.repeatLastN)
-                        for (i in from until promptTokens.size) {
-                            bridge.check(
-                                bridge.samplerAccept(sampler, promptTokens[i], false),
-                                "kggml_llama_sampler_accept",
-                            )
-                        }
+                    // The penalties' and DRY's history starts with the prompt's last tokens (#298, one bridge call).
+                    val history = minOf(options.promptHistoryLength, promptTokens.size)
+                    if (history > 0) {
+                        bridge.check(
+                            bridge.samplerAcceptTokens(sampler, promptTokens, promptTokens.size - history, history, false),
+                            "kggml_llama_sampler_accept_tokens",
+                        )
                     }
                 }
                 val shift = shifting.begin(contextShift, promptTokens.size, prompt.chat)
@@ -1017,6 +1025,7 @@ public class LlamaEngine internal constructor(
         val text = StringBuilder()
         val maxStop = options.stopSequences.maxOfOrNull { it.length } ?: 0
         val one = IntArray(1)
+        val topLogprobs = options.sampler.topLogprobs
         var produced = 0
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -1029,7 +1038,8 @@ public class LlamaEngine internal constructor(
             if (bridge.tokenIsEog(model, token)) return out.send(TokenEvent.Completed(produced, StopReason.END_OF_GENERATION))
 
             val pieceText = decoder.decode(bridge.piece(model, token, options.renderSpecialTokens))
-            out.send(TokenEvent.Token(produced, token, pieceText))
+            val logprobs = if (topLogprobs > 0) logprobsOf(bridge, sampler, topLogprobs, options.renderSpecialTokens) else null
+            out.send(TokenEvent.Token(produced, token, pieceText, logprobs))
             produced++
             // While `send` was suspended the engine thread was free: close() may have released every native handle.
             if (isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
@@ -1049,6 +1059,18 @@ public class LlamaEngine internal constructor(
                 throwOnFailure(bridge, status, "kggml_llama_decode")
             }
         }
+    }
+
+    /** The log-probabilities of the sample just taken by [sampler] (#298), alternatives decoded through [alternativePieces]. */
+    private fun logprobsOf(bridge: NativeLlamaBridge, sampler: Long, topLogprobs: Int, renderSpecial: Boolean): TokenLogprobs {
+        val raw = bridge.samplerLogprobs(sampler, 0, topLogprobs)
+        bridge.check(raw.status, "kggml_llama_sampler_get_logprobs")
+        val pieces = alternativePieces[if (renderSpecial) 1 else 0]
+        val top = List(raw.count) { i ->
+            val id = raw.tokens[i]
+            TokenAlternative(id, pieces.getOrPut(id) { bridge.piece(model, id, renderSpecial).decodeToString() }, raw.logprobs[i])
+        }
+        return TokenLogprobs(raw.logprob, top)
     }
 
     /**
@@ -1194,22 +1216,32 @@ private fun List<ByteArray>.concatenate(): ByteArray {
     return out
 }
 
-/** Collects a generation flow into its [GenerationResult]; a [TokenEvent.Error] is thrown. */
-private suspend fun Flow<TokenEvent>.collectResult(): GenerationResult {
+/**
+ * Collects a generation flow into its [GenerationResult], with the tokens' log-probabilities when [options] asked for
+ * them; a [TokenEvent.Error] is thrown.
+ */
+private suspend fun Flow<TokenEvent>.collectResult(options: GenerationOptions): GenerationResult {
     val text = StringBuilder()
     val tokens = ArrayList<Int>()
+    val logprobs = if (options.sampler.topLogprobs > 0) ArrayList<TokenLogprobs>() else null
     var reason: StopReason? = null
     collect { event ->
         when (event) {
             is TokenEvent.Token -> {
                 text.append(event.text)
                 tokens += event.tokenId
+                if (logprobs != null) logprobs += event.logprobs ?: error("token ${event.index} has no log-probabilities")
             }
             is TokenEvent.Completed -> reason = event.stopReason
             is TokenEvent.Error -> throw event.exception
         }
     }
-    return GenerationResult(text.toString(), tokens.toIntArray(), reason ?: error("generation ended without completion"))
+    return GenerationResult(
+        text.toString(),
+        tokens.toIntArray(),
+        reason ?: error("generation ended without completion"),
+        logprobs,
+    )
 }
 
 /**

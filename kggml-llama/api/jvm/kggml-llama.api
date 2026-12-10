@@ -105,6 +105,33 @@ public final class com/donfuldauer/kggml/llama/ContextShift$Companion {
 	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/llama/ContextShift;
 }
 
+public final class com/donfuldauer/kggml/llama/DryOptions {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/DryOptions$Companion;
+	public static final field MAX_SEQUENCE_BREAKERS I
+	public static final field MAX_SEQUENCE_BREAKER_BYTES I
+	public fun <init> (FFIILjava/util/List;)V
+	public synthetic fun <init> (FFIILjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()Ljava/util/List;
+	public final fun copy (FFIILjava/util/List;)Lcom/donfuldauer/kggml/llama/DryOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/DryOptions;FFIILjava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/DryOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowedLength ()I
+	public final fun getBase ()F
+	public final fun getMultiplier ()F
+	public final fun getPenaltyLastN ()I
+	public final fun getSequenceBreakers ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/DryOptions$Companion {
+	public final fun getDEFAULT_SEQUENCE_BREAKERS ()Ljava/util/List;
+}
+
 public final class com/donfuldauer/kggml/llama/GenerationOptions {
 	public static final field Companion Lcom/donfuldauer/kggml/llama/GenerationOptions$Companion;
 	public static final field MAX_SEED J
@@ -112,12 +139,15 @@ public final class com/donfuldauer/kggml/llama/GenerationOptions {
 	public fun <init> ()V
 	public fun <init> (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZ)V
 	public synthetic fun <init> (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZLcom/donfuldauer/kggml/llama/SamplerOptions;)V
+	public synthetic fun <init> (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZLcom/donfuldauer/kggml/llama/SamplerOptions;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component10 ()Ljava/util/List;
 	public final fun component11 ()Z
 	public final fun component12 ()Z
 	public final fun component13 ()Z
 	public final fun component14 ()Z
+	public final fun component15 ()Lcom/donfuldauer/kggml/llama/SamplerOptions;
 	public final fun component2 ()F
 	public final fun component3 ()I
 	public final fun component4 ()F
@@ -127,7 +157,9 @@ public final class com/donfuldauer/kggml/llama/GenerationOptions {
 	public final fun component8 ()Ljava/lang/Long;
 	public final fun component9 ()Lcom/donfuldauer/kggml/llama/LlamaGrammar;
 	public final fun copy (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZ)Lcom/donfuldauer/kggml/llama/GenerationOptions;
+	public final fun copy (IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZLcom/donfuldauer/kggml/llama/SamplerOptions;)Lcom/donfuldauer/kggml/llama/GenerationOptions;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationOptions;IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationOptions;IFIFFFILjava/lang/Long;Lcom/donfuldauer/kggml/llama/LlamaGrammar;Ljava/util/List;ZZZZLcom/donfuldauer/kggml/llama/SamplerOptions;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAddSpecialTokens ()Z
 	public final fun getGrammar ()Lcom/donfuldauer/kggml/llama/LlamaGrammar;
@@ -138,6 +170,7 @@ public final class com/donfuldauer/kggml/llama/GenerationOptions {
 	public final fun getRepeatLastN ()I
 	public final fun getRepeatPenalty ()F
 	public final fun getReusePromptCache ()Z
+	public final fun getSampler ()Lcom/donfuldauer/kggml/llama/SamplerOptions;
 	public final fun getSeed ()Ljava/lang/Long;
 	public final fun getStopSequences ()Ljava/util/List;
 	public final fun getTemperature ()F
@@ -155,12 +188,18 @@ public final class com/donfuldauer/kggml/llama/GenerationOptions$Companion {
 
 public final class com/donfuldauer/kggml/llama/GenerationResult {
 	public fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;)V
+	public fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()[I
 	public final fun component3 ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun component4 ()Ljava/util/List;
 	public final fun copy (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;)Lcom/donfuldauer/kggml/llama/GenerationResult;
+	public final fun copy (Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;)Lcom/donfuldauer/kggml/llama/GenerationResult;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationResult;Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationResult;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/GenerationResult;Ljava/lang/String;[ILcom/donfuldauer/kggml/core/StopReason;Ljava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/GenerationResult;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLogprobs ()Ljava/util/List;
 	public final fun getStopReason ()Lcom/donfuldauer/kggml/core/StopReason;
 	public final fun getText ()Ljava/lang/String;
 	public final fun getTokens ()[I
@@ -373,6 +412,80 @@ public final class com/donfuldauer/kggml/llama/LlamaPooling : java/lang/Enum {
 	public static fun values ()[Lcom/donfuldauer/kggml/llama/LlamaPooling;
 }
 
+public abstract class com/donfuldauer/kggml/llama/Mirostat {
+	public abstract fun getEta ()F
+	public abstract fun getTau ()F
+}
+
+public final class com/donfuldauer/kggml/llama/Mirostat$V1 : com/donfuldauer/kggml/llama/Mirostat {
+	public fun <init> ()V
+	public fun <init> (FF)V
+	public synthetic fun <init> (FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun copy (FF)Lcom/donfuldauer/kggml/llama/Mirostat$V1;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/Mirostat$V1;FFILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/Mirostat$V1;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getEta ()F
+	public fun getTau ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/Mirostat$V2 : com/donfuldauer/kggml/llama/Mirostat {
+	public fun <init> ()V
+	public fun <init> (FF)V
+	public synthetic fun <init> (FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun copy (FF)Lcom/donfuldauer/kggml/llama/Mirostat$V2;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/Mirostat$V2;FFILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/Mirostat$V2;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getEta ()F
+	public fun getTau ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/SamplerOptions {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/SamplerOptions$Companion;
+	public static final field MAX_TOP_LOGPROBS I
+	public fun <init> ()V
+	public fun <init> (FFLjava/util/Map;Lcom/donfuldauer/kggml/llama/DryOptions;Lcom/donfuldauer/kggml/llama/XtcOptions;FFFFLcom/donfuldauer/kggml/llama/Mirostat;I)V
+	public synthetic fun <init> (FFLjava/util/Map;Lcom/donfuldauer/kggml/llama/DryOptions;Lcom/donfuldauer/kggml/llama/XtcOptions;FFFFLcom/donfuldauer/kggml/llama/Mirostat;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component10 ()Lcom/donfuldauer/kggml/llama/Mirostat;
+	public final fun component11 ()I
+	public final fun component2 ()F
+	public final fun component3 ()Ljava/util/Map;
+	public final fun component4 ()Lcom/donfuldauer/kggml/llama/DryOptions;
+	public final fun component5 ()Lcom/donfuldauer/kggml/llama/XtcOptions;
+	public final fun component6 ()F
+	public final fun component7 ()F
+	public final fun component8 ()F
+	public final fun component9 ()F
+	public final fun copy (FFLjava/util/Map;Lcom/donfuldauer/kggml/llama/DryOptions;Lcom/donfuldauer/kggml/llama/XtcOptions;FFFFLcom/donfuldauer/kggml/llama/Mirostat;I)Lcom/donfuldauer/kggml/llama/SamplerOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/SamplerOptions;FFLjava/util/Map;Lcom/donfuldauer/kggml/llama/DryOptions;Lcom/donfuldauer/kggml/llama/XtcOptions;FFFFLcom/donfuldauer/kggml/llama/Mirostat;IILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/SamplerOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDry ()Lcom/donfuldauer/kggml/llama/DryOptions;
+	public final fun getDynamicTemperatureExponent ()F
+	public final fun getDynamicTemperatureRange ()F
+	public final fun getFrequencyPenalty ()F
+	public final fun getLogitBias ()Ljava/util/Map;
+	public final fun getMirostat ()Lcom/donfuldauer/kggml/llama/Mirostat;
+	public final fun getPresencePenalty ()F
+	public final fun getTopLogprobs ()I
+	public final fun getTopNSigma ()F
+	public final fun getTypicalP ()F
+	public final fun getXtc ()Lcom/donfuldauer/kggml/llama/XtcOptions;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/SamplerOptions$Companion {
+	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/llama/SamplerOptions;
+}
+
 public final class com/donfuldauer/kggml/llama/TokenScores {
 	public final fun getFirstScored ()I
 	public final fun getQueriesPerRow ()I
@@ -382,5 +495,19 @@ public final class com/donfuldauer/kggml/llama/TokenScores {
 	public final fun queryLogProbabilities (I)[F
 	public final fun topLogProbabilities (I)[F
 	public final fun topTokens (I)[I
+}
+
+public final class com/donfuldauer/kggml/llama/XtcOptions {
+	public fun <init> (FF)V
+	public synthetic fun <init> (FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun copy (FF)Lcom/donfuldauer/kggml/llama/XtcOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/XtcOptions;FFILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/XtcOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProbability ()F
+	public final fun getThreshold ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 

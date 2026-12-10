@@ -355,25 +355,83 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * contex
 
 typedef struct kggml_llama_sampler kggml_llama_sampler;
 
+typedef struct kggml_llama_logit_bias {
+    kggml_llama_token token; /* vocabulary id in [0, n_vocab)                                         */
+    float bias;              /* added to the token's logit; -INFINITY bans it (not NaN, not +INFINITY)  */
+} kggml_llama_logit_bias;
+
+#define KGGML_LLAMA_MIROSTAT_OFF              0
+#define KGGML_LLAMA_MIROSTAT_V1               1
+#define KGGML_LLAMA_MIROSTAT_V2               2
+/** Largest kggml_llama_sampler_params.n_top_logprobs. */
+#define KGGML_LLAMA_MAX_TOP_LOGPROBS          20
+/**
+ * Longest repetition window: a larger repeat_last_n or dry_penalty_last_n is clamped to it, since llama.cpp allocates
+ * the whole window when the sampler is created (#298).
+ */
+#define KGGML_LLAMA_MAX_PENALTY_LAST_N        (1 << 20)
+/** Largest kggml_llama_sampler_params.n_dry_sequence_breakers (llama.cpp's LLAMA_DRY_MAX_SEQ_BREAKERS). */
+#define KGGML_LLAMA_MAX_DRY_SEQUENCE_BREAKERS 64
+
+/**
+ * Sampler configuration. Append-only (#298): fields are only ever added at the end, and every consumer (the JNI
+ * library, the Kotlin/Native cinterop bindings) ships in the same artifact, so the struct size may grow. Fill it
+ * with kggml_llama_sampler_default_params() first, so fields added later keep their neutral defaults.
+ */
 typedef struct kggml_llama_sampler_params {
     float temperature;         /* <= 0 = greedy (argmax), default 0.8                                   */
     int32_t top_k;             /* <= 0 = disabled, default 40                                           */
     float top_p;               /* >= 1 = disabled, default 0.95                                         */
     float min_p;               /* <= 0 = disabled, default 0.05                                         */
     float repeat_penalty;      /* 1 = disabled (default)                                                */
-    int32_t repeat_last_n;     /* tokens considered by repeat_penalty, default 64                       */
-    uint32_t seed;             /* RNG seed of the final distribution sampler, default 0xFFFFFFFF = random */
+    int32_t repeat_last_n;     /* window of the repeat / frequency / presence penalties, 64 (clamped)   */
+    uint32_t seed;             /* RNG seed of dist / XTC / mirostat, default 0xFFFFFFFF = random        */
     const char * grammar;      /* GBNF grammar constraining every sampled token, NULL = none            */
     const char * grammar_root; /* start symbol, NULL = "root"                                           */
+    /* ---- #298 ---- */
+    float frequency_penalty;                    /* subtracted per occurrence in the window, 0 = off       */
+    float presence_penalty;                     /* subtracted once if present in the window, 0 = off      */
+    const kggml_llama_logit_bias * logit_bias;  /* copied at create; may be NULL when n_logit_bias = 0    */
+    int32_t n_logit_bias;                       /* >= 0                                                   */
+    float dry_multiplier;                       /* DRY penalty multiplier, 0 = off                        */
+    float dry_base;                             /* >= 1 when DRY is on, default 1.75                      */
+    int32_t dry_allowed_length;                 /* >= 0, default 2                                        */
+    int32_t dry_penalty_last_n;                 /* >= 0 (0 = off), default 64; clamped like repeat_last_n */
+    const char * const * dry_sequence_breakers; /* UTF-8, copied at create; NULL = llama.cpp's defaults   */
+    int32_t n_dry_sequence_breakers;            /* 0..KGGML_LLAMA_MAX_DRY_SEQUENCE_BREAKERS               */
+    float xtc_probability;                      /* XTC probability, 0 = off                               */
+    float xtc_threshold;                        /* (0, 0.5] when XTC is on, default 0.1                   */
+    float typical_p;                            /* (0, 1], 1 = off (default)                              */
+    float top_n_sigma;                          /* <= 0 = off (default 0)                                 */
+    float dynatemp_range;                       /* dynamic temperature range, 0 = off (default)           */
+    float dynatemp_exponent;                    /* > 0, default 1                                         */
+    int32_t mirostat;                           /* KGGML_LLAMA_MIROSTAT_*, default OFF                    */
+    float mirostat_tau;                         /* > 0 when mirostat is on, default 5                     */
+    float mirostat_eta;                         /* > 0 when mirostat is on, default 0.1                   */
+    int32_t n_top_logprobs;                     /* 0..KGGML_LLAMA_MAX_TOP_LOGPROBS, 0 = no logprobs       */
 } kggml_llama_sampler_params;
 
 /** Fills `params` with defaults. */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_default_params(kggml_llama_sampler_params * params);
 
 /**
- * Builds a llama_sampler chain: [grammar] -> [penalties] -> top_k -> top_p -> min_p -> temperature -> dist
- * (or [grammar] -> [penalties] -> greedy). The grammar is copied. Returns KGGML_STATUS_INVALID_ARGUMENT when the
- * GBNF fails to parse or does not define the root symbol. `params` may be NULL for defaults.
+ * Builds a llama_sampler chain (#298). The GBNF grammar is a separate sampler applied first. Then, each stage only
+ * when enabled:
+ * - sampling (temperature > 0, no mirostat): logit_bias -> penalties -> dry -> top_n_sigma -> top_k -> typical ->
+ *   top_p -> min_p -> xtc -> temp | temp_ext (dynatemp_range != 0) -> dist(seed);
+ * - mirostat (temperature > 0): logit_bias -> penalties -> dry -> temp -> mirostat(n_vocab, seed, tau, eta, 100) |
+ *   mirostat_v2(seed, tau, eta); the truncation samplers (top-k, typical, top-p, min-p, XTC, top-n-sigma) are ignored;
+ * - greedy (temperature <= 0): logit_bias -> penalties -> dry -> greedy; mirostat is rejected, the truncation
+ *   samplers and the dynamic temperature are ignored.
+ * With the defaults the chain is [penalties] -> top_k -> top_p -> min_p -> temp -> dist (or [penalties] -> greedy).
+ * The grammar, logit biases and DRY breakers are copied. Returns KGGML_STATUS_INVALID_ARGUMENT (with a
+ * kggml_llama_last_error() message) when the GBNF fails to parse or does not define the root symbol, or a field is
+ * out of range: non-finite floats (a logit bias may be -INFINITY), a logit-bias token outside [0, n_vocab), an
+ * end-of-generation token banned with -INFINITY while a grammar is set, dry_base < 1 / dry_allowed_length < 0 /
+ * dry_penalty_last_n < 0 / a NULL or empty breaker / more than 64 breakers, an xtc_threshold outside (0, 0.5] while
+ * XTC is on, typical_p outside (0, 1], dynatemp_exponent <= 0, mirostat outside 0..2 (or with temperature <= 0),
+ * mirostat_tau / mirostat_eta <= 0 while mirostat is on, n_top_logprobs outside 0..20. `params` may be NULL for
+ * defaults.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model * model,
                                                         const kggml_llama_sampler_params * params,
@@ -385,7 +443,8 @@ KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler);
 /**
  * Samples a token from the logits of output `idx` of the last decode (-1 = last output) and accepts it into
  * the chain (grammar state, repetition history). Returns KGGML_STATUS_NATIVE_FAILURE when a grammar leaves no
- * admissible token.
+ * admissible token. With n_top_logprobs > 0 it also records the log-probabilities of this sample (one record,
+ * kggml_llama_sampler_get_logprobs()), computed from the raw logits before any sampler changes them.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sampler, kggml_llama_context * context,
                                                         int32_t idx, kggml_llama_token * out_token);
@@ -397,6 +456,29 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sa
  */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_accept(kggml_llama_sampler * sampler, kggml_llama_token token,
                                                         int32_t apply_grammar);
+
+/**
+ * Accepts `n` tokens into the chain, in order, as `n` calls of kggml_llama_sampler_accept() with the same
+ * `apply_grammar` would (#298: the prompt's repetition / DRY history in one call). Same validation: on an error,
+ * the tokens before the failing one stay accepted. `tokens` may be NULL when `n` = 0.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_sampler_accept_tokens(kggml_llama_sampler * sampler,
+                                                               const kggml_llama_token * tokens, int32_t n,
+                                                               int32_t apply_grammar);
+
+/**
+ * Log-probabilities of the `record`-th sample of the most recent sampling call (#298; record 0 after
+ * kggml_llama_sampler_sample()): `*out_logprob` = the sampled token's natural-log probability under the raw model
+ * distribution (log-softmax of the logits, before grammar, biases, penalties and temperature), and the
+ * min(n_top_logprobs, n_vocab) most likely tokens with theirs, by logit descending, then token id ascending.
+ * INVALID_ARGUMENT when the sampler was created with n_top_logprobs = 0 or `record` is out of range (no sample
+ * yet). BUFFER_TOO_SMALL protocol on `out_count`: `out_top_tokens` / `out_top_logprobs` may be NULL when
+ * `capacity` = 0.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_sampler_get_logprobs(const kggml_llama_sampler * sampler, int32_t record,
+                                                              float * out_logprob, kggml_llama_token * out_top_tokens,
+                                                              float * out_top_logprobs, int32_t capacity,
+                                                              int32_t * out_count);
 
 /** Resets grammar and repetition state (start of a new generation). */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_reset(kggml_llama_sampler * sampler);

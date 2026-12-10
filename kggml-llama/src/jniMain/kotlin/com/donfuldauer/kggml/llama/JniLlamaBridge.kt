@@ -143,15 +143,35 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
     override fun stateLoad(context: Long, seqId: Int, data: ByteArray): Int = KggmlLlamaJni.nativeStateLoad(context, seqId, data)
 
     override fun samplerCreate(model: Long, params: RawSamplerParams): RawHandleResult {
-        val ints = IntArray(KggmlLlamaJni.SAMPLER_INT_COUNT)
-        ints[0] = params.topK
-        ints[1] = params.repeatLastN
-        ints[2] = params.seed
-        val floats = FloatArray(KggmlLlamaJni.SAMPLER_FLOAT_COUNT)
-        floats[0] = params.temperature
-        floats[1] = params.topP
-        floats[2] = params.minP
-        floats[3] = params.repeatPenalty
+        val ints = intArrayOf(
+            params.topK,
+            params.repeatLastN,
+            params.seed,
+            params.dryAllowedLength,
+            params.dryPenaltyLastN,
+            params.mirostat,
+            params.topLogprobs,
+        )
+        val floats = floatArrayOf(
+            params.temperature,
+            params.topP,
+            params.minP,
+            params.repeatPenalty,
+            params.frequencyPenalty,
+            params.presencePenalty,
+            params.dryMultiplier,
+            params.dryBase,
+            params.xtcProbability,
+            params.xtcThreshold,
+            params.typicalP,
+            params.topNSigma,
+            params.dynamicTemperatureRange,
+            params.dynamicTemperatureExponent,
+            params.mirostatTau,
+            params.mirostatEta,
+        )
+        check(ints.size == KggmlLlamaJni.SAMPLER_INT_COUNT && floats.size == KggmlLlamaJni.SAMPLER_FLOAT_COUNT)
+        val bias = params.logitBias.entries.toList()
         return handleResult {
             KggmlLlamaJni.nativeSamplerCreate(
                 model,
@@ -159,6 +179,9 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
                 floats,
                 params.grammar?.encodeToByteArray(),
                 params.grammarRoot?.encodeToByteArray(),
+                IntArray(bias.size) { i -> bias[i].key },
+                FloatArray(bias.size) { i -> bias[i].value },
+                params.drySequenceBreakers?.map { it.encodeToByteArray() }?.toTypedArray(),
                 it,
             )
         }
@@ -171,6 +194,20 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
 
     override fun samplerAccept(sampler: Long, token: Int, applyGrammar: Boolean): Int =
         KggmlLlamaJni.nativeSamplerAccept(sampler, token, applyGrammar.toInt())
+
+    override fun samplerAcceptTokens(sampler: Long, tokens: IntArray, offset: Int, count: Int, applyGrammar: Boolean): Int =
+        KggmlLlamaJni.nativeSamplerAcceptTokens(sampler, tokens, offset, count, applyGrammar.toInt())
+
+    override fun samplerLogprobs(sampler: Long, record: Int, capacity: Int): RawLogprobsResult {
+        val logprob = FloatArray(1)
+        val tokens = IntArray(capacity)
+        val logprobs = FloatArray(capacity)
+        val count = IntArray(1)
+        val status = KggmlLlamaJni.nativeSamplerLogprobs(sampler, record, logprob, tokens, logprobs, count)
+        if (status != LlamaStatus.OK) return RawLogprobsResult(status, count = count[0])
+        val n = count[0]
+        return RawLogprobsResult(status, logprob[0], tokens.copyOf(n), logprobs.copyOf(n), n)
+    }
 
     override fun samplerReset(sampler: Long): Int = KggmlLlamaJni.nativeSamplerReset(sampler)
 
