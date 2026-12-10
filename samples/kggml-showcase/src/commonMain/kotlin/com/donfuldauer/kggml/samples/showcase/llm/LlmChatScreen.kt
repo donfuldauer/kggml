@@ -305,6 +305,20 @@ private fun ModelControls(
 
 private const val GPU_LAYER_STEP = 4
 
+/** "Continue when the context is full": chat turns shift the context (#290) instead of stopping. */
+@Composable
+private fun ContextShiftSwitch(state: LlmChatState, actions: LlmChatController) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Switch(
+            checked = state.continueWhenFull,
+            onCheckedChange = actions::setContinueWhenFull,
+            enabled = !state.isBusy,
+            modifier = Modifier.testTag(LlmChatTags.CONTEXT_SHIFT),
+        )
+        Text("Continue when the context is full (drops the oldest exchanges)")
+    }
+}
+
 @OptIn(ExperimentalKggmlApi::class)
 @Composable
 private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
@@ -330,15 +344,7 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
         label = { Text("Message") },
         modifier = Modifier.fillMaxWidth().testTag(LlmChatTags.DRAFT),
     )
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Switch(
-            checked = state.continueWhenFull,
-            onCheckedChange = actions::setContinueWhenFull,
-            enabled = !state.isBusy,
-            modifier = Modifier.testTag(LlmChatTags.CONTEXT_SHIFT),
-        )
-        Text("Continue when the context is full (drops the oldest exchanges)")
-    }
+    ContextShiftSwitch(state, actions)
     FlowRowButtons {
         Button(onClick = actions::send, enabled = state.canSend, modifier = Modifier.testTag(LlmChatTags.SEND)) { Text("Send") }
         OutlinedButton(onClick = actions::clearConversation, enabled = !state.isBusy, modifier = Modifier.testTag(LlmChatTags.CLEAR)) {

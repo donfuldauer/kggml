@@ -10,9 +10,9 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
-import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.ChatTemplate
+import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import kotlin.test.Test
 import kotlin.test.assertContains
