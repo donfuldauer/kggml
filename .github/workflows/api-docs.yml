@@ -99,7 +99,7 @@ jobs:
           grep -qx -- "${tag}" "${released}" || { echo "${tag} has no GitHub release (draft or published)" >&2; exit 1; }
           echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
           echo "newest=${newest}" >>"${GITHUB_OUTPUT}"
-          echo "Building ${tag}; the site's root: ${newest}" >>"${GITHUB_STEP_SUMMARY}"
+          echo "Building ${tag}; the site's root: ${newest}" | tee -a "${GITHUB_STEP_SUMMARY}"
 
       - name: Checkout ${{ steps.tags.outputs.tag }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,7 +138,9 @@ jobs:
           TAG: ${{ steps.tags.outputs.tag }}
         run: ./tools/scripts/ci/api-docs.sh --tag "${TAG}" --src src --out build/api-docs --upload
 
-      - name: Checkout ${{ steps.tags.outputs.newest }} (the site's root)
+      # These two steps run only when the tag built is not the newest release, so their names are static: a skipped
+      # step's name is never evaluated and a ${{ steps.* }} expression in it would show unexpanded in the run's UI.
+      - name: Checkout the newest release tag (the site's root)
         if: steps.tags.outputs.tag != steps.tags.outputs.newest
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,7 +149,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Build ${{ steps.tags.outputs.newest }} (the site's root)
+      - name: Build the newest release tag (the site's root)
         if: steps.tags.outputs.tag != steps.tags.outputs.newest
         env:
           GH_TOKEN: ${{ github.token }}   # reads published releases only
