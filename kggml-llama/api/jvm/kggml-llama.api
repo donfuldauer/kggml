@@ -498,6 +498,8 @@ public final class com/donfuldauer/kggml/llama/TokenScores {
 }
 
 public final class com/donfuldauer/kggml/llama/XtcOptions {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/XtcOptions$Companion;
+	public static final field MAX_THRESHOLD F
 	public fun <init> (FF)V
 	public synthetic fun <init> (FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()F
@@ -509,5 +511,8 @@ public final class com/donfuldauer/kggml/llama/XtcOptions {
 	public final fun getThreshold ()F
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/XtcOptions$Companion {
 }
 
