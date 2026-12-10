@@ -583,6 +583,8 @@ kggml_status validate_sampler_params(const kggml_llama_sampler_params & p, const
 
 /// Largest finite logit-bias magnitude (kggml_llama.h, KGGML_LLAMA_MAX_LOGIT_BIAS).
 constexpr float kMaxLogitBias = KGGML_LLAMA_MAX_LOGIT_BIAS;
+/// Smallest effective repeat penalty (kggml_llama.h, KGGML_LLAMA_MIN_REPEAT_PENALTY).
+constexpr float kMinRepeatPenalty = KGGML_LLAMA_MIN_REPEAT_PENALTY;
 
 /// Longest repetition / DRY window (kggml_llama.h): llama.cpp allocates the whole window up front.
 constexpr int32_t kMaxPenaltyWindow = KGGML_LLAMA_MAX_PENALTY_LAST_N;
@@ -609,7 +611,8 @@ void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params
     }
     const bool penalties = p.repeat_penalty != 1.0f || p.frequency_penalty != 0.0f || p.presence_penalty != 0.0f;
     if (penalties && repeat_last_n != 0) {
-        llama_sampler_chain_add(chain, llama_sampler_init_penalties(n_vocab, repeat_last_n, p.repeat_penalty,
+        llama_sampler_chain_add(chain, llama_sampler_init_penalties(n_vocab, repeat_last_n,
+                                                                    std::max(p.repeat_penalty, kMinRepeatPenalty),
                                                                     p.frequency_penalty, p.presence_penalty));
     }
     if (p.dry_multiplier != 0.0f && dry_last_n != 0) {

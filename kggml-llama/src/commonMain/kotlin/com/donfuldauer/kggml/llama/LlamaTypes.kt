@@ -169,7 +169,7 @@ public sealed class LlamaImage {
  * @property topK keep the `k` most likely tokens, `<= 0` disables.
  * @property topP nucleus sampling threshold, `>= 1` disables.
  * @property minP minimum probability relative to the most likely token, `<= 0` disables.
- * @property repeatPenalty repetition penalty, `1` disables.
+ * @property repeatPenalty repetition penalty, `1` disables; values below `0.01` act as `0.01`.
  * @property repeatLastN how many recent tokens the repetition penalty considers.
  * @property seed RNG seed of the final distribution sampler (`0..4294967294`), `null` for a random seed.
  * @property grammar constrains every sampled token (GBNF or JSON schema), `null` for unconstrained text.

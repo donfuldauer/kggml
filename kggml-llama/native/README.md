@@ -146,7 +146,9 @@ it would not build a pipeline either.
   the header's `kggml_llama_sampler_create` comment; every stage is added only when enabled, so the default chain is
   unchanged. Every field is validated (`INVALID_ARGUMENT` with a message), the bias array and breaker strings are
   copied, and `repeat_last_n` / `dry_penalty_last_n` are clamped to `KGGML_LLAMA_MAX_PENALTY_LAST_N` (llama.cpp
-  allocates the whole window).
+  allocates the whole window). Finite logit biases are clamped to `KGGML_LLAMA_MAX_LOGIT_BIAS`, `repeat_penalty` to at
+  least `KGGML_LLAMA_MIN_REPEAT_PENALTY`, and the presence / frequency penalties must be within
+  `KGGML_LLAMA_MAX_PENALTY`, so no logit grows past what llama.cpp's bucket sort can place.
 - `n_top_logprobs > 0` makes `kggml_llama_sampler_sample` record the log-softmax of the raw logits (before grammar
   and chain) for the sampled token and the top `n` tokens; `kggml_llama_sampler_get_logprobs(sampler, record, ...)`
   reads record 0 of the last sample (`BUFFER_TOO_SMALL` protocol). `kggml_llama_sampler_accept_tokens` accepts a

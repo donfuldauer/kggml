@@ -371,10 +371,15 @@ typedef struct kggml_llama_logit_bias {
  */
 #define KGGML_LLAMA_MAX_PENALTY_LAST_N        (1 << 20)
 /**
- * Largest finite logit-bias magnitude: finite biases are clamped to [-1e6, 1e6] (a -INFINITY ban is kept), since
- * llama.cpp's bucket sort cannot place a huge logit (#298). 1e6 already forces or excludes a token.
+ * Largest finite logit-bias magnitude: finite biases are clamped to [-1e4, 1e4] (a -INFINITY ban is kept), since
+ * llama.cpp's bucket sort cannot place a huge logit (#298). 1e4 already forces or excludes a token.
  */
-#define KGGML_LLAMA_MAX_LOGIT_BIAS            1e6f
+#define KGGML_LLAMA_MAX_LOGIT_BIAS            1e4f
+/**
+ * Smallest effective repeat_penalty: smaller values are clamped to it (#298). A repeat penalty below 1 divides the
+ * positive logits of repeated tokens by it, so a tiny one would produce logits llama.cpp's bucket sort cannot place.
+ */
+#define KGGML_LLAMA_MIN_REPEAT_PENALTY        0.01f
 /**
  * Largest |frequency_penalty| / |presence_penalty| (#298): a negative penalty raises a logit, and llama.cpp's bucket sort
  * cannot place a huge one; 100 times the longest window stays representable.
@@ -393,7 +398,7 @@ typedef struct kggml_llama_sampler_params {
     int32_t top_k;             /* <= 0 = disabled, default 40                                           */
     float top_p;               /* >= 1 = disabled, default 0.95                                         */
     float min_p;               /* <= 0 = disabled, default 0.05                                         */
-    float repeat_penalty;      /* 1 = disabled (default)                                                */
+    float repeat_penalty;      /* 1 = disabled (default); > 0, below 0.01 clamped to 0.01               */
     int32_t repeat_last_n;     /* window of the repeat / frequency / presence penalties, 64 (clamped)   */
     uint32_t seed;             /* RNG seed of dist / XTC / mirostat, default 0xFFFFFFFF = random        */
     const char * grammar;      /* GBNF grammar constraining every sampled token, NULL = none            */

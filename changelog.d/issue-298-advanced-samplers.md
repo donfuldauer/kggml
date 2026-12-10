@@ -19,3 +19,5 @@
 
 - `GenerationOptions.repeatLastN` values above 1,048,576 now act as 1,048,576 (#298): the repetition history never
   grows past that many tokens.
+- `GenerationOptions.repeatPenalty` values below 0.01 now act as 0.01 (#298): smaller ones made repeated tokens'
+  logits too large for llama.cpp's sorting, which could drop the token they meant to favour.

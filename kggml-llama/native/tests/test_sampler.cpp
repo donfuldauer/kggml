@@ -545,6 +545,30 @@ TEST_F(LlamaSamplerTest, TheLargestNegativePenaltyStillForcesARepeatedTokenThrou
     }
 }
 
+TEST_F(LlamaSamplerTest, ATinyRepeatPenaltyOnABiasedTokenStillForcesItThroughTheBucketSort) {
+    // repeat_penalty < 1 divides a repeated token's positive logit: with the largest bias and a tiny penalty both are
+    // clamped (KGGML_LLAMA_MAX_LOGIT_BIAS, KGGML_LLAMA_MIN_REPEAT_PENALTY), so the logit stays placeable (top_k > 128).
+    const auto prompt = letter_prompt(4);
+    ASSERT_EQ(kggml_llama_decode(ctx_.get(), prompt.data(), 4, 0, 0, 1), KGGML_STATUS_OK);
+    const kggml_llama_token boosted = kTinyLetterBase + 13;
+    const kggml_llama_logit_bias bias[] = {{boosted, 1e6f}};
+    auto p = defaults();
+    p.top_k = 200;
+    p.top_p = 1.0f;
+    p.min_p = 0.0f;
+    p.repeat_penalty = 1e-6f;
+    p.logit_bias = bias;
+    p.n_logit_bias = 1;
+    for (uint32_t seed = 0; seed < 8; ++seed) {
+        p.seed = seed;
+        auto s = make(p);
+        ASSERT_EQ(kggml_llama_sampler_accept(s.get(), boosted, 0), KGGML_STATUS_OK);
+        kggml_llama_token t = -1;
+        ASSERT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &t), KGGML_STATUS_OK);
+        EXPECT_EQ(t, boosted) << "seed " << seed;
+    }
+}
+
 TEST_F(LlamaSamplerTest, LogprobsAreTheRawLogSoftmax) {
     const int32_t n = 7;
     const auto prompt = letter_prompt(6);
