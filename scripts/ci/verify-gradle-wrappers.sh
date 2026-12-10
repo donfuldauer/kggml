@@ -10,7 +10,8 @@
 #     (<base>/gradle-<version>-wrapper.jar.sha256);
 #   - distributionSha256Sum is the one Gradle publishes for the distribution (<distributionUrl>.sha256).
 #
-# CI runs this next to gradle/actions/wrapper-validation (repo-hygiene.yml job `wrapper-validation`, every ready PR);
+# CI runs this next to gradle/actions/wrapper-validation (gradle-wrapper-validation.yml: every ready PR through
+# repo-hygiene.yml job `wrapper-validation`, every push to main and weekly before Scorecard, #355);
 # ./scripts/ci-local.sh runs it in its `parity` step. Updating the wrapper (update-dependencies skill): regenerate it
 # with `./gradlew wrapper --gradle-version <V> --distribution-type bin --gradle-distribution-sha256-sum <SUM>` and copy
 # gradle/wrapper/ to both samples.
