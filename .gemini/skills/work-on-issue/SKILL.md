@@ -86,7 +86,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
 
 ## Step 3: Local Verification & PR Creation
 
-1. **Run verification gates locally (mandatory before every push, including auto-fix pushes):**
+1. **Run verification gates locally (mandatory before opening the PR and before every later push to it, including auto-fix pushes; a small auto-fix may run `./scripts/ci-local.sh --only <steps>` for the steps it touches):**
    ```bash
    # Runs the same checks as the Linux PR CI jobs (parity, license/docs audits, gitleaks, upstream pins,
    # host builds + CTest, linkage audits, jvmTest, Android cross-compile + audits, sample audit,
@@ -96,7 +96,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
    # ./gradlew check
    # ./gradlew iosSimulatorArm64Test   # macOS hosts only; otherwise covered by the ci.yml macOS job
    ```
-   Include `ci-local.sh`'s summary block in the PR's Verification section.
+   Include the summary block of the last full `ci-local.sh` run in the PR's Verification section. `SKIPPED` steps were not checked locally; CI covers them.
    If the change is one users of the SDK can notice, add its changelog fragment `changelog.d/issue-<N>-<slug>.md` (`changelog.d/README.md`): bullets under `### New APIs` / `### Fixes` / `### Security` / `### Performance` / `### Platforms & distribution` / `### Internal`, each ending with `(#<N>)`, plus an `### Upgrading` bullet for anything users must change (a removed or changed API, a changed default or behaviour). If it adds or removes a known limitation, edit `docs/KNOWN_LIMITATIONS.md`. A change users cannot notice gets a `Changelog: none` trailer in its commit message (or the `no-changelog` PR label) instead; `ci-local.sh` step `changelog` and the `changelog` CI job enforce this.
    If any acceptance criterion needs a person or a physical device, write its procedure (module or sample `README.md`) and add a `- [ ] [#<N>] <check> — <procedure link>` line to `docs/MANUAL_VERIFICATION.md` in this PR; in the PR body mark that item **Deferred to release acceptance**, not as a pending blocker. Do not push to see whether CI passes: fix failures locally first.
 2. **Commit, push, and open PR:**
@@ -125,7 +125,7 @@ Never stop, wait, or leave a PR open for manual or physical-device testing (AGEN
      - `2` deadline: infrastructure failure.
      - `3` no `gh`: poll the GitHub MCP `get_check_runs` every 1–2 min, paced by a background `sleep 90`.
      Do not use 30-minute safety-net check-ins. If a turn has to end with checks pending, schedule one check-in at most 10 minutes out and confirm it exists (`CronList`).
-   - Auto-fix pushes only to the PR's own feature branch; it never skips or disables tests to get green, and never force-pushes. Re-run `./scripts/ci-local.sh` before each auto-fix push and batch related fixes into a single push. Auto-fix only makes the PR mergeable; the merge itself happens in Step 4. Unsubscribe (`unsubscribe_pr_activity`) once the PR is merged or closed.
+   - Auto-fix pushes only to the PR's own feature branch; it never skips or disables tests to get green, and never force-pushes. Re-run `./scripts/ci-local.sh` (or `--only` the steps the fix touches; `--plan` lists them) before each auto-fix push and batch related fixes into a single push. Auto-fix only makes the PR mergeable; the merge itself happens in Step 4. Unsubscribe (`unsubscribe_pr_activity`) once the PR is merged or closed.
    - **CodeRabbit review threads & re-review:** when addressing CodeRabbit (`coderabbitai`) review feedback, reply on every addressed thread (with the fix commit SHA or concise reason for declining) and **resolve the thread** via GraphQL `resolveReviewThread` regardless of whether you applied or declined the feedback. Each time CodeRabbit feedback resulted in a `CHANGES_REQUESTED` review, also **request another review** (`gh pr comment <PR> --body "@coderabbitai review"`) after pushing any fixes and resolving all addressed threads—repeating if a subsequent round again requests changes—so CodeRabbit can approve the PR (see `AGENTS.md` "Responding to CodeRabbit review feedback"). Do not resolve human reviewer threads.
    - **CodeRabbit rate-limited or unavailable:** if CodeRabbit reports a rate/review/usage limit, skips or fails the review, or has not reviewed the head within 15 minutes of green CI, do not wait for it, poll for it, or re-request more than once per head (never after a rate-limit notice). Address any existing `coderabbitai` threads and continue to Step 4, which gets CodeRabbit's approval with `@coderabbitai approve` before merging (AGENTS.md "When CodeRabbit is rate-limited or unavailable").
 4. **Move the issue to In review:**
