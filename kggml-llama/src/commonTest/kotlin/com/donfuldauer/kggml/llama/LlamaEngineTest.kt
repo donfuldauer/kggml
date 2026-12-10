@@ -450,7 +450,12 @@ class LlamaEngineTest {
             assertFailsWith<InvalidInputException> { engine.restoreSession(byteArrayOf(1, 2, 3)) }
             // A payload llama.cpp rejects (here: the fake's state magic) empties the session.
             val bridge = FakeLlamaBridge()
-            val rejected = SessionCodec.encode(SessionCodec.Fingerprint(300, 4, 1), intArrayOf(1, 2), byteArrayOf(0x00, 2))
+            val rejected = SessionCodec.encode(
+                SessionCodec.Fingerprint(300, 4, 1),
+                SessionCodec.CacheTypes.F16,
+                intArrayOf(1, 2),
+                byteArrayOf(0x00, 2),
+            )
             engine.generateText("abc", GenerationOptions.GREEDY)
             assertFailsWith<InvalidInputException> { engine.restoreSession(rejected) }
             assertEquals(0, engine.sessionTokenCount)

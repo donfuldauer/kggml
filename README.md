@@ -675,6 +675,32 @@ Guidelines:
   or a 1–3 B LLM; 7–8 B models need 12 GB or more.
 - **Context length.** The KV cache grows with `LlamaContextConfig.contextLength`. `MODEL_CONTEXT_LENGTH` uses the
   model's training length, which can be very large; set an explicit length on mobile.
+- **KV cache.** Per token, the cache stores `n_layer * n_head_kv * (key_length + value_length)` values: 2 bytes each
+  as F16 (the default), 34 bytes per 32 as `Q8_0`, 18 bytes per 32 as `Q4_0`. For Llama 3.2 1B (16 layers, 8 KV
+  heads of 64) that is 32 KiB, 17 KiB or 9 KiB per token, so an 8 K context takes 256, 136 or 72 MiB. Choose the
+  types with the experimental `LlamaEngine(modelPath, KvCacheConfig(...))` factory: a quantized value cache needs
+  flash attention (`BackendConfig.useFlashAttention` `null` or `true`), head sizes must be multiples of 32, and on
+  Apple GPUs prefer equal key and value types (Metal runs mixed types' attention on the CPU). Sessions are tied to
+  the types ([`kggml-llama/README.md`, "KV cache types"](kggml-llama/README.md#kv-cache-types)):
+
+<!-- snippet: llama-kv-cache -->
+```kotlin
+// KV cache types are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun longContextEngine(modelPath: String): LlamaEngine {
+    // Keys and values in 8-bit blocks: about half the cache memory of F16, so twice the context fits.
+    val kvCache = KvCacheConfig(KvCacheType.Q8_0)
+    // Estimate first: the model manager sizes the cache with the same types (GgmlType ids match ggmlTypeId).
+    val header = (ModelInspector.inspectFile(modelPath) as ModelHeaderInfo.Gguf).header
+    val keyType = GgmlType.entries.first { it.id == kvCache.keyType.ggmlTypeId }
+    val valueType = GgmlType.entries.first { it.id == kvCache.valueType.ggmlTypeId }
+    val estimate = estimateLlmPeakRam(header, LlmRamEstimateOptions(contextLength = 8192), keyType, valueType)
+    println("KV cache ${estimate.kvCacheBytes shr 20} MiB, ~${estimate.totalBytes shr 20} MiB peak")
+    // A quantized value cache needs flash attention: leave useFlashAttention on automatic (null) or true.
+    return LlamaEngine(modelPath, kvCache, contextConfig = LlamaContextConfig(contextLength = 8192))
+}
+```
+
 - **Memory pressure.** `AndroidMemoryPressureObserver` (`onTrimMemory`) and `IosMemoryPressureObserver` (memory
   warnings), together with `ResidentModelCache`, close idle engines when the OS runs low on memory. On macOS and the
   JVM desktop, feed a `ManualMemoryPressureObserver` yourself.

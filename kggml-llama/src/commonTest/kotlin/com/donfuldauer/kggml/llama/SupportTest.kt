@@ -31,12 +31,16 @@ class Utf8StreamDecoderTest {
 
 class SessionCodecTest {
     private val fp = SessionCodec.Fingerprint(288, 32, 1)
+    private val q8q4 = SessionCodec.CacheTypes(8, 2)
 
     @Test
     fun roundTrips() {
-        val encoded = SessionCodec.encode(fp, intArrayOf(1, 70000, -5), byteArrayOf(9, 8, 7))
+        val encoded = SessionCodec.encode(fp, q8q4, intArrayOf(1, 70000, -5), byteArrayOf(9, 8, 7))
         val decoded = SessionCodec.decode(encoded)
         assertEquals(fp, decoded.fingerprint)
+        assertEquals(q8q4, decoded.cacheTypes)
+        assertEquals("K cache q8_0 / V cache q4_0", decoded.cacheTypes.describe())
+        assertEquals("f16 / ggml type 3", SessionCodec.CacheTypes(1, 3).toString())
         assertContentEquals(intArrayOf(1, 70000, -5), decoded.tokens)
         assertContentEquals(byteArrayOf(9, 8, 7), decoded.nativeState)
         assertEquals('K'.code.toByte(), encoded[0])
@@ -46,18 +50,35 @@ class SessionCodecTest {
 
     @Test
     fun rejectsCorruptContainers() {
-        val good = SessionCodec.encode(fp, intArrayOf(1, 2), byteArrayOf(5))
+        val good = SessionCodec.encode(fp, SessionCodec.CacheTypes.F16, intArrayOf(1, 2), byteArrayOf(5))
         val badMagic = good.copyOf().also { it[0] = 'X'.code.toByte() }
         val badVersion = good.copyOf().also { it[4] = 9 }
         val truncated = good.copyOf(good.size - 1)
         val damaged = good.copyOf().also { it[it.size - 1] = 6 }
         val hugeCount = good.copyOf().also {
-            it[20] = 0x7F
-            it[23] = 0x7F
+            it[28] = 0x7F
+            it[31] = 0x7F
         }
-        for (bad in listOf(byteArrayOf(), badMagic, badVersion, truncated, damaged, hugeCount, good + 0)) {
+        // A version 2 header cut inside the cache types (still as long as a whole version 1 container).
+        val shortV2 = good.copyOf(24 + 8)
+        for (bad in listOf(byteArrayOf(), badMagic, badVersion, truncated, damaged, hugeCount, good + 0, shortV2)) {
             assertFailsWith<InvalidInputException> { SessionCodec.decode(bad) }
         }
+    }
+
+    @Test
+    fun versionOneContainersDecodeAsF16() {
+        // magic "KGLS" | u32 1 | fingerprint | n_tokens 2 | tokens | native size 1 | crc32 | native
+        val native = byteArrayOf(5)
+        val ints = intArrayOf(1, 288, 32, 1, 2, 1, 2, 1, SessionCodec.crc32(native))
+        val v1 = byteArrayOf('K'.code.toByte(), 'G'.code.toByte(), 'L'.code.toByte(), 'S'.code.toByte()) +
+            ints.flatMap { v -> (0 until 4).map { (v ushr (8 * it)).toByte() } }.toByteArray() + native
+        val decoded = SessionCodec.decode(v1)
+        assertEquals(fp, decoded.fingerprint)
+        assertEquals(SessionCodec.CacheTypes.F16, decoded.cacheTypes)
+        assertContentEquals(intArrayOf(1, 2), decoded.tokens)
+        assertContentEquals(native, decoded.nativeState)
+        assertFailsWith<InvalidInputException> { SessionCodec.decode(v1.copyOf().also { it[it.size - 1] = 6 }) }
     }
 }
 

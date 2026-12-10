@@ -55,6 +55,14 @@ inline constexpr const char * kTinyChatTemplate =
 /// bytes, SHA-256 202f373d8244ac6b885fb1717b4e5ade4b66c4f4ee85507594d8f21ace31adbb, unchanged).
 const std::string & tiny_chat_model_path();
 
+/// Path of the head-32 variant of the tiny model (quantized KV cache tests, #295): exactly the bytes of
+/// tiny_model_path() except for three u32 KV values, `llama.attention.head_count` and `head_count_kv` 1 instead of 2
+/// and `llama.rope.dimension_count` 32 instead of 16, so its one attention head is 32 wide (a multiple of the 32-value
+/// block of the Q8_0 / Q4_0 cache types, which the plain model's 16-wide heads are not). Same size and tensors; ported
+/// byte for byte by TinyLlamaModel.bytes(heads = 1): 122912 bytes, SHA-256
+/// a127959b221240975a701bc087e80d38f4b4db075833f62680122aecb6442d75. Generated once per test process.
+const std::string & tiny_head32_model_path();
+
 // Tiny Qwen2-architecture model (tiny_qwen2_model_path()): the shape of Qwen2.5-0.5B's attention at a fraction of its
 // size: 64-wide heads, grouped-query attention (2 query heads per KV head), Q/K/V biases with a large K bias, NEOX RoPE
 // and the output tied to the token embedding; two blocks, F32 weights, the tiny SentencePiece vocabulary.

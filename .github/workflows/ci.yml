@@ -449,7 +449,7 @@ jobs:
       # registered by the JVM loader. Mesa's lavapipe is a software Vulkan device, so the runtime must report Vulkan
       # available and AUTO must resolve to it (GGML_VK_VISIBLE_DEVICES=0 lets ggml use a CPU-type device). On a pull
       # request only when the add-on's native code changes (ci_vulkan_desktop); always in the full matrix.
-      - name: Desktop Vulkan add-on (linux-x86_64 module) + JVM runtime test on Mesa lavapipe
+      - name: Desktop Vulkan add-on (linux-x86_64 module) + JVM runtime and llama KV cache tests on Mesa lavapipe
         if: ${{ needs.classify.outputs.ci_native == 'true' && needs.classify.outputs.ci_vulkan_desktop == 'true' }}
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
@@ -464,6 +464,14 @@ jobs:
           grep -q 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}"
           ! grep -A1 'testcase name="theDesktopVulkanAddonRegistersWhenConfigured' "${report}" | grep -q '<skipped' \
             || { echo "the Vulkan add-on test was skipped" >&2; exit 1; }
+          # Issue #295: a Q8_0 KV cache on GPU_VULKAN (lavapipe) generates the CPU's greedy tokens.
+          report=kggml-llama/build/test-results/jvmTest/TEST-com.donfuldauer.kggml.llama.JvmNativeLlamaTest.xml
+          # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
+          ./scripts/ci/gradle-strict.sh :kggml-llama:jvmTest --tests '*JvmNativeLlamaTest.vulkanQuantizedKvCache*' \
+            $NATIVE_GRADLE_ARGS -Pkggml.test.vulkanAddonDir=build/native-vulkan-jvm/kggml/native-addons/linux-x86_64/ggml-vulkan \
+            || { grep -A8 '<failure' "${report}" >&2 || true; exit 1; }
+          ! grep -A1 'testcase name="vulkanQuantizedKvCacheGeneratesTheCpuTokens' "${report}" | grep -q '<skipped' \
+            || { echo "the Vulkan KV cache test was skipped" >&2; exit 1; }
 
       # The samples build against this checkout (an included build, -Pkggml.sdk=checkout: explicit, since a release
       # pull request's non-SNAPSHOT version would default to Maven Central), with this job's native builds.

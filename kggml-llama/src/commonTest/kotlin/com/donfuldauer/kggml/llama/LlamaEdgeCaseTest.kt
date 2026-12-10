@@ -55,7 +55,12 @@ class LlamaEdgeCaseTest {
             engine.generateText("abc", GenerationOptions.GREEDY.copy(maxTokens = 1))
             val context = bridge.decodes.items.first().context
             // The fake's state blob restores 5 KV positions, but the container claims a 3-token history.
-            val inconsistent = SessionCodec.encode(fakeFingerprint, intArrayOf(1, 20, 21), byteArrayOf(0x51, 5))
+            val inconsistent = SessionCodec.encode(
+                fakeFingerprint,
+                SessionCodec.CacheTypes.F16,
+                intArrayOf(1, 20, 21),
+                byteArrayOf(0x51, 5),
+            )
             val e = assertFailsWith<InvalidInputException> { engine.restoreSession(inconsistent) }
             assertEquals("session KV cache holds 5 positions, token history 3", e.message)
             assertEquals(0, engine.sessionTokenCount)

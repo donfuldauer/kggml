@@ -207,6 +207,36 @@ public final class com/donfuldauer/kggml/llama/GenerationResult {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/donfuldauer/kggml/llama/KvCacheConfig {
+	public static final field Companion Lcom/donfuldauer/kggml/llama/KvCacheConfig$Companion;
+	public fun <init> ()V
+	public fun <init> (Lcom/donfuldauer/kggml/llama/KvCacheType;Lcom/donfuldauer/kggml/llama/KvCacheType;)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/llama/KvCacheType;Lcom/donfuldauer/kggml/llama/KvCacheType;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/llama/KvCacheType;
+	public final fun component2 ()Lcom/donfuldauer/kggml/llama/KvCacheType;
+	public final fun copy (Lcom/donfuldauer/kggml/llama/KvCacheType;Lcom/donfuldauer/kggml/llama/KvCacheType;)Lcom/donfuldauer/kggml/llama/KvCacheConfig;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lcom/donfuldauer/kggml/llama/KvCacheType;Lcom/donfuldauer/kggml/llama/KvCacheType;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/KvCacheConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getKeyType ()Lcom/donfuldauer/kggml/llama/KvCacheType;
+	public final fun getValueType ()Lcom/donfuldauer/kggml/llama/KvCacheType;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/KvCacheConfig$Companion {
+	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/llama/KvCacheConfig;
+}
+
+public final class com/donfuldauer/kggml/llama/KvCacheType : java/lang/Enum {
+	public static final field F16 Lcom/donfuldauer/kggml/llama/KvCacheType;
+	public static final field Q4_0 Lcom/donfuldauer/kggml/llama/KvCacheType;
+	public static final field Q8_0 Lcom/donfuldauer/kggml/llama/KvCacheType;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getGgmlTypeId ()I
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/KvCacheType;
+	public static fun values ()[Lcom/donfuldauer/kggml/llama/KvCacheType;
+}
+
 public final class com/donfuldauer/kggml/llama/LlamaContextConfig {
 	public static final field Companion Lcom/donfuldauer/kggml/llama/LlamaContextConfig$Companion;
 	public static final field DEFAULT_BATCH_SIZE I
@@ -272,6 +302,7 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun getChatTemplate ()Ljava/lang/String;
 	public final fun getContextConfig ()Lcom/donfuldauer/kggml/llama/LlamaContextConfig;
 	public final fun getContextLength ()I
+	public final fun getKvCacheConfig ()Lcom/donfuldauer/kggml/llama/KvCacheConfig;
 	public final fun getModelInfo ()Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
 	public final fun getModelPath ()Ljava/lang/String;
 	public final fun getOptions ()Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
@@ -296,7 +327,9 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine$Companion {
 
 public final class com/donfuldauer/kggml/llama/LlamaEngineKt {
 	public static final fun LlamaEngine (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun LlamaEngine (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun LlamaEngine$default (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun LlamaEngine$default (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/KvCacheConfig;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/llama/LlamaContextConfig;Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public final class com/donfuldauer/kggml/llama/LlamaEngineOptions {

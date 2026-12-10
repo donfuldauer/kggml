@@ -626,7 +626,9 @@ public final class com/donfuldauer/kggml/models/PeakRamEstimate {
 
 public final class com/donfuldauer/kggml/models/RamEstimateKt {
 	public static final fun estimateLlmPeakRam (Lcom/donfuldauer/kggml/models/GgufModelHeader;Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;)Lcom/donfuldauer/kggml/models/PeakRamEstimate;
+	public static final fun estimateLlmPeakRam (Lcom/donfuldauer/kggml/models/GgufModelHeader;Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;Lcom/donfuldauer/kggml/models/GgmlType;Lcom/donfuldauer/kggml/models/GgmlType;)Lcom/donfuldauer/kggml/models/PeakRamEstimate;
 	public static synthetic fun estimateLlmPeakRam$default (Lcom/donfuldauer/kggml/models/GgufModelHeader;Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/PeakRamEstimate;
+	public static synthetic fun estimateLlmPeakRam$default (Lcom/donfuldauer/kggml/models/GgufModelHeader;Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;Lcom/donfuldauer/kggml/models/GgmlType;Lcom/donfuldauer/kggml/models/GgmlType;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/PeakRamEstimate;
 	public static final fun estimateWhisperPeakRam (Lcom/donfuldauer/kggml/models/WhisperModelHeader;)Lcom/donfuldauer/kggml/models/PeakRamEstimate;
 }
 

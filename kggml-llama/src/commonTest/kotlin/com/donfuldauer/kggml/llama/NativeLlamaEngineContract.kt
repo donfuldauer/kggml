@@ -57,6 +57,9 @@ abstract class NativeLlamaEngineContract {
 
     /** The tiny model plus [TinyLlamaModel.CHAT_TEMPLATE] as its `tokenizer.chat_template`. */
     protected lateinit var chatModelPath: String
+
+    /** The head-32 variant of the tiny model ([TinyLlamaModel.bytes] with one head), for quantized KV caches (#295). */
+    protected lateinit var head32ModelPath: String
     private lateinit var garbagePath: String
 
     @BeforeTest
@@ -64,6 +67,7 @@ abstract class NativeLlamaEngineContract {
         modelPath = writeTempFile("kggml-llama-tiny-", TinyLlamaModel.bytes())
         mmprojPath = writeTempFile("kggml-llama-tiny-mmproj-", TinyMmproj.bytes())
         chatModelPath = writeTempFile("kggml-llama-tiny-chat-", TinyLlamaModel.bytes(TinyLlamaModel.CHAT_TEMPLATE))
+        head32ModelPath = writeTempFile("kggml-llama-tiny-head32-", TinyLlamaModel.bytes(heads = 1))
         garbagePath = writeTempFile("kggml-llama-garbage-", "this is not a GGUF model".encodeToByteArray())
     }
 
@@ -72,6 +76,7 @@ abstract class NativeLlamaEngineContract {
         if (::modelPath.isInitialized) deleteFile(modelPath)
         if (::mmprojPath.isInitialized) deleteFile(mmprojPath)
         if (::chatModelPath.isInitialized) deleteFile(chatModelPath)
+        if (::head32ModelPath.isInitialized) deleteFile(head32ModelPath)
         if (::garbagePath.isInitialized) deleteFile(garbagePath)
     }
 
@@ -98,8 +103,60 @@ abstract class NativeLlamaEngineContract {
         LlamaEngineOptions(projectorPath = if (vision) mmprojPath else null),
     )
 
+    /** CPU engine on [path] (default: the head-32 model) with the [kvCache] storage types (#295). */
+    protected suspend fun kvCacheEngine(kvCache: KvCacheConfig, path: String = head32ModelPath): LlamaEngine =
+        LlamaEngine(path, kvCache, BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2), SMALL)
+
     private suspend fun LlamaEngine.greedy(prompt: String, maxTokens: Int = 8, reuse: Boolean = true): GenerationResult =
         generateText(prompt, GenerationOptions.GREEDY.copy(maxTokens = maxTokens, reusePromptCache = reuse))
+
+    @Test
+    fun quantizedKvCachesGenerateLikeF16() = nativeTest {
+        val reference = kvCacheEngine(KvCacheConfig.DEFAULT).use { it.greedy("ab z ab", 8) }
+        assertEquals(8, reference.tokens.size)
+        kvCacheEngine(KvCacheConfig(KvCacheType.Q8_0)).use { engine ->
+            assertEquals(KvCacheConfig(KvCacheType.Q8_0, KvCacheType.Q8_0), engine.kvCacheConfig)
+            assertEquals(reference.text, engine.greedy("ab z ab", 8).text, "Q8_0 keeps the greedy tokens of F16")
+        }
+        kvCacheEngine(KvCacheConfig(KvCacheType.Q4_0)).use { engine ->
+            val first = engine.greedy("ab z ab", 8, reuse = false)
+            assertEquals(8, first.tokens.size)
+            assertEquals(first, engine.greedy("ab z ab", 8, reuse = false), "deterministic")
+        }
+    }
+
+    @Test
+    fun quantizedKvCacheSessionsRestoreOnlyIntoTheSameTypes() = nativeTest {
+        val q8 = KvCacheConfig(KvCacheType.Q8_0)
+        lateinit var continued: GenerationResult
+        val saved = kvCacheEngine(q8).use { engine ->
+            engine.greedy("ab z", 4)
+            engine.saveSession().also { continued = engine.greedy("ab z ab", 4) }
+        }
+        kvCacheEngine(q8).use { engine ->
+            engine.restoreSession(saved)
+            assertEquals(continued, engine.greedy("ab z ab", 4))
+        }
+        kvCacheEngine(KvCacheConfig.DEFAULT).use { engine ->
+            engine.greedy("z", 2)
+            val count = engine.sessionTokenCount
+            val e = assertFailsWith<InvalidInputException> { engine.restoreSession(saved) }
+            assertEquals("session was saved with K cache q8_0 / V cache q8_0; this engine uses f16 / f16", e.message)
+            assertEquals(count, engine.sessionTokenCount, "the current session is untouched")
+            engine.greedy("ab", 2) // still usable
+        }
+    }
+
+    @Test
+    fun quantizedKvCachesNeedHeadSizesTheBlockDivides() = nativeTest {
+        // The plain tiny model has 16-wide heads; Q8_0 / Q4_0 store 32 values per block.
+        val e = assertFailsWith<InvalidInputException> { kvCacheEngine(KvCacheConfig(KvCacheType.Q8_0), modelPath) }
+        assertTrue(e.message!!.contains("K cache type q8_0 (block size 32) does not divide the model's key head size 16"), e.message)
+        assertFailsWith<IllegalArgumentException> {
+            LlamaEngine(head32ModelPath, KvCacheConfig(KvCacheType.Q4_0), BackendConfig(ComputeBackend.CPU_ONLY, useFlashAttention = false))
+        }
+        kvCacheEngine(KvCacheConfig.DEFAULT, modelPath).use { assertEquals(2, it.greedy("ab", 2).tokens.size) }
+    }
 
     @Test
     fun nativeInfoMatchesThePinnedUpstream() {

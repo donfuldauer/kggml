@@ -18,6 +18,20 @@ final enum class com.donfuldauer.kggml.llama/ChatRole : kotlin/Enum<com.donfulda
     final fun values(): kotlin/Array<com.donfuldauer.kggml.llama/ChatRole> // com.donfuldauer.kggml.llama/ChatRole.values|values#static(){}[0]
 }
 
+final enum class com.donfuldauer.kggml.llama/KvCacheType : kotlin/Enum<com.donfuldauer.kggml.llama/KvCacheType> { // com.donfuldauer.kggml.llama/KvCacheType|null[0]
+    enum entry F16 // com.donfuldauer.kggml.llama/KvCacheType.F16|null[0]
+    enum entry Q4_0 // com.donfuldauer.kggml.llama/KvCacheType.Q4_0|null[0]
+    enum entry Q8_0 // com.donfuldauer.kggml.llama/KvCacheType.Q8_0|null[0]
+
+    final val entries // com.donfuldauer.kggml.llama/KvCacheType.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.llama/KvCacheType> // com.donfuldauer.kggml.llama/KvCacheType.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val ggmlTypeId // com.donfuldauer.kggml.llama/KvCacheType.ggmlTypeId|{}ggmlTypeId[0]
+        final fun <get-ggmlTypeId>(): kotlin/Int // com.donfuldauer.kggml.llama/KvCacheType.ggmlTypeId.<get-ggmlTypeId>|<get-ggmlTypeId>(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.llama/KvCacheType // com.donfuldauer.kggml.llama/KvCacheType.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.llama/KvCacheType> // com.donfuldauer.kggml.llama/KvCacheType.values|values#static(){}[0]
+}
+
 final enum class com.donfuldauer.kggml.llama/LlamaPooling : kotlin/Enum<com.donfuldauer.kggml.llama/LlamaPooling> { // com.donfuldauer.kggml.llama/LlamaPooling|null[0]
     enum entry CLS // com.donfuldauer.kggml.llama/LlamaPooling.CLS|null[0]
     enum entry LAST // com.donfuldauer.kggml.llama/LlamaPooling.LAST|null[0]
@@ -225,6 +239,27 @@ final class com.donfuldauer.kggml.llama/GenerationResult { // com.donfuldauer.kg
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/GenerationResult.toString|toString(){}[0]
 }
 
+final class com.donfuldauer.kggml.llama/KvCacheConfig { // com.donfuldauer.kggml.llama/KvCacheConfig|null[0]
+    constructor <init>(com.donfuldauer.kggml.llama/KvCacheType = ..., com.donfuldauer.kggml.llama/KvCacheType = ...) // com.donfuldauer.kggml.llama/KvCacheConfig.<init>|<init>(com.donfuldauer.kggml.llama.KvCacheType;com.donfuldauer.kggml.llama.KvCacheType){}[0]
+
+    final val keyType // com.donfuldauer.kggml.llama/KvCacheConfig.keyType|{}keyType[0]
+        final fun <get-keyType>(): com.donfuldauer.kggml.llama/KvCacheType // com.donfuldauer.kggml.llama/KvCacheConfig.keyType.<get-keyType>|<get-keyType>(){}[0]
+    final val valueType // com.donfuldauer.kggml.llama/KvCacheConfig.valueType|{}valueType[0]
+        final fun <get-valueType>(): com.donfuldauer.kggml.llama/KvCacheType // com.donfuldauer.kggml.llama/KvCacheConfig.valueType.<get-valueType>|<get-valueType>(){}[0]
+
+    final fun component1(): com.donfuldauer.kggml.llama/KvCacheType // com.donfuldauer.kggml.llama/KvCacheConfig.component1|component1(){}[0]
+    final fun component2(): com.donfuldauer.kggml.llama/KvCacheType // com.donfuldauer.kggml.llama/KvCacheConfig.component2|component2(){}[0]
+    final fun copy(com.donfuldauer.kggml.llama/KvCacheType = ..., com.donfuldauer.kggml.llama/KvCacheType = ...): com.donfuldauer.kggml.llama/KvCacheConfig // com.donfuldauer.kggml.llama/KvCacheConfig.copy|copy(com.donfuldauer.kggml.llama.KvCacheType;com.donfuldauer.kggml.llama.KvCacheType){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/KvCacheConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/KvCacheConfig.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/KvCacheConfig.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.llama/KvCacheConfig.Companion|null[0]
+        final val DEFAULT // com.donfuldauer.kggml.llama/KvCacheConfig.Companion.DEFAULT|{}DEFAULT[0]
+            final fun <get-DEFAULT>(): com.donfuldauer.kggml.llama/KvCacheConfig // com.donfuldauer.kggml.llama/KvCacheConfig.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+    }
+}
+
 final class com.donfuldauer.kggml.llama/LlamaContextConfig { // com.donfuldauer.kggml.llama/LlamaContextConfig|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.llama/LlamaPooling = ..., kotlin/Int = ...) // com.donfuldauer.kggml.llama/LlamaContextConfig.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.llama.LlamaPooling;kotlin.Int){}[0]
 
@@ -285,6 +320,8 @@ final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core
         final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
     final val isGenerating // com.donfuldauer.kggml.llama/LlamaEngine.isGenerating|{}isGenerating[0]
         final fun <get-isGenerating>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.isGenerating.<get-isGenerating>|<get-isGenerating>(){}[0]
+    final val kvCacheConfig // com.donfuldauer.kggml.llama/LlamaEngine.kvCacheConfig|{}kvCacheConfig[0]
+        final fun <get-kvCacheConfig>(): com.donfuldauer.kggml.llama/KvCacheConfig // com.donfuldauer.kggml.llama/LlamaEngine.kvCacheConfig.<get-kvCacheConfig>|<get-kvCacheConfig>(){}[0]
     final val modelInfo // com.donfuldauer.kggml.llama/LlamaEngine.modelInfo|{}modelInfo[0]
         final fun <get-modelInfo>(): com.donfuldauer.kggml.llama/LlamaModelInfo // com.donfuldauer.kggml.llama/LlamaEngine.modelInfo.<get-modelInfo>|<get-modelInfo>(){}[0]
     final val modelPath // com.donfuldauer.kggml.llama/LlamaEngine.modelPath|{}modelPath[0]
@@ -478,3 +515,4 @@ sealed class com.donfuldauer.kggml.llama/LlamaImage { // com.donfuldauer.kggml.l
 }
 
 final suspend fun com.donfuldauer.kggml.llama/LlamaEngine(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.llama/LlamaContextConfig = ..., com.donfuldauer.kggml.llama/LlamaEngineOptions = ...): com.donfuldauer.kggml.llama/LlamaEngine // com.donfuldauer.kggml.llama/LlamaEngine|LlamaEngine(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.llama.LlamaContextConfig;com.donfuldauer.kggml.llama.LlamaEngineOptions){}[0]
+final suspend fun com.donfuldauer.kggml.llama/LlamaEngine(kotlin/String, com.donfuldauer.kggml.llama/KvCacheConfig, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.llama/LlamaContextConfig = ..., com.donfuldauer.kggml.llama/LlamaEngineOptions = ...): com.donfuldauer.kggml.llama/LlamaEngine // com.donfuldauer.kggml.llama/LlamaEngine|LlamaEngine(kotlin.String;com.donfuldauer.kggml.llama.KvCacheConfig;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.llama.LlamaContextConfig;com.donfuldauer.kggml.llama.LlamaEngineOptions){}[0]
