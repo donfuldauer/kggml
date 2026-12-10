@@ -54,16 +54,7 @@ endif()
 kggml_test_warnings(kggml_llama_tests)
 
 # Windows has no RPATH: put the runtime / ggml DLLs (imported from the kggml-runtime build) next to the tests.
-if(WIN32)
-    add_custom_command(
-        TARGET kggml_llama_tests
-        POST_BUILD
-        COMMAND
-            ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:kggml_llama_tests>
-            $<TARGET_FILE_DIR:kggml_llama_tests>
-        COMMAND_EXPAND_LISTS
-    )
-endif()
+kggml_copy_runtime_dlls(kggml_llama_tests)
 
 gtest_discover_tests(kggml_llama_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-llama")
 

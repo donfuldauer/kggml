@@ -39,20 +39,13 @@ target_compile_definitions(
 )
 kggml_test_warnings(kggml_llama_fuzz_corpus)
 
-if(WIN32)
-    foreach(
-        _exe
-        IN
-        ITEMS kggml_llama_fuzz_corpus fuzz_llama_grammar fuzz_llama_state fuzz_llama_image fuzz_llama_chat_template
-    )
-        add_custom_command(
-            TARGET ${_exe}
-            POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:${_exe}> $<TARGET_FILE_DIR:${_exe}>
-            COMMAND_EXPAND_LISTS
-        )
-    endforeach()
-endif()
+foreach(
+    _exe
+    IN
+    ITEMS kggml_llama_fuzz_corpus fuzz_llama_grammar fuzz_llama_state fuzz_llama_image fuzz_llama_chat_template
+)
+    kggml_copy_runtime_dlls(${_exe})
+endforeach()
 
 if(NOT KGGML_LLAMA_FUZZ)
     set(_corpus "${CMAKE_CURRENT_BINARY_DIR}/corpus")

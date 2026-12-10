@@ -258,6 +258,32 @@ function(kggml_test_warnings target)
     target_compile_options(${target} PRIVATE ${KGGML_WARNING_FLAGS})
 endfunction()
 
+# Windows has no RPATH: copies the runtime DLLs <target> imports (the kggml-runtime / ggml DLLs) next to it after it
+# links; a no-op elsewhere. The test executables of one project share a bin/ directory, and two copies of the same DLL
+# at once fail on Windows ("Permission denied"), so every target using this links in one Ninja job pool of size 1 (the
+# Ninja generator runs POST_BUILD commands in the link step).
+function(kggml_copy_runtime_dlls target)
+    if(NOT WIN32)
+        return()
+    endif()
+    # CMake falls back to CMAKE_JOB_POOLS only while the global property is unset: carry those pools over first.
+    get_property(_pools_set GLOBAL PROPERTY JOB_POOLS SET)
+    if(NOT _pools_set AND DEFINED CMAKE_JOB_POOLS)
+        set_property(GLOBAL PROPERTY JOB_POOLS ${CMAKE_JOB_POOLS})
+    endif()
+    get_property(_pools GLOBAL PROPERTY JOB_POOLS)
+    if(NOT "kggml_runtime_dll_copy=1" IN_LIST _pools)
+        set_property(GLOBAL APPEND PROPERTY JOB_POOLS kggml_runtime_dll_copy=1)
+    endif()
+    set_property(TARGET ${target} PROPERTY JOB_POOL_LINK kggml_runtime_dll_copy)
+    add_custom_command(
+        TARGET ${target}
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:${target}> $<TARGET_FILE_DIR:${target}>
+        COMMAND_EXPAND_LISTS
+    )
+endfunction()
+
 # Apple static distribution (issue #285): the Apple klibs carry each native library as ONE prelinked static archive
 # (cmake/kggml-prelink-apple.sh), written to ${CMAKE_BINARY_DIR}/apple-static/lib<name>.a after <target> builds.
 # <target> is the project's STATIC library; ARCHIVES are more static archives prelinked with it (paths or generator
