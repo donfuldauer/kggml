@@ -336,6 +336,10 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#265] After the next `scorecard.yml` run on `main`, the SAST alert (12) is closed: Scorecard scores SAST 10/10
   once its 30 commits all come from pull requests with a CodeQL check run (`codeql.yml` `sast-coverage` lists them)
   — [docs/CI_WORKFLOWS.md, "Security scanning"](CI_WORKFLOWS.md#security-scanning-codeql-dependency-review-osv-scorecard)
+- [ ] [#354] After the next `codeql.yml` run on `main` (weekly, or a manual dispatch), code scanning shows no open
+  `cpp/short-global-name`, `cpp/local-variable-hides-global-variable` or `cpp/unused-static-variable` alert (the
+  filtered queries no longer report, so their alerts close; dismiss any left as "false positive", agents cannot read
+  code scanning alerts) — [docs/CI_WORKFLOWS.md, "Security scanning"](CI_WORKFLOWS.md#security-scanning-codeql-dependency-review-osv-scorecard)
 - [ ] [#305] After the merge, dispatch `samples-at-tag.yml` with `tag: v0.2.0` and link the run in #305 (a runtime-load
   failure there is #329); on a Mac, `./scripts/ci-local.sh --only samples-at-tag` for the first release tag with #285
   (iOS frameworks linked, `iosSimulatorArm64Test` run and both Xcode apps built from Maven Central) and for `v0.2.0`

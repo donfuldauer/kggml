@@ -218,6 +218,14 @@ every night (report-only; `--fail` to fail; `./scripts/ci-local.sh` step `pin` r
 `scripts/tests/test-osv-scan.sh` tests it without the network). A reported advisory is fixed by updating that pin.
 CodeQL and Scorecard need GitHub's services, so they have no local equivalent.
 
+**CodeQL C/C++ style queries (#354).** The `c-cpp` analysis runs without a build (`build-mode: none`), so CodeQL
+misreads GoogleTest `TEST` / `ASSERT_*` bodies and `JNIEXPORT … JNICALL` functions and reports their locals and
+parameters as globals. `codeql.yml` therefore filters out the three code-quality queries that only fire on that
+misparse (`cpp/short-global-name`, `cpp/local-variable-hides-global-variable`, `cpp/unused-static-variable`) with
+`query-filters` in its init step's `config`; all security queries and the other quality queries still run on every
+first-party C/C++ file, and clang-tidy plus `-Wshadow` / `-Wunused` under `KGGML_WERROR` cover real file-scope
+variables. A query is excluded only when its alerts are such misparses, never a security query.
+
 **CodeQL java-kotlin and new Kotlin releases (#357).** CodeQL's Kotlin extractor runs as a compiler plugin, so when
 the project's Kotlin (`gradle/libs.versions.toml`) is newer than the extractor bundled with `github/codeql-action`
 supports, the Kotlin compile of the `analyze-kotlin` job fails ("Compilation in Kotlin daemon has failed"). The job's
