@@ -9,8 +9,10 @@
 # build/native, build/native-whisper, build/native-llama and build/native-diffusion.
 # Shared by CI (.github/workflows/ci.yml, Linux native step) and ./scripts/ci-local.sh (native step).
 #
-# Usage: scripts/ci/check-c-abi.sh [--update] [--build-root DIR] [--abi-root DIR]
+# Usage: scripts/ci/check-c-abi.sh [--update] [--build-root DIR] [--abi-root DIR] [--modules "MODULE ..."]
 #   --update          rewrite the .symbols files from the current build instead of comparing
+#   --modules LIST    only these modules (e.g. "kggml-runtime kggml-llama"; default: every one), for a local run that
+#                     built only the changed modules (./scripts/ci-local.sh)
 #   --build-root DIR  directory holding native, native-whisper, ... (default: <repo>/build)
 #   --abi-root DIR    directory holding kggml-<module>/native/abi (default: the repository root)
 # Linux reads `nm -D --defined-only`; macOS reads `nm -gU` (leading `_` stripped).
@@ -20,6 +22,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 build_root="${REPO_ROOT}/build"
 abi_root="${REPO_ROOT}"
 update=false
+modules=""
 NM="${NM:-nm}"
 
 while [[ $# -gt 0 ]]; do
@@ -33,8 +36,12 @@ while [[ $# -gt 0 ]]; do
       abi_root="$2"
       shift
       ;;
+    --modules)
+      modules="$2"
+      shift
+      ;;
     -h | --help)
-      sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -73,9 +80,24 @@ targets=(
   "kggml-diffusion native-diffusion kggml_diffusion kggml_diffusion_jni"
 )
 
+# Every --modules name must be a target: a typo (or a Gradle path) would otherwise check nothing and pass.
+for wanted in ${modules}; do
+  known=false
+  for entry in "${targets[@]}"; do
+    if [[ "${entry%% *}" == "${wanted}" ]]; then known=true; fi
+  done
+  if [[ "${known}" != true ]]; then
+    echo "unknown --modules entry: ${wanted} (known: kggml-runtime kggml-whisper kggml-llama kggml-diffusion)" >&2
+    exit 2
+  fi
+done
+
 failures=0
 for entry in "${targets[@]}"; do
   read -r module dir libs <<<"${entry}"
+  if [[ -n "${modules}" && " ${modules} " != *" ${module} "* ]]; then
+    continue
+  fi
   for lib in ${libs}; do
     binary="${build_root}/${dir}/lib/lib${lib}.${ext}"
     snapshot="${abi_root}/${module}/native/abi/lib${lib}.symbols"

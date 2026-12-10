@@ -2,6 +2,7 @@
 # Sourced by the host build scripts (kggml-*/native/scripts/build-host.sh, #204): with KGGML_WERROR set (CI,
 # scripts/ci-local.sh), kggml_cmake_dev_checks fills the array cmake_dev_checks with the cmake arguments that make the
 # CMake code's developer warnings errors and report uninitialized variables; otherwise it leaves it empty.
+# kggml_cmake_launchers (end of this file) picks their compiler launcher (ccache when installed).
 #
 # CMake 4.5 renamed the options and deprecated the old spellings (a deprecation warning, which gradle-strict.sh then
 # fails on), so the arguments depend on the version of the cmake on PATH:
@@ -27,4 +28,34 @@ kggml_cmake_dev_checks() {
   else
     cmake_dev_checks=(--warn-uninitialized -Werror=dev)
   fi
+}
+
+# Sets cmake_launchers (an array) to the compiler-launcher arguments of a host build, so every build script routes its
+# compiles through ccache when it is installed, as CI does: repeat builds and fresh checkouts with a warm ccache
+# recompile only what changed. Per language: an explicit CMAKE_<LANG>_COMPILER_LAUNCHER in the environment wins (also
+# an empty one, or sccache); otherwise ccache when it is on PATH and KGGML_CCACHE is not 0; otherwise none. The value
+# is always passed, so turning ccache off (KGGML_CCACHE=0) also takes effect in a build tree configured with it. Not
+# automatic on Windows hosts (MSVC's /Zi debug information is not cacheable): set the variables there to opt in.
+# shellcheck disable=SC2034 # cmake_launchers is read by the build scripts that source this file
+kggml_cmake_launchers() {
+  cmake_launchers=()
+  local default="" lang var
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) ;;
+    *)
+      if [[ "${KGGML_CCACHE:-1}" != "0" ]] && command -v ccache >/dev/null 2>&1; then
+        default="ccache"
+      fi
+      ;;
+  esac
+  for lang in C CXX; do
+    var="CMAKE_${lang}_COMPILER_LAUNCHER"
+    if [[ -n "${!var+set}" ]]; then
+      cmake_launchers+=("-D${var}=${!var}")
+    else
+      cmake_launchers+=("-D${var}=${default}")
+    fi
+  done
+  local shown="${cmake_launchers[1]#*=}"
+  echo "==> Compiler launcher: ${shown:-none}" >&2
 }

@@ -116,6 +116,7 @@ on:
       - "!scripts/ci/dokka-versioning.init.gradle"
       - "!scripts/ci/benchmark.py"
       - "!scripts/ci/report-nightly-failure.sh"
+      - "!scripts/ci/build-native-cache.sh"
       - "!benchmarks/models.json"
   schedule:
     # Nightly full cross-platform matrix (07:17 UTC) on main: verifies Windows, full native CTest, Android NDK + GPU
@@ -169,6 +170,9 @@ jobs:
       ci_vulkan_desktop: ${{ steps.classify.outputs.ci_vulkan_desktop }}
       ci_apple_device: ${{ steps.classify.outputs.ci_apple_device }}
       native_cache_key: ${{ steps.classify.outputs.native_cache_key }}
+      apple_test_modules: ${{ steps.classify.outputs.apple_test_modules }}
+      macos_test_modules: ${{ steps.classify.outputs.macos_test_modules }}
+      native_modules: ${{ steps.classify.outputs.native_modules }}
     steps:
       - name: Checkout repository (full history for diff, no submodules)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -427,24 +431,15 @@ jobs:
           # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
           ./scripts/ci/stage-release.sh --dry-run --skip-targets ios,macos -- $NATIVE_GRADLE_ARGS
 
-      - name: Android NDK cross-compile (arm64-v8a, x86_64) incl. the Vulkan and OpenCL GPU add-ons
+      # The runtime plus the engines and GPU add-ons (Vulkan, OpenCL) whose native code changed (native_modules; every
+      # one when the runtime or anything outside a module's native/ changed, and in the full matrix).
+      - name: Android NDK cross-compile (arm64-v8a, x86_64) of the changed native modules incl. the Vulkan and OpenCL GPU add-ons
         if: ${{ steps.native-plan.outputs.build_android_full == 'true' }}
+        env:
+          NATIVE_MODULES: ${{ needs.classify.outputs.native_modules }}
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
-          ./kggml-runtime/native/scripts/build-android.sh arm64-v8a x86_64
-          ./scripts/ci/audit-android-linkage.sh arm64-v8a x86_64
-          ./kggml-whisper/native/scripts/build-android.sh arm64-v8a x86_64
-          ./scripts/ci/audit-whisper-linkage.sh android arm64-v8a x86_64
-          ./kggml-llama/native/scripts/build-android.sh arm64-v8a x86_64
-          ./scripts/ci/audit-llama-linkage.sh android arm64-v8a x86_64
-          ./kggml-diffusion/native/scripts/build-android.sh arm64-v8a x86_64
-          ./scripts/ci/audit-diffusion-linkage.sh android arm64-v8a x86_64
-          # Android GPU add-on (kggml-runtime-vulkan): ggml's Vulkan backend module against the runtime's ggml.
-          ./kggml-runtime-vulkan/native/scripts/build-android.sh arm64-v8a x86_64
-          ./scripts/ci/audit-gpu-addon.sh vulkan arm64-v8a x86_64
-          # Android OpenCL add-on (kggml-runtime-opencl): ggml's OpenCL backend module (Adreno kernels).
-          ./kggml-runtime-opencl/native/scripts/build-android.sh arm64-v8a x86_64
-          ./scripts/ci/audit-gpu-addon.sh opencl arm64-v8a x86_64
+          ./scripts/ci/build-android-natives.sh "${NATIVE_MODULES:-all}"
 
       # Issue #92: the JVM desktop Vulkan add-on (kggml-runtime-vulkan's jar module), built against the runtime's ggml and
       # registered by the JVM loader. Mesa's lavapipe is a software Vulkan device, so the runtime must report Vulkan
@@ -622,6 +617,11 @@ jobs:
       # simulator and macOS slices on a pull request, plus the iOS device slice (iosArm64) when something publishes or
       # links it (full matrix, release dry-run, sample packaging: ci_apple_device).
       KGGML_APPLE_PRESETS: ${{ needs.classify.outputs.ci_apple_device == 'true' && 'ios-device ios-simulator-arm64 macos-static' || 'ios-simulator-arm64 macos-static' }}
+      # ccache (installed by the "Set up ccache" step whenever something native is built): the Ninja host builds read
+      # the launcher variables, the Xcode-generated Apple static builds KGGML_APPLE_CCACHE (apple-static-lib.sh).
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      KGGML_APPLE_CCACHE: "1"
     steps:
       - name: Checkout repository (submodules fetched on demand if native build runs)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -657,10 +657,34 @@ jobs:
           CI_MACOS_JVM: ${{ needs.classify.outputs.ci_macos_jvm }}
           # The sample desktop tests load the host libraries too (the checkout's jars bundle none).
           CI_SAMPLES_PACKAGING: ${{ needs.classify.outputs.ci_samples_packaging }}
+          CI_APPLE_DEVICE: ${{ needs.classify.outputs.ci_apple_device }}
           HOST_HIT: ${{ steps.macos-host-cache.outputs.cache-hit }}
+          # The projects whose Apple tests the change needs ("all", a list of Gradle project paths, or none):
+          # iosSimulatorArm64Test for shared and Apple Kotlin, macosArm64Test only for macOS-specific sources and native
+          # code (classify_changes.py, "Module scoping"; the full matrix runs every one).
+          APPLE_TEST_MODULES: ${{ needs.classify.outputs.apple_test_modules }}
+          MACOS_TEST_MODULES: ${{ needs.classify.outputs.macos_test_modules }}
         run: |
           build_apple_static=false
           build_host=false
+          # tasks <task> <modules>: the Gradle task paths of <task> for "all" (every project) or a project list.
+          tasks() {
+            if [[ "$2" == "all" ]]; then echo "$1"; return; fi
+            local module out=()
+            for module in $2; do out+=("${module}:$1"); done
+            echo "${out[*]-}"
+          }
+          ios_tests="$(tasks iosSimulatorArm64Test "${APPLE_TEST_MODULES}")"
+          macos_tests="$(tasks macosArm64Test "${MACOS_TEST_MODULES}")"
+          whisper_audit=false
+          if [[ "${MACOS_TEST_MODULES}" == "all" || " ${MACOS_TEST_MODULES} " == *" :kggml-whisper "* ]]; then
+            whisper_audit=true
+          fi
+          # The Apple static libraries are needed by the Apple tests and by what links or publishes the klibs.
+          need_apple_static=false
+          if [[ -n "${ios_tests}" || -n "${macos_tests}" || "${CI_APPLE_DEVICE}" == "true" ]]; then
+            need_apple_static=true
+          fi
           # The cache key hashes every native source, so a restored archive matches this commit: build only the
           # archives of the slices this run needs (KGGML_APPLE_PRESETS) that no cache entry provided.
           apple_missing=()
@@ -675,7 +699,7 @@ jobs:
               [[ -f "build/native-apple/${slice}/libkggml_${module}.a" ]] || apple_missing+=("${slice}/libkggml_${module}.a")
             done
           done
-          if [[ ${#apple_missing[@]} -gt 0 ]]; then
+          if [[ "${need_apple_static}" == "true" && ${#apple_missing[@]} -gt 0 ]]; then
             build_apple_static=true
             # Rebuild every module of these slices: the engines build against the runtime's CMake tree.
             rm -rf build/native-apple
@@ -691,8 +715,13 @@ jobs:
             echo "build_apple_static=${build_apple_static}"
             echo "build_host=${build_host}"
             echo "need_native_tools=${need_native_tools}"
+            echo "need_apple_static=${need_apple_static}"
+            echo "ios_tests=${ios_tests}"
+            echo "macos_tests=${macos_tests}"
+            echo "whisper_audit=${whisper_audit}"
           } >> "${GITHUB_OUTPUT}"
-          echo "macOS native plan: ci_native=${CI_NATIVE}, ci_macos_jvm=${CI_MACOS_JVM}, slices=${KGGML_APPLE_PRESETS}, build_apple_static=${build_apple_static} (missing: ${apple_missing[*]:-none}), build_host=${build_host} (cache_hit=${HOST_HIT:-false})"
+          echo "macOS native plan: ci_native=${CI_NATIVE}, ci_macos_jvm=${CI_MACOS_JVM}, slices=${KGGML_APPLE_PRESETS}, need_apple_static=${need_apple_static}, build_apple_static=${build_apple_static} (missing: ${apple_missing[*]:-none}), build_host=${build_host} (cache_hit=${HOST_HIT:-false})"
+          echo "macOS test plan: iOS simulator [${ios_tests:-none}], macOS [${macos_tests:-none}], whisper symbol audit ${whisper_audit}"
 
       - name: Initialize first-level submodules (native build needed)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
@@ -702,6 +731,16 @@ jobs:
       - name: Runner setup (installs missing build tools)
         if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
         run: ./scripts/ci/setup/macos.sh
+
+      # ccache for the host builds (Ninja: CMAKE_<LANG>_COMPILER_LAUNCHER) and the Apple static libraries (Xcode
+      # generator: KGGML_APPLE_CCACHE, apple-static-lib.sh), so a native cache miss recompiles only what changed. Entries
+      # saved on main (native-cache.yml) are restored by every pull request.
+      - name: Set up ccache
+        if: ${{ steps.native-plan.outputs.need_native_tools == 'true' }}
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: ci-macos
+          max-size: 3G
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -794,20 +833,25 @@ jobs:
 
       # Issue #285: a second static ggml next to libkggml_runtime.a fails the link instead of mixing two ggml versions.
       - name: One ggml per app (duplicate static ggml fails the Apple link)
+        if: ${{ steps.native-plan.outputs.need_apple_static == 'true' }}
         timeout-minutes: 5
         run: ./scripts/ci/test-apple-duplicate-ggml-link.sh
 
       # Issue #93: Kotlin/Native macOS for every module, the klibs carrying the macos-arm64 static libraries. Each
       # macosArm64Test task is capped in Gradle (kggml.iosTestTimeoutMinutes, root build.gradle.kts) like the iOS ones.
-      - name: Kotlin/Native macOS tests (macosArm64Test, every module, real Apple static libraries)
+      - name: Kotlin/Native macOS tests (macosArm64Test of the changed modules, real Apple static libraries)
+        if: ${{ steps.native-plan.outputs.macos_tests != '' }}
         timeout-minutes: 30
+        env:
+          MACOS_TESTS: ${{ steps.native-plan.outputs.macos_tests }}
         run: |
-          # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
-          ./scripts/ci/gradle-strict.sh macosArm64Test $NATIVE_GRADLE_ARGS --continue -Pkggml.iosTestTimeoutMinutes=12
+          # shellcheck disable=SC2086 # MACOS_TESTS and NATIVE_GRADLE_ARGS are lists of Gradle arguments, split on purpose
+          ./scripts/ci/gradle-strict.sh $MACOS_TESTS $NATIVE_GRADLE_ARGS --continue -Pkggml.iosTestTimeoutMinutes=12
 
       # Issue #93: rule 1 on the macOS target. The whisper test executable links the klibs' static libraries: exactly one
       # ggml, whisper, and no llama / libmtmd / stable-diffusion symbols.
       - name: macOS whisper test executable symbol audit (one ggml, no llama / mtmd / sd)
+        if: ${{ steps.native-plan.outputs.whisper_audit == 'true' }}
         timeout-minutes: 5
         run: ./scripts/audit-binary-symbols.sh ios kggml-whisper/build/bin/macosArm64/debugTest/test.kexe
 
@@ -823,6 +867,7 @@ jobs:
       # PR without a macOS host can commit them. The ABI does not depend on the embedded native code, so without the iOS
       # device slice (a pull request) the iosArm64 klibs are dumped without it (no -Pkggml.requireNative=true).
       - name: Kotlin ABI check incl. Apple klibs (checkKotlinAbi)
+        if: ${{ needs.classify.outputs.apple_test_modules != '' || needs.classify.outputs.ci_apple_device == 'true' }}
         timeout-minutes: 20
         env:
           CI_APPLE_DEVICE: ${{ needs.classify.outputs.ci_apple_device }}
@@ -859,10 +904,12 @@ jobs:
       # A simulator left booted or wedged (e.g. by the image's own setup) can stall the test run, so start
       # from a clean slate.
       - name: Shut down leftover simulators
+        if: ${{ steps.native-plan.outputs.ios_tests != '' || needs.classify.outputs.ci_samples_packaging == 'true' }}
         timeout-minutes: 3
         run: xcrun simctl shutdown all || true
 
       - name: Pick an available iPhone simulator
+        if: ${{ steps.native-plan.outputs.ios_tests != '' || needs.classify.outputs.ci_samples_packaging == 'true' }}
         id: sim
         timeout-minutes: 2
         run: |
@@ -877,13 +924,15 @@ jobs:
 
       # Each test task is also capped in Gradle (kggml.iosTestTimeoutMinutes, root build.gradle.kts) and logs
       # every test as it starts, so a hang names the module and test before this step's own timeout.
-      - name: iOS simulator tests (iosSimulatorArm64Test)
+      - name: iOS simulator tests (iosSimulatorArm64Test of the changed modules)
+        if: ${{ steps.native-plan.outputs.ios_tests != '' }}
         timeout-minutes: 30
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
+          IOS_TESTS: ${{ steps.native-plan.outputs.ios_tests }}
         run: |
-          # shellcheck disable=SC2086 # NATIVE_GRADLE_ARGS is a list of Gradle arguments, split on purpose
-          ./scripts/ci/gradle-strict.sh iosSimulatorArm64Test $NATIVE_GRADLE_ARGS --continue \
+          # shellcheck disable=SC2086 # IOS_TESTS and NATIVE_GRADLE_ARGS are lists of Gradle arguments, split on purpose
+          ./scripts/ci/gradle-strict.sh $IOS_TESTS $NATIVE_GRADLE_ARGS --continue \
             -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12
 
       - name: Standalone sample iOS simulator tests (iosSimulatorArm64Test)
@@ -898,6 +947,7 @@ jobs:
             -Pkggml.iosSimulatorDevice="${SIM_UDID}" -Pkggml.iosTestTimeoutMinutes=12)
 
       - name: Link iOS frameworks (SDK modules + standalone samples, iosArm64 + iosSimulatorArm64)
+        if: ${{ needs.classify.outputs.apple_test_modules != '' || needs.classify.outputs.ci_samples_packaging == 'true' }}
         timeout-minutes: 20
         env:
           CI_SAMPLES_PACKAGING: ${{ needs.classify.outputs.ci_samples_packaging }}

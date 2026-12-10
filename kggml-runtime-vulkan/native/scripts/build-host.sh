@@ -73,7 +73,8 @@ if [[ ${build} -eq 1 ]]; then
   # shellcheck source=../../../scripts/ci/cmake-dev-checks.sh
   source "${REPO_ROOT}/scripts/ci/cmake-dev-checks.sh"
   kggml_cmake_dev_checks
-  cmake -S "${NATIVE_DIR}" --preset "${preset}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} ${extra[@]+"${extra[@]}"}
+  kggml_cmake_launchers
+  cmake -S "${NATIVE_DIR}" --preset "${preset}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} "${cmake_launchers[@]}" ${extra[@]+"${extra[@]}"}
   cmake --build "${build_dir}" -j "${jobs}"
 fi
 
