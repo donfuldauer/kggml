@@ -30,7 +30,8 @@
 # everything runs. Steps CI does not run on a PR (coverage aside, which ci.yml runs after `check`) are opt-in.
 # Two differences from CI (classify_changes.py --local): a ci.yml edit alone runs only the workflow checks (this script
 # never executes ci.yml), and the pin, native and jvm steps cover only the native modules that changed (native_modules:
-# the runtime and every engine when the runtime or anything outside an engine's native/ changed). Native builds go
+# the runtime and every engine when the runtime or anything outside an engine's native/ changed; the host builds and
+# JVM tests also take every engine whose sources changed). Native builds go
 # through ccache when it is installed (KGGML_CCACHE=0 turns that off).
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full] [--plan]
@@ -122,6 +123,7 @@ in_list() { [[ ",$2," == *",$1,"* ]]; }
 # everything; no origin/main or a classifier error fails safe the same way (--all).
 ci_on=" "
 native_modules=all
+jvm_modules=all
 classify() {
   local base specs out
   local -a args=(--all)
@@ -152,10 +154,32 @@ classify() {
   # The native modules the change needs (classify_changes.py output native_modules; "all" or a list).
   native_modules="$(sed -n 's/^native_modules=//p' <<<"${out}")"
   [[ -n "${native_modules}" ]] || native_modules=all
+  # The host builds and native-backed JVM tests also cover every engine whose sources changed (a whisper jvmTest edit
+  # next to a llama native one still runs :kggml-whisper:jvmTest, as CI does); shared Kotlin or the cross-engine
+  # tests need them all.
+  jvm_modules="${native_modules}"
+  local status path rest
+  if [[ "${native_modules}" != all ]]; then
+    while IFS=$'\t' read -r status path rest; do
+      case "${path}" in
+        kggml-core-api/src/* | kggml-runtime/src/* | kggml-test-support/src/* | integration-tests/*)
+          jvm_modules=all
+          break
+          ;;
+        kggml-whisper/src/* | kggml-llama/src/* | kggml-diffusion/src/*)
+          path="${path#kggml-}"
+          path="${path%%/*}"
+          [[ " ${jvm_modules} " == *" ${path} "* ]] || jvm_modules+=" ${path}"
+          ;;
+      esac
+    done <<<"${specs:-}"
+  fi
 }
 on() { [[ "${ci_on}" == *" $1 "* ]]; }
 # native_in <module>: the change needs this native module (whisper, llama, diffusion, vulkan, opencl; runtime = all).
 native_in() { [[ "${native_modules}" == "all" || " ${native_modules} " == *" $1 "* ]]; }
+# jvm_in <engine>: its host build and native-backed JVM tests run (native_modules plus engines with changed sources).
+jvm_in() { [[ "${jvm_modules}" == "all" || " ${jvm_modules} " == *" $1 "* ]]; }
 
 # The CI job this host stands in for: the Ubuntu job, and on a macOS host also the macOS job (host build, CTest,
 # linkage audits, jvmTest; ci.yml gates those on the same outputs).
@@ -317,7 +341,7 @@ classify
 ci_list="${ci_on# }"
 ci_list="${ci_list% }"
 echo "==== classification (scripts/ci/classify_changes.py): ${ci_list:-(none: secret scan only)}"
-echo "==== native modules (pin, native, jvm, android): ${native_modules}"
+echo "==== native modules (pin, native, jvm, android): ${native_modules}; host builds + JVM tests: ${jvm_modules}"
 if [[ ${plan} -eq 1 ]]; then
   for step in "${all_steps[@]}"; do
     if selected "${step}"; then echo "run   ${step}"; else echo "skip  ${step}"; fi
@@ -453,7 +477,7 @@ for step in "${all_steps[@]}"; do
       # but tested and audited only when it is in scope; a GPU add-on alone has no host build here.
       host_engines=()
       for engine in whisper llama diffusion; do
-        if native_in "${engine}"; then host_engines+=("${engine}"); fi
+        if jvm_in "${engine}"; then host_engines+=("${engine}"); fi
       done
       run_step jni-crit ./scripts/ci/check-jni-critical.sh
       if [[ "${native_modules}" != "all" && ${#host_engines[@]} -eq 0 ]]; then
@@ -486,12 +510,12 @@ for step in "${all_steps[@]}"; do
     jvm)
       # Every native-backed JVM test, or only the changed engines' (the runtime's and the cross-engine
       # :integration-tests need every host library, which a scoped native step does not build).
-      if [[ "${native_modules}" == "all" ]]; then
+      if [[ "${jvm_modules}" == "all" ]]; then
         jvm_tasks=(:kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-diffusion:jvmTest :integration-tests:jvmTest)
       else
         jvm_tasks=()
         for engine in whisper llama diffusion; do
-          if native_in "${engine}"; then jvm_tasks+=(":kggml-${engine}:jvmTest"); fi
+          if jvm_in "${engine}"; then jvm_tasks+=(":kggml-${engine}:jvmTest"); fi
         done
       fi
       if [[ ${#jvm_tasks[@]} -gt 0 ]]; then
