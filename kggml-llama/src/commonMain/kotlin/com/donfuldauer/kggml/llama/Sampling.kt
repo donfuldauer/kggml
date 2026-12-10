@@ -30,7 +30,9 @@ import com.donfuldauer.kggml.core.TokenLogprobs
  *   [GenerationOptions.repeatLastN] tokens; `0` = off. Finite.
  * @property frequencyPenalty subtracted per occurrence within the last [GenerationOptions.repeatLastN] tokens; `0` =
  *   off. Finite.
- * @property logitBias added to the logit of each token id; [Float.NEGATIVE_INFINITY] bans the token. Keys `>= 0`
+ * @property logitBias added to the logit of each token id; [Float.NEGATIVE_INFINITY] bans the token, and finite values
+ *   are clamped to `±1e6` (already enough to force or exclude a token). If every token ends up banned, the generation
+ *   fails with a [NativeFailureException][com.donfuldauer.kggml.core.NativeFailureException]. Keys `>= 0`
  *   (an id beyond the vocabulary ends the generation with an
  *   [InvalidInputException][com.donfuldauer.kggml.core.InvalidInputException]), values neither NaN nor
  *   +infinity. Banning an end-of-generation token while a [GenerationOptions.grammar] is set is rejected the same

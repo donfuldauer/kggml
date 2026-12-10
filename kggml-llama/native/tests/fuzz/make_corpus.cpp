@@ -161,7 +161,8 @@ int main(int argc, char ** argv) {
             {"all-on", 7 << 4, all_on, {40, 64, 2, 64, 5}, {{263, 2.0f}, {2, -INFINITY}}, std::string("\n\0:\0*", 5)},
             {"mirostat-v1", 1 | (5 << 4), classic, {0, 64, 2, 64, 3}, {}, ""},
             {"mirostat-v2-default-breakers", 2 | 128 | (5 << 4), all_on, {0, 64, 2, 64, 0}, {}, ""},
-            {"greedy-grammar-bias", 4 | 8 | (6 << 4), all_on, {40, 64, 2, 64, 20}, {{261, 40.0f}, {300, 1.0f}}, ""},
+            {"greedy-grammar-bias", 4 | 8 | (6 << 4), all_on, {40, 64, 2, 64, 20}, {{261, 40.0f}, {270, 1.0f}}, ""},
+            {"out-of-vocabulary-bias", 4 << 4, classic, {40, 64, 2, 64, 0}, {{300, 1.0f}}, ""},
             {"invalid-floats", 3 | (2 << 4), bad, {-5, -2, -1, -1, 21}, {{-1, nan}}, std::string("\0\0", 2)},
         };
         for (const auto & seed : seeds) {

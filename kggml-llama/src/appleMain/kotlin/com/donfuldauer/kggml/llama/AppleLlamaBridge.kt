@@ -351,7 +351,9 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         p.dry_allowed_length = params.dryAllowedLength
         p.dry_penalty_last_n = params.dryPenaltyLastN
         params.drySequenceBreakers?.let { breakers ->
-            if (breakers.isNotEmpty()) p.dry_sequence_breakers = allocArrayOf(breakers.map { it.cstr.ptr })
+            // An explicit empty list stays non-NULL with count 0 (NULL selects llama.cpp's default breakers).
+            p.dry_sequence_breakers =
+                if (breakers.isEmpty()) allocArray<CPointerVar<ByteVar>>(1) else allocArrayOf(breakers.map { it.cstr.ptr })
             p.n_dry_sequence_breakers = breakers.size
         }
         p.xtc_probability = params.xtcProbability

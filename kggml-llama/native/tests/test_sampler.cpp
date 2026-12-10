@@ -478,6 +478,46 @@ TEST_F(LlamaSamplerTest, LogitBiasBansAndForcesTokens) {
     EXPECT_EQ(t, forced);
 }
 
+TEST_F(LlamaSamplerTest, BanningEveryTokenFailsInsteadOfReturningABannedOne) {
+    std::vector<kggml_llama_logit_bias> all(static_cast<size_t>(kTinyVocab));
+    for (int32_t t = 0; t < kTinyVocab; ++t) all[static_cast<size_t>(t)] = {t, -INFINITY};
+    const auto prompt = letter_prompt(4);
+    ASSERT_EQ(kggml_llama_decode(ctx_.get(), prompt.data(), 4, 0, 0, 1), KGGML_STATUS_OK);
+    for (const float temperature : {0.0f, 0.8f}) {
+        auto p = greedy();
+        p.temperature = temperature;
+        p.logit_bias = all.data();
+        p.n_logit_bias = kTinyVocab;
+        auto s = make(p);
+        kggml_llama_token t = -1;
+        EXPECT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &t), KGGML_STATUS_NATIVE_FAILURE)
+            << "temperature " << temperature << " returned " << t;
+        EXPECT_NE(std::string(kggml_llama_last_error()).find("banned"), std::string::npos);
+    }
+}
+
+TEST_F(LlamaSamplerTest, HugeBiasesStillForceTheTokenThroughTheBucketSort) {
+    // top_k > 128 makes llama.cpp's top-k use its bucket sort, which cannot place a logit near 1e10 (#298): the bias
+    // is clamped to KGGML_LLAMA_MAX_LOGIT_BIAS first.
+    const auto prompt = letter_prompt(4);
+    ASSERT_EQ(kggml_llama_decode(ctx_.get(), prompt.data(), 4, 0, 0, 1), KGGML_STATUS_OK);
+    const kggml_llama_token forced = kTinyLetterBase + 7;
+    const kggml_llama_logit_bias huge[] = {{forced, 1e10f}};
+    auto p = defaults();
+    p.top_k = 200;
+    p.top_p = 1.0f;
+    p.min_p = 0.0f;
+    p.logit_bias = huge;
+    p.n_logit_bias = 1;
+    for (uint32_t seed = 0; seed < 16; ++seed) {
+        p.seed = seed;
+        auto s = make(p);
+        kggml_llama_token t = -1;
+        ASSERT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &t), KGGML_STATUS_OK);
+        EXPECT_EQ(t, forced) << "seed " << seed;
+    }
+}
+
 TEST_F(LlamaSamplerTest, LogprobsAreTheRawLogSoftmax) {
     const int32_t n = 7;
     const auto prompt = letter_prompt(6);

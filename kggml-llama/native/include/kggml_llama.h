@@ -370,6 +370,11 @@ typedef struct kggml_llama_logit_bias {
  * the whole window when the sampler is created (#298).
  */
 #define KGGML_LLAMA_MAX_PENALTY_LAST_N        (1 << 20)
+/**
+ * Largest finite logit-bias magnitude: finite biases are clamped to [-1e6, 1e6] (a -INFINITY ban is kept), since
+ * llama.cpp's bucket sort cannot place a huge logit (#298). 1e6 already forces or excludes a token.
+ */
+#define KGGML_LLAMA_MAX_LOGIT_BIAS            1e6f
 /** Largest kggml_llama_sampler_params.n_dry_sequence_breakers (llama.cpp's LLAMA_DRY_MAX_SEQ_BREAKERS). */
 #define KGGML_LLAMA_MAX_DRY_SEQUENCE_BREAKERS 64
 
@@ -397,7 +402,7 @@ typedef struct kggml_llama_sampler_params {
     float dry_base;                             /* >= 1 when DRY is on, default 1.75                      */
     int32_t dry_allowed_length;                 /* >= 0, default 2                                        */
     int32_t dry_penalty_last_n;                 /* >= 0 (0 = off), default 64; clamped like repeat_last_n */
-    const char * const * dry_sequence_breakers; /* UTF-8, copied at create; NULL = llama.cpp's defaults   */
+    const char * const * dry_sequence_breakers; /* UTF-8, copied; NULL = llama.cpp's defaults, non-NULL with 0 = none */
     int32_t n_dry_sequence_breakers;            /* 0..KGGML_LLAMA_MAX_DRY_SEQUENCE_BREAKERS               */
     float xtc_probability;                      /* XTC probability, 0 = off                               */
     float xtc_threshold;                        /* (0, 0.5] when XTC is on, default 0.1                   */
@@ -442,8 +447,8 @@ KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler);
 
 /**
  * Samples a token from the logits of output `idx` of the last decode (-1 = last output) and accepts it into
- * the chain (grammar state, repetition history). Returns KGGML_STATUS_NATIVE_FAILURE when a grammar leaves no
- * admissible token. With n_top_logprobs > 0 it also records the log-probabilities of this sample (one record,
+ * the chain (grammar state, repetition history). Returns KGGML_STATUS_NATIVE_FAILURE when a grammar, or logit biases
+ * of -INFINITY, leave no admissible token. With n_top_logprobs > 0 it also records the log-probabilities of this sample (one record,
  * kggml_llama_sampler_get_logprobs()), computed from the raw logits before any sampler changes them.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sampler, kggml_llama_context * context,

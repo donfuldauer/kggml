@@ -14,3 +14,8 @@
 
 - A very large `GenerationOptions.repeatLastN` no longer makes llama.cpp allocate the whole window up front: the
   repetition (and DRY) window is capped at 1,048,576 tokens (#298).
+
+### Upgrading
+
+- `GenerationOptions.repeatLastN` values above 1,048,576 now act as 1,048,576 (#298): the repetition history never
+  grows past that many tokens.

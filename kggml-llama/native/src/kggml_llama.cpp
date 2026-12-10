@@ -579,6 +579,9 @@ kggml_status validate_sampler_params(const kggml_llama_sampler_params & p, const
     return KGGML_STATUS_OK;
 }
 
+/// Largest finite logit-bias magnitude (kggml_llama.h, KGGML_LLAMA_MAX_LOGIT_BIAS).
+constexpr float kMaxLogitBias = KGGML_LLAMA_MAX_LOGIT_BIAS;
+
 /// Longest repetition / DRY window (kggml_llama.h): llama.cpp allocates the whole window up front.
 constexpr int32_t kMaxPenaltyWindow = KGGML_LLAMA_MAX_PENALTY_LAST_N;
 
@@ -591,7 +594,12 @@ void build_sampler_chain(llama_sampler * chain, const kggml_llama_sampler_params
         // Sorted by token id (stable: a repeated id keeps the caller's order), so the chain is deterministic.
         std::vector<llama_logit_bias> biases(static_cast<size_t>(p.n_logit_bias));
         for (int32_t i = 0; i < p.n_logit_bias; ++i) {
-            biases[static_cast<size_t>(i)] = llama_logit_bias{p.logit_bias[i].token, p.logit_bias[i].bias};
+            // Finite biases are clamped (a -INFINITY ban stays): llama.cpp's bucket sort converts each logit to an
+            // int before clamping it, so a huge positive logit would land in the lowest bucket (#298).
+            const float bias = std::isinf(p.logit_bias[i].bias)
+                                   ? p.logit_bias[i].bias
+                                   : std::clamp(p.logit_bias[i].bias, -kMaxLogitBias, kMaxLogitBias);
+            biases[static_cast<size_t>(i)] = llama_logit_bias{p.logit_bias[i].token, bias};
         }
         std::stable_sort(biases.begin(), biases.end(),
                          [](const llama_logit_bias & a, const llama_logit_bias & b) { return a.token < b.token; });
@@ -1526,6 +1534,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sa
         llama_sampler_apply(sampler->chain, &arr);
         if (arr.selected < 0 || static_cast<size_t>(arr.selected) >= arr.size) {
             return fail(KGGML_STATUS_NATIVE_FAILURE, "sampler chain selected no token");
+        }
+        if (!std::isfinite(arr.data[arr.selected].logit)) {
+            // Every candidate was banned (logit biases of -INFINITY, possibly together with a grammar): never return
+            // a banned token.
+            return fail(KGGML_STATUS_NATIVE_FAILURE, "no admissible token: every candidate is banned");
         }
         const llama_token token = arr.data[arr.selected].id;
         if (sampler->grammar != nullptr) {

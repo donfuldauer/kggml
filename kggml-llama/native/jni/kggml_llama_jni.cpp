@@ -584,8 +584,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlon
         params.grammar_root = root.c_str();
         params.logit_bias = biases.empty() ? nullptr : biases.data();
         params.n_logit_bias = n_bias;
+        const char * no_breaker = nullptr; // an explicit empty list: non-NULL with count 0 (NULL = the defaults)
         if (breakers_utf8 != nullptr) {
-            params.dry_sequence_breakers = breaker_ptrs.empty() ? nullptr : breaker_ptrs.data();
+            params.dry_sequence_breakers = breaker_ptrs.empty() ? &no_breaker : breaker_ptrs.data();
             params.n_dry_sequence_breakers = static_cast<int32_t>(breaker_ptrs.size());
         }
         kggml_llama_sampler * sampler = nullptr;
