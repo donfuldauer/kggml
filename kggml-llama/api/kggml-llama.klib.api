@@ -154,8 +154,44 @@ final class com.donfuldauer.kggml.llama/ContextShift { // com.donfuldauer.kggml.
     }
 }
 
+final class com.donfuldauer.kggml.llama/DryOptions { // com.donfuldauer.kggml.llama/DryOptions|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/String> = ...) // com.donfuldauer.kggml.llama/DryOptions.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.collections.List<kotlin.String>){}[0]
+
+    final val allowedLength // com.donfuldauer.kggml.llama/DryOptions.allowedLength|{}allowedLength[0]
+        final fun <get-allowedLength>(): kotlin/Int // com.donfuldauer.kggml.llama/DryOptions.allowedLength.<get-allowedLength>|<get-allowedLength>(){}[0]
+    final val base // com.donfuldauer.kggml.llama/DryOptions.base|{}base[0]
+        final fun <get-base>(): kotlin/Float // com.donfuldauer.kggml.llama/DryOptions.base.<get-base>|<get-base>(){}[0]
+    final val multiplier // com.donfuldauer.kggml.llama/DryOptions.multiplier|{}multiplier[0]
+        final fun <get-multiplier>(): kotlin/Float // com.donfuldauer.kggml.llama/DryOptions.multiplier.<get-multiplier>|<get-multiplier>(){}[0]
+    final val penaltyLastN // com.donfuldauer.kggml.llama/DryOptions.penaltyLastN|{}penaltyLastN[0]
+        final fun <get-penaltyLastN>(): kotlin/Int // com.donfuldauer.kggml.llama/DryOptions.penaltyLastN.<get-penaltyLastN>|<get-penaltyLastN>(){}[0]
+    final val sequenceBreakers // com.donfuldauer.kggml.llama/DryOptions.sequenceBreakers|{}sequenceBreakers[0]
+        final fun <get-sequenceBreakers>(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.llama/DryOptions.sequenceBreakers.<get-sequenceBreakers>|<get-sequenceBreakers>(){}[0]
+
+    final fun component1(): kotlin/Float // com.donfuldauer.kggml.llama/DryOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Float // com.donfuldauer.kggml.llama/DryOptions.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.llama/DryOptions.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.donfuldauer.kggml.llama/DryOptions.component4|component4(){}[0]
+    final fun component5(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.llama/DryOptions.component5|component5(){}[0]
+    final fun copy(kotlin/Float = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/String> = ...): com.donfuldauer.kggml.llama/DryOptions // com.donfuldauer.kggml.llama/DryOptions.copy|copy(kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.collections.List<kotlin.String>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/DryOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/DryOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/DryOptions.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.llama/DryOptions.Companion|null[0]
+        final const val MAX_SEQUENCE_BREAKERS // com.donfuldauer.kggml.llama/DryOptions.Companion.MAX_SEQUENCE_BREAKERS|{}MAX_SEQUENCE_BREAKERS[0]
+            final fun <get-MAX_SEQUENCE_BREAKERS>(): kotlin/Int // com.donfuldauer.kggml.llama/DryOptions.Companion.MAX_SEQUENCE_BREAKERS.<get-MAX_SEQUENCE_BREAKERS>|<get-MAX_SEQUENCE_BREAKERS>(){}[0]
+        final const val MAX_SEQUENCE_BREAKER_BYTES // com.donfuldauer.kggml.llama/DryOptions.Companion.MAX_SEQUENCE_BREAKER_BYTES|{}MAX_SEQUENCE_BREAKER_BYTES[0]
+            final fun <get-MAX_SEQUENCE_BREAKER_BYTES>(): kotlin/Int // com.donfuldauer.kggml.llama/DryOptions.Companion.MAX_SEQUENCE_BREAKER_BYTES.<get-MAX_SEQUENCE_BREAKER_BYTES>|<get-MAX_SEQUENCE_BREAKER_BYTES>(){}[0]
+
+        final val DEFAULT_SEQUENCE_BREAKERS // com.donfuldauer.kggml.llama/DryOptions.Companion.DEFAULT_SEQUENCE_BREAKERS|{}DEFAULT_SEQUENCE_BREAKERS[0]
+            final fun <get-DEFAULT_SEQUENCE_BREAKERS>(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.llama/DryOptions.Companion.DEFAULT_SEQUENCE_BREAKERS.<get-DEFAULT_SEQUENCE_BREAKERS>|<get-DEFAULT_SEQUENCE_BREAKERS>(){}[0]
+    }
+}
+
 final class com.donfuldauer.kggml.llama/GenerationOptions { // com.donfuldauer.kggml.llama/GenerationOptions|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Long? = ..., com.donfuldauer.kggml.llama/LlamaGrammar? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.llama/GenerationOptions.<init>|<init>(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Long?;com.donfuldauer.kggml.llama.LlamaGrammar?;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Long? = ..., com.donfuldauer.kggml.llama/LlamaGrammar? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.llama/SamplerOptions = ...) // com.donfuldauer.kggml.llama/GenerationOptions.<init>|<init>(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Long?;com.donfuldauer.kggml.llama.LlamaGrammar?;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.donfuldauer.kggml.llama.SamplerOptions){}[0]
 
     final val addSpecialTokens // com.donfuldauer.kggml.llama/GenerationOptions.addSpecialTokens|{}addSpecialTokens[0]
         final fun <get-addSpecialTokens>(): kotlin/Boolean // com.donfuldauer.kggml.llama/GenerationOptions.addSpecialTokens.<get-addSpecialTokens>|<get-addSpecialTokens>(){}[0]
@@ -177,6 +213,8 @@ final class com.donfuldauer.kggml.llama/GenerationOptions { // com.donfuldauer.k
         final fun <get-repeatPenalty>(): kotlin/Float // com.donfuldauer.kggml.llama/GenerationOptions.repeatPenalty.<get-repeatPenalty>|<get-repeatPenalty>(){}[0]
     final val reusePromptCache // com.donfuldauer.kggml.llama/GenerationOptions.reusePromptCache|{}reusePromptCache[0]
         final fun <get-reusePromptCache>(): kotlin/Boolean // com.donfuldauer.kggml.llama/GenerationOptions.reusePromptCache.<get-reusePromptCache>|<get-reusePromptCache>(){}[0]
+    final val sampler // com.donfuldauer.kggml.llama/GenerationOptions.sampler|{}sampler[0]
+        final fun <get-sampler>(): com.donfuldauer.kggml.llama/SamplerOptions // com.donfuldauer.kggml.llama/GenerationOptions.sampler.<get-sampler>|<get-sampler>(){}[0]
     final val seed // com.donfuldauer.kggml.llama/GenerationOptions.seed|{}seed[0]
         final fun <get-seed>(): kotlin/Long? // com.donfuldauer.kggml.llama/GenerationOptions.seed.<get-seed>|<get-seed>(){}[0]
     final val stopSequences // com.donfuldauer.kggml.llama/GenerationOptions.stopSequences|{}stopSequences[0]
@@ -194,6 +232,7 @@ final class com.donfuldauer.kggml.llama/GenerationOptions { // com.donfuldauer.k
     final fun component12(): kotlin/Boolean // com.donfuldauer.kggml.llama/GenerationOptions.component12|component12(){}[0]
     final fun component13(): kotlin/Boolean // com.donfuldauer.kggml.llama/GenerationOptions.component13|component13(){}[0]
     final fun component14(): kotlin/Boolean // com.donfuldauer.kggml.llama/GenerationOptions.component14|component14(){}[0]
+    final fun component15(): com.donfuldauer.kggml.llama/SamplerOptions // com.donfuldauer.kggml.llama/GenerationOptions.component15|component15(){}[0]
     final fun component2(): kotlin/Float // com.donfuldauer.kggml.llama/GenerationOptions.component2|component2(){}[0]
     final fun component3(): kotlin/Int // com.donfuldauer.kggml.llama/GenerationOptions.component3|component3(){}[0]
     final fun component4(): kotlin/Float // com.donfuldauer.kggml.llama/GenerationOptions.component4|component4(){}[0]
@@ -203,6 +242,7 @@ final class com.donfuldauer.kggml.llama/GenerationOptions { // com.donfuldauer.k
     final fun component8(): kotlin/Long? // com.donfuldauer.kggml.llama/GenerationOptions.component8|component8(){}[0]
     final fun component9(): com.donfuldauer.kggml.llama/LlamaGrammar? // com.donfuldauer.kggml.llama/GenerationOptions.component9|component9(){}[0]
     final fun copy(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Long? = ..., com.donfuldauer.kggml.llama/LlamaGrammar? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.llama/GenerationOptions // com.donfuldauer.kggml.llama/GenerationOptions.copy|copy(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Long?;com.donfuldauer.kggml.llama.LlamaGrammar?;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Long? = ..., com.donfuldauer.kggml.llama/LlamaGrammar? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.llama/SamplerOptions = ...): com.donfuldauer.kggml.llama/GenerationOptions // com.donfuldauer.kggml.llama/GenerationOptions.copy|copy(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Long?;com.donfuldauer.kggml.llama.LlamaGrammar?;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.donfuldauer.kggml.llama.SamplerOptions){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/GenerationOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/GenerationOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/GenerationOptions.toString|toString(){}[0]
@@ -222,7 +262,10 @@ final class com.donfuldauer.kggml.llama/GenerationOptions { // com.donfuldauer.k
 
 final class com.donfuldauer.kggml.llama/GenerationResult { // com.donfuldauer.kggml.llama/GenerationResult|null[0]
     constructor <init>(kotlin/String, kotlin/IntArray, com.donfuldauer.kggml.core/StopReason) // com.donfuldauer.kggml.llama/GenerationResult.<init>|<init>(kotlin.String;kotlin.IntArray;com.donfuldauer.kggml.core.StopReason){}[0]
+    constructor <init>(kotlin/String, kotlin/IntArray, com.donfuldauer.kggml.core/StopReason, kotlin.collections/List<com.donfuldauer.kggml.core/TokenLogprobs>? = ...) // com.donfuldauer.kggml.llama/GenerationResult.<init>|<init>(kotlin.String;kotlin.IntArray;com.donfuldauer.kggml.core.StopReason;kotlin.collections.List<com.donfuldauer.kggml.core.TokenLogprobs>?){}[0]
 
+    final val logprobs // com.donfuldauer.kggml.llama/GenerationResult.logprobs|{}logprobs[0]
+        final fun <get-logprobs>(): kotlin.collections/List<com.donfuldauer.kggml.core/TokenLogprobs>? // com.donfuldauer.kggml.llama/GenerationResult.logprobs.<get-logprobs>|<get-logprobs>(){}[0]
     final val stopReason // com.donfuldauer.kggml.llama/GenerationResult.stopReason|{}stopReason[0]
         final fun <get-stopReason>(): com.donfuldauer.kggml.core/StopReason // com.donfuldauer.kggml.llama/GenerationResult.stopReason.<get-stopReason>|<get-stopReason>(){}[0]
     final val text // com.donfuldauer.kggml.llama/GenerationResult.text|{}text[0]
@@ -233,7 +276,9 @@ final class com.donfuldauer.kggml.llama/GenerationResult { // com.donfuldauer.kg
     final fun component1(): kotlin/String // com.donfuldauer.kggml.llama/GenerationResult.component1|component1(){}[0]
     final fun component2(): kotlin/IntArray // com.donfuldauer.kggml.llama/GenerationResult.component2|component2(){}[0]
     final fun component3(): com.donfuldauer.kggml.core/StopReason // com.donfuldauer.kggml.llama/GenerationResult.component3|component3(){}[0]
+    final fun component4(): kotlin.collections/List<com.donfuldauer.kggml.core/TokenLogprobs>? // com.donfuldauer.kggml.llama/GenerationResult.component4|component4(){}[0]
     final fun copy(kotlin/String = ..., kotlin/IntArray = ..., com.donfuldauer.kggml.core/StopReason = ...): com.donfuldauer.kggml.llama/GenerationResult // com.donfuldauer.kggml.llama/GenerationResult.copy|copy(kotlin.String;kotlin.IntArray;com.donfuldauer.kggml.core.StopReason){}[0]
+    final fun copy(kotlin/String = ..., kotlin/IntArray = ..., com.donfuldauer.kggml.core/StopReason = ..., kotlin.collections/List<com.donfuldauer.kggml.core/TokenLogprobs>? = ...): com.donfuldauer.kggml.llama/GenerationResult // com.donfuldauer.kggml.llama/GenerationResult.copy|copy(kotlin.String;kotlin.IntArray;com.donfuldauer.kggml.core.StopReason;kotlin.collections.List<com.donfuldauer.kggml.core.TokenLogprobs>?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/GenerationResult.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/GenerationResult.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/GenerationResult.toString|toString(){}[0]
@@ -473,6 +518,59 @@ final class com.donfuldauer.kggml.llama/LlamaNativeInfo { // com.donfuldauer.kgg
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaNativeInfo.toString|toString(){}[0]
 }
 
+final class com.donfuldauer.kggml.llama/SamplerOptions { // com.donfuldauer.kggml.llama/SamplerOptions|null[0]
+    constructor <init>(kotlin/Float = ..., kotlin/Float = ..., kotlin.collections/Map<kotlin/Int, kotlin/Float> = ..., com.donfuldauer.kggml.llama/DryOptions? = ..., com.donfuldauer.kggml.llama/XtcOptions? = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., com.donfuldauer.kggml.llama/Mirostat? = ..., kotlin/Int = ...) // com.donfuldauer.kggml.llama/SamplerOptions.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.collections.Map<kotlin.Int,kotlin.Float>;com.donfuldauer.kggml.llama.DryOptions?;com.donfuldauer.kggml.llama.XtcOptions?;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;com.donfuldauer.kggml.llama.Mirostat?;kotlin.Int){}[0]
+
+    final val dry // com.donfuldauer.kggml.llama/SamplerOptions.dry|{}dry[0]
+        final fun <get-dry>(): com.donfuldauer.kggml.llama/DryOptions? // com.donfuldauer.kggml.llama/SamplerOptions.dry.<get-dry>|<get-dry>(){}[0]
+    final val dynamicTemperatureExponent // com.donfuldauer.kggml.llama/SamplerOptions.dynamicTemperatureExponent|{}dynamicTemperatureExponent[0]
+        final fun <get-dynamicTemperatureExponent>(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.dynamicTemperatureExponent.<get-dynamicTemperatureExponent>|<get-dynamicTemperatureExponent>(){}[0]
+    final val dynamicTemperatureRange // com.donfuldauer.kggml.llama/SamplerOptions.dynamicTemperatureRange|{}dynamicTemperatureRange[0]
+        final fun <get-dynamicTemperatureRange>(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.dynamicTemperatureRange.<get-dynamicTemperatureRange>|<get-dynamicTemperatureRange>(){}[0]
+    final val frequencyPenalty // com.donfuldauer.kggml.llama/SamplerOptions.frequencyPenalty|{}frequencyPenalty[0]
+        final fun <get-frequencyPenalty>(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.frequencyPenalty.<get-frequencyPenalty>|<get-frequencyPenalty>(){}[0]
+    final val logitBias // com.donfuldauer.kggml.llama/SamplerOptions.logitBias|{}logitBias[0]
+        final fun <get-logitBias>(): kotlin.collections/Map<kotlin/Int, kotlin/Float> // com.donfuldauer.kggml.llama/SamplerOptions.logitBias.<get-logitBias>|<get-logitBias>(){}[0]
+    final val mirostat // com.donfuldauer.kggml.llama/SamplerOptions.mirostat|{}mirostat[0]
+        final fun <get-mirostat>(): com.donfuldauer.kggml.llama/Mirostat? // com.donfuldauer.kggml.llama/SamplerOptions.mirostat.<get-mirostat>|<get-mirostat>(){}[0]
+    final val presencePenalty // com.donfuldauer.kggml.llama/SamplerOptions.presencePenalty|{}presencePenalty[0]
+        final fun <get-presencePenalty>(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.presencePenalty.<get-presencePenalty>|<get-presencePenalty>(){}[0]
+    final val topLogprobs // com.donfuldauer.kggml.llama/SamplerOptions.topLogprobs|{}topLogprobs[0]
+        final fun <get-topLogprobs>(): kotlin/Int // com.donfuldauer.kggml.llama/SamplerOptions.topLogprobs.<get-topLogprobs>|<get-topLogprobs>(){}[0]
+    final val topNSigma // com.donfuldauer.kggml.llama/SamplerOptions.topNSigma|{}topNSigma[0]
+        final fun <get-topNSigma>(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.topNSigma.<get-topNSigma>|<get-topNSigma>(){}[0]
+    final val typicalP // com.donfuldauer.kggml.llama/SamplerOptions.typicalP|{}typicalP[0]
+        final fun <get-typicalP>(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.typicalP.<get-typicalP>|<get-typicalP>(){}[0]
+    final val xtc // com.donfuldauer.kggml.llama/SamplerOptions.xtc|{}xtc[0]
+        final fun <get-xtc>(): com.donfuldauer.kggml.llama/XtcOptions? // com.donfuldauer.kggml.llama/SamplerOptions.xtc.<get-xtc>|<get-xtc>(){}[0]
+
+    final fun component1(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.component1|component1(){}[0]
+    final fun component10(): com.donfuldauer.kggml.llama/Mirostat? // com.donfuldauer.kggml.llama/SamplerOptions.component10|component10(){}[0]
+    final fun component11(): kotlin/Int // com.donfuldauer.kggml.llama/SamplerOptions.component11|component11(){}[0]
+    final fun component2(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.component2|component2(){}[0]
+    final fun component3(): kotlin.collections/Map<kotlin/Int, kotlin/Float> // com.donfuldauer.kggml.llama/SamplerOptions.component3|component3(){}[0]
+    final fun component4(): com.donfuldauer.kggml.llama/DryOptions? // com.donfuldauer.kggml.llama/SamplerOptions.component4|component4(){}[0]
+    final fun component5(): com.donfuldauer.kggml.llama/XtcOptions? // com.donfuldauer.kggml.llama/SamplerOptions.component5|component5(){}[0]
+    final fun component6(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.component6|component6(){}[0]
+    final fun component7(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.component7|component7(){}[0]
+    final fun component8(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.component8|component8(){}[0]
+    final fun component9(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.component9|component9(){}[0]
+    final fun copy(kotlin/Float = ..., kotlin/Float = ..., kotlin.collections/Map<kotlin/Int, kotlin/Float> = ..., com.donfuldauer.kggml.llama/DryOptions? = ..., com.donfuldauer.kggml.llama/XtcOptions? = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., com.donfuldauer.kggml.llama/Mirostat? = ..., kotlin/Int = ...): com.donfuldauer.kggml.llama/SamplerOptions // com.donfuldauer.kggml.llama/SamplerOptions.copy|copy(kotlin.Float;kotlin.Float;kotlin.collections.Map<kotlin.Int,kotlin.Float>;com.donfuldauer.kggml.llama.DryOptions?;com.donfuldauer.kggml.llama.XtcOptions?;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;com.donfuldauer.kggml.llama.Mirostat?;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/SamplerOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/SamplerOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/SamplerOptions.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.llama/SamplerOptions.Companion|null[0]
+        final const val MAX_PENALTY // com.donfuldauer.kggml.llama/SamplerOptions.Companion.MAX_PENALTY|{}MAX_PENALTY[0]
+            final fun <get-MAX_PENALTY>(): kotlin/Float // com.donfuldauer.kggml.llama/SamplerOptions.Companion.MAX_PENALTY.<get-MAX_PENALTY>|<get-MAX_PENALTY>(){}[0]
+        final const val MAX_TOP_LOGPROBS // com.donfuldauer.kggml.llama/SamplerOptions.Companion.MAX_TOP_LOGPROBS|{}MAX_TOP_LOGPROBS[0]
+            final fun <get-MAX_TOP_LOGPROBS>(): kotlin/Int // com.donfuldauer.kggml.llama/SamplerOptions.Companion.MAX_TOP_LOGPROBS.<get-MAX_TOP_LOGPROBS>|<get-MAX_TOP_LOGPROBS>(){}[0]
+
+        final val DEFAULT // com.donfuldauer.kggml.llama/SamplerOptions.Companion.DEFAULT|{}DEFAULT[0]
+            final fun <get-DEFAULT>(): com.donfuldauer.kggml.llama/SamplerOptions // com.donfuldauer.kggml.llama/SamplerOptions.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+    }
+}
+
 final class com.donfuldauer.kggml.llama/TokenScores { // com.donfuldauer.kggml.llama/TokenScores|null[0]
     final val firstScored // com.donfuldauer.kggml.llama/TokenScores.firstScored|{}firstScored[0]
         final fun <get-firstScored>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.firstScored.<get-firstScored>|<get-firstScored>(){}[0]
@@ -488,6 +586,27 @@ final class com.donfuldauer.kggml.llama/TokenScores { // com.donfuldauer.kggml.l
     final fun queryLogProbabilities(kotlin/Int): kotlin/FloatArray // com.donfuldauer.kggml.llama/TokenScores.queryLogProbabilities|queryLogProbabilities(kotlin.Int){}[0]
     final fun topLogProbabilities(kotlin/Int): kotlin/FloatArray // com.donfuldauer.kggml.llama/TokenScores.topLogProbabilities|topLogProbabilities(kotlin.Int){}[0]
     final fun topTokens(kotlin/Int): kotlin/IntArray // com.donfuldauer.kggml.llama/TokenScores.topTokens|topTokens(kotlin.Int){}[0]
+}
+
+final class com.donfuldauer.kggml.llama/XtcOptions { // com.donfuldauer.kggml.llama/XtcOptions|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float = ...) // com.donfuldauer.kggml.llama/XtcOptions.<init>|<init>(kotlin.Float;kotlin.Float){}[0]
+
+    final val probability // com.donfuldauer.kggml.llama/XtcOptions.probability|{}probability[0]
+        final fun <get-probability>(): kotlin/Float // com.donfuldauer.kggml.llama/XtcOptions.probability.<get-probability>|<get-probability>(){}[0]
+    final val threshold // com.donfuldauer.kggml.llama/XtcOptions.threshold|{}threshold[0]
+        final fun <get-threshold>(): kotlin/Float // com.donfuldauer.kggml.llama/XtcOptions.threshold.<get-threshold>|<get-threshold>(){}[0]
+
+    final fun component1(): kotlin/Float // com.donfuldauer.kggml.llama/XtcOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Float // com.donfuldauer.kggml.llama/XtcOptions.component2|component2(){}[0]
+    final fun copy(kotlin/Float = ..., kotlin/Float = ...): com.donfuldauer.kggml.llama/XtcOptions // com.donfuldauer.kggml.llama/XtcOptions.copy|copy(kotlin.Float;kotlin.Float){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/XtcOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/XtcOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/XtcOptions.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.llama/XtcOptions.Companion|null[0]
+        final const val MAX_THRESHOLD // com.donfuldauer.kggml.llama/XtcOptions.Companion.MAX_THRESHOLD|{}MAX_THRESHOLD[0]
+            final fun <get-MAX_THRESHOLD>(): kotlin/Float // com.donfuldauer.kggml.llama/XtcOptions.Companion.MAX_THRESHOLD.<get-MAX_THRESHOLD>|<get-MAX_THRESHOLD>(){}[0]
+    }
 }
 
 sealed class com.donfuldauer.kggml.llama/LlamaImage { // com.donfuldauer.kggml.llama/LlamaImage|null[0]
@@ -511,6 +630,45 @@ sealed class com.donfuldauer.kggml.llama/LlamaImage { // com.donfuldauer.kggml.l
             final fun <get-width>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaImage.Rgb.width.<get-width>|<get-width>(){}[0]
 
         final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaImage.Rgb.toString|toString(){}[0]
+    }
+}
+
+sealed class com.donfuldauer.kggml.llama/Mirostat { // com.donfuldauer.kggml.llama/Mirostat|null[0]
+    abstract val eta // com.donfuldauer.kggml.llama/Mirostat.eta|{}eta[0]
+        abstract fun <get-eta>(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.eta.<get-eta>|<get-eta>(){}[0]
+    abstract val tau // com.donfuldauer.kggml.llama/Mirostat.tau|{}tau[0]
+        abstract fun <get-tau>(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.tau.<get-tau>|<get-tau>(){}[0]
+
+    final class V1 : com.donfuldauer.kggml.llama/Mirostat { // com.donfuldauer.kggml.llama/Mirostat.V1|null[0]
+        constructor <init>(kotlin/Float = ..., kotlin/Float = ...) // com.donfuldauer.kggml.llama/Mirostat.V1.<init>|<init>(kotlin.Float;kotlin.Float){}[0]
+
+        final val eta // com.donfuldauer.kggml.llama/Mirostat.V1.eta|{}eta[0]
+            final fun <get-eta>(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.V1.eta.<get-eta>|<get-eta>(){}[0]
+        final val tau // com.donfuldauer.kggml.llama/Mirostat.V1.tau|{}tau[0]
+            final fun <get-tau>(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.V1.tau.<get-tau>|<get-tau>(){}[0]
+
+        final fun component1(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.V1.component1|component1(){}[0]
+        final fun component2(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.V1.component2|component2(){}[0]
+        final fun copy(kotlin/Float = ..., kotlin/Float = ...): com.donfuldauer.kggml.llama/Mirostat.V1 // com.donfuldauer.kggml.llama/Mirostat.V1.copy|copy(kotlin.Float;kotlin.Float){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/Mirostat.V1.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/Mirostat.V1.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/Mirostat.V1.toString|toString(){}[0]
+    }
+
+    final class V2 : com.donfuldauer.kggml.llama/Mirostat { // com.donfuldauer.kggml.llama/Mirostat.V2|null[0]
+        constructor <init>(kotlin/Float = ..., kotlin/Float = ...) // com.donfuldauer.kggml.llama/Mirostat.V2.<init>|<init>(kotlin.Float;kotlin.Float){}[0]
+
+        final val eta // com.donfuldauer.kggml.llama/Mirostat.V2.eta|{}eta[0]
+            final fun <get-eta>(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.V2.eta.<get-eta>|<get-eta>(){}[0]
+        final val tau // com.donfuldauer.kggml.llama/Mirostat.V2.tau|{}tau[0]
+            final fun <get-tau>(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.V2.tau.<get-tau>|<get-tau>(){}[0]
+
+        final fun component1(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.V2.component1|component1(){}[0]
+        final fun component2(): kotlin/Float // com.donfuldauer.kggml.llama/Mirostat.V2.component2|component2(){}[0]
+        final fun copy(kotlin/Float = ..., kotlin/Float = ...): com.donfuldauer.kggml.llama/Mirostat.V2 // com.donfuldauer.kggml.llama/Mirostat.V2.copy|copy(kotlin.Float;kotlin.Float){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/Mirostat.V2.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/Mirostat.V2.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/Mirostat.V2.toString|toString(){}[0]
     }
 }
 
