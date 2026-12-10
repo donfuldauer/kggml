@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/ci/report-nightly-failure.sh (the nightly full-matrix failure issue, docs/CI_WORKFLOWS.md "CI
 # tiers") against a stub GitHub CLI: argument and environment checks, the failed jobs and merged pull requests in the
-# body, a new issue when none is open, a comment on the open one otherwise.
+# body, a new issue when none is open, a comment on the open one otherwise, and the weekly CodeQL variant
+# (WORKFLOW=codeql.yml, #357).
 #
 # Usage: scripts/tests/test-report-nightly-failure.sh
 set -euo pipefail
@@ -52,6 +53,7 @@ done
 case "${method} ${endpoint}" in
   "GET repos/o/r/actions/runs/42/jobs"*) printf -- '- [macOS](https://example/job/1)\n' ;;
   "GET repos/o/r/actions/workflows/ci.yml/runs"*) echo "${STUB_LAST_GREEN-}" ;;
+  "GET repos/o/r/actions/workflows/codeql.yml/runs"*) echo "${STUB_LAST_GREEN-}" ;;
   "GET repos/o/r/compare/"*) printf 'Merge pull request #7 from o/feat/issue-7-x\nMerge pull request #9 from o/feat/issue-9-y\n' ;;
   "GET repos/o/r/issues?"*) echo "${STUB_OPEN_ISSUE-}" ;;
   "POST repos/o/r/labels") echo '{}' ;;
@@ -99,6 +101,25 @@ if grep -q "issues/55/comments" "${WORK}/calls.log" && ! grep -q "repos/o/r/issu
 else
   ko "no second issue while one is open"
   cat "${WORK}/calls.log" >&2
+fi
+
+# WORKFLOW=codeql.yml: the weekly CodeQL scan (#357).
+expect "rejects an unknown workflow" 2 "unsupported WORKFLOW" run WORKFLOW=release.yml "${SCRIPT}" --dry-run
+expect "codeql dry run names the CodeQL scan" 0 "weekly CodeQL scan (\`codeql.yml\`) failed" \
+  run WORKFLOW=codeql.yml STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+expect "codeql dry run compares with the last green weekly scan" 0 "last green weekly CodeQL scan" \
+  run WORKFLOW=codeql.yml STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+expect "codeql opens an issue when none is open" 0 "https://example/issues/100" \
+  run WORKFLOW=codeql.yml STUB_LAST_GREEN=a "${SCRIPT}"
+log="${WORK}/calls.log"
+if grep -q "workflows/codeql.yml/runs" "${log}" \
+  && grep -q "issues?labels=codeql-failure" "${log}" \
+  && grep -q "labels\[\]=codeql-failure" "${log}" && grep -q "labels\[\]=priority:medium" "${log}" \
+  && grep -q "title=Weekly CodeQL scan failed on main (bbbbbbbbbbbb)" "${log}"; then
+  ok "the CodeQL issue carries its own title, labels and run history"
+else
+  ko "the CodeQL issue carries its own title, labels and run history"
+  cat "${log}" >&2
 fi
 
 echo "report-nightly-failure: ${passed} passed, ${failed} failed"

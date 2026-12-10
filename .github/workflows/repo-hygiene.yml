@@ -362,6 +362,10 @@ jobs:
         if: ${{ needs.classify.outputs.test_report_nightly_failure == 'true' }}
         run: ./scripts/tests/test-report-nightly-failure.sh
 
+      - name: Test the CodeQL Kotlin build diagnosis (scripts/ci/codeql-kotlin-diagnose.sh)
+        if: ${{ needs.classify.outputs.test_report_nightly_failure == 'true' }}
+        run: ./scripts/tests/test-codeql-kotlin-diagnose.sh
+
       - name: Test the cloud-session SessionStart checkout sync (scripts/sync-session-checkout.sh)
         if: ${{ needs.classify.outputs.test_sync_session_checkout == 'true' }}
         run: ./scripts/tests/test-sync-session-checkout.sh

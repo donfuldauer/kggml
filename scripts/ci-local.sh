@@ -448,6 +448,7 @@ for step in "${all_steps[@]}"; do
       run_when test_gradle_strict gs-test ./scripts/tests/test-gradle-strict.sh
       run_when test_samples_at_tag sat-test ./scripts/tests/test-samples-at-tag.sh
       run_when test_report_nightly_failure nr-test ./scripts/tests/test-report-nightly-failure.sh
+      run_when test_report_nightly_failure cq-test ./scripts/tests/test-codeql-kotlin-diagnose.sh
       run_when test_sync_session_checkout ss-test ./scripts/tests/test-sync-session-checkout.sh
       ;;
     lint)
