@@ -138,6 +138,7 @@ class WhisperStreamTest {
         val audio = Channel<FloatArray>(Channel.UNLIMITED)
         val events = ConcurrentLog<TranscriptionEvent>()
         val transcription = TranscriptionOptions(
+            temperature = 0.2f, // sampled: partials must still run one decoder, not bestOf
             temperatureIncrement = 0.4f,
             decoding = WhisperDecoding.BeamSearch(beamSize = 4, bestOf = 3),
         )
@@ -169,13 +170,15 @@ class WhisperStreamTest {
         assertEquals(2, partialCalls.size)
         assertTrue(partialCalls.all { it.params.temperatureIncrement == 0f && it.params.singleSegment && it.params.noTimestamps })
         // Partials: one greedy decoder (#300); the committed turn: the configured beam search.
-        assertTrue(partialCalls.all { it.params.decoding == RawDecoding.GREEDY && it.params.bestOf == 5 }, "$partialCalls")
+        assertTrue(partialCalls.all { it.params.decoding == RawDecoding.GREEDY && it.params.bestOf == 1 }, "$partialCalls")
         val commit = commitCalls.single()
         assertEquals(0.4f, commit.params.temperatureIncrement)
         assertTrue(!commit.params.singleSegment && !commit.params.noTimestamps)
         assertEquals(RawDecoding.BEAM_SEARCH, commit.params.decoding)
         assertEquals(4, commit.params.beamSize)
         assertEquals(3, commit.params.bestOf)
+        assertEquals(0.2f, commit.params.temperature)
+        assertTrue(partialCalls.all { it.params.temperature == 0.2f }, "partials keep the configured temperature")
         engine.close()
     }
 

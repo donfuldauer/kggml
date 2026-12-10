@@ -275,8 +275,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_default_params(kggml_whi
  * in place, except that input shorter than KGGML_WHISPER_MIN_SAMPLES is copied and zero-padded to 1000 ms).
  * `params` may be NULL for defaults. Returns KGGML_STATUS_CANCELLED if kggml_whisper_request_abort() was
  * called before or during the run; segments of a cancelled run are discarded (count 0). A decoder KV cache that
- * cannot be allocated (more decoders: best_of / beam_size) returns KGGML_STATUS_OUT_OF_MEMORY; the context stays
- * usable, e.g. with fewer decoders.
+ * cannot be allocated (more decoders: best_of / beam_size) returns KGGML_STATUS_OUT_OF_MEMORY: the context's state is
+ * replaced by a fresh one (text context carried over from earlier calls is dropped) and stays usable, e.g. with fewer
+ * decoders; if even a fresh state cannot be allocated, every later call returns KGGML_STATUS_OUT_OF_MEMORY until the
+ * context is freed and the model loaded again. kggml_whisper_transcribe_with_state() treats its state the same way.
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * context, const float * samples,
                                                         size_t n_samples,

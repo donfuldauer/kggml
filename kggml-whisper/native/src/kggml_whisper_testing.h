@@ -103,6 +103,12 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_effective_full_params(const kg
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_test_force_full_rc(kggml_whisper_context * context, int32_t rc);
 
+/**
+ * Makes the next `n` KV-cache allocations (whisper_kv_cache_init: state creation and the decoder cache growth of
+ * whisper_full_with_state) fail, process-wide (#300); 0 disarms.
+ */
+KGGML_WHISPER_API void kggml_whisper_test_fail_kv_allocs(int32_t n);
+
 /** The kggml_status a whisper_full_with_state() return code maps to (status_from_full_rc). */
 KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc);
 

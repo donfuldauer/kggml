@@ -289,6 +289,94 @@ TEST(Decoding, KvCacheAllocationFailureIsOutOfMemoryAndTheContextRecovers) {
         << kggml_whisper_last_error();
 }
 
+/// Arms `n` KV-cache allocation failures for its lifetime (always disarmed afterwards, also on a failed assertion).
+class FailKvAllocs {
+public:
+    explicit FailKvAllocs(int32_t n) { kggml_whisper_test_fail_kv_allocs(n); }
+    ~FailKvAllocs() { kggml_whisper_test_fail_kv_allocs(0); }
+    FailKvAllocs(const FailKvAllocs &) = delete;
+    FailKvAllocs & operator=(const FailKvAllocs &) = delete;
+    FailKvAllocs(FailKvAllocs &&) = delete;
+    FailKvAllocs & operator=(FailKvAllocs &&) = delete;
+};
+
+kggml_whisper_transcribe_params beam_params(int32_t beam_size) {
+    auto p = fast_params();
+    p.decoding = KGGML_WHISPER_DECODING_BEAM_SEARCH;
+    p.beam_size = beam_size;
+    return p;
+}
+
+// A real failed KV cache growth (whisper_full_with_state -7): 1 = the growth fails and upstream restores a
+// one-decoder cache; 2 = the restoration fails too (a NULL cache buffer that the next decode would assert on).
+class KvCacheGrowthFailure : public ::testing::TestWithParam<int32_t> {};
+
+TEST_P(KvCacheGrowthFailure, IsOutOfMemoryAndTheContextStaysUsable) {
+    auto ctx = make_context();
+    ASSERT_NE(ctx, nullptr);
+    const auto pcm = one_second();
+    const auto beam = beam_params(5);
+    {
+        const FailKvAllocs failing(GetParam());
+        EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &beam), KGGML_STATUS_OUT_OF_MEMORY);
+        EXPECT_NE(std::string(kggml_whisper_last_error()).find("code -7"), std::string::npos)
+            << kggml_whisper_last_error();
+    }
+    // The rebuilt state decodes greedily, grows its cache for beam search, and decodes greedily again.
+    expect_decodes(ctx.get(), fast_params());
+    expect_decodes(ctx.get(), beam);
+    expect_decodes(ctx.get(), fast_params());
+}
+
+TEST_P(KvCacheGrowthFailure, OnAStreamingStateIsOutOfMemoryAndTheStateStaysUsable) {
+    auto ctx = make_context();
+    ASSERT_NE(ctx, nullptr);
+    kggml_whisper_state * raw = nullptr;
+    ASSERT_EQ(kggml_whisper_state_create(ctx.get(), &raw), KGGML_STATUS_OK);
+    StatePtr st(raw, kggml_whisper_state_free);
+    const auto pcm = one_second();
+    const auto beam = beam_params(5);
+    const auto run = [&](const kggml_whisper_transcribe_params & p) {
+        return kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, nullptr, 0, nullptr,
+                                                   nullptr);
+    };
+    {
+        const FailKvAllocs failing(GetParam());
+        EXPECT_EQ(run(beam), KGGML_STATUS_OUT_OF_MEMORY);
+    }
+    EXPECT_EQ(run(fast_params()), KGGML_STATUS_OK) << kggml_whisper_last_error();
+    EXPECT_EQ(run(beam), KGGML_STATUS_OK) << kggml_whisper_last_error();
+    // The context's own state was never touched.
+    expect_decodes(ctx.get(), fast_params());
+}
+
+INSTANTIATE_TEST_SUITE_P(GrowthAndRestoration, KvCacheGrowthFailure, ::testing::Values(1, 2));
+
+TEST(Decoding, StateThatCannotBeRebuiltReportsOutOfMemoryUntilFreed) {
+    auto ctx = make_context();
+    ASSERT_NE(ctx, nullptr);
+    const auto pcm = one_second();
+    const auto beam = beam_params(5);
+    {
+        // Growth, restoration and the rebuilt state's first KV cache all fail.
+        const FailKvAllocs failing(3);
+        EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &beam), KGGML_STATUS_OUT_OF_MEMORY);
+    }
+    const auto p = fast_params();
+    EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &p), KGGML_STATUS_OUT_OF_MEMORY);
+    EXPECT_NE(std::string(kggml_whisper_last_error()).find("reload the model"), std::string::npos)
+        << kggml_whisper_last_error();
+    int32_t n = -1;
+    EXPECT_EQ(kggml_whisper_segment_count(ctx.get(), &n), KGGML_STATUS_OUT_OF_MEMORY);
+    // Freeing the context with its lost state is safe (checked by ASan / the leak counters of the sanitizer runs).
+    ctx.reset();
+
+    // A fresh load works again.
+    auto again = make_context();
+    ASSERT_NE(again, nullptr);
+    expect_decodes(again.get(), beam);
+}
+
 TEST(Decoding, AbortDuringBeamSearchCancelsAndTheNextCallSucceeds) {
     auto ctx = make_context();
     ASSERT_NE(ctx, nullptr);

@@ -44,12 +44,13 @@ public data class WhisperEngineOptions(
  *   and so on up to `1.0`.
  * @property decoding decoding strategy: [WhisperDecoding.Greedy] (default, best of 5 on temperature fallback) or
  *   [WhisperDecoding.BeamSearch]. More decoders cost decode time and KV-cache memory (see [WhisperDecoding]); a KV
- *   cache that cannot be allocated throws [com.donfuldauer.kggml.core.OutOfMemoryException] and leaves the engine
- *   usable. Experimental: decoding options may change. Reading it requires `@OptIn(ExperimentalKggmlApi::class)`;
+ *   cache that cannot be allocated throws [com.donfuldauer.kggml.core.OutOfMemoryException] and the engine stays
+ *   usable (see [WhisperDecoding]). Experimental: decoding options may change. Reading it requires `@OptIn(ExperimentalKggmlApi::class)`;
  *   passing it to the constructor or to `copy` uses experimental API too.
  * @property noSpeechThreshold in `0..1`, default `0.6`: a segment whose no-speech probability is above this while its
  *   average token log-probability is below [logProbThreshold] is treated as silence: its text is dropped and not
- *   carried over as context, and it never triggers a temperature fallback. Experimental: decoding options may change.
+ *   carried over as context, and its low log-probability does not trigger a temperature fallback (an
+ *   [entropyThreshold] repetition failure still does). Experimental: decoding options may change.
  * @property entropyThreshold finite and `>= 0`, default `2.4`: a decode longer than 32 tokens whose token entropy is
  *   below this is a repetition loop and triggers a temperature fallback. Experimental: decoding options may change.
  * @property logProbThreshold `<= 0`, default `-1`: a decode whose average token log-probability is below this triggers

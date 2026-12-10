@@ -5,6 +5,9 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 /**
  * Decoding strategy of a transcription ([TranscriptionOptions.decoding]).
  *
+ * Experimental: decoding options may change. The sealed interface itself is not marked, so that
+ * [TranscriptionOptions] stays usable without an opt-in; its implementations and constants are.
+ *
  * whisper.cpp decodes every 30 s window at [TranscriptionOptions.temperature] first and, when that decode fails the
  * entropy or log-probability test, again at each higher temperature step ([TranscriptionOptions.temperatureIncrement])
  * up to `1.0`. The strategy decides how many decoders each step runs: at temperature `0`, [Greedy] runs one and
@@ -18,14 +21,13 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
  * for large-v3-turbo. The default (greedy, best of 5) already grows it to 7 units on the first temperature fallback,
  * so `BeamSearch(beamSize = 5)` raises the peak only for engines that never fell back; 8 decoders take 10 units
  * (839 MB on large). A cache that cannot be allocated throws [com.donfuldauer.kggml.core.OutOfMemoryException]
- * (device memory on a GPU backend): use fewer decoders or [com.donfuldauer.kggml.core.ComputeBackend.CPU_ONLY]; the
- * engine stays usable.
+ * (device memory on a GPU backend): use fewer decoders or [com.donfuldauer.kggml.core.ComputeBackend.CPU_ONLY]. The
+ * engine replaces its decoder state (dropping the text context carried over from earlier calls) and stays usable; if
+ * even a fresh state cannot be allocated, every call throws `OutOfMemoryException` until
+ * [WhisperEngine.reinitialize] or a new engine loads the model again.
  *
  * Streaming partial hypotheses ([WhisperEngine.transcribeStream]) always decode greedily with one decoder, for
  * latency; committed segments use the configured strategy.
- *
- * The interface itself is stable so that [TranscriptionOptions] stays usable without opt-in; its implementations are
- * experimental.
  */
 public sealed interface WhisperDecoding {
     /**

@@ -289,9 +289,32 @@ bool should_warm_up(bool use_gpu) {
     return use_gpu;
 }
 
+/// Reported once a whisper_state could not be rebuilt after a failed KV cache allocation (rebuild_state()).
+constexpr const char * kStateLost =
+    "the whisper state could not be rebuilt after a failed allocation (out of memory): reload the model";
+
+/**
+ * #300: whisper_full_with_state() returns -7 when growing the decoder KV cache for more decoders fails. Upstream frees
+ * the old cache first and re-creates a one-decoder cache, but leaves the state's decoder count as it was, and when
+ * that re-creation fails too, a NULL cache buffer that the next decode clears (GGML_ASSERT: process abort). Either
+ * way the state is not safe to reuse, so it is replaced by a fresh one (same backend / CoreML choice). If that fails
+ * as well, `slot` is NULL and every later call on it reports OUT_OF_MEMORY instead of touching it.
+ */
+void rebuild_state(const kggml_whisper_context * context, whisper_state *& slot) {
+    if (slot != nullptr) {
+        whisper_free_state(slot);
+        slot = nullptr;
+    }
+    coreml::Scope gate(context->backend == KGGML_BACKEND_COREML);
+    slot = whisper_init_state(context->ctx);
+}
+
 kggml_status check_context(const kggml_whisper_context * context) {
-    if (context == nullptr || context->ctx == nullptr || context->state == nullptr) {
+    if (context == nullptr || context->ctx == nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "context is NULL");
+    }
+    if (context->state == nullptr) {
+        return fail(KGGML_STATUS_OUT_OF_MEMORY, kStateLost);
     }
     return KGGML_STATUS_OK;
 }
@@ -417,6 +440,9 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     return KGGML_STATUS_OK;
 }
 
+/// whisper_full_with_state()'s return code when the decoder KV cache could not be grown for more decoders.
+constexpr int kKvCacheAllocationFailed = -7;
+
 /// Maps a non-zero whisper_full_with_state() return code to a kggml_status (#300): -7 (decoder KV cache allocation)
 /// is OUT_OF_MEMORY, -4 (too many decoders, unreachable through validated params) INVALID_ARGUMENT, every other
 /// failure NATIVE_FAILURE. 0 is OK.
@@ -424,7 +450,7 @@ kggml_status status_from_full_rc(int rc) noexcept {
     switch (rc) {
         case 0: return KGGML_STATUS_OK;
         case -4: return KGGML_STATUS_INVALID_ARGUMENT;
-        case -7: return KGGML_STATUS_OUT_OF_MEMORY;
+        case kKvCacheAllocationFailed: return KGGML_STATUS_OUT_OF_MEMORY;
         default: return KGGML_STATUS_NATIVE_FAILURE;
     }
 }
@@ -484,8 +510,11 @@ void stream_new_segment_callback(whisper_context *, whisper_state * st, int n_ne
 }
 
 kggml_status check_state(const kggml_whisper_state * state) {
-    if (state == nullptr || state->state == nullptr) {
+    if (state == nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "state is NULL");
+    }
+    if (state->state == nullptr) {
+        return fail(KGGML_STATUS_OUT_OF_MEMORY, kStateLost);
     }
     return KGGML_STATUS_OK;
 }
@@ -838,6 +867,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
         if (context->abort.load(std::memory_order_acquire)) {
             return fail(KGGML_STATUS_CANCELLED, "transcription cancelled");
         }
+        if (rc == kggml::whisper::kKvCacheAllocationFailed) {
+            kggml::whisper::rebuild_state(context, context->state);
+        }
         if (rc != 0) {
             return fail(kggml::whisper::status_from_full_rc(rc),
                         ("whisper_full_with_state failed with code " + std::to_string(rc)).c_str());
@@ -969,6 +1001,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
 
         const int rc = kggml::whisper::run_full(context, state->state, wparams, feed, n_feed);
         state->n_segments = 0;
+        if (rc == kggml::whisper::kKvCacheAllocationFailed) {
+            kggml::whisper::rebuild_state(context, state->state);
+        }
 
         if (context->abort.load(std::memory_order_acquire)) {
             return fail(KGGML_STATUS_CANCELLED, "transcription cancelled");
@@ -1144,6 +1179,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_force_full_rc(kggml_whisper_co
         context->forced_full_rc = rc;
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_WHISPER_API void kggml_whisper_test_fail_kv_allocs(int32_t n) {
+    kggml::whisper::weight_alloc::fail_next_kv(n);
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc) {

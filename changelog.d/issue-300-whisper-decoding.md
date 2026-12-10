@@ -14,7 +14,9 @@
 
 - Whisper: a decoder KV cache that cannot be allocated (more decoders need more memory) now throws
   `OutOfMemoryException` instead of `NativeFailureException`, and the engine stays usable, e.g. with fewer decoders
-  (#300).
+  (#300). Before, a failed allocation could leave whisper.cpp's state without a KV cache, and the next transcription
+  aborted the process; now the state is rebuilt (or, if even that fails, every call throws `OutOfMemoryException`
+  until the model is reloaded).
 
 ### Upgrading
 
