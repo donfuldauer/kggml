@@ -339,7 +339,10 @@ final class com.donfuldauer.kggml.models/DownloadProtocolException : com.donfuld
 
 final class com.donfuldauer.kggml.models/DownloadRequest { // com.donfuldauer.kggml.models/DownloadRequest|null[0]
     constructor <init>(kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ...) // com.donfuldauer.kggml.models/DownloadRequest.<init>|<init>(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.models/DownloadRequest.<init>|<init>(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.String>;kotlin.Boolean){}[0]
 
+    final val allowInsecureHttp // com.donfuldauer.kggml.models/DownloadRequest.allowInsecureHttp|{}allowInsecureHttp[0]
+        final fun <get-allowInsecureHttp>(): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadRequest.allowInsecureHttp.<get-allowInsecureHttp>|<get-allowInsecureHttp>(){}[0]
     final val destination // com.donfuldauer.kggml.models/DownloadRequest.destination|{}destination[0]
         final fun <get-destination>(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.destination.<get-destination>|<get-destination>(){}[0]
     final val expectedSha256 // com.donfuldauer.kggml.models/DownloadRequest.expectedSha256|{}expectedSha256[0]
@@ -358,7 +361,9 @@ final class com.donfuldauer.kggml.models/DownloadRequest { // com.donfuldauer.kg
     final fun component3(): kotlin/String? // com.donfuldauer.kggml.models/DownloadRequest.component3|component3(){}[0]
     final fun component4(): kotlin/Long? // com.donfuldauer.kggml.models/DownloadRequest.component4|component4(){}[0]
     final fun component5(): kotlin.collections/Map<kotlin/String, kotlin/String> // com.donfuldauer.kggml.models/DownloadRequest.component5|component5(){}[0]
+    final fun component6(): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadRequest.component6|component6(){}[0]
     final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ...): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/DownloadRequest.copy|copy(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/String> = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/DownloadRequest.copy|copy(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.String>;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/DownloadRequest.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/DownloadRequest.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.models/DownloadRequest.toString|toString(){}[0]
@@ -503,6 +508,7 @@ final class com.donfuldauer.kggml.models/ModelCache { // com.donfuldauer.kggml.m
     final fun clearPartialDownloads(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/ModelCache.clearPartialDownloads|clearPartialDownloads(){}[0]
     final fun contains(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/ModelCache.contains|contains(kotlin.String){}[0]
     final fun downloadRequest(kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/Long? = ...): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/ModelCache.downloadRequest|downloadRequest(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?){}[0]
+    final fun downloadRequest(kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/Long? = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/ModelCache.downloadRequest|downloadRequest(kotlin.String;kotlin.String;kotlin.String?;kotlin.Long?;kotlin.Boolean){}[0]
     final fun entries(): kotlin.collections/List<com.donfuldauer.kggml.models/ModelCacheEntry> // com.donfuldauer.kggml.models/ModelCache.entries|entries(){}[0]
     final fun pathFor(kotlin/String): kotlin/String // com.donfuldauer.kggml.models/ModelCache.pathFor|pathFor(kotlin.String){}[0]
     final fun pin(kotlin/String): kotlin/AutoCloseable // com.donfuldauer.kggml.models/ModelCache.pin|pin(kotlin.String){}[0]

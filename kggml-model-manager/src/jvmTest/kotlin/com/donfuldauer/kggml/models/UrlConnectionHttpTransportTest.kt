@@ -2,12 +2,21 @@ package com.donfuldauer.kggml.models
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.nio.file.Files
+import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -17,6 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 
 /** [UrlConnectionHttpTransport] against local servers on 127.0.0.1 (no external network). */
@@ -69,14 +79,43 @@ class UrlConnectionHttpTransportTest {
             ex.sendResponseHeaders(302, -1)
             ex.close()
         }
+        server.createContext("/loop") { ex ->
+            ex.responseHeaders.add("Location", "/loop")
+            ex.sendResponseHeaders(307, -1)
+            ex.close()
+        }
+        server.createContext("/elsewhere") { ex ->
+            // Another port is another origin.
+            ex.responseHeaders.add("Location", "http://127.0.0.1:${otherServer.address.port}/file")
+            ex.sendResponseHeaders(301, -1)
+            ex.close()
+        }
+        server.createContext("/no-location") { ex ->
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
         server.start()
+        otherServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        otherServer.createContext("/file") { ex ->
+            otherRequest.clear()
+            ex.requestHeaders.forEach { (k, v) -> otherRequest[k.lowercase()] = v.joinToString(",") }
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        otherServer.start()
     }
 
     @AfterTest
     fun stop() {
         server.stop(0)
+        otherServer.stop(0)
         rawServers.forEach { it.close() }
     }
+
+    private lateinit var otherServer: HttpServer
+
+    /** Request headers of the last request to [otherServer], keyed by lowercase name. */
+    private val otherRequest = ConcurrentHashMap<String, String>()
 
     private fun record(ex: HttpExchange) {
         lastRequest.clear()
@@ -173,6 +212,116 @@ class UrlConnectionHttpTransportTest {
             r.readAll()
         }
         assertContentEquals(body, bytes)
+    }
+
+    @Test
+    fun sameOriginRedirectKeepsHeaders() = runBlocking {
+        transport.get(url("/moved"), mapOf("Authorization" to "Bearer t", "Range" to "bytes=0-9")) { r ->
+            assertEquals(206, r.statusCode)
+        }
+        assertEquals("Bearer t", lastRequest["authorization"])
+        assertEquals("bytes=0-9", lastRequest["range"])
+    }
+
+    @Test
+    fun crossOriginRedirectDropsCallerHeadersButKeepsRange() = runBlocking {
+        val headers = mapOf("Authorization" to "Bearer t", "X-Api-Key" to "k", "Range" to "bytes=0-9")
+        transport.get(url("/elsewhere"), headers) { r -> assertEquals(200, r.statusCode) }
+        assertNull(otherRequest["authorization"], "credentials must not reach another origin")
+        assertNull(otherRequest["x-api-key"])
+        assertEquals("bytes=0-9", otherRequest["range"])
+    }
+
+    @Test
+    fun redirectLoopsFail() = runBlocking {
+        val e = assertFailsWith<DownloadProtocolException> { transport.get(url("/loop"), emptyMap()) { it.statusCode } }
+        assertTrue(e.message!!.startsWith("too many redirects"), e.message)
+    }
+
+    @Test
+    fun redirectWithoutLocationIsReturned() = runBlocking {
+        assertEquals(302, transport.get(url("/no-location"), emptyMap()) { it.statusCode })
+    }
+
+    @Test
+    fun httpsToHttpRedirectIsRefused() = runBlocking {
+        withHttpsServer({ ex ->
+            ex.responseHeaders.add("Location", url("/file"))
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }) { httpsUrl ->
+            val e = assertFailsWith<DownloadProtocolException> {
+                transport.get(httpsUrl, mapOf("Authorization" to "Bearer t")) { it.statusCode }
+            }
+            assertTrue(e.message!!.startsWith("refused redirect from HTTPS to plain HTTP"), e.message)
+            assertTrue(lastRequest.isEmpty(), "the plain HTTP target must never be contacted")
+
+            // The downloader surfaces the refusal as a non-retried protocol failure.
+            val dir = Files.createTempDirectory("kggml-redirect").toFile()
+            try {
+                val downloader = ModelDownloader(maxRetries = 3, initialRetryDelay = 1.milliseconds)
+                assertFailsWith<DownloadProtocolException> {
+                    downloader.downloadTo(DownloadRequest(httpsUrl, File(dir, "m.bin").path))
+                }
+                assertTrue(lastRequest.isEmpty())
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun httpsDownloadsWork() = runBlocking {
+        withHttpsServer({ ex ->
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }) { httpsUrl ->
+            assertContentEquals(body, transport.get(httpsUrl, emptyMap()) { it.readAll() })
+        }
+    }
+
+    /**
+     * Runs [block] with an HTTPS server on 127.0.0.1 answering every request with [handler]. Its self-signed
+     * certificate (made with the JDK's `keytool`) is trusted through the default `HttpsURLConnection` socket factory
+     * for the duration of [block].
+     */
+    private suspend fun withHttpsServer(handler: (HttpExchange) -> Unit, block: suspend (String) -> Unit) {
+        val dir = Files.createTempDirectory("kggml-tls").toFile()
+        val password = "changeit".toCharArray()
+        val previous = HttpsURLConnection.getDefaultSSLSocketFactory()
+        var https: HttpsServer? = null
+        try {
+            val keyStoreFile = File(dir, "server.p12")
+            val keytool = File(System.getProperty("java.home"), "bin/keytool").path
+            val process = ProcessBuilder(
+                keytool, "-genkeypair", "-alias", "server", "-keyalg", "EC", "-groupname", "secp256r1",
+                "-dname", "CN=127.0.0.1", "-ext", "SAN=ip:127.0.0.1", "-validity", "2",
+                "-keystore", keyStoreFile.path, "-storetype", "PKCS12",
+                "-storepass", String(password), "-keypass", String(password),
+            ).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText()
+            assertEquals(0, process.waitFor(), "keytool failed: $output")
+            val keyStore = KeyStore.getInstance("PKCS12").apply { keyStoreFile.inputStream().use { load(it, password) } }
+            val trustStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                load(null, null)
+                setCertificateEntry("server", keyStore.getCertificate("server"))
+            }
+            val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keyStore, password) }
+            val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trustStore) }
+            val context = SSLContext.getInstance("TLS").apply { init(keys.keyManagers, trust.trustManagers, null) }
+            https = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+                httpsConfigurator = HttpsConfigurator(context)
+                createContext("/") { handler(it) }
+                start()
+            }
+            HttpsURLConnection.setDefaultSSLSocketFactory(context.socketFactory)
+            lastRequest.clear()
+            block("https://127.0.0.1:${https.address.port}/model.bin")
+        } finally {
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+            https?.stop(0)
+            dir.deleteRecursively()
+        }
     }
 
     @Test

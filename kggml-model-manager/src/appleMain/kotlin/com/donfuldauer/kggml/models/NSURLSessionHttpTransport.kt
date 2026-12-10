@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.models
 
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -9,16 +10,27 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSData
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
+import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLRequest
 import platform.Foundation.NSURLRequestReloadIgnoringLocalCacheData
 import platform.Foundation.NSURLSession
+import platform.Foundation.NSURLSessionTask
+import platform.Foundation.NSURLSessionTaskDelegateProtocol
 import platform.Foundation.dataTaskWithRequest
 import platform.Foundation.setValue
+import platform.darwin.NSObject
 import platform.posix.memcpy
 
 /**
  * [HttpTransport] on `NSURLSession`. Each request (one Range chunk) is buffered in memory, so keep
  * [ModelDownloader]'s chunk size moderate (the default 8 MiB). Cancelling the coroutine cancels the task.
+ *
+ * Redirects are followed by the session, but a redirect from HTTPS to plain HTTP fails with
+ * [DownloadProtocolException], and request headers other than `Range` are removed when a redirect leaves the original
+ * origin (scheme, host, port). Both are enforced before the redirected request is sent through a task delegate
+ * (iOS 15 / macOS 12 and later, keeping [session]'s own delegate for everything else); on older systems the
+ * downgrade is still refused, from the final response, and App Transport Security blocks plain HTTP by default.
  */
 @OptIn(ExperimentalForeignApi::class)
 public class NSURLSessionHttpTransport(
@@ -38,9 +50,14 @@ public class NSURLSessionHttpTransport(
             setValue("identity", forHTTPHeaderField = "Accept-Encoding")
             headers.forEach { (k, v) -> setValue(v, forHTTPHeaderField = k) }
         }
+        val guard = RedirectGuard(headers)
         val result = suspendCancellableCoroutine<Result> { cont ->
             val task = session.dataTaskWithRequest(request) { data, response, error ->
+                // Before iOS 15 / macOS 12 there is no task delegate: check where the redirects ended instead.
+                val refusal = guard.refusal.load()
+                    ?: (response as? NSHTTPURLResponse)?.URL?.absoluteString?.let { UrlPolicy.redirectError(url, it) }
                 when {
+                    refusal != null -> cont.resumeWithException(DownloadProtocolException(refusal))
                     error != null -> cont.resumeWithException(
                         DownloadTransportException("request to $url failed: ${error.localizedDescription}"),
                     )
@@ -50,6 +67,7 @@ public class NSURLSessionHttpTransport(
                     else -> cont.resume(Result(response.statusCode.toInt(), response, data.toByteArray()))
                 }
             }
+            if (task.respondsToSelector(NSSelectorFromString("setDelegate:"))) task.delegate = guard
             cont.invokeOnCancellation { task.cancel() }
             task.resume()
         }
@@ -78,5 +96,42 @@ public class NSURLSessionHttpTransport(
         return ByteArray(length).also { bytes ->
             bytes.usePinned { memcpy(it.addressOf(0), data.bytes, data.length) }
         }
+    }
+}
+
+/**
+ * Applies [UrlPolicy] to each redirect before it is sent: refuses an HTTPS -> HTTP downgrade (the task then
+ * completes with the redirect response and [refusal] set) and drops the caller's [headers] other than `Range` on
+ * a change of origin. Delegate calls and the completion handler run on the session's delegate queue.
+ */
+@OptIn(ExperimentalForeignApi::class)
+private class RedirectGuard(private val headers: Map<String, String>) :
+    NSObject(),
+    NSURLSessionTaskDelegateProtocol {
+    val refusal = AtomicReference<String?>(null)
+
+    override fun URLSession(
+        session: NSURLSession,
+        task: NSURLSessionTask,
+        willPerformHTTPRedirection: NSHTTPURLResponse,
+        newRequest: NSURLRequest,
+        completionHandler: (NSURLRequest?) -> Unit,
+    ) {
+        val from = willPerformHTTPRedirection.URL?.absoluteString ?: task.currentRequest?.URL?.absoluteString ?: ""
+        val to = newRequest.URL?.absoluteString ?: ""
+        val error = UrlPolicy.redirectError(from, to)
+        if (error != null) {
+            refusal.store(error)
+            completionHandler(null)
+            return
+        }
+        val kept = UrlPolicy.headersForRedirect(headers, from, to)
+        if (kept.size == headers.size) {
+            completionHandler(newRequest)
+            return
+        }
+        val stripped = newRequest.mutableCopy() as NSMutableURLRequest
+        headers.keys.filterNot { it in kept }.forEach { stripped.setValue(null, forHTTPHeaderField = it) }
+        completionHandler(stripped)
     }
 }

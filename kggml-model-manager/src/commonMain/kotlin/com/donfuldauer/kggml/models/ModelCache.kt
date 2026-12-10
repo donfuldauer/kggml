@@ -50,13 +50,23 @@ public class ModelCache(
         return joinPath(directory, fileName)
     }
 
-    /** A download request whose destination is [fileName] in this cache. */
+    /**
+     * A download request whose destination is [fileName] in this cache. [url] must be `https://` unless
+     * [allowInsecureHttp] is set ([DownloadRequest.allowInsecureHttp]).
+     */
     public fun downloadRequest(
         url: String,
         fileName: String,
         expectedSha256: String? = null,
         expectedSizeBytes: Long? = null,
-    ): DownloadRequest = DownloadRequest(url, pathFor(fileName), expectedSha256, expectedSizeBytes)
+        @IntroducedAt("0.4.0") allowInsecureHttp: Boolean = false,
+    ): DownloadRequest = DownloadRequest(
+        url = url,
+        destination = pathFor(fileName),
+        expectedSha256 = expectedSha256,
+        expectedSizeBytes = expectedSizeBytes,
+        allowInsecureHttp = allowInsecureHttp,
+    )
 
     /** Whether a complete [fileName] is cached. */
     public fun contains(fileName: String): Boolean = fileSystem.size(joinPath(directory, fileName)) >= 0

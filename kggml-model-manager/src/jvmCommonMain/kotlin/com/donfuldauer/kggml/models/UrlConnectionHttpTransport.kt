@@ -8,37 +8,79 @@ import java.net.URISyntaxException
 
 /**
  * [HttpTransport] on `java.net.HttpURLConnection` (no third-party HTTP stack). Blocking; [ModelDownloader] calls it
- * on [modelIoDispatcher]. Redirects are followed within the same protocol.
+ * on [modelIoDispatcher]. Redirects (301, 302, 303, 307, 308) are followed up to 20 times, HTTP to HTTPS included,
+ * but a redirect from HTTPS to plain HTTP fails with [DownloadProtocolException], and request headers other than
+ * `Range` are dropped when a redirect leaves the original origin (scheme, host, port).
  */
 public class UrlConnectionHttpTransport(
     private val connectTimeoutMillis: Int = 15_000,
     private val readTimeoutMillis: Int = 30_000,
 ) : HttpTransport {
     override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
-        val connection = try {
-            (URI(url).toURL().openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = connectTimeoutMillis
-                readTimeout = readTimeoutMillis
-                instanceFollowRedirects = true
-                // Byte offsets must refer to the stored representation, not a gzip-decoded stream.
-                setRequestProperty("Accept-Encoding", "identity")
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                connect()
-            }
-        } catch (e: IOException) {
-            throw DownloadTransportException("cannot connect to $url: ${e.message}", e)
-        } catch (e: URISyntaxException) {
-            throw DownloadProtocolException("invalid URL $url: ${e.message}")
-        } catch (e: IllegalArgumentException) {
-            throw DownloadProtocolException("invalid URL $url: ${e.message}")
-        }
-        try {
+        var currentUrl = url
+        var currentHeaders = headers
+        var redirects = 0
+        while (true) {
+            val connection = open(currentUrl, currentHeaders)
             val status = try {
                 connection.responseCode
             } catch (e: IOException) {
-                throw DownloadTransportException("no response from $url: ${e.message}", e)
+                connection.disconnect()
+                throw DownloadTransportException("no response from $currentUrl: ${e.message}", e)
             }
+            val location = connection.getHeaderField("Location")
+            if (status !in UrlPolicy.REDIRECT_STATUSES || location == null) {
+                return respond(connection, currentUrl, status, handle)
+            }
+            connection.disconnect()
+            if (++redirects > UrlPolicy.MAX_REDIRECTS) {
+                throw DownloadProtocolException("too many redirects (more than ${UrlPolicy.MAX_REDIRECTS}) from $url")
+            }
+            val next = resolve(currentUrl, location)
+            UrlPolicy.redirectError(currentUrl, next)?.let { throw DownloadProtocolException(it) }
+            currentHeaders = UrlPolicy.headersForRedirect(currentHeaders, currentUrl, next)
+            currentUrl = next
+        }
+    }
+
+    private fun open(url: String, headers: Map<String, String>): HttpURLConnection = try {
+        (URI(url).toURL().openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = connectTimeoutMillis
+            readTimeout = readTimeoutMillis
+            // Redirects are followed by get(), which enforces UrlPolicy on every hop.
+            instanceFollowRedirects = false
+            // Byte offsets must refer to the stored representation, not a gzip-decoded stream.
+            setRequestProperty("Accept-Encoding", "identity")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            connect()
+        }
+    } catch (e: IOException) {
+        throw DownloadTransportException("cannot connect to $url: ${e.message}", e)
+    } catch (e: URISyntaxException) {
+        throw DownloadProtocolException("invalid URL $url: ${e.message}")
+    } catch (e: IllegalArgumentException) {
+        throw DownloadProtocolException("invalid URL $url: ${e.message}")
+    }
+
+    private fun resolve(base: String, location: String): String = try {
+        val baseUri = URI(base)
+        // URI.resolve drops the separator for a base without a path ("http://h" + "x" -> "http://hx").
+        val root = if (baseUri.rawPath.isNullOrEmpty()) URI("${baseUri.scheme}://${baseUri.rawAuthority}/") else baseUri
+        root.resolve(URI(location.trim())).toString()
+    } catch (e: URISyntaxException) {
+        throw DownloadProtocolException("invalid redirect Location '$location' from $base: ${e.message}")
+    } catch (e: IllegalArgumentException) {
+        throw DownloadProtocolException("invalid redirect Location '$location' from $base: ${e.message}")
+    }
+
+    private suspend fun <T> respond(
+        connection: HttpURLConnection,
+        url: String,
+        status: Int,
+        handle: suspend (HttpResponse) -> T,
+    ): T {
+        try {
             val stream: InputStream? = try {
                 if (status >= 400) connection.errorStream else connection.inputStream
             } catch (e: IOException) {

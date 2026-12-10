@@ -34,14 +34,17 @@ In scope:
   buffers) reachable through the public API;
 - crashes or code execution caused by untrusted inputs that Kggml parses itself: model headers read by
   `kggml-model-manager`, KV-cache sessions passed to `LlamaEngine.restoreSession`, audio and image buffers;
-- problems in the download code (`ModelDownloader`): skipped SHA-256 checks, path traversal, unsafe resumes;
+- problems in the download code (`ModelDownloader`): skipped SHA-256 checks, path traversal, unsafe resumes,
+  plain-HTTP requests or HTTPS-to-HTTP redirects that are not refused, credentials sent to another origin;
 - secrets or credentials committed to the repository.
 
 Bugs in the upstream projects (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp) are usually best reported to
 them as well. Tell us too, so the pinned commit in [NOTICE](NOTICE) can be updated.
 
 Model files are code-like inputs: only load models and sessions from sources you trust, and set
-`expectedSha256` when you download them.
+`expectedSha256` when you download them. `ModelDownloader` uses HTTPS only: a plain `http://` URL is refused unless
+the request sets `allowInsecureHttp = true`, a redirect from HTTPS to plain HTTP always fails, and request headers
+(for example an `Authorization` token) are not forwarded when a redirect leaves the original origin.
 
 ## How the project protects itself
 
