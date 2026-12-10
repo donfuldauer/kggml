@@ -164,8 +164,7 @@ class WhisperStudioController(
         val current = mutableState.value
         if (current.isBusy || current.useDeviceProfile == enabled) return
         mutableState.update { it.copy(useDeviceProfile = enabled, error = null) }
-        val loaded = transcriber ?: return
-        if (loaded.modelPath != current.modelPath.trim()) return
+        if (transcriber?.modelPath != current.modelPath.trim()) return
         launchWork(StudioActivity.LOADING_MODEL) { ensureTranscriber() }
     }
 

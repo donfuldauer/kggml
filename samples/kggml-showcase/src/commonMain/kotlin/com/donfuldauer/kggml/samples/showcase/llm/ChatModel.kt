@@ -41,7 +41,7 @@ interface ChatModel : ReleasableEngine {
     val activeDeviceName: String? get() = null
 
     /** Names of llama.cpp's builtin chat formats (`LlamaEngine.builtinChatTemplates()`). */
-    val builtinTemplates: List<String> get() = listOf(FALLBACK_BUILTIN_TEMPLATE)
+    val builtinTemplates: List<String> get() = listOf(ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE)
 
     /** The backend the model actually runs on (never [ComputeBackend.AUTO]). */
     val activeBackend: ComputeBackend
@@ -131,7 +131,7 @@ class LlamaChatModel(
 
     @OptIn(ExperimentalKggmlApi::class)
     override val builtinTemplates: List<String>
-        get() = LlamaEngine.builtinChatTemplates().ifEmpty { listOf(FALLBACK_BUILTIN_TEMPLATE) }
+        get() = LlamaEngine.builtinChatTemplates().ifEmpty { listOf(ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE) }
 
     @OptIn(ExperimentalKggmlApi::class)
     override val supportsVision: Boolean get() = engine.supportsVision

@@ -52,8 +52,8 @@ fun appliedConfigLine(requested: BackendConfig, applied: BackendConfig): String 
 
 /** The "Use device profile" checkbox of the engine screens; the checkbox is tagged [tag]. */
 @Composable
-fun DeviceProfileToggle(checked: Boolean, tag: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+fun DeviceProfileToggle(checked: Boolean, tag: String, enabled: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Checkbox(checked = checked, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.testTag(tag))
         Text(
             "Use device profile (fills automatic settings from Kggml's measurements of this device)",

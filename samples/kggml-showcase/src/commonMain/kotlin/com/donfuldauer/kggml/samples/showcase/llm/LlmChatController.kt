@@ -95,7 +95,7 @@ data class LlmChatState(
     /** Which chat template renders every conversation, with its variables. */
     val templates: ChatTemplateSettings = ChatTemplateSettings(),
     /** llama.cpp's builtin chat formats, read once a model is loaded. */
-    val builtinTemplates: List<String> = listOf(FALLBACK_BUILTIN_TEMPLATE),
+    val builtinTemplates: List<String> = listOf(ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE),
     /** The prompt the template renders for the conversation ("Show rendered prompt"), `null` when hidden. */
     val renderedPrompt: String? = null,
     val loaded: LoadedChatModel? = null,
@@ -117,9 +117,9 @@ data class LlmChatState(
     val image: AttachedImage? = null,
     val visionQuestion: String = "Describe this image in one sentence.",
     val visionAnswer: String = "",
-    val scoreContext: String = DEFAULT_SCORE_CONTEXT,
-    val scoreText: String = DEFAULT_SCORE_TEXT,
-    val scoreTopK: Int = DEFAULT_SCORE_TOP_K,
+    val scoreContext: String = LlmChatController.DEFAULT_SCORE_CONTEXT,
+    val scoreText: String = LlmChatController.DEFAULT_SCORE_TEXT,
+    val scoreTopK: Int = LlmChatController.DEFAULT_SCORE_TOP_K,
     val textScore: TextScore? = null,
     val activity: ChatActivity = ChatActivity.IDLE,
     val status: String? = null,
@@ -165,13 +165,6 @@ const val DEFAULT_SCHEMA: String = """{
 }"""
 
 const val DEFAULT_EXTRACTION_INPUT: String = "Maria is 34 years old and lives in Lisbon, where she works as an architect."
-
-const val DEFAULT_SCORE_CONTEXT: String = "The capital of France is"
-
-const val DEFAULT_SCORE_TEXT: String = " Paris, and the capital of Italy is Rome."
-
-/** The user message "Show rendered prompt" adds when the conversation and the draft are empty. */
-const val SAMPLE_USER_MESSAGE: String = "Hello!"
 
 /**
  * State holder of the LLM screen: multi-turn streaming chat, compute controls, KV-cache snapshots, JSON-schema
@@ -484,7 +477,7 @@ class LlmChatController(
 
     /**
      * Shows the prompt the template renders for the conversation (system prompt first, the draft as the next user turn,
-     * or [SAMPLE_USER_MESSAGE] when there is nothing to send yet): exactly what [send] would evaluate.
+     * or [LlmChatController.SAMPLE_USER_MESSAGE] when there is nothing to send yet): exactly what [send] would evaluate.
      */
     fun showRenderedPrompt() {
         val current = mutableState.value
@@ -493,7 +486,7 @@ class LlmChatController(
             withModel { model ->
                 mutableState.update { it.copy(activity = ChatActivity.RENDERING_PROMPT) }
                 val state = mutableState.value
-                val pending = state.draft.trim().ifEmpty { if (state.messages.isEmpty()) SAMPLE_USER_MESSAGE else "" }
+                val pending = state.draft.trim().ifEmpty { if (state.messages.isEmpty()) LlmChatController.SAMPLE_USER_MESSAGE else "" }
                 val turns = withoutUnansweredTurns(state.messages + listOfNotNull(pending.ifEmpty { null }?.let(ChatMessage::user)))
                 val prompt = model.formatChat(withSystemPrompt(state.systemPrompt, turns), state.chatOptionsFor(model))
                 mutableState.update {
@@ -660,30 +653,12 @@ class LlmChatController(
             val model = lease.resource
             mutableState.update {
                 it.copy(
-                    loaded = LoadedChatModel(
-                        spec.key,
-                        model.activeBackend,
-                        model.usesGpu,
-                        model.supportsVision,
-                        model.contextLength,
-                        model.description,
-                        spec.config,
-                        modelTemplate = model.chatTemplate,
-                        appliedConfig = model.appliedConfig,
-                        fallbackReason = model.backendFallbackReason,
-                        deviceName = model.activeDeviceName,
-                    ),
+                    loaded = loadedModel(spec, model),
                     builtinTemplates = if (reloaded) model.builtinTemplates else it.builtinTemplates,
-                    status = if (reloaded) {
-                        if (previous?.key ==
-                            spec.key
-                        ) {
-                            "Model was evicted from memory and has been reloaded"
-                        } else {
-                            "Loaded ${model.description}"
-                        }
-                    } else {
-                        it.status
+                    status = when {
+                        !reloaded -> it.status
+                        previous?.key == spec.key -> "Model was evicted from memory and has been reloaded"
+                        else -> "Loaded ${model.description}"
                     },
                 )
             }
@@ -694,10 +669,34 @@ class LlmChatController(
         }
     }
 
+    private fun loadedModel(spec: ChatModelSpec, model: ChatModel) = LoadedChatModel(
+        spec.key,
+        model.activeBackend,
+        model.usesGpu,
+        model.supportsVision,
+        model.contextLength,
+        model.description,
+        spec.config,
+        modelTemplate = model.chatTemplate,
+        appliedConfig = model.appliedConfig,
+        fallbackReason = model.backendFallbackReason,
+        deviceName = model.activeDeviceName,
+    )
+
     companion object {
         const val MAX_THREADS: Int = 32
         const val MAX_GPU_LAYERS: Int = 200
         const val MAX_SCORE_TOP_K: Int = 10
+
+        /** The alternatives listed per scored token until the user picks another number. */
+        const val DEFAULT_SCORE_TOP_K: Int = 3
+
+        /** The scoring panel's starting context and text: a sentence every model should find unsurprising. */
+        const val DEFAULT_SCORE_CONTEXT: String = "The capital of France is"
+        const val DEFAULT_SCORE_TEXT: String = " Paris, and the capital of Italy is Rome."
+
+        /** The user message "Show rendered prompt" adds when the conversation and the draft are empty. */
+        const val SAMPLE_USER_MESSAGE: String = "Hello!"
         private const val EXTRACTION_SYSTEM_PROMPT = "You convert text into JSON that matches a given schema."
     }
 }

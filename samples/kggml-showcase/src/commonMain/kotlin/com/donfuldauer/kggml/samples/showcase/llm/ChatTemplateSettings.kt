@@ -24,9 +24,6 @@ enum class ThinkingMode(val label: String, val enableThinking: Boolean?) {
     OFF("Off", false),
 }
 
-/** The builtin format used for a model without a chat template, and the one offered before any model is loaded. */
-const val FALLBACK_BUILTIN_TEMPLATE: String = "chatml"
-
 /**
  * The chat-template settings of the LLM screen, turned into [ChatOptions] for every `chat` / `formatChat` call.
  *
@@ -39,7 +36,7 @@ const val FALLBACK_BUILTIN_TEMPLATE: String = "chatml"
  */
 data class ChatTemplateSettings(
     val choice: TemplateChoice = TemplateChoice.MODEL,
-    val builtinName: String = FALLBACK_BUILTIN_TEMPLATE,
+    val builtinName: String = ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE,
     val jinjaSource: String = "",
     val thinking: ThinkingMode = ThinkingMode.TEMPLATE_DEFAULT,
     val variablesJson: String = "",
@@ -74,7 +71,13 @@ data class ChatTemplateSettings(
     fun chatOptions(modelTemplate: String?): ChatOptions {
         problem?.let { throw IllegalStateException(it) }
         val template = when (choice) {
-            TemplateChoice.MODEL -> if (modelTemplate != null) ChatTemplate.Model else ChatTemplate.Builtin(FALLBACK_BUILTIN_TEMPLATE)
+            TemplateChoice.MODEL -> if (modelTemplate !=
+                null
+            ) {
+                ChatTemplate.Model
+            } else {
+                ChatTemplate.Builtin(ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE)
+            }
             TemplateChoice.BUILTIN -> ChatTemplate.Builtin(builtinName.trim())
             TemplateChoice.JINJA -> ChatTemplate.Jinja(jinjaSource)
         }
@@ -90,5 +93,10 @@ data class ChatTemplateSettings(
         TemplateChoice.MODEL -> if (hasModelTemplate) "Chat template: from the model" else "Model has no chat template: using ChatML"
         TemplateChoice.BUILTIN -> "Chat template: builtin ${builtinName.trim()}"
         TemplateChoice.JINJA -> "Chat template: custom Jinja (${jinjaSource.length} chars)"
+    }
+
+    companion object {
+        /** The builtin format used when nothing else is known: ChatML, which every llama.cpp build has. */
+        const val FALLBACK_BUILTIN_TEMPLATE: String = "chatml"
     }
 }

@@ -84,7 +84,7 @@ class LlmChat030FeaturesTest {
     @Test
     fun theBuiltinFormatsAreReadFromTheLoadedModel() = runTest {
         val h = Harness(this)
-        assertEquals(listOf(FALLBACK_BUILTIN_TEMPLATE), h.state.builtinTemplates)
+        assertEquals(listOf(ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE), h.state.builtinTemplates)
         h.controller.loadModel()
         advanceUntilIdle()
         assertEquals(listOf("chatml", "gemma", "llama3"), h.state.builtinTemplates)
@@ -148,7 +148,7 @@ class LlmChat030FeaturesTest {
         advanceUntilIdle()
         // Nothing to send yet: a sample user message shows where turns go.
         assertEquals(
-            "[model] system: Be brief.\n[model] user: $SAMPLE_USER_MESSAGE\n[model] assistant:",
+            "[model] system: Be brief.\n[model] user: ${LlmChatController.SAMPLE_USER_MESSAGE}\n[model] assistant:",
             h.state.renderedPrompt,
         )
         assertEquals("Rendered prompt: ${h.state.renderedPrompt!!.length} characters, 1 turn(s)", h.state.status)
@@ -217,7 +217,7 @@ class LlmChat030FeaturesTest {
     fun theLastChatReplyCanBeScored() = runTest {
         val h = Harness(this)
         h.controller.useLastReplyForScoring()
-        assertEquals(DEFAULT_SCORE_TEXT, h.state.scoreText, "no reply yet: inputs unchanged")
+        assertEquals(LlmChatController.DEFAULT_SCORE_TEXT, h.state.scoreText, "no reply yet: inputs unchanged")
         h.say("first")
         advanceUntilIdle()
         h.say("second")

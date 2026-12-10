@@ -70,6 +70,3 @@ fun scoredTokens(
         )
     }
 }
-
-/** Default number of alternatives shown per scored token. */
-const val DEFAULT_SCORE_TOP_K: Int = 3

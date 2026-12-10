@@ -119,32 +119,7 @@ fun DiffusionStudioContent(
         )
         BackendChips(state.backend, DiffusionStudioTags.BACKEND, editable, actions::setBackend)
         DeviceProfileToggle(state.useDeviceProfile, DiffusionStudioTags.DEVICE_PROFILE, editable, actions::setUseDeviceProfile)
-        state.loadedBackend?.let {
-            Text(
-                "Active: ${it.displayName()}" + state.deviceName?.let { name -> " on $name" }.orEmpty() +
-                    " (GPU ${if (state.usesGpu) "on" else "off"})" +
-                    state.dimensionMultiple?.let { multiple -> " · sizes in multiples of $multiple" }.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag(DiffusionStudioTags.ACTIVE),
-            )
-        }
-        val requested = state.requestedConfig
-        val applied = state.appliedConfig
-        if (requested != null && applied != null) {
-            Text(
-                appliedConfigLine(requested, applied),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag(DiffusionStudioTags.APPLIED_CONFIG),
-            )
-        }
-        state.fallbackReason?.let { reason ->
-            Text(
-                "Fallback: $reason",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag(DiffusionStudioTags.FALLBACK_REASON),
-            )
-        }
+        LoadedEngineLines(state)
 
         OutlinedTextField(
             value = state.prompt,
@@ -210,7 +185,7 @@ fun DiffusionStudioContent(
                 )
             }
         }
-        val step = state.sizeMultiple.coerceAtLeast(SIZE_STEP)
+        val step = state.sizeMultiple.coerceAtLeast(DiffusionStudioController.SIZE_STEP)
         Stepper(
             label = "Width",
             valueText = state.width.toString(),
@@ -315,5 +290,35 @@ fun DiffusionStudioContent(
     }
 }
 
-/** Width / height stepper increment: the smallest multiple every SD 1.x / 2.x / XL model accepts. */
-private const val SIZE_STEP = 64
+/** The loaded engine: backend and device, the configuration it runs with, and why it fell back to another backend. */
+@Composable
+private fun LoadedEngineLines(state: DiffusionStudioState) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        state.loadedBackend?.let {
+            Text(
+                "Active: ${it.displayName()}" + state.deviceName?.let { name -> " on $name" }.orEmpty() +
+                    " (GPU ${if (state.usesGpu) "on" else "off"})" +
+                    state.dimensionMultiple?.let { multiple -> " · sizes in multiples of $multiple" }.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(DiffusionStudioTags.ACTIVE),
+            )
+        }
+        val requested = state.requestedConfig
+        val applied = state.appliedConfig
+        if (requested != null && applied != null) {
+            Text(
+                appliedConfigLine(requested, applied),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(DiffusionStudioTags.APPLIED_CONFIG),
+            )
+        }
+        state.fallbackReason?.let { reason ->
+            Text(
+                "Fallback: $reason",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(DiffusionStudioTags.FALLBACK_REASON),
+            )
+        }
+    }
+}

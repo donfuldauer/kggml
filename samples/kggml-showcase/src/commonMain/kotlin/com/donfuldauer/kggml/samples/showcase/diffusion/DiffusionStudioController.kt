@@ -314,6 +314,9 @@ class DiffusionStudioController(
 
     companion object {
         const val MAX_STEPS: Int = 50
+
+        /** Width / height stepper increment: the smallest multiple every SD 1.x / 2.x / XL model accepts. */
+        const val SIZE_STEP: Int = 64
         const val MAX_CFG: Float = 20f
         const val MAX_SEED: Long = 4_294_967_295L
         val SIZES: List<Int> = listOf(256, 384, 512)

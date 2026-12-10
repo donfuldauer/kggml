@@ -65,7 +65,10 @@ class TokenScoringTest {
     @Test
     fun templateSettingsBecomeChatOptions() {
         assertEquals(ChatOptions.DEFAULT, ChatTemplateSettings().chatOptions(modelTemplate = "{{ x }}"))
-        assertEquals(ChatTemplate.Builtin(FALLBACK_BUILTIN_TEMPLATE), ChatTemplateSettings().chatOptions(modelTemplate = null).template)
+        assertEquals(
+            ChatTemplate.Builtin(ChatTemplateSettings.FALLBACK_BUILTIN_TEMPLATE),
+            ChatTemplateSettings().chatOptions(modelTemplate = null).template,
+        )
         val jinja = ChatTemplateSettings(choice = TemplateChoice.JINJA, jinjaSource = "{{ m }}", thinking = ThinkingMode.ON)
         assertEquals(ChatOptions(ChatTemplate.Jinja("{{ m }}"), enableThinking = true), jinja.chatOptions(null))
         assertEquals("Chat template: custom Jinja (7 chars)", jinja.describe(hasModelTemplate = false))
