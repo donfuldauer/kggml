@@ -21,6 +21,15 @@ import kotlinx.coroutines.flow.toList
 internal object NativeSamplingChecks {
     private val LETTERS: LlamaGrammar = LlamaGrammar.gbnf("root ::= [a-z] root")
 
+    /** Every check, in order (one contract test runs them all). */
+    val all: List<suspend (LlamaEngine) -> Unit> = listOf(
+        ::everyAdvancedSamplerGeneratesReproducibly,
+        ::defaultSamplerOptionsAndLogprobsDoNotChangeTheTokens,
+        ::logitBiasBansAndForcesTokens,
+        ::invalidBiasesEndTheFlowWithInvalidInput,
+        ::logprobsAreTheRawLogSoftmaxOfTheModel,
+    )
+
     private suspend fun LlamaEngine.greedy(prompt: String, maxTokens: Int): GenerationResult =
         generateText(prompt, GenerationOptions.GREEDY.copy(maxTokens = maxTokens))
 

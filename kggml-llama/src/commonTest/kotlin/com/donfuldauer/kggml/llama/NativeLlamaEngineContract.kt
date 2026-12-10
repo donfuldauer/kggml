@@ -340,30 +340,9 @@ abstract class NativeLlamaEngineContract {
         cpuEngine().use { lastToken -> assertEquals(TinyLlamaModel.EMBD, lastToken.embed("ab").size) }
     }
 
-    // ---- #298: advanced samplers and log-probabilities (bodies in NativeSamplingChecks.kt) ----------------------
-
+    /** #298: advanced samplers and log-probabilities, each check on a fresh engine (bodies in NativeSamplingChecks.kt). */
     @Test
-    fun everyAdvancedSamplerGeneratesReproducibly() = nativeTest {
-        cpuEngine().use { NativeSamplingChecks.everyAdvancedSamplerGeneratesReproducibly(it) }
-    }
-
-    @Test
-    fun defaultSamplerOptionsAndLogprobsDoNotChangeTheTokens() = nativeTest {
-        cpuEngine().use { NativeSamplingChecks.defaultSamplerOptionsAndLogprobsDoNotChangeTheTokens(it) }
-    }
-
-    @Test
-    fun logitBiasBansAndForcesTokens() = nativeTest { cpuEngine().use { NativeSamplingChecks.logitBiasBansAndForcesTokens(it) } }
-
-    @Test
-    fun invalidBiasesEndTheFlowWithInvalidInput() = nativeTest {
-        cpuEngine().use { NativeSamplingChecks.invalidBiasesEndTheFlowWithInvalidInput(it) }
-    }
-
-    @Test
-    fun logprobsAreTheRawLogSoftmaxOfTheModel() = nativeTest {
-        cpuEngine().use { NativeSamplingChecks.logprobsAreTheRawLogSoftmaxOfTheModel(it) }
-    }
+    fun advancedSamplersAndLogprobs() = nativeTest { NativeSamplingChecks.all.forEach { check -> cpuEngine().use { check(it) } } }
 
     @Test
     fun scoringIsANormalizedDeterministicDistribution() = nativeTest {
