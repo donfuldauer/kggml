@@ -360,6 +360,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#371] The showcase's diffusion sizes, device-profile switch and load-time GPU fallback line on a Galaxy S22+ —
   step 5 of
   [samples/kggml-showcase/README.md, "Diffusion Image Studio on hardware"](../samples/kggml-showcase/README.md#diffusion-image-studio-on-hardware)
-- [ ] [#371] CI re-run on macOS (the `macOS` job of `ci.yml` stayed queued 20 min without a hosted runner; the Ubuntu job
-  failed only in the sample packaging step on `ccache: not found`, #376; merged on `./scripts/ci-local.sh --full`) —
-  [PR #373](https://github.com/donfuldauer/kggml/pull/373)
+- [ ] [#294] Live Hugging Face resolution: one public model, one gated model with and without an accepted token, and
+  offline start with cached sidecars —
+  [`kggml-model-manager/README.md` ("Manual verification")](../kggml-model-manager/README.md#manual-verification)

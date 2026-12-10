@@ -25,7 +25,8 @@ import kotlinx.coroutines.flow.last
  *   with [ChecksumMismatchException], and an existing [destination] is reused only if it matches.
  * @property expectedSizeBytes when set, a different size (announced by the server or written) fails with
  *   [DownloadSizeMismatchException].
- * @property headers extra request headers (for example `Authorization`).
+ * @property headers extra request headers (for example `Authorization`). [toString] prints the values of
+ *   `Authorization`, `Proxy-Authorization` and `Cookie` as `<redacted>`.
  * @property allowInsecureHttp allow a plain `http://` [url]. Off by default: over HTTP the model bytes and [headers]
  *   (credentials) travel in clear text, so enable it only for local test servers or trusted networks, and set
  *   [expectedSha256] so the file is still verified.
@@ -52,11 +53,21 @@ public data class DownloadRequest(
     /** Path of the partial file used while downloading. */
     val partialPath: String get() = "$destination$PARTIAL_SUFFIX"
 
+    /** All properties, with credential header values (`Authorization`, `Proxy-Authorization`, `Cookie`) redacted. */
+    override fun toString(): String {
+        val shownHeaders = headers.mapValues { (name, value) ->
+            if (REDACTED_HEADERS.any { it.equals(name, ignoreCase = true) }) "<redacted>" else value
+        }
+        return "DownloadRequest(url=$url, destination=$destination, expectedSha256=$expectedSha256, " +
+            "expectedSizeBytes=$expectedSizeBytes, headers=$shownHeaders, allowInsecureHttp=$allowInsecureHttp)"
+    }
+
     /** Constants and factory functions of [DownloadRequest]. */
     public companion object {
         /** Suffix of in-progress download files. */
         public const val PARTIAL_SUFFIX: String = ".part"
         private val SHA256_HEX = Regex("^[0-9a-fA-F]{64}$")
+        private val REDACTED_HEADERS = listOf("Authorization", "Proxy-Authorization", "Cookie")
     }
 }
 

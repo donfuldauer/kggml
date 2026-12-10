@@ -470,6 +470,90 @@ final class com.donfuldauer.kggml.models/GgufTensorInfo { // com.donfuldauer.kgg
     final fun toString(): kotlin/String // com.donfuldauer.kggml.models/GgufTensorInfo.toString|toString(){}[0]
 }
 
+final class com.donfuldauer.kggml.models/HuggingFaceAccessException : com.donfuldauer.kggml.models/HuggingFaceException { // com.donfuldauer.kggml.models/HuggingFaceAccessException|null[0]
+    constructor <init>(com.donfuldauer.kggml.models/HuggingFaceFile, kotlin/Int, kotlin/Boolean) // com.donfuldauer.kggml.models/HuggingFaceAccessException.<init>|<init>(com.donfuldauer.kggml.models.HuggingFaceFile;kotlin.Int;kotlin.Boolean){}[0]
+
+    final val file // com.donfuldauer.kggml.models/HuggingFaceAccessException.file|{}file[0]
+        final fun <get-file>(): com.donfuldauer.kggml.models/HuggingFaceFile // com.donfuldauer.kggml.models/HuggingFaceAccessException.file.<get-file>|<get-file>(){}[0]
+    final val gated // com.donfuldauer.kggml.models/HuggingFaceAccessException.gated|{}gated[0]
+        final fun <get-gated>(): kotlin/Boolean // com.donfuldauer.kggml.models/HuggingFaceAccessException.gated.<get-gated>|<get-gated>(){}[0]
+    final val statusCode // com.donfuldauer.kggml.models/HuggingFaceAccessException.statusCode|{}statusCode[0]
+        final fun <get-statusCode>(): kotlin/Int // com.donfuldauer.kggml.models/HuggingFaceAccessException.statusCode.<get-statusCode>|<get-statusCode>(){}[0]
+}
+
+final class com.donfuldauer.kggml.models/HuggingFaceFile { // com.donfuldauer.kggml.models/HuggingFaceFile|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String = ...) // com.donfuldauer.kggml.models/HuggingFaceFile.<init>|<init>(kotlin.String;kotlin.String;kotlin.String){}[0]
+
+    final val fileName // com.donfuldauer.kggml.models/HuggingFaceFile.fileName|{}fileName[0]
+        final fun <get-fileName>(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.fileName.<get-fileName>|<get-fileName>(){}[0]
+    final val isPinned // com.donfuldauer.kggml.models/HuggingFaceFile.isPinned|{}isPinned[0]
+        final fun <get-isPinned>(): kotlin/Boolean // com.donfuldauer.kggml.models/HuggingFaceFile.isPinned.<get-isPinned>|<get-isPinned>(){}[0]
+    final val path // com.donfuldauer.kggml.models/HuggingFaceFile.path|{}path[0]
+        final fun <get-path>(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.path.<get-path>|<get-path>(){}[0]
+    final val repo // com.donfuldauer.kggml.models/HuggingFaceFile.repo|{}repo[0]
+        final fun <get-repo>(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.repo.<get-repo>|<get-repo>(){}[0]
+    final val revision // com.donfuldauer.kggml.models/HuggingFaceFile.revision|{}revision[0]
+        final fun <get-revision>(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.revision.<get-revision>|<get-revision>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.component2|component2(){}[0]
+    final fun component3(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ...): com.donfuldauer.kggml.models/HuggingFaceFile // com.donfuldauer.kggml.models/HuggingFaceFile.copy|copy(kotlin.String;kotlin.String;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/HuggingFaceFile.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/HuggingFaceFile.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/HuggingFaceFile.Companion|null[0]
+        final const val DEFAULT_REVISION // com.donfuldauer.kggml.models/HuggingFaceFile.Companion.DEFAULT_REVISION|{}DEFAULT_REVISION[0]
+            final fun <get-DEFAULT_REVISION>(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceFile.Companion.DEFAULT_REVISION.<get-DEFAULT_REVISION>|<get-DEFAULT_REVISION>(){}[0]
+
+        final fun parse(kotlin/String): com.donfuldauer.kggml.models/HuggingFaceFile // com.donfuldauer.kggml.models/HuggingFaceFile.Companion.parse|parse(kotlin.String){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/HuggingFaceNotFoundException : com.donfuldauer.kggml.models/HuggingFaceException { // com.donfuldauer.kggml.models/HuggingFaceNotFoundException|null[0]
+    constructor <init>(com.donfuldauer.kggml.models/HuggingFaceFile, com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind) // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.<init>|<init>(com.donfuldauer.kggml.models.HuggingFaceFile;com.donfuldauer.kggml.models.HuggingFaceNotFoundException.Kind){}[0]
+
+    final val file // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.file|{}file[0]
+        final fun <get-file>(): com.donfuldauer.kggml.models/HuggingFaceFile // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.file.<get-file>|<get-file>(){}[0]
+    final val kind // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.kind|{}kind[0]
+        final fun <get-kind>(): com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.kind.<get-kind>|<get-kind>(){}[0]
+
+    final enum class Kind : kotlin/Enum<com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind> { // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind|null[0]
+        enum entry FILE // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind.FILE|null[0]
+        enum entry REPOSITORY // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind.REPOSITORY|null[0]
+        enum entry REVISION // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind.REVISION|null[0]
+
+        final val entries // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind> // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind> // com.donfuldauer.kggml.models/HuggingFaceNotFoundException.Kind.values|values#static(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/HuggingFaceResolver { // com.donfuldauer.kggml.models/HuggingFaceResolver|null[0]
+    constructor <init>(com.donfuldauer.kggml.models/HttpTransport = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlinx.coroutines/CoroutineDispatcher = ...) // com.donfuldauer.kggml.models/HuggingFaceResolver.<init>|<init>(com.donfuldauer.kggml.models.HttpTransport;kotlin.String;kotlin.String?;kotlin.Int;kotlin.time.Duration;kotlinx.coroutines.CoroutineDispatcher){}[0]
+
+    final val endpoint // com.donfuldauer.kggml.models/HuggingFaceResolver.endpoint|{}endpoint[0]
+        final fun <get-endpoint>(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceResolver.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
+
+    final fun downloadRequest(com.donfuldauer.kggml.models/ResolvedHuggingFaceFile, com.donfuldauer.kggml.models/ModelCache, kotlin/String = ...): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/HuggingFaceResolver.downloadRequest|downloadRequest(com.donfuldauer.kggml.models.ResolvedHuggingFaceFile;com.donfuldauer.kggml.models.ModelCache;kotlin.String){}[0]
+    final fun downloadRequest(com.donfuldauer.kggml.models/ResolvedHuggingFaceFile, kotlin/String): com.donfuldauer.kggml.models/DownloadRequest // com.donfuldauer.kggml.models/HuggingFaceResolver.downloadRequest|downloadRequest(com.donfuldauer.kggml.models.ResolvedHuggingFaceFile;kotlin.String){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceResolver.toString|toString(){}[0]
+    final suspend fun resolve(com.donfuldauer.kggml.models/HuggingFaceFile): com.donfuldauer.kggml.models/ResolvedHuggingFaceFile // com.donfuldauer.kggml.models/HuggingFaceResolver.resolve|resolve(com.donfuldauer.kggml.models.HuggingFaceFile){}[0]
+    final suspend fun resolve(com.donfuldauer.kggml.models/HuggingFaceFile, com.donfuldauer.kggml.models/ModelCache, kotlin/String = ...): com.donfuldauer.kggml.models/ResolvedHuggingFaceFile // com.donfuldauer.kggml.models/HuggingFaceResolver.resolve|resolve(com.donfuldauer.kggml.models.HuggingFaceFile;com.donfuldauer.kggml.models.ModelCache;kotlin.String){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/HuggingFaceResolver.Companion|null[0]
+        final const val DEFAULT_ENDPOINT // com.donfuldauer.kggml.models/HuggingFaceResolver.Companion.DEFAULT_ENDPOINT|{}DEFAULT_ENDPOINT[0]
+            final fun <get-DEFAULT_ENDPOINT>(): kotlin/String // com.donfuldauer.kggml.models/HuggingFaceResolver.Companion.DEFAULT_ENDPOINT.<get-DEFAULT_ENDPOINT>|<get-DEFAULT_ENDPOINT>(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.models/HuggingFaceResponseException : com.donfuldauer.kggml.models/HuggingFaceException { // com.donfuldauer.kggml.models/HuggingFaceResponseException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.models/HuggingFaceResponseException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
 final class com.donfuldauer.kggml.models/LlmRamEstimateOptions { // com.donfuldauer.kggml.models/LlmRamEstimateOptions|null[0]
     constructor <init>(kotlin/Long? = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.models/LlmRamEstimateOptions.<init>|<init>(kotlin.Long?;kotlin.Long;kotlin.Double;kotlin.Boolean){}[0]
 
@@ -516,6 +600,11 @@ final class com.donfuldauer.kggml.models/ModelCache { // com.donfuldauer.kggml.m
     final fun totalBytes(): kotlin/Long // com.donfuldauer.kggml.models/ModelCache.totalBytes|totalBytes(){}[0]
     final fun touch(kotlin/String) // com.donfuldauer.kggml.models/ModelCache.touch|touch(kotlin.String){}[0]
     final fun trimToSize(kotlin/Long = ...): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/ModelCache.trimToSize|trimToSize(kotlin.Long){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.models/ModelCache.Companion|null[0]
+        final const val METADATA_SUFFIX // com.donfuldauer.kggml.models/ModelCache.Companion.METADATA_SUFFIX|{}METADATA_SUFFIX[0]
+            final fun <get-METADATA_SUFFIX>(): kotlin/String // com.donfuldauer.kggml.models/ModelCache.Companion.METADATA_SUFFIX.<get-METADATA_SUFFIX>|<get-METADATA_SUFFIX>(){}[0]
+    }
 }
 
 final class com.donfuldauer.kggml.models/ModelCacheEntry { // com.donfuldauer.kggml.models/ModelCacheEntry|null[0]
@@ -610,6 +699,37 @@ final class com.donfuldauer.kggml.models/ResidentModelCache : kotlin/AutoCloseab
     final fun evict(com.donfuldauer.kggml.core/MemoryPressureLevel): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.models/ResidentModelCache.evict|evict(com.donfuldauer.kggml.core.MemoryPressureLevel){}[0]
     final fun remove(kotlin/String): kotlin/Boolean // com.donfuldauer.kggml.models/ResidentModelCache.remove|remove(kotlin.String){}[0]
     final suspend fun <#A1: kotlin/AutoCloseable> getOrPut(kotlin/String, kotlin/Long, kotlin.coroutines/SuspendFunction0<#A1>): com.donfuldauer.kggml.models/ModelLease<#A1> // com.donfuldauer.kggml.models/ResidentModelCache.getOrPut|getOrPut(kotlin.String;kotlin.Long;kotlin.coroutines.SuspendFunction0<0:0>){0§<kotlin.AutoCloseable>}[0]
+}
+
+final class com.donfuldauer.kggml.models/ResolvedHuggingFaceFile { // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile|null[0]
+    constructor <init>(com.donfuldauer.kggml.models/HuggingFaceFile, kotlin/String, kotlin/Long, kotlin/String?, kotlin/String, kotlin/String, kotlin/Boolean = ...) // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.<init>|<init>(com.donfuldauer.kggml.models.HuggingFaceFile;kotlin.String;kotlin.Long;kotlin.String?;kotlin.String;kotlin.String;kotlin.Boolean){}[0]
+
+    final val commitSha // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.commitSha|{}commitSha[0]
+        final fun <get-commitSha>(): kotlin/String // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.commitSha.<get-commitSha>|<get-commitSha>(){}[0]
+    final val downloadUrl // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.downloadUrl|{}downloadUrl[0]
+        final fun <get-downloadUrl>(): kotlin/String // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.downloadUrl.<get-downloadUrl>|<get-downloadUrl>(){}[0]
+    final val file // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.file|{}file[0]
+        final fun <get-file>(): com.donfuldauer.kggml.models/HuggingFaceFile // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.file.<get-file>|<get-file>(){}[0]
+    final val fromCache // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.fromCache|{}fromCache[0]
+        final fun <get-fromCache>(): kotlin/Boolean // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.fromCache.<get-fromCache>|<get-fromCache>(){}[0]
+    final val gitBlobSha1 // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.gitBlobSha1|{}gitBlobSha1[0]
+        final fun <get-gitBlobSha1>(): kotlin/String // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.gitBlobSha1.<get-gitBlobSha1>|<get-gitBlobSha1>(){}[0]
+    final val sha256 // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.sha256|{}sha256[0]
+        final fun <get-sha256>(): kotlin/String? // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.sha256.<get-sha256>|<get-sha256>(){}[0]
+    final val sizeBytes // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.sizeBytes|{}sizeBytes[0]
+        final fun <get-sizeBytes>(): kotlin/Long // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.sizeBytes.<get-sizeBytes>|<get-sizeBytes>(){}[0]
+
+    final fun component1(): com.donfuldauer.kggml.models/HuggingFaceFile // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.component3|component3(){}[0]
+    final fun component4(): kotlin/String? // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.component4|component4(){}[0]
+    final fun component5(): kotlin/String // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.component5|component5(){}[0]
+    final fun component6(): kotlin/String // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.component6|component6(){}[0]
+    final fun component7(): kotlin/Boolean // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.component7|component7(){}[0]
+    final fun copy(com.donfuldauer.kggml.models/HuggingFaceFile = ..., kotlin/String = ..., kotlin/Long = ..., kotlin/String? = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.models/ResolvedHuggingFaceFile // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.copy|copy(com.donfuldauer.kggml.models.HuggingFaceFile;kotlin.String;kotlin.Long;kotlin.String?;kotlin.String;kotlin.String;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.models/ResolvedHuggingFaceFile.toString|toString(){}[0]
 }
 
 final class com.donfuldauer.kggml.models/Sha256 { // com.donfuldauer.kggml.models/Sha256|null[0]
@@ -725,6 +845,10 @@ final class com.donfuldauer.kggml.models/WhisperTensorInfo { // com.donfuldauer.
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/WhisperTensorInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/WhisperTensorInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.models/WhisperTensorInfo.toString|toString(){}[0]
+}
+
+open class com.donfuldauer.kggml.models/HuggingFaceException : com.donfuldauer.kggml.models/ModelManagerException { // com.donfuldauer.kggml.models/HuggingFaceException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.models/HuggingFaceException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
 }
 
 open class com.donfuldauer.kggml.models/ModelDownloadException : com.donfuldauer.kggml.models/ModelManagerException { // com.donfuldauer.kggml.models/ModelDownloadException|null[0]

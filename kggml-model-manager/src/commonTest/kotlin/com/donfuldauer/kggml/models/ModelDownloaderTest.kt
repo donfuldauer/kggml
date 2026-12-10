@@ -388,4 +388,26 @@ class ModelDownloaderTest {
         assertContentEquals(content, fs.files["model.gguf"])
         assertFailsWith<IllegalArgumentException> { ModelDownloader(server, fs, readBufferSize = 0) }
     }
+
+    @Test
+    fun toStringRedactsCredentialHeaders() {
+        val request = DownloadRequest(
+            "https://h/m",
+            dest,
+            headers = mapOf(
+                "authorization" to "Bearer hf_secret",
+                "Proxy-Authorization" to "Basic abc",
+                "COOKIE" to "s=1",
+                "X-Trace" to "42",
+            ),
+        )
+        val text = request.toString()
+        listOf("hf_secret", "Basic abc", "s=1").forEach { assertFalse(it in text, text) }
+        assertEquals(
+            "DownloadRequest(url=https://h/m, destination=$dest, expectedSha256=null, expectedSizeBytes=null, " +
+                "headers={authorization=<redacted>, Proxy-Authorization=<redacted>, COOKIE=<redacted>, X-Trace=42}, " +
+                "allowInsecureHttp=false)",
+            text,
+        )
+    }
 }

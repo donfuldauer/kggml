@@ -13,6 +13,7 @@ import androidx.compose.ui.text.AnnotatedString
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioTags
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
 import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
+import com.donfuldauer.kggml.samples.showcase.models.CatalogSource
 import com.donfuldauer.kggml.samples.showcase.models.FakeModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ModelKind
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerTags
@@ -40,7 +41,7 @@ class ModelRoutingUiTest : UiTestBase() {
         id = id,
         displayName = "Test $id",
         kind = kind,
-        url = "https://example.invalid/$fileName",
+        source = CatalogSource.Direct("https://example.invalid/$fileName"),
         fileName = fileName,
         approxSizeBytes = 1000,
         license = "MIT",

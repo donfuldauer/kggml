@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.samples.showcase.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.core.MemoryPressureLevel
 import com.donfuldauer.kggml.core.MemoryPressureListener
@@ -7,6 +8,11 @@ import com.donfuldauer.kggml.core.MemoryPressureObserver
 import com.donfuldauer.kggml.models.ChecksumMismatchException
 import com.donfuldauer.kggml.models.DownloadEvent
 import com.donfuldauer.kggml.models.DownloadHttpException
+import com.donfuldauer.kggml.models.DownloadTransportException
+import com.donfuldauer.kggml.models.HuggingFaceAccessException
+import com.donfuldauer.kggml.models.HuggingFaceFile
+import com.donfuldauer.kggml.models.HuggingFaceNotFoundException
+import com.donfuldauer.kggml.models.HuggingFaceResponseException
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -150,6 +156,98 @@ class ModelManagerControllerTest {
         assertEquals(Verification.MISMATCH, row.verification)
         assertContains(row.error!!, "SHA-256 mismatch")
         assertTrue(row.canDownload, "a failed download can be retried")
+    }
+
+    @Test
+    fun hubModelIsResolvingUntilItsDownloadStartsThenVerified() = runTest {
+        val h = Harness(this)
+        advanceUntilIdle()
+        h.controller.download("hub")
+        assertEquals(DownloadPhase.RESOLVING, h.row("hub").phase)
+        assertTrue(h.row("hub").isTransferring, "resolving can be paused")
+        assertFalse(h.row("hub").canDownload)
+        advanceUntilIdle()
+        assertEquals(DownloadPhase.RESOLVING, h.row("hub").phase, "still resolving until DownloadEvent.Started")
+        h.controller.refresh()
+        advanceUntilIdle()
+        assertEquals(DownloadPhase.RESOLVING, h.row("hub").phase, "a re-scan does not reset a resolving row")
+
+        val script = h.store.script("hub.gguf")
+        script.send(DownloadEvent.Started(0, 3))
+        advanceUntilIdle()
+        assertEquals(DownloadPhase.DOWNLOADING, h.row("hub").phase)
+        assertEquals(3, h.row("hub").totalBytes)
+        script.send(DownloadEvent.Completed("/data/models/hub.gguf", 3, TestHub.SHA256, 0, false))
+        advanceUntilIdle()
+        assertEquals(DownloadPhase.INSTALLED, h.row("hub").phase)
+        assertEquals(Verification.VERIFIED, h.row("hub").verification)
+        assertEquals(listOf("hub.gguf"), h.store.downloadsStarted)
+    }
+
+    @Test
+    fun hubDigestThatDiffersFromTheCatalogFailsBeforeDownloading() = runTest {
+        val h = Harness(this)
+        advanceUntilIdle()
+        h.controller.download("hub")
+        h.store.script("hub.gguf").send(ChecksumMismatchException(TestHub.SHA256, "c".repeat(64)))
+        advanceUntilIdle()
+        val row = h.row("hub")
+        assertEquals(DownloadPhase.FAILED, row.phase)
+        assertEquals(Verification.MISMATCH, row.verification)
+        assertEquals(0, row.downloadedBytes)
+        assertContains(row.error!!, "The Hub's SHA-256 (cccccccccccc…) differs from the catalog's (ba7816bf8f01…): not downloaded")
+        assertTrue(row.canDownload)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun typedHubErrorsAreShownOnTheRow() = runTest {
+        val file = HuggingFaceFile("owner/repo", "hub.gguf", TestHub.COMMIT)
+        val cases = listOf(
+            HuggingFaceNotFoundException(file, HuggingFaceNotFoundException.Kind.REPOSITORY) to
+                "Hugging Face: repository owner/repo not found (or private)",
+            HuggingFaceNotFoundException(file, HuggingFaceNotFoundException.Kind.REVISION) to
+                "Hugging Face: revision ${TestHub.COMMIT} of owner/repo not found",
+            HuggingFaceNotFoundException(file, HuggingFaceNotFoundException.Kind.FILE) to
+                "Hugging Face: hub.gguf not found in owner/repo",
+            HuggingFaceAccessException(file, 401, gated = true) to
+                "Hugging Face: owner/repo is gated (HTTP 401): accept its conditions on the Hub and use a token",
+            HuggingFaceAccessException(file, 403, gated = false) to "Hugging Face: access to owner/repo denied (HTTP 403)",
+            HuggingFaceResponseException("bad tree") to "Hugging Face: bad tree",
+            DownloadTransportException("offline") to "DownloadTransportException: offline",
+        )
+        val h = Harness(this)
+        advanceUntilIdle()
+        cases.forEach { (error, message) ->
+            h.controller.download("hub")
+            assertEquals(DownloadPhase.RESOLVING, h.row("hub").phase)
+            h.store.script("hub.gguf").send(error)
+            advanceUntilIdle()
+            assertEquals(DownloadPhase.FAILED, h.row("hub").phase, message)
+            assertEquals(message, h.row("hub").error)
+            assertEquals(null, h.row("hub").verification, "a resolution error says nothing about the digest")
+        }
+    }
+
+    @Test
+    fun pausingWhileResolvingKeepsTheRowsEarlierState() = runTest {
+        val h = Harness(this, FakeModelStore().apply { partials["hub.gguf"] = 2 })
+        advanceUntilIdle()
+        assertEquals(DownloadPhase.PARTIAL, h.row("hub").phase)
+        h.controller.download("hub")
+        advanceUntilIdle()
+        assertEquals(DownloadPhase.RESOLVING, h.row("hub").phase)
+        h.controller.cancelDownload("hub")
+        advanceUntilIdle()
+        assertEquals(DownloadPhase.PARTIAL, h.row("hub").phase, "the .part file is still there to resume")
+
+        val fresh = Harness(this)
+        advanceUntilIdle()
+        fresh.controller.download("hub")
+        advanceUntilIdle()
+        fresh.controller.cancelDownload("hub")
+        advanceUntilIdle()
+        assertEquals(DownloadPhase.NOT_DOWNLOADED, fresh.row("hub").phase, "nothing was downloaded")
     }
 
     @Test

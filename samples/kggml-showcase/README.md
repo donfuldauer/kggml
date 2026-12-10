@@ -32,14 +32,17 @@ callback.
 ## Model Manager
 
 - **Catalog** (`ModelCatalog.kt`): Whisper tiny.en, Qwen2.5 0.5B Instruct Q4_K_M, SmolVLM 256M Instruct + its
-  `mmproj` projector, SD-Turbo Q8_0 and Stable Diffusion v1.5, all public files on Hugging Face. Sizes are approximate
-  and for display only. Only SD-Turbo has a SHA-256 in the catalog (pinned to one upstream revision); the other
-  downloads are labelled **Unverified (no published SHA-256)**: the transfer is still size-checked and the digest is
-  computed and shown. An entry with a `sha256` is verified and rejected on mismatch. No model is ever committed to the
-  repository.
+  `mmproj` projector, SD-Turbo Q8_0 and Stable Diffusion v1.5, all public files on Hugging Face. Each entry is a
+  `CatalogSource.Hub` file (`HuggingFaceFile`) pinned to a commit, with the SHA-256 the Hub reports for it, so every
+  download is size-checked and SHA-256 verified. Before downloading, `HuggingFaceResolver` resolves the file (commit,
+  size, LFS SHA-256; kept as a `<file>.kggml.json` sidecar, so a pinned model resolves again offline); a Hub digest
+  that differs from the catalog's fails the row before any byte is fetched. A `CatalogSource.Direct` URL entry (a file
+  not on the Hub) without a `sha256` would be labelled **Unverified (no published SHA-256)**. No model is ever
+  committed to the repository.
 - **Downloads** use `ModelDownloader` (HTTP `Range` chunks into `<file>.part`). The row shows bytes, percent and a
   progress bar; **Pause** cancels the collection and keeps the `.part` file, **Resume** continues from it. Phases:
-  Downloading → Verifying SHA-256 → Installed (or Failed with the reason; a SHA-256 mismatch deletes the partial file).
+  Resolving on Hugging Face… → Downloading → Verifying SHA-256 → Installed (or Failed with the reason: Hub errors such
+  as a missing file or a gated repository are named on the row; a SHA-256 mismatch deletes the partial file).
   **Delete partial downloads** removes abandoned `.part` files.
 - **Verification status:** *SHA-256 verified*, *Unverified (no published SHA-256)*, *Not checked this session* (files
   found on disk at start-up) or *SHA-256 mismatch*. **Verify SHA-256** re-hashes an installed file.
@@ -276,7 +279,7 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 1. Install the showcase on a physical Android phone (`(cd samples/kggml-showcase && ./gradlew :androidApp:installDebug)`)
    and on an iPhone (host app as above); open **Models**.
 2. **Download** *Qwen2.5 0.5B Instruct Q4_K_M*. Expected: bytes / percent / progress bar advance; the row ends in
-   *Installed* with *Unverified (no published SHA-256)*, a SHA-256 prefix, and metadata (`GGUF v3 · qwen2`,
+   *Resolving on Hugging Face…* first, then *Installed* with *SHA-256 verified*, a SHA-256 prefix, and metadata (`GGUF v3 · qwen2`,
    ~0.49 B parameters, `Q4_K_M`, a peak-RAM estimate).
 3. Start *SmolVLM 256M*, press **Pause** at ~30%, then **Resume**: the percentage continues from where it stopped (not
    from 0). Repeat with airplane mode turned on mid-download (the row shows the error and stays resumable), then off
