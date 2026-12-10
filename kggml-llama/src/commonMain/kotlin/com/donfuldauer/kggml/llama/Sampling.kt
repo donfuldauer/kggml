@@ -1,6 +1,8 @@
 package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.TokenAlternative
+import com.donfuldauer.kggml.core.TokenLogprobs
 
 /**
  * Additional llama.cpp samplers and log-probability reporting for [GenerationOptions.sampler] (#298). Every option
@@ -8,11 +10,10 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
  *
  * The chain, each stage only when enabled (the GBNF grammar of [GenerationOptions.grammar] is applied before it):
  *
- * | Mode | Chain |
- * | --- | --- |
- * | sampling (`temperature > 0`, no [mirostat]) | logit bias -> penalties -> DRY -> top-n-sigma -> top-k -> typical -> top-p -> min-p -> XTC -> temperature (dynamic with [dynamicTemperatureRange]) -> distribution |
- * | [mirostat] (`temperature > 0`) | logit bias -> penalties -> DRY -> temperature -> mirostat |
- * | greedy (`temperature <= 0`) | logit bias -> penalties -> DRY -> argmax |
+ * - sampling (`temperature > 0`, no [mirostat]): logit bias -> penalties -> DRY -> top-n-sigma -> top-k -> typical ->
+ *   top-p -> min-p -> XTC -> temperature (dynamic with [dynamicTemperatureRange]) -> distribution;
+ * - [mirostat] (`temperature > 0`): logit bias -> penalties -> DRY -> temperature -> mirostat;
+ * - greedy (`temperature <= 0`): logit bias -> penalties -> DRY -> argmax.
  *
  * - The penalties (repeat, [frequencyPenalty], [presencePenalty]) share [GenerationOptions.repeatLastN]'s window,
  *   and they and [dry] apply in every mode (mirostat included, unlike llama.cpp's own sampler).
@@ -169,9 +170,15 @@ public data class XtcOptions(
         require(probability.isFinite() && probability > 0f && probability <= 1f) {
             "probability must be in (0, 1], was $probability"
         }
-        require(threshold.isFinite() && threshold > 0f && threshold <= 0.5f) {
-            "threshold must be in (0, 0.5], was $threshold"
+        require(threshold.isFinite() && threshold > 0f && threshold <= MAX_THRESHOLD) {
+            "threshold must be in (0, $MAX_THRESHOLD], was $threshold"
         }
+    }
+
+    /** Constants of [XtcOptions]. */
+    public companion object {
+        /** Largest [threshold] (llama.cpp disables XTC above it). */
+        public const val MAX_THRESHOLD: Float = 0.5f
     }
 }
 
@@ -257,3 +264,45 @@ internal val GenerationOptions.penaltiesEnabled: Boolean
  */
 internal val GenerationOptions.promptHistoryLength: Int
     get() = maxOf(if (penaltiesEnabled) repeatLastN else 0, sampler.dry?.penaltyLastN ?: 0)
+
+/**
+ * Reads the log-probabilities of the sample a sampler just took (#298) and decodes the alternatives' pieces through a
+ * cache by token id (plain and with special tokens rendered), so steady-state generation costs one extra bridge call
+ * per token. Used on the engine thread only.
+ */
+internal class LogprobReader {
+    private val pieces = arrayOf(HashMap<Int, String>(), HashMap<Int, String>())
+
+    fun read(bridge: NativeLlamaBridge, model: Long, sampler: Long, topLogprobs: Int, renderSpecial: Boolean): TokenLogprobs {
+        val raw = bridge.samplerLogprobs(sampler, 0, topLogprobs)
+        bridge.check(raw.status, "kggml_llama_sampler_get_logprobs")
+        val cache = pieces[if (renderSpecial) 1 else 0]
+        val top = List(raw.count) { i ->
+            val id = raw.tokens[i]
+            TokenAlternative(id, cache.getOrPut(id) { bridge.piece(model, id, renderSpecial).decodeToString() }, raw.logprobs[i])
+        }
+        return TokenLogprobs(raw.logprob, top)
+    }
+
+    /** [read] when [options] asks for log-probabilities, otherwise `null`. */
+    fun readIfRequested(bridge: NativeLlamaBridge, model: Long, sampler: Long, options: GenerationOptions): TokenLogprobs? {
+        val n = options.sampler.topLogprobs
+        return if (n > 0) read(bridge, model, sampler, n, options.renderSpecialTokens) else null
+    }
+
+    fun clear() = pieces.forEach { it.clear() }
+}
+
+/**
+ * Starts the penalties' and DRY's history of [sampler] with the last [GenerationOptions.promptHistoryLength] tokens
+ * of [promptTokens] (#298, Decision 3), in one bridge call, outside the grammar.
+ */
+internal fun acceptPromptHistory(bridge: NativeLlamaBridge, sampler: Long, promptTokens: IntArray, options: GenerationOptions) {
+    val history = minOf(options.promptHistoryLength, promptTokens.size)
+    if (history > 0) {
+        bridge.check(
+            bridge.samplerAcceptTokens(sampler, promptTokens, promptTokens.size - history, history, false),
+            "kggml_llama_sampler_accept_tokens",
+        )
+    }
+}

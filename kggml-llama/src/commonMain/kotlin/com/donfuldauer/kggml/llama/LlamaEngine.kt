@@ -11,7 +11,6 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.StopReason
-import com.donfuldauer.kggml.core.TokenAlternative
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.core.TokenLogprobs
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
@@ -256,11 +255,8 @@ public class LlamaEngine internal constructor(
      */
     private val activeSampler = AtomicLong(0L)
 
-    /**
-     * Decoded pieces of the log-probability alternatives (#298), by token id, plain and with special tokens rendered:
-     * filled lazily, so steady-state generation costs one extra bridge call per token. Cleared in [freeAll].
-     */
-    private val alternativePieces = arrayOf(HashMap<Int, String>(), HashMap<Int, String>())
+    /** Log-probabilities of the sampled tokens (#298), with a cache of the alternatives' pieces; cleared in [freeAll]. */
+    private val logprobReader = LogprobReader()
     private var fingerprint = SessionCodec.Fingerprint(0, 0, 0)
 
     /** Tokens currently held in sequence 0 of the KV cache. */
@@ -882,7 +878,7 @@ public class LlamaEngine internal constructor(
         abortGate.disarm()
         val bridge = runCatching { bridges.get() }.getOrNull() ?: return
         activeSampler.exchange(0L).let { if (it != 0L) bridge.samplerFree(it) }
-        alternativePieces.forEach { it.clear() }
+        logprobReader.clear()
         // Chat templates are created from the model: freed before it, like every other child object.
         chatTemplates.free(bridge)
         if (embeddingContext != 0L) bridge.contextFree(embeddingContext)
@@ -956,14 +952,7 @@ public class LlamaEngine internal constructor(
                     evaluateMultimodal(bridge, evaluated)
                 } else {
                     evaluatePrompt(bridge, promptTokens, options)
-                    // The penalties' and DRY's history starts with the prompt's last tokens (#298, one bridge call).
-                    val history = minOf(options.promptHistoryLength, promptTokens.size)
-                    if (history > 0) {
-                        bridge.check(
-                            bridge.samplerAcceptTokens(sampler, promptTokens, promptTokens.size - history, history, false),
-                            "kggml_llama_sampler_accept_tokens",
-                        )
-                    }
+                    acceptPromptHistory(bridge, sampler, promptTokens, options)
                 }
                 val shift = shifting.begin(contextShift, promptTokens.size, prompt.chat)
                 generateTokens(bridge, sampler, options, shift, out)
@@ -1025,7 +1014,6 @@ public class LlamaEngine internal constructor(
         val text = StringBuilder()
         val maxStop = options.stopSequences.maxOfOrNull { it.length } ?: 0
         val one = IntArray(1)
-        val topLogprobs = options.sampler.topLogprobs
         var produced = 0
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -1038,8 +1026,7 @@ public class LlamaEngine internal constructor(
             if (bridge.tokenIsEog(model, token)) return out.send(TokenEvent.Completed(produced, StopReason.END_OF_GENERATION))
 
             val pieceText = decoder.decode(bridge.piece(model, token, options.renderSpecialTokens))
-            val logprobs = if (topLogprobs > 0) logprobsOf(bridge, sampler, topLogprobs, options.renderSpecialTokens) else null
-            out.send(TokenEvent.Token(produced, token, pieceText, logprobs))
+            out.send(TokenEvent.Token(produced, token, pieceText, logprobReader.readIfRequested(bridge, model, sampler, options)))
             produced++
             // While `send` was suspended the engine thread was free: close() may have released every native handle.
             if (isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
@@ -1059,18 +1046,6 @@ public class LlamaEngine internal constructor(
                 throwOnFailure(bridge, status, "kggml_llama_decode")
             }
         }
-    }
-
-    /** The log-probabilities of the sample just taken by [sampler] (#298), alternatives decoded through [alternativePieces]. */
-    private fun logprobsOf(bridge: NativeLlamaBridge, sampler: Long, topLogprobs: Int, renderSpecial: Boolean): TokenLogprobs {
-        val raw = bridge.samplerLogprobs(sampler, 0, topLogprobs)
-        bridge.check(raw.status, "kggml_llama_sampler_get_logprobs")
-        val pieces = alternativePieces[if (renderSpecial) 1 else 0]
-        val top = List(raw.count) { i ->
-            val id = raw.tokens[i]
-            TokenAlternative(id, pieces.getOrPut(id) { bridge.piece(model, id, renderSpecial).decodeToString() }, raw.logprobs[i])
-        }
-        return TokenLogprobs(raw.logprob, top)
     }
 
     /**

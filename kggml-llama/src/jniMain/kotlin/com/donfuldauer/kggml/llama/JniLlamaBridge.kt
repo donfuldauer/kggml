@@ -181,7 +181,7 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
                 params.grammarRoot?.encodeToByteArray(),
                 IntArray(bias.size) { i -> bias[i].key },
                 FloatArray(bias.size) { i -> bias[i].value },
-                params.drySequenceBreakers?.map { it.encodeToByteArray() }?.toTypedArray(),
+                params.drySequenceBreakers?.map(String::encodeToByteArray)?.toTypedArray(),
                 it,
             )
         }

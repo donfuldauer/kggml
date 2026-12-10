@@ -381,11 +381,14 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         kggml_llama_sampler_accept(samplerPtr(sampler), token, applyGrammar.toInt()).toInt()
 
     override fun samplerAcceptTokens(sampler: Long, tokens: IntArray, offset: Int, count: Int, applyGrammar: Boolean): Int {
-        if (offset < 0 || count < 0 || offset.toLong() + count > tokens.size) return LlamaStatus.INVALID_ARGUMENT
-        if (count == 0) return kggml_llama_sampler_accept_tokens(samplerPtr(sampler), null, 0, applyGrammar.toInt()).toInt()
-        // Pinned for the call only: usePinned does not block the GC on Kotlin/Native.
-        return tokens.usePinned {
-            kggml_llama_sampler_accept_tokens(samplerPtr(sampler), it.addressOf(offset), count, applyGrammar.toInt()).toInt()
+        val valid = offset >= 0 && count >= 0 && offset.toLong() + count <= tokens.size
+        // Pinned for the call only: usePinned does not block the GC on Kotlin/Native. No tokens: no address to pin.
+        return when {
+            !valid -> LlamaStatus.INVALID_ARGUMENT
+            count == 0 -> kggml_llama_sampler_accept_tokens(samplerPtr(sampler), null, 0, applyGrammar.toInt()).toInt()
+            else -> tokens.usePinned {
+                kggml_llama_sampler_accept_tokens(samplerPtr(sampler), it.addressOf(offset), count, applyGrammar.toInt()).toInt()
+            }
         }
     }
 
