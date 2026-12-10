@@ -70,6 +70,42 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_state_last_prompt(const kggml_
                                                                     int32_t * out_tokens, int32_t capacity,
                                                                     int32_t * out_count);
 
+/** The decoding-related whisper_full_params that a transcription with given kggml params runs with (#300). */
+typedef struct kggml_whisper_test_full_params {
+    int32_t strategy;         /* whisper_sampling_strategy                                                    */
+    int32_t greedy_best_of;   /* whisper_full_params.greedy.best_of                                           */
+    int32_t beam_size;        /* whisper_full_params.beam_search.beam_size                                    */
+    float beam_patience;      /* whisper_full_params.beam_search.patience                                     */
+    float length_penalty;     /* whisper_full_params.length_penalty                                           */
+    float temperature;        /* whisper_full_params.temperature                                              */
+    float temperature_inc;    /* whisper_full_params.temperature_inc                                          */
+    float no_speech_thold;    /* whisper_full_params.no_speech_thold                                          */
+    float entropy_thold;      /* whisper_full_params.entropy_thold                                            */
+    float logprob_thold;      /* whisper_full_params.logprob_thold                                            */
+    int32_t suppress_blank;   /* whisper_full_params.suppress_blank                                           */
+    int32_t suppress_nst;     /* whisper_full_params.suppress_nst                                             */
+    int32_t n_decoders_first; /* decoders whisper.cpp runs at the first temperature                           */
+    int32_t n_decoders_max;   /* decoders whisper.cpp sizes the KV cache for (n_decoders, max 8 or it fails) */
+} kggml_whisper_test_full_params;
+
+/**
+ * Resolves `params` (NULL = defaults) exactly as kggml_whisper_transcribe() does and reports the decoding-related
+ * whisper_full_params it would run with. Fails like the transcription would on invalid params.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_effective_full_params(const kggml_whisper_context * context,
+                                                                        const kggml_whisper_transcribe_params * params,
+                                                                        kggml_whisper_test_full_params * out);
+
+/**
+ * One-shot: the next kggml_whisper_transcribe() / kggml_whisper_transcribe_with_state() on `context` skips
+ * whisper.cpp and treats `rc` as whisper_full_with_state()'s return code (e.g. -7, a KV cache allocation failure).
+ * 0 disarms.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_force_full_rc(kggml_whisper_context * context, int32_t rc);
+
+/** The kggml_status a whisper_full_with_state() return code maps to (status_from_full_rc). */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc);
+
 #ifdef __cplusplus
 }
 #endif

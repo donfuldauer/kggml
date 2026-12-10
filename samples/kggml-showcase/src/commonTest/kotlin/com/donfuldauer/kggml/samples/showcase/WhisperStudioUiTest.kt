@@ -26,6 +26,7 @@ import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.STUDIO_BACKENDS
 import com.donfuldauer.kggml.samples.showcase.whisper.StudioActivity
+import com.donfuldauer.kggml.samples.showcase.whisper.StudioDecoding
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioContent
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioState
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioTags
@@ -195,6 +196,27 @@ class WhisperStudioUiTest : UiTestBase() {
         onNodeWithTag("committed-1").assertTextContains("0:01.2 → 0:02.0")
         onNodeWithTag(WhisperStudioTags.STATUS).assertTextContains("Transcribed 2.0 s in ", substring = true)
         assertEquals(32_000, factory.opened.single().transcribedFiles.single().sampleCount)
+    }
+
+    @Test
+    fun beamSearchChoiceReachesTheFileTranscription() = runComposeUiTest {
+        val factory = FakeTranscriberFactory()
+        openStudio(factory = factory, files = mapOf("/audio/clip.wav" to wavBytes(ShortArray(16_000))))
+        onNodeWithTag(WhisperStudioTags.DECODING_GREEDY).performScrollTo().assertIsSelected()
+        onNodeWithTag(WhisperStudioTags.BEAM_SIZE).assertDoesNotExist()
+        onNodeWithTag(WhisperStudioTags.DECODING_BEAM).performScrollTo().performClick()
+        onNodeWithTag(WhisperStudioTags.DECODING_BEAM).assertIsSelected()
+        onNodeWithTag(WhisperStudioTags.BEAM_SIZE).performScrollTo().assertTextContains("Beam size 5")
+        onNodeWithTag(WhisperStudioTags.BEAM_SIZE_DOWN).performScrollTo().performClick()
+        onNodeWithTag(WhisperStudioTags.BEAM_SIZE).assertTextContains("Beam size 4")
+        repeat(4) { onNodeWithTag(WhisperStudioTags.BEAM_SIZE_UP).performScrollTo().performClick() }
+        onNodeWithTag(WhisperStudioTags.BEAM_SIZE).assertTextContains("Beam size 8")
+        onNodeWithTag(WhisperStudioTags.BEAM_SIZE_UP).assertIsNotEnabled()
+
+        onNodeWithTag(WhisperStudioTags.FILE_PATH).performScrollTo().performTextReplacement("/audio/clip.wav")
+        onNodeWithTag(WhisperStudioTags.TRANSCRIBE_FILE).performScrollTo().performClick()
+        waitForText(WhisperStudioTags.STATUS, "beam search × 8")
+        assertEquals(StudioDecoding(beamSearch = true, beamSize = 8), factory.opened.single().transcribeDecodings.single())
     }
 
     @Test

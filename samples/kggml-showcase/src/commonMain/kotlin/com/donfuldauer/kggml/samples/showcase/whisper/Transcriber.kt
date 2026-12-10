@@ -5,6 +5,8 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
+import com.donfuldauer.kggml.whisper.TranscriptionOptions
+import com.donfuldauer.kggml.whisper.WhisperDecoding
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -34,8 +36,8 @@ interface Transcriber : ReleasableEngine {
     /** Streams [audio] (interleaved float PCM in [format]) into transcription events. */
     fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent>
 
-    /** Transcribes a decoded file in one pass and returns its segments in order. */
-    suspend fun transcribe(audio: PcmAudio): List<TranscriptionEvent.CommittedSegment>
+    /** Transcribes a decoded file in one pass with [decoding] and returns its segments in order. */
+    suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding = StudioDecoding()): List<TranscriptionEvent.CommittedSegment>
 
     /** Reloads the model with [config]; returns the new [activeBackend]. */
     suspend fun reinitialize(config: BackendConfig): ComputeBackend
@@ -72,10 +74,11 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
     override fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent> =
         engine.transcribeStream(audio, sampleRate = format.sampleRate, channels = format.channels)
 
-    override suspend fun transcribe(audio: PcmAudio): List<TranscriptionEvent.CommittedSegment> {
+    override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding): List<TranscriptionEvent.CommittedSegment> {
+        val options = decoding.toTranscriptionOptions()
         val result = when (audio) {
-            is PcmAudio.F32 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels)
-            is PcmAudio.S16 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels)
+            is PcmAudio.F32 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
+            is PcmAudio.S16 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
         }
         return result.segments.map { TranscriptionEvent.CommittedSegment(it.index, it.text, it.startMs, it.endMs) }
     }
@@ -88,6 +91,32 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
     override suspend fun closeAndAwait() = engine.closeAndAwait()
 
     override fun close() = engine.close()
+}
+
+/**
+ * The Whisper Studio's decoding choice for file transcription (#300): greedy, or beam search with [beamSize] beams.
+ * Live dictation always uses the default (greedy); its partial hypotheses would be greedy anyway.
+ */
+data class StudioDecoding(val beamSearch: Boolean = false, val beamSize: Int = DEFAULT_BEAM_SIZE) {
+    init {
+        require(beamSize in 1..MAX_BEAM_SIZE) { "beamSize must be in 1..$MAX_BEAM_SIZE, was $beamSize" }
+    }
+
+    /** Short label for the status line, e.g. `greedy` or `beam search × 5`. */
+    val label: String get() = if (beamSearch) "beam search × $beamSize" else "greedy"
+
+    /** The SDK options for this choice; decoding strategies are experimental Kggml API. */
+    @OptIn(ExperimentalKggmlApi::class)
+    fun toTranscriptionOptions(): TranscriptionOptions = TranscriptionOptions(
+        decoding = if (beamSearch) WhisperDecoding.BeamSearch(beamSize = beamSize) else WhisperDecoding.Greedy(),
+    )
+
+    companion object {
+        const val DEFAULT_BEAM_SIZE: Int = 5
+
+        /** whisper.cpp's `WHISPER_MAX_DECODERS` (`WhisperDecoding.MAX_DECODERS`). */
+        const val MAX_BEAM_SIZE: Int = 8
+    }
 }
 
 /**

@@ -56,8 +56,7 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
             params.language,
             params.initialPrompt,
             transcribeInts(params),
-            params.temperature,
-            params.temperatureIncrement,
+            transcribeFloats(params),
         )
 
     private fun transcribeInts(params: RawTranscribeParams): IntArray {
@@ -68,7 +67,22 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         ints[3] = params.singleSegment.toInt()
         ints[4] = params.noTimestamps.toInt()
         ints[5] = params.maxTokens
+        ints[6] = params.decoding
+        ints[7] = params.bestOf
+        ints[8] = params.beamSize
+        ints[9] = params.suppressBlank.toInt()
+        ints[10] = params.suppressNonSpeechTokens.toInt()
         return ints
+    }
+
+    private fun transcribeFloats(params: RawTranscribeParams): FloatArray {
+        val floats = FloatArray(KggmlWhisperJni.TRANSCRIBE_FLOAT_COUNT)
+        floats[0] = params.temperature
+        floats[1] = params.temperatureIncrement
+        floats[2] = params.noSpeechThreshold
+        floats[3] = params.entropyThreshold
+        floats[4] = params.logProbThreshold
+        return floats
     }
 
     override fun segmentCount(handle: Long): RawIntResult = intResult { KggmlWhisperJni.nativeSegmentCount(handle, it) }
@@ -103,7 +117,7 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         listener: WhisperSegmentListener?,
     ): Int = KggmlWhisperJni.nativeTranscribeWithState(
         handle, state, samples, count, params.language, params.initialPrompt, transcribeInts(params),
-        params.temperature, params.temperatureIncrement, promptTokens, promptCount, listener,
+        transcribeFloats(params), promptTokens, promptCount, listener,
     )
 
     override fun stateSegmentCount(state: Long): RawIntResult = intResult { KggmlWhisperJni.nativeStateSegmentCount(state, it) }

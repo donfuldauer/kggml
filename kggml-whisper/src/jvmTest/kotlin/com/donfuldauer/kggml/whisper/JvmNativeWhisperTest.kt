@@ -6,6 +6,7 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.OutOfMemoryException
+import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import java.io.File
 import java.security.MessageDigest
@@ -104,6 +105,56 @@ class JvmNativeWhisperTest {
             return block()
         } finally {
             KggmlWhisperJni.nativeTestFailWeightAllocs(0)
+        }
+    }
+
+    @Test
+    fun beamSearchAndGreedyBestOfOneDecodeOnTheRealEngine() = runBlocking {
+        cpuEngine().use { engine ->
+            val options = listOf(
+                TranscriptionOptions(decoding = WhisperDecoding.BeamSearch(beamSize = 5)),
+                TranscriptionOptions(decoding = WhisperDecoding.BeamSearch(beamSize = 8, bestOf = 8), temperature = 0.2f),
+                TranscriptionOptions(decoding = WhisperDecoding.Greedy(bestOf = 1), temperature = 0.4f),
+                TranscriptionOptions(suppressNonSpeechTokens = true, logProbThreshold = Float.NEGATIVE_INFINITY),
+            )
+            for (option in options) {
+                // The tiny fixture's random weights make the text meaningless: check the structure only.
+                val result = engine.transcribe(noise(32_000), options = option)
+                assertEquals(2000L, result.audioDurationMs, "$option")
+                result.segments.forEachIndexed { i, segment ->
+                    assertEquals(i, segment.index)
+                    assertTrue(segment.startMs in 0..segment.endMs, "$option: $segment")
+                }
+                assertTrue(result.segments.zipWithNext().all { (a, b) -> a.endMs <= b.startMs + 10 }, "$option")
+            }
+        }
+    }
+
+    @Test
+    fun kvCacheAllocationFailureIsOutOfMemoryAndTheEngineStaysUsable() = runBlocking {
+        assumeTrue(KggmlWhisperJni.nativeTestHooksAvailable(), "native test hooks not compiled in")
+        val jni = WhisperBridgeHolder.platform.get()
+        val forcing = object : NativeWhisperBridge by jni {
+            override fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int {
+                if (params.decoding == RawDecoding.BEAM_SEARCH) {
+                    // whisper.cpp's "failed to allocate the KV cache for the decoders" return code.
+                    assertTrue(KggmlWhisperJni.nativeTestForceFullRc(handle, -7))
+                }
+                return jni.transcribe(handle, samples, count, params)
+            }
+        }
+        WhisperEngine.open(
+            modelPath = modelFile.absolutePath,
+            backendConfig = BackendConfig.CPU,
+            options = WhisperEngineOptions(),
+            bridges = WhisperBridgeHolder { forcing },
+            availableBackends = { setOf(ComputeBackend.CPU_ONLY) },
+            dispatcherFactory = SerialDispatcherFactory.Default,
+        ).use { engine ->
+            val beam = TranscriptionOptions(decoding = WhisperDecoding.BeamSearch(beamSize = 8))
+            val e = assertFailsWith<OutOfMemoryException> { engine.transcribe(noise(16_000), options = beam) }
+            assertTrue("code -7" in e.message.orEmpty(), e.message)
+            assertEquals(1000L, engine.transcribe(noise(16_000)).audioDurationMs) // greedy afterwards
         }
     }
 

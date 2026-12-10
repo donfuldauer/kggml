@@ -244,16 +244,39 @@ typedef struct kggml_whisper_transcribe_params {
     int32_t max_tokens;          /* max tokens per segment, 0 = no limit                                        */
     float temperature;           /* initial sampling temperature, 0 = greedy                                    */
     float temperature_inc;       /* fallback increment, 0 disables temperature fallback                         */
+    /* Decoding strategy and fallback thresholds (#300). The defaults equal whisper.cpp's greedy defaults. */
+    int32_t decoding;       /* kggml_whisper_decoding [GREEDY] */
+    int32_t best_of;        /* 1..KGGML_WHISPER_MAX_DECODERS [5]: sampled decoders at temperature > 0 */
+    int32_t beam_size;      /* 1..KGGML_WHISPER_MAX_DECODERS [5]: beams at temperature 0 (BEAM_SEARCH) */
+    float no_speech_thold;  /* 0..1 [0.6]: no-speech probability above which a low-logprob segment drops */
+    float entropy_thold;    /* finite, >= 0 [2.4]: a > 32-token decode below it is a repetition failure */
+    float logprob_thold;    /* <= 0, may be -INFINITY [-1]: average log-prob below it fails the decode */
+    int32_t suppress_blank; /* 1 = suppress blank outputs at the start of a segment [1] */
+    int32_t suppress_nst;   /* 1 = suppress non-speech tokens [0] */
 } kggml_whisper_transcribe_params;
 
-/** Fills `params` with defaults (auto language, greedy, temperature fallback 0.2, all flags 0). */
+/** Decoding strategy of kggml_whisper_transcribe_params.decoding (whisper_sampling_strategy). */
+typedef enum kggml_whisper_decoding {
+    KGGML_WHISPER_DECODING_GREEDY = 0,     /* 1 decoder at temperature 0, best_of sampled decoders above */
+    KGGML_WHISPER_DECODING_BEAM_SEARCH = 1 /* beam_size beams at temperature 0, best_of sampled decoders above */
+} kggml_whisper_decoding;
+
+/** Upper bound of best_of and beam_size (whisper.cpp's WHISPER_MAX_DECODERS). */
+#define KGGML_WHISPER_MAX_DECODERS 8
+
+/**
+ * Fills `params` with defaults (auto language, greedy with best_of 5, temperature fallback 0.2, whisper.cpp's
+ * default thresholds 0.6 / 2.4 / -1, suppress_blank 1, every other flag 0).
+ */
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_default_params(kggml_whisper_transcribe_params * params);
 
 /**
  * Runs whisper_full_with_state() on `n_samples` 16 kHz mono float32 samples (zero-copy: `samples` is read
  * in place, except that input shorter than KGGML_WHISPER_MIN_SAMPLES is copied and zero-padded to 1000 ms).
  * `params` may be NULL for defaults. Returns KGGML_STATUS_CANCELLED if kggml_whisper_request_abort() was
- * called before or during the run; segments of a cancelled run are discarded (count 0).
+ * called before or during the run; segments of a cancelled run are discarded (count 0). A decoder KV cache that
+ * cannot be allocated (more decoders: best_of / beam_size) returns KGGML_STATUS_OUT_OF_MEMORY; the context stays
+ * usable, e.g. with fewer decoders.
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * context, const float * samples,
                                                         size_t n_samples,

@@ -47,7 +47,11 @@ constexpr jint kVersionUpstreamCommit = 2;
 constexpr jint kVersionSystemInfo = 3;
 
 // Layout of the `ints` argument of nativeTranscribe(); mirrored by KggmlWhisperJni.TRANSCRIBE_* in Kotlin.
-constexpr jsize kTranscribeIntCount = 6; // n_threads, translate, no_context, single_segment, no_timestamps, max_tokens
+// n_threads, translate, no_context, single_segment, no_timestamps, max_tokens, decoding, best_of, beam_size,
+// suppress_blank, suppress_nst
+constexpr jsize kTranscribeIntCount = 11;
+// Layout of the `floats` argument: temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold.
+constexpr jsize kTranscribeFloatCount = 5;
 
 /// Runs `body` (returning jint status) behind the FFI exception firewall.
 template <typename Fn>
@@ -131,8 +135,7 @@ struct TranscribeArgs {
     kggml_whisper_transcribe_params params{};
     jint status = KGGML_STATUS_OK;
 
-    TranscribeArgs(JNIEnv * env, jstring lang, jstring initial_prompt, jintArray ints, jfloat temperature,
-                   jfloat temperature_inc)
+    TranscribeArgs(JNIEnv * env, jstring lang, jstring initial_prompt, jintArray ints, jfloatArray floats)
         : language(env, lang), prompt(env, initial_prompt) {
         if (!language.ok || !prompt.ok) {
             status = KGGML_STATUS_OUT_OF_MEMORY;
@@ -140,6 +143,8 @@ struct TranscribeArgs {
         }
         std::array<jint, kTranscribeIntCount> flags{};
         env->GetIntArrayRegion(ints, 0, kTranscribeIntCount, flags.data());
+        std::array<jfloat, kTranscribeFloatCount> values{};
+        env->GetFloatArrayRegion(floats, 0, kTranscribeFloatCount, values.data());
         if (const auto s = kggml_whisper_transcribe_default_params(&params); s != KGGML_STATUS_OK) {
             status = static_cast<jint>(s);
             return;
@@ -152,8 +157,16 @@ struct TranscribeArgs {
         params.single_segment = flags[3];
         params.no_timestamps = flags[4];
         params.max_tokens = flags[5];
-        params.temperature = temperature;
-        params.temperature_inc = temperature_inc;
+        params.decoding = flags[6];
+        params.best_of = flags[7];
+        params.beam_size = flags[8];
+        params.suppress_blank = flags[9];
+        params.suppress_nst = flags[10];
+        params.temperature = values[0];
+        params.temperature_inc = values[1];
+        params.no_speech_thold = values[2];
+        params.entropy_thold = values[3];
+        params.logprob_thold = values[4];
     }
     ~TranscribeArgs() = default;
     TranscribeArgs(const TranscribeArgs &) = delete; // params points into language / prompt
@@ -385,19 +398,21 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
 
 /**
  * Transcribes `count` 16 kHz mono samples of `samples`, copied into native memory first so no JNI critical region
- * is held during inference (#218). `ints` holds n_threads,
- * translate, no_context, single_segment, no_timestamps, max_tokens. Returns a kggml_status.
+ * is held during inference (#218). `ints` holds n_threads, translate, no_context, single_segment, no_timestamps,
+ * max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst; `floats` temperature, temperature_inc,
+ * no_speech_thold, entropy_thold, logprob_thold. Returns a kggml_status.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong handle, jfloatArray samples, jint count,
                                                    jstring language, jstring initialPrompt, jintArray ints,
-                                                   jfloat temperature, jfloat temperatureInc) {
+                                                   jfloatArray floats) {
     return jni_guard([&]() -> jint {
-        if (samples == nullptr || ints == nullptr || count < 0 || env->GetArrayLength(samples) < count ||
-            env->GetArrayLength(ints) < kTranscribeIntCount) {
+        if (samples == nullptr || ints == nullptr || floats == nullptr || count < 0 ||
+            env->GetArrayLength(samples) < count || env->GetArrayLength(ints) < kTranscribeIntCount ||
+            env->GetArrayLength(floats) < kTranscribeFloatCount) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
         // Every JNI call that is not allowed inside a critical region happens first.
-        const TranscribeArgs args(env, language, initialPrompt, ints, temperature, temperatureInc);
+        const TranscribeArgs args(env, language, initialPrompt, ints, floats);
         if (args.status != KGGML_STATUS_OK) return args.status;
 
         const std::vector<float> pcm = copy_samples(env, samples, count);
@@ -475,16 +490,17 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMaxPromptTokens)(JNIEnv * env, jclass, jl
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass, jlong handle, jlong state,
                                                             jfloatArray samples, jint count, jstring language,
-                                                            jstring initialPrompt, jintArray ints, jfloat temperature,
-                                                            jfloat temperatureInc, jintArray promptTokens,
-                                                            jint promptCount, jobject listener) {
+                                                            jstring initialPrompt, jintArray ints, jfloatArray floats,
+                                                            jintArray promptTokens, jint promptCount,
+                                                            jobject listener) {
     return jni_guard([&]() -> jint {
-        if (samples == nullptr || ints == nullptr || count < 0 || env->GetArrayLength(samples) < count ||
-            env->GetArrayLength(ints) < kTranscribeIntCount || promptCount < 0 ||
+        if (samples == nullptr || ints == nullptr || floats == nullptr || count < 0 ||
+            env->GetArrayLength(samples) < count || env->GetArrayLength(ints) < kTranscribeIntCount ||
+            env->GetArrayLength(floats) < kTranscribeFloatCount || promptCount < 0 ||
             (promptCount > 0 && (promptTokens == nullptr || env->GetArrayLength(promptTokens) < promptCount))) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
-        const TranscribeArgs args(env, language, initialPrompt, ints, temperature, temperatureInc);
+        const TranscribeArgs args(env, language, initialPrompt, ints, floats);
         if (args.status != KGGML_STATUS_OK) return args.status;
 
         std::vector<int32_t> prompt(static_cast<size_t>(promptCount));
@@ -712,6 +728,26 @@ JNIEXPORT jlong JNICALL KGGML_JNI(nativeTestAbortPollCount)(JNIEnv *, jclass, jl
 #endif
     } catch (...) {
         return -1;
+    }
+}
+
+/**
+ * The next transcription on `handle` skips whisper.cpp and treats `rc` as whisper_full_with_state()'s return code
+ * (#300); false when test hooks are unavailable.
+ */
+JNIEXPORT jboolean JNICALL KGGML_JNI(nativeTestForceFullRc)(JNIEnv *, jclass, jlong handle, jint rc) {
+    try {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+        return kggml_whisper_test_force_full_rc(from_handle(handle), static_cast<int32_t>(rc)) == KGGML_STATUS_OK
+                   ? JNI_TRUE
+                   : JNI_FALSE;
+#else
+        (void) handle;
+        (void) rc;
+        return JNI_FALSE;
+#endif
+    } catch (...) {
+        return JNI_FALSE;
     }
 }
 

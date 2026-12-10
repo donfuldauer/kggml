@@ -164,7 +164,22 @@ internal data class RawTranscribeParams(
     val maxTokens: Int,
     val temperature: Float,
     val temperatureIncrement: Float,
+    /** `kggml_whisper_decoding`: [RawDecoding.GREEDY] or [RawDecoding.BEAM_SEARCH]. */
+    val decoding: Int = RawDecoding.GREEDY,
+    val bestOf: Int = 5,
+    val beamSize: Int = 5,
+    val noSpeechThreshold: Float = 0.6f,
+    val entropyThreshold: Float = 2.4f,
+    val logProbThreshold: Float = -1f,
+    val suppressBlank: Boolean = true,
+    val suppressNonSpeechTokens: Boolean = false,
 )
+
+/** `kggml_whisper_decoding`. */
+internal object RawDecoding {
+    const val GREEDY: Int = 0
+    const val BEAM_SEARCH: Int = 1
+}
 
 /** One raw `kggml_whisper_segment`. [text] holds the raw UTF-8 bytes. */
 internal class RawSegmentResult(

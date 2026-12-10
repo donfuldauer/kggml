@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.NativeFailureException
+import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
@@ -366,6 +367,92 @@ class WhisperEngineTest {
         val p = bridge.transcribes.items.single().params
         assertEquals(RawTranscribeParams("de", "Kggml", 0, true, false, true, true, 32, 0.4f, 0f), p)
         engine.close()
+    }
+
+    @Test
+    fun defaultDecodingOptionsReachTheBridgeAsWhisperCppDefaults() = runTest {
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge)
+        engine.transcribe(FloatArray(16_000))
+        val p = bridge.transcribes.items.single().params
+        assertEquals(RawDecoding.GREEDY, p.decoding)
+        assertEquals(5, p.bestOf)
+        assertEquals(5, p.beamSize)
+        assertEquals(0.6f, p.noSpeechThreshold)
+        assertEquals(2.4f, p.entropyThreshold)
+        assertEquals(-1f, p.logProbThreshold)
+        assertTrue(p.suppressBlank)
+        assertFalse(p.suppressNonSpeechTokens)
+        engine.close()
+    }
+
+    @Test
+    fun decodingOptionsArePropagated() = runTest {
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge)
+        val beam = TranscriptionOptions(
+            decoding = WhisperDecoding.BeamSearch(beamSize = 8, bestOf = 2),
+            noSpeechThreshold = 0.25f,
+            entropyThreshold = 3f,
+            logProbThreshold = Float.NEGATIVE_INFINITY,
+            suppressBlank = false,
+            suppressNonSpeechTokens = true,
+        )
+        engine.transcribe(FloatArray(16_000), options = beam)
+        engine.transcribe(FloatArray(16_000), options = TranscriptionOptions(decoding = WhisperDecoding.Greedy(bestOf = 1)))
+        val (first, second) = bridge.transcribes.items.map { it.params }
+        assertEquals(
+            RawTranscribeParams(
+                language = null, initialPrompt = null, threads = 0, translate = false, noContext = true,
+                singleSegment = false, noTimestamps = false, maxTokens = 0, temperature = 0f, temperatureIncrement = 0.2f,
+                decoding = RawDecoding.BEAM_SEARCH, bestOf = 2, beamSize = 8, noSpeechThreshold = 0.25f,
+                entropyThreshold = 3f, logProbThreshold = Float.NEGATIVE_INFINITY, suppressBlank = false,
+                suppressNonSpeechTokens = true,
+            ),
+            first,
+        )
+        assertEquals(RawDecoding.GREEDY, second.decoding)
+        assertEquals(1, second.bestOf)
+        engine.close()
+    }
+
+    @Test
+    fun kvCacheAllocationFailureIsOutOfMemoryAndTheEngineStaysUsable() = runTest {
+        val bridge = FakeWhisperBridge(transcribeStatus = WhisperStatus.OUT_OF_MEMORY)
+        val engine = openTestEngine(bridge)
+        val beam = TranscriptionOptions(decoding = WhisperDecoding.BeamSearch(beamSize = 8))
+        assertFailsWith<OutOfMemoryException> { engine.transcribe(FloatArray(16_000), options = beam) }
+        bridge.transcribeStatus = WhisperStatus.OK
+        engine.transcribe(FloatArray(16_000), options = TranscriptionOptions(decoding = WhisperDecoding.Greedy()))
+        assertEquals(2, bridge.transcribes.items.size)
+        engine.close()
+    }
+
+    @Test
+    fun decodingOptionsAreValidatedAtConstruction() {
+        WhisperDecoding.Greedy(bestOf = 1)
+        WhisperDecoding.Greedy(bestOf = WhisperDecoding.MAX_DECODERS)
+        WhisperDecoding.BeamSearch(beamSize = 1, bestOf = 1)
+        WhisperDecoding.BeamSearch(beamSize = 8, bestOf = 8)
+        assertFailsWith<IllegalArgumentException> { WhisperDecoding.Greedy(bestOf = 0) }
+        assertFailsWith<IllegalArgumentException> { WhisperDecoding.Greedy(bestOf = 9) }
+        assertFailsWith<IllegalArgumentException> { WhisperDecoding.BeamSearch(beamSize = 0) }
+        assertFailsWith<IllegalArgumentException> { WhisperDecoding.BeamSearch(beamSize = 9) }
+        assertFailsWith<IllegalArgumentException> { WhisperDecoding.BeamSearch(bestOf = 0) }
+        assertFailsWith<IllegalArgumentException> { WhisperDecoding.BeamSearch(bestOf = 9) }
+
+        TranscriptionOptions(noSpeechThreshold = 0f, entropyThreshold = 0f, logProbThreshold = Float.NEGATIVE_INFINITY)
+        TranscriptionOptions(noSpeechThreshold = 1f, logProbThreshold = 0f)
+        for (bad in listOf(-0.01f, 1.5f, Float.NaN)) {
+            assertFailsWith<IllegalArgumentException> { TranscriptionOptions(noSpeechThreshold = bad) }
+        }
+        for (bad in listOf(-0.1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertFailsWith<IllegalArgumentException> { TranscriptionOptions(entropyThreshold = bad) }
+        }
+        for (bad in listOf(0.5f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertFailsWith<IllegalArgumentException> { TranscriptionOptions(logProbThreshold = bad) }
+        }
+        assertEquals(WhisperDecoding.Greedy(5), TranscriptionOptions.DEFAULT.decoding)
     }
 
     @Test
