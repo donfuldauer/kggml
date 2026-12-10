@@ -70,6 +70,9 @@ internal interface NativeLlamaBridge {
     /** `kggml_llama_decode()` on `tokens[offset, offset + count)`, read in place. */
     fun decode(context: Long, tokens: IntArray, offset: Int, count: Int, pos0: Int, seqId: Int, logitsLast: Boolean): Int
 
+    /** `kggml_llama_score()` of [request] on [context]. */
+    fun score(context: Long, request: RawScoreRequest): RawScoreResult
+
     fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int
 
     fun memoryClear(context: Long): Int
@@ -115,6 +118,57 @@ internal interface NativeLlamaBridge {
 
     /** Encodes and evaluates [chunks] from position [nPast]; [RawIntResult.value] is the next position. */
     fun mtmdEvalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): RawIntResult
+
+    // ---- chat templates ----
+
+    /** The model's `tokenizer.chat_template` ([RawStringResult.present] is `false` when the GGUF has none). */
+    fun modelChatTemplate(model: Long): RawStringResult
+
+    /**
+     * Parses a chat template for [model]: [source] (UTF-8, passed with its exact length) or, when `null`, the model's
+     * own template. [kind] is a [LlamaChatAbi] `KIND_*` value.
+     */
+    fun chatTemplateInit(model: Long, source: ByteArray?, kind: Int): RawHandleResult
+
+    fun chatTemplateFree(template: Long)
+
+    /** [RawIntResult.value] is `1` for a Jinja template, `0` for a llama.cpp builtin format. */
+    fun chatTemplateIsJinja(template: Long): RawIntResult
+
+    /**
+     * Renders a conversation with [template] (`kggml_llama_chat_template_apply()` followed by
+     * `kggml_llama_chat_template_result()`, so it renders once); [RawBytesResult.bytes] is the UTF-8 prompt.
+     */
+    fun chatTemplateApply(template: Long, request: RawChatRequest): RawBytesResult
+
+    /** Names of llama.cpp's builtin chat templates (empty if they cannot be read). */
+    fun chatBuiltinTemplates(): List<String>
+}
+
+/**
+ * The arguments of `kggml_llama_chat_template_apply()`: [roles] holds a [LlamaChatAbi] `ROLE_*` value and [contents]
+ * the UTF-8 content of each message (passed with its exact length). [enableThinking] is `-1` (undefined), `0` or `1`;
+ * [variablesJson] a UTF-8 JSON object or `null`.
+ */
+internal class RawChatRequest(
+    val roles: IntArray,
+    val contents: Array<ByteArray>,
+    val addGenerationPrompt: Boolean,
+    val enableThinking: Int,
+    val variablesJson: ByteArray?,
+)
+
+/** Constants of the "Chat templates" section of `kggml_llama.h`. */
+internal object LlamaChatAbi {
+    const val ROLE_SYSTEM: Int = 0
+    const val ROLE_USER: Int = 1
+    const val ROLE_ASSISTANT: Int = 2
+
+    /** Builtin if the source is a builtin name, otherwise Jinja. */
+    const val KIND_AUTO: Int = 0
+
+    /** The source must be a builtin name. */
+    const val KIND_BUILTIN: Int = 1
 }
 
 /** `kggml_llama_mtmd_params`. */
@@ -193,11 +247,51 @@ internal data class RawModelInfo(
     val parameterCount: Long = 0,
 )
 
+/**
+ * The arguments of `kggml_llama_score()`: evaluate [tokens] as [seqId] from position 0 and report the next-token
+ * distribution rows `firstScored .. tokens.size` ([queries] holds [queriesPerRow] ids per row, row by row). Callers
+ * validate them ([firstScored] in `1..tokens.size`, [topK] >= 0, `queries.size == rows * queriesPerRow`).
+ */
+internal class RawScoreRequest(
+    val tokens: IntArray,
+    val seqId: Int,
+    val firstScored: Int,
+    val topK: Int,
+    val queries: IntArray,
+    val queriesPerRow: Int,
+) {
+    /** The number of rows: `tokens.size - firstScored + 1`. */
+    val rows: Int get() = tokens.size - firstScored + 1
+}
+
+/** `kggml_llama_score()`: a status code plus its row-major outputs (empty unless [status] is OK). */
+internal class RawScoreResult(
+    val status: Int,
+    val tokenLogProbabilities: FloatArray = FloatArray(0),
+    val topTokens: IntArray = IntArray(0),
+    val topLogProbabilities: FloatArray = FloatArray(0),
+    val queryLogProbabilities: FloatArray = FloatArray(0),
+) {
+    companion object {
+        /** An OK result with zeroed arrays sized for [rows] rows of [topK] top tokens and [queriesPerRow] queries. */
+        fun allocate(rows: Int, topK: Int, queriesPerRow: Int): RawScoreResult = RawScoreResult(
+            LlamaStatus.OK,
+            FloatArray(rows),
+            IntArray(rows * topK),
+            FloatArray(rows * topK),
+            FloatArray(rows * queriesPerRow),
+        )
+    }
+}
+
 /** A status code plus one `int32_t` out-parameter. */
 internal data class RawIntResult(val status: Int, val value: Int)
 
 /** A status code plus an opaque handle (`0` unless [status] is OK). */
 internal data class RawHandleResult(val status: Int, val handle: Long)
+
+/** A status code plus an optional string ([present] is `false` when the native value is absent). */
+internal data class RawStringResult(val status: Int, val present: Boolean = false, val value: String = "")
 
 /** A status code plus token ids (empty unless [status] is OK). */
 internal class RawTokensResult(val status: Int, val tokens: IntArray = IntArray(0))

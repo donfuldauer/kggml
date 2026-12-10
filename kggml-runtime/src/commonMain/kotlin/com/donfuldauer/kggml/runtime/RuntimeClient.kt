@@ -93,6 +93,48 @@ internal class RuntimeClient(private val bridgeFactory: () -> NativeRuntimeBridg
     fun availableBackends(): Set<ComputeBackend> =
         backends().filter { it.available }.mapTo(linkedSetOf(ComputeBackend.CPU_ONLY)) { it.backend }
 
+    /** `kggml_runtime_copy_backend_reason()`: why [backend] is unavailable, `null` when it is (or for AUTO). */
+    fun unavailableReason(backend: ComputeBackend): String? {
+        val kind = BackendKind.of(backend) ?: return null
+        return withRuntime { bridge ->
+            val result = bridge.backendReason(kind)
+            check(bridge, result.status, "kggml_runtime_copy_backend_reason", backend)
+            result.value.ifEmpty { null }
+        }
+    }
+
+    /** `kggml_runtime_copy_device_name()` for every GPU device of [backend], in the engines' `gpuDevice` order. */
+    fun deviceNames(backend: ComputeBackend): List<String> {
+        val kind = BackendKind.of(backend) ?: return emptyList()
+        return withRuntime { bridge ->
+            val first = bridge.deviceName(kind, 0)
+            // No device of that kind: INVALID_ARGUMENT with a count of 0. Any other failure is an error.
+            if (first.status == RuntimeStatus.INVALID_ARGUMENT && first.count <= 0) return@withRuntime emptyList()
+            check(bridge, first.status, "kggml_runtime_copy_device_name", backend)
+            val names = ArrayList<String>(first.count)
+            names += first.name
+            for (index in 1 until first.count) {
+                val next = bridge.deviceName(kind, index)
+                // Devices are never unregistered, but stop cleanly if the list got shorter (INVALID_ARGUMENT: no such
+                // device); every other failure is an error, never a silently shorter list.
+                if (next.status == RuntimeStatus.INVALID_ARGUMENT && next.count <= index) break
+                check(bridge, next.status, "kggml_runtime_copy_device_name", backend)
+                names += next.name
+            }
+            names
+        }
+    }
+
+    /** `kggml_runtime_log()`; best-effort, never throws (a runtime that cannot be loaded just logs nothing). */
+    fun log(priority: Int, message: String) {
+        val bridge = try {
+            bridge()
+        } catch (_: InferenceException) {
+            return
+        }
+        bridge.log(priority, message)
+    }
+
     fun resolveBackend(requested: ComputeBackend, allowFallback: Boolean): ComputeBackend =
         ComputeBackend.resolve(requested, availableBackends(), allowFallback)
 

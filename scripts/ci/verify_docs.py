@@ -15,6 +15,7 @@ import sys
 import textwrap
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(os.environ.get("KGGML_DOCS_AUDIT_ROOT") or Path(__file__).resolve().parents[2])
@@ -278,15 +279,204 @@ def check_coordinates() -> None:
                     err(f"{rel}:{number}: com.donfuldauer:{artifact} is not a published artifact {sorted(artifacts)}")
                 if ver and version and ver != version:
                     err(f"{rel}:{number}: com.donfuldauer:{artifact}:{ver} does not match LATEST_RELEASE={version}")
-    # Version pins that name no coordinate: the README's xcframework helper (`val kggmlVersion = "x.y.z"`) and the
-    # samples' version catalogs (`kggml = "x.y.z"`), which consume the published release.
+    # Version pins that name no coordinate (a snippet's `val kggmlVersion = "x.y.z"`).
     pins = [(rel, re.compile(r'\bval kggmlVersion\s*=\s*"([^"]+)"')) for rel in sources]
-    pins += [(rel, re.compile(r'^kggml\s*=\s*"([^"]+)"')) for rel in tracked("samples/*/gradle/libs.versions.toml")]
     for rel, pattern in pins:
         for number, line in enumerate(read(rel).split("\n"), start=1):
             m = pattern.search(line)
             if m and version and m.group(1) != version:
                 err(f"{rel}:{number}: Kggml version {m.group(1)} does not match LATEST_RELEASE={version}")
+    check_sample_versions(version)
+    check_badges()
+    check_minimum_kotlin()
+
+
+def samples_expected_version(latest: str) -> str | None:
+    """The Kggml version the samples' catalogs must pin: LATEST_RELEASE while VERSION_NAME is a -SNAPSHOT (main and
+    development branches, where the samples build against the checkout and the pin only serves kggml.sdk=central),
+    VERSION_NAME itself on a release commit (the release pull request moves them to it, prepare-release.yml), so a
+    release tag's samples build that release from Maven Central (samples/README.md)."""
+    m = re.search(r"^VERSION_NAME=(\d+\.\d+\.\d+)(-SNAPSHOT)?$", read("gradle.properties"), re.MULTILINE)
+    if not m:
+        return latest or None
+    return (latest or None) if m.group(2) else m.group(1)
+
+
+def check_sample_versions(latest: str) -> None:
+    """The samples' version catalogs (`kggml = "x.y.z"`) pin one Kggml version, samples_expected_version()."""
+    expected = samples_expected_version(latest)
+    found: set[str] = set()
+    for rel in tracked("samples/*/gradle/libs.versions.toml"):
+        for number, line in enumerate(read(rel).split("\n"), start=1):
+            m = re.match(r'^kggml\s*=\s*"([^"]+)"', line)
+            if not m:
+                continue
+            found.add(m.group(1))
+            if expected and m.group(1) != expected:
+                err(
+                    f"{rel}:{number}: Kggml version {m.group(1)} is not {expected} (the samples pin LATEST_RELEASE="
+                    f"{latest} while VERSION_NAME is a -SNAPSHOT, VERSION_NAME on a release commit)"
+                )
+    if len(found) > 1:
+        err(f"samples/*/gradle/libs.versions.toml: the samples pin different Kggml versions {sorted(found)}")
+
+
+# README badges that spell out a toolchain version, and the version catalog entry each must match.
+def shields_escape(text: str) -> str:
+    """`text` as a static shields.io badge path segment writes it: a literal `-` or `_` is doubled."""
+    return text.replace("-", "--").replace("_", "__")
+
+
+# Group 1 is the version as the badge URL writes it (a pre-release such as 2.6.0-RC as 2.6.0--RC); the function turns
+# the catalog version into that form.
+BADGES: list[tuple[re.Pattern[str], str, str, Callable[[str], str]]] = [
+    (re.compile(r"img\.shields\.io/badge/Kotlin-((?:[^-/?\s]|--)+)-"), "kotlin", "Kotlin badge", shields_escape),
+    (re.compile(r"img\.shields\.io/badge/API-(\d+)%2B"), "android-minSdk", "Android API badge", str),
+]
+
+
+def check_badges() -> None:
+    """Static README badges must name the versions the build uses (gradle/libs.versions.toml)."""
+    if "gradle/libs.versions.toml" not in tracked("gradle/libs.versions.toml"):
+        return
+    catalog = read("gradle/libs.versions.toml")
+    for number, line in enumerate(read("README.md").split("\n"), start=1):
+        for pattern, key, what, encode in BADGES:
+            m = pattern.search(line)
+            if not m:
+                continue
+            want = catalog_version(catalog, key)
+            if want is None:
+                err(f"README.md:{number}: {what} has no '{key}' entry in gradle/libs.versions.toml to match")
+            elif m.group(1) != encode(want):
+                err(f"README.md:{number}: {what} says {m.group(1)}, gradle/libs.versions.toml {key} = {want}")
+
+
+# The README's "Minimum Kotlin version" section (issue #246): the Kotlin Kggml is built with, and per consumer platform
+# the oldest Kotlin that can read what it publishes.
+# The whole version, a pre-release qualifier included (2.6.0-RC, 2.3.20-Beta2), but not a full stop after it.
+KOTLIN_VERSION = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?"
+BUILT_WITH = re.compile(rf"Kggml is built with Kotlin ({KOTLIN_VERSION})")
+# The Kotlin/Native row quotes the error an older compiler reports: its ABI version is the Kotlin/Native minimum.
+KLIB_ABI = re.compile(r"Incompatible ABI version (\d+\.\d+\.\d+)")
+MINIMUM_ROWS = {
+    # Kotlin/JVM reads class metadata one minor version ahead of its own.
+    "Android, JVM": "jvm",
+    # Kotlin/Native reads only klibs whose ABI version (the compiler's major.minor.0) is not newer than its own.
+    "iOS, macOS (Kotlin/Native)": "native",
+}
+
+
+def minimum_kotlin(built_with: str) -> dict[str, str | None]:
+    """The minimum consumer Kotlin per platform for a build with Kotlin `built_with` (None: not derivable)."""
+    major, minor = (int(x) for x in built_with.split(".")[:2])
+    return {
+        "native": f"{major}.{minor}.0",
+        # The previous minor of x.0 is a different major line whose last minor is unknown here.
+        "jvm": f"{major}.{minor - 1}.0" if minor > 0 else None,
+    }
+
+
+def minimum_row(label: str) -> re.Pattern[str]:
+    """The README's "Minimum Kotlin version" table row for `label`; group 1 is its version."""
+    return re.compile(rf"^\|\s*{re.escape(label)}\s*\|\s*(\d+\.\d+\.\d+)\s*\|")
+
+
+def catalog_version(catalog: str, key: str) -> str | None:
+    """The `key = "..."` version of gradle/libs.versions.toml text `catalog`, or None."""
+    m = re.search(rf'^{re.escape(key)}\s*=\s*"([^"]+)"', catalog, re.MULTILINE)
+    return m.group(1) if m else None
+
+
+def fix_catalog_versions() -> None:
+    """--fix: rewrite the README's versions that follow gradle/libs.versions.toml, before the checks run.
+
+    The Kotlin and Android API badges, the "Kggml is built with Kotlin" line, the "Minimum Kotlin version" rows and
+    the klib ABI version their Kotlin/Native error quotes (derived by minimum_kotlin()). A row whose minimum cannot be
+    derived is left for the check to judge.
+    """
+    if "gradle/libs.versions.toml" not in tracked("gradle/libs.versions.toml") or not tracked("README.md"):
+        return
+    catalog = read("gradle/libs.versions.toml")
+    rules: list[tuple[re.Pattern[str], str | None, str]] = []
+    for pattern, key, what, encode in BADGES:
+        want = catalog_version(catalog, key)
+        rules.append((pattern, None if want is None else encode(want), what))
+    kotlin = catalog_version(catalog, "kotlin")
+    if kotlin and re.match(r"^\d+\.\d+\.\d+", kotlin):
+        rules.append((BUILT_WITH, kotlin, "built-with Kotlin"))
+        minimums = minimum_kotlin(kotlin)
+        rules += [
+            (minimum_row(label), minimums[key], f"minimum Kotlin for {label}") for label, key in MINIMUM_ROWS.items()
+        ]
+        rules.append((KLIB_ABI, minimums["native"], "klib ABI version in the Kotlin/Native error"))
+        for label, key in MINIMUM_ROWS.items():
+            if minimums[key] is None:
+                print(
+                    f"docs audit: --fix: cannot derive the minimum Kotlin for {label} from Kotlin {kotlin}: "
+                    "set it by hand"
+                )
+    lines = read("README.md").split("\n")
+    changed = False
+    for index, original in enumerate(lines):
+        text = original
+        for pattern, want, what in rules:
+            m = pattern.search(text)
+            if want is None or not m or m.group(1) == want:
+                continue
+            print(f"docs audit: --fix: README.md:{index + 1}: {what} {m.group(1)} -> {want}")
+            text = text[: m.start(1)] + want + text[m.end(1) :]
+        if text != original:
+            lines[index] = text
+            changed = True
+    if changed:
+        (ROOT / "README.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def check_minimum_kotlin() -> None:
+    """The README must state the minimum consumer Kotlin per platform, derived from the catalog's `kotlin`."""
+    if "gradle/libs.versions.toml" not in tracked("gradle/libs.versions.toml"):
+        return
+    want = re.search(r'^kotlin\s*=\s*"([^"]+)"', read("gradle/libs.versions.toml"), re.MULTILINE)
+    if not want or not re.match(r"^\d+\.\d+\.\d+", want.group(1)):
+        err("gradle/libs.versions.toml: no 'kotlin' version to derive the README's minimum Kotlin versions from")
+        return
+    kotlin = want.group(1)
+    expected = minimum_kotlin(kotlin)
+    lines = read("README.md").split("\n")
+    built = [(n, m.group(1)) for n, line in enumerate(lines, start=1) if (m := BUILT_WITH.search(line))]
+    if not built:
+        err(f"README.md: no 'Kggml is built with Kotlin {kotlin}' line (section 'Minimum Kotlin version')")
+    for number, version in built:
+        if version != kotlin:
+            err(
+                f"README.md:{number}: says Kggml is built with Kotlin {version}, "
+                f"gradle/libs.versions.toml kotlin = {kotlin}"
+            )
+    for label, key in MINIMUM_ROWS.items():
+        row = minimum_row(label)
+        found = [(n, m.group(1)) for n, line in enumerate(lines, start=1) if (m := row.match(line))]
+        if not found:
+            err(f"README.md: the 'Minimum Kotlin version' table has no '| {label} | <version> |' row")
+        for number, version in found:
+            need = expected[key]
+            if need is None:
+                # x.0.0: the previous minor is the last of the previous major line, which only a person can name.
+                print(
+                    f"docs audit: note: README.md:{number}: the minimum Kotlin for {label} ({version}) cannot be "
+                    f"derived from Kotlin {kotlin}: check it by hand"
+                )
+            elif version != need:
+                err(
+                    f"README.md:{number}: minimum Kotlin for {label} says {version}, but a build with Kotlin {kotlin} "
+                    f"needs {need}"
+                )
+    for number, line in enumerate(lines, start=1):
+        if (m := KLIB_ABI.search(line)) and m.group(1) != expected["native"]:
+            err(
+                f"README.md:{number}: quotes klib ABI version {m.group(1)}, but a build with Kotlin {kotlin} "
+                f"has ABI version {expected['native']}"
+            )
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -382,10 +572,22 @@ CLASS_START = re.compile(
 )
 
 
+def annotation_start(lines: list[str], j: int) -> int | None:
+    """The first line of the annotation that ends on line [j] (one line, or a multi-line `@A(...)`), else None."""
+    if re.match(r"^\s*@[\w.]+", lines[j]) and lines[j].count("(") >= lines[j].count(")"):
+        return j
+    depth = 0
+    for k in range(j, -1, -1):
+        depth += lines[k].count(")") - lines[k].count("(")
+        if depth <= 0:
+            return k if k != j and re.match(r"^\s*@[\w.]+\(", lines[k]) else None
+    return None
+
+
 def kdoc_above(lines: list[str], i: int) -> str | None:
     j = i - 1
-    while j >= 0 and re.match(r"^\s*@[\w.]+", lines[j]):
-        j -= 1
+    while j >= 0 and (start := annotation_start(lines, j)) is not None:
+        j = start - 1
     if j < 0 or not lines[j].strip().endswith("*/"):
         return None
     end = j
@@ -498,11 +700,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--online", action="store_true", help="also request every external http(s) link")
     parser.add_argument("--only", default=",".join(CHECKS), help=f"comma-separated subset of {','.join(CHECKS)}")
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="first rewrite README.md's versions that follow gradle/libs.versions.toml (Kotlin and Android API "
+        "badges, built-with Kotlin, minimum Kotlin rows)",
+    )
     args = parser.parse_args()
     selected = [c for c in args.only.split(",") if c]
     unknown = [c for c in selected if c not in CHECKS]
     if unknown:
         parser.error(f"unknown check(s): {unknown}")
+    if args.fix:
+        fix_catalog_versions()
     for check in selected:
         CHECKS[check](args)
     for message in errors:

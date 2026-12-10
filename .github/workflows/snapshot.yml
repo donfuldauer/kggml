@@ -11,8 +11,12 @@ name: Snapshot (Maven Central snapshots)
 #                    other jobs: no changes since the last snapshot. A manual dispatch always publishes.
 #   desktop-natives  desktop-natives.yml (shared with release.yml): the Linux and Windows desktop runtimes and the
 #                    desktop Vulkan add-on modules.
-#   publish          macos-latest (the only host that builds every KMP target), as release.yml's publish job: iOS
-#                    xcframeworks, then scripts/ci/publish-snapshot.sh publish with every native library bundled.
+#   publish          macos-latest (the only host that builds every KMP target), as release.yml's publish job: the
+#                    Apple static native libraries the iOS / macOS klibs carry (issue #285), then
+#                    scripts/ci/publish-snapshot.sh publish with every native library bundled. A real publish then
+#                    uploads the published marker. The snapshot repository alone is then a complete snapshot: iOS
+#                    consumers need no GitHub download (the xcframework pre-releases snapshot-<x.y.z> of issue #235 are
+#                    gone; post-release.yml deletes one an earlier nightly left once its line is released).
 #
 # Triggers:
 #   - after the nightly CI run (ci.yml `schedule` on main) succeeds: the snapshot is always a commit that passed the
@@ -21,12 +25,12 @@ name: Snapshot (Maven Central snapshots)
 #     a workflow artifact; needs no credentials).
 # Secrets: MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD (Central Portal user token, as release.yml), and the
 # optional SIGNING_KEY / SIGNING_KEY_PASSWORD / SIGNING_KEY_ID (signed when set). See docs/RELEASING.md.
-# The iOS xcframeworks are not published (SwiftPM consumers use releases only). Never runs on pull requests.
+# Never runs on pull requests.
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] only a successful nightly ci.yml run on main (job `version`), never PR code
     # Must match the `name:` of ci.yml.
-    workflows: ["CI (Phase 1 cross-platform matrix)"]
+    workflows: ["CI"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -74,11 +78,29 @@ jobs:
           echo "Snapshots are published from main only (got ${GITHUB_REF}); dispatch with dry_run for branches." >&2
           exit 1
 
+      # Checks out the trusted ref (workflow_run: main's tip; dispatch: the dispatched ref), never a commit named by the
+      # triggering run: the nightly's commit is only checked out below, once it is proven to be on main (OpenSSF
+      # Scorecard Dangerous-Workflow). Full history (~6 MiB, no submodules) for that ancestry check.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Check out the nightly's commit (only once it is proven to be on main)
+        if: github.event_name == 'workflow_run'
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ ! "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "The triggering run's head_sha is not a commit id: '${HEAD_SHA}'." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${HEAD_SHA}" "$(git rev-parse HEAD)"; then
+            echo "${HEAD_SHA} (the nightly's commit) is not on main ($(git rev-parse HEAD)): refusing to publish it." >&2
+            exit 1
+          fi
+          git checkout --quiet --detach "${HEAD_SHA}"
 
       - name: Read the snapshot version
         id: version
@@ -166,13 +188,10 @@ jobs:
           merge-multiple: true
           path: build/release-addons
 
-      - name: Build the iOS xcframeworks (GgmlRuntime, KggmlWhisper, KggmlLlama, KggmlDiffusion)
+      # The static libraries the Apple klibs embed (issue #285): runtime, whisper, llama, diffusion.
+      - name: Build the Apple static libraries (build/native-apple)
         timeout-minutes: 60
-        run: |
-          ./kggml-runtime/native/scripts/build-ios-xcframework.sh
-          ./kggml-whisper/native/scripts/build-ios-xcframework.sh
-          ./kggml-llama/native/scripts/build-ios-xcframework.sh
-          ./kggml-diffusion/native/scripts/build-ios-xcframework.sh
+        run: ./scripts/ios/build-apple-static.sh all --rebuild
 
       - name: Publish every coordinate (all targets)
         timeout-minutes: 60
@@ -199,8 +218,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Marks the commit as published, so a nightly with no new commit skips (version job). Kept as long as Central
-      # keeps snapshots; after that the next nightly publishes the commit again.
+      - name: Summary
+        if: env.DRY_RUN != 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          REF: ${{ needs.version.outputs.ref }}
+        run: |
+          {
+            echo "### Published \`com.donfuldauer:kggml-bom:${VERSION}\`"
+            echo
+            echo "From ${REF}. Repository: \`https://central.sonatype.com/repository/maven-snapshots/\`"
+            echo "(consumer setup: docs/RELEASING.md, \"Nightly snapshots\")."
+          } >>"${GITHUB_STEP_SUMMARY}"
+
+      # Marks the commit as published, so a nightly with no new commit skips (version job). Kept as long as Central keeps
+      # snapshots.
       - name: Mark the commit as published
         if: env.DRY_RUN != 'true'
         env:
@@ -218,16 +250,3 @@ jobs:
           path: build/snapshot-marker/published.txt
           if-no-files-found: error
           retention-days: 90
-
-      - name: Summary
-        if: env.DRY_RUN != 'true'
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-          REF: ${{ needs.version.outputs.ref }}
-        run: |
-          {
-            echo "### Published \`com.donfuldauer:kggml-bom:${VERSION}\`"
-            echo
-            echo "From ${REF}. Repository: \`https://central.sonatype.com/repository/maven-snapshots/\`"
-            echo "(consumer setup: docs/RELEASING.md, \"Nightly snapshots\")."
-          } >>"${GITHUB_STEP_SUMMARY}"

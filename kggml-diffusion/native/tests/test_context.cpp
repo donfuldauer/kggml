@@ -130,6 +130,79 @@ TEST(DiffusionContext, WellFormedGgufThatIsNotADiffusionModelIsModelLoadFailed) 
     EXPECT_TRUE(contains(msg, "get sd version from file failed")) << msg;
 }
 
+TEST(DiffusionContext, RefusedWeightBufferIsOutOfMemoryInsteadOfAnAbort) {
+    // #276: a 768-wide CLIP token embedding alone makes stable-diffusion.cpp detect an SD 1.x family model, so init()
+    // builds the text encoder and UNet runners and allocates their weight buffers; the hook refuses the first.
+    // Upstream ignores that result and would load weights into unallocated tensors (GGML_ASSERT); Kggml's allocator
+    // throws, new_sd_ctx() (patched) frees the half-built context, and the create fails with a typed status. Nothing
+    // leaks (expect_create_fails).
+    const std::string path = write_gguf(
+        "kggml-diffusion-sd1-", "cond_stage_model.transformer.text_model.embeddings.token_embedding.weight", 768);
+    kggml_diffusion_test_fail_tensor_allocs(1);
+    const std::string msg = expect_create_fails(cpu_params(path), KGGML_STATUS_OUT_OF_MEMORY);
+    kggml_diffusion_test_fail_tensor_allocs(0);
+    EXPECT_TRUE(contains(msg, "could not allocate the model weights")) << msg;
+    EXPECT_TRUE(contains(msg, "CPU tensor buffer (out of memory)")) << msg;
+}
+
+TEST(DiffusionContext, FailedGpuWeightUploadIsBackendUnavailableInsteadOfAnAbort) {
+    // #317: a GPU backend that fails a weight upload in stable-diffusion.cpp's loader (ggml-opencl's repack, patched to
+    // throw instead of aborting) makes new_sd_ctx() throw UploadError; the create reports BACKEND_UNAVAILABLE, which
+    // DiffusionEngine answers with a CPU fallback. The hook throws it where new_sd_ctx() would run.
+    const std::string path = write_gguf("kggml-diffusion-upload-", "kggml.test.weight", 64);
+    kggml_diffusion_test_upload_error_in_next_sd_ctx();
+    const std::string msg = expect_create_fails(cpu_params(path), KGGML_STATUS_BACKEND_UNAVAILABLE);
+    EXPECT_TRUE(contains(msg, "failed to upload the model weights to the GPU")) << msg;
+    EXPECT_TRUE(contains(msg, "injected GPU upload failure")) << msg;
+}
+
+// #318: new_sd_ctx() computes on the backend while loading (SD 2.x v-prediction probe), so a GPU driver failure such
+// as ggml-vulkan's vk::SystemError can be thrown from it. On a GPU that is BACKEND_UNAVAILABLE (the engine falls back
+// to the CPU); a JSON parse error is the model's fault on every backend.
+TEST(DiffusionContext, GpuFailureWhileLoadingIsBackendUnavailable) {
+    const std::string path = write_gguf("kggml-diffusion-gpuload-", "kggml.test.weight", 16);
+    for (const int32_t gpu : {KGGML_BACKEND_VULKAN, KGGML_BACKEND_METAL, KGGML_BACKEND_OPENCL}) {
+        for (const int32_t kind :
+             {KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR, KGGML_DIFFUSION_TEST_SD_CTX_THROW_RUNTIME_ERROR}) {
+            kggml_diffusion_test_throw_in_next_sd_ctx_as(kind, gpu);
+            const std::string msg = expect_create_fails(cpu_params(path), KGGML_STATUS_BACKEND_UNAVAILABLE);
+            EXPECT_TRUE(contains(msg, " backend failed while loading the model: ")) << msg;
+            EXPECT_FALSE(contains(msg, "could not parse the model")) << msg;
+            if (gpu == KGGML_BACKEND_VULKAN) {
+                EXPECT_TRUE(contains(msg, "Vulkan backend")) << msg;
+            }
+            if (kind == KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR) {
+                EXPECT_TRUE(contains(msg, "vk::Device::createComputePipeline: ErrorUnknown")) << msg;
+            }
+        }
+    }
+}
+
+TEST(DiffusionContext, ParseErrorWhileLoadingIsModelLoadFailedOnEveryBackend) {
+    const std::string path = write_gguf("kggml-diffusion-parse-", "kggml.test.weight", 16);
+    for (const int32_t gpu : {KGGML_BACKEND_CPU, KGGML_BACKEND_VULKAN}) {
+        kggml_diffusion_test_throw_in_next_sd_ctx_as(KGGML_DIFFUSION_TEST_SD_CTX_THROW_JSON_PARSE_ERROR, gpu);
+        const std::string msg = expect_create_fails(cpu_params(path), KGGML_STATUS_MODEL_LOAD_FAILED);
+        EXPECT_TRUE(contains(msg, "could not parse the model")) << msg;
+    }
+}
+
+TEST(DiffusionContext, OtherCpuFailureWhileLoadingIsModelLoadFailedWithoutClaimingAParseError) {
+    const std::string path = write_gguf("kggml-diffusion-cpuload-", "kggml.test.weight", 16);
+    for (const int32_t kind :
+         {KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR, KGGML_DIFFUSION_TEST_SD_CTX_THROW_RUNTIME_ERROR}) {
+        kggml_diffusion_test_throw_in_next_sd_ctx_as(kind, KGGML_BACKEND_CPU);
+        const std::string msg = expect_create_fails(cpu_params(path), KGGML_STATUS_MODEL_LOAD_FAILED);
+        EXPECT_TRUE(contains(msg, "stable-diffusion.cpp failed while loading the model: ")) << msg;
+        EXPECT_FALSE(contains(msg, "could not parse the model")) << msg;
+    }
+    // Disarming leaves the next create alone (it reaches the real loader: not a diffusion model).
+    kggml_diffusion_test_throw_in_next_sd_ctx_as(KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR, KGGML_BACKEND_VULKAN);
+    kggml_diffusion_test_throw_in_next_sd_ctx_as(0, KGGML_BACKEND_VULKAN);
+    EXPECT_TRUE(contains(expect_create_fails(cpu_params(path), KGGML_STATUS_MODEL_LOAD_FAILED),
+                         "could not load a diffusion model"));
+}
+
 TEST(DiffusionContext, HundredCharTensorNamesParseThroughTheSharedGgml) {
     // ggml's gguf reader (libggml-base of :kggml-runtime) rejects names >= GGML_MAX_NAME. A 100-char tensor name
     // therefore only gets past the gguf parse into stable-diffusion.cpp's model detection when the runtime was
@@ -235,6 +308,7 @@ TEST(DiffusionContext, StubInfoAndAbortFlag) {
     EXPECT_EQ(info.backend, KGGML_BACKEND_CPU);
     EXPECT_EQ(info.uses_gpu, 0);
     EXPECT_EQ(info.supports_image_generation, 0);
+    EXPECT_EQ(info.spatial_multiple, 8);
     EXPECT_EQ(kggml_diffusion_context_get_info(stub.get(), nullptr), KGGML_STATUS_INVALID_ARGUMENT);
 
     EXPECT_EQ(kggml_diffusion_abort_requested(stub.get()), 0);

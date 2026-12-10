@@ -6,7 +6,8 @@
 #   - github-actions: the actions used by .github/workflows/.
 #   - pip: the pinned shell linters of scripts/ci/lint-shell.sh (scripts/ci/requirements-shell-lint.txt), workflow
 #     linters of scripts/ci/lint-workflows.sh (scripts/ci/requirements-workflow-lint.txt) and Python linters of
-#     scripts/ci/lint-python.sh (scripts/ci/requirements-python-lint.txt).
+#     scripts/ci/lint-python.sh (scripts/ci/requirements-python-lint.txt), and the hash-pinned Python dependencies of the
+#     drift audit (scripts/ci/requirements-drift-audit.txt; Dependabot rewrites the --hash lines too).
 # Not covered, on purpose:
 #   - The upstream C/C++ libraries (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp) are git submodules pinned in
 #     CMakeLists.txt and NOTICE and checked by scripts/ci/verify-*-pin.sh. They have to move together (every engine

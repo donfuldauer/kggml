@@ -39,12 +39,19 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/src/cpu_topology.cpp
     ${PROJECT_SOURCE_DIR}/src/cpu_variant.cpp
     ${PROJECT_SOURCE_DIR}/src/device_policy.cpp
+    ${PROJECT_SOURCE_DIR}/src/duplicate_ggml.cpp
     ${PROJECT_SOURCE_DIR}/src/native_log.cpp
     test_native_log.cpp
+    test_duplicate_ggml.cpp
     test_cpu_variant.cpp
     test_cpu_backend.cpp
     test_device_policy.cpp
 )
+
+# Metal library loading (#243) is observed through ggml's own log and API, linked directly in the split layout only.
+if(GGML_METAL AND NOT KGGML_RUNTIME_MONOLITHIC)
+    target_sources(kggml_runtime_tests PRIVATE test_metal_library.cpp)
+endif()
 
 target_include_directories(
     kggml_runtime_tests
@@ -67,6 +74,7 @@ target_compile_definitions(
         KGGML_TEST_EXPECT_GGML_VERSION="${KGGML_GGML_PINNED_VERSION}"
         KGGML_TEST_EXPECT_GGML_COMMIT="${KGGML_GGML_PINNED_COMMIT}"
         KGGML_TEST_EXPECT_METAL=$<BOOL:${GGML_METAL}>
+        KGGML_TEST_EXPECT_METAL_PRECOMPILED=$<BOOL:${KGGML_METAL_PRECOMPILE}>
         KGGML_TEST_EXPECT_VULKAN=$<BOOL:${GGML_VULKAN}>
         KGGML_TEST_EXPECT_COREML=$<BOOL:${KGGML_ENABLE_COREML}>
         $<$<BOOL:${KGGML_RUNTIME_TEST_HOOKS}>:KGGML_RUNTIME_TEST_HOOKS=1>
@@ -91,9 +99,19 @@ foreach(_probe IN ITEMS a b)
     )
     add_dependencies(kggml_runtime_tests kggml_ffi_probe_${_probe})
 endforeach()
+# A second, unrelated "ggml" (two exported ggml symbols, nothing else) for the duplicate-ggml scan (#285).
+add_library(kggml_fake_second_ggml MODULE fake_second_ggml.cpp)
+set_target_properties(
+    kggml_fake_second_ggml
+    PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-modules"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-modules"
+)
+add_dependencies(kggml_runtime_tests kggml_fake_second_ggml)
 target_compile_definitions(
     kggml_runtime_tests
     PRIVATE
+        KGGML_TEST_FAKE_SECOND_GGML="$<TARGET_FILE:kggml_fake_second_ggml>"
         KGGML_TEST_FFI_PROBE_A="$<TARGET_FILE:kggml_ffi_probe_a>"
         KGGML_TEST_FFI_PROBE_B="$<TARGET_FILE:kggml_ffi_probe_b>"
 )
@@ -105,6 +123,10 @@ endif()
 # shared libggml: backend modules (the Android GPU add-ons) link it, and the test queries its registry directly.
 if(NOT KGGML_RUNTIME_MONOLITHIC)
     target_sources(kggml_runtime_tests PRIVATE test_backend_modules.cpp)
+    # #317: kggml/backend_transfer.hpp through a fake backend buffer (ggml-backend-impl.h) and libggml-base's
+    # ggml_backend_tensor_set().
+    target_sources(kggml_runtime_tests PRIVATE test_backend_transfer.cpp)
+    target_include_directories(kggml_runtime_tests SYSTEM PRIVATE ${KGGML_GGML_SOURCE_DIR}/src)
     foreach(_fake IN ITEMS good bad)
         add_library(kggml_fake_backend_${_fake} MODULE fake_backend_module.cpp)
         target_include_directories(

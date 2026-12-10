@@ -2,6 +2,7 @@
 #include "cpu_topology.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <fstream>
 #include <set>
@@ -27,6 +28,11 @@
 namespace kggml::detail {
 
 namespace {
+
+// A core is in the top tiers when its cpu_capacity is at least this percentage of the highest one.
+constexpr long long kCapacityTierPercent = 75;
+// Upper bound of the capacity-based count (phones): ggml threads past four rarely help there.
+constexpr std::size_t kMaxCapacityCores = 4;
 
 bool read_first_line(const std::string & path, std::string & out) {
     std::ifstream in(path);
@@ -122,9 +128,11 @@ int performance_cores_from_sysfs(const std::string & cpu_root) {
     }
 
     // Preferred signal (ARM / Android): cpu_capacity, the scheduler's per-core performance score normalised to the
-    // fastest core (1024). Phones have prime, performance and efficiency clusters; the efficiency cores score far
-    // below half of the prime core, the performance cores above it, so "at least half the highest capacity" keeps
-    // prime + performance cores. Only used when the capacities differ (homogeneous CPUs report the same value).
+    // fastest core (1024). Only the top tiers are used: cores within kCapacityTierPercent of the highest capacity, at
+    // most kMaxCapacityCores of them. "At least half the top core" (the earlier rule) also took in the 627-capacity
+    // tier of a Tensor G6 (627 x2, 800 x4, 1024 x1) and so every core, the slowest measured setting there (#241);
+    // ggml's threadpool waits for its slowest thread at every barrier, and beyond four threads phones gain little
+    // and often lose. Only used when the capacities differ (homogeneous CPUs report the same value).
     long long max_capacity = 0;
     long long min_capacity = 0;
     int with_capacity = 0;
@@ -147,10 +155,15 @@ int performance_cores_from_sysfs(const std::string & cpu_root) {
         return 0;
     }
 
-    // Count physical cores: SMT siblings share the same core_cpus_list / thread_siblings_list.
+    // Count physical cores: SMT siblings share the same core_cpus_list / thread_siblings_list. With capacities, the
+    // highest-capacity cores come first so the kMaxCapacityCores cap keeps the fastest ones.
+    if (use_capacity) {
+        std::stable_sort(infos.begin(), infos.end(),
+                         [](const cpu_info & a, const cpu_info & b) { return a.capacity > b.capacity; });
+    }
     std::set<std::string> cores;
     for (const auto & ci : infos) {
-        const bool selected = use_capacity ? ci.capacity > 0 && ci.capacity * 2 >= max_capacity
+        const bool selected = use_capacity ? ci.capacity > 0 && ci.capacity * 100 >= max_capacity * kCapacityTierPercent
                                            : ci.max_freq > 0 && ci.max_freq == highest;
         if (!selected) {
             continue;
@@ -160,6 +173,9 @@ int performance_cores_from_sysfs(const std::string & cpu_root) {
         if (!read_first_line(topo + "core_cpus_list", siblings) &&
             !read_first_line(topo + "thread_siblings_list", siblings)) {
             siblings = "cpu" + std::to_string(ci.cpu);
+        }
+        if (use_capacity && cores.size() >= kMaxCapacityCores && cores.count(siblings) == 0) {
+            break;
         }
         cores.insert(siblings);
     }

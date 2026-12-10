@@ -1,6 +1,6 @@
 # Kggml whisper.cpp engine (:kggml-whisper native layer).
 #
-# Builds ONE shared library, kggml_whisper (KggmlWhisper.framework on iOS), from the pinned whisper.cpp
+# Builds ONE shared library, kggml_whisper (for Apple Kotlin/Native a prelinked static libkggml_whisper.a, issue #285), from the pinned whisper.cpp
 # sources (git submodule third_party/whisper.cpp) plus the Kggml C ABI wrapper (include/kggml_whisper.h):
 # PCM resampler / downmixer, backend toggle (use_gpu), CoreML gate, abort plumbing and FFI error mapping.
 #
@@ -41,6 +41,8 @@ endif()
 
 include(CMakeDependentOption)
 
+# Core ML by default on iOS; the macOS static slice (macos-static preset, issue #93) turns it on too, the JVM desktop
+# macOS host build stays without it.
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_whisper_coreml_default ON)
 else()
@@ -74,11 +76,6 @@ endif()
 # Build settings specific to this engine (the shared ones come from kggml-common.cmake above)
 # ---------------------------------------------------------------------------------------------------------
 
-# The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
-if(APPLE)
-    list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
-endif()
-
 # ---------------------------------------------------------------------------------------------------------
 # :kggml-runtime (shared ggml) - consumed, never built here
 # ---------------------------------------------------------------------------------------------------------
@@ -95,7 +92,7 @@ foreach(_t ggml ggml-base ggml-cpu)
     endif()
 endforeach()
 
-# Monolithic runtime (iOS GgmlRuntime.framework): kggml::ggml is an alias of kggml::runtime.
+# Monolithic runtime (Apple static libkggml_runtime.a): kggml::ggml is an alias of kggml::runtime.
 if(NOT DEFINED KGGML_RUNTIME_MONOLITHIC)
     set(KGGML_RUNTIME_MONOLITHIC OFF)
 endif()
@@ -128,13 +125,29 @@ endif()
 # kggml_whisper shared library = whisper.cpp + Kggml C ABI
 # ---------------------------------------------------------------------------------------------------------
 
+# #274: compile a patched copy of src/whisper.cpp whose model loader fails the load when a weight buffer cannot be
+# allocated, instead of aborting the process on the unallocated tensors; see cmake/kggml-whisper-patch.cmake. The
+# submodule stays pristine.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-whisper-patch.cmake")
+set(_kggml_whisper_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/whisper.cpp")
+kggml_patch_whisper("${KGGML_WHISPER_SOURCE_DIR}/src" "${_kggml_whisper_patched_dir}")
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY
+        CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-whisper-patch.cmake"
+            "${KGGML_WHISPER_SOURCE_DIR}/src/whisper.cpp"
+)
+
 set(KGGML_WHISPER_SOURCES
     src/kggml_whisper.cpp
     src/pcm.cpp
     src/resampler.cpp
     src/errors.cpp
     src/coreml_gate.cpp
-    "${KGGML_WHISPER_SOURCE_DIR}/src/whisper.cpp"
+    src/weight_alloc.cpp
+    "${_kggml_whisper_patched_dir}/whisper.cpp"
     "${KGGML_WHISPER_SOURCE_DIR}/src/aneforge/whisper-aneforge.cpp"
 )
 
@@ -159,7 +172,15 @@ if(KGGML_WHISPER_COREML)
     )
 endif()
 
-add_library(kggml_whisper SHARED ${KGGML_WHISPER_SOURCES})
+# Apple static distribution (issue #285): next to the runtime's Apple static layout (KGGML_RUNTIME_MONOLITHIC on
+# Apple) the engine is a static library, prelinked into ONE object (libkggml_whisper.a) with ggml left unresolved: the
+# Kotlin/Native final link resolves it against the runtime's libkggml_runtime.a, the single ggml of the app.
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    set(_kggml_whisper_library_type STATIC)
+else()
+    set(_kggml_whisper_library_type SHARED)
+endif()
+add_library(kggml_whisper ${_kggml_whisper_library_type} ${KGGML_WHISPER_SOURCES})
 add_library(kggml::whisper ALIAS kggml_whisper)
 
 target_include_directories(
@@ -215,14 +236,15 @@ set(_kggml_own_sources
     src/resampler.cpp
     src/errors.cpp
     src/coreml_gate.cpp
+    src/weight_alloc.cpp
 )
 if(MSVC)
     target_compile_options(kggml_whisper PRIVATE /EHsc /utf-8)
 endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
-# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
-# GgmlRuntime.framework in the monolithic iOS layout.
+# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
+# layout (iOS, macOS Kotlin/Native) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
 target_link_libraries(kggml_whisper PUBLIC kggml::runtime PRIVATE kggml::ggml Threads::Threads)
 
 if(KGGML_WHISPER_COREML)
@@ -232,33 +254,19 @@ if(KGGML_WHISPER_COREML)
     set_target_properties(kggml_whisper PROPERTIES XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES)
 endif()
 
-if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    set_target_properties(
-        kggml_whisper
-        PROPERTIES
-            OUTPUT_NAME KggmlWhisper
-            FRAMEWORK TRUE
-            MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.whisper
-            MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-            MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            PUBLIC_HEADER
-                "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_whisper.h;${KGGML_WHISPER_SOURCE_DIR}/include/whisper.h"
-            XCODE_ATTRIBUTE_SKIP_INSTALL NO
-            XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
-            XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS
-                "@executable_path/Frameworks @loader_path/Frameworks @loader_path/.."
-    )
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    kggml_apple_static_prelink(kggml_whisper kggml_whisper) # -> ${CMAKE_BINARY_DIR}/apple-static/libkggml_whisper.a
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
-# kggml_whisper_jni: JNI bridge for the Kotlin WhisperEngine on Android + JVM Desktop (not used on iOS, where
-# Kotlin/Native calls the C ABI directly through cinterop). Links kggml_whisper dynamically.
+# kggml_whisper_jni: JNI bridge for the Kotlin WhisperEngine on Android + JVM Desktop (not used in the Apple static
+# slices for iOS and macOS Kotlin/Native, which call the C ABI directly through cinterop). Links kggml_whisper dynamically.
 # ---------------------------------------------------------------------------------------------------------
 
 set(KGGML_WHISPER_JNI_INCLUDE_DIRS "")
 if(ANDROID)
     set(_kggml_whisper_jni_default ON) # jni.h ships in the NDK sysroot
-elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif((APPLE AND KGGML_RUNTIME_MONOLITHIC) OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_whisper_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time).

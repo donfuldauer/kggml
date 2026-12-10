@@ -11,12 +11,13 @@ implementation("com.donfuldauer:kggml-runtime-opencl")
 Nothing to call. When `:kggml-runtime` loads, it finds `libggml-opencl.so` in the app and registers it
 (`kggml_runtime_load_backend`). The module links the device vendor's `libOpenCL.so`, which the add-on's manifest
 declares (`<uses-native-library android:name="libOpenCL.so" android:required="false"/>`, needed from Android 12 on).
-`ComputeBackend.GPU_OPENCL` targets it, and `AUTO` prefers it over Vulkan. `KggmlRuntimeOpenCL.isRegistered` /
+`ComputeBackend.GPU_OPENCL` targets it. `AUTO` never picks it: whisper's and llama's `AUTO` is the CPU on Android
+(#160, #245) and diffusion's never picks OpenCL (#238). `KggmlRuntimeOpenCL.isRegistered` /
 `isAvailable` report the outcome.
 
 | Situation | Result |
 | --- | --- |
-| Phone whose vendor ships OpenCL (Qualcomm Adreno) | OpenCL available; `AUTO` uses it |
+| Phone whose vendor ships OpenCL (Qualcomm Adreno) | OpenCL available; `GPU_OPENCL` uses it (`AUTO` stays on the CPU) |
 | Phone without OpenCL (Pixel, many Mali / PowerVR devices), emulator | Module does not load; logcat warning (`kggml`); Vulkan (with `kggml-runtime-vulkan`) or the CPU |
 | Android 8.x | Module not loaded (it needs API 28); CPU |
 | JVM desktop, iOS | No-op |
@@ -39,6 +40,47 @@ one, which crashed every model load on OpenCL (#156). The patch fails the config
 functions, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The same patch turns
 upstream's informational to-do `#pragma message` in `supports_op` into a comment, so the module builds without warnings
 (#197).
+
+The patch also keeps an op the backend cannot run from aborting the app (#238). stable-diffusion.cpp computes each
+graph on one backend without `ggml_backend_sched`, so nothing asked `supports_op`, and SD-Turbo's Q8_0 `GET_ROWS` hit
+`GGML_ASSERT(false && "not implemented")` on an Adreno 730. `graph_compute` now checks every node it would run against
+`supports_op` before enqueueing anything and returns `GGML_STATUS_FAILED` (the diffusion engine reports a failed
+generation as `NativeFailureException`), a node `compute_forward` does not handle fails the graph the same way instead
+of `GGML_ASSERT(ok)`, and every remaining `not implemented` abort first logs the node being computed:
+
+```text
+ggml_opencl: op not supported, graph not computed: op GET_ROWS, node '...', src0 q8_0, src1 i32, dst f32
+```
+
+The patch also turns off two Adreno matrix-multiply kernels that give wrong results (#343):
+`kernel_mul_mat_f16_f32_l4_x8_gqa_r4_img` and `kernel_mul_mat_f16_f32_l4_x8_gqa4_img`, used for single-token decode
+attention (KQ) with head dim 128 and a GQA ratio of 4 or 8 (Llama 3.1 8B, Mistral 7B and similar, with flash
+attention off). On an Adreno 730, ggml's `test-backend-ops` fails `MUL_MAT` f16/bf16 with `k=128, n=1, nr=4/8` with
+an error of about 1.0. Those products now take the backend's generic matrix-multiply path. Setting
+`GGML_OPENCL_MM_KQ_GQA_R4_IMG` / `GGML_OPENCL_MM_KQ_GQA_IMG` to `1` in the process environment before the first
+OpenCL graph runs turns them back on (upstream's default); ggml reads each variable once per process.
+
+### Manual check: the KQ GQA kernels on an Adreno phone
+
+Needs an Adreno phone (Galaxy S22+, Adreno 730, or newer), `adb` and the Android NDK (#343).
+
+1. Build the add-on: `./kggml-runtime-opencl/native/scripts/build-android.sh arm64-v8a`.
+2. In a scratch copy of the pinned ggml (`kggml-runtime/native/third_party/ggml`, never the submodule itself), add the
+   report's cases to `make_test_cases_eval()` in `tests/test-backend-ops.cpp`: `test_mul_mat(type_a, GGML_TYPE_F32,
+   256, 1, 128, {8, 1}, {nr, 1})` for `type_a` in `GGML_TYPE_F16`, `GGML_TYPE_BF16` and `nr` in 4, 8.
+3. Configure that copy for `arm64-v8a` with the NDK's `android.toolchain.cmake` (`ANDROID_PLATFORM=android-28`),
+   `GGML_BACKEND_DL=ON`, `GGML_BUILD_TESTS=ON`, `GGML_OPENCL=OFF`, and build `test-backend-ops`.
+4. Push `test-backend-ops`, that build's `libggml.so`, `libggml-base.so` and `libggml-cpu*.so`, the NDK's
+   `libc++_shared.so` (`toolchains/llvm/prebuilt/<host>/sysroot/usr/lib/aarch64-linux-android/`; the add-on is built
+   with `ANDROID_STL=c++_shared`), and the add-on's
+   `build/native-android-opencl-jniLibs/arm64-v8a/libggml-opencl.so` into one directory under `/data/local/tmp`, then
+   run `adb shell "cd /data/local/tmp/<dir> && LD_LIBRARY_PATH=. ./test-backend-ops -o MUL_MAT -b GPUOpenCL"` (the
+   OpenCL backend's name: `test-backend-ops` lists them when `-b` matches none).
+5. Pass: no `k=128, n=1, nr=4` or `nr=8` case fails. Run it once more with both kernels turned on, the variables set
+   inside the device command (in front of `adb shell` they would reach only the host's `adb`):
+   `adb shell "cd /data/local/tmp/<dir> && GGML_OPENCL_MM_KQ_GQA_IMG=1 GGML_OPENCL_MM_KQ_GQA_R4_IMG=1
+   LD_LIBRARY_PATH=. ./test-backend-ops -o MUL_MAT -b GPUOpenCL"`. Those cases fail again while upstream's kernels
+   are broken. Record both summaries in #343.
 
 The link-time ICD loader's `loader/linux/icd_linux_envvars.c` prints a `#pragma message` on Android because bionic has
 no `secure_getenv`, so it falls back to `getenv`. That loader is never packaged (the device's own `libOpenCL.so` is

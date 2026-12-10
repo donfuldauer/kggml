@@ -352,4 +352,97 @@ class RuntimeClientTest {
         assertEquals(NativeErrorCode.OUT_OF_MEMORY.code, RuntimeStatus.OUT_OF_MEMORY)
         assertEquals(NativeErrorCode.NATIVE_FAILURE.code, RuntimeStatus.NATIVE_FAILURE)
     }
+
+    // ---- backend reasons, device names, log (#244) --------------------------------------------------------
+
+    @Test
+    fun unavailableReasonIsNullForAvailableBackendsAndAutoAndTheNativeTextOtherwise() {
+        fake.reasons = mapOf(
+            BackendKind.VULKAN to "PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series",
+        )
+        assertEquals(
+            "PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR C-Series",
+            client.unavailableReason(ComputeBackend.GPU_VULKAN),
+        )
+        assertEquals(null, client.unavailableReason(ComputeBackend.CPU_ONLY))
+        assertEquals(null, client.unavailableReason(ComputeBackend.GPU_OPENCL))
+        assertEquals(null, client.unavailableReason(ComputeBackend.AUTO))
+        assertEquals(0, client.refCount(), "the runtime reference taken for the query is released")
+    }
+
+    @Test
+    fun unavailableReasonFailureIsTypedAndReleasesTheRuntime() {
+        fake.failReasonWith = RuntimeStatus.NATIVE_FAILURE
+        val e = assertFailsWith<NativeFailureException> { client.unavailableReason(ComputeBackend.GPU_METAL) }
+        assertTrue(e.message.orEmpty().startsWith("kggml_runtime_copy_backend_reason failed"), e.message)
+        assertEquals(0, client.refCount())
+    }
+
+    @Test
+    fun deviceNamesListEveryGpuDeviceOfTheKindInOrder() {
+        assertEquals(listOf("Adreno (TM) 730", "llvmpipe"), client.deviceNames(ComputeBackend.GPU_VULKAN))
+        assertEquals(emptyList(), client.deviceNames(ComputeBackend.GPU_METAL))
+        assertEquals(emptyList(), client.deviceNames(ComputeBackend.CPU_ONLY))
+        assertEquals(emptyList(), client.deviceNames(ComputeBackend.AUTO))
+        assertEquals(0, client.refCount())
+    }
+
+    @Test
+    fun deviceNamesFailureOfTheFirstDeviceIsTyped() {
+        fake.failDeviceNameWith = RuntimeStatus.OUT_OF_MEMORY
+        assertFailsWith<OutOfMemoryException> { client.deviceNames(ComputeBackend.GPU_VULKAN) }
+        assertEquals(0, client.refCount())
+    }
+
+    @Test
+    fun deviceNamesStopAtADeviceThatDisappeared() {
+        var calls = 0
+        val shrinking = object : NativeRuntimeBridge by fake {
+            override fun deviceName(kind: Int, index: Int): RawDeviceNameResult {
+                calls++
+                return if (index == 0) {
+                    RawDeviceNameResult(RuntimeStatus.OK, "GPU 0", 3)
+                } else {
+                    RawDeviceNameResult(RuntimeStatus.INVALID_ARGUMENT, "", 1)
+                }
+            }
+        }
+        assertEquals(listOf("GPU 0"), RuntimeClient { shrinking }.deviceNames(ComputeBackend.GPU_VULKAN))
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun deviceNamesFailureBeforeTheCountIsKnownIsTypedNotAnEmptyList() {
+        // JNI: a bad_alloc in the bridge returns OUT_OF_MEMORY before the count is written (it stays 0).
+        val failing = object : NativeRuntimeBridge by fake {
+            override fun deviceName(kind: Int, index: Int): RawDeviceNameResult =
+                RawDeviceNameResult(RuntimeStatus.OUT_OF_MEMORY, "", 0)
+        }
+        val client = RuntimeClient { failing }
+        assertFailsWith<OutOfMemoryException> { client.deviceNames(ComputeBackend.GPU_VULKAN) }
+        assertEquals(0, client.refCount())
+    }
+
+    @Test
+    fun deviceNamesFailureOfALaterDeviceIsTypedNotAShorterList() {
+        val failing = object : NativeRuntimeBridge by fake {
+            override fun deviceName(kind: Int, index: Int): RawDeviceNameResult =
+                if (index == 0) {
+                    RawDeviceNameResult(RuntimeStatus.OK, "GPU 0", 2)
+                } else {
+                    RawDeviceNameResult(RuntimeStatus.OUT_OF_MEMORY, "", 2)
+                }
+        }
+        val client = RuntimeClient { failing }
+        assertFailsWith<OutOfMemoryException> { client.deviceNames(ComputeBackend.GPU_VULKAN) }
+        assertEquals(0, client.refCount())
+    }
+
+    @Test
+    fun logForwardsThePriorityAndNeverThrowsWhenTheRuntimeCannotLoad() {
+        client.log(LogPriority.WARN, "GPU_VULKAN requested, using CPU_ONLY")
+        client.log(LogPriority.INFO, "info")
+        assertEquals(listOf(LogPriority.WARN to "GPU_VULKAN requested, using CPU_ONLY", LogPriority.INFO to "info"), fake.logged)
+        RuntimeClient { throw IllegalStateException("no native library") }.log(LogPriority.WARN, "dropped")
+    }
 }

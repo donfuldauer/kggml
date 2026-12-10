@@ -151,6 +151,8 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
     fun progressAndTheRgbImageCrossTheJniBridge() = nativeTest {
         requireHooks()
         stubEngine().use { engine ->
+            // The native stub (no model) reports the multiple-of-8 lower bound through the JNI info array (#304).
+            assertEquals(DiffusionGenerationParams.DIMENSION_MULTIPLE, engine.modelInfo.dimensionMultiple)
             val events = engine.generate(params).toList()
             val progress = events.dropLast(1).map { assertIs<DiffusionEvent.Progress>(it) }
             assertEquals((0..6).toList(), progress.map { it.step })
@@ -221,6 +223,29 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
     }
 
     @Test
+    fun closeAndAwaitReturnsOnlyAfterTheNativeContextIsFreed() = nativeTest {
+        requireHooks()
+        val baseline = KggmlDiffusionJni.nativeTestLiveObjects()
+        repeat(LOAD_CLOSE_ITERATIONS) {
+            val engine = stubEngine()
+            assertEquals(baseline + 1, KggmlDiffusionJni.nativeTestLiveObjects())
+            assertContentEquals(gradient(40, 24), engine.generateImage(params).pixels)
+            engine.closeAndAwait()
+            // #240: no polling, kggml_diffusion_context_free has run when closeAndAwait() returns.
+            assertEquals(baseline, KggmlDiffusionJni.nativeTestLiveObjects())
+        }
+
+        // Closing during a generation: the release follows once the aborted generation has left native code.
+        val engine = stubEngine()
+        bridge.blockAtStep = 1
+        val events = async { engine.generate(params).toList() }
+        withTimeout(10_000) { while (!(engine.isGenerating && bridge.isBlockedAtStep)) delay(1) }
+        engine.closeAndAwait()
+        assertEquals(baseline, KggmlDiffusionJni.nativeTestLiveObjects())
+        assertIs<InferenceCancelledException>(assertIs<DiffusionEvent.Error>(events.await().last()).exception)
+    }
+
+    @Test
     fun concurrentEnginesEachOwnAContextAndAllAreReleased() = nativeTest {
         requireHooks()
         val baseline = KggmlDiffusionJni.nativeTestLiveObjects()
@@ -284,7 +309,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         requireHooks()
         assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextCreate(arrayOfNulls(2), IntArray(10), LongArray(1)))
         assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextInfo(0L, IntArray(1)))
-        assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextInfo(0L, IntArray(5)))
+        assertEquals(DiffusionStatus.INVALID_ARGUMENT, KggmlDiffusionJni.nativeContextInfo(0L, IntArray(6)))
         assertEquals(
             DiffusionStatus.INVALID_ARGUMENT,
             KggmlDiffusionJni.nativeGenerate(
@@ -321,5 +346,9 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         val e = assertFailsWith<UnsatisfiedLinkError> { jvmDiffusionLoader.resolveDirectoryLibraries(tempDir) }
         assertTrue(e.message!!.contains(System.mapLibraryName("kggml_diffusion")), e.message)
         assertEquals(listOf("kggml_diffusion", "kggml_diffusion_jni"), jvmDiffusionLoader.loadOrder)
+    }
+
+    private companion object {
+        const val LOAD_CLOSE_ITERATIONS = 5
     }
 }

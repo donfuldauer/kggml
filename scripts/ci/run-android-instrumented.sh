@@ -111,10 +111,13 @@ rc=0
   :kggml-model-manager:connectedAndroidDeviceTest \
   -Pkggml.bundleNative=true -Pkggml.requireNative=true "$@" || rc=$?
 
+# The samples against this checkout (an included build), with the native libraries built and packaged.
 (cd "${REPO_ROOT}/samples/whisper-only-minimal" && ./gradlew --console=plain --continue \
-  :connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest -Pkggml.requireNative=true "$@") || rc=$?
+  :connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest -Pkggml.sdk=checkout -Pkggml.bundleNative=true \
+  -Pkggml.requireNative=true "$@") || rc=$?
 
 (cd "${REPO_ROOT}/samples/kggml-showcase" && ./gradlew --console=plain --continue \
-  :connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest -Pkggml.requireNative=true "$@") || rc=$?
+  :connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest -Pkggml.sdk=checkout -Pkggml.bundleNative=true \
+  -Pkggml.requireNative=true "$@") || rc=$?
 
 exit "${rc}"

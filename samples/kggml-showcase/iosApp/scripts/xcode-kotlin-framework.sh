@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # "Compile Kotlin framework" build phase of the standalone kggml-showcase Xcode host app.
-# Downloads the published Kggml XCFrameworks if missing and builds the static Kotlin framework.
+# Builds the static Kotlin framework, which carries Kggml's native code (the klibs' Apple static libraries).
 set -euo pipefail
 
 SAMPLE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -25,4 +25,4 @@ fi
 }
 
 cd "${SAMPLE_ROOT}"
-exec ./gradlew --console=plain fetchKggmlXcframeworks embedAndSignAppleFrameworkForXcode
+exec ./gradlew --console=plain embedAndSignAppleFrameworkForXcode

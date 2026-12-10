@@ -5,6 +5,7 @@
 #include "coreml_gate.hpp"
 #include "guard.hpp"
 #include "resampler.hpp"
+#include "weight_alloc.hpp"
 
 #if defined(KGGML_WHISPER_TEST_HOOKS)
 #    include "kggml_whisper_testing.h"
@@ -550,6 +551,13 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
                 return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
                             "CoreML backend requested but this kggml_whisper build has no CoreML encoder");
             }
+            // The CoreML encoder runs with use_gpu = true (whisper.cpp's decoder on Metal), so it needs a usable Metal
+            // device; the runtime offers none on the iOS simulator (#242).
+            if (!kggml::whisper::runtime_backend_available(KGGML_BACKEND_METAL)) {
+                return fail(
+                    KGGML_STATUS_BACKEND_UNAVAILABLE,
+                    "CoreML backend requested but Metal is not available in this kggml runtime / on this device");
+            }
         } else if (p.backend != KGGML_BACKEND_CPU && !kggml::whisper::runtime_backend_available(p.backend)) {
             return fail(KGGML_STATUS_BACKEND_UNAVAILABLE,
                         (std::string(kggml::whisper::backend_name(p.backend)) +
@@ -584,7 +592,22 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
             cparams.gpu_device = index;
         }
 
-        context->ctx = whisper_init_from_file_with_params_no_state(model_path, cparams);
+        bool weights_unallocated = false;
+        {
+            const kggml::whisper::weight_alloc::Scope alloc_scope;
+            context->ctx = whisper_init_from_file_with_params_no_state(model_path, cparams);
+            weights_unallocated = alloc_scope.failed();
+        }
+        if (context->ctx == nullptr && weights_unallocated) {
+            // #274: a weight buffer the backend refused (device memory exhausted, a model too large for the GPU).
+            // On a GPU context that makes the backend unavailable, so WhisperEngine falls back along
+            // ComputeBackend.fallback (Metal / Vulkan -> CPU); on the CPU it is out of memory.
+            const std::string message = std::string(kggml::whisper::backend_name(p.backend)) +
+                                        " backend could not allocate the weight buffers of model '" + model_path + "'";
+            kggml::whisper::log_warn("kggml_whisper: " + message + "\n");
+            return fail(resolved.use_gpu ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
+                        message.c_str());
+        }
         if (context->ctx == nullptr) {
             return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                         (std::string("whisper.cpp could not load model '") + model_path + "' (invalid or unsupported)")
@@ -598,6 +621,15 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
             coreml_loaded = gate.loaded();
         }
         if (context->state == nullptr) {
+            if (resolved.use_gpu) {
+                // #274: the GPU could not create its backend or allocate the KV cache / compute buffers; let
+                // WhisperEngine fall back to the next backend rather than fail the load outright.
+                const std::string message = std::string(kggml::whisper::backend_name(p.backend)) +
+                                            " backend could not create the whisper state (compute backend, KV cache "
+                                            "or compute buffer allocation)";
+                kggml::whisper::log_warn("kggml_whisper: " + message + "\n");
+                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, message.c_str());
+            }
             return fail(KGGML_STATUS_NATIVE_FAILURE,
                         "whisper_init_state failed (compute backend or KV cache allocation)");
         }
@@ -980,6 +1012,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_use_gpu(const kggml_wh
         *out_coreml_allowed = r.coreml_allowed ? 1 : 0;
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_WHISPER_API void kggml_whisper_test_fail_weight_allocs(int32_t n) {
+    kggml::whisper::weight_alloc::fail_next(n);
 }
 
 KGGML_WHISPER_API void kggml_whisper_test_warmup_mode(int32_t mode) {

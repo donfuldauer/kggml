@@ -1,0 +1,367 @@
+{
+  "schema": 1,
+  "runId": "android-1796494260795-635992",
+  "complete": true,
+  "suite": "smoke",
+  "platform": "android",
+  "startedAt": 1796494260805,
+  "durationMs": 75976,
+  "sdk": {
+    "runtimeVersion": "0.2.0",
+    "ggmlVersion": "1.1.1",
+    "ggmlCommit": "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4",
+    "cpuBackendVariant": "libggml-cpu-android_armv8.6_1.so",
+    "hasCoreMl": false
+  },
+  "device": {
+    "manufacturer": "samsung",
+    "brand": "samsung",
+    "model": "SM-S906U1",
+    "device": "g0q",
+    "product": "g0quew",
+    "hardware": "qcom",
+    "board": "taro",
+    "socManufacturer": "QTI",
+    "socModel": "SM8450",
+    "sdkInt": 36,
+    "osVersion": "16",
+    "abi": "arm64-v8a",
+    "fingerprint": "samsung/g0quew/g0q:16/BP2A.250605.031.A3/S906U1UESAGZH3:user/release-keys",
+    "ramBytes": 7571615744,
+    "isEmulator": false
+  },
+  "hardware": {
+    "recommendedThreads": 4,
+    "hardwareThreads": 8,
+    "backends": [
+      {
+        "backend": "CPU_ONLY",
+        "name": "CPU",
+        "compiled": true,
+        "available": true,
+        "deviceCount": 1
+      },
+      {
+        "backend": "GPU_METAL",
+        "name": "Metal",
+        "compiled": false,
+        "available": false,
+        "deviceCount": 0
+      },
+      {
+        "backend": "GPU_VULKAN",
+        "name": "Vulkan",
+        "compiled": true,
+        "available": true,
+        "deviceCount": 1
+      },
+      {
+        "backend": "NPU_COREML",
+        "name": "CoreML",
+        "compiled": false,
+        "available": false,
+        "deviceCount": 0
+      },
+      {
+        "backend": "GPU_OPENCL",
+        "name": "OpenCL",
+        "compiled": true,
+        "available": true,
+        "deviceCount": 1
+      }
+    ]
+  },
+  "results": [
+    {
+      "model": {
+        "id": "whisper-tiny.en-q5_1",
+        "engine": "WHISPER",
+        "family": "whisper-tiny",
+        "quantization": "Q5_1",
+        "sizeBytes": 32166155,
+        "sha256": "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"
+      },
+      "status": "measured",
+      "audioMs": 11000,
+      "runs": [
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": null
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 75,
+          "metrics": {
+            "transcribeMs": {
+              "n": 2,
+              "median": 797.8325,
+              "p25": 791.2688,
+              "p75": 804.3962,
+              "min": 784.705,
+              "max": 810.96
+            },
+            "realTimeFactor": {
+              "n": 2,
+              "median": 0.0725,
+              "p25": 0.0719,
+              "p75": 0.0731,
+              "min": 0.0713,
+              "max": 0.0737
+            }
+          },
+          "correctness": {
+            "isReference": true,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 2468,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 24.8,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 24.8,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": null
+          },
+          "status": "unavailable",
+          "error": "kggml_whisper_init_from_file failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 511,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 24.8,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 24.8,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": null
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 23463,
+          "metrics": {
+            "transcribeMs": {
+              "n": 2,
+              "median": 7463.977,
+              "p25": 7443.884,
+              "p75": 7484.07,
+              "min": 7423.791,
+              "max": 7504.163
+            },
+            "realTimeFactor": {
+              "n": 2,
+              "median": 0.6785,
+              "p25": 0.6767,
+              "p75": 0.6804,
+              "min": 0.6749,
+              "max": 0.6822
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "wordErrorRate": 0,
+            "ok": true,
+            "text": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+          },
+          "wallMs": 46058,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 24.8,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 26.4,
+            "charging": true
+          }
+        }
+      ]
+    },
+    {
+      "model": {
+        "id": "smollm2-135m-q4_0",
+        "engine": "LLAMA",
+        "family": "smollm2-135m",
+        "quantization": "Q4_0",
+        "sizeBytes": 91893088,
+        "sha256": "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03"
+      },
+      "status": "measured",
+      "runs": [
+        {
+          "config": {
+            "backend": "CPU_ONLY",
+            "gpuLayers": 0,
+            "cpuThreads": 4,
+            "useFlashAttention": null
+          },
+          "status": "ok",
+          "activeBackend": "CPU_ONLY",
+          "usesGpu": false,
+          "loadMs": 187,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 2,
+              "median": 212.353,
+              "p25": 211.871,
+              "p75": 212.835,
+              "min": 211.389,
+              "max": 213.317
+            },
+            "promptTokensPerSecond": {
+              "n": 2,
+              "median": 1111.3799,
+              "p25": 1108.8573,
+              "p75": 1113.9026,
+              "min": 1106.3347,
+              "max": 1116.4252
+            },
+            "generationTokensPerSecond": {
+              "n": 2,
+              "median": 184.5185,
+              "p25": 183.2131,
+              "p75": 185.8238,
+              "min": 181.9078,
+              "max": 187.1291
+            },
+            "totalMs": {
+              "n": 2,
+              "median": 391.4585,
+              "p25": 390.1992,
+              "p75": 392.7177,
+              "min": 388.94,
+              "max": 393.977
+            }
+          },
+          "correctness": {
+            "isReference": true,
+            "promptTokens": 236,
+            "generatedTokens": 32,
+            "matchingPrefixTokens": 32,
+            "ok": true
+          },
+          "wallMs": 1419,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_VULKAN",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": null
+          },
+          "status": "unavailable",
+          "error": "kggml_llama_context_create failed: KGGML_STATUS_BACKEND_UNAVAILABLE (3): Vulkan backend failed the load-time warm-up: decode threw (1 tokens): vk::Device::createComputePipeline: ErrorUnknown",
+          "wallMs": 761,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        },
+        {
+          "config": {
+            "backend": "GPU_OPENCL",
+            "gpuLayers": -1,
+            "cpuThreads": -1,
+            "useFlashAttention": null
+          },
+          "status": "ok",
+          "activeBackend": "GPU_OPENCL",
+          "usesGpu": true,
+          "loadMs": 3355,
+          "metrics": {
+            "timeToFirstTokenMs": {
+              "n": 2,
+              "median": 1147.278,
+              "p25": 1144.5,
+              "p75": 1150.056,
+              "min": 1141.722,
+              "max": 1152.834
+            },
+            "promptTokensPerSecond": {
+              "n": 2,
+              "median": 205.7091,
+              "p25": 205.211,
+              "p75": 206.2072,
+              "min": 204.7129,
+              "max": 206.7053
+            },
+            "generationTokensPerSecond": {
+              "n": 2,
+              "median": 10.0253,
+              "p25": 9.9567,
+              "p75": 10.0938,
+              "min": 9.8882,
+              "max": 10.1623
+            },
+            "totalMs": {
+              "n": 2,
+              "median": 4372.4855,
+              "p25": 4348.0738,
+              "p75": 4396.8972,
+              "min": 4323.662,
+              "max": 4421.309
+            }
+          },
+          "correctness": {
+            "isReference": false,
+            "promptTokens": 236,
+            "generatedTokens": 32,
+            "matchingPrefixTokens": 32,
+            "ok": true
+          },
+          "wallMs": 16466,
+          "thermalBefore": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          },
+          "thermalAfter": {
+            "thermalStatus": 0,
+            "batteryTempC": 27.6,
+            "charging": true
+          }
+        }
+      ]
+    }
+  ]
+}

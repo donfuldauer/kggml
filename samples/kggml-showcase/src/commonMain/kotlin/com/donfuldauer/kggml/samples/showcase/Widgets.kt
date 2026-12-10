@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 
 /** `label: [-] value [+]` integer control. [tag] is on the value text; the buttons use `"$tag-dec"` / `"$tag-inc"`. */
 @Composable
@@ -53,6 +54,7 @@ fun BackendChips(selected: ComputeBackend, tagPrefix: String, enabled: Boolean, 
 }
 
 /** Backends llama.cpp / stable-diffusion.cpp can be asked for (Core ML falls back to Metal / CPU in both). */
+@OptIn(ExperimentalKggmlApi::class)
 val ENGINE_BACKENDS: List<ComputeBackend> =
     listOf(ComputeBackend.AUTO, ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL, ComputeBackend.GPU_VULKAN, ComputeBackend.GPU_OPENCL)
 

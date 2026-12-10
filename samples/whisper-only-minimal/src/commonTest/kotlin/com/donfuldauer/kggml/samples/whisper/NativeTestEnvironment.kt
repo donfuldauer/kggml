@@ -8,7 +8,7 @@ import kotlin.coroutines.cancellation.CancellationException
 expect object NativeTestEnvironment {
     /**
      * `true` when the native runtime and whisper MUST load (the `kggml.requireNative` instrumentation argument on an
-     * Android device; always on iOS, whose test binaries only build when the xcframeworks exist).
+     * Android device; always on iOS, whose test binaries link the klibs' native code).
      */
     val requireNative: Boolean
 
@@ -17,7 +17,7 @@ expect object NativeTestEnvironment {
 
     /**
      * Whether a GPU (or `AUTO`) backend may be requested. `false` on the iOS simulator, which cannot allocate Metal
-     * buffers (whisper.cpp aborts in model load; see `IosNativeWhisperTest`). Android builds have no GPU backend
+     * buffers (whisper.cpp aborts in model load; see `AppleNativeWhisperTest`). Android builds have no GPU backend
      * compiled in, so `AUTO` resolves to the CPU there.
      */
     val gpuBackendsUsable: Boolean
@@ -41,8 +41,9 @@ fun nativeWhisperAvailable(testName: String): Boolean {
 
 /** Why the native runtime / whisper do not load here, or `null` when they do. */
 fun nativeWhisperLoadFailure(): Throwable? = try {
-    KggmlRuntime.info()
-    WhisperEngine.nativeInfo()
+    // Called only to load the native libraries: the info strings are not needed.
+    val _ = KggmlRuntime.info()
+    val _ = WhisperEngine.nativeInfo()
     null
 } catch (e: CancellationException) {
     throw e

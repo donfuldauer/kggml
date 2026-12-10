@@ -22,12 +22,14 @@ public final class com/donfuldauer/kggml/runtime/KggmlRuntime {
 	public final fun acquire ()Lcom/donfuldauer/kggml/runtime/RuntimeHandle;
 	public final fun availableBackends ()Ljava/util/Set;
 	public final fun backends ()Ljava/util/List;
+	public final fun deviceNames (Lcom/donfuldauer/kggml/core/ComputeBackend;)Ljava/util/List;
 	public final fun hardwareThreadCount ()I
 	public final fun info ()Lcom/donfuldauer/kggml/runtime/RuntimeInfo;
 	public final fun isInitialized ()Z
 	public final fun recommendedThreadCount ()I
 	public final fun resolveBackend (Lcom/donfuldauer/kggml/core/ComputeBackend;Z)Lcom/donfuldauer/kggml/core/ComputeBackend;
 	public static synthetic fun resolveBackend$default (Lcom/donfuldauer/kggml/runtime/KggmlRuntime;Lcom/donfuldauer/kggml/core/ComputeBackend;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun unavailableReason (Lcom/donfuldauer/kggml/core/ComputeBackend;)Ljava/lang/String;
 }
 
 public final class com/donfuldauer/kggml/runtime/RuntimeHandle : java/lang/AutoCloseable {

@@ -40,9 +40,9 @@ engine.close()
 | `DiffusionEngine(modelPath, backendConfig, options)` / `DiffusionEngine(DiffusionModelFiles, ...)` | Suspend factories: load the weights on the new engine's own thread. `DiffusionModelFiles` takes either a full checkpoint (`modelPath`) or a standalone diffusion model (`diffusionModelPath`) plus optional VAE / TAESD / CLIP-L / CLIP-G / T5-XXL / LLM text-encoder files. |
 | `generate(params): Flow<DiffusionEvent>` | Cold flow, one generation per collection: `Progress(phase, step, totalSteps, secondsPerStep)` (`step = 0` at the start, then one per denoising step; `VAE_TILES` progress follows with `vaeTiling = true`), then `Completed(image)` or a terminal `Error(InferenceException)`. Progress is buffered, so a slow collector never stalls the sampler. |
 | `generateImage(params, onProgress)` | Collects `generate` and returns the `DiffusionImage`, throwing the typed `InferenceException` of an `Error`. |
-| `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
+| `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`; `generate()` also requires multiples of the loaded model's `modelInfo.dimensionMultiple`: 64 for SD 1.x / 2.x / XL), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
 | `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. |
-| `abortActiveGeneration()`, `close()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `close()` is idempotent and safe from any thread. |
+| `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `modelInfo.dimensionMultiple` is the size multiple the loaded model needs (64 for SD 1.x / 2.x / XL, 8 or 16 for Flux / SD3 / other DiT models); `generate()` rejects other sizes before any native work. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
 
 Errors are the typed `InferenceException`s of `:kggml-core-api`: `ModelLoadException` (missing / unreadable / not a
 diffusion model, naming the file), `BackendUnavailableException`, `OutOfMemoryException`, `InvalidInputException`,
@@ -57,12 +57,27 @@ diffusion model, naming the file), `BackendUnavailableException`, `OutOfMemoryEx
 | `CPU_ONLY` | Every module on the ggml CPU device; no GPU backend is ever created (safe in the iOS background). |
 | `GPU_METAL` / `GPU_OPENCL` / `GPU_VULKAN` | The `DiffusionEngineOptions.gpuDevice`-th device of that kind (OpenCL and Vulkan need the `:kggml-runtime-opencl` / `:kggml-runtime-vulkan` add-ons). `BACKEND_UNAVAILABLE` from native falls back along `ComputeBackend.fallback` (to CPU) unless `allowBackendFallback = false`. |
 | `NPU_COREML` | Not supported by stable-diffusion.cpp: falls back to Metal / CPU, or fails with `BackendUnavailableException`. |
-| `AUTO` | Metal, then OpenCL, then Vulkan, then CPU. |
+| `AUTO` | Metal, then OpenCL, then Vulkan, then CPU, but never OpenCL on Android: ggml's OpenCL backend has no kernel for some ops of the diffusion graphs (SD-Turbo's Q8_0 `GET_ROWS` aborted an Adreno 730, #238), so `AUTO` resolves to Vulkan or the CPU there. An explicit `GPU_OPENCL` still uses OpenCL; a graph with an op it cannot run then fails the generation with `NativeFailureException` (logcat names the op) instead of aborting the process. |
 | `gpuLayers = 0` with a GPU backend | `offload_params_to_cpu`: weights stay in host memory and stream to the GPU per graph (stable-diffusion.cpp has no per-layer offload; any other value keeps the weights on the GPU). |
 | `cpuThreads`, `useFlashAttention`, `useMmap` | `n_threads` (`AUTO_THREADS` = performance cores), flash attention in every module, mmap of the weight files. |
 
 `DiffusionEngineOptions.keepTextEncoderOnCpu` / `keepVaeOnCpu` save GPU memory; `weightType` converts the weights at
 load time (`sd_type_t`).
+
+On Metal the load also checks memory (#239): when the model files the GPU would hold plus a 1 GiB compute reserve do not
+fit in the device's free working set (`recommendedMaxWorkingSetSize`), Metal is refused with `BACKEND_UNAVAILABLE`, so
+`GPU_METAL` / `AUTO` load on the CPU (or throw `BackendUnavailableException` with `allowBackendFallback = false`), with
+the reason in the warning log. A generation during which ggml-metal reports an unallocated (`nil`) buffer throws
+`NativeFailureException` instead of returning the image, and that engine then fails every later generation the same way
+(close it and load again, e.g. on `CPU_ONLY`); details in
+[native/README.md](native/README.md#gpu-memory-and-nil-metal-buffers-239).
+
+A GPU driver failure while the model loads is `BACKEND_UNAVAILABLE` too (#318): SD 2.x models (SD 2.1, SD-Turbo) run a
+small UNet pass on the backend during the load, so a Vulkan pipeline the driver cannot build (Adreno 730:
+`createComputePipeline: ErrorUnknown`) makes `AUTO` / `GPU_VULKAN` load on the CPU, with the driver error in
+`backendFallbackReason`. Other model families compute nothing during the load: on such a device their first generation
+throws `NativeFailureException` instead; reload with `CPU_ONLY`
+([native/README.md](native/README.md#gpu-failures-during-the-load-318)).
 
 ## Cancellation
 
@@ -91,7 +106,8 @@ Progress callbacks are delivered from native code on the engine thread and forwa
   exception there is cleared and turned into an abort. The JVM loader looks in `kggml.diffusion.native.path` /
   `KGGML_DIFFUSION_NATIVE_PATH`, then the runtime's `kggml.native.path`, then `java.library.path`. Android AARs bundle
   `libkggml_diffusion(+_jni).so` with `-Pkggml.bundleNative=true`.
-- **iOS**: cinterop (`src/nativeInterop/cinterop/kggmlDiffusion.def`) against `KggmlDiffusion.xcframework`; the
+- **iOS**: cinterop (`src/nativeInterop/cinterop/kggmlDiffusion.def`); the klib embeds the static
+  `libkggml_diffusion.a`, which the Kotlin/Native final link resolves against the runtime's ggml. The
   progress listener reaches the C callback through a `StableRef`, and the image is copied and freed in a `finally`.
 
 ## Tests
@@ -121,8 +137,8 @@ Automated tests cannot generate a real image, so this is checked by hand during 
 1. Download a small SD 1.5-class checkpoint (e.g. a q8_0 SD 1.5 GGUF, ~1.6 GB) to the desktop and to a physical
    Android device and iPhone (app sandbox).
 2. Create `DiffusionEngine(modelPath, BackendConfig.DEFAULT)` and `DiffusionEngine(modelPath, BackendConfig.CPU)`;
-   check `activeBackend` / `usesGpu` (Metal on iPhone / Apple Silicon, OpenCL or Vulkan on a supported Android GPU or
-   Vulkan on desktop Linux with the matching add-on, CPU otherwise).
+   check `activeBackend` / `usesGpu` (Metal on iPhone / Apple Silicon, Vulkan on a supported Android GPU (`AUTO` never
+   picks OpenCL for diffusion on Android, #238) or on desktop Linux with the matching add-on, CPU otherwise).
 3. `generate(DiffusionGenerationParams(prompt = "a lighthouse on a cliff at sunset", sampleSteps = 20, seed = 42))`:
    `Progress` steps `0..20` arrive in order, then a 512×512 `Completed` image that shows the prompt (convert the RGB8
    pixels to a platform bitmap or write a PPM: `P6 512 512 255\n` + `pixels`).
@@ -135,3 +151,65 @@ Automated tests cannot generate a real image, so this is checked by hand during 
    `accessRevoked` abort.
 7. Run 10 generations in a row and watch the process memory (Android Studio profiler / Xcode memory gauge / `top`): it
    returns to the same level after each image (no leaked native image buffers), and drops after `close()`.
+8. Native memory after closing (#240): on a Galaxy S22+ (and an iPhone), with SD-Turbo Q8_0 and `BackendConfig.CPU`,
+   log `Debug.getNativeHeapAllocatedSize()` (Android) or the Xcode memory gauge before loading, after each of three
+   generations, and right after `engine.closeAndAwait()` returns: the value after closing is back within ~150 MB of
+   the one before loading (it stays near 586 MB only if it is read after a plain `close()`, which does not wait for
+   the release). The same check runs automatically in `AndroidDiffusionMemoryTest` when the model is on the device:
+   `adb push sd_turbo-f16-q8_0.gguf /data/local/tmp/`, then
+   `./gradlew :kggml-diffusion:connectedAndroidDeviceTest -Pkggml.bundleNative=true
+   -Pandroid.testInstrumentationRunnerArguments.kggml.diffusionModel=/data/local/tmp/sd_turbo-f16-q8_0.gguf`.
+9. Size multiple (#304): with the SD 1.5 model loaded, `modelInfo.dimensionMultiple` is `64`.
+   `generate(DiffusionGenerationParams(prompt = "a lighthouse", width = 520, height = 520, sampleSteps = 20))` throws
+   `IllegalArgumentException` naming `64` at once (no `Progress`, no CPU / GPU load), while 512×512 and 576×576 return
+   images of exactly that size.
+
+### Manual check: OpenCL on an Adreno phone
+
+ggml's OpenCL backend has no kernel for some ops of the diffusion graphs, and an Adreno 730 aborted the whole app on
+SD-Turbo's Q8_0 `GET_ROWS` (#238). On a Snapdragon phone (Galaxy S22+) with `kggml-runtime-opencl` in the showcase and
+`Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf` (512×512, `sampleSteps = 4`, `cfgScale = 1f`, `seed = 42`):
+
+1. `DiffusionEngine(model, BackendConfig.DEFAULT)` reports `activeBackend` `CPU_ONLY` (or `GPU_VULKAN` with the Vulkan
+   add-on) and generates the image.
+2. `DiffusionEngine(model, BackendConfig(ComputeBackend.GPU_OPENCL))` loads on `GPU_OPENCL`; `generateImage` either
+   returns the image or throws `NativeFailureException`, and the process keeps running (a CPU engine generates
+   afterwards). `adb logcat | grep ggml_opencl` names the op the backend could not run, e.g.
+   `ggml_opencl: op not supported, graph not computed: op GET_ROWS, node '...', src0 q8_0, src1 i32, dst f32`.
+3. Model load (#317): the same `GPU_OPENCL` engine construction no longer kills the process during model load
+   (`GGML_ASSERT(0)` at the `clCreateSubBuffer` of ggml-opencl's `transpose_2d()`, from stable-diffusion.cpp's
+   multi-threaded weight upload racing the backend's weight repack). It either loads on `GPU_OPENCL`, falls back to
+   the CPU with `backendFallbackReason` naming the failed upload, or throws a typed `InferenceException` (e.g.
+   `OutOfMemoryException` when the CPU retry cannot allocate the weights either), and the process keeps running.
+   Watch `adb logcat -s kggml ggml`: a fallback is logged under tag `kggml` as `GPU_OPENCL requested, using
+   CPU_ONLY: ... failed to upload the model weights to the GPU: ggml_opencl: <call> error <code> at ...` (the showcase
+   Image screen shows only the active backend), the failed OpenCL call itself as `ggml_opencl: ... error ...` under tag
+   `ggml` at ERROR priority, and if anything in ggml still aborts, its `GGML_ASSERT` message under tag `ggml` at FATAL
+   priority before the crash dump.
+
+### Manual check: Vulkan pipeline failure during the load on an Adreno phone
+
+On the Adreno 730, ggml-vulkan cannot build the quantized matmul pipelines, and SD-Turbo's load-time UNet pass failed
+the load with `ModelLoadException` (#318). On a Galaxy S22+ (or another Adreno 730 phone) with `kggml-runtime-vulkan`
+in the showcase and `Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf` (`gpuLayers = ALL_GPU_LAYERS`, 512×512,
+`sampleSteps = 4`, `cfgScale = 1f`, `seed = 42`):
+
+1. `DiffusionEngine(model, BackendConfig.DEFAULT)` and `DiffusionEngine(model, BackendConfig(ComputeBackend.GPU_VULKAN))`
+   each load (no `ModelLoadException`), report `activeBackend == CPU_ONLY` and a `backendFallbackReason` starting
+   `Vulkan backend failed while loading the model:` and naming the driver error
+   (`vk::Device::createComputePipeline: ErrorUnknown`), and generate the image.
+2. `DiffusionEngine(model, BackendConfig(ComputeBackend.GPU_VULKAN), DiffusionEngineOptions(allowBackendFallback = false))`
+   throws `BackendUnavailableException` with the same driver error.
+
+### Manual check: Metal on an iPhone with little GPU memory
+
+SD-Turbo Q8_0 on an iPhone 13 (A15, 2.86 GB Metal working set) returned a solid-gray image on Metal and aborted on the
+next generation (#239). On that phone (or another iPhone with at most 4 GB of RAM), with the showcase and
+`Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf` (512×512, `sampleSteps = 4`, `cfgScale = 1f`, `seed = 42`):
+
+1. `DiffusionEngine(model, BackendConfig(ComputeBackend.GPU_METAL))` and `BackendConfig.DEFAULT` (`AUTO`) either load on
+   `GPU_METAL` and generate a correct (not uniform gray) image, or report `activeBackend == CPU_ONLY` with the Xcode
+   console showing `kggml_diffusion: Metal backend skipped: the model needs about ... MiB of GPU memory` and generate on
+   the CPU.
+2. If an engine loaded on Metal and a generation throws `NativeFailureException` (`unallocated (nil) GPU buffer`), a
+   second `generateImage` on it throws again without the app terminating, and a new `CPU_ONLY` engine generates.

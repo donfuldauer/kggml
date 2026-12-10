@@ -165,10 +165,10 @@
     <ID>MagicNumber:ModelFileSystem.kt:3</ID>
     <ID>MagicNumber:ModelInspector.kt:ModelInspector$16</ID>
     <ID>MagicNumber:ModelInspector.kt:ModelInspector$4</ID>
-    <ID>MagicNumber:Platform.ios.kt:1000.0</ID>
-    <ID>MagicNumber:Platform.ios.kt:PosixModelFileSystem$0x8000</ID>
-    <ID>MagicNumber:Platform.ios.kt:PosixModelFileSystem$0xF000</ID>
-    <ID>MagicNumber:Platform.ios.kt:PosixModelFileSystem$1000.0</ID>
+    <ID>MagicNumber:Platform.apple.kt:1000.0</ID>
+    <ID>MagicNumber:Platform.apple.kt:PosixModelFileSystem$0x8000</ID>
+    <ID>MagicNumber:Platform.apple.kt:PosixModelFileSystem$0xF000</ID>
+    <ID>MagicNumber:Platform.apple.kt:PosixModelFileSystem$1000.0</ID>
     <ID>MagicNumber:Sha256.kt:4</ID>
     <ID>MagicNumber:Sha256.kt:Sha256$0xFF</ID>
     <ID>MagicNumber:Sha256.kt:Sha256$16</ID>
@@ -212,8 +212,8 @@
     <ID>ReturnCount:HttpTransport.kt:ContentRange.Companion$fun parse: ContentRange?</ID>
     <ID>ReturnCount:ModelDownloader.kt:ModelDownloader$private suspend fun FlowCollector&lt;DownloadEvent&gt;.handleResponse: ChunkOutcome</ID>
     <ID>ReturnCount:NSURLSessionHttpTransport.kt:NSURLSessionHttpTransport$private fun NSData?.toByteArray: ByteArray</ID>
-    <ID>ReturnCount:Platform.ios.kt:PosixModelFileSystem$override fun lastModifiedMillis: Long</ID>
-    <ID>ReturnCount:Platform.ios.kt:PosixModelFileSystem.PosixSource$override fun read: Int</ID>
+    <ID>ReturnCount:Platform.apple.kt:PosixModelFileSystem$override fun lastModifiedMillis: Long</ID>
+    <ID>ReturnCount:Platform.apple.kt:PosixModelFileSystem.PosixSource$override fun read: Int</ID>
     <ID>ReturnCount:Platform.jvmCommon.kt:JavaModelFileSystem.RandomAccessFileSource$override fun read: Int</ID>
     <ID>ReturnCount:ResidentModelCache.kt:ResidentModelCache$public suspend fun &lt;T : AutoCloseable&gt; getOrPut: ModelLease&lt;T&gt;</ID>
     <ID>SwallowedException:UrlConnectionHttpTransport.kt:UrlConnectionHttpTransport$e: IllegalArgumentException</ID>

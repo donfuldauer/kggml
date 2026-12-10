@@ -1,6 +1,6 @@
 # Kggml stable-diffusion.cpp engine (:kggml-diffusion native layer).
 #
-# Builds ONE shared library, kggml_diffusion (KggmlDiffusion.framework on iOS), from the pinned stable-diffusion.cpp
+# Builds ONE shared library, kggml_diffusion (for Apple Kotlin/Native a prelinked static libkggml_diffusion.a, issue #285), from the pinned stable-diffusion.cpp
 # sources (git submodule third_party/stable-diffusion.cpp: src/, include/ and the vendored thirdparty/zip.c) plus the
 # Kggml C ABI wrapper (include/kggml_diffusion.h): context lifecycle, backend selection, txt2img generation with a
 # per-step progress callback and a mid-generation abort, and FFI error mapping.
@@ -67,11 +67,6 @@ cmake_dependent_option(
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
-
-# The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
-if(APPLE)
-    list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
-endif()
 
 # ---------------------------------------------------------------------------------------------------------
 # :kggml-runtime (shared ggml) - consumed, never built here
@@ -160,6 +155,37 @@ file(
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/*.cpp"
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/vocab/*.cpp"
 )
+# #238: compile a patched copy of src/stable-diffusion.cpp (with copies of the headers that lead to conditioner.hpp)
+# whose `GGML_ASSERT(!result.empty())` after a graph compute throw instead of aborting the process; see
+# cmake/kggml-sd-patch.cmake. The submodule stays pristine.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake")
+set(_kggml_sd_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/stable-diffusion.cpp")
+kggml_patch_stable_diffusion("${KGGML_DIFFUSION_SOURCE_DIR}/src" "${_kggml_sd_patched_dir}")
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY
+        CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/conditioner.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/diffusion_model.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/hidream_o1.hpp"
+            "${KGGML_DIFFUSION_SOURCE_DIR}/src/model.cpp"
+)
+# The patched copies of src/stable-diffusion.cpp and (#317) src/model.cpp replace the submodule's.
+foreach(_kggml_sd_patched_source stable-diffusion.cpp model.cpp)
+    list(FIND _kggml_sd_src "${KGGML_DIFFUSION_SOURCE_DIR}/src/${_kggml_sd_patched_source}" _kggml_sd_main_index)
+    if(_kggml_sd_main_index EQUAL -1)
+        message(
+            FATAL_ERROR
+            "src/${_kggml_sd_patched_source} is not among the stable-diffusion.cpp sources: ${_kggml_sd_src}"
+        )
+    endif()
+    list(REMOVE_AT _kggml_sd_src ${_kggml_sd_main_index})
+    list(INSERT _kggml_sd_src ${_kggml_sd_main_index} "${_kggml_sd_patched_dir}/${_kggml_sd_patched_source}")
+endforeach()
+
 set(_kggml_sd_zip_src "${KGGML_DIFFUSION_SOURCE_DIR}/thirdparty/zip.c")
 # UBSan builds (KGGML_SANITIZE, issue #138): miniz.h deliberately reads unaligned 32-bit words on x86/arm64
 # (MINIZ_USE_UNALIGNED_LOADS_AND_STORES, e.g. MZ_READ_LE32 in mz_zip_reader_locate_header_sig), which UBSan's
@@ -172,7 +198,7 @@ if(KGGML_SANITIZE MATCHES "undefined")
     )
 endif()
 
-set(_kggml_own_sources src/kggml_diffusion.cpp src/errors.cpp)
+set(_kggml_own_sources src/kggml_diffusion.cpp src/errors.cpp src/tensor_alloc.cpp)
 
 # src/ggml_graph_cut.cpp does `#include "../ggml/src/ggml-impl.h"` (the vendored ggml submodule, never initialised
 # here) for struct ggml_cgraph's internals. Those internals must be the ones of the ggml we actually link, so a
@@ -236,6 +262,11 @@ static inline void ggml_mul_mat_set_prec(struct ggml_tensor * a, enum ggml_prec 
 static inline void ggml_flash_attn_ext_set_prec(struct ggml_tensor * a, enum ggml_prec prec) {
     ggml_prec_set_acc(a, prec);
 }
+// #276: every tensor-buffer allocation throws instead of returning a NULL buffer upstream may not check
+// (src/tensor_alloc.hpp). ggml-alloc.h is included first, so its declaration is not renamed.
+#include \"${CMAKE_CURRENT_SOURCE_DIR}/src/tensor_alloc.hpp\"
+#define ggml_backend_alloc_ctx_tensors(ctx, backend) \\
+    ::kggml::diffusion::tensor_alloc::alloc_ctx_tensors((ctx), (backend))
 "
 )
 # Android (issue #159): the runtime ships the ggml CPU backend as runtime-loaded modules (KGGML_CPU_BACKEND_DL), so
@@ -361,7 +392,21 @@ elseif(ANDROID)
     set_property(SOURCE ${_kggml_sd_zip_src} APPEND PROPERTY COMPILE_OPTIONS "-Wno-#pragma-messages")
 endif()
 
-add_library(kggml_diffusion SHARED ${_kggml_own_sources} ${_kggml_sd_src} ${_kggml_sd_zip_src})
+# Apple static distribution (issue #285): next to the runtime's Apple static layout (KGGML_RUNTIME_MONOLITHIC on
+# Apple) the engine is a static library, prelinked into ONE object (libkggml_diffusion.a) with ggml left unresolved: the
+# Kotlin/Native final link resolves it against the runtime's libkggml_runtime.a, the single ggml of the app.
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    set(_kggml_diffusion_library_type STATIC)
+else()
+    set(_kggml_diffusion_library_type SHARED)
+endif()
+add_library(
+    kggml_diffusion
+    ${_kggml_diffusion_library_type}
+    ${_kggml_own_sources}
+    ${_kggml_sd_src}
+    ${_kggml_sd_zip_src}
+)
 add_library(kggml::diffusion ALIAS kggml_diffusion)
 
 target_include_directories(
@@ -429,25 +474,13 @@ if(MSVC)
 endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
-# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
-# GgmlRuntime.framework in the monolithic iOS layout. kggml::runtime also carries GGML_MAX_NAME=128.
+# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
+# layout (iOS, macOS Kotlin/Native) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
+# kggml::runtime also carries GGML_MAX_NAME=128.
 target_link_libraries(kggml_diffusion PUBLIC kggml::runtime kggml::ggml PRIVATE Threads::Threads)
 
-if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    set_target_properties(
-        kggml_diffusion
-        PROPERTIES
-            OUTPUT_NAME KggmlDiffusion
-            FRAMEWORK TRUE
-            MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.diffusion
-            MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-            MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_diffusion.h"
-            XCODE_ATTRIBUTE_SKIP_INSTALL NO
-            XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
-            XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS
-                "@executable_path/Frameworks @loader_path/Frameworks @loader_path/.."
-    )
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    kggml_apple_static_prelink(kggml_diffusion kggml_diffusion) # -> ${CMAKE_BINARY_DIR}/apple-static/libkggml_diffusion.a
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
@@ -495,14 +528,14 @@ install(
 export(EXPORT kggmlDiffusionTargets NAMESPACE kggml:: FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-diffusion-targets.cmake")
 
 # ---------------------------------------------------------------------------------------------------------
-# kggml_diffusion_jni: JNI bridge for the Kotlin DiffusionEngine on Android + JVM Desktop (not used on iOS, where
-# Kotlin/Native calls the C ABI directly through cinterop). Links kggml_diffusion dynamically.
+# kggml_diffusion_jni: JNI bridge for the Kotlin DiffusionEngine on Android + JVM Desktop (not used in the Apple static
+# slices for iOS and macOS Kotlin/Native, which call the C ABI directly through cinterop). Links kggml_diffusion dynamically.
 # ---------------------------------------------------------------------------------------------------------
 
 set(KGGML_DIFFUSION_JNI_INCLUDE_DIRS "")
 if(ANDROID)
     set(_kggml_diffusion_jni_default ON) # jni.h ships in the NDK sysroot
-elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif((APPLE AND KGGML_RUNTIME_MONOLITHIC) OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_diffusion_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time).

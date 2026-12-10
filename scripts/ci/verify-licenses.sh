@@ -8,7 +8,11 @@
 #   5. a tracked binary file, or a file with a model / audio / image / archive extension, is not recorded by path
 #      in NOTICE (no unattributed binaries);
 #   6. a row of NOTICE's "Test Fixtures & Micro-Weights" table carries a license that is not MIT or CC0, names a
-#      committed fixture path that does not exist, or points at a generator source file that does not exist.
+#      committed fixture path that does not exist, or points at a generator source file that does not exist;
+#   7. a benchmarks/models.json entry (the benchmark models downloaded at run time, #288) has a URL that is not pinned
+#      to a 40-hex Hugging Face commit, a license outside MIT / Apache-2.0 / CreativeML-OpenRAIL-M / OpenRAIL++-M, or
+#      no row in NOTICE's "Benchmark models and audio" table recording exactly (cell by cell, never a substring) its
+#      id, file, commit and license. The manifest's commits count as pinned for check 4.
 # Reads only the git index (submodules need not be checked out). Shared by .github/workflows/repo-hygiene.yml and
 # ./scripts/ci-local.sh. KGGML_LICENSE_AUDIT_ROOT overrides the repository root (used by its tests).
 #
@@ -24,6 +28,12 @@ err() {
   errors=$((errors + 1))
 }
 notice_has() { grep -qF -- "$1" NOTICE; }
+# trim <text>: the text without leading and trailing whitespace (a Markdown table cell).
+trim() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  printf '%s' "${s%"${s##*[![:space:]]}"}"
+}
 
 [[ -f NOTICE ]] || {
   echo "license audit: NOTICE is missing" >&2
@@ -92,6 +102,64 @@ while IFS= read -r cmake_file; do
   done < <(sed -n 's/^[[:space:]]*GIT_TAG[[:space:]]\{1,\}\([0-9a-f]\{40\}\).*/\1/p' "${cmake_file}")
 done < <(git ls-files -- '*CMakeLists.txt' '*.cmake')
 
+# 7. Benchmark models (benchmarks/models.json): commit-pinned URLs, allowed licenses, one NOTICE row each.
+bench_manifest=benchmarks/models.json
+bench_models=0
+if [[ -f "${bench_manifest}" ]]; then
+  bench_rows="$(awk '/^## Benchmark models and audio/{in_section=1; next} /^## /{in_section=0} in_section && /^\| /' NOTICE \
+    | grep -vE '^\| (Model id|---)' || true)"
+  # id<TAB>url<TAB>license per model entry (python3 -I: the manifest is data, never code).
+  if ! bench_entries="$(python3 -I -c '
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+for m in data["models"]:
+    print("\t".join(str(m.get(k, "")).replace("\t", " ") for k in ("id", "url", "license")))
+' "${bench_manifest}" 2>&1)"; then
+    err "${bench_manifest} cannot be read: ${bench_entries}"
+    bench_entries=""
+  fi
+  while IFS=$'\t' read -r id url license; do
+    [[ -n "${id}" ]] || continue
+    bench_models=$((bench_models + 1))
+    commit=""
+    file=""
+    if [[ "${url}" =~ ^https://huggingface\.co/[^/]+/[^/]+/resolve/([0-9a-f]{40})/([^/?#]+)$ ]]; then
+      commit="${BASH_REMATCH[1]}"
+      file="${BASH_REMATCH[2]}"
+      allowed_shas+=("${commit}")
+    else
+      err "${bench_manifest} entry ${id}: url is not pinned to a 40-hex Hugging Face commit (${url})"
+    fi
+    case "${license}" in
+      MIT | Apache-2.0 | CreativeML-OpenRAIL-M | OpenRAIL++-M) ;;
+      *) err "${bench_manifest} entry ${id}: license '${license}' is not MIT, Apache-2.0, CreativeML-OpenRAIL-M or OpenRAIL++-M" ;;
+    esac
+    # The row whose first cell is exactly `<id>`; its file, commit and license cells must match exactly (no substring
+    # match: MIT must not accept MIT-0, tiny.gguf must not accept other-tiny.gguf).
+    found_row=0
+    while IFS= read -r row; do
+      [[ -n "${row}" ]] || continue
+      IFS='|' read -r _ cell_id cell_file cell_source cell_license _rest <<<"${row}"
+      [[ "$(trim "${cell_id}")" == "\`${id}\`" ]] || continue
+      found_row=1
+      cell_file="$(trim "${cell_file}")"
+      cell_source="$(trim "${cell_source}")"
+      cell_license="$(trim "${cell_license}")"
+      row_commit=""
+      if [[ "${cell_source}" =~ @\ \`([0-9a-f]{40})\`$ ]]; then row_commit="${BASH_REMATCH[1]}"; fi
+      [[ -z "${file}" || "${cell_file}" == "\`${file}\`" ]] \
+        || err "NOTICE's row of benchmark model ${id} does not record ${file} (file cell: ${cell_file})"
+      [[ -z "${commit}" || "${row_commit}" == "${commit}" ]] \
+        || err "NOTICE's row of benchmark model ${id} does not record ${commit} (source cell: ${cell_source})"
+      [[ "${cell_license}" == "${license}" ]] \
+        || err "NOTICE's row of benchmark model ${id} does not record ${license} (license cell: ${cell_license})"
+    done <<<"${bench_rows}"
+    if [[ ${found_row} -eq 0 ]]; then
+      err "${bench_manifest} entry ${id} has no row in NOTICE's 'Benchmark models and audio' table"
+    fi
+  done <<<"${bench_entries}"
+fi
+
 # 4. Every full commit SHA in NOTICE is still pinned.
 while IFS= read -r sha; do
   found=0
@@ -152,4 +220,5 @@ if [[ ${errors} -gt 0 ]]; then
   exit 1
 fi
 echo "license audit: OK (LICENSE is MIT; $(git ls-files -s | awk '$1==160000' | wc -l | tr -d ' ') submodule pins," \
-  "$(grep -c '' <<<"${fixture_rows}") fixture rows and all tracked binaries recorded in NOTICE)"
+  "$(grep -c '' <<<"${fixture_rows}") fixture rows, ${bench_models} benchmark models and all tracked binaries" \
+  "recorded in NOTICE)"

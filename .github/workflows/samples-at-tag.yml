@@ -1,0 +1,121 @@
+name: Samples at a release tag
+
+# Builds both standalone samples of a published release against that release on Maven Central (kggml.sdk=central):
+# no Kggml checkout build, no native build, no Maven local (#305). Proves a user can `git checkout v<version>`,
+# `cd samples/<sample>` and build; the desktop tests load the native libraries from the published -jvm jars, and the
+# macOS job also links both samples' iOS frameworks, runs their iOS simulator tests and builds both Xcode apps from the
+# Apple klibs on Maven Central alone (#285).
+# The logic is scripts/ci/samples-at-tag.sh (also `./scripts/ci-local.sh --only samples-at-tag`), run from this
+# workflow's own checkout (the default branch's scripts), which checks the tag out into a temporary worktree, so any
+# published tag can be checked, including ones older than the script.
+#
+# Triggers:
+#   - workflow_call from post-release.yml (job samples-at-tag), once Maven Central serves every coordinate.
+#   - manual dispatch with the tag, to re-check any published release without re-running post-release.yml.
+# A failure cannot undo the release: see the job summary for what to do.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The released tag, v<version>"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The released tag, e.g. v0.2.0"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  samples-at-tag:
+    name: Samples of ${{ inputs.tag }} against Maven Central (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "'${TAG}' is not a release tag v<major>.<minor>.<patch>" >&2; exit 1; }
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the runner (scripts/ci/setup/linux.sh)
+        run: ./scripts/ci/setup/linux.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Build the samples of the tag against Maven Central (scripts/ci/samples-at-tag.sh)
+        run: ./scripts/ci/samples-at-tag.sh "${TAG}"
+
+      - name: What to do about a failure
+        if: failure()
+        run: |
+          {
+            echo "### The samples of ${TAG} do not build against Maven Central"
+            echo
+            echo "The release is published and cannot be undone. Open an issue (labels \`bug\`, \`mod:samples\`) with"
+            echo "this run's log. If the release itself is broken (a missing or wrong artifact, not a sample bug),"
+            echo "follow docs/RELEASING.md's patch-release steps."
+          } >>"${GITHUB_STEP_SUMMARY}"
+
+  samples-at-tag-macos:
+    name: Samples of ${{ inputs.tag }} against Maven Central (macOS, incl. iOS)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "'${TAG}' is not a release tag v<major>.<minor>.<patch>" >&2; exit 1; }
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the runner (scripts/ci/setup/macos.sh)
+        run: ./scripts/ci/setup/macos.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Build the samples and their iOS apps of the tag against Maven Central (scripts/ci/samples-at-tag.sh)
+        run: ./scripts/ci/samples-at-tag.sh "${TAG}"
+
+      - name: What to do about a failure
+        if: failure()
+        run: |
+          {
+            echo "### The samples of ${TAG} do not build against Maven Central"
+            echo
+            echo "The release is published and cannot be undone. Open an issue (labels \`bug\`, \`mod:samples\`) with"
+            echo "this run's log. If the release itself is broken (a missing or wrong artifact, not a sample bug),"
+            echo "follow docs/RELEASING.md's patch-release steps."
+          } >>"${GITHUB_STEP_SUMMARY}"

@@ -32,6 +32,15 @@ internal interface NativeRuntimeBridge {
 
     fun hasCoreMl(): Boolean
 
+    /** `kggml_runtime_copy_backend_reason(kind)`: `""` when the backend is available. */
+    fun backendReason(kind: Int): RawStringResult
+
+    /** `kggml_runtime_copy_device_name(kind, index)`, with the number of GPU devices of that kind. */
+    fun deviceName(kind: Int, index: Int): RawDeviceNameResult
+
+    /** `kggml_runtime_log(priority, message)` ([LogPriority]). */
+    fun log(priority: Int, message: String)
+
     /** `kggml_runtime_cpu_backend_variant()`: `""` when the CPU backend is linked (or not loaded yet). */
     fun cpuBackendVariant(): String
 
@@ -67,6 +76,18 @@ internal data class RawBackendsResult(
     val entries: List<RawBackendInfo>,
 )
 
+/** A status code plus one string out-parameter (`""` unless the status is OK). */
+internal data class RawStringResult(val status: Int, val value: String)
+
+/** `kggml_runtime_copy_device_name()`: the [status], the device [name] and the [count] of GPU devices of the kind. */
+internal data class RawDeviceNameResult(val status: Int, val name: String, val count: Int)
+
+/** `kggml_log_priority` values of `kggml_runtime.h`. */
+internal object LogPriority {
+    const val INFO: Int = 0
+    const val WARN: Int = 1
+}
+
 /** A status code plus one `int32_t` out-parameter. */
 internal data class RawIntResult(val status: Int, val value: Int)
 
@@ -100,6 +121,16 @@ internal object BackendKind {
         COREML -> ComputeBackend.NPU_COREML
         OPENCL -> ComputeBackend.GPU_OPENCL
         else -> null
+    }
+
+    /** The native kind of [backend]; `null` for [ComputeBackend.AUTO], which has none. */
+    fun of(backend: ComputeBackend): Int? = when (backend) {
+        ComputeBackend.CPU_ONLY -> CPU
+        ComputeBackend.GPU_METAL -> METAL
+        ComputeBackend.GPU_VULKAN -> VULKAN
+        ComputeBackend.NPU_COREML -> COREML
+        ComputeBackend.GPU_OPENCL -> OPENCL
+        ComputeBackend.AUTO -> null
     }
 }
 

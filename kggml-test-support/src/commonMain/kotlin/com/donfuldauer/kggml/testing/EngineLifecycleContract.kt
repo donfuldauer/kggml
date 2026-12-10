@@ -90,6 +90,38 @@ public abstract class EngineLifecycleContract<E : InferenceEngine, B : Any> {
     }
 
     @Test
+    public fun closeAndAwaitReturnsOnlyOnceEveryNativeHandleIsFreed(): Unit = runTest {
+        val factory = RecordingDispatcherFactory()
+        val bridge = newBridge()
+        val engine = open(bridge, factory)
+        infer(engine)
+        assertTrue(liveHandles(bridge) > 0)
+        withContext(Dispatchers.Default) { engine.closeAndAwait() }
+        // No polling: the native release has completed when closeAndAwait() returns (#240).
+        assertEquals(0, liveHandles(bridge), "native handles still allocated after closeAndAwait()")
+        assertTrue(engine.isClosed)
+        assertTrue(factory.created.items.single().isClosed, "the engine thread was not shut down")
+        // Idempotent, and also after a plain close().
+        engine.close()
+        withContext(Dispatchers.Default) { engine.closeAndAwait() }
+        assertFailsWith<IllegalStateException> { infer(engine) }
+    }
+
+    @Test
+    public fun closeAndAwaitDuringInferenceAbortsItAndWaitsForTheRelease(): Unit = runTest {
+        val bridge = newBridge()
+        gate(bridge).blocking = true
+        val engine = open(bridge)
+        val run = async(Dispatchers.Default) { inferFailure(engine) }
+        awaitCondition { gate(bridge).running == 1 }
+        val waiters = List(2) { async(Dispatchers.Default) { engine.closeAndAwait() } }
+        waiters.awaitAll()
+        assertEquals(0, liveHandles(bridge), "native handles still allocated after closeAndAwait()")
+        assertEquals(0, gate(bridge).running, "the aborted call is still in native code")
+        assertIs<InferenceCancelledException>(run.await())
+    }
+
+    @Test
     public fun callsAfterCloseFailWithIllegalStateException(): Unit = runTest {
         val bridge = newBridge()
         val engine = open(bridge)

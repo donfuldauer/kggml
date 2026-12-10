@@ -15,11 +15,10 @@
 #
 # The fallback branch logs the device's Vulkan version, driver version and whether VK_KHR_buffer_device_address is
 # offered / enabled (#219): seen on Adreno 730 (Galaxy S22+), where the pointer stays null after init(device). The
-# likely cause is a device below Vulkan 1.2 (no core entry point) that reports bufferDeviceAddress in its Vulkan 1.2
-# feature struct while ggml never enables the KHR extension; the next device log confirms or rules it out.
-#
-# On the proprietary Qualcomm driver without cooperative-matrix support it keeps quantized matmuls on the small tile
-# (#219: the Adreno 730 driver fails to link the medium one, createComputePipeline: ErrorUnknown).
+# cause is confirmed (#231): the device is Vulkan 1.1 (log: device Vulkan 1.1.128, driver version 0x80267062,
+# VK_KHR_buffer_device_address offered, not enabled), so vkGetBufferDeviceAddress is not core, and ggml never enables
+# the KHR extension although it reads bufferDeviceAddress from its Vulkan 1.2 feature struct. Enabling the extension on
+# Vulkan 1.1 devices would be the real fix (a deeper ggml patch, out of scope); buffer device addresses stay off there.
 #
 # A pipeline whose compilation throws no longer leaves later requests for it waiting forever (#219): the claim is
 # released (after freeing what the attempt created), waiters throw, and the next request retries.
@@ -71,7 +70,8 @@ function(kggml_patch_ggml_vulkan src out)
         if (device->buffer_device_address && VULKAN_HPP_DEFAULT_DISPATCHER.vkGetBufferDeviceAddress == nullptr) {
             // kggml #219: say why the entry point is missing. Vulkan-Hpp only aliases vkGetBufferDeviceAddress to
             // the KHR entry point when VK_KHR_buffer_device_address is enabled, and a device below Vulkan 1.2 has
-            // no core entry point even when its Vulkan 1.2 feature struct reports bufferDeviceAddress.
+            // no core entry point even when its Vulkan 1.2 feature struct reports bufferDeviceAddress. Confirmed on
+            // the Adreno 730 (#231): Vulkan 1.1.128, VK_KHR_buffer_device_address offered but not enabled by ggml.
             bool kggml_bda_offered = false;
             for (const auto & kggml_ext : device->physical_device.enumerateDeviceExtensionProperties()) {
                 if (strcmp(kggml_ext.extensionName.data(), \"VK_KHR_buffer_device_address\") == 0) {
@@ -95,43 +95,6 @@ function(kggml_patch_ggml_vulkan src out)
         }
 "
         "createDevice"
-    )
-
-    # kggml #219: the Adreno 730 proprietary driver fails to link ggml's quantized matrix-matrix shader at the medium
-    # aligned tile (createComputePipeline: ErrorUnknown for matmul_quant_f32_f16acc_aligned_1 and, with
-    # GGML_VK_DISABLE_F16, matmul_quant_f32_aligned_1; the driver logs "Failed to link shaders"). ggml enables only the
-    # medium and (without cooperative matrices) small tiles on Qualcomm, so on the proprietary driver without
-    # cooperative-matrix support quantized matmuls keep only the small tile. Non-quantized types keep both tiles; a
-    # pipeline that still fails makes the engine's load-time warm-up fail, which falls back to the CPU.
-    _kggml_vulkan_replace_once(_content
-"            case VK_VENDOR_ID_QUALCOMM:
-                device->mul_mat_l[i] = false;
-                device->mul_mat_m[i] = true;
-                device->mul_mat_s[i] = !device->coopmat_support;
-                device->mul_mat_id_l[i] = false;
-                device->mul_mat_id_m[i] = true;
-                device->mul_mat_id_s[i] = !device->coopmat_support;
-                break;
-"
-"            case VK_VENDOR_ID_QUALCOMM: {
-                device->mul_mat_l[i] = false;
-                device->mul_mat_m[i] = true;
-                device->mul_mat_s[i] = !device->coopmat_support;
-                device->mul_mat_id_l[i] = false;
-                device->mul_mat_id_m[i] = true;
-                device->mul_mat_id_s[i] = !device->coopmat_support;
-                // kggml #219: the proprietary Adreno driver cannot link the medium quantized matmul tile.
-                const bool kggml_small_quant_tile_only = device->driver_id == vk::DriverId::eQualcommProprietary &&
-                                                         !device->coopmat_support &&
-                                                         ggml_is_quantized(static_cast<ggml_type>(i));
-                if (kggml_small_quant_tile_only) {
-                    device->mul_mat_m[i] = false;
-                    device->mul_mat_id_m[i] = false;
-                }
-                break;
-            }
-"
-        "Qualcomm matmul tiles"
     )
 
     # kggml #219: a pipeline whose creation throws (createComputePipeline: ErrorUnknown) stayed compile_pending forever,

@@ -1,17 +1,20 @@
 # Kggml llama.cpp + libmtmd engine (:kggml-llama native layer).
 #
-# Builds ONE shared library, kggml_llama (KggmlLlama.framework on iOS), from the pinned llama.cpp sources
-# (git submodule third_party/llama.cpp: src/ = libllama, tools/mtmd/ = libmtmd) plus the Kggml C ABI wrapper
-# (include/kggml_llama.h): model / context lifecycle, backend selection, abort plumbing, KV-cache state
-# serialization, GBNF grammar samplers, embeddings, in-memory multimodal (libmtmd) evaluation and FFI error mapping.
+# Builds ONE shared library, kggml_llama (for Apple Kotlin/Native a prelinked static libkggml_llama.a, issue #285), from the pinned llama.cpp sources
+# (git submodule third_party/llama.cpp: src/ = libllama, tools/mtmd/ = libmtmd, and from common/ only the Jinja chat
+# template engine common/jinja/ with its helpers common/json.cpp and common/unicode.cpp, issue #289) plus the Kggml C
+# ABI wrapper (include/kggml_llama.h): model / context lifecycle, backend selection, abort plumbing, KV-cache state
+# serialization, GBNF grammar samplers, embeddings, in-memory multimodal (libmtmd) evaluation, chat templates and FFI
+# error mapping.
 #
 # ggml is NOT built here. The library links the shared ggml of :kggml-runtime dynamically, found through the
 # runtime's CMake package (build tree or install prefix):
 #
 #   cmake -S kggml-llama/native -B build/native-llama -Dkggml-runtime_DIR=<repo>/build/native
 #
-# llama.cpp's vendored ggml/ copy, its common/ helpers and its own CMakeLists.txt are never used, so the binary
-# cannot contain a second set of ggml symbols (audited by scripts/ci/audit-llama-linkage.sh).
+# llama.cpp's vendored ggml/ copy, the rest of its common/ helpers (common.cpp, chat.cpp, sampling, logging, ...) and
+# its own CMakeLists.txt are never used, so the binary cannot contain a second set of ggml symbols (audited by
+# scripts/ci/audit-llama-linkage.sh, which also checks that the Jinja / JSON code stays hidden).
 
 cmake_minimum_required(VERSION 3.24)
 
@@ -65,11 +68,6 @@ endif()
 # ---------------------------------------------------------------------------------------------------------
 # Build settings specific to this engine (the shared ones come from kggml-common.cmake above)
 # ---------------------------------------------------------------------------------------------------------
-
-# The Apple frameworks of the runtime and the engines sit side by side in an app's Frameworks/ directory.
-if(APPLE)
-    list(APPEND CMAKE_INSTALL_RPATH "@loader_path/Frameworks" "@executable_path/Frameworks")
-endif()
 
 # ---------------------------------------------------------------------------------------------------------
 # :kggml-runtime (shared ggml) - consumed, never built here
@@ -175,9 +173,103 @@ if(KGGML_SANITIZE MATCHES "undefined")
     )
 endif()
 
-set(_kggml_own_sources src/kggml_llama.cpp src/mtmd_bridge.cpp src/errors.cpp)
+# #276: libmtmd's projector loader (tools/mtmd/mtmd-model.cpp) hands an unchecked
+# ggml_backend_alloc_ctx_tensors_from_buft() result to ggml_backend_buffer_set_usage(), whose GGML_ASSERT(buffer) ends
+# the process when a GPU refuses the projector weights. src/mtmd_alloc_shim.h, force-included into that one source,
+# routes the call through src/projector_alloc.cpp, which throws instead (libmtmd's own load-failure path) and records
+# the failure for kggml_llama_mtmd_init(). The submodule stays pristine. The call must appear exactly once: a llama.cpp
+# bump that changes it fails here instead of silently shipping an unguarded loader.
+set(_kggml_mtmd_model_src "${_kggml_mtmd_dir}/mtmd-model.cpp")
+file(READ "${_kggml_mtmd_model_src}" _kggml_mtmd_model_text)
+string(REGEX MATCHALL "ggml_backend_alloc_ctx_tensors_from_buft\\(" _kggml_mtmd_allocs "${_kggml_mtmd_model_text}")
+list(LENGTH _kggml_mtmd_allocs _kggml_mtmd_alloc_count)
+if(NOT _kggml_mtmd_alloc_count EQUAL 1)
+    message(
+        FATAL_ERROR
+        "kggml #276: tools/mtmd/mtmd-model.cpp has ${_kggml_mtmd_alloc_count} ggml_backend_alloc_ctx_tensors_from_buft() "
+        "calls, expected 1; llama.cpp changed, review kggml-llama/native/src/mtmd_alloc_shim.h"
+    )
+endif()
+set(_kggml_mtmd_alloc_shim "${CMAKE_CURRENT_SOURCE_DIR}/src/mtmd_alloc_shim.h")
+if(MSVC)
+    set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY COMPILE_OPTIONS "/FI${_kggml_mtmd_alloc_shim}")
+else()
+    set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY COMPILE_OPTIONS -include "${_kggml_mtmd_alloc_shim}")
+endif()
+set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY OBJECT_DEPENDS "${_kggml_mtmd_alloc_shim}")
 
-add_library(kggml_llama SHARED ${_kggml_own_sources} ${_kggml_llama_src} ${_kggml_mtmd_src})
+# Chat templates (issue #289): llama.cpp's Jinja engine and its two helpers, the only common/ sources built (verified
+# against the jinja/ entries of upstream common/CMakeLists.txt at the pinned commit; json.cpp wraps the vendored
+# nlohmann/json 3.12.0, whose JSON_ASSERT is GGML_ASSERT, so it needs ggml.h and ggml_abort from the runtime).
+# They are an OBJECT library with their own include order: common/jinja/lexer.cpp and value.cpp include "unicode.h",
+# which must be common/unicode.h, while libllama's src/ (first on kggml_llama's include path) has a different
+# unicode.h. Compiled with upstream's defaults (no Kggml warning flags), hidden like the rest of kggml_llama; the
+# objects go into kggml_llama.
+# runtime.cpp and value.cpp are compiled from copies patched at configure time so the engine charges the execution
+# budget of src/jinja_budget.hpp (issue #335: loops and value sizes of untrusted templates are bounded).
+set(_kggml_common_dir "${KGGML_LLAMA_SOURCE_DIR}/common")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-jinja-patch.cmake")
+set(_kggml_jinja_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-jinja-patched")
+kggml_patch_jinja("${_kggml_common_dir}/jinja" "${_kggml_jinja_patched_dir}")
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY
+        CMAKE_CONFIGURE_DEPENDS
+            "${_kggml_common_dir}/jinja/runtime.cpp"
+            "${_kggml_common_dir}/jinja/value.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-jinja-patch.cmake"
+)
+set(_kggml_chat_src
+    "${_kggml_common_dir}/jinja/lexer.cpp"
+    "${_kggml_common_dir}/jinja/parser.cpp"
+    "${_kggml_jinja_patched_dir}/runtime.cpp"
+    "${_kggml_jinja_patched_dir}/value.cpp"
+    "${_kggml_common_dir}/jinja/string.cpp"
+    "${_kggml_common_dir}/jinja/caps.cpp"
+    "${_kggml_common_dir}/json.cpp"
+    "${_kggml_common_dir}/unicode.cpp"
+)
+add_library(kggml_llama_chat OBJECT ${_kggml_chat_src})
+target_include_directories(kggml_llama_chat SYSTEM PRIVATE ${_kggml_common_dir} ${KGGML_LLAMA_SOURCE_DIR}/vendor)
+# src/jinja_budget.hpp for the patched runtime.cpp / value.cpp.
+target_include_directories(kggml_llama_chat PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(kggml_llama_chat PRIVATE $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>)
+# ggml.h only (usage requirements of the imported target; an OBJECT library links nothing).
+target_link_libraries(kggml_llama_chat PRIVATE kggml::ggml)
+set_target_properties(
+    kggml_llama_chat
+    PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+)
+if(MSVC)
+    target_compile_options(kggml_llama_chat PRIVATE /EHsc /utf-8 /bigobj)
+endif()
+
+set(_kggml_own_sources
+    src/kggml_llama.cpp
+    src/mtmd_bridge.cpp
+    src/projector_alloc.cpp
+    src/errors.cpp
+    src/chat_template.cpp
+    src/jinja_budget.cpp
+)
+
+# Apple static distribution (issue #285): next to the runtime's Apple static layout (KGGML_RUNTIME_MONOLITHIC on
+# Apple) the engine is a static library, prelinked into ONE object (libkggml_llama.a) with ggml left unresolved: the
+# Kotlin/Native final link resolves it against the runtime's libkggml_runtime.a, the single ggml of the app.
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    set(_kggml_llama_library_type STATIC)
+else()
+    set(_kggml_llama_library_type SHARED)
+endif()
+add_library(
+    kggml_llama
+    ${_kggml_llama_library_type}
+    ${_kggml_own_sources}
+    ${_kggml_llama_src}
+    ${_kggml_mtmd_src}
+    $<TARGET_OBJECTS:kggml_llama_chat>
+)
 add_library(kggml::llama ALIAS kggml_llama)
 
 target_include_directories(
@@ -198,6 +290,7 @@ target_include_directories(
         ${KGGML_LLAMA_SOURCE_DIR}
         ${KGGML_LLAMA_SOURCE_DIR}/vendor
         ${KGGML_LLAMA_SOURCE_DIR}/vendor/hash
+        ${_kggml_common_dir} # jinja/*.h and json.h for src/chat_template.cpp (after src/: see kggml_llama_chat)
 )
 
 target_compile_definitions(
@@ -233,25 +326,12 @@ else()
 endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
-# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime, or on
-# GgmlRuntime.framework in the monolithic iOS layout.
+# Dynamic linkage only: NEEDED / LC_LOAD_DYLIB on libggml(+base, cpu, ...) and libkggml_runtime. In the Apple static
+# layout (iOS, macOS Kotlin/Native) this only carries the usage requirements: ggml stays unresolved in the prelinked archive.
 target_link_libraries(kggml_llama PUBLIC kggml::runtime kggml::ggml PRIVATE Threads::Threads)
 
-if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    set_target_properties(
-        kggml_llama
-        PROPERTIES
-            OUTPUT_NAME KggmlLlama
-            FRAMEWORK TRUE
-            MACOSX_FRAMEWORK_IDENTIFIER com.donfuldauer.kggml.llama
-            MACOSX_FRAMEWORK_BUNDLE_VERSION ${PROJECT_VERSION}
-            MACOSX_FRAMEWORK_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/kggml_llama.h"
-            XCODE_ATTRIBUTE_SKIP_INSTALL NO
-            XCODE_ATTRIBUTE_BUILD_LIBRARY_FOR_DISTRIBUTION YES
-            XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS
-                "@executable_path/Frameworks @loader_path/Frameworks @loader_path/.."
-    )
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    kggml_apple_static_prelink(kggml_llama kggml_llama) # -> ${CMAKE_BINARY_DIR}/apple-static/libkggml_llama.a
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
@@ -298,14 +378,14 @@ install(
 export(EXPORT kggmlLlamaTargets NAMESPACE kggml:: FILE "${CMAKE_CURRENT_BINARY_DIR}/kggml-llama-targets.cmake")
 
 # ---------------------------------------------------------------------------------------------------------
-# kggml_llama_jni: JNI bridge for the Kotlin LlamaEngine on Android + JVM Desktop (not used on iOS, where
-# Kotlin/Native calls the C ABI directly through cinterop). Links kggml_llama dynamically.
+# kggml_llama_jni: JNI bridge for the Kotlin LlamaEngine on Android + JVM Desktop (not used in the Apple static
+# slices for iOS and macOS Kotlin/Native, which call the C ABI directly through cinterop). Links kggml_llama dynamically.
 # ---------------------------------------------------------------------------------------------------------
 
 set(KGGML_LLAMA_JNI_INCLUDE_DIRS "")
 if(ANDROID)
     set(_kggml_llama_jni_default ON) # jni.h ships in the NDK sysroot
-elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+elseif((APPLE AND KGGML_RUNTIME_MONOLITHIC) OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(_kggml_llama_jni_default OFF)
 else()
     # Only the headers are needed (the JVM provides the symbols at load time).

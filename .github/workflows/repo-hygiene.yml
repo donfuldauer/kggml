@@ -40,15 +40,23 @@ jobs:
       test_check_jni_critical: ${{ steps.classify.outputs.test_check_jni_critical }}
       test_audit_history: ${{ steps.classify.outputs.test_audit_history }}
       test_audit_binary_symbols: ${{ steps.classify.outputs.test_audit_binary_symbols }}
+      test_audit_apple_single_ggml: ${{ steps.classify.outputs.test_audit_apple_single_ggml }}
       test_check_c_abi: ${{ steps.classify.outputs.test_check_c_abi }}
       test_classify_changes: ${{ steps.classify.outputs.test_classify_changes }}
       test_gradle_strict: ${{ steps.classify.outputs.test_gradle_strict }}
+      test_samples_at_tag: ${{ steps.classify.outputs.test_samples_at_tag }}
+      test_report_nightly_failure: ${{ steps.classify.outputs.test_report_nightly_failure }}
       test_sync_session_checkout: ${{ steps.classify.outputs.test_sync_session_checkout }}
       test_native_werror: ${{ steps.classify.outputs.test_native_werror }}
       test_osv_scan: ${{ steps.classify.outputs.test_osv_scan }}
+      test_aggregate_profiles: ${{ steps.classify.outputs.test_aggregate_profiles }}
       test_sbom: ${{ steps.classify.outputs.test_sbom }}
       test_audit_hardening: ${{ steps.classify.outputs.test_audit_hardening }}
+      test_audit_glibc_baseline: ${{ steps.classify.outputs.test_audit_glibc_baseline }}
       test_cmake_dev_checks: ${{ steps.classify.outputs.test_cmake_dev_checks }}
+      test_publish_snapshot: ${{ steps.classify.outputs.test_publish_snapshot }}
+      test_api_docs: ${{ steps.classify.outputs.test_api_docs }}
+      test_benchmark: ${{ steps.classify.outputs.test_benchmark }}
     steps:
       - name: Checkout repository (full history for diff)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,6 +116,14 @@ jobs:
 
       - name: Test the hosted-runner audit (scripts/ci/verify-hosted-runners.sh)
         run: ./scripts/tests/test-verify-hosted-runners.sh
+
+      # CodeQL must run on every ready PR and no workflow may open a PR with GITHUB_TOKEN (no pull_request workflow,
+      # so no CodeQL run): OpenSSF Scorecard's SAST check (#265).
+      - name: Audit the CodeQL coverage of merged pull requests (scripts/ci/sast_coverage.py)
+        run: python3 -I scripts/ci/sast_coverage.py audit
+
+      - name: Test the SAST coverage audit (scripts/tests/test_sast_coverage.py)
+        run: python3 -I scripts/tests/test_sast_coverage.py
 
       # Pinned actionlint + zizmor (scripts/ci/requirements-workflow-lint.txt) and the ShellCheck actionlint runs on
       # `run:` blocks (scripts/ci/requirements-shell-lint.txt), in virtual environments.
@@ -254,13 +270,13 @@ jobs:
         if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
         run: ./scripts/tests/test-verify-release.sh
 
-      - name: Test the SwiftPM manifest generator (scripts/ci/swift_package.py)
-        if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
-        run: ./scripts/tests/test-swift-package.sh
-
       - name: Test the release version helper (scripts/ci/release_versions.py)
         if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
         run: ./scripts/tests/test-release-versions.sh
+
+      - name: Test the changelog and release notes tool (scripts/ci/release_notes.py)
+        if: ${{ needs.classify.outputs.test_verify_release == 'true' }}
+        run: ./scripts/tests/test-release-notes.sh
 
       - name: Test the desktop runtime architecture check (scripts/ci/check_native_arch.py)
         if: ${{ needs.classify.outputs.test_check_native_arch == 'true' }}
@@ -278,6 +294,14 @@ jobs:
         if: ${{ needs.classify.outputs.test_native_werror == 'true' }}
         run: ./scripts/tests/test-native-werror.sh
 
+      - name: Test the device-profile aggregator (scripts/bench/aggregate_profiles.py)
+        if: ${{ needs.classify.outputs.test_aggregate_profiles == 'true' }}
+        run: ./scripts/tests/test-aggregate-profiles.sh
+
+      - name: Test the benchmark driver and model manifest (scripts/ci/benchmark.py, benchmarks/models.json)
+        if: ${{ needs.classify.outputs.test_benchmark == 'true' }}
+        run: ./scripts/tests/test-benchmark.sh
+
       - name: Test the OSV submodule lookup (scripts/ci/osv_scan.py)
         if: ${{ needs.classify.outputs.test_osv_scan == 'true' }}
         run: ./scripts/tests/test-osv-scan.sh
@@ -290,9 +314,21 @@ jobs:
         if: ${{ needs.classify.outputs.test_audit_hardening == 'true' }}
         run: ./scripts/tests/test-audit-hardening.sh
 
+      - name: Test the glibc baseline audit of the Linux desktop natives (scripts/ci/audit-glibc-baseline.sh)
+        if: ${{ needs.classify.outputs.test_audit_glibc_baseline == 'true' }}
+        run: ./scripts/tests/test-audit-glibc-baseline.sh
+
       - name: Test the CMake developer-check arguments (scripts/ci/cmake-dev-checks.sh)
         if: ${{ needs.classify.outputs.test_cmake_dev_checks == 'true' }}
         run: ./scripts/tests/test-cmake-dev-checks.sh
+
+      - name: Test the nightly snapshot helper (scripts/ci/publish-snapshot.sh)
+        if: ${{ needs.classify.outputs.test_publish_snapshot == 'true' }}
+        run: ./scripts/tests/test-publish-snapshot.sh
+
+      - name: Test the versioned API reference build (scripts/ci/api-docs.sh)
+        if: ${{ needs.classify.outputs.test_api_docs == 'true' }}
+        run: ./scripts/tests/test-api-docs.sh
 
       - name: Test the full-history audit (scripts/ci/audit-history.sh)
         if: ${{ needs.classify.outputs.test_audit_history == 'true' }}
@@ -301,6 +337,10 @@ jobs:
       - name: Test the binary symbol audit (scripts/audit-binary-symbols.sh)
         if: ${{ needs.classify.outputs.test_audit_binary_symbols == 'true' }}
         run: ./scripts/tests/test-audit-binary-symbols.sh
+
+      - name: Test the Apple single-ggml audit (scripts/ci/audit-apple-single-ggml.sh)
+        if: ${{ needs.classify.outputs.test_audit_apple_single_ggml == 'true' }}
+        run: ./scripts/tests/test-audit-apple-single-ggml.sh
 
       - name: Test the exported C ABI snapshot check (scripts/ci/check-c-abi.sh)
         if: ${{ needs.classify.outputs.test_check_c_abi == 'true' }}
@@ -314,9 +354,75 @@ jobs:
         if: ${{ needs.classify.outputs.test_gradle_strict == 'true' }}
         run: ./scripts/tests/test-gradle-strict.sh
 
+      - name: Test the release tag's sample build against Maven Central (scripts/ci/samples-at-tag.sh)
+        if: ${{ needs.classify.outputs.test_samples_at_tag == 'true' }}
+        run: ./scripts/tests/test-samples-at-tag.sh
+
+      - name: Test the nightly failure issue (scripts/ci/report-nightly-failure.sh)
+        if: ${{ needs.classify.outputs.test_report_nightly_failure == 'true' }}
+        run: ./scripts/tests/test-report-nightly-failure.sh
+
       - name: Test the cloud-session SessionStart checkout sync (scripts/sync-session-checkout.sh)
         if: ${{ needs.classify.outputs.test_sync_session_checkout == 'true' }}
         run: ./scripts/tests/test-sync-session-checkout.sh
+
+  # Every ready PR: a change to a published module needs a changelog fragment (changelog.d/), and a removed API dump line
+  # an `### Upgrading` entry (scripts/ci/release_notes.py check; docs/RELEASING.md "Release notes"). The label
+  # no-changelog waives that; it is read when the job runs, so re-running the job after labelling the PR picks it up.
+  changelog:
+    name: Changelog Fragment Check
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository (full history for diff)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check CHANGELOG.md, changelog.d/ and docs/KNOWN_LIMITATIONS.md against the change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "${EVENT_NAME}" != pull_request ]]; then
+            python3 -I scripts/ci/release_notes.py check
+            exit 0
+          fi
+          args=(--base "${BASE_SHA}" --head "${HEAD_SHA}")
+          labels="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.labels[].name')"
+          if grep -qxF no-changelog <<<"${labels}"; then args+=(--skip); fi
+          python3 -I scripts/ci/release_notes.py check "${args[@]}"
+
+  # Every ready PR, independent of the diff (#263): Gradle's own validation of every committed gradle-wrapper.jar
+  # (the root build's and both samples') against the checksums of the official Gradle releases, which is also what
+  # OpenSSF Scorecard (Binary-Artifacts) looks for. scripts/ci/verify-gradle-wrappers.sh then checks each wrapper's
+  # pinned distributionSha256Sum against Gradle's published one and that the three wrappers agree.
+  wrapper-validation:
+    name: Gradle Wrapper Validation
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper jars (gradle/actions/wrapper-validation)
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          min-wrapper-count: 3
+
+      - name: Verify the wrapper jar and distribution checksums (scripts/ci/verify-gradle-wrappers.sh)
+        run: ./scripts/ci/verify-gradle-wrappers.sh
+
+      - name: Test the wrapper check (scripts/ci/verify-gradle-wrappers.sh)
+        run: ./scripts/tests/test-verify-gradle-wrappers.sh
 
   secret-scan:
     name: Gitleaks Secret Scan

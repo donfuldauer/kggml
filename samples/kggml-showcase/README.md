@@ -1,12 +1,13 @@
 # Kggml Showcase
 
-Standalone Compose Multiplatform app (`1.0.0`) for Android, iOS, and JVM Desktop that consumes the published Kggml SDK
-from Maven Central via `com.donfuldauer:kggml-bom:0.1.0`. The Android app also depends on the `kggml-runtime-vulkan` and
+Standalone Compose Multiplatform app (`1.0.0`) for Android, iOS, and JVM Desktop that consumes the Kggml SDK via
+`com.donfuldauer:kggml-bom`: from this Kggml checkout on `main`, or the published version from Maven Central at a release
+tag ([samples/README.md](../README.md)). The Android app also depends on the `kggml-runtime-vulkan` and
 `kggml-runtime-opencl` GPU add-ons. Screens:
 
 | Screen | Phase | What it shows |
 | --- | --- | --- |
-| Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML), thread counts and version metadata from `KggmlRuntime`. |
+| Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML) with their GPU device names and, for an unavailable one, why (`KggmlRuntime.unavailableReason`), thread counts and version metadata from `KggmlRuntime`. |
 | **Model Manager** | 4 | Curated catalog, resumable downloads, SHA-256 status, GGUF / Whisper header metadata with a peak-RAM estimate, and manual / OS low-memory eviction, with `:kggml-model-manager`. |
 | **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`. |
 | **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat, thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, and in-memory VLM image analysis with `:kggml-llama` (llama.cpp + libmtmd). |
@@ -57,15 +58,25 @@ callback.
 ## LLM Chat, Structured Output & Vision
 
 - **Model controls:** GGUF model and optional vision projector (`mmproj`), each picked from the downloaded models or
-  given as a custom path, prompt template (ChatML, Gemma,
-  User / Assistant for SmolVLM), system prompt, compute backend, **CPU threads** (Auto or 1…), **GPU layers** (All,
+  given as a custom path, system prompt, compute backend, **CPU threads** (Auto or 1…), **GPU layers** (All,
   or a count; always 0 on CPU) and max tokens. **Load model / Reload with these settings** applies them right away;
   otherwise a changed setting reloads the engine on next use (the old one is closed). The card shows the backend in
   use, threads, GPU layers, context, vision support and whether the engine is resident or was evicted.
-- **Chat:** every turn re-renders the whole conversation with the template and streams `Flow<TokenEvent>` into an
-  italic "streaming" bubble; the engine reuses the KV cache of the common prefix, so only the new turn is evaluated.
+- **Chat template:** the screen never formats prompts itself. Chat, structured output and vision all call
+  `LlamaEngine.chat` (experimental, #289) with the conversation as `ChatMessage`s, and the engine renders it with the
+  chat template stored in the model's GGUF. Once a model is loaded, a line reads *Chat template: from the model*, or
+  *Model has no chat template: using ChatML* for a GGUF without one (the screen then passes
+  `ChatTemplate.Builtin("chatml")`).
+- **Chat:** every turn passes the whole conversation (system prompt first) to `chat`, which streams
+  `Flow<TokenEvent>` into an italic "streaming" bubble and stops at the model's end-of-turn token; the engine reuses
+  the KV cache of the common prefix, so only the new turn is evaluated.
   **Cancel** aborts the decode natively (the partial reply is kept). **Clear** empties the conversation and the KV
-  cache.
+  cache. The status line times each reply: `prefill 512 tok in 0.9 s (568.9 tok/s) · decode 38.2 tok/s · TTFT 0.9 s`.
+  TTFT runs from the `chat` call to the first token; prefill tok/s = prompt tokens (`LlamaEngine.tokenize` of the
+  whole rendered prompt, `LlamaEngine.formatChat`) / TTFT; decode tok/s = (n − 1) / (time of the last token − time of the first) over the n
+  generated tokens. The prefill part is shown only when the whole prompt was evaluated: the first reply after the
+  model was loaded (or reloaded) or the conversation was cleared. A later turn only evaluates the part of the prompt
+  after the cached prefix, so its status line leaves the prefill out and shows decode and TTFT only.
 - **KV-cache snapshots:** **Save KV snapshot** stores `LlamaEngine.saveSession()` bytes in memory with the
   conversation; **Restore** loads them back with `restoreSession()` and the conversation it belonged to.
 - **Structured output:** a JSON schema (editable, checked live) is compiled to a GBNF grammar with
@@ -108,15 +119,18 @@ callback.
   abandons the stream.
 - **Waveform visualizer:** a scrolling bar chart of the RMS level of the most recent chunks.
 - **Backend switcher:** `Auto`, `CPU`, `Metal`, `Vulkan`, `OpenCL`, `Core ML`. Selecting a backend while a model is loaded and
-  idle reloads it right away (`WhisperEngine.reinitialize`); the line below shows the backend actually in use and
-  `use_gpu`. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
-  the CPU (see the root README, "Whisper on Android GPUs").
+  idle reloads it right away (`WhisperEngine.reinitialize`); the line below shows the backend actually in use, its GPU
+  (`activeDeviceName`) and `use_gpu`, and, when the engine fell back, a **Fallback:** line with
+  `backendFallbackReason`. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
+  the CPU (see the root README, "Whisper and llama on Android GPUs").
 - **iOS background stress toggle:** by default the studio installs `WhisperEngine.observeAppLifecycle`, which moves
   the engine to `CPU_ONLY` while the app is in the background. With **Background stress test** on, that fallback is
   removed so the selected backend keeps running in the background: `CPU` keeps transcribing, while `Metal` runs into
   iOS revoking GPU access (the stream ends with an in-band error, or iOS aborts the process).
 - **File transcription:** a WAV file (16-bit PCM or 32-bit float, any rate / channel count) or raw 16 kHz mono
-  16-bit PCM is read into memory and transcribed in one pass.
+  16-bit PCM is read into memory and transcribed in one pass. The status line reads
+  `Transcribed 11.0 s in 0.62 s (RTF 0.06) · 16000 Hz, 1 ch · N segment(s)`: the audio duration, the wall time of
+  `transcribe` and the real-time factor (transcribe time / audio duration).
 
 ## Running
 
@@ -134,9 +148,12 @@ Android needs the `INTERNET` permission (declared) for downloads; the camera use
 through `TakePicturePreview`, so no `CAMERA` permission is declared.
 
 iOS: `iosApp/iosApp.xcodeproj` is the Xcode host app (UIKit app delegate hosting the Compose UI, product
-`KggmlShowcaseApp`). Its first build phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which downloads and
-SHA-256-verifies the published `v0.1.0` `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama`, and `KggmlDiffusion`
-XCFrameworks into `build/kggml-xcframeworks/` and compiles the static `KggmlShowcase.framework`:
+`KggmlShowcaseApp`). Its first build phase runs `iosApp/scripts/xcode-kotlin-framework.sh`, which compiles the static
+`KggmlShowcase.framework` (`embedAndSignAppleFrameworkForXcode`). Kggml's native code comes in with it: the Apple klibs
+of `kggml-runtime` and the engines carry their static libraries, so the app links only that framework plus system
+frameworks (Metal, MetalKit, Accelerate, CoreML, Foundation, `libc++`). Against this checkout (`kggml.sdk=checkout`),
+build its Apple static libraries first (`./scripts/ios/build-apple-static.sh`); the iOS link tasks fail early naming
+that script when they are missing:
 
 ```bash
 open samples/kggml-showcase/iosApp/iosApp.xcodeproj
@@ -155,7 +172,7 @@ cd samples/kggml-showcase
 ./gradlew desktopTest                          # state + Compose UI + runtime inspector tests
 ./gradlew testAndroidHostTest                  # the same commonTest on Android (Robolectric)
 ./gradlew :androidApp:testDebugUnitTest        # MainActivity tests on Android (Robolectric)
-./gradlew iosSimulatorArm64Test                # macOS (downloads published v0.1.0 XCFrameworks automatically)
+./gradlew iosSimulatorArm64Test                # macOS (Kggml's native code comes with the klibs)
 ../../scripts/ci/run-android-instrumented.sh   # on a device / emulator, real native libraries
 ```
 
@@ -168,7 +185,7 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
 
 - **commonTest** (desktop, iOS simulator, Android local and instrumented):
   - `WhisperStudioControllerTest` (`WhisperFakes.kt`): start / stop / cancel, backend switching and reload, partial
-    vs. committed rendering, file transcription, model-load / microphone / in-band stream errors, background stress.
+    vs. committed rendering, file transcription and its timing status (virtual clock), model-load / microphone / in-band stream errors, background stress.
   - `ModelManagerControllerTest` (`ModelFakes.kt`, an in-memory `ModelStore` with scripted `DownloadEvent`s): scan of
     installed / partial files, progress → verify → install → inspect, pause and resume from the `.part` file,
     SHA-256 mismatch, network failure, re-verification, delete / clear partials, "use", path inspection, manual and
@@ -176,13 +193,17 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
   - `ModelChoicesTest`: which downloaded files each screen's model picker offers (kinds, other files by extension,
     projector pairing). `ModelPickerUiTest`: the pickers on the Whisper, Chat and Diffusion screens (choose, custom
     path, vision LLM + projector reaching the engine, nothing downloaded, live update after a download / delete).
-  - `LlmChatControllerTest` (`LlmFakes.kt`): multi-turn streaming and prefix-preserving prompts, cancel mid-stream,
+  - `LlmChatControllerTest` (`LlmFakes.kt`): multi-turn streaming with the whole conversation passed to `chat`
+    (system prompt first), the model's own template or the ChatML fallback for a model without one, cancel mid-stream,
     in-band and load errors, thread / GPU-layer / backend reloads, snapshot save / restore, clear, eviction and
     reload, JSON-schema extraction (grammar, greedy, live validation, schema violations, invalid schema), embedding
     similarity, VLM bytes from a path / gallery / camera, missing projector.
+  - `LlmChatTimingTest`: prefill / decode / TTFT status (virtual clock); the prefill only when the whole prompt was
+    evaluated (first reply after a load or **Clear**, not after a cached turn, a restored snapshot or an extraction);
+    a failing token count still ends the streaming reply.
   - `DiffusionStudioControllerTest` (`DiffusionFakes.kt`): parameter clamping, progress then image, seed handling,
     cancel mid-generation, in-band / load / parameter errors, backend reload, eviction, PNG export and its failure.
-  - `JsonValidationTest`, `PromptTemplateTest`, `PngEncoderTest` (decodes the PNG and checks every CRC / Adler-32),
+  - `JsonValidationTest`, `PngEncoderTest` (decodes the PNG and checks every CRC / Adler-32),
     `FormatTest`.
   - Compose UI (`runComposeUiTest` with `UiTestSupport.kt`'s `FakeShowcase`): `ModelManagerUiTest`, `LlmChatUiTest`,
     `DiffusionStudioUiTest`, `WhisperStudioUiTest`, `ShowcaseAppUiTest` (every screen reachable, work continues
@@ -226,9 +247,11 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 
 ### LLM Chat, structured output and vision on hardware
 
-1. Desktop (macOS Metal, Linux Vulkan / CPU), Android and iPhone with *Qwen2.5 0.5B Instruct* (ChatML): hold a
-   3-turn conversation. Expected: coherent streamed replies; the second turn starts streaming faster than the first
-   (prefix reuse). **Cancel** mid-reply stops within ~1 token.
+1. Desktop (macOS Metal, Linux Vulkan / CPU), Android and iPhone with *Qwen2.5 0.5B Instruct*, *Gemma 3 1B* and
+   *Llama 3.2 1B*: the chat-template line reads *Chat template: from the model*; hold a 3-turn conversation.
+   Expected: coherent streamed replies that end at the end of the turn (no template markers such as `<|im_end|>` in
+   the text); the second turn starts streaming faster than the first (prefix reuse). **Cancel** mid-reply stops
+   within ~1 token.
 2. Set **CPU threads** to 2 and **GPU layers** to 0, **Reload**: the card shows the new values and generation still
    works (slower); set **CPU** backend: card shows `CPU (GPU off)`.
 3. **Save KV snapshot**, send two more turns, **Restore**: the conversation returns to the snapshot and the next reply
@@ -237,7 +260,7 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    (or equivalent) and the validation line reads *Valid JSON matching the schema*.
 5. **Embeddings**: the default pair scores clearly higher than "The cat sat on the mat." vs "Quarterly revenue
    grew 4%.".
-6. **Vision** with *SmolVLM 256M* + its projector (User / Assistant template): pick a photo from the library and take
+6. **Vision** with *SmolVLM 256M* + its projector: pick a photo from the library and take
    one with the camera; **Analyze image** describes each correctly. Confirm no image file appeared in the app's cache /
    temp directories (Android `adb shell run-as … ls cache files`, iOS app container `tmp/`).
 
@@ -275,3 +298,28 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    was running at the moment of backgrounding it is aborted and the stream ends with an `InferenceCancelledException`
    error card; otherwise dictation continues on the CPU in the background. On return the engine is back on Metal
    and a new dictation works normally.
+
+### Metal on the iOS simulator and on an iPhone
+
+With the showcase on an SDK release that includes #242 (0.2.0 or later):
+
+1. Run the iOS host app in an **iPhone simulator**. In the Backend Inspector, Metal is listed as compiled but not
+   available, and the Xcode console shows one `kggml: warning: Metal device '...' is not offered: the iOS simulator's
+   Metal device ...` line. In the Whisper and LLM screens select **Auto**, then **Metal**: each loads on `CPU_ONLY`, Whisper
+   transcribes without the app crashing, and llama's reply is readable text, not `!!!!…`.
+2. Install the same build on a **physical iPhone**. Metal is available in the Backend Inspector, no such warning is
+   logged, and **Auto** loads Whisper on Core ML or Metal and llama on Metal, as before.
+
+### GPU fallback reasons on Android phones
+
+With the showcase on an SDK release that includes #244 (0.2.0 or later), run `adb logcat -s kggml` while you test:
+
+1. On a **Pixel 10 or later** (PowerVR GPU): the Backend Inspector lists Vulkan as compiled but unavailable, with
+   `PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR ...` below it, and logcat shows one
+   `Vulkan device 'PowerVR ...' is not offered` line. In the Whisper studio select **Vulkan** and load a model: the
+   line under the backend chips reads `Active: CPU`, followed by `Fallback: PowerVR excluded ...`, and logcat shows one
+   `GPU_VULKAN requested, using CPU_ONLY: PowerVR excluded ...` line.
+2. On a **Galaxy S22+** (Adreno 730): the Backend Inspector lists Vulkan with `Adreno (TM) 730`. In the Whisper studio
+   select **Vulkan**: when the Vulkan warm-up fails (#219), the studio shows `Active: CPU` and `Fallback: Vulkan
+   backend failed the load-time warm-up: ...`, and logcat shows the matching `GPU_VULKAN requested, using CPU_ONLY`
+   line. When it succeeds, the line reads `Active: Vulkan on Adreno (TM) 730` and no fallback is shown.

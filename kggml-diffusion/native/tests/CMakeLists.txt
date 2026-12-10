@@ -27,9 +27,21 @@ if(NOT KGGML_DIFFUSION_TEST_HOOKS)
     message(FATAL_ERROR "the kggml-diffusion tests need KGGML_DIFFUSION_TEST_HOOKS=ON")
 endif()
 
-add_executable(kggml_diffusion_tests test_errors.cpp test_context.cpp test_progress_abort.cpp fixtures.cpp)
+add_executable(
+    kggml_diffusion_tests
+    test_errors.cpp
+    test_context.cpp
+    test_progress_abort.cpp
+    test_gpu_failure.cpp
+    test_upload.cpp
+    fixtures.cpp
+    # #317: UploadFailures (internal, hidden visibility) is compiled straight into the test binary.
+    ${PROJECT_SOURCE_DIR}/src/tensor_alloc.cpp
+)
 
 target_include_directories(kggml_diffusion_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR})
+# test_upload.cpp builds a fake GPU backend buffer (ggml-backend-impl.h).
+target_include_directories(kggml_diffusion_tests SYSTEM PRIVATE ${KGGML_DIFFUSION_GGML_SOURCE_DIR}/src)
 # kggml::diffusion carries kggml::runtime / kggml::ggml (and GGML_MAX_NAME=128) for the gguf_* fixture writer.
 target_link_libraries(kggml_diffusion_tests PRIVATE kggml::diffusion GTest::gtest_main Threads::Threads)
 target_compile_definitions(
@@ -58,3 +70,15 @@ if(WIN32)
 endif()
 
 gtest_discover_tests(kggml_diffusion_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-diffusion")
+
+# #304: the build-tree patch of stable-diffusion.cpp adds kggml_sd_spatial_multiple() and refuses sources that lack the
+# accessors it relies on.
+add_test(
+    NAME DiffusionSdPatch.SpatialMultipleAccessor
+    COMMAND
+        ${CMAKE_COMMAND} "-DKGGML_SD_SRC_DIR=${KGGML_DIFFUSION_SOURCE_DIR}/src"
+        "-DKGGML_SD_PATCH_SCRIPT=${PROJECT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake"
+        "-DKGGML_SD_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/sd-patch-test" -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/sd_patch_test.cmake"
+)
+set_tests_properties(DiffusionSdPatch.SpatialMultipleAccessor PROPERTIES LABELS "kggml-diffusion")

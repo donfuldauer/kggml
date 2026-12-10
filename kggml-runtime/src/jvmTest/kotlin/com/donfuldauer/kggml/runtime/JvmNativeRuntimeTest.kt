@@ -128,6 +128,35 @@ class JvmNativeRuntimeTest {
         assertEquals(ComputeBackend.CPU_ONLY, KggmlRuntime.resolveBackend(ComputeBackend.CPU_ONLY))
     }
 
+    @Test
+    fun everyUnavailableBackendHasAReasonThroughJni() {
+        // #244: the text engines report as backendFallbackReason, and the device names behind activeDeviceName.
+        val backends = KggmlRuntime.backends()
+        for (info in backends) {
+            val reason = KggmlRuntime.unavailableReason(info.backend)
+            if (info.available) {
+                assertNull(reason, "${info.backend} is available")
+            } else {
+                assertTrue(!reason.isNullOrBlank(), "${info.backend} is unavailable without a reason")
+            }
+            val names = KggmlRuntime.deviceNames(info.backend)
+            assertTrue(names.all { it.isNotBlank() }, "$names")
+            if (info.available && info.backend != ComputeBackend.CPU_ONLY && info.backend != ComputeBackend.NPU_COREML) {
+                assertTrue(names.size >= info.deviceCount, "${info.backend}: $names vs ${info.deviceCount} usable")
+            }
+        }
+        assertNull(KggmlRuntime.unavailableReason(ComputeBackend.AUTO))
+        assertEquals(emptyList(), KggmlRuntime.deviceNames(ComputeBackend.CPU_ONLY))
+        assertEquals("OpenCL is not available (no kggml-runtime-opencl add-on)", KggmlRuntime.unavailableReason(ComputeBackend.GPU_OPENCL))
+    }
+
+    @OptIn(com.donfuldauer.kggml.core.InternalKggmlApi::class)
+    @Test
+    fun logWritesWithoutFailing() {
+        KggmlRuntime.log("JvmNativeRuntimeTest: one kggml warning line (#244)")
+        KggmlRuntime.log("JvmNativeRuntimeTest: one kggml info line (#244)", warning = false)
+    }
+
     /**
      * Issue #92: with the desktop Vulkan add-on configured (`-Pkggml.test.vulkanAddonDir=<dir>`), the loader finds the
      * module and hands it to ggml. `kggml.test.vulkanAddonExpect=device` (the default; CI Linux uses Mesa's software

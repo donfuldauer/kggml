@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,12 @@ interface Transcriber : AutoCloseable {
 
     /** Whether the loaded model submits GPU work (always `false` for [ComputeBackend.CPU_ONLY]). */
     val usesGpu: Boolean
+
+    /** Why [activeBackend] is not the requested backend, or `null` (`InferenceEngine.backendFallbackReason`). */
+    val backendFallbackReason: String? get() = null
+
+    /** The GPU the model runs on, or `null` on the CPU (`InferenceEngine.activeDeviceName`). */
+    val activeDeviceName: String? get() = null
 
     /** Streams [audio] (interleaved float PCM in [format]) into transcription events. */
     fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent>
@@ -49,6 +56,10 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
     override val modelPath: String get() = engine.modelPath
     override val activeBackend: ComputeBackend get() = engine.activeBackend
     override val usesGpu: Boolean get() = engine.usesGpu
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override val backendFallbackReason: String? get() = engine.backendFallbackReason
+    override val activeDeviceName: String? get() = engine.activeDeviceName
 
     override fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent> =
         engine.transcribeStream(audio, sampleRate = format.sampleRate, channels = format.channels)

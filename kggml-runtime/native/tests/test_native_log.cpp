@@ -144,6 +144,41 @@ TEST(NativeLogTest, GgmlLoggerSwallowsSinkExceptions) {
     EXPECT_NO_THROW(logger.log(GGML_LOG_LEVEL_INFO, "line\n"));
 }
 
+TEST(NativeLogTest, AbortMessageIsFatalAndSplitIntoLines) {
+    recorder r;
+    kggml::runtime::log_abort_message("/src/ggml-opencl.cpp:10048: GGML_ASSERT(0) failed\r\nsecond line\n\nthird", 100,
+                                      r.sink());
+    EXPECT_EQ(r.lines, (std::vector<entry>{{log_priority::fatal, "/src/ggml-opencl.cpp:10048: GGML_ASSERT(0) failed"},
+                                           {log_priority::fatal, "second line"},
+                                           {log_priority::fatal, "third"}}));
+}
+
+TEST(NativeLogTest, AbortMessageChunksOverlongLines) {
+    recorder r;
+    kggml::runtime::log_abort_message("abcdefghij", 4, r.sink());
+    EXPECT_EQ(r.lines, (std::vector<entry>{
+                           {log_priority::fatal, "abcd"}, {log_priority::fatal, "efgh"}, {log_priority::fatal, "ij"}}));
+}
+
+TEST(NativeLogTest, AbortMessageWithoutTextStillLogs) {
+    recorder r;
+    kggml::runtime::log_abort_message(nullptr, 100, r.sink());
+    kggml::runtime::log_abort_message("", 100, r.sink());
+    kggml::runtime::log_abort_message("\n", 100, r.sink());
+    EXPECT_EQ(r.lines, (std::vector<entry>{{log_priority::fatal, "(no message)"},
+                                           {log_priority::fatal, "(no message)"},
+                                           {log_priority::fatal, "(no message)"}}));
+}
+
+TEST(NativeLogTest, AbortMessageSwallowsSinkExceptions) {
+    int calls = 0;
+    EXPECT_NO_THROW(kggml::runtime::log_abort_message("one\ntwo", 100, [&](log_priority, std::string_view) {
+        ++calls;
+        throw std::runtime_error("sink failed");
+    }));
+    EXPECT_EQ(calls, 1);
+}
+
 TEST(NativeLogTest, InstallIsSafeAndIdempotent) {
     // A no-op off Android; must never throw or crash, however often it runs.
     kggml::runtime::install_native_logging();

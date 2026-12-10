@@ -61,14 +61,14 @@ make_repo() {
 # Kggml
 
 Add `com.donfuldauer:kggml-bom:0.1.0` and `com.donfuldauer:kggml-whisper`. Release `0.1.0` (tag v0.1.0,
-<https://github.com/donfuldauer/kggml/releases/download/v0.1.0/GgmlRuntime.xcframework.zip>).
+<https://github.com/donfuldauer/kggml/releases/download/v0.1.0/kggml-api-docs-0.1.0.zip>).
 Not ours: `org.example:lib:0.1.0`, version 10.1.0, 0.1.0.1.
 EOF
   printf 'Third-party: libfoo 0.1.0 (MIT)\n' >"${repo}/NOTICE"
   printf 'implementation(platform("com.donfuldauer:kggml-bom:0.1.0"))\nval kggmlVersion = "0.1.0"\n' \
     >"${repo}/docs-snippets/Snippets.kts"
   printf '[versions]\nkggml = "0.1.0"\nother = "0.1.0"\n' >"${repo}/samples/app/gradle/libs.versions.toml"
-  printf 'Downloads the published v0.1.0 XCFrameworks.\n' >"${repo}/samples/app/README.md"
+  printf 'Builds against the published v0.1.0 artifacts.\n' >"${repo}/samples/app/README.md"
   git -C "${repo}" init -q
   git -C "${repo}" add -A
 }
@@ -116,7 +116,7 @@ expect_out "VERSION_NAME untouched" 0.2.0 tool get VERSION_NAME
 expect_grep "README coordinate moved" 'com.donfuldauer:kggml-bom:0.2.0`' "${repo}/README.md"
 # shellcheck disable=SC2016 # literal backticks: Markdown code spans in the README
 expect_grep "README prose and tag mentions moved" 'Release `0.2.0` (tag v0.2.0,' "${repo}/README.md"
-expect_grep "README release URL moved" 'download/v0.2.0/GgmlRuntime' "${repo}/README.md"
+expect_grep "README release URL moved" 'download/v0.2.0/kggml-api-docs' "${repo}/README.md"
 expect_grep "other group untouched" 'org.example:lib:0.1.0' "${repo}/README.md"
 expect_grep "longer versions untouched" 'version 10.1.0, 0.1.0.1.' "${repo}/README.md"
 expect_grep "NOTICE untouched" 'libfoo 0.1.0' "${repo}/NOTICE"
@@ -124,7 +124,7 @@ expect_grep "snippet coordinate moved" 'kggml-bom:0.2.0"' "${repo}/docs-snippets
 expect_grep "snippet kggmlVersion moved" 'kggmlVersion = "0.2.0"' "${repo}/docs-snippets/Snippets.kts"
 expect_grep "sample catalog kggml moved" '^kggml = "0.2.0"' "${repo}/samples/app/gradle/libs.versions.toml"
 expect_grep "sample catalog other entry untouched" '^other = "0.1.0"' "${repo}/samples/app/gradle/libs.versions.toml"
-expect_grep "sample README moved" 'published v0.2.0 XCFrameworks' "${repo}/samples/app/README.md"
+expect_grep "sample README moved" 'published v0.2.0 artifacts' "${repo}/samples/app/README.md"
 expect_rc "the result passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
 
 # post-release.yml reads the artifact list from the released tag, whose gradle.properties may predate LATEST_RELEASE.
@@ -140,6 +140,37 @@ expect_rc "set-latest-release refuses an unreadable BOM" 2 tool set-latest-relea
 expect_out "...without moving LATEST_RELEASE" 0.1.0 tool get LATEST_RELEASE
 expect_grep "...or touching the documents" 'kggml-bom:0.1.0`' "${repo}/README.md"
 expect_grep "...or the version pins" 'kggmlVersion = "0.1.0"' "${repo}/docs-snippets/Snippets.kts"
+
+# The release pull request (prepare-release.yml) pins the samples to the release it makes; on main they pin
+# LATEST_RELEASE.
+make_repo 0.2.0-SNAPSHOT 0.1.0
+expect_out "sample-version reads the samples' pin" 0.1.0 tool sample-version
+expect_rc "main with the samples at LATEST_RELEASE passes verify_docs.py's coordinate check" 0 \
+  python3 -I "${AUDIT}" --only coordinates
+tool set-version 0.2.0
+expect_rc "set-sample-version 0.2.0" 0 tool set-sample-version 0.2.0
+expect_grep "sample catalog kggml moved to the release" '^kggml = "0.2.0"' \
+  "${repo}/samples/app/gradle/libs.versions.toml"
+expect_grep "...other entry untouched" '^other = "0.1.0"' "${repo}/samples/app/gradle/libs.versions.toml"
+expect_out "...sample-version reads it back" 0.2.0 tool sample-version
+expect_out "...LATEST_RELEASE untouched" 0.1.0 tool get LATEST_RELEASE
+expect_rc "the release commit passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
+expect_rc "set-sample-version refuses garbage" 2 tool set-sample-version 0.2
+tool set-sample-version 0.3.0 >/dev/null
+expect_rc "verify_docs.py refuses a sample version other than VERSION_NAME on a release commit" 1 \
+  python3 -I "${AUDIT}" --only coordinates
+mkdir -p "${repo}/samples/other/gradle"
+printf '[versions]\nkggml = "0.2.0"\n' >"${repo}/samples/other/gradle/libs.versions.toml"
+git -C "${repo}" add -A
+expect_rc "sample-version refuses samples pinning different versions" 2 tool sample-version
+
+# A patch release while main prepares the next minor: set-latest-release keeps the samples on the release in preparation.
+make_repo 0.2.0 0.1.0
+tool set-sample-version 0.2.0 >/dev/null
+expect_rc "set-latest-release 0.1.1 with the samples ahead" 0 tool set-latest-release 0.1.1
+expect_grep "...keeps the sample pin of the release in preparation" '^kggml = "0.2.0"' \
+  "${repo}/samples/app/gradle/libs.versions.toml"
+expect_rc "...and passes verify_docs.py's coordinate check" 0 python3 -I "${AUDIT}" --only coordinates
 
 echo
 echo "release_versions.py: ${passed} passed, ${failed} failed"

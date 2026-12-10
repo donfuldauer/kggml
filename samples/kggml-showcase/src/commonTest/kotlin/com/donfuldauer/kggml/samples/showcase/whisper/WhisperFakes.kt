@@ -6,6 +6,7 @@ import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -50,6 +51,8 @@ class FakeTranscriber(
     var fileSegments: List<TranscriptionEvent.CommittedSegment> = emptyList(),
     /** Reported through `onError` when the background fallback is installed (e.g. the OS refused the observer). */
     var fallbackFailure: Throwable? = null,
+    /** Virtual time a file [transcribe] takes on the test scheduler. */
+    var transcribeDelayMs: Long = 0,
 ) : Transcriber {
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
@@ -64,6 +67,11 @@ class FakeTranscriber(
         get() = ComputeBackend.resolve(config.backend, available)
 
     override val usesGpu: Boolean get() = activeBackend != ComputeBackend.CPU_ONLY
+
+    override val backendFallbackReason: String?
+        get() = if (activeBackend == config.backend || config.backend == ComputeBackend.AUTO) null else "no ${config.backend} device"
+
+    override val activeDeviceName: String? get() = if (usesGpu) "Fake GPU" else null
 
     override fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent> = flow {
         var samples = 0L
@@ -90,6 +98,7 @@ class FakeTranscriber(
 
     override suspend fun transcribe(audio: PcmAudio): List<TranscriptionEvent.CommittedSegment> {
         transcribedFiles += audio
+        delay(transcribeDelayMs)
         return fileSegments
     }
 

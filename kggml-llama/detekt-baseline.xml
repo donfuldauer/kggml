@@ -41,7 +41,7 @@
     <ID>ThrowsCount:LlamaEngine.kt:LlamaEngine$private suspend fun runGeneration</ID>
     <ID>TooGenericExceptionCaught:LlamaEngine.kt:LlamaEngine$failure: Throwable</ID>
     <ID>TooGenericExceptionCaught:NativeLlamaBridge.kt:LlamaBridgeHolder$t: Throwable</ID>
-    <ID>TooManyFunctions:IosLlamaBridge.kt:IosLlamaBridge : NativeLlamaBridge</ID>
+    <ID>TooManyFunctions:AppleLlamaBridge.kt:AppleLlamaBridge : NativeLlamaBridge</ID>
     <ID>TooManyFunctions:JniLlamaBridge.kt:JniLlamaBridge : NativeLlamaBridge</ID>
     <ID>TooManyFunctions:JsonSchemaToGbnf.kt:JsonSchemaToGbnf$Converter</ID>
     <ID>TooManyFunctions:KggmlLlamaJni.kt:KggmlLlamaJni</ID>

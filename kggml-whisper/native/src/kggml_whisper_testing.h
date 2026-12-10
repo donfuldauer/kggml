@@ -52,6 +52,13 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_use_gpu(const kggml_wh
  */
 KGGML_WHISPER_API void kggml_whisper_test_warmup_mode(int32_t mode);
 
+/**
+ * Makes the next `n` weight-buffer allocations of whisper.cpp's model loader fail, as a GPU / device refusing the
+ * buffer does (#274), process-wide; 0 disarms. kggml_whisper_init_from_file() then reports BACKEND_UNAVAILABLE for a
+ * GPU context and OUT_OF_MEMORY for the CPU, and never aborts.
+ */
+KGGML_WHISPER_API void kggml_whisper_test_fail_weight_allocs(int32_t n);
+
 /** Number of kggml_whisper_state objects currently alive in this process (leak / deterministic-free checks). */
 KGGML_WHISPER_API int64_t kggml_whisper_test_live_state_count(void);
 

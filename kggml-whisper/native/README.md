@@ -1,6 +1,6 @@
 # `:kggml-whisper` native layer
 
-`libkggml_whisper` (`KggmlWhisper.framework` on iOS) is one shared library that contains:
+`libkggml_whisper` (a static `libkggml_whisper.a` on iOS) is one library that contains:
 
 - `whisper.cpp` **v1.9.6** (`197887742188b0ca0368e350b6815e57a80e1375`, `v1.9.6-184-g19788774`, git submodule
   `third_party/whisper.cpp`, recorded in `NOTICE`). Only `src/whisper.cpp` and `src/aneforge/whisper-aneforge.cpp`
@@ -9,19 +9,20 @@
 - The Kggml C ABI in [`include/kggml_whisper.h`](include/kggml_whisper.h): backend toggle, CoreML gate, abort
   plumbing, PCM conversion, streaming states, and FFI error mapping.
 
-ggml is **not** built here. The library links the shared ggml of `:kggml-runtime` dynamically through the
-runtime's CMake package (`find_package(kggml-runtime CONFIG)` → `kggml::runtime`, `kggml::ggml`):
+ggml is **not** built here. The library uses the single ggml of `:kggml-runtime` through the runtime's CMake package
+(`find_package(kggml-runtime CONFIG)` → `kggml::runtime`, `kggml::ggml`): linked dynamically everywhere except on
+Apple, where both are static and ggml is resolved in the app's final link:
 
 | Platform | Links | Output |
 | --- | --- | --- |
 | Linux / Android | `NEEDED libggml.so, libggml-base.so, libkggml_runtime.so` | `libkggml_whisper.so` (unversioned on Android) |
 | macOS | `LC_LOAD_DYLIB libggml*.dylib, libkggml_runtime.dylib` | `libkggml_whisper.dylib` |
 | Windows | `ggml.dll, ggml-base.dll, kggml_runtime.dll` imports | `kggml_whisper.dll` (x86_64 with MSVC; arm64 with LLVM clang) |
-| iOS | `GgmlRuntime.framework` (monolithic runtime) + CoreML | `KggmlWhisper.xcframework` |
+| iOS | nothing: ggml left unresolved, resolved against the runtime's `libkggml_runtime.a` by the Kotlin/Native final link; `kggmlWhisper.def` adds CoreML + Foundation | `libkggml_whisper.a` per slice in `build/native-apple/{ios-arm64,ios-arm64-simulator}/`: whisper.cpp + the C ABI + the CoreML encoder, prelinked into one object, embedded in the `:kggml-whisper` iOS klibs |
 
 `scripts/ci/audit-whisper-linkage.sh` checks that none of the `ggml_*` / `gguf_*` symbols exported by the runtime is
-*defined* in `libkggml_whisper`, at any binding, so a hidden static copy is caught too. The iOS script runs the
-same check against `GgmlRuntime.framework`.
+*defined* in `libkggml_whisper`, at any binding, so a hidden static copy is caught too. The Apple build script runs
+the same check against `libkggml_runtime.a` (ggml referenced, none of its symbols defined, no other engine's).
 
 ## Build
 
@@ -35,8 +36,9 @@ ctest --test-dir build/native-whisper --output-on-failure
 kggml-whisper/native/scripts/build-android.sh
 ./scripts/ci/audit-whisper-linkage.sh android
 
-# iOS (macOS + Xcode): KggmlWhisper.xcframework (device + simulator, CoreML) linked to GgmlRuntime.framework.
-kggml-whisper/native/scripts/build-ios-xcframework.sh
+# iOS (macOS + Xcode): build/native-apple/<slice>/libkggml_whisper.a (device + simulator, CoreML; --no-coreml), ggml
+# unresolved. Builds the runtime's Apple slices first when they are missing.
+kggml-whisper/native/scripts/build-apple-static.sh
 
 # Windows (MSVC developer prompt, after building the runtime with its windows-x64 preset):
 cmake -S kggml-whisper/native --preset windows-x64 -B build/native-whisper
@@ -94,6 +96,38 @@ Snapdragon device:
 5. If logcat shows `disabling buffer device addresses`, copy that line (device Vulkan version, driver version,
    `VK_KHR_buffer_device_address` state) into #219.
 
+### Failed weight or state allocation
+
+whisper.cpp's model loader used to skip a weight buffer that the backend refused and then abort the process
+(`GGML_ASSERT(buffer)`) while loading the weights (#274). The build compiles a copy of `src/whisper.cpp` patched at
+configure time by `cmake/kggml-whisper-patch.cmake` (the submodule stays pristine): a refused weight buffer now fails
+the load. `kggml_whisper_init_from_file()` reports it as `BACKEND_UNAVAILABLE` on a GPU context, so `WhisperEngine`
+falls back along `ComputeBackend.fallback` to the CPU when `allowBackendFallback` is on (with it off, the load throws
+`BackendUnavailableException`), and as `OUT_OF_MEMORY` on the CPU. A GPU context whose
+`whisper_init_state()` fails (backend, KV cache or compute buffers) is `BACKEND_UNAVAILABLE` as well. The test hook
+`kggml_whisper_test_fail_weight_allocs(n)` (JNI `nativeTestFailWeightAllocs`) forces the failure.
+
+### Manual check: refused GPU weight buffer on a GPU host
+
+Deferred check for #274 (`docs/MANUAL_VERIFICATION.md`); the GPU cases skip on hosts without a GPU backend (the Linux
+CI runners). On a host with a GPU backend (an Apple silicon Mac for Metal, or Linux / Windows with a Vulkan driver and
+the Vulkan SDK):
+
+1. Build the runtime and the whisper host libraries with tests. On macOS, Metal is part of the default runtime build;
+   rebuild it clean so an earlier runtime build is not reused:
+   `./kggml-runtime/native/scripts/build-host.sh --clean --skip-ctest`, then
+   `./kggml-whisper/native/scripts/build-host.sh --clean`. On Linux or Windows, build the runtime with ggml's Vulkan backend
+   compiled in first (it needs the Vulkan SDK and `glslc`, and is forced off without them), so the native test's
+   backend probe sees it, then build whisper against that runtime:
+   `./kggml-runtime/native/scripts/build-host.sh --clean --vulkan --skip-ctest`, then
+   `./kggml-whisper/native/scripts/build-host.sh --clean`. If step 2 skips, no GPU backend was available to the test
+   (the runtime was built without one, or the device or driver is unusable).
+2. Pass: `ctest --test-dir build/native-whisper -R WeightAlloc --output-on-failure` runs
+   `WeightAlloc.FailedGpuWeightBufferIsBackendUnavailable` (not skipped) and it passes.
+3. Pass: `./gradlew :kggml-whisper:jvmTest -Pkggml.requireNative=true --tests '*JvmNativeWhisperTest*'` runs
+   `refusedGpuWeightBufferFallsBackToTheCpuOrIsTyped` (not skipped; see the test report) and it passes: with fallback on
+   the engine loads on `CPU_ONLY`, with fallback off it throws `BackendUnavailableException`.
+
 ## Abort, threading, and errors
 
 - `kggml_whisper_request_abort()` stores an atomic flag and is safe from any thread. The flag is polled by
@@ -149,7 +183,8 @@ stream owns its own:
   releases them on every path; no other JNI call happens while they are held. Segment text is
   returned as raw UTF-8 bytes and decoded leniently in Kotlin.
 - **iOS:** Kotlin/Native calls this C ABI directly through cinterop (`src/nativeInterop/cinterop/kggmlWhisper.def`),
-  pinning arrays with `usePinned { it.addressOf(0) }`, and links `KggmlWhisper.framework` + `GgmlRuntime.framework`.
+  pinning arrays with `usePinned { it.addressOf(0) }`; the klib embeds `libkggml_whisper.a`, linked statically with
+  the runtime's `libkggml_runtime.a` into the consumer's binary.
 - On the JVM, the shared `JvmEngineLibraryLoader` (`:kggml-runtime`) loads the runtime first (via `KggmlRuntime`),
   then `kggml_whisper` and `kggml_whisper_jni` from `-Dkggml.whisper.native.path` (Gradle points it at
   `build/native-whisper/lib` for `:kggml-whisper:jvmTest`), the `kggml.native.path` directory, or

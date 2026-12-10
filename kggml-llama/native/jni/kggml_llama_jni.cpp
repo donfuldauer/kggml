@@ -359,6 +359,59 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeDecode)(JNIEnv * env, jclass, jlong handl
     });
 }
 
+/// kggml_llama_score() on `tokens` (copied into native memory, no critical region during the decode: #218). The
+/// rows are computed into native buffers and copied into the caller-sized output arrays afterwards (n_rows =
+/// tokens.length - first_scored + 1 entries in out_token_logprobs, n_rows * top_k in out_top_*, n_rows * n_queries in
+/// out_query_logprobs; `queries` holds n_rows * n_queries ids).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeScore)(JNIEnv * env, jclass, jlong handle, jintArray tokens, jint seq_id,
+                                              jint first_scored, jint top_k, jintArray queries, jint n_queries,
+                                              jfloatArray out_token_logprobs, jintArray out_top_tokens,
+                                              jfloatArray out_top_logprobs, jfloatArray out_query_logprobs) {
+    return jni_guard([&]() -> jint {
+        if (tokens == nullptr || queries == nullptr || out_token_logprobs == nullptr || out_top_tokens == nullptr ||
+            out_top_logprobs == nullptr || out_query_logprobs == nullptr) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const jsize count = env->GetArrayLength(tokens);
+        if (count <= 0 || first_scored < 1 || first_scored > count || top_k < 0 || n_queries < 0) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const int64_t rows = static_cast<int64_t>(count) - first_scored + 1;
+        const int64_t top = rows * top_k;
+        const int64_t asked = rows * n_queries;
+        if (top > INT32_MAX || asked > INT32_MAX || env->GetArrayLength(out_token_logprobs) != rows ||
+            env->GetArrayLength(out_top_tokens) != top || env->GetArrayLength(out_top_logprobs) != top ||
+            env->GetArrayLength(queries) != asked || env->GetArrayLength(out_query_logprobs) != asked) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        static_assert(sizeof(jint) == sizeof(kggml_llama_token), "token ids are int32");
+        std::vector<kggml_llama_token> ids(static_cast<size_t>(count));
+        env->GetIntArrayRegion(tokens, 0, count, reinterpret_cast<jint *>(ids.data()));
+        std::vector<kggml_llama_token> asked_ids(static_cast<size_t>(asked));
+        if (asked > 0) {
+            env->GetIntArrayRegion(queries, 0, static_cast<jsize>(asked), reinterpret_cast<jint *>(asked_ids.data()));
+        }
+        std::vector<float> token_logprobs(static_cast<size_t>(rows));
+        std::vector<kggml_llama_token> top_tokens(static_cast<size_t>(top));
+        std::vector<float> top_logprobs(static_cast<size_t>(top));
+        std::vector<float> query_logprobs(static_cast<size_t>(asked));
+        const kggml_status s = kggml_llama_score(
+            from_handle<kggml_llama_context>(handle), ids.data(), count, seq_id, first_scored, top_k, asked_ids.data(),
+            n_queries, token_logprobs.data(), top_tokens.data(), top_logprobs.data(), query_logprobs.data());
+        if (s != KGGML_STATUS_OK) return s;
+        env->SetFloatArrayRegion(out_token_logprobs, 0, static_cast<jsize>(rows), token_logprobs.data());
+        if (top > 0) {
+            env->SetIntArrayRegion(out_top_tokens, 0, static_cast<jsize>(top),
+                                   reinterpret_cast<const jint *>(top_tokens.data()));
+            env->SetFloatArrayRegion(out_top_logprobs, 0, static_cast<jsize>(top), top_logprobs.data());
+        }
+        if (asked > 0) {
+            env->SetFloatArrayRegion(out_query_logprobs, 0, static_cast<jsize>(asked), query_logprobs.data());
+        }
+        return KGGML_STATUS_OK;
+    });
+}
+
 JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqRm)(JNIEnv *, jclass, jlong handle, jint seq_id, jint p0, jint p1) {
     return jni_guard(
         [&]() -> jint { return kggml_llama_memory_seq_rm(from_handle<kggml_llama_context>(handle), seq_id, p0, p1); });
@@ -629,6 +682,130 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdEvalChunks)(JNIEnv * env, jclass, jlo
         set_int(env, out, next);
         return s;
     });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Chat templates
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `out[0]` receives the model's tokenizer.chat_template as UTF-8 bytes, `out_present[0]` 1 if the GGUF has one.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeModelChatTemplate)(JNIEnv * env, jclass, jlong model, jobjectArray out,
+                                                          jintArray out_present) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out, 1) || !has_length(env, out_present, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        const auto * m = from_handle<const kggml_llama_model>(model);
+        size_t length = 0;
+        int32_t present = 0;
+        kggml_status s = kggml_llama_model_chat_template(m, nullptr, 0, &length, &present);
+        if (s != KGGML_STATUS_OK && s != KGGML_STATUS_BUFFER_TOO_SMALL) return s;
+        set_int(env, out_present, present != 0 ? 1 : 0);
+        if (present == 0) return KGGML_STATUS_OK;
+        std::vector<char> buffer(length + 1, '\0'); // room for a NUL, should the C ABI write one
+        s = kggml_llama_model_chat_template(m, buffer.data(), buffer.size(), &length, &present);
+        if (s != KGGML_STATUS_OK) return s;
+        return set_byte_array_element(env, out, buffer.data(), length < buffer.size() ? length : buffer.size());
+    });
+}
+
+/// Parses a chat template; `source_utf8` (null = the model's own template) is copied and passed with its length.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeChatTemplateInit)(JNIEnv * env, jclass, jlong model, jbyteArray source_utf8,
+                                                         jint kind, jlongArray out_handle) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out_handle, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        const Utf8Bytes source(env, source_utf8);
+        kggml_llama_chat_template * tmpl = nullptr;
+        const kggml_status s =
+            kggml_llama_chat_template_init(from_handle<const kggml_llama_model>(model), source.c_str(),
+                                           source.present ? source.value.size() : 0, kind, &tmpl);
+        set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(tmpl) : 0);
+        return s;
+    });
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeChatTemplateFree)(JNIEnv *, jclass, jlong handle) {
+    kggml_llama_chat_template_free(from_handle<kggml_llama_chat_template>(handle));
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeChatTemplateIsJinja)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t is_jinja = 0;
+        const kggml_status s =
+            kggml_llama_chat_template_is_jinja(from_handle<const kggml_llama_chat_template>(handle), &is_jinja);
+        set_int(env, out, is_jinja);
+        return s;
+    });
+}
+
+/**
+ * Renders a conversation: `roles[i]` is a KGGML_LLAMA_CHAT_ROLE_* value and `contents[i]` the UTF-8 content of
+ * message i. Contents are copied into native memory (GetByteArrayRegion, never pinned: no JNI critical region) and
+ * passed with their exact length. `out[0]` receives the rendered prompt as UTF-8 bytes (apply, then result: the
+ * template renders once).
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeChatTemplateApply)(JNIEnv * env, jclass, jlong handle, jintArray roles,
+                                                          jobjectArray contents, jint add_generation_prompt,
+                                                          jint enable_thinking, jbyteArray variables_utf8,
+                                                          jobjectArray out) {
+    return jni_guard([&]() -> jint {
+        if (roles == nullptr || contents == nullptr || !has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        const jsize n = env->GetArrayLength(contents);
+        if (env->GetArrayLength(roles) != n) return KGGML_STATUS_INVALID_ARGUMENT;
+        std::vector<jint> role_values(static_cast<size_t>(n));
+        if (n > 0) env->GetIntArrayRegion(roles, 0, n, role_values.data());
+        std::vector<std::string> texts;
+        texts.reserve(static_cast<size_t>(n));
+        for (jsize i = 0; i < n; ++i) {
+            auto * element = static_cast<jbyteArray>(env->GetObjectArrayElement(contents, i));
+            if (element == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
+            texts.push_back(Utf8Bytes(env, element).value);
+            env->DeleteLocalRef(element);
+        }
+        std::vector<kggml_llama_chat_message> messages(static_cast<size_t>(n));
+        for (size_t k = 0; k < messages.size(); ++k) {
+            messages[k].role = role_values[k];
+            messages[k].content = texts[k].data();
+            messages[k].content_len = texts[k].size();
+        }
+        const Utf8Bytes variables(env, variables_utf8);
+        auto * tmpl = from_handle<kggml_llama_chat_template>(handle);
+        size_t length = 0;
+        kggml_status s = kggml_llama_chat_template_apply(
+            tmpl, messages.empty() ? nullptr : messages.data(), static_cast<int32_t>(n), add_generation_prompt,
+            enable_thinking, variables.c_str(), variables.present ? variables.value.size() : 0, &length);
+        if (s != KGGML_STATUS_OK) return s;
+        std::vector<char> buffer(length + 1, '\0'); // room for a NUL, should the C ABI write one
+        s = kggml_llama_chat_template_result(tmpl, buffer.data(), buffer.size(), &length);
+        if (s != KGGML_STATUS_OK) return s;
+        return set_byte_array_element(env, out, buffer.data(), length < buffer.size() ? length : buffer.size());
+    });
+}
+
+/// Names of llama.cpp's builtin chat templates (ASCII), or null on failure.
+JNIEXPORT jobjectArray JNICALL KGGML_JNI(nativeChatBuiltinTemplates)(JNIEnv * env, jclass) {
+    return static_cast<jobjectArray>(jni_guard_object([&]() -> jobject {
+        int32_t count = 0;
+        kggml_status s = kggml_llama_chat_builtin_templates(nullptr, 0, &count);
+        if ((s != KGGML_STATUS_OK && s != KGGML_STATUS_BUFFER_TOO_SMALL) || count < 0) return nullptr;
+        std::vector<const char *> names(static_cast<size_t>(count), nullptr);
+        if (count > 0) {
+            s = kggml_llama_chat_builtin_templates(names.data(), count, &count);
+            if (s != KGGML_STATUS_OK) return nullptr;
+            names.resize(static_cast<size_t>(count));
+        }
+        jclass string_class = env->FindClass("java/lang/String");
+        if (string_class == nullptr) return nullptr;
+        jobjectArray array = env->NewObjectArray(static_cast<jsize>(names.size()), string_class, nullptr);
+        env->DeleteLocalRef(string_class);
+        if (array == nullptr) return nullptr;
+        for (size_t k = 0; k < names.size(); ++k) {
+            jstring name = to_ascii_jstring(env, names[k]);
+            if (name == nullptr) return nullptr;
+            env->SetObjectArrayElement(array, static_cast<jsize>(k), name);
+            env->DeleteLocalRef(name);
+        }
+        return array;
+    }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

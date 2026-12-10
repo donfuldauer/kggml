@@ -7,14 +7,15 @@
 # password prompt.
 #
 # Usage: scripts/ci/setup/linux.sh [--arm64-cross] [--vulkan] [--clang-tidy] [--fuzz] [--clang-format] [--shell-lint]
-#                                   [--workflow-lint] [--python-lint] [--cmake-format]
+#                                   [--workflow-lint] [--python-lint] [--cmake-format] [--bench]
 #   (always)       ninja-build, cmake, python3
 #   --arm64-cross  g++-aarch64-linux-gnu, qemu-user: the linux-aarch64 cross build and its CTest under qemu (#91)
 #   --vulkan       libvulkan-dev, glslc, mesa-vulkan-drivers: the desktop Vulkan add-on module and its test on Mesa's
 #                  software lavapipe device (#92)
 #   --clang-tidy   clang-tidy (provides clang-tidy and run-clang-tidy): scripts/ci/clang-tidy.sh on first-party C++ (#139)
-#   --fuzz         clang, libclang-rt-dev: Clang with libFuzzer + sanitizer runtimes for
-#                  `scripts/ci/native-sanitizers.sh fuzz` (#151)
+#   --fuzz         clang, libclang-rt-dev, llvm: Clang with libFuzzer + sanitizer / profile runtimes for
+#                  `scripts/ci/native-sanitizers.sh fuzz` (#151), and llvm-profdata / llvm-cov for
+#                  `scripts/ci/native-coverage.sh` (#204; not pulled in by clang without recommends)
 #   --clang-format clang-format-18: the pinned formatter of scripts/ci/check-clang-format.sh (#142)
 #   --shell-lint   python3-venv, then the pinned ShellCheck + shfmt of scripts/ci/lint-shell.sh in a virtual environment
 #                  (scripts/ci/setup/shell-lint-venv.sh, scripts/ci/requirements-shell-lint.txt; #204)
@@ -25,6 +26,8 @@
 #                  (scripts/ci/setup/python-lint-venv.sh, scripts/ci/requirements-python-lint.txt; #204)
 #   --cmake-format python3-venv, then the pinned gersemi of scripts/ci/check-cmake-format.sh in a virtual environment
 #                  (scripts/ci/setup/cmake-format-venv.sh, scripts/ci/requirements-cmake-format.txt; #204)
+#   --bench        time (GNU time, /usr/bin/time): the peak RSS of each benchmark process for scripts/ci/benchmark.py
+#                  run (#288)
 set -euo pipefail
 
 want=(ninja-build cmake python3)
@@ -37,8 +40,9 @@ while [[ $# -gt 0 ]]; do
     --arm64-cross) want+=(g++-aarch64-linux-gnu qemu-user) ;;
     --vulkan) want+=(libvulkan-dev glslc mesa-vulkan-drivers) ;;
     --clang-tidy) want+=(clang-tidy) ;;
-    --fuzz) want+=(clang libclang-rt-dev) ;;
+    --fuzz) want+=(clang libclang-rt-dev llvm) ;;
     --clang-format) want+=(clang-format-18) ;;
+    --bench) want+=(time) ;;
     --shell-lint)
       want+=(python3-venv)
       shell_lint=1
@@ -57,7 +61,7 @@ while [[ $# -gt 0 ]]; do
       cmake_format=1
       ;;
     -h | --help)
-      sed -n '2,27p' "$0"
+      sed -n '2,30p' "$0"
       exit 0
       ;;
     *)

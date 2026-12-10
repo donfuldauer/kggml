@@ -9,7 +9,7 @@
 #   build/reports/native-coverage/index.html   per-file / per-line HTML report
 #   build/reports/native-coverage/summary.txt  llvm-cov report table (also printed, and added to the job summary in CI)
 # It fails only when a build or a test fails; there is no floor yet (scripts/ci/coverage-floor.env is Kover's).
-# Linux hosts with Clang and llvm-profdata / llvm-cov (scripts/ci/setup/linux.sh --fuzz installs clang); CI: the
+# Linux hosts with Clang and llvm-profdata / llvm-cov (scripts/ci/setup/linux.sh --fuzz installs both); CI: the
 # nightly / ci:full `sanitizers` job (artifact `native-coverage`); ci-local.sh step `--only coverage` (sub-step n-cov).
 #
 # Usage: scripts/ci/native-coverage.sh [--clean]
@@ -52,12 +52,15 @@ cc="$(find_tool clang clang-18)" || {
   exit 3
 }
 cxx="$(find_tool clang++ clang++-18)" || cxx="${cc/clang/clang++}"
-profdata="$(find_tool llvm-profdata llvm-profdata-18)" || {
-  echo "native-coverage: llvm-profdata not found" >&2
+# The profile format must match the compiler: prefer the LLVM tools of clang's own major version.
+llvm_major="$("${cc}" -dumpversion 2>/dev/null | cut -d. -f1)"
+llvm_bin="/usr/lib/llvm-${llvm_major}/bin"
+profdata="$(find_tool "llvm-profdata-${llvm_major}" "${llvm_bin}/llvm-profdata" llvm-profdata llvm-profdata-18)" || {
+  echo "native-coverage: llvm-profdata not found (scripts/ci/setup/linux.sh --fuzz)" >&2
   exit 3
 }
-cov="$(find_tool llvm-cov llvm-cov-18)" || {
-  echo "native-coverage: llvm-cov not found" >&2
+cov="$(find_tool "llvm-cov-${llvm_major}" "${llvm_bin}/llvm-cov" llvm-cov llvm-cov-18)" || {
+  echo "native-coverage: llvm-cov not found (scripts/ci/setup/linux.sh --fuzz)" >&2
   exit 3
 }
 jobs="$(nproc 2>/dev/null || echo 4)"

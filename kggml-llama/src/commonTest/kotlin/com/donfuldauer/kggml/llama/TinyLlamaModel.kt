@@ -8,6 +8,9 @@ package com.donfuldauer.kggml.llama
  * pseudo-random F32 weights and a 288-token SentencePiece vocabulary: `<unk>`, `<s>`, `</s>`, the 256 byte-fallback
  * tokens, `▁`, `a`..`z`, `▁ab` and `▁z`. ~100 KB, generated at test time, never committed. Its output is
  * meaningless; tests use it to drive the real llama.cpp load / decode / sampling / state paths.
+ *
+ * `bytes(CHAT_TEMPLATE)` is the tiny chat model of `tiny_chat_model_path()`: the same file plus a
+ * `tokenizer.chat_template` KV appended last.
  */
 internal object TinyLlamaModel {
     const val VOCAB = 288
@@ -20,6 +23,14 @@ internal object TinyLlamaModel {
     const val LETTER_BASE = 260
     const val SPACE_AB = 286
     const val SPACE_Z = 287
+
+    /**
+     * The tiny chat model's `tokenizer.chat_template` (`kTinyChatTemplate` in `tiny_model.hpp`): the BOS text,
+     * `"<role> <content></s>"` per message and `"assistant "` as the generation prompt.
+     */
+    const val CHAT_TEMPLATE: String =
+        "{{ bos_token }}{% for m in messages %}{{ m['role'] }} {{ m['content'] }}</s>{% endfor %}" +
+            "{% if add_generation_prompt %}assistant {% endif %}"
 
     private const val HEADS = 2
     private const val HEADS_KV = 2
@@ -40,8 +51,8 @@ internal object TinyLlamaModel {
     private const val TYPE_CONTROL = 3
     private const val TYPE_BYTE = 6
 
-    /** The model file contents. */
-    fun bytes(): ByteArray {
+    /** The model file contents; with [chatTemplate] plus a `tokenizer.chat_template` KV appended after every other KV. */
+    fun bytes(chatTemplate: String? = null): ByteArray {
         val kv = GgufWriter()
         var kvCount = 0
         fun key(name: String, type: Int) {
@@ -116,6 +127,7 @@ internal object TinyLlamaModel {
         u32("tokenizer.ggml.eos_token_id", EOS)
         bool("tokenizer.ggml.add_bos_token", true)
         bool("tokenizer.ggml.add_eos_token", false)
+        if (chatTemplate != null) str("tokenizer.chat_template", chatTemplate)
 
         // Tensors (F32), created in the same order (and drawing from the same xorshift stream) as tiny_model.cpp.
         val nEmbdKv = EMBD / HEADS * HEADS_KV

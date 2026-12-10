@@ -3,8 +3,10 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.testing.ConcurrentLog
 import com.donfuldauer.kggml.testing.ConcurrentSet
+import com.donfuldauer.kggml.testing.FakeBackendDiagnostics
 import com.donfuldauer.kggml.testing.NativeWorkGate
 import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
@@ -19,12 +21,49 @@ internal suspend fun openTestEngine(
     contextConfig: LlamaContextConfig = LlamaContextConfig(contextLength = 64, batchSize = 8),
     options: LlamaEngineOptions = LlamaEngineOptions(),
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
-): LlamaEngine =
-    LlamaEngine.open("/models/tiny.gguf", config, contextConfig, options, LlamaBridgeHolder { bridge }, { available }, dispatcherFactory)
+    autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
+    diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
+): LlamaEngine = LlamaEngine.open(
+    "/models/tiny.gguf",
+    config,
+    contextConfig,
+    options,
+    LlamaBridgeHolder { bridge },
+    { available },
+    dispatcherFactory,
+    autoPolicy,
+    diagnostics,
+)
 
 internal data class TokenizeCall(val prompt: String, val images: List<RawImage>, val addSpecial: Boolean, val parseSpecial: Boolean)
 
 internal data class EvalCall(val context: Long, val chunks: Long, val nPast: Int, val logitsLast: Boolean)
+
+internal data class TextTokenizeCall(val text: String, val addSpecial: Boolean, val parseSpecial: Boolean)
+
+internal data class TemplateInitCall(val model: Long, val source: String?, val kind: Int)
+
+internal data class ApplyCall(
+    val template: Long,
+    val roles: List<Int>,
+    val contents: List<String>,
+    val addGenerationPrompt: Boolean,
+    val enableThinking: Int,
+    val variablesJson: String?,
+)
+
+internal data class ScoreCall(
+    val context: Long,
+    val tokens: List<Int>,
+    val seqId: Int,
+    val firstScored: Int,
+    val topK: Int,
+    val queries: List<Int>,
+    val queriesPerRow: Int,
+)
+
+/** The fake's log-probability of [token] in score row [row]: highest for ids with `(token + row) % 5 == 0`. */
+internal fun fakeLogProbability(row: Int, token: Int): Float = -0.5f - ((token + row) % 5)
 
 internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos0: Int, val seqId: Int, val logitsLast: Boolean)
 
@@ -37,6 +76,11 @@ internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos
  * - Samplers emit [script] in order, then [EOS].
  * - Projectors (`mtmd`) turn every media marker into [IMAGE_TOKENS] positions; encoded images must start with
  *   [IMAGE_MAGIC] to "decode". Chunks are tracked like every other handle.
+ * - Chat templates: a model has [chatTemplate] (`null` = none). Every template renders
+ *   `<role>content</role>` per message plus `<assistant>` for the generation prompt, prefixed with the template's
+ *   name in brackets unless it is the model's own (e.g. `[chatml]`). A source containing `{% bad` fails to parse,
+ *   a `kind` BUILTIN source must be in [BUILTINS], and [applyStatus] / [applyError] inject render failures.
+ *   [renderOrder] reorders (or drops / repeats) the rendered messages.
  * - Every handle is tracked so tests can assert that everything is freed exactly once, samplers / contexts first.
  */
 internal class FakeLlamaBridge(
@@ -53,10 +97,19 @@ internal class FakeLlamaBridge(
     var samplerStatus: Int = LlamaStatus.OK,
     /** Invoked inside every decode before it completes (may block, e.g. until an abort is requested). */
     var onDecode: (FakeLlamaBridge, Long, Int) -> Int = { _, _, _ -> LlamaStatus.OK },
+    /** Status returned by mtmdInit per requested backend kind (default OK; e.g. a GPU refusing the projector, #276). */
+    val projectorStatus: (backendKind: Int) -> Int = { LlamaStatus.OK },
     /** Whether a loaded projector reports vision input. */
     var projectorVision: Boolean = true,
     /** Invoked inside every multimodal eval after the chunks landed in the KV cache (may fail it). */
     var onEval: (FakeLlamaBridge, Long) -> Int = { _, _ -> LlamaStatus.OK },
+    /** The model's `tokenizer.chat_template` (`null` = the GGUF has none). */
+    var chatTemplate: String? = FAKE_TEMPLATE,
+    /** Status of every chat-template render (e.g. INVALID_ARGUMENT for a template's `raise_exception`). */
+    var applyStatus: Int = LlamaStatus.OK,
+    var applyError: String = "Conversation roles must alternate user/assistant",
+    /** Rewrites the message contents a template renders, in the order it renders them (e.g. reversed, like a Jinja loop). */
+    var renderOrder: (List<String>) -> List<String> = { it },
 ) : NativeLlamaBridge {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
@@ -64,16 +117,21 @@ internal class FakeLlamaBridge(
     private val kv = HashMap<Long, Int>()
     private val samplerPos = HashMap<Long, Int>()
     private val chunkPositions = HashMap<Long, Pair<Int, Int>>() // positions, images
+    private val templatePrefixes = HashMap<Long, String>()
 
     val loads = ConcurrentLog<Pair<String, RawModelParams>>()
     val contexts = ConcurrentLog<RawContextParams>()
     val samplers = ConcurrentLog<RawSamplerParams>()
     val decodes = ConcurrentLog<DecodeCall>()
+    val scores = ConcurrentLog<ScoreCall>()
     val frees = ConcurrentLog<String>()
     val accepted = ConcurrentLog<Pair<Int, Boolean>>()
     val projectors = ConcurrentLog<Pair<String, RawMtmdParams>>()
     val tokenizes = ConcurrentLog<TokenizeCall>()
     val evals = ConcurrentLog<EvalCall>()
+    val textTokenizes = ConcurrentLog<TextTokenizeCall>()
+    val templateInits = ConcurrentLog<TemplateInitCall>()
+    val applies = ConcurrentLog<ApplyCall>()
     val clears = AtomicInt(0)
     var lastErrorText = ""
 
@@ -138,6 +196,7 @@ internal class FakeLlamaBridge(
 
     override fun tokenize(model: Long, utf8: ByteArray, addSpecial: Boolean, parseSpecial: Boolean): RawTokensResult {
         checkLive(model, "model")
+        textTokenizes.add(TextTokenizeCall(utf8.decodeToString(), addSpecial, parseSpecial))
         val body = utf8.map { (it.toInt() and 0xFF) + BYTE_BASE }
         return RawTokensResult(LlamaStatus.OK, (if (addSpecial) listOf(BOS) + body else body).toIntArray())
     }
@@ -192,6 +251,40 @@ internal class FakeLlamaBridge(
         }
     }
 
+    override fun score(context: Long, request: RawScoreRequest): RawScoreResult {
+        checkLive(context, "context")
+        val (tokens, seqId, firstScored) = Triple(request.tokens, request.seqId, request.firstScored)
+        val (topK, queries, queriesPerRow) = Triple(request.topK, request.queries, request.queriesPerRow)
+        scores.add(ScoreCall(context, tokens.toList(), seqId, firstScored, topK, queries.toList(), queriesPerRow))
+        if (abortRequested(context)) return RawScoreResult(LlamaStatus.CANCELLED)
+        if (tokens.size > contextSize) return RawScoreResult(LlamaStatus.BUFFER_TOO_SMALL)
+        kv[context] = tokens.size
+        val status = gate.run({ abortRequested(context) }) {
+            val hook = onDecode(this, context, 0)
+            when {
+                hook != LlamaStatus.OK -> hook
+                abortRequested(context) -> LlamaStatus.CANCELLED
+                else -> LlamaStatus.OK
+            }
+        }
+        if (status != LlamaStatus.OK) return RawScoreResult(status)
+        val rows = tokens.size - firstScored + 1
+        val out = RawScoreResult.allocate(rows, topK, queriesPerRow)
+        val ranked = (0 until vocab).toList()
+        for (row in 0 until rows) {
+            val position = firstScored + row
+            out.tokenLogProbabilities[row] = if (position < tokens.size) fakeLogProbability(row, tokens[position]) else Float.NaN
+            ranked.sortedWith(compareByDescending<Int> { fakeLogProbability(row, it) }.thenBy { it }).take(topK).forEachIndexed { j, id ->
+                out.topTokens[row * topK + j] = id
+                out.topLogProbabilities[row * topK + j] = fakeLogProbability(row, id)
+            }
+            for (q in 0 until queriesPerRow) {
+                out.queryLogProbabilities[row * queriesPerRow + q] = fakeLogProbability(row, queries[row * queriesPerRow + q])
+            }
+        }
+        return out
+    }
+
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int {
         checkLive(context, "context")
         check(p1 < 0)
@@ -203,6 +296,7 @@ internal class FakeLlamaBridge(
         checkLive(context, "context")
         clears += 1
         kv[context] = 0
+        lastErrorText = "" // the native guard clears the thread-local diagnostic on entry
         return LlamaStatus.OK
     }
 
@@ -264,6 +358,11 @@ internal class FakeLlamaBridge(
         if ("missing" in projectorPath) {
             lastErrorText = "cannot open mmproj file '$projectorPath'"
             return RawHandleResult(LlamaStatus.MODEL_LOAD_FAILED, 0L)
+        }
+        val status = projectorStatus(params.backend)
+        if (status != LlamaStatus.OK) {
+            lastErrorText = "libmtmd could not allocate the projector weight buffer for '$projectorPath'"
+            return RawHandleResult(status, 0L)
         }
         return RawHandleResult(LlamaStatus.OK, alloc("mtmd"))
     }
@@ -337,7 +436,81 @@ internal class FakeLlamaBridge(
         return RawIntResult(LlamaStatus.OK, nPast + positions)
     }
 
+    override fun modelChatTemplate(model: Long): RawStringResult {
+        checkLive(model, "model")
+        val template = chatTemplate ?: return RawStringResult(LlamaStatus.OK, present = false)
+        return RawStringResult(LlamaStatus.OK, present = true, value = template)
+    }
+
+    override fun chatTemplateInit(model: Long, source: ByteArray?, kind: Int): RawHandleResult {
+        checkLive(model, "model")
+        val text = source?.decodeToString()
+        templateInits.add(TemplateInitCall(model, text, kind))
+        val prefix = when {
+            text == null && chatTemplate == null -> return fail("the model has no chat template")
+            text == null -> ""
+            "{% bad" in text -> return fail("parser error at line 1, column ${text.indexOf("{% bad") + 1}: unexpected 'bad'")
+            kind == LlamaChatAbi.KIND_BUILTIN && text !in BUILTINS -> return fail(
+                "unknown builtin chat template '$text'; builtin templates: ${BUILTINS.joinToString(", ")}",
+            )
+            else -> "[$text]"
+        }
+        val h = alloc("template")
+        templatePrefixes[h] = prefix
+        return RawHandleResult(LlamaStatus.OK, h)
+    }
+
+    private fun fail(message: String): RawHandleResult {
+        lastErrorText = message
+        return RawHandleResult(LlamaStatus.INVALID_ARGUMENT, 0L)
+    }
+
+    override fun chatTemplateFree(template: Long) {
+        release(template, "template")
+        templatePrefixes.remove(template)
+    }
+
+    override fun chatTemplateIsJinja(template: Long): RawIntResult {
+        checkLive(template, "template")
+        return RawIntResult(LlamaStatus.OK, if (templatePrefixes.getValue(template).removeSurrounding("[", "]") in BUILTINS) 0 else 1)
+    }
+
+    override fun chatTemplateApply(template: Long, request: RawChatRequest): RawBytesResult {
+        checkLive(template, "template")
+        val roles = request.roles
+        val texts = request.contents.map { it.decodeToString() }
+        val variables = request.variablesJson?.decodeToString()
+        applies.add(ApplyCall(template, roles.toList(), texts, request.addGenerationPrompt, request.enableThinking, variables))
+        if (variables != null && !variables.trim().startsWith("{")) {
+            lastErrorText = "template variables must be a JSON object"
+            return RawBytesResult(LlamaStatus.INVALID_ARGUMENT)
+        }
+        if (applyStatus != LlamaStatus.OK) {
+            lastErrorText = applyError
+            return RawBytesResult(applyStatus)
+        }
+        val rendered = buildString {
+            append(templatePrefixes.getValue(template))
+            val parts = roles.indices.map { i ->
+                val name = ROLE_NAMES.getValue(roles[i])
+                "<$name>${texts[i]}</$name>"
+            }
+            renderOrder(parts).forEach { append(it) }
+            if (request.addGenerationPrompt) append("<assistant>")
+        }
+        return RawBytesResult(LlamaStatus.OK, rendered.encodeToByteArray())
+    }
+
+    override fun chatBuiltinTemplates(): List<String> = BUILTINS
+
     companion object {
+        const val FAKE_TEMPLATE = "{% for m in messages %}<{{ m.role }}>{{ m.content }}</{{ m.role }}>{% endfor %}"
+        val BUILTINS = listOf("chatml", "gemma", "llama3")
+        private val ROLE_NAMES = mapOf(
+            LlamaChatAbi.ROLE_SYSTEM to "system",
+            LlamaChatAbi.ROLE_USER to "user",
+            LlamaChatAbi.ROLE_ASSISTANT to "assistant",
+        )
         const val MARKER = "<__media__>"
         const val IMAGE_TOKENS = 3
         val IMAGE_MAGIC = byteArrayOf(0x49, 0x4D, 0x47) // "IMG"

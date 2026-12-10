@@ -93,8 +93,8 @@ TEST_F(FakeSysfs, PhoneCountsPrimeAndPerformanceCoresByCapacity) {
     EXPECT_EQ(detect(), 4);
 }
 
-TEST_F(FakeSysfs, PhoneWithFivePerformanceCores) {
-    // 1+5+2 (Tensor G5 / Snapdragon 8 Gen 3 style): 6 cores at or above half the top capacity.
+TEST_F(FakeSysfs, PhoneWithFivePerformanceCoresIsCappedAtFour) {
+    // 1+5+2 (Tensor G5 / Snapdragon 8 Gen 3 style): 6 cores within 25% of the top capacity, capped at 4 (#241).
     write("present", "0-7");
     cpu(0, 2250000);
     capacity(0, 280);
@@ -106,15 +106,68 @@ TEST_F(FakeSysfs, PhoneWithFivePerformanceCores) {
     }
     cpu(7, 3780000);
     capacity(7, 1024);
-    EXPECT_EQ(detect(), 6);
+    EXPECT_EQ(detect(), 4);
 }
 
-TEST_F(FakeSysfs, CapacityThresholdIsInclusiveAtHalf) {
+TEST_F(FakeSysfs, TensorG6ThreeTierLayoutLeavesOutTheLowestTier) {
+    // Pixel 11 Pro (Tensor G6, #241): cpu0-1 capacity 627, cpu2-5 800, cpu6 1024, no little cores. "At least half
+    // the top core" took all 7, the slowest measured setting. 627 is below 75% of 1024 (768); 800 + 1024 = 5 cores,
+    // capped at 4.
+    write("present", "0-6");
+    for (int i = 0; i < 2; ++i) {
+        cpu(i, 2650000);
+        capacity(i, 627);
+    }
+    for (int i = 2; i < 6; ++i) {
+        cpu(i, 3380000);
+        capacity(i, 800);
+    }
+    cpu(6, 4110000);
+    capacity(6, 1024);
+    EXPECT_EQ(detect(), 4);
+}
+
+TEST_F(FakeSysfs, Snapdragon8Gen1KeepsPrimeAndPerformanceCores) {
+    // Galaxy S22+ layout (Snapdragon 8 Gen 1: 4x A510, 3x A710, 1x X2; illustrative capacities): 4 cores, as before
+    // #241, which matched plain whisper.cpp's speed there (#159).
+    write("present", "0-7");
+    for (int i = 0; i < 4; ++i) {
+        cpu(i, 1785600);
+        capacity(i, 310);
+    }
+    for (int i = 4; i < 7; ++i) {
+        cpu(i, 2496000);
+        capacity(i, 860);
+    }
+    cpu(7, 2995200);
+    capacity(7, 1024);
+    EXPECT_EQ(detect(), 4);
+}
+
+TEST_F(FakeSysfs, CapacityCapKeepsTheHighestCapacityCores) {
+    // The cap counts physical cores fastest first: two SMT pairs at the top capacity (cpu4-7) are counted before
+    // the lower tier, and the siblings of an already counted core never count again.
+    write("present", "0-7");
+    for (int i = 0; i < 4; ++i) {
+        capacity(i, 800);
+    }
+    capacity(4, 1024);
+    capacity(5, 1024);
+    capacity(6, 1024);
+    capacity(7, 1024);
+    write("cpu4/topology/core_cpus_list", "4-5");
+    write("cpu5/topology/core_cpus_list", "4-5");
+    write("cpu6/topology/core_cpus_list", "6-7");
+    write("cpu7/topology/core_cpus_list", "6-7");
+    EXPECT_EQ(detect(), 4);
+}
+
+TEST_F(FakeSysfs, CapacityThresholdIsInclusiveAtThreeQuarters) {
     write("present", "0-2");
     cpu(0, 2000000);
-    capacity(0, 512);
+    capacity(0, 768);
     cpu(1, 2000000);
-    capacity(1, 511);
+    capacity(1, 767);
     cpu(2, 3000000);
     capacity(2, 1024);
     EXPECT_EQ(detect(), 2);

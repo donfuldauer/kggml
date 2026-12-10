@@ -149,14 +149,31 @@
       }
     },
     {
+      "name": "macos-static",
+      "displayName": "macOS arm64 (static libkggml_whisper.a for the Kotlin/Native macosArm64 klib, Metal + Accelerate, CoreML)",
+      "inherits": "base",
+      "generator": "Xcode",
+      "binaryDir": "${sourceDir}/../../build/native-whisper-${presetName}",
+      "installDir": "${sourceDir}/../../build/native-install/${presetName}",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3",
+        "CMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH": "NO",
+        "kggml-runtime_DIR": "${sourceDir}/../../build/native-${presetName}",
+        "KGGML_WHISPER_BUILD_TESTS": "OFF",
+        "KGGML_WHISPER_COREML": "ON"
+      }
+    },
+    {
       "name": "ios-device",
-      "displayName": "iOS device arm64 (KggmlWhisper.framework, CoreML)",
+      "displayName": "iOS device arm64 (static libkggml_whisper.a, CoreML)",
       "inherits": "ios-base",
       "cacheVariables": { "CMAKE_OSX_SYSROOT": "iphoneos" }
     },
     {
       "name": "ios-simulator-arm64",
-      "displayName": "iOS simulator arm64 (KggmlWhisper.framework, CoreML)",
+      "displayName": "iOS simulator arm64 (static libkggml_whisper.a, CoreML)",
       "inherits": "ios-base",
       "cacheVariables": { "CMAKE_OSX_SYSROOT": "iphonesimulator" }
     }
@@ -172,6 +189,7 @@
     { "name": "windows-arm64", "configurePreset": "windows-arm64" },
     { "name": "android-arm64-v8a", "configurePreset": "android-arm64-v8a" },
     { "name": "android-x86_64", "configurePreset": "android-x86_64" },
+    { "name": "macos-static", "configurePreset": "macos-static", "configuration": "Release" },
     { "name": "ios-device", "configurePreset": "ios-device", "configuration": "Release" },
     { "name": "ios-simulator-arm64", "configurePreset": "ios-simulator-arm64", "configuration": "Release" }
   ],

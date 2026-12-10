@@ -94,6 +94,8 @@ internal data class RawContextInfo(
     val threads: Int = 0,
     val supportsImageGeneration: Boolean = false,
     val defaultSampleMethod: Int = -1,
+    /** `spatial_multiple`: width / height must be multiples of this for the loaded model (#304). */
+    val spatialMultiple: Int = 0,
 )
 
 /** `kggml_diffusion_generate_params`. */

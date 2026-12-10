@@ -1,6 +1,19 @@
-# Kggml
+<h1>
+  <a name="kggml"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/kggml-logo-dark.svg">
+    <img alt="Kggml" src="docs/assets/logo/kggml-logo-light.svg" width="300">
+  </picture>
+</h1>
 
+[![Maven Central](https://img.shields.io/maven-central/v/com.donfuldauer/kggml-bom)](https://central.sonatype.com/artifact/com.donfuldauer/kggml-bom)
+[![CI](https://github.com/donfuldauer/kggml/actions/workflows/ci.yml/badge.svg?branch=main&event=schedule)](https://github.com/donfuldauer/kggml/actions/workflows/ci.yml?query=event%3Aschedule+branch%3Amain)
+[![License: MIT](https://img.shields.io/github/license/donfuldauer/kggml)](LICENSE)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/docs/multiplatform.html)
+![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20JVM%20desktop%20%7C%20macOS-blue)
+![Android API](https://img.shields.io/badge/API-26%2B-brightgreen?logo=android)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/donfuldauer/kggml/badge)](https://scorecard.dev/viewer/?uri=github.com/donfuldauer/kggml)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17485/badge)](https://www.bestpractices.dev/projects/17485)
 
 Kggml is a Kotlin Multiplatform SDK for running AI models locally on **Android**, **iOS**, **macOS** and **JVM
 desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from the
@@ -17,20 +30,26 @@ Core ML. Model files are not bundled: your app downloads them (the optional `kgg
 this) or ships them itself.
 
 The API reference (KDoc of every module, rendered with Dokka) is published with each release at
-<https://donfuldauer.github.io/kggml/>; build it locally with `./gradlew dokkaGenerate` (`build/dokka/html`).
+<https://donfuldauer.github.io/kggml/>, with a version dropdown for earlier releases; build it locally with
+`./gradlew dokkaGenerate` (`build/dokka/html`). What changed in each release, and what to change when upgrading, is in
+[`CHANGELOG.md`](CHANGELOG.md); current known limitations are listed in
+[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
-> **Status: pre-1.0.** The API may still change between minor versions. What has to happen before a stable
-> 1.0.0 is tracked in issue #104.
+> **Status: pre-1.0.** The API may still change between minor versions, as described in
+> [Versioning and API stability](#versioning-and-api-stability). What has to happen before a stable 1.0.0 is tracked
+> in issue #104.
 
 ## Contents
 
 - [Project structure](#project-structure)
 - [Platform support](#platform-support)
 - [Installation](#installation)
+- [Versioning and API stability](#versioning-and-api-stability)
 - [Usage](#usage): [Whisper](#speech-to-text-kggml-whisper), [Llama](#text-generation-kggml-llama),
   [Diffusion](#image-generation-kggml-diffusion), [Model manager](#downloads-and-memory-kggml-model-manager)
 - [Compute backends](#compute-backends)
 - [Native libraries](#native-libraries)
+- [macOS (Kotlin/Native)](#macos-kotlinnative)
 - [iOS background audio](#ios-background-audio)
 - [Memory and quantization](#memory-and-quantization)
 - [Threading, cancellation and errors](#threading-cancellation-and-errors)
@@ -42,24 +61,24 @@ The API reference (KDoc of every module, rendered with Dokka) is published with 
 
 Kggml is split into small Gradle modules so an app includes only the native code it uses.
 
-```text
-                         your app
-                            │  com.donfuldauer:kggml-bom (one version for everything)
-   ┌──────────────┬─────────┴─────┬──────────────────┐
-   ▼              ▼               ▼                  ▼
-kggml-whisper  kggml-llama     kggml-diffusion    kggml-model-manager
-whisper.cpp    llama.cpp       stable-diffusion   (pure Kotlin)
-               + libmtmd       .cpp
-   │              │               │                  │
-   └──────────────┴───────┬───────┘                  │
-                          ▼                          │
-                    kggml-runtime  ◄── optional GPU add-ons:
-        the one shared copy of ggml     kggml-runtime-vulkan
-        (CPU everywhere, Metal on       kggml-runtime-opencl
-         Apple platforms)                            │
-                          │                          │
-                          ▼                          ▼
-                    kggml-core-api  (pure Kotlin API types)
+```mermaid
+flowchart TD
+    app["your app"] --> W & L & D & MM
+
+    W["kggml-whisper<br/>whisper.cpp"]
+    L["kggml-llama<br/>llama.cpp + libmtmd"]
+    D["kggml-diffusion<br/>stable-diffusion.cpp"]
+    MM["kggml-model-manager<br/>pure Kotlin, optional"]
+
+    R["kggml-runtime<br/>the one shared copy of ggml<br/>CPU everywhere, Metal on Apple platforms"]
+    VK["kggml-runtime-vulkan"]
+    CL["kggml-runtime-opencl"]
+    API["kggml-core-api<br/>pure Kotlin API types"]
+
+    W & L & D --> R
+    VK & CL -.->|"optional GPU add-ons,<br/>registered at load"| R
+    R --> API
+    MM --> API
 ```
 
 | Module | What it contains |
@@ -105,8 +124,8 @@ The rest of the repository:
 | --- | --- | --- | --- |
 | Android 8.0+ (API 26) | `androidTarget` | `arm64-v8a`, `x86_64` | CPU (ARM NEON). GPU on Android 9+ with the optional add-ons: Vulkan (`kggml-runtime-vulkan`, any Vulkan 1.1 driver) and OpenCL (`kggml-runtime-opencl`, devices whose vendor ships OpenCL, e.g. Adreno). |
 | iOS | `iosArm64`, `iosSimulatorArm64` | device and Apple-silicon simulator | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder) |
-| macOS 13.3+ (Kotlin/Native) | `macosArm64` (`kggml-core-api` and `kggml-runtime` so far; the engines follow in issue #93) | Apple silicon | CPU (Accelerate / NEON), Metal. Link the `macos-arm64` slice of `GgmlRuntime.xcframework`. |
-| JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64, Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux and Windows x86_64 with the optional `kggml-runtime-vulkan` add-on. |
+| macOS 13.3+ (Kotlin/Native) | `macosArm64` (every module from 0.3.0 on) | Apple silicon | CPU (Accelerate / NEON), Metal, Core ML (Whisper encoder). See [macOS (Kotlin/Native)](#macos-kotlinnative). |
+| JVM desktop (JDK 17+) | `jvm` | macOS arm64, Linux x86_64 and arm64 (glibc 2.35+ with GCC 12's libstdc++ or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later), Windows x86_64 and arm64 | CPU everywhere (arm64 builds need ARMv8.2 with dotprod: Raspberry Pi 5, Graviton 2+, Snapdragon X; not Raspberry Pi 4). Metal on macOS. Vulkan on Linux and Windows x86_64 with the optional `kggml-runtime-vulkan` add-on. |
 
 What each engine can use:
 
@@ -126,7 +145,7 @@ without versions. In a Kotlin Multiplatform module:
 sourceSets {
     commonMain.dependencies {
         // One version for every Kggml module.
-        implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.1.0"))
+        implementation(project.dependencies.platform("com.donfuldauer:kggml-bom:0.2.0"))
 
         // Pick only the engines you ship; unused engines add no native code to your app.
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
@@ -141,13 +160,53 @@ sourceSets {
 
 The same coordinates work in an Android-only or JVM-only module (`dependencies { implementation(platform(...)) }`);
 Gradle picks the right platform variant. Every engine depends on `kggml-core-api` and `kggml-runtime`, so you never
-declare those yourself. On iOS, also link and embed the xcframeworks (Swift package or release zips) described under
-[Native libraries](#native-libraries).
+declare those yourself. On iOS and macOS the klibs carry the native code too (from 0.3.0 on), so there is nothing else
+to set up; see [Native libraries](#native-libraries).
+
+### Minimum Kotlin version
+
+Kggml is built with Kotlin 2.5.0 (the Kotlin badge above). The Kotlin version of the project that consumes it must
+be at least:
+
+| Your targets | Minimum Kotlin | Why |
+| --- | --- | --- |
+| Android, JVM | 2.4.0 | The Kotlin/JVM compiler reads class metadata up to one minor version newer than its own. |
+| iOS, macOS (Kotlin/Native) | 2.5.0 | Kotlin/Native reads only klibs whose ABI version is not newer than its own; older compilers fail with `KLIB loader: Incompatible ABI version 2.5.0`. |
+
+A Kotlin Multiplatform project with iOS or macOS targets therefore needs the Kotlin/Native minimum. Kotlin 2.5 can
+write klibs in the previous (2.4) ABI only through an experimental compiler mode it marks unsafe for production
+([KT-76131](https://youtrack.jetbrains.com/issue/KT-76131)), which a published library does not use. Both minimums
+follow the Kotlin version Kggml is built with: a build with Kotlin 2.4.x needed one minor version less on each row.
+
+## Versioning and API stability
+
+Kggml follows [semantic versioning](https://semver.org/), with these rules for its API:
+
+- **Before 1.0**, a minor release (`0.x.0`) may contain breaking changes. Each one is listed in the
+  [CHANGELOG](CHANGELOG.md) with upgrade steps. A patch release (`0.x.y`) never breaks source or binary
+  compatibility.
+- **Experimental API** is marked `@ExperimentalKggmlApi`: using it is a compiler warning until you opt in with
+  `@OptIn(ExperimentalKggmlApi::class)`. It may change or disappear in any minor release, before and after 1.0, with a
+  CHANGELOG entry but no deprecation cycle; never in a patch release. Today that covers the GPU add-ons
+  (`ComputeBackend.GPU_VULKAN`, `GPU_OPENCL`, `KggmlRuntimeVulkan`, `KggmlRuntimeOpenCL`), vision input
+  (`LlamaImage` and what uses it), `LlamaEngine.saveSession()` / `restoreSession()`, `DiffusionModelFiles`, and the
+  diagnostics `backendFallbackReason` and `KggmlRuntime.unavailableReason`. The compiler checks reads of an
+  experimental constructor property, not the argument: `LlamaEngineOptions(projectorPath = path)` uses experimental
+  API without a warning, so the warnings do not flag every experimental use.
+- **Internal API** is marked `@InternalKggmlApi` (a compiler error) and is not public, whatever its visibility.
+- **Upstream updates** (ggml, whisper.cpp, llama.cpp, stable-diffusion.cpp) that change the supported model formats,
+  the outputs or the performance ship only in minor releases and are listed in the CHANGELOG. Patch releases take
+  upstream fixes only.
+- **Diagnostic strings** (exception messages, `backendFallbackReason`, `unavailableReason`, log lines) are not API:
+  do not parse them.
+- **Java callers** are not checked for opt-in: `javac` ignores the markers, which only Kotlin sees.
 
 ## Usage
 
 Engines are created by suspend factory functions that load the model on the engine's own thread. Always `close()`
-an engine (or use `use { }`) to free its native memory.
+an engine (or use `use { }`) to free its native memory. `close()` frees it on the engine's thread and returns without
+waiting; call the suspending `closeAndAwait()` instead when the memory must be free when the call returns (before
+loading another large model, or measuring memory).
 
 ### Speech-to-text (`kggml-whisper`)
 
@@ -216,22 +275,83 @@ val vector: FloatArray = engine.embed("on-device inference") // L2-normalized by
 engine.close()
 ```
 
-The engine passes the prompt to the model as given, so format it with the chat template your model expects.
+`generate` passes the prompt to the model as given. To talk to an instruct model, use `chat` instead: it formats the
+conversation with the chat template stored in the model's GGUF, stops at the end of the model's turn and reuses the KV
+cache of the earlier turns (experimental: opt in with `@OptIn(ExperimentalKggmlApi::class)`, see
+[Versioning and API stability](#versioning-and-api-stability)):
+
+<!-- snippet: llama-chat -->
+```kotlin
+// The chat API is experimental (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun chat(photo: ByteArray) = LlamaEngine(
+    modelPath = modelPath, // an instruct GGUF: its chat template formats the conversation
+    options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf, only for the image turn
+).use { engine ->
+    // The app keeps the conversation and passes all of it on every turn.
+    val messages = mutableListOf(
+        ChatMessage.system("You are a concise assistant."),
+        ChatMessage.user("Name three uses of a paperclip."),
+    )
+    val reply = StringBuilder()
+    engine.chat(messages, GenerationOptions(maxTokens = 128)).collect { event ->
+        when (event) {
+            is TokenEvent.Token -> {
+                print(event.text)
+                reply.append(event.text)
+            }
+            is TokenEvent.Completed -> println() // at the model's end-of-turn token, which is not emitted
+            is TokenEvent.Error -> throw event.exception
+        }
+    }
+
+    // Follow-up turn: the engine reuses the KV cache's matching token prefix, so normally only the new turn is
+    // evaluated (a template that re-renders earlier turns differently re-evaluates from the first mismatch).
+    messages += ChatMessage.assistant(reply.toString())
+    messages += ChatMessage.user("Which one is the most surprising?")
+    println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)
+
+    // A vision model takes in-memory images on a user message.
+    val question = ChatMessage.user("What is in this photo?", images = listOf(LlamaImage.Encoded(photo)))
+    println(engine.chatText(listOf(question), GenerationOptions(maxTokens = 64)).text)
+}
+```
+
 `kggml-llama` also provides:
 
 - sampling controls in `GenerationOptions` (temperature, top-k, top-p, min-p, repetition penalty, seed, stop
   sequences);
 - grammars: `LlamaGrammar.gbnf(...)`, `LlamaGrammar.jsonSchema(...)` and `LlamaGrammar.json()`;
 - prompt-prefix reuse, and `saveSession()` / `restoreSession()` to persist the KV cache of a conversation;
-- vision-language models: pass `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and call
-  `generate(prompt, images, options)` with in-memory `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images.
+- vision-language models: pass `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and attach in-memory
+  `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images to a `ChatMessage.user(...)`, or call
+  `generate(prompt, images, options)`.
+
+Experimental: vision input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
+with `@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#versioning-and-api-stability)):
+
+<!-- snippet: llama-vision -->
+```kotlin
+// Vision input is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun describe(photo: ByteArray): String =
+    LlamaEngine(
+        modelPath = modelPath, // a vision-language GGUF, e.g. Qwen2.5-VL or Gemma 3
+        options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf
+    ).use { engine ->
+        // One LlamaEngine.MEDIA_MARKER per image marks where it goes; the image stays in memory.
+        val prompt = "${LlamaEngine.MEDIA_MARKER}\nDescribe this photo in one sentence."
+        engine.generateText(prompt, listOf(LlamaImage.Encoded(photo)), GenerationOptions(maxTokens = 64)).text
+    }
+```
 
 See [`kggml-llama/README.md`](kggml-llama/README.md) for details.
 
 ### Image generation (`kggml-diffusion`)
 
 Use a stable-diffusion.cpp model (SD 1.x / 2.x / XL checkpoints, or Flux / SD 3.5 with their component files via
-`DiffusionModelFiles`):
+`DiffusionModelFiles`; experimental: opt in with `@OptIn(ExperimentalKggmlApi::class)`, see
+[Versioning and API stability](#versioning-and-api-stability)):
 
 <!-- snippet: diffusion-generate -->
 ```kotlin
@@ -252,8 +372,9 @@ DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
 }
 ```
 
-`generate(params)` returns a `Flow<DiffusionEvent>` with `Progress`, `Completed` and `Error` events if you prefer a
-stream. Cancellation takes effect between denoising steps. See
+`width` and `height` must be multiples of `engine.modelInfo.dimensionMultiple` (64 for SD 1.x / 2.x / XL, 8 or 16 for
+Flux / SD 3.5): other sizes throw `IllegalArgumentException` before any work. `generate(params)` returns a
+`Flow<DiffusionEvent>` with `Progress`, `Completed` and `Error` events if you prefer a stream. Cancellation takes effect between denoising steps. See
 [`kggml-diffusion/README.md`](kggml-diffusion/README.md).
 
 ### Downloads and memory (`kggml-model-manager`)
@@ -296,16 +417,17 @@ restart, and the size and SHA-256 are checked before the file is renamed into pl
 ## Compute backends
 
 Every engine takes a `BackendConfig` when it is created and reports the backend it actually got.
-`BackendConfig(backend, gpuLayers, cpuThreads, useFlashAttention, useMmap)` is applied when the engine loads its
+`BackendConfig(backend, gpuLayers, cpuThreads, useFlashAttention, useMmap, useDeviceProfile)` is applied when the engine loads its
 model:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `backend` | `AUTO` | A `ComputeBackend`: `AUTO`, `CPU_ONLY`, `GPU_METAL`, `GPU_VULKAN`, `GPU_OPENCL` or `NPU_COREML`. `AUTO` picks the first available of Core ML, Metal, OpenCL, Vulkan, CPU, except for Whisper on Android, where it always picks the CPU ([below](#whisper-on-android-gpus)). `CPU_ONLY` never creates a GPU backend. |
+| `backend` | `AUTO` | A `ComputeBackend`: `AUTO`, `CPU_ONLY`, `GPU_METAL`, `GPU_VULKAN`, `GPU_OPENCL` or `NPU_COREML`. `AUTO` picks the first available of Core ML, Metal, OpenCL, Vulkan, CPU, except for Whisper and llama on Android, where it always picks the CPU ([below](#whisper-and-llama-on-android-gpus)), and diffusion on Android, where it never picks OpenCL (ggml's OpenCL backend lacks kernels some diffusion ops need; an explicit `GPU_OPENCL` still uses it). `CPU_ONLY` never creates a GPU backend. |
 | `gpuLayers` | `ALL_GPU_LAYERS` (`-1`) | Layers to offload to the GPU (llama.cpp). Must be `0` or `-1` with `CPU_ONLY`. |
 | `cpuThreads` | `AUTO_THREADS` (`-1`) | CPU threads. `AUTO_THREADS` uses the number of processors, capped at 8. |
 | `useFlashAttention` | `null` | Flash-attention kernels where the backend supports them. `null` uses the engine's default: on for Whisper (about 2× faster on mobile CPUs, same text), llama.cpp's automatic choice for `LlamaEngine`, off for `DiffusionEngine`. `true` / `false` force it on or off. |
 | `useMmap` | `true` | Memory-map the weights instead of reading them into memory. |
+| `useDeviceProfile` | `true` | Fill the settings left on automatic (`backend = AUTO`, `cpuThreads = AUTO_THREADS`, `useFlashAttention = null`) from Kggml's measured profile for this device, when there is one ([below](#device-profiles)). Explicit settings are never changed; `false` keeps the plain automatic choices. |
 
 `BackendConfig.CPU` and `BackendConfig.DEFAULT` are ready-made configurations. If the requested backend is not
 available, the engine falls back along `ComputeBackend.fallback` (Core ML → Metal → CPU; Vulkan, OpenCL → CPU). Set
@@ -313,13 +435,32 @@ available, the engine falls back along `ComputeBackend.fallback` (Core ML → Me
 `engine.activeBackend` tells you what was chosen, and `KggmlRuntime.availableBackends()` lists what this device and
 build support.
 
+### Device profiles
+
+The fastest correct configuration differs between devices. On an iPhone 13, llama.cpp generates up to twice as fast on
+two CPU threads as on the Metal GPU backend `AUTO` picks there. On a Galaxy S22+, Qwen2.5 on the CPU continues
+differently with flash attention on and off from a near-tied token, which the two attention paths round differently
+(flash attention on, the automatic choice, is the more precise one; #311). Kggml therefore benchmarks real devices (`kggml-benchmark`) and builds a profile per device from the results. A profile
+replaces the automatic choice only when that choice gave wrong output, or when a configuration that was correct for
+every benchmarked model was at least 10 % faster.
+
+With `useDeviceProfile = true` (the default), an engine created on a profiled device takes the profile's backend,
+thread count and flash-attention setting for every setting left on automatic. The engine's `backendConfig` shows what
+was applied, and `engine.activeBackend` the backend that actually loaded. Devices without a profile, desktops and
+simulators keep the plain automatic choices.
+
 ### Built-in backends and GPU add-ons
 
 A backend is built into `kggml-runtime` when nearly every app wants it and it costs little. It is a separate add-on
 module when it is large, depends on the device's drivers, or many apps would rather leave it out.
 
 - **Metal (iOS, macOS)** is built in: every supported Apple device has it, the driver is Apple's, and its shaders add
-  about 0.6 MB (compiled on the device). `ComputeBackend.CPU_ONLY` never creates it.
+  about 0.6 MB (compiled on the device). `ComputeBackend.CPU_ONLY` never creates it. The iOS simulator's Metal device
+  is not usable by ggml (it aborts Whisper's model load and makes llama generate garbage), so in the simulator the
+  runtime reports Metal (and with it Whisper's Core ML) as unavailable: `AUTO` resolves to `CPU_ONLY` for every
+  engine, and an explicit `GPU_METAL` falls back to the CPU, or throws `BackendUnavailableException` when fallback is
+  off. The same applies to any Apple GPU reporting a `recommendedMaxWorkingSetSize` of 0. A `kggml` warning in the
+  log names the reason; set the `KGGML_METAL_ALLOW_SIMULATOR=1` environment variable to offer Metal anyway.
 - **Vulkan on Android** is the add-on `kggml-runtime-vulkan`: ggml's Vulkan backend carries tens of MB of precompiled
   shaders per ABI, and phone GPU drivers vary. Add the dependency and the runtime registers it when it loads. On
   devices without a usable Vulkan 1.1 driver (or Android 8.x) the engines keep running on the CPU. Emulators expose
@@ -329,7 +470,8 @@ module when it is large, depends on the device's drivers, or many apps would rat
 - **OpenCL on Android** is the add-on `kggml-runtime-opencl` (`ComputeBackend.GPU_OPENCL`): ggml's OpenCL backend with
   the matrix-multiplication kernels Qualcomm tuned for Adreno, used through the device vendor's `libOpenCL.so`
   (declared optional in the add-on's manifest). It loads only where the vendor ships OpenCL (in practice Adreno
-  phones; not Pixel phones or emulators), and `AUTO` prefers it over Vulkan there (not for Whisper, see below). The
+  phones; not Pixel phones or emulators), and `AUTO` prefers it over Vulkan there for llama (not for Whisper, see
+  below, nor for diffusion, whose graphs use ops ggml's OpenCL backend has no kernels for). The
   runtime points ggml's compiled-kernel cache (`GGML_OPENCL_KERNEL_CACHE_DIR`) at `<app cache dir>/kggml-opencl`, so
   only the first launch compiles the kernels; set the variable yourself before the first engine loads to choose
   another directory, or to `off` to disable the cache.
@@ -339,10 +481,25 @@ module when it is large, depends on the device's drivers, or many apps would rat
   the engines stay on the CPU. A runtime you build yourself can link Vulkan in instead (`KGGML_ENABLE_VULKAN=ON`); the
   add-on is then skipped.
 
-### Whisper on Android GPUs
+Experimental: the GPU add-ons (`ComputeBackend.GPU_VULKAN`, `GPU_OPENCL`, `KggmlRuntimeVulkan`, `KggmlRuntimeOpenCL`)
+depend on device drivers, and their `AUTO` policy is still settling. Naming them needs
+`@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#versioning-and-api-stability)); `AUTO` uses them
+without any opt-in.
 
-On Android, `WhisperEngine` resolves `AUTO` to `CPU_ONLY` even when the OpenCL or Vulkan add-on is installed. Whisper
-models are small enough that the phone's CPU beats its GPU. Measured on a Galaxy S22+ (Snapdragon 8 Gen 1) with
+**Why an engine is not on the GPU.** Every engine reports `backendFallbackReason`: `null` when it runs on the backend
+you asked for, otherwise a short reason such as `PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): ...`,
+`Vulkan backend failed the load-time warm-up: ...`, `no Vulkan device` or, for an `AUTO` request that ended on the CPU,
+the engine's `AUTO` policy. `activeDeviceName` names the GPU in use (e.g. `Adreno (TM) 730`), `null` on the CPU. Each
+fallback, and each GPU the runtime does not offer, is also logged once as a `kggml` line (logcat on Android).
+`KggmlRuntime.unavailableReason(backend)` and `KggmlRuntime.deviceNames(backend)` answer the same before any model
+loads. The reasons are diagnostic text for logs and UIs, not a stable format.
+
+### Whisper and llama on Android GPUs
+
+On Android, `WhisperEngine` and `LlamaEngine` resolve `AUTO` to `CPU_ONLY` even when the OpenCL or Vulkan add-on is
+installed; an explicit `ComputeBackend.GPU_OPENCL` or `GPU_VULKAN` still uses the GPU.
+
+**Whisper** models are small enough that the phone's CPU beats its GPU. Measured on a Galaxy S22+ (Snapdragon 8 Gen 1) with
 whisper.cpp v1.9.6, its bundled ggml and the Adreno OpenCL kernels; median of 5 runs, CPU with flash attention and 4
 threads:
 
@@ -357,8 +514,19 @@ threads:
 
 OpenCL also compiled its kernels for 2–16 s on the first load. Only large-v3-turbo was faster on the GPU, and neither
 backend ran it in real time; the text was identical. Request `ComputeBackend.GPU_OPENCL` or `GPU_VULKAN` explicitly to
-use the GPU anyway. `AUTO` on iOS (Core ML → Metal → CPU) and on the desktop is unchanged, and `LlamaEngine` /
-`DiffusionEngine` keep using the GPU through `AUTO` on Android.
+use the GPU anyway.
+
+**llama.** On the same phone, Qwen2.5-0.5B-Instruct Q4_K_M with a 1,180-token prompt and 24 greedy tokens took 12.5 s
+on the CPU and 16.4 s on OpenCL, whose first load also spent 26.3 s compiling kernels (4.2 s on later loads). Its
+greedy text for Qwen2.5-0.5B leaves the CPU's at the third token, where two candidates are within 0.04 logits: like any
+two backends, OpenCL and the CPU round differently, and its token distribution is as close to the CPU's as another CPU
+kernel's (top-1 agreement 96.7 %, #339). Those numbers come from upstream builds at Kggml's pins, without Kggml's OpenCL
+patches and against another CPU variant; the same comparison on a Kggml build is still pending, so they do not verify
+`GPU_OPENCL` in Kggml. Greedy output is reproducible on one backend, not across backends. Two Adreno
+OpenCL kernels did give wrong results for some larger models (head dim 128, #343); Kggml turns them off.
+
+`AUTO` on iOS (Core ML → Metal → CPU) and on the desktop is unchanged, and `DiffusionEngine` keeps using Vulkan
+through `AUTO` on Android.
 
 ## Native libraries
 
@@ -366,80 +534,46 @@ use the GPU anyway. `AUTO` on iOS (Core ML → Metal → CPU) and on the desktop
 | --- | --- |
 | Android | The AARs carry their `.so` files for `arm64-v8a` and `x86_64`: `libggml*.so` and `libkggml_runtime*.so` in `kggml-runtime`, `libkggml_whisper*.so` in `kggml-whisper`, `libggml-vulkan.so` / `libggml-opencl.so` in the GPU add-ons, and so on. Nothing to configure. |
 | JVM desktop | The `kggml-runtime` jar carries the ggml runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/` and extracts it on first use; `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points it at your own build instead. Each engine loads its JNI library from `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then from the `kggml.native.path` directory, then from `java.library.path`. The engines' `build-host.sh` scripts build these libraries on Linux and macOS; on Windows, the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang) does. |
-| iOS and macOS | The Kotlin frameworks link against `GgmlRuntime.xcframework` plus one xcframework per engine (`KggmlWhisper`, `KggmlLlama`, `KggmlDiffusion`). Your app target links and embeds the ones you use: add this repository as a Swift package (below), or embed the zips each GitHub release attaches (with a `SHA256SUMS` file). The `build-ios-xcframework.sh` scripts build them from source. |
+| iOS and macOS (Kotlin/Native) | The Apple klibs (`iosArm64`, `iosSimulatorArm64`, `macosArm64`) carry the native code as static libraries (from 0.3.0 on): `libkggml_runtime.a` (ggml with Metal and Accelerate, plus the A11 / A13 / A15 CPU variants on iOS) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.2.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
 
-### iOS: Swift Package Manager and Kotlin test executables
+### One ggml per app
 
-The root [`Package.swift`](Package.swift) has one binary target per xcframework of the latest release, with the
-zip's SHA-256 (the value in that release's `SHA256SUMS`) as its checksum. In Xcode, choose File > Add Package
-Dependencies, enter `https://github.com/donfuldauer/kggml`, and add the product of each engine your Kotlin framework
-uses to the app target: `KggmlWhisper`, `KggmlLlama` or `KggmlDiffusion` (each brings `GgmlRuntime`). The branch
-`main` always names the latest release. To pin one, use the branch `swiftpm/v<version>` that the release workflow
-pushes for every release from 0.2.0 on: the tagged sources plus the manifest with that release's checksums (a tag
-cannot contain checksums of binaries built from it).
+Every Kggml engine uses the one copy of ggml in `kggml-runtime`. Your app must not ship another copy of ggml,
+whisper.cpp, llama.cpp or stable-diffusion.cpp next to Kggml, for example a separate Swift llama.cpp package or a
+third-party SDK that bundles ggml. Kggml covers those engines already, and two copies are dangerous:
 
-The Kotlin frameworks pass `-framework GgmlRuntime` and `-framework KggmlWhisper` (and so on) to the linker. A static
-Kotlin framework (`isStatic = true`) does not resolve these options: the app target links and embeds the
-xcframeworks itself (the Swift package above, or "Embed & Sign"). Kotlin/Native test executables, such as the
-`iosSimulatorArm64Test` of your shared module, are linked in full, so they need the framework search path (`-F`) of
-the matching xcframework slice. This Gradle code downloads the release's xcframeworks, checks them against its
-`SHA256SUMS`, and adds the paths:
+- **Static copy (iOS, macOS).** With static libraries the linker may resolve duplicate symbols to one copy silently
+  instead of failing, which leads to undefined behaviour at run time rather than a link error. Kggml ships its ggml as
+  one prelinked object, so the linker loads all of it as soon as it needs any of it: another static ggml whose own
+  objects are needed then fails the link with `duplicate symbol '_ggml_init'` (and similar) errors. A library whose
+  objects only call ggml links cleanly and runs against Kggml's ggml version, which nothing can detect.
+- **Dynamic copy (every platform).** A second ggml in its own dynamic library is isolated by two-level namespaces
+  (Apple) or `RTLD_LOCAL` and mostly works, but doubles memory and GPU runtimes. When `kggml-runtime` starts, it looks
+  for loaded libraries that define ggml symbols of their own and logs a warning once per library: `another copy of
+  ggml is loaded in this process (<library>)`. Copies built with hidden symbols are invisible to that check.
 
-<!-- snippet: gradle-ios-xcframeworks -->
-```kotlin
-// Kotlin/Native test executables are linked in full, so they need the Kggml xcframeworks on the -F search path.
-val kggmlVersion = "0.1.0"
-val kggmlFrameworks = listOf("GgmlRuntime", "KggmlWhisper") // add "KggmlLlama" / "KggmlDiffusion" if you use them
-val kggmlXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks/$kggmlVersion")
+## macOS (Kotlin/Native)
 
-val downloadKggmlXcframeworks = tasks.register("downloadKggmlXcframeworks") {
-    description = "Downloads the Kggml $kggmlVersion xcframeworks and checks them against the release's SHA256SUMS."
-    val baseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
-    val sumsUrl = uri("$baseUrl/SHA256SUMS").toURL()
-    val zipUrls = kggmlFrameworks.associateWith { uri("$baseUrl/$it.xcframework.zip").toURL() }
-    val outputDir = kggmlXcframeworksDir
-    inputs.property("baseUrl", baseUrl)
-    inputs.property("frameworks", kggmlFrameworks)
-    outputs.dir(outputDir)
-    doLast {
-        val dest = outputDir.get().asFile.apply { mkdirs() }
-        fun run(vararg command: String): String {
-            val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().readText()
-            check(process.waitFor() == 0) { "${command.joinToString(" ")} failed: $output" }
-            return output
-        }
-        val sums = sumsUrl.readText().lines()
-            .mapNotNull { line -> line.trim().split(Regex("\\s+")).takeIf { it.size == 2 } }
-            .associate { (sha, file) -> file.removePrefix("*") to sha.lowercase() }
-        zipUrls.forEach { (name, url) ->
-            val zipName = "$name.xcframework.zip"
-            val zip = dest.resolve(zipName)
-            zip.writeBytes(url.readBytes())
-            val sha = run("shasum", "-a", "256", zip.path).substringBefore(" ")
-            check(sha == sums[zipName]) { "$zipName: SHA-256 $sha does not match SHA256SUMS (${sums[zipName]})" }
-            dest.resolve("$name.xcframework").deleteRecursively()
-            run("unzip", "-q", "-o", zip.path, "-d", dest.path) // unzip keeps the macOS slice's framework symlinks
-            zip.delete()
-        }
-    }
-}
+Every module has a `macosArm64` target, so a Kotlin/Native macOS app or command-line tool adds the same dependencies
+as an iOS one and links the engines' native code from the klibs ([Native libraries](#native-libraries)). It runs on
+Apple silicon with macOS 13.3 or later, on the CPU (Accelerate / NEON), Metal, and Core ML for the Whisper encoder
+(`ComputeBackend.NPU_COREML` with a `<model>-encoder.mlmodelc` next to the model, falling back to Metal, then the
+CPU, as on iOS). Two iOS helpers have no macOS counterpart: `WhisperEngine.observeAppLifecycle` (macOS does not
+revoke GPU access from background apps) and `IosMemoryPressureObserver`; on macOS use `ManualMemoryPressureObserver`
+and feed it from your own `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE` source.
 
-kotlin {
-    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
-        .matching { it.konanTarget.family == org.jetbrains.kotlin.konan.target.Family.IOS }
-        .configureEach {
-            val slice = if (konanTarget.name.contains("simulator")) "ios-arm64-simulator" else "ios-arm64"
-            binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
-                kggmlFrameworks.forEach { name ->
-                    val sliceDir = kggmlXcframeworksDir.get().asFile.resolve("$name.xcframework/$slice").path
-                    linkerOpts("-F", sliceDir, "-rpath", sliceDir)
-                }
-                linkTaskProvider.configure { dependsOn(downloadKggmlXcframeworks) }
-            }
-        }
-}
-```
+### Manual check: Whisper on a Mac (Kotlin/Native)
+
+Run before a release on an Apple-silicon Mac (the CI's hosted macOS runners have no real GPU):
+
+1. Create a Kotlin Multiplatform project with only a `macosArm64` target and an executable binary, depending on
+   `kggml-bom` and `kggml-whisper` from Maven Central (or the release dry-run's staging repository).
+2. Download `ggml-base.en.bin` and its Core ML encoder `ggml-base.en-encoder.mlmodelc` into one directory, and take
+   `jfk.wav` from whisper.cpp's `samples/` (16 kHz mono PCM).
+3. Transcribe `jfk.wav` with `ComputeBackend.GPU_METAL`, `ComputeBackend.NPU_COREML` and `ComputeBackend.CPU_ONLY`:
+   each prints the JFK quote, `activeBackend` is the requested backend (with `backendFallbackReason` `null`), and
+   `usesGpu` is `false` for `CPU_ONLY`.
+4. `nm -gU` on the linked executable shows `_ggml_init` exactly once (`scripts/ci/audit-apple-single-ggml.sh`).
 
 ## iOS background audio
 
@@ -497,7 +631,8 @@ Guidelines:
 - **Context length.** The KV cache grows with `LlamaContextConfig.contextLength`. `MODEL_CONTEXT_LENGTH` uses the
   model's training length, which can be very large; set an explicit length on mobile.
 - **Memory pressure.** `AndroidMemoryPressureObserver` (`onTrimMemory`) and `IosMemoryPressureObserver` (memory
-  warnings), together with `ResidentModelCache`, close idle engines when the OS runs low on memory.
+  warnings), together with `ResidentModelCache`, close idle engines when the OS runs low on memory. On macOS and the
+  JVM desktop, feed a `ManualMemoryPressureObserver` yourself.
 
 ## Threading, cancellation and errors
 
@@ -547,16 +682,21 @@ kggml-diffusion/native/scripts/build-host.sh
 
 Each `native/README.md` ([runtime](kggml-runtime/native/README.md), [whisper](kggml-whisper/native/README.md),
 [llama](kggml-llama/native/README.md), [diffusion](kggml-diffusion/native/README.md)) covers the Android
-(`build-android.sh`), iOS (`build-ios-xcframework.sh`) and cross-compiled builds. The GPU add-ons are described in
+(`build-android.sh`), Apple (`build-apple-static.sh`; all of them at once: `scripts/ios/build-apple-static.sh`) and
+cross-compiled builds. The GPU add-ons are described in
 [`kggml-runtime-vulkan/README.md`](kggml-runtime-vulkan/README.md) and
 [`kggml-runtime-opencl/README.md`](kggml-runtime-opencl/README.md). [`docs/RELEASING.md`](docs/RELEASING.md) explains
-how releases are built, signed and published to Maven Central.
+how releases are built, signed and published to Maven Central. To measure performance (load time, transcription and
+token speed, peak memory) on your own machine or device and compare a change with `main`, follow
+[`benchmarks/README.md`](benchmarks/README.md).
 
 ## Contributing, security and license
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the project, the coding rules and how pull requests are
   checked.
 - Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- [CHANGELOG.md](CHANGELOG.md) lists what changed in each release, how to upgrade and which vulnerabilities were
+  fixed.
 - Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Kggml is released under the [MIT License](LICENSE). The bundled upstream libraries (ggml, whisper.cpp, llama.cpp

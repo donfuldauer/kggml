@@ -159,7 +159,9 @@ class RealEngineEndToEndUiTest : UiTestBase() {
         }
         failOnError(WhisperStudioTags.ERROR)
         // The WAV header was parsed and all 2 s of audio went through the native engine on the requested backend.
-        onNodeWithTag(WhisperStudioTags.STATUS).assertTextContains("Transcribed 2.0 s of audio (16000 Hz, 1 ch)", substring = true)
+        onNodeWithTag(WhisperStudioTags.STATUS).assertTextContains("Transcribed 2.0 s in ", substring = true)
+        onNodeWithTag(WhisperStudioTags.STATUS).assertTextContains("(RTF ", substring = true)
+        onNodeWithTag(WhisperStudioTags.STATUS).assertTextContains(" · 16000 Hz, 1 ch · ", substring = true)
         onNodeWithTag(WhisperStudioTags.ACTIVE_BACKEND).assertTextContains("Active: CPU (use_gpu=false)")
         awaitText(WhisperStudioTags.ACTIVITY, "Idle")
     }
@@ -200,6 +202,8 @@ class RealEngineEndToEndUiTest : UiTestBase() {
         onNodeWithTag(LlmChatTags.LOADED).assertTextContains("llama", substring = true)
         onNodeWithTag(LlmChatTags.LOADED).assertTextContains("GPU layers 0", substring = true)
         onNodeWithTag(LlmChatTags.LOADED).assertTextContains("context ${LlamaContextConfig().contextLength}", substring = true)
+        // The synthetic model's GGUF has no chat template: the screen chats with llama.cpp's builtin ChatML instead.
+        onNodeWithTag(LlmChatTags.CHAT_TEMPLATE).assertTextContains("Model has no chat template: using ChatML")
 
         typeInto(LlmChatTags.DRAFT, "ab ab")
         click(LlmChatTags.SEND)

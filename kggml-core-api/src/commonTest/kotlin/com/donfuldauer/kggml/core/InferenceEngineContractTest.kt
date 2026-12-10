@@ -27,6 +27,11 @@ private class FakeEngine(
     }
 
     override fun close() = executor.close { nativeReleases++ }
+
+    override suspend fun closeAndAwait() {
+        close()
+        executor.awaitReleased()
+    }
 }
 
 class InferenceEngineContractTest {
@@ -76,5 +81,15 @@ class InferenceEngineContractTest {
         assertTrue(a.isClosed)
         assertEquals(6, b.infer(3))
         b.close()
+    }
+
+    @Test
+    fun engineWithoutDiagnosticsReportsNoFallbackReasonAndNoDevice() = runTest {
+        // #244: the defaults keep engines (and fakes) written before backendFallbackReason / activeDeviceName working.
+        FakeEngine(BackendConfig(ComputeBackend.GPU_VULKAN), emptySet()) { StandardTestDispatcher(testScheduler) }.use { engine ->
+            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+            assertEquals(null, engine.backendFallbackReason)
+            assertEquals(null, engine.activeDeviceName)
+        }
     }
 }

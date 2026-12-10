@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.diffusion
 import com.donfuldauer.kggml.core.AbortGate
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
@@ -10,6 +11,9 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
+import com.donfuldauer.kggml.runtime.BackendFallbackTracker
+import com.donfuldauer.kggml.runtime.DeviceProfiles
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -48,32 +52,72 @@ public suspend fun DiffusionEngine(
  * - [ComputeBackend.NPU_COREML] is not supported by stable-diffusion.cpp; with
  *   [DiffusionEngineOptions.allowBackendFallback] it falls back to Metal / CPU, otherwise loading fails with
  *   [com.donfuldauer.kggml.core.BackendUnavailableException].
- * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU.
+ * - [ComputeBackend.AUTO] picks the first available of Metal, OpenCL, Vulkan, CPU, except that on Android it never
+ *   picks OpenCL: ggml's OpenCL backend has no kernels for some of the diffusion graphs' ops (e.g. `GET_ROWS` on a
+ *   Q8_0 text-encoder embedding), so it resolves to Vulkan or the CPU there. An explicit
+ *   [ComputeBackend.GPU_OPENCL] request still uses OpenCL; a graph with an op it cannot run then fails the generation
+ *   with [com.donfuldauer.kggml.core.NativeFailureException] instead of aborting the process. On the iOS simulator
+ *   Metal is unavailable (its Metal device aborts on ggml's buffer allocations), so `AUTO` resolves to the CPU there
+ *   and an explicit `GPU_METAL` falls back to it, or fails when [DiffusionEngineOptions.allowBackendFallback] is
+ *   `false`.
+ * - A GPU failure while the weights load is handled like an unavailable backend: SD 2.x models (SD 2.1, SD-Turbo) run
+ *   a small UNet pass during the load, so a GPU driver that cannot build a compute pipeline (Vulkan on an Adreno 730)
+ *   makes the engine fall back along [ComputeBackend.fallback] (to the CPU), with the driver error in
+ *   [backendFallbackReason], or fail with [com.donfuldauer.kggml.core.BackendUnavailableException] when
+ *   [DiffusionEngineOptions.allowBackendFallback] is `false`. Other model families compute nothing during the load:
+ *   on such a GPU they load on it and the first generation fails with
+ *   [com.donfuldauer.kggml.core.NativeFailureException]; reload with [ComputeBackend.CPU_ONLY].
  *
  * [BackendConfig.cpuThreads] sets the CPU threads ([BackendConfig.AUTO_THREADS] = performance cores),
  * [BackendConfig.useFlashAttention] flash attention in every module (off when `null`), and [BackendConfig.useMmap] whether the weight
  * files are memory-mapped.
+ *
+ * With [BackendConfig.useDeviceProfile] (the default), the settings left on automatic are first filled from Kggml's
+ * measured profile for this device, when one exists; the engine's `backendConfig` shows the result.
+ *
+ * Experimental: the component-file set follows stable-diffusion.cpp's per-architecture loader, which still changes
+ * (Flux, SD 3.5, new VAEs). The single-file `DiffusionEngine(modelPath)` factory is stable.
  *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if a file is missing or not a loadable diffusion model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
  * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights cannot be allocated.
  * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
  */
+@ExperimentalKggmlApi
 public suspend fun DiffusionEngine(
     model: DiffusionModelFiles,
     backendConfig: BackendConfig = BackendConfig.DEFAULT,
     options: DiffusionEngineOptions = DiffusionEngineOptions(),
 ): DiffusionEngine = DiffusionEngine.open(
     model = model,
-    backendConfig = backendConfig,
+    backendConfig = DeviceProfiles.apply(DeviceProfiles.DIFFUSION, backendConfig),
     options = options,
     bridges = DiffusionBridgeHolder.platform,
     availableBackends = { platformAvailableBackends() },
     dispatcherFactory = SerialDispatcherFactory.Default,
+    autoExcludedBackends = platformDiffusionAutoExcludedBackends(),
+    diagnostics = BackendDiagnostics.Runtime,
 )
 
 /** Backends stable-diffusion.cpp can use on this device: the runtime's GPU backends (no Core ML path). */
 internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.availableBackends() - ComputeBackend.NPU_COREML
+
+/**
+ * Backends [ComputeBackend.AUTO] never picks for diffusion on this platform (explicit requests are not affected):
+ * [ComputeBackend.GPU_OPENCL] on Android, where ggml's OpenCL backend lacks kernels the diffusion graphs need (#238);
+ * none elsewhere.
+ */
+internal expect fun platformDiffusionAutoExcludedBackends(): Set<ComputeBackend>
+
+/**
+ * Where a [DiffusionEngine] load picks its backend: the backends [available] on this device, the ones [autoExcluded]
+ * from [ComputeBackend.AUTO] ([platformDiffusionAutoExcludedBackends]) and the [diagnostics] that explain a fallback.
+ */
+internal class DiffusionBackendSource(
+    val available: () -> Set<ComputeBackend>,
+    val autoExcluded: Set<ComputeBackend>,
+    val diagnostics: BackendDiagnostics,
+)
 
 /**
  * stable-diffusion.cpp text-to-image engine with streamed progress and cooperative cancellation.
@@ -89,18 +133,25 @@ internal fun platformAvailableBackends(): Set<ComputeBackend> = KggmlRuntime.ava
  * outlives a call, and the engine stays usable afterwards.
  */
 public class DiffusionEngine internal constructor(
-    /** The model files this engine was loaded from. */
+    /** The model files this engine was loaded from. Experimental: see [DiffusionModelFiles]. */
+    @property:ExperimentalKggmlApi
     public val model: DiffusionModelFiles,
     /** The backend configuration this engine was loaded with. */
     override val backendConfig: BackendConfig,
     /** Diffusion-specific construction options. */
     public val options: DiffusionEngineOptions,
     private val bridges: DiffusionBridgeHolder,
-    private val availableBackends: () -> Set<ComputeBackend>,
+    private val backends: DiffusionBackendSource,
     dispatcherFactory: SerialDispatcherFactory,
 ) : InferenceEngine {
 
-    private class Loaded(val backend: ComputeBackend, val usesGpu: Boolean, val info: DiffusionModelInfo)
+    private class Loaded(
+        val backend: ComputeBackend,
+        val usesGpu: Boolean,
+        val info: DiffusionModelInfo,
+        val fallbackReason: String?,
+        val deviceName: String?,
+    )
 
     private val executor = SerialExecutor("kggml-diffusion-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
     private val loaded = AtomicReference<Loaded?>(null)
@@ -114,6 +165,19 @@ public class DiffusionEngine internal constructor(
     private var context: Long = 0L
 
     private fun loadedState(): Loaded = loaded.load() ?: error("DiffusionEngine is not loaded")
+
+    /**
+     * Why [activeBackend] is not the requested backend, or `null` (see [InferenceEngine.backendFallbackReason]).
+     *
+     * Experimental: a free-text diagnostic that is likely to become a structured type before 1.0.
+     */
+    @ExperimentalKggmlApi
+    override val backendFallbackReason: String?
+        get() = loadedState().fallbackReason
+
+    /** The GPU stable-diffusion.cpp runs on, or `null` on the CPU (see [InferenceEngine.activeDeviceName]). */
+    override val activeDeviceName: String?
+        get() = loadedState().deviceName
 
     /** The backend stable-diffusion.cpp actually runs on (never [ComputeBackend.AUTO]). */
     override val activeBackend: ComputeBackend
@@ -152,9 +216,17 @@ public class DiffusionEngine internal constructor(
      * `CancellationException` as usual.
      *
      * @throws IllegalStateException immediately if the engine is closed.
+     * @throws IllegalArgumentException immediately if [DiffusionGenerationParams.width] or
+     *   [DiffusionGenerationParams.height] is not a multiple of the loaded model's [DiffusionModelInfo.dimensionMultiple]
+     *   (64 for SD 1.x / 2.x / XL), before any native work.
      */
     public fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> {
         check(!isClosed) { "DiffusionEngine is closed" }
+        val multiple = modelInfo.dimensionMultiple
+        require(params.width % multiple == 0 && params.height % multiple == 0) {
+            "width and height must be multiples of $multiple for this model (DiffusionModelInfo.dimensionMultiple), " +
+                "got ${params.width}x${params.height}"
+        }
         return channelFlow {
             // The final send() may suspend on the engine thread while the collector is slow. close() must not shut
             // that thread down underneath it (on Kotlin/Native the terminated worker would never resume the producer),
@@ -174,6 +246,8 @@ public class DiffusionEngine internal constructor(
      *
      * @throws InferenceException for the failure a [DiffusionEvent.Error] would report.
      * @throws IllegalStateException if the engine is closed.
+     * @throws IllegalArgumentException if the size is not a multiple of [DiffusionModelInfo.dimensionMultiple] (see
+     *   [generate]), before any native work.
      */
     public suspend fun generateImage(
         params: DiffusionGenerationParams,
@@ -212,6 +286,16 @@ public class DiffusionEngine internal constructor(
         if (activeGenerations.load() == 0) shutDownExecutor()
     }
 
+    /**
+     * [close]s the engine and suspends until its native memory has been freed on the engine thread (after a running
+     * call has been aborted and left native code). Idempotent; cancelling the caller stops the wait, not the release.
+     * See [InferenceEngine.closeAndAwait].
+     */
+    override suspend fun closeAndAwait() {
+        close()
+        executor.awaitReleased()
+    }
+
     /** Frees the native context on the engine thread after queued work, then stops it. Idempotent. */
     private fun shutDownExecutor() = executor.close(release = ::freeAll)
 
@@ -239,17 +323,23 @@ public class DiffusionEngine internal constructor(
 
     private fun load() {
         val bridge = bridges.get()
-        var backend = ComputeBackend.resolve(backendConfig.backend, availableBackends(), options.allowBackendFallback)
+        val available = backends.available()
+        val auto = backendConfig.backend == ComputeBackend.AUTO
+        val candidates = if (auto) available - backends.autoExcluded else available
+        var backend = ComputeBackend.resolve(backendConfig.backend, candidates, options.allowBackendFallback)
+        val fallback = BackendFallbackTracker(backendConfig.backend, backends.diagnostics)
+        fallback.resolved(backend, available, if (auto) autoPolicyReason(backends.autoExcluded) else null)
         while (true) {
             val result = bridge.contextCreate(contextParams(backend))
             if (result.status == DiffusionStatus.OK) {
-                adopt(bridge, result.handle, backend)
+                adopt(bridge, result.handle, backend, fallback)
                 return
             }
             val next = backend.fallback
             if (result.status != DiffusionStatus.BACKEND_UNAVAILABLE || !options.allowBackendFallback || next == null) {
                 throw bridge.nativeError(result.status, "kggml_diffusion_context_create", backend)
             }
+            fallback.failed(backend, bridge::lastError) // the thread-local message of the failed create
             backend = next
         }
     }
@@ -268,23 +358,42 @@ public class DiffusionEngine internal constructor(
         weightType = options.weightType,
     )
 
-    private fun adopt(bridge: NativeDiffusionBridge, handle: Long, requested: ComputeBackend) {
+    private fun adopt(bridge: NativeDiffusionBridge, handle: Long, requested: ComputeBackend, fallback: BackendFallbackTracker) {
         context = handle
         try {
             val raw = bridge.contextInfo(handle)
             bridge.check(raw.status, "kggml_diffusion_context_get_info", requested)
-            if (!raw.supportsImageGeneration) throw ModelLoadException("model cannot generate images (txt2img)")
-            val info = DiffusionModelInfo(
-                supportsImageGeneration = true,
-                defaultSampler = DiffusionSampler.fromNative(raw.defaultSampleMethod) ?: DiffusionSampler.MODEL_DEFAULT,
-                threads = raw.threads,
-            )
+            val info = modelInfoOf(raw)
             val backend = DiffusionBackendKind.toComputeBackend(raw.backend) ?: requested
-            loaded.store(Loaded(backend, raw.usesGpu, info))
+            loaded.store(
+                Loaded(
+                    backend = backend,
+                    usesGpu = raw.usesGpu,
+                    info = info,
+                    fallbackReason = fallback.finish(backend),
+                    deviceName = BackendFallbackTracker.activeDeviceName(backend, options.gpuDevice, backends.diagnostics),
+                ),
+            )
         } catch (failure: Throwable) {
             freeAll()
             throw failure
         }
+    }
+
+    /** The [DiffusionModelInfo] of a loaded context; fails the load for a model or a native answer it cannot use. */
+    private fun modelInfoOf(raw: RawContextInfo): DiffusionModelInfo {
+        if (!raw.supportsImageGeneration) throw ModelLoadException("model cannot generate images (txt2img)")
+        val multiple = raw.spatialMultiple
+        if (multiple <= 0 || multiple % DiffusionGenerationParams.DIMENSION_MULTIPLE != 0) {
+            // A supported model never reports this; guards against an upstream change (#304).
+            throw ModelLoadException("unexpected spatial multiple $multiple")
+        }
+        return DiffusionModelInfo(
+            supportsImageGeneration = true,
+            defaultSampler = DiffusionSampler.fromNative(raw.defaultSampleMethod) ?: DiffusionSampler.MODEL_DEFAULT,
+            threads = raw.threads,
+            dimensionMultiple = multiple,
+        )
     }
 
     private fun freeAll() {
@@ -319,7 +428,8 @@ public class DiffusionEngine internal constructor(
             if (image.width != params.width || image.height != params.height || image.channels != RGB_CHANNELS) {
                 throw NativeFailureException(
                     message = "kggml_diffusion_generate returned ${image.width}x${image.height}x${image.channels}, " +
-                        "expected ${params.width}x${params.height}x$RGB_CHANNELS",
+                        "expected ${params.width}x${params.height}x$RGB_CHANNELS (sizes must be multiples of " +
+                        "DiffusionModelInfo.dimensionMultiple = ${loadedState().info.dimensionMultiple})",
                 )
             }
             out.send(DiffusionEvent.Completed(image))
@@ -377,6 +487,14 @@ public class DiffusionEngine internal constructor(
             systemInfo = bridge.systemInfo(),
         )
 
+        /** `backendFallbackReason` of an [ComputeBackend.AUTO] that skipped the [excluded] backends for the CPU. */
+        internal fun autoPolicyReason(excluded: Set<ComputeBackend>): String? =
+            if (excluded.isEmpty()) {
+                null
+            } else {
+                "AUTO skips ${excluded.sorted().joinToString()} for diffusion on this platform (missing kernels, #238)"
+            }
+
         internal suspend fun open(
             model: DiffusionModelFiles,
             backendConfig: BackendConfig,
@@ -384,8 +502,11 @@ public class DiffusionEngine internal constructor(
             bridges: DiffusionBridgeHolder,
             availableBackends: () -> Set<ComputeBackend>,
             dispatcherFactory: SerialDispatcherFactory,
+            autoExcludedBackends: Set<ComputeBackend> = emptySet(),
+            diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
         ): DiffusionEngine {
-            val engine = DiffusionEngine(model, backendConfig, options, bridges, availableBackends, dispatcherFactory)
+            val source = DiffusionBackendSource(availableBackends, autoExcludedBackends, diagnostics)
+            val engine = DiffusionEngine(model, backendConfig, options, bridges, source, dispatcherFactory)
             engine.start()
             return engine
         }

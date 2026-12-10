@@ -10,7 +10,7 @@ import kotlin.coroutines.cancellation.CancellationException
 expect object NativeTestEnvironment {
     /**
      * `true` when the native engines MUST be present (`-Pkggml.requireNative=true` on desktop and for Android
-     * instrumented runs; always on iOS, whose test binaries only build when the xcframeworks exist).
+     * instrumented runs; always on iOS, whose test binaries link the klibs' native code).
      */
     val requireNative: Boolean
 
@@ -28,10 +28,11 @@ expect object NativeTestEnvironment {
  */
 fun nativeEnginesAvailable(testName: String): Boolean {
     val failure = try {
-        KggmlRuntime.info()
-        WhisperEngine.nativeInfo()
-        LlamaEngine.nativeInfo()
-        DiffusionEngine.nativeInfo()
+        // Called only to load each native library: the info strings are not needed.
+        val _ = KggmlRuntime.info()
+        val _ = WhisperEngine.nativeInfo()
+        val _ = LlamaEngine.nativeInfo()
+        val _ = DiffusionEngine.nativeInfo()
         null
     } catch (e: CancellationException) {
         throw e

@@ -1,5 +1,6 @@
 // Klib ABI Dump
-// Targets: [iosArm64, iosSimulatorArm64]
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Alias: ios => [iosArm64, iosSimulatorArm64]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -152,8 +153,12 @@ final class com.donfuldauer.kggml.whisper/WhisperBackgroundFallback : kotlin/Aut
 final class com.donfuldauer.kggml.whisper/WhisperEngine : com.donfuldauer.kggml.core/InferenceEngine { // com.donfuldauer.kggml.whisper/WhisperEngine|null[0]
     final val activeBackend // com.donfuldauer.kggml.whisper/WhisperEngine.activeBackend|{}activeBackend[0]
         final fun <get-activeBackend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.whisper/WhisperEngine.activeBackend.<get-activeBackend>|<get-activeBackend>(){}[0]
+    final val activeDeviceName // com.donfuldauer.kggml.whisper/WhisperEngine.activeDeviceName|{}activeDeviceName[0]
+        final fun <get-activeDeviceName>(): kotlin/String? // com.donfuldauer.kggml.whisper/WhisperEngine.activeDeviceName.<get-activeDeviceName>|<get-activeDeviceName>(){}[0]
     final val backendConfig // com.donfuldauer.kggml.whisper/WhisperEngine.backendConfig|{}backendConfig[0]
         final fun <get-backendConfig>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.whisper/WhisperEngine.backendConfig.<get-backendConfig>|<get-backendConfig>(){}[0]
+    final val backendFallbackReason // com.donfuldauer.kggml.whisper/WhisperEngine.backendFallbackReason|{}backendFallbackReason[0]
+        final fun <get-backendFallbackReason>(): kotlin/String? // com.donfuldauer.kggml.whisper/WhisperEngine.backendFallbackReason.<get-backendFallbackReason>|<get-backendFallbackReason>(){}[0]
     final val isClosed // com.donfuldauer.kggml.whisper/WhisperEngine.isClosed|{}isClosed[0]
         final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.whisper/WhisperEngine.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
     final val isTranscribing // com.donfuldauer.kggml.whisper/WhisperEngine.isTranscribing|{}isTranscribing[0]
@@ -169,6 +174,7 @@ final class com.donfuldauer.kggml.whisper/WhisperEngine : com.donfuldauer.kggml.
     final fun close() // com.donfuldauer.kggml.whisper/WhisperEngine.close|close(){}[0]
     final fun transcribeStream(kotlinx.coroutines.flow/Flow<kotlin/FloatArray>, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper/StreamingOptions = ...): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TranscriptionEvent> // com.donfuldauer.kggml.whisper/WhisperEngine.transcribeStream|transcribeStream(kotlinx.coroutines.flow.Flow<kotlin.FloatArray>;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.StreamingOptions){}[0]
     final fun transcribeStream(kotlinx.coroutines.flow/Flow<kotlin/ShortArray>, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper/StreamingOptions = ...): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TranscriptionEvent> // com.donfuldauer.kggml.whisper/WhisperEngine.transcribeStream|transcribeStream(kotlinx.coroutines.flow.Flow<kotlin.ShortArray>;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.StreamingOptions){}[0]
+    final suspend fun closeAndAwait() // com.donfuldauer.kggml.whisper/WhisperEngine.closeAndAwait|closeAndAwait(){}[0]
     final suspend fun reinitialize(com.donfuldauer.kggml.core/BackendConfig): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.whisper/WhisperEngine.reinitialize|reinitialize(com.donfuldauer.kggml.core.BackendConfig){}[0]
     final suspend fun transcribe(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper/TranscriptionOptions = ...): com.donfuldauer.kggml.whisper/TranscriptionResult // com.donfuldauer.kggml.whisper/WhisperEngine.transcribe|transcribe(kotlin.FloatArray;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.TranscriptionOptions){}[0]
     final suspend fun transcribe(kotlin/ShortArray, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper/TranscriptionOptions = ...): com.donfuldauer.kggml.whisper/TranscriptionResult // com.donfuldauer.kggml.whisper/WhisperEngine.transcribe|transcribe(kotlin.ShortArray;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.TranscriptionOptions){}[0]
@@ -254,5 +260,7 @@ final class com.donfuldauer.kggml.whisper/WhisperSegment { // com.donfuldauer.kg
     final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper/WhisperSegment.toString|toString(){}[0]
 }
 
-final fun (com.donfuldauer.kggml.whisper/WhisperEngine).com.donfuldauer.kggml.whisper/observeAppLifecycle(kotlinx.coroutines/CoroutineScope, kotlin/Boolean = ..., kotlin/Function1<kotlin/Throwable, kotlin/Unit> = ...): kotlin/AutoCloseable // com.donfuldauer.kggml.whisper/observeAppLifecycle|observeAppLifecycle@com.donfuldauer.kggml.whisper.WhisperEngine(kotlinx.coroutines.CoroutineScope;kotlin.Boolean;kotlin.Function1<kotlin.Throwable,kotlin.Unit>){}[0]
 final suspend fun com.donfuldauer.kggml.whisper/WhisperEngine(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.whisper/WhisperEngineOptions = ...): com.donfuldauer.kggml.whisper/WhisperEngine // com.donfuldauer.kggml.whisper/WhisperEngine|WhisperEngine(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.whisper.WhisperEngineOptions){}[0]
+
+// Targets: [ios]
+final fun (com.donfuldauer.kggml.whisper/WhisperEngine).com.donfuldauer.kggml.whisper/observeAppLifecycle(kotlinx.coroutines/CoroutineScope, kotlin/Boolean = ..., kotlin/Function1<kotlin/Throwable, kotlin/Unit> = ...): kotlin/AutoCloseable // com.donfuldauer.kggml.whisper/observeAppLifecycle|observeAppLifecycle@com.donfuldauer.kggml.whisper.WhisperEngine(kotlinx.coroutines.CoroutineScope;kotlin.Boolean;kotlin.Function1<kotlin.Throwable,kotlin.Unit>){}[0]

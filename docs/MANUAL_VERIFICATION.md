@@ -2,8 +2,8 @@
 
 Checks that need a person or a physical device. Agent sessions never wait for these: each one is
 documented and listed here by the PR that introduces it, and the PR merges on its automated gates
-(AGENTS.md Section 3, "Deferred Manual & Physical Verification"). The owner works through this
-list once, after every phase is complete.
+(AGENTS.md Section 3, "Deferred Manual & Physical Verification"). The owner works through the open
+items before a release is published. The headings group the items by the pre-release phase that added them.
 
 Format: `- [ ] [#<issue>] <check> — <procedure link>`. Tick an item (with the date and result)
 when it has been run; a failed check becomes a new issue.
@@ -103,9 +103,10 @@ when it has been run; a failed check becomes a new issue.
   Verified by the owner on 2026-11-27 on a Pixel 11 Pro with a build containing #102 and #103: passed, Vulkan falls
   back to the CPU.
 - [ ] Android OpenCL add-on on a Qualcomm Adreno phone (Snapdragon): the showcase Backends screen lists OpenCL as
-  available and `AUTO` resolves to it for llama and diffusion (whisper's `AUTO` is `CPU_ONLY` on Android since #160);
-  whisper, llama and diffusion (SD-Turbo) produce correct output on `GPU_OPENCL`
-  (diffusion op coverage of ggml-opencl is the open question). On a phone without OpenCL (Pixel) the logcat
+  available (whisper's and llama's `AUTO` is `CPU_ONLY` on Android since #160 / #245, diffusion's never
+  picks OpenCL there since #238);
+  whisper and llama produce correct output on `GPU_OPENCL` (diffusion on `GPU_OPENCL` may instead fail the generation
+  with `NativeFailureException`: see the #238 item). On a phone without OpenCL (Pixel) the logcat
   warning appears and Vulkan / the CPU are used.
 - [ ] [#156] OpenCL model load on an Adreno phone (same device as the item above; #156 was seen on an Adreno 730): with
   `kggml-runtime-opencl` in the showcase, `WhisperEngine(model, BackendConfig(GPU_OPENCL))` loads and transcribes the
@@ -144,18 +145,12 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#160] Whisper `AUTO` and the OpenCL kernel cache on an Adreno phone (Galaxy S22+) with both GPU add-ons: the
   showcase Whisper screen on `Auto` reports `CPU_ONLY`; on `OpenCL` it reports `GPU_OPENCL`, logs `ggml_opencl: kernel
   cache enabled at '<cache dir>/kggml-opencl'`, and the second launch loads markedly faster than the first. Re-measure
-  the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper on Android
-  GPUs"](../README.md#whisper-on-android-gpus)
+  the CPU / OpenCL table with Kggml's pinned ggml and update it — [README.md, "Whisper and llama on
+  Android GPUs"](../README.md#whisper-and-llama-on-android-gpus)
 - [ ] [#161] iOS CPU variants on real devices: an A9/A10 iPad logs `kggml: using ggml CPU backend armv8.0` and
   transcribes on `CPU_ONLY` without `SIGILL`; A11+ / A13+ / A15+ devices log `apple_a11` / `apple_a13` / `apple_a15`;
   `CPU_ONLY` whisper time and llama tokens/s with and without `KGGML_CPU_VARIANT=armv8.0` recorded in the issue —
   [kggml-runtime/native/README.md, "CPU variants (iOS)"](../kggml-runtime/native/README.md#cpu-variants-ios)
-- [ ] [#162] SwiftPM package on macOS with Xcode: in a fresh iOS app project, File > Add Package Dependencies with
-  `https://github.com/donfuldauer/kggml` (branch `main`) resolves `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama` and
-  `KggmlDiffusion` (checksums accepted), the `KggmlWhisper` product links and embeds both frameworks, and a sample
-  app built against the package instead of `build/kggml-xcframeworks` runs on the simulator; a shared module using
-  the README's `downloadKggmlXcframeworks` helper links and runs `iosSimulatorArm64Test` —
-  [README.md, "iOS: Swift Package Manager and Kotlin test executables"](../README.md#ios-swift-package-manager-and-kotlin-test-executables)
 - [ ] [#138] Native sanitizer CTest builds on a macOS arm64 host (Apple clang, no LeakSanitizer): `./scripts/ci-local.sh
   --only sanitizers` passes, i.e. ASan+UBSan and TSan builds of the runtime and the three engines — [CI_WORKFLOWS.md,
   "Step-Level Gating"](CI_WORKFLOWS.md#3-step-level-gating--prebuilt-native-caching-ciyml)
@@ -167,22 +162,188 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#153] First real release: GitHub Pages is enabled (Source: GitHub Actions), the `api-docs` job of `release.yml`
   deploys the Dokka site, and <https://donfuldauer.github.io/kggml/> lists every published module with working source
   links — [RELEASING.md, "Before the first release"](RELEASING.md#before-the-first-release)
+- [ ] Versioned API reference: run `api-docs.yml` for `v0.2.0` (Actions → API reference → Run workflow, tag `v0.2.0`);
+  <https://donfuldauer.github.io/kggml/> then shows `0.2.0` next to the name and the release has the asset
+  `kggml-api-docs-0.2.0.zip`. After the `0.3.0` release the site shows `0.3.0` selected in a version dropdown that
+  also lists `0.2.0`, and picking it opens the same page under `older/0.2.0/` — [RELEASING.md, "API
+  reference"](RELEASING.md#api-reference)
 - [ ] [#153] CI re-run on macOS (the macOS job of `ci.yml` first never got a runner, then hung in runner setup) —
   [PR #190](https://github.com/donfuldauer/kggml/pull/190)
-- [ ] [#218] No ART "JNI critical lock held" warning while transcribing and generating: on an Android device run the
+- [x] [#218] No ART "JNI critical lock held" warning while transcribing and generating: on an Android device run the
   showcase's Transcribe (an 11 s clip, `small` model) and Chat (a long prompt) screens with allocation pressure in the
   app, then `adb logcat | grep -i "critical"` shows no `kggml-whisper-*` / `kggml-llama-*` thread holding a JNI
   critical section — [kggml-whisper/native/README.md, "Kotlin bindings"](../kggml-whisper/native/README.md#kotlin-bindings-whisperengine)
+  Verified on 2026-12-04 on a Galaxy S22+ (SM-S906U1, Adreno 730, Android 16) in a consumer app (not the showcase)
+  against `0.2.0-20261204.151432-2`: passed. Whisper: 11 runs, no warning (the previous snapshot logged a 161 ms hold).
+  Llama: `qwen2.5-0.5b-instruct-q4_k_m`, 1,180-token prompt, 128 max tokens, a background thread allocating 256 KB
+  arrays; `CPU_ONLY`, `GPU_VULKAN`, `GPU_OPENCL` and `AUTO` each in a fresh process, 750 to 8,407 GC lines per run and
+  no `JNI critical lock held` line.
 - [ ] [#218] CI re-run on macOS (the macOS job of `ci.yml` was never acquired by a hosted runner: "capacity
   constraints") — [PR #221](https://github.com/donfuldauer/kggml/pull/221)
-- [ ] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
+- [x] [#230] CI re-run on macOS (the macOS job of `ci.yml` never got a hosted runner and was cancelled after 16 min,
+  before any step) — [PR #230](https://github.com/donfuldauer/kggml/pull/230)
+  Verified on 2026-12-04: the macOS job got a runner and passed on the PR's next head (`3a21614`,
+  [run 47370472404](https://github.com/donfuldauer/kggml/actions/runs/47370472404/job/145171952572)).
+- [x] [#220] ggml's log and native stderr reach logcat: on an Android device with Vulkan, run a showcase screen with
   `GPU_VULKAN`; `adb logcat -s ggml` shows ggml-vulkan's device lines (`D/ggml`, ggml logger), and loading a model on
   the Chat screen shows llama.cpp's `llama_model_loader: ...` lines (`W/ggml`, forwarded stderr) —
   [kggml-runtime/native/README.md, "Native logs on Android"](../kggml-runtime/native/README.md#native-logs-on-android)
-- [ ] [#219] Vulkan Whisper on an Adreno 730 phone (Galaxy S22+): with `kggml-runtime-vulkan` in the showcase,
+  Verified on 2026-12-04 on the same Galaxy S22+ and snapshot, with no stderr redirect in the app: passed. ggml and
+  kggml lines appear under tags `ggml` / `kggml`, including ggml-vulkan's pipeline-failure lines, and llama.cpp's
+  `llama_model_loader: ...` lines arrive as `W/ggml`.
+- [x] [#219] Vulkan Whisper on an Adreno 730 phone (Galaxy S22+): with `kggml-runtime-vulkan` in the showcase,
   `WhisperEngine(model, BackendConfig(GPU_VULKAN))` with a quantized (`q8_0`) model either transcribes the sample on
   the GPU (`engine.activeBackend == GPU_VULKAN`, no `createComputePipeline: ErrorUnknown`) or falls back to the CPU at
   load (`activeBackend == CPU_ONLY`, logcat shows `kggml_whisper: Vulkan backend failed the load-time warm-up`). If
   logcat shows `disabling buffer device addresses`, record the Vulkan / driver version and extension state it prints in
   #219; a second load on Vulkan does not hang —
   [kggml-whisper/native/README.md, "Manual check: Vulkan on an Adreno phone"](../kggml-whisper/native/README.md#manual-check-vulkan-on-an-adreno-phone)
+  Verified on 2026-12-04 on the same Galaxy S22+ (driver 0615.98) and snapshot: passed via the CPU fallback. Vulkan
+  still fails to link quantized shaders (`matmul_quant_f32_f16acc_aligned_0`, also `matmul_quant_f32_aligned_0` with
+  `GGML_VK_DISABLE_F16=1`), so the small tile did not help (#231 removes it); the warm-up fails at load and the
+  engine reloads on `CPU_ONLY` with a correct transcript. Three Vulkan loads in one process: no hang (load 509 / 273 /
+  264 ms, transcription 395 / 391 / 401 ms). Buffer device addresses: `device Vulkan 1.1.128, driver version
+  0x80267062, VK_KHR_buffer_device_address offered, not enabled`. Llama on Vulkan also fails
+  (`mul_mat_vec_q8_0_f32_f32`) and falls back to the CPU at load (#223).
+- [ ] [#238] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on a Galaxy S22+ (Adreno 730) with the OpenCL add-on:
+  on `Auto` the engine reports `CPU_ONLY` (or `GPU_VULKAN`) and generates the image; on `OpenCL` it either generates the
+  image or fails the generation with `NativeFailureException` without killing the process, and logcat names the
+  unsupported op (`ggml_opencl: op not supported, graph not computed: op ...`) —
+  [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone)
+- [ ] [#317] SD-Turbo (`sd_turbo-f16-q8_0.gguf`) with an explicit `GPU_OPENCL` on a Galaxy S22+ (Adreno 730): the
+  `DiffusionEngine` constructor either loads on OpenCL, falls back to the CPU with `backendFallbackReason` set (logged
+  under tag `kggml`), or throws a typed `InferenceException`, without killing the process; a failed OpenCL call reaches
+  `adb logcat -s ggml` at ERROR priority —
+  [kggml-diffusion/README.md, "Manual check: OpenCL on an Adreno phone"](../kggml-diffusion/README.md#manual-check-opencl-on-an-adreno-phone), step 3
+- [ ] [#317] CI re-run on macOS (the `macOS` job of PR #340 passed CTest and the iOS simulator tests but was still linking the iOS
+  frameworks at the 60-minute deadline and was cancelled) — [PR #340](https://github.com/donfuldauer/kggml/pull/340)
+- [ ] [#239] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on an iPhone 13 with `GPU_METAL` and `AUTO`: either a
+  correct image on Metal, or the load falls back to `CPU_ONLY` with the `Metal backend skipped` warning; a generation that
+  hits a nil Metal buffer throws `NativeFailureException` and a second one throws again without aborting the app —
+  [kggml-diffusion/README.md, "Manual check: Metal on an iPhone with little GPU memory"](../kggml-diffusion/README.md#manual-check-metal-on-an-iphone-with-little-gpu-memory)
+- [ ] [#318] SD-Turbo (`sd_turbo-f16-q8_0.gguf`, 512x512, 4 steps) on a Galaxy S22+ (Adreno 730) with the Vulkan
+  add-on: `AUTO` and `GPU_VULKAN` load on `CPU_ONLY` with `backendFallbackReason` naming the Vulkan pipeline failure
+  (`createComputePipeline: ErrorUnknown`) and generate; with `allowBackendFallback = false` the load throws
+  `BackendUnavailableException` —
+  [kggml-diffusion/README.md, "Manual check: Vulkan pipeline failure during the load on an Adreno phone"](../kggml-diffusion/README.md#manual-check-vulkan-pipeline-failure-during-the-load-on-an-adreno-phone)
+- [ ] [#241] `AUTO_THREADS` on three-tier phones: on a Pixel 11 Pro (Tensor G6) Whisper `tiny.en-q8_0` on `CPU_ONLY`
+  with Auto threads (4) is within about 20% of the best fixed thread count, and a Galaxy S22+ is no slower than before
+  #241 — [kggml-runtime/native/README.md, "Default thread count
+  (`AUTO_THREADS`)"](../kggml-runtime/native/README.md#default-thread-count-auto_threads)
+- [ ] [#242] Metal on the iOS simulator and on an iPhone: in the simulator `Auto` and `Metal` load Whisper and llama on
+  `CPU_ONLY` (no crash, readable llama output, one `Metal device ... is not offered` warning); on a physical iPhone Metal stays
+  available and `Auto` still picks Core ML / Metal —
+  [samples/kggml-showcase/README.md, "Metal on the iOS simulator and on an iPhone"](../samples/kggml-showcase/README.md#metal-on-the-ios-simulator-and-on-an-iphone)
+- [ ] [#242] CI re-run on macOS: the `macOS` job of PR #275 passed every step through `iosSimulatorArm64Test` (all
+  new simulator tests green) but was cancelled at the 60-minute deadline while linking the iOS frameworks —
+  [PR #275](https://github.com/donfuldauer/kggml/pull/275)
+- [ ] [#240] Diffusion native memory is released after `closeAndAwait()` on a Galaxy S22+ (SD-Turbo Q8_0, CPU) —
+  [kggml-diffusion/README.md, "Manual verification" step 8](../kggml-diffusion/README.md#manual-verification-real-model-physical-devices)
+- [ ] [#274] A refused GPU weight buffer on a host with a GPU backend (Metal or Vulkan): the CTest and JVM GPU cases run
+  (not skipped) and pass; with fallback on the engine loads on `CPU_ONLY`, with fallback off it throws
+  `BackendUnavailableException` —
+  [kggml-whisper/native/README.md, "Manual check: refused GPU weight buffer on a GPU host"](../kggml-whisper/native/README.md#manual-check-refused-gpu-weight-buffer-on-a-gpu-host)
+- [ ] [#243] First Metal load after an install on an iPhone: a fresh install's first `CPU_ONLY` load compiles no
+  Metal code and the first Metal load uses the precompiled library, each well under a second —
+  [kggml-runtime/native/README.md, "Manual check: first Metal load after an install"](../kggml-runtime/native/README.md#manual-check-first-metal-load-after-an-install)
+- [ ] [#245] llama `AUTO` on an Adreno phone (Galaxy S22+) with both GPU add-ons: the showcase LLM screen on `Auto`
+  reports `CPU_ONLY` and on `OpenCL` reports `GPU_OPENCL`. Measure CPU vs OpenCL with the same 1,180-token prompt,
+  prompt and generation tokens/s separately, for Qwen2.5-0.5B-Instruct in Q4_0 and Q4_K_M and one 1–3B model in Q4_0,
+  record the numbers in #245, and confirm `AUTO` is at least as fast as the faster backend (if OpenCL wins for some
+  weight type, open an issue to choose by the GGUF's dominant weight type) — [README.md, "Whisper and llama on Android
+  GPUs"](../README.md#whisper-and-llama-on-android-gpus)
+- [ ] [#244] GPU fallback reasons on a Pixel 11 Pro (`GPU_VULKAN` shows the PowerVR exclusion) and a Galaxy S22+ (the
+  Vulkan warm-up reason), in logcat (`kggml`), and in the showcase (Backend Inspector, Whisper studio `Fallback:` line, #280) —
+  [samples/kggml-showcase/README.md, "GPU fallback reasons on Android phones"](../samples/kggml-showcase/README.md#gpu-fallback-reasons-on-android-phones)
+- [ ] [#315] Device benchmarks on Sauce Labs real devices once an account with real-device access is available:
+  `.sauce/espresso.yml` suite `real-devices-standard` and `.sauce/xcuitest.yml` suite `iphones-standard`, reports
+  committed and profiles regenerated —
+  [kggml-benchmark/RUNBOOK.md, "Sauce Labs"](../kggml-benchmark/RUNBOOK.md#6-sauce-labs)
+- [ ] [#311] Qwen2.5 on the CPU of an SM8450 phone (Galaxy S22+) with the flash-attention-on reference:
+  `scripts/bench/run-android-apks.sh --suite full --timeout-minutes 150 --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m --out build/bench/s22-full-311`
+  (collected with the other `build/bench/*/` runs) reports `ok` for every flash-attention-on CPU configuration (flash
+  attention off may report `mismatch` at the near-tie token #311 describes: compare the report's `text`); then the
+  reports are committed and the profiles regenerated (the S22+ and iPhone 13 profiles' `useFlashAttention = false`
+  came from the old flash-attention-off reference) —
+  [kggml-benchmark/RUNBOOK.md, "Android phones"](../kggml-benchmark/RUNBOOK.md#3-android-phones)
+- [ ] [#288] Benchmark suite on Android phones: `python3 -I scripts/ci/benchmark.py android --serial "$ANDROID_SERIAL"
+  --backends cpu,vulkan,opencl` on an Adreno, a Mali and a Tensor phone, every scenario `ok`, reports attached to #288 —
+  [benchmarks/README.md, "Android (device or emulator)"](../benchmarks/README.md#android-device-or-emulator)
+- [ ] [#288] Benchmark suite procedure verified once on an x86_64 emulator: `python3 -I scripts/ci/benchmark.py android
+  --serial "$ANDROID_SERIAL"` (the emulator's serial) completes with every scenario in the report, recorded in the PR —
+  [benchmarks/README.md, "Android (device or emulator)"](../benchmarks/README.md#android-device-or-emulator)
+- [ ] [#288] iPhone timings through the showcase (Whisper Studio and LLM Chat status lines, 5 runs each, medians
+  recorded) — [benchmarks/README.md, "iOS (showcase, manual)"](../benchmarks/README.md#ios-showcase-manual)
+- [ ] [#288] Metal on an Apple-silicon Mac: `python3 -I scripts/ci/benchmark.py run --backends cpu,metal`, every
+  scenario `ok`, the `CPU_ONLY`-requested ones (and `noop`) with `backend.active` `CPU_ONLY` and every engine scenario
+  requested on `GPU_METAL` with `backend.active` `GPU_METAL` —
+  [benchmarks/README.md, "Linux and macOS (JVM)"](../benchmarks/README.md#linux-and-macos-jvm)
+- [ ] [#288] Desktop Vulkan on Linux or Windows with a real GPU: `python3 -I scripts/ci/benchmark.py run --backends
+  cpu,vulkan`, every scenario `ok`, the `CPU_ONLY`-requested ones (and `noop`) with `backend.active` `CPU_ONLY` and every
+  engine scenario requested on `GPU_VULKAN` with `backend.active` `GPU_VULKAN` —
+  [benchmarks/README.md, "Linux and macOS (JVM)"](../benchmarks/README.md#linux-and-macos-jvm)
+- [ ] [#304] `DiffusionEngine` with a real SD 1.5 model: `modelInfo.dimensionMultiple` is 64, 520×520 fails at once
+  with `IllegalArgumentException` (no progress, no generation), 512×512 and 576×576 generate images of exactly that
+  size — procedure in [kggml-diffusion/README.md, "Manual verification", step 9](../kggml-diffusion/README.md#manual-verification-real-model-physical-devices)
+- [ ] [#285] An iOS app built from a shared module that depends only on the Maven Central coordinates (`kggml-bom` +
+  `kggml-whisper`, no Kggml download, Swift package or embedded framework) runs Whisper on a real iPhone on Metal,
+  Core ML and `CPU_ONLY` — [samples/whisper-only-minimal/README.md, "Manual check: a Maven-only iOS app on an
+  iPhone"](../samples/whisper-only-minimal/README.md#manual-check-a-maven-only-ios-app-on-an-iphone)
+- [ ] [#93] Metal and Core ML Whisper on a real Apple-silicon Mac (Kotlin/Native `macosArm64`): an executable that
+  depends only on the Maven coordinates transcribes `jfk.wav` on `GPU_METAL`, `NPU_COREML` and `CPU_ONLY`, with one
+  ggml linked — [README.md, "Manual check: Whisper on a Mac (Kotlin/Native)"](../README.md#manual-check-whisper-on-a-mac-kotlinnative)
+- [ ] [#289] Multi-turn chat with real instruct GGUFs (Qwen2.5-0.5B, Gemma 3 1B, Llama 3.2 1B, SmolVLM with an image)
+  on Android, iPhone and desktop: replies stop at the end of the turn; in text conversations the second turn's first
+  token arrives visibly faster, and an image chat's follow-up is coherent and stops at the end of the turn (no speed-up:
+  image chats re-encode the conversation every turn) — [kggml-llama/README.md, "Manual verification", step 3](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#312] [#339] llama on OpenCL on an SM8450 phone (Galaxy S22+, Adreno 730), with a Kggml build (its OpenCL
+  patches and its run-time CPU variant, which the upstream builds of #339's findings lacked):
+  `scripts/bench/run-android-apks.sh --suite full --models qwen2.5-0.5b-q4_0,qwen2.5-0.5b-q4_k_m`. Delete the
+  "llama on Android OpenCL is not yet verified" line of `docs/KNOWN_LIMITATIONS.md` only if the `AUTO` check below
+  passes too and the report has a measured `GPU_OPENCL` run with verdict `ok` against
+  the CPU reference for both models: a teacher-forced mean KL divergence of 0.02 or less and a perplexity within 5 % of
+  the reference's (`teacherForcedMeanKlDivergence`, `teacherForcedPerplexityChange`, #347; a split from the
+  reference's free-running greedy text at a near-tie is expected and does not fail it). Keep it if
+  either run is missing, failed or not measured. Attach the OpenCL `text`, `teacherForcedDisagreements` and
+  `teacherForcedKlDivergences` of each
+  `mismatch` or `drift` run to #339 —
+  [kggml-benchmark/RUNBOOK.md, "3. Android phones"](../kggml-benchmark/RUNBOOK.md#3-android-phones)
+- [ ] [#312] llama `AUTO` on the same phone, with the OpenCL add-on installed (the benchmark sweep never runs
+  `AUTO`). Load a Qwen2.5 model in an app twice. With `BackendConfig.DEFAULT`, `engine.backendConfig.backend` is
+  `CPU_ONLY` (the SM8450 device profile). With `BackendConfig(backend = ComputeBackend.AUTO, useDeviceProfile =
+  false)`, `activeBackend` is `CPU_ONLY`, and both `backendFallbackReason` and the `kggml` logcat line name #245 and
+  #343. Record that logcat line in #339 —
+  [README.md, "Whisper and llama on Android GPUs"](../README.md#whisper-and-llama-on-android-gpus)
+- [ ] [#343] `test-backend-ops -o MUL_MAT` on an Adreno phone (Galaxy S22+, Adreno 730) with the patched OpenCL add-on:
+  no `k=128, n=1, nr=4/8` failures, and the same cases fail with `GGML_OPENCL_MM_KQ_GQA_IMG=1
+  GGML_OPENCL_MM_KQ_GQA_R4_IMG=1` —
+  [kggml-runtime-opencl/README.md, "Manual check: the KQ GQA kernels on an Adreno phone"](../kggml-runtime-opencl/README.md#manual-check-the-kq-gqa-kernels-on-an-adreno-phone)
+
+- [ ] [#335] CI re-run on Ubuntu (the glibc baseline image step, `scripts/ci/build-linux-baseline.sh`, failed in its
+  `apt-get install` before any build: every other step and job passed) —
+  [PR #342](https://github.com/donfuldauer/kggml/pull/342)
+
+## Releases
+
+- [ ] [#260] The next release's GitHub release notes equal its `CHANGELOG.md` section rendered by
+  `release_notes.py render` on the tag, fixed vulnerabilities under "Security" —
+  [docs/RELEASING.md, "Manual check: published release notes"](RELEASING.md#manual-check-published-release-notes)
+- [ ] [#262] The next release's `release.yml` drafts the GitHub release, and its `api-docs` job attaches
+  `kggml-api-docs-<version>.zip`, both with the release App token (each workflow's `GITHUB_TOKEN` is read-only) — [docs/RELEASING.md, "Before the first release" (Release GitHub App)](RELEASING.md#before-the-first-release)
+- [ ] [#262] After the next `scorecard.yml` run on `main` (or a manual dispatch), code scanning shows no open
+  Dangerous-Workflow, Token-Permissions or Pinned-Dependencies alert; any left is dismissed with its reason in code
+  scanning (agents cannot read code scanning alerts) — https://github.com/donfuldauer/kggml/security/code-scanning
+- [ ] [#265] After the next `scorecard.yml` run on `main`, the SAST alert (12) is closed: Scorecard scores SAST 10/10
+  once its 30 commits all come from pull requests with a CodeQL check run (`codeql.yml` `sast-coverage` lists them)
+  — [docs/CI_WORKFLOWS.md, "Security scanning"](CI_WORKFLOWS.md#security-scanning-codeql-dependency-review-osv-scorecard)
+- [ ] [#305] After the merge, dispatch `samples-at-tag.yml` with `tag: v0.2.0` and link the run in #305 (a runtime-load
+  failure there is #329); on a Mac, `./scripts/ci-local.sh --only samples-at-tag` for the first release tag with #285
+  (iOS frameworks linked, `iosSimulatorArm64Test` run and both Xcode apps built from Maven Central) and for `v0.2.0`
+  (macOS checks nothing: its samples predate the static Apple klibs) —
+  [docs/RELEASING.md, "The samples' Kggml version"](RELEASING.md#the-samples-kggml-version)
+- [ ] [#344] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #346 never got a hosted runner and was cancelled after
+  15 min with no steps; the Apple-silicon `iOS simulator + macOS JVM` check passed) —
+  [PR #346](https://github.com/donfuldauer/kggml/pull/346)
+- [ ] [#339] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #349 never got a hosted runner and was cancelled after
+  15 min with no steps, run 48392972539; every other check passed) —
+  [PR #349](https://github.com/donfuldauer/kggml/pull/349)

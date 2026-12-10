@@ -1,6 +1,6 @@
 # `:kggml-diffusion` native layer
 
-`libkggml_diffusion` (`KggmlDiffusion.framework` on iOS) is one shared library that contains:
+`libkggml_diffusion` (a static `libkggml_diffusion.a` on iOS) is one library that contains:
 
 - `stable-diffusion.cpp` at **`3b4d26f3d92c8db0199d7326f66260f4c18f4b41`** (2026-05-17, no release tag; `git describe`
   = `master-612-d7ecbe1-2-g3b4d26f`; git submodule `third_party/stable-diffusion.cpp`, recorded in `NOTICE`). It is
@@ -17,9 +17,10 @@
 
 stable-diffusion.cpp's own `CMakeLists.txt`, its nested submodules (its `ggml` copy, `libwebp`, `libwebm`, the web
 UI) and its examples / server are never initialised or built (`git submodule update --init` of this submodule only;
-CI checks out first-level submodules). ggml is **not** built here: the library links the shared ggml of
-`:kggml-runtime` dynamically through the runtime's CMake package (`find_package(kggml-runtime CONFIG)` →
-`kggml::runtime`, `kggml::ggml`):
+CI checks out first-level submodules). ggml is **not** built here: the library uses the single ggml of
+`:kggml-runtime` through the runtime's CMake package (`find_package(kggml-runtime CONFIG)` → `kggml::runtime`,
+`kggml::ggml`): linked dynamically everywhere except on Apple, where both are static and ggml is resolved in the app's
+final link:
 
 | Platform | Links | Output |
 | --- | --- | --- |
@@ -27,13 +28,14 @@ CI checks out first-level submodules). ggml is **not** built here: the library l
 | Android | `NEEDED libggml.so, libggml-base.so, libkggml_runtime.so` (the CPU backend is a runtime-loaded module; stable-diffusion.cpp's direct `ggml-cpu.h` calls go through the backend registry via the generated `sd_ggml_cpu_dl.h`) | `libkggml_diffusion.so` (unversioned) |
 | macOS | `LC_LOAD_DYLIB libggml*.dylib, libkggml_runtime.dylib` | `libkggml_diffusion.dylib` |
 | Windows | `ggml.dll, ggml-base.dll, ggml-cpu.dll, kggml_runtime.dll` imports | `kggml_diffusion.dll` (x86_64 with MSVC; arm64 with LLVM clang) |
-| iOS | `GgmlRuntime.framework` (monolithic runtime) | `KggmlDiffusion.xcframework` |
+| iOS | nothing: ggml left unresolved, resolved against the runtime's `libkggml_runtime.a` by the Kotlin/Native final link | `libkggml_diffusion.a` per slice in `build/native-apple/{ios-arm64,ios-arm64-simulator}/`: stable-diffusion.cpp + the C ABI, prelinked into one object (internal helpers made local), embedded in the `:kggml-diffusion` iOS klibs |
 
 `scripts/ci/audit-diffusion-linkage.sh` checks that none of the `ggml_*` / `gguf_*` symbols exported by the runtime
 is *defined* in `libkggml_diffusion`, at any binding (so a hidden static copy is caught too), that no `whisper_*` /
 `llama_*` / `mtmd_*` symbol is defined, that the vendored zip / miniz symbols stay hidden, and that the
-stable-diffusion.cpp and Kggml entry points are exported (Android: unversioned soname, no test hooks). The iOS
-script runs the same check against `GgmlRuntime.framework`. `:kggml-diffusion`, `:kggml-llama` and `:kggml-whisper`
+stable-diffusion.cpp and Kggml entry points are exported (Android: unversioned soname, no test hooks). The Apple
+build script runs the same checks against `libkggml_runtime.a` (ggml referenced, none of its symbols defined, no
+`whisper_*` / `llama_*` / `mtmd_*` symbol). `:kggml-diffusion`, `:kggml-llama` and `:kggml-whisper`
 are independent libraries: an app that only depends on `:kggml-whisper` ships no stable-diffusion.cpp code.
 
 ### ggml internals: `ggml-impl.h`
@@ -89,8 +91,9 @@ ctest --test-dir build/native-diffusion --output-on-failure
 kggml-diffusion/native/scripts/build-android.sh
 ./scripts/ci/audit-diffusion-linkage.sh android
 
-# iOS (macOS + Xcode): KggmlDiffusion.xcframework (device + simulator) linked to GgmlRuntime.framework.
-kggml-diffusion/native/scripts/build-ios-xcframework.sh
+# iOS (macOS + Xcode): build/native-apple/<slice>/libkggml_diffusion.a (device + simulator), ggml unresolved. Builds
+# the runtime's Apple slices first when they are missing.
+kggml-diffusion/native/scripts/build-apple-static.sh
 
 # Windows (MSVC developer prompt, after building the runtime with its windows-x64 preset):
 cmake -S kggml-diffusion/native --preset windows-x64 -B build/native-diffusion
@@ -131,21 +134,69 @@ through Kotlin/Native cinterop. See [`../README.md`](../README.md) for the Kotli
 
 Weights stay resident between generations (`free_params_immediately = false`).
 
-### No load-time GPU warm-up
+### GPU failures during the load (#318)
 
 Whisper (#219) and llama (#223, every GPU model except encoder-decoder ones) run a short warm-up on a GPU context
 before the load returns, so a compute pipeline the GPU driver cannot build (ggml-vulkan builds pipelines lazily, on first
 use; `createComputePipeline: ErrorUnknown` on the Adreno 730) fails the load with `BACKEND_UNAVAILABLE`; with backend
 fallback allowed (the default) and a next backend in `ComputeBackend.fallback`, the engine then loads on the CPU,
-otherwise the load throws `BackendUnavailableException`. The diffusion context does not (#223): stable-diffusion.cpp has
-no cheaper entry point than a whole generation, and reaching the pipelines that matter means a text-encoder pass, at
-least one UNet / DiT step and a VAE decode at the requested resolution, several seconds to minutes on a phone GPU and as
-much memory as a real generation, at every load. A smaller warm-up image would build different pipeline variants (matmul
-tile sizes depend on the shapes) and so prove little. Instead the known failing pipeline is avoided at its source: on the
-proprietary Qualcomm driver without cooperative-matrix support, the `:kggml-runtime-vulkan` patch keeps quantized
-matmuls on the small tile (#219, [kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md)). A pipeline
-that still fails surfaces as a `NativeFailureException` from that generation (as it can for a llama encoder-decoder
-model, which skips the warm-up); the caller can reload with `ComputeBackend.CPU_ONLY`.
+otherwise the load throws `BackendUnavailableException`.
+
+The diffusion context adds no warm-up of its own, but `new_sd_ctx()` already computes on the backend for **SD 2.x
+models** (SD 2.1, SD-Turbo): without a prediction type, stable-diffusion.cpp runs one small UNet pass to detect
+v-prediction. An exception thrown from `new_sd_ctx()` after every model file was found is therefore classified:
+
+| Exception from `new_sd_ctx()` | Status | Message |
+| --- | --- | --- |
+| A JSON parse error (`nlohmann::json::exception`: a malformed safetensors / tokenizer header) | `MODEL_LOAD_FAILED` on every backend | `stable-diffusion.cpp could not parse the model: ...` |
+| A refused weight buffer (#276) | `BACKEND_UNAVAILABLE` on a GPU, `OUT_OF_MEMORY` on the CPU | `stable-diffusion.cpp could not allocate the model weights: ...` |
+| Anything else on a GPU context, e.g. ggml-vulkan's `vk::SystemError` | `BACKEND_UNAVAILABLE` | `<Backend> backend failed while loading the model: <error>` |
+| Anything else on the CPU | `MODEL_LOAD_FAILED` | `stable-diffusion.cpp failed while loading the model: ...` |
+
+So with `AUTO` or `GPU_VULKAN` an SD 2.x model whose pipelines the driver cannot build loads on the CPU, with the error
+in `backendFallbackReason` (a model that is really broken fails again on the CPU, with `ModelLoadException`, at the
+cost of one more parse). A `new_sd_ctx()` that returns `NULL` (unknown model type, missing tensors) stays
+`MODEL_LOAD_FAILED`: upstream reports load problems that way, not backend ones.
+
+Other model families (SD 1.x, SDXL, SD3, Flux, ...) compute nothing during the load, and no warm-up is added for them
+(#223): stable-diffusion.cpp has no cheaper entry point than a whole generation, and reaching the pipelines that matter
+means a text-encoder pass, at least one UNet / DiT step and a VAE decode at the requested resolution, several seconds to
+minutes on a phone GPU and as much memory as a real generation, at every load. A smaller warm-up image would build
+different pipeline variants (matmul tile sizes depend on the shapes) and so prove little. For those models a pipeline the
+driver cannot build (on the Adreno 730, ggml's quantized matmul shaders fail to link at every tile size, #231,
+[kggml-runtime-vulkan/README.md](../../kggml-runtime-vulkan/README.md)) surfaces as a `NativeFailureException` from the
+first generation (as it can for a llama encoder-decoder model, which skips the warm-up); the caller can reload with
+`ComputeBackend.CPU_ONLY`. This is a known limitation ([docs/KNOWN_LIMITATIONS.md](../../docs/KNOWN_LIMITATIONS.md)).
+
+### GPU memory and nil Metal buffers (#239)
+
+ggml-metal does not fail a graph that reads a tensor lying outside every Metal buffer: `ggml_metal_buffer_get_id()` logs
+`tensor '<name>' buffer is nil` and encodes the kernel anyway, so the generation "succeeds" with garbage (a solid-gray
+image from SD-Turbo Q8_0 on an iPhone 13, whose ~2 GB of weights leave too little of its 2.86 GB Metal working set),
+and the context is left in a state that broke the next generation. Two guards:
+
+- **Load-time budget (Metal only):** `kggml_diffusion_context_create()` compares the weights the GPU will hold (the
+  size of every model file whose module runs on the GPU: the whole `model_path` checkpoint, the separate text encoders
+  unless `keep_clip_on_cpu`, the VAE / TAESD unless `keep_vae_on_cpu`; nothing with `offload_params_to_cpu`) plus a
+  1 GiB compute reserve (SD 1.x / 2.x at 512x512 peak around that in the VAE decode) with the free memory the Metal
+  device reports (`recommendedMaxWorkingSetSize` minus what is already allocated). When it does not fit, the create
+  logs a warning through ggml's logger and returns `KGGML_STATUS_BACKEND_UNAVAILABLE` with the numbers, so
+  `DiffusionEngine` (backend fallback on, the default) loads on the CPU instead; with fallback off it throws
+  `BackendUnavailableException`. Devices that report no memory figures are never refused.
+- **Nil-buffer detection during a generation:** every generation puts a tap in front of ggml's process-wide logger
+  (re-installed each time, since whisper.cpp, llama.cpp and stable-diffusion.cpp reset that logger when they create a
+  backend; it forwards every line to the logger it replaced) and counts `buffer is nil` lines. If any appear while the
+  generation runs, the image is discarded and the call returns `KGGML_STATUS_NATIVE_FAILURE`
+  (`NativeFailureException`), even when stable-diffusion.cpp reported success, and the context is retired: every later
+  generation on it fails at once with `NATIVE_FAILURE` ("can no longer generate ... load the model again"), never an
+  abort; a generation cancelled after a nil buffer was reported retires it too. Other failures (an allocation
+  stable-diffusion.cpp reports, a failed compute, #238, an ordinary cancellation) leave the context usable. On a Metal
+  context the tap must also have been ggml's logger for the whole generation: when something replaced it meanwhile
+  (another model loading: whisper.cpp's backend init, or `new_sd_ctx()` of a second diffusion context), a nil-buffer
+  line may have gone uncounted, so that generation fails with `NATIVE_FAILURE` ("ggml's logger was replaced") without
+  retiring the context; generating again works.
+  Metal encodes graphs on GCD worker threads, so the count is process-wide: a nil buffer seen while two contexts
+  generate at the same time fails both (spuriously for one, never a garbage image).
 
 ## Error handling, threading and cancellation
 
@@ -173,6 +224,28 @@ model, which skips the warm-up); the caller can reload with `ComputeBackend.CPU_
   until the next generation reuses them or the context is freed. The flag stays latched until
   `kggml_diffusion_clear_abort()`. On MSVC the library is compiled with `/EHs /EHc-` because the unwind passes
   `generate_image()`, which is declared `extern "C"`.
+- A graph compute that fails (e.g. ggml's OpenCL backend rejecting an op it has no kernel for, which the patched
+  backend reports as `GGML_STATUS_FAILED` instead of aborting, #238) makes stable-diffusion.cpp's runner return an
+  empty tensor. The denoising loop and the VAE decode return failure on that, but the pinned commit
+  `GGML_ASSERT(!result.empty())`s after every text-encoder pass (`src/conditioner.hpp`) and at three sites in
+  `src/stable-diffusion.cpp`, which would kill the process. The build compiles a patched copy instead
+  ([`cmake/kggml-sd-patch.cmake`](cmake/kggml-sd-patch.cmake): `conditioner.hpp` and `stable-diffusion.cpp` patched,
+  `diffusion_model.hpp` and `hidream_o1.hpp` copied verbatim so their quoted includes resolve to the patched
+  conditioner; the submodule stays untouched) where each of those asserts throws `std::runtime_error`, so
+  `kggml_diffusion_generate()` returns `KGGML_STATUS_NATIVE_FAILURE` and the context stays usable. Configuring fails if
+  a stable-diffusion.cpp bump changes the number of those asserts, and `scripts/ci/verify-diffusion-pin.sh` checks that
+  the patch still applies.
+- A tensor buffer the backend refuses (#276): stable-diffusion.cpp does not always check
+  `ggml_backend_alloc_ctx_tensors()`. `StableDiffusionGGML::init()` ignores a failed weight buffer for the text
+  encoders and the diffusion model(s) and then loads weights into unallocated tensors (`GGML_ASSERT(buffer)`), the
+  runners' cache buffer is `GGML_ASSERT`ed and the ControlNet buffer is not checked. The generated `sd_ggml_compat.h`,
+  force-included into every stable-diffusion.cpp source, maps that call onto
+  [`src/tensor_alloc.cpp`](src/tensor_alloc.cpp), which throws `AllocationError` instead of returning NULL for a
+  context with tensors to allocate, and the patched `new_sd_ctx()` frees the half-built context before rethrowing.
+  `kggml_diffusion_context_create()` returns `KGGML_STATUS_BACKEND_UNAVAILABLE` for a GPU buffer (`DiffusionEngine`
+  falls back along `ComputeBackend.fallback` when `allowBackendFallback` is on) and `KGGML_STATUS_OUT_OF_MEMORY` for the
+  CPU; a generation that hits one returns the same statuses and retires the context ("load the model again"). The test
+  hook `kggml_diffusion_test_fail_tensor_allocs(n)` forces the failure.
 - Logging: stable-diffusion.cpp is silent by default (`KGGML_DIFFUSION_LOG=1` or `=debug` echoes it to stderr).
   `new_sd_ctx()` resets the process-wide ggml logger to ggml's stderr default; `kggml_diffusion_context_create()`
   saves and restores the previous ggml logger around it (context creation is serialized by a mutex for that).

@@ -21,7 +21,13 @@ public enum class ComputeBackend {
     /** Apple Metal GPU (iOS, macOS). */
     GPU_METAL,
 
-    /** Vulkan GPU (Android, Linux, Windows). */
+    /**
+     * Vulkan GPU (Android, Linux, Windows).
+     *
+     * Experimental: GPU add-on paths depend on the device's drivers, and their AUTO policy is still settling (README,
+     * "Versioning and API stability").
+     */
+    @ExperimentalKggmlApi
     GPU_VULKAN,
 
     /** Apple Neural Engine via Core ML (iOS Whisper encoder). Falls back to Metal, then CPU. */
@@ -30,7 +36,11 @@ public enum class ComputeBackend {
     /**
      * OpenCL GPU (Android, from the optional `kggml-runtime-opencl` add-on; ggml's OpenCL backend is tuned for
      * Qualcomm Adreno). Falls back to the CPU.
+     *
+     * Experimental: GPU add-on paths depend on the device's drivers, and their AUTO policy is still settling (README,
+     * "Versioning and API stability").
      */
+    @ExperimentalKggmlApi
     GPU_OPENCL,
     ;
 

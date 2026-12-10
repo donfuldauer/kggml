@@ -1,10 +1,4 @@
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.security.MessageDigest
 import java.time.Duration
-import javax.inject.Inject
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // Minimal Android + iOS + JVM desktop sample used for CI binary symbol leakage audits (AGENTS.md §2.1): it depends
@@ -30,86 +24,35 @@ val kggmlVersion: String = libs.versions.kggml.get()
 val requireNative: Boolean = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
 val requireRuntime: Boolean = providers.gradleProperty("kggml.requireRuntime").map(String::toBoolean).getOrElse(false)
 
-/**
- * Downloads and SHA-256-verifies only `GgmlRuntime` and `KggmlWhisper` iOS dynamic XCFrameworks from the matching
- * Kggml GitHub release so iOS app links and simulator tests work standalone without a local C/C++ build.
- */
-abstract class FetchKggmlXcframeworksTask : DefaultTask() {
-    @get:Input
-    abstract val artifacts: MapProperty<String, String>
+// Where Kggml comes from (settings.gradle.kts, kggml.sdk): "checkout", the Kggml checkout that contains this sample
+// (an included build; its root is kggmlCheckoutRoot), or "central", Maven Central at kggmlVersion.
+val kggmlSdk: String = gradle.extra["kggml.sdk"] as String
+val kggmlCheckoutRoot: File? = (gradle.extra["kggml.checkoutRoot"] as String).takeIf { it.isNotEmpty() }?.let(::File)
 
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
+// The JVM native library directories: -Pkggml.native.path / -Pkggml.<engine>.native.path, else, in checkout mode, the
+// checkout's host builds when they exist (kggml-runtime/native/scripts/build-host.sh and each engine's build-host.sh).
+// A jar from Maven Central bundles them; the checkout's own jars do not.
+val checkoutNativeBuilds = mapOf(
+    "kggml.native.path" to "native",
+    "kggml.whisper.native.path" to "native-whisper",
+    "kggml.llama.native.path" to "native-llama",
+    "kggml.diffusion.native.path" to "native-diffusion",
+)
+val nativeLibSubdir = if (System.getProperty("os.name").startsWith("Windows")) "bin" else "lib"
+val isMacHost = System.getProperty("os.name").startsWith("Mac")
+fun nativePath(prop: String): String? = providers.gradleProperty(prop).orNull
+    ?: kggmlCheckoutRoot?.resolve("build/${checkoutNativeBuilds.getValue(prop)}/$nativeLibSubdir")
+        ?.takeIf { it.isDirectory }?.absolutePath
 
-    @get:Inject
-    protected abstract val execOperations: ExecOperations
-
-    @TaskAction
-    fun fetch() {
-        val destRoot = outputDir.get().asFile.apply { mkdirs() }
-        val tmpDir = temporaryDir.apply { mkdirs() }
-        val client = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(30))
-            .build()
-
-        artifacts.get().forEach { (name, spec) ->
-            val (url, expectedSha) = spec.split("|", limit = 2)
-            val xcframeworkDir = destRoot.resolve("$name.xcframework")
-
-            val zipFile = tmpDir.resolve("$name.xcframework.zip")
-            logger.lifecycle("Downloading $url")
-            val request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofMinutes(5))
-                .GET()
-                .build()
-            val response = client.send(request, HttpResponse.BodyHandlers.ofFile(zipFile.toPath()))
-            if (response.statusCode() !in 200..299) {
-                throw GradleException("Failed to download $url: HTTP ${response.statusCode()}")
-            }
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            zipFile.inputStream().use { input ->
-                val buf = ByteArray(8192)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    digest.update(buf, 0, n)
-                }
-            }
-            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!actualSha.equals(expectedSha, ignoreCase = true)) {
-                zipFile.delete()
-                throw GradleException("SHA-256 mismatch for $url: expected $expectedSha, got $actualSha")
-            }
-
-            xcframeworkDir.deleteRecursively()
-            execOperations.exec {
-                commandLine("unzip", "-q", "-o", zipFile.absolutePath, "-d", destRoot.absolutePath)
-            }
-            zipFile.delete()
-            if (!xcframeworkDir.isDirectory) {
-                throw GradleException("Expected ${xcframeworkDir.name} after extracting ${zipFile.name}")
-            }
-        }
+// iOS: the Apple klibs of kggml-runtime and the engines carry their native code as static libraries (issue #285), so the
+// framework and the test executables need nothing else. In checkout mode those klibs come from the included Kggml
+// build, which embeds the checkout's build/native-apple archives (scripts/ios/build-apple-static.sh): the iOS link tasks
+// fail early, naming that script, when they are missing.
+val checkoutAppleStaticLibraries: List<File> = kggmlCheckoutRoot?.let { root ->
+    listOf("ios-arm64", "ios-arm64-simulator").flatMap { slice ->
+        listOf("kggml_runtime", "kggml_whisper").map { root.resolve("build/native-apple/$slice/lib$it.a") }
     }
-}
-
-val releaseBaseUrl = "https://github.com/donfuldauer/kggml/releases/download/v$kggmlVersion"
-val iosXcframeworksDir = layout.buildDirectory.dir("kggml-xcframeworks")
-val fetchKggmlXcframeworks = tasks.register<FetchKggmlXcframeworksTask>("fetchKggmlXcframeworks") {
-    group = "kggml"
-    description = "Downloads and SHA-256-verifies the published Kggml v$kggmlVersion runtime and whisper XCFrameworks."
-    artifacts.set(
-        mapOf(
-            "GgmlRuntime" to "$releaseBaseUrl/GgmlRuntime.xcframework.zip|1dc62c32a4a082873ef24ad0d0100a9425420e7491319750db3a3b2db30f8c4f",
-            "KggmlWhisper" to
-                "$releaseBaseUrl/KggmlWhisper.xcframework.zip|1331728879a9a07de51df80aea63df5fac56265fa640839b5d81dd000713ace7",
-        ),
-    )
-    outputDir.set(iosXcframeworksDir)
-}
-val iosXcframeworkNames = listOf("KggmlWhisper", "GgmlRuntime")
+}.orEmpty()
 
 kotlin {
     android {
@@ -141,23 +84,21 @@ kotlin {
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "WhisperOnlyMinimal"
-            // Static: GgmlRuntime.framework and KggmlWhisper.framework are embedded and linked by the Xcode host
-            // app, never duplicated here.
+            // Static: the Xcode host app links it (with Kggml's native code inside) and the system frameworks it needs.
             isStatic = true
-        }
-        // Test executables are fully linked, so they need the published dynamic XCFrameworks.
-        val slice = if (target.name == "iosSimulatorArm64") "ios-arm64-simulator" else "ios-arm64"
-        val xcframeworksRoot = iosXcframeworksDir.get().asFile
-        iosXcframeworkNames.map { xcframeworksRoot.resolve("$it.xcframework/$slice").absolutePath }.forEach { path ->
-            target.binaries.getTest("DEBUG").linkerOpts("-F", path, "-rpath", path)
         }
     }
 
-    compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+        // Experimental Kggml API (@ExperimentalKggmlApi, issue #293) needs an explicit opt-in at the narrowest scope,
+        // as in an app: a missing one is an error here, not a warning.
+        freeCompilerArgs.add("-Xwarning-level=OPT_IN_USAGE:error")
+    }
 
     sourceSets {
         commonMain.dependencies {
-            // Published Kggml SDK from Maven Central: versions come from the BOM only.
+            // Kggml SDK (this checkout or Maven Central, kggml.sdk): versions come from the BOM only.
             api(project.dependencies.platform(libs.kggml.bom))
             api(libs.kggml.whisper)
         }
@@ -193,34 +134,43 @@ kotlin {
     }
 }
 
-// Guard: this sample must resolve `com.donfuldauer:kggml-whisper` as an external Maven artifact and never pull in
-// llama, diffusion, or GPU add-ons.
+// Guard: this sample must resolve `com.donfuldauer:kggml-whisper` from where kggml.sdk says (central: the external
+// Maven artifact at kggmlVersion; checkout: the included Kggml checkout's project, never a project of this build) and
+// never pull in llama, diffusion, or GPU add-ons.
 val forbiddenKggmlModules = setOf("kggml-llama", "kggml-diffusion", "kggml-runtime-vulkan", "kggml-runtime-opencl")
 val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
     group = "verification"
-    description = "Fails if whisper-only-minimal resolves forbidden Kggml modules or a local project dependency."
+    description = "Fails if whisper-only-minimal resolves forbidden Kggml modules or Kggml from the wrong source."
     val roots = listOf("androidRuntimeClasspath", "desktopRuntimeClasspath")
         .map { configurations.getByName(it).incoming.resolutionResult.rootComponent }
+    // Task-local copies: the doLast must not capture the script object (configuration cache).
     val expectedWhisperVersion = kggmlVersion
-    // Task-local copy: the doLast must not capture the script object (configuration cache).
+    val fromCheckout = kggmlSdk == "checkout"
     val forbidden = forbiddenKggmlModules
     doLast {
         roots.forEach { root ->
             val seen = mutableSetOf<String>()
-            var sawExternalWhisper = false
+            var sawWhisper = false
             fun visit(c: org.gradle.api.artifacts.result.ResolvedComponentResult) {
                 val mv = c.moduleVersion ?: return
                 if (!seen.add("${c.id}")) return
-                if (c.id is org.gradle.api.artifacts.component.ProjectComponentIdentifier &&
-                    mv.group == "com.donfuldauer"
-                ) {
-                    error("whisper-only-minimal must use Maven Central Kggml dependencies, not project ${c.id}")
+                val id = c.id
+                if (mv.group == "com.donfuldauer") {
+                    val included = id is org.gradle.api.artifacts.component.ProjectComponentIdentifier &&
+                        id.build.buildPath != ":"
+                    if (fromCheckout) {
+                        check(included) { "kggml.sdk=checkout: expected the Kggml checkout's projects, got $id" }
+                    } else {
+                        check(id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                            "kggml.sdk=central: whisper-only-minimal must use Maven Central Kggml dependencies, not $id"
+                        }
+                    }
                 }
                 if (mv.group == "com.donfuldauer" && mv.name == "kggml-whisper") {
-                    check(mv.version == expectedWhisperVersion) {
+                    check(fromCheckout || mv.version == expectedWhisperVersion) {
                         "Expected com.donfuldauer:kggml-whisper:$expectedWhisperVersion, got ${mv.version}"
                     }
-                    sawExternalWhisper = true
+                    sawWhisper = true
                 }
                 c.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>()
                     .forEach { visit(it.selected) }
@@ -228,10 +178,11 @@ val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
             visit(root.get())
             val offenders = seen.filter { id -> forbidden.any { id.contains(it) } }
             check(offenders.isEmpty()) { "whisper-only-minimal must not depend on $forbidden: $offenders" }
-            check(sawExternalWhisper) { "whisper-only-minimal did not resolve com.donfuldauer:kggml-whisper:$expectedWhisperVersion" }
+            check(sawWhisper) { "whisper-only-minimal did not resolve com.donfuldauer:kggml-whisper" }
         }
+        val source = if (fromCheckout) "the Kggml checkout" else "Maven Central $expectedWhisperVersion"
         logger.lifecycle(
-            "whisper-only-minimal dependency audit OK (Maven Central $expectedWhisperVersion, no llama / diffusion / GPU add-on modules)",
+            "whisper-only-minimal dependency audit OK ($source, no llama / diffusion / GPU add-on modules)",
         )
     }
 }
@@ -243,8 +194,9 @@ val runDesktop = tasks.register<JavaExec>("runDesktop") {
     val main = kotlin.jvm("desktop").compilations.getByName("main")
     classpath(main.output.allOutputs, main.runtimeDependencyFiles)
     mainClass.set("com.donfuldauer.kggml.samples.whisper.MainKt")
-    listOf("kggml.native.path", "kggml.whisper.native.path", "kggml.models.dir")
-        .forEach { prop -> providers.gradleProperty(prop).orNull?.let { jvmArgs("-D$prop=$it") } }
+    listOf("kggml.native.path", "kggml.whisper.native.path")
+        .forEach { prop -> nativePath(prop)?.let { jvmArgs("-D$prop=$it") } }
+    providers.gradleProperty("kggml.models.dir").orNull?.let { jvmArgs("-Dkggml.models.dir=$it") }
 }
 
 // What a desktop app of this sample ships: its jar plus the resolved runtime classpath (audited on demand by
@@ -299,7 +251,7 @@ tasks.named<Test>("desktopTest") {
     inputs.property("kggml.requireRuntime", requireRuntime)
     listOf("kggml.native.path", "kggml.whisper.native.path")
         .forEach { prop ->
-            providers.gradleProperty(prop).orNull?.let { path ->
+            nativePath(prop)?.let { path ->
                 systemProperty(prop, path)
                 inputs.files(fileTree(path) { include("*.so*", "*.dylib", "*.dll") })
                     .withPropertyName("nativeLibs.$prop").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -320,12 +272,40 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimu
     }
 }
 
-// Ensure published iOS XCFrameworks are downloaded before linking any iOS test binary, framework, or Xcode embed phase.
-tasks.matching {
-    (it.name.startsWith("link") && it.name.contains("Ios")) ||
-        it.name.startsWith("embedAndSignAppleFrameworkForXcode")
-}.configureEach {
-    dependsOn(fetchKggmlXcframeworks)
+// Checkout mode on macOS: the included build's Apple klibs need the checkout's Apple static libraries.
+if (isMacHost && checkoutAppleStaticLibraries.isNotEmpty()) {
+    val requiredLibraries = checkoutAppleStaticLibraries
+    tasks.matching {
+        (it.name.startsWith("link") && it.name.contains("Ios")) ||
+            it.name.startsWith("embedAndSignAppleFrameworkForXcode")
+    }.configureEach {
+        doFirst {
+            val missing = requiredLibraries.filterNot(File::isFile)
+            if (missing.isNotEmpty()) {
+                throw GradleException(
+                    "kggml.sdk=checkout: ${missing.first()} does not exist: build the checkout's Apple static " +
+                        "libraries with scripts/ios/build-apple-static.sh",
+                )
+            }
+        }
+    }
+}
+
+// Compiles every Kotlin source set of this build (main and test; desktop, Android, and on macOS iOS) without running
+// anything: CI runs it in checkout mode when a library's main sources change, so an API change that breaks the
+// sample or one of its test fakes fails the same pull request (#305).
+val compileAllTargets = tasks.register("compileAllTargets") {
+    group = "build"
+    description = "Compiles every Kotlin compilation of the sample (iOS ones only on macOS)."
+}
+allprojects {
+    val project = this
+    compileAllTargets.configure {
+        dependsOn(
+            project.tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>()
+                .matching { isMacHost || !it.name.contains("Ios") },
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------

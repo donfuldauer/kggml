@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
@@ -21,9 +23,9 @@ import kotlinx.coroutines.channels.Channel
 /**
  * Compose UI tests of the LLM Chat, Structured Output & Vision screen with a deterministic LLM (`LlmFakes.kt`):
  * multi-turn streaming, cancel, thread / GPU-layer reloads, KV snapshots, JSON-schema extraction with live
- * validation, embedding similarity and in-memory image analysis.
+ * validation, embedding similarity, in-memory image analysis and the chat-template status line.
  */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalKggmlApi::class)
 class LlmChatUiTest : UiTestBase() {
     private fun androidx.compose.ui.test.ComposeUiTest.send(text: String) {
         typeInto(LlmChatTags.DRAFT, text)
@@ -40,12 +42,25 @@ class LlmChatUiTest : UiTestBase() {
         onNodeWithTag(LlmChatTags.message(0)).assertTextContains("Hello there", substring = true)
         onNodeWithTag(LlmChatTags.message(1)).assertTextContains("Echo: Hello there", substring = true)
         onNodeWithTag(LlmChatTags.LOADED).assertTextContains("fake-llm 0.5B Q4_K_M · Metal (GPU on)", substring = true)
-        onNodeWithTag(LlmChatTags.STATUS).assertTextContains("3 token(s), stopped: end of generation")
+        onNodeWithTag(LlmChatTags.STATUS).assertTextContains("3 token(s), stopped: end of generation", substring = true)
+        onNodeWithTag(LlmChatTags.CHAT_TEMPLATE).assertTextEquals("Chat template: from the model")
 
         send("Second turn")
         waitForTag(LlmChatTags.message(3))
         onNodeWithTag(LlmChatTags.message(3)).assertTextContains("Echo: Second turn", substring = true)
         assertEquals(1, fakes.chatFactory.opened.size)
+    }
+
+    @Test
+    fun aModelWithoutAChatTemplateChatsWithChatMl() = runComposeUiTest {
+        val fakes = FakeShowcase(chatFactory = FakeChatModelFactory { it.chatTemplate = null })
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        onNodeWithTag(LlmChatTags.CHAT_TEMPLATE).assertDoesNotExist()
+        send("Hello there")
+        waitForTag(LlmChatTags.message(1))
+        onNodeWithTag(LlmChatTags.CHAT_TEMPLATE).assertTextEquals("Model has no chat template: using ChatML")
+        val call = fakes.chatFactory.opened.single().calls.single()
+        assertEquals("chatml", (call.chatOptions.template as ChatTemplate.Builtin).name)
     }
 
     @Test

@@ -282,6 +282,18 @@ if python3 "$REPO_ROOT/scripts/tests/test_pr_workflows.py"; then echo "ok   pr_w
   fails=$((fails + 1))
 fi
 
+# The CodeRabbit approval and merge flow of scripts/ci/drift_audit.py (@coderabbitai approve, --match-head-commit).
+if python3 "$REPO_ROOT/scripts/tests/test_drift_audit.py"; then echo "ok   drift_audit unit tests"; else
+  echo "FAIL drift_audit unit tests"
+  fails=$((fails + 1))
+fi
+
+# scripts/issue-milestone.sh, the work-on-issue step that files a merged issue under the next release milestone.
+if "$REPO_ROOT/scripts/tests/test-issue-milestone.sh"; then echo "ok   issue-milestone tests"; else
+  echo "FAIL issue-milestone tests"
+  fails=$((fails + 1))
+fi
+
 if [[ $fails -eq 0 ]]; then
   echo "wait-pr-checks: all tests passed"
 else

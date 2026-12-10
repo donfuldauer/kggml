@@ -8,9 +8,10 @@
 #         KGGML_FUZZ_SECONDS (default 60) from a generated seed corpus (issue #151). Needs Clang with libFuzzer
 #         (KGGML_FUZZ_CXX, else clang++; Linux: scripts/ci/setup/linux.sh --fuzz; macOS: Homebrew llvm). Crashing
 #         inputs land in build/native-whisper-fuzz/artifacts/. Then the kggml-llama targets (kggml-llama/native/tests/fuzz:
-#         fuzz_llama_grammar, fuzz_llama_state, fuzz_llama_image; issue #204), which drive the real library on the
-#         generated tiny model: a Clang ASan + UBSan runtime in build/native-fuzz, then kggml-llama with
-#         KGGML_LLAMA_FUZZ=ON in build/native-llama-fuzz (crashing inputs in build/native-llama-fuzz/artifacts/).
+#         fuzz_llama_grammar, fuzz_llama_state, fuzz_llama_image, issue #204; fuzz_llama_chat_template, issue #289),
+#         which drive the real library on the generated tiny model: a Clang ASan + UBSan runtime in
+#         build/native-fuzz, then kggml-llama with KGGML_LLAMA_FUZZ=ON in build/native-llama-fuzz (crashing inputs
+#         in build/native-llama-fuzz/artifacts/).
 #   all   asan, tsan, then fuzz; a failing run does not stop the next one (the exit code reports all of them)
 # The regular build trees (build/native, build/native-<engine>) are never touched. Runtime options come from
 # scripts/ci/sanitizers/env.sh, suppressions from scripts/ci/sanitizers/*.supp (upstream code only, each one commented).
@@ -107,7 +108,7 @@ run_fuzz_llama() {
   cmake -S kggml-llama/native --preset "${preset}" -B "${dir}" "${compilers[@]}" -Dkggml-runtime_DIR="${runtime}" \
     -DKGGML_LLAMA_FUZZ=ON || return 1
   cmake --build "${dir}" --target kggml_llama_fuzz_corpus fuzz_llama_grammar fuzz_llama_state fuzz_llama_image \
-    || return 1
+    fuzz_llama_chat_template || return 1
   # shellcheck source=sanitizers/env.sh
   source "${REPO_ROOT}/scripts/ci/sanitizers/env.sh"
   kggml_sanitizer_env asan
@@ -122,16 +123,25 @@ run_fuzz_llama() {
   # fuzzing continues. Those are upstream llama.cpp resource limits (e.g. nested GBNF repetitions such as `.++++`
   # grow the grammar stacks exponentially), not memory-safety bugs; a crash, a sanitizer report or a violated
   # invariant still fails the run.
-  for target in grammar state image; do
+  # libFuzzer's fork mode exits with the code of its last job even when that job's timeout / OOM was ignored
+  # (-timeout_exitcode, 70; OOM: 71), so those two codes pass when that target saved a matching artifact.
+  local rc
+  for target in grammar state image chat_template; do
     mkdir -p "${dir}/corpus/${target}"
     echo "==> [fuzz] fuzz_llama_${target} for ${seconds} s"
+    rc=0
     "${bin}/fuzz_llama_${target}" -fork=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time="${seconds}" -timeout=10 \
-      -rss_limit_mb=4096 -print_final_stats=1 -artifact_prefix="${dir}/artifacts/${target}-" \
-      "${dir}/corpus/${target}" "${dir}/seeds/${target}" \
-      || {
-        echo "native-sanitizers: fuzz_llama_${target} found a failing input (${dir}/artifacts/)" >&2
-        status=1
-      }
+      -timeout_exitcode=70 -rss_limit_mb=4096 -print_final_stats=1 -artifact_prefix="${dir}/artifacts/${target}-" \
+      "${dir}/corpus/${target}" "${dir}/seeds/${target}" || rc=$?
+    if [[ ${rc} -eq 70 ]] && compgen -G "${dir}/artifacts/${target}-timeout-*" >/dev/null; then
+      rc=0
+    elif [[ ${rc} -eq 71 ]] && compgen -G "${dir}/artifacts/${target}-oom-*" >/dev/null; then
+      rc=0
+    fi
+    if [[ ${rc} -ne 0 ]]; then
+      echo "native-sanitizers: fuzz_llama_${target} found a failing input (exit ${rc}; ${dir}/artifacts/)" >&2
+      status=1
+    fi
   done
   local resource
   for resource in "${dir}"/artifacts/*-timeout-* "${dir}"/artifacts/*-oom-*; do
@@ -149,7 +159,7 @@ for kind in "${kinds[@]}"; do
   if [[ "${kind}" == fuzz ]]; then
     echo "==> [fuzz] :kggml-whisper PCM fuzz targets"
     run_fuzz || failed+=("fuzz:whisper-pcm")
-    echo "==> [fuzz] :kggml-llama grammar / state / image fuzz targets"
+    echo "==> [fuzz] :kggml-llama grammar / state / image / chat template fuzz targets"
     (run_fuzz_llama) || failed+=("fuzz:llama")
     continue
   fi

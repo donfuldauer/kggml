@@ -1,0 +1,17 @@
+// Gradle init script: gives the API reference of a release tagged before the build configured it itself (0.2.0) what
+// root build.gradle.kts now sets up: the version label (VERSION_NAME) and Dokka's versioning plugin with the older
+// releases' sites from -Pkggml.dokkaOlderVersionsDir=<dir>. scripts/ci/api-docs.sh passes it (--init-script) only for
+// such a tag; a tag whose build.gradle.kts reads kggml.dokkaOlderVersionsDir needs nothing. Groovy, so it can configure
+// the Dokka extension without the plugin's classes on the init script's classpath.
+rootProject {
+    pluginManager.withPlugin('org.jetbrains.dokka') {
+        def version = providers.gradleProperty('VERSION_NAME').get()
+        def olderVersionsDir = providers.gradleProperty('kggml.dokkaOlderVersionsDir')
+        dependencies.add('dokkaHtmlPlugin', "org.jetbrains.dokka:versioning-plugin:${dokka.dokkaEngineVersion.get()}")
+        dokka.moduleVersion.set(version)
+        dokka.pluginsConfiguration.named('versioning') {
+            it.version.set(version)
+            it.olderVersionsDir.set(olderVersionsDir.map { layout.projectDirectory.dir(it) })
+        }
+    }
+}

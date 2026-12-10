@@ -13,7 +13,7 @@ kotlin {
     }
 
     // `jvmCommonMain` is shared by androidMain + jvmMain (java.io / java.nio file system, HttpURLConnection transport);
-    // iosMain uses POSIX + NSURLSession instead. The module has no native C/C++ code of its own.
+    // appleMain (iOS + macOS) uses POSIX + NSURLSession instead. The module has no native C/C++ code of its own.
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
         common {

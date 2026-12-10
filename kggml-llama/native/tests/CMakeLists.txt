@@ -28,9 +28,12 @@ add_executable(
     test_errors.cpp
     test_model.cpp
     test_context.cpp
+    test_score.cpp
     test_abort.cpp
     test_sampler.cpp
     test_mtmd.cpp
+    test_chat.cpp
+    test_flash_attention.cpp
     tiny_model.cpp
 )
 
@@ -42,6 +45,7 @@ target_compile_definitions(
         KGGML_TEST_EXPECT_LLAMA_VERSION="${PROJECT_VERSION}"
         KGGML_TEST_EXPECT_UPSTREAM_VERSION="${KGGML_LLAMA_UPSTREAM_VERSION}"
         KGGML_TEST_EXPECT_UPSTREAM_COMMIT="${KGGML_LLAMA_UPSTREAM_COMMIT}"
+        KGGML_TEST_TEMPLATES_DIR="${KGGML_LLAMA_SOURCE_DIR}/models/templates" # chat templates read by test_chat.cpp
         $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>
 )
 if(MSVC)

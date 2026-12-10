@@ -7,7 +7,7 @@
 #                    release.yml publishes: no snapshot).
 #   published <version> <sha>
 #                    exits 0 when snapshot <version> of commit <sha> was already published (snapshot.yml uploads a
-#                    `snapshot-published-<version>-<sha>` workflow artifact after each real publish), 1 when not.
+#                    `snapshot-published-<version>-<sha>` workflow artifact once a real publish succeeded), 1 when not.
 #                    Needs gh with GH_TOKEN (actions: read) and GITHUB_REPOSITORY. A failed lookup prints a warning
 #                    and exits 1, so the nightly publishes rather than silently skipping.
 #   publish [--dry-run] [-- <gradle args>]
@@ -16,15 +16,55 @@
 #                    ORG_GRADLE_PROJECT_signingInMemoryKey is set; Central does not require signatures for snapshots.
 #                    Credentials: a Central Portal user token in ORG_GRADLE_PROJECT_kggmlSnapshotsUsername /
 #                    ORG_GRADLE_PROJECT_kggmlSnapshotsPassword. --dry-run publishes to build/kggml-staging-repo instead
-#                    and needs no credentials.
+#                    and needs no credentials. The Apple klibs carry their static native libraries (issue #285), so
+#                    the snapshot repository alone is a complete snapshot on every platform.
+#   retire <version> deletes the GitHub pre-release snapshot-<version> and its tag, if there is one (post-release.yml,
+#                    once v<version> is released): the iOS xcframework pre-release nightlies published before issue
+#                    #285. Needs gh with GH_TOKEN (contents: write) and GITHUB_REPOSITORY.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-usage() { sed -n '2,19p' "$0"; }
+usage() { sed -n '2,23p' "$0"; }
 
 version_name() { sed -n 's/^VERSION_NAME=//p' gradle.properties | tail -n 1; }
+
+SNAPSHOT_TAG_RE='^snapshot-[0-9]+\.[0-9]+\.[0-9]+$'
+
+github_repo() { echo "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY (owner/name) is not set}"; }
+
+# api_get <path>: sets API_BODY to the response and returns 0, returns 1 on HTTP 404, fails the script on any other
+# error. Never call it in a command substitution (its exit would only leave the subshell).
+API_BODY=""
+api_get() {
+  local out
+  API_BODY=""
+  if out="$(gh api "$1" 2>&1)"; then
+    API_BODY="${out}"
+    return 0
+  fi
+  if [[ "${out}" == *"HTTP 404"* ]]; then
+    return 1
+  fi
+  echo "FAIL: gh api $1: ${out}" >&2
+  exit 1
+}
+
+# delete_prerelease <tag>: deletes the GitHub release of <tag> (when there is one) and the tag itself.
+delete_prerelease() {
+  local repo id
+  repo="$(github_repo)"
+  if api_get "repos/${repo}/releases/tags/$1"; then
+    id="$(jq -r .id <<<"${API_BODY}")"
+    gh api -X DELETE "repos/${repo}/releases/${id}" >/dev/null
+    echo "Deleted the pre-release $1"
+  fi
+  if api_get "repos/${repo}/git/ref/tags/$1"; then
+    gh api -X DELETE "repos/${repo}/git/refs/tags/$1" >/dev/null
+    echo "Deleted the tag $1"
+  fi
+}
 
 case "${1:-}" in
   version)
@@ -117,6 +157,14 @@ case "${1:-}" in
     "${REPO_ROOT}/scripts/ci/gradle-strict.sh" "${task}" -Pkggml.publishSnapshots=true \
       ${console_args[@]+"${console_args[@]}"} ${gradle_args[@]+"${gradle_args[@]}"}
     echo "Published com.donfuldauer:kggml-bom:${version}"
+    ;;
+  retire)
+    version="${2:?usage: publish-snapshot.sh retire <version>}"
+    [[ "snapshot-${version}" =~ ${SNAPSHOT_TAG_RE} ]] || {
+      echo "FAIL: '${version}' is not MAJOR.MINOR.PATCH" >&2
+      exit 2
+    }
+    delete_prerelease "snapshot-${version}"
     ;;
   -h | --help) usage ;;
   *)

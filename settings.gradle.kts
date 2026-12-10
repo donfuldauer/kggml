@@ -58,6 +58,13 @@ include(
 // Unpublished test code shared by the engine modules' commonTest source sets (fakes, EngineLifecycleContract).
 include(":kggml-test-support")
 
+include(":kggml-benchmark")
+
+include(":kggml-benchmark-app")
+
+// Unpublished nightly benchmark suite over the public engine APIs (issue #288), driven by scripts/ci/benchmark.py.
+include(":benchmarks")
+
 // Unpublished cross-engine integration tests (several engines in one process).
 include(":integration-tests")
 

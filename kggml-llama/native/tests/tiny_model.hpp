@@ -34,6 +34,40 @@ const std::string & tiny_model_path();
 /// Path of the tiny "mlp" projector GGUF (mmproj) matching the tiny model, generated once per test process.
 const std::string & tiny_mmproj_path();
 
+/// The `tokenizer.chat_template` of the tiny chat model (tiny_chat_model_path()): a Jinja template that renders the
+/// BOS text, "<role> <content></s>" per message and "assistant " as the generation prompt. Exercises the renderer's
+/// BOS stripping (the vocabulary adds BOS) and "</s>" as a parsed control / end-of-generation token.
+inline constexpr const char * kTinyChatTemplate =
+    "{{ bos_token }}{% for m in messages %}{{ m['role'] }} {{ m['content'] }}</s>{% endfor %}"
+    "{% if add_generation_prompt %}assistant {% endif %}";
+
+/// Path of the tiny llama GGUF plus a `tokenizer.chat_template` KV holding kTinyChatTemplate, generated once per test
+/// process. Byte layout, for the byte-identical Kotlin port (TinyLlamaModel.bytes(chatTemplate)): exactly the bytes
+/// of tiny_model_path() (GGUF v3, little-endian) except that
+///   - the header's KV count (u64 at offset 16) is 23 instead of 22;
+///   - one KV is appended after the last KV of the plain model (tokenizer.ggml.add_eos_token), before the tensor
+///     infos: key as a GGUF string (u64 byte length 23, then "tokenizer.chat_template", no NUL), value type u32 8
+///     (GGUF_TYPE_STRING), value as a GGUF string (u64 byte length, then the UTF-8 template bytes, no NUL);
+///   - everything after it (tensor infos with the same relative data offsets, zero padding of the header to the
+///     32-byte alignment, tensor data each padded to 32 bytes) is shifted, the header padding recomputed for the new
+///     header size.
+/// 123104 bytes, SHA-256 4ff95d6ab2980ce9e0eef31575ea7b5bea153b856d7321716efd47d795f80c73 (the plain model: 122912
+/// bytes, SHA-256 202f373d8244ac6b885fb1717b4e5ade4b66c4f4ee85507594d8f21ace31adbb, unchanged).
+const std::string & tiny_chat_model_path();
+
+// Tiny Qwen2-architecture model (tiny_qwen2_model_path()): the shape of Qwen2.5-0.5B's attention at a fraction of its
+// size: 64-wide heads, grouped-query attention (2 query heads per KV head), Q/K/V biases with a large K bias, NEOX RoPE
+// and the output tied to the token embedding; two blocks, F32 weights, the tiny SentencePiece vocabulary.
+constexpr int32_t kTinyQwen2Embd = 128;
+constexpr int32_t kTinyQwen2Heads = 2;
+constexpr int32_t kTinyQwen2HeadsKv = 1;
+constexpr int32_t kTinyQwen2Ff = 256;
+constexpr int32_t kTinyQwen2Layers = 2;
+constexpr int32_t kTinyQwen2CtxTrain = 2048;
+
+/// Path of the tiny Qwen2-architecture GGUF, generated once per test process (flash attention tests, #311).
+const std::string & tiny_qwen2_model_path();
+
 /// The first half of the tiny model's bytes (valid GGUF header, truncated tensor data).
 const std::string & truncated_model_path();
 

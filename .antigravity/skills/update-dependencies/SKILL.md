@@ -69,7 +69,7 @@ Check **every** dependency surface in the repository:
 
 2. **Gradle Wrapper (`gradle/wrapper/gradle-wrapper.properties`):**
    - Query `https://services.gradle.org/versions/current` for the latest stable Gradle release.
-   - If newer than `distributionUrl`, run `./gradlew wrapper --gradle-version <VERSION> --distribution-type bin` **twice** (so the new Gradle version regenerates `gradle-wrapper.jar`, `gradlew`, and `gradlew.bat`), and update the `Gradle Wrapper` row in `NOTICE`.
+   - If newer than `distributionUrl`, read the distribution checksum (`curl -fsSL https://services.gradle.org/distributions/gradle-<VERSION>-bin.zip.sha256`) and run `./gradlew wrapper --gradle-version <VERSION> --distribution-type bin --gradle-distribution-sha256-sum <SHA256>` **twice** (so the new Gradle version regenerates `gradle-wrapper.jar`, `gradlew`, and `gradlew.bat`, and `distributionSha256Sum` changes together with `distributionUrl`), copy `gradle/wrapper/`, `gradlew` and `gradlew.bat` to `samples/kggml-showcase/` and `samples/whisper-only-minimal/`, and update the `Gradle Wrapper` row in `NOTICE`. `./scripts/ci/verify-gradle-wrappers.sh` must pass: it checks all three wrappers' jar and distribution checksums against the ones Gradle publishes (CI also runs `gradle/actions/wrapper-validation`, #263).
 
 3. **CMake `FetchContent` Pins (`kggml-*/native/tests/CMakeLists.txt`):**
    - Check every `FetchContent_Declare` / `GIT_TAG` (currently GoogleTest across `kggml-runtime`, `kggml-whisper`, `kggml-llama`, and `kggml-diffusion`).
@@ -91,7 +91,7 @@ If every dependency is already at its target version, report that no updates are
 
 ## Step 3: Apply Updates & Verify Locally
 
-1. Apply all eligible updates and keep `NOTICE` and docs in sync (`scripts/ci/verify-licenses.sh` and `scripts/ci/verify-docs.sh` enforce exact parity). After a Gradle, Kotlin, AGP, Kover or Compose update, run `./scripts/ci/gradle-strict.sh help check --console=plain` and drop every entry of `scripts/ci/gradle-deprecations-allowlist.txt` whose fixing release is now in use (`gradle-strict.sh` reports how many allowlisted warnings it still saw).
+1. Apply all eligible updates and keep `NOTICE` and docs in sync (`scripts/ci/verify-licenses.sh` and `scripts/ci/verify-docs.sh` enforce exact parity). After a Gradle, Kotlin, AGP, Kover or Compose update, run `./scripts/ci/gradle-strict.sh help check --console=plain` and drop every entry of `scripts/ci/gradle-deprecations-allowlist.txt` whose fixing release is now in use (`gradle-strict.sh` reports how many allowlisted warnings it still saw). A Kotlin update raises the minimum Kotlin of Kggml's consumers: run `./scripts/ci/verify-docs.sh --fix`, which rewrites the README's Kotlin badge and "Minimum Kotlin version" section (built-with version, Android/JVM and Kotlin/Native rows) from `kotlin` (and the Android API badge from `android-minSdk`); for a new major version (`X.0.0`) it cannot derive the Android/JVM minimum (the last minor of the previous major line) and says so: set that row by hand and call the new minimums out in the PR description (`docs/RELEASING.md`, "Minimum consumer Kotlin version").
 2. If you touched `AGENTS.md`, `.agents/agents/`, or `.agents/skills/`, run:
    ```bash
    ./scripts/sync-agent-mirrors.sh
@@ -149,7 +149,7 @@ Never end a turn while a check on the PR head is still pending (see `AGENTS.md` 
   - `2` (queued 20 min / running 60 min deadline): follow `AGENTS.md` "When a runner fails or hangs".
   - `3` (`gh` cannot query checks): poll check runs via GitHub MCP `get_check_runs` every 90 s using the same deadlines.
 - **CodeRabbit review feedback:** when responding to `coderabbitai` review comments on the PR, reply on each addressed thread (citing the fix commit SHA or concise rationale for declining) and **resolve the thread** via GraphQL `resolveReviewThread` regardless of whether the feedback was applied or declined. Each time CodeRabbit feedback resulted in a `CHANGES_REQUESTED` review, also **request another review** (`gh pr comment <PR> --body "@coderabbitai review"`) after pushing any fixes and resolving all addressed threads—repeating if a subsequent round again requests changes—so CodeRabbit can approve the PR (see `AGENTS.md` "Responding to CodeRabbit review feedback"). Leave human reviewer threads for the human reviewer to resolve.
-- **CodeRabbit rate-limited or unavailable:** if CodeRabbit reports a rate/review/usage limit, skips or fails the review, or has not reviewed the head within 15 minutes of green CI, do not wait, poll or escalate; address existing `coderabbitai` threads, re-request at most once per head (never after a rate-limit notice), and proceed to Step 6 (`AGENTS.md` "When CodeRabbit is rate-limited or unavailable").
+- **CodeRabbit rate-limited or unavailable:** if CodeRabbit reports a rate/review/usage limit, skips or fails the review, or has not reviewed the head within 15 minutes of green CI, do not wait, poll or escalate; address existing `coderabbitai` threads, re-request a review at most once per head (never after a rate-limit notice), and proceed to Step 6, which gets CodeRabbit's approval with `@coderabbitai approve` before merging (`AGENTS.md` "When CodeRabbit is rate-limited or unavailable").
 
 ---
 
@@ -159,16 +159,19 @@ Once all required checks pass (or the `AGENTS.md` runner-failure local gate appl
 
 ```bash
 gh pr checks <PR_NUMBER>
-gh pr merge <PR_NUMBER> --merge
-# Only when CodeRabbit is rate-limited/unavailable and the missing review approval is the sole blocker:
-# gh pr merge <PR_NUMBER> --merge --admin
+# The commit every gate was checked on (CI, threads, review). Merge exactly it, never with --admin.
+sha=$(gh api repos/donfuldauer/kggml/pulls/<PR_NUMBER> --jq .head.sha)
+# Only when CodeRabbit is rate-limited/unavailable and its missing approval is the sole blocker, instead:
+#   gh pr comment <PR_NUMBER> --body "@coderabbitai approve"
+#   sha=$(<AGENTS.md approval poll>) || stop   # no approval within 15 min: no merge; escalate to the user
+gh pr merge <PR_NUMBER> --merge --match-head-commit "${sha}"   # fails if the head moved: re-check the gates
 git checkout main
 git pull --ff-only origin main
 git branch -D chore/update-dependencies 2>/dev/null || true
 ```
 
 - Always use `--merge` (squash merges are disabled on the repository).
-- Add `--admin` only when CodeRabbit is rate-limited or unavailable and its missing approval is the sole blocker; note `CodeRabbit review unavailable (<reason>): merged on CI gates via admin bypass` in the PR body.
+- Never merge with `--admin`. When CodeRabbit is rate-limited or unavailable and its missing approval is the sole blocker, comment `@coderabbitai approve` once every `coderabbitai` thread is resolved (once per head commit), merge exactly the approved commit after its approval arrives (`--match-head-commit <approved-sha>`), and note `CodeRabbit review unavailable (<reason>): approved with @coderabbitai approve once every thread was resolved` in the PR body. If the approval does not arrive within 15 minutes, leave the PR open and escalate to the user.
 - Never pass `--delete-branch` or delete the remote branch manually (GitHub deletes head branches automatically on merge).
 - On Claude Code, call `unsubscribe_pr_activity` after the PR merges.
 - Report the final dependency table, PR URL, and merge commit SHA to the user.

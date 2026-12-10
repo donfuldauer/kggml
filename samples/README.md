@@ -1,13 +1,34 @@
 # Kggml samples
 
-Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume the published Kggml SDK (`0.1.0`)
-from Maven Central via `com.donfuldauer:kggml-bom:0.1.0`, with zero local project references. They are never
-published.
+Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume the Kggml SDK through
+`com.donfuldauer:kggml-bom`. They are never published. Where Kggml comes from depends on where the sample is
+(`kggml.sdk`, [docs/RELEASING.md, "The samples' Kggml version"](../docs/RELEASING.md#the-samples-kggml-version)):
+
+- **From a release tag**, everything comes from Maven Central, at the version `kggml` in the sample's
+  `gradle/libs.versions.toml` (the release itself): no Kggml build, no native build.
+
+  ```bash
+  git checkout v0.2.0
+  cd samples/kggml-showcase && ./gradlew run
+  ```
+
+- **On `main`** (and any development branch) the samples build against this checkout, a Gradle included build: its
+  modules, its host native libraries and, on macOS, its Apple static libraries (which the iOS klibs embed). Build
+  those first, then run the sample:
+
+  ```bash
+  ./kggml-runtime/native/scripts/build-host.sh   # + kggml-{whisper,llama,diffusion}/native/scripts/build-host.sh
+  ./scripts/ios/build-apple-static.sh            # macOS, for the iOS targets (argument whisper: the minimal sample only)
+  cd samples/kggml-showcase && ./gradlew run
+  ```
+
+  Pass `-Pkggml.sdk=central` (or set `KGGML_SDK=central`) to use the published version from Maven Central instead.
+  That is not supported on `main`, whose sample code may already use API that is not released yet.
 
 | Sample | Targets | Purpose |
 | --- | --- | --- |
 | [kggml-showcase](kggml-showcase/README.md) | Android, iOS, JVM Desktop (Compose Multiplatform; the Android app adds the Vulkan and OpenCL GPU add-ons) | Five functional screens: **Hardware Backend Inspector** (`KggmlRuntime`), **Model Manager** (catalog, resumable / verified downloads, header metadata + peak-RAM estimate, manual / OS low-memory eviction), **Live Whisper Dictation & Audio Studio**, **LLM Chat, Structured Output & Vision** (streaming chat, thread / GPU-layer controls, KV snapshots, JSON-schema extraction, embeddings, in-memory VLM images) and **Diffusion Image Studio** (steps / CFG / seed, live progress, cancel, PNG export). |
-| [whisper-only-minimal](whisper-only-minimal/README.md) | Android, iOS, JVM Desktop (platform UI toolkits) | Minimal app depending only on `com.donfuldauer:kggml-bom:0.1.0` + `com.donfuldauer:kggml-whisper`: PCM file transcription, runtime `ComputeBackend` toggle and an iOS background `CPU_ONLY` test mode. `verifyMinimalDependencies` (part of `check`) fails if `kggml-llama`, `kggml-diffusion`, or GPU add-ons are ever resolved, and `scripts/ci/audit-minimal-sample.sh` provides a one-off binary symbol leakage audit (`scripts/audit-binary-symbols.sh`). |
+| [whisper-only-minimal](whisper-only-minimal/README.md) | Android, iOS, JVM Desktop (platform UI toolkits) | Minimal app depending only on `com.donfuldauer:kggml-bom:0.2.0` + `com.donfuldauer:kggml-whisper`: PCM file transcription, runtime `ComputeBackend` toggle and an iOS background `CPU_ONLY` test mode. `verifyMinimalDependencies` (part of `check`) fails if `kggml-llama`, `kggml-diffusion`, or GPU add-ons are ever resolved, and `scripts/ci/audit-minimal-sample.sh` provides a one-off binary symbol leakage audit (`scripts/audit-binary-symbols.sh`). |
 
 ## Running
 
@@ -16,11 +37,14 @@ published.
 (cd samples/kggml-showcase && ./gradlew run)
 (cd samples/whisper-only-minimal && ./gradlew runDesktop)
 
-# Android APKs (published AARs already bundle arm64-v8a / x86_64 native libraries)
+# Android APKs (published AARs bundle the arm64-v8a / x86_64 native libraries; against the checkout pass
+# -Pkggml.bundleNative=true to build and package them: for the showcase that compiles six native projects, so allow
+# plenty of memory or add --max-workers=2)
 (cd samples/kggml-showcase && ./gradlew :androidApp:assembleDebug)
 (cd samples/whisper-only-minimal && ./gradlew :androidApp:assembleDebug)
 
-# iOS static frameworks (macOS; downloads published v0.1.0 XCFrameworks automatically)
+# iOS static frameworks (macOS). Kggml's native code comes with the klibs: from Maven Central at a release tag, from the
+# checkout's build/native-apple (scripts/ios/build-apple-static.sh) on main. The Xcode apps link nothing else.
 (cd samples/kggml-showcase && ./gradlew linkDebugFrameworkIosSimulatorArm64)
 (cd samples/whisper-only-minimal && ./gradlew linkDebugFrameworkIosSimulatorArm64)
 ```

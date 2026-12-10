@@ -10,21 +10,23 @@ public final class com/donfuldauer/kggml/core/BackendConfig {
 	public static final field MAX_AUTO_THREADS I
 	public static final field MAX_CPU_THREADS I
 	public fun <init> ()V
-	public fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;Z)V
-	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZZ)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/donfuldauer/kggml/core/ComputeBackend;
 	public final fun component2 ()I
 	public final fun component3 ()I
 	public final fun component4 ()Ljava/lang/Boolean;
 	public final fun component5 ()Z
-	public final fun copy (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;Z)Lcom/donfuldauer/kggml/core/BackendConfig;
-	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/BackendConfig;
+	public final fun component6 ()Z
+	public final fun copy (Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZZ)Lcom/donfuldauer/kggml/core/BackendConfig;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/core/ComputeBackend;IILjava/lang/Boolean;ZZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/BackendConfig;
 	public final fun effectiveGpuLayers (Lcom/donfuldauer/kggml/core/ComputeBackend;)I
 	public static synthetic fun effectiveGpuLayers$default (Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/core/ComputeBackend;ILjava/lang/Object;)I
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
 	public final fun getCpuThreads ()I
 	public final fun getGpuLayers ()I
+	public final fun getUseDeviceProfile ()Z
 	public final fun getUseFlashAttention ()Ljava/lang/Boolean;
 	public final fun getUseMmap ()Z
 	public fun hashCode ()I
@@ -65,6 +67,9 @@ public final class com/donfuldauer/kggml/core/ComputeBackend$Companion {
 	public static synthetic fun resolve$default (Lcom/donfuldauer/kggml/core/ComputeBackend$Companion;Lcom/donfuldauer/kggml/core/ComputeBackend;Ljava/util/Set;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/core/ComputeBackend;
 }
 
+public abstract interface annotation class com/donfuldauer/kggml/core/ExperimentalKggmlApi : java/lang/annotation/Annotation {
+}
+
 public final class com/donfuldauer/kggml/core/InferenceCancelledException : com/donfuldauer/kggml/core/InferenceException {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -72,9 +77,17 @@ public final class com/donfuldauer/kggml/core/InferenceCancelledException : com/
 
 public abstract interface class com/donfuldauer/kggml/core/InferenceEngine : java/lang/AutoCloseable {
 	public abstract fun close ()V
+	public abstract fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public fun getActiveDeviceName ()Ljava/lang/String;
 	public abstract fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public fun getBackendFallbackReason ()Ljava/lang/String;
 	public abstract fun isClosed ()Z
+}
+
+public final class com/donfuldauer/kggml/core/InferenceEngine$DefaultImpls {
+	public static fun getActiveDeviceName (Lcom/donfuldauer/kggml/core/InferenceEngine;)Ljava/lang/String;
+	public static fun getBackendFallbackReason (Lcom/donfuldauer/kggml/core/InferenceEngine;)Ljava/lang/String;
 }
 
 public abstract class com/donfuldauer/kggml/core/InferenceException : java/lang/RuntimeException {

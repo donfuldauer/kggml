@@ -1,0 +1,200 @@
+# Benchmarks (issue #288): the :benchmarks suite over the public engine APIs (whisper, llama, diffusion and a noop
+# baseline), CPU only, on the hosted Ubuntu and macOS runners, driven by scripts/ci/benchmark.py
+# (benchmarks/README.md; docs/CI_WORKFLOWS.md "Benchmarks (`benchmarks.yml`)").
+#
+# A separate workflow, never a job of ci.yml: a slow or noisy benchmark must not block pull requests, or snapshot.yml
+# (which follows a green nightly ci.yml).
+#   - schedule (after the 07:17 ci.yml nightly) on main: benchmark, then `record` commits the reports to the orphan
+#     branch `benchmark-data` (results/<fingerprint>/<yyyy-mm-dd>-<sha12>.json) and fails on a regression of the same
+#     metric in the two most recent records of one fingerprint (the red nightly is the notification);
+#   - workflow_dispatch: benchmark (input `set`: ci or extended), report only;
+#   - pull requests labelled `ci:bench`: report only, compared with the latest benchmark-data records. The trigger
+#     types hold only `labeled`, so scripts/ci/pr_workflows.py never counts this workflow as required and
+#     scripts/ci/wait-pr-checks.sh never waits for it.
+# Metal is not benchmarked here (the macOS runner's paravirtual GPU is not representative and can hang, #236), nor is
+# Windows (the Linux CPU code path on the slowest runners); both have manual procedures in benchmarks/README.md.
+name: benchmarks
+
+on:
+  schedule:
+    - cron: "43 8 * * *"
+  workflow_dispatch:
+    inputs:
+      set:
+        description: "Model set (ci: the CI models; extended: every benchmarks/models.json entry)"
+        required: false
+        default: ci
+        type: choice
+        options: [ci, extended]
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+# One run per ref; a pull request's newer `ci:bench` run cancels its older one. The label is part of the group, so
+# adding any other label to the pull request (a run whose jobs are all skipped) never cancels a running benchmark.
+concurrency:
+  group: benchmarks-${{ github.ref }}-${{ github.event.label.name || 'run' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bench:
+    name: Benchmark (${{ matrix.os }}, CPU)
+    if: ${{ github.event_name != 'pull_request' || github.event.label.name == 'ci:bench' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      SET: ${{ inputs.set || 'ci' }}
+      KGGML_BENCH_RUNNER: ${{ matrix.os }}
+    steps:
+      # Full history and tags: `summary` compares with the newest record that is an ancestor of v<LATEST_RELEASE>.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Initialize first-level submodules
+        run: git submodule update --init
+
+      - name: Runner setup (installs missing build tools; GNU time on Linux)
+        run: |
+          if [[ "${RUNNER_OS}" == Linux ]]; then ./scripts/ci/setup/linux.sh --bench; else ./scripts/ci/setup/macos.sh; fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # The benchmark measures this commit's native code: Release host builds, never the published jar natives.
+      - name: Build the host natives (runtime + whisper + llama + diffusion, Release)
+        timeout-minutes: 35
+        run: |
+          ./kggml-runtime/native/scripts/build-host.sh --no-tests
+          ./kggml-whisper/native/scripts/build-host.sh --no-tests
+          ./kggml-llama/native/scripts/build-host.sh --no-tests
+          ./kggml-diffusion/native/scripts/build-host.sh --no-tests
+
+      - name: Cache the benchmark models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kggml/bench-models
+          key: bench-models-${{ hashFiles('benchmarks/models.json') }}
+
+      - name: Download and verify the models
+        timeout-minutes: 15
+        run: python3 -I scripts/ci/benchmark.py fetch-models --set "${SET}"
+
+      - name: Run the benchmarks (CPU_ONLY)
+        timeout-minutes: 40
+        run: python3 -I scripts/ci/benchmark.py run --set "${SET}" --backends cpu --out build/benchmarks
+
+      - name: Upload the report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-${{ matrix.os }}
+          path: build/benchmarks/report.json
+          retention-days: 90
+          if-no-files-found: warn
+
+      # Report only: the latest benchmark-data records of this fingerprint (read without credentials; the branch may
+      # not exist yet) and the "vs last release" column. Never fails the job.
+      - name: Summary (vs the nightly history and the last release)
+        if: ${{ always() && hashFiles('build/benchmarks/report.json') != '' }}
+        run: |
+          history="${RUNNER_TEMP}/benchmark-history"
+          mkdir -p "${history}"
+          if git fetch --no-tags --depth=1 origin benchmark-data 2>/dev/null; then
+            git archive FETCH_HEAD results | tar -x -C "${history}" || true
+          fi
+          python3 -I scripts/ci/benchmark.py summary --history "${history}/results" \
+            --current build/benchmarks/report.json >>"${GITHUB_STEP_SUMMARY}" || true
+
+  record:
+    name: Record the results (benchmark-data)
+    needs: bench
+    if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    # Never cancelled: every nightly record must land, one push after the other.
+    concurrency:
+      group: benchmark-data
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: benchmark-*
+          path: ${{ runner.temp }}/reports
+
+      # The orphan branch benchmark-data holds only results/ and its README.md; the first run creates it. The push
+      # retries once on top of a concurrent push.
+      - name: Commit the reports to benchmark-data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${auth}"
+          data="${RUNNER_TEMP}/benchmark-data"
+          if git fetch --no-tags origin benchmark-data; then
+            git worktree add -B benchmark-data "${data}" FETCH_HEAD
+          else
+            git worktree add --orphan -b benchmark-data "${data}"
+            {
+              echo "# Kggml benchmark history"
+              echo
+              echo "Written by the nightly \`record\` job of \`.github/workflows/benchmarks.yml\` on \`main\`: one"
+              echo "\`scripts/ci/benchmark.py\` report (schema version 1) per runner and night, filed as"
+              echo "\`results/<host fingerprint>/<yyyy-mm-dd>-<commit sha12>.json\`. \`benchmark.py compare\` and"
+              echo "\`benchmark.py summary\` read it; see \`benchmarks/README.md\` on \`main\`."
+            } >"${data}/README.md"
+          fi
+          shopt -s nullglob
+          reports=("${RUNNER_TEMP}"/reports/*/report.json)
+          if (( ${#reports[@]} == 0 )); then echo "No reports to record" >&2; exit 1; fi
+          for report in "${reports[@]}"; do
+            python3 -I scripts/ci/benchmark.py record --history "${data}/results" --report "${report}"
+          done
+          git -C "${data}" add -A
+          git -C "${data}" -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Benchmark results of ${GITHUB_SHA::12} ($(date -u +%F))"
+          if ! git -C "${data}" push origin HEAD:refs/heads/benchmark-data; then
+            git -C "${data}" fetch --no-tags origin benchmark-data
+            git -C "${data}" rebase FETCH_HEAD
+            git -C "${data}" push origin HEAD:refs/heads/benchmark-data
+          fi
+          echo "BENCHMARK_DATA=${data}" >>"${GITHUB_ENV}"
+
+      # Fails on a metric of one scenario that regressed in the two most recent records of the same fingerprint.
+      - name: Compare with the nightly history
+        # `shell: bash` runs `bash -eo pipefail` (the default `bash -e` has no pipefail), and the explicit `set -o
+        # pipefail` keeps it so: compare's exit 1 must survive `| tee`, or a REGRESSION would pass the job.
+        shell: bash
+        run: |
+          set -o pipefail
+          status=0
+          for report in "${RUNNER_TEMP}"/reports/*/report.json; do
+            python3 -I scripts/ci/benchmark.py compare --baseline "${BENCHMARK_DATA}/results" --current "${report}" \
+              --format markdown | tee -a "${GITHUB_STEP_SUMMARY}" || status=1
+          done
+          exit "${status}"

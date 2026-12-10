@@ -1,11 +1,23 @@
 // Klib ABI Dump
-// Targets: [iosArm64, iosSimulatorArm64]
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
 // - Show declarations: true
 
 // Library unique name: <com.donfuldauer:kggml-llama>
+final enum class com.donfuldauer.kggml.llama/ChatRole : kotlin/Enum<com.donfuldauer.kggml.llama/ChatRole> { // com.donfuldauer.kggml.llama/ChatRole|null[0]
+    enum entry ASSISTANT // com.donfuldauer.kggml.llama/ChatRole.ASSISTANT|null[0]
+    enum entry SYSTEM // com.donfuldauer.kggml.llama/ChatRole.SYSTEM|null[0]
+    enum entry USER // com.donfuldauer.kggml.llama/ChatRole.USER|null[0]
+
+    final val entries // com.donfuldauer.kggml.llama/ChatRole.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.llama/ChatRole> // com.donfuldauer.kggml.llama/ChatRole.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.llama/ChatRole // com.donfuldauer.kggml.llama/ChatRole.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.llama/ChatRole> // com.donfuldauer.kggml.llama/ChatRole.values|values#static(){}[0]
+}
+
 final enum class com.donfuldauer.kggml.llama/LlamaPooling : kotlin/Enum<com.donfuldauer.kggml.llama/LlamaPooling> { // com.donfuldauer.kggml.llama/LlamaPooling|null[0]
     enum entry CLS // com.donfuldauer.kggml.llama/LlamaPooling.CLS|null[0]
     enum entry LAST // com.donfuldauer.kggml.llama/LlamaPooling.LAST|null[0]
@@ -18,6 +30,87 @@ final enum class com.donfuldauer.kggml.llama/LlamaPooling : kotlin/Enum<com.donf
 
     final fun valueOf(kotlin/String): com.donfuldauer.kggml.llama/LlamaPooling // com.donfuldauer.kggml.llama/LlamaPooling.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<com.donfuldauer.kggml.llama/LlamaPooling> // com.donfuldauer.kggml.llama/LlamaPooling.values|values#static(){}[0]
+}
+
+sealed interface com.donfuldauer.kggml.llama/ChatTemplate { // com.donfuldauer.kggml.llama/ChatTemplate|null[0]
+    final class Builtin : com.donfuldauer.kggml.llama/ChatTemplate { // com.donfuldauer.kggml.llama/ChatTemplate.Builtin|null[0]
+        constructor <init>(kotlin/String) // com.donfuldauer.kggml.llama/ChatTemplate.Builtin.<init>|<init>(kotlin.String){}[0]
+
+        final val name // com.donfuldauer.kggml.llama/ChatTemplate.Builtin.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.donfuldauer.kggml.llama/ChatTemplate.Builtin.name.<get-name>|<get-name>(){}[0]
+
+        final fun component1(): kotlin/String // com.donfuldauer.kggml.llama/ChatTemplate.Builtin.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.donfuldauer.kggml.llama/ChatTemplate.Builtin // com.donfuldauer.kggml.llama/ChatTemplate.Builtin.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/ChatTemplate.Builtin.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/ChatTemplate.Builtin.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/ChatTemplate.Builtin.toString|toString(){}[0]
+    }
+
+    final class Jinja : com.donfuldauer.kggml.llama/ChatTemplate { // com.donfuldauer.kggml.llama/ChatTemplate.Jinja|null[0]
+        constructor <init>(kotlin/String) // com.donfuldauer.kggml.llama/ChatTemplate.Jinja.<init>|<init>(kotlin.String){}[0]
+
+        final val source // com.donfuldauer.kggml.llama/ChatTemplate.Jinja.source|{}source[0]
+            final fun <get-source>(): kotlin/String // com.donfuldauer.kggml.llama/ChatTemplate.Jinja.source.<get-source>|<get-source>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/ChatTemplate.Jinja.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/ChatTemplate.Jinja.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/ChatTemplate.Jinja.toString|toString(){}[0]
+    }
+
+    final object Model : com.donfuldauer.kggml.llama/ChatTemplate { // com.donfuldauer.kggml.llama/ChatTemplate.Model|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/ChatTemplate.Model.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/ChatTemplate.Model.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/ChatTemplate.Model.toString|toString(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.llama/ChatMessage { // com.donfuldauer.kggml.llama/ChatMessage|null[0]
+    constructor <init>(com.donfuldauer.kggml.llama/ChatRole, kotlin/String, kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage> = ...) // com.donfuldauer.kggml.llama/ChatMessage.<init>|<init>(com.donfuldauer.kggml.llama.ChatRole;kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaImage>){}[0]
+
+    final val content // com.donfuldauer.kggml.llama/ChatMessage.content|{}content[0]
+        final fun <get-content>(): kotlin/String // com.donfuldauer.kggml.llama/ChatMessage.content.<get-content>|<get-content>(){}[0]
+    final val images // com.donfuldauer.kggml.llama/ChatMessage.images|{}images[0]
+        final fun <get-images>(): kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage> // com.donfuldauer.kggml.llama/ChatMessage.images.<get-images>|<get-images>(){}[0]
+    final val role // com.donfuldauer.kggml.llama/ChatMessage.role|{}role[0]
+        final fun <get-role>(): com.donfuldauer.kggml.llama/ChatRole // com.donfuldauer.kggml.llama/ChatMessage.role.<get-role>|<get-role>(){}[0]
+
+    final fun component1(): com.donfuldauer.kggml.llama/ChatRole // com.donfuldauer.kggml.llama/ChatMessage.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.llama/ChatMessage.component2|component2(){}[0]
+    final fun component3(): kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage> // com.donfuldauer.kggml.llama/ChatMessage.component3|component3(){}[0]
+    final fun copy(com.donfuldauer.kggml.llama/ChatRole = ..., kotlin/String = ..., kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage> = ...): com.donfuldauer.kggml.llama/ChatMessage // com.donfuldauer.kggml.llama/ChatMessage.copy|copy(com.donfuldauer.kggml.llama.ChatRole;kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaImage>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/ChatMessage.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/ChatMessage.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/ChatMessage.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.llama/ChatMessage.Companion|null[0]
+        final fun assistant(kotlin/String): com.donfuldauer.kggml.llama/ChatMessage // com.donfuldauer.kggml.llama/ChatMessage.Companion.assistant|assistant(kotlin.String){}[0]
+        final fun system(kotlin/String): com.donfuldauer.kggml.llama/ChatMessage // com.donfuldauer.kggml.llama/ChatMessage.Companion.system|system(kotlin.String){}[0]
+        final fun user(kotlin/String, kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage> = ...): com.donfuldauer.kggml.llama/ChatMessage // com.donfuldauer.kggml.llama/ChatMessage.Companion.user|user(kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaImage>){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.llama/ChatOptions { // com.donfuldauer.kggml.llama/ChatOptions|null[0]
+    constructor <init>(com.donfuldauer.kggml.llama/ChatTemplate = ..., kotlin/Boolean? = ..., kotlin/String? = ...) // com.donfuldauer.kggml.llama/ChatOptions.<init>|<init>(com.donfuldauer.kggml.llama.ChatTemplate;kotlin.Boolean?;kotlin.String?){}[0]
+
+    final val enableThinking // com.donfuldauer.kggml.llama/ChatOptions.enableThinking|{}enableThinking[0]
+        final fun <get-enableThinking>(): kotlin/Boolean? // com.donfuldauer.kggml.llama/ChatOptions.enableThinking.<get-enableThinking>|<get-enableThinking>(){}[0]
+    final val template // com.donfuldauer.kggml.llama/ChatOptions.template|{}template[0]
+        final fun <get-template>(): com.donfuldauer.kggml.llama/ChatTemplate // com.donfuldauer.kggml.llama/ChatOptions.template.<get-template>|<get-template>(){}[0]
+    final val templateVariablesJson // com.donfuldauer.kggml.llama/ChatOptions.templateVariablesJson|{}templateVariablesJson[0]
+        final fun <get-templateVariablesJson>(): kotlin/String? // com.donfuldauer.kggml.llama/ChatOptions.templateVariablesJson.<get-templateVariablesJson>|<get-templateVariablesJson>(){}[0]
+
+    final fun component1(): com.donfuldauer.kggml.llama/ChatTemplate // com.donfuldauer.kggml.llama/ChatOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Boolean? // com.donfuldauer.kggml.llama/ChatOptions.component2|component2(){}[0]
+    final fun component3(): kotlin/String? // com.donfuldauer.kggml.llama/ChatOptions.component3|component3(){}[0]
+    final fun copy(com.donfuldauer.kggml.llama/ChatTemplate = ..., kotlin/Boolean? = ..., kotlin/String? = ...): com.donfuldauer.kggml.llama/ChatOptions // com.donfuldauer.kggml.llama/ChatOptions.copy|copy(com.donfuldauer.kggml.llama.ChatTemplate;kotlin.Boolean?;kotlin.String?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/ChatOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/ChatOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/ChatOptions.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.llama/ChatOptions.Companion|null[0]
+        final val DEFAULT // com.donfuldauer.kggml.llama/ChatOptions.Companion.DEFAULT|{}DEFAULT[0]
+            final fun <get-DEFAULT>(): com.donfuldauer.kggml.llama/ChatOptions // com.donfuldauer.kggml.llama/ChatOptions.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+    }
 }
 
 final class com.donfuldauer.kggml.llama/GenerationOptions { // com.donfuldauer.kggml.llama/GenerationOptions|null[0]
@@ -147,8 +240,14 @@ final class com.donfuldauer.kggml.llama/LlamaContextConfig { // com.donfuldauer.
 final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core/InferenceEngine { // com.donfuldauer.kggml.llama/LlamaEngine|null[0]
     final val activeBackend // com.donfuldauer.kggml.llama/LlamaEngine.activeBackend|{}activeBackend[0]
         final fun <get-activeBackend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.llama/LlamaEngine.activeBackend.<get-activeBackend>|<get-activeBackend>(){}[0]
+    final val activeDeviceName // com.donfuldauer.kggml.llama/LlamaEngine.activeDeviceName|{}activeDeviceName[0]
+        final fun <get-activeDeviceName>(): kotlin/String? // com.donfuldauer.kggml.llama/LlamaEngine.activeDeviceName.<get-activeDeviceName>|<get-activeDeviceName>(){}[0]
     final val backendConfig // com.donfuldauer.kggml.llama/LlamaEngine.backendConfig|{}backendConfig[0]
         final fun <get-backendConfig>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.llama/LlamaEngine.backendConfig.<get-backendConfig>|<get-backendConfig>(){}[0]
+    final val backendFallbackReason // com.donfuldauer.kggml.llama/LlamaEngine.backendFallbackReason|{}backendFallbackReason[0]
+        final fun <get-backendFallbackReason>(): kotlin/String? // com.donfuldauer.kggml.llama/LlamaEngine.backendFallbackReason.<get-backendFallbackReason>|<get-backendFallbackReason>(){}[0]
+    final val chatTemplate // com.donfuldauer.kggml.llama/LlamaEngine.chatTemplate|{}chatTemplate[0]
+        final fun <get-chatTemplate>(): kotlin/String? // com.donfuldauer.kggml.llama/LlamaEngine.chatTemplate.<get-chatTemplate>|<get-chatTemplate>(){}[0]
     final val contextConfig // com.donfuldauer.kggml.llama/LlamaEngine.contextConfig|{}contextConfig[0]
         final fun <get-contextConfig>(): com.donfuldauer.kggml.llama/LlamaContextConfig // com.donfuldauer.kggml.llama/LlamaEngine.contextConfig.<get-contextConfig>|<get-contextConfig>(){}[0]
     final val contextLength // com.donfuldauer.kggml.llama/LlamaEngine.contextLength|{}contextLength[0]
@@ -171,22 +270,28 @@ final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core
         final fun <get-usesGpu>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.usesGpu.<get-usesGpu>|<get-usesGpu>(){}[0]
 
     final fun abortActiveGeneration(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.abortActiveGeneration|abortActiveGeneration(){}[0]
+    final fun chat(kotlin.collections/List<com.donfuldauer.kggml.llama/ChatMessage>, com.donfuldauer.kggml.llama/GenerationOptions = ..., com.donfuldauer.kggml.llama/ChatOptions = ...): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TokenEvent> // com.donfuldauer.kggml.llama/LlamaEngine.chat|chat(kotlin.collections.List<com.donfuldauer.kggml.llama.ChatMessage>;com.donfuldauer.kggml.llama.GenerationOptions;com.donfuldauer.kggml.llama.ChatOptions){}[0]
     final fun close() // com.donfuldauer.kggml.llama/LlamaEngine.close|close(){}[0]
     final fun generate(kotlin/String, com.donfuldauer.kggml.llama/GenerationOptions = ...): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TokenEvent> // com.donfuldauer.kggml.llama/LlamaEngine.generate|generate(kotlin.String;com.donfuldauer.kggml.llama.GenerationOptions){}[0]
     final fun generate(kotlin/String, kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage>, com.donfuldauer.kggml.llama/GenerationOptions = ...): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TokenEvent> // com.donfuldauer.kggml.llama/LlamaEngine.generate|generate(kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaImage>;com.donfuldauer.kggml.llama.GenerationOptions){}[0]
+    final suspend fun chatText(kotlin.collections/List<com.donfuldauer.kggml.llama/ChatMessage>, com.donfuldauer.kggml.llama/GenerationOptions = ..., com.donfuldauer.kggml.llama/ChatOptions = ...): com.donfuldauer.kggml.llama/GenerationResult // com.donfuldauer.kggml.llama/LlamaEngine.chatText|chatText(kotlin.collections.List<com.donfuldauer.kggml.llama.ChatMessage>;com.donfuldauer.kggml.llama.GenerationOptions;com.donfuldauer.kggml.llama.ChatOptions){}[0]
     final suspend fun clearSession() // com.donfuldauer.kggml.llama/LlamaEngine.clearSession|clearSession(){}[0]
+    final suspend fun closeAndAwait() // com.donfuldauer.kggml.llama/LlamaEngine.closeAndAwait|closeAndAwait(){}[0]
     final suspend fun detokenize(kotlin/IntArray, kotlin/Boolean = ...): kotlin/String // com.donfuldauer.kggml.llama/LlamaEngine.detokenize|detokenize(kotlin.IntArray;kotlin.Boolean){}[0]
     final suspend fun embed(kotlin/String, kotlin/Boolean = ...): kotlin/FloatArray // com.donfuldauer.kggml.llama/LlamaEngine.embed|embed(kotlin.String;kotlin.Boolean){}[0]
+    final suspend fun formatChat(kotlin.collections/List<com.donfuldauer.kggml.llama/ChatMessage>, com.donfuldauer.kggml.llama/ChatOptions = ..., kotlin/Boolean = ...): kotlin/String // com.donfuldauer.kggml.llama/LlamaEngine.formatChat|formatChat(kotlin.collections.List<com.donfuldauer.kggml.llama.ChatMessage>;com.donfuldauer.kggml.llama.ChatOptions;kotlin.Boolean){}[0]
     final suspend fun generateText(kotlin/String, com.donfuldauer.kggml.llama/GenerationOptions = ...): com.donfuldauer.kggml.llama/GenerationResult // com.donfuldauer.kggml.llama/LlamaEngine.generateText|generateText(kotlin.String;com.donfuldauer.kggml.llama.GenerationOptions){}[0]
     final suspend fun generateText(kotlin/String, kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage>, com.donfuldauer.kggml.llama/GenerationOptions = ...): com.donfuldauer.kggml.llama/GenerationResult // com.donfuldauer.kggml.llama/LlamaEngine.generateText|generateText(kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaImage>;com.donfuldauer.kggml.llama.GenerationOptions){}[0]
     final suspend fun restoreSession(kotlin/ByteArray) // com.donfuldauer.kggml.llama/LlamaEngine.restoreSession|restoreSession(kotlin.ByteArray){}[0]
     final suspend fun saveSession(): kotlin/ByteArray // com.donfuldauer.kggml.llama/LlamaEngine.saveSession|saveSession(){}[0]
+    final suspend fun score(kotlin/IntArray, kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/IntArray> = ...): com.donfuldauer.kggml.llama/TokenScores // com.donfuldauer.kggml.llama/LlamaEngine.score|score(kotlin.IntArray;kotlin.Int;kotlin.Int;kotlin.collections.List<kotlin.IntArray>){}[0]
     final suspend fun tokenize(kotlin/String, kotlin/Boolean = ..., kotlin/Boolean = ...): kotlin/IntArray // com.donfuldauer.kggml.llama/LlamaEngine.tokenize|tokenize(kotlin.String;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final object Companion { // com.donfuldauer.kggml.llama/LlamaEngine.Companion|null[0]
         final const val MEDIA_MARKER // com.donfuldauer.kggml.llama/LlamaEngine.Companion.MEDIA_MARKER|{}MEDIA_MARKER[0]
             final fun <get-MEDIA_MARKER>(): kotlin/String // com.donfuldauer.kggml.llama/LlamaEngine.Companion.MEDIA_MARKER.<get-MEDIA_MARKER>|<get-MEDIA_MARKER>(){}[0]
 
+        final fun builtinChatTemplates(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.llama/LlamaEngine.Companion.builtinChatTemplates|builtinChatTemplates(){}[0]
         final fun nativeInfo(): com.donfuldauer.kggml.llama/LlamaNativeInfo // com.donfuldauer.kggml.llama/LlamaEngine.Companion.nativeInfo|nativeInfo(){}[0]
     }
 }
@@ -296,6 +401,23 @@ final class com.donfuldauer.kggml.llama/LlamaNativeInfo { // com.donfuldauer.kgg
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaNativeInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaNativeInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaNativeInfo.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.llama/TokenScores { // com.donfuldauer.kggml.llama/TokenScores|null[0]
+    final val firstScored // com.donfuldauer.kggml.llama/TokenScores.firstScored|{}firstScored[0]
+        final fun <get-firstScored>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.firstScored.<get-firstScored>|<get-firstScored>(){}[0]
+    final val queriesPerRow // com.donfuldauer.kggml.llama/TokenScores.queriesPerRow|{}queriesPerRow[0]
+        final fun <get-queriesPerRow>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.queriesPerRow.<get-queriesPerRow>|<get-queriesPerRow>(){}[0]
+    final val rows // com.donfuldauer.kggml.llama/TokenScores.rows|{}rows[0]
+        final fun <get-rows>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.rows.<get-rows>|<get-rows>(){}[0]
+    final val tokenLogProbabilities // com.donfuldauer.kggml.llama/TokenScores.tokenLogProbabilities|{}tokenLogProbabilities[0]
+        final fun <get-tokenLogProbabilities>(): kotlin/FloatArray // com.donfuldauer.kggml.llama/TokenScores.tokenLogProbabilities.<get-tokenLogProbabilities>|<get-tokenLogProbabilities>(){}[0]
+    final val topK // com.donfuldauer.kggml.llama/TokenScores.topK|{}topK[0]
+        final fun <get-topK>(): kotlin/Int // com.donfuldauer.kggml.llama/TokenScores.topK.<get-topK>|<get-topK>(){}[0]
+
+    final fun queryLogProbabilities(kotlin/Int): kotlin/FloatArray // com.donfuldauer.kggml.llama/TokenScores.queryLogProbabilities|queryLogProbabilities(kotlin.Int){}[0]
+    final fun topLogProbabilities(kotlin/Int): kotlin/FloatArray // com.donfuldauer.kggml.llama/TokenScores.topLogProbabilities|topLogProbabilities(kotlin.Int){}[0]
+    final fun topTokens(kotlin/Int): kotlin/IntArray // com.donfuldauer.kggml.llama/TokenScores.topTokens|topTokens(kotlin.Int){}[0]
 }
 
 sealed class com.donfuldauer.kggml.llama/LlamaImage { // com.donfuldauer.kggml.llama/LlamaImage|null[0]

@@ -17,13 +17,9 @@ Closes #<ISSUE_NUMBER>
 - [ ] Platform integration / UI / binary symbol audit checks pass (as applicable)
 - [ ] `NOTICE` updated if upstream C/C++ dependencies or test fixtures changed
 - [ ] Docs updated: KDoc on new public API, README examples changed in `docs-snippets/` too (`./scripts/ci/verify-docs.sh`)
-- [ ] Manual / physical-device checks (if any) documented and listed in `docs/MANUAL_VERIFICATION.md` — deferred to final acceptance, not a merge gate
+- [ ] Changelog fragment `changelog.d/<name>.md` added (`### Upgrading` for anything users must change; `docs/KNOWN_LIMITATIONS.md` if a limitation changed), or not user-visible: `no-changelog` label / `Changelog: none` trailer
+- [ ] Manual / physical-device checks (if any) documented and listed in `docs/MANUAL_VERIFICATION.md` — deferred to release acceptance, not a merge gate
 
 ```text
 <ci-local.sh summary>
 ```
-
-## Phase Gate
-
-- [ ] Not a phase-final issue (routine mid-phase PR)
-- [ ] Phase-final issue — `phase-reviewer` audit completed and `APPROVED`

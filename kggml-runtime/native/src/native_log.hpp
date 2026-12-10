@@ -14,7 +14,7 @@
 namespace kggml::runtime {
 
 /// Severity of one forwarded log line (mapped onto ANDROID_LOG_* by the logcat sink).
-enum class log_priority { debug, info, warn, error };
+enum class log_priority { debug, info, warn, error, fatal };
 
 /// Logcat drops what exceeds its ~4 KiB entry payload, so longer lines are split into chunks of at most this many
 /// bytes.
@@ -83,9 +83,16 @@ bool fd_is_dev_null(int fd) noexcept;
 void forward_fd_lines(int fd, log_priority priority, std::size_t max_line, const line_splitter::sink & out) noexcept;
 #endif
 
+/// Hands ggml's abort message (ggml_abort: "<file>:<line>: <what failed>") to `out` at log_priority::fatal, one call
+/// per line (split like line_splitter, at most `max_line` bytes each, without newlines); "(no message)" for a null or
+/// empty message. Runs while the process aborts, so it never allocates and never throws (a throwing sink stops it).
+void log_abort_message(const char * message, std::size_t max_line, const line_splitter::sink & out) noexcept;
+
 /// Android: once per process, sends ggml's log to logcat (tag kNativeLogTag) through ggml_log_set and, if fd 2 still
 /// points at /dev/null, redirects it into a pipe read by a detached thread that writes each line to logcat as a
-/// warning. Every failure just skips that part. No-op on other platforms.
+/// warning. Also installs a ggml abort callback (ggml_set_abort_callback) that writes the abort message to logcat at
+/// ANDROID_LOG_FATAL synchronously, before ggml calls abort() (#317: the stderr pipe's reader thread could lose it).
+/// Every failure just skips that part. No-op on other platforms.
 void install_native_logging() noexcept;
 
 } // namespace kggml::runtime

@@ -2,11 +2,16 @@ package com.donfuldauer.kggml.samples.showcase.llm
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.core.MemoryPressureLevel
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
+import com.donfuldauer.kggml.llama.ChatMessage
+import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ChatRole
+import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -18,6 +23,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -27,7 +35,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalKggmlApi::class)
 class LlmChatControllerTest {
     private class Harness(
         scope: TestScope,
@@ -46,6 +54,7 @@ class LlmChatControllerTest {
             imageSource = imageSource,
             readFile = { path -> files[path] ?: throw IllegalArgumentException("No such file: $path") },
             initialModelPath = modelPath,
+            timeSource = scope.testScheduler.timeSource,
         )
         val state get() = controller.state.value
         val model get() = factory.opened.last()
@@ -89,13 +98,23 @@ class LlmChatControllerTest {
         h.say("How are you?")
         advanceUntilIdle()
         assertEquals(4, h.state.messages.size)
-        assertEquals("Echo: How are you?", h.state.messages.last().text)
+        assertEquals("Echo: How are you?", h.state.messages.last().content)
         assertEquals(1, h.factory.opened.size, "the resident engine is reused across turns")
-        // The second prompt re-renders the whole conversation (so the engine reuses the cached prefix).
-        val second = h.model.calls.last()
-        assertTrue(second.prompt.startsWith(h.model.calls.first().prompt.removeSuffix("<|im_start|>assistant\n")))
-        assertContains(second.prompt, "<|im_start|>assistant\nEcho: Hello there<|im_end|>")
-        assertEquals(listOf("<|im_end|>"), second.options.stopSequences)
+        // Every turn passes the whole conversation (so the engine reuses the cached prefix of the rendered prompt).
+        val (first, second) = h.model.calls
+        assertEquals(listOf(ChatMessage.system(DEFAULT_SYSTEM_PROMPT), ChatMessage.user("Hello there")), first.messages)
+        assertEquals(
+            listOf(
+                ChatMessage.system(DEFAULT_SYSTEM_PROMPT),
+                ChatMessage.user("Hello there"),
+                ChatMessage.assistant("Echo: Hello there"),
+                ChatMessage.user("How are you?"),
+            ),
+            second.messages,
+        )
+        // The model's own template renders it; replies stop on its end-of-turn token, so no stop sequences.
+        assertEquals(ChatOptions.DEFAULT, second.chatOptions)
+        assertEquals(emptyList(), second.options.stopSequences)
         assertEquals(256, second.options.maxTokens)
     }
 
@@ -260,7 +279,7 @@ class LlmChatControllerTest {
         h.say("second")
         advanceUntilIdle()
         assertEquals(2, h.factory.opened.size)
-        assertEquals("Echo: second", h.state.messages.last().text)
+        assertEquals("Echo: second", h.state.messages.last().content)
     }
 
     @Test
@@ -273,7 +292,7 @@ class LlmChatControllerTest {
         assertFalse(h.model.closed, "an engine in use is never evicted")
         repeat(3) { gate.send(Unit) }
         advanceUntilIdle()
-        assertEquals("Echo: hi", h.state.messages.last().text)
+        assertEquals("Echo: hi", h.state.messages.last().content)
     }
 
     @Test
@@ -293,7 +312,8 @@ class LlmChatControllerTest {
         val call = h.model.calls.single()
         assertNotNull(call.options.grammar)
         assertEquals(0f, call.options.temperature)
-        assertContains(call.prompt, "Maria is 34 years old")
+        assertEquals(ChatRole.SYSTEM, call.messages.first().role, "the extraction instruction has its own system prompt")
+        assertContains(call.lastUserText, "Maria is 34 years old")
         assertContains(h.state.status!!, "Valid JSON")
     }
 
@@ -368,7 +388,8 @@ class LlmChatControllerTest {
         advanceUntilIdle()
         val call = h.model.calls.single()
         assertContentEquals(png, call.images.single())
-        assertContains(call.prompt, "<__media__>\nDescribe this image in one sentence.")
+        // The image rides on the single user message; the engine places its marker through the chat template.
+        assertEquals("Describe this image in one sentence.", call.messages.single().content)
         assertEquals("An image of 1 picture(s), 16 bytes.", h.state.visionAnswer)
         assertTrue(h.state.loaded!!.supportsVision)
     }
@@ -459,32 +480,50 @@ class LlmChatControllerTest {
     }
 
     @Test
-    fun templateAndSystemPromptShapeTheNextPrompt() = runTest {
+    fun systemPromptLeadsTheConversation() = runTest {
         val h = Harness(this, FakeChatModelFactory { it.reply = { "Short answer." } })
-        h.controller.setTemplate(PromptTemplate.GEMMA)
-        h.controller.setSystemPrompt("Be brief.")
+        h.controller.setSystemPrompt("  Be brief. ")
         h.say("hi")
         advanceUntilIdle()
-        val call = h.model.calls.single()
-        // Gemma has no system role: the system prompt prefixes the first user turn.
-        assertEquals("<start_of_turn>user\nBe brief.\n\nhi<end_of_turn>\n<start_of_turn>model\n", call.prompt)
-        assertEquals(listOf("<end_of_turn>"), call.options.stopSequences)
+        assertEquals(listOf(ChatMessage.system("Be brief."), ChatMessage.user("hi")), h.model.calls.single().messages)
         assertEquals(ChatMessage(ChatRole.ASSISTANT, "Short answer."), h.state.messages.last())
+
+        // A blank system prompt sends no system message at all.
+        h.controller.setSystemPrompt(" ")
+        h.say("again")
+        advanceUntilIdle()
+        assertEquals(ChatRole.USER, h.model.calls.last().messages.first().role)
     }
 
     @Test
-    fun choosingAModelSelectsItsTemplateAndWarnsAboutAMismatchedChoice() = runTest {
-        val h = Harness(this, modelPath = "/models/SmolVLM-256M-Instruct-Q8_0.gguf")
-        assertEquals(PromptTemplate.USER_ASSISTANT, h.state.template, "the initial model picks its template too")
-        h.controller.useModel("/models/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf")
-        assertEquals(PromptTemplate.CHATML, h.state.template)
-        assertFalse(h.state.templateMismatch)
-        h.controller.setTemplate(PromptTemplate.USER_ASSISTANT)
-        assertTrue(h.state.templateMismatch, "Qwen with the SmolVLM format never stops")
-        assertEquals(PromptTemplate.CHATML, h.state.suggestedTemplate)
-        h.controller.setModelPath("/models/Llama-3.2-1B-Instruct.gguf")
-        assertEquals(PromptTemplate.USER_ASSISTANT, h.state.template, "an unknown family keeps the user's choice")
-        assertFalse(h.state.templateMismatch)
+    fun aModelWithItsOwnTemplateChatsWithIt() = runTest {
+        val h = Harness(this)
+        h.controller.loadModel()
+        advanceUntilIdle()
+        assertTrue(h.state.loaded!!.hasChatTemplate)
+        h.say("hi")
+        advanceUntilIdle()
+        assertEquals(ChatTemplate.Model, h.model.calls.single().chatOptions.template)
+    }
+
+    @Test
+    fun aModelWithoutAChatTemplateFallsBackToChatMlEverywhere() = runTest {
+        val h = Harness(this, FakeChatModelFactory { it.chatTemplate = null })
+        h.controller.loadModel()
+        advanceUntilIdle()
+        assertFalse(h.state.loaded!!.hasChatTemplate)
+        h.say("hi")
+        advanceUntilIdle()
+        h.controller.extract()
+        advanceUntilIdle()
+        h.controller.useProjector("/models/mmproj.gguf")
+        h.controller.attachImage(FakeImageSource.PNG_MAGIC + ByteArray(2), "test")
+        h.controller.analyzeImage()
+        advanceUntilIdle()
+        assertNull(h.state.error)
+        val calls = h.factory.opened.flatMap { it.calls }
+        assertEquals(3, calls.size, "chat, extraction and vision")
+        calls.forEach { assertEquals(ChatTemplate.Builtin("chatml"), it.chatOptions.template) }
     }
 
     @Test
@@ -504,7 +543,7 @@ class LlmChatControllerTest {
         h.controller.setExtractionInput("Bob is 40 and lives in Oslo.")
         h.controller.extract()
         advanceUntilIdle()
-        val extraction = h.model.calls.single().prompt
+        val extraction = h.model.calls.single().lastUserText
         assertContains(extraction, "Text:\nBob is 40 and lives in Oslo.")
         assertFalse(extraction.contains("Maria"), "the default extraction input was replaced")
 
@@ -513,7 +552,9 @@ class LlmChatControllerTest {
         h.controller.setVisionQuestion("What colour is it?")
         h.controller.analyzeImage()
         advanceUntilIdle()
-        assertContains(h.model.calls.last().prompt, "<__media__>\nWhat colour is it?<|im_end|>")
+        val vision = h.model.calls.last()
+        assertEquals("What colour is it?", vision.lastUserText)
+        assertEquals(1, vision.images.size)
     }
 
     @Test
@@ -600,7 +641,8 @@ class LlmChatControllerTest {
             )
             h.say("hi")
             advanceUntilIdle()
-            assertEquals("2 token(s), stopped: $label", h.state.status, "stop reason $reason")
+            // No virtual time passes in the fake and its prompt token count is unknown: only the TTFT is shown.
+            assertEquals("2 token(s), stopped: $label · TTFT 0.0 s", h.state.status, "stop reason $reason")
         }
     }
 

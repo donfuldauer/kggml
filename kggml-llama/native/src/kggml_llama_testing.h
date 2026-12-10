@@ -40,7 +40,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_abort_after_polls(kggml_llama_cont
 KGGML_LLAMA_API kggml_status kggml_llama_test_abort_poll_count(const kggml_llama_context * context,
                                                                int64_t * out_polls);
 
-/** Number of kggml_llama models / contexts / samplers / mtmd objects currently alive in this process. */
+/** Number of kggml_llama models / contexts / samplers / mtmd objects / chat templates currently alive. */
 KGGML_LLAMA_API int64_t kggml_llama_test_live_objects(void);
 
 /**
@@ -56,6 +56,13 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_
  * up every context (CPU included), 2 also makes the warm-up fail so the create returns BACKEND_UNAVAILABLE.
  */
 KGGML_LLAMA_API void kggml_llama_test_warmup_mode(int32_t mode);
+
+/**
+ * Makes the next `n` libmtmd projector weight-buffer allocations (with tensors to allocate) fail as if ggml could not
+ * allocate them (#276): kggml_llama_mtmd_init() then returns BACKEND_UNAVAILABLE (GPU buffer type) or OUT_OF_MEMORY
+ * (CPU) instead of aborting. Process-wide; 0 disarms.
+ */
+KGGML_LLAMA_API void kggml_llama_test_fail_projector_allocs(int32_t n);
 
 #ifdef __cplusplus
 }

@@ -3,9 +3,9 @@
 # Fix with: scripts/ci/lint-python.sh --fix
 
 # The scripts run with the Python scripts/ci/python.sh resolves: 3.11 or newer (tomllib), except the two Windows /
-# desktop-jar audits below, whose test wrappers accept 3.9.
+# desktop-jar audits below, whose test wrappers accept 3.9, and the benchmark driver (python3 -I on any host, 3.10+).
 target-version = "py311"
-per-file-target-version = { "scripts/ci/audit_pe_linkage.py" = "py39", "scripts/ci/check_native_arch.py" = "py39" }
+per-file-target-version = { "scripts/ci/audit_pe_linkage.py" = "py39", "scripts/ci/check_native_arch.py" = "py39", "scripts/ci/benchmark.py" = "py310" }
 # The column the code is written to (as the Kotlin code, .editorconfig).
 line-length = 120
 cache-dir = "build/python-lint/ruff"

@@ -7,6 +7,10 @@
 // - Show declarations: true
 
 // Library unique name: <com.donfuldauer:kggml-core-api>
+open annotation class com.donfuldauer.kggml.core/ExperimentalKggmlApi : kotlin/Annotation { // com.donfuldauer.kggml.core/ExperimentalKggmlApi|null[0]
+    constructor <init>() // com.donfuldauer.kggml.core/ExperimentalKggmlApi.<init>|<init>(){}[0]
+}
+
 open annotation class com.donfuldauer.kggml.core/InternalKggmlApi : kotlin/Annotation { // com.donfuldauer.kggml.core/InternalKggmlApi|null[0]
     constructor <init>() // com.donfuldauer.kggml.core/InternalKggmlApi.<init>|<init>(){}[0]
 }
@@ -95,8 +99,13 @@ abstract interface com.donfuldauer.kggml.core/InferenceEngine : kotlin/AutoClose
         abstract fun <get-backendConfig>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/InferenceEngine.backendConfig.<get-backendConfig>|<get-backendConfig>(){}[0]
     abstract val isClosed // com.donfuldauer.kggml.core/InferenceEngine.isClosed|{}isClosed[0]
         abstract fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.core/InferenceEngine.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
+    open val activeDeviceName // com.donfuldauer.kggml.core/InferenceEngine.activeDeviceName|{}activeDeviceName[0]
+        open fun <get-activeDeviceName>(): kotlin/String? // com.donfuldauer.kggml.core/InferenceEngine.activeDeviceName.<get-activeDeviceName>|<get-activeDeviceName>(){}[0]
+    open val backendFallbackReason // com.donfuldauer.kggml.core/InferenceEngine.backendFallbackReason|{}backendFallbackReason[0]
+        open fun <get-backendFallbackReason>(): kotlin/String? // com.donfuldauer.kggml.core/InferenceEngine.backendFallbackReason.<get-backendFallbackReason>|<get-backendFallbackReason>(){}[0]
 
     abstract fun close() // com.donfuldauer.kggml.core/InferenceEngine.close|close(){}[0]
+    abstract suspend fun closeAndAwait() // com.donfuldauer.kggml.core/InferenceEngine.closeAndAwait|closeAndAwait(){}[0]
 }
 
 abstract interface com.donfuldauer.kggml.core/MemoryPressureObserver { // com.donfuldauer.kggml.core/MemoryPressureObserver|null[0]
@@ -229,7 +238,7 @@ sealed interface com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfulda
 }
 
 final class com.donfuldauer.kggml.core/BackendConfig { // com.donfuldauer.kggml.core/BackendConfig|null[0]
-    constructor <init>(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.core/BackendConfig.<init>|<init>(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean){}[0]
+    constructor <init>(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.core/BackendConfig.<init>|<init>(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val backend // com.donfuldauer.kggml.core/BackendConfig.backend|{}backend[0]
         final fun <get-backend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.core/BackendConfig.backend.<get-backend>|<get-backend>(){}[0]
@@ -237,6 +246,8 @@ final class com.donfuldauer.kggml.core/BackendConfig { // com.donfuldauer.kggml.
         final fun <get-cpuThreads>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.cpuThreads.<get-cpuThreads>|<get-cpuThreads>(){}[0]
     final val gpuLayers // com.donfuldauer.kggml.core/BackendConfig.gpuLayers|{}gpuLayers[0]
         final fun <get-gpuLayers>(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.gpuLayers.<get-gpuLayers>|<get-gpuLayers>(){}[0]
+    final val useDeviceProfile // com.donfuldauer.kggml.core/BackendConfig.useDeviceProfile|{}useDeviceProfile[0]
+        final fun <get-useDeviceProfile>(): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.useDeviceProfile.<get-useDeviceProfile>|<get-useDeviceProfile>(){}[0]
     final val useFlashAttention // com.donfuldauer.kggml.core/BackendConfig.useFlashAttention|{}useFlashAttention[0]
         final fun <get-useFlashAttention>(): kotlin/Boolean? // com.donfuldauer.kggml.core/BackendConfig.useFlashAttention.<get-useFlashAttention>|<get-useFlashAttention>(){}[0]
     final val useMmap // com.donfuldauer.kggml.core/BackendConfig.useMmap|{}useMmap[0]
@@ -247,7 +258,8 @@ final class com.donfuldauer.kggml.core/BackendConfig { // com.donfuldauer.kggml.
     final fun component3(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean? // com.donfuldauer.kggml.core/BackendConfig.component4|component4(){}[0]
     final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.component5|component5(){}[0]
-    final fun copy(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/BackendConfig.copy|copy(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean){}[0]
+    final fun component6(): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.component6|component6(){}[0]
+    final fun copy(com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean? = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.core/BackendConfig.copy|copy(com.donfuldauer.kggml.core.ComputeBackend;kotlin.Int;kotlin.Int;kotlin.Boolean?;kotlin.Boolean;kotlin.Boolean){}[0]
     final fun effectiveGpuLayers(com.donfuldauer.kggml.core/ComputeBackend = ...): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.effectiveGpuLayers|effectiveGpuLayers(com.donfuldauer.kggml.core.ComputeBackend){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/BackendConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/BackendConfig.hashCode|hashCode(){}[0]

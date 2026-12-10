@@ -7,13 +7,14 @@ name: Kggml Upstream & KMP/Xcode Drift Audit
 # `work-on-issue` skill works an issue, except that no issue is created or touched: branch `chore/drift-audit-<date>`
 # from `main` (or the open `drift-audit` PR's branch), `./scripts/ci-local.sh` gate, a ready PR labelled `drift-audit`
 # with the report as its body, `scripts/ci/wait-pr-checks.sh`, bounded model fixes for CI failures and CodeRabbit
-# threads, CodeRabbit rate limits never blocking (admin merge), and a merge commit. With nothing actionable the run
-# only writes the report to the job summary.
+# threads, a rate-limited CodeRabbit asked once for `@coderabbitai approve` (never an admin merge; no approval stops
+# the run), and a merge commit of exactly the approved head. With nothing actionable the run only writes the
+# report to the job summary.
 #
 # `DRIFT_AUDIT_PAT` (secret, the owner's fine-grained PAT for this repository: Contents, Pull requests and Issues
-# read/write, Actions read, Commit statuses read) pushes and opens the PR: GITHUB_TOKEN pushes do not trigger `ci.yml`
-# or `repo-hygiene.yml`, and only the owner's token can `gh pr merge --admin`. Without it the PR stays open and the
-# job fails.
+# read/write, Actions read, Commit statuses read) pushes and opens the PR: GITHUB_TOKEN pushes would not trigger
+# `ci.yml` or `repo-hygiene.yml`. The job's GITHUB_TOKEN is therefore read-only (OpenSSF Scorecard Token-Permissions,
+# #262); without the PAT a run with actionable drift stops `blocked` after writing the report, and the job fails.
 
 on:
   schedule:
@@ -34,14 +35,8 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: write
-  pull-requests: write
-  issues: read
-  actions: read
-  checks: read
-  statuses: read
-  id-token: write
+# No token permissions by default; the job gets only what it needs (OpenSSF Scorecard Token-Permissions).
+permissions: {}
 
 concurrency:
   group: kggml-drift-audit
@@ -52,6 +47,14 @@ jobs:
   audit-drift:
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    permissions:
+      contents: read # writes (fix branch, PR, merge) use DRIFT_AUDIT_PAT, never GITHUB_TOKEN
+      pull-requests: read
+      issues: read
+      actions: read
+      checks: read
+      statuses: read
+      id-token: write # GitHub OIDC token exchanged for the Anthropic workload-identity token
     env:
       GH_TOKEN: ${{ secrets.DRIFT_AUDIT_PAT || secrets.GITHUB_TOKEN }}
       HAS_DRIFT_AUDIT_PAT: ${{ secrets.DRIFT_AUDIT_PAT != '' }}
@@ -122,7 +125,8 @@ jobs:
           SERVICE_ACCOUNT_ID: svac_01YWPGGmSSQzsDvxSvxprN5y
           WORKSPACE_ID: wrkspc_01BszhTkQCM1Gj4TDefVSCfh
         run: |
-          python3 -m pip install --quiet anthropic
+          # Hash-pinned (OpenSSF Scorecard Pinned-Dependencies, #262); Dependabot bumps the file.
+          python3 -m pip install --quiet --require-hashes --only-binary :all: -r scripts/ci/requirements-drift-audit.txt
           echo "Using model: $ANTHROPIC_MODEL"
           if [ "$OPEN_PR" = "true" ]; then
             python3 scripts/ci/drift_audit.py --state-dir "$DRIFT_AUDIT_DIR"

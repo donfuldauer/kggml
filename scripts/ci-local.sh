@@ -5,7 +5,8 @@
 #   .github/workflows/repo-hygiene.yml    -> agent parity, CI-waiter test, hosted-runner audit, release-audit test,
 #                                            license/NOTICE/fixture audit, docs audit (links, README snippets,
 #                                            coordinates, KDoc), clang-format, ShellCheck + shfmt, actionlint +
-#                                            zizmor (workflows), gitleaks,
+#                                            zizmor (workflows), changelog fragment check, Gradle wrapper
+#                                            checksums, gitleaks,
 #                                            full-history audit
 #   .github/workflows/ci.yml (Ubuntu)     -> Kotlin lint (ktlint via Spotless + Detekt, scripts/ci/lint.sh),
 #                                            ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
@@ -17,7 +18,9 @@
 #                                            verifyMinimalDependencies), :docs-snippets compile (README code
 #                                            against the published artifacts), Maven Central release dry-run
 #                                            (signed staging + audit; iOS components only on macOS), `./gradlew
-#                                            check` + BOM consumer resolution + the sample assemble tasks
+#                                            check` + BOM consumer resolution + the sample assemble tasks,
+#                                            then the Linux desktop natives in the glibc-baseline container
+#                                            + glibc audit (`baseline`, Docker on Linux x86_64)
 # The macOS/iOS job (ci.yml macOS) cannot run on a Linux host;
 # on a macOS host the host build, CTest, linkage audit and jvmTest steps below cover the macOS job.
 #
@@ -27,9 +30,12 @@
 # everything runs. Steps CI does not run on a PR (coverage aside, which ci.yml runs after `check`) are opt-in.
 #
 # Usage: ./scripts/ci-local.sh [--only <steps>] [--skip <steps>] [--strict] [--clean] [--full] [--plan]
-#   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,coverage,instrumented,
-#                            ios-apps,sample-audit,sanitizers
+#   steps (comma-separated): parity,lint,gitleaks,pin,native,jvm,android,sample,snippets,release,check,baseline,coverage,
+#                            instrumented,ios-apps,sample-audit,samples-at-tag,sanitizers,bench
 #   sample-audit  (only with --only) one-off whisper-only-minimal binary symbol audit (desktop + android APK)
+#   samples-at-tag (only with --only) both samples at a release tag built against that release on Maven Central
+#                 (scripts/ci/samples-at-tag.sh, on macOS also their iOS frameworks and Xcode apps; tag from
+#                 KGGML_SAMPLES_TAG, default v<LATEST_RELEASE>)
 #   coverage      (only with --only) merged Kover report of every JVM test + line/branch floors (scripts/ci/coverage.sh),
 #                 then (Linux) the llvm-cov report of the native CTest suites (scripts/ci/native-coverage.sh, report-only)
 #   instrumented  (only with --only) every Android instrumented suite on a connected device / KGGML_AVD emulator
@@ -39,7 +45,10 @@
 #                 (scripts/ci/native-sanitizers.sh all; build/native*-asan, build/native*-tsan, build/native*-fuzz;
 #                 fuzzing needs Clang + libFuzzer)
 #   ios-apps      (only with --only, macOS) the samples' Xcode host apps for the simulator and devices, unsigned
-#                 (scripts/ios/build-xcframeworks.sh + scripts/ios/build-sample-apps.sh)
+#                 (scripts/ios/build-apple-static.sh + scripts/ios/build-sample-apps.sh)
+#   bench         (only with --only) the benchmark suite on the host CPU (#288): scripts/ci/benchmark.py fetch-models
+#                 (about 1.4 GB, cached in ~/.cache/kggml/bench-models) and run --set ci on the host native builds
+#                 (--only native,bench builds them first); prints the table, writes build/benchmarks/report.json
 #   --full     run every non-opt-in step and sub-check regardless of what changed (like the ci:full label). Stands in
 #              for the Linux CI job when a runner fails or hangs (AGENTS.md "When a runner fails or hangs").
 #   --plan     print the classification and which steps would run, then exit without running anything
@@ -56,8 +65,8 @@ cd "${REPO_ROOT}"
 # Make sure commit attribution hooks (.githooks/) are active in this clone.
 ./scripts/install-git-hooks.sh
 
-all_steps=(parity lint gitleaks pin native jvm android sample snippets release check coverage instrumented ios-apps sample-audit
-  sanitizers)
+all_steps=(parity lint gitleaks pin native jvm android sample snippets release check baseline coverage instrumented ios-apps
+  sample-audit samples-at-tag sanitizers bench)
 only=""
 skip=""
 strict=0
@@ -80,7 +89,7 @@ while [[ $# -gt 0 ]]; do
     --full) full=1 ;;
     --plan) plan=1 ;;
     -h | --help)
-      sed -n '2,46p' "$0"
+      sed -n '2,49p' "$0"
       exit 0
       ;;
     *)
@@ -139,9 +148,11 @@ selected() {
   fi
   in_list "${step}" "${skip}" && return 1
   # Opt-in steps: coverage re-runs every JVM test with the Kover agent; instrumented needs a device; ios-apps builds
-  # the iOS xcframeworks and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
-  # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI.
-  case "${step}" in coverage | instrumented | ios-apps | sample-audit | sanitizers) return 1 ;; esac
+  # the Apple static libraries and both Xcode apps; sample-audit runs the one-off whisper-only-minimal binary symbol audit;
+  # sanitizers rebuilds every native project twice (ASan+UBSan, TSan) and runs nightly in CI; bench downloads 1.4 GB
+  # of models and runs for many minutes (benchmarks.yml, nightly).
+  # samples-at-tag builds a published release's samples from Maven Central (post-release.yml, after a release).
+  case "${step}" in coverage | instrumented | ios-apps | sample-audit | samples-at-tag | sanitizers | bench) return 1 ;; esac
   case "${step}" in
     parity | gitleaks) return 0 ;;     # repo-hygiene.yml: each sub-check is gated below; secret-scan runs on every PR
     lint | check | snippets) job_on ;; # Ubuntu job: lint, then `./gradlew check` (incl. :docs-snippets)
@@ -149,6 +160,8 @@ selected() {
     jvm) job_on && { on ci_native || { [[ "$(uname -s)" == Darwin ]] && on ci_macos_jvm; }; } ;;
     sample) job_on && on ci_samples_packaging ;;
     release) job_on && on ci_release_dry_run ;;
+    # ci.yml Ubuntu job, last step (it replaces the release trees the steps before use; #329).
+    baseline) on ci_linux && { on ci_full || on ci_release_dry_run; } ;;
     *) return 0 ;;
   esac
 }
@@ -283,6 +296,9 @@ for step in "${all_steps[@]}"; do
       run_when test_wait_pr_checks waiter ./scripts/tests/test-wait-pr-checks.sh
       run_when workflow_audit runners ./scripts/ci/verify-hosted-runners.sh
       run_when workflow_audit rn-test ./scripts/tests/test-verify-hosted-runners.sh
+      # CodeQL on every ready PR, no PR opened with GITHUB_TOKEN (OpenSSF Scorecard SAST, #265).
+      run_when workflow_audit sast python3 -I ./scripts/ci/sast_coverage.py audit
+      run_when workflow_audit sast-test python3 -I ./scripts/tests/test_sast_coverage.py
       # actionlint + zizmor on the workflows and dependabot.yml with the pinned versions (#204).
       if ! on workflow_audit; then
         record wf-lint "skipped (no relevant changes)"
@@ -293,18 +309,35 @@ for step in "${all_steps[@]}"; do
         missing wf-lint "pinned actionlint/zizmor/ShellCheck not installed (scripts/ci/setup/linux.sh --workflow-lint)"
       fi
       run_when test_verify_release rel-test ./scripts/tests/test-verify-release.sh
-      run_when test_verify_release spm-test ./scripts/tests/test-swift-package.sh
       run_when test_verify_release rv-test ./scripts/tests/test-release-versions.sh
+      run_when test_verify_release notes-test ./scripts/tests/test-release-notes.sh
       run_when test_check_native_arch arch-test ./scripts/tests/test-check-native-arch.sh
       run_when test_check_c_abi cabi-test ./scripts/tests/test-check-c-abi.sh
       run_when test_audit_pe_linkage pe-test ./scripts/tests/test-audit-pe-linkage.sh
       run_when test_check_jni_critical jc-test ./scripts/tests/test-check-jni-critical.sh
       run_when test_native_werror werror-test ./scripts/tests/test-native-werror.sh
       run_when test_osv_scan osv-test ./scripts/tests/test-osv-scan.sh
+      run_when test_aggregate_profiles agg-test ./scripts/tests/test-aggregate-profiles.sh
+      run_when test_benchmark bench-test ./scripts/tests/test-benchmark.sh
       run_when test_sbom sbom-test ./scripts/tests/test-sbom.sh
       run_when test_audit_hardening hard-test ./scripts/tests/test-audit-hardening.sh
+      run_when test_audit_glibc_baseline glibc-test ./scripts/tests/test-audit-glibc-baseline.sh
       run_when test_cmake_dev_checks cdc-test ./scripts/tests/test-cmake-dev-checks.sh
+      run_when test_publish_snapshot snap-test ./scripts/tests/test-publish-snapshot.sh
+      run_when test_api_docs apidoc-test ./scripts/tests/test-api-docs.sh
       run_when test_audit_binary_symbols abs-test ./scripts/tests/test-audit-binary-symbols.sh
+      run_when test_audit_apple_single_ggml asg-test ./scripts/tests/test-audit-apple-single-ggml.sh
+      # repo-hygiene.yml job changelog (every PR): a fragment for published-module changes, `### Upgrading` for removed
+      # API dump lines (Changelog: none trailer or KGGML_CHANGELOG_SKIP=1 for the no-changelog label).
+      if changelog_base="$(git merge-base HEAD origin/main 2>/dev/null)"; then
+        run_step changelog python3 -I scripts/ci/release_notes.py check --base "${changelog_base}"
+      else
+        run_step changelog python3 -I scripts/ci/release_notes.py check
+      fi
+      # repo-hygiene.yml job wrapper-validation (every PR): the three Gradle wrappers' jar and distribution checksums
+      # against Gradle's published ones (CI also runs gradle/actions/wrapper-validation, #263).
+      run_step wrappers ./scripts/ci/verify-gradle-wrappers.sh
+      run_step wr-test ./scripts/tests/test-verify-gradle-wrappers.sh
       run_when license_audit license ./scripts/ci/verify-licenses.sh
       run_when license_audit l-test ./scripts/tests/test-verify-licenses.sh
       run_when docs_audit docs ./scripts/ci/verify-docs.sh
@@ -348,6 +381,8 @@ for step in "${all_steps[@]}"; do
       run_when test_audit_history h-test ./scripts/tests/test-audit-history.sh
       run_when test_classify_changes cls-test ./scripts/tests/test-classify-changes.sh
       run_when test_gradle_strict gs-test ./scripts/tests/test-gradle-strict.sh
+      run_when test_samples_at_tag sat-test ./scripts/tests/test-samples-at-tag.sh
+      run_when test_report_nightly_failure nr-test ./scripts/tests/test-report-nightly-failure.sh
       run_when test_sync_session_checkout ss-test ./scripts/tests/test-sync-session-checkout.sh
       ;;
     lint)
@@ -422,8 +457,11 @@ for step in "${all_steps[@]}"; do
     sample)
       if sdk="$(find_sdk)"; then
         export ANDROID_HOME="${sdk}"
-        run_step sc-check bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check --console=plain ${sample_check_args[*]:-}"
-        run_step s-check bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check --console=plain ${sample_check_args[*]:-}"
+        # Against this checkout (an included build), as in CI: explicit, a release commit defaults to Maven Central.
+        run_step sc-check bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh check -Pkggml.sdk=checkout --console=plain ${sample_check_args[*]:-}"
+        run_step s-check bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh check -Pkggml.sdk=checkout --console=plain ${sample_check_args[*]:-}"
+        # Where Kggml comes from (kggml.sdk) in the samples' settings: checkout, central, a bad value, outside a checkout.
+        run_step s-sdk-test ./scripts/tests/test-sample-sdk.sh
       else
         missing s-check "Android SDK not found (sample checks need ANDROID_HOME)"
       fi
@@ -460,8 +498,18 @@ for step in "${all_steps[@]}"; do
         run_step g-check ./scripts/ci/gradle-strict.sh check -Pkggml.werror=true --console=plain ${mac_check_args[@]+"${mac_check_args[@]}"}
         # Publish first, in its own invocation: the configuration cache resolves the consumer graph while configuring.
         run_step g-bom-consumer bash -c "./scripts/ci/gradle-strict.sh publishAllPublicationsToKggmlVerificationRepository ${mac_check_args[*]:-} --console=plain && ./scripts/ci/gradle-strict.sh :kggml-bom:verifyBomConsumerResolution --console=plain"
-        run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
-        run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
+        # The samples against this checkout, as the Ubuntu job does: packaged (APKs, the minimal one with its native
+        # libraries; desktop jar) on sample / native / release changes, only compiled (compileAllTargets) on a library
+        # main-source change.
+        if on ci_samples_packaging; then
+          run_step g-assemble-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug desktopJar"
+          run_step g-assemble-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh -Pkggml.sdk=checkout -Pkggml.bundleNative=true --console=plain check ${sample_check_args[*]:-} :androidApp:assembleDebug"
+        elif on ci_samples_compile; then
+          run_step g-compile-showcase bash -c "cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh compileAllTargets -Pkggml.sdk=checkout --console=plain"
+          run_step g-compile-minimal bash -c "cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh compileAllTargets -Pkggml.sdk=checkout --console=plain"
+        else
+          record g-samples "skipped (no sample or library main-source changes)"
+        fi
       else
         missing check "Android SDK not found (./gradlew check needs ANDROID_HOME)"
       fi
@@ -476,11 +524,36 @@ for step in "${all_steps[@]}"; do
         missing n-cov "native coverage needs a Linux host with clang++ and llvm-cov (scripts/ci/setup/linux.sh --fuzz)"
       fi
       ;;
+    baseline)
+      # The Linux desktop natives as desktop-natives.yml builds them: in the glibc-baseline container, then audited
+      # against glibc 2.35 / GCC 12's libstdc++ (scripts/ci/build-linux-baseline.sh, #329).
+      if [[ "$(uname -s)/$(uname -m)" != Linux/x86_64 ]]; then
+        missing baseline "the glibc-baseline container build needs a Linux x86_64 host"
+      elif ! docker info >/dev/null 2>&1; then
+        missing baseline "Docker not found or its daemon is not running (scripts/ci/build-linux-baseline.sh)"
+      else
+        run_step baseline-x64 ./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan
+        run_step baseline-arm64 ./scripts/ci/build-linux-baseline.sh linux-aarch64
+      fi
+      ;;
     sanitizers)
       case "$(uname -s)/$(uname -m)" in
         Linux/x86_64 | Darwin/arm64) run_step sanitizers ./scripts/ci/native-sanitizers.sh all ${clean_flag[@]+"${clean_flag[@]}"} ;;
         *) missing sanitizers "sanitizer builds need a Linux x86_64 or macOS arm64 host" ;;
       esac
+      ;;
+    samples-at-tag)
+      if sdk="$(find_sdk)"; then
+        export ANDROID_HOME="${sdk}"
+        tag="${KGGML_SAMPLES_TAG:-v$(sed -n 's/^LATEST_RELEASE=//p' gradle.properties | tail -n 1)}"
+        run_step samples-at-tag ./scripts/ci/samples-at-tag.sh "${tag}"
+      else
+        missing samples-at-tag "Android SDK not found (the sample builds need ANDROID_HOME)"
+      fi
+      ;;
+    bench)
+      run_step bench-fetch python3 -I scripts/ci/benchmark.py fetch-models --set ci
+      run_step bench python3 -I scripts/ci/benchmark.py run --set ci
       ;;
     instrumented)
       if sdk="$(find_sdk)"; then
@@ -493,6 +566,8 @@ for step in "${all_steps[@]}"; do
       ;;
     ios-apps)
       if [[ "$(uname -s)" == Darwin ]] && command -v xcodebuild >/dev/null 2>&1; then
+        # The Apple static libraries the checkout's klibs embed (#285; each one skipped when already built).
+        run_step apple-libs ./scripts/ios/build-apple-static.sh all
         run_step ios-apps ./scripts/ios/build-sample-apps.sh all
       else
         missing ios-apps "Xcode not found (the iOS apps build on macOS only)"

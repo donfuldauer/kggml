@@ -11,7 +11,8 @@ implementation("com.donfuldauer:kggml-runtime-vulkan")
 Nothing to call. When `:kggml-runtime` loads, it looks for the module (Android: `libggml-vulkan.so` in the app; JVM:
 `/kggml/native-addons/<platform>/ggml-vulkan/` in this jar, or the `kggml.native.addons.path` directory) and registers it
 with ggml's backend registry (`kggml_runtime_load_backend`), so every engine sees the GPU: `ComputeBackend.GPU_VULKAN` targets it
-and `AUTO` prefers it over the CPU (an OpenCL device from `kggml-runtime-opencl` comes first).
+and `AUTO` prefers it over the CPU on the desktop and, for diffusion, on Android (whisper's and llama's `AUTO` is the CPU on
+Android).
 `KggmlRuntimeVulkan.isRegistered` / `isAvailable` report the outcome.
 
 | Situation | Result |
@@ -19,7 +20,7 @@ and `AUTO` prefers it over the CPU (an OpenCL device from `kggml-runtime-opencl`
 | Android 9+ device with a Vulkan 1.1+ GPU driver | Vulkan available; engines can run on the GPU |
 | Android 8.x, or no usable driver | Module not loaded / no devices; a logcat warning (`kggml`), engines on the CPU |
 | Emulator (software Vulkan) | Registered with 0 devices (ggml-vulkan ignores CPU Vulkan implementations); CPU |
-| Imagination PowerVR GPU (Pixel 10 and later: Tensor G5+, some MediaTek phones) | Registered with 0 usable devices: the PowerVR driver runs ggml's shaders incorrectly and can hang, so `AUTO` and `GPU_VULKAN` use the CPU. Set the environment variable `KGGML_VULKAN_ALLOW_POWERVR=1` before the runtime loads to test a newer driver |
+| Imagination PowerVR GPU (Pixel 10 and later: Tensor G5+, some MediaTek phones) | Registered with 0 usable devices: the PowerVR driver runs ggml's shaders incorrectly and can hang, so `AUTO` and `GPU_VULKAN` use the CPU. Each excluded device is logged once (`kggml`), and engines report the exclusion as `backendFallbackReason`. Set the environment variable `KGGML_VULKAN_ALLOW_POWERVR=1` before the runtime loads to test a newer driver |
 | JVM desktop Linux x86_64 with a Vulkan driver (Mesa, NVIDIA, AMD) | Vulkan available; engines can run on the GPU |
 | JVM desktop Windows x64 with a GPU driver (NVIDIA, AMD, Intel; they install `vulkan-1.dll`) | Vulkan available; engines can run on the GPU |
 | JVM desktop Linux / Windows without a Vulkan loader (`libvulkan.so.1` / `vulkan-1.dll`) or driver | Module not loaded / no devices; a warning (`System.Logger` `com.donfuldauer.kggml`), CPU |
@@ -46,11 +47,17 @@ instance-level lookup left `vkGetBufferDeviceAddress` null, since the dispatcher
 device functions through the instance only, which on Android returned a null `vkGetBufferDeviceAddress` and crashed the
 first weight allocation on an Adreno 730 (#157). A device that still has no `vkGetBufferDeviceAddress` runs with buffer
 device addresses turned off instead of calling null, and logs why (its Vulkan version, driver version and whether
-`VK_KHR_buffer_device_address` is offered and enabled, #219). On the proprietary Qualcomm driver without
-cooperative-matrix support, quantized matmuls use only ggml's small tile: the Adreno 730 driver fails to link the
-medium one (`createComputePipeline: ErrorUnknown`, #219). Whisper also runs a short warm-up at load on every GPU
-backend, so a compute pipeline the driver still cannot build fails the load and falls back to the CPU instead of
-failing the first transcription. The patch fails the configure step if a ggml bump changes that
+`VK_KHR_buffer_device_address` is offered and enabled, #219). A compute pipeline whose compilation fails is released,
+so a later request for it retries (and fails again) instead of waiting forever (#219). On the Adreno 730 (proprietary
+driver 0615.98) ggml's quantized shaders fail to link (`createComputePipeline: ErrorUnknown`, #231): the
+matrix-matrix ones at every tile size, with and without FP16 accumulation (`matmul_quant_f32[_f16acc]_aligned_0/1`,
+Whisper), and the matrix-vector one (`mul_mat_vec_q8_0_f32_f32`, llama). Whisper and llama run a short warm-up at load
+on every GPU backend, so such a pipeline fails the load with `BACKEND_UNAVAILABLE` instead of failing the first
+transcription or generation; with backend fallback allowed (the default) and a next backend in
+`ComputeBackend.fallback`, the engine then loads on the CPU, otherwise the load throws `BackendUnavailableException`.
+Llama encoder-decoder models skip the warm-up (their decoder needs an encoder output first), so for them the failure
+surfaces from the first generation instead. That device is also Vulkan 1.1, so it runs with buffer device addresses off (ggml
+does not enable `VK_KHR_buffer_device_address`, #231). The patch fails the configure step if a ggml bump changes that
 code, and `scripts/ci/verify-ggml-pin.sh` checks that it still applies to the pinned ggml. The patch also marks the
 `add_narrow_n_cm1` lambda `[[maybe_unused]]`: it is only called when glslc supports cooperative matrices, which the
 Android NDK's does not, and clang reported it as an unused variable (#197).

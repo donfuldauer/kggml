@@ -1,9 +1,12 @@
 name: Prepare release
 
 # Step 1 of an automated release (docs/RELEASING.md): opens the release pull request, the one commit that sets
-# VERSION_NAME to the release version. Merging it is the decision to release: tag-release.yml then tags the merge commit,
-# the tag runs release.yml (Maven Central, GitHub release, SwiftPM manifest), and post-release.yml opens the pull request
-# that moves main to the next development version and the documentation to the new release.
+# VERSION_NAME to the release version, moves the standalone samples to it (release_versions.py set-sample-version) and
+# folds the changelog.d/ fragments into the release's CHANGELOG.md section (release_notes.py release), the source of
+# its GitHub release notes; the pull request shows a preview of them.
+# Merging it is the decision to release: tag-release.yml then tags the merge commit, the tag runs release.yml (Maven
+# Central, GitHub release), and post-release.yml opens the pull request that moves main to the next
+# development version and the documentation to the new release.
 #
 # Run it from the branch to release (Actions -> Prepare release -> Run workflow -> "Use workflow from"):
 #   main                       the next minor/major release: VERSION_NAME without -SNAPSHOT (0.2.0-SNAPSHOT -> 0.2.0)
@@ -80,6 +83,22 @@ jobs:
           fi
           previous="$(tool get VERSION_NAME)"
           tool set-version "${version}"
+          # The release commit pins the samples to the release, so its tag builds them against it from Maven Central
+          # (kggml.sdk=central, the default at a release version). This pull request's CI builds them against its own
+          # commit (-Pkggml.sdk=checkout).
+          samples_previous="$(tool sample-version)"
+          tool set-sample-version "${version}" >/dev/null
+          # The release's CHANGELOG.md section, from the pending changelog.d/ fragments (deleted in the same commit) and
+          # docs/KNOWN_LIMITATIONS.md; release.yml renders the GitHub release notes from it (docs/RELEASING.md).
+          # A maintenance branch cut from a tag older than CHANGELOG.md (v0.2.0) has none: release.yml then writes a
+          # one-line note.
+          notes="(no CHANGELOG.md on ${BASE}: the GitHub release gets a one-line note)"
+          if [[ -f CHANGELOG.md ]]; then
+            python3 -I scripts/ci/release_notes.py release "${version}" >/dev/null
+            # The previous release's tag gives the notes' upstream "bumped" marks.
+            git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+            notes="$(python3 -I scripts/ci/release_notes.py render "${version}")"
+          fi
 
           bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
@@ -89,16 +108,29 @@ jobs:
           git push origin "HEAD:refs/heads/${branch}"
 
           body="$(cat <<EOF
-          Releases Kggml **${version}** from \`${BASE}\`: \`VERSION_NAME\` ${previous} -> ${version}, nothing else.
+          Releases Kggml **${version}** from \`${BASE}\`: \`VERSION_NAME\` ${previous} -> ${version}, and the standalone samples'
+          Kggml version (\`samples/*/gradle/libs.versions.toml\`) ${samples_previous} -> ${version}, nothing else. CI builds
+          the samples from this commit's checkout (\`-Pkggml.sdk=checkout\`); at the tag they build against ${version} on
+          Maven Central.
 
           **Merging this pull request publishes ${version} to Maven Central, which is permanent.** After the merge:
           1. \`tag-release.yml\` tags the merge commit \`v${version}\`.
-          2. \`release.yml\` builds, signs and uploads every coordinate (automatic publishing), drafts the GitHub release and
-             pushes the SwiftPM manifest as \`swiftpm/v${version}\`.
+          2. \`release.yml\` builds, signs and uploads every coordinate (automatic publishing) and drafts the GitHub release.
           3. \`post-release.yml\` waits until Maven Central serves ${version}, publishes the GitHub release and opens the pull
-             request that updates \`main\` (\`LATEST_RELEASE\`, documented coordinates, \`Package.swift\`, next \`-SNAPSHOT\`).
+             request that updates \`main\` (\`LATEST_RELEASE\`, documented coordinates, next \`-SNAPSHOT\`).
 
           Close it unmerged (and delete the branch) to cancel. See docs/RELEASING.md.
+
+          **Release notes.** This commit also moves the pending \`changelog.d/\` fragments into the new ${version} section of
+          \`CHANGELOG.md\`, which is what the GitHub release notes are rendered from (preview below). To change the
+          notes, edit that section in this pull request before merging it: add a summary paragraph under the heading,
+          reorder or reword entries (docs/RELEASING.md, "Release notes").
+
+          <details><summary>Release notes preview</summary>
+
+          ${notes}
+
+          </details>
           EOF
           )"
           url="$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f base="${BASE}" -f head="${branch}" \

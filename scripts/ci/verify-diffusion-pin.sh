@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Verifies the stable-diffusion.cpp submodule HEAD matches KGGML_DIFFUSION_UPSTREAM_COMMIT in
-# kggml-diffusion/native/CMakeLists.txt and NOTICE. Shared by CI and ./scripts/ci-local.sh.
+# kggml-diffusion/native/CMakeLists.txt and NOTICE, and that Kggml's build-time patch of it
+# (kggml-diffusion/native/cmake/kggml-sd-patch.cmake, #238) still applies, so a pin bump that breaks it fails here.
+# Shared by CI and ./scripts/ci-local.sh.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,4 +29,14 @@ if [[ "${gitlink}" != "${pinned}" ]]; then
   echo "superproject gitlink (${gitlink:-none}) does not match pinned commit (${pinned})" >&2
   exit 1
 fi
+patched_dir="$(mktemp -d)"
+trap 'rm -rf "${patched_dir}"' EXIT
+cmake -DKGGML_SD_SRC_DIR=kggml-diffusion/native/third_party/stable-diffusion.cpp/src \
+  -DKGGML_SD_OUT_DIR="${patched_dir}" \
+  -P kggml-diffusion/native/cmake/kggml-sd-patch.cmake
+if grep -qE 'GGML_ASSERT\(![A-Za-z_0-9]+\.empty\(\)\);' "${patched_dir}/conditioner.hpp" "${patched_dir}/stable-diffusion.cpp"; then
+  echo "stable-diffusion.cpp patch (#238) left a GGML_ASSERT(!x.empty()) in place" >&2
+  exit 1
+fi
+echo "stable-diffusion.cpp patch (#238): applies"
 echo "stable-diffusion.cpp pin: OK"

@@ -7,7 +7,7 @@ import platform.Foundation.NSTemporaryDirectory
 
 @OptIn(ExperimentalForeignApi::class)
 actual object NativeTestEnvironment {
-    /** iOS test executables link the engine xcframeworks, so the engines are always present when tests run. */
+    /** iOS test executables link the klibs' static libraries, so the engines are always present when tests run. */
     actual val requireNative: Boolean = true
 
     actual fun newTempDirectory(): String {

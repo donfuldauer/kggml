@@ -19,7 +19,12 @@ plugins {
 // ---------------------------------------------------------------------------------------------------------
 // API reference (Dokka, issue #153). `./gradlew dokkaGenerate` renders the KDoc of every published library module into
 // one site at build/dokka/html (each module's own site: <module>/build/dokka/html, also packed into its -javadoc.jar).
-// release.yml publishes the aggregated site to GitHub Pages; the release dry-run builds it on PRs.
+// .github/workflows/api-docs.yml publishes the aggregated site to GitHub Pages; the release dry-run builds it on PRs.
+//
+// Versions: the site shows the version it documents (VERSION_NAME) next to its name, and Dokka's versioning plugin adds a
+// version dropdown once older releases are passed in with -Pkggml.dokkaOlderVersionsDir=<dir>: one subdirectory per
+// release holding that release's site (the kggml-api-docs-<version>.zip asset of its GitHub release). The site's root
+// stays the version built, so the dropdown defaults to it; older releases go under older/<version>/.
 // ---------------------------------------------------------------------------------------------------------
 val documentedProjects = listOf(
     ":kggml-core-api",
@@ -31,14 +36,46 @@ val documentedProjects = listOf(
     ":kggml-diffusion",
     ":kggml-model-manager",
 )
+val dokkaVersion: String = providers.gradleProperty("VERSION_NAME").get()
+val dokkaOlderVersionsDir: Provider<Directory> =
+    providers.gradleProperty("kggml.dokkaOlderVersionsDir").map { layout.projectDirectory.dir(it) }
 dokka {
     moduleName.set("Kggml")
+    moduleVersion.set(dokkaVersion)
     dokkaPublications.html {
         includes.from("docs/api/Kggml.md")
+    }
+    // Kggml branding: logo (follows Dokka's light / dark theme), accent colour, favicons, link previews, footer and a
+    // header link to the repository. The module sites get the same from KggmlPublishingPlugin (DOKKA_BRANDING_*).
+    pluginsConfiguration.html {
+        customAssets.from(
+            "docs/assets/logo/kggml-icon-light.svg",
+            "docs/assets/logo/kggml-icon-dark.svg",
+            "docs/api/images/logo-icon.svg",
+            "docs/api/images/favicon-32.png",
+            "docs/api/images/apple-touch-icon.png",
+            "docs/api/images/kggml-social.png",
+        )
+        customStyleSheets.from("docs/api/styles/logo-styles.css")
+        templatesDir.set(layout.projectDirectory.dir("docs/api/templates"))
+        homepageLink.set(providers.gradleProperty("POM_URL"))
+        footerMessage.set(
+            providers.fileContents(layout.projectDirectory.file("docs/api/footer.html")).asText.map(String::trim),
+        )
+    }
+    pluginsConfiguration.versioning {
+        version.set(dokkaVersion)
+        olderVersionsDir.set(dokkaOlderVersionsDir)
     }
 }
 dependencies {
     documentedProjects.forEach { dokka(project(it)) }
+    dokkaHtmlPlugin(libs.dokka.versioning.plugin)
+    constraints {
+        dokkaHtmlPlugin(libs.plexus.utils) {
+            because("the versioning plugin's maven-artifact brings plexus-utils 3.3.0 (GHSA-6fmv-xxpf-w3cw, fixed in 3.6.1)")
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -94,6 +131,18 @@ subprojects {
         }
     }
 }
+// The same cap and per-test logging for the Kotlin/Native host tests (macosArm64Test, issue #93). They share the
+// per-user temporary directory (NSTemporaryDirectory() does not follow TMPDIR there), so the engines' Apple tests keep
+// their fixtures in subdirectories of their own (AppleNative*Test).
+subprojects {
+    tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeHostTest>().configureEach {
+        timeout.set(iosTestTimeoutMinutes.map { java.time.Duration.ofMinutes(it) })
+        testLogging {
+            events("started", "passed", "skipped", "failed")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // Lint (issue #141). `./gradlew spotlessApply` formats every Kotlin source and Gradle Kotlin script with ktlint
@@ -112,6 +161,9 @@ val lintedProjects = coveredProjects + listOf(
     ":kggml-runtime-vulkan",
     ":kggml-runtime-opencl",
     ":kggml-test-support",
+    ":kggml-benchmark",
+    ":kggml-benchmark-app",
+    ":benchmarks",
     ":architecture-tests",
     ":docs-snippets",
 )
@@ -125,6 +177,9 @@ val detektedProjects = listOf(
     ":kggml-diffusion",
     ":kggml-model-manager",
     ":kggml-test-support",
+    ":kggml-benchmark",
+    ":kggml-benchmark-app",
+    ":benchmarks",
     ":integration-tests",
     ":architecture-tests",
     ":docs-snippets",
@@ -206,8 +261,9 @@ dependencyAnalysis {
         all {
             onAny { severity("fail") }
             ignoreSourceSet(
-                "commonTest", "jvmTest", "androidHostTest", "androidDeviceTest", "appleTest", "iosTest", "nativeTest",
-                "test", "androidTest", "androidUnitTest",
+                "commonTest", "jvmTest", "androidHostTest", "androidDeviceTest", "appleTest", "iosTest", "iosSimulatorArm64Test",
+                "macosTest", "macosArm64Test",
+                "nativeTest", "test", "androidTest", "androidUnitTest",
             )
             onIncorrectConfiguration { exclude(":kggml-runtime") }
             // Test-classpath advice that ignoreSourceSet does not catch for KMP test source sets (DAGP 3.21): kotlin-test

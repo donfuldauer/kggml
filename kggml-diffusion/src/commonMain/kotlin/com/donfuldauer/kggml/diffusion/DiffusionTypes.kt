@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.diffusion
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
 
 /**
@@ -16,7 +17,11 @@ import com.donfuldauer.kggml.core.InferenceException
  * @property clipGPath optional CLIP-G text encoder (SD 3).
  * @property t5xxlPath optional T5-XXL text encoder (SD 3 / Flux).
  * @property llmPath optional LLM text encoder (Qwen-Image, Z-Image, ...).
+ *
+ * Experimental: the component-file set follows stable-diffusion.cpp's per-architecture loader, which still changes
+ * (Flux, SD 3.5, new VAEs). The single-file `DiffusionEngine(modelPath)` factory is stable.
  */
+@ExperimentalKggmlApi
 public data class DiffusionModelFiles(
     val modelPath: String? = null,
     val diffusionModelPath: String? = null,
@@ -123,8 +128,10 @@ public enum class DiffusionScheduler(internal val nativeValue: Int) {
  *
  * @property prompt what to draw; must not be blank.
  * @property negativePrompt what to steer away from (only used when [cfgScale] != 1).
- * @property width image width in pixels: a positive multiple of 8, at most [MAX_DIMENSION].
- * @property height image height in pixels: a positive multiple of 8, at most [MAX_DIMENSION].
+ * @property width image width in pixels: a positive multiple of 8, at most [MAX_DIMENSION]. The loaded model may need
+ *   a larger multiple ([DiffusionModelInfo.dimensionMultiple], 64 for SD 1.x / 2.x / XL), which
+ *   [DiffusionEngine.generate] checks.
+ * @property height image height in pixels: like [width].
  * @property sampleSteps denoising steps, `1..`[MAX_SAMPLE_STEPS]. Cancellation takes effect between steps.
  * @property cfgScale classifier-free guidance scale (finite, `>= 0`; `1` disables CFG and the negative prompt).
  * @property distilledGuidance guidance of distilled-guidance models such as Flux (finite, `>= 0`).
@@ -190,7 +197,10 @@ public data class DiffusionGenerationParams(
         /** Largest accepted [sampleSteps] (the native wrapper's limit). */
         public const val MAX_SAMPLE_STEPS: Int = 10000
 
-        /** [width] and [height] must be multiples of this. */
+        /**
+         * [width] and [height] must be multiples of this, for every model; the loaded model may need a larger multiple
+         * ([DiffusionModelInfo.dimensionMultiple]).
+         */
         public const val DIMENSION_MULTIPLE: Int = 8
 
         private fun requireDimension(name: String, value: Int) {
@@ -296,6 +306,14 @@ public data class DiffusionModelInfo(
     val defaultSampler: DiffusionSampler,
     /** CPU threads stable-diffusion.cpp uses. */
     val threads: Int,
+    /**
+     * [DiffusionGenerationParams.width] and [DiffusionGenerationParams.height] must be multiples of this for the
+     * loaded model: 64 for SD 1.x / 2.x / XL, 8 or 16 for Flux, SD3 and other DiT models. [DiffusionEngine.generate]
+     * rejects other sizes with an [IllegalArgumentException] before any native work; fit a size with
+     * `maxOf(dimensionMultiple, size / dimensionMultiple * dimensionMultiple)` (520 -> 512, and 32 -> 64 rather than
+     * 0). Always a positive multiple of [DiffusionGenerationParams.DIMENSION_MULTIPLE].
+     */
+    @IntroducedAt("0.3.0") val dimensionMultiple: Int = DiffusionGenerationParams.DIMENSION_MULTIPLE,
 )
 
 /**

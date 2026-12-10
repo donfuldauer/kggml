@@ -1,0 +1,143 @@
+package com.donfuldauer.kggml.benchmarks
+
+import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
+
+/** The engine a scenario drives. */
+internal enum class BenchmarkEngine(val id: String) {
+    NOOP("noop"),
+    WHISPER("whisper"),
+    LLAMA("llama"),
+    DIFFUSION("diffusion"),
+}
+
+/**
+ * One benchmark process's options: the command line of `BenchmarkMain` (`--name value`) and the Android
+ * instrumentation arguments (`kggml.bench.<name>`) share these names and rules.
+ *
+ * @property scenarioId free-form id echoed into the report (`whisper-tiny-en-q8`, ...); it also names the model.
+ * @property engine the engine to drive.
+ * @property model the model file (not for [BenchmarkEngine.NOOP]).
+ * @property audio the 16 kHz mono 16-bit WAV file ([BenchmarkEngine.WHISPER] only).
+ * @property backend the requested compute backend.
+ * @property threads CPU threads, `0` for [BackendConfig.AUTO_THREADS].
+ * @property repetitions measured repetitions on one engine.
+ * @property warmup unmeasured repetitions before them.
+ * @property loadRepetitions separate engine opens whose load time is measured.
+ * @property out the report file (a path on the JVM, a file name under `files/kggml-bench/` on Android).
+ */
+internal data class BenchmarkOptions(
+    val scenarioId: String,
+    val engine: BenchmarkEngine,
+    val model: String?,
+    val audio: String?,
+    val backend: ComputeBackend,
+    val threads: Int,
+    val repetitions: Int,
+    val warmup: Int,
+    val loadRepetitions: Int,
+    val out: String?,
+) {
+    /** The engine configuration of every open: [backend], no GPU layers on the CPU, [threads]. */
+    val backendConfig: BackendConfig
+        get() = BackendConfig(
+            backend = backend,
+            gpuLayers = if (backend == ComputeBackend.CPU_ONLY) 0 else BackendConfig.ALL_GPU_LAYERS,
+            cpuThreads = if (threads == 0) BackendConfig.AUTO_THREADS else threads,
+        )
+
+    internal companion object {
+        const val SCENARIO = "scenario"
+        const val ENGINE = "engine"
+        const val MODEL = "model"
+        const val AUDIO = "audio"
+        const val BACKEND = "backend"
+        const val THREADS = "threads"
+        const val REPETITIONS = "repetitions"
+        const val WARMUP = "warmup"
+        const val LOAD_REPETITIONS = "load-repetitions"
+        const val OUT = "out"
+
+        /** Every option name. */
+        val NAMES: Set<String> = setOf(SCENARIO, ENGINE, MODEL, AUDIO, BACKEND, THREADS, REPETITIONS, WARMUP, LOAD_REPETITIONS, OUT)
+
+        private const val DEFAULT_REPETITIONS = 5
+        private const val DEFAULT_WARMUP = 1
+        private const val DEFAULT_LOAD_REPETITIONS = 3
+
+        /** One line per option, for the command line's usage message. */
+        val USAGE: String = """
+            |Options (all --name value):
+            |  --scenario <id>            scenario id echoed into the report (required)
+            |  --engine <e>               noop | whisper | llama | diffusion (required)
+            |  --model <path>             model file (whisper, llama, diffusion)
+            |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper)
+            |  --backend <name>           ComputeBackend name (default CPU_ONLY)
+            |  --threads <n>              CPU threads, 0 = automatic (default 0)
+            |  --repetitions <n>          measured repetitions (default $DEFAULT_REPETITIONS)
+            |  --warmup <n>               warm-up repetitions (default $DEFAULT_WARMUP)
+            |  --load-repetitions <n>     measured engine opens (default $DEFAULT_LOAD_REPETITIONS)
+            |  --out <file>               report file (required)
+        """.trimMargin()
+
+        /**
+         * Splits `--name value` pairs.
+         *
+         * @throws IllegalArgumentException for an unknown or repeated option, or one without a value.
+         */
+        fun parseCommandLine(args: Array<String>): Map<String, String> {
+            require(args.size % 2 == 0) { "expected --name value pairs, got ${args.size} arguments" }
+            val values = linkedMapOf<String, String>()
+            for (i in args.indices step 2) {
+                val flag = args[i]
+                require(flag.startsWith("--")) { "expected an option, got '$flag'" }
+                val name = flag.removePrefix("--")
+                require(name in NAMES) { "unknown option $flag" }
+                require(values.put(name, args[i + 1]) == null) { "option $flag given twice" }
+            }
+            return values
+        }
+
+        /**
+         * Validates [values] (option name to value) into options.
+         *
+         * @throws IllegalArgumentException for a missing, unknown or invalid value.
+         */
+        fun from(values: Map<String, String>): BenchmarkOptions {
+            val unknown = values.keys - NAMES
+            require(unknown.isEmpty()) { "unknown options: ${unknown.sorted().joinToString()}" }
+            val scenario = requireNotNull(values[SCENARIO]?.takeIf(String::isNotBlank)) { "--$SCENARIO is required" }
+            val engineName = requireNotNull(values[ENGINE]) { "--$ENGINE is required" }
+            val engine = requireNotNull(BenchmarkEngine.entries.firstOrNull { it.id == engineName }) {
+                "unknown engine '$engineName' (${BenchmarkEngine.entries.joinToString { it.id }})"
+            }
+            val model = values[MODEL]
+            require(engine == BenchmarkEngine.NOOP || !model.isNullOrBlank()) { "--$MODEL is required for $engineName" }
+            val audio = values[AUDIO]
+            require(engine != BenchmarkEngine.WHISPER || !audio.isNullOrBlank()) { "--$AUDIO is required for whisper" }
+            val backendName = values[BACKEND] ?: ComputeBackend.CPU_ONLY.name
+            val backend = requireNotNull(ComputeBackend.entries.firstOrNull { it.name == backendName }) {
+                "unknown backend '$backendName' (${ComputeBackend.entries.joinToString()})"
+            }
+            return BenchmarkOptions(
+                scenarioId = scenario,
+                engine = engine,
+                model = model,
+                audio = audio,
+                backend = backend,
+                threads = values.int(THREADS, 0, 0..BackendConfig.MAX_CPU_THREADS),
+                repetitions = values.int(REPETITIONS, DEFAULT_REPETITIONS, 1..Int.MAX_VALUE),
+                warmup = values.int(WARMUP, DEFAULT_WARMUP, 0..Int.MAX_VALUE),
+                loadRepetitions = values.int(LOAD_REPETITIONS, DEFAULT_LOAD_REPETITIONS, 1..Int.MAX_VALUE),
+                out = values[OUT],
+            )
+        }
+
+        private fun Map<String, String>.int(name: String, default: Int, range: IntRange): Int {
+            val raw = this[name] ?: return default
+            val value = requireNotNull(raw.toIntOrNull()) { "--$name must be an integer, was '$raw'" }
+            require(value in range) { "--$name must be in $range, was $value" }
+            return value
+        }
+    }
+}

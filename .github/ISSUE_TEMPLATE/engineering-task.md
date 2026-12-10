@@ -26,5 +26,5 @@ assignees: ""
 
 ## Dependencies
 
-- Blocked by: None (or `Blocked by #X`)
-- Blocks: None (or `Blocks #Y`)
+<!-- Record blockers as GitHub issue dependencies ("Relationships" > "Mark as blocked by"), not here. -->
+- Related: None (or `#X (why)`)

@@ -3,8 +3,10 @@ package com.donfuldauer.kggml.diffusion
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.testing.ConcurrentLog
 import com.donfuldauer.kggml.testing.ConcurrentSet
+import com.donfuldauer.kggml.testing.FakeBackendDiagnostics
 import com.donfuldauer.kggml.testing.NativeWorkGate
 import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
@@ -19,7 +21,18 @@ internal suspend fun openTestEngine(
     options: DiffusionEngineOptions = DiffusionEngineOptions(),
     model: DiffusionModelFiles = DiffusionModelFiles(modelPath = "/models/sd15.gguf"),
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
-): DiffusionEngine = DiffusionEngine.open(model, config, options, DiffusionBridgeHolder { bridge }, { available }, dispatcherFactory)
+    autoExcluded: Set<ComputeBackend> = emptySet(),
+    diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
+): DiffusionEngine = DiffusionEngine.open(
+    model,
+    config,
+    options,
+    DiffusionBridgeHolder { bridge },
+    { available },
+    dispatcherFactory,
+    autoExcluded,
+    diagnostics,
+)
 
 internal data class GenerateCall(val context: Long, val params: RawGenerateParams, val hadListener: Boolean)
 
@@ -36,6 +49,8 @@ internal data class GenerateCall(val context: Long, val params: RawGenerateParam
 internal class FakeDiffusionBridge(
     /** Status returned by contextCreate per requested backend kind. */
     val createStatus: (backendKind: Int) -> Int = { DiffusionStatus.OK },
+    /** The [lastError] text a failed create leaves (the native layer's message). */
+    val createError: (backendKind: Int) -> String = { "create failed for backend $it" },
     /** Effective backend reported by contextInfo (`null` = the requested one). */
     var reportedBackend: Int? = null,
     var supportsImageGeneration: Boolean = true,
@@ -47,6 +62,8 @@ internal class FakeDiffusionBridge(
     var imageDims: ((RawGenerateParams) -> Triple<Int, Int, Int>)? = null,
     /** Extra progress points reported after the denoising steps (simulated VAE tiles), `0..vaeTiles`. */
     var vaeTiles: Int = 0,
+    /** `spatial_multiple` reported by contextInfo (8, like the native test stub; 64 = an SD 1.x / 2.x / XL model). */
+    var spatialMultiple: Int = 8,
 ) : NativeDiffusionBridge {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = ConcurrentSet<Long>()
@@ -83,7 +100,7 @@ internal class FakeDiffusionBridge(
         creates.add(params)
         val status = createStatus(params.backend)
         if (status != DiffusionStatus.OK) {
-            lastErrorText = "create failed for backend ${params.backend}"
+            lastErrorText = createError(params.backend)
             return RawHandleResult(status, 0L)
         }
         val handle = nextHandle.addAndFetch(1).toLong()
@@ -109,6 +126,7 @@ internal class FakeDiffusionBridge(
             threads = 4,
             supportsImageGeneration = supportsImageGeneration,
             defaultSampleMethod = DiffusionSampler.EULER_A.nativeValue,
+            spatialMultiple = spatialMultiple,
         )
     }
 

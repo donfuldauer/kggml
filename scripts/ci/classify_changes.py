@@ -30,10 +30,16 @@ from pathlib import Path
 PLATFORMS = ("linux", "macos", "windows")
 
 CI_STEP_KEYS = (
+    # The full matrix (`--all`: nightly, manual dispatch, the `ci:full` label, a release pull request): cross-compiles,
+    # sample packaging and the iOS device slice, which pull requests leave to it (docs/CI_WORKFLOWS.md, "CI tiers").
+    "ci_full",
     "ci_native",
     "ci_macos_jvm",
     "ci_release_dry_run",
     "ci_samples_packaging",
+    "ci_samples_compile",
+    "ci_vulkan_desktop",
+    "ci_apple_device",
 )
 
 SCRIPT_TEST_KEYS = (
@@ -44,6 +50,7 @@ SCRIPT_TEST_KEYS = (
     "test_check_jni_critical",
     "test_audit_history",
     "test_audit_binary_symbols",
+    "test_audit_apple_single_ggml",
     "test_check_c_abi",
     "test_classify_changes",
     "test_gradle_strict",
@@ -52,7 +59,14 @@ SCRIPT_TEST_KEYS = (
     "test_osv_scan",
     "test_sbom",
     "test_audit_hardening",
+    "test_audit_glibc_baseline",
     "test_cmake_dev_checks",
+    "test_publish_snapshot",
+    "test_aggregate_profiles",
+    "test_api_docs",
+    "test_benchmark",
+    "test_samples_at_tag",
+    "test_report_nightly_failure",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -91,8 +105,9 @@ class ChangedFile:
     path: str
     status: str = "M"  # A, M, D, T, ...
     is_binary: bool = False
-    # ci.yml only: the diff touches nothing but its on.pull_request.paths filter (set by git_changed_files).
-    paths_filter_only: bool = False
+    # ci.yml only: the diff touches nothing but trigger settings that never change what a pull request's jobs do
+    # (on.pull_request.paths, on.schedule, on.workflow_dispatch, comments inside on:; set by git_changed_files).
+    trigger_only: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -121,6 +136,33 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(r"(?i)\.md$"),
         platforms=frozenset(),
         description="Markdown documentation (checked by docs-audit, not compiled by ci.yml)",
+    ),
+    CiRule(
+        category="benchmark-tooling-and-data",
+        pattern=re.compile(r"^(?:scripts/bench/.*|\.sauce/.*|kggml-benchmark/results/.*|kggml-runtime/profiles/.*)$"),
+        platforms=frozenset(),
+        description=(
+            "Device benchmark tooling (scripts/bench, Sauce Labs configs) and data (results, device-profiles.json): "
+            "run by device-benchmarks.yml and checked by script-tests (test-aggregate-profiles.sh), not by ci.yml"
+        ),
+    ),
+    CiRule(
+        category="benchmark-manifest",
+        pattern=re.compile(r"^benchmarks/models\.json$"),
+        platforms=frozenset(),
+        description=(
+            "Benchmark model manifest (issue #288): read by scripts/ci/benchmark.py and benchmarks.yml, checked by "
+            "license-audit and script-tests (test-benchmark.sh), not by ci.yml"
+        ),
+    ),
+    CiRule(
+        category="benchmarks-module",
+        pattern=re.compile(r"^benchmarks/"),
+        platforms=frozenset({"linux"}),
+        description=(
+            "The unpublished :benchmarks harness (Kotlin and Gradle; JVM + Android, no Apple targets): the Linux "
+            "job's `check` compiles it and runs its jvmTest"
+        ),
     ),
     CiRule(
         category="docs-tree",
@@ -179,14 +221,15 @@ CI_RULES: tuple[CiRule, ...] = (
         category="scripts-hygiene-and-local",
         pattern=re.compile(
             r"^(?:scripts/tests/.*|"
-            r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status)\.sh|"
+            r"scripts/(?:ci-local|install-git-hooks|sync-agent-mirrors|verify-agent-parity|issue-status|issue-milestone)\.sh|"
             r"scripts/ci/(?:audit-minimal-sample\.sh|verify-docs\.sh|verify_docs\.py|verify-licenses\.sh|verify-hosted-runners\.sh|"
             r"audit-history\.sh|wait-pr-checks\.sh|run-android-instrumented\.sh|check-clang-format\.sh|lint-shell\.sh|"
             r"requirements-shell-lint\.txt|setup/shell-lint-venv\.sh|lint-workflows\.sh|"
             r"requirements-workflow-lint\.txt|setup/workflow-lint-venv\.sh|lint-python\.sh|"
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
-            r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|drift_audit\.py|pr_workflows\.py))$"
+            r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|sast_coverage\.py|"
+            r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py|samples-at-tag\.sh|report-nightly-failure\.sh))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
@@ -209,12 +252,14 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/android-lint\.sh|"
             r"scripts/ci/check-c-abi\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
+            r"scripts/ci/(?:build-linux-baseline|audit-glibc-baseline)\.sh|scripts/ci/linux-baseline/[^/]+|"
             r"kggml-[^/]+/native/scripts/build-android\.sh)$"
         ),
         platforms=frozenset({"linux"}),
         description=(
             "Linux/Android-only CI setup, audit, pin, C ABI snapshot, clang-tidy / JNI critical checks, Kover "
-            "coverage, sanitizer, and native build scripts"
+            "coverage, sanitizer, and native build scripts (incl. the glibc-baseline container build of the desktop "
+            "natives)"
         ),
     ),
     CiRule(
@@ -223,10 +268,13 @@ CI_RULES: tuple[CiRule, ...] = (
             r"^(?:scripts/ci/setup/macos\.sh|"
             r"scripts/ci/check-kotlin-abi\.sh|"
             r"scripts/ios/.*\.sh|"
-            r"kggml-[^/]+/native/scripts/build-ios-xcframework\.sh)$"
+            r"scripts/ci/audit-apple-single-ggml\.sh|"
+            r"kggml-runtime/native/scripts/apple-static-lib\.sh|"
+            r"kggml-runtime/native/cmake/kggml-prelink-apple\.sh|"
+            r"kggml-[^/]+/native/scripts/build-apple-static\.sh)$"
         ),
         platforms=frozenset({"macos"}),
-        description="macOS/iOS-only CI setup, full Kotlin ABI (klib) check, XCFramework, and Xcode build scripts",
+        description="macOS/iOS-only CI setup, full Kotlin ABI (klib) check, Apple static-lib and Xcode build scripts",
     ),
     CiRule(
         category="scripts-ci-windows-only",
@@ -249,7 +297,6 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/stage-release\.sh|"
             r"scripts/ci/verify-api-docs\.sh|"
             r"scripts/ci/verify_release\.py|"
-            r"scripts/ci/swift_package\.py|"
             r"scripts/ci/sbom\.py|"
             r"kggml-(?!runtime-vulkan/)[^/]+/native/scripts/build-host\.sh)$"
         ),
@@ -287,7 +334,7 @@ CI_RULES: tuple[CiRule, ...] = (
     ),
     CiRule(
         category="apple-ios-sources",
-        pattern=re.compile(r"^(?:.+/)?src/(?:ios|apple|macos)(?:Main|Test)/"),
+        pattern=re.compile(r"^(?:.+/)?src/(?:ios|apple|macos)[A-Za-z0-9]*(?:Main|Test)/"),
         platforms=frozenset({"macos"}),
         description="Apple (iOS / macOS) Kotlin Multiplatform sources and tests",
     ),
@@ -295,7 +342,7 @@ CI_RULES: tuple[CiRule, ...] = (
         category="apple-cinterop-and-xcode",
         pattern=re.compile(
             r"(?:\.(?:def|swift|pbxproj|plist|xcscheme|xcworkspacedata|xib|storyboard|entitlements|metal|m|mm)$|"
-            r"^samples/[^/]+/iosApp/)"
+            r"^(?:samples/[^/]+|kggml-benchmark)/iosApp/)"
         ),
         platforms=frozenset({"macos"}),
         description="Kotlin/Native cinterop .def, Swift, Objective-C, Metal, and Xcode host app files",
@@ -406,43 +453,54 @@ CI_RULES: tuple[CiRule, ...] = (
 # Layer 1b: Step-level CI flags (applied only to files that trigger at least one CI platform)
 # --------------------------------------------------------------------------------------------------------------
 
-# Files that require rebuilding native C/C++ libraries, CTest, cross-compiles, and XCFrameworks.
+# Files that require rebuilding native C/C++ libraries, CTest, cross-compiles, and the Apple static libraries.
 RE_CI_NATIVE_EXTRA = re.compile(
     r"(?:\.(?:metal|m|mm)$|"
     r"^scripts/ci/setup/(?:linux\.sh|macos\.sh|windows\.ps1)$|"
     r"^scripts/ci/verify-(?:ggml|whisper|llama|diffusion)-pin\.sh$|"
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
+    r"^scripts/ci/audit-apple-single-ggml\.sh$|"
     r"^scripts/ci/check-c-abi\.sh$|"
     r"^scripts/ci/test-cpu-static-variants\.sh$|"
     r"^scripts/ci/cmake-dev-checks\.sh$|"
     r"^\.clang-tidy$|"
     r"^scripts/ci/(?:clang-tidy|check-jni-critical)\.sh$|"
     r"^scripts/ci/(?:check_native_arch|audit_pe_linkage)\.py$|"
-    r"^scripts/ios/build-xcframeworks\.sh$|"
+    r"^scripts/ios/build-apple-static\.sh$|"
     r"^kggml-[^/]+/native/scripts/)"
 )
 
-# Files that affect Maven Central release publications, BOM constraints, or release staging/audit. The Gradle
-# deprecation gate (gradle-strict.sh + allowlist) wraps the release dry-run and the sample builds too (issue #152).
+# Release tooling: the publishing convention, BOM constraints, release staging/audit and the Dokka inputs. A pull
+# request runs the release dry-run only when it changes these; any other change (Gradle, native, sources) leaves it to
+# the full matrix (nightly, `ci:full`, the release pull request; docs/CI_WORKFLOWS.md, "CI tiers").
 RE_CI_RELEASE_DRY_RUN = re.compile(
-    r"^(?:build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradlew|"
-    r"scripts/ci/gradle-strict\.sh|scripts/ci/gradle-deprecations-allowlist\.txt|"
-    r"gradle/.*|build-logic/.*|kggml-bom/.*|kggml-[^/]+/build\.gradle\.kts|"
-    r"scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
-    r"scripts/ci/swift_package\.py|scripts/ci/sbom\.py|Package\.swift|kggml-[^/]+/Module\.md|docs/api/.*)$"
+    r"^(?:build-logic/convention/src/main/kotlin/com/donfuldauer/kggml/buildlogic/KggmlPublishingPlugin\.kt|"
+    r"kggml-bom/.*|scripts/ci/stage-release\.sh|scripts/ci/verify-api-docs\.sh|scripts/ci/verify_release\.py|"
+    r"scripts/ci/sbom\.py|kggml-[^/]+/Module\.md|docs/api/.*|"
+    r"scripts/ci/(?:build-linux-baseline|audit-glibc-baseline)\.sh|scripts/ci/linux-baseline/[^/]+)$"
 )
 
-# Files that affect sample app packaging (Android APKs, desktop jar, Xcode apps).
+# The samples and their packaging (Android APKs, desktop jar, Xcode apps). A pull request packages the samples only
+# when it changes these; library changes compile them instead (ci_samples_compile), the full matrix packages them.
 RE_CI_SAMPLES_PACKAGING = re.compile(
     r"(?:^samples/|"
     r"(?:^|/)(?:AndroidManifest\.xml|consumer-rules\.pro)$|"
     r"^scripts/ios/build-sample-apps\.sh$)"
 )
 
+# Published library modules' main sources. The samples build against this checkout (an included build, kggml.sdk), so
+# these changes compile both samples on Linux (ci_samples_compile: `compileAllTargets`), without packaging them (#305).
+RE_LIBRARY_MAIN_SOURCES = re.compile(r"^kggml-(?!test-support/)[^/]+/src/[A-Za-z0-9]+Main/")
+
+
+# The desktop Vulkan add-on (#92): its Linux lavapipe and Windows module steps run on a pull request only when the
+# add-on itself changes.
+RE_CI_VULKAN_DESKTOP = re.compile(r"^(?:kggml-runtime-vulkan/native/|scripts/ci/audit-gpu-addon\.sh$)")
+
 # Release-only scripts in scripts-ci-linux-macos that do not need macOS host dylibs / jvmTest.
 RE_RELEASE_SCRIPT_ONLY = re.compile(
-    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|swift_package\.py|sbom\.py)$"
+    r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|sbom\.py)$"
 )
 
 # --------------------------------------------------------------------------------------------------------------
@@ -459,8 +517,9 @@ RE_AGENT_PARITY = re.compile(
     r"scripts/ci/python\.sh)$"
 )
 
-# Workflows and Dependabot configuration, the hosted-runner audit, and the actionlint + zizmor gate
-# (scripts/ci/lint-workflows.sh, #204) with its configuration, pins and the ShellCheck it runs on `run:` blocks.
+# Workflows and Dependabot configuration, the hosted-runner audit, the actionlint + zizmor gate
+# (scripts/ci/lint-workflows.sh, #204) with its configuration, pins and the ShellCheck it runs on `run:` blocks, and the
+# SAST coverage audit (scripts/ci/sast_coverage.py, #265; it reads the workflows with pr_workflows.py's parser).
 RE_WORKFLOW_AUDIT = re.compile(
     r"^(?:\.github/workflows/.*\.ya?ml|"
     r"\.github/(?:actionlint|zizmor|dependabot)\.ya?ml|"
@@ -468,7 +527,8 @@ RE_WORKFLOW_AUDIT = re.compile(
     r"scripts/ci/(?:verify-hosted-runners|lint-workflows|lint-shell)\.sh|"
     r"scripts/ci/requirements-(?:workflow|shell)-lint\.txt|"
     r"scripts/ci/setup/(?:workflow-lint-venv|linux)\.sh|"
-    r"scripts/tests/test-(?:verify-hosted-runners|lint-workflows)\.sh)$"
+    r"scripts/tests/test-(?:verify-hosted-runners|lint-workflows)\.sh|"
+    r"scripts/ci/(?:sast_coverage|pr_workflows)\.py|scripts/tests/test_sast_coverage\.py)$"
 )
 
 # Matches the data/binary extension list audited by scripts/ci/verify-licenses.sh.
@@ -484,12 +544,13 @@ RE_LICENSE_AUDIT = re.compile(
     r"(?:^|/)CMakeLists\.txt$|"
     r"\.cmake$|"
     r"^scripts/ci/verify-licenses\.sh$|"
-    r"^scripts/tests/test-verify-licenses\.sh$)"
+    r"^scripts/tests/test-verify-licenses\.sh$|"
+    r"^benchmarks/models\.json$)"
 )
 
 RE_DOCS_AUDIT = re.compile(
     r"(?:(?i:\.md$)|"
-    r"^(?:NOTICE|kggml-bom/build\.gradle\.kts|gradle\.properties)$|"
+    r"^(?:NOTICE|kggml-bom/build\.gradle\.kts|gradle\.properties|gradle/libs\.versions\.toml)$|"
     r"^docs-snippets/|"
     r"^kggml-[a-z0-9-]+/src/[A-Za-z0-9]*Main/.*\.kt$|"
     r"^scripts/ci/verify[-_]docs\.(?:sh|py)$|"
@@ -528,13 +589,18 @@ RE_PYTHON_LINT = re.compile(
 
 SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     # pr_workflows.py imports classify_changes.py's glob matcher, and its test reads every workflow of the repository.
+    # test-wait-pr-checks.sh also runs the unit tests of drift_audit.py's CodeRabbit approval and merge flow and
+    # test-issue-milestone.sh.
     "test_wait_pr_checks": re.compile(
         r"^(?:scripts/(?:ci/wait-pr-checks\.sh|tests/test-wait-pr-checks\.sh|ci/pr_workflows\.py|"
-        r"tests/test_pr_workflows\.py|ci/classify_changes\.py)|\.github/workflows/[^/]+\.ya?ml)$"
+        r"tests/test_pr_workflows\.py|ci/drift_audit\.py|tests/test_drift_audit\.py|ci/classify_changes\.py|"
+        r"issue-milestone\.sh|tests/test-issue-milestone\.sh)|"
+        r"\.github/workflows/[^/]+\.ya?ml)$"
     ),
     "test_verify_release": re.compile(
-        r"^scripts/(?:ci/verify_release\.py|ci/swift_package\.py|ci/python\.sh|tests/test-verify-release\.sh|"
-        r"tests/test-swift-package\.sh|ci/release_versions\.py|ci/verify_docs\.py|tests/test-release-versions\.sh)$"
+        r"^scripts/(?:ci/verify_release\.py|ci/python\.sh|tests/test-verify-release\.sh|"
+        r"ci/release_versions\.py|ci/verify_docs\.py|tests/test-release-versions\.sh|"
+        r"ci/release_notes\.py|ci/release-notes-template\.md|tests/test-release-notes\.sh)$"
     ),
     "test_check_native_arch": re.compile(
         r"^scripts/(?:ci/check_native_arch\.py|ci/python\.sh|tests/test-check-native-arch\.sh)$"
@@ -545,6 +611,9 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_check_jni_critical": re.compile(r"^scripts/(?:ci/check-jni-critical|tests/test-check-jni-critical)\.sh$"),
     "test_audit_history": re.compile(r"^scripts/(?:ci/audit-history|tests/test-audit-history)\.sh$"),
     "test_audit_binary_symbols": re.compile(r"^scripts/(?:audit-binary-symbols|tests/test-audit-binary-symbols)\.sh$"),
+    "test_audit_apple_single_ggml": re.compile(
+        r"^scripts/(?:ci/audit-apple-single-ggml|tests/test-audit-apple-single-ggml)\.sh$"
+    ),
     "test_check_c_abi": re.compile(r"^scripts/(?:ci/check-c-abi|tests/test-check-c-abi)\.sh$"),
     "test_gradle_strict": re.compile(
         r"^scripts/(?:ci/gradle-strict\.sh|ci/gradle-deprecations-allowlist\.txt|tests/test-gradle-strict\.sh)$"
@@ -554,10 +623,38 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "test_sbom": re.compile(r"^scripts/(?:ci/sbom\.py|ci/python\.sh|tests/test-sbom\.sh)$"),
     "test_audit_hardening": re.compile(r"^scripts/(?:ci/audit-hardening\.sh|tests/test-audit-hardening\.sh)$"),
+    "test_audit_glibc_baseline": re.compile(
+        r"^scripts/(?:ci/audit-glibc-baseline\.sh|tests/test-audit-glibc-baseline\.sh)$"
+    ),
+    # Its test also checks snapshot.yml's publish job and post-release.yml's retire-snapshot job.
+    "test_publish_snapshot": re.compile(
+        r"^(?:scripts/(?:ci/publish-snapshot\.sh|tests/test-publish-snapshot\.sh)|"
+        r"\.github/workflows/(?:snapshot|post-release)\.yml)$"
+    ),
+    # The versioned API reference of api-docs.yml (scripts/ci/api-docs.sh and its init script for older tags).
+    "test_api_docs": re.compile(
+        r"^(?:scripts/(?:ci/api-docs\.sh|ci/dokka-versioning\.init\.gradle|tests/test-api-docs\.sh)|"
+        r"\.github/workflows/api-docs\.yml)$"
+    ),
     "test_cmake_dev_checks": re.compile(r"^scripts/(?:ci/cmake-dev-checks\.sh|tests/test-cmake-dev-checks\.sh)$"),
     "test_osv_scan": re.compile(r"^scripts/(?:ci/osv-scan\.sh|ci/osv_scan\.py|ci/python\.sh|tests/test-osv-scan\.sh)$"),
+    "test_aggregate_profiles": re.compile(
+        r"^(?:scripts/bench/(?:aggregate_profiles|collect_results|bench_rules)\.py|scripts/tests/test-aggregate-profiles\.sh|"
+        r"kggml-benchmark/results/.*|kggml-runtime/profiles/.*|"
+        r"kggml-runtime/src/commonMain/kotlin/com/donfuldauer/kggml/runtime/DeviceProfileTable\.kt)$"
+    ),
     "test_native_werror": re.compile(
         r"^(?:kggml-runtime/native/cmake/kggml-common\.cmake|scripts/tests/test-native-werror\.sh)$"
+    ),
+    # The benchmark driver (issue #288), its tests and the model manifest they validate.
+    "test_benchmark": re.compile(
+        r"^(?:scripts/(?:ci/benchmark\.py|tests/test-benchmark\.sh|tests/test_benchmark\.py)|benchmarks/models\.json)$"
+    ),
+    # The release tag's samples against Maven Central (#305; post-release.yml via samples-at-tag.yml).
+    "test_samples_at_tag": re.compile(r"^scripts/(?:ci/samples-at-tag\.sh|tests/test-samples-at-tag\.sh)$"),
+    # The nightly full-matrix failure issue (ci.yml job `nightly-report`, docs/CI_WORKFLOWS.md "CI tiers").
+    "test_report_nightly_failure": re.compile(
+        r"^scripts/(?:ci/report-nightly-failure\.sh|tests/test-report-nightly-failure\.sh)$"
     ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"
@@ -588,9 +685,10 @@ def compute_native_cache_key(repo: Path, ref: str = "HEAD") -> str:
 
 def classify_file(change: ChangedFile) -> tuple[str, frozenset[str]]:
     """Returns (category, ci_platforms) for a single changed file."""
-    if change.paths_filter_only and RE_CI_WORKFLOW.search(change.path):
-        # Which pull requests start ci.yml changed, not what its jobs do: no platform job needs to run.
-        return "workflow-ci-paths-filter", frozenset()
+    if change.trigger_only and RE_CI_WORKFLOW.search(change.path):
+        # Which pull requests start ci.yml, or when it runs on main, changed, not what its jobs do on a pull request:
+        # no platform job needs to run.
+        return "workflow-ci-triggers", frozenset()
     for rule in CI_RULES:
         if rule.pattern.search(change.path):
             return rule.category, rule.platforms
@@ -641,7 +739,10 @@ def classify_changes(
                 or bool(RE_CI_NATIVE_EXTRA.search(change.path))
             )
             file_release = is_ci_wf or is_unclassified or bool(RE_CI_RELEASE_DRY_RUN.search(change.path))
-            file_samples = file_native or file_release or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
+            file_samples = is_ci_wf or is_unclassified or bool(RE_CI_SAMPLES_PACKAGING.search(change.path))
+            file_vulkan_desktop = is_ci_wf or is_unclassified or bool(RE_CI_VULKAN_DESKTOP.search(change.path))
+            # Linux compiles the samples' desktop and Android code; an Apple-only source set has nothing there.
+            file_samples_compile = "linux" in platforms and bool(RE_LIBRARY_MAIN_SOURCES.search(change.path))
             file_macos_jvm = "macos" in platforms and (
                 file_native
                 or category
@@ -667,6 +768,12 @@ def classify_changes(
             if file_samples:
                 outputs["ci_samples_packaging"] = True
                 triggers.append("step:samples-packaging")
+            if file_samples_compile:
+                outputs["ci_samples_compile"] = True
+                triggers.append("step:samples-compile")
+            if file_vulkan_desktop:
+                outputs["ci_vulkan_desktop"] = True
+                triggers.append("step:vulkan-desktop")
 
         if is_hygiene_wf or RE_AGENT_PARITY.search(change.path):
             outputs["agent_parity"] = True
@@ -719,6 +826,8 @@ def classify_changes(
         )
 
     outputs["ci_any"] = outputs["ci_linux"] or outputs["ci_macos"] or outputs["ci_windows"]
+    # The iOS device slice (iosArm64) of the Apple static libraries: the steps that publish or link it need it.
+    outputs["ci_apple_device"] = outputs["ci_release_dry_run"] or outputs["ci_samples_packaging"]
     outputs["script_tests"] = any(outputs[k] for k in SCRIPT_TEST_KEYS)
     return {
         "outputs": outputs,
@@ -765,14 +874,10 @@ def git_changed_files(repo: Path, base: str, head: str) -> list[ChangedFile]:
             continue
         path = tokens[i + 1].decode("utf-8", errors="surrogateescape")
         status = raw_status[0]
-        paths_filter_only = (
-            status == "M"
-            and bool(RE_CI_WORKFLOW.search(path))
-            and ci_workflow_paths_filter_only(repo, base, head, path)
+        trigger_only = (
+            status == "M" and bool(RE_CI_WORKFLOW.search(path)) and ci_workflow_trigger_only(repo, base, head, path)
         )
-        changes.append(
-            ChangedFile(path=path, status=status, is_binary=path in binary_paths, paths_filter_only=paths_filter_only)
-        )
+        changes.append(ChangedFile(path=path, status=status, is_binary=path in binary_paths, trigger_only=trigger_only))
         i += 2
     return changes
 
@@ -782,11 +887,14 @@ def git_show(repo: Path, ref: str, path: str) -> str | None:
     return proc.stdout.decode("utf-8", errors="surrogateescape") if proc.returncode == 0 else None
 
 
-def ci_workflow_paths_filter_only(repo: Path, base: str, head: str, path: str) -> bool:
-    """True when ci.yml differs between merge-base(base, head) and head only inside on.pull_request.paths.
+def ci_workflow_trigger_only(repo: Path, base: str, head: str, path: str) -> bool:
+    """True when ci.yml differs between merge-base(base, head) and head only in trigger-only lines.
 
-    Adding a non-CI script means excluding it there (--verify-repo), which must not run the whole matrix. Any other
-    difference, or a git error, returns False (the fail-safe full ci.yml classification).
+    Those are on.pull_request.paths (adding a non-CI script means excluding it there, --verify-repo), on.schedule and
+    on.workflow_dispatch (when the workflow runs on main or by hand) and comments inside on: (trigger_only_lines). None
+    of them changes what the jobs do on a pull request, so none must run the whole matrix. Any other difference (the
+    jobs, on.pull_request.types / branches, env, ...), or a git error, returns False (the fail-safe full ci.yml
+    classification).
     """
     merge_base = subprocess.run(
         ["git", "-C", str(repo), "merge-base", base, head], capture_output=True, text=True, check=False
@@ -797,7 +905,7 @@ def ci_workflow_paths_filter_only(repo: Path, base: str, head: str, path: str) -
     new = git_show(repo, head, path)
     if old is None or new is None:
         return False
-    return strip_pull_request_paths(old) == strip_pull_request_paths(new)
+    return strip_trigger_only_lines(old) == strip_trigger_only_lines(new)
 
 
 def parse_path_specs(specs: Iterable[str]) -> list[ChangedFile]:
@@ -882,41 +990,63 @@ def matches_gha_paths(path: str, patterns: list[str]) -> bool:
     return matched
 
 
-def pull_request_paths_lines(lines: list[str]) -> set[int]:
-    """Indices of the `on.pull_request.paths:` line and every line of its list (items, comments, blank lines)."""
+# on: triggers whose whole block (key line and everything nested under it) never changes what a pull request's jobs do.
+TRIGGER_ONLY_ON_KEYS = frozenset({"schedule:", "workflow_dispatch:"})
+
+
+def yaml_key(stripped: str) -> str:
+    """A stripped YAML line without its trailing ` # comment` (keys here never contain ` #`)."""
+    return stripped.split(" #", 1)[0].rstrip()
+
+
+def trigger_only_lines(lines: list[str]) -> set[int]:
+    """Indices of the lines of a workflow's on: block that never change what its jobs do on a pull request.
+
+    The `on.pull_request.paths:` line and its list, the `on.schedule:` and `on.workflow_dispatch:` blocks (key line and
+    every deeper-indented or blank line), and every comment line inside on:. Everything else, on.pull_request.types /
+    branches included, is kept: it decides which pull requests run the jobs.
+    """
     in_on = False
     in_pr = False
-    in_block = False
-    block: set[int] = set()
+    block_indent: int | None = None  # set while inside a dropped block: the indent of its key line
+    drop: set[int] = set()
     for i, raw in enumerate(lines):
         stripped = raw.strip()
         indent = len(raw) - len(raw.lstrip(" "))
-        if in_block:
-            if not stripped or indent > 4:
-                block.add(i)
+        if block_indent is not None:
+            if not stripped or indent > block_indent:
+                drop.add(i)
                 continue
-            in_block = False
-        if not stripped or stripped.startswith("#"):
+            block_indent = None
+        if not stripped:
             continue
+        if stripped.startswith("#"):
+            if in_on and indent > 0:
+                drop.add(i)
+            continue
+        key = yaml_key(stripped)
         if indent == 0:
-            in_on = stripped == "on:"
+            in_on = key == "on:"
             in_pr = False
             continue
         if not in_on:
             continue
         if indent == 2:
-            in_pr = stripped == "pull_request:"
+            in_pr = key == "pull_request:"
+            if key in TRIGGER_ONLY_ON_KEYS:
+                block_indent = indent
+                drop.add(i)
             continue
-        if in_pr and indent == 4 and stripped == "paths:":
-            in_block = True
-            block.add(i)
-    return block
+        if in_pr and indent == 4 and key == "paths:":
+            block_indent = indent
+            drop.add(i)
+    return drop
 
 
-def strip_pull_request_paths(text: str) -> str:
-    """The workflow text without its on.pull_request.paths list (empty-string-safe for a missing block)."""
+def strip_trigger_only_lines(text: str) -> str:
+    """The workflow text without its trigger-only lines (trigger_only_lines); empty-string-safe for a missing block."""
     lines = text.splitlines()
-    drop = pull_request_paths_lines(lines)
+    drop = trigger_only_lines(lines)
     return "\n".join(line for i, line in enumerate(lines) if i not in drop)
 
 
@@ -1053,8 +1183,8 @@ def write_summary(path: Path, report: dict) -> None:
     lines = ["### Change Classification", ""]
     if report["forced_all"]:
         lines.append(
-            "Full matrix (`--all`: schedule, manual dispatch, or `ci:full` label): all CI platforms, steps, and "
-            "repo-hygiene checks enabled."
+            "Full matrix (`--all`: schedule, manual dispatch, `ci:full` label, or a release pull request): all CI "
+            "platforms, steps, and repo-hygiene checks enabled."
         )
         lines.append("")
     else:
@@ -1095,7 +1225,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--paths", nargs="*", help="explicit changed file paths (or STATUS\\tpath[\\tbinary])")
     parser.add_argument("--paths-stdin", action="store_true", help="read path specs from stdin (one per line)")
     parser.add_argument(
-        "--all", action="store_true", dest="force_all", help="enable every output (workflow_dispatch/schedule/ci:full)"
+        "--all",
+        action="store_true",
+        dest="force_all",
+        help="enable every output (workflow_dispatch/schedule/ci:full/release pull request)",
     )
     parser.add_argument("--github-output", help="append key=value lines to this file ($GITHUB_OUTPUT)")
     parser.add_argument("--summary", help="append Markdown classification table to this file ($GITHUB_STEP_SUMMARY)")
