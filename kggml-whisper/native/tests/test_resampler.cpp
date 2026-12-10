@@ -197,7 +197,8 @@ TEST(Resampler, ChunkedStreamingIsBitExactWithOneShot) {
             ASSERT_LE(written, bound);
             streamed.insert(streamed.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(written));
             pos += n;
-            chunk = 3 * chunk + 7; // 1, 10, 37, 118, ... irregular chunk sizes
+            chunk *= 3; // 1, 10, 37, 118, ... irregular chunk sizes (compound: CodeQL misread `chunk = f(chunk)`)
+            chunk += 7;
             if (chunk > 5000) chunk = 3;
         }
         size_t bound = 0;
