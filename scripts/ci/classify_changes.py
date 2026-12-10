@@ -86,7 +86,14 @@ ALL_OUTPUT_KEYS = (
     *SCRIPT_TEST_KEYS,
 )
 
-STRING_OUTPUT_KEYS = ("native_cache_key",)
+STRING_OUTPUT_KEYS = (
+    "native_cache_key",
+    # Which Gradle projects' Apple (Kotlin/Native) tests and native libraries a pull request needs: "all", a
+    # space-separated list, or "" for none (scoped_modules below; docs/CI_WORKFLOWS.md, "Module scoping").
+    "apple_test_modules",
+    "macos_test_modules",
+    "native_modules",
+)
 
 NATIVE_CACHE_TREE_PATHS = (
     ".gitmodules",
@@ -229,7 +236,8 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|sast_coverage\.py|"
-            r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py|samples-at-tag\.sh|report-nightly-failure\.sh))$"
+            r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py|samples-at-tag\.sh|report-nightly-failure\.sh|"
+            r"build-native-cache\.sh))$"
         ),
         platforms=frozenset(),
         description="Repo-hygiene, local-dev, one-off audit, release-upload, and script-test shell/Python scripts",
@@ -249,6 +257,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/coverage(?:\.sh|-floor\.env)|"
             r"scripts/ci/native-(?:sanitizers|coverage)\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-android-linkage\.sh|"
+            r"scripts/ci/build-android-natives\.sh|"
             r"scripts/ci/android-lint\.sh|"
             r"scripts/ci/check-c-abi\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
@@ -331,6 +340,16 @@ CI_RULES: tuple[CiRule, ...] = (
         pattern=re.compile(r"^scripts/[^/]+\.sh$"),
         platforms=frozenset(),
         description="Top-level developer/workflow helper scripts not invoked by ci.yml",
+    ),
+    CiRule(
+        category="benchmark-harness-sources",
+        pattern=re.compile(r"^kggml-benchmark(?:-app)?/src/(?!(?:ios|apple|macos|native)[A-Za-z0-9]*(?:Main|Test)/)"),
+        platforms=frozenset({"linux"}),
+        description=(
+            "The unpublished on-device benchmark harness (:kggml-benchmark, :kggml-benchmark-app) outside its Apple "
+            "source sets: nothing published depends on it and its tests run only with -Pkggml.benchmark=true, so the "
+            "Linux job's `check` compiling it is enough on a pull request (the full matrix compiles every target)"
+        ),
     ),
     CiRule(
         category="apple-ios-sources",
@@ -459,6 +478,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/setup/(?:linux\.sh|macos\.sh|windows\.ps1)$|"
     r"^scripts/ci/verify-(?:ggml|whisper|llama|diffusion)-pin\.sh$|"
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
+    r"^scripts/ci/build-android-natives\.sh$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
     r"^scripts/ci/audit-apple-single-ggml\.sh$|"
     r"^scripts/ci/check-c-abi\.sh$|"
@@ -491,7 +511,7 @@ RE_CI_SAMPLES_PACKAGING = re.compile(
 
 # Published library modules' main sources. The samples build against this checkout (an included build, kggml.sdk), so
 # these changes compile both samples on Linux (ci_samples_compile: `compileAllTargets`), without packaging them (#305).
-RE_LIBRARY_MAIN_SOURCES = re.compile(r"^kggml-(?!test-support/)[^/]+/src/[A-Za-z0-9]+Main/")
+RE_LIBRARY_MAIN_SOURCES = re.compile(r"^kggml-(?!test-support/|benchmark/|benchmark-app/)[^/]+/src/[A-Za-z0-9]+Main/")
 
 
 # The desktop Vulkan add-on (#92): its Linux lavapipe and Windows module steps run on a pull request only when the
@@ -502,6 +522,116 @@ RE_CI_VULKAN_DESKTOP = re.compile(r"^(?:kggml-runtime-vulkan/native/|scripts/ci/
 RE_RELEASE_SCRIPT_ONLY = re.compile(
     r"^scripts/ci/(?:stage-release\.sh|verify-api-docs\.sh|verify_release\.py|sbom\.py)$"
 )
+
+# --------------------------------------------------------------------------------------------------------------
+# Layer 1c: Module scoping. A change inside one module needs only that module's tests and native build, plus those of
+# the modules that build on it; anything outside a module (Gradle, ci.yml, scripts, an unclassified file) needs all.
+# --------------------------------------------------------------------------------------------------------------
+
+ALL_MODULES = "all"
+
+# The direct dependents of each Gradle project with Apple (Kotlin/Native) test tasks, as kggml.kmp.engine and the
+# modules' build files declare them (the engines' commonTest uses :kggml-test-support). :kggml-benchmark depends on
+# most of them but is left out: it is unpublished and its tests only run with -Pkggml.benchmark=true, so a pull request
+# compiles it on Linux and the full matrix on every Apple target. `--verify-repo` checks every kggml-* project is here.
+APPLE_PROJECT_DEPENDENTS: dict[str, tuple[str, ...]] = {
+    "kggml-core-api": ("kggml-runtime", "kggml-model-manager"),
+    "kggml-runtime": (
+        "kggml-runtime-vulkan",
+        "kggml-runtime-opencl",
+        "kggml-test-support",
+        "kggml-whisper",
+        "kggml-llama",
+        "kggml-diffusion",
+    ),
+    "kggml-runtime-vulkan": (),
+    "kggml-runtime-opencl": (),
+    "kggml-test-support": ("kggml-whisper", "kggml-llama", "kggml-diffusion"),
+    "kggml-whisper": (),
+    "kggml-llama": (),
+    "kggml-diffusion": (),
+    "kggml-model-manager": (),
+    "kggml-benchmark": (),
+}
+
+# Projects that are not Kotlin Multiplatform modules with Apple targets (checked by --verify-repo).
+NON_APPLE_PROJECTS = frozenset({"kggml-bom", "kggml-benchmark-app"})
+
+# The native libraries each project's native/ tree builds (Android NDK step, scripts/ci/build-android-natives.sh).
+# A runtime change rebuilds every library: they all link its ggml.
+NATIVE_MODULE_OF_PROJECT: dict[str, str] = {
+    "kggml-whisper": "whisper",
+    "kggml-llama": "llama",
+    "kggml-diffusion": "diffusion",
+    "kggml-runtime-vulkan": "vulkan",
+    "kggml-runtime-opencl": "opencl",
+}
+
+RE_PROJECT_PATH = re.compile(r"^(kggml-[a-z0-9-]+)/")
+# Files of a project that reach its Kotlin/Native (Apple) compilations: shared and Apple source sets, cinterop
+# definitions, the klib ABI dump, and the native code the Apple static libraries are built from.
+RE_APPLE_RELEVANT = re.compile(
+    r"^kggml-[a-z0-9-]+/(?:src/(?:common|apple|ios|macos|native)[A-Za-z0-9]*(?:Main|Test)/|src/nativeInterop/|"
+    r"api/[^/]+\.klib\.api$|native/)"
+)
+# The subset that also needs the macOS (macosArm64) tests on a pull request: macOS-specific source sets and native
+# code. Shared Kotlin (commonMain/commonTest, ios*) runs the same on the iOS simulator; the full matrix runs both.
+RE_MACOS_RELEVANT = re.compile(
+    r"^kggml-[a-z0-9-]+/(?:src/(?:apple|macos|native)[A-Za-z0-9]*(?:Main|Test)/|src/nativeInterop/|native/)"
+)
+# Files of a project that reach no Kotlin/Native compilation (JVM, JNI, desktop and Android source sets, the JVM and
+# Android ABI dumps): the macOS job runs only its JVM tests for them.
+RE_APPLE_IRRELEVANT = re.compile(
+    r"^kggml-[a-z0-9-]+/(?:src/(?:jvm|jni|desktop|android)[A-Za-z0-9]*(?:Main|Test)/|api/(?:jvm|android)/)"
+)
+
+
+def apple_dependents_closure(project: str) -> set[str]:
+    """`project` and every project whose Apple tests compile against it (APPLE_PROJECT_DEPENDENTS, transitively)."""
+    seen: set[str] = set()
+    pending = [project]
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        pending.extend(APPLE_PROJECT_DEPENDENTS.get(current, ()))
+    return seen
+
+
+def file_module_scopes(path: str, native: bool) -> tuple[set[str] | None, set[str] | None, set[str] | None]:
+    """(Apple test projects, macOS test projects, native modules) one file needs; None means every one.
+
+    Called only for files that reach a CI platform. A file outside a known project, or a build file inside one, needs
+    everything; a project's JVM/Android-only files need no Apple test.
+    """
+    match = RE_PROJECT_PATH.match(path)
+    project = match.group(1) if match else None
+    if project is None or project not in APPLE_PROJECT_DEPENDENTS:
+        apple: set[str] | None = None
+        macos: set[str] | None = None
+    elif RE_APPLE_RELEVANT.search(path):
+        apple = apple_dependents_closure(project)
+        macos = apple if RE_MACOS_RELEVANT.search(path) else set()
+    elif RE_APPLE_IRRELEVANT.search(path):
+        apple, macos = set(), set()
+    else:
+        apple = macos = None
+    if not native:
+        native_scope: set[str] | None = set()
+    elif project is not None and path.startswith(f"{project}/native/") and project in NATIVE_MODULE_OF_PROJECT:
+        native_scope = {NATIVE_MODULE_OF_PROJECT[project]}
+    else:
+        native_scope = None
+    return apple, macos, native_scope
+
+
+def format_scope(scope: set[str] | None, gradle_paths: bool) -> str:
+    """Returns "all" for None, else the sorted names (as Gradle project paths when `gradle_paths`), space-separated."""
+    if scope is None:
+        return ALL_MODULES
+    return " ".join(sorted(f":{name}" if gradle_paths else name for name in scope))
+
 
 # --------------------------------------------------------------------------------------------------------------
 # Layer 2: Repo-hygiene audit rules (additive: a file may require multiple hygiene checks)
@@ -699,8 +829,14 @@ def classify_changes(
     changes: Iterable[ChangedFile],
     force_all: bool = False,
     native_cache_key: str = "none",
+    local: bool = False,
 ) -> dict:
-    """Classifies a sequence of ChangedFile objects into workflow outputs and per-file details."""
+    """Classifies a sequence of ChangedFile objects into workflow outputs and per-file details.
+
+    `local` (./scripts/ci-local.sh, `--local`): ci.yml runs no platform job or step. The local gate never executes
+    ci.yml, only its own commands and the shared scripts, which are classified on their own; a ci.yml edit still gets
+    the workflow audit and the script tests that read it (repo-hygiene routing is unchanged).
+    """
     outputs: dict[str, bool] = {key: force_all for key in ALL_OUTPUT_KEYS}
     details: list[dict] = []
 
@@ -708,12 +844,25 @@ def classify_changes(
         return {
             "outputs": outputs,
             "native_cache_key": native_cache_key,
+            "apple_test_modules": ALL_MODULES,
+            "macos_test_modules": ALL_MODULES,
+            "native_modules": ALL_MODULES,
             "files": details,
             "forced_all": True,
         }
 
+    # Module scopes (Layer 1c); None once any file needs every module.
+    apple_scope: set[str] | None = set()
+    macos_scope: set[str] | None = set()
+    native_scope: set[str] | None = set()
+
+    def merge(acc: set[str] | None, add: set[str] | None) -> set[str] | None:
+        return None if acc is None or add is None else acc | add
+
     for change in changes:
         category, platforms = classify_file(change)
+        if local and category == "workflow-ci":
+            platforms = frozenset()
         triggers: list[str] = []
 
         for platform in PLATFORMS:
@@ -755,6 +904,14 @@ def classify_changes(
                 )
                 or (category == "scripts-ci-linux-macos" and not RE_RELEASE_SCRIPT_ONLY.search(change.path))
             )
+
+            file_apple, file_macos, file_native_scope = file_module_scopes(change.path, file_native)
+            if is_ci_wf or is_unclassified:
+                file_apple = file_macos = file_native_scope = None
+            if "macos" in platforms:
+                apple_scope = merge(apple_scope, file_apple)
+                macos_scope = merge(macos_scope, file_macos)
+            native_scope = merge(native_scope, file_native_scope)
 
             if file_native:
                 outputs["ci_native"] = True
@@ -829,9 +986,22 @@ def classify_changes(
     # The iOS device slice (iosArm64) of the Apple static libraries: the steps that publish or link it need it.
     outputs["ci_apple_device"] = outputs["ci_release_dry_run"] or outputs["ci_samples_packaging"]
     outputs["script_tests"] = any(outputs[k] for k in SCRIPT_TEST_KEYS)
+    if not outputs["ci_macos"]:
+        apple_scope, macos_scope = set(), set()
+    elif apple_scope == set() and not any(
+        outputs[k] for k in ("ci_native", "ci_macos_jvm", "ci_release_dry_run", "ci_samples_packaging")
+    ):
+        # Nothing left for the macOS job: no Apple test, native build, macOS JVM test or packaging (a JVM ABI dump).
+        outputs["ci_macos"] = False
+        outputs["ci_any"] = outputs["ci_linux"] or outputs["ci_windows"]
+    if not outputs["ci_native"]:
+        native_scope = set()
     return {
         "outputs": outputs,
         "native_cache_key": native_cache_key,
+        "apple_test_modules": format_scope(apple_scope, gradle_paths=True),
+        "macos_test_modules": format_scope(macos_scope, gradle_paths=True),
+        "native_modules": format_scope(native_scope, gradle_paths=False),
         "files": details,
         "forced_all": False,
     }
@@ -1050,8 +1220,8 @@ def strip_trigger_only_lines(text: str) -> str:
     return "\n".join(line for i, line in enumerate(lines) if i not in drop)
 
 
-def extract_pull_request_paths(workflow_path: Path) -> list[str]:
-    """Extracts the `on.pull_request.paths` list from a workflow YAML without needing PyYAML."""
+def extract_pull_request_paths(workflow_path: Path, event: str = "pull_request") -> list[str]:
+    """Extracts the `on.<event>.paths` list (default `on.pull_request.paths`) from a workflow YAML without PyYAML."""
     lines = workflow_path.read_text(encoding="utf-8").splitlines()
     in_on = False
     in_pr = False
@@ -1072,7 +1242,7 @@ def extract_pull_request_paths(workflow_path: Path) -> list[str]:
         if not in_on:
             continue
         if indent == 2:
-            in_pr = stripped == "pull_request:"
+            in_pr = stripped == f"{event}:"
             in_paths = False
             continue
         if not in_pr:
@@ -1139,6 +1309,29 @@ def verify_repo(repo: Path) -> int:
             "tracked file(s) do NOT need ci.yml per classify_changes.py but ARE matched by ci.yml "
             "on.pull_request.paths: " + ", ".join(extra_in_ci_paths[:10])
         )
+
+    # The warm-up of the native caches on main (native-cache.yml) runs exactly when the native cache key can change.
+    cache_wf = repo / ".github/workflows/native-cache.yml"
+    if cache_wf.is_file():
+        expected = sorted(
+            p if p in (".gitmodules", "gradle.properties") else f"{p}/**" for p in NATIVE_CACHE_TREE_PATHS
+        )
+        actual = sorted(extract_pull_request_paths(cache_wf, event="push"))
+        if actual != expected:
+            errors.append(
+                f"{cache_wf.relative_to(repo)}: on.push.paths {actual} must be NATIVE_CACHE_TREE_PATHS {expected}"
+            )
+
+    # Every kggml-* Gradle project is in the module-scoping map (Layer 1c), so its changes scope its Apple tests.
+    settings = repo / "settings.gradle.kts"
+    if settings.is_file():
+        projects = set(re.findall(r'":(kggml-[a-z0-9-]+)"', settings.read_text(encoding="utf-8")))
+        unmapped = sorted(projects - set(APPLE_PROJECT_DEPENDENTS) - NON_APPLE_PROJECTS)
+        if unmapped:
+            errors.append(f"settings.gradle.kts projects missing from APPLE_PROJECT_DEPENDENTS: {unmapped}")
+        stale = sorted((set(APPLE_PROJECT_DEPENDENTS) | NON_APPLE_PROJECTS) - projects)
+        if projects and stale:
+            errors.append(f"APPLE_PROJECT_DEPENDENTS / NON_APPLE_PROJECTS name unknown projects: {stale}")
 
     # Verify every `needs.classify.outputs.<key>` referenced in workflows is emitted by this classifier.
     known_keys = set(ALL_OUTPUT_KEYS) | set(STRING_OUTPUT_KEYS)
@@ -1210,6 +1403,9 @@ def write_summary(path: Path, report: dict) -> None:
                 or "*(secret-scan only)*"
             ),
             f"**Native cache key:** `{report['native_cache_key']}`",
+            f"**Apple (iOS simulator) test modules:** `{report['apple_test_modules'] or '(none)'}`; "
+            f"**macOS test modules:** `{report['macos_test_modules'] or '(none)'}`; "
+            f"**Native modules:** `{report['native_modules'] or '(none)'}`",
             "",
         ]
     )
@@ -1234,6 +1430,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summary", help="append Markdown classification table to this file ($GITHUB_STEP_SUMMARY)")
     parser.add_argument("--json", action="store_true", dest="as_json", help="print JSON report to stdout")
     parser.add_argument("--verify-repo", action="store_true", help="audit all tracked files and ci.yml paths parity")
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="classify for ./scripts/ci-local.sh: a ci.yml edit runs no platform job (ci-local never executes ci.yml)",
+    )
     args = parser.parse_args(argv)
 
     repo = Path(args.repo).resolve()
@@ -1250,11 +1451,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.force_all:
         report = classify_changes([], force_all=True, native_cache_key=native_cache_key)
     elif args.paths is not None:
-        report = classify_changes(parse_path_specs(args.paths), native_cache_key=native_cache_key)
+        report = classify_changes(parse_path_specs(args.paths), native_cache_key=native_cache_key, local=args.local)
     elif args.paths_stdin:
-        report = classify_changes(parse_path_specs(sys.stdin), native_cache_key=native_cache_key)
+        report = classify_changes(parse_path_specs(sys.stdin), native_cache_key=native_cache_key, local=args.local)
     else:  # --base and --head, checked above
-        report = classify_changes(git_changed_files(repo, args.base, args.head), native_cache_key=native_cache_key)
+        report = classify_changes(
+            git_changed_files(repo, args.base, args.head), native_cache_key=native_cache_key, local=args.local
+        )
 
     if args.github_output:
         write_github_output(Path(args.github_output), report)

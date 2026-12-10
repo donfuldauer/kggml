@@ -109,7 +109,8 @@ echo "==> Configuring preset ${preset} -> ${BUILD_DIR}"
 # shellcheck source=../../../scripts/ci/cmake-dev-checks.sh
 source "${REPO_ROOT}/scripts/ci/cmake-dev-checks.sh"
 kggml_cmake_dev_checks
-cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} -DKGGML_WHISPER_BUILD_TESTS="${tests_flag}"
+kggml_cmake_launchers
+cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} "${cmake_launchers[@]}" -DKGGML_WHISPER_BUILD_TESTS="${tests_flag}"
 
 echo "==> Building (-j${jobs})"
 cmake --build "${BUILD_DIR}" --config "${config}" -j "${jobs}"
