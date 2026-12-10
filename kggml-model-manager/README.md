@@ -8,7 +8,7 @@ JVM Desktop. The module has no native C/C++ code and does not depend on any engi
 | --- | --- | --- |
 | Header inspection | `ModelInspector.inspect(source)` / `inspectFile(path)` | Reads the magic number and parses GGUF (v1–v3) or legacy whisper.cpp `ggml` headers. Tensor data is skipped by position, so weights are never loaded. It reports the parameter count, quantization (`Q4_K_M`, `F16`, …), context length and a `PeakRamEstimate`. |
 | RAM estimation | `estimateLlmPeakRam(header, LlmRamEstimateOptions)`, `estimateWhisperPeakRam(header)` | Weights, KV cache (llama.cpp / whisper.cpp formulas), compute buffers and overhead. The compute and overhead parts are heuristics, meant for planning a load. |
-| Resumable downloads | `ModelDownloader.download(DownloadRequest): Flow<DownloadEvent>` | Downloads in HTTP `Range` chunks (8 MiB by default) into `<dest>.part`. Network errors and 408/429/5xx are retried with backoff. It resumes after interruption or cancellation, and restarts if the server ignores `Range`. Size and SHA-256 are checked before an atomic rename to `<dest>`; on a mismatch the partial file is deleted. |
+| Resumable downloads | `ModelDownloader.download(DownloadRequest): Flow<DownloadEvent>` | Downloads in HTTP `Range` chunks (8 MiB by default) into `<dest>.part`. Network errors and 408/429/5xx are retried with backoff. It resumes after interruption or cancellation, and restarts if the server ignores `Range`. Size and SHA-256 are checked before an atomic rename to `<dest>`; on a mismatch the partial file is deleted. HTTPS only by default ([below](#https-and-redirects)). |
 | SHA-256 | `Sha256` | Incremental and pure Kotlin. `Sha256.hashFileHex(fs, path)`. |
 | Disk cache | `ModelCache(directory, maxBytes)` | Evicts least-recently-used files once the disk budget is exceeded. `pin(fileName)` protects files an engine has loaded. `clearPartialDownloads()`. |
 | Low-memory eviction | `ResidentModelCache(budgetBytes).attachTo(observer)` | Holds loaded engines (any `AutoCloseable`). `MODERATE` trims idle models to half the budget; `CRITICAL` closes every idle model. Leased (in-use) models are never closed. |
@@ -43,8 +43,22 @@ If collection is cancelled or the network fails for good, the `.part` file is ke
 same request resumes from it. Failures are thrown from the flow:
 - `ChecksumMismatchException` and `DownloadSizeMismatchException`: the partial file is deleted.
 - `DownloadHttpException`: for example 404.
-- `DownloadProtocolException`: the server broke the Range protocol.
+- `DownloadProtocolException`: the server broke the Range protocol, or redirected from HTTPS to plain HTTP.
 - `DownloadTransportException`: the retries were used up.
+
+## HTTPS and redirects
+
+- `DownloadRequest` accepts only absolute `https://` URLs. A plain `http://` URL throws `IllegalArgumentException`
+  unless the request sets `allowInsecureHttp = true` (also a parameter of `ModelCache.downloadRequest`). Use it only
+  for a local test server or a trusted network, and keep `expectedSha256` set: over HTTP the bytes and the request
+  headers travel in clear text. Other schemes (`file:`, `ftp:`) are always refused.
+- Redirects (301, 302, 303, 307, 308) are followed, HTTP to HTTPS included, but a redirect from HTTPS to plain HTTP
+  fails with `DownloadProtocolException` before the HTTP URL is contacted. `UrlConnectionHttpTransport` follows
+  redirects itself (at most 20); `NSURLSessionHttpTransport` checks each redirect in a task delegate on iOS 15 /
+  macOS 12 and later, and on older systems refuses a response that ended on plain HTTP.
+- `headers` (for example `Authorization`) are sent only to the request's origin (scheme, host, port). When a
+  redirect leaves it, for example to a CDN, only the downloader's `Range` header goes along.
+- A custom `HttpTransport` gets the request URL already checked, but enforces the redirect rules itself.
 
 ## Evicting loaded models on low memory
 
@@ -75,7 +89,8 @@ reports every `UIApplicationDidReceiveMemoryWarningNotification` as `CRITICAL`.
   - simulated `MemoryPressureLevel` eviction.
 - `jvmTest` runs the real `HttpURLConnection` transport and `java.nio` file system against a local Range-capable
   `com.sun.net.httpserver` server, including dropped connections, cancellation followed by resume, and servers
-  without Range support.
+  without Range support, plus redirects: same-origin and cross-origin header handling, redirect loops, and an HTTPS
+  server (self-signed certificate made with `keytool`) redirecting to plain HTTP, which is refused.
 
 ## Manual verification
 

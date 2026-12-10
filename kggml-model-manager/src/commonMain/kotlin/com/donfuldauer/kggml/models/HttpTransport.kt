@@ -6,6 +6,10 @@ package com.donfuldauer.kggml.models
  *
  * Implementations must call `handle` in the caller's coroutine context (no `withContext` around it), because the
  * downloader emits progress from inside it.
+ *
+ * [DownloadRequest] only lets `https://` URLs through (unless `allowInsecureHttp` is set), but redirects are the
+ * transport's job: like the built-in transports, an implementation should fail a redirect from HTTPS to plain HTTP
+ * with [DownloadProtocolException] and send only `Range` to a redirect target on another origin.
  */
 public interface HttpTransport {
     /**

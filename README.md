@@ -411,7 +411,9 @@ resident.attachTo(observer).use {
 ```
 
 Downloads go to `<file>.part` in HTTP `Range` chunks. They resume after a cancellation, network failure or app
-restart, and the size and SHA-256 are checked before the file is renamed into place. See
+restart, and the size and SHA-256 are checked before the file is renamed into place. Only `https://` URLs are
+accepted unless the request sets `allowInsecureHttp = true` (for a local test server); a redirect from HTTPS to plain
+HTTP fails, and request headers such as `Authorization` are not sent to a redirect target on another origin. See
 [`kggml-model-manager/README.md`](kggml-model-manager/README.md).
 
 ## Compute backends

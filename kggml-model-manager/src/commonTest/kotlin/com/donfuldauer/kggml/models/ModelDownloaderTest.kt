@@ -238,13 +238,13 @@ class ModelDownloaderTest {
     @Test
     fun requestValidation() {
         assertFailsWith<IllegalArgumentException> { DownloadRequest("", dest) }
-        assertFailsWith<IllegalArgumentException> { DownloadRequest("u", " ") }
-        assertFailsWith<IllegalArgumentException> { DownloadRequest("u", dest, expectedSha256 = "abc") }
-        assertFailsWith<IllegalArgumentException> { DownloadRequest("u", dest, expectedSizeBytes = -1) }
-        assertFailsWith<IllegalArgumentException> { DownloadRequest("u", dest, headers = mapOf("range" to "x")) }
+        assertFailsWith<IllegalArgumentException> { DownloadRequest("https://h/m", " ") }
+        assertFailsWith<IllegalArgumentException> { DownloadRequest("https://h/m", dest, expectedSha256 = "abc") }
+        assertFailsWith<IllegalArgumentException> { DownloadRequest("https://h/m", dest, expectedSizeBytes = -1) }
+        assertFailsWith<IllegalArgumentException> { DownloadRequest("https://h/m", dest, headers = mapOf("range" to "x")) }
         assertFailsWith<IllegalArgumentException> { ModelDownloader(FakeHttpServer(ByteArray(0)), FakeFileSystem(), chunkSizeBytes = 0) }
         assertFailsWith<IllegalArgumentException> { ModelDownloader(FakeHttpServer(ByteArray(0)), FakeFileSystem(), maxRetries = -1) }
-        assertEquals("$dest.part", DownloadRequest("u", dest).partialPath)
+        assertEquals("$dest.part", DownloadRequest("https://h/m", dest).partialPath)
     }
 
     @Test

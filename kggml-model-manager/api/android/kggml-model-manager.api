@@ -86,14 +86,20 @@ public final class com/donfuldauer/kggml/models/DownloadRequest {
 	public static final field PARTIAL_SUFFIX Ljava/lang/String;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/util/Map;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/util/Map;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/util/Map;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/Long;
 	public final fun component5 ()Ljava/util/Map;
+	public final fun component6 ()Z
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/util/Map;)Lcom/donfuldauer/kggml/models/DownloadRequest;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/util/Map;Z)Lcom/donfuldauer/kggml/models/DownloadRequest;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/models/DownloadRequest;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/util/Map;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/DownloadRequest;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/models/DownloadRequest;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Ljava/util/Map;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/models/DownloadRequest;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowInsecureHttp ()Z
 	public final fun getDestination ()Ljava/lang/String;
 	public final fun getExpectedSha256 ()Ljava/lang/String;
 	public final fun getExpectedSizeBytes ()Ljava/lang/Long;
@@ -382,7 +388,9 @@ public final class com/donfuldauer/kggml/models/ModelCache {
 	public final fun clearPartialDownloads ()Ljava/util/List;
 	public final fun contains (Ljava/lang/String;)Z
 	public final fun downloadRequest (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;)Lcom/donfuldauer/kggml/models/DownloadRequest;
+	public final fun downloadRequest (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Z)Lcom/donfuldauer/kggml/models/DownloadRequest;
 	public static synthetic fun downloadRequest$default (Lcom/donfuldauer/kggml/models/ModelCache;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/DownloadRequest;
+	public static synthetic fun downloadRequest$default (Lcom/donfuldauer/kggml/models/ModelCache;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;ZILjava/lang/Object;)Lcom/donfuldauer/kggml/models/DownloadRequest;
 	public final fun entries ()Ljava/util/List;
 	public final fun getDirectory ()Ljava/lang/String;
 	public final fun getMaxBytes ()J

@@ -89,7 +89,7 @@ class JvmIntegrationTest {
     @Test
     fun downloadsVerifiesAndPromotes() = runBlocking {
         val dest = File(dir, "nested/model.bin").path
-        val completed = downloader().downloadTo(DownloadRequest(url, dest, sha, content.size.toLong()))
+        val completed = downloader().downloadTo(DownloadRequest(url, dest, sha, content.size.toLong(), allowInsecureHttp = true))
         assertEquals(sha, completed.sha256)
         assertContentEquals(content, File(dest).readBytes())
         assertFalse(File("$dest.part").exists())
@@ -100,7 +100,7 @@ class JvmIntegrationTest {
     fun droppedConnectionsResume() = runBlocking {
         dropNext.set(2)
         val dest = File(dir, "model.bin").path
-        downloader().downloadTo(DownloadRequest(url, dest, sha))
+        downloader().downloadTo(DownloadRequest(url, dest, sha, allowInsecureHttp = true))
         assertContentEquals(content, File(dest).readBytes())
         assertTrue(requests.get() > 5)
     }
@@ -108,7 +108,7 @@ class JvmIntegrationTest {
     @Test
     fun cancelledDownloadResumesFromPartialFile() = runBlocking {
         val dest = File(dir, "model.bin").path
-        val request = DownloadRequest(url, dest, sha)
+        val request = DownloadRequest(url, dest, sha, allowInsecureHttp = true)
         // download() runs on the I/O dispatcher ahead of this collector (flowOn buffers its events), so without a
         // hold it can finish the whole file before the collector cancels. The server holds every request from the
         // third 64 KiB chunk on, so the download can never get past 128 KiB. `first` returns only once the cancelled
@@ -137,20 +137,27 @@ class JvmIntegrationTest {
         ignoreRange = true
         val dest = File(dir, "model.bin").path
         File("$dest.part").writeBytes(ByteArray(1234))
-        downloader().downloadTo(DownloadRequest(url, dest, sha))
+        downloader().downloadTo(DownloadRequest(url, dest, sha, allowInsecureHttp = true))
         assertContentEquals(content, File(dest).readBytes())
     }
 
     @Test
     fun mismatchAndHttpErrors() = runBlocking {
         val dest = File(dir, "model.bin").path
-        assertFailsWith<ChecksumMismatchException> { downloader().downloadTo(DownloadRequest(url, dest, "f".repeat(64))) }
+        assertFailsWith<ChecksumMismatchException> {
+            downloader().downloadTo(DownloadRequest(url, dest, "f".repeat(64), allowInsecureHttp = true))
+        }
         assertFalse(File(dest).exists())
         assertFalse(File("$dest.part").exists())
         val missing = "http://127.0.0.1:${server.address.port}/missing"
-        assertEquals(404, assertFailsWith<DownloadHttpException> { downloader().downloadTo(DownloadRequest(missing, dest)) }.statusCode)
+        val notFound = assertFailsWith<DownloadHttpException> {
+            downloader().downloadTo(DownloadRequest(missing, dest, allowInsecureHttp = true))
+        }
+        assertEquals(404, notFound.statusCode)
         val refused = ModelDownloader(maxRetries = 1, initialRetryDelay = 1.milliseconds)
-        assertFailsWith<DownloadTransportException> { refused.downloadTo(DownloadRequest("http://127.0.0.1:1/x", dest)) }
+        assertFailsWith<DownloadTransportException> {
+            refused.downloadTo(DownloadRequest("http://127.0.0.1:1/x", dest, allowInsecureHttp = true))
+        }
     }
 
     @Test
@@ -182,8 +189,8 @@ class JvmIntegrationTest {
     @Test
     fun diskCacheOnRealFiles() = runBlocking {
         val cache = ModelCache(File(dir, "cache").path, maxBytes = content.size.toLong())
-        downloader().downloadTo(cache.downloadRequest(url, "a.bin", sha))
-        downloader().downloadTo(cache.downloadRequest(url, "b.bin", sha))
+        downloader().downloadTo(cache.downloadRequest(url, "a.bin", sha, allowInsecureHttp = true))
+        downloader().downloadTo(cache.downloadRequest(url, "b.bin", sha, allowInsecureHttp = true))
         cache.touch("b.bin")
         assertEquals(listOf("b.bin"), cache.entries().map { it.fileName })
     }

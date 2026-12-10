@@ -69,7 +69,12 @@ class ModelCacheTest {
         val c = cache()
         assertEquals("/c/m.gguf", c.pathFor("m.gguf"))
         assertTrue("/c" in fs.directories)
-        assertEquals(DownloadRequest("u", "/c/m.gguf", null, 5), c.downloadRequest("u", "m.gguf", expectedSizeBytes = 5))
+        assertEquals(
+            DownloadRequest("https://h/m", "/c/m.gguf", null, 5),
+            c.downloadRequest("https://h/m", "m.gguf", expectedSizeBytes = 5),
+        )
+        assertFailsWith<IllegalArgumentException> { c.downloadRequest("http://h/m", "m.gguf") }
+        assertTrue(c.downloadRequest("http://h/m", "m.gguf", allowInsecureHttp = true).allowInsecureHttp)
         listOf("", "../x", "a/b", "..", ".", "a\\b").forEach { name ->
             assertFailsWith<IllegalArgumentException>(name) { c.pathFor(name) }
         }

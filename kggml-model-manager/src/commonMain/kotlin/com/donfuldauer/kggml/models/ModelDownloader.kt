@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.last
 /**
  * A model to download.
  *
- * @property url HTTP(S) URL.
+ * @property url absolute `https://` URL; plain `http://` only with [allowInsecureHttp]. Redirects are followed, but
+ *   never from HTTPS to plain HTTP (the download fails with [DownloadProtocolException]), and [headers] are not sent
+ *   to a redirect target on another origin (scheme, host or port).
  * @property destination final file path. Bytes are written to `"$destination.part"` and atomically moved here only
  *   after the size and SHA-256 checks pass, so [destination] is never partially written.
  * @property expectedSha256 lowercase or uppercase hex SHA-256; when set, a mismatch deletes the partial file and fails
@@ -24,6 +26,11 @@ import kotlinx.coroutines.flow.last
  * @property expectedSizeBytes when set, a different size (announced by the server or written) fails with
  *   [DownloadSizeMismatchException].
  * @property headers extra request headers (for example `Authorization`).
+ * @property allowInsecureHttp allow a plain `http://` [url]. Off by default: over HTTP the model bytes and [headers]
+ *   (credentials) travel in clear text, so enable it only for local test servers or trusted networks, and set
+ *   [expectedSha256] so the file is still verified.
+ * @throws IllegalArgumentException if [url] is not an absolute `https://` URL (or `http://` with [allowInsecureHttp]),
+ *   or another argument is invalid.
  */
 public data class DownloadRequest(
     val url: String,
@@ -31,9 +38,11 @@ public data class DownloadRequest(
     val expectedSha256: String? = null,
     val expectedSizeBytes: Long? = null,
     val headers: Map<String, String> = emptyMap(),
+    @IntroducedAt("0.4.0") val allowInsecureHttp: Boolean = false,
 ) {
     init {
         require(url.isNotBlank()) { "url must not be blank" }
+        UrlPolicy.requestUrlError(url, allowInsecureHttp)?.let { throw IllegalArgumentException(it) }
         require(destination.isNotBlank()) { "destination must not be blank" }
         require(expectedSha256 == null || SHA256_HEX.matches(expectedSha256)) { "expectedSha256 must be 64 hex digits" }
         require(expectedSizeBytes == null || expectedSizeBytes >= 0) { "expectedSizeBytes must be >= 0" }
