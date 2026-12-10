@@ -79,6 +79,12 @@ internal interface NativeLlamaBridge {
 
     fun memorySeqPosMax(context: Long, seqId: Int): RawIntResult
 
+    /** [RawIntResult.value] is `1` if [memorySeqShift] is supported on [context] (`kggml_llama_context_can_shift`). */
+    fun contextCanShift(context: Long): RawIntResult
+
+    /** Removes positions `[nKeep, nKeep + nDiscard)` of [seqId] and moves the later ones down (`kggml_llama_memory_seq_shift`). */
+    fun memorySeqShift(context: Long, seqId: Int, nKeep: Int, nDiscard: Int): Int
+
     fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult
 
     /** Serialized KV-cache state of [seqId] (`< 0` = whole context). */

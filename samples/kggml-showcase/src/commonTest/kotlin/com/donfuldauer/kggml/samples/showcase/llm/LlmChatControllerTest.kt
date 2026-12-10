@@ -10,6 +10,7 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
@@ -113,7 +114,7 @@ class LlmChatControllerTest {
             second.messages,
         )
         // The model's own template renders it; replies stop on its end-of-turn token, so no stop sequences.
-        assertEquals(ChatOptions.DEFAULT, second.chatOptions)
+        assertEquals(ChatOptions(contextShift = ContextShift.DEFAULT), second.chatOptions, "continue when full is on by default")
         assertEquals(emptyList(), second.options.stopSequences)
         assertEquals(256, second.options.maxTokens)
     }
@@ -644,6 +645,29 @@ class LlmChatControllerTest {
             // No virtual time passes in the fake and its prompt token count is unknown: only the TTFT is shown.
             assertEquals("2 token(s), stopped: $label · TTFT 0.0 s", h.state.status, "stop reason $reason")
         }
+    }
+
+    @Test
+    fun continueWhenFullShiftsTheContextAndTheStatusCountsDroppedMessages() = runTest {
+        val h = Harness(this, FakeChatModelFactory { it.reply = { "a b" } })
+        assertTrue(h.state.continueWhenFull)
+        h.say("hi")
+        advanceUntilIdle()
+        assertEquals(ContextShift.DEFAULT, h.model.calls.last().chatOptions.contextShift)
+        assertFalse("dropped" in h.state.status.orEmpty(), h.state.status)
+
+        h.model.chatDroppedMessages = 4
+        h.say("more")
+        advanceUntilIdle()
+        assertTrue(h.state.status.orEmpty().endsWith(" · 4 earlier messages dropped"), h.state.status)
+        assertEquals(" · 1 earlier message dropped", droppedLabel(1))
+
+        h.controller.setContinueWhenFull(false)
+        h.model.chatDroppedMessages = 0
+        h.say("stop when full")
+        advanceUntilIdle()
+        assertNull(h.model.calls.last().chatOptions.contextShift, "switched off: stop with CONTEXT_FULL")
+        assertFalse("dropped" in h.state.status.orEmpty(), h.state.status)
     }
 
     @Test

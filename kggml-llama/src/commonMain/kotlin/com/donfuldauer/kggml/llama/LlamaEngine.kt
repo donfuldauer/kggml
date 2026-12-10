@@ -149,6 +149,7 @@ private class LlamaLoaded(
     val contextLength: Int,
     val supportsVision: Boolean,
     val chatTemplate: String?,
+    val supportsContextShift: Boolean,
 ) {
     val backend: ComputeBackend get() = outcome.backend
 }
@@ -161,6 +162,8 @@ private class PromptInput(
     val parseSpecial: Boolean,
     /** Prepend one media marker per image when [text] has none ([LlamaEngine.generate]); a rendered chat has them. */
     val prependMarkers: Boolean,
+    /** The conversation of a [LlamaEngine.chat] with [ChatOptions.contextShift], for turn-aligned shifting. */
+    val chat: ChatShiftState? = null,
 ) {
     /** [text] for libmtmd: with one [marker] per image (each on its own line) prepended if it has none and may get them. */
     fun textWithMarkers(marker: String): String = if (!prependMarkers || text.contains(marker)) {
@@ -178,9 +181,28 @@ private class PromptInput(
             PromptInput(prompt, images, options.addSpecialTokens, options.parseSpecialTokens, prependMarkers = true)
 
         /** A rendered [LlamaEngine.chat] prompt: BOS as the vocabulary requires, control tokens parsed, markers in place. */
-        fun chat(rendered: RenderedChat): PromptInput =
-            PromptInput(rendered.text, rendered.images, addSpecial = true, parseSpecial = true, prependMarkers = false)
+        fun chat(rendered: RenderedChat, state: ChatShiftState? = null): PromptInput =
+            PromptInput(rendered.text, rendered.images, addSpecial = true, parseSpecial = true, prependMarkers = false, chat = state)
     }
+}
+
+/**
+ * The conversation a shifting [LlamaEngine.chat] holds in the KV cache (#290). [turnAligned] turns `false` after a
+ * token-level fallback shift, after which the cache no longer matches any rendering of the conversation.
+ */
+private class ChatShiftState(
+    var conversation: ChatConversation,
+    val options: ChatOptions,
+    /** The tokens of the leading SYSTEM messages rendered alone, or `null` (none, or the template failed). */
+    val systemTokens: IntArray?,
+) {
+    var turnAligned: Boolean = true
+}
+
+/** The context shifting of one generation: the call's [ContextShift] and its prompt length (for [ContextShift.KEEP_PROMPT]). */
+private class GenerationShift(val shift: ContextShift, val promptLength: Int, val chat: ChatShiftState?) {
+    /** The tokens generated and decoded so far (only recorded for a chat, which compares them against renderings). */
+    val reply: SessionTokens? = if (chat != null) SessionTokens() else null
 }
 
 /**
@@ -251,6 +273,13 @@ public class LlamaEngine internal constructor(
     /** Tokens currently held in sequence 0 of the KV cache. */
     private val session = SessionTokens()
 
+    /** The messages a shifting [chat] discarded from the front of its conversation (engine thread; #290). */
+    private var droppedPrefix: List<ChatMessage> = emptyList()
+    private val droppedCount = AtomicInt(0)
+
+    /** Whether the "cannot shift" warning was logged (once per engine). */
+    private val shiftWarned = AtomicBoolean(false)
+
     private fun loadedState(): LlamaLoaded = loaded.load() ?: error("LlamaEngine is not loaded")
 
     /** The backend llama.cpp actually runs on (never [ComputeBackend.AUTO]). */
@@ -301,6 +330,32 @@ public class LlamaEngine internal constructor(
     public val chatTemplate: String?
         get() = loadedState().chatTemplate
 
+    /**
+     * `true` if the loaded model and context can shift ([ContextShift]): `false` for M-RoPE vision models (Qwen2-VL and
+     * later) and recurrent or hybrid models (Mamba, RWKV, Jamba, Granite-H, LFM2), on which a shifting generation ends
+     * with [StopReason.CONTEXT_FULL]. Read once at load.
+     *
+     * Experimental: context shifting (#290) is new and may still change.
+     */
+    @ExperimentalKggmlApi
+    public val supportsContextShift: Boolean
+        get() = loadedState().supportsContextShift
+
+    /**
+     * How many messages at the start of the conversation (after the SYSTEM messages) [chat] with
+     * [ChatOptions.contextShift] discarded to fit the context, `0` when none: the next [chat] that passes the full
+     * history, starting with those messages, renders it without them, so the KV cache is reused. Readable from any
+     * thread. Reset by [clearSession], [restoreSession], [score], any [generate], and a [chat] without
+     * [ChatOptions.contextShift], with [GenerationOptions.reusePromptCache] `false`, or whose messages do not start with
+     * the discarded ones. Not part of [saveSession]: store it next to a saved session and pass the shortened list after
+     * restoring.
+     *
+     * Experimental: context shifting (#290) is new and may still change.
+     */
+    @ExperimentalKggmlApi
+    public val chatDroppedMessages: Int
+        get() = droppedCount.load()
+
     /** Number of tokens (KV-cache positions, including image embeddings) currently held in the session. */
     public val sessionTokenCount: Int
         get() = session.size
@@ -332,7 +387,31 @@ public class LlamaEngine internal constructor(
      * @throws IllegalStateException immediately if the engine is closed.
      */
     public fun generate(prompt: String, options: GenerationOptions = GenerationOptions.DEFAULT): Flow<TokenEvent> =
-        generation(options) { PromptInput.raw(prompt, emptyList(), options) }
+        generation(options, null) { textInput(prompt, options) }
+
+    /**
+     * [generate] that shifts the context instead of stopping with [StopReason.CONTEXT_FULL] (see [ContextShift]): when
+     * the KV cache is full, the positions after [ContextShift.keepTokens] (plus BOS) or the whole prompt
+     * ([ContextShift.KEEP_PROMPT]) lose their oldest [ContextShift.discardFraction] and generation continues. Token
+     * indices keep counting across shifts and [GenerationOptions.maxTokens] counts generated tokens, so with
+     * [GenerationOptions.UNLIMITED] the flow only ends on an end-of-generation token, a stop sequence or cancellation.
+     * On a model that cannot shift ([supportsContextShift] `false`) or a session holding images it ends with
+     * `CONTEXT_FULL` as [generate] does, and a warning is logged once per engine. A prompt that does not fit the
+     * context is still an [InvalidInputException].
+     *
+     * Experimental: context shifting (#290) is new and may still change.
+     *
+     * @throws IllegalStateException immediately if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public fun generate(prompt: String, options: GenerationOptions, contextShift: ContextShift): Flow<TokenEvent> =
+        generation(options, contextShift) { textInput(prompt, options) }
+
+    /** A text [generate] prompt; every [generate] resets [chatDroppedMessages]. */
+    private fun textInput(prompt: String, options: GenerationOptions): PromptInput {
+        setDroppedPrefix(emptyList())
+        return PromptInput.raw(prompt, emptyList(), options)
+    }
 
     /**
      * Streams the continuation of a multimodal [prompt] with in-memory [images], like [generate] without images.
@@ -364,7 +443,12 @@ public class LlamaEngine internal constructor(
         prompt: String,
         images: List<LlamaImage>,
         options: GenerationOptions = GenerationOptions.DEFAULT,
-    ): Flow<TokenEvent> = images.toList().let { attached -> generation(options) { PromptInput.raw(prompt, attached, options) } }
+    ): Flow<TokenEvent> = images.toList().let { attached ->
+        generation(options, null) {
+            setDroppedPrefix(emptyList())
+            PromptInput.raw(prompt, attached, options)
+        }
+    }
 
     /**
      * Streams the assistant's reply to the conversation [messages], rendered with [ChatOptions.template] (by default
@@ -399,6 +483,15 @@ public class LlamaEngine internal constructor(
      * values, as only a hostile one does), an unknown builtin name, invalid [ChatOptions.templateVariablesJson], or the
      * errors of [generate]. Rendering is not abortable, but the budget bounds it (it is brief and runs before any
      * decode).
+     * - **Long conversations.** With [ChatOptions.contextShift] the context never ends the reply as long as the model
+     *   can shift ([supportsContextShift]): when it fills, the oldest whole exchanges (a USER message and the replies
+     *   after it) are discarded from the KV cache, never the leading SYSTEM messages or the current turn, and a
+     *   conversation longer than the context is trimmed the same way before generating. [chatDroppedMessages] then
+     *   counts the discarded messages; keep passing the full history, the engine skips them. A template that renders
+     *   the shortened conversation differently from the cache (e.g. one merging the system prompt into the first user
+     *   turn) falls back to a token-level shift after the system messages, and the next call re-evaluates from there.
+     *   Without it, a conversation that does not fit is an [InvalidInputException] and a full context ends the reply
+     *   with [StopReason.CONTEXT_FULL]. A conversation with images is trimmed but not shifted while generating.
      * Experimental: the chat API (#289) is new and may still change.
      * @throws IllegalStateException immediately if the engine is closed.
      */
@@ -408,8 +501,80 @@ public class LlamaEngine internal constructor(
         options: GenerationOptions = GenerationOptions.DEFAULT,
         chatOptions: ChatOptions = ChatOptions.DEFAULT,
     ): Flow<TokenEvent> {
-        val request = ChatRenderRequest(messages.toList(), chatOptions, addGenerationPrompt = true, requireUserLast = true)
-        return generation(options) { bridge -> PromptInput.chat(renderChat(bridge, request)) }
+        val conversation = messages.toList()
+        return generation(options, chatOptions.contextShift) { bridge -> chatInput(bridge, conversation, options, chatOptions) }
+    }
+
+    /**
+     * The prompt of a [chat] of [messages]: rendered as is, or, with [ChatOptions.contextShift], without the messages
+     * discarded earlier ([droppedPrefix]) and trimmed to fit the context (#290).
+     */
+    private fun chatInput(
+        bridge: NativeLlamaBridge,
+        messages: List<ChatMessage>,
+        options: GenerationOptions,
+        chatOptions: ChatOptions,
+    ): PromptInput {
+        val shift = chatOptions.contextShift
+        if (shift == null || !options.reusePromptCache) setDroppedPrefix(emptyList())
+        if (shift == null) {
+            return PromptInput.chat(renderChat(bridge, ChatRenderRequest(messages, chatOptions, true, requireUserLast = true)))
+        }
+        chatRuleViolation(messages, requireUserLast = true)?.let { throw InvalidInputException(it) }
+        val system = messages.takeWhile { it.role == ChatRole.SYSTEM }
+        val others = messages.subList(system.size, messages.size)
+        val prefix = droppedPrefix
+        val reusable = prefix.size < others.size && others.subList(0, prefix.size) == prefix
+        if (!reusable) setDroppedPrefix(emptyList())
+        val conversation = ChatConversation.of(system + others.subList(droppedPrefix.size, others.size))
+        val systemTokens = if (system.isEmpty()) null else chatTokens(bridge, system, chatOptions, generationPrompt = false)
+        var last: Pair<List<ChatMessage>, RenderedChat>? = null
+        val measure = { candidate: List<ChatMessage> ->
+            val rendered = renderChat(bridge, ChatRenderRequest(candidate, chatOptions, true, requireUserLast = true))
+            last = candidate to rendered
+            promptPositions(bridge, PromptInput.chat(rendered))
+        }
+        val fitted = ChatHistoryTrimmer(measure, { null })
+            .fit(conversation, contextLength, shift.discardFraction, systemTokens?.size ?: 0)
+        if (fitted.dropped.isNotEmpty()) setDroppedPrefix(droppedPrefix + fitted.dropped)
+        val rendered = last?.takeIf { it.first == fitted.messages }?.second
+            ?: renderChat(bridge, ChatRenderRequest(fitted.messages, chatOptions, true, requireUserLast = true))
+        return PromptInput.chat(rendered, ChatShiftState(ChatConversation.of(fitted.messages), chatOptions, systemTokens))
+    }
+
+    /**
+     * The tokens [chat] evaluates for [messages] rendered with [chatOptions], or `null` when the template fails or the
+     * conversation has images (#290: a failure only makes a turn-aligned shift fall back).
+     */
+    private fun chatTokens(
+        bridge: NativeLlamaBridge,
+        messages: List<ChatMessage>,
+        chatOptions: ChatOptions,
+        generationPrompt: Boolean,
+    ): IntArray? = try {
+        val rendered = renderChat(bridge, ChatRenderRequest(messages, chatOptions, generationPrompt, requireUserLast = false))
+        if (rendered.images.isEmpty()) tokenizeOnThread(rendered.text, addSpecial = true, parseSpecial = true) else null
+    } catch (_: InferenceException) {
+        null
+    }
+
+    /** KV positions [prompt] needs: its token count, or for images the text tokens plus image embeddings. */
+    private fun promptPositions(bridge: NativeLlamaBridge, prompt: PromptInput): Int {
+        if (prompt.images.isEmpty()) return tokenizeOnThread(prompt.text, prompt.addSpecial, prompt.parseSpecial).size
+        val chunks = tokenizeMultimodal(bridge, prompt)
+        try {
+            val info = bridge.mtmdChunksInfo(chunks)
+            bridge.check(info.status, "kggml_llama_mtmd_chunks_info")
+            return info.positions
+        } finally {
+            bridge.mtmdChunksFree(chunks)
+        }
+    }
+
+    /** Replaces [droppedPrefix] and publishes its size ([chatDroppedMessages]). Engine thread. */
+    private fun setDroppedPrefix(messages: List<ChatMessage>) {
+        droppedPrefix = messages
+        droppedCount.store(messages.size)
     }
 
     /**
@@ -451,7 +616,11 @@ public class LlamaEngine internal constructor(
      * One collection of the single decode path ([runGeneration]); [input] runs first on the engine thread, so its
      * failures are reported in-band.
      */
-    private fun generation(options: GenerationOptions, input: (NativeLlamaBridge) -> PromptInput): Flow<TokenEvent> {
+    private fun generation(
+        options: GenerationOptions,
+        contextShift: ContextShift?,
+        input: (NativeLlamaBridge) -> PromptInput,
+    ): Flow<TokenEvent> {
         check(!isClosed) { "LlamaEngine is closed" }
         return channelFlow {
             // A generation suspends on the engine thread (in send()) while the collector is slow. close() must not shut
@@ -459,7 +628,7 @@ public class LlamaEngine internal constructor(
             // and the flow would hang. So the last generation to leave shuts the executor down instead (see close()).
             activeGenerations += 1
             try {
-                serial { runGeneration(input, options, this@channelFlow) }
+                serial { runGeneration(input, options, contextShift, this@channelFlow) }
             } finally {
                 if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
             }
@@ -474,6 +643,18 @@ public class LlamaEngine internal constructor(
      */
     public suspend fun generateText(prompt: String, options: GenerationOptions = GenerationOptions.DEFAULT): GenerationResult =
         generateText(prompt, emptyList(), options)
+
+    /**
+     * Runs the shifting [generate] (with [contextShift]) to completion and returns the generated text.
+     *
+     * Experimental: context shifting (#290) is new and may still change.
+     *
+     * @throws InferenceException for the failure a [TokenEvent.Error] would report.
+     * @throws IllegalStateException if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun generateText(prompt: String, options: GenerationOptions, contextShift: ContextShift): GenerationResult =
+        generate(prompt, options, contextShift).collectResult()
 
     /**
      * Runs the multimodal [generate] (with [images]) to completion and returns the generated text.
@@ -566,6 +747,7 @@ public class LlamaEngine internal constructor(
             throw InvalidInputException(it)
         }
         val width = queries.firstOrNull()?.size ?: 0
+        setDroppedPrefix(emptyList())
         clearSessionOnThread(bridge)
         val result =
             abortable(bridge, context) {
@@ -616,6 +798,7 @@ public class LlamaEngine internal constructor(
         if (decoded.tokens.size >= contextLength) {
             throw InvalidInputException("session holds ${decoded.tokens.size} tokens; the context fits $contextLength")
         }
+        setDroppedPrefix(emptyList())
         clearSessionOnThread(bridge)
         try {
             bridge.check(bridge.stateLoad(context, SEQ, decoded.nativeState), "kggml_llama_state_load")
@@ -632,7 +815,10 @@ public class LlamaEngine internal constructor(
     }
 
     /** Empties the session (KV cache and token history). */
-    public suspend fun clearSession(): Unit = serial { clearSessionOnThread(bridges.get()) }
+    public suspend fun clearSession(): Unit = serial {
+        setDroppedPrefix(emptyList())
+        clearSessionOnThread(bridges.get())
+    }
 
     /**
      * Requests the native abort of the generation or embedding currently executing, if any; a [generate] flow then
@@ -762,6 +948,8 @@ public class LlamaEngine internal constructor(
             }
             val nCtx = if (adopted) bridge.contextSize(context) else null
             nCtx?.let { bridge.check(it.status, "kggml_llama_context_n_ctx", requested) }
+            val canShift = if (adopted) bridge.contextCanShift(context) else null
+            canShift?.let { bridge.check(it.status, "kggml_llama_context_can_shift", requested) }
             val backend = LlamaBackendKind.toComputeBackend(raw.backend) ?: requested
             val vision = when (val path = options.projectorPath) {
                 null -> false
@@ -777,6 +965,7 @@ public class LlamaEngine internal constructor(
                         contextLength = nCtx.value,
                         supportsVision = vision,
                         chatTemplate = template,
+                        supportsContextShift = canShift?.value == 1,
                     ),
                 )
             } else {
@@ -878,6 +1067,7 @@ public class LlamaEngine internal constructor(
     private suspend fun runGeneration(
         input: (NativeLlamaBridge) -> PromptInput,
         options: GenerationOptions,
+        contextShift: ContextShift?,
         out: ProducerScope<TokenEvent>,
     ) {
         val bridge = bridges.get()
@@ -925,7 +1115,8 @@ public class LlamaEngine internal constructor(
                         }
                     }
                 }
-                generateTokens(bridge, sampler, options, nCtx, out)
+                val shift = contextShift?.let { GenerationShift(it, promptTokens.size, prompt.chat) }
+                generateTokens(bridge, sampler, options, nCtx, shift, out)
             }
         } catch (e: InferenceException) {
             out.send(TokenEvent.Error(e))
@@ -989,6 +1180,7 @@ public class LlamaEngine internal constructor(
         sampler: Long,
         options: GenerationOptions,
         nCtx: Int,
+        shift: GenerationShift?,
         out: ProducerScope<TokenEvent>,
     ) {
         val decoder = Utf8StreamDecoder()
@@ -1019,20 +1211,79 @@ public class LlamaEngine internal constructor(
                 }
                 if (text.length > STOP_WINDOW + maxStop) text.deleteRange(0, text.length - maxStop)
             }
-            if (session.length >= nCtx) return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
+            if (session.length >= nCtx && !shiftContext(bridge, shift, nCtx)) {
+                return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
+            }
 
             one[0] = token
-            val status = bridge.decode(context, one, 0, 1, session.length, SEQ, true)
+            var status = bridge.decode(context, one, 0, 1, session.length, SEQ, true)
             if (status == LlamaStatus.BUFFER_TOO_SMALL) {
+                // No free KV slot: drop the failed batch, then shift and retry the token once (#290).
                 bestEffort { truncateSession(bridge, session.length) }
-                return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
+                if (!shiftContext(bridge, shift, nCtx)) return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
+                status = bridge.decode(context, one, 0, 1, session.length, SEQ, true)
+                if (status == LlamaStatus.BUFFER_TOO_SMALL) {
+                    bestEffort { truncateSession(bridge, session.length) }
+                    return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
+                }
             }
             if (status != LlamaStatus.OK) {
                 bestEffort { truncateSession(bridge, session.length) }
                 throwOnFailure(bridge, status, "kggml_llama_decode")
             }
             session.append(one, 0, 1)
+            shift?.reply?.append(one, 0, 1)
         }
+    }
+
+    /**
+     * Makes room in a full context (#290): discards positions as [shift] says, from the KV cache and the session.
+     * Returns `false`, with nothing changed, when the generation does not shift ([shift] `null`), the model cannot or
+     * the session holds images (both logged once per engine), or nothing is left to discard.
+     */
+    private fun shiftContext(bridge: NativeLlamaBridge, shift: GenerationShift?, nCtx: Int): Boolean {
+        if (shift == null) return false
+        val loaded = loadedState()
+        val unsupported = when {
+            !loaded.supportsContextShift -> "the model's memory cannot shift (M-RoPE, recurrent or hybrid model)"
+            session.containsValue(IMAGE_POSITION) -> "the session holds images"
+            else -> null
+        }
+        if (unsupported != null) {
+            if (shiftWarned.compareAndSet(expectedValue = false, newValue = true)) {
+                diagnostics.log("kggml-llama: context shifting is off for this generation, $unsupported; it ends with CONTEXT_FULL")
+            }
+            return false
+        }
+        val length = session.length
+        val bos = if (length > 0 && session[0] == loaded.info.bosToken) 1 else 0
+        val fraction = shift.shift.discardFraction
+        val chat = shift.chat
+        val reply = shift.reply
+        val turn = if (chat != null && chat.turnAligned && reply != null) {
+            ChatHistoryTrimmer({ 0 }, { chatTokens(bridge, it, chat.options, generationPrompt = true) })
+                .shift(chat.conversation, session.snapshot(), length, reply.snapshot(), fraction)
+        } else {
+            null
+        }
+        val keep = when {
+            chat == null -> shift.shift.keepFor(shift.promptLength, bos)
+            else -> chat.systemTokens?.takeIf { it.isNotEmpty() && session.commonPrefix(it) == it.size }?.size ?: bos
+        }
+        val plan = turn?.plan ?: tokenShiftPlan(length, keep, bos, fraction, nCtx) ?: return false
+        bridge.check(bridge.memorySeqShift(context, SEQ, plan.keep, plan.discard), "kggml_llama_memory_seq_shift")
+        session.remove(plan.keep, plan.discard)
+        if (chat != null) {
+            if (turn != null) {
+                chat.conversation = ChatConversation.of(turn.messages)
+                setDroppedPrefix(droppedPrefix + turn.dropped)
+            } else {
+                // The cache now holds a cut inside a message: no rendering matches it any more.
+                chat.turnAligned = false
+                setDroppedPrefix(emptyList())
+            }
+        }
+        return true
     }
 
     /**

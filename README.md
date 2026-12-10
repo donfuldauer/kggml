@@ -317,6 +317,27 @@ suspend fun chat(photo: ByteArray) = LlamaEngine(
 }
 ```
 
+Long conversations: with `ChatOptions(contextShift = ContextShift.DEFAULT)` a full context no longer ends the reply
+with `StopReason.CONTEXT_FULL`. The engine discards the oldest whole exchanges from the KV cache, as llama.cpp's
+`llama-server --context-shift` does, and continues; `generate(prompt, options, ContextShift())` does the same at token
+level. Models that cannot shift (M-RoPE vision models, recurrent and hybrid models: `supportsContextShift`) still stop
+(experimental; see [`kggml-llama/README.md`, "Context shifting"](kggml-llama/README.md#context-shifting)):
+
+<!-- snippet: llama-context-shift -->
+```kotlin
+// Context shifting is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun longChat(engine: LlamaEngine, messages: MutableList<ChatMessage>) {
+    // When the context fills, the oldest whole exchanges are discarded (never the system messages or the current
+    // turn) and the reply continues; a conversation longer than the context is trimmed the same way first.
+    val chatOptions = ChatOptions(contextShift = ContextShift.DEFAULT)
+    val reply = engine.chatText(messages, GenerationOptions(maxTokens = 512), chatOptions)
+    messages += ChatMessage.assistant(reply.text)
+    // Keep passing the full history: the engine skips the messages it discarded and reuses the KV cache.
+    if (engine.chatDroppedMessages > 0) println("${engine.chatDroppedMessages} earlier messages are no longer in context")
+}
+```
+
 `kggml-llama` also provides:
 
 - sampling controls in `GenerationOptions` (temperature, top-k, top-p, min-p, repetition penalty, seed, stop

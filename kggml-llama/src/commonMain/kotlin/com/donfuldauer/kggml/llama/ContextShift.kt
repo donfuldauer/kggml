@@ -1,0 +1,165 @@
+package com.donfuldauer.kggml.llama
+
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InvalidInputException
+import kotlin.math.ceil
+import kotlin.math.floor
+
+/**
+ * Context shifting for [LlamaEngine.generate] and [ChatOptions.contextShift] (#290): when the context is full, discard
+ * old tokens from the KV cache, move the rest down and continue, instead of ending with
+ * [com.donfuldauer.kggml.core.StopReason.CONTEXT_FULL] (llama.cpp's `llama-server --context-shift`).
+ *
+ * The discarded tokens disappear without the model seeing the gap, so the quality of what follows depends on the model.
+ * Models whose memory cannot shift ([LlamaEngine.supportsContextShift] is `false`: M-RoPE vision models such as
+ * Qwen2-VL, recurrent and hybrid models such as Mamba, RWKV, Jamba, Granite-H or LFM2) and sessions holding images
+ * still end with `CONTEXT_FULL`. With a quantized K cache every shift re-quantizes the keys, so error accumulates over
+ * many shifts. With [GenerationOptions.UNLIMITED] tokens a shifting generation only ends on an end-of-generation
+ * token, a stop sequence or cancellation.
+ *
+ * Experimental: new in #290; the shifting policy may still change.
+ *
+ * @property keepTokens tokens after BOS that are never discarded (e.g. a system prompt), or [KEEP_PROMPT] for the
+ *   whole prompt of the call. BOS is always kept. Ignored by [LlamaEngine.chat], which keeps the leading SYSTEM
+ *   messages and discards whole exchanges.
+ * @property discardFraction share of the discardable tokens (or, for chat, the minimum share) removed per shift.
+ * @throws IllegalArgumentException if [keepTokens] is negative (other than [KEEP_PROMPT]) or [discardFraction] is not
+ *   in `(0, 1)`.
+ */
+@ExperimentalKggmlApi
+public data class ContextShift(
+    val keepTokens: Int = 0,
+    val discardFraction: Float = 0.5f,
+) {
+    init {
+        require(keepTokens >= 0 || keepTokens == KEEP_PROMPT) { "keepTokens must be >= 0 or KEEP_PROMPT, was $keepTokens" }
+        require(discardFraction > 0f && discardFraction < 1f) { "discardFraction must be in (0, 1), was $discardFraction" }
+    }
+
+    /** Constants of [ContextShift]. */
+    public companion object {
+        /** [keepTokens] value that keeps the whole prompt of the call (llama.cpp `n_keep = -1`). */
+        public const val KEEP_PROMPT: Int = -1
+
+        /** Keep only BOS, discard half of the rest per shift (llama-server's defaults). */
+        public val DEFAULT: ContextShift = ContextShift()
+    }
+}
+
+/** One context shift: remove KV positions `[keep, keep + discard)` and move the later ones down by [discard]. */
+internal data class ShiftPlan(val keep: Int, val discard: Int)
+
+/** Positions every shift keeps free at the end of the context (llama-server clamps `n_keep` to `n_ctx - 4`). */
+private const val SHIFT_TAIL = 4
+
+/**
+ * llama-server's shift arithmetic for a session of [length] positions in a context of [contextLength]: keep the first
+ * [keep] positions (clamped to `[bos, contextLength - 4]`, [bos] = 1 when the session starts with BOS) and discard
+ * `floor((length - keep) * fraction)` of the rest, at least 1 and leaving at least 1. `null` when fewer than 2
+ * positions are discardable.
+ */
+internal fun tokenShiftPlan(length: Int, keep: Int, bos: Int, fraction: Float, contextLength: Int): ShiftPlan? {
+    val kept = keep.coerceAtMost(contextLength - SHIFT_TAIL).coerceAtLeast(bos)
+    val left = length - kept
+    if (left < 2) return null
+    val discard = floor(left * fraction.toDouble()).toInt().coerceIn(1, left - 1)
+    return ShiftPlan(kept, discard)
+}
+
+/** The positions [ContextShift] keeps for a [LlamaEngine.generate] prompt of [promptLength] tokens (before clamping). */
+internal fun ContextShift.keepFor(promptLength: Int, bos: Int): Int =
+    if (keepTokens == ContextShift.KEEP_PROMPT) promptLength else keepTokens + bos
+
+/**
+ * A chat conversation split for turn-aligned shifting (#290): the leading SYSTEM messages, the [exchanges] that may be
+ * discarded (each a USER message plus the non-USER messages up to the next USER message; non-USER messages before the
+ * first USER message form an exchange of their own), and the [current] USER message, which is never discarded.
+ */
+internal class ChatConversation(
+    val system: List<ChatMessage>,
+    val exchanges: List<List<ChatMessage>>,
+    val current: ChatMessage,
+) {
+    /** The conversation without its first [dropped] exchanges. */
+    fun withoutFirst(dropped: Int): List<ChatMessage> = system + exchanges.drop(dropped).flatten() + current
+
+    /** The messages of the first [dropped] exchanges. */
+    fun firstExchanges(dropped: Int): List<ChatMessage> = exchanges.take(dropped).flatten()
+
+    companion object {
+        /** Splits [messages] (valid for [LlamaEngine.chat]: non-empty, SYSTEM first, a USER message last). */
+        fun of(messages: List<ChatMessage>): ChatConversation {
+            val firstOther = messages.indexOfFirst { it.role != ChatRole.SYSTEM }
+            val body = messages.subList(firstOther, messages.size - 1)
+            val exchanges = mutableListOf<MutableList<ChatMessage>>()
+            for (message in body) {
+                if (message.role == ChatRole.USER || exchanges.isEmpty()) exchanges += mutableListOf<ChatMessage>()
+                exchanges.last() += message
+            }
+            return ChatConversation(messages.subList(0, firstOther), exchanges, messages.last())
+        }
+    }
+}
+
+/**
+ * The chat side of context shifting (#290), free of native calls so it can be tested with fakes: [measure] gives the
+ * KV positions a rendered conversation needs (with the generation prompt), [tokens] its tokens (`null` when the
+ * template fails or the conversation has images).
+ */
+internal class ChatHistoryTrimmer(
+    private val measure: (List<ChatMessage>) -> Int,
+    private val tokens: (List<ChatMessage>) -> IntArray?,
+) {
+    /** What [fit] kept: the conversation to render and the messages it dropped from the front. */
+    class Fitted(val messages: List<ChatMessage>, val dropped: List<ChatMessage>)
+
+    /**
+     * Drops the oldest exchanges of [conversation] when it needs `>= contextLength` positions, until it needs at most
+     * `contextLength - reserve`, `reserve = max(1, ceil(fraction * (contextLength - systemLength)))`.
+     *
+     * @throws InvalidInputException when the system messages and the current USER message alone do not fit.
+     */
+    fun fit(conversation: ChatConversation, contextLength: Int, fraction: Float, systemLength: Int): Fitted {
+        var dropped = 0
+        var size = measure(conversation.withoutFirst(0))
+        if (size < contextLength) return Fitted(conversation.withoutFirst(0), emptyList())
+        val reserve = maxOf(1, ceil(fraction.toDouble() * (contextLength - systemLength)).toInt())
+        while (size > contextLength - reserve && dropped < conversation.exchanges.size) {
+            dropped++
+            size = measure(conversation.withoutFirst(dropped))
+        }
+        if (size >= contextLength) {
+            throw InvalidInputException(
+                "system messages and the last user message need $size tokens; the context fits $contextLength",
+            )
+        }
+        return Fitted(conversation.withoutFirst(dropped), conversation.firstExchanges(dropped))
+    }
+
+    /** A turn-aligned shift: the [plan], the conversation the KV cache then holds, and the messages it discarded. */
+    class Shift(val plan: ShiftPlan, val messages: List<ChatMessage>, val dropped: List<ChatMessage>)
+
+    /**
+     * The smallest number of leading exchanges of [conversation] whose removal turns [session] (`[0, length)`: the
+     * rendered conversation followed by [reply], the tokens generated so far) into the rendering without them followed
+     * by [reply], minus one contiguous block of at least `max(1, ceil(fraction * (length - keep)))` positions. `null`
+     * when no number of exchanges does (a template that rewrites earlier turns, a single exchange, render failures).
+     */
+    fun shift(conversation: ChatConversation, session: IntArray, length: Int, reply: IntArray, fraction: Float): Shift? {
+        for (j in 1..conversation.exchanges.size) {
+            val rendered = tokens(conversation.withoutFirst(j)) ?: continue
+            val full = rendered + reply
+            val discard = length - full.size
+            if (discard < 1) continue
+            var keep = 0
+            while (keep < full.size && session[keep] == full[keep]) keep++
+            val needed = maxOf(1, ceil(fraction.toDouble() * (length - keep)).toInt())
+            if (discard < needed) continue
+            val tailMatches = (keep until full.size).all { session[it + discard] == full[it] }
+            if (tailMatches) {
+                return Shift(ShiftPlan(keep, discard), conversation.withoutFirst(j), conversation.firstExchanges(j))
+            }
+        }
+        return null
+    }
+}

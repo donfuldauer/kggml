@@ -52,6 +52,19 @@ internal class SessionTokens {
         return n
     }
 
+    /** The token at position [index] (`< length`). */
+    operator fun get(index: Int): Int = tokens[index]
+
+    /** `true` if a position `< length` holds [value]. */
+    fun containsValue(value: Int): Boolean = (0 until length).any { tokens[it] == value }
+
+    /** Removes positions `[from, from + count)`, moving the later ones down (a context shift). */
+    fun remove(from: Int, count: Int) {
+        tokens.copyInto(tokens, from, from + count, length)
+        length -= count
+        published.store(length)
+    }
+
     /** A copy of the history. */
     fun snapshot(): IntArray = tokens.copyOf(length)
 

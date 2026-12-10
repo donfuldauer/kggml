@@ -27,6 +27,7 @@ engine.close()
 | --- | --- | --- |
 | Streaming generation | `generate(prompt, options): Flow<TokenEvent>` | Cold flow; tokens stream as they are sampled, multi-byte UTF-8 characters split across tokens are held back until complete. Stops on end of generation, `maxTokens`, `stopSequences` or a full context (`StopReason`). `generateText()` collects it into a `GenerationResult`. |
 | Chat | `chat(messages, options, chatOptions): Flow<TokenEvent>`, `chatText()`, `formatChat()` | Experimental. Renders a `ChatMessage` list (`SYSTEM` / `USER` / `ASSISTANT`, images on `USER` messages) with the chat template stored in the GGUF (`chatTemplate`), a Jinja override or a llama.cpp builtin format (`ChatOptions.template`), then streams like `generate`. Stops on the model's end-of-turn token (not emitted) and reuses the KV cache of the earlier turns. See [Chat templates](#chat-templates). |
+| Context shifting (experimental, #290) | `generate(prompt, options, ContextShift())`, `ChatOptions.contextShift`, `supportsContextShift`, `chatDroppedMessages` | When the context fills, discard old tokens from the KV cache and continue instead of ending with `CONTEXT_FULL` (llama-server's `--context-shift`); `chat` discards whole exchanges and trims a conversation longer than the context. See [Context shifting](#context-shifting). |
 | Cancellation | cancel the collector, `abortActiveGeneration()`, `close()` | Wired to `llama_set_abort_callback`: a running `llama_decode` stops within one graph step. Collector cancellation throws `CancellationException`; `abortActiveGeneration()` / `close()` end the flow with a terminal `TokenEvent.Error(InferenceCancelledException)`. |
 | Sampling | `GenerationOptions` | temperature (`<= 0` = greedy), top-k, top-p, min-p, repetition penalty, seed. |
 | Constrained decoding | `GenerationOptions.grammar` | `LlamaGrammar.gbnf(text)`, `LlamaGrammar.jsonSchema(schema)` (JSON Schema → GBNF in common Kotlin), `LlamaGrammar.json()`. |
@@ -101,6 +102,42 @@ engine.chat(messages).collect { event -> /* TokenEvent.Token / Completed / Error
   untrusted text that could contain such markers, or strip them first.
 - `formatChat(messages, chatOptions, addGenerationPrompt)` returns the prompt `chat` would evaluate (leading BOS text
   removed when the vocabulary adds it), for logging or for building prompts by hand.
+
+## Context shifting
+
+Experimental (#290). By default a generation ends with `StopReason.CONTEXT_FULL` when the KV cache is full, and a
+`chat` conversation that does not fit is an `InvalidInputException`. A `ContextShift` makes the engine discard old
+tokens instead, move the remaining positions down (llama.cpp rotates the cached keys on the next decode) and continue,
+as `llama-server --context-shift` does:
+
+- **`generate(prompt, options, ContextShift(keepTokens, discardFraction))`** keeps BOS plus `keepTokens` tokens (or the
+  whole prompt with `ContextShift.KEEP_PROMPT`, at most the context minus 4) and discards `discardFraction` (default
+  half) of the rest each time the context fills. Token indices keep counting, `maxTokens` counts generated tokens, and
+  with `GenerationOptions.UNLIMITED` only an end-of-generation token, a stop sequence or cancellation ends it. A
+  prompt longer than the context is still rejected.
+- **`chat(messages, options, ChatOptions(contextShift = ContextShift.DEFAULT))`** never cuts a message: it discards the
+  oldest whole exchanges (a `USER` message and the replies after it), never the leading `SYSTEM` messages or the
+  current turn, so the KV cache always matches the template's rendering of the shortened conversation.
+  `keepTokens` is ignored; `discardFraction` is the minimum share discarded per shift. A conversation longer than the
+  context is trimmed the same way before generating; if the system messages and the last user message alone do not
+  fit, that is an `InvalidInputException`. A template that renders the shortened conversation differently from the
+  cache (e.g. one that merges the system prompt into the first user message, or rewrites older turns) falls back to a
+  token-level shift after the system messages; the next turn then re-evaluates from the cut, which is correct, only
+  slower.
+- **Dropped messages.** `chatDroppedMessages` counts the messages discarded from the front of the conversation (show
+  "N earlier messages are no longer in context"). Keep passing the full history: when it starts with the discarded
+  messages, the engine skips them and only the new turn is evaluated. It resets on `clearSession`, `restoreSession`,
+  `score`, any `generate`, and a `chat` without `contextShift`, with `reusePromptCache = false` or with a history that
+  does not start with the discarded messages. It is not part of `saveSession()`: store it next to the saved session
+  and pass the history without those messages after `restoreSession()`.
+- **Unsupported models.** `supportsContextShift` is `false` for M-RoPE vision models (Qwen2-VL and later) and
+  recurrent or hybrid models (Mamba, RWKV, Jamba, Granite-H, LFM2): their generations end with `CONTEXT_FULL` as
+  without a `ContextShift`, and a warning is logged once per engine. A session holding images (a vision chat) does not
+  shift either, though a vision conversation longer than the context is still trimmed by whole exchanges with their
+  images.
+- **Quality.** The model never sees the gap, so what follows a shift depends on the model. With a quantized K cache,
+  each shift dequantizes, rotates and re-quantizes the keys, so error accumulates over many shifts (the default F16
+  cache only rounds to F16).
 
 ## Images (VLM)
 
@@ -188,3 +225,8 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
    `BackendConfig.DEFAULT` and with `BackendConfig.CPU`. Describe a JPEG taken with the camera (`LlamaImage.Encoded`)
    and an `Rgb` bitmap converted from a platform image: the answers must describe the pictures. Abort a description
    mid-stream (stops promptly after the image encode) and confirm the app's cache / temp directories gain no files.
+8. Context shifting (#290): chat past the context in the showcase ("Continue when the context is full" on) with a
+   2048-token context and Qwen2.5-0.5B and Gemma 3 1B, on Android, iPhone and desktop. Ask for long answers until the
+   status shows "earlier messages dropped": replies must stay coherent and keep answering in context of the recent
+   turns, and the turn after a drop must not re-evaluate the whole conversation (its first token arrives about as fast
+   as before the drop).

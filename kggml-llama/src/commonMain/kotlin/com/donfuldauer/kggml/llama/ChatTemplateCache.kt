@@ -117,7 +117,7 @@ internal class ChatTemplateCache {
  * The first message-list rule [messages] break, or `null`: not empty, a final USER message ([requireUserLast]), and
  * SYSTEM messages only before the first other message.
  */
-private fun chatRuleViolation(messages: List<ChatMessage>, requireUserLast: Boolean): String? {
+internal fun chatRuleViolation(messages: List<ChatMessage>, requireUserLast: Boolean): String? {
     val firstOther = messages.indexOfFirst { it.role != ChatRole.SYSTEM }
     val late = if (firstOther < 0) null else (firstOther until messages.size).firstOrNull { messages[it].role == ChatRole.SYSTEM }
     return when {

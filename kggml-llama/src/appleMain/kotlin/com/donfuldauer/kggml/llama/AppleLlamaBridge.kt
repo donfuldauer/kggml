@@ -15,6 +15,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_template_init
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_template_is_jinja
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_template_result
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_clear_abort
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_can_shift
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_create
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_default_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_free
@@ -27,6 +28,7 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_last_error
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_clear
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_pos_max
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_rm
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_shift
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_chat_template
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_default_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_model_desc
@@ -277,6 +279,15 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         val status = kggml_llama_memory_seq_pos_max(contextPtr(context), seqId, out.ptr).toInt()
         RawIntResult(status, out.value)
     }
+
+    override fun contextCanShift(context: Long): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        val status = kggml_llama_context_can_shift(contextPtr(context), out.ptr).toInt()
+        RawIntResult(status, out.value)
+    }
+
+    override fun memorySeqShift(context: Long, seqId: Int, nKeep: Int, nDiscard: Int): Int =
+        kggml_llama_memory_seq_shift(contextPtr(context), seqId, nKeep, nDiscard).toInt()
 
     override fun embeddings(context: Long, seqId: Int, normalize: Boolean): RawFloatsResult = memScoped {
         val count = alloc<IntVar>()

@@ -114,6 +114,12 @@ public sealed interface ChatTemplate {
  * @property templateVariablesJson a JSON object whose keys become extra template variables (llama-server's
  *   `chat_template_kwargs`), e.g. `{"date_string":"26 Jul 2024"}`; `null` for none. Invalid JSON or a non-object is
  *   reported by [LlamaEngine.chat] as [com.donfuldauer.kggml.core.InvalidInputException].
+ * @property contextShift continue when the context fills (#290): the oldest whole exchanges (a USER message and the
+ *   replies after it) are discarded, never the leading SYSTEM messages or the current turn, and a conversation longer
+ *   than the context is trimmed the same way before generating (see [LlamaEngine.chatDroppedMessages]).
+ *   [ContextShift.keepTokens] is ignored; [ContextShift.discardFraction] is the minimum share discarded per shift.
+ *   `null` (the default) stops with [com.donfuldauer.kggml.core.StopReason.CONTEXT_FULL] and rejects a conversation
+ *   that does not fit.
  * @throws IllegalArgumentException if [templateVariablesJson] is blank.
  */
 @ExperimentalKggmlApi
@@ -121,6 +127,7 @@ public data class ChatOptions(
     val template: ChatTemplate = ChatTemplate.Model,
     val enableThinking: Boolean? = null,
     val templateVariablesJson: String? = null,
+    val contextShift: ContextShift? = null,
 ) {
     init {
         require(templateVariablesJson == null || templateVariablesJson.isNotBlank()) {

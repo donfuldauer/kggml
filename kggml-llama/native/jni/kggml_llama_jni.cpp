@@ -432,6 +432,25 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqPosMax)(JNIEnv * env, jclass, jl
     });
 }
 
+/// `out[0]` = 1 if kggml_llama_memory_seq_shift() is supported on the context (#290).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCanShift)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t can_shift = 0;
+        const kggml_status s =
+            kggml_llama_context_can_shift(from_handle<const kggml_llama_context>(handle), &can_shift);
+        set_int(env, out, can_shift);
+        return s;
+    });
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeMemorySeqShift)(JNIEnv *, jclass, jlong handle, jint seq_id, jint n_keep,
+                                                       jint n_discard) {
+    return jni_guard([&]() -> jint {
+        return kggml_llama_memory_seq_shift(from_handle<kggml_llama_context>(handle), seq_id, n_keep, n_discard);
+    });
+}
+
 /// `out[0]` receives the (optionally L2-normalized) embedding of `seq_id` as a float[].
 JNIEXPORT jint JNICALL KGGML_JNI(nativeGetEmbeddings)(JNIEnv * env, jclass, jlong handle, jint seq_id, jint normalize,
                                                       jobjectArray out) {
@@ -850,6 +869,16 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTestAbortAfterPolls)(JNIEnv *, jclass, jl
 #else
     (void) handle;
     (void) n;
+    return KGGML_STATUS_BACKEND_UNAVAILABLE;
+#endif
+}
+
+/// Marks the context as unable to shift (#290). Returns a status (BACKEND_UNAVAILABLE without test hooks).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTestForceNoShift)(JNIEnv *, jclass, jlong handle) {
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+    return kggml_llama_test_force_no_shift(from_handle<kggml_llama_context>(handle));
+#else
+    (void) handle;
     return KGGML_STATUS_BACKEND_UNAVAILABLE;
 #endif
 }

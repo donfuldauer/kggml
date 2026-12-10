@@ -5,6 +5,8 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.ChatMessage
+import com.donfuldauer.kggml.llama.ChatOptions
+import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaContextConfig
 import com.donfuldauer.kggml.llama.LlamaEngine
@@ -96,4 +98,20 @@ internal suspend fun llamaChat(modelPath: String, projectorPath: String, jpeg: B
     }
     // snippet:end llama-chat
     chat(jpeg)
+}
+
+internal object LlamaContextShiftSnippet {
+    // snippet:start llama-context-shift
+    // Context shifting is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun longChat(engine: LlamaEngine, messages: MutableList<ChatMessage>) {
+        // When the context fills, the oldest whole exchanges are discarded (never the system messages or the current
+        // turn) and the reply continues; a conversation longer than the context is trimmed the same way first.
+        val chatOptions = ChatOptions(contextShift = ContextShift.DEFAULT)
+        val reply = engine.chatText(messages, GenerationOptions(maxTokens = 512), chatOptions)
+        messages += ChatMessage.assistant(reply.text)
+        // Keep passing the full history: the engine skips the messages it discarded and reuses the KV cache.
+        if (engine.chatDroppedMessages > 0) println("${engine.chatDroppedMessages} earlier messages are no longer in context")
+    }
+    // snippet:end llama-context-shift
 }

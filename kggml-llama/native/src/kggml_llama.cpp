@@ -862,6 +862,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
 
         context->batch = llama_batch_ext_init(context->ctx);
         if (context->batch == nullptr) return fail(KGGML_STATUS_OUT_OF_MEMORY, "llama_batch_ext_init failed");
+        // A pending shift on a cache that cannot shift is a GGML_ABORT in llama.cpp, and recurrent / hybrid memories
+        // report can_shift but cannot remove part of a sequence: kggml_llama_memory_seq_shift() refuses both (#290).
+        context->can_shift = llama_memory_can_shift(llama_get_memory(context->ctx)) &&
+                             !llama_model_is_recurrent(model->model) && !llama_model_is_hybrid(model->model);
 
         if (kggml::llama::should_warm_up(model)) {
             // Fail the context (and let LlamaEngine fall back along ComputeBackend.fallback) rather than the first
@@ -1030,6 +1034,46 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_pos_max(kggml_llama_context 
         if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
         if (out_pos == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_pos is NULL");
         *out_pos = llama_memory_seq_pos_max(llama_get_memory(context->ctx), seq_id);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_LLAMA_API kggml_status kggml_llama_context_can_shift(const kggml_llama_context * context,
+                                                           int32_t * out_can_shift) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_can_shift == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_can_shift is NULL");
+        *out_can_shift = context->can_shift ? 1 : 0;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * context, int32_t seq_id, int32_t n_keep,
+                                                          int32_t n_discard) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
+        // Checked before anything touches the cache: llama.cpp aborts the process on a shift it cannot apply.
+        if (!context->can_shift) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "this model's memory does not support context shifting");
+        }
+        if (n_keep < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_keep must be >= 0");
+        if (n_discard < 1) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_discard must be >= 1");
+        llama_memory_t memory = llama_get_memory(context->ctx);
+        const int64_t n_pos = static_cast<int64_t>(llama_memory_seq_pos_max(memory, seq_id)) + 1;
+        if (static_cast<int64_t>(n_keep) + n_discard > n_pos) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("n_keep + n_discard (" + std::to_string(n_keep) + " + " + std::to_string(n_discard) +
+                         ") exceeds the " + std::to_string(n_pos) + " stored positions")
+                            .c_str());
+        }
+        const llama_pos end = n_keep + n_discard;
+        if (!llama_memory_seq_rm(memory, seq_id, n_keep, end)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "partial sequence removal is not supported by this model's memory");
+        }
+        llama_memory_seq_add(memory, seq_id, end, -1, -n_discard);
+        context->logits_valid = false;
         return KGGML_STATUS_OK;
     });
 }
@@ -1355,6 +1399,14 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_resolve_devices(const kggml_llama_
 
 KGGML_LLAMA_API void kggml_llama_test_warmup_mode(int32_t mode) {
     kggml::llama::g_warmup_mode.store(mode, std::memory_order_relaxed);
+}
+
+KGGML_LLAMA_API kggml_status kggml_llama_test_force_no_shift(kggml_llama_context * context) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
+        context->can_shift = false;
+        return KGGML_STATUS_OK;
+    });
 }
 
 KGGML_LLAMA_API void kggml_llama_test_fail_projector_allocs(int32_t n) {
