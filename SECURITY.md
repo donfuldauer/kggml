@@ -45,6 +45,9 @@ Model files are code-like inputs: only load models and sessions from sources you
 `expectedSha256` when you download them. `ModelDownloader` uses HTTPS only: a plain `http://` URL is refused unless
 the request sets `allowInsecureHttp = true`, a redirect from HTTPS to plain HTTP always fails, and request headers
 (for example an `Authorization` token) are not forwarded when a redirect leaves the original origin.
+`HuggingFaceResolver` sends a Hugging Face access token only to its configured endpoint (never to the CDN a download
+is redirected to, nor to a listing page on another origin), and never logs it: it is redacted from
+`HuggingFaceResolver.toString()`, `DownloadRequest.toString()` and exception messages.
 
 ## How the project protects itself
 

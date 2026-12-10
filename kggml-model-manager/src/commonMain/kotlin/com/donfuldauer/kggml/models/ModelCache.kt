@@ -1,5 +1,7 @@
 package com.donfuldauer.kggml.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+
 /**
  * One model file in a [ModelCache].
  *
@@ -20,8 +22,9 @@ public data class ModelCacheEntry(
 /**
  * On-disk model cache: a directory of downloaded model files with a size budget and least-recently-used eviction.
  *
- * Files are addressed by plain file names (no directories). In-progress downloads (`*.part`) are ignored by the size
- * accounting. Pinned files (models currently loaded by an engine) are never evicted.
+ * Files are addressed by plain file names (no directories). In-progress downloads (`*.part`) and metadata sidecars
+ * (`*.kggml.json`, [METADATA_SUFFIX]) are ignored by the listing and the size accounting; a model's sidecar is deleted
+ * with the model. Pinned files (models currently loaded by an engine) are never evicted.
  *
  * @param directory cache directory; created on first use.
  * @param maxBytes disk budget enforced by [trimToSize] and after [touch].
@@ -29,7 +32,7 @@ public data class ModelCacheEntry(
  */
 public class ModelCache(
     public val directory: String,
-    private val fileSystem: ModelFileSystem = defaultModelFileSystem(),
+    internal val fileSystem: ModelFileSystem = defaultModelFileSystem(),
     public val maxBytes: Long = Long.MAX_VALUE,
     private val clock: () -> Long = { currentTimeMillis() },
 ) {
@@ -41,9 +44,17 @@ public class ModelCache(
         require(maxBytes >= 0) { "maxBytes must be >= 0" }
     }
 
-    /** Path for [fileName] inside the cache (the file may not exist yet; use it as a download destination). */
+    /**
+     * Path for [fileName] inside the cache (the file may not exist yet; use it as a download destination).
+     *
+     * @throws IllegalArgumentException if [fileName] is blank, contains a separator, is `.` / `..`, or ends with
+     *   [METADATA_SUFFIX] (reserved for sidecars).
+     */
     public fun pathFor(fileName: String): String {
-        require(fileName.isNotBlank() && '/' !in fileName && '\\' !in fileName && fileName != "." && fileName != "..") {
+        require(
+            fileName.isNotBlank() && '/' !in fileName && '\\' !in fileName && fileName != "." && fileName != ".." &&
+                !fileName.endsWith(METADATA_SUFFIX),
+        ) {
             "invalid cache file name '$fileName'"
         }
         fileSystem.createDirectories(directory)
@@ -73,7 +84,7 @@ public class ModelCache(
 
     /** Complete cached files, least recently used first. */
     public fun entries(): List<ModelCacheEntry> {
-        val names = fileSystem.list(directory).filterNot { it.endsWith(DownloadRequest.PARTIAL_SUFFIX) }
+        val names = fileSystem.list(directory).filterNot { it.endsWith(DownloadRequest.PARTIAL_SUFFIX) || it.endsWith(METADATA_SUFFIX) }
         return lock.withLock {
             names.mapNotNull { name ->
                 val path = joinPath(directory, name)
@@ -130,6 +141,7 @@ public class ModelCache(
             if (total <= targetBytes) break
             if (entry.pinned || isPinned(entry.fileName)) continue
             if (fileSystem.delete(entry.path)) {
+                deleteMetadata(entry.fileName)
                 total -= entry.sizeBytes
                 evicted += entry.fileName
                 lock.withLock { lastAccess -= entry.fileName }
@@ -138,19 +150,39 @@ public class ModelCache(
         return evicted
     }
 
-    /** Deletes [fileName] unless it is pinned. Returns whether it was deleted. */
+    /** Deletes [fileName] (and its metadata sidecar) unless it is pinned. Returns whether the file was deleted. */
     public fun remove(fileName: String): Boolean {
         if (isPinned(fileName)) return false
         lock.withLock { lastAccess -= fileName }
-        return fileSystem.delete(joinPath(directory, fileName))
+        val deleted = fileSystem.delete(joinPath(directory, fileName))
+        deleteMetadata(fileName)
+        return deleted
     }
 
-    /** Deletes abandoned `*.part` files (for example after the user cancels a download for good). */
-    public fun clearPartialDownloads(): List<String> =
-        fileSystem.list(directory).filter { it.endsWith(DownloadRequest.PARTIAL_SUFFIX) }
-            .filter { fileSystem.delete(joinPath(directory, it)) }
+    /**
+     * Deletes abandoned `*.part` files (for example after the user cancels a download for good) and metadata sidecars
+     * ([METADATA_SUFFIX]) whose model file no longer exists. Returns the deleted file names.
+     */
+    public fun clearPartialDownloads(): List<String> {
+        val names = fileSystem.list(directory)
+        val present = names.toSet()
+        return names.filter {
+            it.endsWith(DownloadRequest.PARTIAL_SUFFIX) ||
+                (it.endsWith(METADATA_SUFFIX) && it.removeSuffix(METADATA_SUFFIX) !in present)
+        }.filter { fileSystem.delete(joinPath(directory, it)) }
+    }
 
     private fun isPinned(fileName: String): Boolean = lock.withLock { (pins[fileName] ?: 0) > 0 }
+
+    /** Constants of [ModelCache]. */
+    public companion object {
+        /**
+         * Suffix of the metadata sidecar kept next to a model resolved from the Hugging Face Hub
+         * ([HuggingFaceResolver.resolve] with a cache): `<fileName>.kggml.json`.
+         */
+        @ExperimentalKggmlApi
+        public const val METADATA_SUFFIX: String = ".kggml.json"
+    }
 }
 
 /** Epoch milliseconds. */

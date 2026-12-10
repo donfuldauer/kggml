@@ -1,5 +1,7 @@
 package com.donfuldauer.kggml.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+
 /** Base class of every error raised by `:kggml-model-manager`. */
 public open class ModelManagerException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -49,3 +51,62 @@ public class DownloadSizeMismatchException(public val expectedBytes: Long, publi
  */
 public class ChecksumMismatchException(public val expectedSha256: String, public val actualSha256: String) :
     ModelDownloadException("SHA-256 mismatch: expected $expectedSha256, got $actualSha256")
+
+/** Base class of the errors raised by [HuggingFaceResolver] for an answer of the Hugging Face Hub. */
+@ExperimentalKggmlApi
+public open class HuggingFaceException(message: String, cause: Throwable? = null) : ModelManagerException(message, cause)
+
+/**
+ * The Hub has no such repository, revision or file (or, for [Kind.REPOSITORY] without a token, the repository is
+ * private: the Hub answers both with HTTP 401).
+ *
+ * @property file the reference that was resolved.
+ * @property kind what does not exist.
+ */
+@ExperimentalKggmlApi
+public class HuggingFaceNotFoundException(public val file: HuggingFaceFile, public val kind: Kind) :
+    HuggingFaceException(
+        when (kind) {
+            Kind.REPOSITORY -> "$file: repository ${file.repo} not found, or private: pass a token"
+            Kind.REVISION -> "$file: revision '${file.revision}' not found"
+            Kind.FILE -> "$file: file '${file.path}' not found at this revision"
+        },
+    ) {
+    /** What a [HuggingFaceNotFoundException] did not find. */
+    public enum class Kind {
+        /** The model repository (or it is private and no token was given). */
+        REPOSITORY,
+
+        /** The branch, tag or commit. */
+        REVISION,
+
+        /** The file at that revision (or the path names a directory). */
+        FILE,
+    }
+}
+
+/**
+ * The Hub refused access to the file.
+ *
+ * @property file the reference that was resolved.
+ * @property statusCode the HTTP status (401 or 403); 403 when the Hub listed the file of a gated repository with its
+ *   SHA-256 masked because the token (or its absence) has no access.
+ * @property gated `true` when the repository is gated: accept its conditions on the Hub website with the account of
+ *   the token, then retry. `false` when the token was rejected or lacks permission.
+ */
+@ExperimentalKggmlApi
+public class HuggingFaceAccessException(
+    public val file: HuggingFaceFile,
+    public val statusCode: Int,
+    public val gated: Boolean,
+) : HuggingFaceException(
+    if (gated) {
+        "$file: HTTP $statusCode, gated repository: accept its conditions on the Hub and pass a token of that account"
+    } else {
+        "$file: HTTP $statusCode, access denied (token rejected or without access)"
+    },
+)
+
+/** The Hub answered with a body or headers the resolver cannot use (malformed JSON, missing or invalid fields). */
+@ExperimentalKggmlApi
+public class HuggingFaceResponseException(message: String, cause: Throwable? = null) : HuggingFaceException(message, cause)

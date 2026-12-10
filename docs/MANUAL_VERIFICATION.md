@@ -354,3 +354,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#339] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #349 never got a hosted runner and was cancelled after
   15 min with no steps, run 48392972539; every other check passed) —
   [PR #349](https://github.com/donfuldauer/kggml/pull/349)
+- [ ] [#294] Live Hugging Face resolution: one public model, one gated model with and without an accepted token, and
+  offline start with cached sidecars —
+  [`kggml-model-manager/README.md` ("Manual verification")](../kggml-model-manager/README.md#manual-verification)
