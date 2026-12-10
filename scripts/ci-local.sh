@@ -107,6 +107,7 @@ in_list() { [[ ",$2," == *",$1,"* ]]; }
 # commits, staged and unstaged edits, and untracked files. --full (like the ci:full label) or --only enables
 # everything; no origin/main or a classifier error fails safe the same way (--all).
 ci_on=" "
+native_modules=all
 classify() {
   local base specs out
   local -a args=(--all)
@@ -133,6 +134,8 @@ classify() {
     out="$(python3 scripts/ci/classify_changes.py --all)"
   fi
   ci_on=" $(sed -n 's/^\([a-z_]*\)=true$/\1/p' <<<"${out}" | tr '\n' ' ')"
+  # The native libraries the change needs on Android (classify_changes.py output native_modules; "all" or a list).
+  native_modules="$(sed -n 's/^native_modules=//p' <<<"${out}")"
 }
 on() { [[ "${ci_on}" == *" $1 "* ]]; }
 
@@ -438,18 +441,8 @@ for step in "${all_steps[@]}"; do
       if ndk="$(find_ndk)"; then
         echo "Using Android NDK: ${ndk}"
         export ANDROID_NDK_HOME="${ndk}"
-        run_step android ./kggml-runtime/native/scripts/build-android.sh arm64-v8a x86_64
-        run_step a-audit ./scripts/ci/audit-android-linkage.sh arm64-v8a x86_64
-        run_step w-android ./kggml-whisper/native/scripts/build-android.sh arm64-v8a x86_64
-        run_step wa-audit ./scripts/ci/audit-whisper-linkage.sh android arm64-v8a x86_64
-        run_step l-android ./kggml-llama/native/scripts/build-android.sh arm64-v8a x86_64
-        run_step la-audit ./scripts/ci/audit-llama-linkage.sh android arm64-v8a x86_64
-        run_step d-android ./kggml-diffusion/native/scripts/build-android.sh arm64-v8a x86_64
-        run_step da-audit ./scripts/ci/audit-diffusion-linkage.sh android arm64-v8a x86_64
-        run_step v-android ./kggml-runtime-vulkan/native/scripts/build-android.sh arm64-v8a x86_64
-        run_step va-audit ./scripts/ci/audit-gpu-addon.sh vulkan arm64-v8a x86_64
-        run_step o-android ./kggml-runtime-opencl/native/scripts/build-android.sh arm64-v8a x86_64
-        run_step oa-audit ./scripts/ci/audit-gpu-addon.sh opencl arm64-v8a x86_64
+        # The runtime plus the changed engines / GPU add-ons, with their linkage audits (as ci.yml's Ubuntu job).
+        run_step android ./scripts/ci/build-android-natives.sh "${native_modules:-all}"
       else
         missing android "Android NDK not found (set ANDROID_NDK_HOME or ANDROID_HOME)"
       fi

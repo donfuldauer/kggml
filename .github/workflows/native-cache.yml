@@ -1,0 +1,191 @@
+# Native caches on main: after a change to the native sources lands on main, builds the prebuilt native libraries that
+# ci.yml restores on pull requests (keyed on scripts/ci/classify_changes.py's native_cache_key, which hashes exactly the
+# paths below) and saves them, with the ccache contents, in main's cache scope, which every pull request can read
+# (docs/CI_WORKFLOWS.md, "Native caches"). Without it only the nightly full matrix saved them, while main's native
+# sources change several times a day: pull requests then rebuilt the Apple static libraries (~20 min) on every run.
+#
+# Nothing is tested here (ci.yml did that on the pull request); a run whose key is already cached stops after the
+# lookup. `on.push.paths` must list NATIVE_CACHE_TREE_PATHS (classify_changes.py --verify-repo checks it).
+name: native-cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".gitmodules"
+      - "gradle.properties"
+      - "kggml-runtime/native/**"
+      - "kggml-whisper/native/**"
+      - "kggml-llama/native/**"
+      - "kggml-diffusion/native/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push supersedes an older one: its key is the one pull requests will ask for.
+concurrency:
+  group: native-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  key:
+    name: Native cache key
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      native_cache_key: ${{ steps.key.outputs.native_cache_key }}
+    steps:
+      - name: Checkout repository (no submodules)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute native_cache_key (scripts/ci/classify_changes.py)
+        id: key
+        run: |
+          key="$(python3 scripts/ci/classify_changes.py --paths | sed -n 's/^native_cache_key=//p')"
+          [[ "${key}" =~ ^[0-9a-f]{16}$ ]] || { echo "unexpected native_cache_key '${key}'" >&2; exit 1; }
+          echo "native_cache_key=${key}" >> "${GITHUB_OUTPUT}"
+          echo "native_cache_key=${key}"
+
+  linux:
+    name: Linux host libraries
+    needs: key
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      KGGML_WERROR: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same key and paths as ci.yml's Linux job ("Cache prebuilt Linux host native libraries").
+      - name: Look up the host library cache
+        id: host
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/native/lib
+            build/native-whisper/lib
+            build/native-llama/lib
+            build/native-diffusion/lib
+          key: kggml-native-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.key.outputs.native_cache_key }}
+          lookup-only: true
+
+      - name: Initialize first-level submodules
+        if: ${{ steps.host.outputs.cache-hit != 'true' }}
+        run: git submodule update --init
+
+      - name: Runner setup (installs missing build tools)
+        if: ${{ steps.host.outputs.cache-hit != 'true' }}
+        run: ./scripts/ci/setup/linux.sh
+
+      - name: Set up ccache
+        if: ${{ steps.host.outputs.cache-hit != 'true' }}
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: ci-linux
+
+      - name: Build the host libraries (scripts/ci/build-native-cache.sh host)
+        if: ${{ steps.host.outputs.cache-hit != 'true' }}
+        timeout-minutes: 30
+        run: ./scripts/ci/build-native-cache.sh host
+
+      - name: Save the host library cache
+        if: ${{ steps.host.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/native/lib
+            build/native-whisper/lib
+            build/native-llama/lib
+            build/native-diffusion/lib
+          key: kggml-native-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.key.outputs.native_cache_key }}
+
+  macos:
+    name: macOS host + Apple static libraries
+    needs: key
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      KGGML_APPLE_CCACHE: "1"
+      KGGML_WERROR: "1"
+      # The slices a pull request tests, saved under ci.yml's pull request key (`-pr`); the full matrix (every slice)
+      # keeps saving its own entry under the plain key.
+      KGGML_APPLE_PRESETS: ios-simulator-arm64 macos-static
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same keys and paths as ci.yml's macOS job.
+      - name: Look up the Apple static library cache
+        id: apple
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/native-apple
+          key: kggml-native-apple-static-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.key.outputs.native_cache_key }}-pr
+          lookup-only: true
+
+      - name: Look up the macOS host library cache
+        id: host
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/native/lib
+            build/native-whisper/lib
+            build/native-llama/lib
+            build/native-diffusion/lib
+          key: kggml-native-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.key.outputs.native_cache_key }}
+          lookup-only: true
+
+      - name: Initialize first-level submodules
+        if: ${{ steps.apple.outputs.cache-hit != 'true' || steps.host.outputs.cache-hit != 'true' }}
+        run: git submodule update --init
+
+      - name: Runner setup (installs missing build tools)
+        if: ${{ steps.apple.outputs.cache-hit != 'true' || steps.host.outputs.cache-hit != 'true' }}
+        run: ./scripts/ci/setup/macos.sh
+
+      - name: Set up ccache
+        if: ${{ steps.apple.outputs.cache-hit != 'true' || steps.host.outputs.cache-hit != 'true' }}
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: ci-macos
+          max-size: 3G
+
+      - name: Build the Apple static libraries (scripts/ci/build-native-cache.sh apple)
+        if: ${{ steps.apple.outputs.cache-hit != 'true' }}
+        timeout-minutes: 50
+        run: ./scripts/ci/build-native-cache.sh apple
+
+      - name: Save the Apple static library cache
+        if: ${{ steps.apple.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/native-apple
+          key: kggml-native-apple-static-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.key.outputs.native_cache_key }}-pr
+
+      - name: Build the macOS host libraries (scripts/ci/build-native-cache.sh host)
+        if: ${{ steps.host.outputs.cache-hit != 'true' }}
+        timeout-minutes: 30
+        run: ./scripts/ci/build-native-cache.sh host
+
+      - name: Save the macOS host library cache
+        if: ${{ steps.host.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/native/lib
+            build/native-whisper/lib
+            build/native-llama/lib
+            build/native-diffusion/lib
+          key: kggml-native-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.key.outputs.native_cache_key }}

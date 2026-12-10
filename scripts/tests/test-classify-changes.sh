@@ -1294,6 +1294,124 @@ if subprocess.run([sys.executable, str(classifier), "--verify-repo", "--repo", s
 else:
     ko("--verify-repo handles non-ASCII tracked filenames via git ls-files -z")
 
+# ------------------------------------------------------------------------------
+# 8. Module scoping (apple_test_modules, macos_test_modules, native_modules) and the unpublished benchmark harness
+# ------------------------------------------------------------------------------
+ENGINES_AND_RUNTIME = (
+    ":kggml-diffusion :kggml-llama :kggml-runtime :kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support "
+    ":kggml-whisper"
+)
+scope_cases = [
+    # (name, paths, apple_test_modules, macos_test_modules, native_modules)
+    ("llama commonMain: llama's iOS simulator tests only", ["kggml-llama/src/commonMain/kotlin/A.kt"], ":kggml-llama", "", ""),
+    ("llama appleMain: llama's iOS + macOS tests", ["kggml-llama/src/appleMain/kotlin/A.kt"], ":kggml-llama", ":kggml-llama", ""),
+    ("llama native: llama's Apple tests and native build", ["kggml-llama/native/src/kggml_llama.cpp"], ":kggml-llama", ":kggml-llama", "llama"),
+    ("llama cinterop .def scopes to llama", ["kggml-llama/src/nativeInterop/cinterop/kggml_llama.def"], ":kggml-llama", ":kggml-llama", ""),
+    ("llama klib ABI dump scopes to llama", ["kggml-llama/api/kggml-llama.klib.api"], ":kggml-llama", "", ""),
+    ("runtime commonMain: runtime and its dependents", ["kggml-runtime/src/commonMain/kotlin/A.kt"], ENGINES_AND_RUNTIME, "", ""),
+    ("runtime native: every native module", ["kggml-runtime/native/src/x.cpp"], ENGINES_AND_RUNTIME, ENGINES_AND_RUNTIME, "all"),
+    ("core-api: every Apple project but the benchmark", ["kggml-core-api/src/commonMain/kotlin/A.kt"],
+     ":kggml-core-api :kggml-diffusion :kggml-llama :kggml-model-manager :kggml-runtime :kggml-runtime-opencl "
+     ":kggml-runtime-vulkan :kggml-test-support :kggml-whisper", "", ""),
+    ("test-support: the engines", ["kggml-test-support/src/commonMain/kotlin/A.kt"],
+     ":kggml-diffusion :kggml-llama :kggml-test-support :kggml-whisper", "", ""),
+    ("two engines union", ["kggml-llama/src/commonTest/kotlin/A.kt", "kggml-whisper/src/iosTest/kotlin/B.kt"],
+     ":kggml-llama :kggml-whisper", "", ""),
+    ("opencl native: OpenCL only on Android", ["kggml-runtime-opencl/native/src/x.cpp"], "", "", "opencl"),
+    ("vulkan + whisper native", ["kggml-runtime-vulkan/native/src/x.cpp", "kggml-whisper/native/src/w.cpp"],
+     ":kggml-whisper", ":kggml-whisper", "vulkan whisper"),
+    ("jniMain: no Apple test", ["kggml-llama/src/jniMain/kotlin/A.kt"], "", "", ""),
+    ("module build file: everything", ["kggml-llama/build.gradle.kts"], "all", "all", ""),
+    ("root Gradle file: everything", ["build.gradle.kts"], "all", "all", ""),
+    ("ci.yml: everything", [".github/workflows/ci.yml"], "all", "all", "all"),
+    ("unclassified file: everything", ["mystery/file.xyz"], "all", "all", "all"),
+    ("engine native plus a CI setup script: all native", ["kggml-llama/native/src/a.cpp", "scripts/ci/setup/linux.sh"],
+     ":kggml-llama", ":kggml-llama", "all"),
+    ("benchmark iosMain: the benchmark only", ["kggml-benchmark/src/iosMain/kotlin/A.kt"], ":kggml-benchmark", "", ""),
+    ("benchmark commonMain: no Apple test", ["kggml-benchmark/src/commonMain/kotlin/A.kt"], "", "", ""),
+    ("docs only: nothing", ["README.md"], "", "", ""),
+]
+for name, paths, apple, macos, native in scope_cases:
+    report = run_classify("--paths", *paths)
+    actual = (report["apple_test_modules"], report["macos_test_modules"], report["native_modules"])
+    if actual == (apple, macos, native):
+        ok(f"scope: {name}")
+    else:
+        ko(f"scope: {name}", f"expected={(apple, macos, native)} actual={actual}")
+
+all_scopes = run_classify("--all")
+if (all_scopes["apple_test_modules"], all_scopes["macos_test_modules"], all_scopes["native_modules"]) == ("all",) * 3:
+    ok("scope: --all scopes every module")
+else:
+    ko("scope: --all scopes every module", str(all_scopes))
+
+expect_exact(
+    "benchmark harness commonMain: Linux only, no macOS job and no sample compile",
+    ["kggml-benchmark/src/commonMain/kotlin/com/donfuldauer/kggml/benchmark/Accuracy.kt"],
+    {"ci_linux", "docs_audit"},
+)
+expect_exact(
+    "benchmark harness jvmMain: Linux only (not every desktop OS)",
+    ["kggml-benchmark/src/jvmMain/kotlin/com/donfuldauer/kggml/benchmark/Jvm.kt"],
+    {"ci_linux", "docs_audit"},
+)
+expect_exact(
+    "benchmark app androidTest: Linux only",
+    ["kggml-benchmark-app/src/androidTest/kotlin/com/donfuldauer/kggml/benchmark/app/AndroidBenchmarkTest.kt"],
+    {"ci_linux"},
+)
+expect_exact(
+    "JVM ABI dump alone: no macOS job (Linux `check` covers it)",
+    ["kggml-llama/api/jvm/kggml-llama.api"],
+    {"ci_linux"},
+)
+gh_out_scope = work / "scope-gh-output.txt"
+subprocess.run(
+    [sys.executable, str(classifier), "--paths", "kggml-llama/native/src/a.cpp", "--github-output", str(gh_out_scope)],
+    check=True,
+    capture_output=True,
+)
+scope_text = gh_out_scope.read_text(encoding="utf-8")
+if all(
+    line in scope_text.splitlines()
+    for line in ("apple_test_modules=:kggml-llama", "macos_test_modules=:kggml-llama", "native_modules=llama")
+):
+    ok("--github-output writes the module scopes")
+else:
+    ko("--github-output writes the module scopes", scope_text)
+
+# --verify-repo: native-cache.yml's push paths must equal NATIVE_CACHE_TREE_PATHS, and every kggml-* project is mapped.
+good_cache_paths = "".join(
+    f'      - "{p if p in (".gitmodules", "gradle.properties") else p + "/**"}"\n' for p in cc.NATIVE_CACHE_TREE_PATHS
+)
+r_cache_ok = make_verify_repo(
+    "cache-paths-ok",
+    {".github/workflows/native-cache.yml": "on:\n  push:\n    branches: [main]\n    paths:\n" + good_cache_paths},
+    clean_ci,
+)
+r_cache_bad = make_verify_repo(
+    "cache-paths-bad",
+    {".github/workflows/native-cache.yml": "on:\n  push:\n    paths:\n      - \"kggml-runtime/native/**\"\n"},
+    clean_ci,
+)
+verify_ok = subprocess.run([sys.executable, str(classifier), "--verify-repo", "--repo", str(r_cache_ok)], capture_output=True)
+verify_bad = subprocess.run([sys.executable, str(classifier), "--verify-repo", "--repo", str(r_cache_bad)], capture_output=True, text=True)
+if verify_ok.returncode == 0 and verify_bad.returncode != 0 and "NATIVE_CACHE_TREE_PATHS" in verify_bad.stderr:
+    ok("--verify-repo checks native-cache.yml on.push.paths against NATIVE_CACHE_TREE_PATHS")
+else:
+    ko("--verify-repo native-cache.yml paths", f"ok={verify_ok.returncode} {verify_ok.stderr!r} bad={verify_bad.returncode}")
+
+r_project = make_verify_repo(
+    "unmapped-project", {"settings.gradle.kts": 'include(":kggml-core-api", ":kggml-new-engine")\n'}, clean_ci
+)
+verify_project = subprocess.run(
+    [sys.executable, str(classifier), "--verify-repo", "--repo", str(r_project)], capture_output=True, text=True
+)
+if verify_project.returncode != 0 and "kggml-new-engine" in verify_project.stderr:
+    ok("--verify-repo rejects a kggml-* project missing from APPLE_PROJECT_DEPENDENTS")
+else:
+    ko("--verify-repo rejects an unmapped project", verify_project.stderr)
+
 print(f"\nclassify-changes tests: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
 PY

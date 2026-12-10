@@ -25,6 +25,7 @@ repository by [`scripts/tests/test-classify-changes.sh`](../scripts/tests/test-c
 | [`.github/workflows/snapshot.yml`](../.github/workflows/snapshot.yml) | `workflow_run` (after a **successful** nightly `ci.yml` `schedule` run on `main`) + `workflow_dispatch` (`main`, or any branch with `dry_run`) | Publishes every coordinate at `main`'s `VERSION_NAME` (the next release as a `-SNAPSHOT`) to the Central Portal snapshot repository (skipped when that commit already has a published snapshot, or on a release commit) with [`scripts/ci/publish-snapshot.sh`](../scripts/ci/publish-snapshot.sh); the Apple klibs carry their static libraries, so the snapshot repository alone is complete ([RELEASING.md](RELEASING.md#nightly-snapshots)). Never runs on pull requests. |
 | [`.github/workflows/desktop-natives.yml`](../.github/workflows/desktop-natives.yml) | `workflow_call` | Reusable: builds the Linux and Windows desktop runtimes and Vulkan add-on modules that `release.yml` and `snapshot.yml` bundle into the JVM jars. Never runs on its own. |
 | [`.github/workflows/kggml-drift-audit.yml`](../.github/workflows/kggml-drift-audit.yml) | `schedule` (Mon + Thu 09:00 UTC) + `workflow_dispatch` | Upstream & KMP/Xcode drift audit through the Claude Messages API (workload identity federation). [`scripts/ci/drift_audit.py`](../scripts/ci/drift_audit.py) fixes actionable drift the way the `work-on-issue` skill works an issue, without creating one: branch `chore/drift-audit-<date>`, `./scripts/ci-local.sh` gate, ready PR labelled `drift-audit` with the report, `scripts/ci/wait-pr-checks.sh`, bounded model fixes for CI failures and CodeRabbit threads, `@coderabbitai approve` once all threads are resolved when CodeRabbit is rate-limited or unavailable (never an admin merge; no approval within 15 minutes stops the run `blocked`), merge commit of exactly the approved head (`--match-head-commit`). With nothing actionable the report only goes to the job summary. Needs the `DRIFT_AUDIT_PAT` secret (owner's PAT) so the PR's pushes trigger CI; the job fails when the run stops `blocked`. |
+| [`.github/workflows/native-cache.yml`](../.github/workflows/native-cache.yml) | `push` to `main` (the native cache key's paths) + `workflow_dispatch` | Builds and saves, in `main`'s cache scope, the prebuilt native libraries pull requests restore: the Linux and macOS host libraries and the pull request slices of the Apple static libraries, plus the ccache contents ([Native caches](#native-caches)). Tests nothing; stops after a cache lookup when the key is already saved. |
 | [`.github/workflows/stale.yml`](../.github/workflows/stale.yml) | `schedule` (daily cron) | Marks inactive issues and PRs as stale. Never triggered by file changes. |
 | [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) | `pull_request` + `schedule` (weekly) + `workflow_dispatch` | CodeQL code scanning: `c-cpp`, `python`, `actions` (no build) on every ready PR and weekly; `java-kotlin` (Gradle JVM compile) weekly / on dispatch. Alerts in Security > Code scanning. Its weekly `sast-coverage` job reports OpenSSF Scorecard's SAST count for the last 30 commits of `main` (`scripts/ci/sast_coverage.py report`) and fails on a gap (#265). |
 | [`.github/workflows/dependency-review.yml`](../.github/workflows/dependency-review.yml) | `pull_request` (dependency manifests: version catalogs, Gradle scripts and wrappers, workflows, `scripts/ci/requirements-*.txt`) | Fails a PR that adds a dependency with a known high / critical vulnerability (`actions/dependency-review-action`). |
@@ -47,9 +48,9 @@ Apple slice and packaging the samples, not by tests).
 
 | Tier | When | What |
 | --- | --- | --- |
-| Fast (every ready PR, by the classifier's platform routing) | Every PR | Lint, `check` (`commonTest`, `jvmTest`, Android host tests, Kotlin ABI, BOM, coverage), the samples compiled against library changes (`ci_samples_compile`); on `ci_native`: host native builds + CTest + pin / linkage / C ABI audits + `clang-tidy`, the Android NDK build with the GPU add-ons, the iOS CPU variants; macOS: the **simulator and macOS slices** of the Apple static libraries (`KGGML_APPLE_PRESETS`), `macosArm64Test`, `iosSimulatorArm64Test`, the macOS whisper symbol audit, the duplicate-ggml link test, the Apple klib ABI check; Windows: the x64 native build + CTest + hardening audit + `jvmTest` |
+| Fast (every ready PR, by the classifier's platform routing) | Every PR | Lint, `check` (`commonTest`, `jvmTest`, Android host tests, Kotlin ABI, BOM, coverage), the samples compiled against library changes (`ci_samples_compile`); on `ci_native`: host native builds + CTest + pin / linkage / C ABI audits + `clang-tidy`, the Android NDK build of the runtime and the changed engines / GPU add-ons (`native_modules`), the iOS CPU variants; macOS: the **simulator and macOS slices** of the Apple static libraries (`KGGML_APPLE_PRESETS`), `iosSimulatorArm64Test` of the changed modules and their dependents (`apple_test_modules`), `macosArm64Test` only for macOS-specific sources and native code (`macos_test_modules`), the macOS whisper symbol audit, the duplicate-ggml link test, the Apple klib ABI check ([Module scoping](#module-scoping)); Windows: the x64 native build + CTest + hardening audit + `jvmTest` |
 | Fast, only when the PR changes them | `ci_release_dry_run`: release tooling (`KggmlPublishingPlugin.kt`, `kggml-bom/**`, `stage-release.sh`, `verify_release.py`, `verify-api-docs.sh`, `sbom.py`, Dokka pages, glibc-baseline scripts); `ci_samples_packaging`: `samples/**`, manifests, `consumer-rules.pro`, `build-sample-apps.sh`; `ci_vulkan_desktop`: `kggml-runtime-vulkan/native/**`, `audit-gpu-addon.sh` | The release dry-run (+ glibc-baseline build); sample checks, APKs, desktop tests, iOS framework links + audits, sample iOS simulator tests and Xcode apps; the desktop Vulkan add-on (Linux lavapipe, Windows module) |
-| Full matrix (`ci_full`) | Nightly, `workflow_dispatch`, `ci:full` label, release PRs | Everything above, plus the `linux-aarch64` cross-compile under QEMU, the `windows-arm64` cross-compiles, the iOS device slice (`iosArm64`) of every Apple static library, the glibc-baseline build, and the `sanitizers` job |
+| Full matrix (`ci_full`) | Nightly, `workflow_dispatch`, `ci:full` label, release PRs | Everything above for every module (no [module scoping](#module-scoping)), plus the `linux-aarch64` cross-compile under QEMU, the `windows-arm64` cross-compiles, the iOS device slice (`iosArm64`) of every Apple static library, the glibc-baseline build, and the `sanitizers` job |
 
 `ci.yml` and unclassified files still fail safe to every step flag (not `ci_full`), so a workflow edit exercises every
 step a pull request can run. Add `ci:full` to a pull request that changes something only the full matrix exercises (a
@@ -127,7 +128,50 @@ Within each selected OS job, `classify_changes.py` emits the step flags below pl
 | `ci_full` | The full-matrix-only steps: `linux-aarch64` cross-compile under QEMU, `windows-arm64` cross-compiles, the glibc-baseline build (also on `ci_release_dry_run`); with `ci_full` every other flag is on too | `--all` only (nightly, `workflow_dispatch`, `ci:full`, release PRs); never a diff |
 | `ci_vulkan_desktop` | The desktop Vulkan add-on: Linux module + JVM test on Mesa lavapipe, Windows x64 module build + CPU-fallback test (Vulkan SDK) | `kggml-runtime-vulkan/native/**`, `scripts/ci/audit-gpu-addon.sh`, `ci.yml`, unclassified |
 | `ci_apple_device` | The iOS device slice (`ios-device` preset, `iosArm64`) of the Apple static libraries, needed to publish or link it; without it the Apple klib ABI check runs without `-Pkggml.requireNative=true` (the ABI does not depend on the embedded archive) and the Apple static cache entry is saved with a `-pr` suffix (restoring the every-slice entry of the same sources first) | `ci_release_dry_run` or `ci_samples_packaging` |
+| `apple_test_modules` | The Gradle projects whose `iosSimulatorArm64Test` the macOS job runs (`all`, a list such as `:kggml-llama`, or empty), the Apple klib ABI check and iOS framework compile (any non-empty value), and whether the Apple static libraries are needed at all | [Module scoping](#module-scoping) |
+| `macos_test_modules` | The Gradle projects whose `macosArm64Test` the macOS job runs, and the macOS whisper symbol audit (when it holds `:kggml-whisper`) | [Module scoping](#module-scoping): macOS-specific source sets (`apple*`, `macos*`, `native*`), cinterop and native code only |
+| `native_modules` | Which native libraries the Android NDK step builds after the runtime ([`scripts/ci/build-android-natives.sh`](../scripts/ci/build-android-natives.sh)): `all`, or some of `whisper llama diffusion vulkan opencl` | The `native/` tree of an engine or GPU add-on names that module; the runtime's, and any other `ci_native` file, gives `all` |
 | `native_cache_key` | Exact `actions/cache@v6` key suffix for prebuilt Linux/macOS/Windows host libs, Android minimal jniLibs (`runtime` + `whisper`), and the Apple static libraries (`build/native-apple`, cache key prefix `kggml-native-apple-static-v1`) | Always emitted; on a cache miss when `ci_native == false`, the runner automatically performs a minimal native build (skipping CTest and unrelated cross-compiles) so `-Pkggml.requireNative=true` still passes and warms the cache |
+
+### Module scoping
+
+A change inside one module needs that module's tests and native build, and those of the modules built on it, not
+every module's. `classify_changes.py` maps each changed file under `kggml-<module>/` to its project and its dependents
+(`APPLE_PROJECT_DEPENDENTS`: `:kggml-core-api` → runtime and model manager; `:kggml-runtime` → the engines, the GPU
+add-ons and `:kggml-test-support`; `:kggml-test-support` → the engines; `--verify-repo` fails on a `kggml-*` project
+missing from it):
+
+- **Apple tests.** Shared and Apple Kotlin (`common*`, `apple*`, `ios*`, `macos*`, `native*` source sets), cinterop
+  definitions, the klib ABI dump and native code run `iosSimulatorArm64Test` of the scoped projects. `macosArm64Test`
+  runs only for macOS-specific sources and native code: shared Kotlin behaves the same on the iOS simulator, and the
+  full matrix runs both. JVM, JNI, desktop and Android source sets and the JVM / Android ABI dumps need no Apple test;
+  when nothing else is left for macOS (no native build, macOS JVM test or packaging), the macOS job does not run.
+- **Android natives.** An engine's or GPU add-on's `native/` tree builds the runtime (always: everything links its
+  ggml; ccache makes it cheap) plus that module; the runtime's own native code builds everything.
+- **Everything else** a platform job needs (a build file, `ci.yml`, a CI script, an unclassified file) scopes to
+  `all`, and the full matrix (`--all`) always does.
+- The unpublished benchmark harness (`kggml-benchmark/`, `kggml-benchmark-app/`) outside its Apple source sets runs
+  on Linux only and compiles no sample: nothing published depends on it, and its tests only run with
+  `-Pkggml.benchmark=true`.
+
+### Native caches
+
+Pull requests that leave native code alone restore the prebuilt libraries keyed on `native_cache_key`. A cache entry is
+readable by a pull request when it was saved by that pull request or on `main`. On `main`,
+[`native-cache.yml`](../.github/workflows/native-cache.yml) builds and saves them after every push that changes the key's
+paths (its `on.push.paths`, checked against `NATIVE_CACHE_TREE_PATHS` by `--verify-repo`), with
+[`scripts/ci/build-native-cache.sh`](../scripts/ci/build-native-cache.sh): the Linux and macOS host libraries, and
+the pull request slices of the Apple static libraries under ci.yml's `-pr` key. The nightly full matrix still saves
+the every-slice Apple entry. Before it existed only the nightly saved them, while the key changed several times a day,
+so almost every pull request rebuilt the Apple static libraries (~20 minutes on macOS).
+
+A cache miss still builds what is missing, with ccache on Linux and macOS (ccache-action keys `ci-linux` and
+`ci-macos`, also saved on `main`). The macOS host builds use Ninja and read `CMAKE_<LANG>_COMPILER_LAUNCHER`; the Apple
+static libraries use the Xcode generator, which ignores it, so `KGGML_APPLE_CCACHE=1` makes
+`kggml-runtime/native/scripts/apple-static-lib.sh` point Xcode's `CC` / `CXX` at ccache wrappers (only ccache's own
+settings change, never the compile flags). Local and release builds leave it unset. Each Apple engine build needs the
+runtime's CMake build tree, not just its archive, so the Apple libraries are cached as one entry rather than per
+module.
 
 ### Kotlin lint (ktlint + Detekt)
 

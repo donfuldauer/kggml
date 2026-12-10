@@ -45,15 +45,49 @@ for _kggml_preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
 done
 unset _kggml_preset
 
+# kggml_apple_ccache_args <build dir>: with KGGML_APPLE_CCACHE=1 and ccache on PATH, prints the CMake arguments that
+# route the Xcode generator's compiles through ccache (CI: ci.yml macOS job, native-cache.yml). The Xcode generator
+# ignores CMAKE_<LANG>_COMPILER_LAUNCHER, so its CC / CXX build settings point at wrappers running ccache with Xcode's
+# clang; linking stays on clang itself. Only ccache's configuration changes (sloppiness for Xcode's index store and
+# clang modules, depend mode), never the compile flags, so the archives are the ones a plain build produces.
+kggml_apple_ccache_args() {
+  local build_dir="$1" wrappers clang clangxx ccache_bin
+  [[ "${KGGML_APPLE_CCACHE:-0}" == "1" ]] || return 0
+  ccache_bin="$(command -v ccache)" || {
+    echo "KGGML_APPLE_CCACHE=1 but ccache is not on PATH; building without it" >&2
+    return 0
+  }
+  clang="$(xcrun -f clang)"
+  clangxx="$(xcrun -f clang++)"
+  wrappers="${build_dir}/ccache-launchers"
+  mkdir -p "${wrappers}"
+  local tool compiler
+  for tool in cc cxx; do
+    compiler="${clang}"
+    if [[ "${tool}" == cxx ]]; then compiler="${clangxx}"; fi
+    cat >"${wrappers}/${tool}" <<WRAPPER
+#!/bin/sh
+export CCACHE_SLOPPINESS="\${CCACHE_SLOPPINESS:-clang_index_store,modules,include_file_ctime,include_file_mtime,time_macros}"
+export CCACHE_DEPEND="\${CCACHE_DEPEND:-true}"
+exec "${ccache_bin}" "${compiler}" "\$@"
+WRAPPER
+    chmod +x "${wrappers}/${tool}"
+  done
+  printf '%s\n' "-DCMAKE_XCODE_ATTRIBUTE_CC=${wrappers}/cc" "-DCMAKE_XCODE_ATTRIBUTE_CXX=${wrappers}/cxx" \
+    "-DCMAKE_XCODE_ATTRIBUTE_LD=${clang}" "-DCMAKE_XCODE_ATTRIBUTE_LDPLUSPLUS=${clangxx}"
+}
+
 # kggml_apple_build <native dir> <build dir> <preset> <lib name> [cmake args...]: configures and builds one slice,
 # then copies its prelinked archive to build/native-apple/<slice>/lib<lib name>.a and prints that path.
 kggml_apple_build() {
   local native_dir="$1" build_dir="$2" preset="$3" name="$4"
   shift 4
-  local slice out
+  local slice out arg ccache_args=()
   slice="$(kggml_apple_slice "${preset}")"
   echo "==> ${name} ${preset} (${slice})" >&2
-  cmake -S "${native_dir}" --preset "${preset}" "$@" >&2
+  # (A read loop, not mapfile: macOS ships bash 3.2.)
+  while IFS= read -r arg; do ccache_args+=("${arg}"); done < <(kggml_apple_ccache_args "${build_dir}")
+  cmake -S "${native_dir}" --preset "${preset}" ${ccache_args[@]+"${ccache_args[@]}"} "$@" >&2
   cmake --build "${build_dir}" --config Release -- -quiet >&2
   local built="${build_dir}/apple-static/lib${name}.a"
   if [[ ! -f "${built}" ]]; then
