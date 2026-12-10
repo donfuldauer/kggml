@@ -109,6 +109,13 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_force_full_rc(kggml_whisper_co
  */
 KGGML_WHISPER_API void kggml_whisper_test_fail_kv_allocs(int32_t n);
 
+/**
+ * Runs `callback(user_data)` on the allocating thread whenever a KV-cache allocation is made to fail
+ * (kggml_whisper_test_fail_kv_allocs), e.g. to request an abort at that exact moment; NULL removes it. Set it only
+ * while no transcription runs.
+ */
+KGGML_WHISPER_API void kggml_whisper_test_on_forced_kv_failure(void (*callback)(void *), void * user_data);
+
 /** The kggml_status a whisper_full_with_state() return code maps to (status_from_full_rc). */
 KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc);
 

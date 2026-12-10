@@ -863,12 +863,13 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
                                                                context->pad_scratch, n_feed);
 
         const int rc = kggml::whisper::run_full(context, context->state, wparams, feed, n_feed);
+        // Before anything else, even a cancellation: a state left by a failed KV cache growth is never reused.
+        if (rc == kggml::whisper::kKvCacheAllocationFailed) {
+            kggml::whisper::rebuild_state(context, context->state);
+        }
 
         if (context->abort.load(std::memory_order_acquire)) {
             return fail(KGGML_STATUS_CANCELLED, "transcription cancelled");
-        }
-        if (rc == kggml::whisper::kKvCacheAllocationFailed) {
-            kggml::whisper::rebuild_state(context, context->state);
         }
         if (rc != 0) {
             return fail(kggml::whisper::status_from_full_rc(rc),
@@ -1183,6 +1184,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_force_full_rc(kggml_whisper_co
 
 KGGML_WHISPER_API void kggml_whisper_test_fail_kv_allocs(int32_t n) {
     kggml::whisper::weight_alloc::fail_next_kv(n);
+}
+
+KGGML_WHISPER_API void kggml_whisper_test_on_forced_kv_failure(void (*callback)(void *), void * user_data) {
+    kggml::whisper::weight_alloc::on_forced_kv_failure(callback, user_data);
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc) {

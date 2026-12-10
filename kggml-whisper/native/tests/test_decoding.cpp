@@ -352,6 +352,43 @@ TEST_P(KvCacheGrowthFailure, OnAStreamingStateIsOutOfMemoryAndTheStateStaysUsabl
 
 INSTANTIATE_TEST_SUITE_P(GrowthAndRestoration, KvCacheGrowthFailure, ::testing::Values(1, 2));
 
+TEST(Decoding, CancellationRacingAFailedKvCacheGrowthStillRebuildsTheState) {
+    auto ctx = make_context();
+    ASSERT_NE(ctx, nullptr);
+    const auto pcm = one_second();
+    const auto beam = beam_params(5);
+    // The abort lands exactly when the cache growth fails (and its restoration too): the call reports CANCELLED,
+    // and the damaged state must still have been replaced, or the next decode clears a NULL cache buffer.
+    kggml_whisper_test_on_forced_kv_failure(
+        [](void * c) { kggml_whisper_request_abort(static_cast<kggml_whisper_context *>(c)); }, ctx.get());
+    {
+        const FailKvAllocs failing(2);
+        EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &beam), KGGML_STATUS_CANCELLED);
+    }
+    kggml_whisper_test_on_forced_kv_failure(nullptr, nullptr);
+    kggml_whisper_clear_abort(ctx.get());
+    expect_decodes(ctx.get(), fast_params());
+    expect_decodes(ctx.get(), beam);
+
+    // The streaming entry point too.
+    kggml_whisper_state * raw = nullptr;
+    ASSERT_EQ(kggml_whisper_state_create(ctx.get(), &raw), KGGML_STATUS_OK);
+    StatePtr st(raw, kggml_whisper_state_free);
+    const auto run = [&](const kggml_whisper_transcribe_params & p) {
+        return kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, nullptr, 0, nullptr,
+                                                   nullptr);
+    };
+    kggml_whisper_test_on_forced_kv_failure(
+        [](void * c) { kggml_whisper_request_abort(static_cast<kggml_whisper_context *>(c)); }, ctx.get());
+    {
+        const FailKvAllocs failing(2);
+        EXPECT_EQ(run(beam), KGGML_STATUS_CANCELLED);
+    }
+    kggml_whisper_test_on_forced_kv_failure(nullptr, nullptr);
+    kggml_whisper_clear_abort(ctx.get());
+    EXPECT_EQ(run(fast_params()), KGGML_STATUS_OK) << kggml_whisper_last_error();
+}
+
 TEST(Decoding, StateThatCannotBeRebuiltReportsOutOfMemoryUntilFreed) {
     auto ctx = make_context();
     ASSERT_NE(ctx, nullptr);

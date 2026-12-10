@@ -41,4 +41,8 @@ void fail_next(int32_t n) noexcept;
 /// Test hook (kggml_whisper_test_fail_kv_allocs): makes the next `n` KV-cache allocations fail (#300).
 void fail_next_kv(int32_t n) noexcept;
 
+/// Test hook (kggml_whisper_test_on_forced_kv_failure): `callback(user_data)` runs on every forced KV failure; NULL
+/// removes it. Not synchronized with running allocations: set it only while no transcription runs.
+void on_forced_kv_failure(void (*callback)(void *), void * user_data) noexcept;
+
 } // namespace kggml::whisper::weight_alloc
