@@ -11,6 +11,14 @@
 # A failed weekly run files (or comments on) a `codeql-failure` issue (job `scheduled-report`,
 # scripts/ci/report-nightly-failure.sh with WORKFLOW=codeql.yml), so a broken scan is noticed within a week.
 #
+# Style queries excluded (#354): with build-mode none CodeQL does not compile the C/C++, so it misreads macro-heavy code
+# (GoogleTest TEST / TEST_F / ASSERT_* bodies, JNIEXPORT ... JNICALL functions) and reports their locals and parameters
+# as globals. The three code-quality queries that only fire on that misparse, cpp/short-global-name,
+# cpp/local-variable-hides-global-variable and cpp/unused-static-variable, are filtered out by the init step's
+# `config` (query-filters); every security query and every other quality query still runs on all first-party C/C++.
+# Real file-scope variables are kept in check by clang-tidy (scripts/ci/clang-tidy.sh) and -Wshadow / -Wunused under
+# KGGML_WERROR. Exclude a further query only when it is a build-mode-none misparse, never a security query.
+#
 # third_party/ (git submodules) is never checked out, so only first-party code is analysed. Findings do not fail the
 # pull request check by themselves; they appear as code scanning alerts on the PR.
 #
@@ -59,6 +67,15 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-and-quality
+          # The build-mode-none misparse filters of the header comment (#354); they match only C/C++ queries.
+          config: |
+            query-filters:
+              - exclude:
+                  id: cpp/short-global-name
+              - exclude:
+                  id: cpp/local-variable-hides-global-variable
+              - exclude:
+                  id: cpp/unused-static-variable
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
