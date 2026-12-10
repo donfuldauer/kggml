@@ -1,5 +1,5 @@
 [versions]
-kggml = "0.2.0"
+kggml = "0.3.0"
 kotlin = "2.5.0"
 agp = "9.5.3"
 android-compileSdk = "37"

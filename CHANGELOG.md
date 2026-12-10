@@ -5,6 +5,198 @@ fragments in [`changelog.d/`](changelog.d/README.md); the release pull request f
 and its GitHub release notes are rendered from that section ([`docs/RELEASING.md`](docs/RELEASING.md#release-notes)).
 Issue and pull request numbers (#123) refer to this repository.
 
+## 0.3.0 — 2026-12-09
+
+### New APIs
+
+- **Chat with a list of messages** (#289): `LlamaEngine.chat(messages, options, chatOptions)` renders a conversation of
+  `ChatMessage`s (`ChatRole.SYSTEM` / `USER` / `ASSISTANT`, in-memory images on `USER` messages) with the chat template
+  stored in the model's GGUF and streams the reply as `Flow<TokenEvent>`, like `generate`. Replies stop on the model's
+  end-of-turn token, which is not emitted, so no stop sequences or clean-up are needed, and each turn reuses the KV
+  cache of the earlier ones: pass the whole conversation every time and the engine reuses the matching token prefix,
+  so normally only the new turn is evaluated (templates that re-render earlier turns differently, e.g. Qwen3 dropping
+  older `<think>` blocks, re-evaluate from the first mismatch). `chatText()`
+  collects the reply, `formatChat()` returns the rendered prompt. Experimental (`@ExperimentalKggmlApi`).
+- **Chat template choice and variables** (#289): `ChatOptions.template` selects the model's own template
+  (`ChatTemplate.Model`, the default), a Jinja override (`ChatTemplate.Jinja(source)`) or one of llama.cpp's builtin
+  formats (`ChatTemplate.Builtin("chatml")`, names from `LlamaEngine.builtinChatTemplates()`);
+  `ChatOptions.enableThinking` switches reasoning models' thinking (`enable_thinking`) and
+  `ChatOptions.templateVariablesJson` passes extra template variables. `LlamaEngine.chatTemplate` returns the GGUF's
+  template. Templates run on llama.cpp's own Jinja engine, the one `llama-server` uses; a model without a template, a
+  template error or invalid messages end the flow with `InvalidInputException` carrying the template's message.
+  Experimental (`@ExperimentalKggmlApi`).
+- **`@ExperimentalKggmlApi`** (#293): an opt-in marker for API that may still change. Using marked API is a compiler
+  warning until you opt in with `@OptIn(ExperimentalKggmlApi::class)`; it may change or be removed in any minor
+  release, with a CHANGELOG entry but no deprecation cycle. The README's new "Versioning and API stability" section
+  describes the policy for stable, experimental and internal API, upstream updates and diagnostic strings.
+- `DiffusionModelInfo.dimensionMultiple` (#304): the multiple the loaded model needs for `width` / `height` (64 for SD
+  1.x / 2.x / XL, 8 or 16 for Flux, SD3 and other DiT models). The C ABI reports it as
+  `kggml_diffusion_context_info.spatial_multiple`.
+- **Per-device backend profiles** (#315): `BackendConfig.useDeviceProfile` (default `true`) lets engines fill the
+  settings you leave on automatic (`backend = AUTO`, `cpuThreads = AUTO_THREADS`, `useFlashAttention = null`) from
+  Kggml's measured profile for the device it runs on. Profiles come from benchmarking real devices and only ever pick a
+  configuration that produced correct output. Settings you pass explicitly are never changed, and `engine.backendConfig`
+  shows what was applied.
+- **Teacher-forced token scoring** (#347): `LlamaEngine.score(tokens, firstScored, topK, queries)` (experimental) evaluates a token sequence in one pass and returns, for every position from `firstScored` on, the log-probability of the token that follows, the `topK` most likely tokens with their log-probabilities, and the log-probabilities of any token ids you ask about (`TokenScores`). Use it to compute perplexity, compare two models' or backends' distributions (KL divergence), or rank candidate continuations without sampling. The scored tokens become the session, so a following `generate` whose prompt starts with them reuses their KV cache. Native: `kggml_llama_score()` in `kggml_llama.h`.
+
+### Fixes
+
+- **Diffusion sizes the model cannot produce fail at once** (#304): `DiffusionEngine.generate()` / `generateImage()`
+  throw `IllegalArgumentException` for a `width` / `height` that is not a multiple of `modelInfo.dimensionMultiple`,
+  before any native work. Before, a size such as 520×520 on an SD 1.x model ran the whole generation and then failed
+  with `NativeFailureException` ("returned 576x576x3, expected 520x520x3"). `kggml_diffusion_generate()` returns
+  `KGGML_STATUS_INVALID_ARGUMENT` for such sizes too.
+- **llama on Android OpenCL** (#312, #339): `BackendConfig.DEFAULT` runs llama on the CPU on a Galaxy S22+ (the device
+  profile picks `CPU_ONLY`), and so does Android's `AUTO` policy. When `AUTO` reaches that policy (no device profile,
+  or `useDeviceProfile = false`) with a GPU available, its logged `backendFallbackReason` now says why: OpenCL is slower
+  there (#245), and its Adreno kernel fix (#343) is not yet verified on a device. Qwen2.5-0.5B's greedy text on
+  `GPU_OPENCL` leaving the CPU's early on an Adreno 730, first reported as wrong output, turned out to be a near-tie
+  (two candidates within 0.04 logits) that backends round differently; its token distribution matches the CPU's as
+  closely as another CPU kernel's. That was measured on upstream builds at Kggml's pins (without Kggml's OpenCL
+  patches, against another CPU variant); the comparison on a Kggml build is still pending, so `GPU_OPENCL` is not yet
+  verified in Kggml (see the known limitations). An explicit `GPU_OPENCL` request is still honoured.
+- **Diffusion on Android OpenCL no longer aborts during model load** (#317): `DiffusionEngine` with an explicit `GPU_OPENCL` killed the process with `SIGABRT` inside the constructor on an Adreno 730 (SD-Turbo Q8_0), because stable-diffusion.cpp uploads weights from several threads and ggml's OpenCL weight repack is not thread-safe. Uploads into the OpenCL backend are now serialized, and an OpenCL error while uploading or reading tensors fails the operation instead of aborting: a diffusion load then falls back to the CPU with `backendFallbackReason` naming the failed call.
+- **ggml errors reach logcat during a diffusion load** (#317): stable-diffusion.cpp no longer resets ggml's logger while a model loads, so ggml's error lines (e.g. a failed OpenCL call) are written to logcat at ERROR priority (tag `ggml`) as they happen, and on Android a ggml abort message is written to logcat at FATAL priority before the process ends.
+- **`DiffusionEngine` falls back to the CPU when the GPU fails while an SD 2.x model loads** (#318): SD 2.x models (SD 2.1, SD-Turbo) run a small UNet pass on the backend during the load, and on GPUs whose Vulkan driver cannot build some compute pipelines (Adreno 730: `createComputePipeline: ErrorUnknown`) the load threw `ModelLoadException` ("could not parse the model") with `AUTO` and `GPU_VULKAN`. Such a failure is now an unavailable backend: the engine loads on the CPU with the driver error in `backendFallbackReason`, or throws `BackendUnavailableException` with `allowBackendFallback = false`. "could not parse the model" now appears only for real parse errors; other load failures on the CPU read "failed while loading the model". Other model families still load on Vulkan there and fail their first generation (`docs/KNOWN_LIMITATIONS.md`).
+- **The Linux desktop natives load on Ubuntu 22.04 and newer again** (#329): the `linux-x86_64` and `linux-aarch64` libraries in the `kggml-runtime` and `kggml-runtime-vulkan` jars are built against glibc 2.35 and GCC 12's libstdc++ instead of the build runner's own glibc. In 0.2.0 they needed glibc 2.43, so `KggmlRuntime` failed to load on Ubuntu 24.04, Debian 12 and other current distributions.
+- **llama on Android OpenCL** (#343): on an Adreno 730, two Adreno image kernels of ggml's OpenCL backend
+  (`kernel_mul_mat_f16_f32_l4_x8_gqa_r4_img`, `kernel_mul_mat_f16_f32_l4_x8_gqa4_img`) give wrong results for the
+  single-token decode attention products (KQ) of head dim 128 with a GQA ratio of 4 or 8, as ggml's `test-backend-ops`
+  shows. Models with that shape (Llama 3.1 8B, Mistral 7B and similar), decoding on `GPU_OPENCL` with flash attention
+  off, are potentially affected. `kggml-runtime-opencl` now turns both kernels off, so those products use the generic
+  matrix-multiply path.
+- **The API reference shows its version** (#313): <https://donfuldauer.github.io/kggml/> names the release it
+  documents next to the title, and a version dropdown (defaulting to the newest release) opens the same page in any
+  earlier release that has an API reference (0.2.0 onward).
+
+### Security
+
+- **Chat templates run under an execution budget** (#335): the Jinja engine that renders a model's chat template now
+  meters its work (execution steps, string bytes, list / dict entries and a deadline of 10 seconds, longer for long
+  conversations) while `LlamaEngine.chat` / `chatText` / `formatChat` load and render it. A template from an untrusted
+  GGUF that loops for too long or builds huge values fails with `InvalidInputException` ("the chat template exceeded
+  its execution budget ...") instead of holding the engine thread, which cancelling could not interrupt. The limits
+  are far above what real templates use and grow with the conversation, so ordinary chats are unaffected. Chat
+  templates are new in this release: no published version is affected.
+
+### Performance
+
+- **llama.cpp on an iPhone 13 and a Galaxy S22+ (Snapdragon 8 Gen 1)** (#315): the default configuration now runs
+  llama models on the CPU with flash attention off (iPhone 13: 2 threads, 1.4× faster over five models than Metal,
+  which drifted for Qwen2.5 Q4_K_M; S22+: 4 threads, as fast as before; its benchmark counted Qwen2.5 with flash attention
+  on as wrong, which #311 traced to a near-tie token rounded differently by the two attention paths).
+
+### Platforms & distribution
+
+- **Kggml-branded API reference**: <https://donfuldauer.github.io/kggml/> and every module's `-javadoc.jar` show the
+  Kggml logo (switching with the light / dark theme toggle), its orange accent colour, Kggml favicons (SVG, PNG and an
+  Apple touch icon), a footer with the license and a link to the repository, and link previews with the Kggml image.
+  The older releases in the version dropdown get the new logo, colours and favicon too.
+- **iOS and macOS native code now comes with the Kotlin dependency** (#285): the Apple klibs of `kggml-runtime` and
+  each engine carry their native code as static libraries, so adding `com.donfuldauer:kggml-whisper` (through
+  `kggml-bom`) to a shared module is enough to build an iOS app and run `iosSimulatorArm64Test`, like on Android and
+  the desktop. There is no xcframework download, Swift package, "Embed & Sign" step or `-F` search path any more.
+- The dynamic xcframeworks (`GgmlRuntime`, `KggmlWhisper`, `KggmlLlama`, `KggmlDiffusion`), their zips and
+  `SHA256SUMS` on GitHub releases, the root `Package.swift` with its `swiftpm/v<version>` branches and the nightly
+  `snapshot-<x.y.z>` pre-releases are gone (#285): nightly snapshots on the Central Portal are complete on their own.
+- **One ggml per app** (#285): an app must not ship another copy of ggml, whisper.cpp, llama.cpp or
+  stable-diffusion.cpp next to Kggml. A second static copy now fails the link with duplicate-symbol errors, and
+  `kggml-runtime` logs a warning once per library when another ggml is loaded dynamically in the process (README,
+  "One ggml per app").
+- Apple apps and Kotlin frameworks get larger: each binary that uses Kggml (an app and each of its extensions) carries
+  its own copy of ggml (#285).
+- `libkggml_llama` now also contains llama.cpp's Jinja template engine and the nlohmann/json library it uses (#289),
+  all hidden inside the library. `kggml-whisper`-only apps are unaffected.
+- **Documented Linux baseline for the JVM jars** (#329): glibc 2.35+ with GCC 12's libstdc++ or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later). Every release checks that no shipped Linux library needs more.
+- **Kotlin/Native macOS for every module** (#93): `kggml-whisper`, `kggml-llama`, `kggml-diffusion`, `kggml-model-manager` and the GPU add-ons (no-ops there) now publish a `macosArm64` klib next to `kggml-core-api` and `kggml-runtime`, so a Kotlin/Native macOS app or command-line tool on Apple silicon (macOS 13.3+) uses the engines with the same dependencies as on iOS. The klibs carry the native code as static libraries with one ggml: CPU (Accelerate / NEON), Metal, and Core ML for the Whisper encoder with the same Metal → CPU fallback as on iOS. `WhisperEngine.observeAppLifecycle` and `IosMemoryPressureObserver` stay iOS-only; on macOS feed a `ManualMemoryPressureObserver` yourself.
+
+### Upgrading
+
+- iOS / macOS apps (#285), when moving from 0.2.0:
+  1. Remove the `downloadKggmlXcframeworks` / `fetchKggmlXcframeworks` Gradle helper, its zip URLs and SHA-256s, and
+     the `-F` / `-rpath` linker options for Kotlin test executables.
+  2. Remove the Kggml Swift package (the `Package.swift` dependency or the `swiftpm/v<version>` pin) from the Xcode
+     project.
+  3. In the app target, remove `GgmlRuntime`, `KggmlWhisper`, `KggmlLlama` and `KggmlDiffusion` from "Link Binary
+     With Libraries" and "Embed Frameworks".
+  4. Keep only the Kotlin framework your shared module builds (`embedAndSignAppleFrameworkForXcode`). The native code
+     now comes with the Kotlin dependency. A static Kotlin framework (`isStatic = true`) also needs the system
+     frameworks it uses in the app target's "Other Linker Flags": `-lc++ -framework Metal -framework MetalKit
+     -framework Accelerate -framework Foundation`, plus `-framework CoreML` with `kggml-whisper`. Clean the build
+     folder once.
+  5. Make sure the app contains no other copy of ggml, whisper.cpp, llama.cpp or stable-diffusion.cpp (README, "One
+     ggml per app").
+  6. Nightly `snapshot-<x.y.z>` pre-releases with xcframeworks no longer exist; snapshots on the Central Portal are
+     complete.
+- These APIs are now marked `@ExperimentalKggmlApi` (#293), and using them without `@OptIn(ExperimentalKggmlApi::class)`
+  is a compiler warning (an error if you build with warnings as errors):
+  - `ComputeBackend.GPU_VULKAN`, `ComputeBackend.GPU_OPENCL`, `KggmlRuntimeVulkan` and `KggmlRuntimeOpenCL`;
+  - vision input: `LlamaImage`, the `LlamaEngine.generate` / `generateText` overloads that take images,
+    `LlamaEngine.supportsVision`, `LlamaEngine.MEDIA_MARKER`, and reading `LlamaEngineOptions.projectorPath`,
+    `imageMinTokens` and `imageMaxTokens`;
+  - `LlamaEngine.saveSession()` and `restoreSession()`;
+  - `DiffusionModelFiles`, the `DiffusionEngine(model: DiffusionModelFiles, ...)` factory and `DiffusionEngine.model`
+    (the `DiffusionEngine(modelPath)` factory stays stable);
+  - `InferenceEngine.backendFallbackReason` (and the engines' overrides) and `KggmlRuntime.unavailableReason`.
+
+  Nothing else changes: binaries compiled against 0.2.0 keep working. Add `@OptIn(ExperimentalKggmlApi::class)` where
+  you use them, or opt in module-wide (`languageSettings.optIn("com.donfuldauer.kggml.core.ExperimentalKggmlApi")`).
+  A `when` over `ComputeBackend` that names `GPU_VULKAN` or `GPU_OPENCL` needs the opt-in, with or without an `else`
+  branch; an exhaustive `when` that names neither (it covers them with `else`) does not.
+- C callers of `kggml_diffusion_context_get_info()` (#304): `kggml_diffusion_context_info` gained a trailing
+  `int32_t spatial_multiple` field, so code built against the old header must be recompiled. Kotlin users are not
+  affected (`DiffusionModelInfo`'s previous constructor and `copy` signatures are kept).
+- Diffusion sizes that are multiples of 8 but not of the model's `dimensionMultiple` now throw at the call instead of
+  failing after the generation (#304): round sizes to `modelInfo.dimensionMultiple`.
+- `BackendConfig` has a new constructor and `copy` parameter, `useDeviceProfile` (#315). Source code compiles
+  unchanged; code compiled against 0.2.0 that calls the `BackendConfig` constructor or `copy` must be recompiled.
+- On devices with a profile (so far a Galaxy S22+ and an iPhone 13, for `LlamaEngine`), `BackendConfig.DEFAULT` no
+  longer resolves to the automatic choice (#315): the iPhone 13 runs llama on the CPU instead of Metal, and both phones
+  with flash attention off. To keep the previous automatic choice, pass `BackendConfig(useDeviceProfile =
+  false)`; to choose a backend yourself, set `backend`.
+- **`kggml-runtime-opencl`** (#343): the two Adreno KQ GQA image kernels are now off by default (upstream ggml turns
+  them on). To turn them back on, set `GGML_OPENCL_MM_KQ_GQA_R4_IMG=1` (GQA ratio 4) and / or
+  `GGML_OPENCL_MM_KQ_GQA_IMG=1` (ratio 8) in the process environment before the first OpenCL graph runs.
+- `WhisperEngine.observeAppLifecycle` is unchanged but stays iOS-only (#93): its ABI dump entry is now marked for the iOS targets, since `kggml-whisper` also compiles for `macosArm64`. Call it from your `iosMain` source set, not from a shared `appleMain` that you also build for macOS.
+
+### Internal
+
+- **Reproducible benchmark suite** (#288): `scripts/ci/benchmark.py` measures model load time, whisper real-time factor,
+  llama time to first token and prefill / decode tokens per second, diffusion generation time and peak RSS through the
+  public engine APIs on pinned models whose checksums are verified, and a nightly `benchmarks.yml` run keeps a
+  per-runner history that flags regressions. Performance claims in these release notes can now be re-measured
+  (`benchmarks/README.md`).
+- The showcase's LLM screen chats through `chat` (#289): it no longer guesses a prompt format from the model's file
+  name, and shows whether the model brings its own chat template (a model without one chats with ChatML). Chat
+  templates are covered by a new libFuzzer target seeded with llama.cpp's reference templates.
+- **The samples build against the checkout on `main` and against Maven Central at release tags** (#305): on `main`
+  and development branches the standalone samples include the Kggml checkout as a Gradle composite build (no Maven
+  local publish), and a library change that breaks a sample fails its own pull request (`compileAllTargets`). At a
+  release tag, `git checkout v<version>` then `./gradlew run` in a sample builds against that release from Maven
+  Central; `samples-at-tag.yml` checks it after every release. `-Pkggml.sdk=checkout|central` (or `KGGML_SDK`)
+  overrides the choice (`samples/README.md`).
+- **Flash attention on the CPU is correct for Qwen2 models** (#311): the Galaxy S22+ benchmark report of Qwen2.5-0.5B generating different tokens with flash attention on was a near-tie greedy token that the two attention paths round differently, not a kernel fault (reproduced bit-exactly in emulation on the Android armv8.6 and armv8.0 CPU builds, where an F32 KV cache agrees with flash attention on). A native test now checks that flash attention on and off give logits that agree within a tight tolerance (0.2 % of the logit range) on the CPU for a Qwen2-architecture model across every ggml CPU attention kernel, and the device benchmark uses flash attention on (the CPU default and the more precise path) as its correctness reference. The `LlamaEngine` documentation explains why greedy output can differ between the two settings.
+- **Device benchmark harness** (#315): `:kggml-benchmark` measures every `BackendConfig` candidate per engine on pinned
+  models, checks it against the CPU reference, and runs on Android and iOS phones exactly as Sauce Labs real devices do
+  (`kggml-benchmark/RUNBOOK.md`); `scripts/bench/aggregate_profiles.py` turns the committed reports into the profiles,
+  and `device-benchmarks.yml` checks the harness on an emulator and a simulator. Reports record the Kggml version, the
+  ggml / llama.cpp / whisper.cpp pins and the device's GPU (and on Android its CPU clusters); each profile entry records the runs, versions
+  and device it was measured with (`measuredWith`).
+- The on-device benchmark judges llama backends by the KL divergence of their next-token distribution from the CPU reference and the change in perplexity of the reference's tokens, with top-1 agreement kept as a floor for broken kernels (#347). A near-tie that flips the greedy token no longer reads like a wrong answer. `collect_results.py` and the device-profile aggregator apply the same rules, and reports from before this change keep the top-1 agreement rule.
+
+### Known limitations
+
+- **PowerVR Vulkan exclusion:** Imagination PowerVR GPUs (e.g., Pixel 10/11 Tensor) are excluded from Vulkan by default and fall back to CPU (`KGGML_VULKAN_ALLOW_POWERVR=1` overrides); `backendFallbackReason` says so.
+- **Desktop Vulkan:** `kggml-runtime-vulkan` ships desktop modules for `linux-x86_64` and `windows-x86_64` only (no `linux-aarch64` / `windows-aarch64`; Apple platforms use Metal).
+- **One ggml per app:** an app cannot ship another copy of ggml, whisper.cpp, llama.cpp or stable-diffusion.cpp next to Kggml. A second static copy fails the Apple link and a second dynamic copy is warned about at runtime, but a static library that only calls ggml links against Kggml's copy undetected, and copies built with hidden symbols are not seen (#285; README, "One ggml per app").
+- **No Swift-only distribution:** the Apple native code ships only inside the Kotlin klibs; there is no Swift package or xcframework for apps without a Kotlin shared module (#285).
+- **Android GPU `AUTO` policies** (#245) are based on Galaxy S22+ measurements; per-quantization device benchmarks are still pending.
+- **llama on Android OpenCL is not yet verified on a Kggml build:** on a Galaxy S22+ (Adreno 730), Qwen2.5-0.5B's greedy text on `GPU_OPENCL` differs from the CPU's at a near-tie (its third token, 0.04 logits apart), as any two backends may; its distribution matches the CPU's as closely as another CPU kernel's (KL divergence 0.0036, top-1 agreement 96.7 %). That was measured on upstream builds at Kggml's pins, without Kggml's OpenCL patches and against a different CPU variant; the teacher-forced benchmark on a Kggml build is pending (#339). `AUTO` uses the CPU for llama on Android, so only explicit requests are affected.
+- **OpenCL errors outside a tensor transfer still abort:** ggml's OpenCL backend reports a failed OpenCL call while uploading or reading tensors as an error Kggml can handle (a diffusion load falls back to the CPU, #317), but a failed call during graph compute, or another `GGML_ASSERT` in the backend, still ends the process; on Android its message is logged at FATAL priority (tag `ggml`) first. A failed transfer may also leave that one tensor's temporary OpenCL buffer allocated until the process exits.
+- **Chat with images re-encodes them every turn:** a `LlamaEngine.chat` conversation that carries images starts a new session on each call, like `generate` with images, so every turn re-encodes its images and re-evaluates the whole prompt (#289).
+- **Chat scope:** `LlamaEngine.chat` always opens a new assistant turn: continuing a partial assistant message ("prefill") and tool calls are not supported (#289).
+- **Diffusion on GPUs that cannot build some Vulkan pipelines** (e.g. Adreno 730, #231): only SD 2.x models (SD 2.1, SD-Turbo) compute on the GPU while loading, so only they fall back to the CPU at load; for other model families (SD 1.x, SDXL, SD3, Flux) `AUTO` / `GPU_VULKAN` load on Vulkan and the first generation throws `NativeFailureException`; reload with `CPU_ONLY` (#318).
+
 ## 0.2.0 — 2026-12-05
 
 `0.2.0` is about **running on real devices reliably**: GPU problems now fall back to the CPU at load time instead of
