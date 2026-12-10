@@ -1,0 +1,45 @@
+# Gradle wrapper validation (#263, #355): Gradle's own validation of every committed gradle-wrapper.jar (the root
+# build's and both samples') against the checksums of the official Gradle releases, then
+# scripts/ci/verify-gradle-wrappers.sh, which checks each wrapper's pinned distributionSha256Sum and jar against Gradle's
+# published checksums and that the three wrappers agree.
+#
+# Pull requests run it through repo-hygiene.yml (job `wrapper-validation`, `workflow_call`). It also runs on every push
+# to main, and weekly just before scorecard.yml, because OpenSSF Scorecard's Binary-Artifacts check only accepts the
+# committed wrapper jars when the workflow file holding the gradle/actions/wrapper-validation step has a successful run
+# whose head commit is main's latest commit; pull request runs never are (their head is the PR head, not the merge
+# commit). Keep this the only workflow file with that step: Scorecard checks the runs of the first file it finds, and
+# a reusable call's run is listed under the caller's file, so this file's runs are main's alone.
+name: Gradle Wrapper Validation
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "53 4 * * 1" # Mondays 04:53 UTC, 30 minutes before scorecard.yml
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Gradle Wrapper Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper jars (gradle/actions/wrapper-validation)
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          min-wrapper-count: 3
+
+      - name: Verify the wrapper jar and distribution checksums (scripts/ci/verify-gradle-wrappers.sh)
+        run: ./scripts/ci/verify-gradle-wrappers.sh
+
+      - name: Test the wrapper check (scripts/ci/verify-gradle-wrappers.sh)
+        run: ./scripts/tests/test-verify-gradle-wrappers.sh

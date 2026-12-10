@@ -399,8 +399,9 @@ for step in "${all_steps[@]}"; do
       else
         run_step changelog python3 -I scripts/ci/release_notes.py check
       fi
-      # repo-hygiene.yml job wrapper-validation (every PR): the three Gradle wrappers' jar and distribution checksums
-      # against Gradle's published ones (CI also runs gradle/actions/wrapper-validation, #263).
+      # repo-hygiene.yml job wrapper-validation (every PR; gradle-wrapper-validation.yml, also on pushes to main): the
+      # three Gradle wrappers' jar and distribution checksums against Gradle's published ones (CI also runs
+      # gradle/actions/wrapper-validation, #263, #355).
       run_step wrappers ./scripts/ci/verify-gradle-wrappers.sh
       run_step wr-test ./scripts/tests/test-verify-gradle-wrappers.sh
       run_when license_audit license ./scripts/ci/verify-licenses.sh
