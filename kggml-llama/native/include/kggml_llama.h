@@ -175,6 +175,15 @@ typedef struct kggml_llama_context kggml_llama_context;
 #define KGGML_LLAMA_POOLING_CLS         2
 #define KGGML_LLAMA_POOLING_LAST        3
 
+/** ggml_type values for kggml_llama_context_params.type_k / type_v (the KV cache storage types, #295). */
+#define KGGML_LLAMA_KV_CACHE_F16  1
+#define KGGML_LLAMA_KV_CACHE_Q4_0 2
+#define KGGML_LLAMA_KV_CACHE_Q8_0 8
+
+/**
+ * Context parameters. type_k / type_v were appended in 0.4.0 (#295), which changed the struct size: a C ABI break
+ * accepted before 1.0 (docs/RELEASING.md); always fill the struct with kggml_llama_context_default_params().
+ */
 typedef struct kggml_llama_context_params {
     uint32_t n_ctx;          /* context length in tokens, 0 = model training length                   */
     uint32_t n_batch;        /* max tokens per llama_decode() call (kggml_llama_decode splits), def 512 */
@@ -185,6 +194,10 @@ typedef struct kggml_llama_context_params {
     int32_t flash_attn;      /* -1 = auto (default), 0 = off, 1 = on                                  */
     int32_t embeddings;      /* 1 = embedding mode (kggml_llama_get_embeddings), default 0            */
     int32_t pooling;         /* KGGML_LLAMA_POOLING_*, default UNSPECIFIED (model default)            */
+    int32_t type_k;          /* KV cache key type (ggml_type): KGGML_LLAMA_KV_CACHE_F16 (default),    */
+                             /* KGGML_LLAMA_KV_CACHE_Q8_0 or KGGML_LLAMA_KV_CACHE_Q4_0                */
+    int32_t type_v;          /* KV cache value type, same values; a quantized type needs flash_attn  */
+                             /* != 0 (-1 turns flash attention on)                                    */
 } kggml_llama_context_params;
 
 /** Fills `params` with defaults. */
@@ -197,6 +210,12 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
  * warm-up (short decodes at the batch widths generation and prompt processing use, memory cleared afterwards), so a
  * compute pipeline the driver cannot build returns KGGML_STATUS_BACKEND_UNAVAILABLE here (reason logged) instead of
  * failing the first decode. `params` may be NULL for defaults.
+ *
+ * KV cache types (type_k / type_v) are validated before llama.cpp sees them; each case returns
+ * KGGML_STATUS_INVALID_ARGUMENT with a message: a value other than the KGGML_LLAMA_KV_CACHE_* types, a quantized
+ * type_v with flash_attn == 0, unequal types on an MLA model, or a quantized type whose block size (32) does not
+ * divide the model's key / value head size (GGUF `<arch>.attention.key_length` / `value_length` and their `_swa`
+ * variants, else n_embd / n_head). Models without attention heads skip the head-size check.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * model,
                                                         const kggml_llama_context_params * params,

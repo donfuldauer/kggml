@@ -8,17 +8,32 @@ import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.GenerationOptions
+import com.donfuldauer.kggml.llama.KvCacheConfig
+import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
+import com.donfuldauer.kggml.models.GgmlType
+import com.donfuldauer.kggml.models.ModelHeaderInfo
 import com.donfuldauer.kggml.models.ModelInspector
+import com.donfuldauer.kggml.models.estimateLlmPeakRam
 import com.donfuldauer.kggml.models.defaultModelFileSystem
 import kotlinx.coroutines.flow.Flow
 
-/** What to load: a GGUF model, an optional libmtmd projector, and the compute configuration. */
-data class ChatModelSpec(val modelPath: String, val projectorPath: String?, val config: BackendConfig) {
+/**
+ * What to load: a GGUF model, an optional libmtmd projector, the compute configuration and the KV cache storage type
+ * (keys and values, #295).
+ */
+@OptIn(ExperimentalKggmlApi::class)
+data class ChatModelSpec(
+    val modelPath: String,
+    val projectorPath: String?,
+    val config: BackendConfig,
+    val kvCache: KvCacheType = KvCacheType.F16,
+) {
     /** Resident-cache key: a different file or configuration is a different engine. */
     val key: String
-        get() = "llm:$modelPath|${projectorPath.orEmpty()}|${config.backend}|gpu=${config.gpuLayers}|threads=${config.cpuThreads}"
+        get() = "llm:$modelPath|${projectorPath.orEmpty()}|${config.backend}|gpu=${config.gpuLayers}|threads=${config.cpuThreads}" +
+            "|kv=$kvCache"
 }
 
 /** A loaded LLM used by the chat screen ([LlamaChatModel] in the app, fakes in tests). */
@@ -77,16 +92,29 @@ fun interface ChatModelFactory {
 
 /** Production [ChatModelFactory] backed by `:kggml-llama`. */
 object LlamaChatModelFactory : ChatModelFactory {
+    // The KV cache types are experimental API (#295). The showcase leaves flash attention on automatic, which a
+    // quantized value cache needs.
+    @OptIn(ExperimentalKggmlApi::class)
     override suspend fun open(spec: ChatModelSpec): ChatModel {
-        val engine = LlamaEngine(
-            modelPath = spec.modelPath,
-            backendConfig = spec.config,
-            options = LlamaEngineOptions(projectorPath = spec.projectorPath?.takeIf { it.isNotBlank() }),
-        )
-        val estimate = runCatching {
-            ModelInspector.inspectFile(spec.modelPath).estimatedPeakRam.totalBytes
-        }.getOrElse { defaultModelFileSystem().size(spec.modelPath).coerceAtLeast(0) }
+        val options = LlamaEngineOptions(projectorPath = spec.projectorPath?.takeIf { it.isNotBlank() })
+        val engine = if (spec.kvCache == KvCacheType.F16) {
+            LlamaEngine(modelPath = spec.modelPath, backendConfig = spec.config, options = options)
+        } else {
+            LlamaEngine(spec.modelPath, KvCacheConfig(spec.kvCache), spec.config, options = options)
+        }
+        val estimate = runCatching { estimatedPeakRam(spec) }
+            .getOrElse { defaultModelFileSystem().size(spec.modelPath).coerceAtLeast(0) }
         return LlamaChatModel(engine, spec, estimate)
+    }
+
+    /** The model manager's header-based estimate; for a GGUF with the KV cache sized for [ChatModelSpec.kvCache]. */
+    @OptIn(ExperimentalKggmlApi::class)
+    private fun estimatedPeakRam(spec: ChatModelSpec): Long = when (val info = ModelInspector.inspectFile(spec.modelPath)) {
+        is ModelHeaderInfo.Gguf -> {
+            val type = GgmlType.entries.first { it.id == spec.kvCache.ggmlTypeId }
+            estimateLlmPeakRam(info.header, keyCacheType = type).totalBytes
+        }
+        else -> info.estimatedPeakRam.totalBytes
     }
 }
 

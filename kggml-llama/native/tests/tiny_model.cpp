@@ -28,8 +28,7 @@
 namespace kggml::test {
 namespace {
 
-constexpr int32_t kHeads = 2;
-constexpr int32_t kHeadsKv = 2;
+constexpr int32_t kHeads = 2; // per-head size 16 (kTinyEmbd / kHeads); the head-32 variant has one head
 constexpr int32_t kFf = 64;
 constexpr int32_t kLayers = 1;
 
@@ -103,10 +102,14 @@ void set_spm_vocab(struct gguf_context * gguf) {
     gguf_set_val_bool(gguf, "tokenizer.ggml.add_eos_token", false);
 }
 
-/// The tiny model; with `chat_template` != NULL plus a `tokenizer.chat_template` KV (see tiny_chat_model_path()).
-std::string write_tiny_model(const char * chat_template) {
-    const std::string path =
-        temp_path(chat_template != nullptr ? "kggml-llama-tiny-chat-" : "kggml-llama-tiny-", ".gguf");
+/// The tiny model; with `chat_template` != NULL plus a `tokenizer.chat_template` KV (see tiny_chat_model_path()), with
+/// `heads` = 1 the head-32 variant (see tiny_head32_model_path()).
+std::string write_tiny_model(const char * chat_template, int32_t heads = kHeads) {
+    const char * stem = chat_template != nullptr ? "kggml-llama-tiny-chat-"
+                        : heads != kHeads        ? "kggml-llama-tiny-head32-"
+                                                 : "kggml-llama-tiny-";
+    const std::string path = temp_path(stem, ".gguf");
+    const int32_t heads_kv = heads;
 
     gguf_context * gguf = gguf_init_empty();
     gguf_set_val_str(gguf, "general.architecture", "llama");
@@ -116,10 +119,10 @@ std::string write_tiny_model(const char * chat_template) {
     gguf_set_val_u32(gguf, "llama.embedding_length", kTinyEmbd);
     gguf_set_val_u32(gguf, "llama.block_count", kLayers);
     gguf_set_val_u32(gguf, "llama.feed_forward_length", kFf);
-    gguf_set_val_u32(gguf, "llama.attention.head_count", kHeads);
-    gguf_set_val_u32(gguf, "llama.attention.head_count_kv", kHeadsKv);
+    gguf_set_val_u32(gguf, "llama.attention.head_count", static_cast<uint32_t>(heads));
+    gguf_set_val_u32(gguf, "llama.attention.head_count_kv", static_cast<uint32_t>(heads_kv));
     gguf_set_val_f32(gguf, "llama.attention.layer_norm_rms_epsilon", 1e-5f);
-    gguf_set_val_u32(gguf, "llama.rope.dimension_count", kTinyEmbd / kHeads);
+    gguf_set_val_u32(gguf, "llama.rope.dimension_count", static_cast<uint32_t>(kTinyEmbd / heads));
     gguf_set_val_f32(gguf, "llama.rope.freq_base", 10000.0f);
     gguf_set_val_u32(gguf, "llama.vocab_size", kTinyVocab);
 
@@ -131,7 +134,7 @@ std::string write_tiny_model(const char * chat_template) {
     }
 
     // Tensors (F32). ggml ne0 is the input dimension.
-    const int32_t n_embd_kv = kTinyEmbd / kHeads * kHeadsKv;
+    const int32_t n_embd_kv = kTinyEmbd / heads * heads_kv; // kTinyEmbd for both variants: the same tensors
     ggml_init_params ip{};
     ip.mem_size = 4 * 1024 * 1024;
     ip.mem_buffer = nullptr;
@@ -310,6 +313,11 @@ const std::string & tiny_mmproj_path() {
 
 const std::string & tiny_model_path() {
     static const std::string path = write_tiny_model(nullptr);
+    return path;
+}
+
+const std::string & tiny_head32_model_path() {
+    static const std::string path = write_tiny_model(nullptr, 1);
     return path;
 }
 

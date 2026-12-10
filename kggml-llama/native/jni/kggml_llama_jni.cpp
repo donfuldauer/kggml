@@ -40,18 +40,18 @@ constexpr jint kVersionUpstreamCommit = 2;
 constexpr jint kVersionSystemInfo = 3;
 
 // Array layouts; mirrored by KggmlLlamaJni.*_COUNT in Kotlin.
-constexpr jsize kModelParamCount = 5;   // backend, gpu_layers, gpu_device, use_mmap, use_mlock
-constexpr jsize kModelInfoInts = 10;    // n_vocab, n_ctx_train, n_embd, n_layer, has_encoder, has_decoder, backend,
-                                        // uses_gpu, bos, eos
-constexpr jsize kModelInfoLongs = 2;    // size_bytes, n_params
-constexpr jsize kContextParamCount = 9; // n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch,
-                                        // flash_attn, embeddings, pooling
-constexpr jsize kSamplerIntCount = 3;   // top_k, repeat_last_n, seed (uint32 bits)
-constexpr jsize kSamplerFloatCount = 4; // temperature, top_p, min_p, repeat_penalty
-constexpr jsize kMtmdParamCount = 6;    // backend, n_threads, flash_attn, image_min_tokens, image_max_tokens, warmup
-constexpr jsize kMtmdCapsCount = 3;     // vision, audio, audio_sample_rate
-constexpr jsize kImageMetaStride = 3;   // per image: format, width, height
-constexpr jsize kChunksInfoCount = 3;   // n_tokens, n_pos, n_images
+constexpr jsize kModelParamCount = 5;    // backend, gpu_layers, gpu_device, use_mmap, use_mlock
+constexpr jsize kModelInfoInts = 10;     // n_vocab, n_ctx_train, n_embd, n_layer, has_encoder, has_decoder, backend,
+                                         // uses_gpu, bos, eos
+constexpr jsize kModelInfoLongs = 2;     // size_bytes, n_params
+constexpr jsize kContextParamCount = 11; // n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch,
+                                         // flash_attn, embeddings, pooling, type_k, type_v
+constexpr jsize kSamplerIntCount = 3;    // top_k, repeat_last_n, seed (uint32 bits)
+constexpr jsize kSamplerFloatCount = 4;  // temperature, top_p, min_p, repeat_penalty
+constexpr jsize kMtmdParamCount = 6;     // backend, n_threads, flash_attn, image_min_tokens, image_max_tokens, warmup
+constexpr jsize kMtmdCapsCount = 3;      // vision, audio, audio_sample_rate
+constexpr jsize kImageMetaStride = 3;    // per image: format, width, height
+constexpr jsize kChunksInfoCount = 3;    // n_tokens, n_pos, n_images
 
 /// Runs `body` (returning jint status) behind the FFI exception firewall.
 template <typename Fn>
@@ -288,7 +288,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenToPiece)(JNIEnv * env, jclass, jlong
 // Context
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `ints`: n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch, flash_attn, embeddings, pooling.
+/// `ints`: n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch, flash_attn, embeddings, pooling, type_k,
+/// type_v.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jlong model, jintArray ints,
                                                       jlongArray out_handle) {
     return jni_guard([&]() -> jint {
@@ -311,6 +312,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jlon
         params.flash_attn = v[6];
         params.embeddings = v[7];
         params.pooling = v[8];
+        params.type_k = v[9];
+        params.type_v = v[10];
         kggml_llama_context * context = nullptr;
         const kggml_status s = kggml_llama_context_create(from_handle<kggml_llama_model>(model), &params, &context);
         set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(context) : 0);

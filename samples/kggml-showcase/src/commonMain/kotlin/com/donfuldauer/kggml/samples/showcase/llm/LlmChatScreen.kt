@@ -40,6 +40,7 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatRole
+import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.samples.showcase.BackendChips
 import com.donfuldauer.kggml.samples.showcase.ErrorCard
 import com.donfuldauer.kggml.samples.showcase.InfoCard
@@ -66,6 +67,9 @@ object LlmChatTags {
     const val THREADS = "llm-threads"
     const val GPU_LAYERS = "llm-gpu-layers"
     const val MAX_TOKENS = "llm-max-tokens"
+
+    /** Prefix of the KV cache type chips: `llm-kv-cache-f16`, `-q8_0`, `-q4_0`. */
+    const val KV_CACHE = "llm-kv-cache"
     const val LOAD = "llm-load"
     const val LOADED = "llm-loaded"
     const val ACTIVITY = "llm-activity"
@@ -266,6 +270,7 @@ private fun ModelControls(
             )
         },
     )
+    KvCacheChips(state, editable, actions)
     Stepper(
         label = "Max tokens",
         valueText = state.maxTokens.toString(),
@@ -305,6 +310,31 @@ private fun ModelControls(
 }
 
 private const val GPU_LAYER_STEP = 4
+
+/** KV cache storage of keys and values (#295): F16 (default), or 8-bit / 4-bit blocks for longer contexts. */
+@OptIn(ExperimentalKggmlApi::class)
+@Composable
+private fun KvCacheChips(state: LlmChatState, editable: Boolean, actions: LlmChatController) {
+    Text("KV cache", fontWeight = FontWeight.Bold)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        KvCacheType.entries.forEach { type ->
+            FilterChip(
+                selected = state.kvCache == type,
+                onClick = { actions.setKvCache(type) },
+                enabled = editable,
+                label = { Text(type.name) },
+                modifier = Modifier.testTag("${LlmChatTags.KV_CACHE}-${type.name.lowercase()}"),
+            )
+        }
+    }
+    if (state.kvCache != KvCacheType.F16) {
+        Text(
+            "Keys and values in ${if (state.kvCache == KvCacheType.Q8_0) "8" else "4"}-bit blocks: less memory per token, " +
+                "flash attention on, model head sizes must be multiples of 32",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
 
 /** "Continue when the context is full": chat turns shift the context (#290) instead of stopping. */
 @Composable

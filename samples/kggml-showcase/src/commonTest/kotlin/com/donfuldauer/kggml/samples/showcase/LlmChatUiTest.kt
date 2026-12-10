@@ -11,6 +11,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.ChatTemplate
+import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
 import com.donfuldauer.kggml.samples.showcase.llm.LlmChatTags
@@ -22,8 +23,8 @@ import kotlinx.coroutines.channels.Channel
 
 /**
  * Compose UI tests of the LLM Chat, Structured Output & Vision screen with a deterministic LLM (`LlmFakes.kt`):
- * multi-turn streaming, cancel, thread / GPU-layer reloads, KV snapshots, JSON-schema extraction with live
- * validation, embedding similarity, in-memory image analysis and the chat-template status line.
+ * multi-turn streaming, cancel, thread / GPU-layer / KV cache type reloads, KV snapshots, JSON-schema extraction
+ * with live validation, embedding similarity, in-memory image analysis and the chat-template status line.
  */
 @OptIn(ExperimentalTestApi::class, ExperimentalKggmlApi::class)
 class LlmChatUiTest : UiTestBase() {
@@ -110,6 +111,21 @@ class LlmChatUiTest : UiTestBase() {
         click(LlmChatTags.LOAD)
         waitForText(LlmChatTags.LOADED, "CPU (GPU off)")
         assertEquals(ComputeBackend.CPU_ONLY, fakes.chatFactory.opened.last().spec.config.backend)
+    }
+
+    @Test
+    fun theKvCacheSelectorReloadsTheModelWithThatType() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        click(LlmChatTags.LOAD)
+        waitForText(LlmChatTags.LOADED, "Resident")
+        assertEquals(KvCacheType.F16, fakes.chatFactory.opened.single().spec.kvCache)
+        click("${LlmChatTags.KV_CACHE}-q4_0")
+        waitForText(LlmChatTags.LOADED, "Settings changed: reloads on next use")
+        click(LlmChatTags.LOAD)
+        waitForText(LlmChatTags.LOADED, "Resident")
+        assertEquals(2, fakes.chatFactory.opened.size)
+        assertEquals(KvCacheType.Q4_0, fakes.chatFactory.opened.last().spec.kvCache)
     }
 
     @Test

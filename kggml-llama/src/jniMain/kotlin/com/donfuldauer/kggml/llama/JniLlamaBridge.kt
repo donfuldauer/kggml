@@ -91,6 +91,8 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
         ints[6] = params.flashAttention
         ints[7] = params.embeddings.toInt()
         ints[8] = params.pooling
+        ints[KggmlLlamaJni.CONTEXT_PARAM_TYPE_K] = params.keyCacheType
+        ints[KggmlLlamaJni.CONTEXT_PARAM_TYPE_V] = params.valueCacheType
         return handleResult { KggmlLlamaJni.nativeContextCreate(model, ints, it) }
     }
 

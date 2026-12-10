@@ -13,6 +13,7 @@ import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
+import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.llama.LlamaImage
 import com.donfuldauer.kggml.samples.showcase.describe
@@ -83,6 +84,8 @@ data class LlmChatState(
     val maxTokens: Int = 256,
     /** Chat turns shift the context instead of stopping when it is full ([ChatOptions.contextShift], #290). */
     val continueWhenFull: Boolean = true,
+    /** KV cache storage of keys and values (#295); F16 is the engine's default. */
+    val kvCache: KvCacheType = KvCacheType.F16,
     val loaded: LoadedChatModel? = null,
     /** The conversation without the system prompt: [ChatRole.USER] and [ChatRole.ASSISTANT] turns. */
     val messages: List<ChatMessage> = emptyList(),
@@ -126,7 +129,11 @@ data class LlmChatState(
 
     /** The loaded engine was created with a different file or configuration than currently selected. */
     val needsReload: Boolean
-        get() = loaded != null && loaded.key != ChatModelSpec(modelPath.trim(), projectorPath.trim().ifEmpty { null }, requestedConfig).key
+        get() = loaded != null && loaded.key != requestedSpec.key
+
+    /** What the next load opens. */
+    val requestedSpec: ChatModelSpec
+        get() = ChatModelSpec(modelPath.trim(), projectorPath.trim().ifEmpty { null }, requestedConfig, kvCache)
 }
 
 const val DEFAULT_SYSTEM_PROMPT: String = "You are a concise, helpful assistant running fully on-device."
@@ -204,6 +211,9 @@ class LlmChatController(
 
     fun setMaxTokens(tokens: Int) = mutableState.update { it.copy(maxTokens = tokens.coerceIn(16, 4096)) }
     fun setContinueWhenFull(enabled: Boolean) = mutableState.update { it.copy(continueWhenFull = enabled) }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    fun setKvCache(type: KvCacheType) = mutableState.update { it.copy(kvCache = type) }
 
     fun setSchema(schema: String) = mutableState.update { it.copy(schema = schema, validation = validateJson(it.extractionOutput, schema)) }
     fun setExtractionInput(text: String) = mutableState.update { it.copy(extractionInput = text) }
@@ -529,10 +539,10 @@ class LlmChatController(
      */
     private suspend fun withModel(block: suspend (ChatModel) -> Unit) {
         val state = mutableState.value
-        val spec = ChatModelSpec(state.modelPath.trim(), state.projectorPath.trim().ifEmpty { null }, state.requestedConfig)
+        val spec = state.requestedSpec
         val previous = state.loaded
         if (previous != null && previous.key != spec.key) {
-            // Configuration changed (backend / threads / GPU layers / files): close the old engine before loading.
+            // Configuration changed (backend / threads / GPU layers / KV cache / files): close the old engine first.
             residents.remove(previous.key)
             mutableState.update { it.copy(loaded = null) }
         }

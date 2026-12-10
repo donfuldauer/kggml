@@ -13,6 +13,7 @@ import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.ContextShift
+import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -211,6 +212,24 @@ class LlmChatControllerTest {
         assertEquals(BackendConfig(backend = ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 4), h.model.spec.config)
         assertEquals(ComputeBackend.CPU_ONLY, h.state.loaded!!.backend)
         assertEquals(listOf(h.model.spec.key), h.residents.state.value.entries.map { it.key })
+    }
+
+    @Test
+    fun aKvCacheTypeChangeReloadsTheEngineWithThatType() = runTest {
+        val h = Harness(this)
+        h.controller.loadModel()
+        advanceUntilIdle()
+        val first = h.model
+        assertEquals(KvCacheType.F16, first.spec.kvCache)
+
+        h.controller.setKvCache(KvCacheType.Q8_0)
+        assertTrue(h.state.needsReload, "the KV cache type is part of the engine's key")
+        h.say("hi")
+        advanceUntilIdle()
+        assertTrue(first.closed)
+        assertEquals(KvCacheType.Q8_0, h.model.spec.kvCache)
+        assertTrue(h.model.spec.key.endsWith("|kv=Q8_0"))
+        assertFalse(h.state.needsReload)
     }
 
     @Test

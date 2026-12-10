@@ -23,6 +23,7 @@ internal suspend fun openTestEngine(
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
     autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
     diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
+    kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
 ): LlamaEngine = LlamaEngine.open(
     "/models/tiny.gguf",
     config,
@@ -33,6 +34,7 @@ internal suspend fun openTestEngine(
     dispatcherFactory,
     autoPolicy,
     diagnostics,
+    kvCache,
 )
 
 internal data class TokenizeCall(val prompt: String, val images: List<RawImage>, val addSpecial: Boolean, val parseSpecial: Boolean)

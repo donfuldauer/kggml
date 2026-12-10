@@ -133,7 +133,25 @@ int main(int argc, char ** argv) {
         put(root / "grammar" / (std::string("seed-") + g.name), b, written);
     }
 
-    // fuzz_state: scope byte (0 whole context, 1 sequence 0, 2 sequence 1, 3 sequence 7), then the state bytes.
+    // fuzz_state: scope byte (0 whole context, 1 sequence 0, 2 sequence 1, 3 sequence 7; + 4: the Q8_0 KV cache
+    // context), then the state bytes.
+    {
+        // A Q8_0 KV cache state, loaded into the Q8_0 context (scope byte 5) and into the F16 one (1: rejected).
+        kggml_llama_context * q8 = f::new_context(true);
+        const auto prompt = f::letter_prompt(5);
+        f::require(kggml_llama_decode(q8, prompt.data(), static_cast<int32_t>(prompt.size()), 0, 0, 1), "decode q8_0");
+        size_t n = 0;
+        f::require(kggml_llama_state_size(q8, 0, &n), "state_size q8_0");
+        Bytes b(n + 1);
+        size_t got = 0;
+        f::require(kggml_llama_state_save(q8, 0, b.data() + 1, n, &got), "state_save q8_0");
+        b.resize(got + 1);
+        b[0] = 5;
+        put(root / "state" / "seed-q8_0-seq0", b, written);
+        b[0] = 1;
+        put(root / "state" / "seed-q8_0-into-f16", b, written);
+        kggml_llama_context_free(q8);
+    }
     {
         kggml_llama_context * ctx = f::new_context();
         const auto prompt = f::letter_prompt(5);

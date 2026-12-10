@@ -1,5 +1,7 @@
 package com.donfuldauer.kggml.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+
 /**
  * Pre-load estimate of the peak memory an engine needs for a model, computed from the header only.
  *
@@ -28,7 +30,9 @@ public data class PeakRamEstimate(
  * @property contextLength KV cache length in tokens; `null` uses `min(model context, 4096)` like `LlamaContextConfig`'s
  *   default, `0` uses the full training context.
  * @property batchSize logical batch size (`n_batch`), which sizes the logits and activation buffers.
- * @property kvCacheElementBytes bytes per KV cache element (2 for the default F16 cache, 1 for Q8_0-ish caches).
+ * @property kvCacheElementBytes approximate bytes per KV cache element (2 for the default F16 cache). Quantized caches
+ *   are sized per block, not per element: use the [estimateLlmPeakRam] overload taking `keyCacheType` /
+ *   `valueCacheType` for them, which ignores this value.
  * @property flashAttention with flash attention the `n_head x n_batch x n_ctx` attention score matrix is not
  *   materialized.
  */
@@ -70,26 +74,98 @@ private const val F16_BYTES = 2L
  * @throws ModelFormatException if a hyper-parameter is negative or the estimate overflows a [Long] (a corrupt header).
  */
 public fun estimateLlmPeakRam(header: GgufModelHeader, options: LlmRamEstimateOptions = LlmRamEstimateOptions()): PeakRamEstimate {
+    val nCtx = llmContextLength(header, options)
+    val kvWidth = checkedMultiply(header.headCountKv ?: 0L, checkedAdd(header.keyLength ?: 0L, header.valueLength ?: 0L))
+    val kvElements = checkedMultiply(checkedMultiply(header.blockCount ?: 0L, nCtx), kvWidth)
+    val kvBytes = (kvElements * options.kvCacheElementBytes).toLong()
+    return llmPeakRam(header, options, nCtx, kvBytes, attentionScores = !options.flashAttention)
+}
+
+/**
+ * [estimateLlmPeakRam] for a KV cache of [keyCacheType] keys and [valueCacheType] values (llama.cpp `type_k` /
+ * `type_v`): each cache row is sized with the type's block layout (`n_head_kv * head_size` elements, rounded up to
+ * whole blocks), so the KV cache is `n_layer * n_ctx * (row_bytes(type_k, n_head_kv * key_length) +
+ * row_bytes(type_v, n_head_kv * value_length))`. A quantized [valueCacheType] implies flash attention, so the
+ * attention-score buffer is not counted; [LlmRamEstimateOptions.kvCacheElementBytes] is ignored. With
+ * [GgmlType.F16] for both types the result equals the other overload's with `kvCacheElementBytes = 2.0`.
+ *
+ * @param header the parsed GGUF header of the model.
+ * @param options context length, batch size and flash attention; its `kvCacheElementBytes` is ignored.
+ * @param keyCacheType element type of the key cache.
+ * @param valueCacheType element type of the value cache; defaults to [keyCacheType].
+ * @return the estimate, with the KV cache sized for the given types.
+ * @throws IllegalArgumentException if a type is not one of [GgmlType.F16], [GgmlType.Q8_0], [GgmlType.Q4_0] (the
+ *   types `KvCacheType` offers), or a quantized type's block size does not divide the model's head size
+ *   ([GgufModelHeader.keyLength] / [GgufModelHeader.valueLength], including their `n_embd / n_head` default; not
+ *   checked when the head size is unknown): the engine would reject that configuration.
+ * @throws ModelFormatException if a hyper-parameter is negative or the estimate overflows a [Long] (a corrupt header).
+ */
+@ExperimentalKggmlApi
+public fun estimateLlmPeakRam(
+    header: GgufModelHeader,
+    options: LlmRamEstimateOptions = LlmRamEstimateOptions(),
+    keyCacheType: GgmlType,
+    valueCacheType: GgmlType = keyCacheType,
+): PeakRamEstimate {
+    val keyLength = header.keyLength
+    val valueLength = header.valueLength
+    requireKvCacheType(keyCacheType, "keyCacheType", keyLength, "key")
+    requireKvCacheType(valueCacheType, "valueCacheType", valueLength, "value")
+    val nCtx = llmContextLength(header, options)
+    val headsKv = header.headCountKv ?: 0L
+    val rowBytes = checkedAdd(
+        kvRowBytes(keyCacheType, checkedMultiply(headsKv, keyLength ?: 0L)),
+        kvRowBytes(valueCacheType, checkedMultiply(headsKv, valueLength ?: 0L)),
+    )
+    val kvBytes = checkedMultiply(checkedMultiply(header.blockCount ?: 0L, nCtx), rowBytes)
+    val attentionScores = !options.flashAttention && !valueCacheType.isQuantized
+    return llmPeakRam(header, options, nCtx, kvBytes, attentionScores)
+}
+
+/** The KV cache types llama.cpp's `KvCacheType` offers. */
+private val SUPPORTED_KV_CACHE_TYPES = setOf(GgmlType.F16, GgmlType.Q8_0, GgmlType.Q4_0)
+
+private fun requireKvCacheType(type: GgmlType, parameter: String, headSize: Long?, role: String) {
+    require(type in SUPPORTED_KV_CACHE_TYPES) { "$parameter must be one of $SUPPORTED_KV_CACHE_TYPES, was $type" }
+    // A negative head size is a corrupt header, reported as ModelFormatException by the size arithmetic.
+    require(headSize == null || headSize < 0 || headSize % type.blockSize == 0L) {
+        "$parameter $type needs a $role head size that is a multiple of ${type.blockSize}, the model's is $headSize"
+    }
+}
+
+/**
+ * Bytes of one cache row of [elements] elements of [type], rounded up to whole blocks. [elements] is >= 0: the caller
+ * computes it with [checkedMultiply], which rejects negative factors.
+ */
+private fun kvRowBytes(type: GgmlType, elements: Long): Long {
+    val blockSize = type.blockSize.toLong()
+    return checkedMultiply(checkedAdd(elements, blockSize - 1) / blockSize, type.typeSize.toLong())
+}
+
+private fun llmContextLength(header: GgufModelHeader, options: LlmRamEstimateOptions): Long {
     val trained = header.contextLength ?: 0L
-    val nCtx = when (val requested = options.contextLength) {
+    return when (val requested = options.contextLength) {
         null -> if (trained > 0) minOf(trained, LlmRamEstimateOptions.DEFAULT_CONTEXT_CAP) else LlmRamEstimateOptions.DEFAULT_CONTEXT_CAP
         0L -> trained
         else -> requested
     }
-    val layers = header.blockCount ?: 0L
-    val headsKv = header.headCountKv ?: 0L
-    val kvWidth = checkedMultiply(headsKv, checkedAdd(header.keyLength ?: 0L, header.valueLength ?: 0L))
-    val kvElements = checkedMultiply(checkedMultiply(layers, nCtx), kvWidth)
-    val kvBytes = (kvElements * options.kvCacheElementBytes).toLong()
+}
 
+private fun llmPeakRam(
+    header: GgufModelHeader,
+    options: LlmRamEstimateOptions,
+    nCtx: Long,
+    kvBytes: Long,
+    attentionScores: Boolean,
+): PeakRamEstimate {
     val batch = if (nCtx > 0) minOf(options.batchSize, nCtx) else options.batchSize
     val batchF32 = checkedMultiply(batch, F32_BYTES)
     val logits = checkedMultiply(header.vocabularySize ?: 0L, batchF32)
     val activations = checkedMultiply(header.embeddingLength ?: 0L, checkedMultiply(batchF32, 8))
-    val scores = if (options.flashAttention) {
-        0L
-    } else {
+    val scores = if (attentionScores) {
         checkedMultiply(checkedMultiply(header.headCount ?: 0L, batch), checkedMultiply(nCtx, F32_BYTES))
+    } else {
+        0L
     }
     return PeakRamEstimate(
         weightsBytes = header.tensorDataBytes,
