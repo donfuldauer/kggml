@@ -35,7 +35,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
         std::vector<float> f32(count + 1);
         KGGML_FUZZ_CHECK(kggml_whisper_pcm_s16_to_f32(s16.data(), count, f32.data()) == KGGML_STATUS_OK);
         for (size_t i = 0; i < count; ++i) {
-            KGGML_FUZZ_CHECK(f32[i] == static_cast<float>(s16[i]) / 32768.0f);
+            // Exact: compared bit for bit (both sides are the same finite division, never NaN or -0.0f).
+            const float expected = static_cast<float>(s16[i]) / 32768.0f;
+            KGGML_FUZZ_CHECK(std::memcmp(&f32[i], &expected, sizeof(float)) == 0);
             KGGML_FUZZ_CHECK(f32[i] >= -1.0f && f32[i] < 1.0f);
         }
         KGGML_FUZZ_CHECK(kggml_whisper_pcm_s16_to_f32(nullptr, 0, nullptr) == KGGML_STATUS_OK);

@@ -106,20 +106,33 @@ struct Generation {
     }
 };
 
+/// The calling thread's active generation: `&t_generation_slot` while a GenerationScope is open, else nullptr. The
+/// generation lives in thread-local storage rather than on the caller's stack, so no stack address is ever published
+/// to a thread-local (CodeQL cpp/stack-address-escape, #353).
+thread_local Generation t_generation_slot;
 thread_local Generation * t_generation = nullptr;
 
-/// Makes `g` the calling thread's active generation for the lifetime of the scope.
+/// Makes a copy of `g` the calling thread's active generation for the lifetime of the scope, and copies the state
+/// the callbacks recorded (last step, test faults) back into `g` when it closes, also during an exception unwind.
+/// Scopes never nest: run_generation() rejects a re-entrant call before opening one.
 class GenerationScope {
 public:
-    explicit GenerationScope(Generation * g) noexcept : previous_(t_generation) { t_generation = g; }
-    ~GenerationScope() { t_generation = previous_; }
+    explicit GenerationScope(Generation & g) noexcept : g_(&g) {
+        t_generation_slot = g;
+        t_generation = &t_generation_slot;
+    }
+    ~GenerationScope() {
+        t_generation = nullptr;
+        *g_ = t_generation_slot;
+        t_generation_slot = Generation{};
+    }
     GenerationScope(const GenerationScope &) = delete;
     GenerationScope & operator=(const GenerationScope &) = delete;
     GenerationScope(GenerationScope &&) = delete;
     GenerationScope & operator=(GenerationScope &&) = delete;
 
 private:
-    Generation * previous_;
+    Generation * g_;
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -693,7 +706,7 @@ kggml_status run_generation(Generation & g, kggml_diffusion_image * out_image, B
     const uint64_t nil_lines_before = g_gpu_nil_buffer_lines.load(std::memory_order_acquire);
     SdImages result;
     try {
-        GenerationScope scope(&g);
+        GenerationScope scope(g);
         result.images = std::forward<Body>(body)();
         result.count = result.images != nullptr ? 1 : 0;
     } catch (const AbortSignal &) {

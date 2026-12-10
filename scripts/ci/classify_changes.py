@@ -1244,16 +1244,17 @@ def main(argv: list[str] | None = None) -> int:
     # Hash HEAD (the checked-out PR merge commit in GitHub Actions) so native caches match what every OS job builds.
     native_cache_key = compute_native_cache_key(repo, ref="HEAD")
 
+    if not (args.force_all or args.paths is not None or args.paths_stdin or (args.base and args.head)):
+        parser.error("specify --verify-repo, --all, --base/--head, --paths, or --paths-stdin")
+
     if args.force_all:
         report = classify_changes([], force_all=True, native_cache_key=native_cache_key)
     elif args.paths is not None:
         report = classify_changes(parse_path_specs(args.paths), native_cache_key=native_cache_key)
     elif args.paths_stdin:
         report = classify_changes(parse_path_specs(sys.stdin), native_cache_key=native_cache_key)
-    elif args.base and args.head:
+    else:  # --base and --head, checked above
         report = classify_changes(git_changed_files(repo, args.base, args.head), native_cache_key=native_cache_key)
-    else:
-        parser.error("specify --verify-repo, --all, --base/--head, --paths, or --paths-stdin")
 
     if args.github_output:
         write_github_output(Path(args.github_output), report)

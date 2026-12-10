@@ -20,7 +20,7 @@ TEST_F(BackendsTest, EnumeratesEveryKindInOrderWithCpuAlwaysPresent) {
     ASSERT_EQ(kggml_runtime_get_backends(infos, KGGML_BACKEND_KIND_COUNT, &count), KGGML_STATUS_OK);
     ASSERT_EQ(count, KGGML_BACKEND_KIND_COUNT);
 
-    for (int32_t i = 0; i < count; ++i) {
+    for (int32_t i = 0; i < KGGML_BACKEND_KIND_COUNT; ++i) { // == count, asserted above
         EXPECT_EQ(infos[i].kind, i);
         EXPECT_LT(std::strlen(infos[i].name), static_cast<size_t>(KGGML_BACKEND_NAME_MAX));
         EXPECT_GT(std::strlen(infos[i].name), 0u);
