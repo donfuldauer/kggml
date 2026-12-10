@@ -123,7 +123,7 @@ data class LlmChatState(
     val scoreContext: String = LlmChatController.DEFAULT_SCORE_CONTEXT,
     val scoreText: String = LlmChatController.DEFAULT_SCORE_TEXT,
     val scoreTopK: Int = LlmChatController.DEFAULT_SCORE_TOP_K,
-    val textScore: TextScore? = null,
+    val scoreSnapshot: ScoreSnapshot? = null,
     val activity: ChatActivity = ChatActivity.IDLE,
     val status: String? = null,
     val error: String? = null,
@@ -145,6 +145,9 @@ data class LlmChatState(
 
     /** The rendered prompt while it still matches [promptInputs], `null` when hidden or out of date. */
     val renderedPrompt: String? get() = renderedPromptSnapshot?.takeIf { it.inputs == promptInputs }?.text
+
+    /** The last score while the engine that computed it is still the selected one, `null` otherwise. */
+    val textScore: TextScore? get() = scoreSnapshot?.takeIf { it.modelKey == selectedModelKey }?.score
 
     val canScore: Boolean get() = !isBusy && hasModel && scoreText.isNotBlank()
     val schemaError: String? get() = schemaProblem(schema)
@@ -177,6 +180,9 @@ data class PromptInputs(
 
 /** A prompt "Show rendered prompt" rendered ([text]) and the [inputs] it was rendered from. */
 data class RenderedPrompt(val text: String, val inputs: PromptInputs)
+
+/** A [score] and the key of the engine that computed it ([ChatModelSpec.key]). */
+data class ScoreSnapshot(val score: TextScore, val modelKey: String)
 
 const val DEFAULT_SYSTEM_PROMPT: String = "You are a concise, helpful assistant running fully on-device."
 
@@ -271,11 +277,11 @@ class LlmChatController(
         updateTemplates { it.copy(choice = TemplateChoice.JINJA, jinjaSource = source) }
     }
 
-    fun setScoreContext(text: String) = mutableState.update { it.copy(scoreContext = text, textScore = null) }
-    fun setScoreText(text: String) = mutableState.update { it.copy(scoreText = text, textScore = null) }
+    fun setScoreContext(text: String) = mutableState.update { it.copy(scoreContext = text, scoreSnapshot = null) }
+    fun setScoreText(text: String) = mutableState.update { it.copy(scoreText = text, scoreSnapshot = null) }
     fun setScoreTopK(topK: Int) = mutableState.update {
         val clamped = topK.coerceIn(1, MAX_SCORE_TOP_K)
-        if (clamped == it.scoreTopK) it else it.copy(scoreTopK = clamped, textScore = null)
+        if (clamped == it.scoreTopK) it else it.copy(scoreTopK = clamped, scoreSnapshot = null)
     }
 
     /** Fills the scoring inputs with the last exchange: the user message as context, the reply as the text. */
@@ -283,7 +289,7 @@ class LlmChatController(
         val messages = mutableState.value.messages
         val reply = messages.lastOrNull { it.role == ChatRole.ASSISTANT } ?: return
         val question = messages.take(messages.lastIndexOf(reply)).lastOrNull { it.role == ChatRole.USER }
-        mutableState.update { it.copy(scoreContext = question?.content.orEmpty(), scoreText = reply.content, textScore = null) }
+        mutableState.update { it.copy(scoreContext = question?.content.orEmpty(), scoreText = reply.content, scoreSnapshot = null) }
     }
 
     fun setSchema(schema: String) = mutableState.update { it.copy(schema = schema, validation = validateJson(it.extractionOutput, schema)) }
@@ -521,12 +527,14 @@ class LlmChatController(
             withModel { model ->
                 mutableState.update { it.copy(activity = ChatActivity.RENDERING_PROMPT) }
                 val state = mutableState.value
+                // The engine that renders: the selection may already name another model while this one was loading.
+                val renderedBy = checkNotNull(state.loaded).key
                 val pending = state.draft.trim().ifEmpty { if (state.messages.isEmpty()) LlmChatController.SAMPLE_USER_MESSAGE else "" }
                 val turns = withoutUnansweredTurns(state.messages + listOfNotNull(pending.ifEmpty { null }?.let(ChatMessage::user)))
                 val prompt = model.formatChat(withSystemPrompt(state.systemPrompt, turns), state.chatOptionsFor(model))
                 mutableState.update {
                     it.copy(
-                        renderedPromptSnapshot = RenderedPrompt(prompt, state.promptInputs),
+                        renderedPromptSnapshot = RenderedPrompt(prompt, state.promptInputs.copy(modelKey = renderedBy)),
                         status = "Rendered prompt: ${prompt.length} characters, ${turns.size} turn(s)",
                     )
                 }
@@ -544,17 +552,18 @@ class LlmChatController(
     fun score() {
         val current = mutableState.value
         if (!current.canScore) return
-        mutableState.update { it.copy(textScore = null) }
+        mutableState.update { it.copy(scoreSnapshot = null) }
         launchWork(ChatActivity.SCORING) {
             withModel { model ->
                 mutableState.update { it.copy(activity = ChatActivity.SCORING) }
                 promptCacheEmpty = false
+                val scoredBy = checkNotNull(mutableState.value.loaded).key
                 val score = model.scoreText(current.scoreContext, current.scoreText, current.scoreTopK)
                 mutableState.update {
                     // The inputs stay editable while scoring runs: a score of text the fields no longer hold is dropped.
                     val unchanged = it.scoreContext == current.scoreContext && it.scoreText == current.scoreText &&
                         it.scoreTopK == current.scoreTopK
-                    if (unchanged) it.copy(textScore = score, status = "Scored ${score.summary}") else it
+                    if (unchanged) it.copy(scoreSnapshot = ScoreSnapshot(score, scoredBy), status = "Scored ${score.summary}") else it
                 }
             }
         }

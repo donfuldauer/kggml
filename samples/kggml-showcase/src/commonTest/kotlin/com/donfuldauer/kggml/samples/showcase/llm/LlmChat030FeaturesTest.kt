@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -215,6 +216,29 @@ class LlmChat030FeaturesTest {
         assertEquals(LlmChatController.MAX_SCORE_TOP_K, h.state.scoreTopK)
         h.controller.setScoreText(" ")
         assertFalse(h.state.canScore)
+    }
+
+    @Test
+    fun resultsOfAModelAreHiddenWhileAnotherIsSelected() = runTest {
+        val h = Harness(this)
+        val first = h.state.modelPath
+        // Another model is chosen while the first one is still loading for the score and the rendering.
+        h.controller.score()
+        runCurrent()
+        h.controller.setModelPath("/models/other.gguf")
+        advanceUntilIdle()
+        assertEquals(1, h.factory.opened.size)
+        assertNull(h.state.textScore, "scored by the first model, the other one is selected")
+        h.controller.setModelPath(first)
+        assertNotNull(h.state.textScore, "the scoring model is selected again")
+
+        h.controller.showRenderedPrompt()
+        runCurrent()
+        h.controller.setModelPath("/models/other.gguf")
+        advanceUntilIdle()
+        assertNull(h.state.renderedPrompt, "rendered by the first model, the other one is selected")
+        h.controller.setModelPath(first)
+        assertNotNull(h.state.renderedPrompt, "the rendering model is selected again")
     }
 
     @Test
