@@ -259,7 +259,19 @@ if [[ "$(uname -s)" == Darwin ]]; then
 fi
 
 results=()
+run_started=${SECONDS}
 record() { results+=("$(printf '%-9s %s' "$1" "$2")"); }
+# duration <seconds>: "42s", "3m05s" or "1h02m03s".
+duration() {
+  local s="$1"
+  if ((s >= 3600)); then
+    printf '%dh%02dm%02ds' $((s / 3600)) $((s % 3600 / 60)) $((s % 60))
+  elif ((s >= 60)); then
+    printf '%dm%02ds' $((s / 60)) $((s % 60))
+  else
+    printf '%ds' "${s}"
+  fi
+}
 missing() {
   if [[ ${strict} -eq 1 ]]; then
     echo "FAIL: $2" >&2
@@ -272,7 +284,7 @@ missing() {
 }
 summary() {
   echo
-  echo "==== ci-local summary ($(git rev-parse --short HEAD), $(uname -s)) ===="
+  echo "==== ci-local summary ($(git rev-parse --short HEAD), $(uname -s), $(duration $((SECONDS - run_started)))) ===="
   printf '%s\n' "${results[@]}"
 }
 run_step() {
@@ -280,8 +292,15 @@ run_step() {
   shift
   echo
   echo "==== [${step}] $* ===="
-  if "$@"; then record "${step}" "PASS"; else
-    record "${step}" "FAIL"
+  local started=${SECONDS} elapsed
+  if "$@"; then
+    elapsed="$(duration $((SECONDS - started)))"
+    record "${step}" "PASS (${elapsed})"
+    echo "==== [${step}] PASS in ${elapsed}"
+  else
+    elapsed="$(duration $((SECONDS - started)))"
+    record "${step}" "FAIL (${elapsed})"
+    echo "==== [${step}] FAIL after ${elapsed}"
     summary
     exit 1
   fi
