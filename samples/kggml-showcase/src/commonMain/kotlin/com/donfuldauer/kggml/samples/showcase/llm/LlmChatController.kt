@@ -141,7 +141,7 @@ data class LlmChatState(
     val canRenderPrompt: Boolean get() = !isBusy && hasModel && templates.problem == null
 
     /** What a rendered prompt depends on: once any of it changes, the shown prompt is out of date. */
-    val promptInputs: PromptInputs get() = PromptInputs(systemPrompt, draft, messages, loaded?.key, templates)
+    val promptInputs: PromptInputs get() = PromptInputs(systemPrompt, draft, messages, selectedModelKey, templates)
 
     /** The rendered prompt while it still matches [promptInputs], `null` when hidden or out of date. */
     val renderedPrompt: String? get() = renderedPromptSnapshot?.takeIf { it.inputs == promptInputs }?.text
@@ -157,18 +157,21 @@ data class LlmChatState(
             BackendConfig(backend = backend, gpuLayers = gpuLayers, cpuThreads = cpuThreads, useDeviceProfile = useDeviceProfile)
         }
 
+    /** The key of the engine the next operation uses: the selected files and [requestedConfig]. */
+    val selectedModelKey: String
+        get() = ChatModelSpec(modelPath.trim(), projectorPath.trim().ifEmpty { null }, requestedConfig).key
+
     /** The loaded engine was created with a different file or configuration than currently selected. */
-    val needsReload: Boolean
-        get() = loaded != null && loaded.key != ChatModelSpec(modelPath.trim(), projectorPath.trim().ifEmpty { null }, requestedConfig).key
+    val needsReload: Boolean get() = loaded != null && loaded.key != selectedModelKey
 }
 
-/** The inputs of a rendered prompt: system prompt, draft, conversation, loaded model and template settings. */
+/** The inputs of a rendered prompt: system prompt, draft, conversation, selected model and template settings. */
 @OptIn(ExperimentalKggmlApi::class)
 data class PromptInputs(
     val systemPrompt: String,
     val draft: String,
     val messages: List<ChatMessage>,
-    val modelKey: String?,
+    val modelKey: String,
     val templates: ChatTemplateSettings,
 )
 

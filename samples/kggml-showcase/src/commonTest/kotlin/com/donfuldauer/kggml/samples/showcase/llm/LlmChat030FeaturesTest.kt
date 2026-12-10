@@ -251,6 +251,11 @@ class LlmChat030FeaturesTest {
         h.controller.setSystemPrompt("Be terse.")
         assertNull(h.state.renderedPrompt, "the system prompt changed")
         h.controller.setSystemPrompt(DEFAULT_SYSTEM_PROMPT)
+        val path = h.state.modelPath
+        h.controller.setModelPath("other.gguf")
+        assertNull(h.state.renderedPrompt, "another model is selected, not yet loaded")
+        h.controller.setModelPath(path)
+        assertNotNull(h.state.renderedPrompt, "the rendered model is selected again")
         h.say("first")
         advanceUntilIdle()
         assertNull(h.state.renderedPrompt, "the conversation changed")
