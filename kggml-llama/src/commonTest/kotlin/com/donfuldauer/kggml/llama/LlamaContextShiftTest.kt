@@ -255,11 +255,13 @@ class LlamaContextShiftTest {
         val long = listOf(system) + (0 until 200).flatMap { listOf(ChatMessage.user("q$it"), ChatMessage.assistant("a$it")) } + current
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 200)
         openTestEngine(bridge).use { engine ->
-            val job = launch(Dispatchers.Default) { engine.chat(long, greedy, chatOptions()).toList() }
+            // Started only once the hook is installed: an eager start could render (and finish) before it is.
+            val job = launch(Dispatchers.Default, start = CoroutineStart.LAZY) { engine.chat(long, greedy, chatOptions()).toList() }
             bridge.renderOrder = { parts ->
                 job.cancel()
                 parts
             }
+            job.start()
             job.join()
             assertTrue(job.isCancelled)
             assertTrue(bridge.applies.items.size <= 2, "${bridge.applies.items.size} renderings after the cancel")
