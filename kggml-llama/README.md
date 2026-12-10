@@ -271,9 +271,17 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
    status shows "earlier messages dropped": replies must stay coherent and keep answering in context of the recent
    turns, and the turn after a drop must not re-evaluate the whole conversation (its first token arrives about as fast
    as before the drop).
-9. Quantized KV cache (#295): load Llama 3.2 1B Q4_K_M with `LlamaContextConfig(contextLength = 8192)` through
-   `LlamaEngine(path, KvCacheConfig(KvCacheType.Q8_0))` and `KvCacheConfig(KvCacheType.Q4_0)`, and with the F16
-   factory, on Android OpenCL (Adreno, `:kggml-runtime-opencl`), Android Vulkan (`:kggml-runtime-vulkan`), iPhone
-   Metal and desktop (CPU, and Vulkan or Metal). Each must load on the GPU (`activeBackend`, no fallback reason),
-   answer a few chat questions sensibly, and its resident memory must drop by about the difference of
-   `estimateLlmPeakRam(header, options, GgmlType.Q8_0)` / `GgmlType.Q4_0` and the F16 estimate (`kvCacheBytes`).
+9. Quantized KV cache (#295): load Llama 3.2 1B Q4_K_M with `LlamaContextConfig(contextLength = 8192)` three times,
+   with the F16 factory, `LlamaEngine(path, KvCacheConfig(KvCacheType.Q8_0), backendConfig, contextConfig)` and the
+   same with `KvCacheConfig(KvCacheType.Q4_0)`, for each of these `backendConfig`s:
+   - Android with `:kggml-runtime-opencl` on an Adreno GPU: `BackendConfig(ComputeBackend.GPU_OPENCL)`;
+   - Android with `:kggml-runtime-vulkan`: `BackendConfig(ComputeBackend.GPU_VULKAN)` (on Android `AUTO` picks the CPU);
+   - iPhone: `BackendConfig(ComputeBackend.GPU_METAL)`;
+   - desktop GPU: `BackendConfig(ComputeBackend.GPU_METAL)` on a Mac, `BackendConfig(ComputeBackend.GPU_VULKAN)` with
+     the Vulkan add-on elsewhere;
+   - desktop CPU: `BackendConfig.CPU`.
+
+   A GPU run passes when `activeBackend` is the requested GPU and `backendFallbackReason` is `null`; the CPU run when
+   `activeBackend` is `CPU_ONLY` and `usesGpu` is `false`. Each run must answer a few chat questions sensibly, and the
+   resident memory of the Q8_0 / Q4_0 runs must be lower than the F16 run's by about the difference of the
+   `kvCacheBytes` of `estimateLlmPeakRam(header, options, GgmlType.Q8_0)` / `GgmlType.Q4_0` and of the F16 estimate.

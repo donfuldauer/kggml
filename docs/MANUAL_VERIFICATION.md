@@ -300,7 +300,8 @@ when it has been run; a failed check becomes a new issue.
   Gemma 3 1B) with context shifting in the showcase on Android, iPhone and desktop: replies stay coherent after "earlier messages dropped" —
   [kggml-llama/README.md, "Manual verification", step 8](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
 - [ ] [#295] Q8_0 and Q4_0 KV cache with a real GGUF (Llama 3.2 1B, 8k context) on Android OpenCL (Adreno), Android
-  Vulkan, iPhone Metal and desktop: loads on the GPU, answers sensibly, and the resident memory drop matches the
+  Vulkan, iPhone Metal and desktop GPU (each with that backend requested explicitly: loads on it without a fallback)
+  and desktop CPU (`BackendConfig.CPU`: runs on the CPU): answers sensibly, and the resident memory drop matches the
   estimate — [kggml-llama/README.md, "Manual verification", step 9](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
 - [ ] [#312] [#339] llama on OpenCL on an SM8450 phone (Galaxy S22+, Adreno 730), with a Kggml build (its OpenCL
   patches and its run-time CPU variant, which the upstream builds of #339's findings lacked):

@@ -413,8 +413,9 @@ class LlmChatController(
         if (mutableState.value.isBusy) return
         launchWork(ChatActivity.SNAPSHOT) {
             withModel { model ->
-                promptCacheEmpty = false
                 model.restoreSession(snapshot.bytes)
+                // Only once it succeeded: a rejected session (another model or KV cache type) leaves the cache as it was.
+                promptCacheEmpty = false
                 mutableState.update { it.copy(messages = snapshot.messages, status = "Restored snapshot ${snapshot.label}") }
             }
         }

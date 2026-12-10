@@ -162,8 +162,12 @@ private fun llmPeakRam(
     val batchF32 = checkedMultiply(batch, F32_BYTES)
     val logits = checkedMultiply(header.vocabularySize ?: 0L, batchF32)
     val activations = checkedMultiply(header.embeddingLength ?: 0L, checkedMultiply(batchF32, 8))
+    // Checked even when the scores are not counted (flash attention, a quantized value cache): a negative head count
+    // is a corrupt header either way.
+    val headCount = header.headCount ?: 0L
+    if (headCount < 0) throw ModelFormatException("negative attention head count $headCount")
     val scores = if (attentionScores) {
-        checkedMultiply(checkedMultiply(header.headCount ?: 0L, batch), checkedMultiply(nCtx, F32_BYTES))
+        checkedMultiply(checkedMultiply(headCount, batch), checkedMultiply(nCtx, F32_BYTES))
     } else {
         0L
     }

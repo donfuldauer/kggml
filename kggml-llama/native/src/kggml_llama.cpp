@@ -233,6 +233,11 @@ std::string check_kv_cache_types(const llama_model * model, const kggml_llama_co
             : std::string();
     const bool mla = has_meta(model, arch + ".attention.key_length_mla") || arch == "deepseek4" || arch == "deepseek41";
     if (mla && p.type_k != p.type_v) return "this model (MLA attention) needs equal K and V cache types";
+    // llama.cpp turns flash attention off for Grok (src/llama-context.cpp), which a quantized value cache needs.
+    if (arch == "grok" && kv_cache_type_is_quantized(p.type_v)) {
+        return std::string("this model (grok) cannot use flash attention, which a quantized value cache (") + name_v +
+               ") needs; use an f16 value cache";
+    }
 
     // Head sizes as llama.cpp derives them (src/llama-model.cpp): the GGUF key, else n_embd / n_head. Models without
     // attention heads (pure recurrent) do not store K / V in a cache of these types.

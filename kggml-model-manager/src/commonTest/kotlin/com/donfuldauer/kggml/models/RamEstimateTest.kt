@@ -258,4 +258,24 @@ class RamEstimateTest {
         )
         assertFailsWith<ModelFormatException> { estimateLlmPeakRam(huge, keyCacheType = GgmlType.Q4_0) }
     }
+
+    @Test
+    fun aNegativeHeadCountIsRejectedEvenWhenNoScoresAreCounted() {
+        val corrupt = GgufModelHeader.parse(
+            ByteArrayModelSource(
+                GgufBuilder()
+                    .string("general.architecture", "llama")
+                    .u32("llama.block_count", 16)
+                    .i32("llama.attention.head_count", -1)
+                    .u32("llama.attention.head_count_kv", 8)
+                    .u32("llama.attention.key_length", 64)
+                    .u32("llama.attention.value_length", 64)
+                    .build(),
+            ),
+        )
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(corrupt) }
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(corrupt, LlmRamEstimateOptions(flashAttention = true)) }
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(corrupt, keyCacheType = GgmlType.Q8_0) }
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(corrupt, keyCacheType = GgmlType.F16) }
+    }
 }
