@@ -54,7 +54,11 @@ case "${method} ${endpoint}" in
   "GET repos/o/r/actions/runs/42/jobs"*) printf -- '- [macOS](https://example/job/1)\n' ;;
   "GET repos/o/r/actions/workflows/ci.yml/runs"*) echo "${STUB_LAST_GREEN-}" ;;
   "GET repos/o/r/actions/workflows/codeql.yml/runs"*) echo "${STUB_LAST_GREEN-}" ;;
-  "GET repos/o/r/compare/"*) printf 'Merge pull request #7 from o/feat/issue-7-x\nMerge pull request #9 from o/feat/issue-9-y\n' ;;
+  "GET repos/o/r/compare/"*"page=1") # A full page (100 commits) leads to a second page.
+    printf '2 Merge pull request #7 from o/feat/issue-7-x\n'
+    for _ in $(seq 99); do printf '1 fix: something\n'; done ;;
+  "GET repos/o/r/compare/"*"page=2") printf '1 Merge pull request #8 from a squash\n2 Merge pull request #9 from o/feat/issue-9-y\n' ;;
+  "GET repos/o/r/compare/"*) echo "" ;;
   "GET repos/o/r/issues?"*) echo "${STUB_OPEN_ISSUE-}" ;;
   "POST repos/o/r/labels") echo '{}' ;;
   "POST repos/o/r/issues") echo "https://example/issues/100" ;;
@@ -76,6 +80,17 @@ expect "dry run lists the failed jobs" 0 "- [macOS](https://example/job/1)" \
   run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
 expect "dry run lists the merged pull requests since the last green nightly" 0 "- #9 (o/feat/issue-9-y)" \
   run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+if grep -q "page=2" "${WORK}/calls.log" && ! grep -q "page=3" "${WORK}/calls.log"; then
+  ok "pages through the comparison until a short page"
+else
+  ko "pages through the comparison until a short page"
+  cat "${WORK}/calls.log" >&2
+fi
+expect "dry run lists merged pull requests from the first page" 0 "- #7 (o/feat/issue-7-x)" \
+  run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+if ! grep -q -- "- #8" "${WORK}/out"; then ok "a non-merge commit naming a pull request is ignored"; else
+  ko "a non-merge commit naming a pull request is ignored"
+fi
 expect "dry run names the last green nightly" 0 "last green nightly (\`aaaaaaaaaaaa\`)" \
   run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
 expect "dry run without an earlier green nightly says so" 0 "no earlier green nightly" \

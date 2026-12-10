@@ -66,9 +66,17 @@ failed_jobs="$("${GH}" api "repos/${repo}/actions/runs/${RUN_ID}/jobs?per_page=1
 last_green="$("${GH}" api "repos/${repo}/actions/workflows/${workflow}/runs?event=schedule&branch=main&status=success&per_page=1" \
   --jq '.workflow_runs[0].head_sha // empty')"
 if [[ -n "${last_green}" && "${last_green}" != "${HEAD_SHA}" ]]; then
-  merged="$("${GH}" api "repos/${repo}/compare/${last_green}...${HEAD_SHA}" \
-    --jq '.commits[] | select((.parents | length) > 1) | .commit.message | split("\n")[0]' \
-    | sed -nE 's/^Merge pull request #([0-9]+) from (.*)$/- #\1 (\2)/p')"
+  # A compare response lists at most 250 commits, so page through it (100 per page; a short page is the last). Each
+  # line is "<parent count> <subject>"; only merge commits name a pull request.
+  commits=""
+  for ((page = 1; page <= 50; page++)); do
+    chunk="$("${GH}" api "repos/${repo}/compare/${last_green}...${HEAD_SHA}?per_page=100&page=${page}" \
+      --jq '.commits[] | "\(.parents | length) \(.commit.message | split("\n")[0])"')"
+    [[ -n "${chunk}" ]] || break
+    commits+="${chunk}"$'\n'
+    (($(wc -l <<<"${chunk}") == 100)) || break
+  done
+  merged="$(sed -nE 's/^([2-9]|[1-9][0-9]+) Merge pull request #([0-9]+) from (.*)$/- #\2 (\3)/p' <<<"${commits}")"
   [[ -n "${merged}" ]] || merged="- (no merged pull request found)"
   range="Merged since the last green ${run_name} (\`${last_green:0:12}\`):"
 else
