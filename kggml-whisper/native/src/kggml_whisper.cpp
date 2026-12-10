@@ -340,14 +340,13 @@ kggml_status check_decoding(const kggml_whisper_transcribe_params & p) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
                     ("beam_size must be in 1..8, was " + std::to_string(p.beam_size)).c_str());
     }
-    // Written so that NaN fails every check.
-    if (!(p.no_speech_thold >= 0.0f && p.no_speech_thold <= 1.0f)) {
+    if (std::isnan(p.no_speech_thold) || p.no_speech_thold < 0.0f || p.no_speech_thold > 1.0f) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "no_speech_thold must be in 0..1");
     }
-    if (!(p.entropy_thold >= 0.0f && std::isfinite(p.entropy_thold))) {
+    if (!std::isfinite(p.entropy_thold) || p.entropy_thold < 0.0f) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "entropy_thold must be finite and >= 0");
     }
-    if (!(p.logprob_thold <= 0.0f)) {
+    if (std::isnan(p.logprob_thold) || p.logprob_thold > 0.0f) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "logprob_thold must be <= 0 (or -INFINITY)");
     }
     return KGGML_STATUS_OK;
