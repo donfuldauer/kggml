@@ -490,7 +490,7 @@ public class LlamaEngine internal constructor(
     private fun generation(
         options: GenerationOptions,
         contextShift: ContextShift?,
-        input: (NativeLlamaBridge) -> PromptInput,
+        input: suspend (NativeLlamaBridge) -> PromptInput,
     ): Flow<TokenEvent> {
         check(!isClosed) { "LlamaEngine is closed" }
         return channelFlow {
@@ -907,7 +907,7 @@ public class LlamaEngine internal constructor(
      * in-band as a terminal [TokenEvent.Error].
      */
     private suspend fun runGeneration(
-        input: (NativeLlamaBridge) -> PromptInput,
+        input: suspend (NativeLlamaBridge) -> PromptInput,
         options: GenerationOptions,
         contextShift: ContextShift?,
         out: ProducerScope<TokenEvent>,

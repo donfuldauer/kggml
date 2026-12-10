@@ -5,6 +5,9 @@ import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 
 /** What [EngineContextShift] needs from its [LlamaEngine]; called on the engine thread only. */
 internal interface ShiftHost {
@@ -90,9 +93,10 @@ internal class EngineContextShift(private val host: ShiftHost) {
 
     /**
      * The prompt of a [LlamaEngine.chat] of [messages], with [ChatOptions.contextShift] carrying its shift state:
-     * the conversation without the messages discarded earlier, trimmed to fit the context.
+     * the conversation without the messages discarded earlier, trimmed to fit the context. Cancellation is checked
+     * between the renderings of the trimming.
      */
-    fun chatPrompt(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): PromptInput {
+    suspend fun chatPrompt(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): PromptInput {
         val shift = chatOptions.contextShift
         if (shift == null || !options.reusePromptCache) reset()
         if (shift == null) return PromptInput.chat(host.render(ChatRenderRequest(messages, chatOptions, true, requireUserLast = true)))
@@ -104,7 +108,9 @@ internal class EngineContextShift(private val host: ShiftHost) {
         val conversation = ChatConversation.of(system + others.subList(droppedPrefix.size, others.size))
         val systemLength = if (system.isEmpty()) 0 else tokensOf(system, chatOptions, generationPrompt = false)?.size ?: 0
         var last: Pair<List<ChatMessage>, RenderedChat>? = null
+        val job = currentCoroutineContext().job
         val measure = { candidate: List<ChatMessage> ->
+            job.ensureActive()
             val rendered = host.render(ChatRenderRequest(candidate, chatOptions, true, requireUserLast = true))
             last = candidate to rendered
             host.positions(rendered)

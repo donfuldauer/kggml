@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.llama
 
+import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -222,6 +224,45 @@ class LlamaContextShiftTest {
         openTestEngine(FakeLlamaBridge()).use { other ->
             other.restoreSession(saved)
             assertEquals(64, other.sessionTokenCount)
+        }
+    }
+
+    @Test
+    fun aCancelledDecodeRightAfterAShiftLeavesASessionThatSavesAndRestores() = runTest {
+        val bridge = shiftingBridge()
+        bridge.onDecode = { b, _, pos0 ->
+            if (pos0 == 63) b.decodeStatusQueue.addLast(LlamaStatus.CANCELLED)
+            LlamaStatus.OK
+        }
+        val saved = openTestEngine(bridge).use { engine ->
+            val events = engine.generate("hi", greedy.copy(maxTokens = 200), ContextShift()).events()
+            assertIs<InferenceCancelledException>(assertIs<TokenEvent.Error>(events.last()).exception)
+            assertEquals(1, bridge.shifts.items.size)
+            assertEquals(0, engine.sessionTokenCount, "the half-rotated cache is not kept")
+            engine.saveSession()
+        }
+        val restored = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"))
+        openTestEngine(restored).use { other ->
+            other.restoreSession(saved)
+            assertEquals(0, other.sessionTokenCount)
+            assertEquals("ok", other.generateText("hi", greedy).text)
+        }
+    }
+
+    @Test
+    fun cancellingWhileTrimmingStopsBeforeTheNextRendering() = runTest {
+        val long = listOf(system) + (0 until 200).flatMap { listOf(ChatMessage.user("q$it"), ChatMessage.assistant("a$it")) } + current
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 200)
+        openTestEngine(bridge).use { engine ->
+            val job = launch(Dispatchers.Default) { engine.chat(long, greedy, chatOptions()).toList() }
+            bridge.renderOrder = { parts ->
+                job.cancel()
+                parts
+            }
+            job.join()
+            assertTrue(job.isCancelled)
+            assertTrue(bridge.applies.items.size <= 2, "${bridge.applies.items.size} renderings after the cancel")
+            assertTrue(bridge.decodes.items.isEmpty())
         }
     }
 
