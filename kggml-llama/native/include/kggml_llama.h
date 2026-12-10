@@ -375,6 +375,11 @@ typedef struct kggml_llama_logit_bias {
  * llama.cpp's bucket sort cannot place a huge logit (#298). 1e6 already forces or excludes a token.
  */
 #define KGGML_LLAMA_MAX_LOGIT_BIAS            1e6f
+/**
+ * Largest |frequency_penalty| / |presence_penalty| (#298): a negative penalty raises a logit, and llama.cpp's bucket sort
+ * cannot place a huge one; 100 times the longest window stays representable.
+ */
+#define KGGML_LLAMA_MAX_PENALTY               100.0f
 /** Largest kggml_llama_sampler_params.n_dry_sequence_breakers (llama.cpp's LLAMA_DRY_MAX_SEQ_BREAKERS). */
 #define KGGML_LLAMA_MAX_DRY_SEQUENCE_BREAKERS 64
 
@@ -394,8 +399,8 @@ typedef struct kggml_llama_sampler_params {
     const char * grammar;      /* GBNF grammar constraining every sampled token, NULL = none            */
     const char * grammar_root; /* start symbol, NULL = "root"                                           */
     /* ---- #298 ---- */
-    float frequency_penalty;                    /* subtracted per occurrence in the window, 0 = off       */
-    float presence_penalty;                     /* subtracted once if present in the window, 0 = off      */
+    float frequency_penalty;                    /* per occurrence in the window, [-100, 100], 0 = off     */
+    float presence_penalty;                     /* once if present in the window, [-100, 100], 0 = off    */
     const kggml_llama_logit_bias * logit_bias;  /* copied at create; may be NULL when n_logit_bias = 0    */
     int32_t n_logit_bias;                       /* >= 0                                                   */
     float dry_multiplier;                       /* DRY penalty multiplier, 0 = off                        */
@@ -431,7 +436,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_default_params(kggml_llama_samp
  * With the defaults the chain is [penalties] -> top_k -> top_p -> min_p -> temp -> dist (or [penalties] -> greedy).
  * The grammar, logit biases and DRY breakers are copied. Returns KGGML_STATUS_INVALID_ARGUMENT (with a
  * kggml_llama_last_error() message) when the GBNF fails to parse or does not define the root symbol, or a field is
- * out of range: non-finite floats (a logit bias may be -INFINITY), a logit-bias token outside [0, n_vocab), an
+ * out of range: non-finite floats (a logit bias may be -INFINITY), |frequency_penalty| or |presence_penalty| > 100, a logit-bias token outside [0, n_vocab), an
  * end-of-generation token banned with -INFINITY while a grammar is set, dry_base < 1 / dry_allowed_length < 0 /
  * dry_penalty_last_n < 0 / a NULL or empty breaker / more than 64 breakers, an xtc_threshold outside (0, 0.5] while
  * XTC is on, typical_p outside (0, 1], dynatemp_exponent <= 0, mirostat outside 0..2 (or with temperature <= 0),

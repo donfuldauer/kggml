@@ -449,6 +449,7 @@ public final class com/donfuldauer/kggml/llama/Mirostat$V2 : com/donfuldauer/kgg
 
 public final class com/donfuldauer/kggml/llama/SamplerOptions {
 	public static final field Companion Lcom/donfuldauer/kggml/llama/SamplerOptions$Companion;
+	public static final field MAX_PENALTY F
 	public static final field MAX_TOP_LOGPROBS I
 	public fun <init> ()V
 	public fun <init> (FFLjava/util/Map;Lcom/donfuldauer/kggml/llama/DryOptions;Lcom/donfuldauer/kggml/llama/XtcOptions;FFFFLcom/donfuldauer/kggml/llama/Mirostat;I)V

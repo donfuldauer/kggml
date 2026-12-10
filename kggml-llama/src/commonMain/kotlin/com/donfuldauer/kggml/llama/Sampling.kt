@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TokenAlternative
 import com.donfuldauer.kggml.core.TokenLogprobs
+import kotlin.math.abs
 
 /**
  * Additional llama.cpp samplers and log-probability reporting for [GenerationOptions.sampler] (#298). Every option
@@ -27,9 +28,9 @@ import com.donfuldauer.kggml.core.TokenLogprobs
  * the class, which the stable [GenerationOptions] constructor names).
  *
  * @property presencePenalty subtracted once from the logit of every token present in the last
- *   [GenerationOptions.repeatLastN] tokens; `0` = off. Finite.
+ *   [GenerationOptions.repeatLastN] tokens; `0` = off, negative favours repeats. In `-`[MAX_PENALTY]`..`[MAX_PENALTY].
  * @property frequencyPenalty subtracted per occurrence within the last [GenerationOptions.repeatLastN] tokens; `0` =
- *   off. Finite.
+ *   off. In `-`[MAX_PENALTY]`..`[MAX_PENALTY].
  * @property logitBias added to the logit of each token id; [Float.NEGATIVE_INFINITY] bans the token, and finite values
  *   are clamped to `±1e6` (already enough to force or exclude a token). If every token ends up banned, the generation
  *   fails with a [NativeFailureException][com.donfuldauer.kggml.core.NativeFailureException]. Keys `>= 0`
@@ -66,8 +67,12 @@ public data class SamplerOptions @ExperimentalKggmlApi constructor(
     @property:ExperimentalKggmlApi val topLogprobs: Int = 0,
 ) {
     init {
-        require(presencePenalty.isFinite()) { "presencePenalty must be finite, was $presencePenalty" }
-        require(frequencyPenalty.isFinite()) { "frequencyPenalty must be finite, was $frequencyPenalty" }
+        require(presencePenalty.isFinite() && abs(presencePenalty) <= MAX_PENALTY) {
+            "presencePenalty must be in -$MAX_PENALTY..$MAX_PENALTY, was $presencePenalty"
+        }
+        require(frequencyPenalty.isFinite() && abs(frequencyPenalty) <= MAX_PENALTY) {
+            "frequencyPenalty must be in -$MAX_PENALTY..$MAX_PENALTY, was $frequencyPenalty"
+        }
         logitBias.forEach { (token, bias) ->
             require(token >= 0) { "logitBias token ids must be >= 0, was $token" }
             require(!bias.isNaN() && bias != Float.POSITIVE_INFINITY) {
@@ -87,6 +92,10 @@ public data class SamplerOptions @ExperimentalKggmlApi constructor(
 
     /** Constants and defaults of [SamplerOptions]. */
     public companion object {
+        /** Largest magnitude of [presencePenalty] and [frequencyPenalty]. */
+        @ExperimentalKggmlApi
+        public const val MAX_PENALTY: Float = 100f
+
         /** Largest [topLogprobs]. */
         @ExperimentalKggmlApi
         public const val MAX_TOP_LOGPROBS: Int = 20

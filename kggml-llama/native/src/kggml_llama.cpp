@@ -510,8 +510,10 @@ kggml_status validate_sampler_params(const kggml_llama_sampler_params & p, const
         !std::isfinite(p.repeat_penalty) || p.repeat_penalty <= 0.0f || p.repeat_last_n < -1) {
         return invalid("temperature / top_p / min_p must be finite, repeat_penalty > 0, repeat_last_n >= -1");
     }
-    if (!std::isfinite(p.frequency_penalty) || !std::isfinite(p.presence_penalty)) {
-        return invalid("frequency_penalty / presence_penalty must be finite");
+    if (!std::isfinite(p.frequency_penalty) || !std::isfinite(p.presence_penalty) ||
+        std::fabs(p.frequency_penalty) > KGGML_LLAMA_MAX_PENALTY ||
+        std::fabs(p.presence_penalty) > KGGML_LLAMA_MAX_PENALTY) {
+        return invalid("frequency_penalty / presence_penalty must be in [-100, 100]");
     }
     if (p.n_logit_bias < 0 || (p.n_logit_bias > 0 && p.logit_bias == nullptr)) {
         return invalid("n_logit_bias must be >= 0, and logit_bias non-NULL when it is > 0");

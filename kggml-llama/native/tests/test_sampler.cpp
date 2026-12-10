@@ -380,6 +380,8 @@ TEST_F(LlamaSamplerTest, CreateValidatesEveryField) {
     };
     rejected([](auto & p) { p.frequency_penalty = NAN; }, "frequency_penalty");
     rejected([](auto & p) { p.presence_penalty = INFINITY; }, "presence_penalty");
+    rejected([](auto & p) { p.presence_penalty = -1e10f; }, "presence_penalty");
+    rejected([](auto & p) { p.frequency_penalty = 100.5f; }, "frequency_penalty");
     rejected([](auto & p) { p.n_logit_bias = -1; }, "n_logit_bias");
     rejected([](auto & p) { p.n_logit_bias = 1; }, "n_logit_bias");
     rejected([&](auto & p) { p.logit_bias = out_of_vocab, p.n_logit_bias = 1; }, "out of range");
@@ -515,6 +517,31 @@ TEST_F(LlamaSamplerTest, HugeBiasesStillForceTheTokenThroughTheBucketSort) {
         kggml_llama_token t = -1;
         ASSERT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &t), KGGML_STATUS_OK);
         EXPECT_EQ(t, forced) << "seed " << seed;
+    }
+}
+
+TEST_F(LlamaSamplerTest, TheLargestNegativePenaltyStillForcesARepeatedTokenThroughTheBucketSort) {
+    // A negative presence / frequency penalty raises the logit of a token in the history; at the bound (-100 each,
+    // with the token accepted many times) it stays representable for llama.cpp's bucket sort (top_k > 128).
+    const auto prompt = letter_prompt(4);
+    ASSERT_EQ(kggml_llama_decode(ctx_.get(), prompt.data(), 4, 0, 0, 1), KGGML_STATUS_OK);
+    const kggml_llama_token repeated = kTinyLetterBase + 11;
+    auto p = defaults();
+    p.top_k = 200;
+    p.top_p = 1.0f;
+    p.min_p = 0.0f;
+    p.repeat_last_n = KGGML_LLAMA_MAX_PENALTY_LAST_N;
+    p.presence_penalty = -KGGML_LLAMA_MAX_PENALTY;
+    p.frequency_penalty = -KGGML_LLAMA_MAX_PENALTY;
+    const std::vector<kggml_llama_token> history(4096, repeated);
+    for (uint32_t seed = 0; seed < 8; ++seed) {
+        p.seed = seed;
+        auto s = make(p);
+        ASSERT_EQ(kggml_llama_sampler_accept_tokens(s.get(), history.data(), static_cast<int32_t>(history.size()), 0),
+                  KGGML_STATUS_OK);
+        kggml_llama_token t = -1;
+        ASSERT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &t), KGGML_STATUS_OK);
+        EXPECT_EQ(t, repeated) << "seed " << seed;
     }
 }
 

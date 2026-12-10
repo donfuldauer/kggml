@@ -36,6 +36,8 @@ class SamplerOptionsTest {
             invalid { SamplerOptions(dynamicTemperatureRange = bad) }
             invalid { SamplerOptions(dynamicTemperatureExponent = bad) }
         }
+        invalid { SamplerOptions(presencePenalty = -100.01f) }
+        invalid { SamplerOptions(frequencyPenalty = 100.01f) }
         invalid { SamplerOptions(logitBias = mapOf(-1 to 1f)) }
         invalid { SamplerOptions(logitBias = mapOf(5 to Float.NaN)) }
         invalid { SamplerOptions(logitBias = mapOf(5 to Float.POSITIVE_INFINITY)) }
@@ -49,8 +51,8 @@ class SamplerOptionsTest {
 
         // Boundaries that are accepted.
         SamplerOptions(
-            presencePenalty = -2f,
-            frequencyPenalty = 2f,
+            presencePenalty = -SamplerOptions.MAX_PENALTY,
+            frequencyPenalty = SamplerOptions.MAX_PENALTY,
             logitBias = mapOf(0 to Float.NEGATIVE_INFINITY, 1_000_000 to -3f),
             typicalP = 1f,
             topNSigma = 0f,
