@@ -5,6 +5,11 @@
 #                            (a few minutes) and the weekly run.
 #   java-kotlin              build-mode manual (Kotlin needs a compiler run): the JVM main compilations of the SDK
 #                            modules, weekly and on manual dispatch only, because the Gradle build takes ~15 min.
+#                            CodeQL's Kotlin extractor is a compiler plugin: a Kotlin version newer than it supports
+#                            fails the compile, and scripts/ci/codeql-kotlin-diagnose.sh then says so (#357).
+#
+# A failed weekly run files (or comments on) a `codeql-failure` issue (job `scheduled-report`,
+# scripts/ci/report-nightly-failure.sh with WORKFLOW=codeql.yml), so a broken scan is noticed within a week.
 #
 # third_party/ (git submodules) is never checked out, so only first-party code is analysed. Findings do not fail the
 # pull request check by themselves; they appear as code scanning alerts on the PR.
@@ -86,20 +91,55 @@ jobs:
         with:
           languages: java-kotlin
           build-mode: manual
+          db-location: ${{ runner.temp }}/codeql-databases
           queries: security-and-quality
 
       # Compiles the JVM main code of every SDK module (no native build: the Exec tasks are excluded). No build or
       # configuration cache: CodeQL must observe every compiler invocation.
       - name: Build the JVM code for CodeQL
+        id: build
         run: >-
           ./gradlew jvmMainClasses --no-build-cache --no-configuration-cache --console=plain
           -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost
           -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost
 
+      # The extractor of an older CodeQL fails the Kotlin compile on a newer Kotlin with only "Compilation in Kotlin
+      # daemon has failed" in the log; this turns CodeQL's diagnostic into a clear error (#357).
+      - name: Explain a failed CodeQL Kotlin build
+        if: ${{ failure() && steps.build.outcome == 'failure' }}
+        env:
+          CODEQL_DB: ${{ runner.temp }}/codeql-databases
+        run: ./scripts/ci/codeql-kotlin-diagnose.sh "${CODEQL_DB}"
+
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:java-kotlin
+
+  # A failed weekly run is a scan that went missing: file it like a failed nightly ci.yml run (#357).
+  scheduled-report:
+    name: Report a failed weekly run
+    needs: [analyze, analyze-kotlin, sast-coverage]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: File the failure (scripts/ci/report-nightly-failure.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+          WORKFLOW: codeql.yml
+        run: ./scripts/ci/report-nightly-failure.sh
 
   sast-coverage:
     name: SAST coverage of main (Scorecard)

@@ -236,7 +236,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"requirements-python-lint\.txt|setup/python-lint-venv\.sh|check-cmake-format\.sh|"
             r"requirements-cmake-format\.txt|setup/cmake-format-venv\.sh|osv-scan\.sh|osv_scan\.py|"
             r"upload-central-bundle\.sh|publish-snapshot\.sh|release_versions\.py|release_notes\.py|drift_audit\.py|requirements-drift-audit\.txt|pr_workflows\.py|sast_coverage\.py|"
-            r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py|samples-at-tag\.sh|report-nightly-failure\.sh|"
+            r"api-docs\.sh|dokka-versioning\.init\.gradle|benchmark\.py|samples-at-tag\.sh|report-nightly-failure\.sh|codeql-kotlin-diagnose\.sh|"
             r"build-native-cache\.sh))$"
         ),
         platforms=frozenset(),
@@ -782,9 +782,11 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     # The release tag's samples against Maven Central (#305; post-release.yml via samples-at-tag.yml).
     "test_samples_at_tag": re.compile(r"^scripts/(?:ci/samples-at-tag\.sh|tests/test-samples-at-tag\.sh)$"),
-    # The nightly full-matrix failure issue (ci.yml job `nightly-report`, docs/CI_WORKFLOWS.md "CI tiers").
+    # The nightly full-matrix and weekly CodeQL failure issues (ci.yml job `nightly-report`, codeql.yml job
+    # `scheduled-report`, docs/CI_WORKFLOWS.md "CI tiers") and the CodeQL Kotlin build diagnosis (#357).
     "test_report_nightly_failure": re.compile(
-        r"^scripts/(?:ci/report-nightly-failure\.sh|tests/test-report-nightly-failure\.sh)$"
+        r"^scripts/(?:ci/report-nightly-failure\.sh|tests/test-report-nightly-failure\.sh|"
+        r"ci/codeql-kotlin-diagnose\.sh|tests/test-codeql-kotlin-diagnose\.sh)$"
     ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"

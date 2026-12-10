@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/ci/report-nightly-failure.sh (the nightly full-matrix failure issue, docs/CI_WORKFLOWS.md "CI
 # tiers") against a stub GitHub CLI: argument and environment checks, the failed jobs and merged pull requests in the
-# body, a new issue when none is open, a comment on the open one otherwise.
+# body, a new issue when none is open, a comment on the open one otherwise, and the weekly CodeQL variant
+# (WORKFLOW=codeql.yml, #357).
 #
 # Usage: scripts/tests/test-report-nightly-failure.sh
 set -euo pipefail
@@ -52,7 +53,12 @@ done
 case "${method} ${endpoint}" in
   "GET repos/o/r/actions/runs/42/jobs"*) printf -- '- [macOS](https://example/job/1)\n' ;;
   "GET repos/o/r/actions/workflows/ci.yml/runs"*) echo "${STUB_LAST_GREEN-}" ;;
-  "GET repos/o/r/compare/"*) printf 'Merge pull request #7 from o/feat/issue-7-x\nMerge pull request #9 from o/feat/issue-9-y\n' ;;
+  "GET repos/o/r/actions/workflows/codeql.yml/runs"*) echo "${STUB_LAST_GREEN-}" ;;
+  "GET repos/o/r/compare/"*"page=1") # A full page (100 commits) leads to a second page.
+    printf '2 Merge pull request #7 from o/feat/issue-7-x\n'
+    for _ in $(seq 99); do printf '1 fix: something\n'; done ;;
+  "GET repos/o/r/compare/"*"page=2") printf '1 Merge pull request #8 from a squash\n2 Merge pull request #9 from o/feat/issue-9-y\n' ;;
+  "GET repos/o/r/compare/"*) echo "" ;;
   "GET repos/o/r/issues?"*) echo "${STUB_OPEN_ISSUE-}" ;;
   "POST repos/o/r/labels") echo '{}' ;;
   "POST repos/o/r/issues") echo "https://example/issues/100" ;;
@@ -74,6 +80,17 @@ expect "dry run lists the failed jobs" 0 "- [macOS](https://example/job/1)" \
   run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
 expect "dry run lists the merged pull requests since the last green nightly" 0 "- #9 (o/feat/issue-9-y)" \
   run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+if grep -q "page=2" "${WORK}/calls.log" && ! grep -q "page=3" "${WORK}/calls.log"; then
+  ok "pages through the comparison until a short page"
+else
+  ko "pages through the comparison until a short page"
+  cat "${WORK}/calls.log" >&2
+fi
+expect "dry run lists merged pull requests from the first page" 0 "- #7 (o/feat/issue-7-x)" \
+  run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+if ! grep -q -- "- #8" "${WORK}/out"; then ok "a non-merge commit naming a pull request is ignored"; else
+  ko "a non-merge commit naming a pull request is ignored"
+fi
 expect "dry run names the last green nightly" 0 "last green nightly (\`aaaaaaaaaaaa\`)" \
   run STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
 expect "dry run without an earlier green nightly says so" 0 "no earlier green nightly" \
@@ -99,6 +116,25 @@ if grep -q "issues/55/comments" "${WORK}/calls.log" && ! grep -q "repos/o/r/issu
 else
   ko "no second issue while one is open"
   cat "${WORK}/calls.log" >&2
+fi
+
+# WORKFLOW=codeql.yml: the weekly CodeQL scan (#357).
+expect "rejects an unknown workflow" 2 "unsupported WORKFLOW" run WORKFLOW=release.yml "${SCRIPT}" --dry-run
+expect "codeql dry run names the CodeQL scan" 0 "weekly CodeQL scan (\`codeql.yml\`) failed" \
+  run WORKFLOW=codeql.yml STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+expect "codeql dry run compares with the last green weekly scan" 0 "last green weekly CodeQL scan" \
+  run WORKFLOW=codeql.yml STUB_LAST_GREEN=aaaaaaaaaaaaaaaa "${SCRIPT}" --dry-run
+expect "codeql opens an issue when none is open" 0 "https://example/issues/100" \
+  run WORKFLOW=codeql.yml STUB_LAST_GREEN=a "${SCRIPT}"
+log="${WORK}/calls.log"
+if grep -q "workflows/codeql.yml/runs" "${log}" \
+  && grep -q "issues?labels=codeql-failure" "${log}" \
+  && grep -q "labels\[\]=codeql-failure" "${log}" && grep -q "labels\[\]=priority:medium" "${log}" \
+  && grep -q "title=Weekly CodeQL scan failed on main (bbbbbbbbbbbb)" "${log}"; then
+  ok "the CodeQL issue carries its own title, labels and run history"
+else
+  ko "the CodeQL issue carries its own title, labels and run history"
+  cat "${log}" >&2
 fi
 
 echo "report-nightly-failure: ${passed} passed, ${failed} failed"
