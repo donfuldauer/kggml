@@ -536,7 +536,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeSamplerCreate)(JNIEnv * env, jclass, jlon
             env->GetFloatArrayRegion(bias_values, 0, n_bias, bias_amounts.data());
         }
         std::vector<kggml_llama_logit_bias> biases(static_cast<size_t>(n_bias));
-        for (size_t i = 0; i < biases.size(); ++i) biases[i] = kggml_llama_logit_bias{bias_ids[i], bias_amounts[i]};
+        for (size_t i = 0; i < biases.size(); ++i)
+            biases[i] = kggml_llama_logit_bias{static_cast<kggml_llama_token>(bias_ids[i]), bias_amounts[i]};
 
         std::vector<std::string> breakers;
         if (breakers_utf8 != nullptr) {

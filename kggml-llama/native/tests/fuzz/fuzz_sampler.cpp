@@ -17,7 +17,7 @@
 // each sample when requested, and bulk-accepting the sampled tokens returns OK or INVALID_ARGUMENT.
 #include "fuzz_fixture.hpp"
 
-#include <cmath>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -65,7 +65,8 @@ public:
     uint8_t byte() { return pos_ < size_ ? data_[pos_++] : 0; }
 
     std::string rest() {
-        const std::string out(pos_ < size_ ? reinterpret_cast<const char *>(data_ + pos_) : "", size_ - std::min(pos_, size_));
+        const std::string out(pos_ < size_ ? reinterpret_cast<const char *>(data_ + pos_) : "",
+                              size_ - std::min(pos_, size_));
         pos_ = size_;
         return out;
     }
@@ -88,10 +89,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     f::require(kggml_llama_sampler_default_params(&p), "sampler_default_params");
     p.seed = 1234;
     p.mirostat = flags & 3;
-    float * floats[] = {&p.temperature,    &p.top_p,          &p.min_p,           &p.repeat_penalty,
-                        &p.frequency_penalty, &p.presence_penalty, &p.dry_multiplier, &p.dry_base,
-                        &p.xtc_probability, &p.xtc_threshold,  &p.typical_p,       &p.top_n_sigma,
-                        &p.dynatemp_range,  &p.dynatemp_exponent, &p.mirostat_tau,  &p.mirostat_eta};
+    float * floats[] = {
+        &p.temperature,      &p.top_p,          &p.min_p,          &p.repeat_penalty,    &p.frequency_penalty,
+        &p.presence_penalty, &p.dry_multiplier, &p.dry_base,       &p.xtc_probability,   &p.xtc_threshold,
+        &p.typical_p,        &p.top_n_sigma,    &p.dynatemp_range, &p.dynatemp_exponent, &p.mirostat_tau,
+        &p.mirostat_eta};
     for (float * field : floats) *field = in.f32();
     if ((flags & 4) != 0) p.temperature = 0.0f;
     int32_t * ints[] = {&p.top_k, &p.repeat_last_n, &p.dry_allowed_length, &p.dry_penalty_last_n, &p.n_top_logprobs};
