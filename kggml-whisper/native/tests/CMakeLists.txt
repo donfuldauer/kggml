@@ -53,16 +53,7 @@ endif()
 kggml_test_warnings(kggml_whisper_tests)
 
 # Windows has no RPATH: put the runtime / ggml DLLs (imported from the kggml-runtime build) next to the tests.
-if(WIN32)
-    add_custom_command(
-        TARGET kggml_whisper_tests
-        POST_BUILD
-        COMMAND
-            ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:kggml_whisper_tests>
-            $<TARGET_FILE_DIR:kggml_whisper_tests>
-        COMMAND_EXPAND_LISTS
-    )
-endif()
+kggml_copy_runtime_dlls(kggml_whisper_tests)
 
 gtest_discover_tests(kggml_whisper_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-whisper")
 
@@ -100,15 +91,6 @@ foreach(_target IN ITEMS resampler pcm)
         PROPERTIES FIXTURES_REQUIRED kggml_whisper_fuzz_corpus LABELS "kggml-whisper"
     )
 endforeach()
-if(WIN32)
-    foreach(_target IN ITEMS resampler pcm)
-        add_custom_command(
-            TARGET kggml_whisper_fuzz_${_target}_replay
-            POST_BUILD
-            COMMAND
-                ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:kggml_whisper_fuzz_${_target}_replay>
-                $<TARGET_FILE_DIR:kggml_whisper_fuzz_${_target}_replay>
-            COMMAND_EXPAND_LISTS
-        )
-    endforeach()
-endif()
+foreach(_target IN ITEMS resampler pcm)
+    kggml_copy_runtime_dlls(kggml_whisper_fuzz_${_target}_replay)
+endforeach()

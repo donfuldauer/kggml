@@ -58,16 +58,7 @@ endif()
 kggml_test_warnings(kggml_diffusion_tests)
 
 # Windows has no RPATH: put the runtime / ggml DLLs (imported from the kggml-runtime build) next to the tests.
-if(WIN32)
-    add_custom_command(
-        TARGET kggml_diffusion_tests
-        POST_BUILD
-        COMMAND
-            ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:kggml_diffusion_tests>
-            $<TARGET_FILE_DIR:kggml_diffusion_tests>
-        COMMAND_EXPAND_LISTS
-    )
-endif()
+kggml_copy_runtime_dlls(kggml_diffusion_tests)
 
 gtest_discover_tests(kggml_diffusion_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-diffusion")
 
