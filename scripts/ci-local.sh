@@ -69,7 +69,8 @@ cd "${REPO_ROOT}"
 # Make sure commit attribution hooks (.githooks/) are active in this clone.
 ./scripts/install-git-hooks.sh
 
-# ccache for every native build, as in CI (the host builds read the launcher variables, the Xcode-generated Apple
+# ccache for every native build, as in CI (the Android builds read the launcher variables, the host builds pick ccache
+# themselves (scripts/ci/cmake-dev-checks.sh) and follow them, the Xcode-generated Apple
 # static builds KGGML_APPLE_CCACHE): repeat runs, and fresh cloud-session checkouts with a warm ~/.cache/ccache,
 # recompile only what changed. An explicit launcher setting wins; KGGML_CCACHE=0 turns it off.
 if [[ "${KGGML_CCACHE:-1}" != "0" ]] && command -v ccache >/dev/null 2>&1; then

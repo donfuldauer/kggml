@@ -275,6 +275,12 @@ fails the configure, and uninitialized variables are reported. CMake 4.5's `non-
 `add_compile_options()` / `include_directories()`, which ggml, GoogleTest and `kggml-common.cmake` use on purpose)
 stays a warning. `scripts/tests/test-cmake-dev-checks.sh` (ci-local `cdc-test`) checks the choice per version.
 
+The same file's `kggml_cmake_launchers` gives every host build script a compiler launcher, so local and cloud-session
+builds use ccache as CI does: an explicit `CMAKE_C_COMPILER_LAUNCHER` / `CMAKE_CXX_COMPILER_LAUNCHER` in the
+environment wins (also an empty one, or `sccache`); otherwise `ccache` when it is on `PATH` and `KGGML_CCACHE` is not
+`0` (not on Windows hosts, where MSVC's `/Zi` debug information is not cacheable); otherwise none. The value is always
+passed to CMake, so `KGGML_CCACHE=0` also takes effect in a tree configured with ccache. The script tests cover it too.
+
 ### Binary hardening (`KGGML_HARDENING`)
 
 Every native build hardens every binary it produces, ggml and the upstream engines included (they are compiled into
