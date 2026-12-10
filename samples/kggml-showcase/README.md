@@ -10,8 +10,17 @@ tag ([samples/README.md](../README.md)). The Android app also depends on the `kg
 | Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML) with their GPU device names and, for an unavailable one, why (`KggmlRuntime.unavailableReason`), thread counts and version metadata from `KggmlRuntime`. |
 | **Model Manager** | 4 | Curated catalog, resumable downloads, SHA-256 status, GGUF / Whisper header metadata with a peak-RAM estimate, and manual / OS low-memory eviction, with `:kggml-model-manager`. |
 | **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`. |
-| **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat, thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, and in-memory VLM image analysis with `:kggml-llama` (llama.cpp + libmtmd). |
-| **Diffusion Image Studio** | 4 | Text-to-image with prompt / negative prompt, steps, CFG, seed, live progress, cancel and PNG export with `:kggml-diffusion`. |
+| **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). |
+| **Diffusion Image Studio** | 4 | Text-to-image with prompt / negative prompt, steps, CFG, seed, width / height checked against the model's size multiple, live progress, cancel and PNG export with `:kggml-diffusion`. |
+
+Every engine screen has a **Use device profile** switch (`BackendConfig.useDeviceProfile`, on by default) and, once
+a model is loaded, a **Runs with:** line showing what the engine actually runs with (`InferenceEngine.backendConfig`):
+backend, threads, flash attention and GPU layers, and which of them Kggml's measured profile for this device filled
+in (`device profile set threads 4, flash attention on`), `device profile: no change for this device`, or `device
+profile off`. When an engine did not get the backend that was asked for, a **Fallback:** line gives
+`backendFallbackReason` (e.g. a GPU that failed while the model loaded), and the active line names the GPU
+(`activeDeviceName`). Replacing a loaded engine (another model, backend or setting) waits for the old engine's native
+memory to be released (`closeAndAwait`) before the new one loads, so two models are never resident together.
 
 All screens run on Android, iOS and JVM Desktop. Their state lives in plain-Kotlin controllers created once in
 `ShowcaseApp` (so dictation, downloads and generations keep running while another screen is shown); every engine is
@@ -64,12 +73,27 @@ callback.
   given as a custom path, system prompt, compute backend, **CPU threads** (Auto or 1…), **GPU layers** (All,
   or a count; always 0 on CPU) and max tokens. **Load model / Reload with these settings** applies them right away;
   otherwise a changed setting reloads the engine on next use (the old one is closed). The card shows the backend in
-  use, threads, GPU layers, context, vision support and whether the engine is resident or was evicted.
+  use and its GPU, threads, GPU layers, context, vision support and whether the engine is resident or was evicted,
+  followed by the **Runs with:** and **Fallback:** lines.
 - **Chat template:** the screen never formats prompts itself. Chat, structured output and vision all call
-  `LlamaEngine.chat` (experimental, #289) with the conversation as `ChatMessage`s, and the engine renders it with the
-  chat template stored in the model's GGUF. Once a model is loaded, a line reads *Chat template: from the model*, or
-  *Model has no chat template: using ChatML* for a GGUF without one (the screen then passes
-  `ChatTemplate.Builtin("chatml")`).
+  `LlamaEngine.chat` (experimental, #289) with the conversation as `ChatMessage`s and the `ChatOptions` of the
+  **Chat template** controls:
+  - **From the model** (default, `ChatTemplate.Model`): the template stored in the GGUF. The line reads *Chat
+    template: from the model*, or *Model has no chat template: using ChatML* for a GGUF without one (the screen then
+    passes `ChatTemplate.Builtin("chatml")`).
+  - **Builtin format** (`ChatTemplate.Builtin`): one of llama.cpp's formats, listed from
+    `LlamaEngine.builtinChatTemplates()` once a model is loaded (`chatml`, `gemma`, `llama3`, …).
+  - **Custom Jinja** (`ChatTemplate.Jinja`): a template typed or pasted in; **Start from the model's template** copies
+    `LlamaEngine.chatTemplate` into the field to edit.
+  - **Thinking** (`ChatOptions.enableThinking`): *Template default* leaves `enable_thinking` undefined, *On* / *Off*
+    set it for reasoning models (Qwen3, SmolLM3, …).
+  - **Template variables** (`ChatOptions.templateVariablesJson`): a JSON object of extra variables, e.g.
+    `{"date_string": "10 Dec 2026"}`, checked as you type.
+  - **Show rendered prompt** shows `LlamaEngine.formatChat` of the conversation with the draft as the next user turn
+    (or a sample *Hello!* when there is nothing yet): the text the next turn evaluates, special tokens included,
+    except that a turn that no longer fits the context first drops the oldest messages (**Continue when the context
+    is full**). The prompt is hidden once the draft, system prompt, conversation, model or template changes. An empty Jinja template or invalid variables disable sending and say why; an error the template itself
+    raises (`InvalidInputException`) is shown in the error card.
 - **Chat:** every turn passes the whole conversation (system prompt first) to `chat`, which streams
   `Flow<TokenEvent>` into an italic "streaming" bubble and stops at the model's end-of-turn token; the engine reuses
   the KV cache of the common prefix, so only the new turn is evaluated.
@@ -91,6 +115,13 @@ callback.
   `UIImagePickerController`) or, on every platform, a file path read into memory. The image is passed as
   `LlamaImage.Encoded` bytes with `LlamaEngine.MEDIA_MARKER` in the prompt; **no temporary image file is written**.
   A model without a projector reports a clear error.
+- **Token scoring:** `LlamaEngine.score` (experimental, #347) evaluates a text after a context in one teacher-forced
+  pass, without sampling. The context is tokenized as a prompt and the text as its continuation; the panel lists every
+  token of the text with its probability and log-probability, and the model's top choices at that position
+  (**Alternatives** 1–10; a token that was not the top choice is shown in the error color), plus the mean
+  log-probability, the perplexity and how many tokens were the model's first choice. **Use the last chat reply** fills
+  in the last exchange (the question as context, the reply as text). Scoring replaces the KV cache, so the next chat
+  turn evaluates its whole prompt again.
 
 ## Diffusion Image Studio
 
@@ -100,8 +131,14 @@ callback.
   CPU). Choosing a model with settings of its own (SD-Turbo: 4 steps, CFG 1, 512x512) applies them; for a quick check
   of SD 1.5 use 256x256 and 4–8 steps.
 - Model (a downloaded one, or a custom path to a `.gguf` / `.safetensors` / `.ckpt`), compute backend, prompt and negative prompt, **sampling steps**
-  slider (1–50), **CFG scale** slider (1–20 in 0.5 steps), size (256 / 384 / 512), **seed** field with **Randomize**
+  slider (1–50), **CFG scale** slider (1–20 in 0.5 steps), square sizes (256 / 384 / 512) or **Width** / **Height**
+  steppers (up to 1024), **seed** field with **Randomize**
   and a "new random seed for every image" switch (the chosen seed is always shown, so an image can be reproduced).
+- **Image size:** each model needs a width and height in multiples of its own `DiffusionModelInfo.dimensionMultiple`
+  (64 for SD 1.x / 2.x / XL, 8 or 16 for Flux, SD3 and other DiT models), known once the model is loaded and shown on
+  the **Active:** line. `DiffusionEngine.generate` rejects another size at once, before any native work (#304): the
+  screen then shows the error, explains the multiple and offers **Snap to multiples of N**, and disables
+  **Generate** until the size fits. Before a model has loaded only the SDK's minimum multiple of 8 is checked.
 - **Generate** streams `DiffusionEvent.Progress` into a progress bar (`Denoising step n / N`, seconds per step) and
   renders the final RGB image (the SDK reports step progress, not intermediate latents). **Cancel** stops the
   generation at the next step boundary; the engine stays loaded.
@@ -124,7 +161,9 @@ callback.
 - **Backend switcher:** `Auto`, `CPU`, `Metal`, `Vulkan`, `OpenCL`, `Core ML`. Selecting a backend while a model is loaded and
   idle reloads it right away (`WhisperEngine.reinitialize`); the line below shows the backend actually in use, its GPU
   (`activeDeviceName`) and `use_gpu`, and, when the engine fell back, a **Fallback:** line with
-  `backendFallbackReason`. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
+  `backendFallbackReason`, plus the **Runs with:** line. A backend change keeps the engine
+  (`WhisperEngine.reinitialize`, which takes the configuration as given), while switching **Use device profile** opens
+  the model again, since the profile is applied when an engine is created. Unavailable backends fall back (Core ML → Metal → CPU, Vulkan → CPU, OpenCL → CPU). On Android `Auto` is
   the CPU (see the root README, "Whisper and llama on Android GPUs").
 - **iOS background stress toggle:** by default the studio installs `WhisperEngine.observeAppLifecycle`, which moves
   the engine to `CPU_ONLY` while the app is in the background. With **Background stress test** on, that fallback is
@@ -204,18 +243,32 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
   - `LlmChatTimingTest`: prefill / decode / TTFT status (virtual clock); the prefill only when the whole prompt was
     evaluated (first reply after a load or **Clear**, not after a cached turn, a restored snapshot or an extraction);
     a failing token count still ends the streaming reply.
+  - `LlmChat030FeaturesTest`: template choice, thinking and variables reaching every `chat` call, builtin formats
+    from the model, custom Jinja (required, copied from the model), template errors, the rendered prompt, token
+    scoring and the last-reply shortcut, the device-profile switch with the applied configuration and `closeAndAwait`
+    of the replaced engine, and the fallback reason. `TokenScoringTest`: rows of a `score` result mapped to tokens,
+    perplexity, template settings to `ChatOptions`. `EngineConfigTest`: the **Runs with:** line.
   - `DiffusionStudioControllerTest` (`DiffusionFakes.kt`): parameter clamping, progress then image, seed handling,
-    cancel mid-generation, in-band / load / parameter errors, backend reload, eviction, PNG export and its failure.
+    cancel mid-generation, in-band / load / parameter errors, sizes checked against the model's multiple and snapped,
+    device profile, fallback reason, backend reload with `closeAndAwait`, eviction, PNG export and its failure.
   - `JsonValidationTest`, `PngEncoderTest` (decodes the PNG and checks every CRC / Adler-32),
     `FormatTest`.
   - Compose UI (`runComposeUiTest` with `UiTestSupport.kt`'s `FakeShowcase`): `ModelManagerUiTest`, `LlmChatUiTest`,
     `DiffusionStudioUiTest`, `WhisperStudioUiTest`, `ShowcaseAppUiTest` (every screen reachable, work continues
     across navigation).
   - `RealEngineEndToEndUiTest` (real SDK): runtime inspector, WAV file and live (48 kHz stereo) transcription, LLM
-    load / streamed reply / KV snapshot, embeddings and grammar-constrained extraction, GGUF header inspection, and a
-    typed diffusion load error, all on `CPU_ONLY`.
+    load / streamed reply / KV snapshot, embeddings and grammar-constrained extraction, a builtin chat template's
+    rendered prompt and token scoring, GGUF header inspection, and a typed diffusion load error, all on `CPU_ONLY`.
 - **desktopTest**: `DiskModelStoreDesktopTest` (real file system, synthetic GGUF header), `PngExportImageIoDesktopTest`
   (the PNG encoder read back by `javax.imageio`) and `KggmlRuntimeInspectorDesktopTest`.
+
+## macOS
+
+On a Mac the showcase runs as the JVM desktop app (`./gradlew run`), with the `macos-aarch64` natives of the Kggml
+jars and Metal. There is no Kotlin/Native `macosArm64` build of the showcase: Compose Multiplatform supports macOS
+native only experimentally, and the JVM app already covers macOS with the same engines. The Kotlin/Native macOS klibs
+(published for every module since 0.3.0, #93) are exercised by the SDK's own `macosArm64Test` suites; a native macOS
+sample is tracked separately (#372).
 
 ## Manual verification (deferred to the final acceptance pass)
 
@@ -259,11 +312,16 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
    works (slower); set **CPU** backend: card shows `CPU (GPU off)`.
 3. **Save KV snapshot**, send two more turns, **Restore**: the conversation returns to the snapshot and the next reply
    is consistent with it.
-4. **Structured output** with the default schema: output is valid JSON `{"name": "Maria", "age": 34, "city": "Lisbon"}`
+4. **Chat template controls** (#371) with *Qwen3 0.6B* or another reasoning model: **Show rendered prompt** shows the
+   model's template with the system prompt and the draft; **Thinking: Off** removes the `<think>` block from replies,
+   **On** brings it back; **Builtin format → chatml** and **Custom Jinja → Start from the model's template** chat
+   normally. On **Token scoring**, the default *The capital of France is* / *Paris…* scores *Paris* as the top choice
+   with a low perplexity, and an unlikely text (*…is Banana.*) scores far higher.
+5. **Structured output** with the default schema: output is valid JSON `{"name": "Maria", "age": 34, "city": "Lisbon"}`
    (or equivalent) and the validation line reads *Valid JSON matching the schema*.
-5. **Embeddings**: the default pair scores clearly higher than "The cat sat on the mat." vs "Quarterly revenue
+6. **Embeddings**: the default pair scores clearly higher than "The cat sat on the mat." vs "Quarterly revenue
    grew 4%.".
-6. **Vision** with *SmolVLM 256M* + its projector: pick a photo from the library and take
+7. **Vision** with *SmolVLM 256M* + its projector: pick a photo from the library and take
    one with the camera; **Analyze image** describes each correctly. Confirm no image file appeared in the app's cache /
    temp directories (Android `adb shell run-as … ls cache files`, iOS app container `tmp/`).
 
@@ -274,6 +332,11 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 2. Generate again with seed 42: the same image. **Randomize** gives a different one, and the shown seed reproduces it.
 3. Start a 50-step generation and **Cancel** at ~step 10: it stops within one step; a new generation works.
 4. **Export PNG** and open the file in an image viewer: identical to the on-screen image.
+5. Sizes and device profiles (#371): with *SD-Turbo* set width 320 and generate: the **Active:** line reads *sizes in
+   multiples of 64* and a 320×512 image is made. On a Galaxy S22+ (Adreno 730) choose **Vulkan**: the load falls back
+   to the CPU and a **Fallback:** line explains why, with no crash. Turn **Use device profile** off and on: the
+   **Runs with:** line changes accordingly and the app's memory does not hold two engines at once (`adb shell dumpsys
+   meminfo`).
 
 ### Live dictation latency and multi-minute continuity
 

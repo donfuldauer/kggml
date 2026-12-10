@@ -33,9 +33,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.donfuldauer.kggml.samples.showcase.BackendChips
+import com.donfuldauer.kggml.samples.showcase.DeviceProfileToggle
 import com.donfuldauer.kggml.samples.showcase.ErrorCard
 import com.donfuldauer.kggml.samples.showcase.SectionTitle
 import com.donfuldauer.kggml.samples.showcase.ShowcaseDestination
+import com.donfuldauer.kggml.samples.showcase.Stepper
+import com.donfuldauer.kggml.samples.showcase.appliedConfigLine
 import com.donfuldauer.kggml.samples.showcase.displayName
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
@@ -67,6 +70,15 @@ object DiffusionStudioTags {
     const val EXPORT = "sd-export"
     const val STATUS = "sd-status"
     const val ERROR = "sd-error"
+
+    const val WIDTH = "sd-width"
+    const val HEIGHT = "sd-height"
+    const val SIZE_PROBLEM = "sd-size-problem"
+    const val SNAP_SIZE = "sd-snap-size"
+    const val DEVICE_PROFILE = "sd-device-profile"
+    const val ACTIVE = "sd-active"
+    const val APPLIED_CONFIG = "sd-applied-config"
+    const val FALLBACK_REASON = "sd-fallback-reason"
 
     fun size(size: Int) = "sd-size-$size"
 }
@@ -106,9 +118,8 @@ fun DiffusionStudioContent(
             onChoose = { actions.useModel(it.path, it.diffusionPreset) },
         )
         BackendChips(state.backend, DiffusionStudioTags.BACKEND, editable, actions::setBackend)
-        state.loadedBackend?.let {
-            Text("Active: ${it.displayName()} (GPU ${if (state.usesGpu) "on" else "off"})", style = MaterialTheme.typography.bodySmall)
-        }
+        DeviceProfileToggle(state.useDeviceProfile, DiffusionStudioTags.DEVICE_PROFILE, editable, actions::setUseDeviceProfile)
+        LoadedEngineLines(state)
 
         OutlinedTextField(
             value = state.prompt,
@@ -172,6 +183,29 @@ fun DiffusionStudioContent(
                     label = { Text("$size×$size") },
                     modifier = Modifier.testTag(DiffusionStudioTags.size(size)),
                 )
+            }
+        }
+        val step = state.sizeMultiple.coerceAtLeast(DiffusionStudioController.SIZE_STEP)
+        Stepper(
+            label = "Width",
+            valueText = state.width.toString(),
+            tag = DiffusionStudioTags.WIDTH,
+            enabled = editable,
+            onDecrement = { actions.setWidth((state.width - step).coerceAtLeast(state.sizeMultiple)) },
+            onIncrement = { actions.setWidth((state.width + step).coerceAtMost(DiffusionStudioController.MAX_SIZE)) },
+        )
+        Stepper(
+            label = "Height",
+            valueText = state.height.toString(),
+            tag = DiffusionStudioTags.HEIGHT,
+            enabled = editable,
+            onDecrement = { actions.setHeight((state.height - step).coerceAtLeast(state.sizeMultiple)) },
+            onIncrement = { actions.setHeight((state.height + step).coerceAtMost(DiffusionStudioController.MAX_SIZE)) },
+        )
+        state.sizeProblem?.let { problem ->
+            Text(problem, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag(DiffusionStudioTags.SIZE_PROBLEM))
+            OutlinedButton(onClick = actions::snapSize, enabled = editable, modifier = Modifier.testTag(DiffusionStudioTags.SNAP_SIZE)) {
+                Text("Snap to multiples of ${state.sizeMultiple}")
             }
         }
 
@@ -252,6 +286,39 @@ fun DiffusionStudioContent(
             Button(onClick = actions::export, enabled = state.canExport, modifier = Modifier.testTag(DiffusionStudioTags.EXPORT)) {
                 Text("Export PNG")
             }
+        }
+    }
+}
+
+/** The loaded engine: backend and device, the configuration it runs with, and why it fell back to another backend. */
+@Composable
+private fun LoadedEngineLines(state: DiffusionStudioState) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        state.loadedBackend?.let {
+            Text(
+                "Active: ${it.displayName()}" + state.deviceName?.let { name -> " on $name" }.orEmpty() +
+                    " (GPU ${if (state.usesGpu) "on" else "off"})" +
+                    state.dimensionMultiple?.let { multiple -> " · sizes in multiples of $multiple" }.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(DiffusionStudioTags.ACTIVE),
+            )
+        }
+        val requested = state.requestedConfig
+        val applied = state.appliedConfig
+        if (requested != null && applied != null) {
+            Text(
+                appliedConfigLine(requested, applied),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(DiffusionStudioTags.APPLIED_CONFIG),
+            )
+        }
+        state.fallbackReason?.let { reason ->
+            Text(
+                "Fallback: $reason",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(DiffusionStudioTags.FALLBACK_REASON),
+            )
         }
     }
 }

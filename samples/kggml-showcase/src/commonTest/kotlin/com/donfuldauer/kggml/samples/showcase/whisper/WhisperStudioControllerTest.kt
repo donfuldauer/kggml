@@ -481,6 +481,38 @@ class WhisperStudioControllerTest {
     }
 
     @Test
+    fun theDeviceProfileIsAppliedWhenTheModelOpensAndTogglingItReopensTheModel() = runTest {
+        val profile = BackendConfig(cpuThreads = 4, useFlashAttention = true)
+        val h = Harness(this, FakeTranscriberFactory { if (it.config.useDeviceProfile) it.profileConfig = profile })
+        h.controller.setFilePath("/a.wav")
+        h.controller.startLive()
+        advanceUntilIdle()
+        h.controller.cancel()
+        advanceUntilIdle()
+        val first = h.transcriber
+        assertEquals(BackendConfig(), h.state.requestedConfig)
+        assertEquals(profile, h.state.appliedConfig)
+
+        // reinitialize takes a configuration as given, so the profile setting opens the model again instead.
+        h.controller.setUseDeviceProfile(false)
+        advanceUntilIdle()
+        assertEquals(2, h.factory.opened.size)
+        assertTrue(first.awaitedClose, "the old model's native memory is released before the next load")
+        assertTrue(first.reinitialized.isEmpty())
+        assertEquals(BackendConfig(useDeviceProfile = false), h.state.appliedConfig)
+        assertFalse(h.state.useDeviceProfile)
+
+        // A backend switch with the same profile setting still reinitializes the loaded engine.
+        h.controller.selectBackend(ComputeBackend.CPU_ONLY)
+        advanceUntilIdle()
+        assertEquals(2, h.factory.opened.size)
+        assertEquals(listOf(studioBackendConfig(ComputeBackend.CPU_ONLY, useDeviceProfile = false)), h.transcriber.reinitialized)
+        h.controller.setUseDeviceProfile(false)
+        advanceUntilIdle()
+        assertEquals(2, h.factory.opened.size, "unchanged setting: nothing reloads")
+    }
+
+    @Test
     fun formattingHelpers() {
         assertEquals("0:00.0", formatTimestamp(0))
         assertEquals("0:00.0", formatTimestamp(-5))

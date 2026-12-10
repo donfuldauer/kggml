@@ -2,26 +2,47 @@ package com.donfuldauer.kggml.samples.showcase.diffusion
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.diffusion.DiffusionEngine
 import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.models.ModelInspector
 import com.donfuldauer.kggml.models.defaultModelFileSystem
+import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
 import kotlinx.coroutines.flow.Flow
 
 /** A loaded text-to-image model used by the Diffusion Image Studio ([DiffusionImageGenerator] in the app). */
-interface ImageGenerator : AutoCloseable {
+interface ImageGenerator : ReleasableEngine {
     val modelPath: String
+
+    /** What the engine runs with (`InferenceEngine.backendConfig`: the requested one, device profile applied). */
     val config: BackendConfig
 
     /** The backend the model actually runs on (never [ComputeBackend.AUTO]). */
     val activeBackend: ComputeBackend
     val usesGpu: Boolean
 
+    /** Why [activeBackend] is not the requested backend, or `null` (`InferenceEngine.backendFallbackReason`). */
+    val backendFallbackReason: String? get() = null
+
+    /** The GPU the model runs on, or `null` on the CPU (`InferenceEngine.activeDeviceName`). */
+    val activeDeviceName: String? get() = null
+
+    /**
+     * The multiple the loaded model needs for the image width and height (`DiffusionModelInfo.dimensionMultiple`: 64
+     * for SD 1.x / 2.x / XL, 8 or 16 for Flux, SD3 and other DiT models).
+     */
+    val dimensionMultiple: Int
+
     /** Estimated resident bytes (header-based estimate for GGUF, otherwise the file size). */
     val estimatedBytes: Long
 
-    /** One generation as progress events followed by the image (see `DiffusionEngine.generate`). */
+    /**
+     * One generation as progress events followed by the image (see `DiffusionEngine.generate`).
+     *
+     * @throws IllegalArgumentException at once, before any native work, when the size is not a multiple of
+     *   [dimensionMultiple].
+     */
     fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent>
 }
 
@@ -50,7 +71,14 @@ class DiffusionImageGenerator(
     override val activeBackend: ComputeBackend get() = engine.activeBackend
     override val usesGpu: Boolean get() = engine.usesGpu
 
+    @OptIn(ExperimentalKggmlApi::class)
+    override val backendFallbackReason: String? get() = engine.backendFallbackReason
+    override val activeDeviceName: String? get() = engine.activeDeviceName
+    override val dimensionMultiple: Int get() = engine.modelInfo.dimensionMultiple
+
     override fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> = engine.generate(params)
+
+    override suspend fun closeAndAwait() = engine.closeAndAwait()
 
     override fun close() = engine.close()
 }

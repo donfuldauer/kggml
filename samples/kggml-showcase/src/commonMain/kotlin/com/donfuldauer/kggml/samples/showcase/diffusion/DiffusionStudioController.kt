@@ -49,12 +49,23 @@ data class DiffusionStudioState(
     val negativePrompt: String = "blurry, low quality",
     val steps: Int = DiffusionGenerationParams.DEFAULT_SAMPLE_STEPS,
     val cfgScale: Float = DiffusionGenerationParams.DEFAULT_CFG_SCALE,
-    val size: Int = 512,
+    val width: Int = 512,
+    val height: Int = 512,
+    /** `BackendConfig.useDeviceProfile` of the next load. */
+    val useDeviceProfile: Boolean = true,
     val seedText: String = "42",
     /** Pick a new random seed for every generation (the chosen seed is shown so the image can be reproduced). */
     val randomSeed: Boolean = false,
     val loadedBackend: ComputeBackend? = null,
     val usesGpu: Boolean = false,
+    /** The configuration the last load asked for, and what the engine runs with (device profile applied). */
+    val requestedConfig: BackendConfig? = null,
+    val appliedConfig: BackendConfig? = null,
+    /** Why [loadedBackend] is not the requested backend, e.g. a GPU that failed while the model loaded. */
+    val fallbackReason: String? = null,
+    val deviceName: String? = null,
+    /** The size multiple of the loaded model (`DiffusionModelInfo.dimensionMultiple`), `null` before it loads. */
+    val dimensionMultiple: Int? = null,
     val activity: DiffusionActivity = DiffusionActivity.IDLE,
     val progress: GenerationProgress? = null,
     val result: GeneratedImage? = null,
@@ -64,7 +75,27 @@ data class DiffusionStudioState(
 ) {
     val isBusy: Boolean get() = activity != DiffusionActivity.IDLE
     val seed: Long? get() = seedText.trim().toLongOrNull()?.takeIf { it >= 0 }
-    val canGenerate: Boolean get() = !isBusy && modelPath.isNotBlank() && prompt.isNotBlank() && (randomSeed || seed != null)
+    val canGenerate: Boolean
+        get() = !isBusy && modelPath.isNotBlank() && prompt.isNotBlank() && (randomSeed || seed != null) && sizeProblem == null
+
+    /** The square size, or `null` when width and height differ. */
+    val size: Int? get() = if (width == height) width else null
+
+    /** The multiple width and height must have: the loaded model's, or every model's minimum before one has loaded. */
+    val sizeMultiple: Int get() = dimensionMultiple ?: DiffusionGenerationParams.DIMENSION_MULTIPLE
+
+    /** Why [width] × [height] cannot be generated, or `null`. */
+    val sizeProblem: String?
+        get() = when {
+            width !in sizeMultiple..DiffusionStudioController.MAX_SIZE || height !in sizeMultiple..DiffusionStudioController.MAX_SIZE ->
+                "Width and height must be between $sizeMultiple and ${DiffusionStudioController.MAX_SIZE}"
+            width % sizeMultiple != 0 || height % sizeMultiple != 0 -> if (dimensionMultiple != null) {
+                "This model needs width and height in multiples of $dimensionMultiple (DiffusionModelInfo.dimensionMultiple)"
+            } else {
+                "Width and height must be multiples of $sizeMultiple"
+            }
+            else -> null
+        }
     val canCancel: Boolean get() = activity == DiffusionActivity.GENERATING || activity == DiffusionActivity.LOADING_MODEL
     val canExport: Boolean get() = !isBusy && result != null && exportPath.isNotBlank()
 }
@@ -95,21 +126,27 @@ class DiffusionStudioController(
     private var loadedKey: String? = null
     private var closed = false
 
-    fun setModelPath(path: String) = mutableState.update { it.copy(modelPath = path) }
+    /** A different model may need another size multiple: it is known again once that model has loaded. */
+    fun setModelPath(path: String) = mutableState.update {
+        if (path == it.modelPath) it else it.copy(modelPath = path, dimensionMultiple = null)
+    }
 
     /**
      * Selects a model file (from the Model Manager or the model picker); a [preset] (the settings the model is made
      * for, e.g. 4 steps and CFG 1 for SD-Turbo) replaces the steps, CFG scale and size. Without one they are kept.
      */
     fun useModel(path: String, preset: DiffusionPreset? = null) = mutableState.update {
+        val multiple = if (path == it.modelPath) it.dimensionMultiple else null
         if (preset == null) {
-            it.copy(modelPath = path)
+            it.copy(modelPath = path, dimensionMultiple = multiple)
         } else {
             it.copy(
                 modelPath = path,
+                dimensionMultiple = multiple,
                 steps = preset.steps.coerceIn(1, MAX_STEPS),
                 cfgScale = preset.cfgScale.coerceIn(1f, MAX_CFG),
-                size = preset.size,
+                width = preset.size,
+                height = preset.size,
                 status = "Settings for this model: ${preset.label}",
             )
         }
@@ -121,7 +158,19 @@ class DiffusionStudioController(
 
     /** CFG scale, rounded to 0.5 and clamped to `1..20`. */
     fun setCfgScale(scale: Float) = mutableState.update { it.copy(cfgScale = normalizeCfgScale(scale)) }
-    fun setSize(size: Int) = mutableState.update { it.copy(size = size) }
+
+    /** Sets a square size. */
+    fun setSize(size: Int) = mutableState.update { it.copy(width = size, height = size) }
+    fun setWidth(width: Int) = mutableState.update { it.copy(width = width) }
+    fun setHeight(height: Int) = mutableState.update { it.copy(height = height) }
+
+    /** Sets `BackendConfig.useDeviceProfile`; the engine is reloaded with it on the next generation. */
+    fun setUseDeviceProfile(enabled: Boolean) = mutableState.update { it.copy(useDeviceProfile = enabled) }
+
+    /** Rounds width and height to the nearest valid size for the loaded model ([DiffusionStudioState.sizeMultiple]). */
+    fun snapSize() = mutableState.update {
+        it.copy(width = snapToMultiple(it.width, it.sizeMultiple), height = snapToMultiple(it.height, it.sizeMultiple))
+    }
     fun setSeedText(text: String) = mutableState.update { it.copy(seedText = text.filter { c -> c.isDigit() }.take(10)) }
     fun setRandomSeed(enabled: Boolean) = mutableState.update { it.copy(randomSeed = enabled) }
     fun setExportPath(path: String) = mutableState.update { it.copy(exportPath = path) }
@@ -138,8 +187,8 @@ class DiffusionStudioController(
             DiffusionGenerationParams(
                 prompt = current.prompt.trim(),
                 negativePrompt = current.negativePrompt.trim(),
-                width = current.size,
-                height = current.size,
+                width = current.width,
+                height = current.height,
                 sampleSteps = current.steps,
                 cfgScale = current.cfgScale,
                 seed = seed,
@@ -153,10 +202,15 @@ class DiffusionStudioController(
         }
         job = scope.launch {
             try {
-                val config = if (current.backend == ComputeBackend.CPU_ONLY) BackendConfig.CPU else BackendConfig(backend = current.backend)
+                val config = BackendConfig(
+                    backend = current.backend,
+                    gpuLayers = if (current.backend == ComputeBackend.CPU_ONLY) 0 else BackendConfig.ALL_GPU_LAYERS,
+                    useDeviceProfile = current.useDeviceProfile,
+                )
                 val path = current.modelPath.trim()
-                val key = "sd:$path|${config.backend}"
-                loadedKey?.takeIf { it != key }?.let { residents.remove(it) }
+                val key = "sd:$path|${config.backend}" + if (config.useDeviceProfile) "" else "|no-profile"
+                // A different model or configuration: free the old engine's native memory before the new one loads.
+                loadedKey?.takeIf { it != key }?.let { residents.removeAndAwait(it) }
                 val lease = residents.lease(key) {
                     var opened: ImageGenerator? = null
                     val generator = try {
@@ -179,6 +233,12 @@ class DiffusionStudioController(
                             activity = DiffusionActivity.GENERATING,
                             loadedBackend = generator.activeBackend,
                             usesGpu = generator.usesGpu,
+                            requestedConfig = config,
+                            appliedConfig = generator.config,
+                            fallbackReason = generator.backendFallbackReason,
+                            deviceName = generator.activeDeviceName,
+                            // Another model may have been chosen while this one loaded: its multiple is not this one's.
+                            dimensionMultiple = if (it.modelPath.trim() == path) generator.dimensionMultiple else it.dimensionMultiple,
                         )
                     }
                     generator.generate(params).collect { event ->
@@ -255,9 +315,21 @@ class DiffusionStudioController(
 
     companion object {
         const val MAX_STEPS: Int = 50
+
+        /** Width / height stepper increment: the smallest multiple every SD 1.x / 2.x / XL model accepts. */
+        const val SIZE_STEP: Int = 64
         const val MAX_CFG: Float = 20f
         const val MAX_SEED: Long = 4_294_967_295L
         val SIZES: List<Int> = listOf(256, 384, 512)
+
+        /** The largest width / height the studio offers. */
+        const val MAX_SIZE: Int = 1024
+
+        /** [value] rounded to the nearest multiple of [multiple], within `multiple..`[MAX_SIZE]. */
+        fun snapToMultiple(value: Int, multiple: Int): Int {
+            val rounded = ((value + multiple / 2) / multiple) * multiple
+            return rounded.coerceIn(multiple, MAX_SIZE / multiple * multiple)
+        }
 
         /** Rounds CFG scale to 0.5 and clamps to `1..20`. */
         fun normalizeCfgScale(scale: Float): Float = (kotlin.math.round(scale * 2) / 2f).coerceIn(1f, MAX_CFG)

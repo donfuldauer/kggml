@@ -17,21 +17,38 @@ import kotlinx.coroutines.flow.flow
  */
 class FakeImageGenerator(
     override val modelPath: String,
-    override val config: BackendConfig,
+    val requested: BackendConfig,
     var stepGate: Channel<Unit>? = null,
     var failAtStep: Int? = null,
     var failure: InferenceException? = null,
+    override var dimensionMultiple: Int = 64,
+    override var backendFallbackReason: String? = null,
+    override var activeDeviceName: String? = null,
+    /** What the device profile filled in; `null` reports the requested configuration unchanged. */
+    var profileConfig: BackendConfig? = null,
 ) : ImageGenerator {
     val requests = mutableListOf<DiffusionGenerationParams>()
     var closed = false
         private set
+    var awaitedClose = false
+        private set
+    override val config: BackendConfig get() = profileConfig ?: requested
 
     override val activeBackend: ComputeBackend
         get() = if (config.backend == ComputeBackend.CPU_ONLY) ComputeBackend.CPU_ONLY else ComputeBackend.GPU_METAL
     override val usesGpu: Boolean get() = activeBackend != ComputeBackend.CPU_ONLY
     override val estimatedBytes: Long = 2000
 
-    override fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> = flow {
+    override fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> {
+        // Like DiffusionEngine.generate: a size the model cannot produce fails at once, before any native work.
+        require(params.width % dimensionMultiple == 0 && params.height % dimensionMultiple == 0) {
+            "width and height must be multiples of $dimensionMultiple for this model (DiffusionModelInfo.dimensionMultiple), " +
+                "got ${params.width}x${params.height}"
+        }
+        return steps(params)
+    }
+
+    private fun steps(params: DiffusionGenerationParams): Flow<DiffusionEvent> = flow {
         requests += params
         emit(DiffusionEvent.Progress(DiffusionPhase.DENOISING, 0, params.sampleSteps, 0f))
         for (step in 1..params.sampleSteps) {
@@ -43,6 +60,11 @@ class FakeImageGenerator(
             emit(DiffusionEvent.Progress(DiffusionPhase.DENOISING, step, params.sampleSteps, 0.5f))
         }
         emit(DiffusionEvent.Completed(fakeImage(params.width, params.height, params.seed)))
+    }
+
+    override suspend fun closeAndAwait() {
+        awaitedClose = true
+        close()
     }
 
     override fun close() {
