@@ -1,8 +1,12 @@
 package com.donfuldauer.kggml.samples.showcase.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.MemoryPressureLevel
 import com.donfuldauer.kggml.models.ChecksumMismatchException
 import com.donfuldauer.kggml.models.DownloadEvent
+import com.donfuldauer.kggml.models.HuggingFaceAccessException
+import com.donfuldauer.kggml.models.HuggingFaceException
+import com.donfuldauer.kggml.models.HuggingFaceNotFoundException
 import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatBytes
 import kotlinx.coroutines.CancellationException
@@ -20,6 +24,9 @@ import kotlinx.coroutines.withContext
 enum class DownloadPhase(val label: String) {
     NOT_DOWNLOADED("Not downloaded"),
     PARTIAL("Paused (resumable)"),
+
+    /** A Hugging Face Hub model is being resolved (commit, size, SHA-256) before its download starts. */
+    RESOLVING("Resolving on Hugging Face…"),
     DOWNLOADING("Downloading"),
     VERIFYING("Verifying SHA-256…"),
     INSTALLED("Installed"),
@@ -58,7 +65,8 @@ data class CatalogRow(
 ) {
     /** Completed fraction of a running / paused download, `null` if the size is unknown. */
     val fraction: Float? get() = totalBytes?.takeIf { it > 0 }?.let { (downloadedBytes.toDouble() / it).toFloat().coerceIn(0f, 1f) }
-    val isTransferring: Boolean get() = phase == DownloadPhase.DOWNLOADING || phase == DownloadPhase.VERIFYING
+    val isTransferring: Boolean
+        get() = phase == DownloadPhase.RESOLVING || phase == DownloadPhase.DOWNLOADING || phase == DownloadPhase.VERIFYING
     val canDownload: Boolean get() = !isTransferring && phase != DownloadPhase.INSTALLED
     val isInstalled: Boolean get() = phase == DownloadPhase.INSTALLED
     val tag: String get() = modelRowTag(model.id)
@@ -170,7 +178,8 @@ class ModelManagerController(
         val model = row.model
         updateRow(id) {
             it.copy(
-                phase = DownloadPhase.DOWNLOADING,
+                // A Hub model is resolved first; DownloadEvent.Started then switches the row to DOWNLOADING.
+                phase = if (model.source is CatalogSource.Hub) DownloadPhase.RESOLVING else DownloadPhase.DOWNLOADING,
                 error = null,
                 verification = null,
                 sha256 = null,
@@ -183,31 +192,16 @@ class ModelManagerController(
             try {
                 store.download(model).collect { event -> onDownloadEvent(id, event) }
             } catch (e: CancellationException) {
-                updateRow(id) { if (it.isTransferring) it.copy(phase = DownloadPhase.PARTIAL) else it }
+                updateRow(id, ::paused)
                 mutableState.update { it.copy(status = "Paused ${model.displayName}; the .part file is kept for resume") }
                 throw e
             } catch (e: ChecksumMismatchException) {
-                updateRow(id) {
-                    it.copy(
-                        phase = DownloadPhase.FAILED,
-                        verification = Verification.MISMATCH,
-                        sha256 = e.actualSha256,
-                        downloadedBytes = 0,
-                        error = "SHA-256 mismatch: expected ${e.expectedSha256.take(12)}…, got ${e.actualSha256.take(12)}… " +
-                            "(partial file deleted)",
-                    )
-                }
+                updateRow(id) { checksumMismatch(it, e) }
             } catch (t: Throwable) {
                 updateRow(id) {
                     it.copy(
-                        phase = if (it.downloadedBytes >
-                            0
-                        ) {
-                            DownloadPhase.PARTIAL
-                        } else {
-                            DownloadPhase.FAILED
-                        },
-                        error = t.describe(),
+                        phase = if (it.downloadedBytes > 0) DownloadPhase.PARTIAL else DownloadPhase.FAILED,
+                        error = describeDownloadError(t),
                     )
                 }
             } finally {
@@ -400,6 +394,34 @@ class ModelManagerController(
         }
     }
 
+    /** A row whose download was paused (cancelled). */
+    private fun paused(row: CatalogRow): CatalogRow = when {
+        // Paused while resolving: nothing new was downloaded, so the row is what it was before.
+        row.phase == DownloadPhase.RESOLVING && row.downloadedBytes == 0L -> row.copy(phase = DownloadPhase.NOT_DOWNLOADED)
+        row.isTransferring -> row.copy(phase = DownloadPhase.PARTIAL)
+        else -> row
+    }
+
+    /** A row whose download failed with [e]: before the download (resolving) or after it (verifying). */
+    private fun checksumMismatch(row: CatalogRow, e: ChecksumMismatchException): CatalogRow = if (row.phase == DownloadPhase.RESOLVING) {
+        // The Hub's digest differs from the catalog's: rejected before any byte was downloaded.
+        row.copy(
+            phase = if (row.downloadedBytes > 0) DownloadPhase.PARTIAL else DownloadPhase.FAILED,
+            verification = Verification.MISMATCH,
+            error = "The Hub's SHA-256 (${e.actualSha256.take(DIGEST_PREFIX)}…) differs from the catalog's " +
+                "(${e.expectedSha256.take(DIGEST_PREFIX)}…): not downloaded",
+        )
+    } else {
+        row.copy(
+            phase = DownloadPhase.FAILED,
+            verification = Verification.MISMATCH,
+            sha256 = e.actualSha256,
+            downloadedBytes = 0,
+            error = "SHA-256 mismatch: expected ${e.expectedSha256.take(DIGEST_PREFIX)}…, " +
+                "got ${e.actualSha256.take(DIGEST_PREFIX)}… (partial file deleted)",
+        )
+    }
+
     private fun refreshDiskUsage() {
         scope.launch {
             val files = runCatching { withContext(ioDispatcher) { store.files() } }.getOrNull() ?: return@launch
@@ -410,4 +432,28 @@ class ModelManagerController(
     private fun updateRow(id: String, transform: (CatalogRow) -> CatalogRow) = mutableState.update { state ->
         state.copy(rows = state.rows.map { if (it.model.id == id) transform(it) else it })
     }
+
+    private companion object {
+        /** Hex digits of a digest shown in an error. */
+        const val DIGEST_PREFIX = 12
+    }
+}
+
+/** A row error for a failed download: the typed Hugging Face Hub errors in words, anything else as [describe]. */
+@OptIn(ExperimentalKggmlApi::class)
+internal fun describeDownloadError(t: Throwable): String = when (t) {
+    is HuggingFaceNotFoundException -> when (t.kind) {
+        HuggingFaceNotFoundException.Kind.REPOSITORY -> "Hugging Face: repository ${t.file.repo} not found (or private)"
+        HuggingFaceNotFoundException.Kind.REVISION -> "Hugging Face: revision ${t.file.revision} of ${t.file.repo} not found"
+        HuggingFaceNotFoundException.Kind.FILE -> "Hugging Face: ${t.file.path} not found in ${t.file.repo}"
+    }
+
+    is HuggingFaceAccessException -> if (t.gated) {
+        "Hugging Face: ${t.file.repo} is gated (HTTP ${t.statusCode}): accept its conditions on the Hub and use a token"
+    } else {
+        "Hugging Face: access to ${t.file.repo} denied (HTTP ${t.statusCode})"
+    }
+
+    is HuggingFaceException -> "Hugging Face: ${t.message ?: "unexpected answer"}"
+    else -> t.describe()
 }

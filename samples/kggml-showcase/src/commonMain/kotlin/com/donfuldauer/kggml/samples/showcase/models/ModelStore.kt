@@ -1,6 +1,9 @@
 package com.donfuldauer.kggml.samples.showcase.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.models.ChecksumMismatchException
 import com.donfuldauer.kggml.models.DownloadEvent
+import com.donfuldauer.kggml.models.HuggingFaceResolver
 import com.donfuldauer.kggml.models.ModelCache
 import com.donfuldauer.kggml.models.ModelDownloader
 import com.donfuldauer.kggml.models.ModelFileSystem
@@ -10,6 +13,8 @@ import com.donfuldauer.kggml.models.PeakRamEstimate
 import com.donfuldauer.kggml.models.Sha256
 import com.donfuldauer.kggml.models.defaultModelFileSystem
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 
 /** Pre-load peak RAM estimate of a model (see `PeakRamEstimate`). */
 data class RamBreakdown(val weightsBytes: Long, val kvCacheBytes: Long, val computeBytes: Long, val overheadBytes: Long) {
@@ -50,7 +55,12 @@ interface ModelStore {
     /** Absolute path of [fileName] inside [directory]. */
     fun pathFor(fileName: String): String
 
-    /** Resumable, verified download of [model] into [directory] (cold flow; cancelling keeps the `.part` file). */
+    /**
+     * Resumable, verified download of [model] into [directory] (cold flow; cancelling keeps the `.part` file). A
+     * [CatalogSource.Hub] model is resolved on the Hub first (before [DownloadEvent.Started]); a resolution error
+     * (`HuggingFaceException`, `DownloadTransportException`) or a catalog digest that differs from the Hub's
+     * ([ChecksumMismatchException]) fails the flow before any byte is downloaded.
+     */
     fun download(model: CatalogModel): Flow<DownloadEvent>
 
     /** Parses the GGUF / Whisper header at [path] (any path, not only inside [directory]). */
@@ -66,12 +76,28 @@ interface ModelStore {
     fun clearPartialDownloads(): List<String>
 }
 
-/** [ModelStore] over `:kggml-model-manager`'s [ModelCache], [ModelDownloader] and [ModelInspector]. */
-class DiskModelStore(
+/**
+ * [ModelStore] over `:kggml-model-manager`'s [ModelCache], [ModelDownloader], [HuggingFaceResolver] and
+ * [ModelInspector].
+ *
+ * @param resolver resolves [CatalogSource.Hub] models (its resolution is kept as a sidecar next to the model, so a
+ *   pinned model resolves again offline). Only this constructor names the experimental [HuggingFaceResolver] (tests
+ *   pass one over a fake transport); the other one uses the public Hub, so the app needs no opt-in to create a store.
+ */
+@OptIn(ExperimentalKggmlApi::class)
+class DiskModelStore @ExperimentalKggmlApi constructor(
     override val directory: String,
-    private val fileSystem: ModelFileSystem = defaultModelFileSystem(),
-    private val downloader: ModelDownloader = ModelDownloader(fileSystem = fileSystem),
+    private val fileSystem: ModelFileSystem,
+    private val downloader: ModelDownloader,
+    private val resolver: HuggingFaceResolver,
 ) : ModelStore {
+    /** A store of [directory] that resolves Hub models on the public Hugging Face Hub. */
+    constructor(
+        directory: String,
+        fileSystem: ModelFileSystem = defaultModelFileSystem(),
+        downloader: ModelDownloader = ModelDownloader(fileSystem = fileSystem),
+    ) : this(directory, fileSystem, downloader, HuggingFaceResolver())
+
     private val cache = ModelCache(directory, fileSystem)
 
     override fun files(): List<StoredFile> =
@@ -83,8 +109,19 @@ class DiskModelStore(
 
     override fun pathFor(fileName: String): String = cache.pathFor(fileName)
 
-    override fun download(model: CatalogModel): Flow<DownloadEvent> =
-        downloader.download(cache.downloadRequest(url = model.url, fileName = model.fileName, expectedSha256 = model.sha256))
+    override fun download(model: CatalogModel): Flow<DownloadEvent> = when (val source = model.source) {
+        is CatalogSource.Direct ->
+            downloader.download(cache.downloadRequest(url = source.url, fileName = model.fileName, expectedSha256 = model.sha256))
+
+        is CatalogSource.Hub -> flow {
+            val resolved = resolver.resolve(source.file, cache, model.fileName)
+            val catalog = model.sha256?.lowercase()
+            val hub = resolved.sha256
+            // A catalog digest the Hub does not confirm (or a Hub file without one) fails before any byte is fetched.
+            if (catalog != null && catalog != hub) throw ChecksumMismatchException(catalog, hub ?: "none (not an LFS file)")
+            emitAll(downloader.download(resolver.downloadRequest(resolved, cache, model.fileName)))
+        }
+    }
 
     override fun inspect(path: String): ModelMetadata = ModelInspector.inspectFile(path, fileSystem).toMetadata()
 

@@ -1,5 +1,8 @@
 package com.donfuldauer.kggml.samples.showcase.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.models.HuggingFaceFile
+
 /** What a catalog model is used for (decides which screen can use it). */
 enum class ModelKind(val label: String) {
     WHISPER("Speech (whisper.cpp)"),
@@ -24,12 +27,29 @@ data class DiffusionPreset(val steps: Int, val cfgScale: Float, val size: Int) {
     }
 }
 
+/** Where a [CatalogModel] is downloaded from. */
+sealed interface CatalogSource {
+    /**
+     * A file on the Hugging Face Hub, resolved with `HuggingFaceResolver` before the download: pinned to a commit,
+     * with the size and LFS SHA-256 the Hub reports (compared with the catalog's [CatalogModel.sha256] before any
+     * byte is downloaded).
+     */
+    @OptIn(ExperimentalKggmlApi::class)
+    data class Hub(val file: HuggingFaceFile) : CatalogSource
+
+    /** Any other `https://` URL (a file not on the Hub), downloaded as is. */
+    data class Direct(val url: String) : CatalogSource
+}
+
 /**
  * One downloadable model of the curated catalog.
  *
- * @property approxSizeBytes approximate size, for display only (never passed as `expectedSizeBytes`, so an upstream
- *   re-upload does not break the download).
- * @property sha256 expected SHA-256 (64 hex digits) when known; `null` downloads unverified and the UI says so.
+ * @property source where the file comes from: the Hugging Face Hub (resolved and pinned) or a direct URL.
+ * @property approxSizeBytes approximate size, for display only (never passed as `expectedSizeBytes`; a [CatalogSource.Hub]
+ *   download checks the size the Hub reports instead).
+ * @property sha256 expected SHA-256 (64 hex digits). Every [CatalogSource.Hub] entry has one (the Hub's LFS digest at
+ *   the pinned commit); only a [CatalogSource.Direct] entry may leave it `null`, which downloads unverified and the
+ *   UI says so.
  * @property projectorId catalog id of the `mmproj` file a vision LLM needs.
  * @property diffusionPreset settings a diffusion model is made for, applied when it is chosen.
  */
@@ -37,7 +57,7 @@ data class CatalogModel(
     val id: String,
     val displayName: String,
     val kind: ModelKind,
-    val url: String,
+    val source: CatalogSource,
     val fileName: String,
     val approxSizeBytes: Long,
     val license: String,
@@ -54,59 +74,88 @@ data class CatalogModel(
     }
 }
 
+/** A [CatalogSource.Hub] source: [path] of model repository [repo] at commit [commit]. */
+@OptIn(ExperimentalKggmlApi::class)
+private fun hub(repo: String, path: String, commit: String): CatalogSource = CatalogSource.Hub(HuggingFaceFile(repo, path, commit))
+
 /**
- * The curated catalog: small public models that run on phones. SHA-256 digests are left `null` unless they were
- * checked against the upstream file, so those downloads are reported as "unverified" (size and integrity of the
- * transfer are still checked; the digest is computed and shown).
+ * The curated catalog: small public models that run on phones. Every entry is a Hugging Face Hub file pinned to the
+ * commit `main` pointed to on 2026-12-05, with the Hub's LFS SHA-256 of that commit, so every download is resolved,
+ * size-checked and SHA-256 verified. The "unverified" path remains only for [CatalogSource.Direct] entries without a
+ * digest.
  */
 val DEFAULT_MODEL_CATALOG: List<CatalogModel> = listOf(
     CatalogModel(
         id = "whisper-tiny-en",
         displayName = "Whisper tiny.en",
         kind = ModelKind.WHISPER,
-        url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
+        source = hub(
+            repo = "ggerganov/whisper.cpp",
+            path = "ggml-tiny.en.bin",
+            commit = "5359861c739e955e79d9a303bcbc70fb988958b1",
+        ),
         fileName = "ggml-tiny.en.bin",
-        approxSizeBytes = 77_700_000L,
+        approxSizeBytes = 77_704_715L,
         license = "MIT",
+        sha256 = "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
     ),
     CatalogModel(
         id = "qwen2.5-0.5b-instruct-q4km",
         displayName = "Qwen2.5 0.5B Instruct Q4_K_M",
         kind = ModelKind.LLM,
-        url = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        source = hub(
+            repo = "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+            path = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            commit = "9217f5db79a29953eb74d5343926648285ec7e67",
+        ),
         fileName = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-        approxSizeBytes = 491_000_000L,
+        approxSizeBytes = 491_400_032L,
         license = "Apache-2.0",
+        sha256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
     ),
     CatalogModel(
         id = "smolvlm-256m-instruct-q8",
         displayName = "SmolVLM 256M Instruct Q8_0",
         kind = ModelKind.VISION_LLM,
-        url = "https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/resolve/main/SmolVLM-256M-Instruct-Q8_0.gguf",
+        source = hub(
+            repo = "ggml-org/SmolVLM-256M-Instruct-GGUF",
+            path = "SmolVLM-256M-Instruct-Q8_0.gguf",
+            commit = "b9e4379657e1450d04d02eec8e345667265b0a00",
+        ),
         fileName = "SmolVLM-256M-Instruct-Q8_0.gguf",
-        approxSizeBytes = 175_000_000L,
+        approxSizeBytes = 175_054_528L,
         license = "Apache-2.0",
+        sha256 = "2a31195d3769c0b0fd0a4906201666108834848db768af11de1d2cef7cd35e65",
         projectorId = "smolvlm-256m-mmproj-q8",
     ),
     CatalogModel(
         id = "smolvlm-256m-mmproj-q8",
         displayName = "SmolVLM 256M projector Q8_0",
         kind = ModelKind.VISION_PROJECTOR,
-        url = "https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/resolve/main/mmproj-SmolVLM-256M-Instruct-Q8_0.gguf",
+        source = hub(
+            repo = "ggml-org/SmolVLM-256M-Instruct-GGUF",
+            path = "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf",
+            commit = "b9e4379657e1450d04d02eec8e345667265b0a00",
+        ),
         fileName = "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf",
-        approxSizeBytes = 104_000_000L,
+        approxSizeBytes = 103_769_856L,
         license = "Apache-2.0",
+        sha256 = "7e943f7c53f0382a6fc41b6ee0c2def63ba4fded9ab8ed039cc9e2ab905e0edd",
     ),
     // Distilled SD 2.1 (SD-Turbo): a usable 512x512 image in 1-4 steps without classifier-free guidance, i.e. 1-4
     // UNet passes instead of 40 for SD 1.5 at 20 steps with CFG. f16 weights with q8_0 matrices for stable-diffusion.cpp
-    // (pinned revision; its upstream SHA-256 is verified on download).
+    // (its upstream SHA-256 is verified on download).
     CatalogModel(
         id = "sd-turbo-q8",
         displayName = "SD-Turbo Q8_0 (fast: 4 steps, CFG 1)",
         kind = ModelKind.DIFFUSION,
-        url = "https://huggingface.co/Green-Sky/SD-Turbo-GGUF/resolve/19a31586d02d64a73b4419bc193b3ecfaf38e1f0/sd_turbo-f16-q8_0.gguf",
+        source = hub(
+            repo = "Green-Sky/SD-Turbo-GGUF",
+            path = "sd_turbo-f16-q8_0.gguf",
+            commit = "19a31586d02d64a73b4419bc193b3ecfaf38e1f0",
+        ),
         fileName = "sd_turbo-f16-q8_0.gguf",
-        approxSizeBytes = 2_023_700_000L,
+        approxSizeBytes = 2_023_745_376L,
         license = "Stability AI Community License (Powered by Stability AI)",
         sha256 = "d50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580",
         diffusionPreset = DiffusionPreset(steps = 4, cfgScale = 1f, size = 512),
@@ -115,9 +164,14 @@ val DEFAULT_MODEL_CATALOG: List<CatalogModel> = listOf(
         id = "sd-v1-5-pruned-emaonly",
         displayName = "Stable Diffusion v1.5 (pruned, EMA only; slow on phones)",
         kind = ModelKind.DIFFUSION,
-        url = "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly.safetensors",
+        source = hub(
+            repo = "stable-diffusion-v1-5/stable-diffusion-v1-5",
+            path = "v1-5-pruned-emaonly.safetensors",
+            commit = "451f4fe16113bff5a5d2269ed5ad43b0592e9a14",
+        ),
         fileName = "v1-5-pruned-emaonly.safetensors",
-        approxSizeBytes = 4_270_000_000L,
+        approxSizeBytes = 4_265_146_304L,
         license = "CreativeML OpenRAIL-M",
+        sha256 = "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa",
     ),
 )

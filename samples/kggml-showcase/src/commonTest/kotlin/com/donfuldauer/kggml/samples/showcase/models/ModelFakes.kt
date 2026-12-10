@@ -1,18 +1,32 @@
 package com.donfuldauer.kggml.samples.showcase.models
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.models.DownloadEvent
+import com.donfuldauer.kggml.models.HuggingFaceFile
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
-/** Two-entry test catalog: a GGUF LLM with a published SHA-256 and a Whisper model without one. */
+/** The Hugging Face Hub entry of [TEST_CATALOG] (`hub`). */
+object TestHub {
+    /** Commit the entry is pinned to. */
+    const val COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+    /** Its catalog SHA-256 (of the bytes `abc`). */
+    const val SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+
+/**
+ * Test catalog: direct-URL entries (a GGUF LLM with a published SHA-256, a Whisper model and an SD model without one)
+ * and a Hugging Face Hub entry (`hub`, resolved before its download starts).
+ */
 val TEST_CATALOG: List<CatalogModel> = listOf(
     CatalogModel(
         id = "llm",
         displayName = "Test LLM",
         kind = ModelKind.LLM,
-        url = "https://example.invalid/llm.gguf",
+        source = CatalogSource.Direct("https://example.invalid/llm.gguf"),
         fileName = "llm.gguf",
         approxSizeBytes = 1000,
         license = "MIT",
@@ -22,7 +36,7 @@ val TEST_CATALOG: List<CatalogModel> = listOf(
         id = "whisper",
         displayName = "Test Whisper",
         kind = ModelKind.WHISPER,
-        url = "https://example.invalid/ggml-tiny.bin",
+        source = CatalogSource.Direct("https://example.invalid/ggml-tiny.bin"),
         fileName = "ggml-tiny.bin",
         approxSizeBytes = 500,
         license = "MIT",
@@ -31,11 +45,25 @@ val TEST_CATALOG: List<CatalogModel> = listOf(
         id = "sd",
         displayName = "Test SD",
         kind = ModelKind.DIFFUSION,
-        url = "https://example.invalid/sd.safetensors",
+        source = CatalogSource.Direct("https://example.invalid/sd.safetensors"),
         fileName = "sd.safetensors",
         approxSizeBytes = 2000,
         license = "MIT",
     ),
+    hubTestModel(),
+)
+
+/** The Hub entry of [TEST_CATALOG]: `owner/repo`'s `hub.gguf` at [TestHub.COMMIT]. */
+@OptIn(ExperimentalKggmlApi::class)
+private fun hubTestModel() = CatalogModel(
+    id = "hub",
+    displayName = "Test Hub LLM",
+    kind = ModelKind.LLM,
+    source = CatalogSource.Hub(HuggingFaceFile("owner/repo", "hub.gguf", TestHub.COMMIT)),
+    fileName = "hub.gguf",
+    approxSizeBytes = 3,
+    license = "MIT",
+    sha256 = TestHub.SHA256,
 )
 
 val TEST_METADATA = ModelMetadata(
@@ -57,8 +85,10 @@ val TEST_METADATA = ModelMetadata(
 /**
  * In-memory [ModelStore]. Downloads are scripted per file name: the test sends [DownloadEvent]s (or a [Throwable]
  * to fail) through [script]; a [DownloadEvent.Completed] installs the file. Progress events are mirrored into the
- * `.part` size so a later download "resumes". [failures] makes an operation (`files`, `sha256`, `delete`,
- * `clearPartialDownloads`) throw, like an unreadable or read-only model directory.
+ * `.part` size so a later download "resumes"; a [CatalogSource.Hub] model's scripted [Throwable] before its first
+ * event stands for a resolution error (the real store resolves inside the flow, before `Started`). [failures] makes
+ * an operation (`files`, `sha256`, `delete`, `clearPartialDownloads`) throw, like an unreadable or read-only model
+ * directory.
  */
 class FakeModelStore(override val directory: String = "/data/models") : ModelStore {
     val files = LinkedHashMap<String, Long>()
