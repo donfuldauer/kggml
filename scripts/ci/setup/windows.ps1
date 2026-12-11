@@ -12,6 +12,10 @@
     (kggml-runtime-vulkan, issue #92) builds with: an existing SDK in VULKAN_SDK is used as is; otherwise the pinned
     LunarG SDK below is downloaded, checked against its SHA-256 and installed to C:\VulkanSDK\<version>. VULKAN_SDK is
     exported to later GitHub Actions steps (GITHUB_ENV); on a contributor's PC set it in the shell that builds.
+  - On GitHub Actions (GITHUB_ACTIONS=true) Gradle is pointed at Maven Central mirrors: Maven Central answers the
+    hosted runners' shared egress IPs with HTTP 429, so scripts/gradle/maven-central-mirror.init.gradle.kts is copied
+    into the Gradle user home's init.d, as scripts/install-gradle-mirror.sh does on Linux and macOS
+    (KGGML_GRADLE_MIRROR=1 forces it, KGGML_GRADLE_MIRROR=0 skips it).
 
   Installing Visual Studio components needs administrator rights. The script runs the installer directly when it is
   already elevated (as on hosted runners); otherwise it asks Windows to elevate through the UAC prompt, and if that
@@ -35,6 +39,16 @@ function Test-Admin {
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $elevated = Test-Admin
 Write-Host "runner setup (windows): running as $identity (administrator: $elevated)"
+
+# ---- Maven Central mirrors for Gradle (scripts/install-gradle-mirror.sh) ------------------------------------------
+if ($env:KGGML_GRADLE_MIRROR -eq '1' -or ($env:KGGML_GRADLE_MIRROR -ne '0' -and $env:GITHUB_ACTIONS -eq 'true')) {
+    $mirrorSrc = Join-Path $PSScriptRoot '..\..\gradle\maven-central-mirror.init.gradle.kts'
+    $gradleHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path $HOME '.gradle' }
+    $initDir = Join-Path $gradleHome 'init.d'
+    New-Item -ItemType Directory -Force -Path $initDir | Out-Null
+    Copy-Item -Path $mirrorSrc -Destination (Join-Path $initDir 'maven-central-mirror.init.gradle.kts') -Force
+    Write-Host "runner setup (windows): Maven Central mirror init script installed ($initDir)"
+}
 
 # ---- Visual Studio ----------------------------------------------------------------------------------------------
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'

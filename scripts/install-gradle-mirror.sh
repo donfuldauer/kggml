@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Installs scripts/gradle/maven-central-mirror.init.gradle.kts into the Gradle user home so every Gradle build
-# in a Claude Code cloud session reads Maven Central through a mirror (Central answers the shared cloud egress IPs
-# with HTTP 429): the self-hosted one in KGGML_GRADLE_MIRROR_URL while it answers, else Google's public mirror.
-# Run by the .claude/settings.json SessionStart hook. Idempotent and quiet.
+# reads Maven Central through a mirror (Central answers shared egress IPs with HTTP 429 Too Many Requests): the
+# self-hosted one in KGGML_GRADLE_MIRROR_URL while it answers, else Google's public mirror, Central itself last.
+# Idempotent and quiet.
 #
-# Does nothing outside cloud sessions (CLAUDE_CODE_REMOTE != true), so CI and contributors' machines keep
-# resolving from Maven Central directly. KGGML_GRADLE_MIRROR=1 forces the install, KGGML_GRADLE_MIRROR=0 skips it.
+# Runs in Claude Code cloud sessions (CLAUDE_CODE_REMOTE=true; the .claude/settings.json SessionStart hook) and on
+# GitHub Actions runners (GITHUB_ACTIONS=true; scripts/ci/setup/linux.sh and macos.sh, and the CodeQL workflow,
+# whose hosted runners share egress IPs too). Contributors' machines keep resolving from Maven Central directly.
+# KGGML_GRADLE_MIRROR=1 forces the install, KGGML_GRADLE_MIRROR=0 skips it.
 set -euo pipefail
 
 case "${KGGML_GRADLE_MIRROR:-}" in
   0) exit 0 ;;
   1) ;;
-  *) [[ "${CLAUDE_CODE_REMOTE:-}" == "true" ]] || exit 0 ;;
+  *) [[ "${CLAUDE_CODE_REMOTE:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" ]] || exit 0 ;;
 esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

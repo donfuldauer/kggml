@@ -111,6 +111,11 @@ jobs:
           db-location: ${{ runner.temp }}/codeql-databases
           queries: security-and-quality
 
+      # Maven Central answers the hosted runners' shared egress IPs with HTTP 429: read it through mirrors (Google's
+      # public Maven Central mirror, Central itself last). Other building jobs get this from scripts/ci/setup/*.
+      - name: Point Gradle at Maven Central mirrors (scripts/install-gradle-mirror.sh)
+        run: ./scripts/install-gradle-mirror.sh
+
       # Compiles the JVM main code of every SDK module (no native build: the Exec tasks are excluded). No build or
       # configuration cache: CodeQL must observe every compiler invocation.
       - name: Build the JVM code for CodeQL

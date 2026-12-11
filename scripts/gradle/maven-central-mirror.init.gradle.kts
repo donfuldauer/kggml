@@ -1,9 +1,9 @@
-// Gradle init script for Claude Code cloud sessions: Maven Central rate-limits their shared egress IPs with
-// HTTP 429, so read it through a mirror instead.
+// Gradle init script for Claude Code cloud sessions and GitHub Actions runners: Maven Central rate-limits their
+// shared egress IPs with HTTP 429, so read it through a mirror instead.
 //
-// Installed into ~/.gradle/init.d/ by scripts/install-gradle-mirror.sh (the .claude/settings.json SessionStart
-// hook, cloud sessions only) and passed with --init-script by the cloud environment's dependency warm-up.
-// Not used by CI or on contributors' machines.
+// Installed into ~/.gradle/init.d/ by scripts/install-gradle-mirror.sh (the .claude/settings.json SessionStart hook
+// in cloud sessions; scripts/ci/setup/linux.sh, macos.sh and windows.ps1 on GitHub Actions runners) and passed with
+// --init-script by the cloud environment's dependency warm-up. Not used on contributors' machines.
 //
 // Repository order, first match wins:
 // 1. Optional self-hosted mirror, KGGML_GRADLE_MIRROR_URL (e.g. a Reposilite repository proxying Maven Central,

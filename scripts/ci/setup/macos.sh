@@ -47,6 +47,10 @@ done
   exit 1
 }
 
+# Before any early exit: every job that builds runs this script before its first Gradle call. On GitHub Actions this
+# points Gradle at Maven Central mirrors (Central answers the hosted runners' shared egress IPs with HTTP 429).
+"$(dirname "${BASH_SOURCE[0]}")/../../install-gradle-mirror.sh"
+
 missing=()
 for tool in ninja cmake; do command -v "${tool}" >/dev/null 2>&1 || missing+=("${tool}"); done
 if [[ ${#missing[@]} -gt 0 ]]; then

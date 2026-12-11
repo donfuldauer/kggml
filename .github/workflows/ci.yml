@@ -79,7 +79,8 @@ on:
       - "!kggml-benchmark/results/**"
       - "!kggml-runtime/profiles/**"
       - "!scripts/*.sh"
-      - "!scripts/gradle/**"
+      # The Maven Central mirror every CI Gradle build reads through (scripts/ci/setup/*).
+      - "scripts/install-gradle-mirror.sh"
       - "!scripts/ci/audit-minimal-sample.sh"
       - "!scripts/ci/samples-at-tag.sh"
       - "!scripts/ci/verify-docs.sh"
