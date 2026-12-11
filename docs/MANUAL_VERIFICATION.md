@@ -367,3 +367,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#294] Live Hugging Face resolution: one public model, one gated model with and without an accepted token, and
   offline start with cached sidecars —
   [`kggml-model-manager/README.md` ("Manual verification")](../kggml-model-manager/README.md#manual-verification)
+- [ ] [#301] `detectLanguage` with a released multilingual model (`ggml-base.bin`) names the right language on short
+  real clips in English, German, Japanese and Spanish —
+  [README, "Language detection"](../README.md#language-detection)

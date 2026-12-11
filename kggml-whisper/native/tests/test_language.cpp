@@ -320,7 +320,8 @@ TEST(Language, EnglishOnlyAutoMeansEnglishWithoutDetection) {
     }
 }
 
-std::vector<std::string> transcript(kggml_whisper_context * ctx, const std::vector<float> & pcm, const char * language) {
+std::vector<std::string> transcript(kggml_whisper_context * ctx, const std::vector<float> & pcm,
+                                    const char * language) {
     auto p = fast_params(language);
     EXPECT_EQ(kggml_whisper_transcribe(ctx, pcm.data(), pcm.size(), &p), KGGML_STATUS_OK) << kggml_whisper_last_error();
     int32_t n = 0;
@@ -378,17 +379,17 @@ TEST(Language, StreamingStateRecordsItsLanguage) {
     EXPECT_FLOAT_EQ(prob, detection.probs[static_cast<size_t>(detection.top)]);
 
     auto de = fast_params("de");
-    ASSERT_EQ(
-        kggml_whisper_transcribe_with_state(ml.get(), st.get(), pcm.data(), pcm.size(), &de, nullptr, 0, nullptr, nullptr),
-        KGGML_STATUS_OK);
+    ASSERT_EQ(kggml_whisper_transcribe_with_state(ml.get(), st.get(), pcm.data(), pcm.size(), &de, nullptr, 0, nullptr,
+                                                  nullptr),
+              KGGML_STATUS_OK);
     ASSERT_EQ(kggml_whisper_state_result_language(st.get(), &id, &prob), KGGML_STATUS_OK);
     EXPECT_EQ(id, 2);
     EXPECT_FLOAT_EQ(prob, -1.0f);
 
     auto yue = fast_params("yue");
-    EXPECT_EQ(
-        kggml_whisper_transcribe_with_state(ml.get(), st.get(), pcm.data(), pcm.size(), &yue, nullptr, 0, nullptr, nullptr),
-        KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_whisper_transcribe_with_state(ml.get(), st.get(), pcm.data(), pcm.size(), &yue, nullptr, 0, nullptr,
+                                                  nullptr),
+              KGGML_STATUS_INVALID_ARGUMENT);
     ASSERT_EQ(kggml_whisper_state_result_language(st.get(), &id, &prob), KGGML_STATUS_OK);
     EXPECT_EQ(id, -1);
     EXPECT_EQ(kggml_whisper_state_result_language(nullptr, &id, &prob), KGGML_STATUS_INVALID_ARGUMENT);

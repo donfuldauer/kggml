@@ -246,6 +246,42 @@ engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options =
 sampling temperature. `StreamingOptions` tunes the voice activity detector (`VadConfig`), the partial-result interval
 and the buffer size.
 
+#### Language detection
+
+`detectLanguage` finds out which language is spoken without transcribing: one encoder pass and one decoder step over
+the first 30 s, much cheaper than a transcription. Use it to pick a model, a UI locale or a translation target first.
+It returns every language the model supports, most likely first. Language detection is experimental API
+([Versioning and API stability](#versioning-and-api-stability)).
+
+<!-- snippet: whisper-detect-language -->
+```kotlin
+// Language detection is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun transcribeInItsLanguage(pcm: FloatArray) {
+    WhisperEngine(modelPath).use { engine -> // a multilingual model, e.g. ggml-base.bin (not .en)
+        val detected = engine.detectLanguage(pcm) // first 30 s: one encoder pass and one decoder step
+        detected.probabilities.take(3).forEach { println("${it.name}: ${it.probability}") }
+        val result = engine.transcribe(pcm, options = TranscriptionOptions(language = detected.language))
+        println("[${result.language}] ${result.text}")
+    }
+}
+```
+
+A transcription with `language = "auto"` (or `null`, on a multilingual model) reports the language it detected in
+`TranscriptionResult.language`, with its probability in `languageProbability`. In a stream with `"auto"`, every
+finished turn detects its own language. `WhisperEngine.supportedLanguages` lists the model's languages: 99 for
+multilingual models before large-v3, 100 for large-v3 and turbo, only `"en"` for English-only (`.en`) models. A
+language is checked against the loaded model when you call `transcribe` or `transcribeStream`, before any audio is
+processed: an unknown language, one the model has no token for (`"yue"` before large-v3), and any language but English
+on an English-only model throw `InvalidInputException`. Codes and whisper's English names are accepted in any case
+(`"de"`, `"German"`). Up to 0.3 an English-only model silently transcribed such calls as English.
+
+Manual check before a release (the test fixture has random weights, so the automated tests only check invariants):
+download `ggml-base.bin` (multilingual) and take a short clip (5–15 s, any sample rate) of clear speech in each of
+English, German, Japanese and Spanish. `detectLanguage` must name each clip's language first (`"en"`, `"de"`, `"ja"`,
+`"es"`) with a probability above 0.5, and `transcribe` with `language = "auto"` must report the same `language`.
+The showcase's Whisper Studio shows both with its "Detect language" button and the transcript header.
+
 ### Text generation (`kggml-llama`)
 
 Use any llama.cpp GGUF model:

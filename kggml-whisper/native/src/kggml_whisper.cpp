@@ -431,7 +431,8 @@ kggml_status detect_language(const kggml_whisper_context * context, whisper_stat
     const int rc = kggml_upstream_lang_auto_detect(context->ctx, state, n_threads, all.data(), abort_cb, abort_data);
     if (aborted()) return fail(KGGML_STATUS_CANCELLED, "language detection cancelled");
     if (rc < 0) {
-        return fail(KGGML_STATUS_NATIVE_FAILURE, ("whisper language detection failed with code " + std::to_string(rc)).c_str());
+        return fail(KGGML_STATUS_NATIVE_FAILURE,
+                    ("whisper language detection failed with code " + std::to_string(rc)).c_str());
     }
     // Upstream's softmax spans every language token id, including ids beyond the model's languages (which are other
     // special tokens there); keep the model's languages only.
@@ -895,9 +896,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_detect_language(kggml_whisper_conte
         if (n_threads < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_threads must be >= 0");
         *out_count = context->n_languages;
         if (capacity < context->n_languages || out_probs == nullptr) {
-            return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
-                        ("probability buffer too small, need " + std::to_string(context->n_languages) + " entries")
-                            .c_str());
+            return fail(
+                KGGML_STATUS_BUFFER_TOO_SMALL,
+                ("probability buffer too small, need " + std::to_string(context->n_languages) + " entries").c_str());
         }
 
         context->abort_polls.store(0, std::memory_order_relaxed);
@@ -911,8 +912,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_detect_language(kggml_whisper_conte
         kggml::whisper::Detection detection{};
         const auto s = kggml::whisper::detect_language(
             context, context->state, feed, n_feed, kggml::whisper::resolve_threads(n_threads),
-            kggml::whisper::abort_callback, context, [context] { return context->abort.load(std::memory_order_acquire); },
-            probs, detection);
+            kggml::whisper::abort_callback, context,
+            [context] { return context->abort.load(std::memory_order_acquire); }, probs, detection);
         if (s != KGGML_STATUS_OK) return s;
         std::copy(probs.begin(), probs.end(), out_probs);
         *out_top = detection.top;

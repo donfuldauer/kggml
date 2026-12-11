@@ -49,6 +49,17 @@ class FakeTranscriber(
     private val available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL),
     var streamError: InferenceException? = null,
     var fileSegments: List<TranscriptionEvent.CommittedSegment> = emptyList(),
+    /** Language and detection probability a file transcription reports. */
+    var fileLanguage: String? = null,
+    var fileLanguageProbability: Float? = null,
+    /** What [detectLanguage] returns, most likely first; [detectionFailure] makes it throw instead. */
+    var languages: List<LanguageGuess> = listOf(
+        LanguageGuess("de", "german", 0.7f),
+        LanguageGuess("en", "english", 0.2f),
+        LanguageGuess("nl", "dutch", 0.06f),
+        LanguageGuess("fr", "french", 0.04f),
+    ),
+    var detectionFailure: Throwable? = null,
     /** Reported through `onError` when the background fallback is installed (e.g. the OS refused the observer). */
     var fallbackFailure: Throwable? = null,
     /** Virtual time a file [transcribe] takes on the test scheduler. */
@@ -58,6 +69,7 @@ class FakeTranscriber(
 ) : Transcriber {
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
+    val detectedFiles = mutableListOf<PcmAudio>()
     var closed = false
         private set
     var awaitedClose = false
@@ -101,10 +113,17 @@ class FakeTranscriber(
         emit(TranscriptionEvent.Completed(if (words.isEmpty()) 0 else 1, endMs))
     }
 
-    override suspend fun transcribe(audio: PcmAudio): List<TranscriptionEvent.CommittedSegment> {
+    override suspend fun transcribe(audio: PcmAudio): FileTranscript {
         transcribedFiles += audio
         delay(transcribeDelayMs)
-        return fileSegments
+        return FileTranscript(fileSegments, fileLanguage, fileLanguageProbability)
+    }
+
+    override suspend fun detectLanguage(audio: PcmAudio): List<LanguageGuess> {
+        detectedFiles += audio
+        delay(transcribeDelayMs)
+        detectionFailure?.let { throw it }
+        return languages
     }
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend {

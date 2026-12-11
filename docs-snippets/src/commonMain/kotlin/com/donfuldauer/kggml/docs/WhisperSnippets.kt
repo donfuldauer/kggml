@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.docs
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
@@ -36,6 +37,22 @@ internal suspend fun whisperStreaming(engine: WhisperEngine, microphone: Flow<Sh
             }
         }
     // snippet:end whisper-stream
+}
+
+internal suspend fun whisperDetectLanguage(modelPath: String, pcm: FloatArray) {
+    // snippet:start whisper-detect-language
+    // Language detection is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun transcribeInItsLanguage(pcm: FloatArray) {
+        WhisperEngine(modelPath).use { engine -> // a multilingual model, e.g. ggml-base.bin (not .en)
+            val detected = engine.detectLanguage(pcm) // first 30 s: one encoder pass and one decoder step
+            detected.probabilities.take(3).forEach { println("${it.name}: ${it.probability}") }
+            val result = engine.transcribe(pcm, options = TranscriptionOptions(language = detected.language))
+            println("[${result.language}] ${result.text}")
+        }
+    }
+    // snippet:end whisper-detect-language
+    transcribeInItsLanguage(pcm)
 }
 
 internal suspend fun whisperBackground(modelPath: String, appScope: CoroutineScope) {

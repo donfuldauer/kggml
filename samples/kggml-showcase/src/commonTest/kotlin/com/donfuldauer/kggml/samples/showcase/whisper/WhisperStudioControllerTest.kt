@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import kotlin.test.Test
@@ -23,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -335,6 +337,69 @@ class WhisperStudioControllerTest {
         assertEquals("Transcribed 2.0 s in 3.00 s (RTF 1.50)", transcriptionTiming(2_000, 3.seconds))
         assertEquals("Transcribed 1.5 s in 0.00 s (RTF 0.00)", transcriptionTiming(1_500, Duration.ZERO))
         assertEquals("Transcribed 0.0 s in 0.01 s", transcriptionTiming(0, 5.milliseconds), "no RTF without audio")
+    }
+
+    @Test
+    fun fileTranscriptShowsTheLanguageTheModelDetected() = runTest {
+        val h = Harness(
+            this,
+            factory = FakeTranscriberFactory {
+                it.fileSegments = listOf(TranscriptionEvent.CommittedSegment(0, " Hallo.", 0, 900))
+                it.fileLanguage = "de"
+                it.fileLanguageProbability = 0.875f
+            },
+            files = mapOf("/audio/hallo.wav" to wavBytes(ShortArray(16_000))),
+        )
+        h.controller.setFilePath("/audio/hallo.wav")
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertEquals("de 87.5 %", h.state.transcriptLanguage)
+
+        // A language that was given (no detection probability) is not reported as detected.
+        h.transcriber.fileLanguageProbability = null
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertNull(h.state.transcriptLanguage)
+    }
+
+    @Test
+    fun detectLanguageShowsTheThreeMostLikelyLanguages() = runTest {
+        val h = Harness(
+            this,
+            factory = FakeTranscriberFactory { it.transcribeDelayMs = 120 },
+            files = mapOf("/audio/hallo.wav" to wavBytes(ShortArray(16_000))),
+        )
+        assertFalse(h.state.canDetectLanguage, "no file yet")
+        h.controller.setFilePath("/audio/hallo.wav")
+        assertTrue(h.state.canDetectLanguage)
+        h.controller.detectFileLanguage()
+        runCurrent()
+        assertEquals(StudioActivity.DETECTING_LANGUAGE, h.state.activity)
+        advanceUntilIdle()
+
+        assertEquals(StudioActivity.IDLE, h.state.activity)
+        assertEquals(listOf("de", "en", "nl"), h.state.detectedLanguages.map { it.code })
+        assertEquals("german (de) 70.0 %", h.state.detectedLanguages.first().label)
+        assertEquals("Language detected in 0.12 s", h.state.status)
+        assertEquals(16_000, h.transcriber.detectedFiles.single().sampleCount)
+        assertTrue(h.transcriber.transcribedFiles.isEmpty(), "detection does not transcribe")
+    }
+
+    @Test
+    fun detectLanguageFailuresAreReported() = runTest {
+        val h = Harness(
+            this,
+            factory = FakeTranscriberFactory {
+                it.detectionFailure = InvalidInputException("cannot detect a language: the model is English-only")
+            },
+            files = mapOf("/audio/hallo.wav" to wavBytes(ShortArray(16_000))),
+        )
+        h.controller.setFilePath("/audio/hallo.wav")
+        h.controller.detectFileLanguage()
+        advanceUntilIdle()
+        assertEquals("InvalidInputException: cannot detect a language: the model is English-only", h.state.error)
+        assertTrue(h.state.detectedLanguages.isEmpty())
+        assertEquals(StudioActivity.IDLE, h.state.activity)
     }
 
     @Test

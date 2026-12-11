@@ -486,9 +486,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeDetectLanguage)(JNIEnv * env, jclass, jlo
         std::vector<float> result(static_cast<size_t>(capacity));
         int32_t n = 0;
         int32_t top = -1;
-        const kggml_status status = kggml_whisper_detect_language(from_handle(handle), pcm.data(), pcm.size(), threads,
-                                                                  result.empty() ? nullptr : result.data(), capacity,
-                                                                  &n, &top);
+        const kggml_status status =
+            kggml_whisper_detect_language(from_handle(handle), pcm.data(), pcm.size(), threads,
+                                          result.empty() ? nullptr : result.data(), capacity, &n, &top);
         if (status == KGGML_STATUS_OK && n > 0) env->SetFloatArrayRegion(probs, 0, n, result.data());
         const std::array<jint, 2> values = {n, top};
         env->SetIntArrayRegion(out, 0, 2, values.data());
@@ -497,8 +497,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeDetectLanguage)(JNIEnv * env, jclass, jlo
 }
 
 /** `outId[0]` / `outProb[0]` = kggml_whisper_result_language (`state` = 0) or kggml_whisper_state_result_language. */
-JNIEXPORT jint JNICALL KGGML_JNI(nativeResultLanguage)(JNIEnv * env, jclass, jlong handle, jlong state,
-                                                       jintArray outId, jfloatArray outProb) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeResultLanguage)(JNIEnv * env, jclass, jlong handle, jlong state, jintArray outId,
+                                                       jfloatArray outProb) {
     return jni_guard([&]() -> jint {
         if (outId == nullptr || outProb == nullptr || env->GetArrayLength(outId) < 1 ||
             env->GetArrayLength(outProb) < 1) {
@@ -506,9 +506,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeResultLanguage)(JNIEnv * env, jclass, jlo
         }
         int32_t id = -1;
         float probability = -1.0f;
-        const kggml_status status = state != 0
-                                        ? kggml_whisper_state_result_language(state_from_handle(state), &id, &probability)
-                                        : kggml_whisper_result_language(from_handle(handle), &id, &probability);
+        const kggml_status status =
+            state != 0 ? kggml_whisper_state_result_language(state_from_handle(state), &id, &probability)
+                       : kggml_whisper_result_language(from_handle(handle), &id, &probability);
         const jint jid = id;
         const jfloat jprob = probability;
         env->SetIntArrayRegion(outId, 0, 1, &jid);
