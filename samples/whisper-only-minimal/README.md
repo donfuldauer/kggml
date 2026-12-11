@@ -134,6 +134,19 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 (cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.native.path=/path/to/runtime-libs -Pkggml.whisper.native.path=/path/to/whisper-libs --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart")
 ```
 
+### Manual check: desktop natives from the published jars
+
+Since #389 the `kggml-whisper` (and `kggml-llama`, `kggml-diffusion`) JVM jars carry their own native libraries, so
+the sample runs on the published artifacts with no native path. On macOS arm64 and Windows x86_64 (the platforms CI
+cannot load from a jar), once a release or nightly snapshot containing #389 is published:
+
+```bash
+(cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.sdk=central --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart")
+```
+
+Pass when the JFK sentence is transcribed without any `kggml.*native.path` property and without
+`UnsatisfiedLinkError`.
+
 ## macOS (Kotlin/Native)
 
 `macosArm64` builds the sample as a command-line executable (`src/macosMain`, #372) that transcribes one PCM file with
