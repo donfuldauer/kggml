@@ -2,6 +2,8 @@ package com.donfuldauer.kggml.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class MemoryPressureObserverTest {
 
@@ -60,5 +62,36 @@ class MemoryPressureObserverTest {
         observer.emit(MemoryPressureLevel.CRITICAL)
 
         assertEquals(listOf("self", "other", "other"), log)
+    }
+
+    @Test
+    fun throwingListenerDoesNotStopDeliveryAndFirstFailureIsRethrownAfterAll() {
+        val observer = ManualMemoryPressureObserver()
+        val log = mutableListOf<String>()
+        observer.addListener { error("listener A failed") }
+        observer.addListener { log += "b:$it" }
+        observer.addListener { throw IllegalArgumentException("listener C failed") }
+        observer.addListener { log += "d:$it" }
+
+        val failure = assertFailsWith<IllegalStateException> { observer.emit(MemoryPressureLevel.CRITICAL) }
+
+        assertEquals("listener A failed", failure.message)
+        assertEquals(listOf("listener C failed"), failure.suppressedExceptions.map { it.message })
+        assertEquals(listOf("b:CRITICAL", "d:CRITICAL"), log)
+        assertEquals(MemoryPressureLevel.CRITICAL, observer.currentLevel)
+    }
+
+    @Test
+    fun deliverReportsListenerFailuresWithoutThrowing() {
+        val observer = ManualMemoryPressureObserver()
+        val log = mutableListOf<MemoryPressureLevel>()
+        assertNull(observer.deliver(MemoryPressureLevel.MODERATE))
+        observer.addListener { error("boom") }
+        observer.addListener { log += it }
+
+        val failure = observer.deliver(MemoryPressureLevel.CRITICAL)
+
+        assertEquals("boom", failure?.message)
+        assertEquals(listOf(MemoryPressureLevel.CRITICAL), log)
     }
 }

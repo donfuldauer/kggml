@@ -55,6 +55,9 @@ public class ResidentModelCache(
     /**
      * Adds [resource] under [key] and returns a lease on it. A previous idle model under [key] is closed; if the
      * previous one is leased, [put] fails. Then idle models are evicted until the budget holds.
+     *
+     * If closing a displaced or evicted model throws, [resource] stays resident but unleased (evictable like any idle
+     * model) and the failure is rethrown, after every other displaced model was closed.
      */
     public fun <T : AutoCloseable> put(key: String, estimatedBytes: Long, resource: T): ModelLease<T> {
         require(estimatedBytes >= 0) { "estimatedBytes must be >= 0" }
@@ -71,7 +74,13 @@ public class ResidentModelCache(
             toClose += evictLocked(budgetBytes)
             Lease(entry, resource)
         }
-        closeAll(toClose)
+        try {
+            closeAll(toClose)
+        } catch (t: Throwable) {
+            // The caller never receives the lease: release it, or the new entry could never be evicted.
+            lease.close()
+            throw t
+        }
         return lease
     }
 
@@ -86,7 +95,9 @@ public class ResidentModelCache(
 
     /**
      * Leases the model under [key], loading it with [loader] if it is not resident. If another caller loaded the same
-     * key concurrently, the extra copy is closed and the resident one is returned.
+     * key concurrently, the extra copy is closed and the resident one is returned. If [put] fails (the cache is closed,
+     * or another caller registered a model under [key] that is in use), the loaded model is closed before the failure
+     * is rethrown, unless it became resident.
      */
     public suspend fun <T : AutoCloseable> getOrPut(key: String, estimatedBytes: Long, loader: suspend () -> T): ModelLease<T> {
         acquire<T>(key)?.let { return it }
@@ -96,7 +107,20 @@ public class ResidentModelCache(
             loaded.close()
             return existing
         }
-        return put(key, estimatedBytes, loaded)
+        return try {
+            put(key, estimatedBytes, loaded)
+        } catch (t: Throwable) {
+            // Nobody else holds the loaded model unless put() registered it before an eviction failed.
+            val resident = lock.withLock { entries[key]?.resource === loaded }
+            if (!resident) {
+                try {
+                    loaded.close()
+                } catch (closeFailure: Throwable) {
+                    t.addSuppressed(closeFailure)
+                }
+            }
+            throw t
+        }
     }
 
     /**

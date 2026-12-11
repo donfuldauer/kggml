@@ -241,6 +241,23 @@ class RamEstimateTest {
     }
 
     @Test
+    fun kvBytesThatDoNotFitALongAreAModelFormatError() {
+        // 2^62 KV elements fit a Long; at 2 bytes each the KV cache does not (the Double product used to saturate).
+        val h = GgufModelHeader.parse(
+            ByteArrayModelSource(
+                GgufBuilder()
+                    .string("general.architecture", "llama")
+                    .u32("llama.block_count", 1)
+                    .u32("llama.attention.head_count_kv", 1)
+                    .u64("llama.attention.key_length", 1L shl 31)
+                    .u64("llama.attention.value_length", 1L shl 31)
+                    .build(),
+            ),
+        )
+        assertFailsWith<ModelFormatException> { estimateLlmPeakRam(h, LlmRamEstimateOptions(contextLength = 1L shl 30)) }
+    }
+
+    @Test
     fun typedOverflowIsAModelFormatError() {
         assertFailsWith<ModelFormatException> {
             estimateLlmPeakRam(model(), LlmRamEstimateOptions(contextLength = Long.MAX_VALUE / 2), keyCacheType = GgmlType.Q8_0)

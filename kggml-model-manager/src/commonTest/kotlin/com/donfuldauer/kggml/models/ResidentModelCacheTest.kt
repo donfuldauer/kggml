@@ -193,4 +193,64 @@ class ResidentModelCacheTest {
         assertEquals(listOf<Throwable>(second), thrown.suppressedExceptions)
         assertEquals(1, ok.closeCount)
     }
+
+    private class ThrowingModel : AutoCloseable {
+        var closeCount = 0
+        override fun close() {
+            closeCount++
+            error("close failed")
+        }
+    }
+
+    @Test
+    fun putReleasesItsLeaseWhenClosingAnEvictedModelThrows() {
+        val cache = ResidentModelCache(budgetBytes = 10)
+        cache.put("a", 10, ThrowingModel()).close()
+        val b = FakeModel("b")
+
+        assertFailsWith<IllegalStateException> { cache.put("b", 10, b) }
+
+        // b stayed resident but idle: it can be leased, released and evicted like any other model.
+        assertEquals(listOf("b"), cache.keys)
+        cache.acquire<FakeModel>("b")!!.close()
+        assertEquals(listOf("b"), cache.evict(MemoryPressureLevel.CRITICAL))
+        assertEquals(1, b.closeCount)
+    }
+
+    @Test
+    fun putReleasesItsLeaseWhenClosingTheReplacedModelThrows() {
+        val cache = ResidentModelCache()
+        cache.put("a", 10, ThrowingModel()).close()
+        val replacement = FakeModel("a2")
+
+        assertFailsWith<IllegalStateException> { cache.put("a", 10, replacement) }
+
+        assertTrue(cache.remove("a"))
+        assertEquals(1, replacement.closeCount)
+    }
+
+    @Test
+    fun getOrPutClosesTheLoadedModelWhenTheCacheIsClosed() = runTest {
+        val cache = ResidentModelCache()
+        cache.close()
+        val loaded = FakeModel("a")
+
+        assertFailsWith<IllegalStateException> { cache.getOrPut("a", 10) { loaded } }
+
+        assertEquals(1, loaded.closeCount)
+    }
+
+    @Test
+    fun getOrPutKeepsTheLoadedModelWhenItBecameResidentBeforeAnEvictionFailed() = runTest {
+        val cache = ResidentModelCache(budgetBytes = 10)
+        cache.put("old", 10, ThrowingModel()).close()
+        val loaded = FakeModel("a")
+
+        assertFailsWith<IllegalStateException> { cache.getOrPut("a", 10) { loaded } }
+
+        assertEquals(0, loaded.closeCount)
+        assertEquals(listOf("a"), cache.keys)
+        cache.close()
+        assertEquals(1, loaded.closeCount)
+    }
 }

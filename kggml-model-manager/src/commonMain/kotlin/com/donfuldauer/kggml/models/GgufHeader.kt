@@ -126,8 +126,11 @@ public class GgufModelHeader internal constructor(
     /** `general.name`. */
     public val name: String? get() = string("general.name")
 
-    /** `general.file_type` (`llama_ftype`), or `null` if absent. */
-    public val fileTypeId: Int? get() = long("general.file_type")?.toInt()
+    /**
+     * `general.file_type` (`llama_ftype`), or `null` if absent or outside the [Int] range (a crafted file: truncating
+     * it would name an unrelated quantization).
+     */
+    public val fileTypeId: Int? get() = long("general.file_type")?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
 
     /** Total number of parameters (sum of tensor element counts). */
     public val parameterCount: Long get() = tensors.fold(0L) { acc, t -> checkedAdd(acc, t.elementCount) }

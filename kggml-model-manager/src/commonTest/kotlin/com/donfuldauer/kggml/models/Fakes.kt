@@ -7,6 +7,9 @@ class FakeFileSystem : ModelFileSystem {
     val modified = HashMap<String, Long>()
     var failMoves = false
 
+    /** Called with the path before every [delete]. */
+    var onDelete: (String) -> Unit = {}
+
     override fun exists(path: String) = path in files || path in directories
     override fun size(path: String) = files[path]?.size?.toLong() ?: -1L
     override fun lastModifiedMillis(path: String) = modified[path] ?: 0L
@@ -17,7 +20,10 @@ class FakeFileSystem : ModelFileSystem {
         val prefix = if (directory.endsWith("/")) directory else "$directory/"
         return files.keys.filter { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }.map { it.removePrefix(prefix) }.sorted()
     }
-    override fun delete(path: String) = files.remove(path) != null
+    override fun delete(path: String): Boolean {
+        onDelete(path)
+        return files.remove(path) != null
+    }
     override fun atomicMove(source: String, target: String) {
         if (failMoves) throw ModelFileSystemException("move failed")
         files[target] = files.remove(source) ?: throw ModelFileSystemException("no $source")
@@ -68,6 +74,12 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
 
         /** 206 without a Content-Range header. */
         data object NoContentRange : Behavior
+
+        /** 206 declaring the requested range with an unknown total (`bytes a-b/ *`), whose body ends after [bytes]. */
+        data class ShortBody(val bytes: Int) : Behavior
+
+        /** Ignores Range: 200 announcing the full Content-Length, whose body ends after [bytes]. */
+        data class IgnoreRangeShortBody(val bytes: Int) : Behavior
     }
 
     val requests = ArrayList<Map<String, String>>()
@@ -81,6 +93,9 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
         if (behavior is Behavior.Status) return handle(response(behavior.status, ByteArray(0), emptyMap()))
         if (behavior == Behavior.IgnoreRange) {
             return handle(response(200, content, mapOf("content-length" to content.size.toString())))
+        }
+        if (behavior is Behavior.IgnoreRangeShortBody) {
+            return handle(response(200, content.copyOf(behavior.bytes), mapOf("content-length" to content.size.toString())))
         }
         val range = headers["Range"]?.let { Regex("""bytes=(\d+)-(\d+)""").matchEntire(it) }
         if (range == null) return handle(response(200, content, mapOf("content-length" to content.size.toString())))
@@ -98,6 +113,9 @@ class FakeHttpServer(var content: ByteArray) : HttpTransport {
             emptyMap()
         } else {
             mapOf("content-range" to "bytes $headerFirst-$last/$total")
+        }
+        if (behavior is Behavior.ShortBody) {
+            return handle(response(206, body.copyOf(behavior.bytes), mapOf("content-range" to "bytes $first-$last/*")))
         }
         val drop = (behavior as? Behavior.DropAfter)?.bytes
         return handle(response(206, body, respHeaders, drop))

@@ -286,4 +286,12 @@ class GgufHeaderEdgeCasesTest {
         val h = parse(GgufBuilder().u32("general.file_type", 32).tensor("w", listOf(32), GgmlType.Q8_0).build())
         assertEquals("BF16", h.quantization, "general.file_type wins over the dominant tensor type")
     }
+
+    @Test
+    fun fileTypeOutsideTheIntRangeIsNotTruncated() {
+        // 0x1_0000_0007 used to truncate to 7 (Q8_0).
+        val h = parse(GgufBuilder().u64("general.file_type", 0x1_0000_0007L).tensor("w", listOf(32), GgmlType.F16).build())
+        assertNull(h.fileTypeId)
+        assertEquals("F16", h.quantization, "an out-of-range file_type falls back to the dominant tensor type")
+    }
 }

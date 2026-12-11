@@ -118,4 +118,31 @@ class ModelCacheTest {
         assertEquals(10L, c.totalBytes())
         assertFalse(c.contains("gone"))
     }
+
+    @Test
+    fun removeRejectsNamesOutsideTheCache() {
+        fs.files["/victim.bin"] = ByteArray(3)
+        fs.files["/victim.bin${ModelCache.METADATA_SUFFIX}"] = ByteArray(3)
+        val c = cache()
+
+        for (name in listOf("../victim.bin", "..", ".", "", "a/b", "a\\b")) {
+            assertFailsWith<IllegalArgumentException>(name) { c.remove(name) }
+            assertFailsWith<IllegalArgumentException>(name) { c.touch(name) }
+            assertFailsWith<IllegalArgumentException>(name) { c.pin(name) }
+            assertFalse(c.contains(name), name)
+        }
+        assertTrue("/victim.bin" in fs.files)
+        assertTrue("/victim.bin${ModelCache.METADATA_SUFFIX}" in fs.files)
+    }
+
+    @Test
+    fun partialDownloadNamesAreReserved() {
+        val c = cache()
+        assertFailsWith<IllegalArgumentException> { c.pathFor("model.part") }
+        assertFailsWith<IllegalArgumentException> { c.downloadRequest("https://example.com/m", "model.part") }
+        assertFailsWith<IllegalArgumentException> { c.remove("model.part") }
+        put("model.part", 4, 1)
+        assertFalse(c.contains("model.part"))
+        assertEquals(listOf("model.part"), c.clearPartialDownloads())
+    }
 }
