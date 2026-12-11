@@ -376,6 +376,3 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#301] `detectLanguage` with a released multilingual model (`ggml-base.bin`) names the right language on short
   real clips in English, German, Japanese and Spanish —
   [README, "Language detection"](../README.md#language-detection)
-- [ ] [#387] CI re-run on macOS (the hosted macOS arm64 job was never given a runner: `macosArm64Test` /
-  `iosSimulatorArm64Test` of the close-before-arm cancellation tests and the Whisper background-fallback waits) —
-  [PR #391](https://github.com/donfuldauer/kggml/pull/391)
