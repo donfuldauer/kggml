@@ -434,17 +434,23 @@ public final class com/donfuldauer/kggml/models/LlmRamEstimateOptions {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/Long;JDZ)V
 	public synthetic fun <init> (Ljava/lang/Long;JDZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/Long;JDZLjava/lang/Long;)V
+	public synthetic fun <init> (Ljava/lang/Long;JDZLjava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/Long;
 	public final fun component2 ()J
 	public final fun component3 ()D
 	public final fun component4 ()Z
+	public final fun component5 ()Ljava/lang/Long;
 	public final fun copy (Ljava/lang/Long;JDZ)Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;
+	public final fun copy (Ljava/lang/Long;JDZLjava/lang/Long;)Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;Ljava/lang/Long;JDZILjava/lang/Object;)Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;Ljava/lang/Long;JDZLjava/lang/Long;ILjava/lang/Object;)Lcom/donfuldauer/kggml/models/LlmRamEstimateOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBatchSize ()J
 	public final fun getContextLength ()Ljava/lang/Long;
 	public final fun getFlashAttention ()Z
 	public final fun getKvCacheElementBytes ()D
+	public final fun getMaxOutputs ()Ljava/lang/Long;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

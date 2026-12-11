@@ -307,6 +307,7 @@ final class com.donfuldauer.kggml.llama/KvCacheConfig { // com.donfuldauer.kggml
 
 final class com.donfuldauer.kggml.llama/LlamaContextConfig { // com.donfuldauer.kggml.llama/LlamaContextConfig|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.llama/LlamaPooling = ..., kotlin/Int = ...) // com.donfuldauer.kggml.llama/LlamaContextConfig.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.llama.LlamaPooling;kotlin.Int){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.llama/LlamaPooling = ..., kotlin/Int = ..., kotlin/Int? = ...) // com.donfuldauer.kggml.llama/LlamaContextConfig.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.llama.LlamaPooling;kotlin.Int;kotlin.Int?){}[0]
 
     final val batchSize // com.donfuldauer.kggml.llama/LlamaContextConfig.batchSize|{}batchSize[0]
         final fun <get-batchSize>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaContextConfig.batchSize.<get-batchSize>|<get-batchSize>(){}[0]
@@ -316,6 +317,8 @@ final class com.donfuldauer.kggml.llama/LlamaContextConfig { // com.donfuldauer.
         final fun <get-embeddingContextLength>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaContextConfig.embeddingContextLength.<get-embeddingContextLength>|<get-embeddingContextLength>(){}[0]
     final val embeddingPooling // com.donfuldauer.kggml.llama/LlamaContextConfig.embeddingPooling|{}embeddingPooling[0]
         final fun <get-embeddingPooling>(): com.donfuldauer.kggml.llama/LlamaPooling // com.donfuldauer.kggml.llama/LlamaContextConfig.embeddingPooling.<get-embeddingPooling>|<get-embeddingPooling>(){}[0]
+    final val maxOutputs // com.donfuldauer.kggml.llama/LlamaContextConfig.maxOutputs|{}maxOutputs[0]
+        final fun <get-maxOutputs>(): kotlin/Int? // com.donfuldauer.kggml.llama/LlamaContextConfig.maxOutputs.<get-maxOutputs>|<get-maxOutputs>(){}[0]
     final val microBatchSize // com.donfuldauer.kggml.llama/LlamaContextConfig.microBatchSize|{}microBatchSize[0]
         final fun <get-microBatchSize>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaContextConfig.microBatchSize.<get-microBatchSize>|<get-microBatchSize>(){}[0]
 
@@ -324,7 +327,9 @@ final class com.donfuldauer.kggml.llama/LlamaContextConfig { // com.donfuldauer.
     final fun component3(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaContextConfig.component3|component3(){}[0]
     final fun component4(): com.donfuldauer.kggml.llama/LlamaPooling // com.donfuldauer.kggml.llama/LlamaContextConfig.component4|component4(){}[0]
     final fun component5(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaContextConfig.component5|component5(){}[0]
+    final fun component6(): kotlin/Int? // com.donfuldauer.kggml.llama/LlamaContextConfig.component6|component6(){}[0]
     final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.llama/LlamaPooling = ..., kotlin/Int = ...): com.donfuldauer.kggml.llama/LlamaContextConfig // com.donfuldauer.kggml.llama/LlamaContextConfig.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.llama.LlamaPooling;kotlin.Int){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.llama/LlamaPooling = ..., kotlin/Int = ..., kotlin/Int? = ...): com.donfuldauer.kggml.llama/LlamaContextConfig // com.donfuldauer.kggml.llama/LlamaContextConfig.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.llama.LlamaPooling;kotlin.Int;kotlin.Int?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaContextConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaContextConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaContextConfig.toString|toString(){}[0]

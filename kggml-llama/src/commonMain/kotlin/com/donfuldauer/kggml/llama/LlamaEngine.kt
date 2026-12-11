@@ -645,8 +645,9 @@ public class LlamaEngine internal constructor(
      * [abortActiveGeneration] stop the evaluation like a generation.
      *
      * The evaluation runs in `llama_decode()` calls of at most [LlamaContextConfig.batchSize] tokens and, with
-     * [LlamaContextConfig.maxOutputs] set, at most that many scored rows each (#395): a small cap gives the same rows in
-     * more calls, so it only slows scoring of long spans.
+     * [LlamaContextConfig.maxOutputs] set, at most that many scored rows each (#395): a small cap means more, narrower
+     * calls, which is slower for long spans and gives the rows that [LlamaContextConfig.batchSize] `= maxOutputs` would
+     * (logits of quantized models vary slightly with the batch width).
      *
      * Experimental: new in 0.3 (#347) for backend accuracy checks; its shape may still change.
      *

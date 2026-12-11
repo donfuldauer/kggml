@@ -1179,10 +1179,10 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         }
         if (p.n_outputs_max != 0 && p.n_outputs_max < p.n_seq_max) {
             // llama.cpp reserves n_seq_max output rows when the context is created and asserts they fit (#395).
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("n_outputs_max must be 0 or >= n_seq_max (" +
-                                                        std::to_string(p.n_seq_max) + "), was " +
-                                                        std::to_string(p.n_outputs_max))
-                                                           .c_str());
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("n_outputs_max must be 0 or >= n_seq_max (" + std::to_string(p.n_seq_max) + "), was " +
+                         std::to_string(p.n_outputs_max))
+                            .c_str());
         }
         if (p.embeddings != 0 && p.n_outputs_max != 0 && p.n_outputs_max < p.n_batch) {
             // An embeddings context outputs every token of a batch.

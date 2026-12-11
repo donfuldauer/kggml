@@ -20,11 +20,13 @@ import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
  * @property maxOutputs most output rows (logits) one `llama_decode()` call of the generation context may compute
  *   (llama.cpp's `n_outputs_max`), or `null` (default) for [batchSize]. llama.cpp reserves `n_vocab x maxOutputs x 4`
  *   bytes of logits in the compute buffer, which for a large-vocabulary model at the default [batchSize] can be
- *   hundreds of MiB (Qwen3.5, 248k-token vocabulary: about 485 MiB at 512). Generation, chat and image prompts only
+ *   hundreds of MiB (Qwen3.5, 248k-token vocabulary: about 485 MiB at 512; measured on Qwen3.5 0.8B on the CPU,
+ *   `1` takes the compute buffer from 501 MiB to 39 MiB). Generation, chat and image prompts only
  *   ever read the last token's logits, so `1` removes almost all of it without slowing them down (prompts are still
  *   evaluated [batchSize] tokens at a time). [LlamaEngine.score] needs one row per scored token: it then splits its
- *   evaluation into more `llama_decode()` calls of at most [maxOutputs] scored tokens each, with the same results,
- *   so a small value only slows scoring of long spans. Encoder-decoder models ignore it, and the [LlamaEngine.embed]
+ *   evaluation into more `llama_decode()` calls of at most [maxOutputs] scored tokens each, which is slower for
+ *   long spans and gives what scoring with `batchSize = maxOutputs` would (quantized models' logits vary slightly
+ *   with the batch width). Encoder-decoder models ignore it, and the [LlamaEngine.embed]
  *   context (every token is an output) does not use it. Size an estimate with the same value
  *   (`LlmRamEstimateOptions.maxOutputs` in `kggml-model-manager`). Must be >= 1. Experimental: the knob may be
  *   replaced by automatic sizing (#395). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to

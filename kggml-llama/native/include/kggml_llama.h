@@ -305,8 +305,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_get_logits(kggml_llama_context * contex
  * last token are readable with kggml_llama_get_logits(). Returns KGGML_STATUS_CANCELLED on an abort (as
  * kggml_llama_decode(); `seq_id` then holds a partial batch), KGGML_STATUS_BUFFER_TOO_SMALL when the tokens do not
  * fit in the KV cache, and KGGML_STATUS_INVALID_ARGUMENT for invalid arguments or an embeddings = 1 context.
- * Each llama_decode() call holds at most n_batch tokens and at most the context's n_outputs_max scored rows, so a
- * small n_outputs_max costs more calls over the scored span, never a different result.
+ * Each llama_decode() call holds at most n_batch tokens and at most the context's n_outputs_max scored rows: a small
+ * n_outputs_max costs more calls over the scored span, with the rows a context of that n_batch would give.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_score(kggml_llama_context * context, const kggml_llama_token * tokens,
                                                int32_t n_tokens, int32_t seq_id, int32_t first_scored, int32_t top_k,
