@@ -59,6 +59,12 @@ class GgufBuilder(private val version: Int = 3) {
             values.forEach { w.i32(it) }
         }
     }
+    fun boolArray(key: String, values: List<Boolean>) = apply {
+        kvs += { w ->
+            w.str(key).i32(9).i32(7).len(values.size.toLong())
+            values.forEach { w.u8(if (it) 1 else 0) }
+        }
+    }
     fun rawKv(key: String, typeId: Int) = apply { kvs += { it.str(key).i32(typeId) } }
     fun tensor(name: String, dims: List<Long>, type: GgmlType) = tensor(name, dims, type.id)
     fun tensor(name: String, dims: List<Long>, typeId: Int) = apply { tensors += Triple(name, dims, typeId) }
