@@ -1,0 +1,73 @@
+name: Auto-approve the owner's green PRs
+
+# When a check on a pull request's head finishes, approves the PR as the release GitHub App (RELEASE_APP_CLIENT_ID /
+# RELEASE_APP_PRIVATE_KEY, docs/RELEASING.md) if the repository owner opened it from a branch of this repository and
+# every check on the head is green: scripts/ci/auto-approve-pr.sh, which waits on nothing (wait-pr-checks.sh --once)
+# and so runs again on the next finished check. The approval is one of the reviews the `main` ruleset requires;
+# CodeRabbit's approval is still needed as well. Never checks out or runs PR code: the checkout is the default branch.
+#
+# workflow_run lists every workflow a pull request starts (scripts/tests/test_pr_workflows.py keeps the list complete);
+# check_suite (other apps' check suites; GitHub Actions' own do not trigger workflows) and status cover the checks that
+# are not Actions workflows, such as CodeRabbit's.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs only default-branch code; the PR head is read over the API, never checked out
+    workflows:
+      - Auto-Assign PR Author
+      - CI
+      - CodeQL
+      - Dependency Review
+      - Labeler
+      - Repo Hygiene & Agent Parity
+      - benchmarks
+      - device-benchmarks
+    types: [completed]
+  check_suite:
+    types: [completed]
+  status:
+
+permissions: {}
+
+concurrency:
+  group: auto-approve-${{ github.event.workflow_run.head_sha || github.event.check_suite.head_sha || github.event.sha }}
+  cancel-in-progress: false
+
+jobs:
+  approve:
+    name: Approve if every check is green
+    if: >-
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        contains(fromJSON('["success", "skipped", "neutral"]'), github.event.workflow_run.conclusion)) ||
+      (github.event_name == 'check_suite' &&
+        github.event.check_suite.app.slug != 'github-actions' &&
+        contains(fromJSON('["success", "skipped", "neutral"]'), github.event.check_suite.conclusion)) ||
+      (github.event_name == 'status' && github.event.state == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch (scripts only, never PR code)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create a release App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-actions: read
+          permission-checks: read
+          permission-contents: read
+          permission-pull-requests: write
+          permission-statuses: read
+
+      - name: Approve the owner's PRs whose head passed every check
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          AUTO_APPROVE_AUTHOR: ${{ github.repository_owner }}
+          AUTO_APPROVE_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_suite.head_sha || github.event.sha }}
+        run: ./scripts/ci/auto-approve-pr.sh "${HEAD_SHA}"

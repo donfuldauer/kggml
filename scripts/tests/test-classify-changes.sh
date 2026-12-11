@@ -290,6 +290,11 @@ expect_exact(
     {"test_wait_pr_checks", "shell_lint"},
 )
 expect_exact(
+    "auto-approve-pr.sh and its test trigger only test_wait_pr_checks",
+    ["scripts/ci/auto-approve-pr.sh", "scripts/tests/test-auto-approve-pr.sh"],
+    {"test_wait_pr_checks", "shell_lint"},
+)
+expect_exact(
     "pr_workflows.py and its unit test trigger only test_wait_pr_checks + workflow_audit (+ python_lint), not ci.yml",
     ["scripts/ci/pr_workflows.py", "scripts/tests/test_pr_workflows.py"],
     {"test_wait_pr_checks", "workflow_audit", "python_lint"},

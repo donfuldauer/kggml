@@ -6,6 +6,7 @@ Usage: python3 scripts/tests/test_pr_workflows.py
 
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -166,6 +167,29 @@ class ExpectedWorkflowsTest(unittest.TestCase):
         changed = ["benchmarks/models.json", "scripts/ci/benchmark.py", ".github/workflows/benchmarks.yml"]
         expected, unknown = pw.expected_workflows({".github/workflows/benchmarks.yml": text}, "main", changed)
         self.assertEqual((expected, unknown), ([], {}))
+
+    def test_auto_approve_follows_every_pull_request_workflow(self) -> None:
+        """auto-approve.yml re-evaluates the checks when any workflow a pull request starts finishes: its workflow_run
+        list names every workflow with a pull_request trigger that runs on an open PR (not only on `closed`)."""
+        names = set()
+        for path in sorted((REPO_ROOT / ".github" / "workflows").glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8")
+            trigger = pw.pull_request_trigger(text)
+            if trigger is None or set(trigger.types) <= {"closed"}:
+                continue
+            match = re.search(r"^name:\s*(.+?)\s*$", text, re.MULTILINE)
+            self.assertIsNotNone(match, f"{path.name} has no top-level name")
+            assert match is not None
+            names.add(match.group(1).strip("'\""))
+        on = pw.on_block((REPO_ROOT / ".github" / "workflows" / "auto-approve.yml").read_text(encoding="utf-8"))
+        assert isinstance(on, dict)
+        workflow_run = on["workflow_run"]
+        assert isinstance(workflow_run, dict)
+        workflows = workflow_run["workflows"]
+        assert isinstance(workflows, list)
+        self.assertEqual(sorted(names), sorted(str(n) for n in workflows))
+        self.assertEqual(workflow_run["types"], ["completed"])
+        self.assertNotIn("pull_request", on)
 
 
 if __name__ == "__main__":

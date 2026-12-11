@@ -100,7 +100,11 @@ The same staging and audit run on pull requests as a dry run with a throwaway ke
    Deployment branches and tags).
 5. **Release GitHub App**, for the [automated release](#releasing-a-version): a GitHub App owned by the repository
    owner (Settings → Developer settings → GitHub Apps → New GitHub App; webhook off; repository permissions
-   **Contents** and **Pull requests**: read and write; installed on this repository only). Store its Client ID as
+   **Contents** and **Pull requests**: read and write, **Actions**, **Checks** and **Commit statuses**: read-only;
+   installed on this repository only; after a permission change, accept it on the installation).
+   [`auto-approve.yml`](../.github/workflows/auto-approve.yml) also uses it to approve the repository owner's pull
+   requests once every check on their head is green (one of the approvals the `main` ruleset requires; CodeRabbit's
+   is the other). Store its Client ID as
    the repository **variable** `RELEASE_APP_CLIENT_ID` and a private key it generated as the **secret**
    `RELEASE_APP_PRIVATE_KEY`. The workflows act through it because pull requests and tags made with the default
    `GITHUB_TOKEN` start no other workflow (no CI, no `release.yml`), and every other release write (the draft GitHub
