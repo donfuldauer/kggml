@@ -11,11 +11,17 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_abort_requested
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_clear_abort
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_context_default_params
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_context_params
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_detect_language
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_free
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_backend
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_has_coreml
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_init_from_file
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_is_multilingual
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_lang_code
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_lang_count
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_lang_name
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_lang_table_size
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_last_error
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_max_prompt_tokens
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_pcm_to_whisper
@@ -26,12 +32,14 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_resampler_flush
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_resampler_free
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_resampler_max_output
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_resampler_process
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_result_language
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_segment
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_segment_count
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_create
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_free
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment_tokens
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_result_language
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_segment_count
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_system_info
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe
@@ -42,6 +50,7 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_upstream_commit
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_upstream_version
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_uses_gpu
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_version
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
@@ -52,6 +61,7 @@ import kotlinx.cinterop.MemScope
 import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.cstr
@@ -144,6 +154,67 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         val status = kggml_whisper_get_segment(context(handle), index, seg.ptr).toInt()
         if (status != WhisperStatus.OK) return@memScoped RawSegmentResult(status)
         rawSegment(status, seg)
+    }
+
+    override fun isMultilingual(handle: Long): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        val status = kggml_whisper_is_multilingual(context(handle), out.ptr).toInt()
+        RawIntResult(status, out.value)
+    }
+
+    override fun langTableSize(): Int = kggml_whisper_lang_table_size()
+
+    override fun langCount(handle: Long): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        val status = kggml_whisper_lang_count(context(handle), out.ptr).toInt()
+        RawIntResult(status, out.value)
+    }
+
+    override fun langCode(id: Int): String? = memScoped {
+        val out = alloc<CPointerVar<ByteVar>>()
+        if (kggml_whisper_lang_code(id, out.ptr).toInt() != WhisperStatus.OK) null else out.value?.toKString()
+    }
+
+    override fun langName(id: Int): String? = memScoped {
+        val out = alloc<CPointerVar<ByteVar>>()
+        if (kggml_whisper_lang_name(id, out.ptr).toInt() != WhisperStatus.OK) null else out.value?.toKString()
+    }
+
+    override fun detectLanguage(handle: Long, samples: FloatArray, count: Int, threads: Int, capacity: Int): RawDetectionResult =
+        memScoped {
+            val n = capacity.coerceAtLeast(0)
+            val probs = allocArray<FloatVar>(n.coerceAtLeast(1))
+            val outCount = alloc<IntVar>()
+            val outTop = alloc<IntVar>()
+            val status = withPinned(samples) { pcm ->
+                kggml_whisper_detect_language(
+                    context(handle),
+                    pcm,
+                    count.convert(),
+                    threads,
+                    if (n > 0) probs else null,
+                    n,
+                    outCount.ptr,
+                    outTop.ptr,
+                ).toInt()
+            }
+            if (status != WhisperStatus.OK) return@memScoped RawDetectionResult(status, count = outCount.value)
+            val size = outCount.value.coerceIn(0, n)
+            RawDetectionResult(status, FloatArray(size) { probs[it] }, outTop.value, outCount.value)
+        }
+
+    override fun resultLanguage(handle: Long): RawLanguageResult = memScoped {
+        val id = alloc<IntVar>()
+        val probability = alloc<FloatVar>()
+        val status = kggml_whisper_result_language(context(handle), id.ptr, probability.ptr).toInt()
+        RawLanguageResult(status, id.value, probability.value)
+    }
+
+    override fun stateResultLanguage(state: Long): RawLanguageResult = memScoped {
+        val id = alloc<IntVar>()
+        val probability = alloc<FloatVar>()
+        val status = kggml_whisper_state_result_language(stateOf(state), id.ptr, probability.ptr).toInt()
+        RawLanguageResult(status, id.value, probability.value)
     }
 
     override fun stateCreate(handle: Long): RawHandleResult = memScoped {

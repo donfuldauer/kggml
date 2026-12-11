@@ -199,6 +199,27 @@ class WhisperStudioUiTest : UiTestBase() {
     }
 
     @Test
+    fun detectLanguageShowsTheTopThreeAndTheTranscriptHeaderTheDetectedLanguage() = runComposeUiTest {
+        val factory = FakeTranscriberFactory {
+            it.fileSegments = listOf(TranscriptionEvent.CommittedSegment(0, " Guten Tag.", 0, 1_000))
+            it.fileLanguage = "de"
+            it.fileLanguageProbability = 0.7f
+        }
+        openStudio(factory = factory, files = mapOf("/audio/tag.wav" to wavBytes(ShortArray(16_000))))
+        onNodeWithTag(WhisperStudioTags.DETECT_LANGUAGE).performScrollTo().assertIsNotEnabled()
+        onNodeWithTag(WhisperStudioTags.FILE_PATH).performScrollTo().performTextReplacement("/audio/tag.wav")
+        onNodeWithTag(WhisperStudioTags.DETECT_LANGUAGE).performScrollTo().assertIsEnabled().performClick()
+        waitForTag(WhisperStudioTags.detectedLanguage(2))
+        onNodeWithTag(WhisperStudioTags.detectedLanguage(0)).assertTextContains("1. german (de) 70.0 %")
+        onNodeWithTag(WhisperStudioTags.detectedLanguage(1)).assertTextContains("english (en)", substring = true)
+        onNodeWithTag(WhisperStudioTags.detectedLanguage(3)).assertDoesNotExist()
+
+        onNodeWithTag(WhisperStudioTags.TRANSCRIBE_FILE).performScrollTo().performClick()
+        waitForTag(WhisperStudioTags.TRANSCRIPT_LANGUAGE)
+        onNodeWithTag(WhisperStudioTags.TRANSCRIPT_LANGUAGE).assertTextContains("Detected language: de 70.0 %")
+    }
+
+    @Test
     fun beamSearchChoiceReachesTheFileTranscription() = runComposeUiTest {
         val factory = FakeTranscriberFactory()
         openStudio(factory = factory, files = mapOf("/audio/clip.wav" to wavBytes(ShortArray(16_000))))

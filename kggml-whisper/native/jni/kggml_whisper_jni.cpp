@@ -447,6 +447,92 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGetSegment)(JNIEnv * env, jclass, jlong h
 }
 
 /* ---------------------------------------------------------------------------------------------------- */
+/* Languages (#301)                                                                                      */
+/* ---------------------------------------------------------------------------------------------------- */
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeIsMultilingual)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+    return jni_guard([&]() -> jint {
+        if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t value = 0;
+        const kggml_status status = kggml_whisper_is_multilingual(from_handle(handle), &value);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
+        return static_cast<jint>(status);
+    });
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeLangTableSize)(JNIEnv *, jclass) {
+    return jni_guard([] { return static_cast<jint>(kggml_whisper_lang_table_size()); });
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeLangCount)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+    return jni_guard([&]() -> jint {
+        if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t value = 0;
+        const kggml_status status = kggml_whisper_lang_count(from_handle(handle), &value);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
+        return static_cast<jint>(status);
+    });
+}
+
+/** whisper's code (`name` = 0) or English name (`name` = 1) of language `id`, or null for an invalid id. */
+JNIEXPORT jstring JNICALL KGGML_JNI(nativeLangString)(JNIEnv * env, jclass, jint id, jint name) {
+    return static_cast<jstring>(jni_guard_object([&]() -> jobject {
+        const char * text = nullptr;
+        const kggml_status status = name != 0 ? kggml_whisper_lang_name(id, &text) : kggml_whisper_lang_code(id, &text);
+        return status == KGGML_STATUS_OK ? to_ascii_jstring(env, text) : nullptr;
+    }));
+}
+
+/**
+ * Detects the language of `count` 16 kHz mono samples, copied into native memory first like nativeTranscribe (#218).
+ * `probs` receives one probability per supported language; `out` = count (also on BUFFER_TOO_SMALL), top id.
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeDetectLanguage)(JNIEnv * env, jclass, jlong handle, jfloatArray samples,
+                                                       jint count, jint threads, jfloatArray probs, jintArray out) {
+    return jni_guard([&]() -> jint {
+        if (samples == nullptr || probs == nullptr || out == nullptr || count < 0 ||
+            env->GetArrayLength(samples) < count || env->GetArrayLength(out) < 2) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const jsize capacity = env->GetArrayLength(probs);
+        const std::vector<float> pcm = copy_samples(env, samples, count);
+        std::vector<float> result(static_cast<size_t>(capacity));
+        int32_t n = 0;
+        int32_t top = -1;
+        const kggml_status status =
+            kggml_whisper_detect_language(from_handle(handle), pcm.data(), pcm.size(), threads,
+                                          result.empty() ? nullptr : result.data(), capacity, &n, &top);
+        if (status == KGGML_STATUS_OK && n > 0) env->SetFloatArrayRegion(probs, 0, n, result.data());
+        const std::array<jint, 2> values = {n, top};
+        env->SetIntArrayRegion(out, 0, 2, values.data());
+        return static_cast<jint>(status);
+    });
+}
+
+/** `outId[0]` / `outProb[0]` = kggml_whisper_result_language (`state` = 0) or kggml_whisper_state_result_language. */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeResultLanguage)(JNIEnv * env, jclass, jlong handle, jlong state, jintArray outId,
+                                                       jfloatArray outProb) {
+    return jni_guard([&]() -> jint {
+        if (outId == nullptr || outProb == nullptr || env->GetArrayLength(outId) < 1 ||
+            env->GetArrayLength(outProb) < 1) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        int32_t id = -1;
+        float probability = -1.0f;
+        const kggml_status status =
+            state != 0 ? kggml_whisper_state_result_language(state_from_handle(state), &id, &probability)
+                       : kggml_whisper_result_language(from_handle(handle), &id, &probability);
+        const jint jid = id;
+        const jfloat jprob = probability;
+        env->SetIntArrayRegion(outId, 0, 1, &jid);
+        env->SetFloatArrayRegion(outProb, 0, 1, &jprob);
+        return static_cast<jint>(status);
+    });
+}
+
+/* ---------------------------------------------------------------------------------------------------- */
 /* Streaming states                                                                                      */
 /* ---------------------------------------------------------------------------------------------------- */
 

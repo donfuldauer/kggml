@@ -14,6 +14,11 @@
 # far and returns false; the identical loop in whisper_vad_init_with_params releases the whole VAD context
 # (whisper_vad_free) and returns nullptr. A successful allocation behaves exactly as before.
 #
+# #301: whisper_lang_auto_detect_with_state() calls the static whisper_lang_auto_detect_internal() without an abort
+# callback, so a language detection could not be cancelled. The patched copy appends kggml_upstream_lang_auto_detect(),
+# a thin wrapper that passes kggml's abort callback through. It is hidden like every symbol of the library that is not
+# WHISPER_API / KGGML_WHISPER_API (CXX_VISIBILITY_PRESET hidden), so it is never part of the exported C ABI.
+#
 # The patched src/whisper.cpp is compiled instead of the submodule's; its quoted includes ("whisper-arch.h",
 # "coreml/whisper-encoder.h", ...) resolve through the submodule's src/ include directory.
 #
@@ -126,9 +131,36 @@ function(kggml_patch_whisper src_dir out_dir)
         "${_patched}"
     )
 
+    # #301: the abortable language detection wrapper is appended; the static function it calls must exist once.
+    set(_detect_needle "static int whisper_lang_auto_detect_internal(")
+    string(LENGTH "${_patched}" _before)
+    string(REPLACE "${_detect_needle}" "" _without "${_patched}")
+    string(LENGTH "${_without}" _after)
+    string(LENGTH "${_detect_needle}" _needle_length)
+    math(EXPR _count "(${_before} - ${_after}) / ${_needle_length}")
+    if(NOT _count EQUAL 1)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#301): src/whisper.cpp defines '${_detect_needle}' ${_count} times, expected 1; "
+            "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        APPEND _patched
+        "
+// kggml #301: abortable language detection (whisper_lang_auto_detect_with_state() passes no abort callback). Hidden
+// (the library's visibility preset), not exported; declared in kggml-whisper/native/src/kggml_whisper.cpp.
+extern \"C\" int kggml_upstream_lang_auto_detect(struct whisper_context * ctx, struct whisper_state * state,
+                                                int n_threads, float * lang_probs, ggml_abort_callback abort_callback,
+                                                void * abort_callback_data) {
+    return whisper_lang_auto_detect_internal(ctx, state, 0, n_threads, lang_probs, abort_callback, abort_callback_data);
+}
+"
+    )
+
     _kggml_whisper_write_if_changed(
         "${out_dir}/whisper.cpp"
-        "// kggml #274: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
+        "// kggml #274, #300, #301: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
 #include \"ggml-backend.h\"
 // src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors_from_buft() that records a failure (and lets tests force one).
 extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx,

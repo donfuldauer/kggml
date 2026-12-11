@@ -173,6 +173,11 @@ callback.
   16-bit PCM is read into memory and transcribed in one pass. The status line reads
   `Transcribed 11.0 s in 0.62 s (RTF 0.06) · 16000 Hz, 1 ch · N segment(s)`: the audio duration, the wall time of
   `transcribe` and the real-time factor (transcribe time / audio duration).
+  With a multilingual model the transcript header reads `Detected language: de 87.5 %`: the language the model
+  detected (`TranscriptionResult.language` and `languageProbability`, experimental API).
+- **Detect language:** detects the spoken language of the audio file without transcribing it
+  (`WhisperEngine.detectLanguage`, its first 30 s) and lists the three most likely languages with their probabilities.
+  It needs a multilingual model (not `.en`); on an English-only model the error card explains that.
 
 ## Running
 
@@ -227,7 +232,8 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
 
 - **commonTest** (desktop, iOS simulator, Android local and instrumented):
   - `WhisperStudioControllerTest` (`WhisperFakes.kt`): start / stop / cancel, backend switching and reload, partial
-    vs. committed rendering, file transcription and its timing status (virtual clock), model-load / microphone / in-band stream errors, background stress.
+    vs. committed rendering, file transcription and its timing status (virtual clock), the detected language of the
+    transcript and Detect language, model-load / microphone / in-band stream errors, background stress.
   - `ModelManagerControllerTest` (`ModelFakes.kt`, an in-memory `ModelStore` with scripted `DownloadEvent`s): scan of
     installed / partial files, progress → verify → install → inspect, pause and resume from the `.part` file,
     SHA-256 mismatch, network failure, re-verification, delete / clear partials, "use", path inspection, manual and

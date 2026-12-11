@@ -30,8 +30,14 @@ public data class WhisperEngineOptions(
 /**
  * Per-call decoding options of [WhisperEngine.transcribe].
  *
- * @property language ISO 639-1 code (e.g. `"en"`, `"de"`), `"auto"` to detect, or `null` for the model default
- *   (`"en"` for English-only models, otherwise auto-detection).
+ * @property language a language code (e.g. `"en"`, `"de"`; whisper's codes, see [WhisperEngine.supportedLanguages]) or
+ *   whisper's English name (`"german"`), case-insensitively; `"auto"` to detect it; or `null` for the model default
+ *   (auto-detection on multilingual models, English on English-only ones). The language is checked against the loaded
+ *   model when the call is made, before any audio is processed: an unknown language, one the model has no token for
+ *   (`"yue"` on a model before large-v3) and, on an English-only (`.en`) model, any language but English throw
+ *   [com.donfuldauer.kggml.core.InvalidInputException]. (Until 0.3, an English-only model silently transcribed such
+ *   calls as English.) `"auto"` on an English-only model means English. The language used is reported in
+ *   [TranscriptionResult.language].
  * @property translate translate the speech to English.
  * @property initialPrompt optional decoder prompt (vocabulary hints, previous text).
  * @property noContext do not carry decoder text context over from the previous call on this engine.
@@ -148,7 +154,10 @@ public data class TranscriptionOptions(
  * @property transcription decoding options for every decode of the stream. [TranscriptionOptions.noContext] is
  *   ignored: a stream always decodes with `no_context` and supplies its history explicitly as prompt tokens (see
  *   [carryPromptTokens]). [TranscriptionOptions.initialPrompt] conditions decodes until the first committed text
- *   exists; from then on the carried-over tokens replace it (upstream whisper.cpp semantics).
+ *   exists; from then on the carried-over tokens replace it (upstream whisper.cpp semantics). With
+ *   [TranscriptionOptions.language] `"auto"` (or `null` on a multilingual model) every finished turn detects its own
+ *   language; partial hypotheses reuse the language of the last finished turn (and detect their own until there is
+ *   one).
  * @property vad voice-activity gate and turn segmentation.
  * @property partialStepMs audio (in ms of new turn audio) between two partial decodes of the turn in progress;
  *   `0` disables partial hypotheses. Partial decodes are conflated: if the engine is still busy when the next step
@@ -223,11 +232,19 @@ public data class WhisperSegment(
  * @property segments decoded segments, in order.
  * @property audioDurationMs duration of the input audio (before the >= 1000 ms zero-padding floor).
  * @property backend the backend the transcription ran on.
+ * @property language code of the language the transcription decoded with (e.g. `"de"`): the one requested, the one
+ *   detected for `"auto"` / `null` on a multilingual model, or `"en"` on an English-only model. `null` only for results
+ *   built by hand. Experimental (#301): reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
+ *   constructor or `copy` uses experimental API.
+ * @property languageProbability the detection probability of [language] when it was auto-detected, otherwise `null`
+ *   (requested, or implied by an English-only model). Experimental (#301), like [language].
  */
 public data class TranscriptionResult(
     val segments: List<WhisperSegment>,
     val audioDurationMs: Long,
     val backend: ComputeBackend,
+    @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val language: String? = null,
+    @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val languageProbability: Float? = null,
 ) {
     /** All segment texts concatenated and trimmed. */
     public val text: String

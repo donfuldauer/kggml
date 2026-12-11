@@ -20,6 +20,7 @@
 #include <cctype>
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <memory>
@@ -27,6 +28,12 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+// Appended to the patched copy of whisper.cpp by cmake/kggml-whisper-patch.cmake (#301): upstream's
+// whisper_lang_auto_detect_internal() at offset 0 with an abort callback. Hidden, never exported.
+extern "C" int kggml_upstream_lang_auto_detect(whisper_context * ctx, whisper_state * state, int n_threads,
+                                               float * lang_probs, ggml_abort_callback abort_callback,
+                                               void * abort_callback_data);
 
 #ifndef KGGML_WHISPER_VERSION_STRING
 #    define KGGML_WHISPER_VERSION_STRING "0.0.0"
@@ -45,6 +52,11 @@ struct kggml_whisper_context {
 
     int32_t backend = KGGML_BACKEND_CPU; // effective backend
     bool use_gpu = false;
+    int32_t n_languages = 1; // languages the model supports (ids 0 ..< n), 1 for English-only models
+
+    // Language of the last successful kggml_whisper_transcribe(): id (-1 = none) and detection probability (-1 = given).
+    int32_t last_lang_id = -1;
+    float last_lang_prob = -1.0f;
 
     std::atomic<bool> abort{false};
     std::atomic<int64_t> abort_polls{0};
@@ -86,6 +98,8 @@ struct kggml_whisper_state {
     whisper_token eot = 0; // first non-text token id of the owner's vocabulary
     int32_t n_vocab = 0;
     int32_t n_segments = 0; // segments visible through the accessors
+    int32_t last_lang_id = -1;
+    float last_lang_prob = -1.0f;
     std::vector<float> pad_scratch;
 #if defined(KGGML_WHISPER_TEST_HOOKS)
     std::vector<int32_t> last_prompt;
@@ -385,10 +399,129 @@ kggml_status check_samples(const float * samples, size_t n_samples) {
     return KGGML_STATUS_OK;
 }
 
-/// Validates `params` (NULL = defaults) and fills `wparams` with everything except the callbacks. The language
-/// pointer stored in `wparams` is either a static string or params->language, so it lives for the whole call.
+/// whisper.cpp's language table size (whisper_lang_max_id() + 1).
+int32_t lang_table_size() {
+    return static_cast<int32_t>(whisper_lang_max_id()) + 1;
+}
+
+/// Languages `ctx` supports: whisper.cpp's num_languages() (n_vocab - 51765 - 1 for multilingual models), clamped to
+/// the language table; 1 ("en") for English-only models, which never condition on a language token.
+int32_t model_lang_count(whisper_context * ctx) {
+    if (whisper_is_multilingual(ctx) == 0) return 1;
+    constexpr int32_t kVocabWithoutLanguages = 51765 + 1; // text + special tokens of a multilingual vocabulary
+    const int32_t n = whisper_model_n_vocab(ctx) - kVocabWithoutLanguages;
+    return std::clamp(n, 1, lang_table_size());
+}
+
+bool iequals(const char * a, const char * b) {
+    for (; *a != '\0' && *b != '\0'; ++a, ++b) {
+        if (std::tolower(static_cast<unsigned char>(*a)) != std::tolower(static_cast<unsigned char>(*b))) return false;
+    }
+    return *a == *b;
+}
+
+/// Resolves a code or whisper name (case-insensitive) to an id the model supports, without whisper_lang_id()'s error
+/// log for unknown input.
+kggml_status resolve_language(const kggml_whisper_context * context, const char * language, int32_t & out_id) {
+    out_id = -1;
+    if (language == nullptr || language[0] == '\0') return fail(KGGML_STATUS_INVALID_ARGUMENT, "language is empty");
+    int32_t id = -1;
+    const int32_t table = lang_table_size();
+    for (int32_t i = 0; i < table && id < 0; ++i) {
+        const char * code = whisper_lang_str(i);
+        const char * name = whisper_lang_str_full(i);
+        if ((code != nullptr && iequals(language, code)) || (name != nullptr && iequals(language, name))) id = i;
+    }
+    if (id < 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, (std::string("unknown language '") + language + "'").c_str());
+    }
+    if (context->n_languages == 1 && id != 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    (std::string("language '") + language + "' is not supported: the model is English-only").c_str());
+    }
+    if (id >= context->n_languages) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    (std::string("language '") + language + "' is not supported by this model (" +
+                     std::to_string(context->n_languages) + " languages)")
+                        .c_str());
+    }
+    out_id = id;
+    return KGGML_STATUS_OK;
+}
+
+/// Language handling of one transcription: an explicit id, or detection (multilingual models, "auto" / NULL).
+struct LanguageChoice {
+    bool detect = false;
+    int32_t id = 0;
+};
+
+kggml_status choose_language(const kggml_whisper_context * context, const char * language, LanguageChoice & out) {
+    const bool automatic = language == nullptr || language[0] == '\0' || iequals(language, "auto");
+    if (automatic) {
+        out.detect = context->n_languages > 1; // English-only: "auto" means "en", nothing to detect
+        out.id = 0;
+        return KGGML_STATUS_OK;
+    }
+    out.detect = false;
+    return resolve_language(context, language, out.id);
+}
+
+/// Encoder window of whisper.cpp: detection never looks past the first 30 s.
+constexpr size_t kDetectMaxSamples = static_cast<size_t>(WHISPER_SAMPLE_RATE) * 30;
+
+struct Detection {
+    int32_t top = -1;
+    float top_prob = 0.0f;
+};
+
+/// Detects the language of `feed` (already padded to >= KGGML_WHISPER_MIN_SAMPLES) on `state`: the mel of its first
+/// 30 s, then upstream's detection with `abort_cb`. Writes context->n_languages probabilities, renormalized over the
+/// model's languages, into `probs`. CANCELLED when `aborted()` reports an abort.
+template <typename Aborted>
+kggml_status detect_language(const kggml_whisper_context * context, whisper_state * state, const float * feed,
+                             size_t n_feed, int32_t n_threads, ggml_abort_callback abort_cb, void * abort_data,
+                             Aborted aborted, std::vector<float> & probs, Detection & out) {
+    const size_t n_mel = std::min(n_feed, kDetectMaxSamples);
+    if (whisper_pcm_to_mel_with_state(context->ctx, state, feed, static_cast<int>(n_mel), n_threads) != 0) {
+        return fail(KGGML_STATUS_NATIVE_FAILURE, "whisper_pcm_to_mel_with_state failed");
+    }
+    if (aborted()) return fail(KGGML_STATUS_CANCELLED, "language detection cancelled");
+    std::vector<float> all(static_cast<size_t>(lang_table_size()), 0.0f);
+    const int rc = kggml_upstream_lang_auto_detect(context->ctx, state, n_threads, all.data(), abort_cb, abort_data);
+    if (aborted()) return fail(KGGML_STATUS_CANCELLED, "language detection cancelled");
+    if (rc < 0) {
+        return fail(KGGML_STATUS_NATIVE_FAILURE,
+                    ("whisper language detection failed with code " + std::to_string(rc)).c_str());
+    }
+    // Upstream's softmax spans every language token id, including ids beyond the model's languages (which are other
+    // special tokens there); keep the model's languages only.
+    const auto n = static_cast<size_t>(context->n_languages);
+    probs.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(n));
+    double sum = 0.0;
+    for (const float p : probs) sum += static_cast<double>(p);
+    if (!(sum > 0.0)) return fail(KGGML_STATUS_NATIVE_FAILURE, "language detection produced no probabilities");
+    out.top = 0;
+    for (size_t i = 0; i < n; ++i) {
+        probs[i] = static_cast<float>(static_cast<double>(probs[i]) / sum);
+        if (probs[i] > probs[static_cast<size_t>(out.top)]) out.top = static_cast<int32_t>(i);
+    }
+    out.top_prob = probs[static_cast<size_t>(out.top)];
+    return KGGML_STATUS_OK;
+}
+
+int32_t resolve_threads(int32_t requested) {
+    int32_t n_threads = requested;
+    if (n_threads == 0 && (kggml_runtime_performance_thread_count(&n_threads) != KGGML_STATUS_OK || n_threads <= 0)) {
+        n_threads = 4;
+    }
+    return n_threads;
+}
+
+/// Validates `params` (NULL = defaults) and fills `wparams` with everything except the callbacks and `language` with
+/// the call's language choice. wparams.language is a static string (whisper's table), set here for explicit languages
+/// and by the caller after a detection.
 kggml_status make_full_params(const kggml_whisper_context * context, const kggml_whisper_transcribe_params * params,
-                              whisper_full_params & wparams) {
+                              whisper_full_params & wparams, LanguageChoice & language) {
     const kggml_whisper_transcribe_params p = params != nullptr ? *params : default_transcribe_params();
     if (p.n_threads < 0 || p.max_tokens < 0 || p.temperature < 0.0f || p.temperature_inc < 0.0f) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
@@ -396,18 +529,7 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     }
     if (const auto s = check_decoding(p); s != KGGML_STATUS_OK) return s;
 
-    const char * language = p.language;
-    if (language == nullptr || language[0] == '\0') {
-        language = whisper_is_multilingual(context->ctx) != 0 ? "auto" : "en";
-    }
-    if (std::string(language) != "auto" && whisper_lang_id(language) < 0) {
-        return fail(KGGML_STATUS_INVALID_ARGUMENT, (std::string("unknown language '") + language + "'").c_str());
-    }
-
-    int32_t n_threads = p.n_threads;
-    if (n_threads == 0 && kggml_runtime_performance_thread_count(&n_threads) != KGGML_STATUS_OK) {
-        n_threads = 4;
-    }
+    if (const auto s = choose_language(context, p.language, language); s != KGGML_STATUS_OK) return s;
 
     const bool beam = p.decoding == KGGML_WHISPER_DECODING_BEAM_SEARCH;
     wparams = whisper_full_default_params(beam ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
@@ -422,8 +544,8 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     wparams.logprob_thold = p.logprob_thold;
     wparams.suppress_blank = p.suppress_blank != 0;
     wparams.suppress_nst = p.suppress_nst != 0;
-    wparams.n_threads = n_threads;
-    wparams.language = language;
+    wparams.n_threads = resolve_threads(p.n_threads);
+    wparams.language = whisper_lang_str(language.id); // replaced by the detected language when language.detect
     wparams.detect_language = false;
     wparams.translate = p.translate != 0;
     wparams.no_context = p.no_context != 0;
@@ -749,6 +871,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
         }
 
         context->use_gpu = resolved.use_gpu;
+        context->n_languages = kggml::whisper::model_lang_count(context->ctx);
         if (p.backend == KGGML_BACKEND_COREML) {
             if (coreml_loaded) {
                 context->backend = KGGML_BACKEND_COREML;
@@ -802,6 +925,105 @@ KGGML_WHISPER_API kggml_status kggml_whisper_is_multilingual(const kggml_whisper
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Languages (#301)
+// ---------------------------------------------------------------------------------------------------------
+
+KGGML_WHISPER_API int32_t kggml_whisper_lang_table_size(void) {
+    return kggml::whisper::lang_table_size();
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_lang_count(const kggml_whisper_context * context, int32_t * out_count) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
+        *out_count = context->n_languages;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_lang_code(int32_t id, const char ** out_code) {
+    return guarded(__func__, [&] {
+        if (out_code == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_code is NULL");
+        *out_code = nullptr;
+        if (id < 0 || id >= kggml::whisper::lang_table_size()) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("language id " + std::to_string(id) + " out of range").c_str());
+        }
+        *out_code = whisper_lang_str(id);
+        return *out_code != nullptr ? KGGML_STATUS_OK : fail(KGGML_STATUS_NATIVE_FAILURE, "language id has no code");
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_lang_name(int32_t id, const char ** out_name) {
+    return guarded(__func__, [&] {
+        if (out_name == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_name is NULL");
+        *out_name = nullptr;
+        if (id < 0 || id >= kggml::whisper::lang_table_size()) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("language id " + std::to_string(id) + " out of range").c_str());
+        }
+        *out_name = whisper_lang_str_full(id);
+        return *out_name != nullptr ? KGGML_STATUS_OK : fail(KGGML_STATUS_NATIVE_FAILURE, "language id has no name");
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_lang_id(const kggml_whisper_context * context, const char * language,
+                                                     int32_t * out_id) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_id == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_id is NULL");
+        int32_t id = -1;
+        const auto s = kggml::whisper::resolve_language(context, language, id);
+        *out_id = id;
+        return s;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_detect_language(kggml_whisper_context * context, const float * samples,
+                                                             size_t n_samples, int32_t n_threads, float * out_probs,
+                                                             int32_t capacity, int32_t * out_count, int32_t * out_top) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_count == nullptr || out_top == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count or out_top is NULL");
+        }
+        *out_count = 0;
+        *out_top = -1;
+        context->n_segments = 0; // the built-in state's decoder results are replaced below
+        context->last_lang_id = -1;
+        context->last_lang_prob = -1.0f;
+        if (context->n_languages <= 1) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "cannot detect a language: the model is English-only");
+        }
+        if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
+        if (n_samples == 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "no samples to detect a language from");
+        if (n_threads < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_threads must be >= 0");
+        *out_count = context->n_languages;
+        if (capacity < context->n_languages || out_probs == nullptr) {
+            return fail(
+                KGGML_STATUS_BUFFER_TOO_SMALL,
+                ("probability buffer too small, need " + std::to_string(context->n_languages) + " entries").c_str());
+        }
+
+        context->abort_polls.store(0, std::memory_order_relaxed);
+        if (context->abort.load(std::memory_order_acquire)) {
+            return fail(KGGML_STATUS_CANCELLED, "language detection cancelled before it started");
+        }
+        size_t n_feed = 0;
+        const float * feed = kggml::whisper::pad_to_min_length(samples, n_samples, KGGML_WHISPER_MIN_SAMPLES,
+                                                               context->pad_scratch, n_feed);
+        std::vector<float> probs;
+        kggml::whisper::Detection detection{};
+        const auto s = kggml::whisper::detect_language(
+            context, context->state, feed, n_feed, kggml::whisper::resolve_threads(n_threads),
+            kggml::whisper::abort_callback, context,
+            [context] { return context->abort.load(std::memory_order_acquire); }, probs, detection);
+        if (s != KGGML_STATUS_OK) return s;
+        std::copy(probs.begin(), probs.end(), out_probs);
+        *out_top = detection.top;
+        return KGGML_STATUS_OK;
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Abort
 // ---------------------------------------------------------------------------------------------------------
 
@@ -841,9 +1063,12 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         context->n_segments = 0;
+        context->last_lang_id = -1;
+        context->last_lang_prob = -1.0f;
         if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
         whisper_full_params wparams{};
-        if (const auto s = kggml::whisper::make_full_params(context, params, wparams); s != KGGML_STATUS_OK) {
+        kggml::whisper::LanguageChoice language{};
+        if (const auto s = kggml::whisper::make_full_params(context, params, wparams, language); s != KGGML_STATUS_OK) {
             return s;
         }
 
@@ -862,6 +1087,20 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
         const float * feed = kggml::whisper::pad_to_min_length(samples, n_samples, KGGML_WHISPER_MIN_SAMPLES,
                                                                context->pad_scratch, n_feed);
 
+        float lang_prob = -1.0f;
+        if (language.detect) {
+            // kggml's abortable detection instead of whisper_full's own (#301); the code is then passed explicitly.
+            std::vector<float> probs;
+            kggml::whisper::Detection detection{};
+            const auto s = kggml::whisper::detect_language(
+                context, context->state, feed, n_feed, wparams.n_threads, kggml::whisper::abort_callback, context,
+                [context] { return context->abort.load(std::memory_order_acquire); }, probs, detection);
+            if (s != KGGML_STATUS_OK) return s;
+            language.id = detection.top;
+            lang_prob = detection.top_prob;
+            wparams.language = whisper_lang_str(language.id);
+        }
+
         const int rc = kggml::whisper::run_full(context, context->state, wparams, feed, n_feed);
         // Before anything else, even a cancellation: a state left by a failed KV cache growth is never reused.
         if (rc == kggml::whisper::kKvCacheAllocationFailed) {
@@ -876,6 +1115,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
                         ("whisper_full_with_state failed with code " + std::to_string(rc)).c_str());
         }
         context->n_segments = whisper_full_n_segments_from_state(context->state);
+        context->last_lang_id = language.id;
+        context->last_lang_prob = lang_prob;
         return KGGML_STATUS_OK;
     });
 }
@@ -898,6 +1139,19 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment(const kggml_whisper_con
             return s;
         }
         kggml::whisper::read_segment(context->state, index, out_segment);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_result_language(const kggml_whisper_context * context, int32_t * out_id,
+                                                             float * out_probability) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_id == nullptr || out_probability == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_id or out_probability is NULL");
+        }
+        *out_id = context->last_lang_id;
+        *out_probability = context->last_lang_prob;
         return KGGML_STATUS_OK;
     });
 }
@@ -961,6 +1215,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "state was created on a different context");
         }
         state->n_segments = 0;
+        state->last_lang_id = -1;
+        state->last_lang_prob = -1.0f;
         if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
         if (n_prompt_tokens < 0 || (n_prompt_tokens > 0 && prompt_tokens == nullptr)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "prompt_tokens is NULL or n_prompt_tokens < 0");
@@ -974,7 +1230,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
             }
         }
         whisper_full_params wparams{};
-        if (const auto s = kggml::whisper::make_full_params(context, params, wparams); s != KGGML_STATUS_OK) {
+        kggml::whisper::LanguageChoice language{};
+        if (const auto s = kggml::whisper::make_full_params(context, params, wparams, language); s != KGGML_STATUS_OK) {
             return s;
         }
 
@@ -1000,6 +1257,19 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         const float * feed = kggml::whisper::pad_to_min_length(samples, n_samples, KGGML_WHISPER_MIN_SAMPLES,
                                                                state->pad_scratch, n_feed);
 
+        float lang_prob = -1.0f;
+        if (language.detect) {
+            std::vector<float> probs;
+            kggml::whisper::Detection detection{};
+            const auto s = kggml::whisper::detect_language(
+                context, state->state, feed, n_feed, wparams.n_threads, kggml::whisper::stream_abort_callback, &call,
+                [&call] { return kggml::whisper::stream_abort_callback(&call); }, probs, detection);
+            if (s != KGGML_STATUS_OK) return s;
+            language.id = detection.top;
+            lang_prob = detection.top_prob;
+            wparams.language = whisper_lang_str(language.id);
+        }
+
         const int rc = kggml::whisper::run_full(context, state->state, wparams, feed, n_feed);
         state->n_segments = 0;
         if (rc == kggml::whisper::kKvCacheAllocationFailed) {
@@ -1021,6 +1291,21 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
                         ("whisper_full_with_state failed with code " + std::to_string(rc)).c_str());
         }
         state->n_segments = whisper_full_n_segments_from_state(state->state);
+        state->last_lang_id = language.id;
+        state->last_lang_prob = lang_prob;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_state_result_language(const kggml_whisper_state * state, int32_t * out_id,
+                                                                   float * out_probability) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
+        if (out_id == nullptr || out_probability == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_id or out_probability is NULL");
+        }
+        *out_id = state->last_lang_id;
+        *out_probability = state->last_lang_prob;
         return KGGML_STATUS_OK;
     });
 }
@@ -1151,7 +1436,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_effective_full_params(const kg
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
         whisper_full_params w{};
-        if (const auto s = kggml::whisper::make_full_params(context, params, w); s != KGGML_STATUS_OK) return s;
+        kggml::whisper::LanguageChoice language{};
+        if (const auto s = kggml::whisper::make_full_params(context, params, w, language); s != KGGML_STATUS_OK) {
+            return s;
+        }
         out->strategy = static_cast<int32_t>(w.strategy);
         out->greedy_best_of = w.greedy.best_of;
         out->beam_size = w.beam_search.beam_size;

@@ -13,6 +13,10 @@ namespace kggml::test {
 /// Path of the tiny model, generated once per test process under the GoogleTest temp dir.
 const std::string & tiny_model_path();
 
+/// The same model with a multilingual vocabulary (n_vocab 51865: 99 languages, like whisper tiny .. large-v2) and the
+/// same seeded weights (plus one more token embedding column).
+const std::string & tiny_multilingual_model_path();
+
 /// Path of a file that is not a whisper model (bad magic).
 const std::string & garbage_model_path();
 

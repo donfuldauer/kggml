@@ -94,6 +94,35 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         return RawSegmentResult(status, times[0], times[1], probs[0], text[0] ?: ByteArray(0))
     }
 
+    override fun isMultilingual(handle: Long): RawIntResult = intResult { KggmlWhisperJni.nativeIsMultilingual(handle, it) }
+
+    override fun langTableSize(): Int = KggmlWhisperJni.nativeLangTableSize()
+
+    override fun langCount(handle: Long): RawIntResult = intResult { KggmlWhisperJni.nativeLangCount(handle, it) }
+
+    override fun langCode(id: Int): String? = KggmlWhisperJni.nativeLangString(id, 0)
+
+    override fun langName(id: Int): String? = KggmlWhisperJni.nativeLangString(id, 1)
+
+    override fun detectLanguage(handle: Long, samples: FloatArray, count: Int, threads: Int, capacity: Int): RawDetectionResult {
+        val probs = FloatArray(capacity.coerceAtLeast(0))
+        val out = IntArray(2)
+        val status = KggmlWhisperJni.nativeDetectLanguage(handle, samples, count, threads, probs, out)
+        if (status != WhisperStatus.OK) return RawDetectionResult(status, count = out[0])
+        return RawDetectionResult(status, probs.copyOf(out[0].coerceIn(0, probs.size)), out[1], out[0])
+    }
+
+    override fun resultLanguage(handle: Long): RawLanguageResult = languageResult(handle, 0L)
+
+    override fun stateResultLanguage(state: Long): RawLanguageResult = languageResult(0L, state)
+
+    private fun languageResult(handle: Long, state: Long): RawLanguageResult {
+        val id = IntArray(1)
+        val probability = FloatArray(1)
+        val status = KggmlWhisperJni.nativeResultLanguage(handle, state, id, probability)
+        return RawLanguageResult(status, id[0], probability[0])
+    }
+
     override fun stateCreate(handle: Long): RawHandleResult {
         val out = LongArray(1)
         val status = KggmlWhisperJni.nativeStateCreate(handle, out)

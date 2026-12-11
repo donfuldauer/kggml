@@ -32,6 +32,7 @@ enum class StudioActivity(val label: String) {
     LISTENING("Listening"),
     STOPPING("Finishing the last turn…"),
     TRANSCRIBING_FILE("Transcribing file…"),
+    DETECTING_LANGUAGE("Detecting language…"),
 }
 
 /** Where the transcript on screen came from. */
@@ -85,12 +86,17 @@ data class WhisperStudioState(
     val partial: PartialLine? = null,
     val committed: List<TranscriptLine> = emptyList(),
     val source: TranscriptSource? = null,
+    /** The language the file transcript was decoded with, when the model detected it (`german (de) 87.5 %`). */
+    val transcriptLanguage: String? = null,
+    /** The most likely languages of the audio file (Detect language), most likely first. */
+    val detectedLanguages: List<LanguageGuess> = emptyList(),
     val status: String? = null,
     val error: String? = null,
 ) {
     val isBusy: Boolean get() = activity != StudioActivity.IDLE
     val canStartLive: Boolean get() = !isBusy && micAvailable && modelPath.isNotBlank()
     val canTranscribeFile: Boolean get() = !isBusy && modelPath.isNotBlank() && filePath.isNotBlank()
+    val canDetectLanguage: Boolean get() = canTranscribeFile
     val canStop: Boolean get() = activity == StudioActivity.LISTENING
     val canCancel: Boolean get() = isBusy
 }
@@ -231,13 +237,39 @@ class WhisperStudioController(
             mutableState.update { it.copy(activity = StudioActivity.TRANSCRIBING_FILE) }
             val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
             val start = timeSource.markNow()
-            val segments = loaded.transcribe(audio, decoding)
+            val transcript = loaded.transcribe(audio, decoding)
             val elapsed = start.elapsedNow()
+            val segments = transcript.segments
             mutableState.update { state ->
                 state.copy(
                     committed = segments.map { it.toLine() },
+                    transcriptLanguage = transcript.detectedLanguageLabel(),
                     status = transcriptionTiming(audio.durationMs, elapsed) +
                         " · ${audio.sampleRate} Hz, ${audio.channels} ch · ${decoding.label} · ${segments.size} segment(s)",
+                )
+            }
+        }
+    }
+
+    /**
+     * Detects the spoken language of the file at [WhisperStudioState.filePath] (its first 30 s) and shows the
+     * [DETECTED_LANGUAGES] most likely ones. Needs a multilingual model.
+     */
+    fun detectFileLanguage() {
+        val path = mutableState.value.filePath
+        if (!mutableState.value.canDetectLanguage) return
+        mutableState.update { it.copy(detectedLanguages = emptyList(), status = null, error = null) }
+        launchWork(StudioActivity.LOADING_MODEL) {
+            val loaded = ensureTranscriber()
+            mutableState.update { it.copy(activity = StudioActivity.DETECTING_LANGUAGE) }
+            val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
+            val start = timeSource.markNow()
+            val languages = loaded.detectLanguage(audio)
+            val elapsed = start.elapsedNow()
+            mutableState.update {
+                it.copy(
+                    detectedLanguages = languages.take(DETECTED_LANGUAGES),
+                    status = "Language detected in ${formatDecimal(elapsed.toDouble(DurationUnit.SECONDS), 2)} s",
                 )
             }
         }
@@ -408,13 +440,28 @@ class WhisperStudioController(
     }
 
     private fun resetTranscript(source: TranscriptSource) = mutableState.update {
-        it.copy(source = source, committed = emptyList(), partial = null, status = null, error = null, capturedMs = 0)
+        it.copy(
+            source = source,
+            committed = emptyList(),
+            partial = null,
+            transcriptLanguage = null,
+            status = null,
+            error = null,
+            capturedMs = 0,
+        )
     }
 
     companion object {
         const val DEFAULT_MAX_LEVELS: Int = 96
+
+        /** How many of the most likely languages Detect language shows. */
+        const val DETECTED_LANGUAGES: Int = 3
     }
 }
+
+/** `german (de) 87.5 %` when the model detected the language (a probability is known), otherwise `null`. */
+private fun FileTranscript.detectedLanguageLabel(): String? =
+    if (language != null && languageProbability != null) "$language ${formatPercent(languageProbability)}" else null
 
 private fun TranscriptionEvent.CommittedSegment.toLine() = TranscriptLine(index, text.trim(), startMs, endMs)
 

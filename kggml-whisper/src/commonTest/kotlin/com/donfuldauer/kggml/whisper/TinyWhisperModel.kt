@@ -10,6 +10,7 @@ package com.donfuldauer.kggml.whisper
  */
 internal object TinyWhisperModel {
     private const val VOCAB = 51864
+    private const val MULTILINGUAL_VOCAB = 51865
     private const val AUDIO_CTX = 1500
     private const val STATE = 16
     private const val HEADS = 1
@@ -19,11 +20,18 @@ internal object TinyWhisperModel {
     private const val FFT = 201
     private const val GGML_MAGIC = 0x67676d6c
 
-    /** The model file contents. */
-    fun bytes(): ByteArray {
+    /** Languages of the [multilingual] variant (whisper tiny .. large-v2). */
+    const val MULTILINGUAL_LANGUAGES: Int = 99
+
+    /**
+     * The model file contents: English-only, or with [multilingual] the multilingual variant (`n_vocab` 51865, 99
+     * languages; `tiny_multilingual_model_path()` of `tiny_model.cpp`) with the same seeded weights.
+     */
+    fun bytes(multilingual: Boolean = false): ByteArray {
+        val vocab = if (multilingual) MULTILINGUAL_VOCAB else VOCAB
         val w = Writer()
         w.i32(GGML_MAGIC)
-        for (v in intArrayOf(VOCAB, AUDIO_CTX, STATE, HEADS, LAYERS, TEXT_CTX, STATE, HEADS, LAYERS, MELS, 1)) w.i32(v)
+        for (v in intArrayOf(vocab, AUDIO_CTX, STATE, HEADS, LAYERS, TEXT_CTX, STATE, HEADS, LAYERS, MELS, 1)) w.i32(v)
         w.i32(MELS)
         w.i32(FFT)
         val filters = FloatArray(MELS * FFT)
@@ -41,7 +49,7 @@ internal object TinyWhisperModel {
         w.tensor("encoder.ln_post.bias", intArrayOf(s))
         for (i in 0 until LAYERS) block(w, "encoder.blocks.$i.", cross = false)
         w.tensor("decoder.positional_embedding", intArrayOf(s, TEXT_CTX))
-        w.matrix("decoder.token_embedding.weight", intArrayOf(s, VOCAB))
+        w.matrix("decoder.token_embedding.weight", intArrayOf(s, vocab))
         w.tensor("decoder.ln.weight", intArrayOf(s), ones = true)
         w.tensor("decoder.ln.bias", intArrayOf(s))
         for (i in 0 until LAYERS) block(w, "decoder.blocks.$i.", cross = true)
