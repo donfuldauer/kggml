@@ -358,6 +358,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#339] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #349 never got a hosted runner and was cancelled after
   15 min with no steps, run 48392972539; every other check passed) —
   [PR #349](https://github.com/donfuldauer/kggml/pull/349)
+- [ ] [#381] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #385 never got a hosted runner and was cancelled
+  with no steps, run 48803771804; every other check passed) —
+  [PR #385](https://github.com/donfuldauer/kggml/pull/385)
 - [ ] [#371] The showcase's chat-template controls, rendered prompt and token scoring on desktop, Android and iPhone
   with a reasoning model — step 4 of
   [samples/kggml-showcase/README.md, "LLM Chat, structured output and vision on hardware"](../samples/kggml-showcase/README.md#llm-chat-structured-output-and-vision-on-hardware)
