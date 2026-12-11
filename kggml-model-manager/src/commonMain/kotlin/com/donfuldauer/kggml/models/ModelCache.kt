@@ -159,7 +159,7 @@ public class ModelCache(
      */
     public fun remove(fileName: String): Boolean {
         requireValidName(fileName)
-        if (isPinned(fileName)) return false
+        if (lock.withLock { (pins[fileName] ?: 0) > 0 }) return false // a pinned file keeps its sidecar too
         val deleted = deleteUnpinned(fileName)
         deleteMetadata(fileName)
         return deleted
@@ -178,8 +178,6 @@ public class ModelCache(
         }.filter { fileSystem.delete(joinPath(directory, it)) }
     }
 
-    private fun isPinned(fileName: String): Boolean = lock.withLock { (pins[fileName] ?: 0) > 0 }
-
     /**
      * Deletes [fileName] if it is not pinned, checking the pin and deleting under the lock, so a [pin] taken after the
      * check can never see its file deleted. Returns whether the file was deleted.
@@ -188,14 +186,6 @@ public class ModelCache(
         if ((pins[fileName] ?: 0) > 0) return@withLock false
         lastAccess -= fileName
         fileSystem.delete(joinPath(directory, fileName))
-    }
-
-    private fun isValidName(fileName: String): Boolean =
-        fileName.isNotBlank() && '/' !in fileName && '\\' !in fileName && fileName != "." && fileName != ".." &&
-            !fileName.endsWith(METADATA_SUFFIX) && !fileName.endsWith(DownloadRequest.PARTIAL_SUFFIX)
-
-    private fun requireValidName(fileName: String) {
-        require(isValidName(fileName)) { "invalid cache file name '$fileName'" }
     }
 
     /** Constants of [ModelCache]. */
@@ -207,6 +197,18 @@ public class ModelCache(
         @ExperimentalKggmlApi
         public const val METADATA_SUFFIX: String = ".kggml.json"
     }
+}
+
+/**
+ * Whether [fileName] names a model file directly in the cache directory: not blank, no path separator, not `.` / `..`,
+ * and not a metadata sidecar or partial download (#387).
+ */
+private fun isValidName(fileName: String): Boolean =
+    fileName.isNotBlank() && '/' !in fileName && '\\' !in fileName && fileName != "." && fileName != ".." &&
+        !fileName.endsWith(ModelCache.METADATA_SUFFIX) && !fileName.endsWith(DownloadRequest.PARTIAL_SUFFIX)
+
+private fun requireValidName(fileName: String) {
+    require(isValidName(fileName)) { "invalid cache file name '$fileName'" }
 }
 
 /** Epoch milliseconds. */

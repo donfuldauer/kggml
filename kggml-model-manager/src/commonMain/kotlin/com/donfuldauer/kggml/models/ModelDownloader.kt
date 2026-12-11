@@ -283,7 +283,8 @@ public class ModelDownloader(
                 // Size unknown and not announced: when this call fetched every byte so far, the requested range starts
                 // exactly at the end of the file (the file is a multiple of the chunk size). Restarting would only
                 // fetch the same bytes and end here again, forever.
-                if (total == null && range == null && fetchedFromStart && position > 0) {
+                val endOfUnknownSize = total == null && range == null
+                if (endOfUnknownSize && fetchedFromStart && position > 0) {
                     return ChunkOutcome(position, null, finished = true, restarted = false)
                 }
                 // The partial file is longer than the remote file (or the remote changed): start over.

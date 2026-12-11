@@ -112,13 +112,7 @@ public class ResidentModelCache(
         } catch (t: Throwable) {
             // Nobody else holds the loaded model unless put() registered it before an eviction failed.
             val resident = lock.withLock { entries[key]?.resource === loaded }
-            if (!resident) {
-                try {
-                    loaded.close()
-                } catch (closeFailure: Throwable) {
-                    t.addSuppressed(closeFailure)
-                }
-            }
+            if (!resident) runCatching { loaded.close() }.onFailure { t.addSuppressed(it) }
             throw t
         }
     }

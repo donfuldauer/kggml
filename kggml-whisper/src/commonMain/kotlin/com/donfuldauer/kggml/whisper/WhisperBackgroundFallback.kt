@@ -68,22 +68,7 @@ public class WhisperBackgroundFallback(
         if (engine.isClosed) return
         try {
             if (background) {
-                if (foregroundConfig.load() != null || (!engine.usesGpu && engine.activeBackend == ComputeBackend.CPU_ONLY)) {
-                    return // already on the CPU
-                }
-                val current = engine.backendConfig
-                // Recorded first: a close() cancelling this call may still let the reload finish on the engine thread
-                // (it then runs on the CPU fallback this controller installed, #387).
-                foregroundConfig.store(current)
-                try {
-                    engine.reinitialize(cpuFallbackOf(current))
-                } catch (cancelled: CancellationException) {
-                    if (engine.usesGpu) foregroundConfig.store(null) // the reload never ran
-                    throw cancelled
-                } catch (failure: Throwable) {
-                    foregroundConfig.store(null) // reinitialize restored the foreground configuration
-                    throw failure
-                }
+                enterBackground()
             } else {
                 val restore = foregroundConfig.load() ?: return
                 // Cleared only once restored: after a failed restore reinitialize put the CPU fallback back, so the
@@ -95,6 +80,24 @@ public class WhisperBackgroundFallback(
             throw cancelled
         } catch (failure: Throwable) {
             onError(failure)
+        }
+    }
+
+    /** Moves the engine to the CPU fallback and records the foreground configuration to restore. */
+    private suspend fun enterBackground() {
+        if (foregroundConfig.load() != null || (!engine.usesGpu && engine.activeBackend == ComputeBackend.CPU_ONLY)) {
+            return // already on the CPU
+        }
+        val current = engine.backendConfig
+        // Recorded first: a close() cancelling this call may still let the reload finish on the engine thread (it
+        // then runs on the CPU fallback this controller installed, #387).
+        foregroundConfig.store(current)
+        try {
+            engine.reinitialize(cpuFallbackOf(current))
+        } catch (failure: Throwable) {
+            // A failed reinitialize restored the foreground configuration; a cancelled one may or may not have run.
+            if (failure !is CancellationException || engine.usesGpu) foregroundConfig.store(null)
+            throw failure
         }
     }
 
