@@ -136,6 +136,28 @@ class ModelCacheTest {
     }
 
     @Test
+    fun aPinnedFileKeepsItsSidecarAndAFailedDeletionItsAccessTime() {
+        // #387: remove() of a pinned file deletes nothing, and a file that could not be deleted keeps its last
+        // access, so the next trim still evicts the least recently used model first.
+        put("a", 40, 1)
+        put("b", 40, 2)
+        fs.files["/c/a${ModelCache.METADATA_SUFFIX}"] = ByteArray(1)
+        val c = cache()
+        c.pin("a").use {
+            assertFalse(c.remove("a"))
+            assertTrue("/c/a${ModelCache.METADATA_SUFFIX}" in fs.files, "the pinned model's sidecar stays")
+        }
+
+        now = 5_000L
+        c.touch("a") // "a" is now the most recently used
+        fs.undeletable += "/c/a"
+        assertFalse(c.remove("a"))
+        fs.undeletable.clear()
+        assertEquals(listOf("b"), c.trimToSize(40))
+        assertTrue(c.contains("a"))
+    }
+
+    @Test
     fun partialDownloadNamesAreReserved() {
         val c = cache()
         assertFailsWith<IllegalArgumentException> { c.pathFor("model.part") }

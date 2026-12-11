@@ -9,6 +9,7 @@
 #include "mtmd.h"
 #include "projector_alloc.hpp"
 
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -96,12 +97,19 @@ kggml_status make_bitmap(mtmd_context * ctx, const kggml_llama_image & image, in
             mtmd_helper_media_meta meta{};
             if (mtmd_helper_get_media_meta(image.data, image.size, mtmd_helper_init_opt_default(), &meta) == 0 &&
                 meta.type != MTMD_HELPER_MEDIA_TYPE_AUDIO) {
-                const uint64_t pixels = static_cast<uint64_t>(meta.width) * meta.height;
-                if (meta.width > KGGML_LLAMA_MAX_IMAGE_SIDE || meta.height > KGGML_LLAMA_MAX_IMAGE_SIDE ||
+                // A BMP stored top-down declares a negative height, which the header reader passes through as a
+                // wrapped uint32: compare the magnitude.
+                const auto magnitude = [](uint32_t v) -> uint64_t {
+                    return v > static_cast<uint32_t>(INT32_MAX) ? (uint64_t{1} << 32U) - v : v;
+                };
+                const uint64_t width = magnitude(meta.width);
+                const uint64_t height = magnitude(meta.height);
+                const uint64_t pixels = width * height;
+                if (width > KGGML_LLAMA_MAX_IMAGE_SIDE || height > KGGML_LLAMA_MAX_IMAGE_SIDE ||
                     pixels > KGGML_LLAMA_MAX_IMAGE_PIXELS) {
                     return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                                (where + "encoded image declares " + std::to_string(meta.width) + "x" +
-                                 std::to_string(meta.height) + " pixels; at most " +
+                                (where + "encoded image declares " + std::to_string(width) + "x" +
+                                 std::to_string(height) + " pixels; at most " +
                                  std::to_string(KGGML_LLAMA_MAX_IMAGE_SIDE) + " per side and " +
                                  std::to_string(KGGML_LLAMA_MAX_IMAGE_PIXELS) + " in all are decoded")
                                     .c_str());

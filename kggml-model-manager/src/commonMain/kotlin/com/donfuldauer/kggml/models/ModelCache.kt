@@ -143,8 +143,7 @@ public class ModelCache(
         val evicted = ArrayList<String>()
         for (entry in all) {
             if (total <= targetBytes) break
-            if (entry.pinned || !deleteUnpinned(entry.fileName)) continue
-            deleteMetadata(entry.fileName)
+            if (entry.pinned || deleteUnpinned(entry.fileName, keepMetadataOnFailure = true) != true) continue
             total -= entry.sizeBytes
             evicted += entry.fileName
         }
@@ -159,10 +158,7 @@ public class ModelCache(
      */
     public fun remove(fileName: String): Boolean {
         requireValidName(fileName)
-        if (lock.withLock { (pins[fileName] ?: 0) > 0 }) return false // a pinned file keeps its sidecar too
-        val deleted = deleteUnpinned(fileName)
-        deleteMetadata(fileName)
-        return deleted
+        return deleteUnpinned(fileName, keepMetadataOnFailure = false) == true
     }
 
     /**
@@ -179,13 +175,17 @@ public class ModelCache(
     }
 
     /**
-     * Deletes [fileName] if it is not pinned, checking the pin and deleting under the lock, so a [pin] taken after the
-     * check can never see its file deleted. Returns whether the file was deleted.
+     * Deletes [fileName] and its metadata sidecar if it is not pinned, checking the pin and deleting under the lock,
+     * so a [pin] taken after the check can never see its file or sidecar deleted (#387). Returns `null` when pinned
+     * (nothing deleted), otherwise whether the file was deleted. A file that could not be deleted keeps its access
+     * time, and its sidecar too when [keepMetadataOnFailure].
      */
-    private fun deleteUnpinned(fileName: String): Boolean = lock.withLock {
-        if ((pins[fileName] ?: 0) > 0) return@withLock false
-        lastAccess -= fileName
-        fileSystem.delete(joinPath(directory, fileName))
+    private fun deleteUnpinned(fileName: String, keepMetadataOnFailure: Boolean): Boolean? = lock.withLock {
+        if ((pins[fileName] ?: 0) > 0) return@withLock null
+        val deleted = fileSystem.delete(joinPath(directory, fileName))
+        if (deleted) lastAccess -= fileName
+        if (deleted || !keepMetadataOnFailure) deleteMetadata(fileName)
+        deleted
     }
 
     /** Constants of [ModelCache]. */

@@ -1311,19 +1311,31 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
 
         llama_memory_t memory = llama_get_memory(context->ctx);
         const llama_pos stored_before = llama_memory_seq_pos_max(memory, seq_id);
-        const kggml_status status = kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id, logits_last);
+        // A failure after some n_batch slices (or micro-batches) were stored must not leave them in the cache: the
+        // caller gets no count of what was stored, and a retry at pos0 would collide with it (#387). Memories without
+        // partial removal (recurrent models) keep them; the status (and its message) still reports the failure.
+        // Positions the sequence held before this call are never touched.
+        const auto roll_back = [&]() noexcept {
+            const llama_pos first = std::max<llama_pos>(pos0, stored_before + 1);
+            if (first < pos0 + n_tokens) {
+                try {
+                    static_cast<void>(llama_memory_seq_rm(memory, seq_id, first, pos0 + n_tokens));
+                } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
+                }
+            }
+        };
+        kggml_status status = KGGML_STATUS_OK;
+        try {
+            status = kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id, logits_last);
+        } catch (...) {
+            roll_back(); // an exception (e.g. std::bad_alloc in a later slice) is a failure too: guarded maps it
+            throw;
+        }
         // llama_decode() applies pending K rotations before the batch: after a successful decode none is left.
         if (status == KGGML_STATUS_OK) {
             context->shift_pending = false;
         } else if (status != KGGML_STATUS_CANCELLED) { // a cancelled decode keeps its batches (documented)
-            // A failure after some n_batch slices (or micro-batches) were stored must not leave them in the cache: the
-            // caller gets no count of what was stored, and a retry at pos0 would collide with it (#387). Memories
-            // without partial removal (recurrent models) keep them; the status (and its message) still reports the
-            // failure. Positions the sequence held before this call are never touched.
-            const llama_pos first = std::max<llama_pos>(pos0, stored_before + 1);
-            if (first < pos0 + n_tokens) {
-                static_cast<void>(llama_memory_seq_rm(memory, seq_id, first, pos0 + n_tokens));
-            }
+            roll_back();
         }
         return status;
     });

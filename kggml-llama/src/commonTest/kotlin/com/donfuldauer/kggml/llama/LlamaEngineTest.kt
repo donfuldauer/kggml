@@ -417,8 +417,12 @@ class LlamaEngineTest {
         bridge.gate.blocking = true // without an abort the decode would never end
         val running = async(Dispatchers.Default) { runCatching { engine.embed("abc") } }
         awaitCondition { hold.isHeld }
-        engine.close()
+        // From another thread: on Kotlin/Native, closing the engine's dispatcher waits for the running task, which
+        // only ends once the hold is released.
+        val closing = async(Dispatchers.Default) { engine.close() }
+        awaitCondition { engine.isClosed }
         hold.release()
+        closing.await()
         assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
     }
 

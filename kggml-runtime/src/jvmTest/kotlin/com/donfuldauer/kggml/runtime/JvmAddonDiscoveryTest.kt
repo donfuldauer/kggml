@@ -106,5 +106,11 @@ class JvmAddonDiscoveryTest {
 
         assertNull(loader.locateAddon("ggml-vulkan", null, "linux-x86_64", { null }, report))
         assertTrue(report.last().startsWith("ggml-vulkan: not found"), report.last())
+        // A stream whose close() fails after a complete copy is reported the same way.
+        val failingClose = object : java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)) {
+            override fun close(): Unit = throw java.io.IOException("close failed")
+        }
+        assertNull(loader.locateAddon("ggml-vulkan", null, "linux-x86_64", { failingClose }, report))
+        assertTrue("close failed" in report.last(), report.last())
     }
 }

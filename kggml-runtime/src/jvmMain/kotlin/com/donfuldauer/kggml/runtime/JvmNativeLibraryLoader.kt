@@ -56,19 +56,28 @@ internal object JvmNativeLibraryLoader {
     @Volatile
     private var loadedFrom: String? = null
 
+    /** Set once the runtime is loaded and its add-ons registered (or their registration failed): callers stop waiting. */
+    @Volatile
+    private var ready = false
+
     /** Human-readable origin of the loaded libraries (directory, `jar:<platform>` or `java.library.path`). */
     val origin: String?
         get() = loadedFrom
 
     fun load() {
-        if (loadedFrom != null) return
+        if (ready) return
         synchronized(this) {
-            if (loadedFrom != null) return
+            if (ready) return
             val (origin, loadedFiles) = loadRuntime()
-            // Recorded before the add-ons: the runtime is resident now, and a later call must never extract and load a
-            // second copy of it, whatever happens to an optional add-on.
             loadedFrom = origin
-            registerAddons(loadedFiles)
+            // Other callers wait (on the monitor) until the add-ons are registered, so none sees the runtime without
+            // them. Ready even when registration throws: the runtime is resident now, and a later call must never
+            // extract and load a second copy of it, whatever happens to an optional add-on (#387).
+            try {
+                registerAddons(loadedFiles)
+            } finally {
+                ready = true
+            }
         }
     }
 
@@ -175,16 +184,17 @@ internal object JvmNativeLibraryLoader {
             return File(explicitDir, fileName).takeIf { it.isFile }
         }
         val stream = openResource("$ADDONS_RESOURCE_ROOT/$platform/$module/$fileName") ?: return null
-        return stream.use {
-            try {
+        // The try covers close() too: a stream that fails to close is an add-on that cannot be extracted (#387).
+        return try {
+            stream.use {
                 val dir = Files.createTempDirectory("kggml-addon-").toFile().apply { deleteOnExit() }
                 val target = File(dir, fileName)
                 Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 target.deleteOnExit()
                 target
-            } catch (e: IOException) {
-                throw UnsatisfiedLinkError("Failed to extract '$fileName': ${e.message}").apply { initCause(e) }
             }
+        } catch (e: IOException) {
+            throw UnsatisfiedLinkError("Failed to extract '$fileName': ${e.message}").apply { initCause(e) }
         }
     }
 

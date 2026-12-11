@@ -184,6 +184,56 @@ class WhisperBackgroundFallbackTest {
     }
 
     @Test
+    fun theFallbackIsNotActiveWhileTheGpuModelStillRuns() = runTest {
+        // #387: the foreground configuration is recorded before the reload, but the fallback is only active once
+        // the engine runs on the CPU.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope)
+        val hold = NativeHold()
+        bridge.initStatus = { kind ->
+            if (kind == WhisperBackendKind.CPU) hold.hold()
+            WhisperStatus.OK
+        }
+        fallback.onEnterBackground()
+        awaitCondition { hold.isHeld } // the reload is running: the configuration is recorded, no CPU model yet
+        assertFalse(fallback.isFallbackActive)
+        hold.release()
+        awaitCondition { fallback.isFallbackActive }
+        assertFalse(engine.usesGpu)
+
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
+    fun aBackgroundReloadWithNoModelLoadedIsRetried() = runTest {
+        // #387: after a reload and its rollback both failed, the engine reports the CPU but holds no model; the next
+        // background transition must reload instead of taking that for an installed fallback.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        bridge.initStatus = { WhisperStatus.OUT_OF_MEMORY }
+        assertFailsWith<OutOfMemoryException> { engine.reinitialize(BackendConfig.CPU) }
+        assertFalse(engine.isModelLoaded)
+
+        bridge.initStatus = { WhisperStatus.OK }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope)
+        fallback.onEnterBackground()
+        awaitCondition { engine.isModelLoaded }
+        assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+        awaitCondition { fallback.isFallbackActive }
+        fallback.onEnterForeground()
+        awaitCondition { engine.usesGpu }
+
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
     fun aReinitializeWhoseRestoreAlsoFailsReportsNoGpu() = runTest {
         // #387 B050: with no model loaded the engine kept reporting the old GPU backend.
         val bridge = FakeWhisperBridge()

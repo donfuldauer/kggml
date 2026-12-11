@@ -457,6 +457,17 @@ class ModelDownloaderTest {
     }
 
     @Test
+    fun aTruncatedFullBodyKeepsTheAnnouncedSizeForTheRetry() = runTest {
+        // #387: with no expected size or checksum, a headerless 416 after a truncated 200 must not complete the
+        // 400 bytes that arrived: the 200 announced 1000.
+        server.script += FakeHttpServer.Behavior.IgnoreRangeShortBody(400)
+        server.script += FakeHttpServer.Behavior.Status(416)
+        val completed = downloader().downloadTo(request(sha256 = null, size = null))
+        assertEquals(content.size.toLong(), completed.sizeBytes)
+        assertContentEquals(content, fs.files[dest])
+    }
+
+    @Test
     fun concurrentDownloadsOfOneDestinationDoNotShareThePartialFile() = runTest {
         // #387 B019: both used to append to the same .part file.
         val first = async { downloader().downloadTo(request()) }

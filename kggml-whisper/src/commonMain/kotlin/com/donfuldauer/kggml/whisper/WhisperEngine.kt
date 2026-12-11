@@ -174,6 +174,8 @@ public class WhisperEngine internal constructor(
         val usesGpu: Boolean,
         val fallbackReason: String? = null,
         val deviceName: String? = null,
+        /** `false` after [freeModel] until the next successful load. */
+        val loaded: Boolean = true,
     )
 
     /** Languages of the loaded model (fixed per model file, so they survive [reinitialize]). */
@@ -190,6 +192,13 @@ public class WhisperEngine internal constructor(
 
     /** Native streaming states of the [transcribeStream] collections currently running on this engine. */
     private val streamSlots = AtomicReference<Set<StreamSlot>>(emptySet())
+
+    /**
+     * Whether a model is loaded: `false` only after a [reinitialize] whose reload and restore both failed (the
+     * background fallback then retries instead of taking the CPU report for an installed fallback, #387).
+     */
+    internal val isModelLoaded: Boolean
+        get() = state.load().loaded
 
     /** The configuration of the currently loaded model (see [reinitialize]). */
     override val backendConfig: BackendConfig
@@ -588,7 +597,7 @@ public class WhisperEngine internal constructor(
         handle = 0L
         // Nothing runs on the GPU any more: a failed reload must not leave the old backend reported (#387). The
         // configuration stays, as the one a later reinitialize restores.
-        state.store(LoadState(state.load().config, ComputeBackend.CPU_ONLY, usesGpu = false))
+        state.store(LoadState(state.load().config, ComputeBackend.CPU_ONLY, usesGpu = false, loaded = false))
         val bridge = bridges.get()
         // States first (they belong to the context). A stream whose state is released here re-creates it lazily on
         // the next model (reinitialize) or ends with an error (close).

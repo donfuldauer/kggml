@@ -261,6 +261,23 @@ TEST(LlamaMtmd, EncodedImageDecodesInMemoryLikeTheRawPixels) {
     EXPECT_TRUE(created(before, temp_files()).empty()) << "images are decoded in memory, no temporary files";
 }
 
+TEST(LlamaMtmd, TopDownBmpPassesTheSizeCheck) {
+    // #387: a top-down BMP declares a negative height; the pixel limit must read its magnitude, not 2^32 - 8.
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    auto mt = load_tiny_mmproj(model.get());
+    ASSERT_TRUE(mt);
+    const auto px = rgb_pattern(8, 8, 1);
+    auto bmp = bmp_from_rgb(px, 8, 8);
+    const uint32_t minus_eight = static_cast<uint32_t>(-8);
+    for (int i = 0; i < 4; ++i) bmp[22 + static_cast<size_t>(i)] = static_cast<uint8_t>(minus_eight >> (8 * i));
+    const kggml_llama_image image = encoded_image(bmp);
+    kggml_llama_mtmd_chunks * chunks = nullptr;
+    ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(1).c_str(), &image, 1, 1, 1, &chunks), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    kggml_llama_mtmd_chunks_free(chunks);
+}
+
 TEST(LlamaMtmd, InvalidImagesAreRejectedWithErrorCodes) {
     auto model = load_tiny_model();
     ASSERT_TRUE(model);

@@ -1,7 +1,7 @@
 ### Security
 
-- **`ModelCache` stays inside its directory** (#387): `pathFor`, `remove`, `touch` and `pin` reject names that are blank, contain `/` or `\`, are `.` or `..`, or end in the cache's metadata or `.part` suffixes; `contains` answers `false` for them. Before, `remove("../x")` deleted a file outside the cache.
-- **Image decompression bombs are refused** (#387): an encoded image (`LlamaImage`, `KGGML_LLAMA_IMAGE_ENCODED`) whose header declares more than 16384 pixels per side or 8192 × 8192 pixels in all is rejected with `InvalidInputException` before it is decoded. A 54-byte BMP header could make the decoder allocate gigabytes.
+- **`ModelCache` stays inside its directory** (#387): `pathFor`, `remove`, `touch` and `pin` reject names that are blank, contain `/` or `\`, are `.` or `..`, or end in the cache's metadata or `.part` suffixes; `contains` answers `false` for them. Affected: 0.1.0 through 0.3.0, where `remove`, `touch` and `pin` accepted any name and `remove("../x")` deleted a file outside the cache (`pathFor` already validated names).
+- **Image decompression bombs are refused** (#387): an encoded image (`LlamaImage`, `KGGML_LLAMA_IMAGE_ENCODED`) whose header declares more than 16384 pixels per side or 8192 × 8192 pixels in all is rejected with `InvalidInputException` before it is decoded. Affected: 0.1.0 through 0.3.0, where a 54-byte BMP header could make the decoder allocate gigabytes.
 
 ### Fixes
 

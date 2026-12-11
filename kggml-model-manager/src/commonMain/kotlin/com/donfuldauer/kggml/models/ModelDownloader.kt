@@ -131,8 +131,9 @@ public sealed interface DownloadEvent {
  * - The finished file's size and SHA-256 are verified before it is atomically moved to the destination; on a
  *   mismatch the partial file is deleted so the next attempt starts clean.
  * - Downloads to the same destination in this process run one after the other (any [ModelDownloader] instance), so
- *   they never append to the same partial file; the later one then finds the finished file. Separate processes are
- *   not coordinated.
+ *   they never append to the same partial file; the later one then finds the finished file. "Same" means the same
+ *   [DownloadRequest.destination] string: spell one file one way (for example, always through [ModelCache.pathFor]),
+ *   since aliases such as `dir/./model.gguf` are not recognized. Separate processes are not coordinated.
  *
  * Collection is cancellable at chunk-read granularity; the partial file is kept for a later resume.
  */
@@ -188,8 +189,7 @@ public class ModelDownloader(
         emit(DownloadEvent.Started(resumedFrom, total))
 
         val buffer = ByteArray(readBufferSize)
-        // Whether every byte of the partial file was fetched by this call, from offset 0 (nothing stale was resumed).
-        var fetchedFromStart = position == 0L
+        val state = TransferState(fetchedFromStart = position == 0L)
         var failures = 0
         var done = total != null && position == total
         while (!done) {
@@ -198,18 +198,21 @@ public class ModelDownloader(
             val headers = request.headers + ("Range" to "bytes=$position-$end")
             val outcome = try {
                 transport.get(request.url, headers) { response ->
-                    handleResponse(request, response, position, end, total, buffer, fetchedFromStart)
+                    state.total = total
+                    handleResponse(request, response, position, end, buffer, state)
                 }
             } catch (e: DownloadTransportException) {
                 failures++
                 if (failures > maxRetries) throw e
+                // A truncated whole-file response announced the size (#387): keep it for the size check.
+                total = state.total
                 delay(initialRetryDelay * (1 shl minOf(failures - 1, 16)))
                 position = fileSystem.size(part).coerceAtLeast(0)
                 continue
             }
             if (outcome.total != null) total = outcome.total
             if (outcome.newPosition > position || outcome.restarted) failures = 0
-            if (outcome.restarted) fetchedFromStart = true
+            if (outcome.restarted) state.fetchedFromStart = true
             position = outcome.newPosition
             done = outcome.finished || (total != null && position >= total)
         }
@@ -233,15 +236,21 @@ public class ModelDownloader(
 
     private class ChunkOutcome(val newPosition: Long, val total: Long?, val finished: Boolean, val restarted: Boolean)
 
+    /**
+     * What one download knows across its requests: the file's [total] size, once announced, and whether every byte of
+     * the partial file was fetched by this call from offset 0 ([fetchedFromStart]: nothing stale was resumed).
+     */
+    private class TransferState(var total: Long? = null, var fetchedFromStart: Boolean)
+
     private suspend fun FlowCollector<DownloadEvent>.handleResponse(
         request: DownloadRequest,
         response: HttpResponse,
         position: Long,
         end: Long,
-        knownTotal: Long?,
         buffer: ByteArray,
-        fetchedFromStart: Boolean,
+        state: TransferState,
     ): ChunkOutcome {
+        val knownTotal = state.total
         val status = response.statusCode
         when {
             status == 206 -> {
@@ -268,6 +277,10 @@ public class ModelDownloader(
                 // Range ignored: the body is the whole file.
                 val total = response.header("Content-Length")?.toLongOrNull()?.takeIf { it >= 0 }
                 checkAnnouncedSize(request, total)
+                // The partial file is replaced by bytes of this response from offset 0; a retry after a truncated
+                // body resumes them, still knowing the announced size (#387).
+                state.fetchedFromStart = true
+                if (total != null) state.total = total
                 val written = copyBody(response, request.partialPath, truncate = true, 0, total, buffer, Long.MAX_VALUE)
                 if (total != null && written < total) {
                     // A truncated body (connection closed early) is a transient failure: retry, resuming after what
@@ -284,7 +297,7 @@ public class ModelDownloader(
                 // exactly at the end of the file (the file is a multiple of the chunk size). Restarting would only
                 // fetch the same bytes and end here again, forever.
                 val endOfUnknownSize = total == null && range == null
-                if (endOfUnknownSize && fetchedFromStart && position > 0) {
+                if (endOfUnknownSize && state.fetchedFromStart && position > 0) {
                     return ChunkOutcome(position, null, finished = true, restarted = false)
                 }
                 // The partial file is longer than the remote file (or the remote changed): start over.

@@ -302,8 +302,12 @@ class WhisperLanguageTest {
         bridge.gate.blocking = true // without an abort the transcription would never end
         val running = async(Dispatchers.Default) { runCatching { engine.transcribe(FloatArray(16_000)) } }
         awaitCondition { hold.isHeld }
-        engine.close()
+        // From another thread: on Kotlin/Native, closing the engine's dispatcher waits for the running task, which
+        // only ends once the hold is released.
+        val closing = async(Dispatchers.Default) { engine.close() }
+        awaitCondition { engine.isClosed }
         hold.release()
+        closing.await()
         assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
         assertTrue(bridge.abortRequests.items.isNotEmpty(), "the native abort was requested")
     }

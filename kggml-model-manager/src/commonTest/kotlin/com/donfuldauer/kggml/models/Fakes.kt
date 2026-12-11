@@ -10,6 +10,9 @@ class FakeFileSystem : ModelFileSystem {
     /** Called with the path before every [delete]. */
     var onDelete: (String) -> Unit = {}
 
+    /** Paths whose [delete] fails (returns `false`, the file stays). */
+    val undeletable = HashSet<String>()
+
     override fun exists(path: String) = path in files || path in directories
     override fun size(path: String) = files[path]?.size?.toLong() ?: -1L
     override fun lastModifiedMillis(path: String) = modified[path] ?: 0L
@@ -22,6 +25,7 @@ class FakeFileSystem : ModelFileSystem {
     }
     override fun delete(path: String): Boolean {
         onDelete(path)
+        if (path in undeletable) return false
         return files.remove(path) != null
     }
     override fun atomicMove(source: String, target: String) {
