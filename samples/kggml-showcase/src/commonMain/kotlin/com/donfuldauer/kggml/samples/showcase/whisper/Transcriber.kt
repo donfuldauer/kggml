@@ -68,7 +68,9 @@ data class LanguageGuess(val code: String, val name: String, val probability: Fl
 }
 
 /** `87.5 %` for a probability in `[0, 1]`. */
-fun formatPercent(probability: Float): String = "${formatDecimal(probability * 100.0, 1)} %"
+fun formatPercent(probability: Float): String = "${formatDecimal(probability * PERCENT, 1)} %"
+
+private const val PERCENT = 100.0
 
 /** Opens [Transcriber]s; the suspend call loads the model and may block on native code. */
 fun interface TranscriberFactory {

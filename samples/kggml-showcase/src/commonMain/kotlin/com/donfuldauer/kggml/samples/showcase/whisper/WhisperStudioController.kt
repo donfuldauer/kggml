@@ -444,11 +444,8 @@ class WhisperStudioController(
 }
 
 /** `german (de) 87.5 %` when the model detected the language (a probability is known), otherwise `null`. */
-private fun FileTranscript.detectedLanguageLabel(): String? {
-    val code = language ?: return null
-    val probability = languageProbability ?: return null
-    return "$code ${formatPercent(probability)}"
-}
+private fun FileTranscript.detectedLanguageLabel(): String? =
+    if (language != null && languageProbability != null) "$language ${formatPercent(languageProbability)}" else null
 
 private fun TranscriptionEvent.CommittedSegment.toLine() = TranscriptLine(index, text.trim(), startMs, endMs)
 
