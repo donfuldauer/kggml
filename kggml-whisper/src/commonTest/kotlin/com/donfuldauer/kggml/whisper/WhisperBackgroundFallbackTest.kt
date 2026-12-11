@@ -37,13 +37,15 @@ class WhisperBackgroundFallbackTest {
         val fallback = WhisperBackgroundFallback(engine, scope)
 
         fallback.onEnterBackground()
-        awaitCondition { !engine.usesGpu }
+        // Wait for the CPU model to be adopted, not just for the GPU model to be freed: freeing publishes
+        // usesGpu = false before the CPU reload has finished.
+        awaitCondition { engine.isModelLoaded && !engine.usesGpu }
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         assertEquals(WhisperBackendKind.CPU, bridge.inits.items.last().backendKind)
         // Threads and flash attention are kept; only the backend changes.
         assertEquals(WhisperBackgroundFallback.cpuFallbackOf(metal), engine.backendConfig)
         assertEquals(2, engine.backendConfig.cpuThreads)
-        awaitCondition { fallback.isFallbackActive }
+        assertTrue(fallback.isFallbackActive)
 
         fallback.onEnterForeground()
         awaitCondition { engine.usesGpu }
@@ -175,7 +177,7 @@ class WhisperBackgroundFallbackTest {
         awaitCondition { hold.isHeld }
         fallback.close()
         hold.release()
-        awaitCondition { !engine.usesGpu }
+        awaitCondition { engine.isModelLoaded && !engine.usesGpu }
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         assertTrue(fallback.isFallbackActive, "the engine runs on the CPU fallback this controller installed")
 
