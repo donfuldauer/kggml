@@ -372,25 +372,7 @@ abstract class NativeLlamaEngineContract {
     }
 
     @Test
-    fun outputCapKeepsScoresAndGenerationUnchanged() = nativeTest {
-        // #395: maxOutputs = n_outputs_max. Scoring splits its batches to the cap (llama.cpp would abort on more rows),
-        // generation outputs one row per batch: both must give what an uncapped engine gives.
-        val prompt = "ab z ab z ab z ab"
-        val (reference, referenceText) = cpuEngine(SMALL).use { engine ->
-            engine.score(engine.tokenize(prompt, addSpecial = true), firstScored = 1, topK = 4) to
-                engine.greedy(prompt, 6, reuse = false).text
-        }
-        cpuEngine(SMALL.copy(maxOutputs = 1)).use { engine ->
-            val tokens = engine.tokenize(prompt, addSpecial = true)
-            val capped = engine.score(tokens, firstScored = 1, topK = 4)
-            assertEquals(reference.rows, capped.rows)
-            for (r in 0 until capped.rows) {
-                assertContentEquals(reference.topTokens(r), capped.topTokens(r), "row $r")
-                if (r < capped.rows - 1) assertEquals(reference.tokenLogProbabilities[r], capped.tokenLogProbabilities[r], 1e-4f)
-            }
-            assertEquals(referenceText, engine.greedy(prompt, 6, reuse = false).text)
-        }
-    }
+    fun outputCapKeepsScoresAndGenerationUnchanged() = nativeTest { NativeOutputCapChecks.scoresAndGenerationUnchanged { cpuEngine(it) } }
 
     @Test
     fun contextFullEndsGeneration() = nativeTest {
