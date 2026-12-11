@@ -1,6 +1,9 @@
 # Kggml patch of the pinned whisper.cpp, applied to a copy in the build tree; the submodule itself is never modified
 # (same approach as kggml-diffusion/native/cmake/kggml-sd-patch.cmake).
 #
+# #300: the KV cache allocation of whisper_kv_cache_init() goes through kggml_whisper_alloc_kv_buffer() (behaviour
+# unchanged; a test hook can make it fail), see below.
+#
 # #274: whisper_model_load() skips a weight buffer that ggml_backend_alloc_ctx_tensors_from_buft() could not allocate
 # (`if (buf) { ... }`) and goes on loading the weights into the unallocated tensors, where
 # ggml_backend_buffer_is_host(tensor->buffer) hits GGML_ASSERT(buffer) and aborts the process: a Metal / Vulkan
@@ -100,6 +103,29 @@ function(kggml_patch_whisper src_dir out_dir)
     string(SUBSTRING "${_whisper}" ${_after_second} -1 _tail)
     set(_patched "${_head}${_model_replacement}${_middle}${_vad_replacement}${_tail}")
 
+    # #300: every KV cache (whisper_kv_cache_init) is allocated through kggml_whisper_alloc_kv_buffer()
+    # (src/weight_alloc.cpp), which calls ggml_backend_alloc_ctx_tensors() unchanged and lets the tests make it fail,
+    # so the recovery after whisper_full_with_state()'s -7 (decoder KV cache growth failed) is tested for real.
+    set(_kv_needle "    cache.buffer = ggml_backend_alloc_ctx_tensors(ctx, backend);")
+    string(LENGTH "${_patched}" _before)
+    string(REPLACE "${_kv_needle}" "" _without "${_patched}")
+    string(LENGTH "${_without}" _after)
+    string(LENGTH "${_kv_needle}" _kv_needle_length)
+    math(EXPR _kv_count "(${_before} - ${_after}) / ${_kv_needle_length}")
+    if(NOT _kv_count EQUAL 1)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#300): src/whisper.cpp has ${_kv_count} KV cache allocations in "
+            "whisper_kv_cache_init, expected 1; whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        REPLACE "${_kv_needle}"
+        "    cache.buffer = kggml_whisper_alloc_kv_buffer(ctx, backend);"
+        _patched
+        "${_patched}"
+    )
+
     _kggml_whisper_write_if_changed(
         "${out_dir}/whisper.cpp"
         "// kggml #274: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
@@ -107,6 +133,8 @@ function(kggml_patch_whisper src_dir out_dir)
 // src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors_from_buft() that records a failure (and lets tests force one).
 extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx,
                                                                    ggml_backend_buffer_type_t buft);
+// src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors() of every KV cache (tests can make it fail, #300).
+extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_kv_buffer(struct ggml_context * ctx, ggml_backend_t backend);
 ${_patched}"
     )
 endfunction()

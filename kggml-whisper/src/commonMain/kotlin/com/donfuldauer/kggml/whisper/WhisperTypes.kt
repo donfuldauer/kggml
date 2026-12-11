@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import com.donfuldauer.kggml.whisper.streaming.WindowFloor
@@ -38,7 +39,27 @@ public data class WhisperEngineOptions(
  * @property noTimestamps do not decode timestamp tokens (segment times are then coarse).
  * @property maxTokens maximum tokens per segment, `0` for no limit.
  * @property temperature initial sampling temperature, `0` for greedy decoding.
- * @property temperatureIncrement temperature fallback increment; `0` disables temperature fallback.
+ * @property temperatureIncrement temperature fallback increment; `0` disables temperature fallback. A decode that
+ *   fails the [entropyThreshold] or [logProbThreshold] test is retried at `temperature + temperatureIncrement`,
+ *   and so on up to `1.0`.
+ * @property decoding decoding strategy: [WhisperDecoding.Greedy] (default, best of 5 on temperature fallback) or
+ *   [WhisperDecoding.BeamSearch]. More decoders cost decode time and KV-cache memory (see [WhisperDecoding]); a KV
+ *   cache that cannot be allocated throws [com.donfuldauer.kggml.core.OutOfMemoryException] and the engine stays
+ *   usable (see [WhisperDecoding]). Experimental: decoding options may change. Reading it requires `@OptIn(ExperimentalKggmlApi::class)`;
+ *   passing it to the constructor or to `copy` uses experimental API too.
+ * @property noSpeechThreshold in `0..1`, default `0.6`: a segment whose no-speech probability is above this while its
+ *   average token log-probability is below [logProbThreshold] is treated as silence: its text is dropped and not
+ *   carried over as context, and its low log-probability does not trigger a temperature fallback (an
+ *   [entropyThreshold] repetition failure still does). Experimental: decoding options may change.
+ * @property entropyThreshold finite and `>= 0`, default `2.4`: a decode longer than 32 tokens whose token entropy is
+ *   below this is a repetition loop and triggers a temperature fallback. Experimental: decoding options may change.
+ * @property logProbThreshold `<= 0`, default `-1`: a decode whose average token log-probability is below this triggers
+ *   a temperature fallback (unless the segment is no-speech, see [noSpeechThreshold]); [Float.NEGATIVE_INFINITY]
+ *   disables the test. Experimental: decoding options may change.
+ * @property suppressBlank suppress blank outputs at the start of a segment (default `true`). Experimental: decoding
+ *   options may change.
+ * @property suppressNonSpeechTokens suppress non-speech tokens such as music notes, symbols and speaker tags (OpenAI's
+ *   `suppress_tokens = "-1"`, default `false`). Experimental: decoding options may change.
  */
 public data class TranscriptionOptions(
     val language: String? = null,
@@ -50,17 +71,66 @@ public data class TranscriptionOptions(
     val maxTokens: Int = 0,
     val temperature: Float = 0f,
     val temperatureIncrement: Float = 0.2f,
+    @property:ExperimentalKggmlApi
+    val decoding: WhisperDecoding = WhisperDecoding.Greedy(),
+    @property:ExperimentalKggmlApi
+    val noSpeechThreshold: Float = 0.6f,
+    @property:ExperimentalKggmlApi
+    val entropyThreshold: Float = 2.4f,
+    @property:ExperimentalKggmlApi
+    val logProbThreshold: Float = -1f,
+    @property:ExperimentalKggmlApi
+    val suppressBlank: Boolean = true,
+    @property:ExperimentalKggmlApi
+    val suppressNonSpeechTokens: Boolean = false,
 ) {
     init {
         require(maxTokens >= 0) { "maxTokens must be >= 0, was $maxTokens" }
         require(temperature >= 0f) { "temperature must be >= 0, was $temperature" }
         require(temperatureIncrement >= 0f) { "temperatureIncrement must be >= 0, was $temperatureIncrement" }
         require(language == null || language.isNotBlank()) { "language must be null or non-blank" }
+        require(noSpeechThreshold in 0f..1f) { "noSpeechThreshold must be in 0..1, was $noSpeechThreshold" }
+        require(entropyThreshold.isFinite() && entropyThreshold >= 0f) {
+            "entropyThreshold must be finite and >= 0, was $entropyThreshold"
+        }
+        require(!logProbThreshold.isNaN() && logProbThreshold <= 0f) {
+            "logProbThreshold must be <= 0 (or NEGATIVE_INFINITY), was $logProbThreshold"
+        }
     }
+
+    /**
+     * The v0.3.0 constructor, kept for binary compatibility with code compiled against it; new code uses the primary
+     * constructor (same parameters, same defaults).
+     */
+    @Deprecated("Binary compatibility with v0.3.0", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        language: String? = null,
+        translate: Boolean = false,
+        initialPrompt: String? = null,
+        noContext: Boolean = true,
+        singleSegment: Boolean = false,
+        noTimestamps: Boolean = false,
+        maxTokens: Int = 0,
+        temperature: Float = 0f,
+        temperatureIncrement: Float = 0.2f,
+    ) : this(
+        language = language,
+        translate = translate,
+        initialPrompt = initialPrompt,
+        noContext = noContext,
+        singleSegment = singleSegment,
+        noTimestamps = noTimestamps,
+        maxTokens = maxTokens,
+        temperature = temperature,
+        temperatureIncrement = temperatureIncrement,
+        decoding = WhisperDecoding.Greedy(),
+    )
 
     /** Constants and factory functions of [TranscriptionOptions]. */
     public companion object {
-        /** Model-default language, no translation, greedy decoding with temperature fallback. */
+        /**
+         * Model-default language, no translation, greedy decoding (best of 5 on fallback) with temperature fallback.
+         */
         public val DEFAULT: TranscriptionOptions = TranscriptionOptions()
     }
 }

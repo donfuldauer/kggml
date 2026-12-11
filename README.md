@@ -246,6 +246,28 @@ engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options =
 sampling temperature. `StreamingOptions` tunes the voice activity detector (`VadConfig`), the partial-result interval
 and the buffer size.
 
+**Decoding strategy (experimental).** By default Whisper decodes greedily: one decoder at temperature 0 and, when a
+window fails the repetition (`entropyThreshold`) or confidence (`logProbThreshold`) test, sampled retries at higher
+temperatures with the best of 5 decoders. `WhisperDecoding.BeamSearch(beamSize)` runs `beamSize` beams at temperature
+0 instead, which often lowers the error rate on hard audio (accents, noise, rare words) at about `beamSize` times the
+decoding time. `noSpeechThreshold`, `entropyThreshold`, `logProbThreshold`, `suppressBlank` and
+`suppressNonSpeechTokens` expose whisper.cpp's fallback and suppression settings; their defaults are whisper.cpp's. Each
+extra decoder also needs KV-cache memory (see [Memory and quantization](#memory-and-quantization)); a cache that cannot
+be allocated throws `OutOfMemoryException` and the engine stays usable. Streaming partial hypotheses always decode
+greedily with one decoder, for latency; committed segments use the configured strategy. These options are experimental
+API and need `@OptIn(ExperimentalKggmlApi::class)`:
+
+<!-- snippet: whisper-beam-search -->
+```kotlin
+// Decoding options are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun transcribeHardAudio(engine: WhisperEngine, pcm: FloatArray): String {
+    // 5 beams at temperature 0: slower than greedy, often fewer errors on accents, noise and rare words.
+    val options = TranscriptionOptions(language = "en", decoding = WhisperDecoding.BeamSearch(beamSize = 5))
+    return engine.transcribe(pcm, options = options).text
+}
+```
+
 ### Text generation (`kggml-llama`)
 
 Use any llama.cpp GGUF model:
@@ -700,6 +722,18 @@ suspend fun longContextEngine(modelPath: String): LlamaEngine {
     return LlamaEngine(modelPath, kvCache, contextConfig = LlamaContextConfig(contextLength = 8192))
 }
 ```
+
+- **Whisper decoders.** Whisper's decoder KV cache starts at one decoder and, the first time a decode needs `n`
+  decoders, grows to `n + 2` units, never shrinking while the engine lives. One unit is
+  `2 * n_text_layer * n_text_state * 512` F16 values, whatever the weights' quantization. With the default (greedy,
+  best of 5) the cache already grows to 7 units on the first temperature fallback, so `BeamSearch(beamSize = 5)`
+  raises the peak only for engines that never fell back:
+
+  | Whisper model | 1 decoder | 5 decoders (7 units) | 8 decoders (10 units) |
+  | --- | --- | --- | --- |
+  | `tiny` / `base` | 3.1 MB / 6.3 MB | 22 MB / 44 MB | 31 MB / 63 MB |
+  | `small` / `medium` | 19 MB / 50 MB | 132 MB / 352 MB | 189 MB / 503 MB |
+  | `large-v1/v2/v3` / `large-v3-turbo` | 84 MB / 10.5 MB | 587 MB / 73 MB | 839 MB / 105 MB |
 
 - **Memory pressure.** `AndroidMemoryPressureObserver` (`onTrimMemory`) and `IosMemoryPressureObserver` (memory
   warnings), together with `ResidentModelCache`, close idle engines when the OS runs low on memory. On macOS and the

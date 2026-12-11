@@ -72,6 +72,8 @@ internal class WhisperStream(
             singleSegment = true,
             noTimestamps = true,
             temperatureIncrement = 0f, // one greedy pass: partials are about latency, not robustness
+            // One decoder (#300), also at a temperature > 0: beam search or best-of would multiply partial latency.
+            decoding = WhisperDecoding.Greedy(bestOf = 1),
         )
         private var partialBuffer = FloatArray(0)
         private var partialTurnStart = -1L
