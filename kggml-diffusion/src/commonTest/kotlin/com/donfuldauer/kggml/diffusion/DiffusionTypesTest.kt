@@ -32,6 +32,13 @@ class DiffusionTypesTest {
     }
 
     @Test
+    fun promptsMustNotContainNul() {
+        // #387 B084: the native side reads C strings, so a NUL silently cut the prompt.
+        assertFailsWith<IllegalArgumentException> { DiffusionGenerationParams(prompt = "cat\u0000dog") }
+        assertFailsWith<IllegalArgumentException> { DiffusionGenerationParams(prompt = "cat", negativePrompt = "a\u0000b") }
+    }
+
+    @Test
     fun dimensionsArePositiveMultiplesOfEightWithinTheNativeLimit() {
         for (bad in listOf(0, -8, 7, 12, 513, DiffusionGenerationParams.MAX_DIMENSION + 8)) {
             assertFailsWith<IllegalArgumentException>("width $bad") { ok.copy(width = bad) }

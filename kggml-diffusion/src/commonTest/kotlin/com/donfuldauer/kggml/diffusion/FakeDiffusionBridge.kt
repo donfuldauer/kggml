@@ -132,9 +132,13 @@ internal class FakeDiffusionBridge(
 
     override fun requestAbort(context: Long) = aborts.add(context)
 
+    /** Invoked on the engine thread inside every `clearAbort` (e.g. to hold it right before the abort is armed). */
+    var onClearAbort: () -> Unit = {}
+
     override fun clearAbort(context: Long) {
         clears += 1
         aborts.remove(context)
+        onClearAbort()
     }
 
     override fun abortRequested(context: Long): Boolean = context in aborts

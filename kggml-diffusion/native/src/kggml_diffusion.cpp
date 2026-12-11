@@ -28,6 +28,7 @@
 
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -606,6 +607,16 @@ kggml_status validate_generate_params(const kggml_diffusion_generate_params & p)
     if (p.sample_steps <= 0 || p.sample_steps > 10000) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
                     ("sample_steps must be in [1, 10000], got " + std::to_string(p.sample_steps)).c_str());
+    }
+    // NaN / infinite guidance would only surface as a black or garbage image after the whole run (#387).
+    if (!std::isfinite(p.cfg_scale) || p.cfg_scale < 0.0f) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("cfg_scale must be finite and >= 0, got " + std::to_string(p.cfg_scale)).c_str());
+    }
+    if (!std::isfinite(p.distilled_guidance) || p.distilled_guidance < 0.0f) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("distilled_guidance must be finite and >= 0, got " + std::to_string(p.distilled_guidance))
+                        .c_str());
     }
     if (p.sample_method < KGGML_DIFFUSION_DEFAULT || p.sample_method >= static_cast<int32_t>(SAMPLE_METHOD_COUNT)) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,

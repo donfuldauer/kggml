@@ -6,6 +6,7 @@
 #include "stable-diffusion.h"
 
 #include <cstring>
+#include <limits>
 #include <string>
 #include <thread>
 #include <utility>
@@ -262,6 +263,13 @@ TEST(DiffusionErrors, GenerateParamsAreValidatedBeforeAnyWork) {
          "sample_method"},
         {"bad sampler low", [](kggml_diffusion_generate_params & p) { p.sample_method = -2; }, "sample_method"},
         {"bad scheduler", [](kggml_diffusion_generate_params & p) { p.scheduler = SCHEDULER_COUNT; }, "scheduler"},
+        // #387: guidance must be finite and >= 0.
+        {"NaN cfg", [](kggml_diffusion_generate_params & p) { p.cfg_scale = std::numeric_limits<float>::quiet_NaN(); },
+         "cfg_scale"},
+        {"negative cfg", [](kggml_diffusion_generate_params & p) { p.cfg_scale = -1.0f; }, "cfg_scale"},
+        {"infinite guidance",
+         [](kggml_diffusion_generate_params & p) { p.distilled_guidance = std::numeric_limits<float>::infinity(); },
+         "distilled_guidance"},
     };
     for (const Case & c : cases) {
         kggml_diffusion_generate_params p = base;

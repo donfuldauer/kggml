@@ -448,6 +448,9 @@ public class DiffusionEngine internal constructor(
         val job = currentCoroutineContext().job
         bridge.clearAbort(ctx)
         abortGate.arm(ctx)
+        // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
+        // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
+        if (isClosed) bridge.requestAbort(ctx)
         // onCancelling = true: the handler must run while this thread is still blocked in native code.
         @OptIn(InternalCoroutinesApi::class)
         val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
