@@ -39,7 +39,7 @@ if [[ ${#files[@]} -eq 0 ]]; then
 fi
 
 # C ABI entry points that run long, unbounded native work (inference, image preprocessing, model loading).
-INFERENCE_CALLS='kggml_whisper_(transcribe[a-z_]*|init_from_file)|kggml_llama_(decode|mtmd_(tokenize|eval[a-z_]*)|model_load|context_create|state_load)|kggml_diffusion_(generate|context_create)'
+INFERENCE_CALLS='kggml_whisper_(transcribe[a-z_]*|init_from_file|detect_language)|kggml_llama_(decode|mtmd_(tokenize|eval[a-z_]*)|model_load|context_create|state_load)|kggml_diffusion_(generate|context_create)'
 
 status=0
 for f in "${files[@]}"; do

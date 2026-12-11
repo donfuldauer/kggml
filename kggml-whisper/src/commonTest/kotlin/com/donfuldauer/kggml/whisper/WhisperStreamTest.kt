@@ -612,4 +612,48 @@ class WhisperStreamTest {
         assertTrue(decoded >= 6_000 * 16, "all speech reached the decoder ($decoded samples)")
         engine.close()
     }
+
+    @Test
+    fun autoLanguageIsDetectedPerTurnAndReusedByLaterPartials() = runTest {
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge)
+        val audio = Channel<FloatArray>(Channel.UNLIMITED)
+        val events = ConcurrentLog<TranscriptionEvent>()
+        val options = StreamingOptions(partialStepMs = 300, transcription = TranscriptionOptions(language = "auto"))
+        val job =
+            launch(Dispatchers.Default) { engine.transcribeStream(audio.consumeAsFlow(), options = options).collect { events.add(it) } }
+
+        // Turn 1: a partial before any language is known, then its commit detects German (the fake's top language).
+        audio.send(speech(450))
+        awaitCondition { events.items.count { it is PartialHypothesis } == 1 }
+        audio.send(silence(900))
+        awaitCondition { events.items.count { it is CommittedSegment } == 1 }
+        // Turn 2: its partial reuses the committed language instead of detecting again.
+        audio.send(speech(450))
+        awaitCondition { events.items.count { it is PartialHypothesis } == 2 }
+        audio.send(silence(900))
+        audio.close()
+        real { job.join() }
+
+        val (partials, commits) = bridge.stateTranscribes.items.partition { it.isPartial }
+        assertEquals(listOf("auto", "de"), partials.map { it.params.language })
+        assertEquals(listOf("auto", "auto"), commits.map { it.params.language }, "every turn detects its own language")
+        engine.close()
+    }
+
+    @Test
+    fun explicitLanguagesAreNormalizedForEveryDecodeOfTheStream() = runTest {
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge)
+        val options = StreamingOptions(partialStepMs = 300, transcription = TranscriptionOptions(language = "French"))
+        val _ = real { engine.transcribeStream(chunked(concat(speech(900), silence(900))), options = options).toList() }
+        assertTrue(bridge.stateTranscribes.items.isNotEmpty())
+        assertTrue(
+            bridge.stateTranscribes.items.all {
+                it.params.language == "fr"
+            },
+            "${bridge.stateTranscribes.items.map { it.params.language }}",
+        )
+        engine.close()
+    }
 }

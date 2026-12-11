@@ -78,6 +78,10 @@ internal class WhisperStream(
         private var partialTurnSamples = 0
         private var committed = 0
 
+        /** With automatic language: the language of the last committed turn, reused by partial decodes. */
+        private val autoLanguage = options.transcription.language.let { it == null || it == WhisperLanguages.AUTO }
+        private var lastLanguage: String? = null
+
         suspend fun run() {
             val slot = try {
                 engine.openStream { dataSignal.trySend(Unit) }
@@ -132,7 +136,7 @@ internal class WhisperStream(
         private suspend fun commitPending(slot: StreamSlot, prompt: PromptHistory) {
             while (pendingTurns.isNotEmpty()) {
                 val turn = pendingTurns.removeFirst()
-                val segments = engine.decodeStream(
+                val decode = engine.decodeStream(
                     slot,
                     turn.samples,
                     turn.samples.size,
@@ -140,6 +144,8 @@ internal class WhisperStream(
                     prompt.tokens,
                     prompt.size,
                 )
+                if (autoLanguage) lastLanguage = decode.language
+                val segments = decode.segments
                 val turnStartMs = samplesToMs(turn.startSample)
                 val turnEndMs = samplesToMs(turn.startSample + turn.audioSamples)
                 for (segment in segments) {
@@ -166,7 +172,10 @@ internal class WhisperStream(
             partialTurnSamples = active
             if (partialBuffer.size < active) partialBuffer = FloatArray(options.vad.maxTurnSamples)
             val n = vad.copyActiveTurn(partialBuffer)
-            val segments = engine.decodeStream(slot, partialBuffer, n, partialOptions, prompt.tokens, prompt.size)
+            // Partials skip the detection once a turn has told the stream which language is spoken.
+            val language = lastLanguage
+            val options = if (language != null) partialOptions.copy(language = language) else partialOptions
+            val segments = engine.decodeStream(slot, partialBuffer, n, options, prompt.tokens, prompt.size).segments
             val text = segments.joinToString(separator = "") { it.text }
             if (text.isBlank()) return
             val startMs = samplesToMs(start)

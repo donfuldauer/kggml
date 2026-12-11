@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.TranscriptionEvent
@@ -163,10 +164,14 @@ public class WhisperEngine internal constructor(
         val deviceName: String? = null,
     )
 
+    /** Languages of the loaded model (fixed per model file, so they survive [reinitialize]). */
+    private class ModelLanguages(val count: Int, val multilingual: Boolean)
+
     private val executor = SerialExecutor("kggml-whisper-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
     private val state = AtomicReference(LoadState(backendConfig, ComputeBackend.CPU_ONLY, usesGpu = false))
     private val closed = AtomicBoolean(false)
     private val abortGate = AbortGate()
+    private val languages = AtomicReference(ModelLanguages(count = 1, multilingual = false))
 
     /** Native context handle. Only read or written on [executor]'s thread; `0` when no model is loaded. */
     private var handle: Long = 0L
@@ -203,9 +208,30 @@ public class WhisperEngine internal constructor(
     override val isClosed: Boolean
         get() = closed.load()
 
-    /** `true` while a [transcribe] call or a [transcribeStream] decode is executing native code. */
+    /** `true` while a [transcribe] call, a [detectLanguage] call or a [transcribeStream] decode is executing native code. */
     public val isTranscribing: Boolean
         get() = abortGate.isArmed
+
+    /**
+     * `true` if the loaded model is multilingual: it can [detectLanguage] and transcribe languages other than English.
+     * `false` for English-only (`.en`) models.
+     *
+     * Experimental (#301): language support is new in 0.4.
+     */
+    @ExperimentalKggmlApi
+    public val isMultilingual: Boolean
+        get() = languages.load().multilingual
+
+    /**
+     * Codes of the languages the loaded model supports, in whisper's language order (`"en"`, `"zh"`, `"de"`, …): 99 for
+     * multilingual models before large-v3, 100 (with `"yue"`) for large-v3 and turbo, `["en"]` for English-only models.
+     * Any of them (or whisper's English name of it) is a valid [TranscriptionOptions.language].
+     *
+     * Experimental (#301): language support is new in 0.4.
+     */
+    @ExperimentalKggmlApi
+    public val supportedLanguages: List<String>
+        get() = WhisperLanguages.CODES.take(languages.load().count)
 
     /**
      * Transcribes interleaved float PCM in `[-1, 1]`.
@@ -228,14 +254,15 @@ public class WhisperEngine internal constructor(
         options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
     ): TranscriptionResult {
         val frames = validateShape(samples.size, sampleRate, channels)
+        val checked = withCheckedLanguage(options)
         return executor.execute {
             if (sampleRate == SAMPLE_RATE && channels == 1) {
-                runTranscription(samples, samples.size, frames, sampleRate, options)
+                runTranscription(samples, samples.size, frames, sampleRate, checked)
             } else {
                 val (pcm, count) = convert(frames, sampleRate) { bridge, out ->
                     bridge.convertF32(samples, frames, channels, sampleRate, out)
                 }
-                runTranscription(pcm, count, frames, sampleRate, options)
+                runTranscription(pcm, count, frames, sampleRate, checked)
             }
         }
     }
@@ -251,11 +278,74 @@ public class WhisperEngine internal constructor(
         options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
     ): TranscriptionResult {
         val frames = validateShape(samples.size, sampleRate, channels)
+        val checked = withCheckedLanguage(options)
         return executor.execute {
             val (pcm, count) = convert(frames, sampleRate) { bridge, out ->
                 bridge.convertS16(samples, frames, channels, sampleRate, out)
             }
-            runTranscription(pcm, count, frames, sampleRate, options)
+            runTranscription(pcm, count, frames, sampleRate, checked)
+        }
+    }
+
+    /**
+     * Detects the spoken language of interleaved float PCM in `[-1, 1]`, without transcribing it: one encoder pass and
+     * one decoder step, much cheaper than a transcription. Use it to pick a model, a UI locale or a translation target
+     * before transcribing; a transcription with [TranscriptionOptions.language] `"auto"` reports the language it
+     * detected in [TranscriptionResult.language] anyway.
+     *
+     * Only the first 30 s of [samples] are used (one Whisper encoder window); shorter input is zero-padded to 1 s like
+     * a transcription. Audio is resampled and downmixed natively like for [transcribe]. The call runs on the engine's
+     * thread, serialized with transcriptions; cancelling the caller, [abortActiveTranscription] or [close] abort it.
+     *
+     * Experimental (#301): language support is new in 0.4.
+     *
+     * @param samples interleaved samples; `samples.size` must be a non-zero multiple of [channels].
+     * @param sampleRate input sample rate in Hz, `1000..384000`.
+     * @param channels interleaved channel count, `1..8`.
+     * @throws InvalidInputException for an English-only model ([isMultilingual] `false`), empty input or an invalid
+     *   format.
+     * @throws IllegalStateException if the engine is closed.
+     * @throws InferenceCancelledException if [close] or [abortActiveTranscription] interrupted the call.
+     * @throws kotlinx.coroutines.CancellationException if the calling coroutine was cancelled.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun detectLanguage(
+        samples: FloatArray,
+        sampleRate: Int = SAMPLE_RATE,
+        channels: Int = 1,
+    ): LanguageDetection {
+        val frames = checkDetectable(samples.size, sampleRate, channels)
+        return executor.execute {
+            if (sampleRate == SAMPLE_RATE && channels == 1) {
+                runDetection(samples, samples.size)
+            } else {
+                val (pcm, count) = convert(frames, sampleRate) { bridge, out ->
+                    bridge.convertF32(samples, frames, channels, sampleRate, out)
+                }
+                runDetection(pcm, count)
+            }
+        }
+    }
+
+    /**
+     * [detectLanguage] for interleaved signed 16-bit PCM (normalized as `sample / 32768`). See the `FloatArray`
+     * overload. (On the JVM this overload is named `detectLanguagePcm16`.)
+     *
+     * Experimental (#301): language support is new in 0.4.
+     */
+    @ExperimentalKggmlApi
+    @JvmName("detectLanguagePcm16")
+    public suspend fun detectLanguage(
+        samples: ShortArray,
+        sampleRate: Int = SAMPLE_RATE,
+        channels: Int = 1,
+    ): LanguageDetection {
+        val frames = checkDetectable(samples.size, sampleRate, channels)
+        return executor.execute {
+            val (pcm, count) = convert(frames, sampleRate) { bridge, out ->
+                bridge.convertS16(samples, frames, channels, sampleRate, out)
+            }
+            runDetection(pcm, count)
         }
     }
 
@@ -288,7 +378,8 @@ public class WhisperEngine internal constructor(
      *
      * @param sampleRate input sample rate in Hz, `1000..384000`.
      * @param channels interleaved channel count, `1..8`; every chunk's size must be a multiple of it.
-     * @throws InvalidInputException immediately for an unsupported [sampleRate] / [channels].
+     * @throws InvalidInputException immediately for an unsupported [sampleRate] / [channels] or a language the model
+     *   does not support ([TranscriptionOptions.language]), before any audio is collected.
      * @throws IllegalStateException immediately if the engine is closed.
      */
     public fun transcribeStream(
@@ -299,7 +390,8 @@ public class WhisperEngine internal constructor(
     ): Flow<TranscriptionEvent> {
         validateFormat(sampleRate, channels)
         check(!isClosed) { "WhisperEngine is closed" }
-        return WhisperStream(this, bridges, sampleRate, channels, options, StreamSource.F32(audioFlow)).flow()
+        val checked = options.copy(transcription = withCheckedLanguage(options.transcription))
+        return WhisperStream(this, bridges, sampleRate, channels, checked, StreamSource.F32(audioFlow)).flow()
     }
 
     /**
@@ -316,7 +408,8 @@ public class WhisperEngine internal constructor(
     ): Flow<TranscriptionEvent> {
         validateFormat(sampleRate, channels)
         check(!isClosed) { "WhisperEngine is closed" }
-        return WhisperStream(this, bridges, sampleRate, channels, options, StreamSource.S16(audioFlow)).flow()
+        val checked = options.copy(transcription = withCheckedLanguage(options.transcription))
+        return WhisperStream(this, bridges, sampleRate, channels, checked, StreamSource.S16(audioFlow)).flow()
     }
 
     /**
@@ -434,6 +527,13 @@ public class WhisperEngine internal constructor(
             val gpu = bridge.usesGpu(newHandle)
             bridge.check(gpu.status, "kggml_whisper_uses_gpu", requested)
             val backend = WhisperBackendKind.toComputeBackend(effective.value) ?: requested
+            val multilingual = bridge.isMultilingual(newHandle)
+            bridge.check(multilingual.status, "kggml_whisper_is_multilingual", requested)
+            val languageCount = bridge.langCount(newHandle)
+            bridge.check(languageCount.status, "kggml_whisper_lang_count", requested)
+            languages.store(
+                ModelLanguages(languageCount.value.coerceIn(1, WhisperLanguages.CODES.size), multilingual.value != 0),
+            )
             if (requested == ComputeBackend.NPU_COREML && backend != requested) {
                 fallback.note("the Core ML encoder (${coreMlEncoderOf(modelPath)}) could not be loaded")
             }
@@ -508,11 +608,41 @@ public class WhisperEngine internal constructor(
                 noSpeechProbability = raw.noSpeechProbability,
             )
         }
+        val language = bridge.resultLanguage(current)
+        bridge.check(language.status, "kggml_whisper_result_language")
         return TranscriptionResult(
             segments = segments,
             audioDurationMs = inputFrames.toLong() * 1000L / inputRate,
             backend = activeBackend,
+            language = WhisperLanguages.CODES.getOrNull(language.id),
+            languageProbability = language.probability.takeIf { language.id >= 0 && it >= 0f },
         )
+    }
+
+    private suspend fun runDetection(pcm: FloatArray, count: Int): LanguageDetection {
+        val current = loadedHandle()
+        val bridge = bridges.get()
+        val threads = state.load().config.cpuThreads.let { if (it == BackendConfig.AUTO_THREADS) 0 else it }
+        val capacity = languages.load().count
+        val result = abortable(bridge, current) { bridge.detectLanguage(current, pcm, count, threads, capacity) }
+        throwOnFailure(bridge, result.status, "kggml_whisper_detect_language")
+        return languageDetection(result.probabilities)
+    }
+
+    /** [options] with its language normalized and checked against the loaded model (before anything is queued). */
+    private fun withCheckedLanguage(options: TranscriptionOptions): TranscriptionOptions {
+        val normalized = WhisperLanguages.normalize(options.language, languages.load().count)
+        return if (normalized == options.language) options else options.copy(language = normalized)
+    }
+
+    private fun checkDetectable(size: Int, sampleRate: Int, channels: Int): Int {
+        check(!isClosed) { "WhisperEngine is closed" }
+        if (!languages.load().multilingual) {
+            throw InvalidInputException("cannot detect a language: the model ($modelPath) is English-only")
+        }
+        val frames = validateShape(size, sampleRate, channels)
+        if (frames == 0) throw InvalidInputException("no samples to detect a language from")
+        return frames
     }
 
     private fun loadedHandle(): Long {
@@ -592,7 +722,7 @@ public class WhisperEngine internal constructor(
         options: TranscriptionOptions,
         prompt: IntArray,
         promptCount: Int,
-    ): List<StreamedSegment> = executor.execute {
+    ): StreamedDecode = executor.execute {
         val current = loadedHandle()
         val bridge = bridges.get()
         val stateHandle = slot.ensureState(bridge, current)
@@ -617,7 +747,9 @@ public class WhisperEngine internal constructor(
         val total = bridge.stateSegmentCount(stateHandle)
         bridge.check(total.status, "kggml_whisper_state_segment_count")
         for (i in segments.size until total.value) segments += readStreamSegment(bridge, stateHandle, i)
-        segments
+        val language = bridge.stateResultLanguage(stateHandle)
+        bridge.check(language.status, "kggml_whisper_state_result_language")
+        StreamedDecode(segments, WhisperLanguages.CODES.getOrNull(language.id))
     }
 
     /**
@@ -795,6 +927,22 @@ internal class StreamSlot(val maxPromptTokens: Int, private val engineClosed: ()
     }
 
     fun onEngineClosed() = engineClosed()
+}
+
+/** The segments of one streaming decode and the code of the language it decoded with (`null` if unknown). */
+internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?)
+
+/**
+ * A [LanguageDetection] from one probability per language id (renormalized natively over the model's languages):
+ * sorted by descending probability, ties by id.
+ */
+internal fun languageDetection(probabilities: FloatArray): LanguageDetection {
+    if (probabilities.isEmpty()) throw NativeFailureException(message = "language detection returned no probabilities")
+    val sorted = probabilities.indices
+        .filter { it < WhisperLanguages.CODES.size }
+        .sortedWith(compareByDescending<Int> { probabilities[it] }.thenBy { it })
+        .map { LanguageProbability(WhisperLanguages.CODES[it], WhisperLanguages.NAMES[it], probabilities[it].coerceIn(0f, 1f)) }
+    return LanguageDetection(sorted.first().language, sorted.first().probability, sorted)
 }
 
 /** One segment of a streaming decode; times in ms relative to the decoded buffer. */
