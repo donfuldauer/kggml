@@ -36,7 +36,7 @@ public class WhisperBackgroundFallback(
 ) : AutoCloseable {
     private val transitions = Channel<Boolean>(Channel.CONFLATED)
 
-    /** Foreground configuration to restore; written only by the worker coroutine. */
+    /** Foreground configuration to restore while the CPU fallback is installed; written only by the worker coroutine. */
     private val foregroundConfig = AtomicReference<BackendConfig?>(null)
 
     private val worker = scope.launch {
@@ -72,11 +72,24 @@ public class WhisperBackgroundFallback(
                     return // already on the CPU
                 }
                 val current = engine.backendConfig
-                engine.reinitialize(cpuFallbackOf(current))
+                // Recorded first: a close() cancelling this call may still let the reload finish on the engine thread
+                // (it then runs on the CPU fallback this controller installed, #387).
                 foregroundConfig.store(current)
+                try {
+                    engine.reinitialize(cpuFallbackOf(current))
+                } catch (cancelled: CancellationException) {
+                    if (engine.usesGpu) foregroundConfig.store(null) // the reload never ran
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    foregroundConfig.store(null) // reinitialize restored the foreground configuration
+                    throw failure
+                }
             } else {
-                val restore = foregroundConfig.exchange(null) ?: return
+                val restore = foregroundConfig.load() ?: return
+                // Cleared only once restored: after a failed restore reinitialize put the CPU fallback back, so the
+                // fallback stays active and the next foreground transition tries again (#387).
                 engine.reinitialize(restore)
+                foregroundConfig.store(null)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

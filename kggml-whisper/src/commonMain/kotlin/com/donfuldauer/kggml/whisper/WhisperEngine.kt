@@ -21,11 +21,14 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.jvm.JvmName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 
 /**
  * Loads a whisper.cpp ggml model and returns a ready [WhisperEngine].
@@ -192,7 +195,10 @@ public class WhisperEngine internal constructor(
     override val backendConfig: BackendConfig
         get() = state.load().config
 
-    /** The backend whisper.cpp actually runs on (never [ComputeBackend.AUTO]). */
+    /**
+     * The backend whisper.cpp actually runs on (never [ComputeBackend.AUTO]); [ComputeBackend.CPU_ONLY] while no
+     * model is loaded (after a [reinitialize] whose restore also failed).
+     */
     override val activeBackend: ComputeBackend
         get() = state.load().backend
 
@@ -209,7 +215,10 @@ public class WhisperEngine internal constructor(
     override val activeDeviceName: String?
         get() = state.load().deviceName
 
-    /** `whisper_context_params.use_gpu` of the loaded model: always `false` for [ComputeBackend.CPU_ONLY]. */
+    /**
+     * `whisper_context_params.use_gpu` of the loaded model: always `false` for [ComputeBackend.CPU_ONLY], and while no
+     * model is loaded.
+     */
     public val usesGpu: Boolean
         get() = state.load().usesGpu
 
@@ -577,6 +586,9 @@ public class WhisperEngine internal constructor(
         val current = handle
         if (current == 0L) return
         handle = 0L
+        // Nothing runs on the GPU any more: a failed reload must not leave the old backend reported (#387). The
+        // configuration stays, as the one a later reinitialize restores.
+        state.store(LoadState(state.load().config, ComputeBackend.CPU_ONLY, usesGpu = false))
         val bridge = bridges.get()
         // States first (they belong to the context). A stream whose state is released here re-creates it lazily on
         // the next model (reinitialize) or ends with an error (close).
@@ -690,6 +702,9 @@ public class WhisperEngine internal constructor(
         val job = currentCoroutineContext().job
         bridge.clearAbort(current)
         abortGate.arm(current)
+        // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
+        // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
+        if (isClosed) bridge.requestAbort(current)
         // onCancelling = true: the handler must run while this thread is still blocked in native code (a plain
         // completion handler would only run after the job completes, i.e. after whisper finished).
         @OptIn(InternalCoroutinesApi::class)
@@ -724,21 +739,32 @@ public class WhisperEngine internal constructor(
      *
      * @throws IllegalStateException if the engine is closed.
      */
-    internal suspend fun openStream(onEngineClosed: () -> Unit): StreamSlot = executor.execute {
-        val current = loadedHandle()
-        val bridge = bridges.get()
-        val max = bridge.maxPromptTokens(current)
-        bridge.check(max.status, "kggml_whisper_max_prompt_tokens")
-        val slot = StreamSlot(max.value.coerceAtLeast(0), onEngineClosed)
-        register(slot)
+    internal suspend fun openStream(onEngineClosed: () -> Unit): StreamSlot {
+        // Set on the engine thread once the slot is registered: when the caller is cancelled while the block runs,
+        // execute() completes the block and then throws, dropping the slot it returned; it is closed here (#387).
+        val opened = AtomicReference<StreamSlot?>(null)
         try {
-            val _ = slot.ensureState(bridge, current) // created now so a failure surfaces at stream start
-        } catch (failure: Throwable) {
-            unregister(slot)
-            slot.release(bridge)
-            throw failure
+            return executor.execute {
+                val current = loadedHandle()
+                val bridge = bridges.get()
+                val max = bridge.maxPromptTokens(current)
+                bridge.check(max.status, "kggml_whisper_max_prompt_tokens")
+                val slot = StreamSlot(max.value.coerceAtLeast(0), onEngineClosed)
+                register(slot)
+                try {
+                    val _ = slot.ensureState(bridge, current) // created now so a failure surfaces at stream start
+                } catch (failure: Throwable) {
+                    unregister(slot)
+                    slot.release(bridge)
+                    throw failure
+                }
+                opened.store(slot)
+                slot
+            }
+        } catch (e: CancellationException) {
+            opened.load()?.let { withContext(NonCancellable) { closeStream(it) } }
+            throw e
         }
-        slot
     }
 
     /**

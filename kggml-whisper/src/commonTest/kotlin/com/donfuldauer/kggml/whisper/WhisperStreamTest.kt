@@ -12,6 +12,7 @@ import com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment
 import com.donfuldauer.kggml.core.TranscriptionEvent.Completed
 import com.donfuldauer.kggml.core.TranscriptionEvent.PartialHypothesis
 import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.NativeHold
 import com.donfuldauer.kggml.testing.awaitCondition
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import kotlin.test.Test
@@ -374,6 +375,40 @@ class WhisperStreamTest {
         val error = assertIs<TranscriptionEvent.Error>(events.single())
         assertIs<InvalidInputException>(error.exception)
         awaitCondition { bridge.liveStateCount == 0 && bridge.freedResamplers.items.size == 1 }
+        engine.close()
+    }
+
+    @Test
+    fun cancellingTheCollectorWhileTheStreamOpensFreesItsState() = runTest {
+        // #387 B046: the slot openStream returned was dropped by the cancelled caller, leaking its whisper_state.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge)
+        val hold = NativeHold()
+        bridge.onStateCreated = {
+            hold.hold() // the engine thread is still inside openStream's block
+        }
+        val collector = launch(Dispatchers.Default) { engine.transcribeStream(flowOf(silence(100))).collect {} }
+        awaitCondition { hold.isHeld }
+        collector.cancel()
+        hold.release()
+        collector.join()
+        awaitCondition { bridge.liveStateCount == 0 }
+        engine.close()
+    }
+
+    @Test
+    fun aTurnFinishedBeforeAMalformedChunkIsCommittedBeforeTheError() = runTest {
+        // #387 B051: a turn the VAD finished in the same drain as the producer's failure used to be dropped.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge)
+        val mono = concat(silence(480), speech(960), silence(990))
+        val stereo = FloatArray(mono.size * 2) { mono[it / 2] }
+        val events = real {
+            engine.transcribeStream(flowOf(stereo, FloatArray(3)), channels = 2, options = noPartials).toList()
+        }
+        assertIs<CommittedSegment>(events.first(), "$events")
+        val error = assertIs<TranscriptionEvent.Error>(events.last())
+        assertIs<InvalidInputException>(error.exception)
         engine.close()
     }
 

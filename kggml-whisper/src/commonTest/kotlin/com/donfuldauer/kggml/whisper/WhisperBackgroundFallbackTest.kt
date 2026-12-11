@@ -3,8 +3,10 @@ package com.donfuldauer.kggml.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.NativeHold
 import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -125,5 +127,72 @@ class WhisperBackgroundFallbackTest {
         assertEquals(1, bridge.inits.items.size)
         fallback.close()
         scope.cancel()
+    }
+
+    @Test
+    fun aFailedForegroundRestoreKeepsTheFallbackAndTheNextForegroundRetries() = runTest {
+        // #387 B048: the saved GPU configuration was dropped before the restore, so a failed restore lost it.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val errors = ConcurrentLog<Throwable>()
+        val fallback = WhisperBackgroundFallback(engine, scope, onError = { errors.add(it) })
+        fallback.onEnterBackground()
+        awaitCondition { fallback.isFallbackActive }
+
+        bridge.initStatus = { kind -> if (kind == WhisperBackendKind.METAL) WhisperStatus.OUT_OF_MEMORY else WhisperStatus.OK }
+        fallback.onEnterForeground()
+        awaitCondition { errors.items.size == 1 }
+        assertTrue(fallback.isFallbackActive)
+        assertFalse(engine.usesGpu)
+
+        bridge.initStatus = { WhisperStatus.OK }
+        fallback.onEnterForeground()
+        awaitCondition { engine.usesGpu }
+        assertEquals(metal, engine.backendConfig)
+        awaitCondition { !fallback.isFallbackActive }
+
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
+    fun closingTheControllerDuringTheCpuReloadStillRecordsTheFallback() = runTest {
+        // #387 B049: a cancelled reload that completed on the engine thread left the CPU engine unrecorded.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope)
+        val hold = NativeHold()
+        bridge.initStatus = { kind ->
+            if (kind == WhisperBackendKind.CPU) {
+                hold.hold() // the CPU reload is running on the engine thread
+            }
+            WhisperStatus.OK
+        }
+        fallback.onEnterBackground()
+        awaitCondition { hold.isHeld }
+        fallback.close()
+        hold.release()
+        awaitCondition { !engine.usesGpu }
+        assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+        assertTrue(fallback.isFallbackActive, "the engine runs on the CPU fallback this controller installed")
+
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
+    fun aReinitializeWhoseRestoreAlsoFailsReportsNoGpu() = runTest {
+        // #387 B050: with no model loaded the engine kept reporting the old GPU backend.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        assertTrue(engine.usesGpu)
+        bridge.initStatus = { WhisperStatus.OUT_OF_MEMORY }
+        assertFailsWith<OutOfMemoryException> { engine.reinitialize(BackendConfig.CPU) }
+        assertFalse(engine.usesGpu)
+        assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
+        engine.close()
     }
 }
