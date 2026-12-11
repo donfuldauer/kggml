@@ -56,6 +56,7 @@ fun parseCommandLine(args: List<String>): CommandLineRequest {
         i++
     }
     if (positional.size != 2) usageError("expected a model and an audio file, got ${positional.size} argument(s)")
+    if (positional.any { it.isBlank() }) usageError("the model and audio paths must not be empty")
     return CommandLineRequest(positional[0], positional[1], backend)
 }
 

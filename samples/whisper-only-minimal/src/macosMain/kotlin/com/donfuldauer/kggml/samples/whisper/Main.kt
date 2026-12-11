@@ -33,6 +33,8 @@ private fun printError(line: String) {
 /** The whole file at [path]; throws [IllegalStateException] when it cannot be read. */
 internal fun readFileBytes(path: String): ByteArray {
     val data = NSData.dataWithContentsOfFile(path) ?: throw IllegalStateException("no such file or not readable")
+    // A Kotlin array holds at most Int.MAX_VALUE bytes: refuse larger files instead of truncating the length.
+    check(data.length <= Int.MAX_VALUE.toULong()) { "${data.length} bytes is too large to read" }
     val size = data.length.toInt()
     val bytes = ByteArray(size)
     if (size > 0) {

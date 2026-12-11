@@ -35,6 +35,8 @@ class CommandLineTest {
             listOf("m.bin", "a.pcm", "--backend") to "--backend needs a value",
             listOf("m.bin", "a.pcm", "--backend", "TPU") to "unknown backend TPU (CPU_ONLY, GPU or AUTO)",
             listOf("m.bin", "a.pcm", "--verbose") to "unknown option --verbose",
+            listOf("", "a.pcm") to "the model and audio paths must not be empty",
+            listOf("m.bin", " ") to "the model and audio paths must not be empty",
         )
         cases.forEach { (args, message) ->
             assertEquals(message, assertFailsWith<CommandLineUsageException> { parseCommandLine(args) }.message, "$args")
