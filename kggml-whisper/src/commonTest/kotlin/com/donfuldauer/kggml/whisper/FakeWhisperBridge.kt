@@ -25,8 +25,19 @@ internal suspend fun openTestEngine(
     autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
     dispatcherFactory: SerialDispatcherFactory = SerialDispatcherFactory.Default,
     diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
-): WhisperEngine =
-    WhisperEngine.open(path, config, options, WhisperBridgeHolder { bridge }, { available }, dispatcherFactory, autoPolicy, diagnostics)
+    // No device profile by default, so the tests behave the same on profiled devices.
+    deviceProfile: (BackendConfig) -> BackendConfig = { it },
+): WhisperEngine = WhisperEngine.open(
+    path,
+    config,
+    options,
+    WhisperBridgeHolder { bridge },
+    { available },
+    dispatcherFactory,
+    autoPolicy,
+    diagnostics,
+    deviceProfile,
+)
 
 /** One recorded `kggml_whisper_init_from_file()` call. */
 internal data class InitCall(

@@ -3,12 +3,14 @@ package com.donfuldauer.kggml.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.DeviceTuning
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.core.withDeviceTuning
 import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -519,6 +521,66 @@ class WhisperEngineTest {
         assertEquals(BackendConfig.CPU, engine.backendConfig)
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         engine.transcribe(FloatArray(16_000))
+        engine.close()
+    }
+
+    @Test
+    fun reinitializeAppliesTheDeviceProfileLikeTheFactory() = runTest {
+        // #375: the settings left on automatic are filled from the device profile, explicit ones win.
+        val bridge = FakeWhisperBridge()
+        val profile = DeviceTuning(backend = ComputeBackend.CPU_ONLY, cpuThreads = 3, useFlashAttention = false)
+        val engine = openTestEngine(
+            bridge,
+            config = BackendConfig.CPU,
+            available = gpuDevices,
+            deviceProfile = { it.withDeviceTuning(profile) },
+        )
+
+        engine.reinitialize(BackendConfig(backend = ComputeBackend.AUTO, cpuThreads = 2))
+        assertEquals(
+            BackendConfig(backend = ComputeBackend.CPU_ONLY, cpuThreads = 2, useFlashAttention = false),
+            engine.backendConfig,
+        )
+        assertEquals(WhisperBackendKind.CPU, bridge.inits.items.last().backendKind)
+        assertFalse(bridge.inits.items.last().flashAttention)
+        engine.close()
+    }
+
+    @Test
+    fun reinitializeWithoutDeviceProfileUsesTheConfigAsGiven() = runTest {
+        val bridge = FakeWhisperBridge()
+        val profile = DeviceTuning(backend = ComputeBackend.CPU_ONLY, cpuThreads = 3, useFlashAttention = false)
+        val engine = openTestEngine(
+            bridge,
+            config = BackendConfig.CPU,
+            available = gpuDevices,
+            deviceProfile = { it.withDeviceTuning(profile) },
+        )
+
+        val unprofiled = BackendConfig(backend = ComputeBackend.AUTO, useDeviceProfile = false)
+        engine.reinitialize(unprofiled)
+        assertEquals(unprofiled, engine.backendConfig)
+        assertEquals(BackendConfig.AUTO_THREADS, engine.backendConfig.cpuThreads)
+        assertTrue(bridge.inits.items.last().flashAttention) // whisper's default, not the profile's `false`
+        engine.close()
+    }
+
+    @Test
+    fun failedReinitializeRestoresTheAppliedConfiguration() = runTest {
+        val bridge = FakeWhisperBridge()
+        val profile = DeviceTuning(cpuThreads = 3)
+        val engine = openTestEngine(
+            bridge,
+            config = BackendConfig.CPU.withDeviceTuning(profile), // what the factory hands to open()
+            available = gpuDevices,
+            deviceProfile = { it.withDeviceTuning(profile) },
+        )
+        val applied = engine.backendConfig
+        assertEquals(3, applied.cpuThreads)
+        bridge.initStatus = { if (it == WhisperBackendKind.VULKAN) WhisperStatus.OUT_OF_MEMORY else WhisperStatus.OK }
+        assertFailsWith<OutOfMemoryException> { engine.reinitialize(BackendConfig(backend = ComputeBackend.GPU_VULKAN)) }
+        assertEquals(applied, engine.backendConfig)
+        assertEquals(WhisperBackendKind.CPU, bridge.inits.items.last().backendKind)
         engine.close()
     }
 

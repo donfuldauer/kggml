@@ -71,7 +71,7 @@ public suspend fun WhisperEngine(
     options: WhisperEngineOptions = WhisperEngineOptions(),
 ): WhisperEngine = WhisperEngine.open(
     modelPath = modelPath,
-    backendConfig = DeviceProfiles.apply(DeviceProfiles.WHISPER, WhisperEngine.checkDtw(backendConfig, options)),
+    backendConfig = WhisperEngine.applyDeviceProfile(WhisperEngine.checkDtw(backendConfig, options)),
     options = options,
     bridges = WhisperBridgeHolder.platform,
     availableBackends = ::platformAvailableBackends,
@@ -160,6 +160,8 @@ public class WhisperEngine internal constructor(
     dispatcherFactory: SerialDispatcherFactory,
     private val autoPolicy: WhisperAutoPolicy,
     private val diagnostics: BackendDiagnostics,
+    /** Fills a config's automatic settings from this device's profile (see [reinitialize]). */
+    private val deviceProfile: (BackendConfig) -> BackendConfig,
 ) : InferenceEngine {
 
     /** Configuration and outcome of the most recent successful model load. */
@@ -424,8 +426,12 @@ public class WhisperEngine internal constructor(
      * old native context is freed *before* the new one is created, so GPU resources are released promptly (e.g.
      * when switching to [ComputeBackend.CPU_ONLY] as an iOS app enters the background).
      *
-     * If loading with [backendConfig] fails, the previous configuration is restored and the original error is
-     * rethrown.
+     * Like the `WhisperEngine(modelPath, backendConfig)` factory, with [BackendConfig.useDeviceProfile] (the default)
+     * the settings of [backendConfig] left on automatic are first filled from Kggml's measured profile for this
+     * device, when one exists; explicit settings always win, and `useDeviceProfile = false` loads [backendConfig] as
+     * given. [backendConfig][InferenceEngine.backendConfig] then reports the configuration actually loaded.
+     *
+     * If loading fails, the previously loaded configuration is restored and the original error is rethrown.
      *
      * @return the new [activeBackend].
      * @throws IllegalStateException if the engine is closed.
@@ -434,11 +440,11 @@ public class WhisperEngine internal constructor(
      */
     @IgnorableReturnValue
     public suspend fun reinitialize(backendConfig: BackendConfig): ComputeBackend = executor.execute {
-        val _ = checkDtw(backendConfig, options) // the config itself is used as given
+        val requested = deviceProfile(checkDtw(backendConfig, options))
         val previous = state.load().config
         freeModel()
         try {
-            loadModel(backendConfig)
+            loadModel(requested)
         } catch (failure: Throwable) {
             try {
                 loadModel(previous)
@@ -869,6 +875,10 @@ public class WhisperEngine internal constructor(
             return config
         }
 
+        /** [config] with this device's whisper profile applied ([DeviceProfiles.apply]). */
+        internal fun applyDeviceProfile(config: BackendConfig): BackendConfig =
+            DeviceProfiles.apply(DeviceProfiles.WHISPER, config)
+
         internal suspend fun open(
             modelPath: String,
             backendConfig: BackendConfig,
@@ -878,6 +888,7 @@ public class WhisperEngine internal constructor(
             dispatcherFactory: SerialDispatcherFactory,
             autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
             diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
+            deviceProfile: (BackendConfig) -> BackendConfig = ::applyDeviceProfile,
         ): WhisperEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
             val engine = WhisperEngine(
@@ -889,6 +900,7 @@ public class WhisperEngine internal constructor(
                 dispatcherFactory,
                 autoPolicy,
                 diagnostics,
+                deviceProfile,
             )
             engine.start()
             return engine
