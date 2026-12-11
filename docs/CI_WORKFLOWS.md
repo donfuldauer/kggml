@@ -97,7 +97,7 @@ platform, and `--verify-repo` enforces 100% parity across all tracked files.
 | `scripts-ci-linux-macos` | `scripts/ci/verify-ggml-pin.sh`, `scripts/ci/audit-{host,whisper,llama,diffusion}-linkage.sh`, `scripts/ci/audit-hardening.sh`, `scripts/ci/stage-release.sh`, `scripts/ci/verify-api-docs.sh`, `scripts/ci/verify_release.py`, `kggml-*/native/scripts/build-host.sh` (except `kggml-runtime-vulkan`) | `linux`, `macos` |
 | `scripts-ci-linux-windows` | `scripts/ci/check_native_arch.py`, `scripts/ci/audit_pe_linkage.py`, `scripts/ci/python.sh`, `scripts/ci/audit-gpu-addon.sh`, `kggml-runtime-vulkan/native/scripts/build-host.sh` (desktop Vulkan add-on: Linux build, Windows staging; #92) | `linux`, `windows` |
 | `scripts-ci-all-platforms` | Any new `scripts/ci/*` (fail-safe) | `linux`, `macos`, `windows` |
-| `scripts-cloud-session` | `^scripts/gradle/` (Gradle init scripts that `scripts/install-gradle-mirror.sh` installs only in cloud agent sessions; never used by CI) | None |
+| `scripts-gradle-mirror` | `^scripts/gradle/`, `^scripts/install-gradle-mirror\.sh$` (the Maven Central mirror Gradle init script and its installer, used by every CI Gradle build and by cloud agent sessions) | Linux, macOS, Windows |
 | `scripts-dev-other` | `^scripts/[^/]+\.sh$` (other top-level helper scripts) | None |
 | `apple-ios-sources` | `^(.+/)?src/(ios\|apple\|macos)[A-Za-z0-9]*(Main\|Test)/` | `macos` |
 | `apple-cinterop-and-xcode` | `\.(def\|swift\|pbxproj\|plist\|xcscheme\|xcworkspacedata\|xib\|storyboard\|entitlements\|metal\|m\|mm)$` or `^(samples/[^/]+\|kggml-benchmark)/iosApp/` | `macos` |
@@ -542,6 +542,15 @@ The usual cause is a task action (`doFirst` / `doLast` / `onlyIf`) that reads a 
 ### Dependency resolution retries
 
 Gradle retries a dependency or plugin download that fails with a transient error (HTTP 429, 408 or 5xx, a socket error) only three times, about three seconds in all, so a short Maven Central or Gradle Plugin Portal outage failed whole jobs: the nightly of issue #381 failed in its first Gradle step because `org.jetbrains.dokka` could not be resolved, while macOS and Windows resolved the same version. The root build and both sample builds therefore set `systemProp.org.gradle.internal.repository.max.tentatives=6` in their `gradle.properties`: six tries with doubling backoff (1 s, 2 s, 4 s, 8 s, 16 s), about half a minute before a failure is reported. A permanent failure (401, 403, 404, a missing version) is not retried and fails as before. The property is internal to Gradle: after a Gradle update, check that it is still read (`org.gradle.internal.repository.max.tentatives` in the distribution's `lib/plugins/gradle-dependency-management-*.jar`) and that a repository answering 503 is asked six times.
+
+### Maven Central mirrors
+
+Retries do not help when Maven Central keeps answering HTTP 429: it rate-limits by IP, and GitHub-hosted runners share their egress IPs with every other repository's jobs (a release dry run failed in its `linux-x86_64` desktop job with 429s on plugin downloads despite the retries above). Every CI job that runs Gradle therefore reads Maven Central through Google's public mirror (`maven-central.storage-download.googleapis.com`, no account, separate rate limits), the same Gradle init script that cloud agent sessions use (`scripts/gradle/maven-central-mirror.init.gradle.kts`):
+
+- `scripts/ci/setup/linux.sh`, `macos.sh` and `windows.ps1` install it into the Gradle user home's `init.d/` when `GITHUB_ACTIONS=true` (through `scripts/install-gradle-mirror.sh` on Linux and macOS), before any of their early exits, so it applies to every Gradle build of the job: the root build, both sample builds and Gradle runs inside scripts. `codeql.yml`, which runs no setup script, calls `scripts/install-gradle-mirror.sh` itself; so must any new job that runs Gradle without a setup script.
+- Every `mavenCentral()` repository is pointed at the mirror, which is also put ahead of the Gradle Plugin Portal (the Portal redirects Kotlin and other artifacts to Maven Central). Maven Central itself stays last as a fallback, for an artifact the mirror does not have yet (a release minutes old). Google Maven and the Plugin Portal are read as before.
+- The mirror serves Maven Central's files unchanged, with their checksum files, so the resolved artifacts are the same.
+- CI sets no `KGGML_GRADLE_MIRROR_URL`, so the self-hosted mirror of cloud sessions is not used there. Contributors' machines resolve from Maven Central directly; `KGGML_GRADLE_MIRROR=1` installs the mirror there too, `KGGML_GRADLE_MIRROR=0` skips it on a runner.
 
 ### Gradle deprecation gate
 

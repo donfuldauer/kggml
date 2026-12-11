@@ -330,10 +330,13 @@ CI_RULES: tuple[CiRule, ...] = (
         description="Fail-safe for cross-platform CI scripts under scripts/ci/",
     ),
     CiRule(
-        category="scripts-cloud-session",
-        pattern=re.compile(r"^scripts/gradle/"),
-        platforms=frozenset(),
-        description="Gradle init scripts installed only in cloud agent sessions (scripts/install-gradle-mirror.sh)",
+        category="scripts-gradle-mirror",
+        pattern=re.compile(r"^scripts/(?:gradle/|install-gradle-mirror\.sh$)"),
+        platforms=frozenset(PLATFORMS),
+        description=(
+            "Maven Central mirror Gradle init scripts and their installer, used by every CI Gradle build "
+            "(scripts/ci/setup/*) and by cloud agent sessions"
+        ),
     ),
     CiRule(
         category="scripts-dev-other",

@@ -245,9 +245,9 @@ expect_exact(
     {"workflow_audit", "script_tests", "test_wait_pr_checks", "test_api_docs"},
 )
 expect_exact(
-    "cloud-session Gradle mirror (scripts/gradle/*.init.gradle.kts, install-gradle-mirror.sh) runs no CI",
+    "Gradle Maven Central mirror (scripts/gradle/*.init.gradle.kts, install-gradle-mirror.sh) -> all 3 platforms",
     ["scripts/gradle/maven-central-mirror.init.gradle.kts", "scripts/install-gradle-mirror.sh"],
-    {"shell_lint"},
+    {"ci_linux", "ci_macos", "ci_windows", "ci_any", "shell_lint"},
 )
 expect_exact(
     "Kotlin lint config (.editorconfig, Detekt config/baselines, lint.sh) runs the Linux job only",

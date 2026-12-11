@@ -28,6 +28,8 @@
 #                  (scripts/ci/setup/cmake-format-venv.sh, scripts/ci/requirements-cmake-format.txt; #204)
 #   --bench        time (GNU time, /usr/bin/time): the peak RSS of each benchmark process for scripts/ci/benchmark.py
 #                  run (#288)
+# On GitHub Actions it also points Gradle at Maven Central mirrors (scripts/install-gradle-mirror.sh): Central answers
+# the hosted runners' shared egress IPs with HTTP 429.
 set -euo pipefail
 
 want=(ninja-build cmake python3)
@@ -61,7 +63,7 @@ while [[ $# -gt 0 ]]; do
       cmake_format=1
       ;;
     -h | --help)
-      sed -n '2,30p' "$0"
+      sed -n '2,32p' "$0"
       exit 0
       ;;
     *)
@@ -71,6 +73,9 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+# Before any early exit: every job that builds runs this script before its first Gradle call.
+"$(dirname "${BASH_SOURCE[0]}")/../../install-gradle-mirror.sh"
 
 missing=()
 for pkg in "${want[@]}"; do
