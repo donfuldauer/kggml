@@ -308,9 +308,14 @@ class LlamaMultimodalTest {
     fun nativeEvalFailureIsTypedAndLeaksNothing() = runTest {
         val bridge = FakeLlamaBridge()
         open(bridge).use { engine ->
-            bridge.onEval = { _, _ -> LlamaStatus.NATIVE_FAILURE }
+            bridge.onEval = { b, _ ->
+                b.lastErrorText = "clip encode failed"
+                LlamaStatus.NATIVE_FAILURE
+            }
             val error = assertIs<TokenEvent.Error>(engine.events("x", listOf(image)).single())
             assertTrue("kggml_llama_mtmd_eval_chunks" in error.exception.message.orEmpty())
+            // #387 B073: the diagnostic is read before the cleanup's native call replaces it.
+            assertTrue("clip encode failed" in error.exception.message.orEmpty(), error.exception.message)
             assertEquals(0, engine.sessionTokenCount)
             assertEquals(setOf("model", "context", "mtmd"), bridge.live.values.toSet())
         }

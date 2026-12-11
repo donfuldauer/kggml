@@ -1,6 +1,7 @@
 // Context lifecycle, batched decoding, logits, KV-cache management, state serialization and embeddings.
 #include "fixtures.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -153,6 +154,31 @@ TEST_F(LlamaContextTest, WholeStateRoundTripRestoresTheKvCache) {
     for (size_t i = 0; i < expected.size(); ++i) EXPECT_NEAR(actual[i], expected[i], 1e-4f) << i;
 }
 
+TEST_F(LlamaContextTest, RejectedWholeStateLeavesAnEmptyCache) {
+    auto ctx = make_context(model_.get(), small_context_params());
+    ASSERT_TRUE(ctx);
+    const auto prompt = letter_prompt(24);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), 24, 0, 0, 1), KGGML_STATUS_OK);
+    size_t size = 0;
+    ASSERT_EQ(kggml_llama_state_size(ctx.get(), -1, &size), KGGML_STATUS_OK);
+    std::vector<uint8_t> state(size);
+    size_t written = 0;
+    ASSERT_EQ(kggml_llama_state_save(ctx.get(), -1, state.data(), state.size(), &written), KGGML_STATUS_OK);
+    state.resize(written);
+
+    // Every truncation of the data is rejected and never leaves a partly restored cache (#387).
+    auto target = make_context(model_.get(), small_context_params());
+    ASSERT_TRUE(target);
+    for (size_t keep = 8; keep < state.size(); keep += std::max<size_t>(1, state.size() / 64)) {
+        ASSERT_EQ(kggml_llama_decode(target.get(), prompt.data(), 4, 0, 0, 1), KGGML_STATUS_OK);
+        if (kggml_llama_state_load(target.get(), -1, state.data(), keep) == KGGML_STATUS_OK) continue;
+        int32_t pos_max = 0;
+        ASSERT_EQ(kggml_llama_memory_seq_pos_max(target.get(), 0, &pos_max), KGGML_STATUS_OK);
+        EXPECT_EQ(pos_max, -1) << "truncated to " << keep << " of " << state.size() << " bytes";
+        ASSERT_EQ(kggml_llama_memory_clear(target.get()), KGGML_STATUS_OK);
+    }
+}
+
 TEST_F(LlamaContextTest, SequenceStateRoundTripAndCorruptDataIsRejected) {
     kggml_llama_context_params p = small_context_params();
     p.n_seq_max = 2;
@@ -213,6 +239,36 @@ TEST_F(LlamaContextTest, ZeroedStateWithEmptyStringFieldIsRejected) {
               KGGML_STATUS_OK)
         << kggml_llama_last_error();
     EXPECT_EQ(last_logits(ctx.get()).size(), static_cast<size_t>(kTinyVocab));
+}
+
+TEST_F(LlamaContextTest, FailedDecodeLeavesNoPartialBatchBehind) {
+    auto ctx = make_context(model_.get(), small_context_params());
+    ASSERT_TRUE(ctx);
+    uint32_t n_ctx = 0;
+    ASSERT_EQ(kggml_llama_context_n_ctx(ctx.get(), &n_ctx), KGGML_STATUS_OK);
+    const auto head = letter_prompt(10);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), head.data(), 10, 0, 0, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+    // More tokens than the context holds: several n_batch slices are stored before the cache runs out (#387).
+    const auto n = static_cast<int32_t>(n_ctx) + 32;
+    const auto prompt = letter_prompt(n);
+    EXPECT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), n, 10, 0, 1), KGGML_STATUS_BUFFER_TOO_SMALL);
+    int32_t pos_max = -2;
+    ASSERT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &pos_max), KGGML_STATUS_OK);
+    EXPECT_EQ(pos_max, 9) << "the tokens stored before the call stay, the partial batch is removed";
+    EXPECT_EQ(kggml_llama_decode(ctx.get(), head.data(), 4, 10, 0, 1), KGGML_STATUS_OK) << kggml_llama_last_error();
+}
+
+TEST_F(LlamaContextTest, PooledEmbeddingsNeedOneBatch) {
+    kggml_llama_context_params p = small_context_params();
+    p.embeddings = 1;
+    p.pooling = KGGML_LLAMA_POOLING_MEAN;
+    auto ctx = make_context(model_.get(), p);
+    ASSERT_TRUE(ctx);
+    const auto prompt = letter_prompt(static_cast<int32_t>(p.n_batch) + 1);
+    EXPECT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), static_cast<int32_t>(p.n_batch) + 1, 0, 0, 1),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_llama_decode(ctx.get(), prompt.data(), static_cast<int32_t>(p.n_batch), 0, 0, 1), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
 }
 
 TEST_F(LlamaContextTest, EmbeddingsArePooledAndNormalized) {

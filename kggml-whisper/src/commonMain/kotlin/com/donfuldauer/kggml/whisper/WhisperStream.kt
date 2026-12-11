@@ -124,8 +124,9 @@ internal class WhisperStream(
                 val done = inputDone.load() // read before draining: everything written before `done` is drained
                 vad.drain(ring)
                 spaceSignal.trySend(Unit)
-                producerError.load()?.let { throw it }
+                // Turns the VAD finished from audio that arrived before the producer failed are committed first (#387).
                 commitPending(slot, prompt)
+                producerError.load()?.let { throw it }
                 if (done && ring.available == 0) {
                     vad.flush()
                     commitPending(slot, prompt)

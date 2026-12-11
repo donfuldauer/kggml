@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A model to download.
@@ -128,6 +130,10 @@ public sealed interface DownloadEvent {
  * - Servers that ignore `Range` (HTTP 200) restart the download from byte 0.
  * - The finished file's size and SHA-256 are verified before it is atomically moved to the destination; on a
  *   mismatch the partial file is deleted so the next attempt starts clean.
+ * - Downloads to the same destination in this process run one after the other (any [ModelDownloader] instance), so
+ *   they never append to the same partial file; the later one then finds the finished file. "Same" means the same
+ *   [DownloadRequest.destination] string: spell one file one way (for example, always through [ModelCache.pathFor]),
+ *   since aliases such as `dir/./model.gguf` are not recognized. Separate processes are not coordinated.
  *
  * Collection is cancellable at chunk-read granularity; the partial file is kept for a later resume.
  */
@@ -147,7 +153,8 @@ public class ModelDownloader(
     }
 
     /** Downloads [request], emitting [DownloadEvent]s and ending with [DownloadEvent.Completed]. */
-    public fun download(request: DownloadRequest): Flow<DownloadEvent> = flow { run(request) }.flowOn(ioDispatcher)
+    public fun download(request: DownloadRequest): Flow<DownloadEvent> =
+        flow { DestinationLocks.withLock(request.destination) { run(request) } }.flowOn(ioDispatcher)
 
     /** Downloads [request] and returns the [DownloadEvent.Completed] event. */
     public suspend fun downloadTo(request: DownloadRequest): DownloadEvent.Completed =
@@ -182,6 +189,7 @@ public class ModelDownloader(
         emit(DownloadEvent.Started(resumedFrom, total))
 
         val buffer = ByteArray(readBufferSize)
+        val state = TransferState(fetchedFromStart = position == 0L)
         var failures = 0
         var done = total != null && position == total
         while (!done) {
@@ -190,17 +198,21 @@ public class ModelDownloader(
             val headers = request.headers + ("Range" to "bytes=$position-$end")
             val outcome = try {
                 transport.get(request.url, headers) { response ->
-                    handleResponse(request, response, position, end, total, buffer)
+                    state.total = total
+                    handleResponse(request, response, position, end, buffer, state)
                 }
             } catch (e: DownloadTransportException) {
                 failures++
                 if (failures > maxRetries) throw e
+                // A truncated whole-file response announced the size (#387): keep it for the size check.
+                total = state.total
                 delay(initialRetryDelay * (1 shl minOf(failures - 1, 16)))
                 position = fileSystem.size(part).coerceAtLeast(0)
                 continue
             }
             if (outcome.total != null) total = outcome.total
             if (outcome.newPosition > position || outcome.restarted) failures = 0
+            if (outcome.restarted) state.fetchedFromStart = true
             position = outcome.newPosition
             done = outcome.finished || (total != null && position >= total)
         }
@@ -224,14 +236,21 @@ public class ModelDownloader(
 
     private class ChunkOutcome(val newPosition: Long, val total: Long?, val finished: Boolean, val restarted: Boolean)
 
+    /**
+     * What one download knows across its requests: the file's [total] size, once announced, and whether every byte of
+     * the partial file was fetched by this call from offset 0 ([fetchedFromStart]: nothing stale was resumed).
+     */
+    private class TransferState(var total: Long? = null, var fetchedFromStart: Boolean)
+
     private suspend fun FlowCollector<DownloadEvent>.handleResponse(
         request: DownloadRequest,
         response: HttpResponse,
         position: Long,
         end: Long,
-        knownTotal: Long?,
         buffer: ByteArray,
+        state: TransferState,
     ): ChunkOutcome {
+        val knownTotal = state.total
         val status = response.statusCode
         when {
             status == 206 -> {
@@ -242,27 +261,48 @@ public class ModelDownloader(
                 }
                 val total = range.total ?: knownTotal
                 checkAnnouncedSize(request, total)
+                // Kept across a transport retry, like the 200 branch's: a later headerless 416 must not take a
+                // truncated partial for the whole file (#387).
+                if (total != null) state.total = total
                 // The pattern yields first and last together, and first == position, so last is present.
                 val last = range.last ?: throw DownloadProtocolException("206 Content-Range without a byte range")
                 val expected = last - position + 1
                 val written = copyBody(response, request.partialPath, truncate = false, position, total, buffer, expected)
                 if (written == 0L) throw DownloadTransportException("empty 206 body at offset $position")
                 val newPosition = position + written
-                // Unknown total: a short chunk means the end of the file.
-                val finished = total == null && newPosition <= end && written < end - position + 1
+                // Unknown total: a range the server ended before the requested end means the end of the file, once all
+                // of it arrived. A body shorter than its declared range is a truncated response, not the end: the
+                // next request resumes after what arrived.
+                val finished = total == null && written == expected && last < end
                 return ChunkOutcome(newPosition, total, finished, restarted = false)
             }
             status == 200 -> {
                 // Range ignored: the body is the whole file.
                 val total = response.header("Content-Length")?.toLongOrNull()?.takeIf { it >= 0 }
                 checkAnnouncedSize(request, total)
+                // The partial file is replaced by bytes of this response from offset 0; a retry after a truncated
+                // body resumes them, still knowing the announced size (#387).
+                state.fetchedFromStart = true
+                if (total != null) state.total = total
                 val written = copyBody(response, request.partialPath, truncate = true, 0, total, buffer, Long.MAX_VALUE)
+                if (total != null && written < total) {
+                    // A truncated body (connection closed early) is a transient failure: retry, resuming after what
+                    // arrived, instead of failing the size check and discarding it.
+                    throw DownloadTransportException("HTTP 200 body ended after $written of $total bytes")
+                }
                 return ChunkOutcome(written, total ?: written, finished = true, restarted = position > 0)
             }
             status == 416 -> {
                 val range = ContentRange.parse(response.header("Content-Range"))
                 val total = range?.total ?: knownTotal
                 if (total != null && position == total) return ChunkOutcome(position, total, finished = true, restarted = false)
+                // Size unknown and not announced: when this call fetched every byte so far, the requested range starts
+                // exactly at the end of the file (the file is a multiple of the chunk size). Restarting would only
+                // fetch the same bytes and end here again, forever.
+                val endOfUnknownSize = total == null && range == null
+                if (endOfUnknownSize && state.fetchedFromStart && position > 0) {
+                    return ChunkOutcome(position, null, finished = true, restarted = false)
+                }
                 // The partial file is longer than the remote file (or the remote changed): start over.
                 fileSystem.delete(request.partialPath)
                 if (position == 0L) throw DownloadHttpException(status, request.url)
@@ -321,3 +361,24 @@ public class ModelDownloader(
 
 /** The dispatcher blocking model-manager I/O runs on (`Dispatchers.IO`). */
 public expect fun modelIoDispatcher(): CoroutineDispatcher
+
+/**
+ * One [Mutex] per download destination, shared by every [ModelDownloader] in the process, so two downloads of the
+ * same file never append to the same partial file. An entry lives while a download of its destination is running or
+ * waiting.
+ */
+private object DestinationLocks {
+    private class Holder(val mutex: Mutex, var users: Int)
+
+    private val lock = PlatformLock()
+    private val holders = HashMap<String, Holder>()
+
+    suspend fun <T> withLock(destination: String, block: suspend () -> T): T {
+        val holder = lock.withLock { holders.getOrPut(destination) { Holder(Mutex(), 0) }.also { it.users++ } }
+        try {
+            return holder.mutex.withLock { block() }
+        } finally {
+            lock.withLock { if (--holder.users == 0) holders.remove(destination) }
+        }
+    }
+}

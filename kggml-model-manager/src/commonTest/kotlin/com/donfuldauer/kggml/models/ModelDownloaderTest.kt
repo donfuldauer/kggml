@@ -9,6 +9,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -409,5 +410,80 @@ class ModelDownloaderTest {
                 "allowInsecureHttp=false)",
             text,
         )
+    }
+
+    @Test
+    fun chunkAlignedUnknownSizeEndsOn416WithoutContentRange() = runTest {
+        // #387 B016: a 416 with neither a Content-Range nor a known total used to restart from 0, forever.
+        server.content = content.copyOf(512)
+        repeat(4) { server.script += FakeHttpServer.Behavior.UnknownTotal }
+        server.script += FakeHttpServer.Behavior.Status(416)
+        downloader().downloadTo(request(sha256 = null, size = null))
+        assertContentEquals(content.copyOf(512), fs.files[dest])
+        assertEquals(5, server.requests.size)
+    }
+
+    @Test
+    fun resumedUnknownSizeRestartsOnceOn416WithoutContentRange() = runTest {
+        // A resumed partial file may be stale: the first such 416 restarts from 0, the next one ends the download.
+        server.content = content.copyOf(256)
+        fs.files[part] = content.copyOf(256)
+        server.script += FakeHttpServer.Behavior.Status(416)
+        repeat(2) { server.script += FakeHttpServer.Behavior.UnknownTotal }
+        server.script += FakeHttpServer.Behavior.Status(416)
+        downloader().downloadTo(request(sha256 = null, size = null))
+        assertEquals(listOf("bytes=256-383", "bytes=0-127", "bytes=128-255", "bytes=256-383"), server.requests.map { it["Range"] })
+        assertContentEquals(content.copyOf(256), fs.files[dest])
+    }
+
+    @Test
+    fun shortBodyOfAnUnknownSizeRangeIsResumedNotTakenAsTheEnd() = runTest {
+        // #387 B017: "bytes 0-127/*" delivering 50 bytes is a truncated response; the file continues.
+        server.script += FakeHttpServer.Behavior.ShortBody(50)
+        repeat(20) { server.script += FakeHttpServer.Behavior.UnknownTotal }
+        downloader().downloadTo(request(sha256 = null, size = null))
+        assertContentEquals(content, fs.files[dest])
+        assertEquals("bytes=50-177", server.requests[1]["Range"])
+    }
+
+    @Test
+    fun truncatedFullBodyIsRetriedAndResumed() = runTest {
+        // #387 B020: a 200 body shorter than its Content-Length is retried, keeping what arrived.
+        server.script += FakeHttpServer.Behavior.IgnoreRangeShortBody(400)
+        val completed = downloader().downloadTo(request())
+        assertContentEquals(content, fs.files[dest])
+        assertEquals("bytes=400-527", server.requests[1]["Range"])
+        assertEquals(sha, completed.sha256)
+    }
+
+    @Test
+    fun aTruncatedFullBodyKeepsTheAnnouncedSizeForTheRetry() = runTest {
+        // #387: with no expected size or checksum, a headerless 416 after a truncated 200 must not complete the
+        // 400 bytes that arrived: the 200 announced 1000.
+        server.script += FakeHttpServer.Behavior.IgnoreRangeShortBody(400)
+        server.script += FakeHttpServer.Behavior.Status(416)
+        val completed = downloader().downloadTo(request(sha256 = null, size = null))
+        assertEquals(content.size.toLong(), completed.sizeBytes)
+        assertContentEquals(content, fs.files[dest])
+    }
+
+    @Test
+    fun anInterruptedRangeKeepsTheAnnouncedSizeForTheRetry() = runTest {
+        // #387: the same for a 206 whose body was cut off: its Content-Range announced the total.
+        server.script += FakeHttpServer.Behavior.DropAfter(50)
+        server.script += FakeHttpServer.Behavior.Status(416)
+        val completed = downloader().downloadTo(request(sha256 = null, size = null))
+        assertEquals(content.size.toLong(), completed.sizeBytes)
+        assertContentEquals(content, fs.files[dest])
+    }
+
+    @Test
+    fun concurrentDownloadsOfOneDestinationDoNotShareThePartialFile() = runTest {
+        // #387 B019: both used to append to the same .part file.
+        val first = async { downloader().downloadTo(request()) }
+        val second = async { downloader().downloadTo(request()) }
+        assertFalse(first.await().alreadyPresent)
+        assertTrue(second.await().alreadyPresent)
+        assertContentEquals(content, fs.files[dest])
     }
 }

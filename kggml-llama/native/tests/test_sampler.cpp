@@ -331,6 +331,16 @@ TEST_F(LlamaSamplerTest, ChainOrderPerMode) {
     EXPECT_EQ(chain_of(make(p).get()), "logit-bias,penalties,dry,greedy");
 }
 
+TEST_F(LlamaSamplerTest, NegativeRepeatWindowIsRejected) {
+    // #387 B054: -1 was accepted and llama.cpp then clamped it to an empty window, disabling every penalty.
+    auto p = defaults();
+    p.repeat_penalty = 1.3f;
+    p.repeat_last_n = -1;
+    kggml_llama_sampler * s = nullptr;
+    EXPECT_EQ(kggml_llama_sampler_create(model_.get(), &p, &s), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(s, nullptr);
+}
+
 TEST_F(LlamaSamplerTest, EachSamplerAppearsExactlyWhenEnabled) {
     const auto with = [&](auto && change) {
         auto p = defaults();

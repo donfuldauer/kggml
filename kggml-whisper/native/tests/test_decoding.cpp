@@ -248,6 +248,43 @@ TEST(Decoding, BeamSearchRunsBeamSizeDecodersAtTemperatureZero) {
     EXPECT_EQ(w.n_decoders_max, 8);
 }
 
+TEST(Decoding, NonFiniteTemperaturesAreRejected) {
+    // #387 B040: NaN / +Inf passed validation and whisper_full never advanced.
+    auto ctx = make_context();
+    ASSERT_NE(ctx, nullptr);
+    kggml_whisper_test_full_params w{};
+    for (const float bad : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        auto p = fast_params();
+        p.temperature = bad;
+        EXPECT_EQ(kggml_whisper_test_effective_full_params(ctx.get(), &p, &w), KGGML_STATUS_INVALID_ARGUMENT) << bad;
+        p = fast_params();
+        p.temperature_inc = bad;
+        EXPECT_EQ(kggml_whisper_test_effective_full_params(ctx.get(), &p, &w), KGGML_STATUS_INVALID_ARGUMENT) << bad;
+    }
+}
+
+TEST(Decoding, TemperatureAboveOneDecodesOnceWithoutFallback) {
+    // #387 B040: from above 1 whisper.cpp's fallback temperature list (t, t + inc, ... <= 1) is empty, and
+    // whisper_full looped forever re-encoding the same window.
+    auto ctx = make_context();
+    ASSERT_NE(ctx, nullptr);
+    auto p = fast_params();
+    p.temperature = 1.5f;
+    p.temperature_inc = 0.2f;
+    kggml_whisper_test_full_params w{};
+    ASSERT_EQ(kggml_whisper_test_effective_full_params(ctx.get(), &p, &w), KGGML_STATUS_OK);
+    EXPECT_FLOAT_EQ(w.temperature, 1.5f);
+    EXPECT_FLOAT_EQ(w.temperature_inc, 0.0f);
+    p.temperature = 1.0f;
+    ASSERT_EQ(kggml_whisper_test_effective_full_params(ctx.get(), &p, &w), KGGML_STATUS_OK);
+    EXPECT_FLOAT_EQ(w.temperature_inc, 0.2f);
+
+    const auto pcm = one_second();
+    p.temperature = 1.5f;
+    EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), pcm.data(), pcm.size(), &p), KGGML_STATUS_OK)
+        << kggml_whisper_last_error();
+}
+
 TEST(Decoding, FullReturnCodesMapToTypedStatuses) {
     EXPECT_EQ(kggml_whisper_test_status_from_full_rc(0), KGGML_STATUS_OK);
     EXPECT_EQ(kggml_whisper_test_status_from_full_rc(-4), KGGML_STATUS_INVALID_ARGUMENT);

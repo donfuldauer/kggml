@@ -118,4 +118,53 @@ class ModelCacheTest {
         assertEquals(10L, c.totalBytes())
         assertFalse(c.contains("gone"))
     }
+
+    @Test
+    fun removeRejectsNamesOutsideTheCache() {
+        fs.files["/victim.bin"] = ByteArray(3)
+        fs.files["/victim.bin${ModelCache.METADATA_SUFFIX}"] = ByteArray(3)
+        val c = cache()
+
+        for (name in listOf("../victim.bin", "..", ".", "", "a/b", "a\\b")) {
+            assertFailsWith<IllegalArgumentException>(name) { c.remove(name) }
+            assertFailsWith<IllegalArgumentException>(name) { c.touch(name) }
+            assertFailsWith<IllegalArgumentException>(name) { c.pin(name) }
+            assertFalse(c.contains(name), name)
+        }
+        assertTrue("/victim.bin" in fs.files)
+        assertTrue("/victim.bin${ModelCache.METADATA_SUFFIX}" in fs.files)
+    }
+
+    @Test
+    fun aPinnedFileKeepsItsSidecarAndAFailedDeletionItsAccessTime() {
+        // #387: remove() of a pinned file deletes nothing, and a file that could not be deleted keeps its last
+        // access, so the next trim still evicts the least recently used model first.
+        put("a", 40, 1)
+        put("b", 40, 2)
+        fs.files["/c/a${ModelCache.METADATA_SUFFIX}"] = ByteArray(1)
+        val c = cache()
+        c.pin("a").use {
+            assertFalse(c.remove("a"))
+            assertTrue("/c/a${ModelCache.METADATA_SUFFIX}" in fs.files, "the pinned model's sidecar stays")
+        }
+
+        now = 5_000L
+        c.touch("a") // "a" is now the most recently used
+        fs.undeletable += "/c/a"
+        assertFalse(c.remove("a"))
+        fs.undeletable.clear()
+        assertEquals(listOf("b"), c.trimToSize(40))
+        assertTrue(c.contains("a"))
+    }
+
+    @Test
+    fun partialDownloadNamesAreReserved() {
+        val c = cache()
+        assertFailsWith<IllegalArgumentException> { c.pathFor("model.part") }
+        assertFailsWith<IllegalArgumentException> { c.downloadRequest("https://example.com/m", "model.part") }
+        assertFailsWith<IllegalArgumentException> { c.remove("model.part") }
+        put("model.part", 4, 1)
+        assertFalse(c.contains("model.part"))
+        assertEquals(listOf("model.part"), c.clearPartialDownloads())
+    }
 }

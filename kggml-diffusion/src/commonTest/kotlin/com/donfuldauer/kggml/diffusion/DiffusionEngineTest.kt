@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.NativeHold
 import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -317,6 +318,25 @@ class DiffusionEngineTest {
                 progress.map { it.phase to it.step },
             )
         }
+    }
+
+    @Test
+    fun closeBeforeTheNativeAbortIsArmedStillCancelsTheCall() = runTest {
+        // #387 B077: a close() landing between clearAbort and abortGate.arm() fired an unarmed gate (a no-op), and
+        // the generation then ran to completion.
+        val bridge = FakeDiffusionBridge()
+        val engine = openTestEngine(bridge)
+        val hold = NativeHold()
+        bridge.onClearAbort = { hold.hold() } // the engine thread is right before arm()
+        bridge.gate.blocking = true // without an abort the generation would never end
+        val params = DiffusionGenerationParams(prompt = "x", width = 8, height = 8, sampleSteps = 1)
+        val running = async(Dispatchers.Default) { runCatching { engine.generateImage(params) } }
+        awaitCondition { hold.isHeld }
+        // close() has fired the (still unarmed) gate before the engine thread goes on: with a generation in flight it
+        // leaves the executor shutdown to the generation, so it returns while the hold blocks the engine thread.
+        withContext(Dispatchers.Default) { engine.close() }
+        hold.release()
+        assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
     }
 
     @Test

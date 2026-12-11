@@ -126,8 +126,8 @@ public enum class DiffusionScheduler(internal val nativeValue: Int) {
  * One txt2img request. Validated on construction (including via [copy]); invalid values throw
  * [IllegalArgumentException] before any native call.
  *
- * @property prompt what to draw; must not be blank.
- * @property negativePrompt what to steer away from (only used when [cfgScale] != 1).
+ * @property prompt what to draw; must not be blank or contain NUL (U+0000).
+ * @property negativePrompt what to steer away from (only used when [cfgScale] != 1); must not contain NUL.
  * @property width image width in pixels: a positive multiple of 8, at most [MAX_DIMENSION]. The loaded model may need
  *   a larger multiple ([DiffusionModelInfo.dimensionMultiple], 64 for SD 1.x / 2.x / XL), which
  *   [DiffusionEngine.generate] checks.
@@ -159,6 +159,9 @@ public data class DiffusionGenerationParams(
 ) {
     init {
         require(prompt.isNotBlank()) { "prompt must not be blank" }
+        // The native side reads C strings: a NUL would silently cut the prompt there (#387).
+        require('\u0000' !in prompt) { "prompt must not contain NUL (U+0000)" }
+        require('\u0000' !in negativePrompt) { "negativePrompt must not contain NUL (U+0000)" }
         requireDimension("width", width)
         requireDimension("height", height)
         require(sampleSteps in 1..MAX_SAMPLE_STEPS) { "sampleSteps must be in 1..$MAX_SAMPLE_STEPS, was $sampleSteps" }

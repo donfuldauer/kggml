@@ -181,8 +181,8 @@ typedef struct kggml_diffusion_generate_params {
     int32_t width;                /* pixels, > 0 and a multiple of 8, default 512                              */
     int32_t height;               /* pixels, > 0 and a multiple of 8, default 512                              */
     int32_t sample_steps;         /* > 0, default 20                                                            */
-    float cfg_scale;              /* classifier-free guidance (txt_cfg), default 7.0                           */
-    float distilled_guidance;     /* Flux-style distilled guidance, default 3.5                                */
+    float cfg_scale;              /* classifier-free guidance (txt_cfg), finite and >= 0, default 7.0          */
+    float distilled_guidance;     /* Flux-style distilled guidance, finite and >= 0, default 3.5               */
     int32_t sample_method;        /* stable-diffusion.cpp sample_method_t, KGGML_DIFFUSION_DEFAULT = per model */
     int32_t scheduler;            /* stable-diffusion.cpp scheduler_t,    KGGML_DIFFUSION_DEFAULT = per model */
     int64_t seed;                 /* < 0 = random, default -1                                                  */

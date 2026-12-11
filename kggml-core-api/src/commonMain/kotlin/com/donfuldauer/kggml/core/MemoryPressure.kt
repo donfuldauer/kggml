@@ -58,10 +58,33 @@ public open class ManualMemoryPressureObserver : MemoryPressureObserver {
         }
     }
 
-    /** Records [newLevel] as [currentLevel] and notifies every registered listener in registration order. */
+    /**
+     * Records [newLevel] as [currentLevel] and notifies every registered listener in registration order.
+     *
+     * A listener that throws does not stop delivery: every listener is notified, then the first failure is
+     * rethrown with the others attached as suppressed exceptions. The platform observers
+     * (`AndroidMemoryPressureObserver`, `IosMemoryPressureObserver`) never let a listener failure escape into the
+     * OS callback; they log it instead.
+     */
     public fun emit(newLevel: MemoryPressureLevel) {
+        deliver(newLevel)?.let { throw it }
+    }
+
+    /**
+     * Records [newLevel] and notifies every listener, even after one of them threw; returns the first failure
+     * (later ones suppressed into it), or `null` when every listener returned normally.
+     */
+    internal fun deliver(newLevel: MemoryPressureLevel): Throwable? {
         level.store(newLevel)
-        listeners.load().forEach { it.onMemoryPressure(newLevel) }
+        var failure: Throwable? = null
+        for (listener in listeners.load()) {
+            // A listener failure must not deprive the listeners after it of the signal.
+            runCatching { listener.onMemoryPressure(newLevel) }.onFailure { e ->
+                val first = failure
+                if (first == null) failure = e else first.addSuppressed(e)
+            }
+        }
+        return failure
     }
 
     private inline fun updateListeners(transform: (List<MemoryPressureListener>) -> List<MemoryPressureListener>) {

@@ -56,22 +56,29 @@ internal object JvmNativeLibraryLoader {
     @Volatile
     private var loadedFrom: String? = null
 
+    /** Set once the runtime is loaded and its add-ons registered (or their registration failed): callers stop waiting. */
+    @Volatile
+    private var ready = false
+
     /** Human-readable origin of the loaded libraries (directory, `jar:<platform>` or `java.library.path`). */
     val origin: String?
         get() = loadedFrom
 
     fun load() {
-        if (loadedFrom != null) return
+        if (ready) return
         synchronized(this) {
-            if (loadedFrom != null) return
-            loadedFrom = loadOnce()
+            if (ready) return
+            val (origin, loadedFiles) = loadRuntime()
+            loadedFrom = origin
+            // Other callers wait (on the monitor) until the add-ons are registered, so none sees the runtime without
+            // them. Ready even when registration throws: the runtime is resident now, and a later call must never
+            // extract and load a second copy of it, whatever happens to an optional add-on (#387).
+            try {
+                registerAddons(loadedFiles)
+            } finally {
+                ready = true
+            }
         }
-    }
-
-    private fun loadOnce(): String {
-        val (origin, loadedFiles) = loadRuntime()
-        registerAddons(loadedFiles)
-        return origin
     }
 
     /** Loads the runtime; returns its origin and the file names loaded (empty for `java.library.path`). */
@@ -128,10 +135,9 @@ internal object JvmNativeLibraryLoader {
         val registered = registerBackendModules(
             modules = modules,
             findLibrary = { module ->
-                findAddon(module, dir?.let(::File), platform, javaClass::getResourceAsStream)?.absolutePath
-                    .also { if (it == null) report += "$module: not found (dir=${dir ?: "-"}, platform=$platform)" }
+                locateAddon(module, dir?.let(::File), platform, javaClass::getResourceAsStream, report)?.absolutePath
             },
-            loadBackend = KggmlRuntimeJni::nativeLoadBackend,
+            loadBackend = KggmlRuntimeJni::loadBackend,
             onFailure = { path, status ->
                 val reason = "${KggmlRuntimeJni.nativeStatusName(status)}: ${KggmlRuntimeJni.nativeLastError()}"
                 report += "$path: not loaded ($reason)"
@@ -146,6 +152,28 @@ internal object JvmNativeLibraryLoader {
     }
 
     /**
+     * [findAddon] for registration: a missing add-on, or one that cannot be extracted, is added to [report] (and the
+     * latter logged) and returns `null`, so an optional add-on never stops the runtime from loading on the CPU.
+     */
+    fun locateAddon(
+        module: String,
+        explicitDir: File?,
+        platform: String,
+        openResource: (String) -> InputStream?,
+        report: MutableList<String>,
+    ): File? = try {
+        findAddon(module, explicitDir, platform, openResource)
+            .also { if (it == null) report += "$module: not found (dir=${explicitDir ?: "-"}, platform=$platform)" }
+    } catch (e: UnsatisfiedLinkError) {
+        report += "$module: not loaded (${e.message})"
+        System.getLogger("com.donfuldauer.kggml").log(
+            System.Logger.Level.WARNING,
+            "GPU backend add-on $module not loaded (${e.message}); using the CPU",
+        )
+        null
+    }
+
+    /**
      * Locates the add-on library of [module]: in [explicitDir] when set (only there), else bundled at
      * `/kggml/native-addons/<platform>/<module>/<library file>` ([openResource]) and extracted to a private temporary
      * directory. `null` when the add-on is not present.
@@ -156,15 +184,18 @@ internal object JvmNativeLibraryLoader {
             return File(explicitDir, fileName).takeIf { it.isFile }
         }
         val stream = openResource("$ADDONS_RESOURCE_ROOT/$platform/$module/$fileName") ?: return null
-        val dir = Files.createTempDirectory("kggml-addon-").toFile().apply { deleteOnExit() }
-        val target = File(dir, fileName)
-        try {
-            stream.use { Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+        // The try covers close() too: a stream that fails to close is an add-on that cannot be extracted (#387).
+        return try {
+            stream.use {
+                val dir = Files.createTempDirectory("kggml-addon-").toFile().apply { deleteOnExit() }
+                val target = File(dir, fileName)
+                Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                target.deleteOnExit()
+                target
+            }
         } catch (e: IOException) {
             throw UnsatisfiedLinkError("Failed to extract '$fileName': ${e.message}").apply { initCause(e) }
         }
-        target.deleteOnExit()
-        return target
     }
 
     /** The files [loadFromDirectory] would load from [dir], in load order. */

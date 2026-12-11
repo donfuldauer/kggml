@@ -36,8 +36,12 @@ public:
     /// Throws std::invalid_argument on unsupported parameters.
     Resampler(int32_t in_rate, int32_t out_rate, int32_t channels, SampleFormat format, Quality quality);
 
-    /// Exact output length of a complete conversion of `in_frames` frames (0 for a non-positive rate).
+    /// Exact output length of a complete conversion of `in_frames` frames (0 for a non-positive rate), or UINT64_MAX
+    /// when it does not fit 64 bits.
     static uint64_t output_length(uint64_t in_frames, int32_t in_rate, int32_t out_rate);
+
+    /// ceil(frames * up / down) without intermediate overflow; UINT64_MAX when the result does not fit.
+    static uint64_t ceil_scale(uint64_t frames, uint64_t up, uint64_t down);
 
     /// Upper bound of frames emitted by process(in_frames) or flush() (in_frames = 0) from the current state.
     [[nodiscard]] size_t max_output(size_t in_frames) const;

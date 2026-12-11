@@ -3,6 +3,9 @@ package com.donfuldauer.kggml.core
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
+import android.util.Log
+
+private const val LOG_TAG = "kggml"
 
 /**
  * [MemoryPressureObserver] driven by Android's `ComponentCallbacks2.onTrimMemory` / `onLowMemory`.
@@ -17,12 +20,12 @@ public class AndroidMemoryPressureObserver(context: Context) : ManualMemoryPress
 
     private val callbacks = object : ComponentCallbacks2 {
         override fun onTrimMemory(level: Int) {
-            emit(memoryPressureLevelForTrim(level))
+            emitFromSystem(memoryPressureLevelForTrim(level))
         }
 
         @Deprecated("Deprecated in Android API 34", ReplaceWith("onTrimMemory(level)"))
         override fun onLowMemory() {
-            emit(MemoryPressureLevel.CRITICAL)
+            emitFromSystem(MemoryPressureLevel.CRITICAL)
         }
 
         override fun onConfigurationChanged(newConfig: Configuration): Unit = Unit
@@ -30,6 +33,12 @@ public class AndroidMemoryPressureObserver(context: Context) : ManualMemoryPress
 
     init {
         appContext.registerComponentCallbacks(callbacks)
+    }
+
+    // A listener failure must not escape into (and crash) the framework callback: every listener has been notified,
+    // so report it and return.
+    private fun emitFromSystem(newLevel: MemoryPressureLevel) {
+        deliver(newLevel)?.let { Log.w(LOG_TAG, "memory-pressure listener failed for $newLevel", it) }
     }
 
     /** Unregisters from the application context. Idempotent. */

@@ -77,7 +77,12 @@ public fun estimateLlmPeakRam(header: GgufModelHeader, options: LlmRamEstimateOp
     val nCtx = llmContextLength(header, options)
     val kvWidth = checkedMultiply(header.headCountKv ?: 0L, checkedAdd(header.keyLength ?: 0L, header.valueLength ?: 0L))
     val kvElements = checkedMultiply(checkedMultiply(header.blockCount ?: 0L, nCtx), kvWidth)
-    val kvBytes = (kvElements * options.kvCacheElementBytes).toLong()
+    val kvBytesExact = kvElements * options.kvCacheElementBytes
+    // Double.toLong() saturates at Long.MAX_VALUE instead of failing: a product that does not fit is a corrupt header.
+    if (kvBytesExact >= Long.MAX_VALUE.toDouble()) {
+        throw ModelFormatException("size overflow ($kvElements KV cache elements * ${options.kvCacheElementBytes} bytes)")
+    }
+    val kvBytes = kvBytesExact.toLong()
     return llmPeakRam(header, options, nCtx, kvBytes, attentionScores = !options.flashAttention)
 }
 

@@ -6,6 +6,7 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.NativeFailureException
+import com.donfuldauer.kggml.testing.NativeHold
 import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -286,6 +287,29 @@ class WhisperLanguageTest {
         awaitCondition { bridge.gate.entered == 1 }
         engine.close()
         assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
+    }
+
+    @Test
+    fun closeBeforeTheNativeAbortIsArmedStillCancelsTheCall() = runTest {
+        // #387 B045: a close() landing after the call started but before abortGate.arm() fired an unarmed gate (a
+        // no-op), and the decode then ran to completion.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge)
+        val hold = NativeHold()
+        bridge.onClearAbort = {
+            hold.hold() // the engine thread is between the closed check and arm()
+        }
+        bridge.gate.blocking = true // without an abort the transcription would never end
+        val running = async(Dispatchers.Default) { runCatching { engine.transcribe(FloatArray(16_000)) } }
+        awaitCondition { hold.isHeld }
+        // From another thread: on Kotlin/Native, closing the engine's dispatcher waits for the running task, which
+        // only ends once the hold is released.
+        val closing = async(Dispatchers.Default) { engine.close() }
+        awaitCondition { engine.isClosed }
+        hold.release()
+        closing.await()
+        assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
+        assertTrue(bridge.abortRequests.items.isNotEmpty(), "the native abort was requested")
     }
 
     // ---- streaming ---------------------------------------------------------------------------------------

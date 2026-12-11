@@ -159,22 +159,30 @@ internal class EngineContextShift(private val host: ShiftHost) {
      * Decodes the sampled token [one] at the end of the session. A full context of [contextLength] positions, or a
      * decode without a free KV slot, is first shifted when [generation] allows it (the failed decode is dropped and
      * retried once). Returns BUFFER_TOO_SMALL when the context stays full (nothing decoded), otherwise the decode's
-     * status.
+     * status. [onFailure] gets a failed decode's status right after it, before any cleanup's native calls replace its
+     * diagnostic.
      */
-    fun decodeNext(one: IntArray, generation: GenerationShift?, contextLength: Int): Int {
+    fun decodeNext(one: IntArray, generation: GenerationShift?, contextLength: Int, onFailure: (Int) -> Unit = {}): Int {
         var shifted = host.session.length >= contextLength && generation != null && shift(generation, contextLength)
         val room = host.session.length < contextLength
-        var status = if (room) host.decode(one) else LlamaStatus.BUFFER_TOO_SMALL
+        var status = if (room) decodeReporting(one, onFailure) else LlamaStatus.BUFFER_TOO_SMALL
         if (room && status == LlamaStatus.BUFFER_TOO_SMALL) {
             host.dropUndecoded()
             val retry = generation != null && shift(generation, contextLength)
             shifted = shifted || retry
-            status = if (retry) host.decode(one) else status
+            status = if (retry) decodeReporting(one, onFailure) else status
             if (retry && status == LlamaStatus.BUFFER_TOO_SMALL) host.dropUndecoded()
         }
         // A shift's K rotation runs in the next successful decode; without one the cache must not be saved or reused.
         if (shifted && status != LlamaStatus.OK) host.discardSession()
         if (status == LlamaStatus.OK) generation?.reply?.append(one, 0, one.size)
+        return status
+    }
+
+    /** [ShiftHost.decode] of [one], passing a failed status to [onFailure] before anything else runs. */
+    private fun decodeReporting(one: IntArray, onFailure: (Int) -> Unit): Int {
+        val status = host.decode(one)
+        if (status != LlamaStatus.OK) onFailure(status)
         return status
     }
 

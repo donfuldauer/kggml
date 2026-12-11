@@ -254,6 +254,15 @@ TEST(Transcribe, ShortAndEmptyInputArePaddedTo1000Ms) {
     ASSERT_EQ(kggml_whisper_test_abort_poll_count(ctx.get(), &polls), KGGML_STATUS_OK);
     EXPECT_GT(polls, 0) << "padded input must reach the encoder";
 #endif
+    // #387 B043: times are clamped to the caller's 50 ms, never reported inside the zero padding.
+    int32_t n = 0;
+    ASSERT_EQ(kggml_whisper_segment_count(ctx.get(), &n), KGGML_STATUS_OK);
+    for (int32_t i = 0; i < n; ++i) {
+        kggml_whisper_segment seg{};
+        ASSERT_EQ(kggml_whisper_get_segment(ctx.get(), i, &seg), KGGML_STATUS_OK);
+        EXPECT_LE(seg.t0_ms, 50);
+        EXPECT_LE(seg.t1_ms, 50);
+    }
     EXPECT_EQ(kggml_whisper_transcribe(ctx.get(), nullptr, 0, &p), KGGML_STATUS_OK) << kggml_whisper_last_error();
 }
 

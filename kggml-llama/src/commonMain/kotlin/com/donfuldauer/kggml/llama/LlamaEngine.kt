@@ -674,10 +674,8 @@ public class LlamaEngine internal constructor(
                 bridge.score(context, RawScoreRequest(tokens, SESSION_SEQ, firstScored, topK, queries.flatten(width), width))
             }
         if (result.status != LlamaStatus.OK) {
-            // The error first: the cleanup's native call would replace the thread-local diagnostic.
-            val failure = runCatching { throwOnFailure(bridge, result.status, "kggml_llama_score") }.exceptionOrNull()
-            bestEffort { clearSessionOnThread(bridge) } // drop a partially evaluated batch
-            throw failure ?: error("kggml_llama_score failed with ${result.status}")
+            // drop a partially evaluated batch
+            throwAfterCleanup(bridge, result.status, "kggml_llama_score") { clearSessionOnThread(bridge) }
         }
         session.set(tokens.copyOf(), tokens.size)
         result.toTokenScores(firstScored, topK, width)
@@ -1035,8 +1033,8 @@ public class LlamaEngine internal constructor(
             bridge.mtmdChunksFree(chunks)
         }
         if (result.status != LlamaStatus.OK) {
-            bestEffort { clearSessionOnThread(bridge) } // drop partially evaluated chunks
-            throwOnFailure(bridge, result.status, "kggml_llama_mtmd_eval_chunks")
+            // drop partially evaluated chunks
+            throwAfterCleanup(bridge, result.status, "kggml_llama_mtmd_eval_chunks") { clearSessionOnThread(bridge) }
         }
         session.set(IntArray(maxOf(result.value, 16)) { IMAGE_POSITION }, result.value)
     }
@@ -1053,8 +1051,8 @@ public class LlamaEngine internal constructor(
         }
         val status = bridge.decode(context, tokens, keep, tokens.size - keep, keep, SESSION_SEQ, true)
         if (status != LlamaStatus.OK) {
-            bestEffort { truncateSession(bridge, keep) } // drop a partially evaluated batch
-            throwOnFailure(bridge, status, "kggml_llama_decode")
+            // drop a partially evaluated batch
+            throwAfterCleanup(bridge, status, "kggml_llama_decode") { truncateSession(bridge, keep) }
         }
         session.append(tokens, keep, tokens.size - keep)
     }
@@ -1096,11 +1094,13 @@ public class LlamaEngine internal constructor(
                 if (text.length > STOP_WINDOW + maxStop) text.deleteRange(0, text.length - maxStop)
             }
             one[0] = token
-            val status = shifting.decodeNext(one, shift, nCtx)
+            var failure: InferenceException? = null
+            // The diagnostic is read before decodeNext's cleanup replaces it (#387).
+            val status = shifting.decodeNext(one, shift, nCtx) { failure = bridge.nativeError(it, "kggml_llama_decode", activeBackend) }
             if (status == LlamaStatus.BUFFER_TOO_SMALL) return out.send(TokenEvent.Completed(produced, StopReason.CONTEXT_FULL))
             if (status != LlamaStatus.OK) {
                 bestEffort { truncateSession(bridge, session.length) }
-                throwOnFailure(bridge, status, "kggml_llama_decode")
+                throwNativeError(status, failure ?: bridge.nativeError(status, "kggml_llama_decode", activeBackend))
             }
         }
     }
@@ -1114,6 +1114,9 @@ public class LlamaEngine internal constructor(
         val job = currentCoroutineContext().job
         bridge.clearAbort(ctx)
         abortGate.arm(ctx)
+        // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
+        // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
+        if (isClosed) bridge.requestAbort(ctx)
         // onCancelling = true: the handler must run while this thread is still blocked in native code.
         @OptIn(InternalCoroutinesApi::class)
         val registration = job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->

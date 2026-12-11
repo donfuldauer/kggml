@@ -298,8 +298,12 @@ internal class FakeWhisperBridge(
         aborts.add(handle)
     }
 
+    /** Runs inside every [clearAbort], before the abort flag is cleared (tests hold the engine thread there). */
+    var onClearAbort: (Long) -> Unit = {}
+
     override fun clearAbort(handle: Long) {
         checkAlive(handle)
+        onClearAbort(handle)
         aborts.remove(handle)
     }
 
@@ -408,6 +412,9 @@ internal class FakeWhisperBridge(
         return fakeTokenData(segmentTokens(index))
     }
 
+    /** Runs inside every successful [stateCreate], once the state exists (tests hold the engine thread there). */
+    var onStateCreated: (Long) -> Unit = {}
+
     override fun stateCreate(handle: Long): RawHandleResult {
         checkAlive(handle)
         if (stateCreateStatus != WhisperStatus.OK) {
@@ -416,6 +423,7 @@ internal class FakeWhisperBridge(
         }
         val state = nextState.fetchAndAdd(1L)
         liveStates.add(state to handle)
+        onStateCreated(state)
         return RawHandleResult(WhisperStatus.OK, state)
     }
 

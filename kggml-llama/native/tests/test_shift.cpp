@@ -97,6 +97,37 @@ TEST_F(LlamaShiftTest, ShiftedCacheMatchesAFreshEvaluationOfTheCompactedTokens) 
     EXPECT_LT(worst, kTolerance);
 }
 
+TEST_F(LlamaShiftTest, ScoringOrLoadingAWholeStateAppliesThePendingShift) {
+    auto ctx = make_context(model_.get(), params_);
+    ASSERT_TRUE(ctx);
+    const auto tokens = letter_prompt(40);
+    ASSERT_EQ(kggml_llama_decode(ctx.get(), tokens.data(), 40, 0, 0, 1), KGGML_STATUS_OK);
+    size_t size = 0;
+    ASSERT_EQ(kggml_llama_state_size(ctx.get(), -1, &size), KGGML_STATUS_OK);
+    std::vector<uint8_t> state(size);
+    size_t written = 0;
+    ASSERT_EQ(kggml_llama_state_save(ctx.get(), -1, state.data(), state.size(), &written), KGGML_STATUS_OK);
+    state.resize(written);
+
+    // A score decodes the sequence again: nothing is left pending afterwards, so a save works (#387).
+    ASSERT_EQ(kggml_llama_memory_seq_shift(ctx.get(), 0, 1, 10), KGGML_STATUS_OK) << kggml_llama_last_error();
+    std::vector<float> logprobs(8);
+    ASSERT_EQ(
+        kggml_llama_score(ctx.get(), tokens.data(), 8, 0, 1, 0, nullptr, 0, logprobs.data(), nullptr, nullptr, nullptr),
+        KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    std::vector<uint8_t> after(size);
+    EXPECT_EQ(kggml_llama_state_save(ctx.get(), -1, after.data(), after.size(), &written), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+
+    // So does loading a whole-context state, which replaces every cell.
+    ASSERT_EQ(kggml_llama_memory_seq_shift(ctx.get(), 0, 1, 2), KGGML_STATUS_OK) << kggml_llama_last_error();
+    ASSERT_EQ(kggml_llama_state_load(ctx.get(), -1, state.data(), state.size()), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    EXPECT_EQ(kggml_llama_state_save(ctx.get(), -1, after.data(), after.size(), &written), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+}
+
 TEST_F(LlamaShiftTest, InvalidArgumentsLeaveTheCacheUnchanged) {
     auto ctx = make_context(model_.get(), params_);
     ASSERT_TRUE(ctx);

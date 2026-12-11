@@ -508,14 +508,39 @@ kggml_status decode_tokens(kggml_llama_context * context, const kggml_llama_toke
     return KGGML_STATUS_OK;
 }
 
-/// Log-softmax statistics of one row of logits: log(sum(exp(logit))) computed in double around the maximum.
+/// A logit as an ordering key: NaN (a degenerate model output) ranks below every number, so the comparators below
+/// stay a strict weak ordering (#387).
+float rank_of(float logit) {
+    return std::isnan(logit) ? -std::numeric_limits<float>::infinity() : logit;
+}
+
+/// Most likely first; equal logits (NaN counts as -inf): lower id first. One lexicographic comparison of
+/// (logit desc, id asc).
+struct ByLogit {
+    const float * logits;
+    bool operator()(int32_t lhs, int32_t rhs) const {
+        return std::make_tuple(rank_of(logits[rhs]), lhs) < std::make_tuple(rank_of(logits[lhs]), rhs);
+    }
+};
+
+/// Log-softmax statistics of one row of logits: log(sum(exp(logit))) computed in double around the maximum. NaN
+/// logits are left out (they have no probability).
 double log_sum_exp(const float * logits, int32_t n_vocab) {
     float max_logit = -std::numeric_limits<float>::infinity();
-    for (int32_t i = 0; i < n_vocab; ++i) max_logit = std::max(max_logit, logits[i]);
+    for (int32_t i = 0; i < n_vocab; ++i) max_logit = std::max(max_logit, rank_of(logits[i]));
     if (!std::isfinite(max_logit)) return static_cast<double>(max_logit);
     double sum = 0.0;
-    for (int32_t i = 0; i < n_vocab; ++i) sum += std::exp(static_cast<double>(logits[i]) - max_logit);
+    for (int32_t i = 0; i < n_vocab; ++i) {
+        if (!std::isnan(logits[i])) sum += std::exp(static_cast<double>(logits[i]) - max_logit);
+    }
     return static_cast<double>(max_logit) + std::log(sum);
+}
+
+/// log(softmax) of `logit` given the row's log_sum_exp(): -inf for a NaN logit, and for every token of a row that
+/// has no finite logit (all -inf, or NaN), whose distribution is undefined; never NaN (#387).
+float log_probability(float logit, double lse) {
+    if (std::isnan(logit) || !std::isfinite(lse)) return -std::numeric_limits<float>::infinity();
+    return static_cast<float>(static_cast<double>(logit) - lse);
 }
 
 /// Where kggml_llama_score() writes its rows; see kggml_llama.h.
@@ -538,9 +563,7 @@ void write_score_row(const float * logits, int32_t n_vocab, int32_t position, co
                      std::vector<int32_t> & order) {
     const auto row = static_cast<size_t>(position - out.first_scored);
     const double lse = log_sum_exp(logits, n_vocab);
-    const auto logprob = [&](kggml_llama_token token) {
-        return static_cast<float>(static_cast<double>(logits[token]) - lse);
-    };
+    const auto logprob = [&](kggml_llama_token token) { return log_probability(logits[token], lse); };
     if (out.token_logprobs != nullptr) {
         out.token_logprobs[row] =
             position < out.n_tokens ? logprob(out.tokens[position]) : std::numeric_limits<float>::quiet_NaN();
@@ -549,11 +572,7 @@ void write_score_row(const float * logits, int32_t n_vocab, int32_t position, co
         const auto k = static_cast<size_t>(out.top_k);
         order.resize(static_cast<size_t>(n_vocab));
         for (int32_t i = 0; i < n_vocab; ++i) order[static_cast<size_t>(i)] = i;
-        // Most likely first; equal logits: lower id first. As one lexicographic comparison of (logit desc, id asc).
-        const auto by_logit = [logits](int32_t lhs, int32_t rhs) {
-            return std::make_tuple(logits[rhs], lhs) < std::make_tuple(logits[lhs], rhs);
-        };
-        std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k), order.end(), by_logit);
+        std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k), order.end(), ByLogit{logits});
         for (size_t j = 0; j < k; ++j) {
             out.top_tokens[row * k + j] = order[j];
             out.top_logprobs[row * k + j] = logprob(order[j]);
@@ -574,14 +593,11 @@ double begin_logprob_record(const float * logits, int32_t n_vocab, int32_t n, Lo
     const auto k = static_cast<size_t>(std::min(n, n_vocab));
     order.resize(static_cast<size_t>(n_vocab));
     for (int32_t i = 0; i < n_vocab; ++i) order[static_cast<size_t>(i)] = i;
-    const auto by_logit = [logits](int32_t lhs, int32_t rhs) {
-        return std::make_tuple(logits[rhs], lhs) < std::make_tuple(logits[lhs], rhs);
-    };
-    std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k), order.end(), by_logit);
+    std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k), order.end(), ByLogit{logits});
     record.top_tokens.assign(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k));
     record.top_logprobs.resize(k);
     for (size_t j = 0; j < k; ++j) {
-        record.top_logprobs[j] = static_cast<float>(static_cast<double>(logits[order[j]]) - lse);
+        record.top_logprobs[j] = log_probability(logits[order[j]], lse);
     }
     return lse;
 }
@@ -596,8 +612,10 @@ kggml_status validate_sampler_params(const kggml_llama_sampler_params & p, const
         return fail(KGGML_STATUS_INVALID_ARGUMENT, message.c_str());
     };
     if (!std::isfinite(p.temperature) || !std::isfinite(p.top_p) || !std::isfinite(p.min_p) ||
-        !std::isfinite(p.repeat_penalty) || p.repeat_penalty <= 0.0f || p.repeat_last_n < -1) {
-        return invalid("temperature / top_p / min_p must be finite, repeat_penalty > 0, repeat_last_n >= -1");
+        !std::isfinite(p.repeat_penalty) || p.repeat_penalty <= 0.0f || p.repeat_last_n < 0) {
+        // repeat_last_n -1 ("the context size" in llama.cpp's CLI) is not supported: llama_sampler_init_penalties
+        // clamps it to 0, an empty window that silently disables every penalty (#387).
+        return invalid("temperature / top_p / min_p must be finite, repeat_penalty > 0, repeat_last_n >= 0");
     }
     if (!std::isfinite(p.frequency_penalty) || !std::isfinite(p.presence_penalty) ||
         std::fabs(p.frequency_penalty) > KGGML_LLAMA_MAX_PENALTY ||
@@ -826,6 +844,8 @@ kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const S
         }
     }
     context->logits_valid = true;
+    // llama_decode() applied any pending K rotation (#387).
+    context->shift_pending = false;
     return KGGML_STATUS_OK;
 }
 
@@ -1279,9 +1299,44 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
             if (const auto s = kggml::llama::check_token(context->owner, tokens[i]); s != KGGML_STATUS_OK) return s;
         }
 
-        const kggml_status status = kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id, logits_last);
+        // A pooled embedding is computed over the last llama_decode() batch only: a longer input would silently pool
+        // just its last slice (#387).
+        const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+        if (context->embeddings && llama_pooling_type(context->ctx) != LLAMA_POOLING_TYPE_NONE && n_tokens > n_batch) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("a pooled embedding needs all " + std::to_string(n_tokens) + " tokens in one batch (n_batch " +
+                         std::to_string(n_batch) + ")")
+                            .c_str());
+        }
+
+        llama_memory_t memory = llama_get_memory(context->ctx);
+        const llama_pos stored_before = llama_memory_seq_pos_max(memory, seq_id);
+        // A failure after some n_batch slices (or micro-batches) were stored must not leave them in the cache: the
+        // caller gets no count of what was stored, and a retry at pos0 would collide with it (#387). Memories without
+        // partial removal (recurrent models) keep them; the status (and its message) still reports the failure.
+        // Positions the sequence held before this call are never touched.
+        const auto roll_back = [&]() noexcept {
+            const llama_pos first = std::max<llama_pos>(pos0, stored_before + 1);
+            if (first < pos0 + n_tokens) {
+                try {
+                    static_cast<void>(llama_memory_seq_rm(memory, seq_id, first, pos0 + n_tokens));
+                } catch (...) { // NOLINT(bugprone-empty-catch): best effort, the original failure is reported
+                }
+            }
+        };
+        kggml_status status = KGGML_STATUS_OK;
+        try {
+            status = kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id, logits_last);
+        } catch (...) {
+            roll_back(); // an exception (e.g. std::bad_alloc in a later slice) is a failure too: guarded maps it
+            throw;
+        }
         // llama_decode() applies pending K rotations before the batch: after a successful decode none is left.
-        if (status == KGGML_STATUS_OK) context->shift_pending = false;
+        if (status == KGGML_STATUS_OK) {
+            context->shift_pending = false;
+        } else if (status != KGGML_STATUS_CANCELLED) { // a cancelled decode keeps its batches (documented)
+            roll_back();
+        }
         return status;
     });
 }
@@ -1449,8 +1504,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_get_embeddings(kggml_llama_context * co
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         "no embeddings available (create the context with embeddings = 1 and decode the sequence)");
         }
-        const auto n = static_cast<size_t>(llama_model_n_embd_out(context->owner->model));
-        if (normalize == 0) {
+        // RANK pooling (rerankers) stores n_cls_out scores per sequence, not an n_embd vector (#387).
+        const bool rank = llama_pooling_type(context->ctx) == LLAMA_POOLING_TYPE_RANK;
+        const auto n = rank ? static_cast<size_t>(llama_model_n_cls_out(context->owner->model))
+                            : static_cast<size_t>(llama_model_n_embd_out(context->owner->model));
+        if (normalize == 0 || rank) {
             return kggml::llama::copy_out(emb, n, out, capacity, out_count, "embedding");
         }
         double norm = 0.0;
@@ -1522,14 +1580,16 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * contex
             // A whole-context state starts with the model architecture as a u32 length + bytes. llama.cpp
             // (llama_io_read_i::read_string) allocates that length before checking it against the data, so a corrupt
             // length up to 4 GiB would be allocated first (fuzz_llama_state, #204): reject it here instead.
+            // Rejected like any other whole-context state: the cache is left empty (#387).
             uint32_t arch_len = 0;
-            if (size < sizeof arch_len) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT, "state data is truncated (no model info)");
-            }
-            std::memcpy(&arch_len, data, sizeof arch_len);
-            if (arch_len > size - sizeof arch_len) {
-                return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                            "state data is corrupt or truncated (model info longer than the data)");
+            if (size >= sizeof arch_len) std::memcpy(&arch_len, data, sizeof arch_len);
+            if (size < sizeof arch_len || arch_len > size - sizeof arch_len) {
+                llama_memory_clear(llama_get_memory(context->ctx), true);
+                context->shift_pending = false;
+                return fail(KGGML_STATUS_INVALID_ARGUMENT, size < sizeof arch_len
+                                                               ? "state data is truncated (no model info)"
+                                                               : "state data is corrupt or truncated (model info "
+                                                                 "longer than the data)");
             }
             read = llama_state_set_data(context->ctx, data, size);
         } else {
@@ -1537,10 +1597,18 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * contex
             read = llama_state_seq_set_data(context->ctx, data, size, seq_id);
         }
         if (read == 0) {
+            if (seq_id < 0) {
+                // llama.cpp can fail a whole-context load after restoring part of the cells: leave an empty cache
+                // rather than a half-restored one (#387). (A sequence load clears its sequence itself.)
+                llama_memory_clear(llama_get_memory(context->ctx), true);
+                context->shift_pending = false;
+            }
             return fail(
                 KGGML_STATUS_INVALID_ARGUMENT,
                 "llama.cpp rejected the state data (corrupt, truncated or from an incompatible model / context)");
         }
+        // A whole-context state replaces every cell; a sequence state holds unrotated positions of its own.
+        if (seq_id < 0) context->shift_pending = false;
         return KGGML_STATUS_OK;
     });
 }
@@ -1655,7 +1723,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sa
         }
         llama_sampler_accept(sampler->chain, token);
         if (sampler->n_top_logprobs > 0) {
-            record.logprob = static_cast<float>(static_cast<double>(logits[token]) - lse);
+            record.logprob = kggml::llama::log_probability(logits[token], lse);
             sampler->records.push_back(std::move(record));
         }
         *out_token = token;
@@ -1819,6 +1887,24 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_sampler_chain(kggml_llama_sampler 
 
 KGGML_LLAMA_API void kggml_llama_test_fail_projector_allocs(int32_t n) {
     kggml::llama::projector_alloc::fail_next(n);
+}
+
+KGGML_LLAMA_API kggml_status kggml_llama_test_top_logprobs(const float * logits, int32_t n_vocab, int32_t n,
+                                                           kggml_llama_token * out_tokens, float * out_logprobs,
+                                                           float * out_token0_logprob) {
+    return guarded(__func__, [&] {
+        if (logits == nullptr || n_vocab <= 0 || n <= 0 || n > n_vocab || out_tokens == nullptr ||
+            out_logprobs == nullptr || out_token0_logprob == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "invalid arguments");
+        }
+        kggml::llama::LogprobRecord record;
+        std::vector<int32_t> order;
+        const double lse = kggml::llama::begin_logprob_record(logits, n_vocab, n, record, order);
+        std::copy(record.top_tokens.begin(), record.top_tokens.end(), out_tokens);
+        std::copy(record.top_logprobs.begin(), record.top_logprobs.end(), out_logprobs);
+        *out_token0_logprob = kggml::llama::log_probability(logits[0], lse);
+        return KGGML_STATUS_OK;
+    });
 }
 
 #endif // KGGML_LLAMA_TEST_HOOKS

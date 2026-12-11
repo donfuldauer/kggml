@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.core
 
 import kotlin.concurrent.atomics.AtomicBoolean
+import platform.Foundation.NSLog
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplicationDidReceiveMemoryWarningNotification
@@ -22,7 +23,12 @@ public class IosMemoryPressureObserver(
         name = UIApplicationDidReceiveMemoryWarningNotification,
         `object` = null,
         queue = queue,
-    ) { _ -> emit(MemoryPressureLevel.CRITICAL) }
+    ) { _ ->
+        // A listener failure must not escape into the notification block (it would terminate the app): every
+        // listener has been notified, so report it and return.
+        // NSLog takes a format string: escape `%` rather than pass a Kotlin String as a variadic `%@` argument.
+        deliver(MemoryPressureLevel.CRITICAL)?.let { NSLog("kggml: memory-pressure listener failed: $it".replace("%", "%%")) }
+    }
 
     /** Unregisters from the notification center. Idempotent. */
     override fun close() {
