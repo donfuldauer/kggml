@@ -332,12 +332,10 @@ class DiffusionEngineTest {
         val params = DiffusionGenerationParams(prompt = "x", width = 8, height = 8, sampleSteps = 1)
         val running = async(Dispatchers.Default) { runCatching { engine.generateImage(params) } }
         awaitCondition { hold.isHeld }
-        // From another thread: on Kotlin/Native, closing the engine's dispatcher waits for the running task, which
-        // only ends once the hold is released.
-        val closing = async(Dispatchers.Default) { engine.close() }
-        awaitCondition { engine.isClosed }
+        // close() has fired the (still unarmed) gate before the engine thread goes on: with a generation in flight it
+        // leaves the executor shutdown to the generation, so it returns while the hold blocks the engine thread.
+        withContext(Dispatchers.Default) { engine.close() }
         hold.release()
-        closing.await()
         assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
     }
 

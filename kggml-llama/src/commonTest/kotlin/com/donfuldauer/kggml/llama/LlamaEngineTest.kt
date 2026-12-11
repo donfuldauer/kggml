@@ -411,16 +411,21 @@ class LlamaEngineTest {
         // #387 B071: a close() landing between clearAbort and abortGate.arm() fired an unarmed gate (a no-op), and
         // the native call then ran to completion.
         val bridge = FakeLlamaBridge()
-        val engine = openTestEngine(bridge)
+        val dispatchers = ConcurrentLog<CloseSignallingDispatcher>()
+        val factory = SerialDispatcherFactory { name ->
+            CloseSignallingDispatcher(SerialDispatcherFactory.Default.create(name)).also { dispatchers.add(it) }
+        }
+        val engine = openTestEngine(bridge, dispatcherFactory = factory)
         val hold = NativeHold()
         bridge.onClearAbort = { hold.hold() } // the engine thread is right before arm()
         bridge.gate.blocking = true // without an abort the decode would never end
         val running = async(Dispatchers.Default) { runCatching { engine.embed("abc") } }
         awaitCondition { hold.isHeld }
         // From another thread: on Kotlin/Native, closing the engine's dispatcher waits for the running task, which
-        // only ends once the hold is released.
+        // only ends once the hold is released. close() fires the (still unarmed) gate before it shuts the executor
+        // down, so the hold is released only once that shutdown has started.
         val closing = async(Dispatchers.Default) { engine.close() }
-        awaitCondition { engine.isClosed }
+        awaitCondition { dispatchers.items.single().closeStarted }
         hold.release()
         closing.await()
         assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
@@ -539,5 +544,25 @@ class LlamaEngineTest {
         val info = LlamaEngine.nativeInfo(FakeLlamaBridge())
         assertEquals("b12816", info.llamaCppVersion)
         assertEquals("7b74cb92d67384373e87512f4ffd2dbef756b944", info.llamaCppCommit)
+    }
+}
+
+/** Delegates to [delegate] and records when its owner starts closing it. */
+private class CloseSignallingDispatcher(private val delegate: CoroutineDispatcher) :
+    CoroutineDispatcher(),
+    AutoCloseable {
+    private val started = AtomicInt(0)
+
+    /** `true` once [close] was called. */
+    val closeStarted: Boolean
+        get() = started.load() != 0
+
+    override fun isDispatchNeeded(context: CoroutineContext): Boolean = delegate.isDispatchNeeded(context)
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) = delegate.dispatch(context, block)
+
+    override fun close() {
+        started.store(1)
+        (delegate as? AutoCloseable)?.close()
     }
 }

@@ -39,7 +39,7 @@ class WhisperBackgroundFallbackTest {
         fallback.onEnterBackground()
         // Wait for the CPU model to be adopted, not just for the GPU model to be freed: freeing publishes
         // usesGpu = false before the CPU reload has finished.
-        awaitCondition { engine.isModelLoaded && !engine.usesGpu }
+        awaitCondition { engine.runsLoadedCpuModel }
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         assertEquals(WhisperBackendKind.CPU, bridge.inits.items.last().backendKind)
         // Threads and flash attention are kept; only the backend changes.
@@ -177,7 +177,7 @@ class WhisperBackgroundFallbackTest {
         awaitCondition { hold.isHeld }
         fallback.close()
         hold.release()
-        awaitCondition { engine.isModelLoaded && !engine.usesGpu }
+        awaitCondition { engine.runsLoadedCpuModel }
         assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
         assertTrue(fallback.isFallbackActive, "the engine runs on the CPU fallback this controller installed")
 
@@ -224,11 +224,42 @@ class WhisperBackgroundFallbackTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val fallback = WhisperBackgroundFallback(engine, scope)
         fallback.onEnterBackground()
-        awaitCondition { engine.isModelLoaded }
-        assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
-        awaitCondition { fallback.isFallbackActive }
+        awaitCondition { engine.runsLoadedCpuModel }
+        assertTrue(fallback.isFallbackActive)
         fallback.onEnterForeground()
         awaitCondition { engine.usesGpu }
+
+        fallback.close()
+        scope.cancel()
+        engine.close()
+    }
+
+    @Test
+    fun aBackgroundTransitionRetriesTheCpuReloadWhenAFailedRestoreLeftNoModel() = runTest {
+        // #387: the foreground restore and its CPU rollback both fail, so no model is loaded while the foreground
+        // configuration stays saved; the next background transition must reload the CPU fallback, not skip it.
+        val bridge = FakeWhisperBridge()
+        val engine = openTestEngine(bridge, metal, available)
+        val errors = ConcurrentLog<Throwable>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val fallback = WhisperBackgroundFallback(engine, scope, onError = { errors.add(it) })
+        fallback.onEnterBackground()
+        awaitCondition { engine.runsLoadedCpuModel }
+
+        bridge.initStatus = { WhisperStatus.OUT_OF_MEMORY }
+        fallback.onEnterForeground()
+        awaitCondition { errors.items.size == 1 }
+        assertFalse(engine.isModelLoaded)
+        assertFalse(fallback.isFallbackActive)
+
+        bridge.initStatus = { WhisperStatus.OK }
+        fallback.onEnterBackground()
+        awaitCondition { engine.runsLoadedCpuModel }
+        assertEquals(WhisperBackgroundFallback.cpuFallbackOf(metal), engine.backendConfig)
+        assertTrue(fallback.isFallbackActive)
+        fallback.onEnterForeground()
+        awaitCondition { engine.usesGpu }
+        assertEquals(metal, engine.backendConfig)
 
         fallback.close()
         scope.cancel()

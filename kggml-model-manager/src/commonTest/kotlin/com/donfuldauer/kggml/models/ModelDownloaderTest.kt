@@ -468,6 +468,16 @@ class ModelDownloaderTest {
     }
 
     @Test
+    fun anInterruptedRangeKeepsTheAnnouncedSizeForTheRetry() = runTest {
+        // #387: the same for a 206 whose body was cut off: its Content-Range announced the total.
+        server.script += FakeHttpServer.Behavior.DropAfter(50)
+        server.script += FakeHttpServer.Behavior.Status(416)
+        val completed = downloader().downloadTo(request(sha256 = null, size = null))
+        assertEquals(content.size.toLong(), completed.sizeBytes)
+        assertContentEquals(content, fs.files[dest])
+    }
+
+    @Test
     fun concurrentDownloadsOfOneDestinationDoNotShareThePartialFile() = runTest {
         // #387 B019: both used to append to the same .part file.
         val first = async { downloader().downloadTo(request()) }

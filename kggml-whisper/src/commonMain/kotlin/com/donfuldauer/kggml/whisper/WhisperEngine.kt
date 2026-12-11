@@ -200,6 +200,10 @@ public class WhisperEngine internal constructor(
     internal val isModelLoaded: Boolean
         get() = state.load().loaded
 
+    /** A model is loaded and runs on the CPU, read from one snapshot of the load state (#387). */
+    internal val runsLoadedCpuModel: Boolean
+        get() = state.load().let { it.loaded && !it.usesGpu && it.backend == ComputeBackend.CPU_ONLY }
+
     /** The configuration of the currently loaded model (see [reinitialize]). */
     override val backendConfig: BackendConfig
         get() = state.load().config

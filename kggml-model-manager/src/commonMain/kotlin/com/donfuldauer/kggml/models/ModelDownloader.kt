@@ -261,6 +261,9 @@ public class ModelDownloader(
                 }
                 val total = range.total ?: knownTotal
                 checkAnnouncedSize(request, total)
+                // Kept across a transport retry, like the 200 branch's: a later headerless 416 must not take a
+                // truncated partial for the whole file (#387).
+                if (total != null) state.total = total
                 // The pattern yields first and last together, and first == position, so last is present.
                 val last = range.last ?: throw DownloadProtocolException("206 Content-Range without a byte range")
                 val expected = last - position + 1
