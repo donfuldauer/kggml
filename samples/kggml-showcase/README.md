@@ -273,8 +273,9 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
 On a Mac the showcase runs as the JVM desktop app (`./gradlew run`), with the `macos-aarch64` natives of the Kggml
 jars and Metal. There is no Kotlin/Native `macosArm64` build of the showcase: Compose Multiplatform supports macOS
 native only experimentally, and the JVM app already covers macOS with the same engines. The Kotlin/Native macOS klibs
-(published for every module since 0.3.0, #93) are exercised by the SDK's own `macosArm64Test` suites; a native macOS
-sample is tracked separately (#372).
+(published for every module since 0.3.0, #93) are exercised by the SDK's own `macosArm64Test` suites and by the
+`whisper-only-minimal` sample's Kotlin/Native macOS command-line executable
+([whisper-only-minimal, "macOS (Kotlin/Native)"](../whisper-only-minimal/README.md#macos-kotlinnative), #372).
 
 ## Manual verification (deferred to the final acceptance pass)
 

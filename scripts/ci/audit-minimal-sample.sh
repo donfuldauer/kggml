@@ -12,6 +12,9 @@
 #             `(cd samples/whisper-only-minimal && ./gradlew linkDebugFrameworkIosArm64 linkDebugFrameworkIosSimulatorArm64)`),
 #             which holds the static Kggml libraries of the klibs (issue #285): one ggml, the whisper engine, and no
 #             llama / libmtmd / stable-diffusion symbol.
+#   macos     (macOS) Audits the Kotlin/Native macOS command-line executable (issue #372; link it first with
+#             `(cd samples/whisper-only-minimal && ./gradlew linkReleaseExecutableMacosArm64)`): the same symbol audit,
+#             plus exactly one ggml (scripts/ci/audit-apple-single-ggml.sh).
 #
 # Extra arguments are passed to Gradle (android / desktop modes).
 set -euo pipefail
@@ -42,8 +45,13 @@ case "${mode}" in
       "${AUDIT}" ios "${SAMPLE_DIR}/build/bin/${target}/debugFramework/WhisperOnlyMinimal.framework"
     done
     ;;
+  macos)
+    executable="${SAMPLE_DIR}/build/bin/macosArm64/releaseExecutable/whisper-only-minimal.kexe"
+    "${AUDIT}" ios "${executable}"
+    "${REPO_ROOT}/scripts/ci/audit-apple-single-ggml.sh" "${executable}"
+    ;;
   *)
-    echo "usage: $0 android [gradle args...] | desktop [gradle args...] | ios" >&2
+    echo "usage: $0 android [gradle args...] | desktop [gradle args...] | ios | macos" >&2
     exit 2
     ;;
 esac

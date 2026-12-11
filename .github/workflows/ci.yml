@@ -913,6 +913,19 @@ jobs:
           (cd samples/kggml-showcase && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.sdk=checkout -Pkggml.requireRuntime=true --console=plain)
           (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh desktopTest -Pkggml.sdk=checkout -Pkggml.requireRuntime=true --console=plain)
 
+      # Issue #372: the minimal sample's Kotlin/Native macOS command-line executable. Its macosArm64Test transcribes
+      # whisper.cpp's samples/jfk.wav (the submodule, fetched here when the native build did not) with the real engine
+      # and fails without it (-Pkggml.requireNative=true); the linked release executable holds one ggml, whisper and no
+      # llama / libmtmd / stable-diffusion symbol.
+      - name: Standalone sample macOS executable (macosArm64Test with the fixture WAV, link + symbol audit)
+        if: ${{ needs.classify.outputs.ci_samples_packaging == 'true' }}
+        timeout-minutes: 25
+        run: |
+          git submodule update --init kggml-whisper/native/third_party/whisper.cpp
+          (cd samples/whisper-only-minimal && ../../scripts/ci/gradle-strict.sh macosArm64Test linkReleaseExecutableMacosArm64 \
+            -Pkggml.sdk=checkout -Pkggml.requireNative=true --console=plain --continue -Pkggml.iosTestTimeoutMinutes=12)
+          ./scripts/ci/audit-minimal-sample.sh macos
+
       # A simulator left booted or wedged (e.g. by the image's own setup) can stall the test run, so start
       # from a clean slate.
       - name: Shut down leftover simulators

@@ -1,6 +1,6 @@
 # `whisper-only-minimal`
 
-Standalone minimal Android + iOS + JVM desktop app (`1.0.0`) that depends **only** on
+Standalone minimal Android + iOS + JVM desktop app (`1.0.0`), plus a Kotlin/Native macOS command-line executable, that depends **only** on
 `com.donfuldauer:kggml-bom` and `com.donfuldauer:kggml-whisper` (which brings `kggml-runtime`): from this Kggml
 checkout on `main`, or the published version from Maven Central at a release tag ([samples/README.md](../README.md)). It exists for two reasons:
 
@@ -13,7 +13,8 @@ checkout on `main`, or the published version from Maven Central at a release tag
 2. **Manual verification** of `WhisperEngine` on devices: PCM file transcription, the runtime
    `ComputeBackend` toggle and the iOS background `CPU_ONLY` path.
 
-The UI uses only platform toolkits (`android.widget`, UIKit, Swing), no Compose/AndroidX.
+The UI uses only platform toolkits (`android.widget`, UIKit, Swing), no Compose/AndroidX; on Kotlin/Native macOS the
+sample is a command-line tool ([macOS (Kotlin/Native)](#macos-kotlinnative)).
 
 | Feature | Android | iOS | Desktop |
 | --- | --- | --- | --- |
@@ -133,6 +134,44 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 (cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.native.path=/path/to/runtime-libs -Pkggml.whisper.native.path=/path/to/whisper-libs --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart")
 ```
 
+## macOS (Kotlin/Native)
+
+`macosArm64` builds the sample as a command-line executable (`src/macosMain`, #372) that transcribes one PCM file with
+the shared session code's parser and prints the backend it ran on, why it fell back (when it did) and every segment
+with its time range:
+
+```text
+whisper-only-minimal <model.bin> <audio.wav|audio.pcm> [--backend CPU_ONLY|GPU|AUTO]
+```
+
+`--backend` defaults to `CPU_ONLY`; `GPU` is `GPU_METAL`. The exit status is `0` on success, `1` when the model, the
+audio or the transcription failed, and `2` for a malformed command line. Like the iOS framework it links only
+`kggml-bom` + `kggml-whisper`: the Apple klibs of `kggml-runtime` and `kggml-whisper` carry their static libraries, so
+the executable needs no other library. Against this checkout, build its Apple static libraries (macOS slice) first:
+
+```bash
+./scripts/ios/build-apple-static.sh whisper
+(cd samples/whisper-only-minimal && ./gradlew linkReleaseExecutableMacosArm64)
+samples/whisper-only-minimal/build/bin/macosArm64/releaseExecutable/whisper-only-minimal.kexe \
+  ggml-tiny.en.bin kggml-whisper/native/third_party/whisper.cpp/samples/jfk.wav --backend AUTO
+```
+
+It prints, for example (timings vary by machine):
+
+```text
+Audio: …/jfk.wav (16000 Hz, 1 channel(s), 11000 ms)
+Model: ggml-tiny.en.bin
+Requested AUTO, ran on GPU_METAL (use_gpu=true)
+1 segment(s) in 412 ms
+[00:00.000 --> 00:10.500] And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.
+```
+
+`./gradlew macosArm64Test` runs the shared tests and `MacosCommandLineTest` on the Mac: the command line against the
+real engine (a synthetic model generated at test time), reading whisper.cpp's `samples/jfk.wav` from the checkout's
+submodule, or the WAV named by `-Pkggml.sample.fixtureWav`. With `-Pkggml.requireNative=true` (CI) a missing fixture
+fails the test. CI (macOS job, `ci_samples_packaging`) then links the release executable and audits it
+(`./scripts/ci/audit-minimal-sample.sh macos`).
+
 ## Binary symbol audit (one-off)
 
 ```bash
@@ -142,6 +181,8 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 ./scripts/ci/audit-minimal-sample.sh ios
 # Desktop: app jar + runtime classpath
 ./scripts/ci/audit-minimal-sample.sh desktop
+# macOS (after linkReleaseExecutableMacosArm64): the command-line executable, one ggml and no llama / diffusion
+./scripts/ci/audit-minimal-sample.sh macos
 # Or via ci-local.sh
 ./scripts/ci-local.sh --only sample-audit
 # Direct use

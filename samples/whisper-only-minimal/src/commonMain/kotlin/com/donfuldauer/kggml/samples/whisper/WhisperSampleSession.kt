@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.whisper.TranscriptionResult
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -36,7 +37,7 @@ enum class BackendChoice {
     }
 }
 
-/** The GPU backend of this platform: `GPU_METAL` on iOS, `GPU_VULKAN` on Android. */
+/** The GPU backend of this platform: `GPU_METAL` on iOS and macOS, `GPU_VULKAN` on Android. */
 expect val platformGpuBackend: ComputeBackend
 
 /** The subset of [WhisperEngine] the sample uses, so the session logic can be tested with fakes. */
@@ -46,6 +47,10 @@ interface SpeechEngine : AutoCloseable {
 
     /** The wrapped engine, or `null` for test fakes. */
     val whisperEngine: WhisperEngine?
+
+    /** Why [activeBackend] is not the requested backend, or `null` (`WhisperEngine.backendFallbackReason`). */
+    @OptIn(ExperimentalKggmlApi::class) // backendFallbackReason: a free-text diagnostic, shown as is
+    val backendFallbackReason: String? get() = whisperEngine?.backendFallbackReason
 
     suspend fun reinitialize(config: BackendConfig): ComputeBackend
 
