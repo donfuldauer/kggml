@@ -950,9 +950,16 @@ public class LlamaEngine internal constructor(
     /**
      * Drops KV-cache positions `>= length` and the matching token history. Also used after a failed decode, whose
      * partially evaluated batch sits in the KV cache beyond the tracked session.
+     *
+     * The memory of a recurrent or hybrid model (Mamba, RWKV, Qwen3.5, ...) keeps no state per position, so it refuses
+     * to remove the end of a sequence (`KGGML_STATUS_INVALID_ARGUMENT`, nothing changed) unless the cut is within the
+     * few rollback states it may keep. Then the whole session is cleared instead (#388): read [session]'s length
+     * afterwards for what is left.
      */
     private fun truncateSession(bridge: NativeLlamaBridge, length: Int) {
-        bridge.check(bridge.memorySeqRemove(context, SESSION_SEQ, length, -1), "kggml_llama_memory_seq_rm")
+        val status = bridge.memorySeqRemove(context, SESSION_SEQ, length, -1)
+        if (status == LlamaStatus.INVALID_ARGUMENT) return clearSessionOnThread(bridge)
+        bridge.check(status, "kggml_llama_memory_seq_rm")
         session.truncate(length)
     }
 
@@ -1048,6 +1055,7 @@ public class LlamaEngine internal constructor(
             clearSessionOnThread(bridge)
         } else if (keep < session.length) {
             truncateSession(bridge, keep)
+            keep = session.length // 0 if the model's memory could not drop the diverging tail (#388)
         }
         val status = bridge.decode(context, tokens, keep, tokens.size - keep, keep, SESSION_SEQ, true)
         if (status != LlamaStatus.OK) {

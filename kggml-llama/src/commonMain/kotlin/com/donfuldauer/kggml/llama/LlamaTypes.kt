@@ -180,7 +180,9 @@ public sealed class LlamaImage {
  * @property renderSpecialTokens render control tokens into [com.donfuldauer.kggml.core.TokenEvent.Token.text].
  * @property reusePromptCache reuse the KV cache of the longest common token prefix between this prompt and the
  *   tokens already in the engine's session (previous prompts, generations, or a restored session), so only the new
- *   suffix is evaluated. `false` clears the session first.
+ *   suffix is evaluated. `false` clears the session first. Recurrent and hybrid models (Mamba, RWKV, Jamba,
+ *   Qwen3.5, ...) keep no per-position state, so they reuse the session only when this prompt extends it (all of it
+ *   plus at least one token): a prompt that diverges earlier clears the session and is evaluated whole (#388).
  * @property sampler advanced samplers and log-probability reporting (#298); [SamplerOptions.DEFAULT] keeps the classic
  *   chain above. Experimental: reading it requires `@OptIn(ExperimentalKggmlApi::class)`, and passing it to the
  *   constructor or `copy` uses experimental API. Its [SamplerOptions.mirostat] requires [temperature] `> 0`.

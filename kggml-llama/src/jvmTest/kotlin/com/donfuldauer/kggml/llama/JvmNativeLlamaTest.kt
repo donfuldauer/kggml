@@ -82,6 +82,13 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     }
 
     @Test
+    fun kotlinMambaFixtureIsByteIdenticalToTheNativeTestModel() {
+        val sha = MessageDigest.getInstance("SHA-256").digest(TinyMambaModel.bytes()).joinToString("") { "%02x".format(it) }
+        // SHA-256 of the GGUF written by tiny_mamba_model_path() in kggml-llama/native/tests/tiny_model.cpp (#388).
+        assertEquals("d79f414832f71dd0499434d6a5c69a4b82900fded2b2487df512725e55945b5e", sha)
+    }
+
+    @Test
     fun kotlinChatFixtureIsByteIdenticalToTheNativeTestChatModel() {
         val bytes = TinyLlamaModel.bytes(TinyLlamaModel.CHAT_TEMPLATE)
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

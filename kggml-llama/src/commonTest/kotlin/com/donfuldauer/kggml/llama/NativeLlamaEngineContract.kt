@@ -383,6 +383,10 @@ abstract class NativeLlamaEngineContract {
     }
 
     @Test
+    fun recurrentModelsStartOverWhenAPromptDivergesInsideTheSession() =
+        nativeTest { NativeRecurrentChecks.promptReuseStartsOverOnDivergence(::writeTempFile, ::deleteFile) }
+
+    @Test
     fun contextShiftingGeneratesPastTheContext() = nativeTest {
         cpuEngine(LlamaContextConfig(contextLength = 64, batchSize = 8)).use { engine ->
             assertTrue(engine.supportsContextShift, "the tiny llama model can shift")
