@@ -30,9 +30,17 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         backendKind: Int,
         gpuDevice: Int,
         flashAttention: Boolean,
+        alignmentHeads: Int,
     ): RawHandleResult {
         val out = LongArray(1)
-        val status = KggmlWhisperJni.nativeInitFromFile(modelPath, backendKind, gpuDevice, if (flashAttention) 1 else 0, out)
+        val status = KggmlWhisperJni.nativeInitFromFile(
+            modelPath,
+            backendKind,
+            gpuDevice,
+            flashAttention.toInt(),
+            alignmentHeads,
+            out,
+        )
         return RawHandleResult(status, if (status == WhisperStatus.OK) out[0] else 0L)
     }
 
@@ -72,6 +80,9 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         params.beamSize,
         params.suppressBlank.toInt(),
         params.suppressNonSpeechTokens.toInt(),
+        params.tokenTimestamps.toInt(),
+        params.maxSegmentChars,
+        params.splitOnWord.toInt(),
     )
 
     /** The `floats` argument of [KggmlWhisperJni.nativeTranscribe], in [KggmlWhisperJni.TRANSCRIBE_FLOAT_COUNT] order. */
@@ -81,6 +92,8 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         params.noSpeechThreshold,
         params.entropyThreshold,
         params.logProbThreshold,
+        params.timestampTokenThreshold,
+        params.timestampTokenSumThreshold,
     )
 
     override fun segmentCount(handle: Long): RawIntResult = intResult { KggmlWhisperJni.nativeSegmentCount(handle, it) }
@@ -93,6 +106,9 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         if (status != WhisperStatus.OK) return RawSegmentResult(status)
         return RawSegmentResult(status, times[0], times[1], probs[0], text[0] ?: ByteArray(0))
     }
+
+    override fun segmentTokenData(handle: Long, index: Int): RawTokenDataResult =
+        tokenData { KggmlWhisperJni.nativeGetSegmentTokenData(handle, index, it) }
 
     override fun isMultilingual(handle: Long): RawIntResult = intResult { KggmlWhisperJni.nativeIsMultilingual(handle, it) }
 
@@ -164,6 +180,9 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         return RawTokensResult(status, if (status == WhisperStatus.OK) out[0] ?: IntArray(0) else IntArray(0))
     }
 
+    override fun stateSegmentTokenData(state: Long, index: Int): RawTokenDataResult =
+        tokenData { KggmlWhisperJni.nativeStateGetSegmentTokenData(state, index, it) }
+
     override fun resamplerCreate(inputRate: Int, channels: Int, format: Int): RawHandleResult {
         val out = LongArray(1)
         val status = KggmlWhisperJni.nativeResamplerCreate(inputRate, channels, format, RESAMPLE_SINC, out)
@@ -222,6 +241,22 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
     override fun lastError(): String = KggmlWhisperJni.nativeLastError().orEmpty()
 
     private fun version(which: Int): String = KggmlWhisperJni.nativeVersionString(which).orEmpty()
+
+    /** Reads the out-slots of `nativeGetSegmentTokenData` (ids, flags, times, probs, texts). */
+    private inline fun tokenData(call: (Array<Any?>) -> Int): RawTokenDataResult {
+        val out = arrayOfNulls<Any?>(KggmlWhisperJni.TOKEN_DATA_SLOTS)
+        val status = call(out)
+        if (status != WhisperStatus.OK) return RawTokenDataResult(status)
+        val texts = out[4] as Array<*>
+        return RawTokenDataResult(
+            status = status,
+            ids = out[0] as IntArray,
+            flags = out[1] as IntArray,
+            times = out[2] as LongArray,
+            probs = out[3] as FloatArray,
+            texts = Array(texts.size) { texts[it] as ByteArray },
+        )
+    }
 
     private inline fun intResult(call: (IntArray) -> Int): RawIntResult {
         val out = IntArray(1)

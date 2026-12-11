@@ -173,6 +173,7 @@ sealed interface com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggm
 sealed interface com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfuldauer.kggml.core/TranscriptionEvent|null[0]
     final class CommittedSegment : com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment|null[0]
         constructor <init>(kotlin/Int, kotlin/String, kotlin/Long, kotlin/Long) // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Long;kotlin.Long){}[0]
+        constructor <init>(kotlin/Int, kotlin/String, kotlin/Long, kotlin/Long, kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionWord> = ...) // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Long;kotlin.Long;kotlin.collections.List<com.donfuldauer.kggml.core.TranscriptionWord>){}[0]
 
         final val endMs // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.endMs|{}endMs[0]
             final fun <get-endMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.endMs.<get-endMs>|<get-endMs>(){}[0]
@@ -182,12 +183,16 @@ sealed interface com.donfuldauer.kggml.core/TranscriptionEvent { // com.donfulda
             final fun <get-startMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.startMs.<get-startMs>|<get-startMs>(){}[0]
         final val text // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.text|{}text[0]
             final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.text.<get-text>|<get-text>(){}[0]
+        final val words // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.words|{}words[0]
+            final fun <get-words>(): kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionWord> // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.words.<get-words>|<get-words>(){}[0]
 
         final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component1|component1(){}[0]
         final fun component2(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component2|component2(){}[0]
         final fun component3(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component3|component3(){}[0]
         final fun component4(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component4|component4(){}[0]
+        final fun component5(): kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionWord> // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.component5|component5(){}[0]
         final fun copy(kotlin/Int = ..., kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ...): com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.copy|copy(kotlin.Int;kotlin.String;kotlin.Long;kotlin.Long){}[0]
+        final fun copy(kotlin/Int = ..., kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionWord> = ...): com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.copy|copy(kotlin.Int;kotlin.String;kotlin.Long;kotlin.Long;kotlin.collections.List<com.donfuldauer.kggml.core.TranscriptionWord>){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionEvent.CommittedSegment.toString|toString(){}[0]
@@ -352,6 +357,28 @@ final class com.donfuldauer.kggml.core/TokenLogprobs { // com.donfuldauer.kggml.
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TokenLogprobs.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TokenLogprobs.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TokenLogprobs.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.core/TranscriptionWord { // com.donfuldauer.kggml.core/TranscriptionWord|null[0]
+    constructor <init>(kotlin/String, kotlin/Long, kotlin/Long, kotlin/Float) // com.donfuldauer.kggml.core/TranscriptionWord.<init>|<init>(kotlin.String;kotlin.Long;kotlin.Long;kotlin.Float){}[0]
+
+    final val endMs // com.donfuldauer.kggml.core/TranscriptionWord.endMs|{}endMs[0]
+        final fun <get-endMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionWord.endMs.<get-endMs>|<get-endMs>(){}[0]
+    final val probability // com.donfuldauer.kggml.core/TranscriptionWord.probability|{}probability[0]
+        final fun <get-probability>(): kotlin/Float // com.donfuldauer.kggml.core/TranscriptionWord.probability.<get-probability>|<get-probability>(){}[0]
+    final val startMs // com.donfuldauer.kggml.core/TranscriptionWord.startMs|{}startMs[0]
+        final fun <get-startMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionWord.startMs.<get-startMs>|<get-startMs>(){}[0]
+    final val text // com.donfuldauer.kggml.core/TranscriptionWord.text|{}text[0]
+        final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionWord.text.<get-text>|<get-text>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionWord.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionWord.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionWord.component3|component3(){}[0]
+    final fun component4(): kotlin/Float // com.donfuldauer.kggml.core/TranscriptionWord.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Float = ...): com.donfuldauer.kggml.core/TranscriptionWord // com.donfuldauer.kggml.core/TranscriptionWord.copy|copy(kotlin.String;kotlin.Long;kotlin.Long;kotlin.Float){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionWord.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionWord.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionWord.toString|toString(){}[0]
 }
 
 open class com.donfuldauer.kggml.core/ManualMemoryPressureObserver : com.donfuldauer.kggml.core/MemoryPressureObserver { // com.donfuldauer.kggml.core/ManualMemoryPressureObserver|null[0]

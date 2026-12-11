@@ -7,6 +7,9 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.core.TranscriptionWord
+import com.donfuldauer.kggml.whisper.StreamingOptions
+import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.WhisperDecoding
 import kotlin.test.Test
 import kotlin.test.assertContains

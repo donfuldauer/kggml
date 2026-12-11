@@ -59,13 +59,36 @@ public final class com/donfuldauer/kggml/whisper/StreamingOptions$Companion {
 	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/whisper/StreamingOptions;
 }
 
+public final class com/donfuldauer/kggml/whisper/TimestampOptions {
+	public fun <init> ()V
+	public fun <init> (ZZFFIZ)V
+	public synthetic fun <init> (ZZFFIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Z
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()I
+	public final fun component6 ()Z
+	public final fun copy (ZZFFIZ)Lcom/donfuldauer/kggml/whisper/TimestampOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/TimestampOptions;ZZFFIZILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/TimestampOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxSegmentChars ()I
+	public final fun getSplitOnWord ()Z
+	public final fun getTimestampTokenSumThreshold ()F
+	public final fun getTimestampTokenThreshold ()F
+	public final fun getTokens ()Z
+	public final fun getWords ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/donfuldauer/kggml/whisper/TranscriptionOptions {
 	public static final field Companion Lcom/donfuldauer/kggml/whisper/TranscriptionOptions$Companion;
 	public fun <init> ()V
 	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/String;ZZZIFF)V
 	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/String;ZZZIFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Ljava/lang/String;ZLjava/lang/String;ZZZIFFLcom/donfuldauer/kggml/whisper/WhisperDecoding;FFFZZ)V
-	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/String;ZZZIFFLcom/donfuldauer/kggml/whisper/WhisperDecoding;FFFZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;ZLjava/lang/String;ZZZIFFLcom/donfuldauer/kggml/whisper/WhisperDecoding;FFFZZLcom/donfuldauer/kggml/whisper/TimestampOptions;)V
+	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/String;ZZZIFFLcom/donfuldauer/kggml/whisper/WhisperDecoding;FFFZZLcom/donfuldauer/kggml/whisper/TimestampOptions;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Lcom/donfuldauer/kggml/whisper/WhisperDecoding;
 	public final fun component11 ()F
@@ -73,6 +96,7 @@ public final class com/donfuldauer/kggml/whisper/TranscriptionOptions {
 	public final fun component13 ()F
 	public final fun component14 ()Z
 	public final fun component15 ()Z
+	public final fun component16 ()Lcom/donfuldauer/kggml/whisper/TimestampOptions;
 	public final fun component2 ()Z
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Z
@@ -81,8 +105,8 @@ public final class com/donfuldauer/kggml/whisper/TranscriptionOptions {
 	public final fun component7 ()I
 	public final fun component8 ()F
 	public final fun component9 ()F
-	public final fun copy (Ljava/lang/String;ZLjava/lang/String;ZZZIFFLcom/donfuldauer/kggml/whisper/WhisperDecoding;FFFZZ)Lcom/donfuldauer/kggml/whisper/TranscriptionOptions;
-	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/TranscriptionOptions;Ljava/lang/String;ZLjava/lang/String;ZZZIFFLcom/donfuldauer/kggml/whisper/WhisperDecoding;FFFZZILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/TranscriptionOptions;
+	public final fun copy (Ljava/lang/String;ZLjava/lang/String;ZZZIFFLcom/donfuldauer/kggml/whisper/WhisperDecoding;FFFZZLcom/donfuldauer/kggml/whisper/TimestampOptions;)Lcom/donfuldauer/kggml/whisper/TranscriptionOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/TranscriptionOptions;Ljava/lang/String;ZLjava/lang/String;ZZZIFFLcom/donfuldauer/kggml/whisper/WhisperDecoding;FFFZZLcom/donfuldauer/kggml/whisper/TimestampOptions;ILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/TranscriptionOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDecoding ()Lcom/donfuldauer/kggml/whisper/WhisperDecoding;
 	public final fun getEntropyThreshold ()F
@@ -98,6 +122,7 @@ public final class com/donfuldauer/kggml/whisper/TranscriptionOptions {
 	public final fun getSuppressNonSpeechTokens ()Z
 	public final fun getTemperature ()F
 	public final fun getTemperatureIncrement ()F
+	public final fun getTimestamps ()Lcom/donfuldauer/kggml/whisper/TimestampOptions;
 	public final fun getTranslate ()Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -130,6 +155,26 @@ public final class com/donfuldauer/kggml/whisper/TranscriptionResult {
 	public fun hashCode ()I
 	public final fun toEvents ()Ljava/util/List;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/whisper/WhisperAlignmentHeads : java/lang/Enum {
+	public static final field AUTO Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field BASE Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field BASE_EN Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field LARGE_V1 Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field LARGE_V2 Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field LARGE_V3 Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field LARGE_V3_TURBO Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field MEDIUM Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field MEDIUM_EN Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field NONE Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field SMALL Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field SMALL_EN Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field TINY Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static final field TINY_EN Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
+	public static fun values ()[Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
 }
 
 public final class com/donfuldauer/kggml/whisper/WhisperBackgroundFallback : java/lang/AutoCloseable {
@@ -230,11 +275,17 @@ public final class com/donfuldauer/kggml/whisper/WhisperEngineOptions {
 	public fun <init> ()V
 	public fun <init> (IZ)V
 	public synthetic fun <init> (IZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IZLcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;)V
+	public synthetic fun <init> (IZLcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()Z
+	public final fun component3 ()Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
 	public final fun copy (IZ)Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;
+	public final fun copy (IZLcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;)Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;IZILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;IZLcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;ILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlignmentHeads ()Lcom/donfuldauer/kggml/whisper/WhisperAlignmentHeads;
 	public final fun getAllowBackendFallback ()Z
 	public final fun getGpuDevice ()I
 	public fun hashCode ()I
@@ -262,21 +313,50 @@ public final class com/donfuldauer/kggml/whisper/WhisperNativeInfo {
 
 public final class com/donfuldauer/kggml/whisper/WhisperSegment {
 	public fun <init> (ILjava/lang/String;JJF)V
+	public fun <init> (ILjava/lang/String;JJFLjava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (ILjava/lang/String;JJFLjava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()J
 	public final fun component4 ()J
 	public final fun component5 ()F
+	public final fun component6 ()Ljava/util/List;
+	public final fun component7 ()Ljava/util/List;
 	public final fun copy (ILjava/lang/String;JJF)Lcom/donfuldauer/kggml/whisper/WhisperSegment;
+	public final fun copy (ILjava/lang/String;JJFLjava/util/List;Ljava/util/List;)Lcom/donfuldauer/kggml/whisper/WhisperSegment;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/WhisperSegment;ILjava/lang/String;JJFILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/WhisperSegment;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/WhisperSegment;ILjava/lang/String;JJFLjava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/WhisperSegment;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEndMs ()J
 	public final fun getIndex ()I
 	public final fun getNoSpeechProbability ()F
 	public final fun getStartMs ()J
 	public final fun getText ()Ljava/lang/String;
+	public final fun getTokens ()Ljava/util/List;
+	public final fun getWords ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun toEvent ()Lcom/donfuldauer/kggml/core/TranscriptionEvent$CommittedSegment;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/whisper/WhisperToken {
+	public fun <init> (ILjava/lang/String;JJFF)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun copy (ILjava/lang/String;JJFF)Lcom/donfuldauer/kggml/whisper/WhisperToken;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/WhisperToken;ILjava/lang/String;JJFFILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/WhisperToken;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEndMs ()J
+	public final fun getId ()I
+	public final fun getLogProbability ()F
+	public final fun getProbability ()F
+	public final fun getStartMs ()J
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 

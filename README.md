@@ -305,6 +305,50 @@ English, German, Japanese and Spanish. `detectLanguage` must name each clip's la
 `"es"`) with a probability above 0.5, and `transcribe` with `language = "auto"` must report the same `language`.
 The showcase's Whisper Studio shows both with its "Detect language" button and the transcript header.
 
+**Word timestamps (experimental).** `TranscriptionOptions(timestamps = TimestampOptions())` fills each segment's
+`words` with their start and end times and a confidence (the mean probability of the word's tokens), for caption
+highlighting, karaoke-style playback or search in audio; `TimestampOptions(tokens = true)` also fills `tokens`, the
+segment's text tokens with their times and (log) probabilities. A stream with these options carries the words on
+every `CommittedSegment`, in milliseconds from the start of the stream; partial hypotheses stay without timestamps.
+Without `timestamps` (the default) Whisper decodes exactly as before, at no extra cost. Words follow the spaces of
+the text; in languages written without spaces (Chinese, Japanese, Thai, ...) every token is a word (tokens that only
+together form a character count as one), and punctuation joins the word it belongs to.
+
+By default token times come from whisper.cpp's timestamp-token heuristic. Loading the engine with
+`WhisperEngineOptions(alignmentHeads = WhisperAlignmentHeads.AUTO)` times tokens with dynamic time warping over the
+model's cross-attention alignment heads (DTW) instead, which is more accurate but needs flash attention off: about
+2x slower on mobile CPUs. `AUTO` picks the heads of the model's family from its header (`large-v1` is treated as
+`large-v2`, which has the same shape; any other model shape, such as a distilled model, uses the top half of its
+decoder layers); a named preset that does not fit the model throws `InvalidInputException`, and an explicit
+`BackendConfig(useFlashAttention = true)` together with DTW throws `IllegalArgumentException`.
+
+<!-- snippet: whisper-word-timestamps -->
+```kotlin
+// Word timestamps are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun printWords(engine: WhisperEngine, pcm: FloatArray) {
+    val result = engine.transcribe(pcm, options = TranscriptionOptions(timestamps = TimestampOptions()))
+    for (segment in result.segments) {
+        for (word in segment.words) {
+            println("[${word.startMs}–${word.endMs} ms] ${word.text} (p = ${word.probability})")
+        }
+    }
+}
+```
+
+#### Manual check: word timestamps
+
+Run before a release on a desktop (JVM) or an Apple-silicon Mac; the random-weight test model can only check invariants:
+
+1. Download `ggml-base.en.bin` and take `jfk.wav` from whisper.cpp's `samples/` (16 kHz mono PCM, 11 s).
+2. Transcribe it with `TranscriptionOptions(timestamps = TimestampOptions())`, once on an engine with default
+   options and once with `WhisperEngineOptions(alignmentHeads = WhisperAlignmentHeads.AUTO)`, printing every word
+   with its start and end (the `whisper-word-timestamps` snippet above).
+3. Play `jfk.wav` while following the printed times (or open it in an audio editor such as Audacity and compare the
+   word starts with the waveform): each word, in particular "ask", "not", "country" and "you", must start within about
+   200 ms of the printed start in both runs, and the DTW run must not be worse than the heuristic one. Words follow the
+   text ("fellow Americans," keeps its comma), and no word has an empty text.
+
 ### Text generation (`kggml-llama`)
 
 Use any llama.cpp GGUF model:

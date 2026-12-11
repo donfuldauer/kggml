@@ -86,6 +86,11 @@ typedef struct kggml_whisper_test_full_params {
     int32_t suppress_nst;     /* whisper_full_params.suppress_nst                                             */
     int32_t n_decoders_first; /* decoders whisper.cpp runs at the first temperature                           */
     int32_t n_decoders_max;   /* decoders whisper.cpp sizes the KV cache for (n_decoders, max 8 or it fails) */
+    int32_t token_timestamps; /* whisper_full_params.token_timestamps (#303)                                  */
+    float thold_pt;           /* whisper_full_params.thold_pt                                                 */
+    float thold_ptsum;        /* whisper_full_params.thold_ptsum                                              */
+    int32_t max_len;          /* whisper_full_params.max_len                                                  */
+    int32_t split_on_word;    /* whisper_full_params.split_on_word                                            */
 } kggml_whisper_test_full_params;
 
 /**
@@ -115,6 +120,19 @@ KGGML_WHISPER_API void kggml_whisper_test_fail_kv_allocs(int32_t n);
  * while no transcription runs.
  */
 KGGML_WHISPER_API void kggml_whisper_test_on_forced_kv_failure(void (*callback)(void *), void * user_data);
+
+/** whisper_context_params.flash_attn `context` was loaded with (forced off by DTW alignment heads, #303). */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_flash_attn(const kggml_whisper_context * context,
+                                                             int32_t * out_flash_attn);
+
+/**
+ * Reads the header of `model_path` and resolves `alignment_heads` against it exactly as kggml_whisper_init_from_file()
+ * does (#303), without loading the model: `out_preset` / `out_n_top` receive the whisper_alignment_heads_preset and
+ * dtw_n_top whisper.cpp would get, `out_resolved` what kggml_whisper_get_alignment_heads() would report.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_alignment_heads(const char * model_path,
+                                                                          int32_t alignment_heads, int32_t * out_preset,
+                                                                          int32_t * out_n_top, int32_t * out_resolved);
 
 /** The kggml_status a whisper_full_with_state() return code maps to (status_from_full_rc). */
 KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc);

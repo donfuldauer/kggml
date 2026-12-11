@@ -23,12 +23,17 @@ public sealed interface TranscriptionEvent {
      * @property text segment text.
      * @property startMs segment start, in milliseconds from the start of the stream.
      * @property endMs segment end (`>= startMs`).
+     * @property words the segment's words with their times (within [startMs]..[endMs], from the start of the stream)
+     *   when the engine was asked for word timestamps (e.g. Whisper's `TranscriptionOptions.timestamps`), otherwise
+     *   empty. Experimental: word timing and its data model may change (#303). Reading it requires
+     *   `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy` uses experimental API too.
      */
     public data class CommittedSegment(
         val index: Int,
         val text: String,
         val startMs: Long,
         val endMs: Long,
+        @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val words: List<TranscriptionWord> = emptyList(),
     ) : TranscriptionEvent {
         init {
             require(index >= 0) { "index must be >= 0, was $index" }
@@ -55,6 +60,31 @@ public sealed interface TranscriptionEvent {
      * @property exception the typed failure.
      */
     public data class Error(val exception: InferenceException) : TranscriptionEvent
+}
+
+/**
+ * One word of a transcription with its timing (#303), e.g. for caption highlighting or search in audio.
+ *
+ * Experimental: word timing and its data model may change. The constructor and the properties are marked
+ * `@ExperimentalKggmlApi` (not the class, which the stable [TranscriptionEvent.CommittedSegment] constructor names).
+ *
+ * @property text the word without its leading space; punctuation is attached to the word it belongs to (opening
+ *   quotes and brackets to the next word, closing punctuation to the previous one).
+ * @property startMs start, in milliseconds from the start of the transcribed buffer (or of the stream, for a
+ *   streaming transcription); `>= 0`.
+ * @property endMs end (`>= startMs`).
+ * @property probability the mean probability of the word's tokens, in `0..1`.
+ */
+public data class TranscriptionWord @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi val text: String,
+    @property:ExperimentalKggmlApi val startMs: Long,
+    @property:ExperimentalKggmlApi val endMs: Long,
+    @property:ExperimentalKggmlApi val probability: Float,
+) {
+    init {
+        requireValidSpan(startMs, endMs)
+        require(probability in 0f..1f) { "probability must be in 0..1, was $probability" }
+    }
 }
 
 /** Events emitted by a streaming text-generation engine (e.g. `Flow<TokenEvent>`). */

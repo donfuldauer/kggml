@@ -38,10 +38,37 @@ enum class StudioActivity(val label: String) {
 /** Where the transcript on screen came from. */
 enum class TranscriptSource { LIVE, FILE }
 
-/** A locked, timestamped transcript entry (a `CommittedSegment`). */
-data class TranscriptLine(val index: Int, val text: String, val startMs: Long, val endMs: Long) {
+/**
+ * A locked, timestamped transcript entry (a `CommittedSegment`).
+ *
+ * @property words the segment's words with their times when word timestamps were requested (#303), otherwise empty.
+ */
+data class TranscriptLine(
+    val index: Int,
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    val words: List<TranscriptWord> = emptyList(),
+) {
     val timeLabel: String get() = "${formatTimestamp(startMs)} → ${formatTimestamp(endMs)}"
     val testTag: String get() = "committed-$index"
+}
+
+/**
+ * One word of a [TranscriptLine] with its timing (the SDK's experimental `TranscriptionWord`, #303).
+ *
+ * @property probability the mean probability of the word's tokens, in `0..1`.
+ */
+data class TranscriptWord(val text: String, val startMs: Long, val endMs: Long, val probability: Float) {
+    /** Start time as `m:ss.cc`. */
+    val startLabel: String get() = formatWordTimestamp(startMs)
+
+    /** Whisper was unsure of this word (probability below [LOW_CONFIDENCE_PROBABILITY]); the screen dims it. */
+    val isLowConfidence: Boolean get() = probability < LOW_CONFIDENCE_PROBABILITY
+
+    companion object {
+        const val LOW_CONFIDENCE_PROBABILITY: Float = 0.5f
+    }
 }
 
 /**
@@ -68,6 +95,8 @@ data class WhisperStudioState(
     val useDeviceProfile: Boolean = true,
     /** Decoding strategy of file transcriptions (live dictation stays greedy). */
     val decoding: StudioDecoding = StudioDecoding(),
+    /** Request word timestamps (#303) for file transcriptions and live dictation. */
+    val wordTimestamps: Boolean = false,
     /** The configuration of the last load, and what the model runs with (device profile applied). */
     val requestedConfig: BackendConfig? = null,
     val appliedConfig: BackendConfig? = null,
@@ -190,6 +219,12 @@ class WhisperStudioController(
         mutableState.update { it.copy(decoding = it.decoding.copy(beamSize = clamped)) }
     }
 
+    /** Requests word timestamps for the next file transcription or live dictation. */
+    fun setWordTimestamps(enabled: Boolean) {
+        if (mutableState.value.isBusy) return
+        mutableState.update { it.copy(wordTimestamps = enabled) }
+    }
+
     fun setBackgroundStress(enabled: Boolean) {
         if (!mutableState.value.backgroundStressSupported) return
         mutableState.update { it.copy(backgroundStress = enabled) }
@@ -200,6 +235,7 @@ class WhisperStudioController(
     fun startLive() {
         val audioCapture = capture
         if (!mutableState.value.canStartLive || audioCapture == null) return
+        val wordTimestamps = mutableState.value.wordTimestamps
         resetTranscript(TranscriptSource.LIVE)
         launchWork(StudioActivity.LOADING_MODEL) {
             val loaded = ensureTranscriber()
@@ -209,7 +245,7 @@ class WhisperStudioController(
             mutableState.update {
                 it.copy(activity = StudioActivity.LISTENING, captureFormat = format, capturedMs = 0, levels = emptyList())
             }
-            loaded.stream(meteredAudio(audioCapture, format, stop), format).collect(::onEvent)
+            loaded.stream(meteredAudio(audioCapture, format, stop), format, wordTimestamps).collect(::onEvent)
         }
     }
 
@@ -230,6 +266,7 @@ class WhisperStudioController(
     fun transcribeFile() {
         val path = mutableState.value.filePath
         val decoding = mutableState.value.decoding
+        val wordTimestamps = mutableState.value.wordTimestamps
         if (!mutableState.value.canTranscribeFile) return
         resetTranscript(TranscriptSource.FILE)
         launchWork(StudioActivity.LOADING_MODEL) {
@@ -237,7 +274,7 @@ class WhisperStudioController(
             mutableState.update { it.copy(activity = StudioActivity.TRANSCRIBING_FILE) }
             val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
             val start = timeSource.markNow()
-            val transcript = loaded.transcribe(audio, decoding)
+            val transcript = loaded.transcribe(audio, decoding, wordTimestamps)
             val elapsed = start.elapsedNow()
             val segments = transcript.segments
             mutableState.update { state ->
@@ -463,7 +500,15 @@ class WhisperStudioController(
 private fun FileTranscript.detectedLanguageLabel(): String? =
     if (language != null && languageProbability != null) "$language ${formatPercent(languageProbability)}" else null
 
-private fun TranscriptionEvent.CommittedSegment.toLine() = TranscriptLine(index, text.trim(), startMs, endMs)
+/** Word timestamps are experimental Kggml API (#303). */
+@OptIn(ExperimentalKggmlApi::class)
+private fun TranscriptionEvent.CommittedSegment.toLine() = TranscriptLine(
+    index = index,
+    text = text.trim(),
+    startMs = startMs,
+    endMs = endMs,
+    words = words.map { TranscriptWord(it.text, it.startMs, it.endMs, it.probability) },
+)
 
 private fun Throwable.describe(): String = "${this::class.simpleName ?: "Error"}: ${message ?: "(no message)"}"
 
@@ -474,6 +519,21 @@ fun formatTimestamp(ms: Long): String {
     val seconds = (clamped % 60_000) / 1000
     val tenths = (clamped % 1000) / 100
     return "$minutes:${seconds.toString().padStart(2, '0')}.$tenths"
+}
+
+/** `m:ss.cc` (minutes, seconds, centiseconds; rounded down) for a word's start time in milliseconds. */
+fun formatWordTimestamp(ms: Long): String {
+    val clamped = ms.coerceAtLeast(0)
+    val minutes = clamped / WordTime.MS_PER_MINUTE
+    val seconds = (clamped % WordTime.MS_PER_MINUTE) / WordTime.MS_PER_SECOND
+    val centis = (clamped % WordTime.MS_PER_SECOND) / WordTime.MS_PER_CENTISECOND
+    return "$minutes:${seconds.toString().padStart(2, '0')}.${centis.toString().padStart(2, '0')}"
+}
+
+private object WordTime {
+    const val MS_PER_MINUTE = 60_000L
+    const val MS_PER_SECOND = 1_000L
+    const val MS_PER_CENTISECOND = 10L
 }
 
 /** `12.3 s` for a duration in milliseconds. */

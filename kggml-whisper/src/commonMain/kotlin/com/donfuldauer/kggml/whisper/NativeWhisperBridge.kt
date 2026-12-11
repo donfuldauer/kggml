@@ -30,8 +30,17 @@ internal interface NativeWhisperBridge {
 
     fun systemInfo(): String
 
-    /** `kggml_whisper_init_from_file()` with `backend` (a [WhisperBackendKind]), returning the context handle. */
-    fun initFromFile(modelPath: String, backendKind: Int, gpuDevice: Int, flashAttention: Boolean): RawHandleResult
+    /**
+     * `kggml_whisper_init_from_file()` with `backend` (a [WhisperBackendKind]) and [alignmentHeads] (a
+     * `kggml_whisper_alignment_heads`, [WhisperAlignmentHeads.ordinal]), returning the context handle.
+     */
+    fun initFromFile(
+        modelPath: String,
+        backendKind: Int,
+        gpuDevice: Int,
+        flashAttention: Boolean,
+        alignmentHeads: Int = 0,
+    ): RawHandleResult
 
     fun free(handle: Long)
 
@@ -55,6 +64,9 @@ internal interface NativeWhisperBridge {
     fun segmentCount(handle: Long): RawIntResult
 
     fun segment(handle: Long, index: Int): RawSegmentResult
+
+    /** `kggml_whisper_get_segment_token_data()`: every token of segment [index], special tokens flagged (#303). */
+    fun segmentTokenData(handle: Long, index: Int): RawTokenDataResult
 
     // ---- languages (#301) ----
 
@@ -118,6 +130,9 @@ internal interface NativeWhisperBridge {
 
     /** `kggml_whisper_state_get_segment_tokens()`: text token ids (no special / timestamp tokens). */
     fun stateSegmentTokens(state: Long, index: Int): RawTokensResult
+
+    /** `kggml_whisper_state_get_segment_token_data()`: like [segmentTokenData], on a streaming state. */
+    fun stateSegmentTokenData(state: Long, index: Int): RawTokenDataResult
 
     // ---- streaming resampler (kggml_whisper_resampler_*), always to 16 kHz mono float, sinc quality ----
 
@@ -183,6 +198,45 @@ internal data class RawLanguageResult(val status: Int, val id: Int, val probabil
 /** A status code plus token ids (empty unless [status] is OK). */
 internal class RawTokensResult(val status: Int, val tokens: IntArray = IntArray(0))
 
+/**
+ * A status code plus the `kggml_whisper_token`s of a segment, as parallel arrays (empty unless [status] is OK):
+ * [times] holds `t0_ms, t1_ms, dtw_t0_ms, dtw_t1_ms` and [probs] `p, plog` per token; [texts] the raw token bytes.
+ */
+internal class RawTokenDataResult(
+    val status: Int,
+    val ids: IntArray = IntArray(0),
+    val flags: IntArray = IntArray(0),
+    val times: LongArray = LongArray(0),
+    val probs: FloatArray = FloatArray(0),
+    val texts: Array<ByteArray> = emptyArray(),
+) {
+    /** Number of tokens. */
+    val size: Int get() = ids.size
+
+    /**
+     * The text tokens (special tokens dropped) with one time per token: DTW's when it timed the token, otherwise the
+     * heuristic token timestamps, otherwise `-1`.
+     */
+    fun textTokens(): List<TimedToken> = (0 until size).filter { flags[it] and TOKEN_SPECIAL == 0 }.map { i ->
+        val dtwStart = times[i * 4 + 2]
+        val dtwEnd = times[i * 4 + 3]
+        val dtw = dtwStart >= 0 && dtwEnd >= 0
+        TimedToken(
+            id = ids[i],
+            bytes = texts[i],
+            startMs = if (dtw) dtwStart else times[i * 4],
+            endMs = if (dtw) dtwEnd else times[i * 4 + 1],
+            probability = probs[i * 2],
+            logProbability = probs[i * 2 + 1],
+        )
+    }
+
+    companion object {
+        /** `KGGML_WHISPER_TOKEN_SPECIAL`. */
+        const val TOKEN_SPECIAL: Int = 1
+    }
+}
+
 /** `kggml_pcm_format`. */
 internal object PcmFormat {
     const val F32: Int = 0
@@ -216,6 +270,12 @@ internal data class RawTranscribeParams(
     val logProbThreshold: Float = -1f,
     val suppressBlank: Boolean = true,
     val suppressNonSpeechTokens: Boolean = false,
+    // Token timestamps (#303).
+    val tokenTimestamps: Boolean = false,
+    val timestampTokenThreshold: Float = 0.01f,
+    val timestampTokenSumThreshold: Float = 0.01f,
+    val maxSegmentChars: Int = 0,
+    val splitOnWord: Boolean = true,
 )
 
 /** `kggml_whisper_decoding`. */

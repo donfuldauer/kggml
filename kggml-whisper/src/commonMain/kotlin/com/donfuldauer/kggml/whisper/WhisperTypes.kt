@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.whisper
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.core.TranscriptionWord
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
 import com.donfuldauer.kggml.whisper.streaming.WindowFloor
 
@@ -17,10 +18,20 @@ import com.donfuldauer.kggml.whisper.streaming.WindowFloor
  *   load-time warm-up (1 s of silence encoded on it), e.g. a compute pipeline the GPU driver cannot build, or
  *   cannot allocate the model's weights or state (device memory exhausted, a model too large for the GPU). A weight
  *   allocation that fails on the CPU throws [com.donfuldauer.kggml.core.OutOfMemoryException].
+ * @property alignmentHeads [WhisperAlignmentHeads.NONE] (default) or the cross-attention heads whisper.cpp aligns
+ *   tokens to audio with (dynamic time warping, DTW). With heads, [TimestampOptions] times come from DTW, which is more
+ *   accurate than the default heuristic but needs flash attention off (about 2x slower on mobile CPUs):
+ *   `BackendConfig.useFlashAttention` then defaults to `false`, and an explicit `true` throws
+ *   [IllegalArgumentException] from the [WhisperEngine] factory. A preset that does not fit the model throws
+ *   [com.donfuldauer.kggml.core.InvalidInputException] when the model loads. Experimental: word timing and its data
+ *   model may change (#303). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
+ *   constructor or to `copy` uses experimental API too.
  */
 public data class WhisperEngineOptions(
     val gpuDevice: Int = 0,
     val allowBackendFallback: Boolean = true,
+    @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi
+    val alignmentHeads: WhisperAlignmentHeads = WhisperAlignmentHeads.NONE,
 ) {
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }
@@ -66,6 +77,10 @@ public data class WhisperEngineOptions(
  *   options may change.
  * @property suppressNonSpeechTokens suppress non-speech tokens such as music notes, symbols and speaker tags (OpenAI's
  *   `suppress_tokens = "-1"`, default `false`). Experimental: decoding options may change.
+ * @property timestamps `null` (default) or word- and token-level timing: [WhisperSegment.words] /
+ *   [com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment.words] and [WhisperSegment.tokens]. Needs
+ *   [noTimestamps] `false`. Experimental: word timing and its data model may change (#303). Reading it requires
+ *   `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy` uses experimental API too.
  */
 public data class TranscriptionOptions(
     val language: String? = null,
@@ -89,6 +104,8 @@ public data class TranscriptionOptions(
     val suppressBlank: Boolean = true,
     @property:ExperimentalKggmlApi
     val suppressNonSpeechTokens: Boolean = false,
+    @property:ExperimentalKggmlApi
+    val timestamps: TimestampOptions? = null,
 ) {
     init {
         require(maxTokens >= 0) { "maxTokens must be >= 0, was $maxTokens" }
@@ -102,6 +119,7 @@ public data class TranscriptionOptions(
         require(!logProbThreshold.isNaN() && logProbThreshold <= 0f) {
             "logProbThreshold must be <= 0 (or NEGATIVE_INFINITY), was $logProbThreshold"
         }
+        require(timestamps == null || !noTimestamps) { "timestamps needs noTimestamps = false" }
     }
 
     /**
@@ -139,6 +157,142 @@ public data class TranscriptionOptions(
          */
         public val DEFAULT: TranscriptionOptions = TranscriptionOptions()
     }
+}
+
+/**
+ * Word- and token-level timing of a transcription ([TranscriptionOptions.timestamps], #303).
+ *
+ * Token times come from whisper.cpp's token timestamps (`whisper_full_params.token_timestamps`: timestamp-token
+ * probabilities refined by the signal energy), or from DTW when the engine was loaded with
+ * [WhisperEngineOptions.alignmentHeads]. Words are built from tokens: a token starting with a space starts a word,
+ * in scripts written without spaces (Chinese, Japanese, Thai, Lao, Tibetan, Myanmar, Khmer) every token does, and
+ * punctuation joins the word it belongs to.
+ *
+ * Experimental: word timing and its data model may change. The constructor and the properties are marked
+ * `@ExperimentalKggmlApi` (not the class, which the stable [TranscriptionOptions] constructor names).
+ *
+ * @property words fill [WhisperSegment.words] and [com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment.words].
+ * @property tokens fill [WhisperSegment.tokens] ([WhisperEngine.transcribe] only; streams carry no tokens).
+ * @property timestampTokenThreshold `whisper_full_params.thold_pt`, in `0..1`: the probability a timestamp token needs
+ *   to set a token's time.
+ * @property timestampTokenSumThreshold `whisper_full_params.thold_ptsum`, in `0..1`: the same for the sum of all
+ *   timestamp-token probabilities.
+ * @property maxSegmentChars `whisper_full_params.max_len`, `>= 0` (`0` = no limit): re-split segments to at most this
+ *   many characters, a soft limit: segments are only split between tokens, so a single longer token stays whole, and
+ *   with [splitOnWord] only before a word, so a longer word made of several tokens stays whole too.
+ * @property splitOnWord `whisper_full_params.split_on_word`: with [maxSegmentChars], split at word rather than token
+ *   boundaries.
+ */
+public data class TimestampOptions @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi val words: Boolean = true,
+    @property:ExperimentalKggmlApi val tokens: Boolean = false,
+    @property:ExperimentalKggmlApi val timestampTokenThreshold: Float = 0.01f,
+    @property:ExperimentalKggmlApi val timestampTokenSumThreshold: Float = 0.01f,
+    @property:ExperimentalKggmlApi val maxSegmentChars: Int = 0,
+    @property:ExperimentalKggmlApi val splitOnWord: Boolean = true,
+) {
+    init {
+        require(timestampTokenThreshold in 0f..1f) {
+            "timestampTokenThreshold must be in 0..1, was $timestampTokenThreshold"
+        }
+        require(timestampTokenSumThreshold in 0f..1f) {
+            "timestampTokenSumThreshold must be in 0..1, was $timestampTokenSumThreshold"
+        }
+        require(maxSegmentChars >= 0) { "maxSegmentChars must be >= 0, was $maxSegmentChars" }
+    }
+}
+
+/**
+ * One decoded text token of a segment ([TimestampOptions.tokens], #303). Special tokens (end of text, task and
+ * language markers, timestamps) are never included.
+ *
+ * Experimental: word timing and its data model may change. The constructor and the properties are marked
+ * `@ExperimentalKggmlApi` (not the class, which the stable [WhisperSegment] constructor names).
+ *
+ * @property id vocabulary id.
+ * @property text the token's piece decoded as UTF-8, leniently: a piece holding part of a multi-byte character decodes
+ *   to U+FFFD ([WhisperSegment.words] join such pieces before decoding).
+ * @property startMs start, in milliseconds from the start of the transcribed buffer: from DTW when the engine has
+ *   [WhisperEngineOptions.alignmentHeads] and DTW timed the token, otherwise from token timestamps; within the
+ *   segment.
+ * @property endMs end (`>= startMs`).
+ * @property probability the token's probability, in `0..1`.
+ * @property logProbability its natural-log probability (`<= 0`).
+ */
+public data class WhisperToken @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi val id: Int,
+    @property:ExperimentalKggmlApi val text: String,
+    @property:ExperimentalKggmlApi val startMs: Long,
+    @property:ExperimentalKggmlApi val endMs: Long,
+    @property:ExperimentalKggmlApi val probability: Float,
+    @property:ExperimentalKggmlApi val logProbability: Float,
+)
+
+/**
+ * Cross-attention heads whisper.cpp aligns tokens to audio with (DTW token timestamps, [WhisperEngineOptions.alignmentHeads],
+ * #303): [NONE] (no DTW), [AUTO] or the preset of one released Whisper model family. Experimental: every entry is
+ * marked `@ExperimentalKggmlApi` (not the enum, which the stable [WhisperEngineOptions] constructor names).
+ */
+public enum class WhisperAlignmentHeads {
+    /** No DTW (default): token times come from the timestamp-token heuristic, and flash attention can stay on. */
+    @ExperimentalKggmlApi
+    NONE,
+
+    /**
+     * The preset of the model's family, read from its header (`large-v1` and `large-v2` have the same shape: `AUTO`
+     * picks `large-v2`). Any other model (distilled or fine-tuned with another shape) uses every head of the top half of
+     * its decoder layers, OpenAI's default for checkpoints without alignment heads.
+     */
+    @ExperimentalKggmlApi
+    AUTO,
+
+    /** `tiny.en`. */
+    @ExperimentalKggmlApi
+    TINY_EN,
+
+    /** `tiny`. */
+    @ExperimentalKggmlApi
+    TINY,
+
+    /** `base.en`. */
+    @ExperimentalKggmlApi
+    BASE_EN,
+
+    /** `base`. */
+    @ExperimentalKggmlApi
+    BASE,
+
+    /** `small.en`. */
+    @ExperimentalKggmlApi
+    SMALL_EN,
+
+    /** `small`. */
+    @ExperimentalKggmlApi
+    SMALL,
+
+    /** `medium.en`. */
+    @ExperimentalKggmlApi
+    MEDIUM_EN,
+
+    /** `medium`. */
+    @ExperimentalKggmlApi
+    MEDIUM,
+
+    /** `large-v1`. */
+    @ExperimentalKggmlApi
+    LARGE_V1,
+
+    /** `large-v2`. */
+    @ExperimentalKggmlApi
+    LARGE_V2,
+
+    /** `large-v3`. */
+    @ExperimentalKggmlApi
+    LARGE_V3,
+
+    /** `large-v3-turbo`. */
+    @ExperimentalKggmlApi
+    LARGE_V3_TURBO,
 }
 
 /**
@@ -213,6 +367,12 @@ public data class StreamingOptions(
  * @property startMs segment start, in milliseconds from the start of the transcribed buffer.
  * @property endMs segment end (`>= startMs`).
  * @property noSpeechProbability whisper's no-speech probability for the segment.
+ * @property words the segment's words with their times (within [startMs]..[endMs]) when the call asked for them
+ *   ([TranscriptionOptions.timestamps]), otherwise empty. Experimental: word timing and its data model may change
+ *   (#303). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy` uses
+ *   experimental API too.
+ * @property tokens the segment's text tokens when the call asked for them ([TimestampOptions.tokens]), otherwise
+ *   empty. Experimental, like [words].
  */
 public data class WhisperSegment(
     val index: Int,
@@ -220,10 +380,12 @@ public data class WhisperSegment(
     val startMs: Long,
     val endMs: Long,
     val noSpeechProbability: Float,
+    @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val words: List<TranscriptionWord> = emptyList(),
+    @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val tokens: List<WhisperToken> = emptyList(),
 ) {
-    /** This segment as a committed [TranscriptionEvent]. */
+    /** This segment as a committed [TranscriptionEvent] (with its [words]). */
     public fun toEvent(): TranscriptionEvent.CommittedSegment =
-        TranscriptionEvent.CommittedSegment(index = index, text = text, startMs = startMs, endMs = endMs)
+        TranscriptionEvent.CommittedSegment(index = index, text = text, startMs = startMs, endMs = endMs, words = words)
 }
 
 /**

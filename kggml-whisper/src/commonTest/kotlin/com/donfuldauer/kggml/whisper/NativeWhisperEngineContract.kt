@@ -3,10 +3,12 @@ package com.donfuldauer.kggml.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment
 import com.donfuldauer.kggml.core.TranscriptionEvent.Completed
+import com.donfuldauer.kggml.core.TranscriptionWord
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -45,6 +47,11 @@ import kotlinx.coroutines.withTimeout
  * GPU <-> CPU toggle policy is covered by the commonTest fakes.
  */
 abstract class NativeWhisperEngineContract {
+    private companion object {
+        /** First special id of the fixture's English-only vocabulary. */
+        const val ENGLISH_EOT = 50256
+    }
+
     /** Writes [bytes] to a fresh temporary file and returns its path. */
     protected abstract fun writeTempFile(prefix: String, bytes: ByteArray): String
 
@@ -172,6 +179,83 @@ abstract class NativeWhisperEngineContract {
             assertEquals(2_900L, assertIs<Completed>(events16.last()).audioDurationMs)
         }
         assertEquals(emptySet(), temporaryFileNames() - before, "no temporary audio files")
+    }
+
+    /** The invariants of words on the random-weight fixture (#303): their times are meaningless, their shape is not. */
+    private fun assertWordsValid(text: String, startMs: Long, endMs: Long, words: List<TranscriptionWord>) {
+        if (text.isNotBlank()) assertTrue(words.isNotEmpty(), "a segment with text '$text' has words")
+        var previousStart = startMs
+        for (word in words) {
+            assertTrue(word.text.isNotEmpty(), "$word")
+            assertTrue(
+                word.startMs >= previousStart && word.startMs in startMs..endMs && word.endMs in word.startMs..endMs,
+                "$word in $startMs..$endMs",
+            )
+            assertTrue(word.probability in 0f..1f, "$word")
+            previousStart = word.startMs
+        }
+    }
+
+    @Test
+    fun wordAndTokenTimestampsHoldTheirInvariants() = nativeTest {
+        WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
+            val result = engine.transcribe(
+                speech(2_000),
+                options = TranscriptionOptions(timestamps = TimestampOptions(tokens = true)),
+            )
+            assertTrue(result.segments.any { it.text.isNotBlank() }, "the fixture decodes text from this input: $result")
+            for (segment in result.segments) {
+                assertWordsValid(segment.text, segment.startMs, segment.endMs, segment.words)
+                if (segment.text.isNotBlank()) assertTrue(segment.tokens.isNotEmpty(), "$segment")
+                for (token in segment.tokens) {
+                    assertTrue(token.id in 0 until ENGLISH_EOT, "special tokens are never included: $token")
+                    assertTrue(token.startMs in segment.startMs..token.endMs && token.endMs <= segment.endMs, "$token in $segment")
+                    assertTrue(token.probability in 0f..1f && token.logProbability <= 0f, "$token")
+                }
+            }
+            // Without timestamps nothing is read; words only without tokens.
+            assertTrue(engine.transcribe(speech(2_000)).segments.all { it.words.isEmpty() && it.tokens.isEmpty() })
+            val words = engine.transcribe(speech(2_000), options = TranscriptionOptions(timestamps = TimestampOptions()))
+            assertTrue(words.segments.all { it.tokens.isEmpty() })
+            assertTrue(words.segments.any { it.words.isNotEmpty() })
+        }
+    }
+
+    @Test
+    fun dtwAlignmentHeadsLoadAndTimeWords() = nativeTest {
+        val dtw = WhisperEngineOptions(alignmentHeads = WhisperAlignmentHeads.AUTO)
+        WhisperEngine(modelPath, BackendConfig.CPU, dtw).use { engine ->
+            val result = engine.transcribe(
+                speech(2_000),
+                options = TranscriptionOptions(timestamps = TimestampOptions(tokens = true)),
+            )
+            for (segment in result.segments) assertWordsValid(segment.text, segment.startMs, segment.endMs, segment.words)
+            assertTrue(result.segments.any { it.tokens.isNotEmpty() }, "$result")
+        }
+        // An explicit preset for another model family fails the load, without trying another backend.
+        assertFailsWith<InvalidInputException> {
+            WhisperEngine(modelPath, BackendConfig.CPU, WhisperEngineOptions(alignmentHeads = WhisperAlignmentHeads.LARGE_V3))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            WhisperEngine(modelPath, BackendConfig.CPU.copy(useFlashAttention = true), dtw)
+        }
+    }
+
+    @Test
+    fun streamsCommitWordsInStreamTime() = nativeTest {
+        WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
+            val options = StreamingOptions(transcription = TranscriptionOptions(timestamps = TimestampOptions()), partialStepMs = 0)
+            val events = withTimeout(120.seconds) {
+                engine.transcribeStream(
+                    chunked(silence(600), speech(2_400), silence(900), speech(1_500), silence(900)),
+                    options = options,
+                ).toList()
+            }
+            assertTrue(events.none { it is TranscriptionEvent.Error }, "$events")
+            val committed = events.filterIsInstance<CommittedSegment>()
+            assertTrue(committed.isNotEmpty(), "$events")
+            committed.forEach { assertWordsValid(it.text, it.startMs, it.endMs, it.words) }
+        }
     }
 
     @Test

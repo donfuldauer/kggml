@@ -15,6 +15,7 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_detect_language
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_free
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_backend
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment_token_data
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_has_coreml
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_init_from_file
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_is_multilingual
@@ -38,10 +39,12 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_segment_count
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_create
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_free
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment_token_data
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment_tokens
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_result_language
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_segment_count
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_system_info
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_token
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_default_params
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_params
@@ -101,6 +104,7 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         backendKind: Int,
         gpuDevice: Int,
         flashAttention: Boolean,
+        alignmentHeads: Int,
     ): RawHandleResult = memScoped {
         val params = alloc<kggml_whisper_context_params>()
         val defaults = kggml_whisper_context_default_params(params.ptr).toInt()
@@ -108,6 +112,7 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         params.backend = backendKind
         params.gpu_device = gpuDevice
         params.flash_attn = if (flashAttention) 1 else 0
+        params.alignment_heads = alignmentHeads
         val out = alloc<CPointerVar<kggml_whisper_context>>()
         val status = kggml_whisper_init_from_file(modelPath, params.ptr, out.ptr).toInt()
         RawHandleResult(status, if (status == WhisperStatus.OK) out.value.toLong() else 0L)
@@ -155,6 +160,11 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         if (status != WhisperStatus.OK) return@memScoped RawSegmentResult(status)
         rawSegment(status, seg)
     }
+
+    override fun segmentTokenData(handle: Long, index: Int): RawTokenDataResult =
+        tokenData { out, capacity, count ->
+            kggml_whisper_get_segment_token_data(context(handle), index, out, capacity, count).toInt()
+        }
 
     override fun isMultilingual(handle: Long): RawIntResult = memScoped {
         val out = alloc<IntVar>()
@@ -283,6 +293,10 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
             kggml_whisper_state_get_segment_tokens(stateOf(state), index, out, tokens.size, got.ptr).toInt()
         }
         if (status != WhisperStatus.OK) RawTokensResult(status) else RawTokensResult(status, tokens.copyOf(got.value))
+    }
+
+    override fun stateSegmentTokenData(state: Long, index: Int): RawTokenDataResult = tokenData { out, capacity, count ->
+        kggml_whisper_state_get_segment_token_data(stateOf(state), index, out, capacity, count).toInt()
     }
 
     override fun resamplerCreate(inputRate: Int, channels: Int, format: Int): RawHandleResult = memScoped {
@@ -432,17 +446,57 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         p.logprob_thold = params.logProbThreshold
         p.suppress_blank = params.suppressBlank.toInt()
         p.suppress_nst = params.suppressNonSpeechTokens.toInt()
+        p.token_timestamps = params.tokenTimestamps.toInt()
+        p.thold_pt = params.timestampTokenThreshold
+        p.thold_ptsum = params.timestampTokenSumThreshold
+        p.max_len = params.maxSegmentChars
+        p.split_on_word = params.splitOnWord.toInt()
         return WhisperStatus.OK
     }
 
-    private fun rawSegment(status: Int, seg: kggml_whisper_segment): RawSegmentResult {
-        // Raw UTF-8 bytes (not toKString(): whisper.cpp may split a multi-byte character across segments).
-        val text = seg.text?.let { p ->
-            var length = 0
-            while (p[length] != 0.toByte()) length++
-            p.readBytes(length)
-        } ?: ByteArray(0)
-        return RawSegmentResult(status, seg.t0_ms, seg.t1_ms, seg.no_speech_prob, text)
+    private fun rawSegment(status: Int, seg: kggml_whisper_segment): RawSegmentResult =
+        RawSegmentResult(status, seg.t0_ms, seg.t1_ms, seg.no_speech_prob, bytesOf(seg.text))
+
+    /** Raw bytes of a NUL-terminated C string (not toKString(): it may hold part of a multi-byte character). */
+    private fun bytesOf(text: CPointer<ByteVar>?): ByteArray = text?.let { p ->
+        var length = 0
+        while (p[length] != 0.toByte()) length++
+        p.readBytes(length)
+    } ?: ByteArray(0)
+
+    /**
+     * Size query, then fill, of a token-data accessor ([read] with `out, capacity, out_count`), copied into
+     * [RawTokenDataResult]'s parallel arrays (#303).
+     */
+    private inline fun tokenData(
+        read: (CPointer<kggml_whisper_token>?, Int, CPointer<IntVar>) -> Int,
+    ): RawTokenDataResult = memScoped {
+        val needed = alloc<IntVar>()
+        val query = read(null, 0, needed.ptr)
+        if (query != WhisperStatus.OK && query != WhisperStatus.BUFFER_TOO_SMALL) return@memScoped RawTokenDataResult(query)
+        val capacity = needed.value.coerceAtLeast(0)
+        val tokens = allocArray<kggml_whisper_token>(capacity.coerceAtLeast(1))
+        val got = alloc<IntVar>()
+        val status = read(tokens, capacity, got.ptr)
+        if (status != WhisperStatus.OK) return@memScoped RawTokenDataResult(status)
+        val n = got.value.coerceIn(0, capacity)
+        val times = LongArray(n * 4)
+        val probs = FloatArray(n * 2)
+        val ids = IntArray(n)
+        val flags = IntArray(n)
+        val texts = Array(n) { i ->
+            val t = tokens[i]
+            ids[i] = t.id
+            flags[i] = t.flags
+            times[i * 4] = t.t0_ms
+            times[i * 4 + 1] = t.t1_ms
+            times[i * 4 + 2] = t.dtw_t0_ms
+            times[i * 4 + 3] = t.dtw_t1_ms
+            probs[i * 2] = t.p
+            probs[i * 2 + 1] = t.plog
+            bytesOf(t.text)
+        }
+        RawTokenDataResult(status, ids, flags, times, probs, texts)
     }
 
     /** Pins [array] for the duration of [block]; an empty array is passed as `NULL`. */

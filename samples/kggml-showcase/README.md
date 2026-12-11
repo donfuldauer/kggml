@@ -178,6 +178,9 @@ callback.
 - **Detect language:** detects the spoken language of the audio file without transcribing it
   (`WhisperEngine.detectLanguage`, its first 30 s) and lists the three most likely languages with their probabilities.
   It needs a multilingual model (not `.en`); on an English-only model the error card explains that.
+- **Word timestamps** (off by default, #303): requests `TranscriptionOptions(timestamps = TimestampOptions())` for file
+  transcription and, through `StreamingOptions.transcription`, for live dictation. Each file segment and each committed
+  live segment then lists its words with their start times (`m:ss.cc`); words with a probability below 0.5 are dimmed.
 
 ## Running
 
