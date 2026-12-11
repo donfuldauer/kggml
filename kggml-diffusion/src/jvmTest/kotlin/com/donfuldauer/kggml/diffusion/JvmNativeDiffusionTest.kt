@@ -8,6 +8,7 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import java.io.File
 import java.nio.file.Files
+import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -23,6 +24,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
@@ -120,6 +122,9 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
 
     private val bridge by lazy { StubJniBridge(createPlatformDiffusionBridge() as JniDiffusionBridge) }
 
+    /** Every engine a test opened: [releaseEngines] waits for their native release before the next test starts. */
+    private val opened = java.util.Collections.synchronizedList(mutableListOf<DiffusionEngine>())
+
     private suspend fun stubEngine(): DiffusionEngine = DiffusionEngine.open(
         DiffusionModelFiles(modelPath = "/stub.gguf"),
         BackendConfig.CPU,
@@ -127,7 +132,17 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         DiffusionBridgeHolder { bridge },
         { setOf(ComputeBackend.CPU_ONLY) },
         SerialDispatcherFactory.Default,
-    )
+    ).also { opened += it }
+
+    /**
+     * `close()` (and `use {}`) frees the native context on the engine thread after it returns, so without this wait a
+     * later test's live-object baseline could still count a context of an earlier test.
+     */
+    @AfterTest
+    fun releaseEngines(): Unit = runBlocking {
+        val engines = synchronized(opened) { opened.toList().also { opened.clear() } }
+        engines.forEach { withTimeout(10_000) { it.closeAndAwait() } }
+    }
 
     private val params = DiffusionGenerationParams(prompt = "simulated", width = 40, height = 24, sampleSteps = 6)
 
