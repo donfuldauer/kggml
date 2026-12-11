@@ -90,6 +90,23 @@ kggml_status make_bitmap(mtmd_context * ctx, const kggml_llama_image & image, in
             break;
         }
         case KGGML_LLAMA_IMAGE_ENCODED: {
+            // A few header bytes can declare a huge image: check the declared size before anything is decoded, so a
+            // decompression bomb cannot allocate gigabytes (#387). Formats without a readable header are left to the
+            // decoder, which rejects them.
+            mtmd_helper_media_meta meta{};
+            if (mtmd_helper_get_media_meta(image.data, image.size, mtmd_helper_init_opt_default(), &meta) == 0 &&
+                meta.type != MTMD_HELPER_MEDIA_TYPE_AUDIO) {
+                const uint64_t pixels = static_cast<uint64_t>(meta.width) * meta.height;
+                if (meta.width > KGGML_LLAMA_MAX_IMAGE_SIDE || meta.height > KGGML_LLAMA_MAX_IMAGE_SIDE ||
+                    pixels > KGGML_LLAMA_MAX_IMAGE_PIXELS) {
+                    return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                                (where + "encoded image declares " + std::to_string(meta.width) + "x" +
+                                 std::to_string(meta.height) + " pixels; at most " +
+                                 std::to_string(KGGML_LLAMA_MAX_IMAGE_SIDE) + " per side and " +
+                                 std::to_string(KGGML_LLAMA_MAX_IMAGE_PIXELS) + " in all are decoded")
+                                    .c_str());
+                }
+            }
             const mtmd_helper_bitmap_wrapper wrapped =
                 mtmd_helper_bitmap_init_from_buf(ctx, image.data, image.size, false, mtmd_helper_init_opt_default());
             if (wrapped.video_ctx != nullptr) {
@@ -362,7 +379,13 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
             }
             pos = next;
         }
-        context->logits_valid = logits_last != 0 && n_chunks > 0;
+        // Only a text chunk computes logits: a prompt ending in an image has none to sample from (#387).
+        context->logits_valid =
+            logits_last != 0 && n_chunks > 0 &&
+            mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks->chunks.get(), n_chunks - 1)) ==
+                MTMD_INPUT_CHUNK_TYPE_TEXT;
+        // Every chunk went through llama_decode(), which applies pending K rotations.
+        if (n_chunks > 0) context->shift_pending = false;
         *out_n_past = pos;
         return KGGML_STATUS_OK;
     });

@@ -123,6 +123,12 @@ internal class FakeLlamaBridge(
     /** Statuses the next decodes return, one each, instead of evaluating (e.g. BUFFER_TOO_SMALL: "no free KV slot"). */
     val decodeStatusQueue = ArrayDeque<Int>()
 
+    /** The native diagnostic a decode answered from [decodeStatusQueue] leaves (`null`: unchanged). */
+    var queuedDecodeError: String? = null
+
+    /** Invoked on the engine thread inside every `clearAbort` (e.g. to hold it right before the abort is armed). */
+    var onClearAbort: () -> Unit = {}
+
     private val nextHandle = AtomicInt(1000)
     private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
     private val aborts = ConcurrentSet<Long>()
@@ -254,7 +260,10 @@ internal class FakeLlamaBridge(
 
     override fun requestAbort(context: Long) = aborts.add(context)
 
-    override fun clearAbort(context: Long) = aborts.remove(context)
+    override fun clearAbort(context: Long) {
+        aborts.remove(context)
+        onClearAbort()
+    }
 
     override fun abortRequested(context: Long): Boolean = context in aborts
 
@@ -265,7 +274,10 @@ internal class FakeLlamaBridge(
         check(pos0 == kvLength(context)) { "decode at $pos0 but the KV cache holds ${kvLength(context)}" }
         if (abortRequested(context)) return LlamaStatus.CANCELLED
         if (pos0 + count > contextSize) return LlamaStatus.BUFFER_TOO_SMALL
-        decodeStatusQueue.removeFirstOrNull()?.let { return it }
+        decodeStatusQueue.removeFirstOrNull()?.let { status ->
+            queuedDecodeError?.let { lastErrorText = it }
+            return status
+        }
         kv[context] = pos0 + count // the batch lands in the cache before the hook may fail it (partial batch)
         return gate.run({ abortRequested(context) }) {
             val hook = onDecode(this, context, pos0)
@@ -315,6 +327,7 @@ internal class FakeLlamaBridge(
         checkLive(context, "context")
         check(p1 < 0)
         kv[context] = minOf(kvLength(context), p0)
+        lastErrorText = "" // the native guard clears the thread-local diagnostic on entry
         return LlamaStatus.OK
     }
 

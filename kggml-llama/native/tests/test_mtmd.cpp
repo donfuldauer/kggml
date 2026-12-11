@@ -273,6 +273,15 @@ TEST(LlamaMtmd, InvalidImagesAreRejectedWithErrorCodes) {
     // fuzz_llama_image regression (#204): a BMP header declaring height 0 decodes to a 0-row bitmap.
     auto flat = bmp_from_rgb(px, 8, 8);
     for (int i = 22; i < 26; ++i) flat[static_cast<size_t>(i)] = 0;
+    // A 54-byte header declaring 16000x16000 pixels is a decompression bomb: rejected before decoding (#387).
+    auto bomb = bmp_from_rgb(px, 1, 1);
+    bomb.resize(54);
+    for (const size_t at : {size_t{18}, size_t{22}}) {
+        bomb[at] = 0x80;
+        bomb[at + 1] = 0x3E; // 16000
+        bomb[at + 2] = 0;
+        bomb[at + 3] = 0;
+    }
 
     struct Case {
         kggml_llama_image image;
@@ -287,6 +296,7 @@ TEST(LlamaMtmd, InvalidImagesAreRejectedWithErrorCodes) {
         {{garbage.data(), garbage.size(), KGGML_LLAMA_IMAGE_ENCODED, 0, 0}, "could not decode"},
         {{bmp.data(), bmp.size(), KGGML_LLAMA_IMAGE_ENCODED, 0, 0}, "could not decode"},
         {{flat.data(), flat.size(), KGGML_LLAMA_IMAGE_ENCODED, 0, 0}, "zero width or height"},
+        {{bomb.data(), bomb.size(), KGGML_LLAMA_IMAGE_ENCODED, 0, 0}, "declares 16000x16000 pixels"},
     };
     for (const auto & c : cases) {
         kggml_llama_mtmd_chunks * chunks = reinterpret_cast<kggml_llama_mtmd_chunks *>(0x1);
@@ -317,6 +327,27 @@ TEST(LlamaMtmd, InvalidImagesAreRejectedWithErrorCodes) {
     ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), "ab", nullptr, 0, 1, 1, &chunks), KGGML_STATUS_OK);
     kggml_llama_mtmd_chunks_free(chunks);
     kggml_llama_mtmd_chunks_free(nullptr);
+}
+
+TEST(LlamaMtmd, APromptEndingInAnImageHasNoLogits) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    auto mt = load_tiny_mmproj(model.get());
+    ASSERT_TRUE(mt);
+    const auto px = rgb_pattern(kTinyMmprojImageSize, kTinyMmprojImageSize, 1);
+    const kggml_llama_image image = rgb_image(px, kTinyMmprojImageSize, kTinyMmprojImageSize);
+    auto ctx = make_context(model.get(), small_context_params());
+    ASSERT_TRUE(ctx);
+    const std::string prompt = std::string("ab ") + kggml_llama_mtmd_default_marker();
+    int32_t n_past = -1;
+    ASSERT_EQ(kggml_llama_mtmd_eval(mt.get(), ctx.get(), prompt.c_str(), &image, 1, 0, 0, 0, 1, &n_past),
+              KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    // The image chunk computes no logits: asking for them is an argument error, not a native failure (#387).
+    const float * logits = nullptr;
+    int32_t n_vocab = 0;
+    EXPECT_EQ(kggml_llama_get_logits(ctx.get(), &logits, &n_vocab), KGGML_STATUS_INVALID_ARGUMENT)
+        << kggml_llama_last_error();
 }
 
 TEST(LlamaMtmd, EvalChecksContextCapacityAndOwnership) {

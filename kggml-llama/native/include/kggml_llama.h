@@ -257,8 +257,12 @@ KGGML_LLAMA_API int32_t kggml_llama_abort_requested(const kggml_llama_context * 
  * (or embeddings) are computed for the final token and readable with kggml_llama_get_logits() /
  * kggml_llama_get_embeddings(). Returns KGGML_STATUS_CANCELLED if an abort was requested before or during the
  * call (the KV cache then holds a partial batch: remove it with kggml_llama_memory_seq_rm()),
- * KGGML_STATUS_INVALID_ARGUMENT for out-of-vocabulary tokens / invalid positions or sequence ids, and
- * KGGML_STATUS_BUFFER_TOO_SMALL when the KV cache has no room left for the batch (context full).
+ * KGGML_STATUS_INVALID_ARGUMENT for out-of-vocabulary tokens / invalid positions or sequence ids (and, in a
+ * pooled embeddings context, for more than n_batch tokens: the pooled embedding covers one batch), and
+ * KGGML_STATUS_BUFFER_TOO_SMALL when the KV cache has no room left for the batch (context full). On any other
+ * failure than CANCELLED the positions of this batch that the sequence did not hold before the call are removed
+ * again, so no partial batch stays in the KV cache (except in memories without partial removal, such as recurrent
+ * models: remove the sequence there).
  */
 KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, const kggml_llama_token * tokens,
                                                 int32_t n_tokens, int32_t pos0, int32_t seq_id, int32_t logits_last);
@@ -336,7 +340,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_memory_seq_shift(kggml_llama_context * 
 /**
  * Copies the embedding of sequence `seq_id` from the last decode of an embeddings = 1 context: the pooled
  * sequence embedding when pooling != NONE, otherwise the last token's embedding. `normalize` = 1 L2-normalizes
- * the copy. BUFFER_TOO_SMALL protocol on `out_count` (= n_embd).
+ * the copy. BUFFER_TOO_SMALL protocol on `out_count` (= n_embd). With RANK pooling (a reranker) the copy is the
+ * sequence's n_cls_out rank scores instead, never normalized.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_get_embeddings(kggml_llama_context * context, int32_t seq_id,
                                                         int32_t normalize, float * out, int32_t capacity,
@@ -364,7 +369,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_save(kggml_llama_context * contex
  * `seq_id`, which may differ from the saved one). The context must use the same model and a compatible
  * configuration. Logits / embeddings of the decode that preceded the save are not restored: decode the next token
  * (at position kggml_llama_memory_seq_pos_max() + 1) before sampling. Returns KGGML_STATUS_INVALID_ARGUMENT when
- * llama.cpp rejects the data.
+ * llama.cpp rejects the data; a rejected whole-context state (seq_id < 0) leaves the KV cache empty, never partly
+ * restored.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * context, int32_t seq_id, const uint8_t * data,
                                                     size_t size);
@@ -419,7 +425,7 @@ typedef struct kggml_llama_sampler_params {
     float top_p;               /* >= 1 = disabled, default 0.95                                         */
     float min_p;               /* <= 0 = disabled, default 0.05                                         */
     float repeat_penalty;      /* 1 = disabled (default); > 0, below 0.01 clamped to 0.01               */
-    int32_t repeat_last_n;     /* window of the repeat / frequency / presence penalties, 64 (clamped)   */
+    int32_t repeat_last_n;     /* >= 0 window of the repeat / frequency / presence penalties, 64 (clamped) */
     uint32_t seed;             /* RNG seed of dist / XTC / mirostat, default 0xFFFFFFFF = random        */
     const char * grammar;      /* GBNF grammar constraining every sampled token, NULL = none            */
     const char * grammar_root; /* start symbol, NULL = "root"                                           */
@@ -561,6 +567,12 @@ KGGML_LLAMA_API const char * kggml_llama_mtmd_default_marker(void);
 
 #define KGGML_LLAMA_IMAGE_RGB     0 /* raw packed RGB888, width * height * 3 bytes            */
 #define KGGML_LLAMA_IMAGE_ENCODED 1 /* PNG / JPEG / BMP / GIF / ... bytes, decoded in memory  */
+
+/* An encoded image whose header declares more than KGGML_LLAMA_MAX_IMAGE_SIDE pixels per side or
+ * KGGML_LLAMA_MAX_IMAGE_PIXELS pixels in all is rejected with KGGML_STATUS_INVALID_ARGUMENT before it is decoded
+ * (a few bytes can declare an image of gigabytes). Larger images: downscale them first, or pass them as RGB. */
+#define KGGML_LLAMA_MAX_IMAGE_SIDE   16384u
+#define KGGML_LLAMA_MAX_IMAGE_PIXELS (8192ull * 8192ull)
 
 typedef struct kggml_llama_image {
     const uint8_t * data;

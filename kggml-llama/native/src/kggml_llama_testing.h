@@ -78,6 +78,14 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_force_no_shift(kggml_llama_context
 KGGML_LLAMA_API kggml_status kggml_llama_test_sampler_chain(kggml_llama_sampler * sampler, char * buf, size_t cap,
                                                             size_t * out_len);
 
+/**
+ * The log-probability record kggml_llama_sampler_sample() keeps for `logits` (#298, #387): the top `n` tokens and their
+ * log-probabilities into `out_tokens` / `out_logprobs`, and token 0's log-probability into `*out_token0_logprob`.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_test_top_logprobs(const float * logits, int32_t n_vocab, int32_t n,
+                                                           kggml_llama_token * out_tokens, float * out_logprobs,
+                                                           float * out_token0_logprob);
+
 #ifdef __cplusplus
 }
 #endif

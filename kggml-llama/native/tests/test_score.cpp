@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 #include <vector>
 
@@ -230,3 +231,29 @@ TEST_F(LlamaScoreTest, RejectsAnEmbeddingsContext) {
     EXPECT_EQ(kggml_llama_score(ctx.get(), tokens.data(), 4, 0, 1, 0, nullptr, 0, lp, nullptr, nullptr, nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
 }
+
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+TEST(LlamaLogprobs, NanLogitsRankLastAndNoLogprobIsNan) {
+    // #387 B068: NaN logits broke the comparator's strict weak ordering, and NaN / all -inf rows gave NaN logprobs.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const std::vector<float> logits = {nan, 1.0f, nan, 3.0f, 2.0f, nan};
+    std::vector<kggml_llama_token> tokens(6);
+    std::vector<float> logprobs(6);
+    float token0 = 0.0f;
+    ASSERT_EQ(kggml_llama_test_top_logprobs(logits.data(), 6, 6, tokens.data(), logprobs.data(), &token0),
+              KGGML_STATUS_OK);
+    EXPECT_EQ(tokens, (std::vector<kggml_llama_token>{3, 4, 1, 0, 2, 5})) << "numbers first, NaN last by id";
+    for (const float lp : logprobs) EXPECT_FALSE(std::isnan(lp));
+    EXPECT_EQ(token0, -inf);
+    const double total = std::exp(logprobs[0]) + std::exp(logprobs[1]) + std::exp(logprobs[2]);
+    EXPECT_NEAR(total, 1.0, 1e-5) << "the finite logits form the distribution";
+
+    const std::vector<float> banned = {-inf, -inf, -inf};
+    ASSERT_EQ(kggml_llama_test_top_logprobs(banned.data(), 3, 2, tokens.data(), logprobs.data(), &token0),
+              KGGML_STATUS_OK);
+    EXPECT_EQ(logprobs[0], -inf);
+    EXPECT_EQ(logprobs[1], -inf);
+    EXPECT_EQ(token0, -inf);
+}
+#endif

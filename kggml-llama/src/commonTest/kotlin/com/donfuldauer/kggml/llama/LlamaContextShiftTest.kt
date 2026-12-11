@@ -311,6 +311,22 @@ class LlamaContextShiftTest {
         }
     }
 
+    @Test
+    fun aFailedDecodeAfterAShiftReportsItsOwnDiagnostic() = runTest {
+        // #387 B073: emptying the session after the failure replaced the decode's thread-local message.
+        val bridge = shiftingBridge()
+        bridge.queuedDecodeError = "no KV slot for the shifted batch"
+        bridge.onDecode = { b, _, pos0 ->
+            if (pos0 == 63) b.decodeStatusQueue.addLast(LlamaStatus.NATIVE_FAILURE)
+            LlamaStatus.OK
+        }
+        openTestEngine(bridge).use { engine ->
+            val error = assertIs<TokenEvent.Error>(engine.generate("hi", greedy.copy(maxTokens = 200), ContextShift()).events().last())
+            assertTrue("no KV slot for the shifted batch" in error.exception.message.orEmpty(), error.exception.message)
+            assertEquals(0, engine.sessionTokenCount)
+        }
+    }
+
     // ---- chat ----------------------------------------------------------------------------------------------------
     //
     // The fake renders "<role>content</role>" per message and "<assistant>" as the generation prompt, one token per

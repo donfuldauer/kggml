@@ -11,6 +11,7 @@ import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.testing.ConcurrentLog
+import com.donfuldauer.kggml.testing.NativeHold
 import com.donfuldauer.kggml.testing.awaitCondition
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.coroutines.CoroutineContext
@@ -387,6 +388,38 @@ class LlamaEngineTest {
             fail = false
             assertEquals("z", engine.generateText("abc", GenerationOptions.GREEDY).text)
         }
+    }
+
+    @Test
+    fun aFailedPromptDecodeReportsItsOwnDiagnosticNotTheCleanups() = runTest {
+        // #387 B073: the cleanup's native call cleared the thread-local message before the error was built.
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("z"))
+        bridge.onDecode = { b, _, _ ->
+            b.lastErrorText = "llama_decode failed: -3"
+            LlamaStatus.NATIVE_FAILURE
+        }
+        openTestEngine(bridge).use { engine ->
+            val error = assertIs<TokenEvent.Error>(engine.events("abc").single())
+            assertIs<NativeFailureException>(error.exception)
+            assertTrue("llama_decode failed: -3" in error.exception.message.orEmpty(), error.exception.message)
+            assertEquals(0, bridge.kvLength(bridge.live.entries.first { it.value == "context" }.key), "cleaned up")
+        }
+    }
+
+    @Test
+    fun closeBeforeTheNativeAbortIsArmedStillCancelsTheCall() = runTest {
+        // #387 B071: a close() landing between clearAbort and abortGate.arm() fired an unarmed gate (a no-op), and
+        // the native call then ran to completion.
+        val bridge = FakeLlamaBridge()
+        val engine = openTestEngine(bridge)
+        val hold = NativeHold()
+        bridge.onClearAbort = { hold.hold() } // the engine thread is right before arm()
+        bridge.gate.blocking = true // without an abort the decode would never end
+        val running = async(Dispatchers.Default) { runCatching { engine.embed("abc") } }
+        awaitCondition { hold.isHeld }
+        engine.close()
+        hold.release()
+        assertIs<InferenceCancelledException>(running.await().exceptionOrNull())
     }
 
     // ---- cancellation -------------------------------------------------------------------------------------

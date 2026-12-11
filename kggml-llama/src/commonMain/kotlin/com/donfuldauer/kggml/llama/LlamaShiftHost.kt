@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,7 +18,27 @@ internal const val SESSION_SEQ: Int = 0
 /** Throws the right exception for a non-OK [status] of [bridge]. Must run right after the native call. */
 internal suspend fun LlamaEngine.throwOnFailure(bridge: NativeLlamaBridge, status: Int, operation: String) {
     if (status == LlamaStatus.OK) return
+    throwNativeError(status, bridge.nativeError(status, operation, activeBackend))
+}
+
+/**
+ * Throws the right exception for a non-OK [status] of [bridge] once [cleanup] (dropping a partially evaluated batch)
+ * ran. The native diagnostic is read first: the cleanup's own native calls would replace the thread-local message
+ * (#387). A failing cleanup never replaces the error.
+ */
+internal suspend inline fun LlamaEngine.throwAfterCleanup(
+    bridge: NativeLlamaBridge,
+    status: Int,
+    operation: String,
+    cleanup: () -> Unit,
+): Nothing {
     val error = bridge.nativeError(status, operation, activeBackend)
+    val _ = runCatching(cleanup) // best effort: the caller reports `error`
+    throwNativeError(status, error)
+}
+
+/** Throws [error], the exception of native [status]: a cancellation when the call was cancelled or the engine closed. */
+internal suspend fun LlamaEngine.throwNativeError(status: Int, error: InferenceException): Nothing {
     if (status == LlamaStatus.CANCELLED) {
         currentCoroutineContext().ensureActive() // caller cancelled -> CancellationException
         if (isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation", error)
