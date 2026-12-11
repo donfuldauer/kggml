@@ -63,17 +63,22 @@ internal object WhisperLanguages {
      * @throws InvalidInputException for an unknown language, one beyond the model's languages (`"yue"` on a 99-language
      *   model), or any language other than English on an English-only model.
      */
-    fun normalize(language: String?, count: Int): String? {
-        if (language == null) return null
-        if (language.equals(AUTO, ignoreCase = true)) return AUTO
+    fun normalize(language: String?, count: Int): String? = when {
+        language == null -> null
+        language.equals(AUTO, ignoreCase = true) -> AUTO
+        else -> CODES[supportedId(language, count)]
+    }
+
+    /** Id of [language] if a model with [count] languages supports it; otherwise throws as described in [normalize]. */
+    private fun supportedId(language: String, count: Int): Int {
         val id = idOf(language)
-        if (id < 0) throw InvalidInputException("unknown language '$language'")
-        if (count <= 1 && id != 0) {
-            throw InvalidInputException("language '$language' is not supported: the model is English-only")
+        val problem = when {
+            id < 0 -> "unknown language '$language'"
+            count <= 1 && id != 0 -> "language '$language' is not supported: the model is English-only"
+            id >= count -> "language '$language' is not supported by this model ($count languages)"
+            else -> null
         }
-        if (id >= count) {
-            throw InvalidInputException("language '$language' is not supported by this model ($count languages)")
-        }
-        return CODES[id]
+        if (problem != null) throw InvalidInputException(problem)
+        return id
     }
 }
