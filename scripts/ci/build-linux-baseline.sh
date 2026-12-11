@@ -120,11 +120,14 @@ if [[ ${engines} -eq 1 ]]; then
         exit 1
       }
     done
-    if readelf --dyn-syms -W "${core}" | awk '$7 != "UND" {print $8}' | grep -Eq '^(ggml_init|gguf_init_empty)(@|$)'; then
+    # Captured first: grep -q on a pipe can end it early, and pipefail would then turn a match into a failure.
+    defined="$(readelf --dyn-syms -W "${core}" | awk '$7 != "UND" {print $8}')"
+    if grep -Eq '^(ggml_init|gguf_init_empty)(@|$)' <<<"${defined}"; then
       echo "FAIL: libkggml_${engine} defines ggml symbols (a ggml copy)" >&2
       exit 1
     fi
-    readelf -d "${jni}" | grep -q "NEEDED.*\[libkggml_${engine}\.so\." || {
+    jni_needed="$(readelf -d "${jni}")"
+    grep -q "NEEDED.*\[libkggml_${engine}\.so\." <<<"${jni_needed}" || {
       echo "FAIL: libkggml_${engine}_jni does not link libkggml_${engine}" >&2
       exit 1
     }

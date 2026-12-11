@@ -304,7 +304,7 @@ audit_jars() {
 # the set holds the whisper engine (jars built without -Pkggml.bundleNative carry none), and only the host's
 # architecture, which every nm reads.
 audit_jar_natives() {
-  local dir="$1" arch platform natives list jar f
+  local dir="$1" arch platform natives list jar f entries
   [[ "$(uname -s)" == Linux ]] || return 0
   arch="$(uname -m)"
   [[ "${arch}" != arm64 ]] || arch=aarch64
@@ -313,7 +313,12 @@ audit_jar_natives() {
   mkdir -p "${natives}"
   for jar in "${dir}"/*.jar; do
     [[ -f "${jar}" ]] || continue
-    unzip -qo "${jar}" "kggml/native/${platform}/*" -d "${natives}" >/dev/null 2>&1 || true
+    # A jar without this platform's natives is fine; one that lists them must extract cleanly (a corrupt entry
+    # would otherwise leave an empty file that is skipped as non-ELF and pass the audit).
+    entries="$(unzip -Z1 "${jar}" 2>/dev/null)" || die "jars: cannot list ${jar}"
+    grep -q "^kggml/native/${platform}/." <<<"${entries}" || continue
+    unzip -qo "${jar}" "kggml/native/${platform}/*" -d "${natives}" >/dev/null \
+      || fail "jars: cannot extract kggml/native/${platform}/ from ${jar##*/}"
   done
   list="${WORK}/jar-natives.list"
   : >"${list}"

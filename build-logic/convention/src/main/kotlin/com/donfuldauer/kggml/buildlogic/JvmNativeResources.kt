@@ -3,12 +3,16 @@ package com.donfuldauer.kggml.buildlogic
 import java.io.File
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 
@@ -31,9 +35,17 @@ public abstract class StageJvmEngineNativesTask : DefaultTask() {
     @get:Input
     public abstract val platform: Property<String>
 
-    /** The release install prefix (its `lib/` and `bin/` are searched); written by the native build, not tracked. */
+    /** The release install prefix (its `lib/` and `bin/` are searched); tracked through [installedLibraries]. */
     @get:Internal
     public abstract val installDir: DirectoryProperty
+
+    /**
+     * The engine's installed libraries under [installDir] (set up by the plugin), tracked so a rebuilt library re-runs
+     * the staging instead of leaving the previous one in the JVM resources.
+     */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    public abstract val installedLibraries: ConfigurableFileCollection
 
     /** Root of the staged resources (`kggml/native/<platform>/` is written below it). */
     @get:OutputDirectory

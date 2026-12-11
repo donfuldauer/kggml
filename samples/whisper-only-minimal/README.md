@@ -136,15 +136,28 @@ A Swing window (`WhisperSamplePanel`) with the same controls; the model folder i
 
 ### Manual check: desktop natives from the published jars
 
-Since #389 the `kggml-whisper` (and `kggml-llama`, `kggml-diffusion`) JVM jars carry their own native libraries, so
-the sample runs on the published artifacts with no native path. On macOS arm64 and Windows x86_64 (the platforms CI
-cannot load from a jar), once a release or nightly snapshot containing #389 is published:
+Since #389 the `kggml-whisper`, `kggml-llama` and `kggml-diffusion` JVM jars carry their own native libraries, so the
+desktop apps run on the published artifacts with no native path. Check it on macOS arm64 and Windows x86_64 (the
+platforms CI cannot load from a jar) with `-Pkggml.sdk=central`, which resolves the published jars instead of this
+checkout's projects:
 
-```bash
-(cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.sdk=central --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart")
-```
+- **Which build:** a release containing #389 once `gradle/libs.versions.toml` (here and in `samples/kggml-showcase`)
+  names it. For a nightly snapshot before that, set the `kggml` version in both catalogs to the snapshot version and
+  add the snapshot repository to both samples' `settings.gradle.kts`, as in
+  [RELEASING.md, "Nightly snapshots"](../../docs/RELEASING.md#nightly-snapshots).
+- **Whisper:**
 
-Pass when the JFK sentence is transcribed without any `kggml.*native.path` property and without
+  ```bash
+  (cd samples/whisper-only-minimal && ./gradlew runDesktop -Pkggml.sdk=central --args="--model /path/ggml-tiny.en.bin --audio /path/jfk.wav --backend CPU_ONLY --autostart")
+  ```
+
+  Pass when the JFK sentence is transcribed.
+- **Llama and diffusion:** run the showcase (`(cd samples/kggml-showcase && ./gradlew run -Pkggml.sdk=central)`), then
+  load a GGUF chat model in **LLM Chat** and send one prompt, and load a diffusion model in **Diffusion Image Studio**
+  and generate one image ([showcase README](../kggml-showcase/README.md)). Pass when a reply streams and the image
+  appears.
+
+Each passes only with no `kggml.*native.path` property or `KGGML_*NATIVE_PATH` variable set and no
 `UnsatisfiedLinkError`.
 
 ## macOS (Kotlin/Native)

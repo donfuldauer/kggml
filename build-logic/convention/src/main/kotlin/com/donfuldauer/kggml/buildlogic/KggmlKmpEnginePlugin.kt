@@ -213,6 +213,11 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
             this.engine.set(engine)
             this.platform.set(platform)
             installDir.set(releaseInstallDir)
+            installedLibraries.from(
+                fileTree(releaseInstallDir) {
+                    include("lib/libkggml_$engine*", "lib/kggml_$engine*", "bin/kggml_$engine*", "bin/libkggml_$engine*")
+                },
+            )
             loadOrder.set(listOf("kggml_$engine", "kggml_${engine}_jni"))
             outputDir.set(layout.buildDirectory.dir("generated/kggml-native/jvm"))
         }
@@ -259,6 +264,13 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
             if (bundledNatives) {
                 if (!bundleNative) throw GradleException("kggml.test.bundledNatives needs -Pkggml.bundleNative=true")
                 systemProperty("kggml.test.bundledNatives", "true")
+                // Environment overrides would win over the bundled libraries too: the test JVM must not inherit them.
+                environment.keys.removeAll(
+                    setOf(
+                        "KGGML_NATIVE_PATH",
+                        "KGGML_${engine.uppercase()}_NATIVE_PATH",
+                    ),
+                )
             } else {
                 jvmArgumentProviders.add(NativeLibraryPathArguments(engine, runtimeHostLibDir, engineHostLibDir))
             }

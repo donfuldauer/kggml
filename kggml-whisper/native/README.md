@@ -188,8 +188,9 @@ stream owns its own:
 - On the JVM, the shared `JvmEngineLibraryLoader` (`:kggml-runtime`) loads the runtime first (via `KggmlRuntime`),
   then `kggml_whisper` and `kggml_whisper_jni` from `-Dkggml.whisper.native.path` (Gradle points it at
   `build/native-whisper/lib` for `:kggml-whisper:jvmTest`), the `kggml.native.path` directory, the jar's
-  `/kggml/native/<os>-<arch>/` (listed in `index-whisper.txt`, extracted next to the runtime's libraries; the published
-  jar carries every desktop platform, #389), or `java.library.path`.
+  `/kggml/native/<os>-<arch>/` (listed in `index-whisper.txt`; the published jar carries every desktop platform, #389),
+  or `java.library.path`. Bundled libraries are extracted next to the runtime's when the runtime itself was extracted
+  from its jar, and into a temporary directory of their own when the runtime came from an explicit path.
 
 ## PCM conversion
 

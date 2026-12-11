@@ -47,6 +47,8 @@ class JvmWhisperLoaderWiringTest {
             System.getProperty(JvmEngineLibraryLoader.RUNTIME_PATH_PROPERTY).isNullOrBlank(),
             "no runtime path expected",
         )
+        assertTrue(System.getenv(loader.pathEnv).isNullOrBlank(), "no ${loader.pathEnv} expected")
+        assertTrue(System.getenv("KGGML_NATIVE_PATH").isNullOrBlank(), "no KGGML_NATIVE_PATH expected")
         loader.load()
         val origin = loader.origin
         assertTrue(origin != null && origin.startsWith("jar:"), "loaded from $origin, expected the bundled libraries")

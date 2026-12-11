@@ -167,6 +167,10 @@ config="Release"
 tests_flag="ON"
 [[ ${build_tests} -eq 1 ]] || tests_flag="OFF"
 
+# An ordinary build clears KGGML_SANITIZE explicitly: a cached value from an earlier --sanitize run in the same
+# --build-dir would otherwise survive (CMake keeps a cached variable the preset does not set).
+sanitize_args=()
+[[ -n "${sanitize}" ]] || sanitize_args+=("-DKGGML_SANITIZE=")
 echo "==> Configuring preset ${preset} -> ${BUILD_DIR}"
 # KGGML_WERROR=1 (CI, scripts/ci-local.sh) also configures with CMake's developer warnings as errors and reports
 # uninitialized variables (#204; arguments per CMake version: scripts/ci/cmake-dev-checks.sh).
@@ -175,7 +179,7 @@ source "${REPO_ROOT}/scripts/ci/cmake-dev-checks.sh"
 kggml_cmake_dev_checks
 kggml_cmake_launchers
 cmake -S "${NATIVE_DIR}" --preset "${preset}" -B "${BUILD_DIR}" ${cmake_dev_checks[@]+"${cmake_dev_checks[@]}"} "${cmake_launchers[@]}" -DKGGML_WHISPER_BUILD_TESTS="${tests_flag}" \
-  "-Dkggml-runtime_DIR=${RUNTIME_DIR}"
+  "-Dkggml-runtime_DIR=${RUNTIME_DIR}" ${sanitize_args[@]+"${sanitize_args[@]}"}
 
 echo "==> Building (-j${jobs})"
 cmake --build "${BUILD_DIR}" --config "${config}" -j "${jobs}"
