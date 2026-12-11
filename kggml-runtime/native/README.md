@@ -311,7 +311,7 @@ kggml-runtime/native/scripts/build-apple-static.sh   # --coreml to advertise the
 | Platform | Binding | Library loading |
 | --- | --- | --- |
 | Android | JNI (`jniMain`) | `System.loadLibrary("kggml_runtime_jni")` from the AAR's jniLibs |
-| JVM Desktop | JNI (`jniMain`) | `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`), else extracted from the jar's `/kggml/native/<os>-<arch>/` (listed in `index.txt` in load order), else `java.library.path` |
+| JVM Desktop | JNI (`jniMain`) | `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`), else extracted from the jar's `/kggml/native/<os>-<arch>/` (listed in `index.txt` in load order), else `java.library.path`. Each engine jar carries its own libraries the same way (`index-<engine>.txt`, #389), extracted next to the runtime's |
 | iOS, macOS (`appleMain`) | cinterop (`src/nativeInterop/cinterop/kggmlRuntime.def`) | Static: the klib embeds `libkggml_runtime.a` (`-staticLibrary`) and the `.def` lists the system frameworks (Metal, MetalKit, Foundation, Accelerate, `libc++`), so the Kotlin/Native final link of a consumer's framework or test executable needs nothing else |
 
 ```bash

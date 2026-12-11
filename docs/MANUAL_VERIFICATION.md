@@ -376,3 +376,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#301] `detectLanguage` with a released multilingual model (`ggml-base.bin`) names the right language on short
   real clips in English, German, Japanese and Spanish —
   [README, "Language detection"](../README.md#language-detection)
+- [ ] [#389] Whisper, llama and diffusion each load from the published `-jvm` jars alone (no native path) on macOS
+  arm64 and Windows x86_64 —
+  [whisper-only-minimal README, "Manual check: desktop natives from the published jars"](../samples/whisper-only-minimal/README.md#manual-check-desktop-natives-from-the-published-jars)

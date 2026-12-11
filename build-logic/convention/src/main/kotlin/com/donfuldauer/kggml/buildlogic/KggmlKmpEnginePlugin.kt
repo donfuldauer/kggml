@@ -35,7 +35,12 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  * - Opt-in switches (Gradle properties, default `false`, so `./gradlew check` needs no C/C++ toolchain):
  *   `-Pkggml.requireNative=true` builds the host native runtime + engine before `jvmTest` and makes native-backed
  *   jvmTest / Apple test cases FAIL instead of skip when the libraries are missing; `-Pkggml.bundleNative=true`
- *   packages the Android ABIs (arm64-v8a, x86_64) of `libkggml_<engine>(+_jni)` into the AAR jniLibs.
+ *   packages the Android ABIs (arm64-v8a, x86_64) of `libkggml_<engine>(+_jni)` into the AAR jniLibs and the release
+ *   desktop libraries into the JVM jar (`/kggml/native/<platform>/`, index `index-<engine>.txt`, issue #389);
+ *   `-Pkggml.nativePlatform=<os>-<arch>` builds (linux-aarch64: cross-compiles) or only stages (windows-aarch64, built
+ *   beforehand by `native/scripts/build-windows-arm64.cmd`) another platform's, like `:kggml-runtime`;
+ *   `-Pkggml.extraJvmEngineNativeResources=<dir>[,<dir>...]` (with `bundleNative`) also packages the desktop libraries
+ *   staged on other hosts: each `<dir>` holds `<engine>/kggml/native/<platform>/` (the release workflow).
  * - Android: the published consumer keep rules from `consumer-rules.pro` (JNI entry points and callbacks that
  *   C++ binds by name).
  * - Source sets: the `jni` group shared by androidMain + jvmMain (the JNI bridge; appleMain uses cinterop),
@@ -46,10 +51,14 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  *   the engine's prelinked Apple static library `build/native-apple/<slice>/libkggml_<engine>.a` in the klib
  *   ([embedAppleStaticLibrary], issue #285); ggml in it resolves against `:kggml-runtime`'s `libkggml_runtime.a`.
  * - Tasks in group `kggml native`: `buildNativeHost` (after `:kggml-runtime:buildNativeHost`), `nativeCtest`,
- *   `buildNativeAndroid` (after `:kggml-runtime:buildNativeAndroid`) and, with `bundleNative`,
- *   `stageAndroidJniLibs` ([wireAndroidJniLibs]).
+ *   `buildNativeAndroid` (after `:kggml-runtime:buildNativeAndroid`), `buildNativeHostRelease` (after
+ *   `:kggml-runtime:buildNativeHostRelease`; installs into the runtime's release prefix
+ *   `build/native-release-install`), `stageJvmNativeResources` ([StageJvmEngineNativesTask]) and, with
+ *   `bundleNative`, `stageAndroidJniLibs` ([wireAndroidJniLibs]).
  * - `jvmTest`: `kggml.test.requireNative`, and `kggml.native.path` / `kggml.<engine>.native.path` when the host
- *   build trees contain both JNI bridges; the host libraries are tracked as task inputs.
+ *   build trees contain both JNI bridges; the host libraries are tracked as task inputs. With
+ *   `-Pkggml.test.bundledNatives=true` (and `bundleNative`) no path is set, so the libraries load from the bundled
+ *   JVM resources (issue #389).
  * - Apple test tasks (`iosArm64`, `iosSimulatorArm64`, `macosArm64`: `<target>Test`, `linkDebugTest<Target>`) run only
  *   when the engine's and the runtime's Apple static libraries exist (and throw with `requireNative`).
  *
@@ -66,6 +75,7 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
 
         val requireNative = providers.gradleProperty("kggml.requireNative").map(String::toBoolean).getOrElse(false)
         val bundleNative = providers.gradleProperty("kggml.bundleNative").map(String::toBoolean).getOrElse(false)
+        val nativePlatform = providers.gradleProperty("kggml.nativePlatform").orNull?.trim()?.takeIf { it.isNotEmpty() }
 
         val rootDir = rootProject.layout.projectDirectory
         val nativeDir = layout.projectDirectory.dir("native")
@@ -170,8 +180,66 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
             dependsOn(":kggml-runtime:buildNativeAndroid")
         }
 
+        // The release desktop libraries the JVM jar ships (issue #389), linked against the release runtime
+        // (build/native-release) and installed into its prefix next to the runtime's own libraries.
+        val releaseInstallDir = rootBuildDir.dir("native-release-install")
+        val platform = nativePlatform ?: hostJvmPlatformId()
+        val buildNativeHostRelease = tasks.register<Exec>("buildNativeHostRelease") {
+            group = NATIVE_TASK_GROUP
+            description = "Builds and installs the release (no tests, no test hooks) $engine libraries for $platform " +
+                "into <root>/build/native-release-install."
+            workingDir(rootDir)
+            val crossTarget = platform.takeIf { it != hostJvmPlatformId() }
+            commandLine(
+                listOf(
+                    "bash",
+                    buildHostScript,
+                    "--no-tests",
+                    "--runtime-dir",
+                    rootBuildDir.dir("native-release").asFile.absolutePath,
+                    "--build-dir",
+                    rootBuildDir.dir("native-$engine-release").asFile.absolutePath,
+                    "--install",
+                    releaseInstallDir.asFile.absolutePath,
+                ) + listOfNotNull(crossTarget?.let { "--target" }, crossTarget),
+            )
+            dependsOn(":kggml-runtime:buildNativeHostRelease")
+        }
+        val stageJvmNativeResources = tasks.register<StageJvmEngineNativesTask>("stageJvmNativeResources") {
+            group = NATIVE_TASK_GROUP
+            description = "Copies the release $engine libraries into JVM resources (/kggml/native/<platform>/) with " +
+                "the load-order index index-$engine.txt."
+            dependsOn(buildNativeHostRelease)
+            this.engine.set(engine)
+            this.platform.set(platform)
+            installDir.set(releaseInstallDir)
+            installedLibraries.from(
+                fileTree(releaseInstallDir) {
+                    include("lib/libkggml_$engine*", "lib/kggml_$engine*", "bin/kggml_$engine*", "bin/libkggml_$engine*")
+                },
+            )
+            loadOrder.set(listOf("kggml_$engine", "kggml_${engine}_jni"))
+            outputDir.set(layout.buildDirectory.dir("generated/kggml-native/jvm"))
+        }
+
         if (bundleNative) {
             wireAndroidJniLibs(buildNativeAndroid, androidJniLibsDir)
+            val jvmResources = extensions.getByType(KotlinMultiplatformExtension::class.java)
+                .sourceSets.getByName("jvmMain").resources
+            jvmResources.srcDir(stageJvmNativeResources)
+            providers.gradleProperty("kggml.extraJvmEngineNativeResources").orNull
+                ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+                .map { file(it).resolve(engine) }
+                .forEach { dir ->
+                    val platforms = dir.resolve("kggml/native").listFiles()
+                        ?.filter { it.resolve("index-$engine.txt").isFile }.orEmpty()
+                    if (platforms.isEmpty()) {
+                        throw GradleException(
+                            "kggml.extraJvmEngineNativeResources: no kggml/native/<platform>/index-$engine.txt under $dir",
+                        )
+                    }
+                    jvmResources.srcDir(dir)
+                }
         }
 
         // -----------------------------------------------------------------------------------------------------
@@ -189,7 +257,23 @@ public class KggmlKmpEnginePlugin : Plugin<Project> {
                 .withPathSensitivity(PathSensitivity.RELATIVE)
             inputs.files(fileTree(engineHostLibDir)).withPropertyName("nativeLibs.${engine}Dir")
                 .withPathSensitivity(PathSensitivity.RELATIVE)
-            jvmArgumentProviders.add(NativeLibraryPathArguments(engine, runtimeHostLibDir, engineHostLibDir))
+            // Issue #389: -Pkggml.test.bundledNatives=true (with bundleNative) gives the test JVM no native path, so the
+            // runtime and the engine load from the bundled JVM resources only, as in an app using the published jars.
+            val bundledNatives = providers.gradleProperty("kggml.test.bundledNatives").map(String::toBoolean)
+                .getOrElse(false)
+            if (bundledNatives) {
+                if (!bundleNative) throw GradleException("kggml.test.bundledNatives needs -Pkggml.bundleNative=true")
+                systemProperty("kggml.test.bundledNatives", "true")
+                // Environment overrides would win over the bundled libraries too: the test JVM must not inherit them.
+                environment.keys.removeAll(
+                    setOf(
+                        "KGGML_NATIVE_PATH",
+                        "KGGML_${engine.uppercase()}_NATIVE_PATH",
+                    ),
+                )
+            } else {
+                jvmArgumentProviders.add(NativeLibraryPathArguments(engine, runtimeHostLibDir, engineHostLibDir))
+            }
         }
 
         // Apple test executables (iOS, macOS) link the engine's and the runtime's Apple static libraries (macOS only).

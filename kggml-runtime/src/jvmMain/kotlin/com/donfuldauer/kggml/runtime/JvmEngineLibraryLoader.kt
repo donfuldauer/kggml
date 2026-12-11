@@ -2,6 +2,8 @@ package com.donfuldauer.kggml.runtime
 
 import com.donfuldauer.kggml.core.InternalKggmlApi
 import java.io.File
+import java.io.InputStream
+import java.nio.file.Files
 
 /**
  * Loads the native libraries of one Kggml engine module (`kggml_<engine>` and its JNI bridge `kggml_<engine>_jni`)
@@ -15,32 +17,59 @@ import java.io.File
  *    (e.g. `build/native-<engine>/lib`).
  * 2. **Runtime directory** — the `kggml.native.path` directory ([RUNTIME_PATH_PROPERTY]), when it also contains
  *    [jniLibrary].
- * 3. **`java.library.path`** — `System.loadLibrary(jniLibrary)`.
+ * 3. **Bundled in the engine jar** (issue #389) — `/kggml/native/<platform>/`[indexFile] lists the engine's bundled
+ *    libraries in load order, next to the runtime's own `index.txt` in the same directory layout. They are extracted
+ *    into the directory the runtime was extracted to (so the engine library's `$ORIGIN` / `@loader_path` references
+ *    to `libggml` and `libkggml_runtime` name the copies already loaded), or into a private temporary directory when
+ *    the runtime came from elsewhere, and loaded from there.
+ * 4. **`java.library.path`** — `System.loadLibrary(jniLibrary)`.
  *
  * [load] is thread-safe and loads at most once per loader; keep one instance per engine.
  */
 @InternalKggmlApi
-public class JvmEngineLibraryLoader internal constructor(
-    private val engine: String,
-    private val systemProperty: (String) -> String?,
-    private val environmentVariable: (String) -> String?,
-    private val loadLibraryFile: (String) -> Unit,
-    private val loadLibraryByName: (String) -> Unit,
-    private val loadRuntime: () -> Unit,
-) {
+public class JvmEngineLibraryLoader internal constructor(private val engine: String, private val hooks: Hooks) {
+    /**
+     * What the loader reads from and does to the process, replaceable in tests: system properties, environment
+     * variables, `System.load` / `System.loadLibrary`, the shared-runtime load, the bundled resources, the platform id
+     * and the directory the runtime was extracted to.
+     */
+    internal data class Hooks(
+        val systemProperty: (String) -> String?,
+        val environmentVariable: (String) -> String?,
+        val loadLibraryFile: (String) -> Unit,
+        val loadLibraryByName: (String) -> Unit,
+        val loadRuntime: () -> Unit,
+        val openResource: (String) -> InputStream?,
+        val platform: () -> String,
+        val runtimeExtractionDir: () -> File?,
+    )
+
     /**
      * Creates the loader of the engine named [engine] (`"whisper"`, `"llama"` or `"diffusion"`), which determines
-     * every library, property and environment variable name.
+     * every library, property and environment variable name. Bundled libraries are looked up through the class loader
+     * of [resourceAnchor]: pass a class of the engine module, so its jar is found even when it is not on the class
+     * loader of `:kggml-runtime`.
      */
-    public constructor(engine: String) : this(
-        engine = engine,
-        systemProperty = System::getProperty,
-        environmentVariable = System::getenv,
-        loadLibraryFile = System::load,
-        loadLibraryByName = System::loadLibrary,
-        // Loads the shared ggml runtime (throws NativeFailureException if it cannot).
-        loadRuntime = { KggmlRuntime.info() },
+    public constructor(engine: String, resourceAnchor: Class<*>) : this(
+        engine,
+        Hooks(
+            systemProperty = System::getProperty,
+            environmentVariable = System::getenv,
+            loadLibraryFile = System::load,
+            loadLibraryByName = System::loadLibrary,
+            // Loads the shared ggml runtime (throws NativeFailureException if it cannot).
+            loadRuntime = { KggmlRuntime.info() },
+            openResource = resourceAnchor::getResourceAsStream,
+            platform = { JvmNativeLibraryLoader.platformId() },
+            runtimeExtractionDir = { JvmNativeLibraryLoader.extractionDir },
+        ),
     )
+
+    /**
+     * Creates the loader of the engine named [engine], looking bundled libraries up through the class loader of
+     * `:kggml-runtime`.
+     */
+    public constructor(engine: String) : this(engine, JvmEngineLibraryLoader::class.java)
 
     init {
         require(engine.isNotBlank() && engine.none(Char::isWhitespace)) { "Invalid engine name '$engine'" }
@@ -58,10 +87,19 @@ public class JvmEngineLibraryLoader internal constructor(
     /** Library base names in load order: the engine library, then the JNI bridge that links against it. */
     public val loadOrder: List<String> = listOf("kggml_$engine", jniLibrary)
 
+    /**
+     * Name of the engine's load-order index in `/kggml/native/<platform>/` of its jar: `index-<engine>.txt` (the
+     * runtime's own is `index.txt`, so both can share the directory layout without one jar's index hiding another's).
+     */
+    public val indexFile: String = "index-$engine.txt"
+
     @Volatile
     private var loadedFrom: String? = null
 
-    /** Human-readable origin of the loaded libraries (a directory or `java.library.path`); `null` until [load]. */
+    /**
+     * Human-readable origin of the loaded libraries (a directory, `jar:<platform>` or `java.library.path`); `null`
+     * until [load].
+     */
     public val origin: String?
         get() = loadedFrom
 
@@ -73,17 +111,17 @@ public class JvmEngineLibraryLoader internal constructor(
         if (loadedFrom != null) return
         synchronized(this) {
             if (loadedFrom != null) return
-            loadRuntime()
+            hooks.loadRuntime()
             loadedFrom = loadOnce()
         }
     }
 
     /** Looks the engine libraries up (without loading the runtime) and returns where they were loaded from. */
     internal fun loadOnce(): String {
-        val explicit = systemProperty(pathProperty)?.takeIf { it.isNotBlank() }
-            ?: environmentVariable(pathEnv)?.takeIf { it.isNotBlank() }
+        val explicit = hooks.systemProperty(pathProperty)?.takeIf { it.isNotBlank() }
+            ?: hooks.environmentVariable(pathEnv)?.takeIf { it.isNotBlank() }
         val runtimeDir = if (explicit == null) {
-            systemProperty(RUNTIME_PATH_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)
+            hooks.systemProperty(RUNTIME_PATH_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)
                 ?.takeIf { File(it, System.mapLibraryName(jniLibrary)).isFile }
         } else {
             null
@@ -91,14 +129,33 @@ public class JvmEngineLibraryLoader internal constructor(
         return when {
             explicit != null -> explicit.also { loadFromDirectory(File(it)) }
             runtimeDir != null -> runtimeDir.path.also { loadFromDirectory(runtimeDir) }
-            else -> "java.library.path".also { loadLibraryByName(jniLibrary) }
+            else -> loadFromJar() ?: "java.library.path".also { hooks.loadLibraryByName(jniLibrary) }
         }
+    }
+
+    /**
+     * Extracts and loads the libraries bundled for this platform ([indexFile]); returns `jar:<platform>`, or `null`
+     * when the jar has none for it.
+     */
+    private fun loadFromJar(): String? {
+        val platform = hooks.platform()
+        val root = JvmNativeLibraryLoader.RESOURCE_ROOT
+        val index = hooks.openResource("$root/$platform/$indexFile")
+            ?.use { it.readBytes().decodeToString() }
+            ?: return null
+        val names = JvmNativeLibraryLoader.parseIndex(index)
+        if (names.isEmpty()) throw UnsatisfiedLinkError("Empty Kggml $engine native index for platform '$platform'")
+        val dir = hooks.runtimeExtractionDir()?.takeIf { it.isDirectory }
+            ?: Files.createTempDirectory("kggml-$engine-native-").toFile().apply { deleteOnExit() }
+        val files = JvmNativeLibraryLoader.extractResources(dir, platform, names, "Kggml $engine", hooks.openResource)
+        for (file in files) hooks.loadLibraryFile(file.absolutePath)
+        return "jar:$platform"
     }
 
     /** Loads every library of [loadOrder] from [dir], throwing [UnsatisfiedLinkError] if one is missing. */
     public fun loadFromDirectory(dir: File) {
         if (!dir.isDirectory) throw UnsatisfiedLinkError("'$dir' is not a directory")
-        for (file in resolveDirectoryLibraries(dir)) loadLibraryFile(file.absolutePath)
+        for (file in resolveDirectoryLibraries(dir)) hooks.loadLibraryFile(file.absolutePath)
     }
 
     /**

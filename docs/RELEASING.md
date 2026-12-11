@@ -30,7 +30,9 @@ the GitHub release (0.2.0 and earlier attached iOS xcframeworks and a SwiftPM ma
 
 1. **`desktop-natives`** (`ubuntu-latest`, `windows-latest`): builds the release runtime for `linux-x86_64` and
    `windows-x86_64`, cross-compiles it for `linux-aarch64` (GNU aarch64 toolchain) and `windows-aarch64` (LLVM clang,
-   MSVC ABI), stages each as JVM resources and checks every library's machine type
+   MSVC ABI), builds the release whisper, llama and diffusion libraries against it (#389), stages each as JVM
+   resources (the engines as the `jvm-engine-natives-<platform>` artifacts, one `<engine>/kggml/native/<platform>/`
+   with its `index-<engine>.txt` per engine) and checks every library's machine type
    ([`check_native_arch.py`](../scripts/ci/check_native_arch.py)). The `linux-x86_64` job also builds the desktop
    Vulkan add-on module for the `kggml-runtime-vulkan` jar. Both Linux jobs build in the pinned Ubuntu 22.04
    container of [`build-linux-baseline.sh`](../scripts/ci/build-linux-baseline.sh), not on the runner's image, and

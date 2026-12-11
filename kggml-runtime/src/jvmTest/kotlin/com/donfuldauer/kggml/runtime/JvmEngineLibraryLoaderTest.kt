@@ -14,11 +14,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Lookup rules of [JvmEngineLibraryLoader] for every engine, without real native libraries: system properties,
- * environment variables, `System.load` / `System.loadLibrary` and the shared-runtime load are faked through the
- * internal constructor, while the library directories are real temporary directories.
+ * environment variables, `System.load` / `System.loadLibrary`, the shared-runtime load and the jar's resources are
+ * faked through the internal constructor, while the library directories are real temporary directories.
  */
 class JvmEngineLibraryLoaderTest {
     private val engines = listOf("whisper", "llama", "diffusion")
@@ -35,19 +36,34 @@ class JvmEngineLibraryLoaderTest {
         val properties: MutableMap<String, String> = mutableMapOf(),
         val env: MutableMap<String, String> = mutableMapOf(),
         var runtimeFailure: Throwable? = null,
+        /** The fake jar's resources by path (`/kggml/native/<platform>/<name>`). */
+        val resources: MutableMap<String, ByteArray> = mutableMapOf(),
+        var runtimeExtractionDir: File? = null,
     ) {
         val events: MutableList<String> = mutableListOf()
         val loader = JvmEngineLibraryLoader(
-            engine = engine,
-            systemProperty = { properties[it] },
-            environmentVariable = { env[it] },
-            loadLibraryFile = { synchronized(events) { events += "load:$it" } },
-            loadLibraryByName = { synchronized(events) { events += "loadLibrary:$it" } },
-            loadRuntime = {
-                runtimeFailure?.let { throw it }
-                synchronized(events) { events += "runtime" }
-            },
+            engine,
+            JvmEngineLibraryLoader.Hooks(
+                systemProperty = { properties[it] },
+                environmentVariable = { env[it] },
+                loadLibraryFile = { synchronized(events) { events += "load:$it" } },
+                loadLibraryByName = { synchronized(events) { events += "loadLibrary:$it" } },
+                loadRuntime = {
+                    runtimeFailure?.let { throw it }
+                    synchronized(events) { events += "runtime" }
+                },
+                openResource = { path -> resources[path]?.inputStream() },
+                platform = { PLATFORM },
+                runtimeExtractionDir = { runtimeExtractionDir },
+            ),
         )
+
+        /** Bundles [names] (as fake libraries) and an index listing [indexed] (default: [names]) in the fake jar. */
+        fun bundle(vararg names: String, indexed: List<String> = names.toList()) {
+            val root = "${JvmNativeLibraryLoader.RESOURCE_ROOT}/$PLATFORM"
+            for (name in names) resources["$root/$name"] = "not a real library: $name".encodeToByteArray()
+            resources["$root/${loader.indexFile}"] = ("# test index\n" + indexed.joinToString("\n")).encodeToByteArray()
+        }
     }
 
     private fun forEachEngine(block: (engine: String, core: String, jni: String) -> Unit) {
@@ -102,6 +118,7 @@ class JvmEngineLibraryLoaderTest {
         assertEquals(jni, loader.jniLibrary)
         // The engine library is loaded before the JNI bridge that links against it.
         assertEquals(listOf(core, jni), loader.loadOrder)
+        assertEquals("index-$engine.txt", loader.indexFile)
         assertNull(loader.origin)
         assertEquals("kggml.native.path", JvmEngineLibraryLoader.RUNTIME_PATH_PROPERTY)
     }
@@ -292,7 +309,85 @@ class JvmEngineLibraryLoaderTest {
         assertEquals("java.library.path", fixture.loader.origin)
     }
 
+    @Test
+    fun bundledLibrariesAreExtractedNextToTheRuntimeAndLoadedInIndexOrder() = forEachEngine { engine, core, jni ->
+        val runtimeDir = dir("$engine-runtime-extracted")
+        val fixture = Fixture(engine, runtimeExtractionDir = runtimeDir)
+        val coreFile = System.mapLibraryName(core)
+        val jniFile = System.mapLibraryName(jni)
+        fixture.bundle(coreFile, jniFile)
+        assertEquals("jar:$PLATFORM", fixture.loader.loadOnce())
+        assertEquals(listOf(loadEvent(runtimeDir, core), loadEvent(runtimeDir, jni)), fixture.events)
+        assertEquals("not a real library: $coreFile", runtimeDir.lib(core).readText())
+    }
+
+    @Test
+    fun bundledLibrariesGetTheirOwnDirectoryWhenTheRuntimeWasNotExtracted() = forEachEngine { engine, core, jni ->
+        val fixture = Fixture(engine)
+        fixture.bundle(System.mapLibraryName(core), System.mapLibraryName(jni))
+        assertEquals("jar:$PLATFORM", fixture.loader.loadOnce())
+        assertEquals(2, fixture.events.size)
+        val loaded = fixture.events.map { File(it.removePrefix("load:")) }
+        assertEquals(listOf(System.mapLibraryName(core), System.mapLibraryName(jni)), loaded.map { it.name })
+        assertEquals(1, loaded.map { it.parentFile }.distinct().size)
+        assertTrue(loaded.all { it.isFile }, "extracted: $loaded")
+        loaded.first().parentFile.deleteRecursively()
+    }
+
+    @Test
+    fun explicitAndRuntimeDirectoriesTakePrecedenceOverTheJar() = forEachEngine { engine, core, jni ->
+        val explicit = dir("$engine-explicit").withFakeLibraries(core, jni)
+        val fixture = Fixture(engine, runtimeExtractionDir = dir("$engine-unused"))
+        fixture.bundle(System.mapLibraryName(core), System.mapLibraryName(jni))
+        fixture.properties[fixture.loader.pathProperty] = explicit.path
+        assertEquals(explicit.path, fixture.loader.loadOnce())
+
+        val runtimeDir = dir("$engine-runtime").withFakeLibraries(core, jni)
+        val fromRuntimeDir = Fixture(engine, runtimeExtractionDir = dir("$engine-unused"))
+        fromRuntimeDir.bundle(System.mapLibraryName(core), System.mapLibraryName(jni))
+        fromRuntimeDir.properties[JvmEngineLibraryLoader.RUNTIME_PATH_PROPERTY] = runtimeDir.path
+        assertEquals(runtimeDir.path, fromRuntimeDir.loader.loadOnce())
+        assertEquals(emptyList(), dir("$engine-unused").list().orEmpty().toList())
+    }
+
+    @Test
+    fun anEmptyBundledIndexIsAnError() = forEachEngine { engine, _, _ ->
+        val fixture = Fixture(engine, runtimeExtractionDir = dir("$engine-runtime-extracted"))
+        fixture.bundle()
+        val e = assertFailsWith<UnsatisfiedLinkError> { fixture.loader.loadOnce() }
+        assertEquals("Empty Kggml $engine native index for platform '$PLATFORM'", e.message)
+        assertEquals(emptyList(), fixture.events)
+    }
+
+    @Test
+    fun aBundledLibraryMissingFromTheJarIsAnError() = forEachEngine { engine, core, jni ->
+        val fixture = Fixture(engine, runtimeExtractionDir = dir("$engine-runtime-extracted"))
+        val jniFile = System.mapLibraryName(jni)
+        fixture.bundle(System.mapLibraryName(core), indexed = listOf(System.mapLibraryName(core), jniFile))
+        val e = assertFailsWith<UnsatisfiedLinkError> { fixture.loader.loadOnce() }
+        assertEquals("Bundled Kggml $engine native library '$jniFile' missing for '$PLATFORM'", e.message)
+        assertEquals(emptyList(), fixture.events)
+    }
+
+    @Test
+    fun aBundledIndexEntryWithAPathIsRejected() = forEachEngine { engine, _, _ ->
+        val fixture = Fixture(engine, runtimeExtractionDir = dir("$engine-runtime-extracted"))
+        fixture.bundle(indexed = listOf("../escape.so"))
+        assertFailsWith<IllegalArgumentException> { fixture.loader.loadOnce() }
+        assertEquals(emptyList(), fixture.events)
+    }
+
+    @Test
+    fun anotherPlatformsBundleFallsBackToJavaLibraryPath() = forEachEngine { engine, core, jni ->
+        val fixture = Fixture(engine)
+        val other = "${JvmNativeLibraryLoader.RESOURCE_ROOT}/other-platform"
+        fixture.resources["$other/${fixture.loader.indexFile}"] = System.mapLibraryName(core).encodeToByteArray()
+        assertEquals("java.library.path", fixture.loader.loadOnce())
+        assertEquals(listOf("loadLibrary:$jni"), fixture.events)
+    }
+
     private companion object {
+        const val PLATFORM = "test-platform"
         const val ELF64_HEADER_SIZE = 64
         const val ELF64_PHDR_SIZE = 56
         const val PT_GNU_STACK = 0x6474e551

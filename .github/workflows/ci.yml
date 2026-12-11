@@ -214,8 +214,9 @@ jobs:
     if: ${{ !github.event.pull_request.draft && needs.classify.outputs.ci_linux == 'true' }}
     runs-on: ubuntu-latest
     # Full native runs (host + aarch64 + 2 Android ABIs incl. Vulkan/OpenCL) stay well below this with ccache;
-    # Kotlin-only PRs restore prebuilt native libraries from cache and finish in minutes.
-    timeout-minutes: 110
+    # Kotlin-only PRs restore prebuilt native libraries from cache and finish in minutes. The glibc-baseline engine
+    # builds (full matrix / release tooling PRs, #389) add up to ~30 minutes without ccache.
+    timeout-minutes: 140
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
@@ -508,12 +509,13 @@ jobs:
       # 22.04 container, audited against the glibc 2.35 baseline (#329). Last, because it replaces the release trees
       # (build/native-release*, build/native-vulkan-*) of the steps above. Full matrix, or a pull request that changes the
       # release tooling (baseline scripts included, ci_release_dry_run).
-      - name: Linux desktop natives in the glibc-baseline container (linux-x86_64 + Vulkan add-on, linux-aarch64)
+      # linux-x86_64 with the engines too (#389); linux-aarch64 builds its engines in desktop-natives.yml (nightly snapshot).
+      - name: Linux desktop natives in the glibc-baseline container (linux-x86_64 + engines + Vulkan add-on, linux-aarch64)
         if: ${{ needs.classify.outputs.ci_full == 'true' || needs.classify.outputs.ci_release_dry_run == 'true' }}
-        timeout-minutes: 30
+        timeout-minutes: 60
         run: |
           git submodule update --init
-          ./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan
+          ./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan --engines
           ./scripts/ci/build-linux-baseline.sh linux-aarch64
 
       - name: Print JVM crash reports on failure

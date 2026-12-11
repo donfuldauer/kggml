@@ -265,6 +265,44 @@ expect fail "a GPU add-on library in a jar fails" 'forbidden native library .*li
 jarof "${WORK}/jars-nowhisper/app.jar" com/donfuldauer/kggml/samples/whisper/MainKt.class
 expect fail "a classpath without the whisper engine fails" 'no jar contains com.donfuldauer.kggml.whisper' jars "${WORK}/jars-nowhisper"
 
+# Issue #389: the engine jars bundle their ELF libraries; on a Linux host the host platform's set is audited like an
+# APK's ABI (real ELF fixtures, built by the host cc).
+if [[ "$(uname -s)" == Linux ]]; then
+  arch="$(uname -m)"
+  [[ "${arch}" != arm64 ]] || arch=aarch64
+  # natives_jar <out.jar> <dir of libraries>: packs the libraries as kggml/native/linux-<arch>/<name>.
+  natives_jar() {
+    local jar="$1" src="$2" stage
+    stage="$(mktemp -d "${WORK}/stage.XXXX")"
+    mkdir -p "${stage}/kggml/native/linux-${arch}"
+    cp "${src}"/*.so "${stage}/kggml/native/linux-${arch}/"
+    (cd "${stage}" && zip -q -r "${jar}" .)
+  }
+  clean_set "${WORK}/jar-libs-clean"
+  mkdir -p "${WORK}/jars-native-clean"
+  jarof "${WORK}/jars-native-clean/app.jar" com/donfuldauer/kggml/samples/whisper/MainKt.class \
+    com/donfuldauer/kggml/whisper/WhisperEngine.class
+  natives_jar "${WORK}/jars-native-clean/natives.jar" "${WORK}/jar-libs-clean"
+  expect pass "bundled whisper-only ELF libraries pass" "jars:linux-${arch}: libggml.so own ggml" \
+    jars "${WORK}/jars-native-clean"
+
+  clean_set "${WORK}/jar-libs-dup"
+  so "${WORK}/jar-libs-dup" libkggml_whisper.so "${WHISPER_SRC} ${GGML_SRC}" -L"${WORK}/jar-libs-dup" -lggml
+  mkdir -p "${WORK}/jars-native-dup"
+  cp "${WORK}/jars-native-clean/app.jar" "${WORK}/jars-native-dup/"
+  natives_jar "${WORK}/jars-native-dup/natives.jar" "${WORK}/jar-libs-dup"
+  expect fail "a bundled whisper library with its own ggml copy fails" 'duplicate ggml copy' jars "${WORK}/jars-native-dup"
+
+  clean_set "${WORK}/jar-libs-llama"
+  so "${WORK}/jar-libs-llama" libkggml_whisper.so "${WHISPER_SRC} int llama_decode(void){return 3;}" \
+    -L"${WORK}/jar-libs-llama" -lggml
+  mkdir -p "${WORK}/jars-native-llama"
+  cp "${WORK}/jars-native-clean/app.jar" "${WORK}/jars-native-llama/"
+  natives_jar "${WORK}/jars-native-llama/natives.jar" "${WORK}/jar-libs-llama"
+  expect fail "a llama symbol in a bundled library fails" 'llama / mtmd / stable-diffusion symbol' \
+    jars "${WORK}/jars-native-llama"
+fi
+
 echo "== usage"
 expect fail "unknown file fails" 'not found' ios "${WORK}/does-not-exist"
 rc=0

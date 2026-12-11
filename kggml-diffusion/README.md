@@ -104,8 +104,9 @@ Progress callbacks are delivered from native code on the engine thread and forwa
   `extern "C"` behind a `try` / `catch` returning `kggml_status`; prompts and paths cross as UTF-8 `byte[]`; progress
   calls `DiffusionProgressListener.onProgress(int, int, float)` by name (kept by `consumer-rules.pro`), and a Java
   exception there is cleared and turned into an abort. The JVM loader looks in `kggml.diffusion.native.path` /
-  `KGGML_DIFFUSION_NATIVE_PATH`, then the runtime's `kggml.native.path`, then `java.library.path`. Android AARs bundle
-  `libkggml_diffusion(+_jni).so` with `-Pkggml.bundleNative=true`.
+  `KGGML_DIFFUSION_NATIVE_PATH`, then the runtime's `kggml.native.path`, then the jar's `/kggml/native/<os>-<arch>/`
+  (`index-diffusion.txt`, #389), then `java.library.path`. With `-Pkggml.bundleNative=true` the AAR bundles
+  `libkggml_diffusion(+_jni).so` and the JVM jar the release desktop libraries.
 - **iOS**: cinterop (`src/nativeInterop/cinterop/kggmlDiffusion.def`); the klib embeds the static
   `libkggml_diffusion.a`, which the Kotlin/Native final link resolves against the runtime's ggml. The
   progress listener reaches the C callback through a `StableRef`, and the image is copied and freed in a `finally`.

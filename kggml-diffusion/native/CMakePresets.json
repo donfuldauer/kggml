@@ -46,6 +46,17 @@
       "architecture": { "value": "x64", "strategy": "external" }
     },
     {
+      "name": "linux-arm64-cross",
+      "displayName": "Linux aarch64 cross-compiled on x86_64 (GNU cross toolchain; links build/native-linux-aarch64)",
+      "inherits": "linux-x64",
+      "binaryDir": "${sourceDir}/../../build/native-diffusion-linux-aarch64",
+      "installDir": "${sourceDir}/../../build/native-install/linux-aarch64",
+      "toolchainFile": "${sourceDir}/../../kggml-runtime/native/cmake/toolchains/aarch64-linux-gnu.cmake",
+      "cacheVariables": {
+        "kggml-runtime_DIR": "${sourceDir}/../../build/native-linux-aarch64"
+      }
+    },
+    {
       "name": "linux-x64-asan",
       "displayName": "Linux x86_64 (host, tests, ASan + UBSan; links build/native-asan)",
       "inherits": "linux-x64",
