@@ -10,7 +10,8 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
  *
  * @property weightsBytes tensor data. With `useMmap` these pages are file-backed and can be reclaimed by the OS, but
  *   they still count toward the resident footprint while the model is used.
- * @property kvCacheBytes key/value cache (self-attention, plus cross-attention for Whisper).
+ * @property kvCacheBytes the context memory: the key/value cache (self-attention, plus cross-attention for Whisper)
+ *   and, for recurrent and hybrid LLMs, the per-sequence recurrent state of their recurrent layers.
  * @property computeBytes scratch / compute graph buffers (heuristic).
  * @property overheadBytes fixed context, tokenizer and allocator overhead (heuristic).
  */
@@ -29,7 +30,9 @@ public data class PeakRamEstimate(
  *
  * @property contextLength KV cache length in tokens; `null` uses `min(model context, 4096)` like `LlamaContextConfig`'s
  *   default, `0` uses the full training context.
- * @property batchSize logical batch size (`n_batch`), which sizes the logits and activation buffers.
+ * @property batchSize logical batch size (`n_batch`, `LlamaContextConfig.batchSize`), which sizes the logits and
+ *   activation buffers: llama.cpp reserves its compute buffer for a full batch of logits rows, also when only one
+ *   row is read (generation), so a smaller batch is what shrinks this term for large-vocabulary models.
  * @property kvCacheElementBytes approximate bytes per KV cache element (2 for the default F16 cache). Quantized caches
  *   are sized per block, not per element: use the [estimateLlmPeakRam] overload taking `keyCacheType` /
  *   `valueCacheType` for them, which ignores this value.
@@ -63,10 +66,23 @@ private const val F16_BYTES = 2L
  * Estimates the peak RAM needed to run the LLM described by [header] with llama.cpp.
  *
  * - weights: [GgufModelHeader.tensorDataBytes];
- * - KV cache: `n_layer * n_ctx * n_head_kv * (key_length + value_length) * kvCacheElementBytes`;
- * - compute: logits (`n_vocab * n_batch * 4`), activations (`n_embd * n_batch * 4 * 8`), and without flash attention
- *   the attention scores (`n_head * n_batch * n_ctx * 4`, with `n_batch` capped at `n_ctx`);
+ * - KV cache: `n_ctx * (key_length + value_length) * kvCacheElementBytes` per KV head of every attention layer, that
+ *   is `n_layer * n_ctx * n_head_kv * (key_length + value_length) * kvCacheElementBytes` for a plain transformer,
+ *   plus the recurrent state of recurrent and hybrid models (see below);
+ * - compute: logits (`n_vocab * n_batch * 4`: the compute buffer llama.cpp reserves for a full batch of outputs),
+ *   activations (`n_embd * n_batch * 4 * 8`), and without flash attention the attention scores
+ *   (`n_head * n_batch * n_ctx * 4`, with `n_batch` capped at `n_ctx`);
  * - overhead: 64 MiB.
+ *
+ * Hybrid models keep a KV cache only for their attention layers, like llama.cpp: the recurrent layers are those
+ * `<arch>.attention.recurrent_layers` marks, else all but every `<arch>.full_attention_interval`-th layer (default 4
+ * for the `qwen3next` / `qwen35` / `qwen35moe` / `qwen4exp` architectures), else those with zero KV heads in a
+ * per-layer `<arch>.attention.head_count_kv` array (whose other entries size their layer's KV cache), and every layer
+ * of a model without attention heads but with a recurrent state (Mamba, RWKV); `nextn_predict_layers` trailing
+ * layers are never recurrent. Each recurrent layer adds one sequence's F32 state from the `<arch>.ssm.*` keys
+ * (`(conv_kernel - 1) * (inner_size + 2 * group_count * state_size) + state_size * inner_size` elements), the
+ * `wkv.head_size` / `token_shift_count` keys (RWKV) or `shortconv.l_cache` (LFM2). Recurrent layers of other kinds
+ * count no state.
  *
  * Missing hyper-parameters (non-LLM GGUF files such as CLIP projectors or diffusion models) count as zero, so the
  * estimate degrades to the weights plus overhead.
@@ -75,14 +91,17 @@ private const val F16_BYTES = 2L
  */
 public fun estimateLlmPeakRam(header: GgufModelHeader, options: LlmRamEstimateOptions = LlmRamEstimateOptions()): PeakRamEstimate {
     val nCtx = llmContextLength(header, options)
-    val kvWidth = checkedMultiply(header.headCountKv ?: 0L, checkedAdd(header.keyLength ?: 0L, header.valueLength ?: 0L))
-    val kvElements = checkedMultiply(checkedMultiply(header.blockCount ?: 0L, nCtx), kvWidth)
+    val layout = LlmLayerLayout.of(header)
+    val headWidth = checkedAdd(header.keyLength ?: 0L, header.valueLength ?: 0L)
+    val kvElements = layout.kvLayers.entries.fold(0L) { acc, (heads, layers) ->
+        checkedAdd(acc, checkedMultiply(checkedMultiply(layers, nCtx), checkedMultiply(heads, headWidth)))
+    }
     val kvBytesExact = kvElements * options.kvCacheElementBytes
     // Double.toLong() saturates at Long.MAX_VALUE instead of failing: a product that does not fit is a corrupt header.
     if (kvBytesExact >= Long.MAX_VALUE.toDouble()) {
         throw ModelFormatException("size overflow ($kvElements KV cache elements * ${options.kvCacheElementBytes} bytes)")
     }
-    val kvBytes = kvBytesExact.toLong()
+    val kvBytes = checkedAdd(kvBytesExact.toLong(), layout.recurrentStateBytes)
     return llmPeakRam(header, options, nCtx, kvBytes, attentionScores = !options.flashAttention)
 }
 
@@ -90,7 +109,8 @@ public fun estimateLlmPeakRam(header: GgufModelHeader, options: LlmRamEstimateOp
  * [estimateLlmPeakRam] for a KV cache of [keyCacheType] keys and [valueCacheType] values (llama.cpp `type_k` /
  * `type_v`): each cache row is sized with the type's block layout (`n_head_kv * head_size` elements, rounded up to
  * whole blocks), so the KV cache is `n_layer * n_ctx * (row_bytes(type_k, n_head_kv * key_length) +
- * row_bytes(type_v, n_head_kv * value_length))`. A quantized [valueCacheType] implies flash attention, so the
+ * row_bytes(type_v, n_head_kv * value_length))` over the attention layers (hybrid models as in the other overload,
+ * whose recurrent state is F32 whatever the cache types). A quantized [valueCacheType] implies flash attention, so the
  * attention-score buffer is not counted; [LlmRamEstimateOptions.kvCacheElementBytes] is ignored. With
  * [GgmlType.F16] for both types the result equals the other overload's with `kvCacheElementBytes = 2.0`.
  *
@@ -117,15 +137,101 @@ public fun estimateLlmPeakRam(
     requireKvCacheType(keyCacheType, "keyCacheType", keyLength, "key")
     requireKvCacheType(valueCacheType, "valueCacheType", valueLength, "value")
     val nCtx = llmContextLength(header, options)
-    val headsKv = header.headCountKv ?: 0L
-    val rowBytes = checkedAdd(
-        kvRowBytes(keyCacheType, checkedMultiply(headsKv, keyLength ?: 0L)),
-        kvRowBytes(valueCacheType, checkedMultiply(headsKv, valueLength ?: 0L)),
-    )
-    val kvBytes = checkedMultiply(checkedMultiply(header.blockCount ?: 0L, nCtx), rowBytes)
+    val layout = LlmLayerLayout.of(header)
+    val kvCacheBytes = layout.kvLayers.entries.fold(0L) { acc, (heads, layers) ->
+        val rowBytes = checkedAdd(
+            kvRowBytes(keyCacheType, checkedMultiply(heads, keyLength ?: 0L)),
+            kvRowBytes(valueCacheType, checkedMultiply(heads, valueLength ?: 0L)),
+        )
+        checkedAdd(acc, checkedMultiply(checkedMultiply(layers, nCtx), rowBytes))
+    }
+    val kvBytes = checkedAdd(kvCacheBytes, layout.recurrentStateBytes)
     val attentionScores = !options.flashAttention && !valueCacheType.isQuantized
     return llmPeakRam(header, options, nCtx, kvBytes, attentionScores)
 }
+
+/**
+ * Which layers of an LLM keep a KV cache and how many KV heads each has, and the recurrent state of the others,
+ * mirroring llama.cpp's `llama_hparams::is_recr`, `n_embd_r` and `n_embd_s`.
+ *
+ * @property kvLayers attention layers grouped by KV head count: heads -> number of layers.
+ * @property recurrentStateBytes F32 recurrent state of one sequence over every recurrent layer.
+ */
+private class LlmLayerLayout(val kvLayers: Map<Long, Long>, val recurrentStateBytes: Long) {
+    companion object {
+        /** Architectures whose llama.cpp loader defaults `full_attention_interval` to 4 when the key is absent. */
+        private val INTERVAL_4_ARCHITECTURES = setOf("qwen3next", "qwen35", "qwen35moe", "qwen4exp")
+        private const val DEFAULT_FULL_ATTENTION_INTERVAL = 4L
+
+        fun of(header: GgufModelHeader): LlmLayerLayout {
+            val arch = header.architecture
+            fun key(suffix: String) = "$arch.$suffix"
+            fun nonNegative(suffix: String): Long {
+                val value = header.long(key(suffix)) ?: 0L
+                if (value < 0) throw ModelFormatException("negative ${key(suffix)} $value")
+                return value
+            }
+            val blockCount = header.blockCount ?: 0L
+            val headsKv = header.headCountKv ?: 0L
+            val stateBytes = checkedMultiply(recurrentStateElements(header, ::nonNegative), F32_BYTES)
+            val recurrentFlags = (header.metadata[key("attention.recurrent_layers")] as? GgufValue.Array)?.values
+            val headArray = (header.metadata[key("attention.head_count_kv")] as? GgufValue.Array)?.values
+            val interval = header.long(key("full_attention_interval"))
+                ?: DEFAULT_FULL_ATTENTION_INTERVAL.takeIf { arch in INTERVAL_4_ARCHITECTURES }
+            val allRecurrent = headsKv == 0L && stateBytes > 0
+            val perLayer = recurrentFlags != null || headArray != null || interval != null || allRecurrent
+            // Closed form for plain transformers, and for block counts no real model has (a corrupt header, which
+            // the size arithmetic then reports instead of a per-layer loop running for ever).
+            if (!perLayer || blockCount !in 0..MAX_PER_LAYER_BLOCKS) return LlmLayerLayout(mapOf(headsKv to blockCount), 0L)
+
+            if (interval != null && interval <= 0) throw ModelFormatException("${key("full_attention_interval")} $interval is not positive")
+            val trunkLayers = blockCount - minOf(nonNegative("nextn_predict_layers"), blockCount)
+            val kvLayers = LinkedHashMap<Long, Long>()
+            var recurrentLayers = 0L
+            for (il in 0 until blockCount) {
+                val heads = (headArray?.getOrNull(il.toInt()) as? GgufValue.Integer)?.value ?: headsKv
+                if (heads < 0) throw ModelFormatException("negative KV head count $heads in layer $il")
+                val recurrent = il < trunkLayers && when {
+                    recurrentFlags != null -> when (val flag = recurrentFlags.getOrNull(il.toInt())) {
+                        is GgufValue.Bool -> flag.value
+                        is GgufValue.Integer -> flag.value != 0L
+                        else -> false
+                    }
+                    interval != null -> (il + 1) % interval != 0L
+                    headArray != null -> heads == 0L
+                    else -> allRecurrent
+                }
+                if (recurrent) {
+                    recurrentLayers++
+                } else if (heads > 0) {
+                    kvLayers[heads] = (kvLayers[heads] ?: 0L) + 1
+                }
+            }
+            return LlmLayerLayout(kvLayers, checkedMultiply(recurrentLayers, stateBytes))
+        }
+
+        /** `n_embd_r() + n_embd_s()` of llama.cpp for the RWKV, LFM2 short-convolution and Mamba-style layers. */
+        private fun recurrentStateElements(header: GgufModelHeader, nonNegative: (String) -> Long): Long {
+            val embd = header.embeddingLength ?: 0L
+            val wkvHeadSize = nonNegative("wkv.head_size")
+            if (wkvHeadSize > 0) {
+                return checkedAdd(checkedMultiply(nonNegative("token_shift_count"), embd), checkedMultiply(embd, wkvHeadSize))
+            }
+            val shortConvCache = nonNegative("shortconv.l_cache")
+            if (shortConvCache > 0) return checkedMultiply(embd, shortConvCache - 1)
+            val convKernel = nonNegative("ssm.conv_kernel")
+            val inner = nonNegative("ssm.inner_size")
+            val state = nonNegative("ssm.state_size")
+            val groups = nonNegative("ssm.group_count")
+            val convWidth = checkedAdd(inner, checkedMultiply(checkedMultiply(2, groups), state))
+            val conv = checkedMultiply(if (convKernel > 0) convKernel - 1 else 0L, convWidth)
+            return checkedAdd(conv, checkedMultiply(state, inner))
+        }
+    }
+}
+
+/** Largest block count laid out layer by layer; beyond it no real model exists and the closed form is used. */
+private const val MAX_PER_LAYER_BLOCKS = GgufModelHeader.MAX_RETAINED_ARRAY_ELEMENTS.toLong()
 
 /** The KV cache types llama.cpp's `KvCacheType` offers. */
 private val SUPPORTED_KV_CACHE_TYPES = setOf(GgmlType.F16, GgmlType.Q8_0, GgmlType.Q4_0)

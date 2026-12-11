@@ -756,8 +756,10 @@ for planning. The Whisper figures come from whisper.cpp's memory table and the S
 stable-diffusion.cpp's, both at the pinned commits. The LLM figures are computed for Llama 3.2 1B / 3B, Qwen2.5 3B / 7B,
 Mistral 7B and Llama 3.1 8B. Use `ModelInspector.inspectFile(path).estimatedPeakRam` from `kggml-model-manager` to
 estimate a specific Whisper or LLM file before loading it. Its estimate is deliberately conservative: it counts logits
-for a full batch and, without flash attention, the whole attention-score buffer, so for LLMs it reads a few hundred MB
-above these figures. For diffusion models it counts only the weights plus a fixed overhead.
+for a full batch (the compute buffer llama.cpp reserves, which for a large vocabulary is hundreds of MB at the default
+batch of 512) and, without flash attention, the whole attention-score buffer, so for LLMs it reads a few hundred MB
+above these figures. For hybrid models (Qwen3.5, Jamba, LFM2) it sizes the KV cache of the attention layers only and
+adds the recurrent layers' state. For diffusion models it counts only the weights plus a fixed overhead.
 
 | Model | File size | Approximate peak RAM |
 | --- | --- | --- |
