@@ -10,5 +10,5 @@ headers = kggml_whisper.h
 # kggml_runtime.h is included for kggml_status. (kggml_status_name() is bound by :kggml-runtime, not here.)
 headerFilter = kggml_whisper.h kggml_runtime.h
 # Keep enums as plain integers so unknown (future) native values never crash the bindings.
-nonStrictEnums = kggml_status kggml_backend_kind kggml_pcm_format kggml_resample_quality
+nonStrictEnums = kggml_status kggml_backend_kind kggml_pcm_format kggml_resample_quality kggml_whisper_decoding
 linkerOpts = -framework CoreML -framework Foundation -lc++

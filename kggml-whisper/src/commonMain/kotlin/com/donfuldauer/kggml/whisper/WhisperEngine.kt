@@ -874,6 +874,20 @@ public class WhisperEngine internal constructor(
             maxTokens = maxTokens,
             temperature = temperature,
             temperatureIncrement = temperatureIncrement,
+            decoding = when (decoding) {
+                is WhisperDecoding.Greedy -> RawDecoding.GREEDY
+                is WhisperDecoding.BeamSearch -> RawDecoding.BEAM_SEARCH
+            },
+            bestOf = when (val d = decoding) {
+                is WhisperDecoding.Greedy -> d.bestOf
+                is WhisperDecoding.BeamSearch -> d.bestOf
+            },
+            beamSize = (decoding as? WhisperDecoding.BeamSearch)?.beamSize ?: WhisperDecoding.DEFAULT_BEAM_SIZE,
+            noSpeechThreshold = noSpeechThreshold,
+            entropyThreshold = entropyThreshold,
+            logProbThreshold = logProbThreshold,
+            suppressBlank = suppressBlank,
+            suppressNonSpeechTokens = suppressNonSpeechTokens,
         )
     }
 }

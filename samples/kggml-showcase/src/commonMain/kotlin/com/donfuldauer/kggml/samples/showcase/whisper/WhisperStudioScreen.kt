@@ -63,6 +63,11 @@ object WhisperStudioTags {
     const val STATUS = "whisper-status"
     const val ERROR = "whisper-error"
     const val MIC_UNAVAILABLE = "whisper-mic-unavailable"
+    const val DECODING_GREEDY = "whisper-decoding-greedy"
+    const val DECODING_BEAM = "whisper-decoding-beam"
+    const val BEAM_SIZE_DOWN = "whisper-beam-size-down"
+    const val BEAM_SIZE_UP = "whisper-beam-size-up"
+    const val BEAM_SIZE = "whisper-beam-size"
 
     fun backendChip(backend: ComputeBackend): String = "whisper-backend-${backend.name.lowercase()}"
 
@@ -81,6 +86,8 @@ fun WhisperStudioScreen(controller: WhisperStudioController, modelChoices: List<
         onSelectBackend = controller::selectBackend,
         onBackgroundStressChange = controller::setBackgroundStress,
         onUseDeviceProfileChange = controller::setUseDeviceProfile,
+        onBeamSearchChange = controller::setBeamSearch,
+        onBeamSizeChange = controller::setBeamSize,
         onStart = controller::startLive,
         onStop = controller::stop,
         onCancel = controller::cancel,
@@ -100,6 +107,8 @@ fun WhisperStudioContent(
     onSelectBackend: (ComputeBackend) -> Unit = {},
     onBackgroundStressChange: (Boolean) -> Unit = {},
     onUseDeviceProfileChange: (Boolean) -> Unit = {},
+    onBeamSearchChange: (Boolean) -> Unit = {},
+    onBeamSizeChange: (Int) -> Unit = {},
     onStart: () -> Unit = {},
     onStop: () -> Unit = {},
     onCancel: () -> Unit = {},
@@ -144,6 +153,7 @@ fun WhisperStudioContent(
         }
         DeviceProfileToggle(state.useDeviceProfile, WhisperStudioTags.DEVICE_PROFILE, !state.isBusy, onUseDeviceProfileChange)
         ActiveBackendLines(state)
+        DecodingControls(state, onBeamSearchChange, onBeamSizeChange)
 
         if (state.backgroundStressSupported) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -338,5 +348,49 @@ private fun Waveform(levels: List<Float>) {
             val x = start + i * step + step / 2
             drawLine(color, Offset(x, mid - half), Offset(x, mid + half), strokeWidth = stroke)
         }
+    }
+}
+
+/** Greedy / beam search choice and beam size of file transcriptions (#300). */
+@Composable
+private fun DecodingControls(state: WhisperStudioState, onBeamSearchChange: (Boolean) -> Unit, onBeamSizeChange: (Int) -> Unit) {
+    val decoding = state.decoding
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Decoding (file transcription)", fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+                selected = !decoding.beamSearch,
+                onClick = { onBeamSearchChange(false) },
+                enabled = !state.isBusy,
+                label = { Text("Greedy") },
+                modifier = Modifier.testTag(WhisperStudioTags.DECODING_GREEDY),
+            )
+            FilterChip(
+                selected = decoding.beamSearch,
+                onClick = { onBeamSearchChange(true) },
+                enabled = !state.isBusy,
+                label = { Text("Beam search") },
+                modifier = Modifier.testTag(WhisperStudioTags.DECODING_BEAM),
+            )
+        }
+        if (decoding.beamSearch) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { onBeamSizeChange(decoding.beamSize - 1) },
+                    enabled = !state.isBusy && decoding.beamSize > 1,
+                    modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE_DOWN),
+                ) { Text("−") }
+                Text("Beam size ${decoding.beamSize}", modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE))
+                OutlinedButton(
+                    onClick = { onBeamSizeChange(decoding.beamSize + 1) },
+                    enabled = !state.isBusy && decoding.beamSize < StudioDecoding.MAX_BEAM_SIZE,
+                    modifier = Modifier.testTag(WhisperStudioTags.BEAM_SIZE_UP),
+                ) { Text("+") }
+            }
+        }
+        Text(
+            "Beam search is slower and uses more memory; compare both on the same file. Live dictation stays greedy.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }

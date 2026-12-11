@@ -94,6 +94,21 @@ abstract class NativeWhisperEngineContract {
     }
 
     @Test
+    fun beamSearchAndGreedyBestOfOneDecode() = nativeTest {
+        WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
+            for (decoding in listOf(WhisperDecoding.BeamSearch(beamSize = 5), WhisperDecoding.Greedy(bestOf = 1))) {
+                // Random fixture weights: the text is meaningless, so only the structure is checked.
+                val result = engine.transcribe(noise(32_000), options = TranscriptionOptions(decoding = decoding))
+                assertEquals(2000L, result.audioDurationMs, "$decoding")
+                result.segments.forEachIndexed { i, segment ->
+                    assertEquals(i, segment.index)
+                    assertTrue(segment.startMs in 0..segment.endMs, "$decoding: $segment")
+                }
+            }
+        }
+    }
+
+    @Test
     fun reinitializeFreesAndReloadsTheNativeContext() = nativeTest {
         WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
             assertEquals(ComputeBackend.CPU_ONLY, engine.reinitialize(BackendConfig.CPU.copy(cpuThreads = 1)))

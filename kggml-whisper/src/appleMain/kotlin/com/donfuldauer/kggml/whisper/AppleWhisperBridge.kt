@@ -424,6 +424,14 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         p.max_tokens = params.maxTokens
         p.temperature = params.temperature
         p.temperature_inc = params.temperatureIncrement
+        p.decoding = params.decoding
+        p.best_of = params.bestOf
+        p.beam_size = params.beamSize
+        p.no_speech_thold = params.noSpeechThreshold
+        p.entropy_thold = params.entropyThreshold
+        p.logprob_thold = params.logProbThreshold
+        p.suppress_blank = params.suppressBlank.toInt()
+        p.suppress_nst = params.suppressNonSpeechTokens.toInt()
         return WhisperStatus.OK
     }
 

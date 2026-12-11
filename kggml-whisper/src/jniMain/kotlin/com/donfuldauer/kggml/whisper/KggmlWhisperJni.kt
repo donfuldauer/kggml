@@ -13,8 +13,17 @@ internal object KggmlWhisperJni {
     const val VERSION_UPSTREAM_COMMIT: Int = 2
     const val VERSION_SYSTEM_INFO: Int = 3
 
-    /** Number of ints in the `ints` argument of [nativeTranscribe]. */
-    const val TRANSCRIBE_INT_COUNT: Int = 6
+    /**
+     * Number of ints in the `ints` argument of [nativeTranscribe]: threads, translate, no_context, single_segment,
+     * no_timestamps, max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst.
+     */
+    const val TRANSCRIBE_INT_COUNT: Int = 11
+
+    /**
+     * Number of floats in the `floats` argument of [nativeTranscribe]: temperature, temperature_inc, no_speech_thold,
+     * entropy_thold, logprob_thold.
+     */
+    const val TRANSCRIBE_FLOAT_COUNT: Int = 5
 
     @JvmStatic external fun nativeVersionString(which: Int): String?
 
@@ -52,8 +61,7 @@ internal object KggmlWhisperJni {
         language: String?,
         initialPrompt: String?,
         ints: IntArray,
-        temperature: Float,
-        temperatureInc: Float,
+        floats: FloatArray,
     ): Int
 
     @JvmStatic external fun nativeSegmentCount(handle: Long, out: IntArray): Int
@@ -96,7 +104,7 @@ internal object KggmlWhisperJni {
     @JvmStatic external fun nativeMaxPromptTokens(handle: Long, out: IntArray): Int
 
     /**
-     * `ints` as for [nativeTranscribe]. [listener] (a [WhisperSegmentListener], may be null) is called back on this
+     * `ints` and `floats` as for [nativeTranscribe]. [listener] (a [WhisperSegmentListener], may be null) is called back on this
      * thread through `onNewSegments(II)I`.
      */
     @JvmStatic external fun nativeTranscribeWithState(
@@ -107,8 +115,7 @@ internal object KggmlWhisperJni {
         language: String?,
         initialPrompt: String?,
         ints: IntArray,
-        temperature: Float,
-        temperatureInc: Float,
+        floats: FloatArray,
         promptTokens: IntArray,
         promptCount: Int,
         listener: Any?,
@@ -196,6 +203,12 @@ internal object KggmlWhisperJni {
      * Returns `false` when test hooks are unavailable.
      */
     @JvmStatic external fun nativeTestFailWeightAllocs(count: Int): Boolean
+
+    /**
+     * Test hook: the next transcription on [handle] treats [rc] as whisper.cpp's `whisper_full_with_state` return code
+     * instead of running it (#300). Returns `false` when test hooks are unavailable.
+     */
+    @JvmStatic external fun nativeTestForceFullRc(handle: Long, rc: Int): Boolean
 
     /** Test hook: live native streaming states in this process, or -1 when unavailable. */
     @JvmStatic external fun nativeTestLiveStateCount(): Long

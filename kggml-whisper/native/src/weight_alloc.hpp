@@ -14,6 +14,9 @@
 extern "C" {
 /// ggml_backend_alloc_ctx_tensors_from_buft() that records a failed allocation for the calling thread's Scope.
 ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx, ggml_backend_buffer_type_t buft);
+
+/// ggml_backend_alloc_ctx_tensors() of whisper_kv_cache_init() (every KV cache, #300); tests can make it fail.
+ggml_backend_buffer_t kggml_whisper_alloc_kv_buffer(struct ggml_context * ctx, ggml_backend_t backend);
 }
 
 namespace kggml::whisper::weight_alloc {
@@ -34,5 +37,12 @@ public:
 
 /// Test hook (kggml_whisper_test_fail_weight_allocs): makes the next `n` weight-buffer allocations fail.
 void fail_next(int32_t n) noexcept;
+
+/// Test hook (kggml_whisper_test_fail_kv_allocs): makes the next `n` KV-cache allocations fail (#300).
+void fail_next_kv(int32_t n) noexcept;
+
+/// Test hook (kggml_whisper_test_on_forced_kv_failure): `callback(user_data)` runs on every forced KV failure; NULL
+/// removes it. Not synchronized with running allocations: set it only while no transcription runs.
+void on_forced_kv_failure(void (*callback)(void *), void * user_data) noexcept;
 
 } // namespace kggml::whisper::weight_alloc

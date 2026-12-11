@@ -66,6 +66,8 @@ data class WhisperStudioState(
     val activeDevice: String? = null,
     /** `BackendConfig.useDeviceProfile` of the next load. */
     val useDeviceProfile: Boolean = true,
+    /** Decoding strategy of file transcriptions (live dictation stays greedy). */
+    val decoding: StudioDecoding = StudioDecoding(),
     /** The configuration of the last load, and what the model runs with (device profile applied). */
     val requestedConfig: BackendConfig? = null,
     val appliedConfig: BackendConfig? = null,
@@ -175,6 +177,19 @@ class WhisperStudioController(
         launchWork(StudioActivity.LOADING_MODEL) { ensureTranscriber() }
     }
 
+    /** Chooses greedy decoding or beam search for the next file transcription. */
+    fun setBeamSearch(enabled: Boolean) {
+        if (mutableState.value.isBusy) return
+        mutableState.update { it.copy(decoding = it.decoding.copy(beamSearch = enabled)) }
+    }
+
+    /** Sets the beam size (clamped to `1..8`) used when beam search is selected. */
+    fun setBeamSize(size: Int) {
+        if (mutableState.value.isBusy) return
+        val clamped = size.coerceIn(1, StudioDecoding.MAX_BEAM_SIZE)
+        mutableState.update { it.copy(decoding = it.decoding.copy(beamSize = clamped)) }
+    }
+
     fun setBackgroundStress(enabled: Boolean) {
         if (!mutableState.value.backgroundStressSupported) return
         mutableState.update { it.copy(backgroundStress = enabled) }
@@ -214,6 +229,7 @@ class WhisperStudioController(
     /** Transcribes the WAV / raw 16 kHz PCM file at [WhisperStudioState.filePath] in one pass. */
     fun transcribeFile() {
         val path = mutableState.value.filePath
+        val decoding = mutableState.value.decoding
         if (!mutableState.value.canTranscribeFile) return
         resetTranscript(TranscriptSource.FILE)
         launchWork(StudioActivity.LOADING_MODEL) {
@@ -221,7 +237,7 @@ class WhisperStudioController(
             mutableState.update { it.copy(activity = StudioActivity.TRANSCRIBING_FILE) }
             val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
             val start = timeSource.markNow()
-            val transcript = loaded.transcribe(audio)
+            val transcript = loaded.transcribe(audio, decoding)
             val elapsed = start.elapsedNow()
             val segments = transcript.segments
             mutableState.update { state ->
@@ -229,7 +245,7 @@ class WhisperStudioController(
                     committed = segments.map { it.toLine() },
                     transcriptLanguage = transcript.detectedLanguageLabel(),
                     status = transcriptionTiming(audio.durationMs, elapsed) +
-                        " · ${audio.sampleRate} Hz, ${audio.channels} ch · ${segments.size} segment(s)",
+                        " · ${audio.sampleRate} Hz, ${audio.channels} ch · ${decoding.label} · ${segments.size} segment(s)",
                 )
             }
         }

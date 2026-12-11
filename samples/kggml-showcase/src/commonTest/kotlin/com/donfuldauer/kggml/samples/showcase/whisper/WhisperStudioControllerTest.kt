@@ -7,9 +7,11 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.whisper.WhisperDecoding
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -328,7 +330,44 @@ class WhisperStudioControllerTest {
         assertEquals(24_000, audio.samples.size)
         assertEquals(listOf("Hello there.", "General Kenobi."), h.state.committed.map { it.text })
         // RTF = 0.62 s / 1.5 s of audio.
-        assertEquals("Transcribed 1.5 s in 0.62 s (RTF 0.41) · 16000 Hz, 1 ch · 2 segment(s)", h.state.status)
+        assertEquals("Transcribed 1.5 s in 0.62 s (RTF 0.41) · 16000 Hz, 1 ch · greedy · 2 segment(s)", h.state.status)
+        assertEquals(StudioDecoding(), h.transcriber.transcribeDecodings.single())
+    }
+
+    @Test
+    fun fileTranscriptionUsesTheChosenDecodingStrategy() = runTest {
+        val h = Harness(this, files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(16_000))))
+        h.controller.setFilePath("/audio/hello.wav")
+        h.controller.setBeamSearch(true)
+        h.controller.setBeamSize(12) // clamped to whisper.cpp's 8 decoders
+        assertEquals(StudioDecoding(beamSearch = true, beamSize = 8), h.state.decoding)
+        h.controller.setBeamSize(0)
+        assertEquals(1, h.state.decoding.beamSize)
+        h.controller.setBeamSize(3)
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertTrue("beam search × 3" in h.state.status.orEmpty(), h.state.status)
+
+        h.controller.setBeamSearch(false)
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertEquals(
+            listOf(StudioDecoding(beamSearch = true, beamSize = 3), StudioDecoding(beamSearch = false, beamSize = 3)),
+            h.transcriber.transcribeDecodings,
+        )
+        assertTrue("greedy" in h.state.status.orEmpty(), h.state.status)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun studioDecodingMapsToTheSdkOptions() {
+        assertEquals(WhisperDecoding.Greedy(), StudioDecoding().toTranscriptionOptions().decoding)
+        assertEquals(
+            WhisperDecoding.BeamSearch(beamSize = 4),
+            StudioDecoding(beamSearch = true, beamSize = 4).toTranscriptionOptions().decoding,
+        )
+        assertEquals(WhisperDecoding.MAX_DECODERS, StudioDecoding.MAX_BEAM_SIZE)
+        assertFailsWith<IllegalArgumentException> { StudioDecoding(beamSize = 9) }
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperBackgroundFallback
+import com.donfuldauer.kggml.whisper.WhisperDecoding
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +23,18 @@ internal suspend fun whisperOneShot(modelPath: String, pcm: FloatArray) {
         result.segments.forEach { println("[${it.startMs}–${it.endMs} ms] ${it.text}") }
     }
     // snippet:end whisper-transcribe
+}
+
+internal object WhisperBeamSearchSnippet {
+    // snippet:start whisper-beam-search
+    // Decoding options are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun transcribeHardAudio(engine: WhisperEngine, pcm: FloatArray): String {
+        // 5 beams at temperature 0: slower than greedy, often fewer errors on accents, noise and rare words.
+        val options = TranscriptionOptions(language = "en", decoding = WhisperDecoding.BeamSearch(beamSize = 5))
+        return engine.transcribe(pcm, options = options).text
+    }
+    // snippet:end whisper-beam-search
 }
 
 internal suspend fun whisperStreaming(engine: WhisperEngine, microphone: Flow<ShortArray>) {

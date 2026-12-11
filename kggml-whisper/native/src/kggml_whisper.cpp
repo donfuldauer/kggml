@@ -19,12 +19,14 @@
 #include <atomic>
 #include <cctype>
 #include <climits>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Appended to the patched copy of whisper.cpp by cmake/kggml-whisper-patch.cmake (#301): upstream's
@@ -60,6 +62,7 @@ struct kggml_whisper_context {
     std::atomic<int64_t> abort_polls{0};
 #if defined(KGGML_WHISPER_TEST_HOOKS)
     std::atomic<int64_t> abort_after_polls{-1};
+    int32_t forced_full_rc = 0; // != 0: the next transcription skips whisper.cpp and returns this code
 #endif
 
     std::vector<float> pad_scratch;
@@ -300,9 +303,32 @@ bool should_warm_up(bool use_gpu) {
     return use_gpu;
 }
 
+/// Reported once a whisper_state could not be rebuilt after a failed KV cache allocation (rebuild_state()).
+constexpr const char * kStateLost =
+    "the whisper state could not be rebuilt after a failed allocation (out of memory): reload the model";
+
+/**
+ * #300: whisper_full_with_state() returns -7 when growing the decoder KV cache for more decoders fails. Upstream frees
+ * the old cache first and re-creates a one-decoder cache, but leaves the state's decoder count as it was, and when
+ * that re-creation fails too, a NULL cache buffer that the next decode clears (GGML_ASSERT: process abort). Either
+ * way the state is not safe to reuse, so it is replaced by a fresh one (same backend / CoreML choice). If that fails
+ * as well, `slot` is NULL and every later call on it reports OUT_OF_MEMORY instead of touching it.
+ */
+void rebuild_state(const kggml_whisper_context * context, whisper_state *& slot) {
+    if (slot != nullptr) {
+        whisper_free_state(slot);
+        slot = nullptr;
+    }
+    coreml::Scope gate(context->backend == KGGML_BACKEND_COREML);
+    slot = whisper_init_state(context->ctx);
+}
+
 kggml_status check_context(const kggml_whisper_context * context) {
-    if (context == nullptr || context->ctx == nullptr || context->state == nullptr) {
+    if (context == nullptr || context->ctx == nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "context is NULL");
+    }
+    if (context->state == nullptr) {
+        return fail(KGGML_STATUS_OUT_OF_MEMORY, kStateLost);
     }
     return KGGML_STATUS_OK;
 }
@@ -327,7 +353,40 @@ kggml_whisper_transcribe_params default_transcribe_params() {
     p.max_tokens = 0;
     p.temperature = 0.0f;
     p.temperature_inc = 0.2f;
+    p.decoding = KGGML_WHISPER_DECODING_GREEDY;
+    p.best_of = 5;
+    p.beam_size = 5;
+    p.no_speech_thold = 0.6f;
+    p.entropy_thold = 2.4f;
+    p.logprob_thold = -1.0f;
+    p.suppress_blank = 1;
+    p.suppress_nst = 0;
     return p;
+}
+
+/// Checks the decoding strategy and thresholds of `p` (#300); KGGML_STATUS_OK or INVALID_ARGUMENT naming the field.
+kggml_status check_decoding(const kggml_whisper_transcribe_params & p) {
+    if (p.decoding != KGGML_WHISPER_DECODING_GREEDY && p.decoding != KGGML_WHISPER_DECODING_BEAM_SEARCH) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown decoding " + std::to_string(p.decoding)).c_str());
+    }
+    if (p.best_of < 1 || p.best_of > KGGML_WHISPER_MAX_DECODERS) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("best_of must be in 1..8, was " + std::to_string(p.best_of)).c_str());
+    }
+    if (p.beam_size < 1 || p.beam_size > KGGML_WHISPER_MAX_DECODERS) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("beam_size must be in 1..8, was " + std::to_string(p.beam_size)).c_str());
+    }
+    if (std::isnan(p.no_speech_thold) || p.no_speech_thold < 0.0f || p.no_speech_thold > 1.0f) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "no_speech_thold must be in 0..1");
+    }
+    if (!std::isfinite(p.entropy_thold) || p.entropy_thold < 0.0f) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "entropy_thold must be finite and >= 0");
+    }
+    if (std::isnan(p.logprob_thold) || p.logprob_thold > 0.0f) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "logprob_thold must be <= 0 (or -INFINITY)");
+    }
+    return KGGML_STATUS_OK;
 }
 
 kggml_status check_samples(const float * samples, size_t n_samples) {
@@ -468,10 +527,23 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
                     "n_threads, max_tokens, temperature and temperature_inc must be >= 0");
     }
+    if (const auto s = check_decoding(p); s != KGGML_STATUS_OK) return s;
 
     if (const auto s = choose_language(context, p.language, language); s != KGGML_STATUS_OK) return s;
 
-    wparams = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    const bool beam = p.decoding == KGGML_WHISPER_DECODING_BEAM_SEARCH;
+    wparams = whisper_full_default_params(beam ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+    // best_of drives the sampled decoders of temperature > 0 steps in both strategies. The greedy path leaves
+    // beam_search as whisper.cpp initialized it (never read), so the default params equal the pre-#300 ones.
+    wparams.greedy.best_of = p.best_of;
+    if (beam) {
+        wparams.beam_search.beam_size = p.beam_size;
+    }
+    wparams.no_speech_thold = p.no_speech_thold;
+    wparams.entropy_thold = p.entropy_thold;
+    wparams.logprob_thold = p.logprob_thold;
+    wparams.suppress_blank = p.suppress_blank != 0;
+    wparams.suppress_nst = p.suppress_nst != 0;
     wparams.n_threads = resolve_threads(p.n_threads);
     wparams.language = whisper_lang_str(language.id); // replaced by the detected language when language.detect
     wparams.detect_language = false;
@@ -488,6 +560,33 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     wparams.print_special = false;
     wparams.print_timestamps = false;
     return KGGML_STATUS_OK;
+}
+
+/// whisper_full_with_state()'s return code when the decoder KV cache could not be grown for more decoders.
+constexpr int kKvCacheAllocationFailed = -7;
+
+/// Maps a non-zero whisper_full_with_state() return code to a kggml_status (#300): -7 (decoder KV cache allocation)
+/// is OUT_OF_MEMORY, -4 (too many decoders, unreachable through validated params) INVALID_ARGUMENT, every other
+/// failure NATIVE_FAILURE. 0 is OK.
+kggml_status status_from_full_rc(int rc) noexcept {
+    switch (rc) {
+        case 0: return KGGML_STATUS_OK;
+        case -4: return KGGML_STATUS_INVALID_ARGUMENT;
+        case kKvCacheAllocationFailed: return KGGML_STATUS_OUT_OF_MEMORY;
+        default: return KGGML_STATUS_NATIVE_FAILURE;
+    }
+}
+
+/// whisper_full_with_state() on `state`; test builds may replace it with a forced return code
+/// (kggml_whisper_test_force_full_rc()).
+int run_full(kggml_whisper_context * context, whisper_state * state, const whisper_full_params & wparams,
+             const float * feed, size_t n_feed) {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    if (const int32_t forced = std::exchange(context->forced_full_rc, 0); forced != 0) {
+        return forced;
+    }
+#endif
+    return whisper_full_with_state(context->ctx, state, wparams, feed, static_cast<int>(n_feed));
 }
 
 /// Per-call bookkeeping of kggml_whisper_transcribe_with_state(): routes whisper.cpp's callbacks to the
@@ -533,8 +632,11 @@ void stream_new_segment_callback(whisper_context *, whisper_state * st, int n_ne
 }
 
 kggml_status check_state(const kggml_whisper_state * state) {
-    if (state == nullptr || state->state == nullptr) {
+    if (state == nullptr) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "state is NULL");
+    }
+    if (state->state == nullptr) {
+        return fail(KGGML_STATUS_OUT_OF_MEMORY, kStateLost);
     }
     return KGGML_STATUS_OK;
 }
@@ -999,13 +1101,17 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
             wparams.language = whisper_lang_str(language.id);
         }
 
-        const int rc = whisper_full_with_state(context->ctx, context->state, wparams, feed, static_cast<int>(n_feed));
+        const int rc = kggml::whisper::run_full(context, context->state, wparams, feed, n_feed);
+        // Before anything else, even a cancellation: a state left by a failed KV cache growth is never reused.
+        if (rc == kggml::whisper::kKvCacheAllocationFailed) {
+            kggml::whisper::rebuild_state(context, context->state);
+        }
 
         if (context->abort.load(std::memory_order_acquire)) {
             return fail(KGGML_STATUS_CANCELLED, "transcription cancelled");
         }
         if (rc != 0) {
-            return fail(KGGML_STATUS_NATIVE_FAILURE,
+            return fail(kggml::whisper::status_from_full_rc(rc),
                         ("whisper_full_with_state failed with code " + std::to_string(rc)).c_str());
         }
         context->n_segments = whisper_full_n_segments_from_state(context->state);
@@ -1164,8 +1270,11 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
             wparams.language = whisper_lang_str(language.id);
         }
 
-        const int rc = whisper_full_with_state(context->ctx, state->state, wparams, feed, static_cast<int>(n_feed));
+        const int rc = kggml::whisper::run_full(context, state->state, wparams, feed, n_feed);
         state->n_segments = 0;
+        if (rc == kggml::whisper::kKvCacheAllocationFailed) {
+            kggml::whisper::rebuild_state(context, state->state);
+        }
 
         if (context->abort.load(std::memory_order_acquire)) {
             return fail(KGGML_STATUS_CANCELLED, "transcription cancelled");
@@ -1178,7 +1287,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
                     .c_str());
         }
         if (rc != 0) {
-            return fail(KGGML_STATUS_NATIVE_FAILURE,
+            return fail(kggml::whisper::status_from_full_rc(rc),
                         ("whisper_full_with_state failed with code " + std::to_string(rc)).c_str());
         }
         state->n_segments = whisper_full_n_segments_from_state(state->state);
@@ -1318,6 +1427,59 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_state_last_prompt(const kggml_
         if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
         return kggml::whisper::copy_tokens(state->last_prompt, out_tokens, capacity, out_count);
     });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_effective_full_params(const kggml_whisper_context * context,
+                                                                        const kggml_whisper_transcribe_params * params,
+                                                                        kggml_whisper_test_full_params * out) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+        whisper_full_params w{};
+        kggml::whisper::LanguageChoice language{};
+        if (const auto s = kggml::whisper::make_full_params(context, params, w, language); s != KGGML_STATUS_OK) {
+            return s;
+        }
+        out->strategy = static_cast<int32_t>(w.strategy);
+        out->greedy_best_of = w.greedy.best_of;
+        out->beam_size = w.beam_search.beam_size;
+        out->beam_patience = w.beam_search.patience;
+        out->length_penalty = w.length_penalty;
+        out->temperature = w.temperature;
+        out->temperature_inc = w.temperature_inc;
+        out->no_speech_thold = w.no_speech_thold;
+        out->entropy_thold = w.entropy_thold;
+        out->logprob_thold = w.logprob_thold;
+        out->suppress_blank = w.suppress_blank ? 1 : 0;
+        out->suppress_nst = w.suppress_nst ? 1 : 0;
+        // Decoders whisper_full_with_state() runs at the first temperature (src/whisper.cpp: greedy at t == 0 uses
+        // one, beam search beam_size; any t > 0 best_of), and the KV-cache decoder slots it allocates in total.
+        const bool beam = w.strategy == WHISPER_SAMPLING_BEAM_SEARCH;
+        out->n_decoders_first = w.temperature > 0.0f ? w.greedy.best_of : (beam ? w.beam_search.beam_size : 1);
+        out->n_decoders_max =
+            std::max(1, beam ? std::max(w.greedy.best_of, w.beam_search.beam_size) : w.greedy.best_of);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_force_full_rc(kggml_whisper_context * context, int32_t rc) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        context->forced_full_rc = rc;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API void kggml_whisper_test_fail_kv_allocs(int32_t n) {
+    kggml::whisper::weight_alloc::fail_next_kv(n);
+}
+
+KGGML_WHISPER_API void kggml_whisper_test_on_forced_kv_failure(void (*callback)(void *), void * user_data) {
+    kggml::whisper::weight_alloc::on_forced_kv_failure(callback, user_data);
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc) {
+    return kggml::whisper::status_from_full_rc(rc);
 }
 #endif
 

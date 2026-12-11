@@ -70,6 +70,7 @@ class FakeTranscriber(
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
     val detectedFiles = mutableListOf<PcmAudio>()
+    val transcribeDecodings = mutableListOf<StudioDecoding>()
     var closed = false
         private set
     var awaitedClose = false
@@ -113,8 +114,9 @@ class FakeTranscriber(
         emit(TranscriptionEvent.Completed(if (words.isEmpty()) 0 else 1, endMs))
     }
 
-    override suspend fun transcribe(audio: PcmAudio): FileTranscript {
+    override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding): FileTranscript {
         transcribedFiles += audio
+        transcribeDecodings += decoding
         delay(transcribeDelayMs)
         return FileTranscript(fileSegments, fileLanguage, fileLanguageProbability)
     }
