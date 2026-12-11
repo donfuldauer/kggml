@@ -181,9 +181,35 @@ typedef struct kggml_whisper_context_params {
     int32_t backend;
     int32_t gpu_device; /* ggml GPU device index, default 0                       */
     int32_t flash_attn; /* 1 = whisper flash attention (upstream default, all backends) */
+    /**
+     * kggml_whisper_alignment_heads (#303), default KGGML_WHISPER_AHEADS_NONE. Anything else turns on whisper.cpp's
+     * DTW token timestamps (dtw_token_timestamps) with these cross-attention alignment heads, and forces flash_attn
+     * off (upstream silently disables DTW with flash attention). The model's header is read first: AUTO picks the
+     * preset of the model's family (or the top half of the decoder layers, WHISPER_AHEADS_N_TOP_MOST, for any other
+     * shape), and an explicit preset that does not fit the model fails with KGGML_STATUS_INVALID_ARGUMENT.
+     */
+    int32_t alignment_heads;
 } kggml_whisper_context_params;
 
-/** Fills `params` with defaults (CPU, device 0, flash attention on). */
+/** DTW alignment heads of kggml_whisper_context_params.alignment_heads (whisper_alignment_heads_preset). */
+typedef enum kggml_whisper_alignment_heads {
+    KGGML_WHISPER_AHEADS_NONE = 0, /* DTW off (default)                                                    */
+    KGGML_WHISPER_AHEADS_AUTO = 1, /* the preset of the model's family, else the top half of decoder layers */
+    KGGML_WHISPER_AHEADS_TINY_EN = 2,
+    KGGML_WHISPER_AHEADS_TINY = 3,
+    KGGML_WHISPER_AHEADS_BASE_EN = 4,
+    KGGML_WHISPER_AHEADS_BASE = 5,
+    KGGML_WHISPER_AHEADS_SMALL_EN = 6,
+    KGGML_WHISPER_AHEADS_SMALL = 7,
+    KGGML_WHISPER_AHEADS_MEDIUM_EN = 8,
+    KGGML_WHISPER_AHEADS_MEDIUM = 9,
+    KGGML_WHISPER_AHEADS_LARGE_V1 = 10,
+    KGGML_WHISPER_AHEADS_LARGE_V2 = 11,
+    KGGML_WHISPER_AHEADS_LARGE_V3 = 12,
+    KGGML_WHISPER_AHEADS_LARGE_V3_TURBO = 13
+} kggml_whisper_alignment_heads;
+
+/** Fills `params` with defaults (CPU, device 0, flash attention on, no DTW alignment heads). */
 KGGML_WHISPER_API kggml_status kggml_whisper_context_default_params(kggml_whisper_context_params * params);
 
 /**
@@ -209,6 +235,14 @@ KGGML_WHISPER_API kggml_status kggml_whisper_uses_gpu(const kggml_whisper_contex
 
 /** 1 if the model is multilingual. */
 KGGML_WHISPER_API kggml_status kggml_whisper_is_multilingual(const kggml_whisper_context * context, int32_t * out);
+
+/**
+ * The context's DTW alignment heads after AUTO was resolved (#303): KGGML_WHISPER_AHEADS_NONE when DTW is off, the
+ * preset AUTO picked for a known model family, or KGGML_WHISPER_AHEADS_AUTO when AUTO fell back to the top half of
+ * the decoder layers.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_get_alignment_heads(const kggml_whisper_context * context,
+                                                                 int32_t * out_heads);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Abort (any thread)                                                                                      */
@@ -253,6 +287,16 @@ typedef struct kggml_whisper_transcribe_params {
     float logprob_thold;    /* <= 0, may be -INFINITY [-1]: average log-prob below it fails the decode */
     int32_t suppress_blank; /* 1 = suppress blank outputs at the start of a segment [1] */
     int32_t suppress_nst;   /* 1 = suppress non-speech tokens [0] */
+    /*
+     * Token-level timestamps (#303). With token_timestamps = 0 and max_len = 0 (the defaults) whisper.cpp runs with
+     * its own defaults and none of these fields is read.
+     */
+    int32_t token_timestamps; /* 1 = whisper_full_params.token_timestamps (heuristic token times) [0] */
+    float thold_pt;           /* 0..1 [0.01]: timestamp token probability threshold */
+    float thold_ptsum;        /* 0..1 [0.01]: timestamp token sum probability threshold */
+    int32_t max_len;          /* >= 0 [0 = no limit]: re-split segments to at most this many characters; > 0 implies
+                                 token_timestamps */
+    int32_t split_on_word;    /* 1 = with max_len, split at word rather than token boundaries [1] */
 } kggml_whisper_transcribe_params;
 
 /** Decoding strategy of kggml_whisper_transcribe_params.decoding (whisper_sampling_strategy). */
@@ -266,7 +310,8 @@ typedef enum kggml_whisper_decoding {
 
 /**
  * Fills `params` with defaults (auto language, greedy with best_of 5, temperature fallback 0.2, whisper.cpp's
- * default thresholds 0.6 / 2.4 / -1, suppress_blank 1, every other flag 0).
+ * default thresholds 0.6 / 2.4 / -1, suppress_blank 1, no token timestamps (thresholds 0.01 / 0.01, split_on_word 1),
+ * every other flag 0).
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_default_params(kggml_whisper_transcribe_params * params);
 
@@ -297,6 +342,32 @@ KGGML_WHISPER_API kggml_status kggml_whisper_segment_count(const kggml_whisper_c
 /** Segment `index` (0 <= index < count) of the last transcription. */
 KGGML_WHISPER_API kggml_status kggml_whisper_get_segment(const kggml_whisper_context * context, int32_t index,
                                                          kggml_whisper_segment * out_segment);
+
+/** kggml_whisper_token.flags bit: a special token (id >= whisper_token_eot: <|endoftext|>, task / language, timestamps). */
+#define KGGML_WHISPER_TOKEN_SPECIAL 1
+
+/** One decoded token of a segment (#303). Times are milliseconds from the start of the transcribed buffer. */
+typedef struct kggml_whisper_token {
+    int32_t id;        /* vocabulary id                                                                          */
+    int32_t flags;     /* KGGML_WHISPER_TOKEN_* bits                                                             */
+    int64_t t0_ms;     /* heuristic start (token_timestamps), -1 when not computed                              */
+    int64_t t1_ms;     /* heuristic end, -1 when not computed                                                    */
+    int64_t dtw_t0_ms; /* DTW start (t_dtw_start), -1 when the context has no alignment heads or the token is special */
+    int64_t dtw_t1_ms; /* DTW end (t_dtw), -1 likewise                                                            */
+    float p;           /* probability of the token                                                               */
+    float plog;        /* log probability of the token                                                           */
+    const char * text; /* raw bytes of the token piece (whisper_token_to_str), NUL-terminated; may be an incomplete
+                           UTF-8 sequence. Owned by the model: valid until the context is freed.                */
+} kggml_whisper_token;
+
+/**
+ * Tokens of segment `index` of the last kggml_whisper_transcribe(), in decode order, special tokens included (and
+ * flagged). If `capacity` is too small (or `out` is NULL), returns KGGML_STATUS_BUFFER_TOO_SMALL with the required
+ * count in `out_count`.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_get_segment_token_data(const kggml_whisper_context * context,
+                                                                    int32_t index, kggml_whisper_token * out,
+                                                                    int32_t capacity, int32_t * out_count);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Streaming states (whisper_init_state / whisper_free_state)                                              */
@@ -331,7 +402,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_max_prompt_tokens(const kggml_whisp
 /**
  * Called synchronously on the thread running kggml_whisper_transcribe_with_state() each time whisper.cpp
  * finalizes new segments: segments [first_index, first_index + n_new) of `state` are then readable through
- * kggml_whisper_state_get_segment() / kggml_whisper_state_get_segment_tokens() (from inside the callback).
+ * kggml_whisper_state_get_segment() / kggml_whisper_state_get_segment_tokens() /
+ * kggml_whisper_state_get_segment_token_data() (from inside the callback). No segment is announced twice, also with
+ * DTW alignment heads (#303), but with them whisper.cpp may skip the callback for a 30 s window: after the call, read
+ * kggml_whisper_state_segment_count() to pick up segments that were not announced.
  * Return KGGML_STATUS_OK (0) to continue; any other kggml_status stops decoding at the next abort poll and
  * becomes the result of kggml_whisper_transcribe_with_state() (unless an abort request makes it CANCELLED).
  * The callback must not call kggml_whisper_transcribe*() or free the context / state.
@@ -372,6 +446,11 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment(const kggml_whisp
 KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggml_whisper_state * state, int32_t index,
                                                                       int32_t * out_tokens, int32_t capacity,
                                                                       int32_t * out_count);
+
+/** Like kggml_whisper_get_segment_token_data(), for segment `index` of streaming state `state`. */
+KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_token_data(const kggml_whisper_state * state,
+                                                                          int32_t index, kggml_whisper_token * out,
+                                                                          int32_t capacity, int32_t * out_count);
 
 #ifdef __cplusplus
 }

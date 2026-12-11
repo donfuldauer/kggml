@@ -32,6 +32,7 @@ add_executable(
     test_abort.cpp
     test_stream.cpp
     test_decoding.cpp
+    test_tokens.cpp
     tiny_model.cpp
     # Internal (hidden-visibility) helpers under test are compiled straight into the test binary.
     ${PROJECT_SOURCE_DIR}/src/resampler.cpp

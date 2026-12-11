@@ -367,3 +367,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#294] Live Hugging Face resolution: one public model, one gated model with and without an accepted token, and
   offline start with cached sidecars —
   [`kggml-model-manager/README.md` ("Manual verification")](../kggml-model-manager/README.md#manual-verification)
+- [ ] [#303] Word timestamps of a released model (`ggml-base.en.bin`, heuristic and DTW `AUTO`) line up with the spoken
+  words of `jfk.wav` within ~200 ms —
+  [README.md, "Manual check: word timestamps"](../README.md#manual-check-word-timestamps)

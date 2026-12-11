@@ -5,10 +5,12 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.whisper.StreamingOptions
+import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperBackgroundFallback
 import com.donfuldauer.kggml.whisper.WhisperDecoding
 import com.donfuldauer.kggml.whisper.WhisperEngine
+import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -35,6 +37,44 @@ internal object WhisperBeamSearchSnippet {
         return engine.transcribe(pcm, options = options).text
     }
     // snippet:end whisper-beam-search
+}
+
+internal object WhisperWordTimestampsSnippet {
+    // snippet:start whisper-word-timestamps
+    // Word timestamps are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun printWords(engine: WhisperEngine, pcm: FloatArray) {
+        val result = engine.transcribe(pcm, options = TranscriptionOptions(timestamps = TimestampOptions()))
+        for (segment in result.segments) {
+            for (word in segment.words) {
+                println("[${word.startMs}–${word.endMs} ms] ${word.text} (p = ${word.probability})")
+            }
+        }
+    }
+    // snippet:end whisper-word-timestamps
+}
+
+/**
+ * Not a README snippet: code written against the v0.3.0 API that must keep compiling without any opt-in and without
+ * warnings now that `CommittedSegment` and `TranscriptionOptions` hold experimental word timestamps (#303). This
+ * module compiles with `-Xwarning-level=OPT_IN_USAGE:error`.
+ */
+internal fun preTimestampsCallSites(): List<Any> {
+    val segment = TranscriptionEvent.CommittedSegment(0, "hello", 0, 1_000)
+    val edited = segment.copy(text = "hello!")
+    val (index, text, startMs, endMs) = edited
+    val options = TranscriptionOptions(
+        language = "en",
+        translate = false,
+        initialPrompt = null,
+        noContext = true,
+        singleSegment = false,
+        noTimestamps = false,
+        maxTokens = 0,
+        temperature = 0f,
+        temperatureIncrement = 0.2f,
+    )
+    return listOf(index, text, startMs, endMs, options.copy(language = "de"), WhisperEngineOptions(gpuDevice = 0))
 }
 
 internal suspend fun whisperStreaming(engine: WhisperEngine, microphone: Flow<ShortArray>) {

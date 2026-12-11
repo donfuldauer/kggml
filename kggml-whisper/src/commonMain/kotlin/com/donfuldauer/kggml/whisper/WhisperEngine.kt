@@ -10,6 +10,7 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.core.TranscriptionWord
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import com.donfuldauer.kggml.runtime.DeviceProfiles
@@ -52,6 +53,12 @@ import kotlinx.coroutines.job
  * With [BackendConfig.useDeviceProfile] (the default), the settings left on automatic are first filled from Kggml's
  * measured profile for this device, when one exists; the engine's `backendConfig` shows the result.
  *
+ * With [WhisperEngineOptions.alignmentHeads] (DTW token timestamps), flash attention is off: `useFlashAttention`
+ * `null` (or a device profile's value) resolves to `false`.
+ *
+ * @throws IllegalArgumentException if [WhisperEngineOptions.alignmentHeads] is set and `useFlashAttention` is `true`.
+ * @throws com.donfuldauer.kggml.core.InvalidInputException if [WhisperEngineOptions.alignmentHeads] names a preset that
+ *   does not fit the model.
  * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing or not a whisper model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and
  *   [WhisperEngineOptions.allowBackendFallback] is `false`.
@@ -63,7 +70,7 @@ public suspend fun WhisperEngine(
     options: WhisperEngineOptions = WhisperEngineOptions(),
 ): WhisperEngine = WhisperEngine.open(
     modelPath = modelPath,
-    backendConfig = DeviceProfiles.apply(DeviceProfiles.WHISPER, backendConfig),
+    backendConfig = DeviceProfiles.apply(DeviceProfiles.WHISPER, WhisperEngine.checkDtw(backendConfig, options)),
     options = options,
     bridges = WhisperBridgeHolder.platform,
     availableBackends = ::platformAvailableBackends,
@@ -329,9 +336,12 @@ public class WhisperEngine internal constructor(
      *
      * @return the new [activeBackend].
      * @throws IllegalStateException if the engine is closed.
+     * @throws IllegalArgumentException if [WhisperEngineOptions.alignmentHeads] is set and
+     *   `backendConfig.useFlashAttention` is `true` (DTW needs flash attention off).
      */
     @IgnorableReturnValue
     public suspend fun reinitialize(backendConfig: BackendConfig): ComputeBackend = executor.execute {
+        val _ = checkDtw(backendConfig, options) // the config itself is used as given
         val previous = state.load().config
         freeModel()
         try {
@@ -393,8 +403,11 @@ public class WhisperEngine internal constructor(
         }
     }
 
-    private fun loadModel(config: BackendConfig) {
+    private fun loadModel(requested: BackendConfig) {
         check(handle == 0L) { "a model is already loaded" }
+        // DTW needs flash attention off (#303): a device profile's `true` gives way, the caller's was rejected before.
+        val dtw = options.alignmentHeads != WhisperAlignmentHeads.NONE
+        val config = if (dtw && requested.useFlashAttention == true) requested.copy(useFlashAttention = false) else requested
         val bridge = bridges.get()
         val available = availableBackends(bridge)
         val candidates = if (config.backend == ComputeBackend.AUTO) autoPolicy.autoCandidates(available) else available
@@ -406,7 +419,8 @@ public class WhisperEngine internal constructor(
                 modelPath = modelPath,
                 backendKind = WhisperBackendKind.of(backend),
                 gpuDevice = options.gpuDevice,
-                flashAttention = config.resolveFlashAttention(engineDefault = true),
+                flashAttention = config.resolveFlashAttention(engineDefault = !dtw),
+                alignmentHeads = options.alignmentHeads.ordinal,
             )
             if (result.status == WhisperStatus.OK) {
                 adopt(bridge, result.handle, config, backend, fallback)
@@ -496,16 +510,27 @@ public class WhisperEngine internal constructor(
 
         val countResult = bridge.segmentCount(current)
         bridge.check(countResult.status, "kggml_whisper_segment_count")
+        val timestamps = options.timestamps
         val segments = (0 until countResult.value.coerceAtLeast(0)).map { index ->
             val raw = bridge.segment(current, index)
             bridge.check(raw.status, "kggml_whisper_get_segment")
             val start = raw.startMs.coerceAtLeast(0)
+            val end = raw.endMs.coerceAtLeast(start)
+            val timing = if (timestamps == null || (!timestamps.words && !timestamps.tokens)) {
+                SegmentTiming.NONE
+            } else {
+                val data = bridge.segmentTokenData(current, index)
+                bridge.check(data.status, "kggml_whisper_get_segment_token_data")
+                SegmentTiming.of(data.textTokens(), start, end, timestamps)
+            }
             WhisperSegment(
                 index = index,
                 text = raw.text.decodeToString(),
                 startMs = start,
-                endMs = raw.endMs.coerceAtLeast(start),
+                endMs = end,
                 noSpeechProbability = raw.noSpeechProbability,
+                words = timing.words,
+                tokens = timing.tokens,
             )
         }
         return TranscriptionResult(
@@ -601,7 +626,9 @@ public class WhisperEngine internal constructor(
         var listenerFailure: Throwable? = null
         val listener = WhisperSegmentListener { first, n ->
             try {
-                for (i in maxOf(first, segments.size) until first + n) segments += readStreamSegment(bridge, stateHandle, i)
+                for (i in maxOf(first, segments.size) until first + n) {
+                    segments += readStreamSegment(bridge, stateHandle, i, options.timestamps)
+                }
                 WhisperStatus.OK
             } catch (t: Throwable) {
                 listenerFailure = t // rethrown below; never unwinds through native frames
@@ -616,7 +643,7 @@ public class WhisperEngine internal constructor(
         // Defensive: pick up any finalized segment whisper.cpp did not announce through the callback.
         val total = bridge.stateSegmentCount(stateHandle)
         bridge.check(total.status, "kggml_whisper_state_segment_count")
-        for (i in segments.size until total.value) segments += readStreamSegment(bridge, stateHandle, i)
+        for (i in segments.size until total.value) segments += readStreamSegment(bridge, stateHandle, i, options.timestamps)
         segments
     }
 
@@ -635,13 +662,27 @@ public class WhisperEngine internal constructor(
         }
     }
 
-    private fun readStreamSegment(bridge: NativeWhisperBridge, stateHandle: Long, index: Int): StreamedSegment {
+    private fun readStreamSegment(
+        bridge: NativeWhisperBridge,
+        stateHandle: Long,
+        index: Int,
+        timestamps: TimestampOptions?,
+    ): StreamedSegment {
         val raw = bridge.stateSegment(stateHandle, index)
         bridge.check(raw.status, "kggml_whisper_state_get_segment")
         val tokens = bridge.stateSegmentTokens(stateHandle, index)
         bridge.check(tokens.status, "kggml_whisper_state_get_segment_tokens")
         val start = raw.startMs.coerceAtLeast(0)
-        return StreamedSegment(raw.text.decodeToString(), start, raw.endMs.coerceAtLeast(start), tokens.tokens)
+        val end = raw.endMs.coerceAtLeast(start)
+        val words = if (timestamps?.words == true) {
+            // Streams carry words only (#303): no WhisperToken list on CommittedSegment.
+            val data = bridge.stateSegmentTokenData(stateHandle, index)
+            bridge.check(data.status, "kggml_whisper_state_get_segment_token_data")
+            WordAssembler.assemble(data.textTokens(), start, end)
+        } else {
+            emptyList()
+        }
+        return StreamedSegment(raw.text.decodeToString(), start, end, tokens.tokens, words)
     }
 
     private fun register(slot: StreamSlot) {
@@ -684,6 +725,17 @@ public class WhisperEngine internal constructor(
             systemInfo = bridge.systemInfo(),
             hasCoreMl = bridge.hasCoreMl(),
         )
+
+        /**
+         * Rejects an explicit `useFlashAttention = true` together with DTW alignment heads (#303); returns [config].
+         */
+        internal fun checkDtw(config: BackendConfig, options: WhisperEngineOptions): BackendConfig {
+            require(options.alignmentHeads == WhisperAlignmentHeads.NONE || config.useFlashAttention != true) {
+                "WhisperEngineOptions.alignmentHeads (${options.alignmentHeads}) needs flash attention off: " +
+                    "leave BackendConfig.useFlashAttention null or set it to false"
+            }
+            return config
+        }
 
         internal suspend fun open(
             modelPath: String,
@@ -756,7 +808,15 @@ public class WhisperEngine internal constructor(
             logProbThreshold = logProbThreshold,
             suppressBlank = suppressBlank,
             suppressNonSpeechTokens = suppressNonSpeechTokens,
+            tokenTimestamps = timestamps != null,
+            timestampTokenThreshold = timestamps?.timestampTokenThreshold ?: DEFAULT_TIMESTAMP_THRESHOLD,
+            timestampTokenSumThreshold = timestamps?.timestampTokenSumThreshold ?: DEFAULT_TIMESTAMP_THRESHOLD,
+            maxSegmentChars = timestamps?.maxSegmentChars ?: 0,
+            splitOnWord = timestamps?.splitOnWord ?: true,
         )
+
+        /** `kggml_whisper_transcribe_default_params()`'s `thold_pt` / `thold_ptsum`. */
+        private const val DEFAULT_TIMESTAMP_THRESHOLD = 0.01f
     }
 }
 
@@ -811,5 +871,44 @@ internal class StreamSlot(val maxPromptTokens: Int, private val engineClosed: ()
     fun onEngineClosed() = engineClosed()
 }
 
-/** One segment of a streaming decode; times in ms relative to the decoded buffer. */
-internal class StreamedSegment(val text: String, val startMs: Long, val endMs: Long, val tokens: IntArray)
+/**
+ * One segment of a streaming decode; times (also of [words]) in ms relative to the decoded buffer. [tokens] are the
+ * text token ids carried forward as prompt.
+ */
+internal class StreamedSegment(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    val tokens: IntArray,
+    val words: List<TranscriptionWord> = emptyList(),
+)
+
+/** The [WhisperSegment.words] and [WhisperSegment.tokens] of one segment (#303). */
+internal class SegmentTiming(val words: List<TranscriptionWord>, val tokens: List<WhisperToken>) {
+    companion object {
+        val NONE = SegmentTiming(emptyList(), emptyList())
+
+        /** Words and tokens of a segment spanning [startMs]..[endMs] from its text [tokens], as [options] asks for them. */
+        fun of(tokens: List<TimedToken>, startMs: Long, endMs: Long, options: TimestampOptions): SegmentTiming {
+            val words = if (options.words) WordAssembler.assemble(tokens, startMs, endMs) else emptyList()
+            val text = if (options.tokens) {
+                var previousEnd = startMs
+                tokens.map { token ->
+                    val (start, end) = WordAssembler.tokenSpan(token, startMs, endMs, previousEnd)
+                    previousEnd = end
+                    WhisperToken(
+                        id = token.id,
+                        text = token.bytes.decodeToString(),
+                        startMs = start,
+                        endMs = end,
+                        probability = token.probability,
+                        logProbability = token.logProbability,
+                    )
+                }
+            } else {
+                emptyList()
+            }
+            return SegmentTiming(words, text)
+        }
+    }
+}

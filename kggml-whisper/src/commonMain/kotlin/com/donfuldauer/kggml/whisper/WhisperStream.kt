@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.core.TranscriptionWord
 import com.donfuldauer.kggml.whisper.streaming.OverflowPolicy
 import com.donfuldauer.kggml.whisper.streaming.PcmRingBuffer
 import com.donfuldauer.kggml.whisper.streaming.SpeechTurn
@@ -74,6 +75,7 @@ internal class WhisperStream(
             temperatureIncrement = 0f, // one greedy pass: partials are about latency, not robustness
             // One decoder (#300), also at a temperature > 0: beam search or best-of would multiply partial latency.
             decoding = WhisperDecoding.Greedy(bestOf = 1),
+            timestamps = null, // partials stay timestamp-free for latency (#303)
         )
         private var partialBuffer = FloatArray(0)
         private var partialTurnStart = -1L
@@ -148,7 +150,8 @@ internal class WhisperStream(
                     if (segment.text.isBlank()) continue
                     val start = (turnStartMs + segment.startMs).coerceIn(turnStartMs, turnEndMs)
                     val end = (turnStartMs + segment.endMs).coerceIn(start, turnEndMs)
-                    out.send(TranscriptionEvent.CommittedSegment(committed++, segment.text, start, end))
+                    val words = streamWords(segment.words, turnStartMs, turnEndMs - turnStartMs, start, end)
+                    out.send(TranscriptionEvent.CommittedSegment(committed++, segment.text, start, end, words))
                     prompt.append(segment.tokens)
                 }
             }
@@ -290,6 +293,24 @@ internal class WhisperStream(
             }
         }
     }
+}
+
+/**
+ * Maps the decode-relative [words] of a committed segment of a speech turn into stream time (#303): offset by
+ * [turnStartMs] and clamped to the committed segment's (already clamped) [segmentStartMs]..[segmentEndMs]. Words that
+ * start in the zero padding past the turn's [turnAudioMs] of real audio (the 1,000 ms floor of a short turn) are
+ * dropped.
+ */
+internal fun streamWords(
+    words: List<TranscriptionWord>,
+    turnStartMs: Long,
+    turnAudioMs: Long,
+    segmentStartMs: Long,
+    segmentEndMs: Long,
+): List<TranscriptionWord> = words.filter { it.startMs < turnAudioMs }.map {
+    val start = (turnStartMs + it.startMs).coerceIn(segmentStartMs, segmentEndMs)
+    val end = (turnStartMs + it.endMs).coerceIn(start, segmentEndMs)
+    TranscriptionWord(text = it.text, startMs = start, endMs = end, probability = it.probability)
 }
 
 /**

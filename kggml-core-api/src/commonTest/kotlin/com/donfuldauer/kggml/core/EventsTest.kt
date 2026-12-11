@@ -27,6 +27,33 @@ class EventsTest {
     }
 
     @Test
+    fun transcriptionWordsValidateTheirSpanAndProbability() {
+        val word = TranscriptionWord("hi", 100, 200, 0.5f)
+        assertEquals(TranscriptionWord("hi", 100, 200, 0.5f), word)
+        TranscriptionWord("", 0, 0, 0f)
+        TranscriptionWord("x", 0, 0, 1f)
+        assertFailsWith<IllegalArgumentException> { TranscriptionWord("x", -1, 0, 0.5f) }
+        assertFailsWith<IllegalArgumentException> { TranscriptionWord("x", 10, 9, 0.5f) }
+        assertFailsWith<IllegalArgumentException> { TranscriptionWord("x", 0, 1, 1.01f) }
+        assertFailsWith<IllegalArgumentException> { TranscriptionWord("x", 0, 1, -0.01f) }
+        assertFailsWith<IllegalArgumentException> { TranscriptionWord("x", 0, 1, Float.NaN) }
+    }
+
+    @Test
+    fun committedSegmentsCarryWordsWithoutChangingTheOldShape() {
+        val plain = TranscriptionEvent.CommittedSegment(0, "hello", 0, 1_000)
+        assertEquals(emptyList(), plain.words)
+        val words = listOf(TranscriptionWord("hello", 0, 900, 0.9f))
+        val timed = TranscriptionEvent.CommittedSegment(0, "hello", 0, 1_000, words)
+        assertEquals(words, timed.words)
+        assertNotEquals(plain, timed)
+        assertEquals(timed, plain.copy(words = words))
+        val (index, text, start, end) = timed
+        assertEquals(listOf<Any>(0, "hello", 0L, 1_000L), listOf(index, text, start, end))
+        assertEquals(plain, timed.copy(words = emptyList()))
+    }
+
+    @Test
     fun transcriptionEventsAreExhaustive() {
         fun kind(event: TranscriptionEvent): String = when (event) {
             is TranscriptionEvent.PartialHypothesis -> "partial"

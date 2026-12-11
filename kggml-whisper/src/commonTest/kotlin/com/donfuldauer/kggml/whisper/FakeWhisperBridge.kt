@@ -29,7 +29,13 @@ internal suspend fun openTestEngine(
     WhisperEngine.open(path, config, options, WhisperBridgeHolder { bridge }, { available }, dispatcherFactory, autoPolicy, diagnostics)
 
 /** One recorded `kggml_whisper_init_from_file()` call. */
-internal data class InitCall(val modelPath: String, val backendKind: Int, val gpuDevice: Int, val flashAttention: Boolean)
+internal data class InitCall(
+    val modelPath: String,
+    val backendKind: Int,
+    val gpuDevice: Int,
+    val flashAttention: Boolean,
+    val alignmentHeads: Int = 0,
+)
 
 /** One recorded `kggml_whisper_transcribe()` call; [samples] is the exact array instance that crossed the bridge. */
 internal class TranscribeCall(val handle: Long, val samples: FloatArray, val count: Int, val params: RawTranscribeParams)
@@ -50,8 +56,50 @@ internal class StateTranscribeCall(
     val isPartial: Boolean get() = params.singleSegment && params.noTimestamps
 }
 
-/** A scripted streaming segment (times relative to the decoded buffer). */
-internal data class FakeSegment(val startMs: Long, val endMs: Long, val text: String, val tokens: List<Int>)
+/**
+ * A scripted streaming segment (times relative to the decoded buffer). [timed] are its tokens for
+ * `stateSegmentTokenData` (#303); empty means one text token spanning the segment.
+ */
+internal data class FakeSegment(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+    val tokens: List<Int>,
+    val timed: List<FakeToken> = emptyList(),
+)
+
+/** A scripted `kggml_whisper_token` (#303); times `-1` = not computed. */
+internal data class FakeToken(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    val probability: Float = 0.9f,
+    val special: Boolean = false,
+    val dtwStartMs: Long = -1,
+    val dtwEndMs: Long = -1,
+    val id: Int = if (special) 50257 else 100,
+)
+
+/** The [RawTokenDataResult] of [tokens]. */
+internal fun fakeTokenData(tokens: List<FakeToken>): RawTokenDataResult = RawTokenDataResult(
+    status = WhisperStatus.OK,
+    ids = IntArray(tokens.size) { tokens[it].id },
+    flags = IntArray(tokens.size) { if (tokens[it].special) RawTokenDataResult.TOKEN_SPECIAL else 0 },
+    times = LongArray(tokens.size * 4) { i ->
+        val t = tokens[i / 4]
+        when (i % 4) {
+            0 -> t.startMs
+            1 -> t.endMs
+            2 -> t.dtwStartMs
+            else -> t.dtwEndMs
+        }
+    },
+    probs = FloatArray(tokens.size * 2) { i ->
+        val p = tokens[i / 2].probability
+        if (i % 2 == 0) p else kotlin.math.ln(p)
+    },
+    texts = Array(tokens.size) { tokens[it].text.encodeToByteArray() },
+)
 
 /**
  * Deterministic in-memory stand-in for the native whisper library.
@@ -140,8 +188,14 @@ internal class FakeWhisperBridge(
 
     override fun systemInfo(): String = "FAKE"
 
-    override fun initFromFile(modelPath: String, backendKind: Int, gpuDevice: Int, flashAttention: Boolean): RawHandleResult {
-        inits.add(InitCall(modelPath, backendKind, gpuDevice, flashAttention))
+    override fun initFromFile(
+        modelPath: String,
+        backendKind: Int,
+        gpuDevice: Int,
+        flashAttention: Boolean,
+        alignmentHeads: Int,
+    ): RawHandleResult {
+        inits.add(InitCall(modelPath, backendKind, gpuDevice, flashAttention, alignmentHeads))
         val status = initStatus(backendKind)
         if (status != WhisperStatus.OK) {
             lastErrorMessage = "fake init failure for kind $backendKind"
@@ -232,6 +286,22 @@ internal class FakeWhisperBridge(
         checkAlive(handle)
         val (t0, t1, text) = segments.getOrNull(index) ?: return RawSegmentResult(WhisperStatus.INVALID_ARGUMENT)
         return RawSegmentResult(WhisperStatus.OK, t0, t1, 0.25f, text.encodeToByteArray())
+    }
+
+    /** Segment indices whose token data was read (`segmentTokenData` and `stateSegmentTokenData`, #303). */
+    val tokenDataReads = ConcurrentLog<Int>()
+
+    /** Tokens of context segment `index` (#303); by default one text token spanning the segment. */
+    var segmentTokens: (index: Int) -> List<FakeToken> = { index ->
+        val (t0, t1, text) = segments[index]
+        listOf(FakeToken(text, t0, t1))
+    }
+
+    override fun segmentTokenData(handle: Long, index: Int): RawTokenDataResult {
+        checkAlive(handle)
+        if (index !in segments.indices) return RawTokenDataResult(WhisperStatus.INVALID_ARGUMENT)
+        tokenDataReads.add(index)
+        return fakeTokenData(segmentTokens(index))
     }
 
     override fun stateCreate(handle: Long): RawHandleResult {
@@ -343,6 +413,14 @@ internal class FakeWhisperBridge(
         checkStateAlive(state)
         val segment = stateResults.load()[state].orEmpty().getOrNull(index) ?: return RawTokensResult(WhisperStatus.INVALID_ARGUMENT)
         return RawTokensResult(WhisperStatus.OK, segment.tokens.toIntArray())
+    }
+
+    override fun stateSegmentTokenData(state: Long, index: Int): RawTokenDataResult {
+        checkStateAlive(state)
+        val segment = stateResults.load()[state].orEmpty().getOrNull(index)
+            ?: return RawTokenDataResult(WhisperStatus.INVALID_ARGUMENT)
+        tokenDataReads.add(index)
+        return fakeTokenData(segment.timed.ifEmpty { listOf(FakeToken(segment.text, segment.startMs, segment.endMs)) })
     }
 
     override fun resamplerCreate(inputRate: Int, channels: Int, format: Int): RawHandleResult {

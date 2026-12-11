@@ -45,6 +45,8 @@ struct kggml_whisper_context {
 
     int32_t backend = KGGML_BACKEND_CPU; // effective backend
     bool use_gpu = false;
+    int32_t alignment_heads = KGGML_WHISPER_AHEADS_NONE; // resolved DTW alignment heads (#303)
+    bool flash_attn = false;                             // whisper_context_params.flash_attn the model loaded with
 
     std::atomic<bool> abort{false};
     std::atomic<int64_t> abort_polls{0};
@@ -82,6 +84,7 @@ std::atomic<int64_t> g_live_states{0};
 
 struct kggml_whisper_state {
     const kggml_whisper_context * owner = nullptr; // identity check only, never dereferenced
+    whisper_context * ctx = nullptr; // the owner's model, borrowed (states are freed before their context)
     whisper_state * state = nullptr;
     whisper_token eot = 0; // first non-text token id of the owner's vocabulary
     int32_t n_vocab = 0;
@@ -324,6 +327,7 @@ kggml_whisper_context_params default_context_params() {
     p.backend = KGGML_BACKEND_CPU;
     p.gpu_device = 0;
     p.flash_attn = 1;
+    p.alignment_heads = KGGML_WHISPER_AHEADS_NONE;
     return p;
 }
 
@@ -347,6 +351,11 @@ kggml_whisper_transcribe_params default_transcribe_params() {
     p.logprob_thold = -1.0f;
     p.suppress_blank = 1;
     p.suppress_nst = 0;
+    p.token_timestamps = 0;
+    p.thold_pt = 0.01f;
+    p.thold_ptsum = 0.01f;
+    p.max_len = 0;
+    p.split_on_word = 1;
     return p;
 }
 
@@ -375,6 +384,21 @@ kggml_status check_decoding(const kggml_whisper_transcribe_params & p) {
     return KGGML_STATUS_OK;
 }
 
+bool unit_interval(float v) {
+    return std::isfinite(v) && v >= 0.0f && v <= 1.0f;
+}
+
+/// Checks the token-timestamp fields of `p` (#303); KGGML_STATUS_OK or INVALID_ARGUMENT naming the field.
+kggml_status check_timestamps(const kggml_whisper_transcribe_params & p) {
+    if (p.max_len < 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("max_len must be >= 0, was " + std::to_string(p.max_len)).c_str());
+    }
+    if (!unit_interval(p.thold_pt) || !unit_interval(p.thold_ptsum)) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "thold_pt and thold_ptsum must be finite and in 0..1");
+    }
+    return KGGML_STATUS_OK;
+}
+
 kggml_status check_samples(const float * samples, size_t n_samples) {
     if (samples == nullptr && n_samples > 0) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT, "samples is NULL");
@@ -395,6 +419,7 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
                     "n_threads, max_tokens, temperature and temperature_inc must be >= 0");
     }
     if (const auto s = check_decoding(p); s != KGGML_STATUS_OK) return s;
+    if (const auto s = check_timestamps(p); s != KGGML_STATUS_OK) return s;
 
     const char * language = p.language;
     if (language == nullptr || language[0] == '\0') {
@@ -433,6 +458,14 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     wparams.temperature = p.temperature;
     wparams.temperature_inc = p.temperature_inc;
     wparams.initial_prompt = p.initial_prompt;
+    if (p.token_timestamps != 0 || p.max_len > 0) {
+        // #303: otherwise whisper.cpp's own defaults stay untouched, so a call without timestamps runs as before.
+        wparams.token_timestamps = true;
+        wparams.thold_pt = p.thold_pt;
+        wparams.thold_ptsum = p.thold_ptsum;
+        wparams.max_len = p.max_len;
+        wparams.split_on_word = p.split_on_word != 0;
+    }
     wparams.print_progress = false;
     wparams.print_realtime = false;
     wparams.print_special = false;
@@ -476,6 +509,7 @@ struct StreamCall {
     void * user_data;
     // Written on the calling thread, read by abort polls that may run on ggml worker threads.
     std::atomic<int32_t> callback_status{KGGML_STATUS_OK};
+    int reported = 0; // segments already announced to `callback` (calling thread only)
 };
 
 bool stream_abort_callback(void * user_data) {
@@ -488,15 +522,17 @@ bool stream_encoder_begin_callback(whisper_context *, whisper_state *, void * us
     return !stream_abort_callback(user_data);
 }
 
-/// whisper_full_params.new_segment_callback: runs on the thread inside whisper_full_with_state().
-void stream_new_segment_callback(whisper_context *, whisper_state * st, int n_new, void * user_data) {
+/// whisper_full_params.new_segment_callback: runs on the thread inside whisper_full_with_state(). Upstream's `n_new`
+/// is not a count with DTW alignment heads (a loop index there), so the new range is everything not yet announced.
+void stream_new_segment_callback(whisper_context *, whisper_state * st, int /*n_new*/, void * user_data) {
     auto * call = static_cast<StreamCall *>(user_data);
-    if (call->callback == nullptr || n_new <= 0 ||
-        call->callback_status.load(std::memory_order_acquire) != KGGML_STATUS_OK) {
+    if (call->callback == nullptr || call->callback_status.load(std::memory_order_acquire) != KGGML_STATUS_OK) {
         return;
     }
     const int total = whisper_full_n_segments_from_state(st);
-    const int first = total > n_new ? total - n_new : 0;
+    const int first = call->reported;
+    if (total <= first) return;
+    call->reported = total;
     call->state->n_segments = total; // make the new segments readable from inside the callback
     int32_t status = KGGML_STATUS_UNKNOWN;
     try {
@@ -550,6 +586,158 @@ kggml_status copy_tokens(const std::vector<int32_t> & tokens, int32_t * out_toke
     }
     std::copy(tokens.begin(), tokens.end(), out_tokens);
     return KGGML_STATUS_OK;
+}
+
+/// whisper_token_data times are centiseconds from the start of the buffer, -1 when not computed.
+int64_t centis_to_ms(int64_t centis) {
+    return centis < 0 ? -1 : centis * 10;
+}
+
+/// Token data of segment `index` of `st` with the BUFFER_TOO_SMALL size-query protocol (#303).
+kggml_status copy_token_data(whisper_context * ctx, whisper_state * st, int32_t index, kggml_whisper_token * out,
+                             int32_t capacity, int32_t * out_count) {
+    if (capacity < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "capacity must be >= 0");
+    const int n = std::max(0, whisper_full_n_tokens_from_state(st, index));
+    *out_count = n;
+    if (n > capacity || (n > 0 && out == nullptr)) {
+        return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
+                    ("token buffer too small, need " + std::to_string(n) + " entries").c_str());
+    }
+    const whisper_token eot = whisper_token_eot(ctx);
+    for (int j = 0; j < n; ++j) {
+        const whisper_token_data d = whisper_full_get_token_data_from_state(st, index, j);
+        kggml_whisper_token & t = out[j];
+        t.id = d.id;
+        t.flags = d.id >= eot ? KGGML_WHISPER_TOKEN_SPECIAL : 0;
+        t.t0_ms = centis_to_ms(d.t0);
+        t.t1_ms = centis_to_ms(d.t1);
+        t.dtw_t0_ms = centis_to_ms(d.t_dtw_start);
+        t.dtw_t1_ms = centis_to_ms(d.t_dtw);
+        t.p = d.p;
+        t.plog = d.plog;
+        const char * text = whisper_token_to_str(ctx, d.id);
+        t.text = text != nullptr ? text : "";
+    }
+    return KGGML_STATUS_OK;
+}
+
+// ---- DTW alignment heads (#303) ---------------------------------------------------------------------------
+
+/// The hyper-parameters at the start of a whisper ggml model file (whisper_model_load's read order).
+struct ModelHeader {
+    int32_t n_vocab = 0;
+    int32_t n_audio_ctx = 0;
+    int32_t n_audio_state = 0;
+    int32_t n_audio_head = 0;
+    int32_t n_audio_layer = 0;
+    int32_t n_text_ctx = 0;
+    int32_t n_text_state = 0;
+    int32_t n_text_head = 0;
+    int32_t n_text_layer = 0;
+    int32_t n_mels = 0;
+    int32_t ftype = 0;
+
+    [[nodiscard]] bool multilingual() const { return n_vocab >= 51865; }
+};
+
+constexpr uint32_t kGgmlMagic = 0x67676d6c; // "ggml", whisper.cpp's GGML_FILE_MAGIC
+
+/// Reads the magic and the 11 hyper-parameters of `path`; false for a short file or a wrong magic.
+bool read_header(const char * path, ModelHeader & out) {
+    std::FILE * f = std::fopen(path, "rb");
+    if (f == nullptr) return false;
+    std::array<int32_t, 12> raw{};
+    const size_t got = std::fread(raw.data(), sizeof(int32_t), raw.size(), f);
+    static_cast<void>(std::fclose(f)); // read-only: a failing fclose() cannot lose data
+    if (got != raw.size() || static_cast<uint32_t>(raw[0]) != kGgmlMagic) return false;
+    out.n_vocab = raw[1];
+    out.n_audio_ctx = raw[2];
+    out.n_audio_state = raw[3];
+    out.n_audio_head = raw[4];
+    out.n_audio_layer = raw[5];
+    out.n_text_ctx = raw[6];
+    out.n_text_state = raw[7];
+    out.n_text_head = raw[8];
+    out.n_text_layer = raw[9];
+    out.n_mels = raw[10];
+    out.ftype = raw[11];
+    return true;
+}
+
+/// A released Whisper family and the alignment-head preset trained for it.
+struct AheadsFamily {
+    int32_t heads; // kggml_whisper_alignment_heads
+    whisper_alignment_heads_preset preset;
+    const char * name;
+    int32_t n_audio_layer;
+    int32_t n_text_layer;
+    int32_t n_text_state;
+    int32_t n_mels;
+    bool multilingual;
+
+    [[nodiscard]] bool fits(const ModelHeader & h) const {
+        return h.n_audio_layer == n_audio_layer && h.n_text_layer == n_text_layer && h.n_text_state == n_text_state &&
+               h.n_mels == n_mels && h.multilingual() == multilingual;
+    }
+};
+
+// LARGE_V1 comes after LARGE_V2: both have the same shape, and AUTO takes the first match (v2, the one in use).
+constexpr std::array<AheadsFamily, 12> kAheadsFamilies = {{
+    {KGGML_WHISPER_AHEADS_TINY_EN, WHISPER_AHEADS_TINY_EN, "tiny.en", 4, 4, 384, 80, false},
+    {KGGML_WHISPER_AHEADS_TINY, WHISPER_AHEADS_TINY, "tiny", 4, 4, 384, 80, true},
+    {KGGML_WHISPER_AHEADS_BASE_EN, WHISPER_AHEADS_BASE_EN, "base.en", 6, 6, 512, 80, false},
+    {KGGML_WHISPER_AHEADS_BASE, WHISPER_AHEADS_BASE, "base", 6, 6, 512, 80, true},
+    {KGGML_WHISPER_AHEADS_SMALL_EN, WHISPER_AHEADS_SMALL_EN, "small.en", 12, 12, 768, 80, false},
+    {KGGML_WHISPER_AHEADS_SMALL, WHISPER_AHEADS_SMALL, "small", 12, 12, 768, 80, true},
+    {KGGML_WHISPER_AHEADS_MEDIUM_EN, WHISPER_AHEADS_MEDIUM_EN, "medium.en", 24, 24, 1024, 80, false},
+    {KGGML_WHISPER_AHEADS_MEDIUM, WHISPER_AHEADS_MEDIUM, "medium", 24, 24, 1024, 80, true},
+    {KGGML_WHISPER_AHEADS_LARGE_V2, WHISPER_AHEADS_LARGE_V2, "large-v2", 32, 32, 1280, 80, true},
+    {KGGML_WHISPER_AHEADS_LARGE_V1, WHISPER_AHEADS_LARGE_V1, "large-v1", 32, 32, 1280, 80, true},
+    {KGGML_WHISPER_AHEADS_LARGE_V3, WHISPER_AHEADS_LARGE_V3, "large-v3", 32, 32, 1280, 128, true},
+    {KGGML_WHISPER_AHEADS_LARGE_V3_TURBO, WHISPER_AHEADS_LARGE_V3_TURBO, "large-v3-turbo", 32, 4, 1280, 128, true},
+}};
+
+bool valid_alignment_heads(int32_t heads) {
+    return heads >= KGGML_WHISPER_AHEADS_NONE && heads <= KGGML_WHISPER_AHEADS_LARGE_V3_TURBO;
+}
+
+/// The whisper.cpp DTW configuration for requested alignment heads on a model with header `h`.
+struct AheadsChoice {
+    whisper_alignment_heads_preset preset = WHISPER_AHEADS_NONE;
+    int dtw_n_top = 0;
+    int32_t resolved = KGGML_WHISPER_AHEADS_NONE; // what kggml_whisper_get_alignment_heads() reports
+};
+
+/// Resolves `requested` (not NONE) against `h`: AUTO picks the model's family or the top half of its decoder layers;
+/// an explicit preset must fit the model (INVALID_ARGUMENT otherwise, so it never surfaces as a backend failure).
+kggml_status resolve_alignment_heads(int32_t requested, const ModelHeader & h, AheadsChoice & out) {
+    if (requested == KGGML_WHISPER_AHEADS_AUTO) {
+        for (const auto & family : kAheadsFamilies) {
+            if (family.fits(h)) {
+                out = {family.preset, 0, family.heads};
+                return KGGML_STATUS_OK;
+            }
+        }
+        if (h.n_text_layer <= 0) {
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED, "the model header has no decoder layers");
+        }
+        out = {WHISPER_AHEADS_N_TOP_MOST, h.n_text_layer - h.n_text_layer / 2, KGGML_WHISPER_AHEADS_AUTO};
+        return KGGML_STATUS_OK;
+    }
+    for (const auto & family : kAheadsFamilies) {
+        if (family.heads != requested) continue;
+        if (!family.fits(h)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        (std::string("alignment heads ") + family.name + " do not fit this model (" +
+                         std::to_string(h.n_audio_layer) + " encoder / " + std::to_string(h.n_text_layer) +
+                         " decoder layers, state " + std::to_string(h.n_text_state) + ", " + std::to_string(h.n_mels) +
+                         " mels, " + (h.multilingual() ? "multilingual" : "English-only") + ")")
+                            .c_str());
+        }
+        out = {family.preset, 0, family.heads};
+        return KGGML_STATUS_OK;
+    }
+    return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown alignment heads " + std::to_string(requested)).c_str());
 }
 
 } // namespace
@@ -627,6 +815,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
         if (p.gpu_device < 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "gpu_device must be >= 0");
         }
+        if (!kggml::whisper::valid_alignment_heads(p.alignment_heads)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("unknown alignment heads " + std::to_string(p.alignment_heads)).c_str());
+        }
 
         auto context = std::make_unique<kggml_whisper_context>();
         const kggml_status rt = kggml_runtime_init();
@@ -677,12 +869,33 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
             // Read-only existence probe: a failing fclose() cannot lose data.
             static_cast<void>(std::fclose(f));
         }
+        kggml::whisper::AheadsChoice aheads;
+        if (p.alignment_heads != KGGML_WHISPER_AHEADS_NONE) {
+            // #303: the preset must be known before whisper.cpp loads the model, which only validates it while
+            // creating the state (and then fails like a backend would).
+            kggml::whisper::ModelHeader header;
+            if (!kggml::whisper::read_header(model_path, header)) {
+                return fail(
+                    KGGML_STATUS_MODEL_LOAD_FAILED,
+                    (std::string("'") + model_path + "' is not a whisper ggml model (bad or short header)").c_str());
+            }
+            if (const auto s = kggml::whisper::resolve_alignment_heads(p.alignment_heads, header, aheads);
+                s != KGGML_STATUS_OK) {
+                return s;
+            }
+        }
 
         const auto resolved = kggml::whisper::resolve_backend(p.backend);
         whisper_context_params cparams = whisper_context_default_params();
         cparams.use_gpu = resolved.use_gpu; // must be decided before the context (and any backend) exists
         cparams.flash_attn = p.flash_attn != 0;
         cparams.gpu_device = p.gpu_device;
+        if (aheads.preset != WHISPER_AHEADS_NONE) {
+            cparams.dtw_token_timestamps = true;
+            cparams.dtw_aheads_preset = aheads.preset;
+            cparams.dtw_n_top = aheads.dtw_n_top;
+            cparams.flash_attn = false; // upstream silently drops DTW with flash attention
+        }
         if (resolved.use_gpu) {
             // gpu_device counts the devices of the requested backend; whisper.cpp counts every GPU device.
             const int index = kggml::whisper::whisper_gpu_index(p.backend, p.gpu_device);
@@ -749,6 +962,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
         }
 
         context->use_gpu = resolved.use_gpu;
+        context->alignment_heads = aheads.resolved;
+        context->flash_attn = cparams.flash_attn;
         if (p.backend == KGGML_BACKEND_COREML) {
             if (coreml_loaded) {
                 context->backend = KGGML_BACKEND_COREML;
@@ -797,6 +1012,16 @@ KGGML_WHISPER_API kggml_status kggml_whisper_is_multilingual(const kggml_whisper
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
         *out = whisper_is_multilingual(context->ctx) != 0 ? 1 : 0;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_get_alignment_heads(const kggml_whisper_context * context,
+                                                                 int32_t * out_heads) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_heads == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_heads is NULL");
+        *out_heads = context->alignment_heads;
         return KGGML_STATUS_OK;
     });
 }
@@ -902,6 +1127,20 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment(const kggml_whisper_con
     });
 }
 
+KGGML_WHISPER_API kggml_status kggml_whisper_get_segment_token_data(const kggml_whisper_context * context,
+                                                                    int32_t index, kggml_whisper_token * out,
+                                                                    int32_t capacity, int32_t * out_count) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
+        *out_count = 0;
+        if (const auto s = kggml::whisper::check_segment_index(index, context->n_segments); s != KGGML_STATUS_OK) {
+            return s;
+        }
+        return kggml::whisper::copy_token_data(context->ctx, context->state, index, out, capacity, out_count);
+    });
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Streaming states
 // ---------------------------------------------------------------------------------------------------------
@@ -915,6 +1154,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_create(kggml_whisper_context 
 
         auto state = std::make_unique<kggml_whisper_state>();
         state->owner = context;
+        state->ctx = context->ctx;
         state->eot = whisper_token_eot(context->ctx);
         state->n_vocab = whisper_n_vocab(context->ctx);
         {
@@ -1071,6 +1311,20 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggm
     });
 }
 
+KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_token_data(const kggml_whisper_state * state,
+                                                                          int32_t index, kggml_whisper_token * out,
+                                                                          int32_t capacity, int32_t * out_count) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
+        if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
+        *out_count = 0;
+        if (const auto s = kggml::whisper::check_segment_index(index, state->n_segments); s != KGGML_STATUS_OK) {
+            return s;
+        }
+        return kggml::whisper::copy_token_data(state->ctx, state->state, index, out, capacity, out_count);
+    });
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Test hooks (KGGML_WHISPER_TEST_HOOKS builds only)
 // ---------------------------------------------------------------------------------------------------------
@@ -1164,6 +1418,11 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_effective_full_params(const kg
         out->logprob_thold = w.logprob_thold;
         out->suppress_blank = w.suppress_blank ? 1 : 0;
         out->suppress_nst = w.suppress_nst ? 1 : 0;
+        out->token_timestamps = w.token_timestamps ? 1 : 0;
+        out->thold_pt = w.thold_pt;
+        out->thold_ptsum = w.thold_ptsum;
+        out->max_len = w.max_len;
+        out->split_on_word = w.split_on_word ? 1 : 0;
         // Decoders whisper_full_with_state() runs at the first temperature (src/whisper.cpp: greedy at t == 0 uses
         // one, beam search beam_size; any t > 0 best_of), and the KV-cache decoder slots it allocates in total.
         const bool beam = w.strategy == WHISPER_SAMPLING_BEAM_SEARCH;
@@ -1178,6 +1437,16 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_force_full_rc(kggml_whisper_co
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         context->forced_full_rc = rc;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_flash_attn(const kggml_whisper_context * context,
+                                                             int32_t * out_flash_attn) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_flash_attn == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_flash_attn is NULL");
+        *out_flash_attn = context->flash_attn ? 1 : 0;
         return KGGML_STATUS_OK;
     });
 }

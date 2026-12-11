@@ -98,6 +98,56 @@ class JvmNativeWhisperTest {
         }
     }
 
+    @Test
+    fun tokenDataCrossesJniWithDtwTimesAndFlashAttentionOff() {
+        assertEquals(0, dtwTimedTokens(WhisperAlignmentHeads.NONE), "no DTW without alignment heads")
+        assertTrue(dtwTimedTokens(WhisperAlignmentHeads.AUTO) > 0, "text tokens carry DTW times")
+    }
+
+    /**
+     * Loads the fixture through the JNI bridge with [heads], transcribes 2 s with token timestamps, checks every
+     * segment's token data and returns how many text tokens DTW timed.
+     */
+    private fun dtwTimedTokens(heads: WhisperAlignmentHeads): Int {
+        val bridge = WhisperBridgeHolder.platform.get()
+        val speech = FloatArray(32_000) { 0.1f * ((it % 100) / 50f - 1f) }
+        val init = bridge.initFromFile(modelFile.absolutePath, WhisperBackendKind.CPU, 0, true, heads.ordinal)
+        assertEquals(WhisperStatus.OK, init.status, bridge.lastError())
+        try {
+            if (KggmlWhisperJni.nativeTestHooksAvailable()) {
+                val expected = if (heads == WhisperAlignmentHeads.NONE) 1 else 0
+                assertEquals(expected, KggmlWhisperJni.nativeTestFlashAttn(init.handle), "flash attention with $heads")
+            }
+            val params = RawTranscribeParams(null, null, 2, false, true, false, false, 16, 0f, 0f, tokenTimestamps = true)
+            assertEquals(WhisperStatus.OK, bridge.transcribe(init.handle, speech, speech.size, params), bridge.lastError())
+            val count = bridge.segmentCount(init.handle).value
+            assertTrue(count > 0)
+            val timed = (0 until count).sumOf { index -> checkTokenData(bridge.segmentTokenData(init.handle, index)) }
+            assertEquals(WhisperStatus.INVALID_ARGUMENT, bridge.segmentTokenData(init.handle, count).status)
+            return timed
+        } finally {
+            bridge.free(init.handle)
+        }
+    }
+
+    /** Checks the shape of one segment's token data and returns its text tokens with DTW times. */
+    private fun checkTokenData(data: RawTokenDataResult): Int {
+        assertEquals(WhisperStatus.OK, data.status)
+        assertEquals(data.size * 4, data.times.size)
+        assertEquals(data.size * 2, data.probs.size)
+        assertEquals(data.size, data.texts.size)
+        var dtwTimed = 0
+        for (i in 0 until data.size) {
+            val special = data.flags[i] and RawTokenDataResult.TOKEN_SPECIAL != 0
+            assertEquals(data.ids[i] >= 50_256, special, "special flag of ${data.ids[i]}")
+            if (special) continue
+            assertTrue(data.times[i * 4] >= 0 && data.times[i * 4 + 1] >= data.times[i * 4], "token $i")
+            if (data.times[i * 4 + 2] >= 0) dtwTimed++
+        }
+        data.textTokens().forEach { assertTrue(it.startMs >= 0 && it.endMs >= it.startMs, "$it") }
+        return dtwTimed
+    }
+
     /** Runs [block] with the next [count] native weight-buffer allocations failing, then disarms the hook. */
     private inline fun <T> withFailedWeightAllocs(count: Int, block: () -> T): T {
         assertTrue(KggmlWhisperJni.nativeTestFailWeightAllocs(count))

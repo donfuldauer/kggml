@@ -15,15 +15,19 @@ internal object KggmlWhisperJni {
 
     /**
      * Number of ints in the `ints` argument of [nativeTranscribe]: threads, translate, no_context, single_segment,
-     * no_timestamps, max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst.
+     * no_timestamps, max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst, token_timestamps, max_len,
+     * split_on_word.
      */
-    const val TRANSCRIBE_INT_COUNT: Int = 11
+    const val TRANSCRIBE_INT_COUNT: Int = 14
 
     /**
      * Number of floats in the `floats` argument of [nativeTranscribe]: temperature, temperature_inc, no_speech_thold,
-     * entropy_thold, logprob_thold.
+     * entropy_thold, logprob_thold, thold_pt, thold_ptsum.
      */
-    const val TRANSCRIBE_FLOAT_COUNT: Int = 5
+    const val TRANSCRIBE_FLOAT_COUNT: Int = 7
+
+    /** Slots of the `out` argument of [nativeGetSegmentTokenData]: ids, flags, times, probs, texts. */
+    const val TOKEN_DATA_SLOTS: Int = 5
 
     @JvmStatic external fun nativeVersionString(which: Int): String?
 
@@ -38,6 +42,7 @@ internal object KggmlWhisperJni {
         backend: Int,
         gpuDevice: Int,
         flashAttn: Int,
+        alignmentHeads: Int,
         outHandle: LongArray,
     ): Int
 
@@ -53,7 +58,7 @@ internal object KggmlWhisperJni {
 
     @JvmStatic external fun nativeAbortRequested(handle: Long): Int
 
-    /** `ints`: n_threads, translate, no_context, single_segment, no_timestamps, max_tokens. */
+    /** `ints` / `floats` in [TRANSCRIBE_INT_COUNT] / [TRANSCRIBE_FLOAT_COUNT] order. */
     @JvmStatic external fun nativeTranscribe(
         handle: Long,
         samples: FloatArray,
@@ -74,6 +79,12 @@ internal object KggmlWhisperJni {
         probs: FloatArray,
         text: Array<ByteArray?>,
     ): Int
+
+    /**
+     * `out` (5 slots) receives ids (`IntArray`), flags (`IntArray`), times (`LongArray`: t0, t1, dtw t0, dtw t1 per token),
+     * probs (`FloatArray`: p, plog per token) and the raw token bytes (`Array<ByteArray>`).
+     */
+    @JvmStatic external fun nativeGetSegmentTokenData(handle: Long, index: Int, out: Array<Any?>): Int
 
     @JvmStatic external fun nativeStateCreate(handle: Long, outHandle: LongArray): Int
 
@@ -112,6 +123,9 @@ internal object KggmlWhisperJni {
 
     /** `out[0]` receives the text token ids of the segment. */
     @JvmStatic external fun nativeStateSegmentTokens(state: Long, index: Int, out: Array<IntArray?>): Int
+
+    /** Same out-slots as [nativeGetSegmentTokenData]. */
+    @JvmStatic external fun nativeStateGetSegmentTokenData(state: Long, index: Int, out: Array<Any?>): Int
 
     @JvmStatic external fun nativeResamplerCreate(
         inRate: Int,
@@ -187,6 +201,9 @@ internal object KggmlWhisperJni {
      * instead of running it (#300). Returns `false` when test hooks are unavailable.
      */
     @JvmStatic external fun nativeTestForceFullRc(handle: Long, rc: Int): Boolean
+
+    /** Test hook: `flash_attn` context [handle] was loaded with (0/1, #303), or -1 when unavailable. */
+    @JvmStatic external fun nativeTestFlashAttn(handle: Long): Int
 
     /** Test hook: live native streaming states in this process, or -1 when unavailable. */
     @JvmStatic external fun nativeTestLiveStateCount(): Long

@@ -48,10 +48,14 @@ constexpr jint kVersionSystemInfo = 3;
 
 // Layout of the `ints` argument of nativeTranscribe(); mirrored by KggmlWhisperJni.TRANSCRIBE_* in Kotlin.
 // n_threads, translate, no_context, single_segment, no_timestamps, max_tokens, decoding, best_of, beam_size,
-// suppress_blank, suppress_nst
-constexpr jsize kTranscribeIntCount = 11;
-// Layout of the `floats` argument: temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold.
-constexpr jsize kTranscribeFloatCount = 5;
+// suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word
+constexpr jsize kTranscribeIntCount = 14;
+// Layout of the `floats` argument: temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold,
+// thold_pt, thold_ptsum.
+constexpr jsize kTranscribeFloatCount = 7;
+// Slots of the `out` argument of nativeGetSegmentTokenData(): ids (int[]), flags (int[]), times (long[], t0, t1,
+// dtw_t0, dtw_t1 per token), probs (float[], p, plog per token), texts (byte[][]).
+constexpr jsize kTokenDataSlots = 5;
 
 /// Runs `body` (returning jint status) behind the FFI exception firewall.
 template <typename Fn>
@@ -162,6 +166,11 @@ struct TranscribeArgs {
         params.beam_size = flags[8];
         params.suppress_blank = flags[9];
         params.suppress_nst = flags[10];
+        params.token_timestamps = flags[11];
+        params.max_len = flags[12];
+        params.split_on_word = flags[13];
+        params.thold_pt = values[5];
+        params.thold_ptsum = values[6];
         params.temperature = values[0];
         params.temperature_inc = values[1];
         params.no_speech_thold = values[2];
@@ -224,6 +233,100 @@ jint write_segment(JNIEnv * env, const kggml_whisper_segment & segment, jlongArr
     env->SetObjectArrayElement(text, 0, bytes);
     env->DeleteLocalRef(bytes);
     return KGGML_STATUS_OK;
+}
+
+/// Creates a Java int[] holding `values` (nullptr after a failed allocation, with an OutOfMemoryError pending).
+jintArray new_int_array(JNIEnv * env, const std::vector<jint> & values) {
+    const auto n = static_cast<jsize>(values.size());
+    jintArray a = env->NewIntArray(n);
+    if (a != nullptr && n > 0) env->SetIntArrayRegion(a, 0, n, values.data());
+    return a;
+}
+
+jlongArray new_long_array(JNIEnv * env, const std::vector<jlong> & values) {
+    const auto n = static_cast<jsize>(values.size());
+    jlongArray a = env->NewLongArray(n);
+    if (a != nullptr && n > 0) env->SetLongArrayRegion(a, 0, n, values.data());
+    return a;
+}
+
+jfloatArray new_float_array(JNIEnv * env, const std::vector<jfloat> & values) {
+    const auto n = static_cast<jsize>(values.size());
+    jfloatArray a = env->NewFloatArray(n);
+    if (a != nullptr && n > 0) env->SetFloatArrayRegion(a, 0, n, values.data());
+    return a;
+}
+
+/// Stores `value` in `out[slot]` and drops the local reference. False (OutOfMemoryError pending) if it is null.
+bool put_slot(JNIEnv * env, jobjectArray out, jsize slot, jobject value) {
+    if (value == nullptr) return false;
+    env->SetObjectArrayElement(out, slot, value);
+    env->DeleteLocalRef(value);
+    return true;
+}
+
+/// Writes the tokens into the out-slots of nativeGetSegmentTokenData() (#303): one JNI call per array, never per
+/// token field. Returns a kggml_status.
+jint write_token_data(JNIEnv * env, const std::vector<kggml_whisper_token> & tokens, jobjectArray out) {
+    if (tokens.size() > static_cast<size_t>(INT32_MAX / 4)) return KGGML_STATUS_NATIVE_FAILURE;
+    const auto n = static_cast<jsize>(tokens.size());
+    std::vector<jint> ids;
+    std::vector<jint> flags;
+    std::vector<jlong> times;
+    std::vector<jfloat> probs;
+    ids.reserve(tokens.size());
+    flags.reserve(tokens.size());
+    times.reserve(tokens.size() * 4);
+    probs.reserve(tokens.size() * 2);
+    for (const auto & t : tokens) {
+        ids.push_back(t.id);
+        flags.push_back(t.flags);
+        times.insert(times.end(), {static_cast<jlong>(t.t0_ms), static_cast<jlong>(t.t1_ms),
+                                   static_cast<jlong>(t.dtw_t0_ms), static_cast<jlong>(t.dtw_t1_ms)});
+        probs.insert(probs.end(), {t.p, t.plog});
+    }
+    jclass byte_array_class = env->FindClass("[B");
+    if (byte_array_class == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
+    jobjectArray texts = env->NewObjectArray(n, byte_array_class, nullptr);
+    env->DeleteLocalRef(byte_array_class);
+    if (texts == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
+    for (jsize i = 0; i < n; ++i) {
+        const char * text = tokens[static_cast<size_t>(i)].text;
+        const size_t len = text != nullptr ? std::strlen(text) : 0;
+        if (len > static_cast<size_t>(INT32_MAX)) {
+            env->DeleteLocalRef(texts);
+            return KGGML_STATUS_NATIVE_FAILURE;
+        }
+        jbyteArray bytes = env->NewByteArray(static_cast<jsize>(len));
+        if (bytes == nullptr) {
+            env->DeleteLocalRef(texts);
+            return KGGML_STATUS_OUT_OF_MEMORY;
+        }
+        if (len > 0) env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte *>(text));
+        env->SetObjectArrayElement(texts, i, bytes);
+        env->DeleteLocalRef(bytes);
+    }
+    // texts first: put_slot() releases each local reference it stores, so nothing is left to clean up on failure.
+    const bool ok = put_slot(env, out, 4, texts) && put_slot(env, out, 0, new_int_array(env, ids)) &&
+                    put_slot(env, out, 1, new_int_array(env, flags)) &&
+                    put_slot(env, out, 2, new_long_array(env, times)) &&
+                    put_slot(env, out, 3, new_float_array(env, probs));
+    return ok ? KGGML_STATUS_OK : KGGML_STATUS_OUT_OF_MEMORY;
+}
+
+/// Size query, then fill, of a token-data accessor (`read(out, capacity, out_count)`). Returns a kggml_status.
+template <typename Read>
+jint read_token_data(JNIEnv * env, jobjectArray out, const Read & read) {
+    if (out == nullptr || env->GetArrayLength(out) < kTokenDataSlots) return KGGML_STATUS_INVALID_ARGUMENT;
+    int32_t needed = 0;
+    kggml_status status = read(nullptr, 0, &needed);
+    if (status != KGGML_STATUS_OK && status != KGGML_STATUS_BUFFER_TOO_SMALL) return static_cast<jint>(status);
+    std::vector<kggml_whisper_token> tokens(static_cast<size_t>(needed));
+    int32_t got = 0;
+    status = read(tokens.data(), needed, &got);
+    if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
+    tokens.resize(static_cast<size_t>(got));
+    return write_token_data(env, tokens, out);
 }
 
 bool segment_out_arrays_valid(JNIEnv * env, jlongArray times, jfloatArray probs, jobjectArray text) {
@@ -321,9 +424,13 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeLastError)(JNIEnv * env, jclass) {
         jni_guard_object([&]() -> jobject { return to_ascii_jstring(env, kggml_whisper_last_error()); }));
 }
 
-/** Loads a model. `outHandle[0]` receives the context handle on success. Returns a kggml_status. */
+/**
+ * Loads a model (`alignmentHeads`: a kggml_whisper_alignment_heads, #303). `outHandle[0]` receives the context handle
+ * on success. Returns a kggml_status.
+ */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeInitFromFile)(JNIEnv * env, jclass, jstring modelPath, jint backend,
-                                                     jint gpuDevice, jint flashAttn, jlongArray outHandle) {
+                                                     jint gpuDevice, jint flashAttn, jint alignmentHeads,
+                                                     jlongArray outHandle) {
     return jni_guard([&]() -> jint {
         if (modelPath == nullptr || outHandle == nullptr || env->GetArrayLength(outHandle) < 1) {
             return KGGML_STATUS_INVALID_ARGUMENT;
@@ -338,6 +445,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeInitFromFile)(JNIEnv * env, jclass, jstri
         params.backend = backend;
         params.gpu_device = gpuDevice;
         params.flash_attn = flashAttn;
+        params.alignment_heads = alignmentHeads;
 
         kggml_whisper_context * context = nullptr;
         const kggml_status status = kggml_whisper_init_from_file(path.c_str(), &params, &context);
@@ -399,8 +507,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
 /**
  * Transcribes `count` 16 kHz mono samples of `samples`, copied into native memory first so no JNI critical region
  * is held during inference (#218). `ints` holds n_threads, translate, no_context, single_segment, no_timestamps,
- * max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst; `floats` temperature, temperature_inc,
- * no_speech_thold, entropy_thold, logprob_thold. Returns a kggml_status.
+ * max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word;
+ * `floats` temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold, thold_pt, thold_ptsum.
+ * Returns a kggml_status.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong handle, jfloatArray samples, jint count,
                                                    jstring language, jstring initialPrompt, jintArray ints,
@@ -443,6 +552,20 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGetSegment)(JNIEnv * env, jclass, jlong h
         const kggml_status status = kggml_whisper_get_segment(from_handle(handle), index, &segment);
         if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
         return write_segment(env, segment, times, probs, text);
+    });
+}
+
+/**
+ * Token data of segment `index` of the last transcription (#303): `out` (5 slots) receives ids (int[]), flags
+ * (int[]), times (long[]: t0_ms, t1_ms, dtw_t0_ms, dtw_t1_ms per token), probs (float[]: p, plog per token) and the
+ * raw token bytes (byte[][]). Returns a kggml_status.
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeGetSegmentTokenData)(JNIEnv * env, jclass, jlong handle, jint index,
+                                                            jobjectArray out) {
+    return jni_guard([&]() -> jint {
+        return read_token_data(env, out, [&](kggml_whisper_token * tokens, int32_t capacity, int32_t * count) {
+            return kggml_whisper_get_segment_token_data(from_handle(handle), index, tokens, capacity, count);
+        });
     });
 }
 
@@ -568,6 +691,16 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeStateSegmentTokens)(JNIEnv * env, jclass,
         if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
         tokens.resize(static_cast<size_t>(got));
         return set_int_array_element(env, out, tokens);
+    });
+}
+
+/** Like nativeGetSegmentTokenData, for segment `index` of streaming state `state`. */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeStateGetSegmentTokenData)(JNIEnv * env, jclass, jlong state, jint index,
+                                                                 jobjectArray out) {
+    return jni_guard([&]() -> jint {
+        return read_token_data(env, out, [&](kggml_whisper_token * tokens, int32_t capacity, int32_t * count) {
+            return kggml_whisper_state_get_segment_token_data(state_from_handle(state), index, tokens, capacity, count);
+        });
     });
 }
 
@@ -760,6 +893,20 @@ JNIEXPORT jboolean JNICALL KGGML_JNI(nativeTestFailWeightAllocs)(JNIEnv *, jclas
     (void) count;
     return JNI_FALSE;
 #endif
+}
+
+/** whisper_context_params.flash_attn of context `handle` (0/1, #303), or -1 when test hooks are unavailable. */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTestFlashAttn)(JNIEnv *, jclass, jlong handle) {
+    return jni_guard([&]() -> jint {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+        int32_t flash = -1;
+        if (kggml_whisper_test_flash_attn(from_handle(handle), &flash) != KGGML_STATUS_OK) return -1;
+        return flash;
+#else
+        (void) handle;
+        return -1;
+#endif
+    });
 }
 
 /** Live kggml_whisper_state objects in this process, or -1 when test hooks are unavailable. */
