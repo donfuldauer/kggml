@@ -4,9 +4,11 @@
 // header peek, preset resolution and validation, flash attention forced off, new-segment callback ranges with DTW).
 #include "kggml_whisper.h"
 #include "tiny_model.hpp"
+#include "whisper.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -115,11 +117,13 @@ size_t utf8_chars(const char * s) {
 
 /// Writes a file holding only a whisper ggml header with these hyper-parameters (no tensors).
 std::string header_only_model(const std::string & name, int32_t n_vocab, int32_t n_audio_layer, int32_t n_text_layer,
-                              int32_t n_state, int32_t n_mels) {
+                              int32_t n_state, int32_t n_mels, int32_t n_head = -1) {
     const std::string path = ::testing::TempDir() + "kggml-whisper-header-" + name + ".bin";
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    const int32_t values[] = {0x67676d6c, n_vocab, 1500, n_state,      1,      n_audio_layer,
-                              448,        n_state, 1,    n_text_layer, n_mels, 1};
+    // Released Whisper models have 64-wide attention heads.
+    const int32_t heads = n_head >= 0 ? n_head : std::max(1, n_state / 64);
+    const int32_t values[] = {0x67676d6c, n_vocab, 1500,  n_state,      heads,  n_audio_layer,
+                              448,        n_state, heads, n_text_layer, n_mels, 1};
     out.write(reinterpret_cast<const char *>(values), sizeof(values));
     return path;
 }
@@ -138,13 +142,31 @@ kggml_status init_status(const std::string & path, int32_t heads) {
     return s;
 }
 
-/// The header check accepted `heads` for `path` (the load itself fails later: the file has no tensors).
-void expect_fits(const std::string & path, int32_t heads) {
-    const kggml_status s = init_status(path, heads);
-    EXPECT_NE(s, KGGML_STATUS_OK);
-    EXPECT_NE(s, KGGML_STATUS_INVALID_ARGUMENT)
-        << "heads " << heads << " should fit " << path << ": " << kggml_whisper_last_error();
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+/// `heads` resolves on the model at `path` to whisper.cpp's `preset` (and `n_top`) and reports `resolved`.
+void expect_resolves(const std::string & path, int32_t heads, whisper_alignment_heads_preset preset, int32_t resolved,
+                     int32_t n_top = 0) {
+    int32_t out_preset = -1;
+    int32_t out_n_top = -1;
+    int32_t out_resolved = -1;
+    ASSERT_EQ(kggml_whisper_test_resolve_alignment_heads(path.c_str(), heads, &out_preset, &out_n_top, &out_resolved),
+              KGGML_STATUS_OK)
+        << path << " heads " << heads << ": " << kggml_whisper_last_error();
+    EXPECT_EQ(out_preset, static_cast<int32_t>(preset)) << path << " heads " << heads;
+    EXPECT_EQ(out_n_top, n_top) << path << " heads " << heads;
+    EXPECT_EQ(out_resolved, resolved) << path << " heads " << heads;
 }
+
+/// `heads` does not fit the model at `path`: INVALID_ARGUMENT before anything is loaded.
+void expect_rejected(const std::string & path, int32_t heads) {
+    int32_t preset = -1;
+    int32_t n_top = -1;
+    int32_t resolved = -1;
+    EXPECT_EQ(kggml_whisper_test_resolve_alignment_heads(path.c_str(), heads, &preset, &n_top, &resolved),
+              KGGML_STATUS_INVALID_ARGUMENT)
+        << path << " heads " << heads;
+}
+#endif
 
 struct CallbackLog {
     int calls = 0;
@@ -417,27 +439,39 @@ TEST(Tokens, ExplicitPresetsMustFitTheModel) {
     EXPECT_EQ(init_status(tiny, 14), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(init_status(tiny, -1), KGGML_STATUS_INVALID_ARGUMENT);
 
-    // Header-only files: a preset that fits passes the header check and then fails whisper.cpp's load (no tensors,
-    // whichever status that load reports); one that does not fit fails before anything is loaded.
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    // Header-only files, resolved without loading anything (a header-only file may even load as a full-size model).
     const auto base_en = header_only_model("base-en", 51864, 6, 6, 512, 80);
-    expect_fits(base_en, KGGML_WHISPER_AHEADS_BASE_EN);
-    expect_fits(base_en, KGGML_WHISPER_AHEADS_AUTO);
-    EXPECT_EQ(init_status(base_en, KGGML_WHISPER_AHEADS_BASE), KGGML_STATUS_INVALID_ARGUMENT) << "multilingual preset";
-    EXPECT_EQ(init_status(base_en, KGGML_WHISPER_AHEADS_SMALL_EN), KGGML_STATUS_INVALID_ARGUMENT);
+    expect_resolves(base_en, KGGML_WHISPER_AHEADS_BASE_EN, WHISPER_AHEADS_BASE_EN, KGGML_WHISPER_AHEADS_BASE_EN);
+    expect_resolves(base_en, KGGML_WHISPER_AHEADS_AUTO, WHISPER_AHEADS_BASE_EN, KGGML_WHISPER_AHEADS_BASE_EN);
+    expect_rejected(base_en, KGGML_WHISPER_AHEADS_BASE); // multilingual preset
+    expect_rejected(base_en, KGGML_WHISPER_AHEADS_SMALL_EN);
 
     const auto large_v2 = header_only_model("large-v2", 51865, 32, 32, 1280, 80);
-    expect_fits(large_v2, KGGML_WHISPER_AHEADS_LARGE_V2);
-    expect_fits(large_v2, KGGML_WHISPER_AHEADS_LARGE_V1);
-    EXPECT_EQ(init_status(large_v2, KGGML_WHISPER_AHEADS_LARGE_V3), KGGML_STATUS_INVALID_ARGUMENT) << "80 mels";
+    expect_resolves(large_v2, KGGML_WHISPER_AHEADS_AUTO, WHISPER_AHEADS_LARGE_V2, KGGML_WHISPER_AHEADS_LARGE_V2);
+    expect_resolves(large_v2, KGGML_WHISPER_AHEADS_LARGE_V1, WHISPER_AHEADS_LARGE_V1, KGGML_WHISPER_AHEADS_LARGE_V1);
+    expect_rejected(large_v2, KGGML_WHISPER_AHEADS_LARGE_V3); // 80 mels
 
     const auto large_v3 = header_only_model("large-v3", 51866, 32, 32, 1280, 128);
-    expect_fits(large_v3, KGGML_WHISPER_AHEADS_LARGE_V3);
-    EXPECT_EQ(init_status(large_v3, KGGML_WHISPER_AHEADS_LARGE_V2), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(init_status(large_v3, KGGML_WHISPER_AHEADS_LARGE_V3_TURBO), KGGML_STATUS_INVALID_ARGUMENT);
+    expect_resolves(large_v3, KGGML_WHISPER_AHEADS_AUTO, WHISPER_AHEADS_LARGE_V3, KGGML_WHISPER_AHEADS_LARGE_V3);
+    expect_rejected(large_v3, KGGML_WHISPER_AHEADS_LARGE_V2);
+    expect_rejected(large_v3, KGGML_WHISPER_AHEADS_LARGE_V3_TURBO);
 
     const auto turbo = header_only_model("turbo", 51866, 32, 4, 1280, 128);
-    expect_fits(turbo, KGGML_WHISPER_AHEADS_LARGE_V3_TURBO);
-    EXPECT_EQ(init_status(turbo, KGGML_WHISPER_AHEADS_LARGE_V3), KGGML_STATUS_INVALID_ARGUMENT);
+    expect_resolves(turbo, KGGML_WHISPER_AHEADS_AUTO, WHISPER_AHEADS_LARGE_V3_TURBO,
+                    KGGML_WHISPER_AHEADS_LARGE_V3_TURBO);
+    expect_rejected(turbo, KGGML_WHISPER_AHEADS_LARGE_V3);
+
+    // tiny.en's shape with a single decoder head: the preset (heads up to index 5) does not fit, and AUTO uses the
+    // top half of the decoder layers instead.
+    const auto one_head = header_only_model("tiny-en-one-head", 51864, 4, 4, 384, 80, 1);
+    expect_rejected(one_head, KGGML_WHISPER_AHEADS_TINY_EN);
+    EXPECT_NE(std::string(kggml_whisper_last_error()).find("1 decoder heads"), std::string::npos)
+        << kggml_whisper_last_error();
+    expect_resolves(one_head, KGGML_WHISPER_AHEADS_AUTO, WHISPER_AHEADS_N_TOP_MOST, KGGML_WHISPER_AHEADS_AUTO, 2);
+    expect_resolves(kggml::test::tiny_model_path(), KGGML_WHISPER_AHEADS_AUTO, WHISPER_AHEADS_N_TOP_MOST,
+                    KGGML_WHISPER_AHEADS_AUTO, 1);
+#endif
 }
 
 TEST(Tokens, HeaderPeekRejectsMissingGarbageAndTruncatedFiles) {

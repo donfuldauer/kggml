@@ -345,7 +345,8 @@ private fun WordTimestampsToggle(checked: Boolean, enabled: Boolean, onChange: (
             checked = checked,
             onCheckedChange = onChange,
             enabled = enabled,
-            modifier = Modifier.testTag(WhisperStudioTags.WORD_TIMESTAMPS),
+            // The label is a sibling Text: name the checkbox itself for screen readers.
+            modifier = Modifier.semantics { contentDescription = "Word timestamps" }.testTag(WhisperStudioTags.WORD_TIMESTAMPS),
         )
         Text(
             "Word timestamps (each transcript line lists its words with their start times; unsure words are dimmed)",

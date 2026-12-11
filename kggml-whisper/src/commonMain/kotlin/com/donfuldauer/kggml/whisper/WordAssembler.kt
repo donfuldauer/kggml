@@ -27,7 +27,8 @@ internal class TimedToken(
  *   boundary next to such a character starts a new word (OpenAI's "split on Unicode"), whatever the language, so
  *   Latin words inside Japanese text stay words of their own.
  * - A word made only of opening punctuation (`"'“¿([{-`) joins the next word, one made only of closing punctuation
- *   (`"'.。,，!！?？:：”)]}、`) the previous word.
+ *   (`"'.。,，!！?？:：”)]}、`) the previous word. The ASCII quotes `"` and `'` can be either: in a segment, their 1st,
+ *   3rd, ... lone occurrence opens and their 2nd, 4th, ... closes.
  * - Times: first token's start to last token's end, clamped to the segment and made monotonic (a start is never
  *   before the previous word's start, an end never before its start). A token without times takes the previous
  *   word's end. Probability: the mean of the tokens' probabilities.
@@ -36,6 +37,7 @@ internal object WordAssembler {
     private const val SPACE: Byte = 0x20
     private const val PREPEND = "\"'“¿([{-"
     private const val APPEND = "\"'.。,，!！?？:：”)]}、"
+    private const val AMBIGUOUS_QUOTES = "\"'"
 
     /** The words of a segment spanning [segmentStartMs]..[segmentEndMs] (ms, same origin as the token times). */
     fun assemble(tokens: List<TimedToken>, segmentStartMs: Long, segmentEndMs: Long): List<TranscriptionWord> {
@@ -65,6 +67,9 @@ internal object WordAssembler {
     private class Word(first: Unit) {
         val pieces: MutableList<MutableList<Unit>> = mutableListOf(mutableListOf(first))
         val tokens: List<TimedToken> get() = pieces.flatten().flatMap { it.tokens }
+
+        /** A lone ASCII quote that closes a quote (see [markClosingQuotes]). */
+        var closingQuote: Boolean = false
         val text: String
             get() = pieces.joinToString("") { piece ->
                 piece.fold(ByteArray(0)) { acc, u -> acc + u.bytes }.decodeToString().trim()
@@ -102,9 +107,10 @@ internal object WordAssembler {
 
     private fun mergePunctuation(input: List<Word>): List<Word> {
         val words = input.toMutableList()
+        markClosingQuotes(words)
         var i = words.size - 2
         while (i >= 0) {
-            if (only(words[i].text, PREPEND)) {
+            if (only(words[i].text, PREPEND) && !words[i].closingQuote) {
                 words[i + 1].pieces.addAll(0, words[i].pieces)
                 words.removeAt(i)
             }
@@ -112,14 +118,26 @@ internal object WordAssembler {
         }
         i = 1
         while (i < words.size) {
-            if (only(words[i].text, APPEND)) {
-                words[i - 1].pieces.addAll(words[i].pieces)
+            val word = words[i]
+            if (only(word.text, APPEND) && (word.closingQuote || !only(word.text, AMBIGUOUS_QUOTES))) {
+                words[i - 1].pieces.addAll(word.pieces)
                 words.removeAt(i)
             } else {
                 i++
             }
         }
         return words
+    }
+
+    /** Flags the lone `"` / `'` words that close a quote: every 2nd occurrence of the same quote character. */
+    private fun markClosingQuotes(words: List<Word>) {
+        val open = mutableSetOf<String>()
+        for (word in words) {
+            val text = word.text
+            if (text.length != 1 || text[0] !in AMBIGUOUS_QUOTES) continue
+            word.closingQuote = !open.add(text)
+            if (word.closingQuote) open.remove(text)
+        }
     }
 
     private fun timed(words: List<Word>, segmentStartMs: Long, segmentEndMs: Long): List<TranscriptionWord> {

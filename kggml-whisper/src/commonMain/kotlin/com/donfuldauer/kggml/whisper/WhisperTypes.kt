@@ -178,7 +178,8 @@ public data class TranscriptionOptions(
  * @property timestampTokenSumThreshold `whisper_full_params.thold_ptsum`, in `0..1`: the same for the sum of all
  *   timestamp-token probabilities.
  * @property maxSegmentChars `whisper_full_params.max_len`, `>= 0` (`0` = no limit): re-split segments to at most this
- *   many characters (a single longer token stays whole).
+ *   many characters, a soft limit: segments are only split between tokens, so a single longer token stays whole, and
+ *   with [splitOnWord] only before a word, so a longer word made of several tokens stays whole too.
  * @property splitOnWord `whisper_full_params.split_on_word`: with [maxSegmentChars], split at word rather than token
  *   boundaries.
  */

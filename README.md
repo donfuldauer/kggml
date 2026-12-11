@@ -311,8 +311,8 @@ highlighting, karaoke-style playback or search in audio; `TimestampOptions(token
 segment's text tokens with their times and (log) probabilities. A stream with these options carries the words on
 every `CommittedSegment`, in milliseconds from the start of the stream; partial hypotheses stay without timestamps.
 Without `timestamps` (the default) Whisper decodes exactly as before, at no extra cost. Words follow the spaces of
-the text; in languages written without spaces (Chinese, Japanese, Thai, ...) every token is a word, and punctuation
-joins the word it belongs to.
+the text; in languages written without spaces (Chinese, Japanese, Thai, ...) every token is a word (tokens that only
+together form a character count as one), and punctuation joins the word it belongs to.
 
 By default token times come from whisper.cpp's timestamp-token heuristic. Loading the engine with
 `WhisperEngineOptions(alignmentHeads = WhisperAlignmentHeads.AUTO)` times tokens with dynamic time warping over the

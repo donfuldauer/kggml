@@ -125,6 +125,15 @@ KGGML_WHISPER_API void kggml_whisper_test_on_forced_kv_failure(void (*callback)(
 KGGML_WHISPER_API kggml_status kggml_whisper_test_flash_attn(const kggml_whisper_context * context,
                                                              int32_t * out_flash_attn);
 
+/**
+ * Reads the header of `model_path` and resolves `alignment_heads` against it exactly as kggml_whisper_init_from_file()
+ * does (#303), without loading the model: `out_preset` / `out_n_top` receive the whisper_alignment_heads_preset and
+ * dtw_n_top whisper.cpp would get, `out_resolved` what kggml_whisper_get_alignment_heads() would report.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_alignment_heads(const char * model_path,
+                                                                          int32_t alignment_heads, int32_t * out_preset,
+                                                                          int32_t * out_n_top, int32_t * out_resolved);
+
 /** The kggml_status a whisper_full_with_state() return code maps to (status_from_full_rc). */
 KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc);
 

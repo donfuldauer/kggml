@@ -46,6 +46,17 @@ class WordAssemblerTest {
     }
 
     @Test
+    fun asciiQuotesOpenAndCloseByOccurrence() {
+        // Unspaced script: every quote is a word of its own; the 1st opens, the 2nd closes.
+        assertEquals(listOf("你", "\"好\"", "呀"), texts(listOf(tok("你"), tok("\""), tok("好"), tok("\""), tok("呀"))))
+        assertEquals(listOf("'a'", "\"b\""), texts(listOf(tok(" '"), tok(" a"), tok(" '"), tok(" \""), tok(" b"), tok(" \""))))
+        // A lone opening quote at the end stays (nothing follows it), and does not join the previous word.
+        assertEquals(listOf("a", "\""), texts(listOf(tok(" a"), tok(" \""))))
+        // Apostrophes inside words are not lone quote words.
+        assertEquals(listOf("don't", "go"), texts(listOf(tok(" don"), tok("'t"), tok(" go"))))
+    }
+
+    @Test
     fun aTwoByteCharacterSplitAcrossTokensIsJoinedBeforeDecoding() {
         // "é" = C3 A9
         val words = WordAssembler.assemble(

@@ -342,9 +342,9 @@ typedef struct kggml_whisper_transcribe_params {
     int32_t token_timestamps; /* 1 = whisper_full_params.token_timestamps (heuristic token times) [0] */
     float thold_pt;           /* 0..1 [0.01]: timestamp token probability threshold */
     float thold_ptsum;        /* 0..1 [0.01]: timestamp token sum probability threshold */
-    int32_t max_len;          /* >= 0 [0 = no limit]: re-split segments to at most this many characters; > 0 implies
-                                 token_timestamps */
-    int32_t split_on_word;    /* 1 = with max_len, split at word rather than token boundaries [1] */
+    int32_t max_len;       /* >= 0 [0 = no limit]: re-split segments to at most this many characters (soft: never inside
+                                 a token, and with split_on_word never inside a word); > 0 implies token_timestamps */
+    int32_t split_on_word; /* 1 = with max_len, split at word rather than token boundaries [1] */
 } kggml_whisper_transcribe_params;
 
 /** Decoding strategy of kggml_whisper_transcribe_params.decoding (whisper_sampling_strategy). */

@@ -795,29 +795,30 @@ struct AheadsFamily {
     int32_t n_audio_layer;
     int32_t n_text_layer;
     int32_t n_text_state;
+    int32_t n_text_head;
     int32_t n_mels;
     bool multilingual;
 
     [[nodiscard]] bool fits(const ModelHeader & h) const {
         return h.n_audio_layer == n_audio_layer && h.n_text_layer == n_text_layer && h.n_text_state == n_text_state &&
-               h.n_mels == n_mels && h.multilingual() == multilingual;
+               h.n_text_head == n_text_head && h.n_mels == n_mels && h.multilingual() == multilingual;
     }
 };
 
 // LARGE_V1 comes after LARGE_V2: both have the same shape, and AUTO takes the first match (v2, the one in use).
 constexpr std::array<AheadsFamily, 12> kAheadsFamilies = {{
-    {KGGML_WHISPER_AHEADS_TINY_EN, WHISPER_AHEADS_TINY_EN, "tiny.en", 4, 4, 384, 80, false},
-    {KGGML_WHISPER_AHEADS_TINY, WHISPER_AHEADS_TINY, "tiny", 4, 4, 384, 80, true},
-    {KGGML_WHISPER_AHEADS_BASE_EN, WHISPER_AHEADS_BASE_EN, "base.en", 6, 6, 512, 80, false},
-    {KGGML_WHISPER_AHEADS_BASE, WHISPER_AHEADS_BASE, "base", 6, 6, 512, 80, true},
-    {KGGML_WHISPER_AHEADS_SMALL_EN, WHISPER_AHEADS_SMALL_EN, "small.en", 12, 12, 768, 80, false},
-    {KGGML_WHISPER_AHEADS_SMALL, WHISPER_AHEADS_SMALL, "small", 12, 12, 768, 80, true},
-    {KGGML_WHISPER_AHEADS_MEDIUM_EN, WHISPER_AHEADS_MEDIUM_EN, "medium.en", 24, 24, 1024, 80, false},
-    {KGGML_WHISPER_AHEADS_MEDIUM, WHISPER_AHEADS_MEDIUM, "medium", 24, 24, 1024, 80, true},
-    {KGGML_WHISPER_AHEADS_LARGE_V2, WHISPER_AHEADS_LARGE_V2, "large-v2", 32, 32, 1280, 80, true},
-    {KGGML_WHISPER_AHEADS_LARGE_V1, WHISPER_AHEADS_LARGE_V1, "large-v1", 32, 32, 1280, 80, true},
-    {KGGML_WHISPER_AHEADS_LARGE_V3, WHISPER_AHEADS_LARGE_V3, "large-v3", 32, 32, 1280, 128, true},
-    {KGGML_WHISPER_AHEADS_LARGE_V3_TURBO, WHISPER_AHEADS_LARGE_V3_TURBO, "large-v3-turbo", 32, 4, 1280, 128, true},
+    {KGGML_WHISPER_AHEADS_TINY_EN, WHISPER_AHEADS_TINY_EN, "tiny.en", 4, 4, 384, 6, 80, false},
+    {KGGML_WHISPER_AHEADS_TINY, WHISPER_AHEADS_TINY, "tiny", 4, 4, 384, 6, 80, true},
+    {KGGML_WHISPER_AHEADS_BASE_EN, WHISPER_AHEADS_BASE_EN, "base.en", 6, 6, 512, 8, 80, false},
+    {KGGML_WHISPER_AHEADS_BASE, WHISPER_AHEADS_BASE, "base", 6, 6, 512, 8, 80, true},
+    {KGGML_WHISPER_AHEADS_SMALL_EN, WHISPER_AHEADS_SMALL_EN, "small.en", 12, 12, 768, 12, 80, false},
+    {KGGML_WHISPER_AHEADS_SMALL, WHISPER_AHEADS_SMALL, "small", 12, 12, 768, 12, 80, true},
+    {KGGML_WHISPER_AHEADS_MEDIUM_EN, WHISPER_AHEADS_MEDIUM_EN, "medium.en", 24, 24, 1024, 16, 80, false},
+    {KGGML_WHISPER_AHEADS_MEDIUM, WHISPER_AHEADS_MEDIUM, "medium", 24, 24, 1024, 16, 80, true},
+    {KGGML_WHISPER_AHEADS_LARGE_V2, WHISPER_AHEADS_LARGE_V2, "large-v2", 32, 32, 1280, 20, 80, true},
+    {KGGML_WHISPER_AHEADS_LARGE_V1, WHISPER_AHEADS_LARGE_V1, "large-v1", 32, 32, 1280, 20, 80, true},
+    {KGGML_WHISPER_AHEADS_LARGE_V3, WHISPER_AHEADS_LARGE_V3, "large-v3", 32, 32, 1280, 20, 128, true},
+    {KGGML_WHISPER_AHEADS_LARGE_V3_TURBO, WHISPER_AHEADS_LARGE_V3_TURBO, "large-v3-turbo", 32, 4, 1280, 20, 128, true},
 }};
 
 bool valid_alignment_heads(int32_t heads) {
@@ -853,14 +854,25 @@ kggml_status resolve_alignment_heads(int32_t requested, const ModelHeader & h, A
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         (std::string("alignment heads ") + family.name + " do not fit this model (" +
                          std::to_string(h.n_audio_layer) + " encoder / " + std::to_string(h.n_text_layer) +
-                         " decoder layers, state " + std::to_string(h.n_text_state) + ", " + std::to_string(h.n_mels) +
-                         " mels, " + (h.multilingual() ? "multilingual" : "English-only") + ")")
+                         " decoder layers, state " + std::to_string(h.n_text_state) + ", " +
+                         std::to_string(h.n_text_head) + " decoder heads, " + std::to_string(h.n_mels) + " mels, " +
+                         (h.multilingual() ? "multilingual" : "English-only") + ")")
                             .c_str());
         }
         out = {family.preset, 0, family.heads};
         return KGGML_STATUS_OK;
     }
     return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown alignment heads " + std::to_string(requested)).c_str());
+}
+
+/// Reads the header of `model_path` and resolves `requested` (not NONE) against it into `out`.
+kggml_status alignment_heads_for(const char * model_path, int32_t requested, AheadsChoice & out) {
+    ModelHeader header;
+    if (!read_header(model_path, header)) {
+        return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                    (std::string("'") + model_path + "' is not a whisper ggml model (bad or short header)").c_str());
+    }
+    return resolve_alignment_heads(requested, header, out);
 }
 
 } // namespace
@@ -996,13 +1008,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
         if (p.alignment_heads != KGGML_WHISPER_AHEADS_NONE) {
             // #303: the preset must be known before whisper.cpp loads the model, which only validates it while
             // creating the state (and then fails like a backend would).
-            kggml::whisper::ModelHeader header;
-            if (!kggml::whisper::read_header(model_path, header)) {
-                return fail(
-                    KGGML_STATUS_MODEL_LOAD_FAILED,
-                    (std::string("'") + model_path + "' is not a whisper ggml model (bad or short header)").c_str());
-            }
-            if (const auto s = kggml::whisper::resolve_alignment_heads(p.alignment_heads, header, aheads);
+            if (const auto s = kggml::whisper::alignment_heads_for(model_path, p.alignment_heads, aheads);
                 s != KGGML_STATUS_OK) {
                 return s;
             }
@@ -1726,6 +1732,28 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_force_full_rc(kggml_whisper_co
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         context->forced_full_rc = rc;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_alignment_heads(const char * model_path,
+                                                                          int32_t alignment_heads, int32_t * out_preset,
+                                                                          int32_t * out_n_top, int32_t * out_resolved) {
+    return guarded(__func__, [&] {
+        if (model_path == nullptr || out_preset == nullptr || out_n_top == nullptr || out_resolved == nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "NULL argument");
+        }
+        if (!kggml::whisper::valid_alignment_heads(alignment_heads) || alignment_heads == KGGML_WHISPER_AHEADS_NONE) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "alignment_heads must be a preset or AUTO");
+        }
+        kggml::whisper::AheadsChoice aheads;
+        if (const auto s = kggml::whisper::alignment_heads_for(model_path, alignment_heads, aheads);
+            s != KGGML_STATUS_OK) {
+            return s;
+        }
+        *out_preset = static_cast<int32_t>(aheads.preset);
+        *out_n_top = aheads.dtw_n_top;
+        *out_resolved = aheads.resolved;
         return KGGML_STATUS_OK;
     });
 }
