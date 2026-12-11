@@ -43,7 +43,7 @@ class MacosCommandLineTest {
     }
 
     private fun assertTranscribed(status: Int, captured: Captured, audioPath: String) {
-        assertEquals(EXIT_OK, status, "stderr: ${captured.err}")
+        assertEquals(CLI_EXIT_OK, status, "stderr: ${captured.err}")
         assertTrue(captured.err.isEmpty(), "stderr: ${captured.err}")
         val audio = parsePcmFile(readFileBytes(audioPath))
         assertEquals(
@@ -88,14 +88,14 @@ class MacosCommandLineTest {
         val garbage = NativeTestEnvironment.writeTempFile("garbage.bin", "not a whisper model".encodeToByteArray())
         val wav = NativeTestEnvironment.writeTempFile("tone.wav", toneWav(seconds = 1))
         val (status, captured) = runCli(garbage, wav)
-        assertEquals(EXIT_FAILURE, status)
+        assertEquals(CLI_EXIT_FAILURE, status)
         assertTrue(captured.err.single().startsWith("error: ModelLoadException: "), "stderr: ${captured.err}")
     }
 
     @Test
     fun missingAudioFileFails() = runTest {
         val (status, captured) = runCli("model.bin", "/nonexistent/kggml-minimal/missing.wav")
-        assertEquals(EXIT_FAILURE, status)
+        assertEquals(CLI_EXIT_FAILURE, status)
         assertEquals("error: cannot read /nonexistent/kggml-minimal/missing.wav: no such file or not readable", captured.err.single())
         assertTrue(captured.out.isEmpty())
     }

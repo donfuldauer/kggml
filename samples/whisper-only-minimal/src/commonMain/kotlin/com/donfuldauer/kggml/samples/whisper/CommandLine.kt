@@ -13,14 +13,17 @@ import kotlin.time.TimeSource
 const val COMMAND_LINE_USAGE: String =
     "usage: whisper-only-minimal <model.bin> <audio.wav|audio.pcm> [--backend CPU_ONLY|GPU|AUTO]"
 
+// The exit statuses carry a CLI_ prefix: the iOS framework exports commonMain's constants to its Objective-C header,
+// where EXIT_SUCCESS / EXIT_FAILURE would collide with the <stdlib.h> macros.
+
 /** Exit status of a successful [runCommandLine]. */
-const val EXIT_OK: Int = 0
+const val CLI_EXIT_OK: Int = 0
 
 /** Exit status of [runCommandLine] when the model, the audio or the transcription failed. */
-const val EXIT_FAILURE: Int = 1
+const val CLI_EXIT_FAILURE: Int = 1
 
 /** Exit status of [runCommandLine] for a malformed command line. */
-const val EXIT_USAGE: Int = 2
+const val CLI_EXIT_USAGE: Int = 2
 
 /** A parsed command line: transcribe [audioPath] with the model at [modelPath] on [backend]. */
 data class CommandLineRequest(val modelPath: String, val audioPath: String, val backend: BackendChoice = BackendChoice.CPU_ONLY)
@@ -68,7 +71,7 @@ private fun usageError(message: String): Nothing = throw CommandLineUsageExcepti
  * reason, when it is not the requested one) and every segment with its time range to [out]. Errors go to [err].
  *
  * @param readFile reads a whole file, throwing [IllegalStateException] (reported as an unreadable file) when it cannot.
- * @return [EXIT_OK], [EXIT_USAGE] for a malformed command line, or [EXIT_FAILURE].
+ * @return [CLI_EXIT_OK], [CLI_EXIT_USAGE] for a malformed command line, or [CLI_EXIT_FAILURE].
  */
 suspend fun runCommandLine(
     args: List<String>,
@@ -83,7 +86,7 @@ suspend fun runCommandLine(
     } catch (e: CommandLineUsageException) {
         err("error: ${e.message}")
         err(COMMAND_LINE_USAGE)
-        return EXIT_USAGE
+        return CLI_EXIT_USAGE
     }
     return try {
         val audio = parsePcmFile(readAudio(request.audioPath, readFile))
@@ -95,18 +98,18 @@ suspend fun runCommandLine(
             val result = engine.transcribe(audio)
             formatCommandLineResult(result, requested, engine.backendFallbackReason, mark.elapsedNow()).forEach(out)
         }
-        EXIT_OK
+        CLI_EXIT_OK
     } catch (e: CancellationException) {
         throw e
     } catch (e: UnreadableFileException) {
         err("error: ${e.message}")
-        EXIT_FAILURE
+        CLI_EXIT_FAILURE
     } catch (e: UnsupportedAudioException) {
         err("error: ${request.audioPath}: ${e.message}")
-        EXIT_FAILURE
+        CLI_EXIT_FAILURE
     } catch (e: InferenceException) {
         err("error: ${e::class.simpleName}: ${e.message}")
-        EXIT_FAILURE
+        CLI_EXIT_FAILURE
     }
 }
 

@@ -104,7 +104,7 @@ class CommandLineTest {
             factory = { path, config -> FakeSpeechEngine(path, config, timeSource = time).also { opened += it } },
             time = time,
         )
-        assertEquals(EXIT_OK, run.status, "${run.err}")
+        assertEquals(CLI_EXIT_OK, run.status, "${run.err}")
         assertEquals(
             listOf(
                 "Audio: a.pcm (16000 Hz, 1 channel(s), 100 ms)",
@@ -130,7 +130,7 @@ class CommandLineTest {
                 FakeSpeechEngine(path, config, unavailable = setOf(platformGpuBackend), backendFallbackReason = "no GPU here")
             },
         )
-        assertEquals(EXIT_OK, run.status)
+        assertEquals(CLI_EXIT_OK, run.status)
         assertEquals("Requested $platformGpuBackend, ran on CPU_ONLY (use_gpu=false)", run.out[2])
         assertEquals("Fallback: no GPU here", run.out[3])
     }
@@ -138,7 +138,7 @@ class CommandLineTest {
     @Test
     fun usageErrorsExitWithTwo() = runTest {
         val run = runCli(listOf("m.bin"))
-        assertEquals(EXIT_USAGE, run.status)
+        assertEquals(CLI_EXIT_USAGE, run.status)
         assertEquals(listOf("error: expected a model and an audio file, got 1 argument(s)", COMMAND_LINE_USAGE), run.err)
         assertTrue(run.out.isEmpty())
     }
@@ -146,18 +146,18 @@ class CommandLineTest {
     @Test
     fun unreadableAndUndecodableAudioFail() = runTest {
         val missing = runCli(listOf("m.bin", "missing.wav"))
-        assertEquals(EXIT_FAILURE, missing.status)
+        assertEquals(CLI_EXIT_FAILURE, missing.status)
         assertEquals(listOf("error: cannot read missing.wav: no such file"), missing.err)
 
         val odd = runCli(listOf("m.bin", "odd.pcm"), files = mapOf("odd.pcm" to ByteArray(3)))
-        assertEquals(EXIT_FAILURE, odd.status)
+        assertEquals(CLI_EXIT_FAILURE, odd.status)
         assertTrue(odd.err.single().startsWith("error: odd.pcm: Raw PCM must be 16-bit"), "${odd.err}")
     }
 
     @Test
     fun engineErrorsAreReportedTyped() = runTest {
         val failing = runCli(listOf("bad.bin", "a.pcm"), factory = { _, _ -> throw ModelLoadException("bad magic") })
-        assertEquals(EXIT_FAILURE, failing.status)
+        assertEquals(CLI_EXIT_FAILURE, failing.status)
         assertEquals(listOf("error: ModelLoadException: bad magic"), failing.err)
         assertEquals(listOf("Audio: a.pcm (16000 Hz, 1 channel(s), 100 ms)", "Model: bad.bin"), failing.out)
     }
