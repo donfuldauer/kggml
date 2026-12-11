@@ -38,6 +38,17 @@ TEST_F(LlamaContextTest, CreateValidatesParameters) {
     p = small_context_params();
     p.n_threads = -1;
     EXPECT_EQ(kggml_llama_context_create(model_.get(), &p, &c), KGGML_STATUS_INVALID_ARGUMENT);
+    // n_outputs_max (#395): llama.cpp reserves n_seq_max rows at creation and asserts they fit, and an embeddings
+    // context outputs every token of a batch; both would abort the process inside llama.cpp.
+    p = small_context_params();
+    p.n_seq_max = 2;
+    p.n_outputs_max = 1;
+    EXPECT_EQ(kggml_llama_context_create(model_.get(), &p, &c), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_last_error()).find("n_outputs_max"), std::string::npos);
+    p = small_context_params();
+    p.embeddings = 1;
+    p.n_outputs_max = p.n_batch - 1;
+    EXPECT_EQ(kggml_llama_context_create(model_.get(), &p, &c), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(c, nullptr);
     EXPECT_EQ(kggml_llama_context_create(model_.get(), nullptr, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
 

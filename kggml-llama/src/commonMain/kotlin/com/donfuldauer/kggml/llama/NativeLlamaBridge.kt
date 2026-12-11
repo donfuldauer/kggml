@@ -216,7 +216,10 @@ internal data class RawModelParams(
     val useMlock: Boolean,
 )
 
-/** `kggml_llama_context_params`; [keyCacheType] / [valueCacheType] are `type_k` / `type_v` (ggml type ids). */
+/**
+ * `kggml_llama_context_params`; [keyCacheType] / [valueCacheType] are `type_k` / `type_v` (ggml type ids), [maxOutputs]
+ * is `n_outputs_max` (`0` = `n_batch`).
+ */
 internal data class RawContextParams(
     val contextLength: Int,
     val batchSize: Int,
@@ -229,6 +232,7 @@ internal data class RawContextParams(
     val pooling: Int,
     val keyCacheType: Int,
     val valueCacheType: Int,
+    val maxOutputs: Int,
 )
 
 /** `kggml_llama_sampler_params`. [seed] carries the `uint32_t` bits. */

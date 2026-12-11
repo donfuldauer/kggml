@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.models
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RamEstimateTest {
@@ -103,6 +104,37 @@ class RamEstimateTest {
         val default = estimateLlmPeakRam(h, LlmRamEstimateOptions(batchSize = 8))
         assertEquals(2L * 4096 * 4 * (16 + 16) * 2, default.kvCacheBytes)
         assertEquals(100L * 8 * 4 + 64L * 8 * 4 * 8 + 4L * 8 * 4096 * 4, default.computeBytes)
+    }
+
+    @Test
+    fun maxOutputsSizesTheLogitsTerm() {
+        // #395: LlamaContextConfig.maxOutputs (n_outputs_max) caps the logits rows; nothing else changes.
+        fun header(architecture: String) = GgufModelHeader.parse(
+            ByteArrayModelSource(
+                GgufBuilder()
+                    .string("general.architecture", architecture)
+                    .u32("$architecture.embedding_length", 64)
+                    .u32("$architecture.block_count", 2)
+                    .u32("$architecture.attention.head_count", 4)
+                    .u32("$architecture.vocab_size", 1000)
+                    .build(),
+            ),
+        )
+        val h = header("llama")
+        val options = LlmRamEstimateOptions(contextLength = 0, batchSize = 64)
+        val full = estimateLlmPeakRam(h, options)
+        assertEquals(1000L * 64 * 4 + 64L * 64 * 4 * 8, full.computeBytes)
+        val one = estimateLlmPeakRam(h, options.copy(maxOutputs = 1))
+        assertEquals(1000L * 1 * 4 + 64L * 64 * 4 * 8, one.computeBytes)
+        assertEquals(full.kvCacheBytes, one.kvCacheBytes)
+        assertEquals(full.computeBytes - 1000L * 63 * 4, one.computeBytes)
+        // A cap above the batch is the batch: llama.cpp never reserves more rows than n_batch.
+        assertEquals(full, estimateLlmPeakRam(h, options.copy(maxOutputs = 4096)))
+        // Encoder-decoder models keep a full batch of outputs in llama.cpp whatever the cap says.
+        val t5 = header("t5")
+        assertEquals(estimateLlmPeakRam(t5, options), estimateLlmPeakRam(t5, options.copy(maxOutputs = 1)))
+        assertFailsWith<IllegalArgumentException> { LlmRamEstimateOptions(maxOutputs = 0) }
+        assertNull(LlmRamEstimateOptions().maxOutputs)
     }
 
     @Test

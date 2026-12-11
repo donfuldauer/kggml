@@ -59,6 +59,7 @@ struct kggml_llama_context {
     kggml_llama_model * owner = nullptr;
     llama_context * ctx = nullptr;
     uint32_t n_seq_max = 1;
+    uint32_t n_outputs_max = 1; // effective output rows per llama_decode() call (>= 1; n_batch by default)
     bool logits_valid = false;  // the last decode computed outputs for its final token
     bool embeddings = false;    // created with embeddings = 1 (no logits for kggml_llama_score)
     bool can_shift = false;     // kggml_llama_memory_seq_shift() is supported (kggml_llama_context_can_shift)

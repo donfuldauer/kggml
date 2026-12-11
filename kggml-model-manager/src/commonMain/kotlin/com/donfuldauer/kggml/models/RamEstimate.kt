@@ -32,23 +32,31 @@ public data class PeakRamEstimate(
  *   default, `0` uses the full training context.
  * @property batchSize logical batch size (`n_batch`, `LlamaContextConfig.batchSize`), which sizes the logits and
  *   activation buffers: llama.cpp reserves its compute buffer for a full batch of logits rows, also when only one
- *   row is read (generation), so a smaller batch is what shrinks this term for large-vocabulary models.
+ *   row is read (generation), unless [maxOutputs] caps it.
  * @property kvCacheElementBytes approximate bytes per KV cache element (2 for the default F16 cache). Quantized caches
  *   are sized per block, not per element: use the [estimateLlmPeakRam] overload taking `keyCacheType` /
  *   `valueCacheType` for them, which ignores this value.
  * @property flashAttention with flash attention the `n_head x n_batch x n_ctx` attention score matrix is not
  *   materialized.
+ * @property maxOutputs the engine's output-row cap (`LlamaContextConfig.maxOutputs`, llama.cpp's `n_outputs_max`), or
+ *   `null` (default) for none: the logits term is then `n_vocab x min(n_batch, maxOutputs) x 4` bytes instead of a
+ *   full batch. Ignored for encoder-decoder architectures (`t5`, `t5encoder`, `eagle3`, `dflash`), which llama.cpp
+ *   runs with a full batch of outputs. Must be >= 1. Experimental: follows the experimental engine option (#395).
+ *   Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy` uses
+ *   experimental API too.
  */
 public data class LlmRamEstimateOptions(
     val contextLength: Long? = null,
     val batchSize: Long = 512,
     val kvCacheElementBytes: Double = 2.0,
     val flashAttention: Boolean = false,
+    @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val maxOutputs: Long? = null,
 ) {
     init {
         require(contextLength == null || contextLength >= 0) { "contextLength must be >= 0" }
         require(batchSize > 0) { "batchSize must be > 0" }
         require(kvCacheElementBytes > 0 && kvCacheElementBytes.isFinite()) { "kvCacheElementBytes must be > 0" }
+        require(maxOutputs == null || maxOutputs >= 1) { "maxOutputs must be >= 1 (null = batchSize)" }
     }
 
     /** Constants and factory functions of [LlmRamEstimateOptions]. */
@@ -62,6 +70,9 @@ private const val MIB = 1024L * 1024L
 private const val F32_BYTES = 4L
 private const val F16_BYTES = 2L
 
+/** Architectures llama.cpp runs with an encoder (`llama_model_has_encoder`): `n_outputs_max` stays `n_batch`. */
+private val ENCODER_ARCHITECTURES = setOf("t5", "t5encoder", "eagle3", "dflash")
+
 /**
  * Estimates the peak RAM needed to run the LLM described by [header] with llama.cpp.
  *
@@ -69,7 +80,8 @@ private const val F16_BYTES = 2L
  * - KV cache: `n_ctx * (key_length + value_length) * kvCacheElementBytes` per KV head of every attention layer, that
  *   is `n_layer * n_ctx * n_head_kv * (key_length + value_length) * kvCacheElementBytes` for a plain transformer,
  *   plus the recurrent state of recurrent and hybrid models (see below);
- * - compute: logits (`n_vocab * n_batch * 4`: the compute buffer llama.cpp reserves for a full batch of outputs),
+ * - compute: logits (`n_vocab * n_outputs * 4`: the compute buffer llama.cpp reserves for `n_outputs` output rows,
+ *   a full batch unless [LlmRamEstimateOptions.maxOutputs] caps it),
  *   activations (`n_embd * n_batch * 4 * 8`), and without flash attention the attention scores
  *   (`n_head * n_batch * n_ctx * 4`, with `n_batch` capped at `n_ctx`);
  * - overhead: 64 MiB.
@@ -310,7 +322,10 @@ private fun llmPeakRam(
 ): PeakRamEstimate {
     val batch = if (nCtx > 0) minOf(options.batchSize, nCtx) else options.batchSize
     val batchF32 = checkedMultiply(batch, F32_BYTES)
-    val logits = checkedMultiply(header.vocabularySize ?: 0L, batchF32)
+    // llama.cpp keeps a full batch of output rows for encoder-decoder models whatever n_outputs_max says.
+    val cap = options.maxOutputs?.takeUnless { header.architecture in ENCODER_ARCHITECTURES }
+    val outputs = if (cap != null) minOf(batch, cap) else batch
+    val logits = checkedMultiply(header.vocabularySize ?: 0L, checkedMultiply(outputs, F32_BYTES))
     val activations = checkedMultiply(header.embeddingLength ?: 0L, checkedMultiply(batchF32, 8))
     // Checked even when the scores are not counted (flash attention, a quantized value cache): a negative head count
     // is a corrupt header either way.

@@ -22,12 +22,18 @@ internal object KggmlLlamaJni {
     /** size_bytes, n_params. */
     const val MODEL_INFO_LONG_COUNT: Int = 2
 
-    /** n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch, flash_attn, embeddings, pooling, type_k, type_v. */
-    const val CONTEXT_PARAM_COUNT: Int = 11
+    /**
+     * n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch, flash_attn, embeddings, pooling, type_k, type_v,
+     * n_outputs_max.
+     */
+    const val CONTEXT_PARAM_COUNT: Int = 12
 
     /** Index of type_k in the context parameters (type_v follows). */
     const val CONTEXT_PARAM_TYPE_K: Int = 9
     const val CONTEXT_PARAM_TYPE_V: Int = 10
+
+    /** Index of n_outputs_max in the context parameters. */
+    const val CONTEXT_PARAM_N_OUTPUTS_MAX: Int = 11
 
     /** top_k, repeat_last_n, seed, dry_allowed_length, dry_penalty_last_n, mirostat, n_top_logprobs. */
     const val SAMPLER_INT_COUNT: Int = 7

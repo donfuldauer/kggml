@@ -93,6 +93,7 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
         ints[8] = params.pooling
         ints[KggmlLlamaJni.CONTEXT_PARAM_TYPE_K] = params.keyCacheType
         ints[KggmlLlamaJni.CONTEXT_PARAM_TYPE_V] = params.valueCacheType
+        ints[KggmlLlamaJni.CONTEXT_PARAM_N_OUTPUTS_MAX] = params.maxOutputs
         return handleResult { KggmlLlamaJni.nativeContextCreate(model, ints, it) }
     }
 

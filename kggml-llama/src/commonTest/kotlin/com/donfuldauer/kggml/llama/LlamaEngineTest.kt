@@ -557,6 +557,20 @@ class LlamaEngineTest {
     // ---- embeddings & tokenizer ---------------------------------------------------------------------------
 
     @Test
+    fun maxOutputsCapsTheGenerationContextOnly() = runTest {
+        // #395: n_outputs_max on the generation context; the embedding context outputs every token, so it keeps 0.
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("a"))
+        val config = LlamaContextConfig(contextLength = 64, batchSize = 8, embeddingContextLength = 16, maxOutputs = 1)
+        openTestEngine(bridge, contextConfig = config).use { engine ->
+            assertEquals(1, bridge.contexts.items.single().maxOutputs)
+            val _ = engine.embed("hello") // creates the embedding context
+            assertEquals(0, bridge.contexts.items.last().maxOutputs)
+        }
+        val defaults = FakeLlamaBridge()
+        openTestEngine(defaults).use { assertEquals(0, defaults.contexts.items.single().maxOutputs, "null = n_batch") }
+    }
+
+    @Test
     fun embeddingsUseADedicatedContextAndLeaveTheSessionAlone() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("a"))
         val config = LlamaContextConfig(contextLength = 64, embeddingPooling = LlamaPooling.MEAN, embeddingContextLength = 16)
