@@ -6,7 +6,7 @@
   prompts read only the last row, so `maxOutputs = 1` removes nearly all of it (Qwen3.5 0.8B on the CPU: compute
   buffer 501 MiB → 39 MiB, peak RSS 1.4 GB → 0.86 GB) and prompt evaluation runs just as fast. `LlamaEngine.score`
   splits its evaluation into calls of at most `maxOutputs` scored tokens each: slower for long spans, with the rows
-  that scoring at that batch size gives. `LlmRamEstimateOptions.maxOutputs` sizes `estimateLlmPeakRam`'s logits term from the same value.
+  that scoring with `batchSize = maxOutputs` gives (quantized models' logits vary slightly with the batch width). `LlmRamEstimateOptions.maxOutputs` sizes `estimateLlmPeakRam`'s logits term from the same value.
 
 ### Upgrading
 

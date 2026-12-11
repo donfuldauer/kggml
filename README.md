@@ -786,8 +786,8 @@ Guidelines:
   `LlamaContextConfig(maxOutputs = 1)` caps it at one row (Qwen3.5 0.8B on the CPU: compute buffer 501 MiB → 39 MiB)
   without slowing generation or prompt evaluation, which still runs `batchSize` tokens per call. `LlamaEngine.score`
   then evaluates its scored span in calls of at most `maxOutputs` tokens, which is slower for long spans and gives
-  what scoring with that `batchSize` would (quantized models' logits differ slightly between batch sizes); leave it
-  `null` (a full batch) when scoring matters.
+  what scoring with `batchSize = maxOutputs` would (quantized models' logits differ slightly between batch sizes);
+  leave it `null` (a full batch) when scoring matters.
   Pass the same value to `LlmRamEstimateOptions(maxOutputs = ...)` to size the estimate.
 - **KV cache.** Per token, the cache stores `n_layer * n_head_kv * (key_length + value_length)` values: 2 bytes each
   as F16 (the default), 34 bytes per 32 as `Q8_0`, 18 bytes per 32 as `Q4_0`. For Llama 3.2 1B (16 layers, 8 KV
