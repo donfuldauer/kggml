@@ -257,12 +257,12 @@ It returns every language the model supports, most likely first. Language detect
 ```kotlin
 // Language detection is experimental API (README, "Versioning and API stability").
 @OptIn(ExperimentalKggmlApi::class)
-suspend fun transcribeInItsLanguage(pcm: FloatArray) {
+suspend fun transcribeInItsLanguage(audio: FloatArray) {
     // A multilingual model, e.g. ggml-base.bin (not .en).
     WhisperEngine(modelPath).use { engine ->
-        val detected = engine.detectLanguage(pcm) // first 30 s: one encoder pass and one decoder step
+        val detected = engine.detectLanguage(audio) // first 30 s: one encoder pass and one decoder step
         detected.probabilities.take(3).forEach { println("${it.name}: ${it.probability}") }
-        val result = engine.transcribe(pcm, options = TranscriptionOptions(language = detected.language))
+        val result = engine.transcribe(audio, options = TranscriptionOptions(language = detected.language))
         println("[${result.language}] ${result.text}")
     }
 }
