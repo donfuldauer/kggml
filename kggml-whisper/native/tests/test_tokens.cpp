@@ -118,8 +118,8 @@ std::string header_only_model(const std::string & name, int32_t n_vocab, int32_t
                               int32_t n_state, int32_t n_mels) {
     const std::string path = ::testing::TempDir() + "kggml-whisper-header-" + name + ".bin";
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    const int32_t values[] = {0x67676d6c, n_vocab, 1500, n_state, 1, n_audio_layer, 448, n_state, 1, n_text_layer,
-                              n_mels,     1};
+    const int32_t values[] = {0x67676d6c, n_vocab, 1500, n_state,      1,      n_audio_layer,
+                              448,        n_state, 1,    n_text_layer, n_mels, 1};
     out.write(reinterpret_cast<const char *>(values), sizeof(values));
     return path;
 }
@@ -142,8 +142,8 @@ kggml_status init_status(const std::string & path, int32_t heads) {
 void expect_fits(const std::string & path, int32_t heads) {
     const kggml_status s = init_status(path, heads);
     EXPECT_NE(s, KGGML_STATUS_OK);
-    EXPECT_NE(s, KGGML_STATUS_INVALID_ARGUMENT) << "heads " << heads << " should fit " << path << ": "
-                                                << kggml_whisper_last_error();
+    EXPECT_NE(s, KGGML_STATUS_INVALID_ARGUMENT)
+        << "heads " << heads << " should fit " << path << ": " << kggml_whisper_last_error();
 }
 
 struct CallbackLog {
@@ -345,7 +345,8 @@ TEST(Tokens, BufferTooSmallProtocolAndIndexChecks) {
         ASSERT_EQ(kggml_whisper_state_get_segment_tokens(st.get(), i, ids.data(), count, &count), KGGML_STATUS_OK);
         EXPECT_EQ(ids, text_ids);
     }
-    EXPECT_EQ(kggml_whisper_state_get_segment_token_data(st.get(), sn, nullptr, 0, &got), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_whisper_state_get_segment_token_data(st.get(), sn, nullptr, 0, &got),
+              KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_whisper_state_get_segment_token_data(nullptr, 0, nullptr, 0, &got), KGGML_STATUS_INVALID_ARGUMENT);
 }
 
@@ -409,7 +410,8 @@ TEST(Tokens, DtwAutoOnTheTinyModelUsesTheTopDecoderLayerWithoutFlashAttention) {
 TEST(Tokens, ExplicitPresetsMustFitTheModel) {
     const std::string tiny = kggml::test::tiny_model_path();
     EXPECT_EQ(init_status(tiny, KGGML_WHISPER_AHEADS_LARGE_V3), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_NE(std::string(kggml_whisper_last_error()).find("large-v3"), std::string::npos) << kggml_whisper_last_error();
+    EXPECT_NE(std::string(kggml_whisper_last_error()).find("large-v3"), std::string::npos)
+        << kggml_whisper_last_error();
     EXPECT_EQ(init_status(tiny, KGGML_WHISPER_AHEADS_TINY_EN), KGGML_STATUS_INVALID_ARGUMENT)
         << "the tiny fixture is 16 wide, not tiny.en's 384";
     EXPECT_EQ(init_status(tiny, 14), KGGML_STATUS_INVALID_ARGUMENT);
@@ -439,7 +441,8 @@ TEST(Tokens, ExplicitPresetsMustFitTheModel) {
 }
 
 TEST(Tokens, HeaderPeekRejectsMissingGarbageAndTruncatedFiles) {
-    EXPECT_EQ(init_status(kggml::test::garbage_model_path(), KGGML_WHISPER_AHEADS_AUTO), KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(init_status(kggml::test::garbage_model_path(), KGGML_WHISPER_AHEADS_AUTO),
+              KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_EQ(init_status(::testing::TempDir() + "kggml-whisper-no-such-model.bin", KGGML_WHISPER_AHEADS_AUTO),
               KGGML_STATUS_MODEL_LOAD_FAILED);
 
