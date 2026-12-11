@@ -60,6 +60,15 @@ internal object JvmNativeLibraryLoader {
     val origin: String?
         get() = loadedFrom
 
+    /**
+     * The private temporary directory the bundled runtime was extracted to (`null` unless it was loaded from the jar).
+     * [JvmEngineLibraryLoader] extracts an engine's bundled libraries next to it, so their `$ORIGIN` / `@loader_path`
+     * references to the runtime's libraries resolve to the copies already loaded.
+     */
+    @Volatile
+    var extractionDir: File? = null
+        private set
+
     fun load() {
         if (loadedFrom != null) return
         synchronized(this) {
@@ -180,19 +189,33 @@ internal object JvmNativeLibraryLoader {
     private fun loadFromResources(platform: String, fileNames: List<String>) {
         if (fileNames.isEmpty()) throw UnsatisfiedLinkError("Empty Kggml native index for platform '$platform'")
         val dir = Files.createTempDirectory("kggml-native-").toFile().apply { deleteOnExit() }
-        val extracted = fileNames.map { name ->
-            val target = File(dir, name)
-            val stream = javaClass.getResourceAsStream("$RESOURCE_ROOT/$platform/$name")
-                ?: throw UnsatisfiedLinkError("Bundled Kggml native library '$name' missing for '$platform'")
-            try {
-                stream.use { Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
-            } catch (e: IOException) {
-                throw UnsatisfiedLinkError("Failed to extract '$name': ${e.message}").apply { initCause(e) }
-            }
-            target.deleteOnExit()
-            target
-        }
+        val extracted = extractResources(dir, platform, fileNames, "Kggml", javaClass::getResourceAsStream)
         for (file in extracted) System.load(file.absolutePath)
+        extractionDir = dir
+    }
+
+    /**
+     * Copies the bundled files [fileNames] of [platform] (`/kggml/native/<platform>/<name>`, opened with
+     * [openResource]) into [dir], each deleted on exit, and returns them in the same order. [owner] names whose
+     * libraries they are in the [UnsatisfiedLinkError] thrown when one is missing or cannot be written.
+     */
+    fun extractResources(
+        dir: File,
+        platform: String,
+        fileNames: List<String>,
+        owner: String,
+        openResource: (String) -> InputStream?,
+    ): List<File> = fileNames.map { name ->
+        val target = File(dir, name)
+        val stream = openResource("$RESOURCE_ROOT/$platform/$name")
+            ?: throw UnsatisfiedLinkError("Bundled $owner native library '$name' missing for '$platform'")
+        try {
+            stream.use { Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+        } catch (e: IOException) {
+            throw UnsatisfiedLinkError("Failed to extract '$name': ${e.message}").apply { initCause(e) }
+        }
+        target.deleteOnExit()
+        target
     }
 
     /** Parses `index.txt`: one file name per line; blank lines and `#` comments are ignored. */

@@ -25,7 +25,8 @@
 #   scripts/audit-binary-symbols.sh jars <dir>
 #       JVM desktop: every *.jar in <dir> (the app jar plus its runtime classpath) must carry no llama / diffusion /
 #       GPU add-on classes and no such native library; at least one jar must carry com.donfuldauer.kggml.whisper
-#       classes. Uses unzip -Z1 (or jar tf).
+#       classes. Uses unzip -Z1 (or jar tf). On Linux, the host platform's bundled ELF libraries (kggml/native/
+#       linux-<arch>/, when they include the whisper engine) are audited as one set, like an APK's ABI (issue #389).
 #
 # Exit status: 0 when the audit passes, 1 on any violation (the offending symbols are printed), 2 on usage
 # errors. Shared by .github/workflows/ci.yml and ./scripts/ci-local.sh; tested by
@@ -53,7 +54,7 @@ die() {
   exit 1
 }
 usage() {
-  sed -n '2,32p' "$0" >&2
+  sed -n '2,34p' "$0" >&2
   exit 2
 }
 
@@ -294,6 +295,34 @@ audit_jars() {
   done
   [[ ${count} -gt 0 ]] || die "jars: no *.jar in $1"
   [[ ${have_whisper_classes} -eq 1 ]] || fail "jars: no jar contains com.donfuldauer.kggml.whisper classes"
+  audit_jar_natives "$1"
+}
+
+# The host Linux platform's ELF libraries the jars bundle (/kggml/native/linux-<arch>/: the runtime's and, since
+# issue #389, the whisper engine's) are extracted next to each other and loaded together, so they are audited as one
+# set like an APK's ABI: no llama / mtmd / stable-diffusion symbol, one ggml, whisper linking it dynamically. Only when
+# the set holds the whisper engine (jars built without -Pkggml.bundleNative carry none), and only the host's
+# architecture, which every nm reads.
+audit_jar_natives() {
+  local dir="$1" arch platform natives list jar f
+  [[ "$(uname -s)" == Linux ]] || return 0
+  arch="$(uname -m)"
+  [[ "${arch}" != arm64 ]] || arch=aarch64
+  platform="linux-${arch}"
+  natives="${WORK}/jar-natives"
+  mkdir -p "${natives}"
+  for jar in "${dir}"/*.jar; do
+    [[ -f "${jar}" ]] || continue
+    unzip -qo "${jar}" "kggml/native/${platform}/*" -d "${natives}" >/dev/null 2>&1 || true
+  done
+  list="${WORK}/jar-natives.list"
+  : >"${list}"
+  for f in "${natives}/kggml/native/${platform}"/*; do
+    if [[ -f "${f}" ]] && is_elf "${f}"; then echo "${f}" >>"${list}"; fi
+  done
+  if grep -Eq '/libkggml_whisper\.so(\.[0-9]+)*$' "${list}"; then
+    audit_set "jars:${platform}" "${list}" elf
+  fi
 }
 
 audit_elf_dirs() {

@@ -1,0 +1,3 @@
+### Fixes
+
+- **Engines load on JVM desktop from the published artifacts alone** (#389): the `kggml-whisper`, `kggml-llama` and `kggml-diffusion` JVM jars now carry their `kggml_<engine>` and `kggml_<engine>_jni` libraries for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` (under `/kggml/native/<os>-<arch>/`, like `kggml-runtime`), and the engines extract them next to the runtime's on first use. `WhisperEngine`, `LlamaEngine` and `DiffusionEngine` no longer fail with `UnsatisfiedLinkError: no kggml_<engine>_jni in java.library.path` unless you build the libraries yourself. The `kggml.<engine>.native.path` / `KGGML_<ENGINE>_NATIVE_PATH` and `kggml.native.path` overrides still come first.

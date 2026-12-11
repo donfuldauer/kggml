@@ -2,9 +2,11 @@ name: Desktop runtimes (reusable)
 
 # Builds the release ggml runtime for linux-x86_64, windows-x86_64 and (cross-compiled, issue #91) linux-aarch64 and
 # windows-aarch64, stages it as JVM resources (kggml/native/<platform>/) and uploads it as the jvm-natives-<platform>
-# artifacts; also builds the desktop Vulkan add-on modules (issue #92, jvm-addons-<platform>). Called by release.yml
-# (Maven Central release) and snapshot.yml (nightly -SNAPSHOT), whose macOS publish job bundles these artifacts into
-# the kggml-runtime / kggml-runtime-vulkan jars. Never runs on its own.
+# artifacts; builds the release whisper, llama and diffusion libraries against it and uploads them, staged the same
+# way, as jvm-engine-natives-<platform> (<engine>/kggml/native/<platform>/, issue #389); also builds the desktop
+# Vulkan add-on modules (issue #92, jvm-addons-<platform>). Called by release.yml (Maven Central release) and
+# snapshot.yml (nightly -SNAPSHOT), whose macOS publish job bundles these artifacts into the kggml-runtime,
+# kggml-<engine> and kggml-runtime-vulkan jars. Never runs on its own.
 #
 # Linux builds run in the pinned Ubuntu 22.04 container of scripts/ci/build-linux-baseline.sh, never on the runner's
 # own image, so the jars need at most glibc 2.35 whatever ubuntu-latest is (issue #329; the script audits it).
@@ -39,7 +41,7 @@ jobs:
           - os: windows-latest
             platform: windows-aarch64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash
@@ -93,12 +95,12 @@ jobs:
         if: runner.os == 'Linux'
         run: ./scripts/ci/setup/linux.sh
 
-      # The release runtime (and, for linux-x86_64, the desktop Vulkan add-on, #92) in the glibc-baseline container,
-      # then the glibc 2.35 / GCC 12 libstdc++ audit of every library built.
-      - name: Release runtime build (Linux, glibc-baseline container)
+      # The release runtime and engines (and, for linux-x86_64, the desktop Vulkan add-on, #92) in the glibc-baseline
+      # container, then the glibc 2.35 / GCC 12 libstdc++ audit of every library built.
+      - name: Release runtime + engines build (Linux, glibc-baseline container)
         if: runner.os == 'Linux'
-        timeout-minutes: 30
-        run: ./scripts/ci/build-linux-baseline.sh ${{ matrix.platform }} ${{ matrix.platform == 'linux-x86_64' && '--vulkan' || '' }}
+        timeout-minutes: 75
+        run: ./scripts/ci/build-linux-baseline.sh ${{ matrix.platform }} --engines ${{ matrix.platform == 'linux-x86_64' && '--vulkan' || '' }}
 
       - name: Runner setup (Windows; installs missing build tools, ARM64 + clang for windows-aarch64, Vulkan SDK for x86_64)
         if: runner.os == 'Windows'
@@ -112,21 +114,46 @@ jobs:
           arch: x64
 
       # Windows: build in cmd so MSVC wins over Git Bash's `link`, exactly as ci.yml does; Gradle then only stages.
-      - name: Release runtime build (Windows arm64, LLVM clang)
+      - name: Release runtime + engines build (Windows arm64, LLVM clang)
         if: matrix.platform == 'windows-aarch64'
         shell: cmd # zizmor: ignore[misfeature] cmd so the MSVC tools win over Git Bash's coreutils `link`
-        timeout-minutes: 30
+        timeout-minutes: 75
         run: |
-          call kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-release-install
+          call kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-release-install || exit /b 1
+          call kggml-whisper\native\scripts\build-windows-arm64.cmd build\native-release-install || exit /b 1
+          call kggml-llama\native\scripts\build-windows-arm64.cmd build\native-release-install || exit /b 1
+          call kggml-diffusion\native\scripts\build-windows-arm64.cmd build\native-release-install
 
-      - name: Release runtime build (Windows, MSVC)
+      - name: Release runtime + engines build (Windows, MSVC)
         if: matrix.platform == 'windows-x86_64'
         shell: cmd # zizmor: ignore[misfeature] cmd so the MSVC tools win over Git Bash's coreutils `link`
-        timeout-minutes: 30
+        timeout-minutes: 75
         run: |
           cmake -S kggml-runtime/native --preset windows-x64 -B build/native-release -DKGGML_RUNTIME_BUILD_TESTS=OFF || exit /b 1
           cmake --build build/native-release --config Release -j 4 || exit /b 1
-          cmake --install build/native-release --config Release --prefix build/native-release-install
+          cmake --install build/native-release --config Release --prefix build/native-release-install || exit /b 1
+          rem The engines (#389), linked against that release runtime and installed next to it.
+          cmake -S kggml-whisper/native --preset windows-x64 -B build/native-whisper-release "-Dkggml-runtime_DIR=%CD%\build\native-release" -DKGGML_WHISPER_BUILD_TESTS=OFF || exit /b 1
+          cmake -S kggml-llama/native --preset windows-x64 -B build/native-llama-release "-Dkggml-runtime_DIR=%CD%\build\native-release" -DKGGML_LLAMA_BUILD_TESTS=OFF || exit /b 1
+          cmake -S kggml-diffusion/native --preset windows-x64 -B build/native-diffusion-release "-Dkggml-runtime_DIR=%CD%\build\native-release" -DKGGML_DIFFUSION_BUILD_TESTS=OFF || exit /b 1
+          for %%e in (whisper llama diffusion) do (
+            cmake --build build/native-%%e-release --config Release -j 4 || exit /b 1
+            cmake --install build/native-%%e-release --config Release --prefix build/native-release-install || exit /b 1
+          )
+
+      # The release DLLs the jars ship (#389): each engine imports the runtime's ggml and carries no copy of it, and
+      # every DLL is hardened (#204). Linux runs the same checks in build-linux-baseline.sh.
+      - name: Release engine linkage + hardening audit (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          source scripts/ci/python.sh && kggml_require_python 3.9
+          arch=x86_64
+          [[ "${{ matrix.platform }}" != windows-aarch64 ]] || arch=aarch64
+          for engine in whisper llama diffusion; do
+            kggml_python scripts/ci/audit_pe_linkage.py "${engine}" build/native-release-install/bin \
+              build/native-release-install/bin --arch "${arch}"
+          done
+          kggml_python scripts/ci/audit_pe_linkage.py hardening build/native-release-install/bin --arch "${arch}"
 
       - name: Stage the runtime as JVM resources
         timeout-minutes: 30
@@ -141,6 +168,39 @@ jobs:
           cat "${index}"
           source scripts/ci/python.sh && kggml_require_python 3.9
           kggml_python scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm ${{ matrix.platform }}
+
+      # Issue #389: the engines' release libraries (built above, next to the runtime), staged per engine as
+      # <engine>/kggml/native/<platform>/ with the index-<engine>.txt the engine loader reads.
+      - name: Stage the engines as JVM resources
+        timeout-minutes: 30
+        run: |
+          tasks=()
+          for engine in whisper llama diffusion; do
+            tasks+=(":kggml-${engine}:stageJvmNativeResources" -x ":kggml-${engine}:buildNativeHostRelease")
+          done
+          ./scripts/ci/gradle-strict.sh "${tasks[@]}" -x :kggml-runtime:buildNativeHostRelease --console=plain \
+            -Pkggml.nativePlatform=${{ matrix.platform }}
+          rm -rf build/jvm-engine-natives
+          for engine in whisper llama diffusion; do
+            staged="kggml-${engine}/build/generated/kggml-native/jvm"
+            index="${staged}/kggml/native/${{ matrix.platform }}/index-${engine}.txt"
+            test -f "${index}" || { echo "missing ${index}" >&2; exit 1; }
+            cat "${index}"
+            mkdir -p "build/jvm-engine-natives/${engine}"
+            cp -R "${staged}/kggml" "build/jvm-engine-natives/${engine}/"
+          done
+          source scripts/ci/python.sh && kggml_require_python 3.9
+          for engine in whisper llama diffusion; do
+            kggml_python scripts/ci/check_native_arch.py "build/jvm-engine-natives/${engine}" ${{ matrix.platform }}
+          done
+
+      - name: Upload staged engines
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jvm-engine-natives-${{ matrix.platform }}
+          path: build/jvm-engine-natives/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload staged runtime
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

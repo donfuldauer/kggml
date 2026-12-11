@@ -5,9 +5,9 @@ A cross-compiled runtime (linux-aarch64 on x86_64, windows-aarch64 on x64) canno
 nothing else notices a library built for the wrong architecture. This reads the binary headers directly (no
 readelf / dumpbin / otool needed, so it runs on every host):
 
-  * every file listed in <dir>/index.txt exists and is an ELF (linux), PE (windows) or Mach-O (macos) binary
-    of the architecture the platform name says;
-  * the index lists the JNI bridge (kggml_runtime_jni).
+  * every file listed in <dir>/index.txt (the runtime) or <dir>/index-<engine>.txt (an engine's jar, issue #389)
+    exists and is an ELF (linux), PE (windows) or Mach-O (macos) binary of the architecture the platform name says;
+  * each index lists its JNI bridge (kggml_runtime_jni, kggml_<engine>_jni).
 
 Usage: check_native_arch.py <staged-root-or-platform-dir> [<platform> ...]
   With a root (holding kggml/native/<platform>/), every listed platform is checked, or every staged one if none is
@@ -15,6 +15,7 @@ Usage: check_native_arch.py <staged-root-or-platform-dir> [<platform> ...]
 """
 
 import os
+import re
 import struct
 import sys
 
@@ -48,31 +49,43 @@ def binary_arch(path):
     return None, None
 
 
+INDEX_RE = re.compile(r"index(?:-([a-z][a-z0-9]*))?\.txt")
+
+
+def index_files(platform_dir):
+    """The load-order indexes in a platform directory: the runtime's index.txt and any engine's index-<engine>.txt."""
+    return sorted(n for n in os.listdir(platform_dir) if INDEX_RE.fullmatch(n))
+
+
 def check_platform(platform_dir, platform):
     errors = []
     os_part, _, arch = platform.partition("-")
     want_format = {"linux": "elf", "windows": "pe", "macos": "macho"}.get(os_part)
     if want_format is None or arch not in ELF_MACHINES:
         return [f"{platform}: unknown platform (expected <linux|windows|macos>-<x86_64|aarch64>)"]
-    index = os.path.join(platform_dir, "index.txt")
-    if not os.path.isfile(index):
-        return [f"{platform}: missing index.txt"]
-    with open(index, encoding="utf-8") as f:
-        names = [line.strip() for line in f if line.strip() and not line.strip().startswith("#")]
-    if not any("kggml_runtime_jni" in n for n in names):
-        errors.append(f"{platform}: index.txt does not list the kggml_runtime_jni bridge")
-    for name in names:
-        path = os.path.join(platform_dir, name)
-        if not os.path.isfile(path):
-            errors.append(f"{platform}: {name} is listed but missing")
-            continue
-        fmt, got = binary_arch(path)
-        if fmt != want_format:
-            errors.append(f"{platform}: {name} is {fmt or 'not a binary'}, expected {want_format}")
-        elif got != arch:
-            errors.append(f"{platform}: {name} is built for {got}, expected {arch}")
-        else:
-            print(f"ok   {platform}/{name} ({fmt}, {got})")
+    indexes = index_files(platform_dir)
+    if not indexes:
+        return [f"{platform}: missing index.txt / index-<engine>.txt"]
+    for index_name in indexes:
+        match = INDEX_RE.fullmatch(index_name)
+        engine = match.group(1) if match else None
+        jni = f"kggml_{engine or 'runtime'}_jni"
+        with open(os.path.join(platform_dir, index_name), encoding="utf-8") as f:
+            names = [line.strip() for line in f if line.strip() and not line.strip().startswith("#")]
+        if not any(jni in n for n in names):
+            errors.append(f"{platform}: {index_name} does not list the {jni} bridge")
+        for name in names:
+            path = os.path.join(platform_dir, name)
+            if not os.path.isfile(path):
+                errors.append(f"{platform}: {name} is listed but missing")
+                continue
+            fmt, got = binary_arch(path)
+            if fmt != want_format:
+                errors.append(f"{platform}: {name} is {fmt or 'not a binary'}, expected {want_format}")
+            elif got != arch:
+                errors.append(f"{platform}: {name} is built for {got}, expected {arch}")
+            else:
+                print(f"ok   {platform}/{name} ({fmt}, {got})")
     return errors
 
 
@@ -81,18 +94,16 @@ def main(argv):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     root, platforms = argv[0], argv[1:]
-    if os.path.isfile(os.path.join(root, "index.txt")):
+    if os.path.isdir(root) and index_files(root):
         targets = [(root, os.path.basename(os.path.normpath(root)))]
     else:
         base = os.path.join(root, "kggml", "native")
         if not platforms:
             platforms = (
-                sorted(p for p in os.listdir(base) if os.path.isfile(os.path.join(base, p, "index.txt")))
-                if os.path.isdir(base)
-                else []
+                sorted(p for p in os.listdir(base) if index_files(os.path.join(base, p))) if os.path.isdir(base) else []
             )
         if not platforms:
-            print(f"FAIL: no kggml/native/<platform>/index.txt under {root}", file=sys.stderr)
+            print(f"FAIL: no kggml/native/<platform>/index*.txt under {root}", file=sys.stderr)
             return 1
         targets = [(os.path.join(base, p), p) for p in platforms]
     errors = [e for d, p in targets for e in check_platform(d, p)]

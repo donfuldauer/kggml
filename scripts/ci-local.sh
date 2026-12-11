@@ -621,7 +621,7 @@ for step in "${all_steps[@]}"; do
       elif ! docker info >/dev/null 2>&1; then
         missing baseline "Docker not found or its daemon is not running (scripts/ci/build-linux-baseline.sh)"
       else
-        run_step baseline-x64 ./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan
+        run_step baseline-x64 ./scripts/ci/build-linux-baseline.sh linux-x86_64 --vulkan --engines
         run_step baseline-arm64 ./scripts/ci/build-linux-baseline.sh linux-aarch64
       fi
       ;;

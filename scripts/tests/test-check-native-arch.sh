@@ -24,14 +24,15 @@ open(out, "wb").write(data)
 PY
 }
 # stage <case> <platform> <fmt> <arch> <names...>: kggml/native/<platform>/ with an index and fake binaries.
+# INDEX=index-<engine>.txt stages an engine's index instead of the runtime's index.txt (issue #389).
 stage() {
-  local c="$1" p="$2" fmt="$3" arch="$4"
+  local c="$1" p="$2" fmt="$3" arch="$4" index="${INDEX:-index.txt}"
   shift 4
   local d="$T/$c/kggml/native/$p"
   mkdir -p "$d"
-  : >"$d/index.txt"
+  : >"$d/${index}"
   for n in "$@"; do
-    echo "$n" >>"$d/index.txt"
+    echo "$n" >>"$d/${index}"
     fake "$d/$n" "$fmt" "$arch"
   done
 }
@@ -66,6 +67,17 @@ expect no-jni 1 "$T/nojni"
 stage missing linux-aarch64 elf aarch64 libkggml_runtime_jni.so
 echo "libggml.so.0" >>"$T/missing/kggml/native/linux-aarch64/index.txt"
 expect missing-file 1 "$T/missing"
+# Engine jars (issue #389): index-<engine>.txt, alone or next to the runtime's index.txt, must list kggml_<engine>_jni.
+INDEX=index-llama.txt stage engine linux-x86_64 elf x86_64 libkggml_llama.so.0 libkggml_llama_jni.so
+INDEX=index-whisper.txt stage engine windows-aarch64 pe aarch64 kggml_whisper.dll kggml_whisper_jni.dll
+expect engine-only 0 "$T/engine"
+expect engine-platform-dir 0 "$T/engine/kggml/native/linux-x86_64"
+stage engine linux-x86_64 elf x86_64 libggml-base.so.0 libkggml_runtime_jni.so
+expect engine-and-runtime 0 "$T/engine" linux-x86_64
+INDEX=index-llama.txt stage enginenojni linux-x86_64 elf x86_64 libkggml_llama.so.0 libkggml_runtime_jni.so
+expect engine-no-jni 1 "$T/enginenojni"
+INDEX=index-diffusion.txt stage enginearch macos-aarch64 macho x86_64 libkggml_diffusion.0.dylib libkggml_diffusion_jni.dylib
+expect engine-wrong-arch 1 "$T/enginearch"
 mkdir -p "$T/empty"
 expect nothing-staged 1 "$T/empty"
 expect unstaged-platform 1 "$T/good" linux-x86_64
