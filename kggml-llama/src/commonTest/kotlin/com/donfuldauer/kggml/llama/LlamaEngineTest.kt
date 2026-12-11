@@ -339,6 +339,55 @@ class LlamaEngineTest {
     }
 
     @Test
+    fun recurrentMemoryReusesOnlyAnExtendedSessionAndStartsOverOnDivergence() = runTest {
+        // A recurrent / hybrid memory refuses to drop the end of a sequence (#388).
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ab"), partialRemoval = false)
+        openTestEngine(bridge).use { engine ->
+            assertEquals("ab", engine.generateText("Q1", GenerationOptions.GREEDY).text)
+            // Session: BOS Q 1 a b. A prompt that extends it still evaluates only its suffix.
+            bridge.decodes.items.size.let { before ->
+                assertEquals("ab", engine.generateText("Q1abMORE", GenerationOptions.GREEDY).text)
+                val prompt = bridge.decodes.items[before]
+                assertEquals(5, prompt.pos0, "an extending prompt reuses the whole session")
+                assertEquals(FakeLlamaBridge.tokensOf("MORE"), prompt.tokens)
+            }
+            // A prompt diverging inside the session: the refused truncation clears it and the whole prompt is evaluated.
+            bridge.decodes.items.size.let { before ->
+                val clears = bridge.clears.load()
+                assertEquals("ab", engine.generateText("Q2", GenerationOptions.GREEDY).text)
+                val prompt = bridge.decodes.items[before]
+                assertEquals(0, prompt.pos0, "the session is evaluated from scratch")
+                assertEquals(listOf(FakeLlamaBridge.BOS) + FakeLlamaBridge.tokensOf("Q2"), prompt.tokens)
+                assertEquals(clears + 1, bridge.clears.load())
+                assertEquals(2, bridge.seqRemoves.items.last(), "the tail removal was tried first")
+                assertEquals(5, engine.sessionTokenCount)
+            }
+            // The same prompt again re-evaluates its last token, which needs a removal too: also from scratch.
+            bridge.decodes.items.size.let { before ->
+                assertEquals("a", engine.generateText("Q2", GenerationOptions.GREEDY.copy(maxTokens = 1)).text)
+                assertEquals(0, bridge.decodes.items[before].pos0)
+            }
+        }
+    }
+
+    @Test
+    fun recurrentMemoryClearsTheSessionAfterAFailedDecode() = runTest {
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ab"), partialRemoval = false)
+        openTestEngine(bridge).use { engine ->
+            assertEquals("ab", engine.generateText("Q1", GenerationOptions.GREEDY).text)
+            var fail = true
+            // The failing batch lands in the cache first, so the cleanup must drop the end of the sequence (#388).
+            bridge.onDecode = { _, _, _ -> if (fail) LlamaStatus.NATIVE_FAILURE else LlamaStatus.OK }
+            val failed = engine.events("Q1abX")
+            assertIs<TokenEvent.Error>(failed.last())
+            assertEquals(0, engine.sessionTokenCount, "the refused tail removal clears the session")
+            fail = false
+            assertEquals("ab", engine.generateText("Q3", GenerationOptions.GREEDY).text)
+            assertEquals(5, engine.sessionTokenCount)
+        }
+    }
+
+    @Test
     fun samplingOptionsAndGrammarReachTheNativeSampler() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("{}"))
         openTestEngine(bridge).use { engine ->

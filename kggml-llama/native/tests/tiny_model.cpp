@@ -233,6 +233,61 @@ std::string write_tiny_qwen2_model() {
     return path;
 }
 
+/// The tiny recurrent model (see tiny_mamba_model_path()); ported tensor for tensor by TinyMambaModel.bytes().
+std::string write_tiny_mamba_model() {
+    const std::string path = temp_path("kggml-llama-tiny-mamba-", ".gguf");
+
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", "mamba");
+    gguf_set_val_str(gguf, "general.name", "kggml-tiny-mamba");
+    gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
+    gguf_set_val_u32(gguf, "mamba.context_length", kTinyCtxTrain);
+    gguf_set_val_u32(gguf, "mamba.embedding_length", kTinyEmbd);
+    gguf_set_val_u32(gguf, "mamba.block_count", 1);
+    gguf_set_val_u32(gguf, "mamba.ssm.conv_kernel", kTinyMambaConv);
+    gguf_set_val_u32(gguf, "mamba.ssm.inner_size", kTinyMambaInner);
+    gguf_set_val_u32(gguf, "mamba.ssm.state_size", kTinyMambaState);
+    gguf_set_val_u32(gguf, "mamba.ssm.time_step_rank", kTinyMambaDtRank);
+    gguf_set_val_f32(gguf, "mamba.attention.layer_norm_rms_epsilon", 1e-5f);
+    gguf_set_val_u32(gguf, "mamba.vocab_size", kTinyVocab);
+    set_spm_vocab(gguf);
+
+    ggml_init_params ip{};
+    ip.mem_size = 4 * 1024 * 1024;
+    ip.mem_buffer = nullptr;
+    ip.no_alloc = false;
+    ggml_context * ctx = ggml_init(ip);
+    Rng rng{0x6A09E667u};
+    // offset + uniform [-scale, scale]; scale 0 with offset 1 is a norm weight.
+    auto tensor = [&](const char * name, int64_t ne0, int64_t ne1, float scale, float offset) {
+        ggml_tensor * t =
+            ne1 > 0 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne0);
+        ggml_set_name(t, name);
+        auto * d = static_cast<float *>(t->data);
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = offset + (scale != 0.0f ? rng.next(scale) : 0.0f);
+        gguf_add_tensor(gguf, t);
+    };
+    tensor("token_embd.weight", kTinyEmbd, kTinyVocab, 0.5f, 0.0f);
+    tensor("output_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+    tensor("output.weight", kTinyEmbd, kTinyVocab, 0.5f, 0.0f);
+    tensor("blk.0.attn_norm.weight", kTinyEmbd, 0, 0.0f, 1.0f);
+    tensor("blk.0.ssm_in.weight", kTinyEmbd, 2 * kTinyMambaInner, 0.25f, 0.0f);
+    tensor("blk.0.ssm_conv1d.weight", kTinyMambaConv, kTinyMambaInner, 0.25f, 0.0f);
+    tensor("blk.0.ssm_conv1d.bias", kTinyMambaInner, 0, 0.1f, 0.0f);
+    tensor("blk.0.ssm_x.weight", kTinyMambaInner, kTinyMambaDtRank + 2 * kTinyMambaState, 0.25f, 0.0f);
+    tensor("blk.0.ssm_dt.weight", kTinyMambaDtRank, kTinyMambaInner, 0.25f, 0.0f);
+    tensor("blk.0.ssm_dt.bias", kTinyMambaInner, 0, 0.1f, 0.0f);
+    tensor("blk.0.ssm_a", kTinyMambaState, kTinyMambaInner, 0.5f, -1.0f); // A = -exp(A_log): negative
+    tensor("blk.0.ssm_d", kTinyMambaInner, 0, 0.0f, 1.0f);
+    tensor("blk.0.ssm_out.weight", kTinyMambaInner, kTinyEmbd, 0.25f, 0.0f);
+
+    const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    ggml_free(ctx);
+    gguf_free(gguf);
+    if (!ok) throw std::runtime_error("could not write " + path);
+    return path;
+}
+
 std::string write_tiny_mmproj() {
     const std::string path = temp_path("kggml-llama-tiny-mmproj-", ".gguf");
     constexpr int32_t kVEmbd = 16;
@@ -323,6 +378,11 @@ const std::string & tiny_head32_model_path() {
 
 const std::string & tiny_qwen2_model_path() {
     static const std::string path = write_tiny_qwen2_model();
+    return path;
+}
+
+const std::string & tiny_mamba_model_path() {
+    static const std::string path = write_tiny_mamba_model();
     return path;
 }
 

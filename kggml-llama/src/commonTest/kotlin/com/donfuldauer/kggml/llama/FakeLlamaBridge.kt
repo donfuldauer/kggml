@@ -119,6 +119,11 @@ internal class FakeLlamaBridge(
     var canShift: Boolean = true,
     /** Status of every `kggml_llama_memory_seq_shift` (failure injection). */
     var shiftStatus: Int = LlamaStatus.OK,
+    /**
+     * `false` models a recurrent / hybrid memory (#388): `kggml_llama_memory_seq_rm` refuses to remove the end of a
+     * sequence (`0 < p0 <` its length) with INVALID_ARGUMENT, changing nothing.
+     */
+    var partialRemoval: Boolean = true,
 ) : NativeLlamaBridge {
     /** Statuses the next decodes return, one each, instead of evaluating (e.g. BUFFER_TOO_SMALL: "no free KV slot"). */
     val decodeStatusQueue = ArrayDeque<Int>()
@@ -159,6 +164,9 @@ internal class FakeLlamaBridge(
     val templateInits = ConcurrentLog<TemplateInitCall>()
     val applies = ConcurrentLog<ApplyCall>()
     val clears = AtomicInt(0)
+
+    /** `p0` of every `kggml_llama_memory_seq_rm`, refused ones included. */
+    val seqRemoves = ConcurrentLog<Int>()
     var lastErrorText = ""
 
     /** Every decode passes through it after its batch landed in the KV cache (call counts, blocking until aborted). */
@@ -326,8 +334,13 @@ internal class FakeLlamaBridge(
     override fun memorySeqRemove(context: Long, seqId: Int, p0: Int, p1: Int): Int {
         checkLive(context, "context")
         check(p1 < 0)
-        kv[context] = minOf(kvLength(context), p0)
+        seqRemoves.add(p0)
         lastErrorText = "" // the native guard clears the thread-local diagnostic on entry
+        if (!partialRemoval && p0 > 0 && p0 < kvLength(context)) {
+            lastErrorText = "partial sequence removal is not supported by this model's memory"
+            return LlamaStatus.INVALID_ARGUMENT
+        }
+        kv[context] = minOf(kvLength(context), p0)
         return LlamaStatus.OK
     }
 

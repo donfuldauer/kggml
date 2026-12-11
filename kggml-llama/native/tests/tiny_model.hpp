@@ -76,6 +76,18 @@ constexpr int32_t kTinyQwen2CtxTrain = 2048;
 /// Path of the tiny Qwen2-architecture GGUF, generated once per test process (flash attention tests, #311).
 const std::string & tiny_qwen2_model_path();
 
+// Tiny recurrent model (tiny_mamba_model_path()): one llama.cpp "mamba" block over the tiny model's 32-wide state and
+// vocabulary, F32 weights. Its memory (llama_memory_recurrent) keeps one state per sequence, not one per position, so
+// it cannot remove the end of a sequence (#388) or shift (#290).
+constexpr int32_t kTinyMambaInner = 2 * kTinyEmbd; // llama.cpp supports only an expansion factor of 2
+constexpr int32_t kTinyMambaConv = 4;
+constexpr int32_t kTinyMambaState = 8;
+constexpr int32_t kTinyMambaDtRank = 4;
+
+/// Path of the tiny Mamba-architecture GGUF, generated once per test process (TinyMambaModel.bytes() is its Kotlin
+/// port: same KVs, tensors and xorshift stream).
+const std::string & tiny_mamba_model_path();
+
 /// The first half of the tiny model's bytes (valid GGUF header, truncated tensor data).
 const std::string & truncated_model_path();
 

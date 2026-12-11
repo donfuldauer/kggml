@@ -39,12 +39,12 @@ internal object TinyLlamaModel {
     private const val ALIGNMENT = 32
 
     // gguf_type
-    private const val GGUF_UINT32 = 4
-    private const val GGUF_INT32 = 5
-    private const val GGUF_FLOAT32 = 6
-    private const val GGUF_BOOL = 7
-    private const val GGUF_STRING = 8
-    private const val GGUF_ARRAY = 9
+    const val GGUF_UINT32 = 4
+    const val GGUF_INT32 = 5
+    const val GGUF_FLOAT32 = 6
+    const val GGUF_BOOL = 7
+    const val GGUF_STRING = 8
+    const val GGUF_ARRAY = 9
 
     // llama_token_type
     private const val TYPE_NORMAL = 1
@@ -58,44 +58,47 @@ internal object TinyLlamaModel {
      */
     fun bytes(chatTemplate: String? = null, heads: Int = HEADS): ByteArray {
         val headsKv = heads
-        val kv = GgufWriter()
-        var kvCount = 0
-        fun key(name: String, type: Int) {
-            kv.str(name)
-            kv.u32(type)
-            kvCount++
-        }
-        fun str(name: String, value: String) {
-            key(name, GGUF_STRING)
-            kv.str(value)
-        }
-        fun u32(name: String, value: Int) {
-            key(name, GGUF_UINT32)
-            kv.u32(value)
-        }
-        fun f32(name: String, value: Float) {
-            key(name, GGUF_FLOAT32)
-            kv.f32(value)
-        }
-        fun bool(name: String, value: Boolean) {
-            key(name, GGUF_BOOL)
-            kv.u8(if (value) 1 else 0)
-        }
+        val kv = GgufKv()
+        kv.str("general.architecture", "llama")
+        kv.str("general.name", "kggml-tiny-llama")
+        kv.u32("general.file_type", 0)
+        kv.u32("llama.context_length", CTX_TRAIN)
+        kv.u32("llama.embedding_length", EMBD)
+        kv.u32("llama.block_count", 1)
+        kv.u32("llama.feed_forward_length", FF)
+        kv.u32("llama.attention.head_count", heads)
+        kv.u32("llama.attention.head_count_kv", headsKv)
+        kv.f32("llama.attention.layer_norm_rms_epsilon", 1e-5f)
+        kv.u32("llama.rope.dimension_count", EMBD / heads)
+        kv.f32("llama.rope.freq_base", 10000.0f)
+        kv.u32("llama.vocab_size", VOCAB)
+        spmVocab(kv)
+        if (chatTemplate != null) kv.str("tokenizer.chat_template", chatTemplate)
 
-        str("general.architecture", "llama")
-        str("general.name", "kggml-tiny-llama")
-        u32("general.file_type", 0)
-        u32("llama.context_length", CTX_TRAIN)
-        u32("llama.embedding_length", EMBD)
-        u32("llama.block_count", 1)
-        u32("llama.feed_forward_length", FF)
-        u32("llama.attention.head_count", heads)
-        u32("llama.attention.head_count_kv", headsKv)
-        f32("llama.attention.layer_norm_rms_epsilon", 1e-5f)
-        u32("llama.rope.dimension_count", EMBD / heads)
-        f32("llama.rope.freq_base", 10000.0f)
-        u32("llama.vocab_size", VOCAB)
+        // Tensors (F32), created in the same order (and drawing from the same xorshift stream) as tiny_model.cpp.
+        val nEmbdKv = EMBD / heads * headsKv
+        val rng = XorShiftRng(0x9E3779B9.toInt())
+        val tensors = ArrayList<GgufTensor>()
+        fun tensor(name: String, ne0: Int, ne1: Int, norm: Boolean) {
+            tensors += GgufTensor.of(name, ne0, ne1) { if (norm) 1f else rng.next(0.5f) }
+        }
+        tensor("token_embd.weight", EMBD, VOCAB, false)
+        tensor("output_norm.weight", EMBD, 0, true)
+        tensor("output.weight", EMBD, VOCAB, false)
+        tensor("blk.0.attn_norm.weight", EMBD, 0, true)
+        tensor("blk.0.attn_q.weight", EMBD, EMBD, false)
+        tensor("blk.0.attn_k.weight", EMBD, nEmbdKv, false)
+        tensor("blk.0.attn_v.weight", EMBD, nEmbdKv, false)
+        tensor("blk.0.attn_output.weight", EMBD, EMBD, false)
+        tensor("blk.0.ffn_norm.weight", EMBD, 0, true)
+        tensor("blk.0.ffn_gate.weight", EMBD, FF, false)
+        tensor("blk.0.ffn_down.weight", FF, EMBD, false)
+        tensor("blk.0.ffn_up.weight", EMBD, FF, false)
+        return assembleGguf(kv, tensors)
+    }
 
+    /** The tiny SentencePiece vocabulary with byte fallback ([VOCAB] tokens) and its special token KVs, in this order. */
+    fun spmVocab(kv: GgufKv) {
         val tokens = ArrayList<String>()
         val scores = ArrayList<Float>()
         val types = ArrayList<Int>()
@@ -114,55 +117,34 @@ internal object TinyLlamaModel {
         add("▁z", -0.5f, TYPE_NORMAL)
         check(tokens.size == VOCAB)
 
-        str("tokenizer.ggml.model", "llama")
-        key("tokenizer.ggml.tokens", GGUF_ARRAY)
-        kv.u32(GGUF_STRING)
-        kv.u64(tokens.size.toLong())
-        tokens.forEach(kv::str)
-        key("tokenizer.ggml.scores", GGUF_ARRAY)
-        kv.u32(GGUF_FLOAT32)
-        kv.u64(scores.size.toLong())
-        scores.forEach(kv::f32)
-        key("tokenizer.ggml.token_type", GGUF_ARRAY)
-        kv.u32(GGUF_INT32)
-        kv.u64(types.size.toLong())
-        types.forEach(kv::u32)
-        u32("tokenizer.ggml.unknown_token_id", 0)
-        u32("tokenizer.ggml.bos_token_id", BOS)
-        u32("tokenizer.ggml.eos_token_id", EOS)
-        bool("tokenizer.ggml.add_bos_token", true)
-        bool("tokenizer.ggml.add_eos_token", false)
-        if (chatTemplate != null) str("tokenizer.chat_template", chatTemplate)
+        kv.str("tokenizer.ggml.model", "llama")
+        kv.key("tokenizer.ggml.tokens", GGUF_ARRAY)
+        kv.out.u32(GGUF_STRING)
+        kv.out.u64(tokens.size.toLong())
+        tokens.forEach(kv.out::str)
+        kv.key("tokenizer.ggml.scores", GGUF_ARRAY)
+        kv.out.u32(GGUF_FLOAT32)
+        kv.out.u64(scores.size.toLong())
+        scores.forEach(kv.out::f32)
+        kv.key("tokenizer.ggml.token_type", GGUF_ARRAY)
+        kv.out.u32(GGUF_INT32)
+        kv.out.u64(types.size.toLong())
+        types.forEach(kv.out::u32)
+        kv.u32("tokenizer.ggml.unknown_token_id", 0)
+        kv.u32("tokenizer.ggml.bos_token_id", BOS)
+        kv.u32("tokenizer.ggml.eos_token_id", EOS)
+        kv.bool("tokenizer.ggml.add_bos_token", true)
+        kv.bool("tokenizer.ggml.add_eos_token", false)
+    }
 
-        // Tensors (F32), created in the same order (and drawing from the same xorshift stream) as tiny_model.cpp.
-        val nEmbdKv = EMBD / heads * headsKv
-        val rng = XorShiftRng(0x9E3779B9.toInt())
-        class Tensor(val name: String, val ne: LongArray, val data: FloatArray)
-        val tensors = ArrayList<Tensor>()
-        fun tensor(name: String, ne0: Int, ne1: Int, norm: Boolean) {
-            val ne = if (ne1 > 0) longArrayOf(ne0.toLong(), ne1.toLong()) else longArrayOf(ne0.toLong())
-            val n = if (ne1 > 0) ne0 * ne1 else ne0
-            tensors += Tensor(name, ne, FloatArray(n) { if (norm) 1f else rng.next(0.5f) })
-        }
-        tensor("token_embd.weight", EMBD, VOCAB, false)
-        tensor("output_norm.weight", EMBD, 0, true)
-        tensor("output.weight", EMBD, VOCAB, false)
-        tensor("blk.0.attn_norm.weight", EMBD, 0, true)
-        tensor("blk.0.attn_q.weight", EMBD, EMBD, false)
-        tensor("blk.0.attn_k.weight", EMBD, nEmbdKv, false)
-        tensor("blk.0.attn_v.weight", EMBD, nEmbdKv, false)
-        tensor("blk.0.attn_output.weight", EMBD, EMBD, false)
-        tensor("blk.0.ffn_norm.weight", EMBD, 0, true)
-        tensor("blk.0.ffn_gate.weight", EMBD, FF, false)
-        tensor("blk.0.ffn_down.weight", FF, EMBD, false)
-        tensor("blk.0.ffn_up.weight", EMBD, FF, false)
-
+    /** A GGUF v3 file of [kv] and the F32 [tensors], each tensor's data padded to the 32-byte alignment. */
+    fun assembleGguf(kv: GgufKv, tensors: List<GgufTensor>): ByteArray {
         val out = GgufWriter()
         out.raw(byteArrayOf('G'.code.toByte(), 'G'.code.toByte(), 'U'.code.toByte(), 'F'.code.toByte()))
         out.u32(3)
         out.u64(tensors.size.toLong())
-        out.u64(kvCount.toLong())
-        out.raw(kv.toByteArray())
+        out.u64(kv.count.toLong())
+        out.raw(kv.out.toByteArray())
         var offset = 0L
         for (t in tensors) {
             out.str(t.name)
@@ -181,6 +163,50 @@ internal object TinyLlamaModel {
     }
 
     private fun pad(n: Long): Long = (n + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT
+}
+
+/** One F32 tensor of a synthetic GGUF: [ne] in ggml order (`ne0` is the input dimension). */
+internal class GgufTensor(val name: String, val ne: LongArray, val data: FloatArray) {
+    companion object {
+        /** A 1-D tensor of [ne0] values if [ne1] is `0`, else `ne0 x ne1`, filled by [value] in order. */
+        fun of(name: String, ne0: Int, ne1: Int, value: () -> Float): GgufTensor {
+            val ne = if (ne1 > 0) longArrayOf(ne0.toLong(), ne1.toLong()) else longArrayOf(ne0.toLong())
+            return GgufTensor(name, ne, FloatArray(if (ne1 > 0) ne0 * ne1 else ne0) { value() })
+        }
+    }
+}
+
+/** The KV section of a synthetic GGUF, counting its entries. */
+internal class GgufKv {
+    val out = GgufWriter()
+    var count = 0
+        private set
+
+    fun key(name: String, type: Int) {
+        out.str(name)
+        out.u32(type)
+        count++
+    }
+
+    fun str(name: String, value: String) {
+        key(name, TinyLlamaModel.GGUF_STRING)
+        out.str(value)
+    }
+
+    fun u32(name: String, value: Int) {
+        key(name, TinyLlamaModel.GGUF_UINT32)
+        out.u32(value)
+    }
+
+    fun f32(name: String, value: Float) {
+        key(name, TinyLlamaModel.GGUF_FLOAT32)
+        out.f32(value)
+    }
+
+    fun bool(name: String, value: Boolean) {
+        key(name, TinyLlamaModel.GGUF_BOOL)
+        out.u8(if (value) 1 else 0)
+    }
 }
 
 /** Deterministic xorshift32 weights in [-scale, scale] (same stream as tiny_model.cpp). */
