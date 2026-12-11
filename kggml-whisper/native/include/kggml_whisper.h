@@ -245,6 +245,51 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_alignment_heads(const kggml_whi
                                                                  int32_t * out_heads);
 
 /* ------------------------------------------------------------------------------------------------------ */
+/* Languages (#301)                                                                                        */
+/* ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * Number of languages whisper.cpp knows (whisper_lang_max_id() + 1, 100 for the pinned version). Language ids are
+ * 0 ..< this count, in whisper's order ("en" = 0, ..., "yue" = 99).
+ */
+KGGML_WHISPER_API int32_t kggml_whisper_lang_table_size(void);
+
+/**
+ * Number of languages the loaded model supports, ids 0 ..< count: 99 for multilingual models before large-v3, 100
+ * for large-v3 / turbo, 1 ("en") for English-only models. Derived from the model's vocabulary size.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_lang_count(const kggml_whisper_context * context, int32_t * out_count);
+
+/** whisper's code ("de") of language `id` (0 ..< kggml_whisper_lang_table_size()), in static storage. */
+KGGML_WHISPER_API kggml_status kggml_whisper_lang_code(int32_t id, const char ** out_code);
+
+/** whisper's lower-case English name ("german") of language `id`, in static storage. */
+KGGML_WHISPER_API kggml_status kggml_whisper_lang_name(int32_t id, const char ** out_name);
+
+/**
+ * Resolves a language code or whisper name, case-insensitively ("de", "DE", "German"), to an id the loaded model
+ * supports. INVALID_ARGUMENT for an unknown language, a language beyond the model's count ("yue" on a 99-language
+ * model) and any language other than "en" on an English-only model. "auto" is not a language.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_lang_id(const kggml_whisper_context * context, const char * language,
+                                                     int32_t * out_id);
+
+/**
+ * Detects the spoken language of `n_samples` 16 kHz mono float32 samples (one encoder pass and one decoder step on the
+ * context's built-in state). Only the first 30 s are used; input shorter than KGGML_WHISPER_MIN_SAMPLES is zero-padded
+ * to 1000 ms. Writes one probability per supported language (renormalized over the model's languages, summing to 1)
+ * into out_probs[0 .. *out_count) and the most likely id into *out_top (ties: the lower id).
+ *
+ * `capacity` must be >= kggml_whisper_lang_count(); otherwise BUFFER_TOO_SMALL is returned before any work, with the
+ * required count in *out_count (pass out_probs = NULL, capacity = 0 to query). INVALID_ARGUMENT for an English-only
+ * model or empty input. Abortable like a transcription (kggml_whisper_request_abort(): CANCELLED). Invalidates the
+ * segments of the previous kggml_whisper_transcribe() (count 0). `n_threads` 0 = performance thread count.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_detect_language(kggml_whisper_context * context, const float * samples,
+                                                             size_t n_samples, int32_t n_threads, float * out_probs,
+                                                             int32_t capacity, int32_t * out_count, int32_t * out_top);
+
+/* ------------------------------------------------------------------------------------------------------ */
 /* Abort (any thread)                                                                                      */
 /* ------------------------------------------------------------------------------------------------------ */
 
@@ -268,7 +313,10 @@ KGGML_WHISPER_API int32_t kggml_whisper_abort_requested(const kggml_whisper_cont
 /* ------------------------------------------------------------------------------------------------------ */
 
 typedef struct kggml_whisper_transcribe_params {
-    const char * language;       /* ISO 639-1 code, "auto" or NULL (= "en" for English-only models, else auto) */
+    /* Language code or whisper name (case-insensitive, see kggml_whisper_lang_id), "auto" or NULL. NULL / "auto" detect
+       the language on multilingual models (kggml_whisper_detect_language's path, abortable) and mean "en" on
+       English-only models, which reject every other language with INVALID_ARGUMENT. */
+    const char * language;
     const char * initial_prompt; /* optional decoder prompt (NULL = none)                                      */
     int32_t n_threads;           /* 0 = kggml_runtime_performance_thread_count()                               */
     int32_t translate;           /* 1 = translate to English                                                    */
@@ -369,6 +417,14 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment_token_data(const kggml_
                                                                     int32_t index, kggml_whisper_token * out,
                                                                     int32_t capacity, int32_t * out_count);
 
+/**
+ * Language the last successful kggml_whisper_transcribe() decoded with: its id (see kggml_whisper_lang_code) and, when
+ * it was auto-detected, the detection probability, else -1. *out_id is -1 when no transcription has succeeded since
+ * the last failure / detection.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_result_language(const kggml_whisper_context * context, int32_t * out_id,
+                                                             float * out_probability);
+
 /* ------------------------------------------------------------------------------------------------------ */
 /* Streaming states (whisper_init_state / whisper_free_state)                                              */
 /* ------------------------------------------------------------------------------------------------------ */
@@ -451,6 +507,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggm
 KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_token_data(const kggml_whisper_state * state,
                                                                           int32_t index, kggml_whisper_token * out,
                                                                           int32_t capacity, int32_t * out_count);
+
+/** kggml_whisper_result_language() for the last successful kggml_whisper_transcribe_with_state() on `state`. */
+KGGML_WHISPER_API kggml_status kggml_whisper_state_result_language(const kggml_whisper_state * state, int32_t * out_id,
+                                                                   float * out_probability);
 
 #ifdef __cplusplus
 }

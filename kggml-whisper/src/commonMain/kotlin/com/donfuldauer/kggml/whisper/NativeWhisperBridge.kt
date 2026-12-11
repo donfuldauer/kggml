@@ -68,6 +68,35 @@ internal interface NativeWhisperBridge {
     /** `kggml_whisper_get_segment_token_data()`: every token of segment [index], special tokens flagged (#303). */
     fun segmentTokenData(handle: Long, index: Int): RawTokenDataResult
 
+    // ---- languages (#301) ----
+
+    /** `kggml_whisper_is_multilingual()` (0/1). */
+    fun isMultilingual(handle: Long): RawIntResult
+
+    /** `kggml_whisper_lang_table_size()`: languages whisper.cpp knows (ids `0 until size`). */
+    fun langTableSize(): Int
+
+    /** `kggml_whisper_lang_count()`: languages the model supports (ids `0 until count`; 1 for English-only models). */
+    fun langCount(handle: Long): RawIntResult
+
+    /** `kggml_whisper_lang_code()`, or `null` for an invalid [id]. */
+    fun langCode(id: Int): String?
+
+    /** `kggml_whisper_lang_name()`, or `null` for an invalid [id]. */
+    fun langName(id: Int): String?
+
+    /**
+     * `kggml_whisper_detect_language()` on the first [count] 16 kHz mono samples of [samples] into a buffer of
+     * [capacity] probabilities; [threads] 0 = performance thread count.
+     */
+    fun detectLanguage(handle: Long, samples: FloatArray, count: Int, threads: Int, capacity: Int): RawDetectionResult
+
+    /** `kggml_whisper_result_language()`: language of the last transcription on [handle]. */
+    fun resultLanguage(handle: Long): RawLanguageResult
+
+    /** `kggml_whisper_state_result_language()`: language of the last decode on [state]. */
+    fun stateResultLanguage(state: Long): RawLanguageResult
+
     // ---- streaming states (whisper_init_state / whisper_full_with_state / whisper_free_state) ----
 
     /** `kggml_whisper_state_create()`: a separately allocated whisper_state on context [handle]. */
@@ -151,6 +180,20 @@ internal interface NativeWhisperBridge {
 internal fun interface WhisperSegmentListener {
     fun onNewSegments(firstIndex: Int, count: Int): Int
 }
+
+/**
+ * `kggml_whisper_detect_language()`: [probabilities] (one per supported language id, empty unless [status] is OK),
+ * the most likely id [top], and the required [count] (also set on `BUFFER_TOO_SMALL`).
+ */
+internal class RawDetectionResult(
+    val status: Int,
+    val probabilities: FloatArray = FloatArray(0),
+    val top: Int = -1,
+    val count: Int = 0,
+)
+
+/** `kggml_whisper_result_language()`: language [id] (`-1` = none) and its detection [probability] (`< 0` = given). */
+internal data class RawLanguageResult(val status: Int, val id: Int, val probability: Float)
 
 /** A status code plus token ids (empty unless [status] is OK). */
 internal class RawTokensResult(val status: Int, val tokens: IntArray = IntArray(0))

@@ -92,6 +92,23 @@ internal suspend fun whisperStreaming(engine: WhisperEngine, microphone: Flow<Sh
     // snippet:end whisper-stream
 }
 
+internal suspend fun whisperDetectLanguage(modelPath: String, pcm: FloatArray) {
+    // snippet:start whisper-detect-language
+    // Language detection is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun transcribeInItsLanguage(audio: FloatArray) {
+        // A multilingual model, e.g. ggml-base.bin (not .en).
+        WhisperEngine(modelPath).use { engine ->
+            val detected = engine.detectLanguage(audio) // first 30 s: one encoder pass and one decoder step
+            detected.probabilities.take(3).forEach { println("${it.name}: ${it.probability}") }
+            val result = engine.transcribe(audio, options = TranscriptionOptions(language = detected.language))
+            println("[${result.language}] ${result.text}")
+        }
+    }
+    // snippet:end whisper-detect-language
+    transcribeInItsLanguage(pcm)
+}
+
 internal suspend fun whisperBackground(modelPath: String, appScope: CoroutineScope) {
     // snippet:start whisper-ios-background
     // Background-safe from the start: whisper.cpp is loaded with use_gpu = false (Accelerate / NEON only).

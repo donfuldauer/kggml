@@ -54,6 +54,17 @@ class FakeTranscriber(
     private val available: Set<ComputeBackend> = setOf(ComputeBackend.CPU_ONLY, ComputeBackend.GPU_METAL),
     var streamError: InferenceException? = null,
     var fileSegments: List<TranscriptionEvent.CommittedSegment> = emptyList(),
+    /** Language and detection probability a file transcription reports. */
+    var fileLanguage: String? = null,
+    var fileLanguageProbability: Float? = null,
+    /** What [detectLanguage] returns, most likely first; [detectionFailure] makes it throw instead. */
+    var languages: List<LanguageGuess> = listOf(
+        LanguageGuess("de", "german", 0.7f),
+        LanguageGuess("en", "english", 0.2f),
+        LanguageGuess("nl", "dutch", 0.06f),
+        LanguageGuess("fr", "french", 0.04f),
+    ),
+    var detectionFailure: Throwable? = null,
     /** Reported through `onError` when the background fallback is installed (e.g. the OS refused the observer). */
     var fallbackFailure: Throwable? = null,
     /** Virtual time a file [transcribe] takes on the test scheduler. */
@@ -64,6 +75,7 @@ class FakeTranscriber(
 ) : Transcriber {
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
+    val detectedFiles = mutableListOf<PcmAudio>()
     val transcribeDecodings = mutableListOf<StudioDecoding>()
 
     /** `wordTimestamps` of every [stream] and [transcribe] call, in order. */
@@ -118,16 +130,20 @@ class FakeTranscriber(
     }
 
     @OptIn(ExperimentalKggmlApi::class)
-    override suspend fun transcribe(
-        audio: PcmAudio,
-        decoding: StudioDecoding,
-        wordTimestamps: Boolean,
-    ): List<TranscriptionEvent.CommittedSegment> {
+    override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding, wordTimestamps: Boolean): FileTranscript {
         transcribedFiles += audio
         transcribeDecodings += decoding
         transcribeWordTimestamps += wordTimestamps
         delay(transcribeDelayMs)
-        return if (wordTimestamps) fileSegments else fileSegments.map { it.copy(words = emptyList()) }
+        val segments = if (wordTimestamps) fileSegments else fileSegments.map { it.copy(words = emptyList()) }
+        return FileTranscript(segments, fileLanguage, fileLanguageProbability)
+    }
+
+    override suspend fun detectLanguage(audio: PcmAudio): List<LanguageGuess> {
+        detectedFiles += audio
+        delay(transcribeDelayMs)
+        detectionFailure?.let { throw it }
+        return languages
     }
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend {

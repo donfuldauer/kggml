@@ -56,6 +56,9 @@ internal class StateTranscribeCall(
     val isPartial: Boolean get() = params.singleSegment && params.noTimestamps
 }
 
+/** One recorded `kggml_whisper_detect_language()` call. */
+internal class DetectCall(val handle: Long, val samples: FloatArray, val count: Int, val threads: Int, val capacity: Int)
+
 /**
  * A scripted streaming segment (times relative to the decoded buffer). [timed] are its tokens for
  * `stateSegmentTokenData` (#303); empty means one text token spanning the segment.
@@ -114,6 +117,8 @@ internal class FakeWhisperBridge(
     var initStatus: (backendKind: Int) -> Int = { WhisperStatus.OK },
     var transcribeStatus: Int = WhisperStatus.OK,
     var segments: List<Triple<Long, Long, String>> = listOf(Triple(0L, 1000L, " hello"), Triple(1000L, 2000L, " world")),
+    /** Languages of every loaded model: 99 (multilingual, like tiny .. large-v2), 100 (large-v3) or 1 (English-only). */
+    var languageCount: Int = 99,
 ) : NativeWhisperBridge {
     private val nextHandle = AtomicLong(0x1000)
     private val live = ConcurrentLog<Long>()
@@ -124,6 +129,36 @@ internal class FakeWhisperBridge(
     val transcribes = ConcurrentLog<TranscribeCall>()
     val conversions = ConcurrentLog<String>()
     val abortRequests = ConcurrentLog<Long>()
+    val detections = ConcurrentLog<DetectCall>()
+
+    /** Probabilities a detection returns (one per supported language); by default German 0.6, English 0.3, rest even. */
+    var detectionProbabilities: (count: Int) -> FloatArray = { count ->
+        FloatArray(count) { id ->
+            when {
+                count == 1 -> 1f
+                id == 2 -> 0.6f
+                id == 0 -> 0.3f
+                else -> 0.1f / (count - 2)
+            }
+        }
+    }
+
+    /** Status of every detection (after the gate); OK by default. */
+    var detectStatus: Int = WhisperStatus.OK
+
+    private val lastLanguages = AtomicReference<Map<Long, Pair<Int, Float>>>(emptyMap())
+
+    /** Language id + probability a decode with [language] reports on a model with [languageCount] languages. */
+    private fun decodedLanguage(language: String?): Pair<Int, Float> {
+        val automatic = language == null || language == WhisperLanguages.AUTO
+        if (!automatic) return WhisperLanguages.idOf(language) to -1f
+        if (languageCount <= 1) return 0 to -1f
+        val probs = detectionProbabilities(languageCount)
+        val top = probs.indices.maxBy { probs[it] }
+        return top to probs[top]
+    }
+
+    private fun recordLanguage(key: Long, value: Pair<Int, Float>) = lastLanguages.update { it + (key to value) }
 
     /** The long-running decode (`transcribe` and streaming decodes): call counts, concurrency, blocking. */
     val gate = NativeWorkGate()
@@ -266,15 +301,73 @@ internal class FakeWhisperBridge(
             lastErrorMessage = "transcription cancelled before it started"
             return WhisperStatus.CANCELLED
         }
+        recordLanguage(handle, -1 to -1f)
         return gate.run({ abortRequested(handle) }) {
             if (abortRequested(handle)) {
                 lastErrorMessage = "transcription cancelled"
                 WhisperStatus.CANCELLED
             } else {
                 if (transcribeStatus != WhisperStatus.OK) lastErrorMessage = "fake transcribe failure"
+                if (transcribeStatus == WhisperStatus.OK) recordLanguage(handle, decodedLanguage(params.language))
                 transcribeStatus
             }
         }
+    }
+
+    override fun isMultilingual(handle: Long): RawIntResult {
+        checkAlive(handle)
+        return RawIntResult(WhisperStatus.OK, if (languageCount > 1) 1 else 0)
+    }
+
+    override fun langTableSize(): Int = WhisperLanguages.CODES.size
+
+    override fun langCount(handle: Long): RawIntResult {
+        checkAlive(handle)
+        return RawIntResult(WhisperStatus.OK, languageCount)
+    }
+
+    override fun langCode(id: Int): String? = WhisperLanguages.CODES.getOrNull(id)
+
+    override fun langName(id: Int): String? = WhisperLanguages.NAMES.getOrNull(id)
+
+    override fun detectLanguage(handle: Long, samples: FloatArray, count: Int, threads: Int, capacity: Int): RawDetectionResult {
+        checkAlive(handle)
+        detections.add(DetectCall(handle, samples, count, threads, capacity))
+        recordLanguage(handle, -1 to -1f)
+        if (languageCount <= 1) {
+            lastErrorMessage = "cannot detect a language: the model is English-only"
+            return RawDetectionResult(WhisperStatus.INVALID_ARGUMENT)
+        }
+        if (capacity < languageCount) return RawDetectionResult(WhisperStatus.BUFFER_TOO_SMALL, count = languageCount)
+        if (abortRequested(handle)) {
+            lastErrorMessage = "language detection cancelled before it started"
+            return RawDetectionResult(WhisperStatus.CANCELLED)
+        }
+        val status = gate.run({ abortRequested(handle) }) {
+            when {
+                abortRequested(handle) -> WhisperStatus.CANCELLED
+                else -> detectStatus
+            }
+        }
+        if (status != WhisperStatus.OK) {
+            lastErrorMessage = "fake detection failure"
+            return RawDetectionResult(status)
+        }
+        val probs = detectionProbabilities(languageCount)
+        val top = probs.indices.maxBy { probs[it] }
+        return RawDetectionResult(WhisperStatus.OK, probs, top, languageCount)
+    }
+
+    override fun resultLanguage(handle: Long): RawLanguageResult {
+        checkAlive(handle)
+        val (id, probability) = lastLanguages.load()[handle] ?: (-1 to -1f)
+        return RawLanguageResult(WhisperStatus.OK, id, probability)
+    }
+
+    override fun stateResultLanguage(state: Long): RawLanguageResult {
+        checkStateAlive(state)
+        val (id, probability) = lastLanguages.load()[state] ?: (-1 to -1f)
+        return RawLanguageResult(WhisperStatus.OK, id, probability)
     }
 
     override fun segmentCount(handle: Long): RawIntResult {
@@ -357,6 +450,7 @@ internal class FakeWhisperBridge(
         )
         stateTranscribes.add(call)
         setResults(state, emptyList())
+        recordLanguage(state, -1 to -1f)
         if (abortRequested(handle)) {
             lastErrorMessage = "transcription cancelled before it started"
             return WhisperStatus.CANCELLED
@@ -390,6 +484,8 @@ internal class FakeWhisperBridge(
         if (status != WhisperStatus.OK) {
             setResults(state, emptyList())
             lastErrorMessage = "fake streaming decode failure"
+        } else {
+            recordLanguage(state, decodedLanguage(params.language))
         }
         return status
     }

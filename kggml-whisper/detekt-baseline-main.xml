@@ -5,7 +5,7 @@
     <ID>InjectDispatcher:WhisperStream.kt:WhisperStream$Default</ID>
     <ID>LongParameterList:NativeWhisperBridge.kt:NativeWhisperBridge$fun transcribeWithState: Int</ID>
     <ID>LongParameterList:WhisperEngine.kt:WhisperEngine</ID>
-    <ID>LongParameterList:WhisperEngine.kt:WhisperEngine$internal suspend fun decodeStream: List&lt;StreamedSegment></ID>
+    <ID>LongParameterList:WhisperEngine.kt:WhisperEngine$internal suspend fun decodeStream: StreamedDecode</ID>
     <ID>LongParameterList:WhisperEngine.kt:WhisperEngine.Companion$internal suspend fun open: WhisperEngine</ID>
     <ID>LoopWithTooManyJumpStatements:PcmRingBuffer.kt:PcmRingBuffer$while</ID>
     <ID>MagicNumber:JniWhisperBridge.kt:JniWhisperBridge$3</ID>

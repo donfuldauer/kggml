@@ -370,3 +370,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#303] Word timestamps of a released model (`ggml-base.en.bin`, heuristic and DTW `AUTO`) line up with the spoken
   words of `jfk.wav` within ~200 ms —
   [README.md, "Manual check: word timestamps"](../README.md#manual-check-word-timestamps)
+- [ ] [#301] `detectLanguage` with a released multilingual model (`ggml-base.bin`) names the right language on short
+  real clips in English, German, Japanese and Spanish —
+  [README, "Language detection"](../README.md#language-detection)

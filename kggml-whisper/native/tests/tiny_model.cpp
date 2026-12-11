@@ -22,7 +22,8 @@
 namespace kggml::test {
 namespace {
 
-constexpr int32_t kVocab = 51864; // English-only vocabulary size
+constexpr int32_t kVocab = 51864;             // English-only vocabulary size
+constexpr int32_t kMultilingualVocab = 51865; // multilingual, 99 languages (whisper tiny .. large-v2)
 constexpr int32_t kAudioCtx = 1500;
 constexpr int32_t kState = 16;
 constexpr int32_t kHeads = 1;
@@ -143,12 +144,14 @@ void block(Writer & w, const std::string & p, bool cross) {
     }
 }
 
-std::string write_tiny_model() {
-    const std::string path = ::testing::TempDir() + "kggml-whisper-tiny-" + std::to_string(KGGML_GETPID()) + ".bin";
+std::string write_tiny_model(bool multilingual) {
+    const int32_t vocab = multilingual ? kMultilingualVocab : kVocab;
+    const std::string path = ::testing::TempDir() + (multilingual ? "kggml-whisper-tiny-ml-" : "kggml-whisper-tiny-") +
+                             std::to_string(KGGML_GETPID()) + ".bin";
     Writer w(path);
     w.u32(kGgmlMagic);
     for (int32_t v :
-         {kVocab, kAudioCtx, kState, kHeads, kLayers, kTextCtx, kState, kHeads, kLayers, kMels, 1 /*ftype F16*/}) {
+         {vocab, kAudioCtx, kState, kHeads, kLayers, kTextCtx, kState, kHeads, kLayers, kMels, 1 /*ftype F16*/}) {
         w.i32(v);
     }
     // Mel filter bank: a simple bin-to-band mapping is enough for a structurally valid spectrogram.
@@ -175,7 +178,7 @@ std::string write_tiny_model() {
         block(w, "encoder.blocks." + std::to_string(i) + ".", false);
     }
     w.tensor("decoder.positional_embedding", {S, kTextCtx});
-    w.matrix("decoder.token_embedding.weight", {S, kVocab});
+    w.matrix("decoder.token_embedding.weight", {S, vocab});
     w.tensor("decoder.ln.weight", {S}, true);
     w.tensor("decoder.ln.bias", {S});
     for (int32_t i = 0; i < kLayers; ++i) {
@@ -188,7 +191,12 @@ std::string write_tiny_model() {
 } // namespace
 
 const std::string & tiny_model_path() {
-    static const std::string path = write_tiny_model();
+    static const std::string path = write_tiny_model(false);
+    return path;
+}
+
+const std::string & tiny_multilingual_model_path() {
+    static const std::string path = write_tiny_model(true);
     return path;
 }
 

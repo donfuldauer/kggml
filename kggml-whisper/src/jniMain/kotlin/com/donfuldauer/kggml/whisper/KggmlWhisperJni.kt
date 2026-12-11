@@ -86,6 +86,28 @@ internal object KggmlWhisperJni {
      */
     @JvmStatic external fun nativeGetSegmentTokenData(handle: Long, index: Int, out: Array<Any?>): Int
 
+    @JvmStatic external fun nativeIsMultilingual(handle: Long, out: IntArray): Int
+
+    @JvmStatic external fun nativeLangTableSize(): Int
+
+    @JvmStatic external fun nativeLangCount(handle: Long, out: IntArray): Int
+
+    /** Code ([name] = 0) or English name ([name] = 1) of language [id]; null for an invalid id. */
+    @JvmStatic external fun nativeLangString(id: Int, name: Int): String?
+
+    /** [probs] receives one probability per supported language; `out` = count, top id. */
+    @JvmStatic external fun nativeDetectLanguage(
+        handle: Long,
+        samples: FloatArray,
+        count: Int,
+        threads: Int,
+        probs: FloatArray,
+        out: IntArray,
+    ): Int
+
+    /** Language of the last transcription on [handle] ([state] = 0) or on [state]: `outId[0]`, `outProb[0]`. */
+    @JvmStatic external fun nativeResultLanguage(handle: Long, state: Long, outId: IntArray, outProb: FloatArray): Int
+
     @JvmStatic external fun nativeStateCreate(handle: Long, outHandle: LongArray): Int
 
     @JvmStatic external fun nativeStateFree(state: Long)

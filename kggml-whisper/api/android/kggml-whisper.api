@@ -1,3 +1,33 @@
+public final class com/donfuldauer/kggml/whisper/LanguageDetection {
+	public fun <init> (Ljava/lang/String;FLjava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()F
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;FLjava/util/List;)Lcom/donfuldauer/kggml/whisper/LanguageDetection;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/LanguageDetection;Ljava/lang/String;FLjava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/LanguageDetection;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getProbabilities ()Ljava/util/List;
+	public final fun getProbability ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/whisper/LanguageProbability {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;F)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()F
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;F)Lcom/donfuldauer/kggml/whisper/LanguageProbability;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/LanguageProbability;Ljava/lang/String;Ljava/lang/String;FILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/LanguageProbability;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getProbability ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/donfuldauer/kggml/whisper/StreamingOptions {
 	public static final field Companion Lcom/donfuldauer/kggml/whisper/StreamingOptions$Companion;
 	public static final field DEFAULT_MAX_PROMPT_TOKENS I
@@ -104,14 +134,22 @@ public final class com/donfuldauer/kggml/whisper/TranscriptionOptions$Companion 
 
 public final class com/donfuldauer/kggml/whisper/TranscriptionResult {
 	public fun <init> (Ljava/util/List;JLcom/donfuldauer/kggml/core/ComputeBackend;)V
+	public fun <init> (Ljava/util/List;JLcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;Ljava/lang/Float;)V
+	public synthetic fun <init> (Ljava/util/List;JLcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;Ljava/lang/Float;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/util/List;
 	public final fun component2 ()J
 	public final fun component3 ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/Float;
 	public final fun copy (Ljava/util/List;JLcom/donfuldauer/kggml/core/ComputeBackend;)Lcom/donfuldauer/kggml/whisper/TranscriptionResult;
+	public final fun copy (Ljava/util/List;JLcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;Ljava/lang/Float;)Lcom/donfuldauer/kggml/whisper/TranscriptionResult;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/TranscriptionResult;Ljava/util/List;JLcom/donfuldauer/kggml/core/ComputeBackend;ILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/TranscriptionResult;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/whisper/TranscriptionResult;Ljava/util/List;JLcom/donfuldauer/kggml/core/ComputeBackend;Ljava/lang/String;Ljava/lang/Float;ILjava/lang/Object;)Lcom/donfuldauer/kggml/whisper/TranscriptionResult;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAudioDurationMs ()J
 	public final fun getBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getLanguageProbability ()Ljava/lang/Float;
 	public final fun getSegments ()Ljava/util/List;
 	public final fun getText ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -198,14 +236,20 @@ public final class com/donfuldauer/kggml/whisper/WhisperEngine : com/donfuldauer
 	public final fun abortActiveTranscription ()Z
 	public fun close ()V
 	public fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun detectLanguage ([FIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun detectLanguage$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[FIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun detectLanguagePcm16 ([SIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun detectLanguagePcm16$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[SIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
 	public fun getActiveDeviceName ()Ljava/lang/String;
 	public fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
 	public fun getBackendFallbackReason ()Ljava/lang/String;
 	public final fun getModelPath ()Ljava/lang/String;
 	public final fun getOptions ()Lcom/donfuldauer/kggml/whisper/WhisperEngineOptions;
+	public final fun getSupportedLanguages ()Ljava/util/List;
 	public final fun getUsesGpu ()Z
 	public fun isClosed ()Z
+	public final fun isMultilingual ()Z
 	public final fun isTranscribing ()Z
 	public final fun reinitialize (Lcom/donfuldauer/kggml/core/BackendConfig;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun transcribe ([FIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

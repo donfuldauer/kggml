@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TimestampOptions
@@ -42,14 +43,13 @@ interface Transcriber : ReleasableEngine {
     fun stream(audio: Flow<FloatArray>, format: CaptureFormat, wordTimestamps: Boolean = false): Flow<TranscriptionEvent>
 
     /**
-     * Transcribes a decoded file in one pass with [decoding] and returns its segments in order; with
+     * Transcribes a decoded file in one pass with [decoding] (language detected by the model), segments in order; with
      * [wordTimestamps] each segment carries its words.
      */
-    suspend fun transcribe(
-        audio: PcmAudio,
-        decoding: StudioDecoding = StudioDecoding(),
-        wordTimestamps: Boolean = false,
-    ): List<TranscriptionEvent.CommittedSegment>
+    suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding = StudioDecoding(), wordTimestamps: Boolean = false): FileTranscript
+
+    /** Detects the spoken language of a decoded file: every language the model supports, most likely first. */
+    suspend fun detectLanguage(audio: PcmAudio): List<LanguageGuess>
 
     /** Reloads the model with [config]; returns the new [activeBackend]. */
     suspend fun reinitialize(config: BackendConfig): ComputeBackend
@@ -60,6 +60,27 @@ interface Transcriber : ReleasableEngine {
      */
     fun installBackgroundFallback(scope: CoroutineScope, onError: (Throwable) -> Unit): AutoCloseable?
 }
+
+/**
+ * A file transcription: its segments and the language it was decoded with, with the detection probability when the
+ * model detected it (`TranscriptionResult.language` / `languageProbability`).
+ */
+data class FileTranscript(
+    val segments: List<TranscriptionEvent.CommittedSegment>,
+    val language: String? = null,
+    val languageProbability: Float? = null,
+)
+
+/** One language of a detection (`LanguageProbability`): whisper's code and English name, and its probability. */
+data class LanguageGuess(val code: String, val name: String, val probability: Float) {
+    /** `german (de) 87.5 %`. */
+    val label: String get() = "$name ($code) ${formatPercent(probability)}"
+}
+
+/** `87.5 %` for a probability in `[0, 1]`. */
+fun formatPercent(probability: Float): String = "${formatDecimal(probability * PERCENT, 1)} %"
+
+private const val PERCENT = 100.0
 
 /** Opens [Transcriber]s; the suspend call loads the model and may block on native code. */
 fun interface TranscriberFactory {
@@ -91,18 +112,27 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
             options = studioStreamingOptions(wordTimestamps),
         )
 
-    override suspend fun transcribe(
-        audio: PcmAudio,
-        decoding: StudioDecoding,
-        wordTimestamps: Boolean,
-    ): List<TranscriptionEvent.CommittedSegment> {
+    @OptIn(ExperimentalKggmlApi::class) // TranscriptionResult.language (#301)
+    override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding, wordTimestamps: Boolean): FileTranscript {
         val options = decoding.toTranscriptionOptions(wordTimestamps)
         val result = when (audio) {
             is PcmAudio.F32 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
             is PcmAudio.S16 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
         }
-        // toEvent() keeps the segment's words.
-        return result.segments.map { it.toEvent() }
+        return FileTranscript(
+            segments = result.segments.map { it.toEvent() }, // toEvent() keeps the segment's words,
+            language = result.language,
+            languageProbability = result.languageProbability,
+        )
+    }
+
+    @OptIn(ExperimentalKggmlApi::class) // WhisperEngine.detectLanguage (#301)
+    override suspend fun detectLanguage(audio: PcmAudio): List<LanguageGuess> {
+        val detection = when (audio) {
+            is PcmAudio.F32 -> engine.detectLanguage(audio.samples, audio.sampleRate, audio.channels)
+            is PcmAudio.S16 -> engine.detectLanguage(audio.samples, audio.sampleRate, audio.channels)
+        }
+        return detection.probabilities.map { LanguageGuess(it.language, it.name, it.probability) }
     }
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend = engine.reinitialize(config)

@@ -52,6 +52,8 @@ object WhisperStudioTags {
     const val STOP = "whisper-stop"
     const val CANCEL = "whisper-cancel"
     const val TRANSCRIBE_FILE = "whisper-transcribe-file"
+    const val DETECT_LANGUAGE = "whisper-detect-language"
+    const val TRANSCRIPT_LANGUAGE = "whisper-transcript-language"
     const val BACKGROUND_STRESS = "whisper-background-stress"
     const val WAVEFORM = "whisper-waveform"
     const val ACTIVITY = "whisper-activity"
@@ -77,6 +79,9 @@ object WhisperStudioTags {
     fun word(lineTag: String, wordIndex: Int): String = "$lineTag-word-$wordIndex"
 
     fun backendChip(backend: ComputeBackend): String = "whisper-backend-${backend.name.lowercase()}"
+
+    /** The [rank]-th (0 = most likely) language shown by Detect language. */
+    fun detectedLanguage(rank: Int): String = "whisper-detected-language-$rank"
 }
 
 @Composable
@@ -97,6 +102,7 @@ fun WhisperStudioScreen(controller: WhisperStudioController, modelChoices: List<
         onStop = controller::stop,
         onCancel = controller::cancel,
         onTranscribeFile = controller::transcribeFile,
+        onDetectLanguage = controller::detectFileLanguage,
     )
 }
 
@@ -118,6 +124,7 @@ fun WhisperStudioContent(
     onStop: () -> Unit = {},
     onCancel: () -> Unit = {},
     onTranscribeFile: () -> Unit = {},
+    onDetectLanguage: () -> Unit = {},
 ) {
     val destination = ShowcaseDestination.WHISPER_STUDIO
     Column(
@@ -232,6 +239,13 @@ fun WhisperStudioContent(
                 fontWeight = FontWeight.Bold,
             )
         }
+        state.transcriptLanguage?.takeIf { state.source == TranscriptSource.FILE }?.let {
+            Text(
+                "Detected language: $it",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.testTag(WhisperStudioTags.TRANSCRIPT_LANGUAGE),
+            )
+        }
         state.committed.forEach { line ->
             Row(
                 modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(line.testTag),
@@ -264,12 +278,30 @@ fun WhisperStudioContent(
             enabled = !state.isBusy,
             modifier = Modifier.fillMaxWidth().testTag(WhisperStudioTags.FILE_PATH),
         )
-        Button(
-            onClick = onTranscribeFile,
-            enabled = state.canTranscribeFile,
-            modifier = Modifier.testTag(WhisperStudioTags.TRANSCRIBE_FILE),
-        ) {
-            Text("Transcribe file")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onTranscribeFile,
+                enabled = state.canTranscribeFile,
+                modifier = Modifier.testTag(WhisperStudioTags.TRANSCRIBE_FILE),
+            ) {
+                Text("Transcribe file")
+            }
+            OutlinedButton(
+                onClick = onDetectLanguage,
+                enabled = state.canDetectLanguage,
+                modifier = Modifier.testTag(WhisperStudioTags.DETECT_LANGUAGE),
+            ) {
+                Text("Detect language")
+            }
+        }
+        if (state.detectedLanguages.isNotEmpty()) {
+            Text("Most likely languages", fontWeight = FontWeight.Bold)
+            state.detectedLanguages.forEachIndexed { rank, guess ->
+                Text(
+                    "${rank + 1}. ${guess.label}",
+                    modifier = Modifier.testTag(WhisperStudioTags.detectedLanguage(rank)),
+                )
+            }
         }
     }
 }
