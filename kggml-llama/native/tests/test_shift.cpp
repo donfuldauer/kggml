@@ -112,9 +112,9 @@ TEST_F(LlamaShiftTest, ScoringOrLoadingAWholeStateAppliesThePendingShift) {
     // A score decodes the sequence again: nothing is left pending afterwards, so a save works (#387).
     ASSERT_EQ(kggml_llama_memory_seq_shift(ctx.get(), 0, 1, 10), KGGML_STATUS_OK) << kggml_llama_last_error();
     std::vector<float> logprobs(8);
-    ASSERT_EQ(kggml_llama_score(ctx.get(), tokens.data(), 8, 0, 1, 0, nullptr, 0, logprobs.data(), nullptr, nullptr,
-                                nullptr),
-              KGGML_STATUS_OK)
+    ASSERT_EQ(
+        kggml_llama_score(ctx.get(), tokens.data(), 8, 0, 1, 0, nullptr, 0, logprobs.data(), nullptr, nullptr, nullptr),
+        KGGML_STATUS_OK)
         << kggml_llama_last_error();
     std::vector<uint8_t> after(size);
     EXPECT_EQ(kggml_llama_state_save(ctx.get(), -1, after.data(), after.size(), &written), KGGML_STATUS_OK)

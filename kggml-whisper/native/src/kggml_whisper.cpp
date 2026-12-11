@@ -102,7 +102,7 @@ struct kggml_whisper_state {
     whisper_state * state = nullptr;
     whisper_token eot = 0; // first non-text token id of the owner's vocabulary
     int32_t n_vocab = 0;
-    int32_t n_segments = 0; // segments visible through the accessors
+    int32_t n_segments = 0;       // segments visible through the accessors
     int64_t audio_ms = INT64_MAX; // length of the caller's audio of the last call; times past it are padding
     int32_t last_lang_id = -1;
     float last_lang_prob = -1.0f;
@@ -1406,7 +1406,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment_token_data(const kggml_
             return s;
         }
         return kggml::whisper::copy_token_data(context->ctx, context->state, index, context->audio_ms, out, capacity,
-                                                 out_count);
+                                               out_count);
     });
 }
 
@@ -1636,7 +1636,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_token_data(const 
             return s;
         }
         return kggml::whisper::copy_token_data(state->ctx, state->state, index, state->audio_ms, out, capacity,
-                                                 out_count);
+                                               out_count);
     });
 }
 

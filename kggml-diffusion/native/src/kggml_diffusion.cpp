@@ -614,9 +614,9 @@ kggml_status validate_generate_params(const kggml_diffusion_generate_params & p)
                     ("cfg_scale must be finite and >= 0, got " + std::to_string(p.cfg_scale)).c_str());
     }
     if (!std::isfinite(p.distilled_guidance) || p.distilled_guidance < 0.0f) {
-        return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                    ("distilled_guidance must be finite and >= 0, got " + std::to_string(p.distilled_guidance))
-                        .c_str());
+        return fail(
+            KGGML_STATUS_INVALID_ARGUMENT,
+            ("distilled_guidance must be finite and >= 0, got " + std::to_string(p.distilled_guidance)).c_str());
     }
     if (p.sample_method < KGGML_DIFFUSION_DEFAULT || p.sample_method >= static_cast<int32_t>(SAMPLE_METHOD_COUNT)) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,

@@ -380,10 +380,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
             pos = next;
         }
         // Only a text chunk computes logits: a prompt ending in an image has none to sample from (#387).
-        context->logits_valid =
-            logits_last != 0 && n_chunks > 0 &&
-            mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks->chunks.get(), n_chunks - 1)) ==
-                MTMD_INPUT_CHUNK_TYPE_TEXT;
+        context->logits_valid = logits_last != 0 && n_chunks > 0 &&
+                                mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks->chunks.get(), n_chunks - 1)) ==
+                                    MTMD_INPUT_CHUNK_TYPE_TEXT;
         // Every chunk went through llama_decode(), which applies pending K rotations.
         if (n_chunks > 0) context->shift_pending = false;
         *out_n_past = pos;

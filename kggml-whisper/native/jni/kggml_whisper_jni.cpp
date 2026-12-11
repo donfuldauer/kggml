@@ -699,9 +699,9 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMaxPromptTokens)(JNIEnv * env, jclass, jl
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass, jlong handle, jlong state,
                                                             jfloatArray samples, jint count, jbyteArray language,
-                                                            jbyteArray initialPrompt, jintArray ints, jfloatArray floats,
-                                                            jintArray promptTokens, jint promptCount,
-                                                            jobject listener) {
+                                                            jbyteArray initialPrompt, jintArray ints,
+                                                            jfloatArray floats, jintArray promptTokens,
+                                                            jint promptCount, jobject listener) {
     return jni_guard([&]() -> jint {
         if (samples == nullptr || ints == nullptr || floats == nullptr || count < 0 ||
             env->GetArrayLength(samples) < count || env->GetArrayLength(ints) < kTranscribeIntCount ||
