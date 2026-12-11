@@ -551,8 +551,9 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
                               whisper_full_params & wparams, LanguageChoice & language) {
     const kggml_whisper_transcribe_params p = params != nullptr ? *params : default_transcribe_params();
     // NaN fails every comparison, so test for the valid range, never for the invalid one (#387).
-    if (p.n_threads < 0 || p.max_tokens < 0 || !(p.temperature >= 0.0f && std::isfinite(p.temperature)) ||
-        !(p.temperature_inc >= 0.0f && std::isfinite(p.temperature_inc))) {
+    const auto finite_non_negative = [](float v) { return std::isfinite(v) && v >= 0.0f; };
+    if (p.n_threads < 0 || p.max_tokens < 0 || !finite_non_negative(p.temperature) ||
+        !finite_non_negative(p.temperature_inc)) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
                     "n_threads, max_tokens, temperature and temperature_inc must be >= 0 (and finite)");
     }
