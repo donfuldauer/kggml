@@ -6,6 +6,9 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.core.TranscriptionWord
+import com.donfuldauer.kggml.whisper.StreamingOptions
+import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.WhisperDecoding
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -366,6 +369,114 @@ class WhisperStudioControllerTest {
         )
         assertEquals(WhisperDecoding.MAX_DECODERS, StudioDecoding.MAX_BEAM_SIZE)
         assertFailsWith<IllegalArgumentException> { StudioDecoding(beamSize = 9) }
+    }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    private fun timedSegments() = listOf(
+        TranscriptionEvent.CommittedSegment(
+            index = 0,
+            text = " Hello there.",
+            startMs = 0,
+            endMs = 900,
+            words = listOf(TranscriptionWord("Hello", 0, 400, 0.95f), TranscriptionWord("there.", 400, 900, 0.3f)),
+        ),
+    )
+
+    @Test
+    fun wordTimestampsAreOffByDefaultSoNoWordsAreRequestedOrShown() = runTest {
+        val h = Harness(
+            this,
+            factory = FakeTranscriberFactory { it.fileSegments = timedSegments() },
+            files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(16_000))),
+        )
+        assertFalse(h.state.wordTimestamps)
+        h.controller.setFilePath("/audio/hello.wav")
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertEquals(listOf(false), h.transcriber.transcribeWordTimestamps)
+        assertEquals(emptyList(), h.state.committed.single().words)
+
+        h.controller.startLive()
+        advanceUntilIdle()
+        h.capture!!.sendMs(100)
+        advanceUntilIdle()
+        h.controller.stop()
+        advanceUntilIdle()
+        assertEquals(listOf(false), h.transcriber.streamWordTimestamps)
+        assertEquals(emptyList(), h.state.committed.single().words)
+    }
+
+    @Test
+    fun fileTranscriptionWithWordTimestampsShowsTheWords() = runTest {
+        val h = Harness(
+            this,
+            factory = FakeTranscriberFactory { it.fileSegments = timedSegments() },
+            files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(16_000))),
+        )
+        h.controller.setWordTimestamps(true)
+        assertTrue(h.state.wordTimestamps)
+        h.controller.setFilePath("/audio/hello.wav")
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+
+        assertEquals(listOf(true), h.transcriber.transcribeWordTimestamps)
+        val words = h.state.committed.single().words
+        assertEquals(listOf(TranscriptWord("Hello", 0, 400, 0.95f), TranscriptWord("there.", 400, 900, 0.3f)), words)
+        assertEquals(listOf("0:00.00", "0:00.40"), words.map { it.startLabel })
+        assertEquals(listOf(false, true), words.map { it.isLowConfidence })
+    }
+
+    @Test
+    fun liveDictationWithWordTimestampsShowsTheCommittedWords() = runTest {
+        val h = Harness(this, factory = FakeTranscriberFactory { it.wordProbability = { i -> if (i == 1) 0.2f else 0.8f } })
+        h.controller.setWordTimestamps(true)
+        h.controller.startLive()
+        advanceUntilIdle()
+        val mic = h.capture!!
+        mic.sendMs(100)
+        mic.sendMs(150)
+        advanceUntilIdle()
+        h.controller.stop()
+        advanceUntilIdle()
+
+        assertEquals(listOf(true), h.transcriber.streamWordTimestamps)
+        assertEquals(
+            listOf(TranscriptWord("word1", 0, 100, 0.8f), TranscriptWord("word2", 100, 250, 0.2f)),
+            h.state.committed.single().words,
+        )
+        assertEquals(listOf("0:00.00", "0:00.10"), h.state.committed.single().words.map { it.startLabel })
+    }
+
+    @Test
+    fun wordTimestampsCannotChangeWhileBusy() = runTest {
+        val h = Harness(this)
+        h.controller.startLive()
+        advanceUntilIdle()
+        h.controller.setWordTimestamps(true)
+        assertFalse(h.state.wordTimestamps)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun wordTimestampsMapToTheSdkOptions() {
+        assertNull(StudioDecoding().toTranscriptionOptions().timestamps)
+        assertEquals(TimestampOptions(), StudioDecoding().toTranscriptionOptions(wordTimestamps = true).timestamps)
+        val beam = StudioDecoding(beamSearch = true, beamSize = 3).toTranscriptionOptions(wordTimestamps = true)
+        assertEquals(WhisperDecoding.BeamSearch(beamSize = 3), beam.decoding, "the decoding choice is kept")
+        assertEquals(TimestampOptions(), beam.timestamps)
+        assertEquals(StreamingOptions.DEFAULT, studioStreamingOptions(wordTimestamps = false))
+        assertEquals(TimestampOptions(), studioStreamingOptions(wordTimestamps = true).transcription.timestamps)
+    }
+
+    @Test
+    fun wordTimestampFormatIsMinutesSecondsCentiseconds() {
+        assertEquals("0:00.00", formatWordTimestamp(0))
+        assertEquals("0:00.00", formatWordTimestamp(-5))
+        assertEquals("0:03.25", formatWordTimestamp(3_250))
+        assertEquals("0:03.25", formatWordTimestamp(3_259), "rounded down")
+        assertEquals("1:01.07", formatWordTimestamp(61_070))
+        assertEquals("12:01.07", formatWordTimestamp(721_070))
+        assertEquals("0:59.99", formatWordTimestamp(59_999))
     }
 
     @Test

@@ -2,8 +2,10 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.core.TranscriptionWord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -41,7 +43,10 @@ class FakeAudioCapture(val format: CaptureFormat = CaptureFormat(48_000, 1)) : A
 /**
  * Deterministic transcriber: after every audio chunk it emits a [TranscriptionEvent.PartialHypothesis] covering the
  * audio so far ("word1 word2 …", one word per chunk); when the audio ends it commits the turn as one segment and
- * completes. [streamError] instead ends the stream with an in-band error after the first chunk.
+ * completes. With word timestamps requested, the committed segment carries one word per chunk spanning that chunk,
+ * with the probability [wordProbability] gives its 0-based index. [streamError] instead ends the stream with an
+ * in-band error after the first chunk. A file [transcribe] returns [fileSegments], without their words unless word
+ * timestamps were requested (as the engine does).
  */
 class FakeTranscriber(
     override val modelPath: String,
@@ -55,10 +60,15 @@ class FakeTranscriber(
     var transcribeDelayMs: Long = 0,
     /** What the device profile filled in when the model was opened; `null` reports [config] unchanged. */
     var profileConfig: BackendConfig? = null,
+    var wordProbability: (Int) -> Float = { 0.9f },
 ) : Transcriber {
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
     val transcribeDecodings = mutableListOf<StudioDecoding>()
+
+    /** `wordTimestamps` of every [stream] and [transcribe] call, in order. */
+    val streamWordTimestamps = mutableListOf<Boolean>()
+    val transcribeWordTimestamps = mutableListOf<Boolean>()
     var closed = false
         private set
     var awaitedClose = false
@@ -79,15 +89,20 @@ class FakeTranscriber(
     override val activeDeviceName: String? get() = if (usesGpu) "Fake GPU" else null
     override val appliedConfig: BackendConfig get() = profileConfig ?: config
 
-    override fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent> = flow {
+    @OptIn(ExperimentalKggmlApi::class)
+    override fun stream(audio: Flow<FloatArray>, format: CaptureFormat, wordTimestamps: Boolean): Flow<TranscriptionEvent> = flow {
+        streamWordTimestamps += wordTimestamps
         var samples = 0L
         val words = mutableListOf<String>()
+        val timedWords = mutableListOf<TranscriptionWord>()
         var failed = false
         audio.collect { chunk ->
             if (failed) return@collect
+            val startMs = format.durationMs(samples.toInt())
             samples += chunk.size
             words += "word${words.size + 1}"
             val endMs = format.durationMs(samples.toInt())
+            if (wordTimestamps) timedWords += TranscriptionWord(words.last(), startMs, endMs, wordProbability(timedWords.size))
             val error = streamError
             if (error != null) {
                 emit(TranscriptionEvent.Error(error))
@@ -98,15 +113,21 @@ class FakeTranscriber(
         }
         if (failed) return@flow
         val endMs = format.durationMs(samples.toInt())
-        if (words.isNotEmpty()) emit(TranscriptionEvent.CommittedSegment(0, " ${words.joinToString(" ")}.", 0, endMs))
+        if (words.isNotEmpty()) emit(TranscriptionEvent.CommittedSegment(0, " ${words.joinToString(" ")}.", 0, endMs, timedWords))
         emit(TranscriptionEvent.Completed(if (words.isEmpty()) 0 else 1, endMs))
     }
 
-    override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding): List<TranscriptionEvent.CommittedSegment> {
+    @OptIn(ExperimentalKggmlApi::class)
+    override suspend fun transcribe(
+        audio: PcmAudio,
+        decoding: StudioDecoding,
+        wordTimestamps: Boolean,
+    ): List<TranscriptionEvent.CommittedSegment> {
         transcribedFiles += audio
         transcribeDecodings += decoding
+        transcribeWordTimestamps += wordTimestamps
         delay(transcribeDelayMs)
-        return fileSegments
+        return if (wordTimestamps) fileSegments else fileSegments.map { it.copy(words = emptyList()) }
     }
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend {

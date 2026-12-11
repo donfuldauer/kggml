@@ -173,6 +173,9 @@ callback.
   16-bit PCM is read into memory and transcribed in one pass. The status line reads
   `Transcribed 11.0 s in 0.62 s (RTF 0.06) · 16000 Hz, 1 ch · N segment(s)`: the audio duration, the wall time of
   `transcribe` and the real-time factor (transcribe time / audio duration).
+- **Word timestamps** (off by default, #303): requests `TranscriptionOptions(timestamps = TimestampOptions())` for file
+  transcription and, through `StreamingOptions.transcription`, for live dictation. Each file segment and each committed
+  live segment then lists its words with their start times (`m:ss.cc`); words with a probability below 0.5 are dimmed.
 
 ## Running
 

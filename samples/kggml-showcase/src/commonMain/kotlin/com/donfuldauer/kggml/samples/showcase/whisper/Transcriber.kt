@@ -5,6 +5,8 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
+import com.donfuldauer.kggml.whisper.StreamingOptions
+import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperDecoding
 import com.donfuldauer.kggml.whisper.WhisperEngine
@@ -33,11 +35,21 @@ interface Transcriber : ReleasableEngine {
      */
     val appliedConfig: BackendConfig? get() = null
 
-    /** Streams [audio] (interleaved float PCM in [format]) into transcription events. */
-    fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent>
+    /**
+     * Streams [audio] (interleaved float PCM in [format]) into transcription events; with [wordTimestamps] the
+     * committed segments carry their words.
+     */
+    fun stream(audio: Flow<FloatArray>, format: CaptureFormat, wordTimestamps: Boolean = false): Flow<TranscriptionEvent>
 
-    /** Transcribes a decoded file in one pass with [decoding] and returns its segments in order. */
-    suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding = StudioDecoding()): List<TranscriptionEvent.CommittedSegment>
+    /**
+     * Transcribes a decoded file in one pass with [decoding] and returns its segments in order; with
+     * [wordTimestamps] each segment carries its words.
+     */
+    suspend fun transcribe(
+        audio: PcmAudio,
+        decoding: StudioDecoding = StudioDecoding(),
+        wordTimestamps: Boolean = false,
+    ): List<TranscriptionEvent.CommittedSegment>
 
     /** Reloads the model with [config]; returns the new [activeBackend]. */
     suspend fun reinitialize(config: BackendConfig): ComputeBackend
@@ -71,16 +83,26 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
     override val activeDeviceName: String? get() = engine.activeDeviceName
     override val appliedConfig: BackendConfig get() = engine.backendConfig
 
-    override fun stream(audio: Flow<FloatArray>, format: CaptureFormat): Flow<TranscriptionEvent> =
-        engine.transcribeStream(audio, sampleRate = format.sampleRate, channels = format.channels)
+    override fun stream(audio: Flow<FloatArray>, format: CaptureFormat, wordTimestamps: Boolean): Flow<TranscriptionEvent> =
+        engine.transcribeStream(
+            audio,
+            sampleRate = format.sampleRate,
+            channels = format.channels,
+            options = studioStreamingOptions(wordTimestamps),
+        )
 
-    override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding): List<TranscriptionEvent.CommittedSegment> {
-        val options = decoding.toTranscriptionOptions()
+    override suspend fun transcribe(
+        audio: PcmAudio,
+        decoding: StudioDecoding,
+        wordTimestamps: Boolean,
+    ): List<TranscriptionEvent.CommittedSegment> {
+        val options = decoding.toTranscriptionOptions(wordTimestamps)
         val result = when (audio) {
             is PcmAudio.F32 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
             is PcmAudio.S16 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
         }
-        return result.segments.map { TranscriptionEvent.CommittedSegment(it.index, it.text, it.startMs, it.endMs) }
+        // toEvent() keeps the segment's words.
+        return result.segments.map { it.toEvent() }
     }
 
     override suspend fun reinitialize(config: BackendConfig): ComputeBackend = engine.reinitialize(config)
@@ -105,10 +127,14 @@ data class StudioDecoding(val beamSearch: Boolean = false, val beamSize: Int = D
     /** Short label for the status line, e.g. `greedy` or `beam search × 5`. */
     val label: String get() = if (beamSearch) "beam search × $beamSize" else "greedy"
 
-    /** The SDK options for this choice; decoding strategies are experimental Kggml API. */
+    /**
+     * The SDK options for this choice, with word timestamps (#303) when [wordTimestamps] is set; decoding strategies
+     * and word timestamps are experimental Kggml API.
+     */
     @OptIn(ExperimentalKggmlApi::class)
-    fun toTranscriptionOptions(): TranscriptionOptions = TranscriptionOptions(
+    fun toTranscriptionOptions(wordTimestamps: Boolean = false): TranscriptionOptions = TranscriptionOptions(
         decoding = if (beamSearch) WhisperDecoding.BeamSearch(beamSize = beamSize) else WhisperDecoding.Greedy(),
+        timestamps = if (wordTimestamps) TimestampOptions() else null,
     )
 
     companion object {
@@ -118,6 +144,18 @@ data class StudioDecoding(val beamSearch: Boolean = false, val beamSize: Int = D
         const val MAX_BEAM_SIZE: Int = 8
     }
 }
+
+/**
+ * The streaming options of live dictation: the defaults (greedy decoding), with word timestamps (#303) on the committed
+ * segments when [wordTimestamps] is set. Word timestamps are experimental Kggml API.
+ */
+@OptIn(ExperimentalKggmlApi::class)
+fun studioStreamingOptions(wordTimestamps: Boolean): StreamingOptions =
+    if (wordTimestamps) {
+        StreamingOptions(transcription = TranscriptionOptions(timestamps = TimestampOptions()))
+    } else {
+        StreamingOptions.DEFAULT
+    }
 
 /**
  * `true` on platforms where GPU work is revoked in the background (iOS), so the studio offers the background

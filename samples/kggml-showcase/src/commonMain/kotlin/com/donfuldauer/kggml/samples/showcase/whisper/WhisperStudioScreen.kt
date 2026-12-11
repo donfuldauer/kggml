@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,6 +68,13 @@ object WhisperStudioTags {
     const val BEAM_SIZE_DOWN = "whisper-beam-size-down"
     const val BEAM_SIZE_UP = "whisper-beam-size-up"
     const val BEAM_SIZE = "whisper-beam-size"
+    const val WORD_TIMESTAMPS = "whisper-word-timestamps"
+
+    /** The word list of the committed line tagged [lineTag] (`TranscriptLine.testTag`). */
+    fun words(lineTag: String): String = "$lineTag-words"
+
+    /** Word [wordIndex] of the committed line tagged [lineTag]. */
+    fun word(lineTag: String, wordIndex: Int): String = "$lineTag-word-$wordIndex"
 
     fun backendChip(backend: ComputeBackend): String = "whisper-backend-${backend.name.lowercase()}"
 }
@@ -83,6 +92,7 @@ fun WhisperStudioScreen(controller: WhisperStudioController, modelChoices: List<
         onUseDeviceProfileChange = controller::setUseDeviceProfile,
         onBeamSearchChange = controller::setBeamSearch,
         onBeamSizeChange = controller::setBeamSize,
+        onWordTimestampsChange = controller::setWordTimestamps,
         onStart = controller::startLive,
         onStop = controller::stop,
         onCancel = controller::cancel,
@@ -103,6 +113,7 @@ fun WhisperStudioContent(
     onUseDeviceProfileChange: (Boolean) -> Unit = {},
     onBeamSearchChange: (Boolean) -> Unit = {},
     onBeamSizeChange: (Int) -> Unit = {},
+    onWordTimestampsChange: (Boolean) -> Unit = {},
     onStart: () -> Unit = {},
     onStop: () -> Unit = {},
     onCancel: () -> Unit = {},
@@ -147,6 +158,7 @@ fun WhisperStudioContent(
         DeviceProfileToggle(state.useDeviceProfile, WhisperStudioTags.DEVICE_PROFILE, !state.isBusy, onUseDeviceProfileChange)
         ActiveBackendLines(state)
         DecodingControls(state, onBeamSearchChange, onBeamSizeChange)
+        WordTimestampsToggle(state.wordTimestamps, enabled = !state.isBusy, onChange = onWordTimestampsChange)
 
         if (state.backgroundStressSupported) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -228,6 +240,7 @@ fun WhisperStudioContent(
                 Text(line.timeLabel, style = MaterialTheme.typography.labelMedium)
                 Text(line.text, fontWeight = FontWeight.Medium)
             }
+            if (line.words.isNotEmpty()) WordTimings(line)
         }
 
         state.status?.let {
@@ -290,6 +303,57 @@ private fun ActiveBackendLines(state: WhisperStudioState) {
             )
         }
     }
+}
+
+/** Requests word timestamps (#303) for file transcription and live dictation. */
+@Composable
+private fun WordTimestampsToggle(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onChange,
+            enabled = enabled,
+            modifier = Modifier.testTag(WhisperStudioTags.WORD_TIMESTAMPS),
+        )
+        Text(
+            "Word timestamps (each transcript line lists its words with their start times; unsure words are dimmed)",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/** The words of a committed [line] with their start times; words Whisper was unsure of are dimmed. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WordTimings(line: TranscriptLine) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().testTag(WhisperStudioTags.words(line.testTag)),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        line.words.forEachIndexed { i, word ->
+            val color = if (word.isLowConfidence) {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = WordTimingStyle.LOW_CONFIDENCE_ALPHA)
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+            Column(
+                modifier = Modifier
+                    .semantics(mergeDescendants = true) {
+                        if (word.isLowConfidence) stateDescription = "low confidence"
+                    }
+                    .testTag(WhisperStudioTags.word(line.testTag, i)),
+            ) {
+                Text(word.text, color = color, style = MaterialTheme.typography.bodyMedium)
+                Text(word.startLabel, color = color, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+private object WordTimingStyle {
+    /** Alpha of words Whisper was unsure of. */
+    const val LOW_CONFIDENCE_ALPHA = 0.6f
 }
 
 /** Scrolling bar visualizer of recent microphone RMS levels. */

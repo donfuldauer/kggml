@@ -1,7 +1,10 @@
 package com.donfuldauer.kggml.samples.showcase
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,9 +22,11 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.core.TranscriptionWord
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.STUDIO_BACKENDS
@@ -196,6 +201,62 @@ class WhisperStudioUiTest : UiTestBase() {
         onNodeWithTag("committed-1").assertTextContains("0:01.2 → 0:02.0")
         onNodeWithTag(WhisperStudioTags.STATUS).assertTextContains("Transcribed 2.0 s in ", substring = true)
         assertEquals(32_000, factory.opened.single().transcribedFiles.single().sampleCount)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun wordTimestampsListEachWordWithItsStartTime() = runComposeUiTest {
+        val factory = FakeTranscriberFactory {
+            it.fileSegments = listOf(
+                TranscriptionEvent.CommittedSegment(
+                    index = 0,
+                    text = " Hello there.",
+                    startMs = 3_000,
+                    endMs = 4_100,
+                    words = listOf(TranscriptionWord("Hello", 3_250, 3_600, 0.92f), TranscriptionWord("there.", 3_600, 4_100, 0.31f)),
+                ),
+            )
+        }
+        openStudio(factory = factory, files = mapOf("/audio/clip.wav" to wavBytes(ShortArray(16_000))))
+        onNodeWithTag(WhisperStudioTags.FILE_PATH).performScrollTo().performTextReplacement("/audio/clip.wav")
+
+        // Off by default: no words requested or listed.
+        onNodeWithTag(WhisperStudioTags.WORD_TIMESTAMPS).performScrollTo().assertIsOff()
+        onNodeWithTag(WhisperStudioTags.TRANSCRIBE_FILE).performScrollTo().performClick()
+        waitForTag("committed-0")
+        waitForText(WhisperStudioTags.ACTIVITY, "Idle")
+        onNodeWithTag(WhisperStudioTags.words("committed-0")).assertDoesNotExist()
+
+        onNodeWithTag(WhisperStudioTags.WORD_TIMESTAMPS).performScrollTo().performClick()
+        onNodeWithTag(WhisperStudioTags.WORD_TIMESTAMPS).assertIsOn()
+        onNodeWithTag(WhisperStudioTags.TRANSCRIBE_FILE).performScrollTo().performClick()
+        waitForTag(WhisperStudioTags.words("committed-0"))
+        assertEquals(listOf(false, true), factory.opened.single().transcribeWordTimestamps)
+
+        onNodeWithTag(WhisperStudioTags.word("committed-0", 0)).performScrollTo().assertIsDisplayed()
+            .assertTextContains("Hello").assertTextContains("0:03.25")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        onNodeWithTag(WhisperStudioTags.word("committed-0", 1)).performScrollTo().assertIsDisplayed()
+            .assertTextContains("there.").assertTextContains("0:03.60")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "low confidence"))
+    }
+
+    @Test
+    fun wordTimestampsListTheWordsOfLiveCommittedSegments() = runComposeUiTest {
+        openStudio()
+        onNodeWithTag(WhisperStudioTags.WORD_TIMESTAMPS).performScrollTo().performClick()
+        onNodeWithTag(WhisperStudioTags.START).performScrollTo().performClick()
+        waitForText(WhisperStudioTags.ACTIVITY, "Listening")
+        onNodeWithTag(WhisperStudioTags.WORD_TIMESTAMPS).assertIsNotEnabled()
+        mic.sendMs(100)
+        mic.sendMs(100)
+        waitForText(WhisperStudioTags.PARTIAL, "word1 word2")
+        onNodeWithTag(WhisperStudioTags.STOP).performScrollTo().performClick()
+        waitForTag(WhisperStudioTags.words("committed-0"))
+        onNodeWithTag(WhisperStudioTags.word("committed-0", 0)).performScrollTo().assertTextContains("word1")
+            .assertTextContains("0:00.00")
+        onNodeWithTag(WhisperStudioTags.word("committed-0", 1)).performScrollTo().assertTextContains("word2")
+            .assertTextContains("0:00.10")
     }
 
     @Test
