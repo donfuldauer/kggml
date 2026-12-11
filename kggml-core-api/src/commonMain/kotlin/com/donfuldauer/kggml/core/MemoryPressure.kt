@@ -78,10 +78,8 @@ public open class ManualMemoryPressureObserver : MemoryPressureObserver {
         level.store(newLevel)
         var failure: Throwable? = null
         for (listener in listeners.load()) {
-            try {
-                listener.onMemoryPressure(newLevel)
-            } catch (e: Throwable) {
-                // A listener failure must not deprive the listeners after it of the signal.
+            // A listener failure must not deprive the listeners after it of the signal.
+            runCatching { listener.onMemoryPressure(newLevel) }.onFailure { e ->
                 val first = failure
                 if (first == null) failure = e else first.addSuppressed(e)
             }
