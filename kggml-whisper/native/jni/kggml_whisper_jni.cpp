@@ -99,23 +99,23 @@ kggml_whisper_context * from_handle(jlong handle) {
 
 using kggml::jni::PinnedArray; // RAII GetPrimitiveArrayCritical pin (kggml/jni_pinned_array.hpp)
 
-/// Copies a Java string into UTF-8 owned storage (std::string); `present` is false for a null reference.
-struct JavaUtf8 {
+/// Copies a Java byte[] of UTF-8 (Kotlin `String.encodeToByteArray()`) into a NUL-terminated std::string; `present`
+/// is false for null. Not GetStringUTFChars: its modified UTF-8 turns supplementary characters (emoji) into surrogate
+/// pairs, which no file system or tokenizer reads as the text (#387).
+struct Utf8Bytes {
     std::string value;
     bool present = false;
-    bool ok = true; // false if the JVM could not provide the chars (pending OutOfMemoryError)
 
-    JavaUtf8(JNIEnv * env, jstring s) {
-        if (s == nullptr) return;
+    Utf8Bytes(JNIEnv * env, jbyteArray bytes) {
+        if (bytes == nullptr) return;
         present = true;
-        const char * chars = env->GetStringUTFChars(s, nullptr);
-        if (chars == nullptr) {
-            ok = false;
-            return;
-        }
-        value.assign(chars);
-        env->ReleaseStringUTFChars(s, chars);
+        const jsize n = env->GetArrayLength(bytes);
+        value.resize(static_cast<size_t>(n));
+        if (n > 0) env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(value.data()));
     }
+
+    /// An embedded NUL would silently cut the C string short.
+    [[nodiscard]] bool has_nul() const { return value.find('\0') != std::string::npos; }
 
     [[nodiscard]] const char * c_str() const { return present ? value.c_str() : nullptr; }
 };
@@ -134,15 +134,15 @@ jlong to_handle(const void * p) {
 
 /// Reads the transcribe flags + strings shared by nativeTranscribe and nativeTranscribeWithState.
 struct TranscribeArgs {
-    JavaUtf8 language;
-    JavaUtf8 prompt;
+    Utf8Bytes language;
+    Utf8Bytes prompt;
     kggml_whisper_transcribe_params params{};
     jint status = KGGML_STATUS_OK;
 
-    TranscribeArgs(JNIEnv * env, jstring lang, jstring initial_prompt, jintArray ints, jfloatArray floats)
+    TranscribeArgs(JNIEnv * env, jbyteArray lang, jbyteArray initial_prompt, jintArray ints, jfloatArray floats)
         : language(env, lang), prompt(env, initial_prompt) {
-        if (!language.ok || !prompt.ok) {
-            status = KGGML_STATUS_OUT_OF_MEMORY;
+        if (language.has_nul() || prompt.has_nul()) {
+            status = KGGML_STATUS_INVALID_ARGUMENT;
             return;
         }
         std::array<jint, kTranscribeIntCount> flags{};
@@ -428,15 +428,15 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeLastError)(JNIEnv * env, jclass) {
  * Loads a model (`alignmentHeads`: a kggml_whisper_alignment_heads, #303). `outHandle[0]` receives the context handle
  * on success. Returns a kggml_status.
  */
-JNIEXPORT jint JNICALL KGGML_JNI(nativeInitFromFile)(JNIEnv * env, jclass, jstring modelPath, jint backend,
+JNIEXPORT jint JNICALL KGGML_JNI(nativeInitFromFile)(JNIEnv * env, jclass, jbyteArray modelPath, jint backend,
                                                      jint gpuDevice, jint flashAttn, jint alignmentHeads,
                                                      jlongArray outHandle) {
     return jni_guard([&]() -> jint {
         if (modelPath == nullptr || outHandle == nullptr || env->GetArrayLength(outHandle) < 1) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
-        const JavaUtf8 path(env, modelPath);
-        if (!path.ok) return KGGML_STATUS_OUT_OF_MEMORY;
+        const Utf8Bytes path(env, modelPath);
+        if (path.has_nul()) return KGGML_STATUS_INVALID_ARGUMENT;
 
         kggml_whisper_context_params params;
         if (const auto s = kggml_whisper_context_default_params(&params); s != KGGML_STATUS_OK) {
@@ -512,7 +512,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
  * Returns a kggml_status.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong handle, jfloatArray samples, jint count,
-                                                   jstring language, jstring initialPrompt, jintArray ints,
+                                                   jbyteArray language, jbyteArray initialPrompt, jintArray ints,
                                                    jfloatArray floats) {
     return jni_guard([&]() -> jint {
         if (samples == nullptr || ints == nullptr || floats == nullptr || count < 0 ||
@@ -698,8 +698,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMaxPromptTokens)(JNIEnv * env, jclass, jl
  * Returns a kggml_status.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass, jlong handle, jlong state,
-                                                            jfloatArray samples, jint count, jstring language,
-                                                            jstring initialPrompt, jintArray ints, jfloatArray floats,
+                                                            jfloatArray samples, jint count, jbyteArray language,
+                                                            jbyteArray initialPrompt, jintArray ints, jfloatArray floats,
                                                             jintArray promptTokens, jint promptCount,
                                                             jobject listener) {
     return jni_guard([&]() -> jint {

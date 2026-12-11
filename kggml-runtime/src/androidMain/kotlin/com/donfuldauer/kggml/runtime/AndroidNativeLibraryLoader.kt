@@ -60,7 +60,7 @@ internal object AndroidNativeLibraryLoader {
             val _ = registerBackendModules(
                 modules = BACKEND_MODULES,
                 findLibrary = ::findPackagedLibrary,
-                loadBackend = KggmlRuntimeJni::nativeLoadBackend,
+                loadBackend = KggmlRuntimeJni::loadBackend,
                 onFailure = { path, status ->
                     Log.w(
                         TAG,

@@ -64,14 +64,12 @@ internal object JvmNativeLibraryLoader {
         if (loadedFrom != null) return
         synchronized(this) {
             if (loadedFrom != null) return
-            loadedFrom = loadOnce()
+            val (origin, loadedFiles) = loadRuntime()
+            // Recorded before the add-ons: the runtime is resident now, and a later call must never extract and load a
+            // second copy of it, whatever happens to an optional add-on.
+            loadedFrom = origin
+            registerAddons(loadedFiles)
         }
-    }
-
-    private fun loadOnce(): String {
-        val (origin, loadedFiles) = loadRuntime()
-        registerAddons(loadedFiles)
-        return origin
     }
 
     /** Loads the runtime; returns its origin and the file names loaded (empty for `java.library.path`). */
@@ -128,10 +126,9 @@ internal object JvmNativeLibraryLoader {
         val registered = registerBackendModules(
             modules = modules,
             findLibrary = { module ->
-                findAddon(module, dir?.let(::File), platform, javaClass::getResourceAsStream)?.absolutePath
-                    .also { if (it == null) report += "$module: not found (dir=${dir ?: "-"}, platform=$platform)" }
+                locateAddon(module, dir?.let(::File), platform, javaClass::getResourceAsStream, report)?.absolutePath
             },
-            loadBackend = KggmlRuntimeJni::nativeLoadBackend,
+            loadBackend = KggmlRuntimeJni::loadBackend,
             onFailure = { path, status ->
                 val reason = "${KggmlRuntimeJni.nativeStatusName(status)}: ${KggmlRuntimeJni.nativeLastError()}"
                 report += "$path: not loaded ($reason)"
@@ -146,6 +143,28 @@ internal object JvmNativeLibraryLoader {
     }
 
     /**
+     * [findAddon] for registration: a missing add-on, or one that cannot be extracted, is added to [report] (and the
+     * latter logged) and returns `null`, so an optional add-on never stops the runtime from loading on the CPU.
+     */
+    fun locateAddon(
+        module: String,
+        explicitDir: File?,
+        platform: String,
+        openResource: (String) -> InputStream?,
+        report: MutableList<String>,
+    ): File? = try {
+        findAddon(module, explicitDir, platform, openResource)
+            .also { if (it == null) report += "$module: not found (dir=${explicitDir ?: "-"}, platform=$platform)" }
+    } catch (e: UnsatisfiedLinkError) {
+        report += "$module: not loaded (${e.message})"
+        System.getLogger("com.donfuldauer.kggml").log(
+            System.Logger.Level.WARNING,
+            "GPU backend add-on $module not loaded (${e.message}); using the CPU",
+        )
+        null
+    }
+
+    /**
      * Locates the add-on library of [module]: in [explicitDir] when set (only there), else bundled at
      * `/kggml/native-addons/<platform>/<module>/<library file>` ([openResource]) and extracted to a private temporary
      * directory. `null` when the add-on is not present.
@@ -156,15 +175,17 @@ internal object JvmNativeLibraryLoader {
             return File(explicitDir, fileName).takeIf { it.isFile }
         }
         val stream = openResource("$ADDONS_RESOURCE_ROOT/$platform/$module/$fileName") ?: return null
-        val dir = Files.createTempDirectory("kggml-addon-").toFile().apply { deleteOnExit() }
-        val target = File(dir, fileName)
-        try {
-            stream.use { Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
-        } catch (e: IOException) {
-            throw UnsatisfiedLinkError("Failed to extract '$fileName': ${e.message}").apply { initCause(e) }
+        return stream.use {
+            try {
+                val dir = Files.createTempDirectory("kggml-addon-").toFile().apply { deleteOnExit() }
+                val target = File(dir, fileName)
+                Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                target.deleteOnExit()
+                target
+            } catch (e: IOException) {
+                throw UnsatisfiedLinkError("Failed to extract '$fileName': ${e.message}").apply { initCause(e) }
+            }
         }
-        target.deleteOnExit()
-        return target
     }
 
     /** The files [loadFromDirectory] would load from [dir], in load order. */

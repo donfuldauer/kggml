@@ -130,6 +130,22 @@ TEST(Resampler, OutputLengthIsCeilOfRatio) {
     EXPECT_EQ(kggml_whisper_resampled_length(1, 48000, 16000, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
 }
 
+TEST(Resampler, OutputLengthNeverWraps) {
+    // #387 B038: in_frames * up wrapped for frame counts below the old kMaxFrames bound (status OK, wrong length).
+    using kggml::whisper::Resampler;
+    size_t n = 0;
+    // Downsampling a large count stays exact: ceil(2^58 * 160 / 441) (was 20914675820532372).
+    ASSERT_EQ(kggml_whisper_resampled_length(size_t{1} << 58U, 44100, 16000, &n), KGGML_STATUS_OK);
+    EXPECT_EQ(n, size_t{104573379102661858ULL});
+    // Upsampling it would need more frames than a float buffer can hold.
+    EXPECT_EQ(kggml_whisper_resampled_length(size_t{1} << 58U, 16000, 384000, &n), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(Resampler::ceil_scale(uint64_t{1} << 58U, 160, 441), 104573379102661858ULL);
+    EXPECT_EQ(Resampler::ceil_scale(UINT64_MAX, 2, 1), UINT64_MAX);
+    EXPECT_EQ(Resampler::ceil_scale(UINT64_MAX, 1, 1), UINT64_MAX);
+    EXPECT_EQ(Resampler::ceil_scale(UINT64_MAX - 1, 1, 1), UINT64_MAX - 1);
+    EXPECT_EQ(Resampler::ceil_scale(7, 3, 2), 11U);
+}
+
 TEST(Resampler, InternalOutputLengthIsZeroForNonPositiveRates) {
     // The C API validates rates first; the internal helper must still never divide by zero (clang-tidy, #139).
     using kggml::whisper::Resampler;

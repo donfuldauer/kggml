@@ -18,8 +18,14 @@ internal object KggmlRuntimeJni {
 
     @JvmStatic external fun nativeInit(): Int
 
-    /** `kggml_runtime_load_backend(path)`: registers a ggml backend module (a GPU add-on). */
-    @JvmStatic external fun nativeLoadBackend(path: String): Int
+    /**
+     * `kggml_runtime_load_backend(path)`: registers a ggml backend module (a GPU add-on). [pathUtf8] is the path as
+     * UTF-8 ([loadBackend] encodes it); a path with an embedded NUL is `INVALID_ARGUMENT`.
+     */
+    @JvmStatic external fun nativeLoadBackend(pathUtf8: ByteArray): Int
+
+    /** [nativeLoadBackend] for a [path] string. */
+    fun loadBackend(path: String): Int = nativeLoadBackend(path.encodeToByteArray())
 
     /** `kggml_runtime_load_cpu_backend()`: registers the best ggml CPU backend module (Android; no-op elsewhere). */
     @JvmStatic external fun nativeLoadCpuBackend(): Int

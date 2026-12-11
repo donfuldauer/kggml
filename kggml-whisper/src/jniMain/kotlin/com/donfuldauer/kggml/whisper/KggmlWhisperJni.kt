@@ -37,8 +37,9 @@ internal object KggmlWhisperJni {
 
     @JvmStatic external fun nativeLastError(): String?
 
+    /** [modelPathUtf8]: the path as UTF-8 (`encodeToByteArray()`); an embedded NUL is `INVALID_ARGUMENT`. */
     @JvmStatic external fun nativeInitFromFile(
-        modelPath: String,
+        modelPathUtf8: ByteArray,
         backend: Int,
         gpuDevice: Int,
         flashAttn: Int,
@@ -63,8 +64,8 @@ internal object KggmlWhisperJni {
         handle: Long,
         samples: FloatArray,
         count: Int,
-        language: String?,
-        initialPrompt: String?,
+        languageUtf8: ByteArray?,
+        initialPromptUtf8: ByteArray?,
         ints: IntArray,
         floats: FloatArray,
     ): Int
@@ -123,8 +124,8 @@ internal object KggmlWhisperJni {
         state: Long,
         samples: FloatArray,
         count: Int,
-        language: String?,
-        initialPrompt: String?,
+        languageUtf8: ByteArray?,
+        initialPromptUtf8: ByteArray?,
         ints: IntArray,
         floats: FloatArray,
         promptTokens: IntArray,

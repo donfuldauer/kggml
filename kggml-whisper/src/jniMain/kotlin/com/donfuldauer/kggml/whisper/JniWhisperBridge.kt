@@ -34,7 +34,7 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
     ): RawHandleResult {
         val out = LongArray(1)
         val status = KggmlWhisperJni.nativeInitFromFile(
-            modelPath,
+            modelPath.encodeToByteArray(),
             backendKind,
             gpuDevice,
             flashAttention.toInt(),
@@ -61,8 +61,8 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
             handle,
             samples,
             count,
-            params.language,
-            params.initialPrompt,
+            params.language?.encodeToByteArray(),
+            params.initialPrompt?.encodeToByteArray(),
             transcribeInts(params),
             transcribeFloats(params),
         )
@@ -159,7 +159,8 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         promptCount: Int,
         listener: WhisperSegmentListener?,
     ): Int = KggmlWhisperJni.nativeTranscribeWithState(
-        handle, state, samples, count, params.language, params.initialPrompt, transcribeInts(params),
+        handle, state, samples, count, params.language?.encodeToByteArray(), params.initialPrompt?.encodeToByteArray(),
+        transcribeInts(params),
         transcribeFloats(params), promptTokens, promptCount, listener,
     )
 

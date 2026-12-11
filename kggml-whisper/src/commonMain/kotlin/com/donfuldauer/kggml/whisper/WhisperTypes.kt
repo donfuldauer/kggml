@@ -50,14 +50,15 @@ public data class WhisperEngineOptions(
  *   calls as English.) `"auto"` on an English-only model means English. The language used is reported in
  *   [TranscriptionResult.language].
  * @property translate translate the speech to English.
- * @property initialPrompt optional decoder prompt (vocabulary hints, previous text).
+ * @property initialPrompt optional decoder prompt (vocabulary hints, previous text); no NUL characters.
  * @property noContext do not carry decoder text context over from the previous call on this engine.
  * @property singleSegment force a single output segment (useful for short streaming slices).
  * @property noTimestamps do not decode timestamp tokens (segment times are then coarse).
  * @property maxTokens maximum tokens per segment, `0` for no limit.
- * @property temperature initial sampling temperature, `0` for greedy decoding.
- * @property temperatureIncrement temperature fallback increment; `0` disables temperature fallback. A decode that
- *   fails the [entropyThreshold] or [logProbThreshold] test is retried at `temperature + temperatureIncrement`,
+ * @property temperature initial sampling temperature, `0` for greedy decoding; finite. Above `1.0` there is no
+ *   temperature fallback: the audio is decoded once at that temperature.
+ * @property temperatureIncrement temperature fallback increment, finite; `0` disables temperature fallback. A decode
+ *   that fails the [entropyThreshold] or [logProbThreshold] test is retried at `temperature + temperatureIncrement`,
  *   and so on up to `1.0`.
  * @property decoding decoding strategy: [WhisperDecoding.Greedy] (default, best of 5 on temperature fallback) or
  *   [WhisperDecoding.BeamSearch]. More decoders cost decode time and KV-cache memory (see [WhisperDecoding]); a KV
@@ -109,9 +110,14 @@ public data class TranscriptionOptions(
 ) {
     init {
         require(maxTokens >= 0) { "maxTokens must be >= 0, was $maxTokens" }
-        require(temperature >= 0f) { "temperature must be >= 0, was $temperature" }
-        require(temperatureIncrement >= 0f) { "temperatureIncrement must be >= 0, was $temperatureIncrement" }
+        require(temperature >= 0f && temperature.isFinite()) { "temperature must be finite and >= 0, was $temperature" }
+        require(temperatureIncrement >= 0f && temperatureIncrement.isFinite()) {
+            "temperatureIncrement must be finite and >= 0, was $temperatureIncrement"
+        }
         require(language == null || language.isNotBlank()) { "language must be null or non-blank" }
+        // Native code reads both as C strings: an embedded NUL would silently cut them short.
+        require(language == null || '\u0000' !in language) { "language must not contain NUL characters" }
+        require(initialPrompt == null || '\u0000' !in initialPrompt) { "initialPrompt must not contain NUL characters" }
         require(noSpeechThreshold in 0f..1f) { "noSpeechThreshold must be in 0..1, was $noSpeechThreshold" }
         require(entropyThreshold.isFinite() && entropyThreshold >= 0f) {
             "entropyThreshold must be finite and >= 0, was $entropyThreshold"

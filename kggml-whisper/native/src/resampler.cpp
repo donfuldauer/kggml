@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <numeric>
 #include <stdexcept>
@@ -103,6 +104,17 @@ double Resampler::kernel(double d) const {
     return 2.0 * cutoff_ * sinc * window;
 }
 
+uint64_t Resampler::ceil_scale(uint64_t frames, uint64_t up, uint64_t down) {
+    // ceil(frames * up / down) without forming frames * up, which wraps for large counts (#387): the quotient and the
+    // remainder are scaled apart. remainder * up < down * up <= kMaxRate^2 always fits.
+    const uint64_t quotient = frames / down;
+    const uint64_t tail = ((frames % down) * up + down - 1) / down;
+    if (quotient > (UINT64_MAX - tail) / up) {
+        return UINT64_MAX;
+    }
+    return quotient * up + tail;
+}
+
 uint64_t Resampler::output_length(uint64_t in_frames, int32_t in_rate, int32_t out_rate) {
     if (in_rate <= 0 || out_rate <= 0) {
         return 0; // callers validate the rates first; never divide by zero on a bad one
@@ -110,7 +122,7 @@ uint64_t Resampler::output_length(uint64_t in_frames, int32_t in_rate, int32_t o
     const auto g = std::gcd(static_cast<uint64_t>(in_rate), static_cast<uint64_t>(out_rate));
     const uint64_t up = static_cast<uint64_t>(out_rate) / g;
     const uint64_t down = static_cast<uint64_t>(in_rate) / g;
-    return (in_frames * up + down - 1) / down;
+    return ceil_scale(in_frames, up, down);
 }
 
 size_t Resampler::max_output(size_t in_frames) const {
@@ -118,8 +130,9 @@ size_t Resampler::max_output(size_t in_frames) const {
         return in_frames;
     }
     const uint64_t total_in = base_ + buffer_.size() + in_frames;
-    const uint64_t total_out = (total_in * up_ + down_ - 1) / down_;
-    return total_out > next_out_ ? static_cast<size_t>(total_out - next_out_) : 0;
+    const uint64_t total_out = ceil_scale(total_in, up_, down_);
+    const uint64_t pending = total_out > next_out_ ? total_out - next_out_ : 0;
+    return pending > SIZE_MAX ? SIZE_MAX : static_cast<size_t>(pending);
 }
 
 float Resampler::sample_at(uint64_t index) const {

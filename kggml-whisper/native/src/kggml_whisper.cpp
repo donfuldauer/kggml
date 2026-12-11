@@ -70,6 +70,7 @@ struct kggml_whisper_context {
 
     std::vector<float> pad_scratch;
     int32_t n_segments = 0;
+    int64_t audio_ms = INT64_MAX; // length of the caller's audio of the last call; times past it are padding
 
     ~kggml_whisper_context() {
         if (state != nullptr) {
@@ -102,6 +103,7 @@ struct kggml_whisper_state {
     whisper_token eot = 0; // first non-text token id of the owner's vocabulary
     int32_t n_vocab = 0;
     int32_t n_segments = 0; // segments visible through the accessors
+    int64_t audio_ms = INT64_MAX; // length of the caller's audio of the last call; times past it are padding
     int32_t last_lang_id = -1;
     float last_lang_prob = -1.0f;
     std::vector<float> pad_scratch;
@@ -548,9 +550,11 @@ int32_t resolve_threads(int32_t requested) {
 kggml_status make_full_params(const kggml_whisper_context * context, const kggml_whisper_transcribe_params * params,
                               whisper_full_params & wparams, LanguageChoice & language) {
     const kggml_whisper_transcribe_params p = params != nullptr ? *params : default_transcribe_params();
-    if (p.n_threads < 0 || p.max_tokens < 0 || p.temperature < 0.0f || p.temperature_inc < 0.0f) {
+    // NaN fails every comparison, so test for the valid range, never for the invalid one (#387).
+    if (p.n_threads < 0 || p.max_tokens < 0 || !(p.temperature >= 0.0f && std::isfinite(p.temperature)) ||
+        !(p.temperature_inc >= 0.0f && std::isfinite(p.temperature_inc))) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
-                    "n_threads, max_tokens, temperature and temperature_inc must be >= 0");
+                    "n_threads, max_tokens, temperature and temperature_inc must be >= 0 (and finite)");
     }
     if (const auto s = check_decoding(p); s != KGGML_STATUS_OK) return s;
     if (const auto s = check_timestamps(p); s != KGGML_STATUS_OK) return s;
@@ -579,7 +583,9 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     wparams.no_timestamps = p.no_timestamps != 0;
     wparams.max_tokens = p.max_tokens;
     wparams.temperature = p.temperature;
-    wparams.temperature_inc = p.temperature_inc;
+    // whisper.cpp tries temperatures t, t + inc, ... up to 1 when inc > 0: from above 1 that list is empty and
+    // whisper_full never advances (#387). Above 1 there is nothing to fall back to: decode once at that temperature.
+    wparams.temperature_inc = p.temperature > 1.0f ? 0.0f : p.temperature_inc;
     wparams.initial_prompt = p.initial_prompt;
     if (p.token_timestamps != 0 || p.max_len > 0) {
         // #303: otherwise whisper.cpp's own defaults stay untouched, so a call without timestamps runs as before.
@@ -687,9 +693,22 @@ kggml_status check_segment_index(int32_t index, int32_t count) {
     return KGGML_STATUS_OK;
 }
 
-void read_segment(whisper_state * st, int32_t index, kggml_whisper_segment * out_segment) {
-    out_segment->t0_ms = whisper_full_get_segment_t0_from_state(st, index) * 10; // centiseconds -> ms
-    out_segment->t1_ms = whisper_full_get_segment_t1_from_state(st, index) * 10;
+/// Duration of `n_samples` 16 kHz samples in ms, rounded up.
+int64_t audio_duration_ms(size_t n_samples) {
+    const auto rate = static_cast<uint64_t>(KGGML_WHISPER_SAMPLE_RATE);
+    return static_cast<int64_t>((static_cast<uint64_t>(n_samples) * 1000U + rate - 1) / rate);
+}
+
+/// A time of the decoded buffer clamped to the caller's audio: short input is zero-padded to KGGML_WHISPER_MIN_SAMPLES
+/// before decoding, and nothing can be said past its real end (#387). Negative times (not computed) are kept.
+int64_t clamp_to_audio(int64_t ms, int64_t audio_ms) {
+    return ms > audio_ms ? audio_ms : ms;
+}
+
+void read_segment(whisper_state * st, int32_t index, int64_t audio_ms, kggml_whisper_segment * out_segment) {
+    // centiseconds -> ms
+    out_segment->t0_ms = clamp_to_audio(whisper_full_get_segment_t0_from_state(st, index) * 10, audio_ms);
+    out_segment->t1_ms = clamp_to_audio(whisper_full_get_segment_t1_from_state(st, index) * 10, audio_ms);
     out_segment->no_speech_prob = whisper_full_get_segment_no_speech_prob_from_state(st, index);
     const char * text = whisper_full_get_segment_text_from_state(st, index);
     out_segment->text = text != nullptr ? text : "";
@@ -717,8 +736,8 @@ int64_t centis_to_ms(int64_t centis) {
 }
 
 /// Token data of segment `index` of `st` with the BUFFER_TOO_SMALL size-query protocol (#303).
-kggml_status copy_token_data(whisper_context * ctx, whisper_state * st, int32_t index, kggml_whisper_token * out,
-                             int32_t capacity, int32_t * out_count) {
+kggml_status copy_token_data(whisper_context * ctx, whisper_state * st, int32_t index, int64_t audio_ms,
+                             kggml_whisper_token * out, int32_t capacity, int32_t * out_count) {
     if (capacity < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "capacity must be >= 0");
     const int n = std::max(0, whisper_full_n_tokens_from_state(st, index));
     *out_count = n;
@@ -732,10 +751,10 @@ kggml_status copy_token_data(whisper_context * ctx, whisper_state * st, int32_t 
         kggml_whisper_token & t = out[j];
         t.id = d.id;
         t.flags = d.id >= eot ? KGGML_WHISPER_TOKEN_SPECIAL : 0;
-        t.t0_ms = centis_to_ms(d.t0);
-        t.t1_ms = centis_to_ms(d.t1);
-        t.dtw_t0_ms = centis_to_ms(d.t_dtw_start);
-        t.dtw_t1_ms = centis_to_ms(d.t_dtw);
+        t.t0_ms = clamp_to_audio(centis_to_ms(d.t0), audio_ms);
+        t.t1_ms = clamp_to_audio(centis_to_ms(d.t1), audio_ms);
+        t.dtw_t0_ms = clamp_to_audio(centis_to_ms(d.t_dtw_start), audio_ms);
+        t.dtw_t1_ms = clamp_to_audio(centis_to_ms(d.t_dtw), audio_ms);
         t.p = d.p;
         t.plog = d.plog;
         const char * text = whisper_token_to_str(ctx, d.id);
@@ -1298,6 +1317,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
         context->last_lang_id = -1;
         context->last_lang_prob = -1.0f;
         if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
+        context->audio_ms = kggml::whisper::audio_duration_ms(n_samples);
         whisper_full_params wparams{};
         kggml::whisper::LanguageChoice language{};
         if (const auto s = kggml::whisper::make_full_params(context, params, wparams, language); s != KGGML_STATUS_OK) {
@@ -1370,7 +1390,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment(const kggml_whisper_con
         if (const auto s = kggml::whisper::check_segment_index(index, context->n_segments); s != KGGML_STATUS_OK) {
             return s;
         }
-        kggml::whisper::read_segment(context->state, index, out_segment);
+        kggml::whisper::read_segment(context->state, index, context->audio_ms, out_segment);
         return KGGML_STATUS_OK;
     });
 }
@@ -1385,7 +1405,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment_token_data(const kggml_
         if (const auto s = kggml::whisper::check_segment_index(index, context->n_segments); s != KGGML_STATUS_OK) {
             return s;
         }
-        return kggml::whisper::copy_token_data(context->ctx, context->state, index, out, capacity, out_count);
+        return kggml::whisper::copy_token_data(context->ctx, context->state, index, context->audio_ms, out, capacity,
+                                                 out_count);
     });
 }
 
@@ -1465,6 +1486,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         state->last_lang_id = -1;
         state->last_lang_prob = -1.0f;
         if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
+        state->audio_ms = kggml::whisper::audio_duration_ms(n_samples);
         if (n_prompt_tokens < 0 || (n_prompt_tokens > 0 && prompt_tokens == nullptr)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "prompt_tokens is NULL or n_prompt_tokens < 0");
         }
@@ -1575,7 +1597,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment(const kggml_whisp
         if (const auto s = kggml::whisper::check_segment_index(index, state->n_segments); s != KGGML_STATUS_OK) {
             return s;
         }
-        kggml::whisper::read_segment(state->state, index, out_segment);
+        kggml::whisper::read_segment(state->state, index, state->audio_ms, out_segment);
         return KGGML_STATUS_OK;
     });
 }
@@ -1613,7 +1635,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_token_data(const 
         if (const auto s = kggml::whisper::check_segment_index(index, state->n_segments); s != KGGML_STATUS_OK) {
             return s;
         }
-        return kggml::whisper::copy_token_data(state->ctx, state->state, index, out, capacity, out_count);
+        return kggml::whisper::copy_token_data(state->ctx, state->state, index, state->audio_ms, out, capacity,
+                                                 out_count);
     });
 }
 

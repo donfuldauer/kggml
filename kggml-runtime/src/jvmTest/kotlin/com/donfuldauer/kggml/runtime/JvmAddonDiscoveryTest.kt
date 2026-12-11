@@ -92,4 +92,19 @@ class JvmAddonDiscoveryTest {
         assertEquals(listOf("/x/ggml-other"), registered)
         assertEquals(listOf("/x/ggml-vulkan" to 3), failures)
     }
+
+    @Test
+    fun anAddonThatCannotBeExtractedIsReportedNotThrown() {
+        // #387 B025: an extraction failure used to abort the whole runtime load (UnsatisfiedLinkError).
+        val report = mutableListOf<String>()
+        val failing = object : java.io.InputStream() {
+            override fun read(): Int = throw java.io.IOException("disk full")
+        }
+        assertNull(loader.locateAddon("ggml-vulkan", null, "linux-x86_64", { failing }, report))
+        assertEquals(1, report.size)
+        assertTrue("ggml-vulkan: not loaded" in report.single() && "disk full" in report.single(), report.single())
+
+        assertNull(loader.locateAddon("ggml-vulkan", null, "linux-x86_64", { null }, report))
+        assertTrue(report.last().startsWith("ggml-vulkan: not found"), report.last())
+    }
 }

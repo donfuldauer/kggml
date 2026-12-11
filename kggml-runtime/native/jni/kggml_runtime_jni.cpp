@@ -183,18 +183,22 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativePerformanceThreadCount)(JNIEnv * env, jcl
     });
 }
 
-JNIEXPORT jint JNICALL KGGML_JNI(nativeLoadBackend)(JNIEnv * env, jclass, jstring jpath) {
+JNIEXPORT jint JNICALL KGGML_JNI(nativeLoadBackend)(JNIEnv * env, jclass, jbyteArray jpath_utf8) {
     return jni_guard([&]() -> jint {
-        if (jpath == nullptr) {
+        if (jpath_utf8 == nullptr) {
             return static_cast<jint>(kggml_runtime_load_backend(nullptr));
         }
-        const char * path = env->GetStringUTFChars(jpath, nullptr);
-        if (path == nullptr) {
-            return static_cast<jint>(KGGML_STATUS_OUT_OF_MEMORY); // OutOfMemoryError is pending in the JVM
+        // Raw UTF-8 from Kotlin (String.encodeToByteArray()), not GetStringUTFChars: its modified UTF-8 encodes
+        // supplementary characters (emoji) as surrogate pairs, a path the file system does not know (#387).
+        const jsize n = env->GetArrayLength(jpath_utf8);
+        std::string path(static_cast<size_t>(n), '\0');
+        if (n > 0) {
+            env->GetByteArrayRegion(jpath_utf8, 0, n, reinterpret_cast<jbyte *>(path.data()));
         }
-        const kggml_status status = kggml_runtime_load_backend(path);
-        env->ReleaseStringUTFChars(jpath, path);
-        return static_cast<jint>(status);
+        if (path.find('\0') != std::string::npos) {
+            return static_cast<jint>(KGGML_STATUS_INVALID_ARGUMENT); // an embedded NUL would load another path
+        }
+        return static_cast<jint>(kggml_runtime_load_backend(path.c_str()));
     });
 }
 

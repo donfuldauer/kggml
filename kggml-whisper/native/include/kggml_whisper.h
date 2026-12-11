@@ -324,8 +324,8 @@ typedef struct kggml_whisper_transcribe_params {
     int32_t single_segment;      /* 1 = force a single output segment (streaming)                              */
     int32_t no_timestamps;       /* 1 = do not decode timestamp tokens                                          */
     int32_t max_tokens;          /* max tokens per segment, 0 = no limit                                        */
-    float temperature;           /* initial sampling temperature, 0 = greedy                                    */
-    float temperature_inc;       /* fallback increment, 0 disables temperature fallback                         */
+    float temperature;           /* initial sampling temperature, 0 = greedy; finite (no fallback above 1)      */
+    float temperature_inc;       /* fallback increment, finite; 0 disables temperature fallback                 */
     /* Decoding strategy and fallback thresholds (#300). The defaults equal whisper.cpp's greedy defaults. */
     int32_t decoding;       /* kggml_whisper_decoding [GREEDY] */
     int32_t best_of;        /* 1..KGGML_WHISPER_MAX_DECODERS [5]: sampled decoders at temperature > 0 */

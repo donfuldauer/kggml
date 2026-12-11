@@ -527,8 +527,13 @@ kggml_status kggml_runtime_init(void) {
             // One ggml per app (#285): warn once per image about another ggml loaded next to this one.
             static_cast<void>(kggml::runtime::warn_duplicate_ggml_once(log_warning)); // count: tests only
             // Android: register the best CPU backend module first (no-op when it is linked, or already loaded). The
-            // CPU backend's registration calls ggml_cpu_init() (fp16 lookup tables) itself.
-            load_cpu_backend_locked(s);
+            // CPU backend's registration calls ggml_cpu_init() (fp16 lookup tables) itself. No loadable CPU module is
+            // BACKEND_UNAVAILABLE here too, as from kggml_runtime_load_cpu_backend (#387).
+            try {
+                load_cpu_backend_locked(s);
+            } catch (const std::runtime_error & e) {
+                return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, e.what());
+            }
             probe_result probed;
             probe_backends(probed); // may throw: ref count stays 0 on failure
             store_probe(s, std::move(probed));

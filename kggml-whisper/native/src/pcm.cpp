@@ -84,7 +84,12 @@ KGGML_WHISPER_API kggml_status kggml_whisper_resampled_length(size_t in_frames, 
         if (in_frames > kMaxFrames) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "frame count overflows");
         }
-        *out_frames = static_cast<size_t>(R::output_length(in_frames, in_rate, out_rate));
+        // The output is a float buffer too: a length past kMaxFrames could not be allocated, or did not fit 64 bits.
+        const uint64_t length = R::output_length(in_frames, in_rate, out_rate);
+        if (length > kMaxFrames) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "resampled frame count overflows");
+        }
+        *out_frames = static_cast<size_t>(length);
         return KGGML_STATUS_OK;
     });
 }
@@ -104,8 +109,12 @@ KGGML_WHISPER_API kggml_status kggml_whisper_pcm_to_whisper(const void * in, int
             kggml::whisper::Resampler r(sample_rate, KGGML_WHISPER_SAMPLE_RATE, channels,
                                         static_cast<kggml::whisper::SampleFormat>(format),
                                         static_cast<kggml::whisper::Quality>(quality));
-            const auto required = static_cast<size_t>(
-                kggml::whisper::Resampler::output_length(frames, sample_rate, KGGML_WHISPER_SAMPLE_RATE));
+            const uint64_t length =
+                kggml::whisper::Resampler::output_length(frames, sample_rate, KGGML_WHISPER_SAMPLE_RATE);
+            if (length > kMaxFrames) {
+                return fail(KGGML_STATUS_INVALID_ARGUMENT, "resampled frame count overflows");
+            }
+            const auto required = static_cast<size_t>(length);
             if (out_capacity < required || (required > 0 && out == nullptr)) {
                 return buffer_too_small(required, out_frames);
             }
@@ -151,7 +160,11 @@ KGGML_WHISPER_API kggml_status kggml_whisper_resampler_max_output(const kggml_wh
         if (in_frames > kMaxFrames) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "frame count overflows");
         }
-        *out_frames = resampler->impl.max_output(in_frames);
+        const size_t bound = resampler->impl.max_output(in_frames);
+        if (bound > kMaxFrames) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "resampled frame count overflows");
+        }
+        *out_frames = bound;
         return KGGML_STATUS_OK;
     });
 }
