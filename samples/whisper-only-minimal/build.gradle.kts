@@ -1,10 +1,10 @@
 import java.time.Duration
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// Minimal Android + iOS + JVM desktop sample used for CI binary symbol leakage audits (AGENTS.md §2.1): it depends
+// Minimal Android + iOS + JVM desktop + macOS command-line sample used for CI binary symbol leakage audits (AGENTS.md §2.1): it depends
 // ONLY on the published `com.donfuldauer:kggml-bom` platform and `com.donfuldauer:kggml-whisper` (which brings
 // `kggml-runtime`). It must never depend on `kggml-llama`, `kggml-diffusion` or a GPU add-on, and uses no UI toolkit
-// beyond the platform's own (android.widget / UIKit / Swing). The Android app shell lives in `:androidApp` (AGP 9
+// beyond the platform's own (android.widget / UIKit / Swing; the macOS executable is a command-line tool). The Android app shell lives in `:androidApp` (AGP 9
 // forbids combining `com.android.application` with KMP in one module).
 //
 // Binary audit (one-off script via ../../scripts/audit-binary-symbols.sh):
@@ -48,11 +48,17 @@ fun nativePath(prop: String): String? = providers.gradleProperty(prop).orNull
 // framework and the test executables need nothing else. In checkout mode those klibs come from the included Kggml
 // build, which embeds the checkout's build/native-apple archives (scripts/ios/build-apple-static.sh): the iOS link tasks
 // fail early, naming that script, when they are missing.
-val checkoutAppleStaticLibraries: List<File> = kggmlCheckoutRoot?.let { root ->
-    listOf("ios-arm64", "ios-arm64-simulator").flatMap { slice ->
+fun checkoutAppleStaticLibraries(vararg slices: String): List<File> = kggmlCheckoutRoot?.let { root ->
+    slices.flatMap { slice ->
         listOf("kggml_runtime", "kggml_whisper").map { root.resolve("build/native-apple/$slice/lib$it.a") }
     }
 }.orEmpty()
+
+// macOS (issue #372): the command-line executable's test reads a fixture WAV, whisper.cpp's samples/jfk.wav in this
+// checkout (the whisper.cpp submodule) unless -Pkggml.sample.fixtureWav names another one.
+val fixtureWav: String? = providers.gradleProperty("kggml.sample.fixtureWav").orNull
+    ?: kggmlCheckoutRoot?.resolve("kggml-whisper/native/third_party/whisper.cpp/samples/jfk.wav")
+        ?.takeIf { it.isFile }?.absolutePath
 
 kotlin {
     android {
@@ -86,6 +92,14 @@ kotlin {
             baseName = "WhisperOnlyMinimal"
             // Static: the Xcode host app links it (with Kggml's native code inside) and the system frameworks it needs.
             isStatic = true
+        }
+    }
+    // Kotlin/Native macOS (issue #372): a command-line executable, `whisper-only-minimal <model> <audio> [--backend X]`
+    // (src/macosMain/.../Main.kt). The klibs carry Kggml's static libraries, so it links nothing else.
+    macosArm64 {
+        binaries.executable {
+            baseName = "whisper-only-minimal"
+            entryPoint = "com.donfuldauer.kggml.samples.whisper.main"
         }
     }
 
@@ -272,13 +286,30 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimu
     }
 }
 
-// Checkout mode on macOS: the included build's Apple klibs need the checkout's Apple static libraries.
-if (isMacHost && checkoutAppleStaticLibraries.isNotEmpty()) {
-    val requiredLibraries = checkoutAppleStaticLibraries
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeHostTest>().configureEach {
+    timeout.set(iosTestTimeoutMinutes.map { Duration.ofMinutes(it) })
+    testLogging {
+        events("started", "passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+    // Read by MacosCommandLineTest: the fixture WAV to transcribe, and whether its absence fails the test.
+    fixtureWav?.let { path ->
+        environment("KGGML_SAMPLE_FIXTURE_WAV", path)
+        inputs.file(path).withPropertyName("fixtureWav").withPathSensitivity(PathSensitivity.NONE)
+    }
+    environment("KGGML_SAMPLE_REQUIRE_FIXTURE", requireNative.toString())
+}
+
+// Checkout mode on macOS: the included build's Apple klibs need the checkout's Apple static libraries (the iOS slices for
+// the iOS links, the macOS slice for the macOS executable and test executable).
+if (isMacHost && kggmlCheckoutRoot != null) {
+    val iosLibraries = checkoutAppleStaticLibraries("ios-arm64", "ios-arm64-simulator")
+    val macosLibraries = checkoutAppleStaticLibraries("macos-arm64")
     tasks.matching {
-        (it.name.startsWith("link") && it.name.contains("Ios")) ||
+        (it.name.startsWith("link") && (it.name.contains("Ios") || it.name.contains("MacosArm64"))) ||
             it.name.startsWith("embedAndSignAppleFrameworkForXcode")
     }.configureEach {
+        val requiredLibraries = if (name.contains("MacosArm64")) macosLibraries else iosLibraries
         doFirst {
             val missing = requiredLibraries.filterNot(File::isFile)
             if (missing.isNotEmpty()) {
@@ -291,19 +322,19 @@ if (isMacHost && checkoutAppleStaticLibraries.isNotEmpty()) {
     }
 }
 
-// Compiles every Kotlin source set of this build (main and test; desktop, Android, and on macOS iOS) without running
+// Compiles every Kotlin source set of this build (main and test; desktop, Android, and on macOS iOS + macOS) without running
 // anything: CI runs it in checkout mode when a library's main sources change, so an API change that breaks the
 // sample or one of its test fakes fails the same pull request (#305).
 val compileAllTargets = tasks.register("compileAllTargets") {
     group = "build"
-    description = "Compiles every Kotlin compilation of the sample (iOS ones only on macOS)."
+    description = "Compiles every Kotlin compilation of the sample (iOS and macOS ones only on macOS)."
 }
 allprojects {
     val project = this
     compileAllTargets.configure {
         dependsOn(
             project.tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>()
-                .matching { isMacHost || !it.name.contains("Ios") },
+                .matching { isMacHost || !(it.name.contains("Ios") || it.name.contains("Macos")) },
         )
     }
 }

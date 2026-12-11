@@ -13,10 +13,16 @@ import platform.Foundation.writeToFile
 
 @OptIn(ExperimentalForeignApi::class)
 actual object NativeTestEnvironment {
-    /** iOS test executables link the klibs' static libraries, so the libraries are always present when tests run. */
+    /**
+     * Apple test executables (iOS simulator, macOS) link the klibs' static libraries, so the libraries are always present
+     * when tests run.
+     */
     actual val requireNative: Boolean = true
 
-    /** The simulator cannot allocate Metal buffers; the tests run on a simulator. */
+    /**
+     * `false`: the iOS simulator cannot allocate Metal buffers, and on macOS the tests run on CI's virtual machines,
+     * where the library's own Apple engine tests stay on the CPU too.
+     */
     actual val gpuBackendsUsable: Boolean = false
 
     actual fun writeTempFile(name: String, bytes: ByteArray): String {
@@ -29,5 +35,5 @@ actual object NativeTestEnvironment {
     }
 
     /** Unreachable: [requireNative] is always true here, so a missing library fails instead. */
-    actual fun skip(reason: String): Nothing = throw AssertionError("iOS native tests cannot be skipped: $reason")
+    actual fun skip(reason: String): Nothing = throw AssertionError("Apple native tests cannot be skipped: $reason")
 }

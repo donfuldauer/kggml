@@ -88,5 +88,8 @@ class PcmAudioTest {
         assertFailsWith<UnsupportedAudioException> {
             parsePcmFile(fmt(header(), 1, 1, 0, 16).ascii("data").u32(0).build())
         }
+        // A chunk size whose end would overflow Int is a truncated chunk, not a negative offset.
+        val overflowing = fmt(header(), 1, 1, 16_000, 16).ascii("LIST").u32(0x7FFF_FFF0).build()
+        assertEquals("Truncated 'LIST' chunk", assertFailsWith<UnsupportedAudioException> { parsePcmFile(overflowing) }.message)
     }
 }

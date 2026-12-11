@@ -56,3 +56,21 @@ coroutines:
   InjectDispatcher:
     # Test helpers (awaitCondition, EngineLifecycleContract) poll on Dispatchers.Default on purpose.
     excludes: *test-sources
+
+naming:
+  MatchingDeclarationName:
+    # Detekt's default platform file suffixes (`Foo.ios.kt` may hold `Foo`) plus the shared Apple source sets
+    # (appleMain / appleTest: iOS + Kotlin/Native macOS, issue #372) and macOS-only ones.
+    multiplatformTargets:
+      - ios
+      - android
+      - js
+      - jvm
+      - native
+      - iosArm64
+      - iosX64
+      - macosX64
+      - mingwX64
+      - linuxX64
+      - apple
+      - macos

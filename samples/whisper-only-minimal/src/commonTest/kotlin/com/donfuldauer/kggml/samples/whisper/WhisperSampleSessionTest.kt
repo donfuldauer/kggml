@@ -25,6 +25,7 @@ class FakeSpeechEngine(
     private val unavailable: Set<ComputeBackend> = emptySet(),
     private val timeSource: TestTimeSource? = null,
     var failNext: Throwable? = null,
+    override val backendFallbackReason: String? = null,
 ) : SpeechEngine {
     val log = mutableListOf<String>()
     var closed = false
