@@ -145,6 +145,11 @@ mk running last "\"CI\": [$(job a in_progress null "$OLD")]"
 expect running 2
 mk ghfail last "" 1
 expect ghfail 3
+# --once evaluates a single time: still pending is exit 4, a decided verdict is the same as without it.
+mk once last "\"CI\": [$(job a in_progress null "$NOW")]"
+expect once 4 --once
+expect green 0 --once
+expect failfast 1 --once
 mkdir -p "$T/empty"
 set +e
 PATH="$T/empty" "$BASH" "$WAIT" 1 >/dev/null 2>&1
@@ -279,6 +284,17 @@ rest wrongrepo 3 GH_REPO=x/y
 # The trigger parser and filter rules of scripts/ci/pr_workflows.py.
 if python3 "$REPO_ROOT/scripts/tests/test_pr_workflows.py"; then echo "ok   pr_workflows unit tests"; else
   echo "FAIL pr_workflows unit tests"
+  fails=$((fails + 1))
+fi
+
+# --require-ci: a head whose commit message skips CI is not green.
+wf skipci last "\"files\": [\"a.kt\"], \"message\": \"wip [skip ci]\", \"runs\": {\"Dep\": [$(pass dep)]}"
+expect skipci 0
+expect skipci 1 --require-ci
+
+# scripts/ci/auto-approve-pr.sh, which approves the owner's green PRs as the release App (auto-approve.yml).
+if "$REPO_ROOT/scripts/tests/test-auto-approve-pr.sh"; then echo "ok   auto-approve-pr tests"; else
+  echo "FAIL auto-approve-pr tests"
   fails=$((fails + 1))
 fi
 

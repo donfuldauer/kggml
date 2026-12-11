@@ -8,7 +8,7 @@
 # foreground or their tracked-background equivalent). See AGENTS.md "Waiting for CI".
 #
 # Usage: scripts/ci/wait-pr-checks.sh <PR> [--poll SECONDS] [--queued-deadline MIN]
-#                                          [--running-deadline MIN] [--no-fail-fast]
+#                                          [--running-deadline MIN] [--no-fail-fast] [--once] [--require-ci]
 #
 # Exit codes:
 #   0  every check finished green (pass / skipped), and every workflow the push starts has a run
@@ -20,6 +20,10 @@
 #      infrastructure failure
 #   3  cannot query checks (no `gh`, not authenticated, PR not found): poll the check runs another way
 #      (e.g. GitHub MCP `pull_request_read` method `get_check_runs`) on a short tracked timer instead
+#   4  with --once: checks are still pending, or a workflow the push starts has no run yet
+#
+# --once evaluates the checks a single time instead of polling (.github/workflows/auto-approve.yml runs it each time
+# a check finishes). --require-ci does not take a head whose commit message skips CI for green: exit 1 instead.
 #
 # GitHub creates a push's workflow runs one by one, seconds apart, so the checks listed at first can all be green
 # while others do not exist yet. The script therefore works out which workflows the push starts, from their
@@ -33,7 +37,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
   exit 3
 }
 
@@ -44,6 +48,8 @@ POLL=60
 QUEUED_DEADLINE=20
 RUNNING_DEADLINE=60
 FAIL_FAST=1
+ONCE=0
+REQUIRE_CI=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --poll)
@@ -60,6 +66,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-fail-fast)
       FAIL_FAST=0
+      shift
+      ;;
+    --once)
+      ONCE=1
+      shift
+      ;;
+    --require-ci)
+      REQUIRE_CI=1
       shift
       ;;
     -h | --help) usage ;;
@@ -257,7 +271,7 @@ while :; do
   set +e
   verdict="$(
     CHECKS_JSON="$json" START_EPOCH="$START_EPOCH" QUEUED_DEADLINE="$QUEUED_DEADLINE" \
-      RUNNING_DEADLINE="$RUNNING_DEADLINE" FAIL_FAST="$FAIL_FAST" python3 - <<'PY'
+      RUNNING_DEADLINE="$RUNNING_DEADLINE" FAIL_FAST="$FAIL_FAST" REQUIRE_CI="$REQUIRE_CI" python3 - <<'PY'
 import json, os, sys, time
 from datetime import datetime
 
@@ -308,6 +322,9 @@ if missing and waited_min >= queued_deadline:
 if stale:
     print("DEADLINE\n" + "\n".join(stale)); sys.exit(2)
 if not pending and not missing and checks:
+    if state["skip_ci"] and os.environ["REQUIRE_CI"] == "1":
+        print("FAILED\nthe head commit message has a skip-CI marker: GitHub started no pull_request workflow for this "
+              "push, so CI did not run"); sys.exit(1)
     print("GREEN")
     if state["skip_ci"]:
         print("the head commit message has a skip-CI marker: GitHub started no pull_request workflow for this push, "
@@ -325,6 +342,10 @@ PY
   if [[ $code -ne 10 ]]; then
     echo "$verdict"
     exit "$code"
+  fi
+  if [[ $ONCE -eq 1 ]]; then
+    echo "PENDING"
+    exit 4
   fi
   sleep "$POLL"
 done

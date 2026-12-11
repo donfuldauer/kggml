@@ -88,6 +88,7 @@ on:
       - "!scripts/ci/verify-hosted-runners.sh"
       - "!scripts/ci/audit-history.sh"
       - "!scripts/ci/wait-pr-checks.sh"
+      - "!scripts/ci/auto-approve-pr.sh"
       - "!scripts/ci/pr_workflows.py"
       - "!scripts/ci/sast_coverage.py"
       - "!scripts/ci/run-android-instrumented.sh"
