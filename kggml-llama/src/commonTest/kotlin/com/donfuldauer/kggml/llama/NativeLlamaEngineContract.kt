@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenEvent
 import com.donfuldauer.kggml.llama.grammar.Json
+import com.donfuldauer.kggml.llama.multimodal.LlamaMultimodal
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -87,21 +88,34 @@ abstract class NativeLlamaEngineContract {
     protected suspend fun cpuEngine(contextConfig: LlamaContextConfig = SMALL): LlamaEngine =
         LlamaEngine(modelPath, BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2), contextConfig)
 
-    /** CPU engine with the tiny vision projector. */
-    protected suspend fun visionEngine(contextConfig: LlamaContextConfig = SMALL): LlamaEngine = LlamaEngine(
-        modelPath,
-        BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2),
-        contextConfig,
-        LlamaEngineOptions(projectorPath = mmprojPath),
-    )
+    /**
+     * Installs the multimodal add-on (`kggml-llama-multimodal`, #450), which projectors need: the engine's own tests run
+     * without it, the vision tests below with it.
+     */
+    protected fun installMultimodal() {
+        LlamaMultimodal.install()
+    }
 
-    /** CPU engine on the tiny chat model, optionally with the tiny vision projector. */
-    protected suspend fun chatEngine(vision: Boolean = false): LlamaEngine = LlamaEngine(
-        chatModelPath,
-        BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2),
-        SMALL,
-        LlamaEngineOptions(projectorPath = if (vision) mmprojPath else null),
-    )
+    /** CPU engine with the tiny vision projector (installs the multimodal add-on). */
+    protected suspend fun visionEngine(contextConfig: LlamaContextConfig = SMALL): LlamaEngine = installMultimodal().let {
+        LlamaEngine(
+            modelPath,
+            BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2),
+            contextConfig,
+            LlamaEngineOptions(projectorPath = mmprojPath),
+        )
+    }
+
+    /** CPU engine on the tiny chat model, optionally with the tiny vision projector (and the multimodal add-on). */
+    protected suspend fun chatEngine(vision: Boolean = false): LlamaEngine {
+        if (vision) installMultimodal()
+        return LlamaEngine(
+            chatModelPath,
+            BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2),
+            SMALL,
+            LlamaEngineOptions(projectorPath = if (vision) mmprojPath else null),
+        )
+    }
 
     /** CPU engine on [path] (default: the head-32 model) with the [kvCache] storage types (#295). */
     protected suspend fun kvCacheEngine(kvCache: KvCacheConfig, path: String = head32ModelPath): LlamaEngine =
@@ -506,6 +520,7 @@ abstract class NativeLlamaEngineContract {
 
     @Test
     fun unloadableProjectorsFailTyped() = nativeTest {
+        installMultimodal()
         for (path in listOf(garbagePath, modelPath, directoryPath(), "$garbagePath.missing")) {
             assertFailsWith<ModelLoadException>(path) {
                 LlamaEngine(modelPath, BackendConfig.CPU, SMALL, LlamaEngineOptions(projectorPath = path))

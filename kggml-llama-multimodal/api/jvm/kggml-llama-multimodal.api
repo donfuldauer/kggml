@@ -1,0 +1,6 @@
+public final class com/donfuldauer/kggml/llama/multimodal/LlamaMultimodal {
+	public static final field INSTANCE Lcom/donfuldauer/kggml/llama/multimodal/LlamaMultimodal;
+	public final fun install ()V
+	public final fun isInstalled ()Z
+}
+

@@ -106,6 +106,8 @@ internal class FakeLlamaBridge(
     val projectorStatus: (backendKind: Int) -> Int = { LlamaStatus.OK },
     /** Whether a loaded projector reports vision input. */
     var projectorVision: Boolean = true,
+    /** Whether the multimodal add-on counts as installed (#450): without it projectors fail before the model loads. */
+    var multimodalInstalled: Boolean = true,
     /** Invoked inside every multimodal eval after the chunks landed in the KV cache (may fail it). */
     var onEval: (FakeLlamaBridge, Long) -> Int = { _, _ -> LlamaStatus.OK },
     /** The model's `tokenizer.chat_template` (`null` = the GGUF has none). */
@@ -442,6 +444,11 @@ internal class FakeLlamaBridge(
     }
 
     override fun samplerReset(sampler: Long): Int = LlamaStatus.OK
+
+    override fun mtmdAvailable(): Boolean = multimodalInstalled
+
+    // The add-on keeps its own last error natively; the fake shares one message for both.
+    override fun mtmdLastError(): String = lastErrorText
 
     override fun mtmdInit(model: Long, projectorPath: String, params: RawMtmdParams): RawHandleResult {
         checkLive(model, "model")

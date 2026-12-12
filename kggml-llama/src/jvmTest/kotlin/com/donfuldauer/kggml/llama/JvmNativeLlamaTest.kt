@@ -104,19 +104,19 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         fun entries() = tmp.list()!!.filterNot { it.startsWith("kggml-") }.toSet()
         val before = entries()
         val engine = chatEngine(vision = true)
-        assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects(), "model + context + projector")
+        assertEquals(3, liveObjects(), "model + context + projector")
         val messages = listOf(ChatMessage.user("ab"))
         engine.chatText(messages, TWO_LETTERS)
-        assertEquals(4, KggmlLlamaJni.nativeTestLiveObjects(), "+ the model's chat template")
+        assertEquals(4, liveObjects(), "+ the model's chat template")
         engine.chatText(messages, TWO_LETTERS)
-        assertEquals(4, KggmlLlamaJni.nativeTestLiveObjects(), "the parsed template is cached")
+        assertEquals(4, liveObjects(), "the parsed template is cached")
         val pixels = TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 2)
         val image = LlamaImage.Rgb(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, pixels)
         engine.chatText(listOf(ChatMessage.user("ab", listOf(image))), GenerationOptions.GREEDY.copy(maxTokens = 2))
         engine.formatChat(messages, ChatOptions(ChatTemplate.Builtin("chatml")))
-        assertEquals(5, KggmlLlamaJni.nativeTestLiveObjects(), "+ the override slot")
+        assertEquals(5, liveObjects(), "+ the override slot")
         engine.formatChat(messages, ChatOptions(ChatTemplate.Jinja(TinyLlamaModel.CHAT_TEMPLATE)))
-        assertEquals(5, KggmlLlamaJni.nativeTestLiveObjects(), "a new override replaces the previous one")
+        assertEquals(5, liveObjects(), "a new override replaces the previous one")
         assertEquals(emptySet(), entries() - before, "chat renders in memory, nothing is written to disk")
         engine.close()
         awaitLiveObjects(0)
@@ -153,7 +153,7 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         // Prior tests close their engines asynchronously on each engine's executor thread; drain them before asserting.
         awaitLiveObjects(0)
         val engine = visionEngine()
-        assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects(), "model + context + projector")
+        assertEquals(3, liveObjects(), "model + context + projector")
         val image = LlamaImage.Rgb(
             TinyMmproj.IMAGE_SIZE,
             TinyMmproj.IMAGE_SIZE,
@@ -161,15 +161,15 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         )
         // Completion, invalid input, abort: the chunks (preprocessed images) and samplers never outlive the call.
         engine.generateText("ab", listOf(image), GenerationOptions.GREEDY.copy(maxTokens = 3))
-        assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects())
+        assertEquals(3, liveObjects())
         engine.generate("${LlamaEngine.MEDIA_MARKER}${LlamaEngine.MEDIA_MARKER}", listOf(image)).toList()
         engine.generate("ab", List(80) { image }).toList()
-        assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects())
+        assertEquals(3, liveObjects())
         val context = contextHandleOf(engine)
         assertEquals(LlamaStatus.OK, KggmlLlamaJni.nativeTestAbortAfterPolls(context, 1))
         val aborted = engine.generate("ab", listOf(image), GenerationOptions.GREEDY.copy(maxTokens = 50)).toList()
         assertIs<TokenEvent.Error>(aborted.last())
-        assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects())
+        assertEquals(3, liveObjects())
         engine.close()
         awaitLiveObjects(0)
     }
@@ -181,7 +181,7 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         val engine = LlamaEngine(modelPath, BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2), SMALL)
         engine.generateText("ab z", GenerationOptions.GREEDY.copy(maxTokens = 4))
         engine.embed("ab")
-        assertEquals(3, KggmlLlamaJni.nativeTestLiveObjects(), "model + generation context + embedding context")
+        assertEquals(3, liveObjects(), "model + generation context + embedding context")
         val context = contextHandleOf(engine)
         assertTrue(KggmlLlamaJni.nativeTestAbortPollCount(context) > 0, "llama_set_abort_callback is polled during decode")
         engine.close()
@@ -214,10 +214,17 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
         }
     }
 
+    /**
+     * Live native objects of the engine (models, contexts, samplers, chat templates) and of the multimodal add-on
+     * (projectors, chunks) together, when the add-on is installed.
+     */
+    private fun liveObjects(): Long =
+        KggmlLlamaJni.nativeTestLiveObjects() + (LlamaAddons.multimodal?.testLiveObjects()?.coerceAtLeast(0L) ?: 0L)
+
     private fun awaitLiveObjects(expected: Long) {
         val deadline = System.nanoTime() + 10_000_000_000L
-        while (KggmlLlamaJni.nativeTestLiveObjects() != expected && System.nanoTime() < deadline) Thread.sleep(5)
-        assertEquals(expected, KggmlLlamaJni.nativeTestLiveObjects())
+        while (liveObjects() != expected && System.nanoTime() < deadline) Thread.sleep(5)
+        assertEquals(expected, liveObjects())
     }
 
     private fun contextHandleOf(engine: LlamaEngine): Long =

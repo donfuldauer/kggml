@@ -52,6 +52,9 @@ public interface LlamaMultimodalBridge {
 
     /** `kggml_llama_mtmd_eval_chunks()`: encodes and evaluates [chunks] into [context] from position [nPast]. */
     public fun evalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): LlamaMultimodalEval
+
+    /** Test hook: the add-on's live projectors and chunks, or -1 when its library has no test hooks (release builds). */
+    public fun testLiveObjects(): Long = -1L
 }
 
 /**
@@ -134,7 +137,11 @@ public class LlamaMultimodalEval(public val status: Int, public val nextPosition
  */
 @InternalKggmlApi
 public class LlamaMultimodalImage(public val format: Int, public val width: Int, public val height: Int, public val bytes: ByteArray) {
-    /** `KGGML_LLAMA_IMAGE_*`. */
+    /**
+     * `KGGML_LLAMA_IMAGE_*`. Annotated on its own: the JVM ABI dump lists the companion as a separate class, which the
+     * class-level annotation does not filter out.
+     */
+    @InternalKggmlApi
     public companion object {
         /** Raw packed RGB888 (`KGGML_LLAMA_IMAGE_RGB`). */
         public const val FORMAT_RGB: Int = 0
@@ -162,6 +169,16 @@ public object LlamaAddons {
     /** Registers the multimodal add-on's [bridge]; returns `true` when this call registered it (a no-op otherwise). */
     @IgnorableReturnValue
     public fun registerMultimodal(bridge: LlamaMultimodalBridge): Boolean = multimodalBridge.compareAndSet(null, bridge)
+
+    /**
+     * Loads `kggml-llama`'s native libraries (and the shared runtime) when they are not loaded yet: an add-on's native
+     * library links the engine's, so the add-on calls this before loading its own.
+     *
+     * @throws com.donfuldauer.kggml.core.NativeFailureException if they cannot be loaded.
+     */
+    public fun loadEngine() {
+        val _ = LlamaBridgeHolder.platform.get() // loads on first use; the bridge itself is not needed here
+    }
 
     /** The error of a projector, or an image prompt, without the multimodal add-on. */
     internal fun multimodalMissing(): InvalidInputException = InvalidInputException(

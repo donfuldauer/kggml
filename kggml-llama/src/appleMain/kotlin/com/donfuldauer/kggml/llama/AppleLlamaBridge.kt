@@ -492,8 +492,6 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
 
     private fun templatePtr(handle: Long): CPointer<kggml_llama_chat_template>? = handle.toCPointer()
 
-
-
     private fun modelPtr(handle: Long): CPointer<kggml_llama_model>? = handle.toCPointer()
 
     private fun contextPtr(handle: Long): CPointer<kggml_llama_context>? = handle.toCPointer()
