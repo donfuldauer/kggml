@@ -1,0 +1,246 @@
+{
+  "schemaVersion": 1,
+  "kggmlVersion": "0.4.0",
+  "commit": "0c751483b17ac9ee367578a7910adbd8d53065a9",
+  "timestamp": "2026-12-12T02:01:45Z",
+  "trigger": "schedule",
+  "host": {
+    "os": "linux",
+    "arch": "x86_64",
+    "cpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "logicalCores": 4,
+    "memoryMb": 16384,
+    "runner": "ubuntu-latest",
+    "fingerprint": "3bcc880d2e20"
+  },
+  "runtime": {
+    "ggmlCommit": "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4",
+    "whisperCommit": "197887742188b0ca0368e350b6815e57a80e1375",
+    "llamaCommit": "7b74cb92d67384373e87512f4ffd2dbef756b944",
+    "diffusionCommit": "3b4d26f3d92c8db0199d7326f66260f4c18f4b41",
+    "cpuBackendVariant": null
+  },
+  "scenarios": [
+    {
+      "id": "noop",
+      "model": null,
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 2,
+        "flashAttention": null
+      },
+      "metrics": {
+        "peakRssMb": {
+          "median": 67.6,
+          "min": 67.6,
+          "max": 67.6,
+          "cv": 0.0,
+          "samples": [
+            67.6
+          ]
+        }
+      },
+      "details": {
+        "ggmlVersion": "1.1.1",
+        "peakRssRawMb": 67.6
+      }
+    },
+    {
+      "id": "whisper-tiny-en-q8",
+      "model": "whisper-tiny-en-q8",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 2,
+        "flashAttention": true
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 62.964604,
+          "min": 57.416924,
+          "max": 114.810326,
+          "cv": 0.3297,
+          "samples": [
+            114.810326,
+            57.416924,
+            62.964604
+          ]
+        },
+        "transcribeMs": {
+          "median": 570.439224,
+          "min": 569.233114,
+          "max": 573.710924,
+          "cv": 0.0028,
+          "samples": [
+            569.233114,
+            573.710924,
+            570.439224,
+            571.901444,
+            569.881832
+          ]
+        },
+        "realTimeFactor": {
+          "median": 0.05185811127272727,
+          "min": 0.05174846490909091,
+          "max": 0.052155538545454544,
+          "cv": 0.0028,
+          "samples": [
+            0.05174846490909091,
+            0.052155538545454544,
+            0.05185811127272727,
+            0.05199104036363636,
+            0.051807439272727275
+          ]
+        },
+        "peakRssMb": {
+          "median": 125.4,
+          "min": 125.4,
+          "max": 125.4,
+          "cv": 0.0,
+          "samples": [
+            125.4
+          ]
+        }
+      },
+      "details": {
+        "audioMs": 11000.0,
+        "transcriptChars": 105,
+        "peakRssRawMb": 193.0,
+        "noopPeakRssRawMb": 67.6
+      }
+    },
+    {
+      "id": "llama-qwen05-q4km",
+      "model": "llama-qwen05-q4km",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 2,
+        "flashAttention": null
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 156.460482,
+          "min": 156.17387,
+          "max": 242.947386,
+          "cv": 0.2205,
+          "samples": [
+            242.947386,
+            156.460482,
+            156.17387
+          ]
+        },
+        "timeToFirstTokenMs": {
+          "median": 5162.728578,
+          "min": 5136.877527,
+          "max": 5199.501718,
+          "cv": 0.0045,
+          "samples": [
+            5138.151259,
+            5168.430989,
+            5136.877527,
+            5199.501718,
+            5162.728578
+          ]
+        },
+        "prefillTokensPerSecond": {
+          "median": 102.07780479603589,
+          "min": 101.35586611609232,
+          "max": 102.59150568220274,
+          "cv": 0.0044,
+          "samples": [
+            102.56607356136224,
+            101.96518075245989,
+            102.59150568220274,
+            101.35586611609232,
+            102.07780479603589
+          ]
+        },
+        "decodeTokensPerSecond": {
+          "median": 31.724757070807737,
+          "min": 30.459338434110588,
+          "max": 32.09862179115628,
+          "cv": 0.0186,
+          "samples": [
+            30.459338434110588,
+            31.177817208125894,
+            31.85175699120741,
+            31.724757070807737,
+            32.09862179115628
+          ]
+        },
+        "peakRssMb": {
+          "median": 620.5,
+          "min": 620.5,
+          "max": 620.5,
+          "cv": 0.0,
+          "samples": [
+            620.5
+          ]
+        }
+      },
+      "details": {
+        "promptTokens": 527,
+        "generatedTokens": 128,
+        "peakRssRawMb": 688.1,
+        "noopPeakRssRawMb": 67.6
+      }
+    },
+    {
+      "id": "diffusion-sdxs-512",
+      "model": "diffusion-sdxs-512",
+      "status": "ok",
+      "backend": {
+        "requested": "CPU_ONLY",
+        "active": "CPU_ONLY",
+        "threads": 2,
+        "flashAttention": false
+      },
+      "metrics": {
+        "loadMs": {
+          "median": 296.880788,
+          "min": 290.074901,
+          "max": 367.746006,
+          "cv": 0.1104,
+          "samples": [
+            367.746006,
+            290.074901,
+            296.880788
+          ]
+        },
+        "generateMs": {
+          "median": 10596.610089,
+          "min": 10518.558887,
+          "max": 10733.253547,
+          "cv": 0.0079,
+          "samples": [
+            10725.879699,
+            10583.208212,
+            10596.610089,
+            10733.253547,
+            10518.558887
+          ]
+        },
+        "peakRssMb": {
+          "median": 1418.2,
+          "min": 1418.2,
+          "max": 1418.2,
+          "cv": 0.0,
+          "samples": [
+            1418.2
+          ]
+        }
+      },
+      "details": {
+        "width": 512,
+        "height": 512,
+        "peakRssRawMb": 1485.8,
+        "noopPeakRssRawMb": 67.6
+      }
+    }
+  ]
+}
