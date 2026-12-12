@@ -40,6 +40,22 @@ TEST(CpuVariantTest, NothingSupportedOrEmpty) {
     EXPECT_EQ(choose_cpu_variant({}, "armv8").index, -1);
 }
 
+// An app may drop CPU variant modules from its APK (packaging { jniLibs { excludes += ... } }, issue #450): the loader
+// gives a module it cannot open score 0, so the best variant that is present and supported wins, down to armv8.0.
+TEST(CpuVariantTest, DroppedModulesFallBackToTheBestPresentVariant) {
+    auto c = android_arm64();
+    c[3].score = 0; // armv8.6_1 excluded from the APK
+    EXPECT_EQ(choose_cpu_variant(c, nullptr).index, 2);
+    for (size_t i = 1; i < c.size(); ++i) c[i].score = 0; // only the armv8.0 floor packaged
+    EXPECT_EQ(choose_cpu_variant(c, nullptr).index, 0);
+    // An override naming a dropped variant is ignored, not fatal.
+    c = android_arm64();
+    c[3].score = 0;
+    const auto choice = choose_cpu_variant(c, "armv8.6_1");
+    EXPECT_EQ(choice.index, 2);
+    EXPECT_TRUE(choice.override_ignored);
+}
+
 TEST(CpuVariantTest, TieKeepsTheFirst) {
     EXPECT_EQ(choose_cpu_variant({{"a", 2}, {"b", 2}}, nullptr).index, 0);
 }

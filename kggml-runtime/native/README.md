@@ -83,6 +83,35 @@ Galaxy S22+, Snapdragon 8 Gen 1) and on an ARMv8.0 device (Cortex-A53, e.g. a lo
 Android), open any engine screen and run `adb logcat -s kggml`. The S22+ logs `libggml-cpu-android_armv8.6_1.so`, the
 ARMv8.0 device logs `libggml-cpu-android_armv8.0_1.so` and transcribes without crashing.
 
+### Dropping CPU variants from an app
+
+The seven `arm64-v8a` modules cost about 6.4 MB of an app's native code (about 0.9 MB each, stripped). A module the
+loader cannot open counts as unsupported, so an app may leave variants out and the best one that is present and
+supported still wins (`DroppedModulesFallBackToTheBestPresentVariant` in `tests/test_cpu_variant.cpp`). Keep
+`libggml-cpu-android_armv8.0_1.so`: it is the floor every arm64 phone runs, and without any usable module engines
+fail to start with `BackendUnavailableException`. For example, an app that does not want the SVE / SME kernels
+(no phone in its audience has them, or they do not pay off for its models) drops the three ARMv9 modules:
+
+```kotlin
+// app/build.gradle.kts
+android {
+    packaging {
+        jniLibs {
+            excludes += listOf(
+                "lib/arm64-v8a/libggml-cpu-android_armv9.0_1.so",
+                "lib/arm64-v8a/libggml-cpu-android_armv9.2_1.so",
+                "lib/arm64-v8a/libggml-cpu-android_armv9.2_2.so",
+            )
+        }
+    }
+}
+```
+
+The trade-off: a phone whose best variant was dropped runs the next lower one, which is slower for quantized models
+(the ARMv8.2 dot product and ARMv8.6 i8mm kernels matter most; `armv8.6_1` is the best variant on most current
+phones). Measure with `:kggml-benchmark` and `KGGML_CPU_VARIANT` before dropping one. `x86_64` has a single module, and
+desktop jars carry one linked CPU backend per platform, nothing to drop.
+
 ## Default thread count (`AUTO_THREADS`)
 
 `kggml_runtime_performance_thread_count()` (`src/cpu_topology.cpp`) is the thread count every engine uses for
