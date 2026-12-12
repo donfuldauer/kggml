@@ -48,6 +48,7 @@ DEFAULT_LIBRARIES = [
     "kggml-llama",
     "kggml-diffusion",
     "kggml-model-manager",
+    "kggml-audio",
 ]
 DEFAULT_BOM = "kggml-bom"
 CHECKSUMS = ("md5", "sha1", "sha256", "sha512")

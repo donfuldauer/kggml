@@ -1316,8 +1316,8 @@ scope_cases = [
     ("runtime commonMain: runtime and its dependents", ["kggml-runtime/src/commonMain/kotlin/A.kt"], ENGINES_AND_RUNTIME, "", ""),
     ("runtime native: every native module", ["kggml-runtime/native/src/x.cpp"], ENGINES_AND_RUNTIME, ENGINES_AND_RUNTIME, "all"),
     ("core-api: every Apple project but the benchmark", ["kggml-core-api/src/commonMain/kotlin/A.kt"],
-     ":kggml-core-api :kggml-diffusion :kggml-llama :kggml-model-manager :kggml-runtime :kggml-runtime-opencl "
-     ":kggml-runtime-vulkan :kggml-test-support :kggml-whisper", "", ""),
+     ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-llama :kggml-model-manager :kggml-runtime "
+     ":kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support :kggml-whisper", "", ""),
     ("test-support: the engines", ["kggml-test-support/src/commonMain/kotlin/A.kt"],
      ":kggml-diffusion :kggml-llama :kggml-test-support :kggml-whisper", "", ""),
     ("two engines union", ["kggml-llama/src/commonTest/kotlin/A.kt", "kggml-whisper/src/iosTest/kotlin/B.kt"],

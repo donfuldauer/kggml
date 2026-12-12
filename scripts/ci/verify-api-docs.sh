@@ -14,7 +14,7 @@ cd "${REPO_ROOT}"
 
 MODULES=(
   kggml-core-api kggml-runtime kggml-runtime-vulkan kggml-runtime-opencl
-  kggml-whisper kggml-llama kggml-diffusion kggml-model-manager
+  kggml-whisper kggml-llama kggml-diffusion kggml-model-manager kggml-audio
 )
 
 console_args=(--console=plain)

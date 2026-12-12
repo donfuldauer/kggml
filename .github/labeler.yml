@@ -32,6 +32,10 @@
   - changed-files:
       - any-glob-to-any-file: 'kggml-model-manager/**'
 
+'mod:audio':
+  - changed-files:
+      - any-glob-to-any-file: 'kggml-audio/**'
+
 'mod:samples':
   - changed-files:
       - any-glob-to-any-file: 'samples/**'

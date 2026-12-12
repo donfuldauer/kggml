@@ -1,0 +1,130 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-audio>
+final enum class com.donfuldauer.kggml.audio/AppleAudioSession : kotlin/Enum<com.donfuldauer.kggml.audio/AppleAudioSession> { // com.donfuldauer.kggml.audio/AppleAudioSession|null[0]
+    enum entry PLAY_AND_RECORD // com.donfuldauer.kggml.audio/AppleAudioSession.PLAY_AND_RECORD|null[0]
+    enum entry RECORD // com.donfuldauer.kggml.audio/AppleAudioSession.RECORD|null[0]
+    enum entry UNMANAGED // com.donfuldauer.kggml.audio/AppleAudioSession.UNMANAGED|null[0]
+
+    final val entries // com.donfuldauer.kggml.audio/AppleAudioSession.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.audio/AppleAudioSession> // com.donfuldauer.kggml.audio/AppleAudioSession.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.audio/AppleAudioSession // com.donfuldauer.kggml.audio/AppleAudioSession.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.audio/AppleAudioSession> // com.donfuldauer.kggml.audio/AppleAudioSession.values|values#static(){}[0]
+}
+
+final enum class com.donfuldauer.kggml.audio/CaptureOverflow : kotlin/Enum<com.donfuldauer.kggml.audio/CaptureOverflow> { // com.donfuldauer.kggml.audio/CaptureOverflow|null[0]
+    enum entry DROP_OLDEST // com.donfuldauer.kggml.audio/CaptureOverflow.DROP_OLDEST|null[0]
+    enum entry FAIL // com.donfuldauer.kggml.audio/CaptureOverflow.FAIL|null[0]
+
+    final val entries // com.donfuldauer.kggml.audio/CaptureOverflow.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.audio/CaptureOverflow> // com.donfuldauer.kggml.audio/CaptureOverflow.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.donfuldauer.kggml.audio/CaptureOverflow // com.donfuldauer.kggml.audio/CaptureOverflow.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.donfuldauer.kggml.audio/CaptureOverflow> // com.donfuldauer.kggml.audio/CaptureOverflow.values|values#static(){}[0]
+}
+
+final class com.donfuldauer.kggml.audio/AudioCaptureException : kotlin/Exception { // com.donfuldauer.kggml.audio/AudioCaptureException|null[0]
+    constructor <init>(com.donfuldauer.kggml.audio/AudioCaptureException.Reason, kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.audio/AudioCaptureException.<init>|<init>(com.donfuldauer.kggml.audio.AudioCaptureException.Reason;kotlin.String;kotlin.Throwable?){}[0]
+
+    final val reason // com.donfuldauer.kggml.audio/AudioCaptureException.reason|{}reason[0]
+        final fun <get-reason>(): com.donfuldauer.kggml.audio/AudioCaptureException.Reason // com.donfuldauer.kggml.audio/AudioCaptureException.reason.<get-reason>|<get-reason>(){}[0]
+
+    final enum class Reason : kotlin/Enum<com.donfuldauer.kggml.audio/AudioCaptureException.Reason> { // com.donfuldauer.kggml.audio/AudioCaptureException.Reason|null[0]
+        enum entry ALREADY_CAPTURING // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.ALREADY_CAPTURING|null[0]
+        enum entry DEVICE_LOST // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.DEVICE_LOST|null[0]
+        enum entry INTERRUPTED // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.INTERRUPTED|null[0]
+        enum entry OVERFLOW // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.OVERFLOW|null[0]
+        enum entry PERMISSION_DENIED // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.PERMISSION_DENIED|null[0]
+        enum entry PLATFORM_ERROR // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.PLATFORM_ERROR|null[0]
+        enum entry UNAVAILABLE // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.UNAVAILABLE|null[0]
+        enum entry UNSUPPORTED_FORMAT // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.UNSUPPORTED_FORMAT|null[0]
+
+        final val entries // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<com.donfuldauer.kggml.audio/AudioCaptureException.Reason> // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): com.donfuldauer.kggml.audio/AudioCaptureException.Reason // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<com.donfuldauer.kggml.audio/AudioCaptureException.Reason> // com.donfuldauer.kggml.audio/AudioCaptureException.Reason.values|values#static(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.audio/CaptureFormat { // com.donfuldauer.kggml.audio/CaptureFormat|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int) // com.donfuldauer.kggml.audio/CaptureFormat.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val channels // com.donfuldauer.kggml.audio/CaptureFormat.channels|{}channels[0]
+        final fun <get-channels>(): kotlin/Int // com.donfuldauer.kggml.audio/CaptureFormat.channels.<get-channels>|<get-channels>(){}[0]
+    final val sampleRate // com.donfuldauer.kggml.audio/CaptureFormat.sampleRate|{}sampleRate[0]
+        final fun <get-sampleRate>(): kotlin/Int // com.donfuldauer.kggml.audio/CaptureFormat.sampleRate.<get-sampleRate>|<get-sampleRate>(){}[0]
+
+    final fun component1(): kotlin/Int // com.donfuldauer.kggml.audio/CaptureFormat.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // com.donfuldauer.kggml.audio/CaptureFormat.component2|component2(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.audio/CaptureFormat // com.donfuldauer.kggml.audio/CaptureFormat.copy|copy(kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.audio/CaptureFormat.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.audio/CaptureFormat.hashCode|hashCode(){}[0]
+    final fun samplesIn(kotlin/Int): kotlin/Int // com.donfuldauer.kggml.audio/CaptureFormat.samplesIn|samplesIn(kotlin.Int){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.audio/CaptureFormat.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.audio/MicrophoneCapture { // com.donfuldauer.kggml.audio/MicrophoneCapture|null[0]
+    constructor <init>(com.donfuldauer.kggml.audio/MicrophoneConfig = ...) // com.donfuldauer.kggml.audio/MicrophoneCapture.<init>|<init>(com.donfuldauer.kggml.audio.MicrophoneConfig){}[0]
+
+    final val config // com.donfuldauer.kggml.audio/MicrophoneCapture.config|{}config[0]
+        final fun <get-config>(): com.donfuldauer.kggml.audio/MicrophoneConfig // com.donfuldauer.kggml.audio/MicrophoneCapture.config.<get-config>|<get-config>(){}[0]
+
+    final fun frames(): kotlinx.coroutines.flow/Flow<kotlin/FloatArray> // com.donfuldauer.kggml.audio/MicrophoneCapture.frames|frames(){}[0]
+    final suspend fun format(): com.donfuldauer.kggml.audio/CaptureFormat // com.donfuldauer.kggml.audio/MicrophoneCapture.format|format(){}[0]
+}
+
+final class com.donfuldauer.kggml.audio/MicrophoneConfig { // com.donfuldauer.kggml.audio/MicrophoneConfig|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.audio/CaptureOverflow = ..., com.donfuldauer.kggml.audio/AppleAudioSession = ...) // com.donfuldauer.kggml.audio/MicrophoneConfig.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.audio.CaptureOverflow;com.donfuldauer.kggml.audio.AppleAudioSession){}[0]
+
+    final val appleSession // com.donfuldauer.kggml.audio/MicrophoneConfig.appleSession|{}appleSession[0]
+        final fun <get-appleSession>(): com.donfuldauer.kggml.audio/AppleAudioSession // com.donfuldauer.kggml.audio/MicrophoneConfig.appleSession.<get-appleSession>|<get-appleSession>(){}[0]
+    final val bufferChunks // com.donfuldauer.kggml.audio/MicrophoneConfig.bufferChunks|{}bufferChunks[0]
+        final fun <get-bufferChunks>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.bufferChunks.<get-bufferChunks>|<get-bufferChunks>(){}[0]
+    final val channels // com.donfuldauer.kggml.audio/MicrophoneConfig.channels|{}channels[0]
+        final fun <get-channels>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.channels.<get-channels>|<get-channels>(){}[0]
+    final val chunkMs // com.donfuldauer.kggml.audio/MicrophoneConfig.chunkMs|{}chunkMs[0]
+        final fun <get-chunkMs>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.chunkMs.<get-chunkMs>|<get-chunkMs>(){}[0]
+    final val overflow // com.donfuldauer.kggml.audio/MicrophoneConfig.overflow|{}overflow[0]
+        final fun <get-overflow>(): com.donfuldauer.kggml.audio/CaptureOverflow // com.donfuldauer.kggml.audio/MicrophoneConfig.overflow.<get-overflow>|<get-overflow>(){}[0]
+    final val sampleRate // com.donfuldauer.kggml.audio/MicrophoneConfig.sampleRate|{}sampleRate[0]
+        final fun <get-sampleRate>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.sampleRate.<get-sampleRate>|<get-sampleRate>(){}[0]
+
+    final fun component1(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.component4|component4(){}[0]
+    final fun component5(): com.donfuldauer.kggml.audio/CaptureOverflow // com.donfuldauer.kggml.audio/MicrophoneConfig.component5|component5(){}[0]
+    final fun component6(): com.donfuldauer.kggml.audio/AppleAudioSession // com.donfuldauer.kggml.audio/MicrophoneConfig.component6|component6(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.audio/CaptureOverflow = ..., com.donfuldauer.kggml.audio/AppleAudioSession = ...): com.donfuldauer.kggml.audio/MicrophoneConfig // com.donfuldauer.kggml.audio/MicrophoneConfig.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.audio.CaptureOverflow;com.donfuldauer.kggml.audio.AppleAudioSession){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.audio/MicrophoneConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.audio/MicrophoneConfig.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion|null[0]
+        final const val DEFAULT_BUFFER_CHUNKS // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.DEFAULT_BUFFER_CHUNKS|{}DEFAULT_BUFFER_CHUNKS[0]
+            final fun <get-DEFAULT_BUFFER_CHUNKS>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.DEFAULT_BUFFER_CHUNKS.<get-DEFAULT_BUFFER_CHUNKS>|<get-DEFAULT_BUFFER_CHUNKS>(){}[0]
+        final const val DEFAULT_CHUNK_MS // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.DEFAULT_CHUNK_MS|{}DEFAULT_CHUNK_MS[0]
+            final fun <get-DEFAULT_CHUNK_MS>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.DEFAULT_CHUNK_MS.<get-DEFAULT_CHUNK_MS>|<get-DEFAULT_CHUNK_MS>(){}[0]
+        final const val DEFAULT_SAMPLE_RATE // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.DEFAULT_SAMPLE_RATE|{}DEFAULT_SAMPLE_RATE[0]
+            final fun <get-DEFAULT_SAMPLE_RATE>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.DEFAULT_SAMPLE_RATE.<get-DEFAULT_SAMPLE_RATE>|<get-DEFAULT_SAMPLE_RATE>(){}[0]
+        final const val MAX_BUFFER_CHUNKS // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MAX_BUFFER_CHUNKS|{}MAX_BUFFER_CHUNKS[0]
+            final fun <get-MAX_BUFFER_CHUNKS>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MAX_BUFFER_CHUNKS.<get-MAX_BUFFER_CHUNKS>|<get-MAX_BUFFER_CHUNKS>(){}[0]
+        final const val MAX_CHUNK_MS // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MAX_CHUNK_MS|{}MAX_CHUNK_MS[0]
+            final fun <get-MAX_CHUNK_MS>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MAX_CHUNK_MS.<get-MAX_CHUNK_MS>|<get-MAX_CHUNK_MS>(){}[0]
+        final const val MAX_SAMPLE_RATE // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MAX_SAMPLE_RATE|{}MAX_SAMPLE_RATE[0]
+            final fun <get-MAX_SAMPLE_RATE>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MAX_SAMPLE_RATE.<get-MAX_SAMPLE_RATE>|<get-MAX_SAMPLE_RATE>(){}[0]
+        final const val MIN_BUFFER_CHUNKS // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MIN_BUFFER_CHUNKS|{}MIN_BUFFER_CHUNKS[0]
+            final fun <get-MIN_BUFFER_CHUNKS>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MIN_BUFFER_CHUNKS.<get-MIN_BUFFER_CHUNKS>|<get-MIN_BUFFER_CHUNKS>(){}[0]
+        final const val MIN_CHUNK_MS // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MIN_CHUNK_MS|{}MIN_CHUNK_MS[0]
+            final fun <get-MIN_CHUNK_MS>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MIN_CHUNK_MS.<get-MIN_CHUNK_MS>|<get-MIN_CHUNK_MS>(){}[0]
+        final const val MIN_SAMPLE_RATE // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MIN_SAMPLE_RATE|{}MIN_SAMPLE_RATE[0]
+            final fun <get-MIN_SAMPLE_RATE>(): kotlin/Int // com.donfuldauer.kggml.audio/MicrophoneConfig.Companion.MIN_SAMPLE_RATE.<get-MIN_SAMPLE_RATE>|<get-MIN_SAMPLE_RATE>(){}[0]
+    }
+}

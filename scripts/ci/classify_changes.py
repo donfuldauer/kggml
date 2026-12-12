@@ -538,7 +538,7 @@ ALL_MODULES = "all"
 # most of them but is left out: it is unpublished and its tests only run with -Pkggml.benchmark=true, so a pull request
 # compiles it on Linux and the full matrix on every Apple target. `--verify-repo` checks every kggml-* project is here.
 APPLE_PROJECT_DEPENDENTS: dict[str, tuple[str, ...]] = {
-    "kggml-core-api": ("kggml-runtime", "kggml-model-manager"),
+    "kggml-core-api": ("kggml-runtime", "kggml-model-manager", "kggml-audio"),
     "kggml-runtime": (
         "kggml-runtime-vulkan",
         "kggml-runtime-opencl",
@@ -554,6 +554,7 @@ APPLE_PROJECT_DEPENDENTS: dict[str, tuple[str, ...]] = {
     "kggml-llama": (),
     "kggml-diffusion": (),
     "kggml-model-manager": (),
+    "kggml-audio": (),
     "kggml-benchmark": (),
 }
 

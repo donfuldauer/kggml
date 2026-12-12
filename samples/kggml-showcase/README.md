@@ -148,11 +148,12 @@ callback.
 
 ## Live Whisper Dictation & Audio Studio
 
-- **Live dictation:** microphone PCM is captured in memory (Android `AudioRecord` 48 kHz mono float; iOS
-  `AVAudioEngine` input tap at the hardware format, usually 48 kHz; Desktop `javax.sound.sampled` 44.1 kHz 16-bit,
-  mono, or stereo when the input only supports stereo). Chunks are streamed as a `Flow<FloatArray>` straight into
-  `WhisperEngine.transcribeStream`, which resamples and downmixes them natively. **No WAV or other temporary file is
-  ever written.**
+- **Live dictation:** microphone PCM is captured in memory by
+  [`kggml-audio`](../../kggml-audio/README.md)'s `MicrophoneCapture` (Android `AudioRecord`, iOS `AVAudioEngine`,
+  desktop `javax.sound.sampled`; 16 kHz mono, or the nearest format the device delivers). On iOS the app asks for
+  microphone permission first. Chunks are streamed as a `Flow<FloatArray>` straight into
+  `WhisperEngine.transcribeStream`, which resamples and downmixes them natively when needed. **No WAV or other
+  temporary file is ever written.**
 - **Transcript:** the unstable `PartialHypothesis` of the turn in progress is shown in italics with its lag behind the
   microphone (captured audio minus the hypothesis end; target < 400 ms). Each `CommittedSegment` is appended as a
   locked, timestamped line (`m:ss.s → m:ss.s`). **Stop** ends capture and commits the last turn; **Cancel**

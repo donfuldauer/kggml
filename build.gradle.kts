@@ -35,6 +35,7 @@ val documentedProjects = listOf(
     ":kggml-llama",
     ":kggml-diffusion",
     ":kggml-model-manager",
+    ":kggml-audio",
 )
 val dokkaVersion: String = providers.gradleProperty("VERSION_NAME").get()
 val dokkaOlderVersionsDir: Provider<Directory> =
@@ -91,6 +92,7 @@ val coveredProjects = listOf(
     ":kggml-llama",
     ":kggml-diffusion",
     ":kggml-model-manager",
+    ":kggml-audio",
     ":integration-tests",
 )
 subprojects {
@@ -176,6 +178,7 @@ val detektedProjects = listOf(
     ":kggml-llama",
     ":kggml-diffusion",
     ":kggml-model-manager",
+    ":kggml-audio",
     ":kggml-test-support",
     ":kggml-benchmark",
     ":kggml-benchmark-app",
@@ -268,6 +271,7 @@ val dependencyAnalysedProjects = listOf(
     ":kggml-llama",
     ":kggml-diffusion",
     ":kggml-model-manager",
+    ":kggml-audio",
 )
 subprojects {
     if (path in dependencyAnalysedProjects) pluginManager.apply("com.autonomousapps.dependency-analysis")
@@ -288,6 +292,11 @@ dependencyAnalysis {
             onUsedTransitiveDependencies {
                 exclude("org.jetbrains.kotlin:kotlin-test-junit", "androidx.test:monitor", ":kggml-test-support")
             }
+        }
+        // :kggml-audio uses only the @ExperimentalKggmlApi marker from :kggml-core-api, which the plugin sees as an
+        // implementation detail; it stays `api` so a consumer of kggml-audio alone can write @OptIn(ExperimentalKggmlApi::class).
+        project(":kggml-audio") {
+            onIncorrectConfiguration { exclude(":kggml-core-api") }
         }
     }
 }

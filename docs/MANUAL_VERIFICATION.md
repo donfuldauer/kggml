@@ -382,3 +382,12 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#399] Live dictation on a mid-range Android phone with base.en (and small.en): turns commit sooner with
   **Fit encoder window** and the transcript stays correct —
   [samples/kggml-showcase/README.md, "Live dictation with a fitted encoder window"](../samples/kggml-showcase/README.md#live-dictation-with-a-fitted-encoder-window)
+- [ ] [#287] `kggml-audio` captures from the physical microphone on an Android phone, an iPhone and macOS / Windows /
+  Linux desktops (live dictation transcribes speech, stopping releases the microphone) —
+  [`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification)
+- [ ] [#287] On a physical iPhone, a phone call interruption ends the flow with `INTERRUPTED` and re-collection
+  resumes; switching to AirPods mid-capture continues without error; capture continues in the background with the
+  `audio` background mode — [`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification)
+- [ ] [#287] `kggml-audio`'s instrumented test (`AndroidMicrophoneDeviceTest`: real `AudioRecord`, capture, release and
+  re-open) passes on an emulator, which CI does not run — `./scripts/ci/run-android-instrumented.sh`
+  ([`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification))

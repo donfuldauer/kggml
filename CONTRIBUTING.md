@@ -44,6 +44,7 @@ every platform.
 | `kggml-runtime-vulkan/`, `kggml-runtime-opencl/` | Optional GPU add-ons: ggml's Vulkan (Android, desktop Linux) and OpenCL (Android) backends as modules the runtime loads |
 | `kggml-whisper/`, `kggml-llama/`, `kggml-diffusion/` | One engine each: the upstream library as a git submodule, a C wrapper in `native/`, Kotlin bindings in `src/` |
 | `kggml-model-manager/` | Optional pure-Kotlin downloads, model inspection and caching |
+| `kggml-audio/` | Optional pure-Kotlin microphone capture (`Flow<FloatArray>` for Whisper streaming) |
 | `kggml-bom/` | The BOM that aligns all published versions |
 | `docs-snippets/` | The README code examples, compiled against the published artifacts |
 | `integration-tests/` | Tests that load several engines into one process |

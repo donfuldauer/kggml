@@ -7,7 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.donfuldauer.kggml.core.AndroidMemoryPressureObserver
 import com.donfuldauer.kggml.samples.showcase.llm.NoImageSource
-import com.donfuldauer.kggml.samples.showcase.whisper.AndroidAudioCapture
+import com.donfuldauer.kggml.samples.showcase.whisper.MicrophoneAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.defaultWhisperModelPath
 import com.donfuldauer.kggml.samples.showcase.whisper.platformAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.readAudioFile
@@ -108,7 +108,7 @@ class PlatformAndroidTest {
         assertIs<AndroidMemoryPressureObserver>(createMemoryPressureObserver()).close()
         // The activity-bound picker comes from MainActivity; the platform default has none.
         assertSame(NoImageSource, platformImageSource())
-        assertIs<AndroidAudioCapture>(platformAudioCapture())
+        assertIs<MicrophoneAudioCapture>(platformAudioCapture())
         assertEquals("", defaultWhisperModelPath())
         assertFalse(supportsBackgroundStress)
     }

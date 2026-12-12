@@ -151,7 +151,8 @@ kotlin {
 // Guard: this sample must resolve `com.donfuldauer:kggml-whisper` from where kggml.sdk says (central: the external
 // Maven artifact at kggmlVersion; checkout: the included Kggml checkout's project, never a project of this build) and
 // never pull in llama, diffusion, or GPU add-ons.
-val forbiddenKggmlModules = setOf("kggml-llama", "kggml-diffusion", "kggml-runtime-vulkan", "kggml-runtime-opencl")
+val forbiddenKggmlModules =
+    setOf("kggml-llama", "kggml-diffusion", "kggml-runtime-vulkan", "kggml-runtime-opencl", "kggml-audio")
 val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
     group = "verification"
     description = "Fails if whisper-only-minimal resolves forbidden Kggml modules or Kggml from the wrong source."
