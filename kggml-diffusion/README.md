@@ -215,9 +215,14 @@ Automated tests cannot generate a real image, so this is checked by hand during 
 
 ### Manual check: image to image and inpainting (#291)
 
-On the desktop CPU, an Android phone (Vulkan) and an iPhone (Metal), with SD-Turbo (`sd_turbo-f16-q8_0.gguf`):
+With SD-Turbo (`sd_turbo-f16-q8_0.gguf`), once per platform and backend: the desktop with `BackendConfig.CPU`, an
+Android phone with `BackendConfig(ComputeBackend.GPU_VULKAN)` and an iPhone with `BackendConfig(ComputeBackend.GPU_METAL)`:
 
-1. Load with `DiffusionEngineOptions(imageToImage = true)`; `modelInfo.supportsImageToImage` is `true`.
+1. Load with `DiffusionEngineOptions(imageToImage = true, allowBackendFallback = false)` and check that
+   `activeBackend` is the requested backend (`CPU_ONLY`, `GPU_VULKAN`, `GPU_METAL`) and `modelInfo.supportsImageToImage`
+   is `true`. A load that fails with `BackendUnavailableException` (e.g. SD-Turbo on an Adreno 730 whose Vulkan driver
+   cannot build a pipeline, #318) does not count as that backend's check: record it as a fallback in the acceptance
+   notes and run the steps below with `BackendConfig.CPU` instead.
 2. Generate a 512×512 text-to-image picture (`"a lighthouse on a cliff at sunset"`, `sampleSteps = 4`, `cfgScale = 1`,
    `seed = 42`) and keep it as the init image.
 3. `generateImage(params.copy(prompt = "the same lighthouse in a snow storm"), DiffusionImageToImageParams(init,

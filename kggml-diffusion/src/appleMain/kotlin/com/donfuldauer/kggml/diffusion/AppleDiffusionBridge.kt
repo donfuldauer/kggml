@@ -112,6 +112,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             supportsImageGeneration = info.supports_image_generation != 0,
             defaultSampleMethod = info.default_sample_method,
             spatialMultiple = info.spatial_multiple,
+            vaeEncoder = info.vae_encoder != 0,
         )
     }
 
