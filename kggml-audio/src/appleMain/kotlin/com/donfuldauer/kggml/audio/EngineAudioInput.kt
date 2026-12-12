@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.audio
 
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.LongVar
 import kotlinx.cinterop.ObjCObjectVar
@@ -30,7 +31,7 @@ internal expect fun appleSessionControl(): AudioSessionControl
  * format. [start] builds both for the current hardware format, so a restart after a configuration change (a route
  * change: speaker, headset, Bluetooth HFP) follows the new hardware format.
  */
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class) // NSError out-parameters, ObjC blocks.
 internal class EngineAudioInput : AudioInput {
     private val engine = AVAudioEngine()
     private var configurationObserver: NSObjectProtocol? = null

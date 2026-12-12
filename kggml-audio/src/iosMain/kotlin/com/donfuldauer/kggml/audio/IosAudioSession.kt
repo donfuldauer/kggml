@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.audio
 
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
@@ -23,7 +24,7 @@ import platform.Foundation.valueForKey
 internal actual fun appleSessionControl(): AudioSessionControl = IosAudioSession
 
 /** `AVAudioSession.sharedInstance()` as [AudioSessionControl]. */
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class) // NSError out-parameters.
 internal object IosAudioSession : AudioSessionControl {
     private val session: AVAudioSession get() = AVAudioSession.sharedInstance()
 
