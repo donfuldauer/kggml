@@ -653,7 +653,7 @@ constexpr int kAudioCtxTooLarge = -5;
 kggml_status status_from_full_rc(int rc) noexcept {
     switch (rc) {
         case 0: return KGGML_STATUS_OK;
-        case -4: return KGGML_STATUS_INVALID_ARGUMENT;
+        case -4:
         case kAudioCtxTooLarge: return KGGML_STATUS_INVALID_ARGUMENT;
         case kKvCacheAllocationFailed: return KGGML_STATUS_OUT_OF_MEMORY;
         default: return KGGML_STATUS_NATIVE_FAILURE;
