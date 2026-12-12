@@ -69,9 +69,14 @@ for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
   kggml_apple_audit_engine "${lib}" "${runtime_lib}" '^_(whisper|sd|mtmd|clip|kggml_llama_mtmd)_'
   kggml_apple_require_symbols "${mtmd_lib}" _kggml_llama_mtmd_eval _kggml_llama_mtmd_check_engine _mtmd_tokenize
   kggml_apple_audit_engine "${mtmd_lib}" "${runtime_lib}" '^_(whisper|sd|llama)_'
-  nm -u "${mtmd_lib}" 2>/dev/null | grep -q '_llama_decode$' || {
-    echo "libkggml_llama_mtmd.a does not reference llama.cpp (expected unresolved llama_* symbols)" >&2
-    exit 1
-  }
+  # It reaches llama.cpp (batches, contexts) and the engine (its add-on interface) through unresolved references;
+  # captured first, as grep -q on a pipe can end nm early and pipefail would turn a match into a failure.
+  mtmd_undefined="$(nm -u "${mtmd_lib}" 2>/dev/null)"
+  for sym in _llama_get_model _kggml_llama_addon_interface; do
+    grep -q "^${sym}\$" <<<"${mtmd_undefined}" || {
+      echo "libkggml_llama_mtmd.a does not reference ${sym} (expected unresolved llama.cpp / engine symbols)" >&2
+      exit 1
+    }
+  done
 done
 echo "==> ${KGGML_APPLE_OUT_ROOT}"
