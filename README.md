@@ -752,6 +752,25 @@ through `AUTO` on Android.
 | JVM desktop | The `kggml-runtime` jar carries the ggml runtime, and each engine jar (`kggml-whisper`, `kggml-llama`, `kggml-diffusion`) its own `kggml_<engine>` and `kggml_<engine>_jni` libraries, for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/`; they are extracted on first use, the engine's next to the runtime's, so the published artifacts alone run on these platforms. `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points the runtime at your own build instead. Each engine looks first in `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then in the `kggml.native.path` directory, then in its jar, then on `java.library.path`. To build these libraries yourself, use the engines' `build-host.sh` scripts on Linux and macOS; on Windows, use the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang). |
 | iOS and macOS (Kotlin/Native) | The Apple klibs (`iosArm64`, `iosSimulatorArm64`, `macosArm64`) carry the native code as static libraries (from 0.4.0 on): `libkggml_runtime.a` (ggml with Metal and Accelerate, plus the A11 / A13 / A15 CPU variants on iOS) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.4.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
 
+### Binary size
+
+What each module adds to an Android app per ABI, stripped, in MB (the size report of this checkout; per-library
+numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#binary-size)):
+
+| Module | `arm64-v8a` | `x86_64` |
+| --- | ---: | ---: |
+| `kggml-runtime` (every engine needs it) | 8.83 | 3.44 |
+| `kggml-whisper` | 0.56 | 0.59 |
+| `kggml-llama` | 7.18 | 8.06 |
+| `kggml-diffusion` | 22.49 | 22.87 |
+| `kggml-runtime-vulkan` (optional) | 21.72 | 21.91 |
+| `kggml-runtime-opencl` (optional) | 5.02 | 5.26 |
+
+On `arm64-v8a`, 6.5 MB of the runtime are seven ggml CPU variants of which each phone loads one; an app can leave
+some out ([Dropping CPU variants from an app](kggml-runtime/native/README.md#dropping-cpu-variants-from-an-app)). CI
+fails a change that grows a native library more than 5 % past its budget
+([`scripts/ci/native-size-budget.txt`](scripts/ci/native-size-budget.txt)).
+
 ### One ggml per app
 
 Every Kggml engine uses the one copy of ggml in `kggml-runtime`. Your app must not ship another copy of ggml,

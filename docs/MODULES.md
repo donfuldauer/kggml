@@ -1,0 +1,134 @@
+# Modules and binary size
+
+Kggml's promise is that an app pays in binary size only for the engines and features it uses. R8 and Kotlin/Native
+dead-code elimination remove unused Kotlin, but they cannot remove unused **native** code or data: every byte of a
+`.so` an AAR packages, or of a static archive a klib embeds, ships in the app. So Kggml splits native functionality
+that most apps do not need into separate, opt-in modules, and measures every native library in CI
+([Binary size](#binary-size)).
+
+This page holds the rule for when a feature gets its own module, the current and planned module map, and which
+modules an app needs. The tracking issue is [#450](https://github.com/donfuldauer/kggml/issues/450).
+
+## Which modules do I need?
+
+Import `kggml-bom` once, then add only these (every engine brings `kggml-core-api` and `kggml-runtime` with it):
+
+| Your app does | Modules |
+| --- | --- |
+| Speech-to-text from files or PCM | `kggml-whisper` |
+| Live dictation from the microphone | `kggml-whisper`, `kggml-audio` |
+| Text generation, structured output, embeddings | `kggml-llama` |
+| Image understanding (vision-language models) | `kggml-llama` (moving to an add-on, see [Module map](#module-map)) |
+| Text-to-image | `kggml-diffusion` |
+| Model downloads, verification, RAM estimates | `kggml-model-manager` |
+| Vulkan GPU (Android, desktop Linux and Windows x86_64) | `kggml-runtime-vulkan` |
+| OpenCL GPU (Android, Qualcomm Adreno) | `kggml-runtime-opencl` |
+
+On Android an app can also drop ggml CPU variants it does not want (about 0.9 MB each per ABI): see
+[Dropping CPU variants from an app](../kggml-runtime/native/README.md#dropping-cpu-variants-from-an-app).
+
+## The modularity rule
+
+- A feature gets its **own published module** when it brings any of:
+  - native code or data of roughly **250 KB or more stripped per ABI**, or **5 % or more of its host library**;
+  - a third-party native dependency;
+  - a platform permission or capability (the microphone, an NPU SDK);
+  - a different product that is used without the host engine (for example image upscaling without diffusion).
+- A pure Kotlin API over native code the engine already links stays in the engine module: R8 and Kotlin/Native
+  dead-code elimination remove it when it is unused.
+- An engine builds, links and runs with **none** of its add-ons. A feature used without its add-on fails with a typed
+  `InferenceException` whose message names the Maven coordinate to add, never with a crash or an unresolved symbol.
+- `samples/whisper-only-minimal` forbids every add-on (its binary audit fails if one is linked), and every add-on is
+  in `kggml-bom`.
+
+### The add-on pattern
+
+Every engine add-on follows the same pattern, so an app adds one dependency and, where a feature needs it, one
+`install()` call:
+
+- **Android and JVM desktop:** the add-on ships its own shared library (plus its JNI glue) that links the engine's
+  shared library for the upstream symbols it needs. Desktop jars carry the same five platform directories as the
+  engines and load through the shared JVM loader.
+- **Apple (iOS, `macosArm64`):** the add-on's klib embeds its own prelinked static archive with the engine's symbols
+  left unresolved; the Kotlin/Native final link resolves them against the engine's klib, the way engines resolve
+  ggml. No upstream symbol exists twice (the single-copy audits cover the add-ons).
+- **Registration is explicit and the same on every platform:** the add-on exposes an object whose `install()`
+  registers its native function table with the engine; engine options may take that object directly. There is no
+  `ServiceLoader` or reflection (Kotlin/Native has neither), and nothing works on Android but not on iOS.
+  Registration is idempotent and thread-safe; the interface between engine and add-on is `@InternalKggmlApi`.
+- The GPU add-ons (`kggml-runtime-vulkan`, `kggml-runtime-opencl`) predate the pattern: they are ggml backend modules
+  the runtime finds and registers at load, with no code in the app.
+
+## Module map
+
+| Module | Contents | Status |
+| --- | --- | --- |
+| `kggml-runtime-vulkan`, `kggml-runtime-opencl` | GPU backend add-ons | shipped |
+| `kggml-model-manager` | Downloads, SHA-256 verification, RAM estimates | shipped |
+| `kggml-audio` | Microphone capture as `Flow<FloatArray>` | shipped (0.5.0, [#287](https://github.com/donfuldauer/kggml/issues/287)) |
+| `kggml-llama-multimodal` | libmtmd: image input (today in `kggml-llama`), audio input ([#297](https://github.com/donfuldauer/kggml/issues/297)), later video input, realtime audio, text-to-speech | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
+| `kggml-diffusion-tokenizer-t5` | T5 vocabulary: SD3 / 3.5, FLUX.1, Chroma, ... | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
+| `kggml-diffusion-tokenizer-qwen` | Qwen2 vocabulary: Qwen-Image (+ Edit), Z-Image, ... | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
+| `kggml-diffusion-tokenizer-mistral` | Mistral vocabulary: FLUX.2 | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
+| `kggml-diffusion-tokenizer-umt5` | UMT5 vocabulary: Wan 2.1 / 2.2 | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
+| `kggml-upscaler` | ESRGAN upscaling without a diffusion model | planned, [#292](https://github.com/donfuldauer/kggml/issues/292) |
+| `kggml-transcribe` (+ one add-on per model family) | Moonshine, FastConformer | planned |
+| `kggml-llama-agent` | llama.cpp's chat parser: reasoning separation, tool calling | planned |
+| `kggml-runtime-cuda`, `kggml-runtime-hexagon` | GPU / NPU backend add-ons | planned |
+
+The model families each tokenizer module serves are verified against the pinned stable-diffusion.cpp when the module
+is added, and listed in its README and in the error message of a model loaded without it.
+
+## Binary size
+
+Stripped sizes of the shipped native libraries (`llvm-strip --strip-unneeded`, what an app build does) per Android
+ABI, in MB, from `./scripts/ci/native-size-report.sh --markdown` on this checkout (the published 0.4.0 AARs measure
+within a few percent of these). Every engine needs the runtime; an add-on adds only its own library.
+
+| Module | Libraries | `arm64-v8a` | `x86_64` | Optional part every app of the module pays for today |
+| --- | --- | ---: | ---: | --- |
+| `kggml-runtime` | `libggml-base` 0.86, CPU backend (seven variants of 0.90 to 0.94 on `arm64-v8a`, one of 1.13 on `x86_64`), `libc++_shared` 1.29, `libggml`, `libkggml_runtime(_jni)` 0.21 | 8.83 | 3.44 | the seven `arm64-v8a` CPU variants (6.47 MB), see [Dropping CPU variants](../kggml-runtime/native/README.md#dropping-cpu-variants-from-an-app) |
+| `kggml-whisper` | `libkggml_whisper` 0.49, JNI 0.07 | 0.56 | 0.59 | none worth splitting |
+| `kggml-llama` | `libkggml_llama` 7.10 (llama.cpp + libmtmd), JNI 0.08 | 7.18 | 8.06 | libmtmd, about 1.8 MB of code, used only with a vision or audio projector |
+| `kggml-diffusion` | `libkggml_diffusion` 22.45 (stable-diffusion.cpp), JNI 0.04 | 22.49 | 22.87 | 19.6 MB of embedded tokenizer data: UMT5 9.1 MB (Wan), Mistral 5.9 MB (FLUX.2), T5 2.4 MB (SD3 / FLUX.1 / Chroma), Qwen2 1.7 MB (Qwen-Image, Z-Image, ...); only CLIP (0.5 MB) serves every SD 1.x / 2.x / XL model |
+| `kggml-runtime-vulkan` | `libggml-vulkan` (precompiled shaders) | 21.72 | 21.91 | (an add-on already) |
+| `kggml-runtime-opencl` | `libggml-opencl` (Adreno kernels) | 5.02 | 5.26 | (an add-on already) |
+
+With the planned add-ons an SD 1.x / SDXL app drops from about 22.5 MB to about 3.7 MB of diffusion native code per
+ABI, and a text-only LLM app from about 7.1 MB to about 5.3 MB. The attribution of the optional parts (libmtmd, the
+tokenizer vocabularies) comes from the DWARF line tables of the unstripped libraries.
+
+### The size report and its budgets
+
+[`scripts/ci/native-size-report.sh`](../scripts/ci/native-size-report.sh) strips and measures every native library the
+checkout has built (Android jniLibs per ABI, the JVM desktop release libraries, the Apple prelinked archives), prints
+a table, and fails when a library is more than 5 % over its budget in
+[`scripts/ci/native-size-budget.txt`](../scripts/ci/native-size-budget.txt), or when a shipped library has no budget.
+It runs after every Android native build in CI and in `./scripts/ci-local.sh` (step `android`).
+
+```bash
+# After an Android build (scripts/ci/build-android-natives.sh runs it too):
+./scripts/ci/native-size-report.sh --platform android-arm64-v8a --platform android-x86_64
+# A deliberate increase (or a new library): update the budgets in the same pull request and say why in its description
+./scripts/ci/native-size-report.sh --update
+# The Markdown table of the measured sizes
+./scripts/ci/native-size-report.sh --markdown
+```
+
+Details: [`docs/CI_WORKFLOWS.md`](CI_WORKFLOWS.md#native-size-report).
+
+## Adding a published module
+
+Besides the module itself, a new published module touches these lists (the [`kggml-audio`
+pull request](https://github.com/donfuldauer/kggml/pull/449) is a complete example):
+
+- `settings.gradle.kts`, `kggml-bom`, the project lists in the root `build.gradle.kts`, `docs-snippets`;
+- the root-package table of `:architecture-tests` and of `AGENTS.md` (then `./scripts/sync-agent-mirrors.sh`);
+- `scripts/ci/sbom.py`, `scripts/ci/verify-api-docs.sh`, `scripts/ci/verify_release.py`,
+  `scripts/ci/run-android-instrumented.sh`, `scripts/ci/classify_changes.py` (`APPLE_PROJECT_DEPENDENTS`,
+  `NATIVE_MODULE_OF_PROJECT` for native code), `.github/labeler.yml`, `docs/RELEASING.md`;
+- `forbiddenKggmlModules` of `samples/whisper-only-minimal` (every add-on is forbidden there);
+- the showcase (it depends on every module and installs every add-on), `:kggml-benchmark`, `:benchmarks` and
+  `:integration-tests` where they exercise the feature;
+- for native code: a budget line per platform in `scripts/ci/native-size-budget.txt`, and this page's module map and
+  README tables.

@@ -1,0 +1,44 @@
+# Stripped-size budgets of every shipped native library (issue #450), checked by scripts/ci/native-size-report.sh
+# after each Android native build (scripts/ci/build-android-natives.sh: ci.yml's Ubuntu job, ./scripts/ci-local.sh
+# step android). Sizes as an app ships them: `llvm-strip --strip-unneeded` (static archives: --strip-debug).
+#
+# Format: <platform> <library> <KiB>. A library more than 5 % over its budget fails, and so does a shipped library
+# without a line on a platform that has budgets. A deliberate increase (or a new library) runs
+# `./scripts/ci/native-size-report.sh --update` and commits the result in the same pull request, saying why in its
+# description. Platforms without lines here (desktop, Apple) are measured and reported only. Docs: docs/MODULES.md.
+
+android-arm64-v8a    libc++_shared.so                             1263
+android-arm64-v8a    libggml-base.so                              842
+android-arm64-v8a    libggml-cpu-android_armv8.0_1.so             875
+android-arm64-v8a    libggml-cpu-android_armv8.2_1.so             896
+android-arm64-v8a    libggml-cpu-android_armv8.2_2.so             892
+android-arm64-v8a    libggml-cpu-android_armv8.6_1.so             902
+android-arm64-v8a    libggml-cpu-android_armv9.0_1.so             921
+android-arm64-v8a    libggml-cpu-android_armv9.2_1.so             921
+android-arm64-v8a    libggml-cpu-android_armv9.2_2.so             921
+android-arm64-v8a    libggml-opencl.so                            4900
+android-arm64-v8a    libggml-vulkan.so                            21213
+android-arm64-v8a    libggml.so                                   57
+android-arm64-v8a    libkggml_diffusion.so                        21921
+android-arm64-v8a    libkggml_diffusion_jni.so                    38
+android-arm64-v8a    libkggml_llama.so                            6934
+android-arm64-v8a    libkggml_llama_jni.so                        74
+android-arm64-v8a    libkggml_runtime.so                          110
+android-arm64-v8a    libkggml_runtime_jni.so                      42
+android-arm64-v8a    libkggml_whisper.so                          477
+android-arm64-v8a    libkggml_whisper_jni.so                      68
+
+android-x86_64       libc++_shared.so                             1223
+android-x86_64       libggml-base.so                              835
+android-x86_64       libggml-cpu.so                               1104
+android-x86_64       libggml-opencl.so                            5137
+android-x86_64       libggml-vulkan.so                            21398
+android-x86_64       libggml.so                                   56
+android-x86_64       libkggml_diffusion.so                        22299
+android-x86_64       libkggml_diffusion_jni.so                    37
+android-x86_64       libkggml_llama.so                            7799
+android-x86_64       libkggml_llama_jni.so                        73
+android-x86_64       libkggml_runtime.so                          110
+android-x86_64       libkggml_runtime_jni.so                      40
+android-x86_64       libkggml_whisper.so                          512
+android-x86_64       libkggml_whisper_jni.so                      65

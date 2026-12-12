@@ -451,6 +451,7 @@ for step in "${all_steps[@]}"; do
       run_when test_report_nightly_failure nr-test ./scripts/tests/test-report-nightly-failure.sh
       run_when test_report_nightly_failure cq-test ./scripts/tests/test-codeql-kotlin-diagnose.sh
       run_when test_sync_session_checkout ss-test ./scripts/tests/test-sync-session-checkout.sh
+      run_when test_native_size_report size-test ./scripts/tests/test-native-size-report.sh
       ;;
     lint)
       # ktlint (Spotless) + Detekt, as in the Ubuntu job (`./gradlew spotlessApply` fixes formatting).

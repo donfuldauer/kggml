@@ -46,6 +46,7 @@ jobs:
       test_gradle_strict: ${{ steps.classify.outputs.test_gradle_strict }}
       test_samples_at_tag: ${{ steps.classify.outputs.test_samples_at_tag }}
       test_report_nightly_failure: ${{ steps.classify.outputs.test_report_nightly_failure }}
+      test_native_size_report: ${{ steps.classify.outputs.test_native_size_report }}
       test_sync_session_checkout: ${{ steps.classify.outputs.test_sync_session_checkout }}
       test_native_werror: ${{ steps.classify.outputs.test_native_werror }}
       test_osv_scan: ${{ steps.classify.outputs.test_osv_scan }}
@@ -365,6 +366,10 @@ jobs:
       - name: Test the CodeQL Kotlin build diagnosis (scripts/ci/codeql-kotlin-diagnose.sh)
         if: ${{ needs.classify.outputs.test_report_nightly_failure == 'true' }}
         run: ./scripts/tests/test-codeql-kotlin-diagnose.sh
+
+      - name: Test the native size report (scripts/ci/native-size-report.sh)
+        if: ${{ needs.classify.outputs.test_native_size_report == 'true' }}
+        run: ./scripts/tests/test-native-size-report.sh
 
       - name: Test the cloud-session SessionStart checkout sync (scripts/sync-session-checkout.sh)
         if: ${{ needs.classify.outputs.test_sync_session_checkout == 'true' }}
