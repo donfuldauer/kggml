@@ -226,8 +226,9 @@ TEST(DiffusionImg2Img, AnAbortDuringTheEncodeStopsAtTheNextEncodeTile) {
     EXPECT_EQ(kggml_diffusion_progress_phase(), KGGML_DIFFUSION_PHASE_NONE);
     PhaseRecorder next;
     Image again;
-    ASSERT_EQ(kggml_diffusion_test_simulate_generate(c.get(), 1, 8, 8, record_phase, nullptr, &next, -1, 0, again.out()),
-              KGGML_STATUS_OK);
+    ASSERT_EQ(
+        kggml_diffusion_test_simulate_generate(c.get(), 1, 8, 8, record_phase, nullptr, &next, -1, 0, again.out()),
+        KGGML_STATUS_OK);
     ASSERT_FALSE(next.points.empty());
     EXPECT_EQ(next.points.front().first, KGGML_DIFFUSION_PHASE_DENOISING);
 }
@@ -246,9 +247,9 @@ TEST(DiffusionImg2Img, ALatchedAbortDuringTheEncodeIsCancelled) {
         }
     };
     Image img;
-    EXPECT_EQ(kggml_diffusion_test_simulate_generate_phases(c.get(), 4, 4, 0, 8, 8, latch, nullptr, &st, -1, 0,
-                                                            img.out()),
-              KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(
+        kggml_diffusion_test_simulate_generate_phases(c.get(), 4, 4, 0, 8, 8, latch, nullptr, &st, -1, 0, img.out()),
+        KGGML_STATUS_CANCELLED);
     EXPECT_EQ(st.calls, 3);
     kggml_diffusion_clear_abort(c.get());
 }

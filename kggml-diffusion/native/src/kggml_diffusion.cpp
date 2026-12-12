@@ -652,7 +652,8 @@ kggml_status validate_generate_params(const kggml_diffusion_generate_params & p)
 /// Rejects an image-to-image request (#291) that is not well-formed for `context`. Runs before any stable-diffusion.cpp
 /// call: an init image on a context without the VAE encoder would hit upstream's GGML_ASSERT(!decode_only) and abort the
 /// process, and a size mismatch would be resized silently.
-kggml_status validate_image_to_image(const kggml_diffusion_context & context, const kggml_diffusion_generate_params & p) {
+kggml_status validate_image_to_image(const kggml_diffusion_context & context,
+                                     const kggml_diffusion_generate_params & p) {
     const kggml_diffusion_image_view & init = p.init_image;
     const kggml_diffusion_image_view & mask = p.mask_image;
     if (init.data == nullptr) {

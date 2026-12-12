@@ -51,8 +51,8 @@ constexpr jsize kContextParamCount = 10; // backend, gpu_device, n_threads, use_
                                          // keep_clip_on_cpu, keep_vae_on_cpu, vae_decode_only, weight_type
 constexpr jsize kContextInfoCount = 7;   // backend, uses_gpu, n_threads, supports_image_generation,
                                          // default_sample_method, spatial_multiple, vae_encoder
-constexpr jsize kGenerateIntCount = 13;  // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling,
-                                         // init width / height / channels, mask width / height / channels
+constexpr jsize kGenerateIntCount = 13; // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling,
+                                        // init width / height / channels, mask width / height / channels
 constexpr jsize kGenerateFloatCount = 3; // cfg_scale, distilled_guidance, strength
 constexpr jsize kImageDimsCount = 3;     // width, height, channels
 
@@ -138,7 +138,7 @@ struct ImageBytes {
         bytes.resize(static_cast<size_t>(n));
         env->GetByteArrayRegion(array, 0, n, reinterpret_cast<jbyte *>(bytes.data()));
         view = kggml_diffusion_image_view{bytes.data(), static_cast<uint32_t>(width), static_cast<uint32_t>(height),
-                                           static_cast<uint32_t>(channels)};
+                                          static_cast<uint32_t>(channels)};
         return true;
     }
 };
