@@ -181,6 +181,10 @@ callback.
 - **Word timestamps** (off by default, #303): requests `TranscriptionOptions(timestamps = TimestampOptions())` for file
   transcription and, through `StreamingOptions.transcription`, for live dictation. Each file segment and each committed
   live segment then lists its words with their start times (`m:ss.cc`); words with a probability below 0.5 are dimmed.
+- **Fit encoder window** (off by default, #399): live dictation encodes each turn and partial hypothesis with
+  `WhisperEncoderWindow.FitAudio()`, a window fitted to its audio instead of Whisper's fixed 30 s (experimental API;
+  root README, "Shorter encoder window for live dictation"). Turns finish sooner on base and larger models; tiny.en
+  can repeat words with it.
 
 ## Running
 
@@ -361,6 +365,19 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 4. Press **Stop**: the last sentence is committed and the status reads `Completed: N segment(s), … of audio`.
 5. Confirm nothing was written to disk, e.g. on desktop compare `find "$TMPDIR" /tmp -newer <marker> -name '*.wav'`
    before and after the run (expected: no new files).
+
+### Live dictation with a fitted encoder window
+
+1. Run the showcase on a mid-range Android phone with `ggml-base.en.bin` (and, if available, `ggml-small.en.bin`) and
+   the `CPU` backend.
+2. Open **Whisper** with **Fit encoder window** off, press **Start dictation** and read a short paragraph, pausing
+   after each sentence. Press **Stop** and wait until the status reads **Idle** (the toggle is disabled while
+   dictation runs).
+3. Turn **Fit encoder window** on, press **Start dictation** again and read the same paragraph the same way, then
+   press **Stop**.
+4. Expected: with the toggle on, each sentence's committed line appears noticeably sooner after the pause (the
+   partial hypothesis lag is lower), and the committed text matches the run with the toggle off, with no repeated or
+   invented words at the end of a sentence.
 
 ### iOS background stress: `CPU_ONLY` vs. Metal
 

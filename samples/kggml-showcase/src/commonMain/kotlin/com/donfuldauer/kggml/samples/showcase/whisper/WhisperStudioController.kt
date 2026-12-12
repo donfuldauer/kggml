@@ -97,6 +97,8 @@ data class WhisperStudioState(
     val decoding: StudioDecoding = StudioDecoding(),
     /** Request word timestamps (#303) for file transcriptions and live dictation. */
     val wordTimestamps: Boolean = false,
+    /** Live dictation encodes a window fitted to each turn's audio instead of 30 s (#399). */
+    val fitAudio: Boolean = false,
     /** The configuration of the last load, and what the model runs with (device profile applied). */
     val requestedConfig: BackendConfig? = null,
     val appliedConfig: BackendConfig? = null,
@@ -225,6 +227,12 @@ class WhisperStudioController(
         mutableState.update { it.copy(wordTimestamps = enabled) }
     }
 
+    /** Fits live dictation's encoder window to each turn's audio (faster turns; #399). */
+    fun setFitAudio(enabled: Boolean) {
+        if (mutableState.value.isBusy) return
+        mutableState.update { it.copy(fitAudio = enabled) }
+    }
+
     fun setBackgroundStress(enabled: Boolean) {
         if (!mutableState.value.backgroundStressSupported) return
         mutableState.update { it.copy(backgroundStress = enabled) }
@@ -236,6 +244,7 @@ class WhisperStudioController(
         val audioCapture = capture
         if (!mutableState.value.canStartLive || audioCapture == null) return
         val wordTimestamps = mutableState.value.wordTimestamps
+        val fitAudio = mutableState.value.fitAudio
         resetTranscript(TranscriptSource.LIVE)
         launchWork(StudioActivity.LOADING_MODEL) {
             val loaded = ensureTranscriber()
@@ -245,7 +254,7 @@ class WhisperStudioController(
             mutableState.update {
                 it.copy(activity = StudioActivity.LISTENING, captureFormat = format, capturedMs = 0, levels = emptyList())
             }
-            loaded.stream(meteredAudio(audioCapture, format, stop), format, wordTimestamps).collect(::onEvent)
+            loaded.stream(meteredAudio(audioCapture, format, stop), format, wordTimestamps, fitAudio).collect(::onEvent)
         }
     }
 

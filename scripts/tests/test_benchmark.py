@@ -116,6 +116,42 @@ class ManifestTest(unittest.TestCase):
         with self.assertRaises(bench.BenchmarkError):
             bench.select_models(manifest, "ci", ["nope"])
 
+    def test_whisper_models_run_one_scenario_per_workload(self) -> None:
+        manifest = bench.load_manifest()
+        models = bench.select_models(manifest, "ci", None)
+        self.assertEqual(
+            [(sid, workload) for sid, _, workload in bench.plan_scenarios(models, None)],
+            [
+                ("whisper-tiny-en-q8", "transcribe"),
+                ("whisper-tiny-en-q8-stream", "stream"),
+                ("whisper-tiny-en-q8-stream-fit-audio", "stream-fit-audio"),
+                ("llama-qwen05-q4km", None),
+                ("diffusion-sdxs-512", None),
+            ],
+        )
+        wanted = ["noop", "whisper-tiny-en-q8-stream-fit-audio", "whisper-tiny-en-q8-stream"]
+        selected = bench.select_models(manifest, "ci", wanted)
+        self.assertEqual([m["id"] for m in selected], ["whisper-tiny-en-q8"])
+        self.assertEqual(
+            [sid for sid, _, _ in bench.plan_scenarios(selected, wanted)],
+            ["whisper-tiny-en-q8-stream", "whisper-tiny-en-q8-stream-fit-audio"],
+        )
+        self.assertEqual(
+            [m["id"] for m in bench.select_models(manifest, "ci", ["whisper-base-en-q8-stream"])],
+            ["whisper-base-en-q8"],
+        )
+        with self.assertRaises(bench.BenchmarkError):
+            bench.select_models(manifest, "ci", ["llama-qwen05-q4km-stream"])
+
+    def test_child_args_pass_the_workload(self) -> None:
+        args = bench.child_args(
+            "w-stream", "whisper", "CPU_ONLY", Path("out.json"), Path("m.bin"), Path("a.wav"), 5, "stream"
+        )
+        self.assertEqual(args[args.index("--workload") + 1], "stream")
+        self.assertNotIn(
+            "--workload", bench.child_args("l", "llama", "CPU_ONLY", Path("out.json"), Path("m.gguf"), None, 5)
+        )
+
     def test_ids_must_be_strings_that_match_entirely(self) -> None:
         manifest = bench.load_manifest()
         for bad in (123, None, "Upper", "trailing\n", "a_b", "-lead", ""):

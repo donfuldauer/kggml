@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperBackgroundFallback
 import com.donfuldauer.kggml.whisper.WhisperDecoding
+import com.donfuldauer.kggml.whisper.WhisperEncoderWindow
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,19 @@ internal object WhisperBeamSearchSnippet {
         return engine.transcribe(pcm, options = options).text
     }
     // snippet:end whisper-beam-search
+}
+
+internal object WhisperEncoderWindowSnippet {
+    // snippet:start whisper-encoder-window
+    // The encoder window is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    fun liveDictation(engine: WhisperEngine, microphone: Flow<ShortArray>): Flow<TranscriptionEvent> {
+        // Each speech turn and each partial hypothesis encodes only its own audio (+ 2 s margin), not 30 s.
+        val transcription = TranscriptionOptions(language = "en", encoderWindow = WhisperEncoderWindow.FitAudio())
+        val options = StreamingOptions(transcription = transcription)
+        return engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options = options)
+    }
+    // snippet:end whisper-encoder-window
 }
 
 internal object WhisperWordTimestampsSnippet {

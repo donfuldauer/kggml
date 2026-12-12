@@ -31,6 +31,10 @@
 
 // Appended to the patched copy of whisper.cpp by cmake/kggml-whisper-patch.cmake (#301): upstream's
 // whisper_lang_auto_detect_internal() at offset 0 with an abort callback. Hidden, never exported.
+// kggml #399 (cmake/kggml-whisper-patch.cmake, hidden): the encoder window the last whisper_full_with_state() on a
+// state ran with (0 = full), and whether a state encodes with Core ML (fixed 30 s input).
+extern "C" int kggml_upstream_state_audio_ctx(const whisper_state * state);
+extern "C" int kggml_upstream_state_uses_coreml(const whisper_state * state);
 extern "C" int kggml_upstream_lang_auto_detect(whisper_context * ctx, whisper_state * state, int n_threads,
                                                float * lang_probs, ggml_abort_callback abort_callback,
                                                void * abort_callback_data);
@@ -373,6 +377,7 @@ kggml_whisper_transcribe_params default_transcribe_params() {
     p.thold_ptsum = 0.01f;
     p.max_len = 0;
     p.split_on_word = 1;
+    p.audio_ctx = 0;
     return p;
 }
 
@@ -559,6 +564,11 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     }
     if (const auto s = check_decoding(p); s != KGGML_STATUS_OK) return s;
     if (const auto s = check_timestamps(p); s != KGGML_STATUS_OK) return s;
+    // Only the lower bound: a window above the model's is whisper_full_with_state()'s -5 (INVALID_ARGUMENT).
+    if (p.audio_ctx < 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("audio_ctx must be >= 0, was " + std::to_string(p.audio_ctx)).c_str());
+    }
 
     if (const auto s = choose_language(context, p.language, language); s != KGGML_STATUS_OK) return s;
 
@@ -588,6 +598,7 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     // whisper_full never advances (#387). Above 1 there is nothing to fall back to: decode once at that temperature.
     wparams.temperature_inc = p.temperature > 1.0f ? 0.0f : p.temperature_inc;
     wparams.initial_prompt = p.initial_prompt;
+    wparams.audio_ctx = p.audio_ctx; // fitted to the input by fit_audio_ctx() once the input length is known (#399)
     if (p.token_timestamps != 0 || p.max_len > 0) {
         // #303: otherwise whisper.cpp's own defaults stay untouched, so a call without timestamps runs as before.
         wparams.token_timestamps = true;
@@ -603,16 +614,47 @@ kggml_status make_full_params(const kggml_whisper_context * context, const kggml
     return KGGML_STATUS_OK;
 }
 
+/// Samples of one encoder frame: 2 mel frames of 160 samples (10 ms each) at 16 kHz, i.e. 20 ms.
+constexpr size_t kSamplesPerEncoderFrame = 320;
+
+/**
+ * The encoder window (#399) a decode of `n_feed` samples (already padded to the 1000 ms floor) runs with, for the
+ * requested `requested` frames on a model whose window is `model_ctx` frames. 0 (full window) stays 0, and so does a
+ * Core ML state (its encoder input is fixed at 30 s). A request above the model's window is passed on unchanged, so
+ * whisper_full_with_state() rejects it (-5). Otherwise the window is widened to cover every mel frame of the input
+ * (whisper.cpp computes 1 + (n - 200) / 160 of them: the bound below covers that with a frame to spare), which keeps
+ * the whole audio encoded and DTW's n_frames <= 2 * audio_ctx assertion true; input that needs the model's whole
+ * window or more runs the full window (0).
+ */
+int32_t fit_audio_ctx(int32_t requested, int32_t model_ctx, size_t n_feed, bool coreml) {
+    if (requested <= 0 || requested > model_ctx) return requested;
+    if (coreml) return 0;
+    const size_t needed = n_feed / kSamplesPerEncoderFrame + 1;
+    if (needed >= static_cast<size_t>(model_ctx)) return 0;
+    return std::max(requested, static_cast<int32_t>(needed));
+}
+
+/// fit_audio_ctx() for a decode of `n_feed` samples on `state` of `context`.
+int32_t fit_audio_ctx(const kggml_whisper_context * context, const whisper_state * state, int32_t requested,
+                      size_t n_feed) {
+    return fit_audio_ctx(requested, whisper_n_audio_ctx(context->ctx), n_feed,
+                         kggml_upstream_state_uses_coreml(state) != 0);
+}
+
 /// whisper_full_with_state()'s return code when the decoder KV cache could not be grown for more decoders.
 constexpr int kKvCacheAllocationFailed = -7;
 
+/// whisper_full_with_state()'s return code for an audio_ctx above the model's encoder window (#399).
+constexpr int kAudioCtxTooLarge = -5;
+
 /// Maps a non-zero whisper_full_with_state() return code to a kggml_status (#300): -7 (decoder KV cache allocation)
-/// is OUT_OF_MEMORY, -4 (too many decoders, unreachable through validated params) INVALID_ARGUMENT, every other
-/// failure NATIVE_FAILURE. 0 is OK.
+/// is OUT_OF_MEMORY, -4 (too many decoders, unreachable through validated params) and -5 (audio_ctx above the model's
+/// window, #399) INVALID_ARGUMENT, every other failure NATIVE_FAILURE. 0 is OK.
 kggml_status status_from_full_rc(int rc) noexcept {
     switch (rc) {
         case 0: return KGGML_STATUS_OK;
-        case -4: return KGGML_STATUS_INVALID_ARGUMENT;
+        case -4:
+        case kAudioCtxTooLarge: return KGGML_STATUS_INVALID_ARGUMENT;
         case kKvCacheAllocationFailed: return KGGML_STATUS_OUT_OF_MEMORY;
         default: return KGGML_STATUS_NATIVE_FAILURE;
     }
@@ -1354,6 +1396,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
             wparams.language = whisper_lang_str(language.id);
         }
 
+        wparams.audio_ctx = kggml::whisper::fit_audio_ctx(context, context->state, wparams.audio_ctx, n_feed);
         const int rc = kggml::whisper::run_full(context, context->state, wparams, feed, n_feed);
         // Before anything else, even a cancellation: a state left by a failed KV cache growth is never reused.
         if (rc == kggml::whisper::kKvCacheAllocationFailed) {
@@ -1473,6 +1516,15 @@ KGGML_WHISPER_API kggml_status kggml_whisper_max_prompt_tokens(const kggml_whisp
     });
 }
 
+KGGML_WHISPER_API kggml_status kggml_whisper_n_audio_ctx(const kggml_whisper_context * context, int32_t * out_frames) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_frames == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_frames is NULL");
+        *out_frames = whisper_n_audio_ctx(context->ctx);
+        return KGGML_STATUS_OK;
+    });
+}
+
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
     kggml_whisper_context * context, kggml_whisper_state * state, const float * samples, size_t n_samples,
     const kggml_whisper_transcribe_params * params, const int32_t * prompt_tokens, int32_t n_prompt_tokens,
@@ -1540,6 +1592,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
             wparams.language = whisper_lang_str(language.id);
         }
 
+        wparams.audio_ctx = kggml::whisper::fit_audio_ctx(context, state->state, wparams.audio_ctx, n_feed);
         const int rc = kggml::whisper::run_full(context, state->state, wparams, feed, n_feed);
         state->n_segments = 0;
         if (rc == kggml::whisper::kKvCacheAllocationFailed) {
@@ -1802,6 +1855,25 @@ KGGML_WHISPER_API void kggml_whisper_test_on_forced_kv_failure(void (*callback)(
 
 KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc) {
     return kggml::whisper::status_from_full_rc(rc);
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_audio_ctx(const kggml_whisper_context * context,
+                                                            const kggml_whisper_state * state,
+                                                            int32_t * out_audio_ctx) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out_audio_ctx == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_audio_ctx is NULL");
+        if (state != nullptr && (state->owner != context || state->state == nullptr)) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "state is not a live state of this context");
+        }
+        *out_audio_ctx = kggml_upstream_state_audio_ctx(state != nullptr ? state->state : context->state);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API int32_t kggml_whisper_test_fit_audio_ctx(int32_t requested, int32_t model_ctx, size_t n_samples,
+                                                           int32_t coreml) {
+    return kggml::whisper::fit_audio_ctx(requested, model_ctx, n_samples, coreml != 0);
 }
 #endif
 

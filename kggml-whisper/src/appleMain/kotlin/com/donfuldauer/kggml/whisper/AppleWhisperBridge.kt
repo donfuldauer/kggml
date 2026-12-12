@@ -25,6 +25,7 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_lang_name
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_lang_table_size
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_last_error
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_max_prompt_tokens
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_n_audio_ctx
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_pcm_to_whisper
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_request_abort
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_resampled_length
@@ -241,6 +242,12 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         RawIntResult(status, out.value)
     }
 
+    override fun audioContextSize(handle: Long): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        val status = kggml_whisper_n_audio_ctx(context(handle), out.ptr).toInt()
+        RawIntResult(status, out.value)
+    }
+
     override fun transcribeWithState(
         handle: Long,
         state: Long,
@@ -451,6 +458,7 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         p.thold_ptsum = params.timestampTokenSumThreshold
         p.max_len = params.maxSegmentChars
         p.split_on_word = params.splitOnWord.toInt()
+        p.audio_ctx = params.audioContext
         return WhisperStatus.OK
     }
 

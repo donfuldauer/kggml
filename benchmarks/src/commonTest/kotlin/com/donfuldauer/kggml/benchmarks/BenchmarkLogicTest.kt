@@ -259,6 +259,32 @@ class BenchmarkOptionsTest {
     }
 
     @Test
+    fun whisperWorkloads() {
+        fun scenario(workload: String?) = BenchmarkScenario.from(
+            BenchmarkOptions.from(
+                buildMap {
+                    put("scenario", "s")
+                    put("engine", "whisper")
+                    put("model", "tiny.bin")
+                    put("audio", "jfk.wav")
+                    workload?.let { put("workload", it) }
+                },
+            ),
+        )
+        assertEquals(BenchmarkScenario.WhisperTranscribe("s", "tiny.bin", "jfk.wav"), scenario(null))
+        assertEquals(BenchmarkScenario.WhisperTranscribe("s", "tiny.bin", "jfk.wav"), scenario("transcribe"))
+        assertEquals(BenchmarkScenario.WhisperStream("s", "tiny.bin", "jfk.wav", fitAudio = false), scenario("stream"))
+        assertEquals(
+            BenchmarkScenario.WhisperStream("s", "tiny.bin", "jfk.wav", fitAudio = true),
+            scenario("stream-fit-audio"),
+        )
+        assertEquals(
+            mapOf("workload" to "stream"),
+            BenchmarkOptions.parseCommandLine(arrayOf("--workload", "stream")),
+        )
+    }
+
+    @Test
     fun rejectsInvalidArguments() {
         val bad = listOf(
             arrayOf("--scenario"),
@@ -279,6 +305,8 @@ class BenchmarkOptionsTest {
             mapOf("scenario" to "x", "engine" to "noop", "threads" to "-1"),
             mapOf("scenario" to "x", "engine" to "noop", "repetitions" to "0"),
             mapOf("scenario" to "x", "engine" to "noop", "warmup" to "many"),
+            mapOf("scenario" to "x", "engine" to "noop", "workload" to "stream"),
+            mapOf("scenario" to "x", "engine" to "whisper", "model" to "m", "audio" to "a", "workload" to "live"),
         )
         invalid.forEach { values -> assertFailsWith<IllegalArgumentException>(values.toString()) { BenchmarkOptions.from(values) } }
     }
@@ -331,5 +359,34 @@ class BenchmarkReportTest {
             scenario,
         )
         assertEquals("cannot open tiny.bin (dir <dir>), audio jfk.wav", message)
+    }
+}
+
+class WordErrorRateTest {
+    @Test
+    fun punctuationAndCaseDoNotCount() {
+        assertEquals(0.0, WordErrorRate.of(BenchmarkScenario.WhisperStream.REFERENCE, BenchmarkScenario.WhisperStream.REFERENCE))
+        assertEquals(
+            0.0,
+            WordErrorRate.of(
+                BenchmarkScenario.WhisperStream.REFERENCE,
+                " and so my fellow americans ask not what your country can do for you ask what you can do for your country",
+            ),
+        )
+        assertEquals(listOf("don't", "stop", "42"), WordErrorRate.words("Don't -- STOP: 42!"))
+    }
+
+    @Test
+    fun countsSubstitutionsDeletionsAndInsertions() {
+        assertEquals(0.25, WordErrorRate.of("a b c d", "a x c d")) // one substitution
+        assertEquals(0.25, WordErrorRate.of("a b c d", "a b d")) // one deletion
+        assertEquals(0.25, WordErrorRate.of("a b c d", "a b c d e")) // one insertion
+        assertEquals(1.0, WordErrorRate.of("a b", ""))
+        assertEquals(1.5, WordErrorRate.of("a b", "x y z"))
+    }
+
+    @Test
+    fun anEmptyReferenceIsRejected() {
+        assertFailsWith<IllegalArgumentException> { WordErrorRate.of(" .. ", "a") }
     }
 }

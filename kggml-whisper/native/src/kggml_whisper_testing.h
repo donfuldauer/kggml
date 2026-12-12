@@ -137,6 +137,20 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_resolve_alignment_heads(const 
 /** The kggml_status a whisper_full_with_state() return code maps to (status_from_full_rc). */
 KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc);
 
+/**
+ * The encoder window (whisper.cpp's state exp_n_audio_ctx, 0 = the model's full window) the last decode ran with on
+ * `state`, or on the context's own state when `state` is NULL (#399).
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_audio_ctx(const kggml_whisper_context * context,
+                                                            const kggml_whisper_state * state, int32_t * out_audio_ctx);
+
+/**
+ * The audio_ctx a decode of `n_samples` (already padded to the 1000 ms floor) runs with for a requested `requested`
+ * on a model of `model_ctx` frames, `coreml` != 0 for a Core ML state (#399, fit_audio_ctx).
+ */
+KGGML_WHISPER_API int32_t kggml_whisper_test_fit_audio_ctx(int32_t requested, int32_t model_ctx, size_t n_samples,
+                                                           int32_t coreml);
+
 #ifdef __cplusplus
 }
 #endif

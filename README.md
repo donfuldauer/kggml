@@ -268,6 +268,39 @@ suspend fun transcribeHardAudio(engine: WhisperEngine, pcm: FloatArray): String 
 }
 ```
 
+#### Shorter encoder window for live dictation
+
+Whisper's encoder processes a fixed 30 s window, so by default a 2 s utterance costs as much encoder work as 30 s of
+audio. That fixed cost is most of a streaming turn's latency on phone CPUs. `WhisperEncoderWindow.FitAudio()` encodes a
+window fitted to each call's audio instead (its length plus a 2 s margin, rounded up to 1.28 s steps; whisper.cpp's
+`audio_ctx`): every speech turn and partial hypothesis of `transcribeStream`, and every `transcribe` of a short clip.
+Input longer than 30 s, Core ML encoders and language detection always use the full window. Whisper was trained on
+30 s windows, so a shorter window can cost some accuracy and, on some models, repeated or invented words at the end of
+the audio ([Known limitations](docs/KNOWN_LIMITATIONS.md)): `Full` stays the default.
+The encoder window is experimental API and needs `@OptIn(ExperimentalKggmlApi::class)`:
+
+<!-- snippet: whisper-encoder-window -->
+```kotlin
+// The encoder window is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+fun liveDictation(engine: WhisperEngine, microphone: Flow<ShortArray>): Flow<TranscriptionEvent> {
+    // Each speech turn and each partial hypothesis encodes only its own audio (+ 2 s margin), not 30 s.
+    val transcription = TranscriptionOptions(language = "en", encoderWindow = WhisperEncoderWindow.FitAudio())
+    val options = StreamingOptions(transcription = transcription)
+    return engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options = options)
+}
+```
+
+Measured with the `:benchmarks` suite (`whisper-*-stream` and `whisper-*-stream-fit-audio` scenarios: the 11 s
+`jfk.wav` streamed in 20 ms chunks, greedy decoding, Linux x86_64 CPU, 4 threads; median of the suite's repetitions):
+
+| Model | `Full` | `FitAudio()` | Speed-up | Word error rate (`Full` / `FitAudio()`) |
+| --- | ---: | ---: | ---: | --- |
+| base.en q8_0 | 2,708 ms | 607 ms | 4.5× | 0.00 / 0.00 |
+| tiny.en q8_0 | 1,127 ms | 1,097 ms | 1.0× | 0.09 / 8.1 (repeated words) |
+
+Measure on your own models and devices before turning it on; tiny.en is not a good fit for it.
+
 #### Language detection
 
 `detectLanguage` finds out which language is spoken without transcribing: one encoder pass and one decoder step over

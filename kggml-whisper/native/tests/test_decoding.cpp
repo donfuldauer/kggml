@@ -289,7 +289,8 @@ TEST(Decoding, FullReturnCodesMapToTypedStatuses) {
     EXPECT_EQ(kggml_whisper_test_status_from_full_rc(0), KGGML_STATUS_OK);
     EXPECT_EQ(kggml_whisper_test_status_from_full_rc(-4), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_whisper_test_status_from_full_rc(-7), KGGML_STATUS_OUT_OF_MEMORY);
-    for (const int32_t rc : {-1, -2, -3, -5, -6, -8, -9, 1}) {
+    EXPECT_EQ(kggml_whisper_test_status_from_full_rc(-5), KGGML_STATUS_INVALID_ARGUMENT);
+    for (const int32_t rc : {-1, -2, -3, -6, -8, -9, 1}) {
         EXPECT_EQ(kggml_whisper_test_status_from_full_rc(rc), KGGML_STATUS_NATIVE_FAILURE) << rc;
     }
 }

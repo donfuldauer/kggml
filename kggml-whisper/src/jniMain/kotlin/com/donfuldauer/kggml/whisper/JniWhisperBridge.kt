@@ -83,6 +83,7 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         params.tokenTimestamps.toInt(),
         params.maxSegmentChars,
         params.splitOnWord.toInt(),
+        params.audioContext,
     )
 
     /** The `floats` argument of [KggmlWhisperJni.nativeTranscribe], in [KggmlWhisperJni.TRANSCRIBE_FLOAT_COUNT] order. */
@@ -148,6 +149,9 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
     override fun stateFree(state: Long) = KggmlWhisperJni.nativeStateFree(state)
 
     override fun maxPromptTokens(handle: Long): RawIntResult = intResult { KggmlWhisperJni.nativeMaxPromptTokens(handle, it) }
+
+    override fun audioContextSize(handle: Long): RawIntResult =
+        intResult { KggmlWhisperJni.nativeAudioContextSize(handle, it) }
 
     override fun transcribeWithState(
         handle: Long,

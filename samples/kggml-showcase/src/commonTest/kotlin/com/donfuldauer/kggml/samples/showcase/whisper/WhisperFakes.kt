@@ -80,6 +80,9 @@ class FakeTranscriber(
 
     /** `wordTimestamps` of every [stream] and [transcribe] call, in order. */
     val streamWordTimestamps = mutableListOf<Boolean>()
+
+    /** `fitAudio` of every [stream] call, in order. */
+    val streamFitAudio = mutableListOf<Boolean>()
     val transcribeWordTimestamps = mutableListOf<Boolean>()
     var closed = false
         private set
@@ -102,8 +105,14 @@ class FakeTranscriber(
     override val appliedConfig: BackendConfig get() = profileConfig ?: config
 
     @OptIn(ExperimentalKggmlApi::class)
-    override fun stream(audio: Flow<FloatArray>, format: CaptureFormat, wordTimestamps: Boolean): Flow<TranscriptionEvent> = flow {
+    override fun stream(
+        audio: Flow<FloatArray>,
+        format: CaptureFormat,
+        wordTimestamps: Boolean,
+        fitAudio: Boolean,
+    ): Flow<TranscriptionEvent> = flow {
         streamWordTimestamps += wordTimestamps
+        streamFitAudio += fitAudio
         var samples = 0L
         val words = mutableListOf<String>()
         val timedWords = mutableListOf<TranscriptionWord>()

@@ -190,6 +190,9 @@ internal class FakeWhisperBridge(
     var stateCreateStatus: Int = WhisperStatus.OK
     var maxPrompt: Int = 223
 
+    /** The model's encoder window (`kggml_whisper_n_audio_ctx`, #399): 1500 frames = 30 s, like every released model. */
+    var audioContext: Int = 1500
+
     /** Status returned by every `transcribeWithState` (after the listener ran); OK by default. */
     var stateTranscribeStatus: (StateTranscribeCall) -> Int = { WhisperStatus.OK }
 
@@ -442,6 +445,11 @@ internal class FakeWhisperBridge(
     override fun maxPromptTokens(handle: Long): RawIntResult {
         checkAlive(handle)
         return RawIntResult(WhisperStatus.OK, maxPrompt)
+    }
+
+    override fun audioContextSize(handle: Long): RawIntResult {
+        checkAlive(handle)
+        return RawIntResult(WhisperStatus.OK, audioContext)
     }
 
     override fun transcribeWithState(

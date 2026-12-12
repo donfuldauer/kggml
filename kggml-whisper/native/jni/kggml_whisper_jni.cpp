@@ -48,8 +48,8 @@ constexpr jint kVersionSystemInfo = 3;
 
 // Layout of the `ints` argument of nativeTranscribe(); mirrored by KggmlWhisperJni.TRANSCRIBE_* in Kotlin.
 // n_threads, translate, no_context, single_segment, no_timestamps, max_tokens, decoding, best_of, beam_size,
-// suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word
-constexpr jsize kTranscribeIntCount = 14;
+// suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word, audio_ctx
+constexpr jsize kTranscribeIntCount = 15;
 // Layout of the `floats` argument: temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold,
 // thold_pt, thold_ptsum.
 constexpr jsize kTranscribeFloatCount = 7;
@@ -169,6 +169,7 @@ struct TranscribeArgs {
         params.token_timestamps = flags[11];
         params.max_len = flags[12];
         params.split_on_word = flags[13];
+        params.audio_ctx = flags[14];
         params.thold_pt = values[5];
         params.thold_ptsum = values[6];
         params.temperature = values[0];
@@ -507,7 +508,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
 /**
  * Transcribes `count` 16 kHz mono samples of `samples`, copied into native memory first so no JNI critical region
  * is held during inference (#218). `ints` holds n_threads, translate, no_context, single_segment, no_timestamps,
- * max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word;
+ * max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word,
+ * audio_ctx;
  * `floats` temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold, thold_pt, thold_ptsum.
  * Returns a kggml_status.
  */
@@ -685,6 +687,18 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMaxPromptTokens)(JNIEnv * env, jclass, jl
         if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
         int32_t value = 0;
         const kggml_status status = kggml_whisper_max_prompt_tokens(from_handle(handle), &value);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
+        return static_cast<jint>(status);
+    });
+}
+
+/** kggml_whisper_n_audio_ctx(): the model's encoder window in frames of 20 ms (#399), written to out[0]. */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeAudioContextSize)(JNIEnv * env, jclass, jlong handle, jintArray out) {
+    return jni_guard([&]() -> jint {
+        if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t value = 0;
+        const kggml_status status = kggml_whisper_n_audio_ctx(from_handle(handle), &value);
         const jint out_value = value;
         env->SetIntArrayRegion(out, 0, 1, &out_value);
         return static_cast<jint>(status);
@@ -990,6 +1004,26 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTestFlashAttn)(JNIEnv *, jclass, jlong ha
         return flash;
 #else
         (void) handle;
+        return -1;
+#endif
+    });
+}
+
+/**
+ * Encoder window (exp_n_audio_ctx, 0 = full) the last decode on `state` (0: the context's own state) of context
+ * `handle` ran with (#399), or -1 when test hooks are unavailable.
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTestAudioCtx)(JNIEnv *, jclass, jlong handle, jlong state) {
+    return jni_guard([&]() -> jint {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+        int32_t window = -1;
+        if (kggml_whisper_test_audio_ctx(from_handle(handle), state_from_handle(state), &window) != KGGML_STATUS_OK) {
+            return -1;
+        }
+        return window;
+#else
+        (void) handle;
+        (void) state;
         return -1;
 #endif
     });

@@ -82,6 +82,11 @@ public data class WhisperEngineOptions(
  *   [com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment.words] and [WhisperSegment.tokens]. Needs
  *   [noTimestamps] `false`. Experimental: word timing and its data model may change (#303). Reading it requires
  *   `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy` uses experimental API too.
+ * @property encoderWindow how much audio the encoder processes per decode: [WhisperEncoderWindow.Full] (default, the
+ *   model's 30 s window) or [WhisperEncoderWindow.FitAudio] (a window fitted to the call's audio, much cheaper for short
+ *   input such as streaming turns; see [WhisperEncoderWindow] for its accuracy trade-off). Experimental: the encoder
+ *   window option may change (#399). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
+ *   constructor or to `copy` uses experimental API too.
  */
 public data class TranscriptionOptions(
     val language: String? = null,
@@ -107,6 +112,8 @@ public data class TranscriptionOptions(
     val suppressNonSpeechTokens: Boolean = false,
     @property:ExperimentalKggmlApi
     val timestamps: TimestampOptions? = null,
+    @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi
+    val encoderWindow: WhisperEncoderWindow = WhisperEncoderWindow.Full,
 ) {
     init {
         require(maxTokens >= 0) { "maxTokens must be >= 0, was $maxTokens" }

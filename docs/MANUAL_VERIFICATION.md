@@ -379,3 +379,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#389] Whisper, llama and diffusion each load from the published `-jvm` jars alone (no native path) on macOS
   arm64 and Windows x86_64 —
   [whisper-only-minimal README, "Manual check: desktop natives from the published jars"](../samples/whisper-only-minimal/README.md#manual-check-desktop-natives-from-the-published-jars)
+- [ ] [#399] Live dictation on a mid-range Android phone with base.en (and small.en): turns commit sooner with
+  **Fit encoder window** and the transcript stays correct —
+  [samples/kggml-showcase/README.md, "Live dictation with a fitted encoder window"](../samples/kggml-showcase/README.md#live-dictation-with-a-fitted-encoder-window)

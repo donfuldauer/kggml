@@ -15,6 +15,26 @@ internal sealed interface BenchmarkScenario {
         }
     }
 
+    /**
+     * `WhisperEngine.transcribeStream` of [audioPath] in [CHUNK_MS] chunks, language `en`, greedy, no partial
+     * hypotheses (so every repetition decodes the same turns), with the full encoder window or, with [fitAudio],
+     * `WhisperEncoderWindow.FitAudio()` (#399). The committed text is scored against [REFERENCE].
+     */
+    data class WhisperStream(
+        override val id: String,
+        val modelPath: String,
+        val audioPath: String,
+        val fitAudio: Boolean,
+    ) : BenchmarkScenario {
+        internal companion object {
+            const val CHUNK_MS: Int = 20
+
+            /** What is said in `jfk.wav` (the manifest's audio), as whisper.cpp's README transcribes it. */
+            const val REFERENCE: String =
+                "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+        }
+    }
+
     /** `LlamaEngine.generate` of the [PromptBuilder] prompt, greedy, [MAX_TOKENS] tokens, full prefill each time. */
     data class LlamaGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
         internal companion object {
@@ -47,11 +67,14 @@ internal sealed interface BenchmarkScenario {
             fun model() = resolve(requireNotNull(options.model) { "--${BenchmarkOptions.MODEL} is required" })
             return when (options.engine) {
                 BenchmarkEngine.NOOP -> Noop(id)
-                BenchmarkEngine.WHISPER -> WhisperTranscribe(
-                    id,
-                    model(),
-                    resolve(requireNotNull(options.audio) { "--${BenchmarkOptions.AUDIO} is required" }),
-                )
+                BenchmarkEngine.WHISPER -> {
+                    val audio = resolve(requireNotNull(options.audio) { "--${BenchmarkOptions.AUDIO} is required" })
+                    when (options.workload) {
+                        WhisperWorkload.TRANSCRIBE -> WhisperTranscribe(id, model(), audio)
+                        WhisperWorkload.STREAM -> WhisperStream(id, model(), audio, fitAudio = false)
+                        WhisperWorkload.STREAM_FIT_AUDIO -> WhisperStream(id, model(), audio, fitAudio = true)
+                    }
+                }
                 BenchmarkEngine.LLAMA -> LlamaGenerate(id, model())
                 BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
             }

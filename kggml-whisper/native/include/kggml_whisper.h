@@ -345,6 +345,16 @@ typedef struct kggml_whisper_transcribe_params {
     int32_t max_len;       /* >= 0 [0 = no limit]: re-split segments to at most this many characters (soft: never inside
                                  a token, and with split_on_word never inside a word); > 0 implies token_timestamps */
     int32_t split_on_word; /* 1 = with max_len, split at word rather than token boundaries [1] */
+    /*
+     * Encoder window (#399): whisper_full_params.audio_ctx, in encoder frames of 20 ms. 0 (default) encodes the
+     * model's full window (kggml_whisper_n_audio_ctx(), 1500 = 30 s for released models) whatever the input length.
+     * 1 .. n_audio_ctx encodes only that many frames, which makes the encoder pass proportionally cheaper for short
+     * input. A window shorter than the input (after the 1000 ms padding floor) is widened to fit it, and input longer
+     * than the model's window encodes the full window, so no audio is ever cut off. A context or state that encodes
+     * with Core ML (fixed 30 s input) always encodes the full window. Negative values and values above the model's
+     * window are INVALID_ARGUMENT. Language detection always encodes the full window.
+     */
+    int32_t audio_ctx;
 } kggml_whisper_transcribe_params;
 
 /** Decoding strategy of kggml_whisper_transcribe_params.decoding (whisper_sampling_strategy). */
@@ -353,13 +363,19 @@ typedef enum kggml_whisper_decoding {
     KGGML_WHISPER_DECODING_BEAM_SEARCH = 1 /* beam_size beams at temperature 0, best_of sampled decoders above */
 } kggml_whisper_decoding;
 
+/**
+ * The model's encoder window in encoder frames of 20 ms (hparams.n_audio_ctx: 1500 = 30 s for released Whisper models),
+ * the largest kggml_whisper_transcribe_params.audio_ctx (#399).
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_n_audio_ctx(const kggml_whisper_context * context, int32_t * out_frames);
+
 /** Upper bound of best_of and beam_size (whisper.cpp's WHISPER_MAX_DECODERS). */
 #define KGGML_WHISPER_MAX_DECODERS 8
 
 /**
  * Fills `params` with defaults (auto language, greedy with best_of 5, temperature fallback 0.2, whisper.cpp's
  * default thresholds 0.6 / 2.4 / -1, suppress_blank 1, no token timestamps (thresholds 0.01 / 0.01, split_on_word 1),
- * every other flag 0).
+ * the full encoder window (audio_ctx 0), every other flag 0).
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_default_params(kggml_whisper_transcribe_params * params);
 

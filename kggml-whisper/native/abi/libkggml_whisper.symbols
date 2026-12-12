@@ -18,6 +18,7 @@ kggml_whisper_lang_name
 kggml_whisper_lang_table_size
 kggml_whisper_last_error
 kggml_whisper_max_prompt_tokens
+kggml_whisper_n_audio_ctx
 kggml_whisper_pcm_downmix_f32
 kggml_whisper_pcm_s16_to_f32
 kggml_whisper_pcm_to_whisper
