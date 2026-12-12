@@ -689,7 +689,7 @@ kggml_status validate_image_to_image(const kggml_diffusion_context & context,
                             .c_str());
         }
     }
-    if (!(p.strength > 0.0f && p.strength <= 1.0f)) { // NaN fails too
+    if (std::isnan(p.strength) || p.strength <= 0.0f || p.strength > 1.0f) {
         return fail(KGGML_STATUS_INVALID_ARGUMENT,
                     ("strength must be in (0, 1], got " + std::to_string(p.strength)).c_str());
     }
