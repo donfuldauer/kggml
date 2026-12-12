@@ -8,7 +8,7 @@ the README and samples document (the docs audit checks every documented coordina
 
 | Coordinate | Contents |
 | --- | --- |
-| `com.donfuldauer:kggml-bom` | BOM (`pom` packaging) constraining the eight libraries below |
+| `com.donfuldauer:kggml-bom` | BOM (`pom` packaging) constraining the nine libraries below |
 | `com.donfuldauer:kggml-core-api` | Kotlin Multiplatform library: root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64` |
 | `com.donfuldauer:kggml-runtime` | same; the `-jvm` jar carries the runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`; the AAR carries `arm64-v8a` and `x86_64` |
 | `com.donfuldauer:kggml-runtime-vulkan` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; optional GPU add-on: the AAR carries `libggml-vulkan.so` (`arm64-v8a`, `x86_64`), the `-jvm` jar the `linux-x86_64` and `windows-x86_64` Vulkan modules (the Windows one built with the pinned Vulkan SDK, `scripts/ci/setup/windows.ps1 -Vulkan`); no-op on iOS and macOS |
@@ -17,6 +17,7 @@ the README and samples document (the docs audit checks every documented coordina
 | `com.donfuldauer:kggml-llama` | same; the AAR carries the llama JNI libraries |
 | `com.donfuldauer:kggml-diffusion` | same; the AAR carries the diffusion JNI libraries |
 | `com.donfuldauer:kggml-model-manager` | same (pure Kotlin) |
+| `com.donfuldauer:kggml-audio` | same (pure Kotlin, optional microphone capture) |
 
 Every component has a POM (MIT license, SCM, developer), Gradle module metadata (`.module`), a `-sources.jar`, a
 `-javadoc.jar` (the module's Dokka HTML API reference), `.md5`/`.sha1`/`.sha256`/`.sha512` checksums and a PGP

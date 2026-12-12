@@ -23,6 +23,7 @@ class ArchitectureTest {
         "kggml-llama" to "com.donfuldauer.kggml.llama",
         "kggml-diffusion" to "com.donfuldauer.kggml.diffusion",
         "kggml-model-manager" to "com.donfuldauer.kggml.models",
+        "kggml-audio" to "com.donfuldauer.kggml.audio",
         "kggml-test-support" to "com.donfuldauer.kggml.testing",
         "kggml-benchmark" to "com.donfuldauer.kggml.benchmark",
         "kggml-benchmark-app" to "com.donfuldauer.kggml.benchmark.app",

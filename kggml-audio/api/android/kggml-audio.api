@@ -1,0 +1,95 @@
+public final class com/donfuldauer/kggml/audio/AppleAudioSession : java/lang/Enum {
+	public static final field PLAY_AND_RECORD Lcom/donfuldauer/kggml/audio/AppleAudioSession;
+	public static final field RECORD Lcom/donfuldauer/kggml/audio/AppleAudioSession;
+	public static final field UNMANAGED Lcom/donfuldauer/kggml/audio/AppleAudioSession;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/audio/AppleAudioSession;
+	public static fun values ()[Lcom/donfuldauer/kggml/audio/AppleAudioSession;
+}
+
+public final class com/donfuldauer/kggml/audio/AudioCaptureException : java/lang/Exception {
+	public fun <init> (Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getReason ()Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+}
+
+public final class com/donfuldauer/kggml/audio/AudioCaptureException$Reason : java/lang/Enum {
+	public static final field ALREADY_CAPTURING Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static final field DEVICE_LOST Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static final field INTERRUPTED Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static final field OVERFLOW Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static final field PERMISSION_DENIED Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static final field PLATFORM_ERROR Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static final field UNAVAILABLE Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static final field UNSUPPORTED_FORMAT Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+	public static fun values ()[Lcom/donfuldauer/kggml/audio/AudioCaptureException$Reason;
+}
+
+public final class com/donfuldauer/kggml/audio/CaptureFormat {
+	public fun <init> (II)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun copy (II)Lcom/donfuldauer/kggml/audio/CaptureFormat;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/audio/CaptureFormat;IIILjava/lang/Object;)Lcom/donfuldauer/kggml/audio/CaptureFormat;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChannels ()I
+	public final fun getSampleRate ()I
+	public fun hashCode ()I
+	public final fun samplesIn (I)I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/audio/CaptureOverflow : java/lang/Enum {
+	public static final field DROP_OLDEST Lcom/donfuldauer/kggml/audio/CaptureOverflow;
+	public static final field FAIL Lcom/donfuldauer/kggml/audio/CaptureOverflow;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/donfuldauer/kggml/audio/CaptureOverflow;
+	public static fun values ()[Lcom/donfuldauer/kggml/audio/CaptureOverflow;
+}
+
+public final class com/donfuldauer/kggml/audio/MicrophoneCapture {
+	public fun <init> (Lcom/donfuldauer/kggml/audio/MicrophoneConfig;)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/audio/MicrophoneConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun format (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun frames ()Lkotlinx/coroutines/flow/Flow;
+	public final fun getConfig ()Lcom/donfuldauer/kggml/audio/MicrophoneConfig;
+}
+
+public final class com/donfuldauer/kggml/audio/MicrophoneConfig {
+	public static final field Companion Lcom/donfuldauer/kggml/audio/MicrophoneConfig$Companion;
+	public static final field DEFAULT_BUFFER_CHUNKS I
+	public static final field DEFAULT_CHUNK_MS I
+	public static final field DEFAULT_SAMPLE_RATE I
+	public static final field MAX_BUFFER_CHUNKS I
+	public static final field MAX_CHUNK_MS I
+	public static final field MAX_SAMPLE_RATE I
+	public static final field MIN_BUFFER_CHUNKS I
+	public static final field MIN_CHUNK_MS I
+	public static final field MIN_SAMPLE_RATE I
+	public fun <init> ()V
+	public fun <init> (IIIILcom/donfuldauer/kggml/audio/CaptureOverflow;Lcom/donfuldauer/kggml/audio/AppleAudioSession;)V
+	public synthetic fun <init> (IIIILcom/donfuldauer/kggml/audio/CaptureOverflow;Lcom/donfuldauer/kggml/audio/AppleAudioSession;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()Lcom/donfuldauer/kggml/audio/CaptureOverflow;
+	public final fun component6 ()Lcom/donfuldauer/kggml/audio/AppleAudioSession;
+	public final fun copy (IIIILcom/donfuldauer/kggml/audio/CaptureOverflow;Lcom/donfuldauer/kggml/audio/AppleAudioSession;)Lcom/donfuldauer/kggml/audio/MicrophoneConfig;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/audio/MicrophoneConfig;IIIILcom/donfuldauer/kggml/audio/CaptureOverflow;Lcom/donfuldauer/kggml/audio/AppleAudioSession;ILjava/lang/Object;)Lcom/donfuldauer/kggml/audio/MicrophoneConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAppleSession ()Lcom/donfuldauer/kggml/audio/AppleAudioSession;
+	public final fun getBufferChunks ()I
+	public final fun getChannels ()I
+	public final fun getChunkMs ()I
+	public final fun getOverflow ()Lcom/donfuldauer/kggml/audio/CaptureOverflow;
+	public final fun getSampleRate ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/audio/MicrophoneConfig$Companion {
+}
+

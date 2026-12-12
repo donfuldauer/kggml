@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The instrumented test app records from the emulator's / device's microphone; the library itself declares no
+     permission (apps declare RECORD_AUDIO themselves, module README). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+</manifest>

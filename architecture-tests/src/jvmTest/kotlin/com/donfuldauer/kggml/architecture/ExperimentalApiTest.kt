@@ -37,6 +37,7 @@ class ExperimentalApiTest {
         "kggml-llama",
         "kggml-diffusion",
         "kggml-model-manager",
+        "kggml-audio",
     )
 
     private val library: KoScope by lazy {

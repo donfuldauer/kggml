@@ -1,5 +1,8 @@
 package com.donfuldauer.kggml.samples.showcase.whisper
 
+import com.donfuldauer.kggml.audio.MicrophoneCapture
+import com.donfuldauer.kggml.audio.MicrophoneConfig
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import kotlin.math.sqrt
 import kotlinx.coroutines.flow.Flow
 
@@ -15,7 +18,8 @@ data class CaptureFormat(val sampleRate: Int, val channels: Int) {
 }
 
 /**
- * Live microphone PCM source (44.1 / 48 kHz, mono or stereo, as delivered by the platform).
+ * Live microphone PCM source. The app's own seam over `kggml-audio` ([MicrophoneAudioCapture]), so the Whisper Studio's
+ * tests can drive it with a fake.
  *
  * Audio never touches the file system: chunks are handed straight to `WhisperEngine.transcribeStream`, which
  * downmixes and resamples them natively.
@@ -36,8 +40,32 @@ interface AudioCapture {
     fun frames(): Flow<FloatArray>
 }
 
-/** The platform microphone, or `null` when this platform has no supported capture path. */
-expect fun platformAudioCapture(): AudioCapture?
+/** The platform microphone through `kggml-audio`, or `null` when this platform has no supported capture path. */
+fun platformAudioCapture(): AudioCapture? = MicrophoneAudioCapture()
+
+/**
+ * The microphone through `kggml-audio`'s [MicrophoneCapture] (Android `AudioRecord`, iOS `AVAudioEngine`, desktop
+ * `javax.sound.sampled`): 16 kHz mono when the device supports it, else the nearest format it delivers, which
+ * `transcribeStream` resamples natively.
+ */
+@OptIn(ExperimentalKggmlApi::class) // kggml-audio is experimental API.
+class MicrophoneAudioCapture : AudioCapture {
+    private val microphone = MicrophoneCapture(MicrophoneConfig(sampleRate = 16_000, chunkMs = 100))
+
+    override suspend fun prepare(): CaptureFormat {
+        requestMicrophonePermission()
+        val format = microphone.format()
+        return CaptureFormat(format.sampleRate, format.channels)
+    }
+
+    override fun frames(): Flow<FloatArray> = microphone.frames()
+}
+
+/**
+ * Asks for microphone permission where the platform lets a library-level call do it (iOS); on Android `MainActivity`
+ * requests `RECORD_AUDIO`, and desktops need none. A denied permission makes capture fail with a visible error.
+ */
+expect suspend fun requestMicrophonePermission()
 
 /** Reads a local audio file fully into memory (no temporary copies are written). */
 expect fun readAudioFile(path: String): ByteArray

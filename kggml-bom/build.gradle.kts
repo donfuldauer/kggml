@@ -25,6 +25,7 @@ val kggmlLibraryModules: List<String> = listOf(
     ":kggml-llama",
     ":kggml-diffusion",
     ":kggml-model-manager",
+    ":kggml-audio",
 )
 
 dependencies {

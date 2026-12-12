@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs every Android instrumented test suite (libraries + samples) on a connected device or emulator, with the real
 # native libraries packaged into the APKs (-Pkggml.bundleNative=true) and required (-Pkggml.requireNative=true):
-#   :kggml-{core-api,runtime,whisper,llama,diffusion,model-manager}  commonTest + the native engine contracts on ART
+#   :kggml-{core-api,runtime,whisper,llama,diffusion,model-manager,audio}  commonTest + the native engine contracts on ART
 #   :kggml-runtime-vulkan          the Android GPU add-on is found and registered (CPU fallback without a GPU)
 #   :kggml-runtime-opencl          the OpenCL add-on is packaged; registered only on devices with OpenCL
 #   :samples:kggml-showcase        Compose UI tests (fakes) + real-engine end-to-end UI tests
@@ -109,6 +109,7 @@ rc=0
   :kggml-llama:connectedAndroidDeviceTest \
   :kggml-diffusion:connectedAndroidDeviceTest \
   :kggml-model-manager:connectedAndroidDeviceTest \
+  :kggml-audio:connectedAndroidDeviceTest \
   -Pkggml.bundleNative=true -Pkggml.requireNative=true "$@" || rc=$?
 
 # The samples against this checkout (an included build), with the native libraries built and packaged.

@@ -53,6 +53,7 @@ include(
     ":kggml-llama",
     ":kggml-diffusion",
     ":kggml-model-manager",
+    ":kggml-audio",
 )
 
 // Unpublished test code shared by the engine modules' commonTest source sets (fakes, EngineLifecycleContract).

@@ -34,6 +34,7 @@ MODULES = (
     "kggml-llama",
     "kggml-diffusion",
     "kggml-model-manager",
+    "kggml-audio",
 )
 GROUP = "com.donfuldauer"
 

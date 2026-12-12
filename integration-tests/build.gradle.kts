@@ -49,6 +49,7 @@ kotlin {
                 implementation(project(":kggml-whisper"))
                 implementation(project(":kggml-llama"))
                 implementation(project(":kggml-diffusion"))
+                implementation(project(":kggml-audio"))
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.core)
             }

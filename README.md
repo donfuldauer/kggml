@@ -46,7 +46,8 @@ The API reference (KDoc of every module, rendered with Dokka) is published with 
 - [Installation](#installation)
 - [Versioning and API stability](#versioning-and-api-stability)
 - [Usage](#usage): [Whisper](#speech-to-text-kggml-whisper), [Llama](#text-generation-kggml-llama),
-  [Diffusion](#image-generation-kggml-diffusion), [Model manager](#downloads-and-memory-kggml-model-manager)
+  [Diffusion](#image-generation-kggml-diffusion), [Model manager](#downloads-and-memory-kggml-model-manager),
+  [Microphone](#microphone-capture-kggml-audio)
 - [Compute backends](#compute-backends)
 - [Native libraries](#native-libraries)
 - [macOS (Kotlin/Native)](#macos-kotlinnative)
@@ -63,12 +64,13 @@ Kggml is split into small Gradle modules so an app includes only the native code
 
 ```mermaid
 flowchart TD
-    app["your app"] --> W & L & D & MM
+    app["your app"] --> W & L & D & MM & AU
 
     W["kggml-whisper<br/>whisper.cpp"]
     L["kggml-llama<br/>llama.cpp + libmtmd"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
     MM["kggml-model-manager<br/>pure Kotlin, optional"]
+    AU["kggml-audio<br/>microphone capture<br/>pure Kotlin, optional"]
 
     R["kggml-runtime<br/>the one shared copy of ggml<br/>CPU everywhere, Metal on Apple platforms"]
     VK["kggml-runtime-vulkan"]
@@ -78,7 +80,7 @@ flowchart TD
     W & L & D --> R
     VK & CL -.->|"optional GPU add-ons,<br/>registered at load"| R
     R --> API
-    MM --> API
+    MM & AU --> API
 ```
 
 | Module | What it contains |
@@ -91,6 +93,7 @@ flowchart TD
 | `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision-language models. |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. |
 | `kggml-model-manager` | Optional. Resumable, SHA-256-checked downloads, model header inspection, peak-RAM estimates, disk and memory caches. Pure Kotlin. |
+| `kggml-audio` | Optional, experimental. `MicrophoneCapture`: the platform microphone (`AudioRecord`, `AVAudioEngine`, `javax.sound.sampled`) as a `Flow<FloatArray>` for `WhisperEngine.transcribeStream`. Pure Kotlin. |
 | `kggml-bom` | Bill of materials that aligns the versions of all the modules above. |
 
 How the pieces fit together:
@@ -152,6 +155,7 @@ sourceSets {
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
         implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
+        implementation("com.donfuldauer:kggml-audio") // optional: microphone capture
         implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
         implementation("com.donfuldauer:kggml-runtime-opencl") // optional: Android GPU (OpenCL, Adreno)
     }
@@ -381,6 +385,36 @@ Run before a release on a desktop (JVM) or an Apple-silicon Mac; the random-weig
    word starts with the waveform): each word, in particular "ask", "not", "country" and "you", must start within about
    200 ms of the printed start in both runs, and the DTW run must not be worse than the heuristic one. Words follow the
    text ("fellow Americans," keeps its comma), and no word has an empty text.
+
+#### Microphone capture (`kggml-audio`)
+
+The optional `kggml-audio` module turns the device microphone into the `Flow<FloatArray>` that `transcribeStream`
+takes, on Android, iOS, macOS and JVM desktops, so an app does not need its own `AudioRecord` / `AVAudioEngine` /
+`TargetDataLine` code. Collecting `frames()` opens the microphone and cancelling releases it; `format()` says which
+rate the device actually delivers. Audio is read on its own thread into a bounded buffer, and a full buffer ends the
+flow with `OVERFLOW` instead of dropping audio silently. Failures are an `AudioCaptureException` with a `reason`, which
+reaches your collector unchanged through `transcribeStream`. The app holds the microphone permission itself; the
+library never requests it. Setup per platform (Android permission and foreground service, iOS `Info.plist` and
+`AVAudioSession` modes, macOS consent): [`kggml-audio/README.md`](kggml-audio/README.md). The module is experimental
+API and needs `@OptIn(ExperimentalKggmlApi::class)`:
+
+<!-- snippet: audio-capture -->
+```kotlin
+// kggml-audio is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun dictate() {
+    val mic = MicrophoneCapture(MicrophoneConfig(sampleRate = 16_000, chunkMs = 100))
+    val format = mic.format() // what this device delivers: 16 kHz here, or the nearest rate it supports
+    try {
+        engine.transcribeStream(mic.frames(), sampleRate = format.sampleRate, channels = format.channels)
+            .collect { event ->
+                if (event is TranscriptionEvent.CommittedSegment) println(event.text)
+            }
+    } catch (e: AudioCaptureException) {
+        println("Microphone stopped: ${e.reason}") // PERMISSION_DENIED, INTERRUPTED, DEVICE_LOST, …
+    }
+}
+```
 
 ### Text generation (`kggml-llama`)
 
@@ -780,7 +814,8 @@ fallback.onEnterForeground() // restores the previous BackendConfig
 With `ComputeBackend.CPU_ONLY`, `whisper_context_params.use_gpu` is `false` before the model loads, so whisper.cpp
 runs on Apple Accelerate and ARM NEON only. Smaller models (`tiny`, `base`) keep CPU transcription fast. Also enable
 the `audio` background mode in your app's `Info.plist` and keep an `AVAudioSession` active, or iOS suspends the app
-anyway.
+anyway. [`kggml-audio`](#microphone-capture-kggml-audio)'s `MicrophoneCapture` keeps its session active while it
+captures ([`kggml-audio/README.md`, "iOS"](kggml-audio/README.md#ios)).
 
 ## Memory and quantization
 

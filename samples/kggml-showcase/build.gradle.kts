@@ -107,6 +107,7 @@ kotlin {
             implementation(libs.kggml.llama)
             implementation(libs.kggml.diffusion)
             implementation(libs.kggml.model.manager)
+            implementation(libs.kggml.audio) // microphone capture for live dictation
 
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)

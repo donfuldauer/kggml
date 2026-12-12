@@ -40,6 +40,7 @@ kggml-whisper = { module = "com.donfuldauer:kggml-whisper" }
 kggml-llama = { module = "com.donfuldauer:kggml-llama" }
 kggml-diffusion = { module = "com.donfuldauer:kggml-diffusion" }
 kggml-model-manager = { module = "com.donfuldauer:kggml-model-manager" }
+kggml-audio = { module = "com.donfuldauer:kggml-audio" }
 
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
