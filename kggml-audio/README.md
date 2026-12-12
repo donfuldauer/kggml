@@ -20,9 +20,9 @@ engine.transcribeStream(mic.frames(), sampleRate = format.sampleRate, channels =
 | --- | --- |
 | Samples | 32-bit float in `[-1, 1]`, interleaved when `channels == 2`. Every chunk is a new array the collector may keep. |
 | Chunks | `MicrophoneConfig.chunkMs` of audio each (`10..1_000`, default `100`), always complete. |
-| Format | The configured one (default 16 kHz mono) when the device supports it. Android and the JVM fall back to the nearest supported one and report it through `format()`, which never opens the microphone: pass it to `transcribeStream`, which resamples natively. iOS and macOS always deliver the configured format (`AVAudioConverter`). The library never resamples in Kotlin. |
-| Lifecycle | Collecting opens the device; cancelling the collection (or `take(n)`, `first()`) stops and releases it before the collection completes. Collecting again reopens it. One collection at a time per instance (a second, concurrent one fails with `ALREADY_CAPTURING`); separate instances may capture at the same time where the platform allows it. `MicrophoneCapture` holds nothing between collections, so it is not `AutoCloseable`. |
-| Buffering | The device is read on its own thread (an I/O thread on Android and the JVM, the tap callback on Apple platforms) into a buffer of `bufferChunks` chunks (default 50: 5 s). When it is full, `CaptureOverflow.FAIL` (default) ends the flow with `OVERFLOW` after the buffered chunks; `DROP_OLDEST` drops the oldest chunk instead (level meters). `transcribeStream` keeps up with real time on any supported device, so `FAIL` means the collector stalled. |
+| Format | The configured one (default 16 kHz mono) when the device supports it, else a fixed fallback: 48 kHz on Android; 48 kHz then 44.1 kHz (mono, then stereo) on the JVM. `format()` reports the result without opening the microphone, and fails with `UNSUPPORTED_FORMAT` / `UNAVAILABLE` when nothing is supported: pass it to `transcribeStream`, which resamples natively. Collections after a `format()` call deliver exactly that format, or fail with `UNSUPPORTED_FORMAT` when the input device changed meanwhile (call `format()` again). iOS and macOS always deliver the configured format (`AVAudioConverter`). The library never resamples in Kotlin. |
+| Lifecycle | Collecting opens the device; cancelling the collection (or `take(n)`, `first()`) stops and releases it before the collection completes, without waiting for a pending read. Collecting again reopens it. One collection at a time per instance (a second, concurrent one fails with `ALREADY_CAPTURING`); separate instances may capture at the same time where the platform allows it. `MicrophoneCapture` holds nothing between collections, so it is not `AutoCloseable`. |
+| Buffering | The device is read on its own thread (an I/O thread on Android and the JVM, the tap callback on Apple platforms) into a buffer of `bufferChunks` chunks (default 50: 5 s). When it is full, `CaptureOverflow.FAIL` (default) ends the flow with `OVERFLOW` after the buffered chunks; `DROP_OLDEST` drops the oldest chunk instead (level meters). Back-pressure anywhere downstream fills it: a stalled collector, or `transcribeStream` suspending its input while decoding falls behind (its own 30 s buffer full). |
 | Errors | `AudioCaptureException(reason)`, a plain `Exception`: `PERMISSION_DENIED`, `UNAVAILABLE`, `UNSUPPORTED_FORMAT`, `INTERRUPTED`, `DEVICE_LOST`, `OVERFLOW`, `ALREADY_CAPTURING`, `PLATFORM_ERROR` (with the platform exception as `cause`). Through `transcribeStream` it reaches the collector unchanged. |
 
 ## Platform setup
@@ -94,8 +94,9 @@ real hardware ([`docs/MANUAL_VERIFICATION.md`](../docs/MANUAL_VERIFICATION.md)):
    committed text; stopping releases the microphone (Android: the microphone indicator disappears; iOS: the orange
    dot disappears; macOS: the menu-bar microphone indicator disappears).
 2. **iPhone interruption, route change and background.** On a physical iPhone, start live dictation, then:
-   - call the phone from another phone: dictation ends with `INTERRUPTED` (the showcase shows the error); after
-     hanging up, start dictation again: it works;
+   - call the phone from another phone: dictation ends with `INTERRUPTED`: the showcase shows the error
+     `AudioCaptureException: The audio session was interrupted (a call, Siri or an alarm); collect again once it
+     ends`, the message of that reason only. After hanging up, start dictation again: it works;
    - connect AirPods (or another Bluetooth headset) mid-dictation and keep speaking: dictation continues without an
      error and transcribes the headset microphone;
    - with the `audio` background mode enabled (the showcase's iOS app has it), lock the screen while speaking: capture

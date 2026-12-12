@@ -103,7 +103,9 @@ class AndroidMicrophoneTest {
             ),
             api.created.single(),
         )
-        assertEquals(listOf("start", "stop", "release"), record.calls)
+        // Cancellation may also interrupt a read with stop() before the reading thread stops and releases the record.
+        assertEquals("start", record.calls.first())
+        assertEquals(listOf("stop", "release"), record.calls.takeLast(2))
     }
 
     @Test
@@ -120,6 +122,8 @@ class AndroidMicrophoneTest {
         val api = FakeApi(supportedRates = emptySet()) { error("not created") }
         val e = assertFailsWith<AudioCaptureException> { capture(api).frames().collect() }
         assertEquals(AudioCaptureException.Reason.UNSUPPORTED_FORMAT, e.reason)
+        val fromFormat = assertFailsWith<AudioCaptureException> { capture(api).format() }
+        assertEquals(AudioCaptureException.Reason.UNSUPPORTED_FORMAT, fromFormat.reason, "format() never reports an unusable rate")
     }
 
     @Test

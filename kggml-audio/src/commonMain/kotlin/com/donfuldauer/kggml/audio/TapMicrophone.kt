@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.audio
 
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 
 /** The app's record permission, as the Apple platforms report it. */
@@ -78,7 +79,12 @@ internal class TapMicrophone(
     override suspend fun format(config: MicrophoneConfig): CaptureFormat =
         CaptureFormat(config.sampleRate, config.channels)
 
-    override fun start(config: MicrophoneConfig, scope: CoroutineScope, sink: CaptureSink): AutoCloseable {
+    override fun start(
+        config: MicrophoneConfig,
+        expected: CaptureFormat?,
+        scope: CoroutineScope,
+        sink: CaptureSink,
+    ): AutoCloseable {
         val permission = session.recordPermission()
         if (permission != RecordPermission.GRANTED) {
             throw AudioCaptureException(
@@ -90,6 +96,8 @@ internal class TapMicrophone(
         val manageSession = config.appleSession != AppleAudioSession.UNMANAGED
         if (manageSession) session.activate(config.appleSession)
         var interruptions: AutoCloseable? = null
+        val format = CaptureFormat(config.sampleRate, config.channels)
+        val listener = TapListener(input, format, config.chunkMs, sink)
         try {
             interruptions = session.observeInterruptions {
                 sink.onError(
@@ -99,9 +107,7 @@ internal class TapMicrophone(
                     ),
                 )
             }
-            val format = CaptureFormat(config.sampleRate, config.channels)
-            val listener = TapListener(input, format, config.chunkMs, sink)
-            input.start(format, config.chunkMs, listener)
+            listener.start()
         } catch (
             @Suppress("TooGenericExceptionCaught") e: Throwable, // Undo the session setup, then rethrow unchanged.
         ) {
@@ -112,7 +118,7 @@ internal class TapMicrophone(
         val observer = interruptions
         return AutoCloseable {
             try {
-                input.stop()
+                listener.close()
             } finally {
                 observer.close()
                 if (manageSession) session.deactivate()
@@ -120,7 +126,11 @@ internal class TapMicrophone(
         }
     }
 
-    /** Assembles the input's samples into chunks and restarts the input after a configuration change. */
+    /**
+     * Assembles the input's samples into chunks and restarts the input after a configuration change. Starting,
+     * restarting and closing are serialized, and a restart after [close] does nothing, so a configuration change racing
+     * the end of capture never leaves the input running.
+     */
     private class TapListener(
         private val input: AudioInput,
         private val format: CaptureFormat,
@@ -128,13 +138,26 @@ internal class TapMicrophone(
         private val sink: CaptureSink,
     ) : AudioInputListener {
         private val assembler = ChunkAssembler(format.samplesIn(tapMs))
+        private val lock = SpinLock()
+        private var closed = false
+
+        fun start() = lock.withLock { input.start(format, tapMs, this) }
+
+        fun close() = lock.withLock {
+            closed = true
+            input.stop()
+        }
 
         override fun onSamples(samples: FloatArray) = assembler.add(samples) { chunk -> sink.onChunk(chunk) }
 
         override fun onConfigurationChange() {
             try {
-                input.stop()
-                input.start(format, tapMs, this)
+                lock.withLock {
+                    if (!closed) {
+                        input.stop()
+                        input.start(format, tapMs, this)
+                    }
+                }
             } catch (
                 @Suppress("TooGenericExceptionCaught") e: Throwable, // Reported to the collector, typed.
             ) {
@@ -143,6 +166,25 @@ internal class TapMicrophone(
         }
 
         override fun onError(error: Throwable) = sink.onError(error)
+    }
+}
+
+/**
+ * A minimal non-reentrant lock for the rare, short sections of [TapMicrophone] (start, restart, stop of the input),
+ * which run on the collector's thread and the system's notification thread; `commonMain` has no blocking lock.
+ */
+internal class SpinLock {
+    private val held = AtomicBoolean(false)
+
+    inline fun <T> withLock(block: () -> T): T {
+        while (!held.compareAndSet(expectedValue = false, newValue = true)) {
+            // Busy-wait: the holder only starts or stops the audio input.
+        }
+        try {
+            return block()
+        } finally {
+            held.store(false)
+        }
     }
 }
 

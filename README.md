@@ -155,7 +155,7 @@ sourceSets {
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
         implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
-        implementation("com.donfuldauer:kggml-audio") // optional: microphone capture
+        implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
         implementation("com.donfuldauer:kggml-runtime-opencl") // optional: Android GPU (OpenCL, Adreno)
     }
@@ -391,8 +391,9 @@ Run before a release on a desktop (JVM) or an Apple-silicon Mac; the random-weig
 The optional `kggml-audio` module turns the device microphone into the `Flow<FloatArray>` that `transcribeStream`
 takes, on Android, iOS, macOS and JVM desktops, so an app does not need its own `AudioRecord` / `AVAudioEngine` /
 `TargetDataLine` code. Collecting `frames()` opens the microphone and cancelling releases it; `format()` says which
-rate the device actually delivers. Audio is read on its own thread into a bounded buffer, and a full buffer ends the
-flow with `OVERFLOW` instead of dropping audio silently. Failures are an `AudioCaptureException` with a `reason`, which
+rate the device actually delivers. Audio is read on its own thread into a bounded buffer; with the default
+`CaptureOverflow.FAIL` a full buffer ends the flow with `OVERFLOW` instead of dropping audio silently
+(`DROP_OLDEST` drops the oldest chunk instead, for level meters). Failures are an `AudioCaptureException` with a `reason`, which
 reaches your collector unchanged through `transcribeStream`. The app holds the microphone permission itself; the
 library never requests it. Setup per platform (Android permission and foreground service, iOS `Info.plist` and
 `AVAudioSession` modes, macOS consent): [`kggml-audio/README.md`](kggml-audio/README.md). The module is experimental
@@ -404,8 +405,8 @@ API and needs `@OptIn(ExperimentalKggmlApi::class)`:
 @OptIn(ExperimentalKggmlApi::class)
 suspend fun dictate() {
     val mic = MicrophoneCapture(MicrophoneConfig(sampleRate = 16_000, chunkMs = 100))
-    val format = mic.format() // what this device delivers: 16 kHz here, or the nearest rate it supports
     try {
+        val format = mic.format() // what this device delivers: 16 kHz, or its fallback rate
         engine.transcribeStream(mic.frames(), sampleRate = format.sampleRate, channels = format.channels)
             .collect { event ->
                 if (event is TranscriptionEvent.CommittedSegment) println(event.text)

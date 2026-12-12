@@ -35,14 +35,18 @@ public class MicrophoneCapture internal constructor(
     public constructor(config: MicrophoneConfig = MicrophoneConfig()) : this(config, platformMicrophone())
 
     private val capturing = AtomicBoolean(false)
+    private val negotiated = AtomicReference<CaptureFormat?>(null)
 
     /**
      * The format [frames] delivers on this device: [config]'s when the device supports it, else the nearest
-     * supported one (Android, JVM). It does not open the microphone.
+     * supported one (Android, JVM). It does not open the microphone. Later collections of [frames] deliver exactly
+     * this format, or fail with [AudioCaptureException.Reason.UNSUPPORTED_FORMAT] when the device changed meanwhile
+     * (call [format] again then).
      *
-     * @throws AudioCaptureException [AudioCaptureException.Reason.UNAVAILABLE] when the device has no usable input.
+     * @throws AudioCaptureException [AudioCaptureException.Reason.UNAVAILABLE] when the device has no usable input,
+     *   [AudioCaptureException.Reason.UNSUPPORTED_FORMAT] when it supports none of the formats tried.
      */
-    public suspend fun format(): CaptureFormat = microphone.format(config)
+    public suspend fun format(): CaptureFormat = microphone.format(config).also { negotiated.store(it) }
 
     /**
      * Opens the microphone when collected and emits chunks of [MicrophoneConfig.chunkMs] audio in [format],
@@ -65,7 +69,7 @@ public class MicrophoneCapture internal constructor(
             )
         }
         try {
-            capture(microphone, config)
+            capture(microphone, config, negotiated.load())
         } finally {
             capturing.store(false)
         }
@@ -76,22 +80,25 @@ public class MicrophoneCapture internal constructor(
  * Runs one capture session: starts [microphone] into a bounded buffer and emits its chunks until the collector stops,
  * the microphone fails or the buffer overflows. The microphone is stopped and released before this returns.
  */
-private suspend fun FlowCollector<FloatArray>.capture(microphone: PlatformMicrophone, config: MicrophoneConfig) =
-    coroutineScope {
-        val dropOldest = config.overflow == CaptureOverflow.DROP_OLDEST
-        val channel = Channel<FloatArray>(
-            capacity = config.bufferChunks,
-            onBufferOverflow = if (dropOldest) BufferOverflow.DROP_OLDEST else BufferOverflow.SUSPEND,
-        )
-        val sink = ChannelSink(channel, config.bufferChunks)
-        val session = microphone.start(config, this, sink)
-        try {
-            for (chunk in channel) emit(chunk)
-        } finally {
-            session.close()
-        }
-        sink.failure()?.let { throw it }
+private suspend fun FlowCollector<FloatArray>.capture(
+    microphone: PlatformMicrophone,
+    config: MicrophoneConfig,
+    expected: CaptureFormat?,
+) = coroutineScope {
+    val dropOldest = config.overflow == CaptureOverflow.DROP_OLDEST
+    val channel = Channel<FloatArray>(
+        capacity = config.bufferChunks,
+        onBufferOverflow = if (dropOldest) BufferOverflow.DROP_OLDEST else BufferOverflow.SUSPEND,
+    )
+    val sink = ChannelSink(channel, config.bufferChunks)
+    val session = microphone.start(config, expected, this, sink)
+    try {
+        for (chunk in channel) emit(chunk)
+    } finally {
+        session.close()
     }
+    sink.failure()?.let { throw it }
+}
 
 /**
  * Feeds a capture's [channel] from the microphone's thread. A failure is kept and the channel closed normally, so the

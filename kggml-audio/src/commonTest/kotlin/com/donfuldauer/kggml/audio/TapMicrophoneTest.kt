@@ -119,6 +119,17 @@ class TapMicrophoneTest {
     }
 
     @Test
+    fun aConfigurationChangeAfterCaptureEndedNeverRestartsTheInput() = runTest(UnconfinedTestDispatcher()) {
+        val input = FakeInput()
+        val job = launch { MicrophoneCapture(config, TapMicrophone(FakeSession(), input)).frames().collect() }
+        val listener = input.listener!!
+        job.cancel()
+        job.join()
+        listener.onConfigurationChange() // a late notification from the system's queue
+        assertEquals(listOf("start:16000/1/10", "stop"), input.calls, "the input stays stopped")
+    }
+
+    @Test
     fun aConfigurationChangeWithoutInputEndsCaptureWithDeviceLost() = runTest(UnconfinedTestDispatcher()) {
         val input = FakeInput()
         val lost = AudioCaptureException(AudioCaptureException.Reason.DEVICE_LOST, "no input")

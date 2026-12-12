@@ -25,6 +25,9 @@ internal interface SoundLine {
     /** `TargetDataLine.read`: blocks until [length] bytes are read or the line stops. */
     fun read(bytes: ByteArray, offset: Int, length: Int): Int
 
+    /** `TargetDataLine.stop`: a blocked [read] returns what it has read so far. */
+    fun stop()
+
     /** Stops and closes the line. */
     fun close()
 }
@@ -40,6 +43,8 @@ private object SystemSoundLines : SoundLines {
         line.start()
         return object : SoundLine {
             override fun read(bytes: ByteArray, offset: Int, length: Int): Int = line.read(bytes, offset, length)
+
+            override fun stop() = line.stop()
 
             override fun close() {
                 try {
@@ -120,6 +125,8 @@ internal class JvmMicrophone(
             pcm16ToFloat(bytes, buffer, offset, length)
             return length
         }
+
+        override fun interrupt() = line.stop()
 
         override fun close() = line.close()
     }

@@ -15,8 +15,8 @@ internal suspend fun audioCapture(engine: WhisperEngine) {
     @OptIn(ExperimentalKggmlApi::class)
     suspend fun dictate() {
         val mic = MicrophoneCapture(MicrophoneConfig(sampleRate = 16_000, chunkMs = 100))
-        val format = mic.format() // what this device delivers: 16 kHz here, or the nearest rate it supports
         try {
+            val format = mic.format() // what this device delivers: 16 kHz, or its fallback rate
             engine.transcribeStream(mic.frames(), sampleRate = format.sampleRate, channels = format.channels)
                 .collect { event ->
                     if (event is TranscriptionEvent.CommittedSegment) println(event.text)

@@ -9,9 +9,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /** [JvmMicrophone] over a fake `javax.sound.sampled` mixer. */
@@ -51,6 +53,8 @@ class JvmMicrophoneTest {
                     position += n
                     return n
                 }
+
+                override fun stop() = Unit
 
                 override fun close() = closed.set(true)
             }
@@ -105,6 +109,39 @@ class JvmMicrophoneTest {
         val chunks = capture(lines).frames().take(3).toList()
         assertEquals(3, chunks.size)
         assertTrue(lines.closed.get())
+    }
+
+    @Test
+    fun cancellingWhileAReadIsBlockedStopsTheLineAndReturnsPromptly() = runBlocking {
+        val stopped = java.util.concurrent.CountDownLatch(1)
+        val blocked = java.util.concurrent.CountDownLatch(1)
+        val closed = AtomicBoolean(false)
+        val lines = object : SoundLines {
+            override fun isSupported(format: AudioFormat) = true
+
+            override fun open(format: AudioFormat, bufferBytes: Int) = object : SoundLine {
+                // A microphone that never delivers: the read returns only once the line is stopped.
+                override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                    blocked.countDown()
+                    stopped.await()
+                    return 0
+                }
+
+                override fun stop() = stopped.countDown()
+
+                override fun close() = closed.set(true)
+            }
+        }
+        val capture = capture(lines)
+        val job = launch(Dispatchers.Default) { capture.frames().collect() }
+        assertTrue(blocked.await(5, java.util.concurrent.TimeUnit.SECONDS), "the read is blocked")
+        val cancelled: Unit? = kotlinx.coroutines.withTimeoutOrNull(5_000) { job.cancelAndJoin() }
+        assertTrue(cancelled != null, "cancellation did not wait for audio that never comes")
+        assertTrue(closed.get(), "the line is closed")
+        // The device is free again: a new collection opens it (the stopped fake line then reports DEVICE_LOST) instead
+        // of failing with ALREADY_CAPTURING.
+        val again = assertFailsWith<AudioCaptureException> { capture.frames().collect() }
+        assertEquals(AudioCaptureException.Reason.DEVICE_LOST, again.reason)
     }
 
     @Test

@@ -71,8 +71,12 @@ class MicrophoneCaptureTest {
     @Test
     fun anExceptionThrownByStartReachesTheCollectorUnchanged() = runTest {
         val mic = object : PlatformMicrophone by FakeMicrophone() {
-            override fun start(config: MicrophoneConfig, scope: kotlinx.coroutines.CoroutineScope, sink: CaptureSink) =
-                throw sentinel
+            override fun start(
+                config: MicrophoneConfig,
+                expected: CaptureFormat?,
+                scope: kotlinx.coroutines.CoroutineScope,
+                sink: CaptureSink,
+            ) = throw sentinel
         }
         assertSame(sentinel, assertFailsWith<AudioCaptureException> { MicrophoneCapture(MicrophoneConfig(), mic).frames().collect() })
     }
@@ -195,6 +199,30 @@ class MicrophoneCaptureTest {
         }
         assertEquals(AudioCaptureException.Reason.OVERFLOW, e.reason)
         assertTrue(received >= 2, "the buffered chunks were delivered first ($received)")
+        assertTrue(line.closed)
+    }
+
+    @Test
+    fun theFormatReportedByFormatIsPassedToEveryCollection() = runTest {
+        val mic = FakeMicrophone(CaptureFormat(48_000, 2)) { it.onError(sentinel) }
+        val capture = MicrophoneCapture(MicrophoneConfig(), mic)
+        assertFailsWith<AudioCaptureException> { capture.frames().collect() }
+        assertEquals(null, mic.expected, "no format() call: nothing to hold the device to")
+        capture.format()
+        assertFailsWith<AudioCaptureException> { capture.frames().collect() }
+        assertEquals(CaptureFormat(48_000, 2), mic.expected)
+    }
+
+    @Test
+    fun aDeviceThatChangedFormatSinceFormatFailsInsteadOfMislabellingAudio() = runTest {
+        val line = FakeLine(CaptureFormat(48_000, 1), ArrayDeque()) { _, _, length -> length }
+        val mic = FakeBlockingMicrophone(StandardTestDispatcher(testScheduler), CaptureFormat(16_000, 1)) { line }
+        val capture = MicrophoneCapture(MicrophoneConfig(), mic)
+        assertEquals(CaptureFormat(16_000, 1), capture.format())
+        val e = assertFailsWith<AudioCaptureException> { capture.frames().collect() }
+        assertEquals(AudioCaptureException.Reason.UNSUPPORTED_FORMAT, e.reason)
+        assertTrue("call format() again" in e.message.orEmpty(), e.message)
+        assertEquals(0, line.readCalls, "no audio is read in the wrong format")
         assertTrue(line.closed)
     }
 }

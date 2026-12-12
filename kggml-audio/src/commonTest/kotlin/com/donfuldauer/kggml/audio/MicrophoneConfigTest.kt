@@ -39,6 +39,10 @@ class MicrophoneConfigTest {
         assertEquals(1_600, CaptureFormat(16_000, 1).samplesIn(100))
         assertEquals(9_600, CaptureFormat(48_000, 2).samplesIn(100))
         assertEquals(441, CaptureFormat(44_100, 1).samplesIn(10))
+        assertEquals(5_760_000, CaptureFormat(48_000, 2).samplesIn(60_000), "no Int overflow in the intermediate product")
+        assertEquals(0, CaptureFormat(16_000, 1).samplesIn(0))
+        assertFailsWith<IllegalArgumentException> { CaptureFormat(16_000, 1).samplesIn(-1) }
+        assertFailsWith<IllegalArgumentException> { CaptureFormat(48_000, 2).samplesIn(Int.MAX_VALUE) }
         assertFailsWith<IllegalArgumentException> { CaptureFormat(0, 1) }
         assertFailsWith<IllegalArgumentException> { CaptureFormat(16_000, 3) }
     }

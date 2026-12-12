@@ -11,12 +11,14 @@ internal class FakeMicrophone(
     var starts = 0
     var closes = 0
     var sink: CaptureSink? = null
+    var expected: CaptureFormat? = null
 
     override suspend fun format(config: MicrophoneConfig): CaptureFormat =
         format ?: CaptureFormat(config.sampleRate, config.channels)
 
-    override fun start(config: MicrophoneConfig, scope: CoroutineScope, sink: CaptureSink): AutoCloseable {
+    override fun start(config: MicrophoneConfig, expected: CaptureFormat?, scope: CoroutineScope, sink: CaptureSink): AutoCloseable {
         starts++
+        this.expected = expected
         this.sink = sink
         onStart(sink)
         return AutoCloseable { closes++ }
@@ -30,12 +32,17 @@ internal class FakeLine(
     private val afterReads: (FloatArray, Int, Int) -> Int,
 ) : BlockingLine {
     var closed = false
+    var interrupted = false
     var readCalls = 0
 
     override fun read(buffer: FloatArray, offset: Int, length: Int): Int {
         readCalls++
         val next = reads.removeFirstOrNull() ?: afterReads
         return next(buffer, offset, length)
+    }
+
+    override fun interrupt() {
+        interrupted = true
     }
 
     override fun close() {

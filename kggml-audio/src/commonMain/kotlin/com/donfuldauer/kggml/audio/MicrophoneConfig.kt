@@ -81,8 +81,17 @@ public data class CaptureFormat(val sampleRate: Int, val channels: Int) {
         require(channels in 1..2) { "channels must be 1 or 2, was $channels" }
     }
 
-    /** Number of floats (frames × [channels]) in [durationMs] milliseconds of audio in this format. */
-    public fun samplesIn(durationMs: Int): Int = sampleRate * durationMs / MILLIS_PER_SECOND * channels
+    /**
+     * Number of floats (frames × [channels]) in [durationMs] (`>= 0`) milliseconds of audio in this format.
+     *
+     * @throws IllegalArgumentException when [durationMs] is negative or the count does not fit an [Int].
+     */
+    public fun samplesIn(durationMs: Int): Int {
+        require(durationMs >= 0) { "durationMs must be >= 0, was $durationMs" }
+        val samples = sampleRate.toLong() * durationMs / MILLIS_PER_SECOND * channels
+        require(samples <= Int.MAX_VALUE) { "$durationMs ms of $this is $samples samples, more than an array holds" }
+        return samples.toInt()
+    }
 }
 
 /** What [MicrophoneCapture.frames] does when [MicrophoneConfig.bufferChunks] chunks are waiting for the collector. */

@@ -3,11 +3,11 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.observeAppLifecycle
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVMediaTypeAudio
 import platform.AVFoundation.requestAccessForMediaType
@@ -23,7 +23,8 @@ import platform.posix.memcpy
 actual suspend fun requestMicrophonePermission() {
     // The capture-device authorization is the same microphone permission the audio session reports (iOS 7+, not
     // deprecated, unlike AVAudioSession.requestRecordPermission).
-    suspendCoroutine { continuation ->
+    // Cancellable: a cancelled preparation returns at once; the prompt's later answer resumes nothing.
+    suspendCancellableCoroutine { continuation ->
         AVCaptureDevice.requestAccessForMediaType(AVMediaTypeAudio) { _ -> continuation.resume(Unit) }
     }
 }

@@ -78,7 +78,12 @@ internal class AndroidMicrophone(
 
     private fun resolve(config: MicrophoneConfig): CaptureFormat {
         val mask = channelMask(config.channels)
-        val rate = if (api.minBufferSize(config.sampleRate, mask, ENCODING) > 0) config.sampleRate else FALLBACK_RATE
+        val rate = listOf(config.sampleRate, FALLBACK_RATE).firstOrNull { api.minBufferSize(it, mask, ENCODING) > 0 }
+            ?: throw AudioCaptureException(
+                AudioCaptureException.Reason.UNSUPPORTED_FORMAT,
+                "AudioRecord supports neither ${config.sampleRate} Hz nor $FALLBACK_RATE Hz float capture with " +
+                    "${config.channels} channel(s)",
+            )
         return CaptureFormat(rate, config.channels)
     }
 
@@ -98,13 +103,6 @@ internal class AndroidMicrophone(
     private fun create(config: MicrophoneConfig, format: CaptureFormat): RecordHandle {
         val mask = channelMask(format.channels)
         val minBytes = api.minBufferSize(format.sampleRate, mask, ENCODING)
-        if (minBytes <= 0) {
-            throw AudioCaptureException(
-                AudioCaptureException.Reason.UNSUPPORTED_FORMAT,
-                "AudioRecord supports neither ${config.sampleRate} Hz nor $FALLBACK_RATE Hz float capture " +
-                    "with ${format.channels} channel(s) (getMinBufferSize: $minBytes)",
-            )
-        }
         val chunkBytes = format.samplesIn(config.chunkMs) * Float.SIZE_BYTES
         return try {
             api.create(
@@ -156,6 +154,16 @@ internal class AndroidMicrophone(
                 )
             }
             return read
+        }
+
+        // AudioRecord.stop() interrupts a blocked read (the native proxy is interrupted); it throws only when the
+        // record was released meanwhile, which already ended the read.
+        override fun interrupt() {
+            try {
+                record.stop()
+            } catch (_: IllegalStateException) {
+                // Released or never started: no read is blocked.
+            }
         }
 
         override fun close() = release(record)
