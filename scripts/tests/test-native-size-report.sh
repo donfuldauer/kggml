@@ -5,6 +5,15 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
+# The interpreter as an absolute path, so the cases that restrict PATH (strip-tool discovery) still find a Python 3.11+
+# that lives in a conda / pyenv / Homebrew directory.
+# shellcheck source=scripts/ci/python.sh
+source "${REPO_ROOT}/scripts/ci/python.sh"
+kggml_require_python 3.11
+if [[ "${KGGML_PYTHON}" != /* ]] && command -v "${KGGML_PYTHON}" >/dev/null 2>&1; then
+  KGGML_PYTHON="$(command -v "${KGGML_PYTHON}")"
+fi
+export KGGML_PYTHON
 
 # Fake strip: `<mode> -o <out> <in>` copies <in> to <out>; a file named *broken* fails.
 cat >"$T/strip" <<'EOF'
