@@ -5,13 +5,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class DiffusionProgressTrackerTest {
-    private fun DiffusionProgressTracker.feed(vararg points: Pair<Int, Int>): List<Pair<DiffusionPhase, Int>> =
-        points.mapNotNull { (step, total) -> onProgress(step, total, 0.5f)?.let { it.phase to it.step } }
+    private val encode = DiffusionNativePhase.VAE_ENCODE
+    private val denoise = DiffusionNativePhase.DENOISING
+    private val decode = DiffusionNativePhase.VAE_DECODE
+
+    /** Feeds (native phase, step, total) points; returns the (phase, step) of every event that was not dropped. */
+    private fun DiffusionProgressTracker.feed(vararg points: Triple<Int, Int, Int>): List<Pair<DiffusionPhase, Int>> =
+        points.mapNotNull { (phase, step, total) -> onProgress(phase, step, total, 0.5f)?.let { it.phase to it.step } }
+
+    private fun p(phase: Int, step: Int, total: Int) = Triple(phase, step, total)
 
     @Test
     fun denoisingStepsAreReportedInOrder() {
         val tracker = DiffusionProgressTracker()
-        val events = (0..3).map { tracker.onProgress(it, 3, 1.5f) }
+        val events = (0..3).map { tracker.onProgress(denoise, it, 3, 1.5f) }
         assertEquals(listOf(0, 1, 2, 3), events.map { it!!.step })
         assertEquals(setOf(DiffusionPhase.DENOISING), events.map { it!!.phase }.toSet())
         assertEquals(1.5f, events.last()!!.secondsPerStep)
@@ -19,54 +26,95 @@ class DiffusionProgressTrackerTest {
     }
 
     @Test
-    fun aNewSequenceAfterTheCompletedDenoisingIsTheTiledVae() {
+    fun phasesComeFromNativeCodeEncodeThenDenoiseThenDecode() {
         val tracker = DiffusionProgressTracker()
-        val events = tracker.feed(0 to 2, 1 to 2, 2 to 2, 0 to 6, 3 to 6, 6 to 6, 0 to 6)
+        val events = tracker.feed(
+            p(encode, 0, 2),
+            p(encode, 1, 2),
+            p(encode, 2, 2),
+            p(denoise, 0, 3),
+            p(denoise, 3, 3),
+            p(decode, 0, 2),
+            p(decode, 2, 2),
+        )
         assertEquals(
             listOf(
+                DiffusionPhase.VAE_ENCODE_TILES to 0,
+                DiffusionPhase.VAE_ENCODE_TILES to 1,
+                DiffusionPhase.VAE_ENCODE_TILES to 2,
                 DiffusionPhase.DENOISING to 0,
-                DiffusionPhase.DENOISING to 1,
-                DiffusionPhase.DENOISING to 2,
+                DiffusionPhase.DENOISING to 3,
                 DiffusionPhase.VAE_TILES to 0,
-                DiffusionPhase.VAE_TILES to 3,
-                DiffusionPhase.VAE_TILES to 6,
-                DiffusionPhase.VAE_TILES to 0,
+                DiffusionPhase.VAE_TILES to 2,
             ),
             events,
         )
-        assertEquals(DiffusionPhase.VAE_TILES, tracker.phase, "never switches back")
+        assertEquals(DiffusionPhase.VAE_TILES, tracker.phase)
     }
 
     @Test
-    fun aTileSequenceWithTheSameTotalStillSwitchesPhase() {
+    fun twoEncodeSequencesOfAnInpaintingCheckpointAreBothEncodeTiles() {
         val tracker = DiffusionProgressTracker()
-        assertEquals(DiffusionPhase.VAE_TILES, tracker.feed(0 to 2, 1 to 2, 2 to 2, 0 to 2).last().first)
+        val events = tracker.feed(p(encode, 0, 1), p(encode, 1, 1), p(encode, 0, 1), p(encode, 1, 1), p(denoise, 0, 2))
+        assertEquals(
+            listOf(
+                DiffusionPhase.VAE_ENCODE_TILES,
+                DiffusionPhase.VAE_ENCODE_TILES,
+                DiffusionPhase.VAE_ENCODE_TILES,
+                DiffusionPhase.VAE_ENCODE_TILES,
+                DiffusionPhase.DENOISING,
+            ),
+            events.map { it.first },
+        )
     }
 
     @Test
-    fun anIncompleteSequenceThatRestartsStaysDenoising() {
-        // e.g. a sampler reporting a sub-step twice: only a *completed* denoising sequence starts the VAE phase.
-        val tracker = DiffusionProgressTracker()
-        assertEquals(setOf(DiffusionPhase.DENOISING), tracker.feed(0 to 4, 1 to 4, 0 to 4, 2 to 4).map { it.first }.toSet())
+    fun unknownNativePhasesAreDenoising() {
+        assertEquals(DiffusionPhase.DENOISING, DiffusionProgressTracker.phaseOf(DiffusionNativePhase.NONE))
+        assertEquals(DiffusionPhase.DENOISING, DiffusionProgressTracker.phaseOf(42))
+        assertEquals(DiffusionPhase.DENOISING, DiffusionProgressTracker().onProgress(7, 1, 2, 0f)!!.phase)
     }
 
     @Test
-    fun exactRepeatsAreDropped() {
+    fun aStepResetWithinOnePhaseNoLongerFlipsThePhase() {
+        // The old heuristic turned a new 0..n sequence after a completed denoising sequence into VAE tiles; the phase
+        // now only changes when native code says so.
         val tracker = DiffusionProgressTracker()
-        assertEquals(listOf(0, 1, 2), tracker.feed(0 to 2, 0 to 2, 1 to 2, 1 to 2, 2 to 2, 2 to 2).map { it.second })
+        val events = tracker.feed(p(denoise, 0, 2), p(denoise, 1, 2), p(denoise, 2, 2), p(denoise, 0, 2), p(denoise, 1, 2))
+        assertEquals(setOf(DiffusionPhase.DENOISING), events.map { it.first }.toSet())
+        assertEquals(listOf(0, 1, 2, 0, 1), events.map { it.second })
+    }
+
+    @Test
+    fun exactRepeatsAreDroppedWithinAPhaseOnly() {
+        val tracker = DiffusionProgressTracker()
+        assertEquals(
+            listOf(0, 1, 2),
+            tracker.feed(p(denoise, 0, 2), p(denoise, 0, 2), p(denoise, 1, 2), p(denoise, 1, 2), p(denoise, 2, 2), p(denoise, 2, 2))
+                .map { it.second },
+        )
+        // The same (step, total) in another phase starts a new sequence.
+        val switched = DiffusionProgressTracker().feed(p(encode, 0, 2), p(denoise, 0, 2), p(decode, 0, 2), p(decode, 0, 2))
+        assertEquals(
+            listOf(DiffusionPhase.VAE_ENCODE_TILES to 0, DiffusionPhase.DENOISING to 0, DiffusionPhase.VAE_TILES to 0),
+            switched,
+        )
     }
 
     @Test
     fun outOfRangeValuesAreClampedInsteadOfFailingInsideTheNativeCallback() {
         val tracker = DiffusionProgressTracker()
-        val over = tracker.onProgress(9, 4, Float.NaN)!!
+        val over = tracker.onProgress(denoise, 9, 4, Float.NaN)!!
         assertEquals(4, over.step)
         assertEquals(4, over.totalSteps)
         assertEquals(0f, over.secondsPerStep)
-        val negative = DiffusionProgressTracker().onProgress(-3, -1, -2f)!!
+        val negative = DiffusionProgressTracker().onProgress(encode, -3, -1, -2f)!!
+        assertEquals(DiffusionPhase.VAE_ENCODE_TILES, negative.phase)
         assertEquals(0, negative.step)
         assertEquals(0, negative.totalSteps)
         assertEquals(0f, negative.secondsPerStep)
-        assertNull(DiffusionProgressTracker().apply { onProgress(1, 2, 0f) }.onProgress(1, 2, 0f))
+        assertNull(DiffusionProgressTracker().apply { onProgress(decode, 1, 2, 0f) }.onProgress(decode, 1, 2, 0f))
+        // Clamped repeats are repeats too.
+        assertNull(DiffusionProgressTracker().apply { onProgress(decode, 5, 2, 0f) }.onProgress(decode, 9, 2, 0f))
     }
 }

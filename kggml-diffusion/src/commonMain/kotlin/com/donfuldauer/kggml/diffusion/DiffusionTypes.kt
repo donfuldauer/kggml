@@ -57,6 +57,10 @@ public data class DiffusionModelFiles(
  * @property keepVaeOnCpu run the VAE on the CPU even with a GPU backend (saves GPU memory, slower decode).
  * @property weightType stable-diffusion.cpp `sd_type_t` (= `ggml_type`) to convert the weights to at load time;
  *   [WEIGHT_TYPE_AS_STORED] keeps them as stored.
+ * @property imageToImage also load the VAE encoder, which image-to-image and inpainting
+ *   ([DiffusionEngine.generate] with [DiffusionImageToImageParams]) need. It costs the encoder's weights in memory
+ *   (about 34M parameters, roughly 70 MB in f16, for SD 1.x); the default `false` loads the decoder only (txt2img).
+ *   Experimental (passing it uses experimental API): image-to-image is new in 0.5.0.
  */
 public data class DiffusionEngineOptions(
     val gpuDevice: Int = 0,
@@ -64,6 +68,9 @@ public data class DiffusionEngineOptions(
     val keepTextEncoderOnCpu: Boolean = false,
     val keepVaeOnCpu: Boolean = false,
     val weightType: Int = WEIGHT_TYPE_AS_STORED,
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.5.0")
+    val imageToImage: Boolean = false,
 ) {
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }
@@ -140,8 +147,10 @@ public enum class DiffusionScheduler(internal val nativeValue: Int) {
  * @property sampler sampling method.
  * @property scheduler noise schedule.
  * @property clipSkip CLIP layers to skip, [CLIP_SKIP_MODEL_DEFAULT] (`-1`) = the model's default.
- * @property vaeTiling decode the latent in tiles (lower peak memory for large images; reported as
- *   [DiffusionPhase.VAE_TILES] progress).
+ * @property vaeTiling run the VAE in tiles (lower peak memory for large images): the decode (reported as
+ *   [DiffusionPhase.VAE_TILES] progress) and, for image-to-image, the encode of the init image too (reported as
+ *   [DiffusionPhase.VAE_ENCODE_TILES]). Recommended above about 768x768 on phones, where a non-tiled encode or decode
+ *   of a large image has a high memory peak.
  */
 public data class DiffusionGenerationParams(
     val prompt: String,
@@ -215,12 +224,15 @@ public data class DiffusionGenerationParams(
 }
 
 /**
- * A generated image: packed 8-bit RGB ([channels] = 3), row-major, no row padding, `width * height * channels` bytes.
- * The pixels were copied out of the native buffer, which is already freed; this object owns plain heap memory.
+ * An 8-bit image: packed bytes, row-major, no row padding, `width * height * channels` bytes.
+ *
+ * [DiffusionEngine] produces RGB images ([channels] = 3), copied out of the native buffer, which is already freed;
+ * this object owns plain heap memory. It is also the input of image-to-image ([DiffusionImageToImageParams]): an RGB
+ * init image and a 1-channel (grayscale) inpainting mask.
  *
  * @property width image width in pixels.
  * @property height image height in pixels.
- * @property channels bytes per pixel (3 for the RGB images [DiffusionEngine] produces).
+ * @property channels bytes per pixel (3 for the RGB images [DiffusionEngine] produces, 1 for a mask).
  * @property pixels `width * height * channels` bytes, row-major, top row first.
  */
 public class DiffusionImage(
@@ -256,11 +268,75 @@ public class DiffusionImage(
 
 /** Which part of a generation a [DiffusionEvent.Progress] belongs to. */
 public enum class DiffusionPhase {
-    /** Denoising steps of the sampler (`totalSteps` = [DiffusionGenerationParams.sampleSteps] for most samplers). */
+    /**
+     * Denoising steps of the sampler. `totalSteps` = [DiffusionGenerationParams.sampleSteps] for most samplers; for
+     * image-to-image it is what the sampler runs, `floor(sampleSteps * strength) + 1` for a strength below 1 (e.g. 16
+     * of 20 at 0.75) and `sampleSteps` at 1.
+     */
     DENOISING,
 
     /** Tiles of a tiled VAE decode ([DiffusionGenerationParams.vaeTiling]), reported after the denoising steps. */
     VAE_TILES,
+
+    /**
+     * Tiles of a tiled VAE encode ([DiffusionGenerationParams.vaeTiling]) of an image-to-image request, reported before
+     * [DENOISING], once per encoded image (twice for dedicated inpainting checkpoints, which also encode the masked
+     * image). Experimental: new in 0.5.0 with image-to-image.
+     */
+    @ExperimentalKggmlApi
+    VAE_ENCODE_TILES,
+}
+
+/**
+ * The init image (and optional inpainting mask) of an image-to-image generation
+ * ([DiffusionEngine.generate] with an engine loaded with [DiffusionEngineOptions.imageToImage]). Validated on
+ * construction; invalid values throw [IllegalArgumentException].
+ *
+ * The pixel arrays are passed to native code as they are, without a copy: do not modify them until the generation
+ * has finished (its flow completed, or [DiffusionEngine.generateImage] returned).
+ *
+ * @property initImage the start image: RGB (3 channels), exactly [DiffusionGenerationParams.width] x
+ *   [DiffusionGenerationParams.height]. Drop an alpha channel yourself; the VAE encoder needs 3 channels.
+ * @property mask optional inpainting mask: 1 channel, the [initImage]'s size. A byte `>=` [MASK_THRESHOLD] (white)
+ *   is repainted, `<` [MASK_THRESHOLD] (black) keeps the init image. `null` denoises the whole image.
+ * @property strength how far the init image is noised, in `(0, 1]`: low values stay close to it, `1` ignores it
+ *   (except the kept region of a [mask]). The sampler runs `floor(sampleSteps * strength) + 1` steps below 1.
+ *
+ * Experimental: new in 0.5.0; edit-model reference images, ControlNet and other inputs may reshape it.
+ */
+@ExperimentalKggmlApi
+public class DiffusionImageToImageParams(
+    public val initImage: DiffusionImage,
+    public val mask: DiffusionImage? = null,
+    public val strength: Float = DEFAULT_STRENGTH,
+) {
+    init {
+        require(initImage.channels == RGB_CHANNELS) {
+            "initImage must have $RGB_CHANNELS channels (RGB), was ${initImage.channels}; drop the alpha channel first"
+        }
+        if (mask != null) {
+            require(mask.channels == 1) { "mask must have 1 channel, was ${mask.channels}" }
+            require(mask.width == initImage.width && mask.height == initImage.height) {
+                "mask must be the initImage's size ${initImage.width}x${initImage.height}, was ${mask.width}x${mask.height}"
+            }
+        }
+        require(strength.isFinite() && strength > 0f && strength <= 1f) { "strength must be in (0, 1], was $strength" }
+    }
+
+    /** The dimensions and the strength, never the pixel bytes. */
+    override fun toString(): String =
+        "DiffusionImageToImageParams(initImage=$initImage, mask=${mask ?: "none"}, strength=$strength)"
+
+    /** Constants of [DiffusionImageToImageParams]. */
+    public companion object {
+        /** Default [strength] (stable-diffusion.cpp's default). */
+        public const val DEFAULT_STRENGTH: Float = 0.75f
+
+        /** Mask bytes at or above this value are repainted, below it kept. */
+        public const val MASK_THRESHOLD: Int = 128
+
+        private const val RGB_CHANNELS = 3
+    }
 }
 
 /** Events of one [DiffusionEngine.generate] collection. */
@@ -317,6 +393,13 @@ public data class DiffusionModelInfo(
      * 0). Always a positive multiple of [DiffusionGenerationParams.DIMENSION_MULTIPLE].
      */
     @IntroducedAt("0.3.0") val dimensionMultiple: Int = DiffusionGenerationParams.DIMENSION_MULTIPLE,
+    /**
+     * `true` when the engine loaded the VAE encoder ([DiffusionEngineOptions.imageToImage]), so image-to-image and
+     * inpainting are available. Experimental: new in 0.5.0 with image-to-image.
+     */
+    @property:ExperimentalKggmlApi
+    @IntroducedAt("0.5.0")
+    val supportsImageToImage: Boolean = false,
 )
 
 /**

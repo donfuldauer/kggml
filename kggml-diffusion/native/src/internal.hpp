@@ -45,6 +45,10 @@ struct kggml_diffusion_context {
     int32_t n_threads = 1;
     std::string backend_spec; // stable-diffusion.cpp backend assignment, e.g. "CPU" / "Vulkan0"
 
+    /// Created with vae_decode_only (no VAE encoder): init images are rejected (#291). Stubs: see
+    /// kggml_diffusion_test_set_vae_encoder().
+    bool vae_decode_only = true;
+
     /// Spatial multiple of a test stub (no model, #304): the multiple-of-8 lower bound every model shares.
     int32_t stub_spatial_multiple = 8;
 

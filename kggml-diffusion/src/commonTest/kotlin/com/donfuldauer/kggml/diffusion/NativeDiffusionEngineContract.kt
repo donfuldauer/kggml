@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
  *
  * No diffusion model small enough to commit exists (the CTest suite has none either), so these cases cover what does
  * not need weights: the pinned native version, init-error mapping into typed exceptions and backend control. Real
- * generation is covered by the manual check in `kggml-diffusion/README.md`; progress, cancellation and image
+ * generation (txt2img, image-to-image and inpainting) is covered by the manual check in `kggml-diffusion/README.md`; progress, cancellation and image
  * hand-over through the real bridges are covered by the JVM test hooks (`JvmNativeDiffusionTest`).
  */
 abstract class NativeDiffusionEngineContract {
@@ -88,6 +88,15 @@ abstract class NativeDiffusionEngineContract {
             DiffusionEngine(garbagePath, BackendConfig(ComputeBackend.NPU_COREML), DiffusionEngineOptions(allowBackendFallback = false))
         }
         assertEquals(ComputeBackend.NPU_COREML, e.backend)
+    }
+
+    @Test
+    fun anUnloadableModelWithTheVaeEncoderFailsTyped() = nativeTest {
+        // #291: vae_decode_only = 0 reaches the native loader; real image-to-image with weights is a manual check.
+        val e = assertFailsWith<ModelLoadException> {
+            DiffusionEngine(garbagePath, BackendConfig.CPU, DiffusionEngineOptions(imageToImage = true))
+        }
+        assertTrue(e.message!!.contains("kggml_diffusion_context_create"), e.message)
     }
 
     @Test

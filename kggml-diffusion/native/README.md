@@ -198,6 +198,35 @@ and the context is left in a state that broke the next generation. Two guards:
   Metal encodes graphs on GCD worker threads, so the count is process-wide: a nil buffer seen while two contexts
   generate at the same time fails both (spuriously for one, never a garbage image).
 
+## Image to image, inpainting and progress phases (#291)
+
+- `kggml_diffusion_generate_params.init_image` (a borrowed `kggml_diffusion_image_view`: `data`, `width`, `height`,
+  `channels`; `data == NULL` = txt2img) turns a request into image-to-image, `mask_image` into inpainting (1 channel,
+  byte `>= 128` = repaint, `<= 127` = keep, as stable-diffusion.cpp's `round(v / 255)`), and `strength` in `(0, 1]`
+  (default `0.75`) sets how far the init image is noised: the sampler runs `floor(sample_steps * strength) + 1` steps
+  below 1. The wrapper hands the views to `sd_img_gen_params_t` without a copy (upstream only reads them); the caller
+  keeps the memory alive and unchanged for the call. These fields were appended to the struct: always initialise it
+  with `kggml_diffusion_generate_default_params()` and rebuild against the header.
+- The VAE encoder is only loaded with `kggml_diffusion_context_params.vae_decode_only = 0`
+  (`kggml_diffusion_context_info.vae_encoder` = 1). On a decode-only context stable-diffusion.cpp would
+  `GGML_ASSERT(!decode_only)` inside the encode and abort the process, so `kggml_diffusion_generate()` checks every
+  image-to-image rule before any stable-diffusion.cpp call and returns `KGGML_STATUS_INVALID_ARGUMENT`: an init image
+  on a decode-only context, an init image that is not 3 channels or not exactly `width` x `height` (upstream would
+  resize it silently), a mask without an init image, a mask that is not 1 channel or not the init image's size, and a
+  strength outside `(0, 1]` (NaN included).
+- Progress phases: stable-diffusion.cpp reports denoising steps and VAE tiles through the same hook. The patched copy
+  of `src/stable-diffusion.cpp` ([`cmake/kggml-sd-patch.cmake`](cmake/kggml-sd-patch.cmake)) opens a
+  `kggml_sd_phase_scope` ([`src/sd_phase.hpp`](src/sd_phase.hpp): sets a `thread_local` phase, restores it on scope
+  exit, also during an abort unwind) as the first statement of `encode_to_vae_latents()` and `decode_first_stage()`.
+  Inside a progress callback `kggml_diffusion_progress_phase()` returns `KGGML_DIFFUSION_PHASE_VAE_ENCODE`,
+  `_DENOISING` or `_VAE_DECODE`; outside one it returns `KGGML_DIFFUSION_PHASE_NONE`. A query function is used instead
+  of a new callback parameter because changing the callback typedef would break C callers silently, with no symbol
+  change for `scripts/ci/check-c-abi.sh` to catch. The JNI bridge forwards it as the first argument of
+  `DiffusionProgressListener.onProgress(phase, step, total, secondsPerStep)` (`(IIIF)V`).
+- JNI: the init / mask bytes are copied into native buffers with `GetByteArrayRegion` before the call, because a
+  critical region must never be held across inference (#218, `scripts/ci/check-jni-critical.sh`); the Kotlin/Native
+  bridge pins the caller's arrays for the call instead.
+
 ## Error handling, threading and cancellation
 
 - Every `kggml_status`-returning entry point runs behind `kggml::diffusion::guarded()` (`src/guard.hpp`):
@@ -277,6 +306,12 @@ real inference with a synthetic diffusion model is not part of #16. It covers:
   start and from another thread mid-run), re-entrant generation rejected, six concurrent contexts with different
   step counts / abort points without cross-talk, the context reusable after an abort or fault, and the zero-copy RGB8
   hand-over / `kggml_diffusion_image_free()`.
+- **Image to image** (`test_img2img.cpp`, #291): every native image-to-image validation rule on stub contexts (with and
+  without `kggml_diffusion_test_set_vae_encoder()`), the defaults, `vae_encoder` in the context info, and the phases
+  `kggml_diffusion_progress_phase()` reports through the real dispatch (`kggml_diffusion_test_simulate_generate_phases()`:
+  encode tiles, then steps, then decode tiles; `NONE` outside a callback; an abort during the encode). The
+  `DiffusionSdPatch` test checks that the patched copy contains both phase scopes and that patching fails without the
+  functions they go into.
 - **ABI**: `GGML_MAX_NAME == 128` in this module's translation units and the 100-character tensor-name check above.
 
 ## Manual verification

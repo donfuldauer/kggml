@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.diffusion
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
@@ -33,14 +34,26 @@ enum class DiffusionActivity(val label: String) {
 data class GenerationProgress(val phase: DiffusionPhase, val step: Int, val totalSteps: Int, val secondsPerStep: Float) {
     val fraction: Float get() = if (totalSteps <= 0) 0f else step.toFloat() / totalSteps
     val label: String
+        @OptIn(ExperimentalKggmlApi::class)
         get() = when (phase) {
             DiffusionPhase.DENOISING -> "Denoising step $step / $totalSteps"
             DiffusionPhase.VAE_TILES -> "Decoding VAE tile $step / $totalSteps"
+            DiffusionPhase.VAE_ENCODE_TILES -> "Encoding VAE tile $step / $totalSteps"
         }
 }
 
-/** A finished image with the seed and settings that reproduce it. */
-data class GeneratedImage(val image: DiffusionImage, val seed: Long, val prompt: String, val steps: Int, val cfgScale: Float)
+/**
+ * A finished image with the seed and settings that reproduce it; [refinedWithStrength] is the strength of the
+ * image-to-image "Refine" that produced it (`null` for text-to-image).
+ */
+data class GeneratedImage(
+    val image: DiffusionImage,
+    val seed: Long,
+    val prompt: String,
+    val steps: Int,
+    val cfgScale: Float,
+    val refinedWithStrength: Float? = null,
+)
 
 data class DiffusionStudioState(
     val modelPath: String = "",
@@ -56,6 +69,8 @@ data class DiffusionStudioState(
     val seedText: String = "42",
     /** Pick a new random seed for every generation (the chosen seed is shown so the image can be reproduced). */
     val randomSeed: Boolean = false,
+    /** Image-to-image strength of "Refine" (how far the current result is noised), `0.05..1`. */
+    val refineStrength: Float = DiffusionStudioController.DEFAULT_REFINE_STRENGTH,
     val loadedBackend: ComputeBackend? = null,
     val usesGpu: Boolean = false,
     /** The configuration the last load asked for, and what the engine runs with (device profile applied). */
@@ -96,6 +111,10 @@ data class DiffusionStudioState(
             }
             else -> null
         }
+    /** "Refine" starts from the current result, so it needs one of the requested size. */
+    val canRefine: Boolean
+        get() = canGenerate && result != null && result.image.width == width && result.image.height == height &&
+            result.image.channels == RGB_CHANNELS
     val canCancel: Boolean get() = activity == DiffusionActivity.GENERATING || activity == DiffusionActivity.LOADING_MODEL
     val canExport: Boolean get() = !isBusy && result != null && exportPath.isNotBlank()
 }
@@ -173,15 +192,28 @@ class DiffusionStudioController(
     }
     fun setSeedText(text: String) = mutableState.update { it.copy(seedText = text.filter { c -> c.isDigit() }.take(10)) }
     fun setRandomSeed(enabled: Boolean) = mutableState.update { it.copy(randomSeed = enabled) }
+
+    /** Image-to-image strength of "Refine", rounded to 0.05 and clamped to `0.05..1`. */
+    fun setRefineStrength(strength: Float) = mutableState.update { it.copy(refineStrength = normalizeStrength(strength)) }
     fun setExportPath(path: String) = mutableState.update { it.copy(exportPath = path) }
 
     /** Rolls a new seed into the seed field. */
     fun randomizeSeed() = mutableState.update { it.copy(seedText = nextSeed().toString()) }
 
     /** Generates an image with the current settings, streaming step progress. */
-    fun generate() {
+    fun generate() = start(refine = false)
+
+    /**
+     * Image-to-image: generates a new image from the current result (no picker, no file I/O) with the same prompt,
+     * seed and step controls, noised by [DiffusionStudioState.refineStrength].
+     */
+    fun refine() = start(refine = true)
+
+    private fun start(refine: Boolean) {
         val current = mutableState.value
-        if (!current.canGenerate || closed) return
+        if (!(if (refine) current.canRefine else current.canGenerate) || closed) return
+        val init = if (refine) current.result?.image ?: return else null
+        val strength = current.refineStrength
         val seed = if (current.randomSeed) nextSeed() else current.seed ?: return
         val params = try {
             DiffusionGenerationParams(
@@ -241,7 +273,8 @@ class DiffusionStudioController(
                             dimensionMultiple = if (it.modelPath.trim() == path) generator.dimensionMultiple else it.dimensionMultiple,
                         )
                     }
-                    generator.generate(params).collect { event ->
+                    val events = if (init != null) generator.refine(params, init, strength) else generator.generate(params)
+                    events.collect { event ->
                         when (event) {
                             is DiffusionEvent.Progress -> mutableState.update {
                                 it.copy(progress = GenerationProgress(event.phase, event.step, event.totalSteps, event.secondsPerStep))
@@ -249,9 +282,17 @@ class DiffusionStudioController(
 
                             is DiffusionEvent.Completed -> mutableState.update {
                                 it.copy(
-                                    result = GeneratedImage(event.image, seed, params.prompt, params.sampleSteps, params.cfgScale),
+                                    result = GeneratedImage(
+                                        event.image,
+                                        seed,
+                                        params.prompt,
+                                        params.sampleSteps,
+                                        params.cfgScale,
+                                        refinedWithStrength = if (init != null) strength else null,
+                                    ),
                                     exportPath = joinExportPath(exportDirectory, "kggml-diffusion-$seed.png"),
-                                    status = "Generated ${event.image.width}x${event.image.height} image (seed $seed)",
+                                    status = (if (init != null) "Refined" else "Generated") +
+                                        " ${event.image.width}x${event.image.height} image (seed $seed)",
                                 )
                             }
 
@@ -331,10 +372,23 @@ class DiffusionStudioController(
             return rounded.coerceIn(multiple, MAX_SIZE / multiple * multiple)
         }
 
+        /** Default image-to-image strength of "Refine". */
+        const val DEFAULT_REFINE_STRENGTH: Float = 0.5f
+
+        /** Smallest "Refine" strength the studio offers. */
+        const val MIN_REFINE_STRENGTH: Float = 0.05f
+
+        /** Rounds a "Refine" strength to 0.05 and clamps it to `0.05..1`. */
+        fun normalizeStrength(strength: Float): Float =
+            (kotlin.math.round(strength * 20) / 20f).coerceIn(MIN_REFINE_STRENGTH, 1f)
+
         /** Rounds CFG scale to 0.5 and clamps to `1..20`. */
         fun normalizeCfgScale(scale: Float): Float = (kotlin.math.round(scale * 2) / 2f).coerceIn(1f, MAX_CFG)
     }
 }
+
+/** Channels of the RGB images the engine produces and "Refine" starts from. */
+private const val RGB_CHANNELS = 3
 
 /** PNG bytes of a generated image (RGB, RGBA or gray). */
 fun DiffusionImage.toPng(): ByteArray = PngEncoder.encode(width, height, channels, pixels)

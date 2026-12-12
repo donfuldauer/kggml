@@ -143,4 +143,59 @@ class DiffusionTypesTest {
         assertNull(DiffusionBackendKind.toComputeBackend(42))
         assertFailsWith<IllegalStateException> { DiffusionBackendKind.of(com.donfuldauer.kggml.core.ComputeBackend.AUTO) }
     }
+
+    // ---- image-to-image (#291) ---------------------------------------------------------------------------------
+
+    private val rgb = DiffusionImage(8, 4, 3, ByteArray(8 * 4 * 3))
+    private val mask = DiffusionImage(8, 4, 1, ByteArray(8 * 4))
+
+    @Test
+    fun imageToImageParamsDefaultsAndConstants() {
+        val p = DiffusionImageToImageParams(rgb)
+        assertNull(p.mask)
+        assertEquals(0.75f, p.strength)
+        assertEquals(0.75f, DiffusionImageToImageParams.DEFAULT_STRENGTH)
+        assertEquals(128, DiffusionImageToImageParams.MASK_THRESHOLD)
+        assertEquals(false, DiffusionEngineOptions().imageToImage)
+        assertEquals(true, DiffusionEngineOptions(imageToImage = true).imageToImage)
+        assertEquals(false, DiffusionModelInfo(true, DiffusionSampler.EULER, 4).supportsImageToImage)
+    }
+
+    @Test
+    fun theInitImageMustBeRgb() {
+        for (channels in listOf(1, 2, 4)) {
+            val e = assertFailsWith<IllegalArgumentException>("channels $channels") {
+                DiffusionImageToImageParams(DiffusionImage(8, 4, channels, ByteArray(8 * 4 * channels)))
+            }
+            assertTrue("alpha" in e.message.orEmpty(), e.message)
+        }
+    }
+
+    @Test
+    fun theMaskMustBeOneChannelOfTheInitImagesSize() {
+        assertEquals(mask, DiffusionImageToImageParams(rgb, mask).mask)
+        assertFailsWith<IllegalArgumentException> { DiffusionImageToImageParams(rgb, rgb) }
+        assertFailsWith<IllegalArgumentException> { DiffusionImageToImageParams(rgb, DiffusionImage(4, 4, 1, ByteArray(16))) }
+        assertFailsWith<IllegalArgumentException> { DiffusionImageToImageParams(rgb, DiffusionImage(8, 8, 1, ByteArray(64))) }
+    }
+
+    @Test
+    fun strengthIsInTheHalfOpenUnitInterval() {
+        for (bad in listOf(0f, -0.1f, Float.NaN, 1.0001f, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            assertFailsWith<IllegalArgumentException>("strength $bad") { DiffusionImageToImageParams(rgb, strength = bad) }
+        }
+        for (good in listOf(1f, 0.0001f, 0.5f)) {
+            assertEquals(good, DiffusionImageToImageParams(rgb, strength = good).strength)
+        }
+    }
+
+    @Test
+    fun imageToImageToStringHasNoPixels() {
+        val text = DiffusionImageToImageParams(rgb, mask, 0.5f).toString()
+        assertEquals("DiffusionImageToImageParams(initImage=DiffusionImage(8x4x3), mask=DiffusionImage(8x4x1), strength=0.5)", text)
+        assertEquals(
+            "DiffusionImageToImageParams(initImage=DiffusionImage(8x4x3), mask=none, strength=0.75)",
+            DiffusionImageToImageParams(rgb).toString(),
+        )
+    }
 }

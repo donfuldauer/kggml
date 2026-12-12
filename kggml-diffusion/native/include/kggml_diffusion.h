@@ -116,7 +116,13 @@ typedef struct kggml_diffusion_context_params {
     int32_t offload_params_to_cpu;
     int32_t keep_clip_on_cpu; /* 1 = run the text encoders on the CPU even with a GPU backend, default 0    */
     int32_t keep_vae_on_cpu;  /* 1 = run the VAE on the CPU even with a GPU backend, default 0             */
-    int32_t vae_decode_only;  /* 1 = txt2img only (no VAE encoder weights), default 1                       */
+    /**
+     * 1 = txt2img only: the VAE encoder weights are not loaded (default). 0 = also load the VAE encoder, which
+     * image-to-image / inpainting (kggml_diffusion_generate_params.init_image) needs; it costs the encoder's weights
+     * in memory (about 34M parameters for SD 1.x). An init image on a context created with 1 returns
+     * KGGML_STATUS_INVALID_ARGUMENT.
+     */
+    int32_t vae_decode_only;
     /** Weight type to convert to at load time (stable-diffusion.cpp sd_type_t / ggml_type), -1 = as stored (default). */
     int32_t weight_type;
 } kggml_diffusion_context_params;
@@ -145,6 +151,7 @@ typedef struct kggml_diffusion_context_info {
     int32_t default_sample_method;     /* sd_get_default_sample_method() (sample_method_t)               */
     int32_t spatial_multiple;          /* width / height must be multiples of this (64 for SD 1.x / 2.x /
                                           XL; 8 or 16 for DiT models; 8 for test stubs), see generate()  */
+    int32_t vae_encoder;               /* 1 if created with vae_decode_only = 0: init images are accepted */
 } kggml_diffusion_context_info;
 
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_get_info(const kggml_diffusion_context * context,
@@ -169,11 +176,23 @@ KGGML_DIFFUSION_API void kggml_diffusion_clear_abort(kggml_diffusion_context * c
 KGGML_DIFFUSION_API int32_t kggml_diffusion_abort_requested(const kggml_diffusion_context * context);
 
 /* ------------------------------------------------------------------------------------------------------ */
-/* Generation (txt2img)                                                                                    */
+/* Generation (txt2img, image-to-image, inpainting)                                                        */
 /* ------------------------------------------------------------------------------------------------------ */
 
 /** Sampler / scheduler "let the model decide" value (stable-diffusion.cpp's per-model default). */
 #define KGGML_DIFFUSION_DEFAULT (-1)
+
+/**
+ * A borrowed, read-only 8-bit image (row-major, no row padding, width * height * channels bytes). data == NULL means
+ * "absent". The caller keeps the memory alive and unchanged for the whole kggml_diffusion_generate() call; nothing is
+ * copied by the wrapper.
+ */
+typedef struct kggml_diffusion_image_view {
+    const uint8_t * data;
+    uint32_t width;
+    uint32_t height;
+    uint32_t channels;
+} kggml_diffusion_image_view;
 
 typedef struct kggml_diffusion_generate_params {
     const char * prompt;          /* required, UTF-8 (may be "")                                               */
@@ -187,20 +206,42 @@ typedef struct kggml_diffusion_generate_params {
     int32_t scheduler;            /* stable-diffusion.cpp scheduler_t,    KGGML_DIFFUSION_DEFAULT = per model */
     int64_t seed;                 /* < 0 = random, default -1                                                  */
     int32_t clip_skip;            /* <= 0 = model default, default -1                                          */
-    int32_t vae_tiling;           /* 1 = tiled VAE decode (lower peak memory), default 0                       */
+    int32_t vae_tiling;           /* 1 = tiled VAE encode + decode (lower peak memory), default 0              */
+    /* Image-to-image (#291). Always start from kggml_diffusion_generate_default_params(): fields appended here
+       are zeroed / defaulted there, so callers built against an older header must re-initialise this way. */
+    kggml_diffusion_image_view init_image; /* data NULL = txt2img (default); RGB8 (3 channels), width x height */
+    kggml_diffusion_image_view mask_image; /* data NULL = no mask; needs init_image; 1 channel, same size;
+                                              byte >= 128 = repaint, <= 127 = keep                            */
+    float strength;                        /* (0, 1], default 0.75; only read with init_image                 */
 } kggml_diffusion_generate_params;
 
-/** Fills `params` with defaults (512x512, 20 steps, cfg 7.0, per-model sampler / scheduler, random seed). */
+/** Fills `params` with defaults (512x512, 20 steps, cfg 7.0, per-model sampler / scheduler, random seed, txt2img,
+    strength 0.75). */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate_default_params(kggml_diffusion_generate_params * params);
 
 /**
  * Progress callback, invoked on the thread that called kggml_diffusion_generate(): `step` = 0 when sampling
- * starts, then 1..`total_steps` after each completed denoising step. With vae_tiling = 1 the VAE decode reports
- * its tiles the same way afterwards (a new 0..n sequence with a different `total_steps`).
+ * starts, then 1..`total_steps` after each completed denoising step. With vae_tiling = 1 the VAE reports its tiles
+ * the same way: an image-to-image request first reports the tiles of each VAE encode (one per encoded image, two for
+ * dedicated inpainting checkpoints), then the denoising steps, then the tiles of the decode. Call
+ * kggml_diffusion_progress_phase() inside the callback to tell them apart.
  * `seconds_per_step` is upstream's timing estimate. Must not throw (a throwing callback is treated as an abort).
  */
 typedef void (*kggml_diffusion_progress_callback)(int32_t step, int32_t total_steps, float seconds_per_step,
                                                   void * user_data);
+
+/* Phases reported by kggml_diffusion_progress_phase(). */
+#define KGGML_DIFFUSION_PHASE_NONE       (-1) /* not inside a progress callback                */
+#define KGGML_DIFFUSION_PHASE_DENOISING  0    /* denoising steps of the sampler                */
+#define KGGML_DIFFUSION_PHASE_VAE_DECODE 1    /* tiles of a tiled VAE decode (vae_tiling = 1) */
+#define KGGML_DIFFUSION_PHASE_VAE_ENCODE 2    /* tiles of a tiled VAE encode (vae_tiling = 1) */
+
+/**
+ * Phase of the progress point being reported (KGGML_DIFFUSION_PHASE_*). Only meaningful inside a progress callback,
+ * on the generating thread; KGGML_DIFFUSION_PHASE_NONE anywhere else. Lock-free, never fails. Unknown future values
+ * should be treated as KGGML_DIFFUSION_PHASE_DENOISING.
+ */
+KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_phase(void);
 
 /**
  * Abort callback (BackendConfig / coroutine cancellation): polled before generation starts and at every progress
@@ -218,7 +259,11 @@ typedef struct kggml_diffusion_image {
 } kggml_diffusion_image;
 
 /**
- * Generates one image from `params` (generate_image, txt2img). `progress_cb` / `abort_cb` may be NULL; both receive
+ * Generates one image from `params` (generate_image). Without `init_image` this is txt2img. With `init_image` it is
+ * image-to-image: the init image is VAE-encoded, noised according to `strength` and denoised; the sampler then runs
+ * floor(sample_steps * strength) + 1 steps for strength < 1 (sample_steps at 1). With `mask_image` too it is
+ * inpainting: only the white (>= 128) region is repainted, the black (<= 127) region keeps the init image.
+ * `progress_cb` / `abort_cb` may be NULL; both receive
  * `user_data` and are only ever invoked for THIS call, on the calling thread (concurrent generations on other
  * contexts never see them).
  *
@@ -229,7 +274,11 @@ typedef struct kggml_diffusion_image {
  * On KGGML_STATUS_OK `*out_image` holds the RGB8 result (free it with kggml_diffusion_image_free()); on any other
  * status it is zeroed. Returns KGGML_STATUS_INVALID_ARGUMENT for NULL / out-of-range arguments, including a
  * width / height that is not a multiple of the model's kggml_diffusion_context_info.spatial_multiple (checked before
- * any work, since stable-diffusion.cpp would otherwise round the size up and return a larger image),
+ * any work, since stable-diffusion.cpp would otherwise round the size up and return a larger image), and for an
+ * image-to-image request that is not well-formed: an init image on a context without the VAE encoder
+ * (vae_decode_only = 1), an init image that is not 3 channels or not exactly width x height, a mask without an init
+ * image, a mask that is not 1 channel or not the init image's size, or a strength outside (0, 1] (NaN included).
+ * A non-tiled VAE encode is one graph and cannot be aborted midway, like a non-tiled decode.
  * KGGML_STATUS_CANCELLED when aborted, KGGML_STATUS_NATIVE_FAILURE when stable-diffusion.cpp fails to generate.
  */
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_context * context,

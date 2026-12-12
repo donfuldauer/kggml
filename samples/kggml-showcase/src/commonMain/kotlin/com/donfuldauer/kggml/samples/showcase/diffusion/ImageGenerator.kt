@@ -4,8 +4,11 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.diffusion.DiffusionEngine
+import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
 import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
+import com.donfuldauer.kggml.diffusion.DiffusionImage
+import com.donfuldauer.kggml.diffusion.DiffusionImageToImageParams
 import com.donfuldauer.kggml.models.ModelInspector
 import com.donfuldauer.kggml.models.defaultModelFileSystem
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
@@ -44,6 +47,12 @@ interface ImageGenerator : ReleasableEngine {
      *   [dimensionMultiple].
      */
     fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent>
+
+    /**
+     * Image-to-image: one generation that starts from [initImage] (exactly the requested size, RGB) noised by
+     * [strength] in `(0, 1]` (see `DiffusionEngine.generate(params, imageToImage)`).
+     */
+    fun refine(params: DiffusionGenerationParams, initImage: DiffusionImage, strength: Float): Flow<DiffusionEvent>
 }
 
 /** Opens [ImageGenerator]s; may block on native model loading (called on the I/O dispatcher). */
@@ -54,7 +63,10 @@ fun interface ImageGeneratorFactory {
 /** Production [ImageGeneratorFactory] backed by `:kggml-diffusion`. */
 object DiffusionImageGeneratorFactory : ImageGeneratorFactory {
     override suspend fun open(modelPath: String, config: BackendConfig): ImageGenerator {
-        val engine = DiffusionEngine(modelPath, config)
+        // imageToImage loads the VAE encoder too, for the studio's "Refine" action.
+        @OptIn(ExperimentalKggmlApi::class)
+        val options = DiffusionEngineOptions(imageToImage = true)
+        val engine = DiffusionEngine(modelPath, config, options)
         val estimate = runCatching { ModelInspector.inspectFile(modelPath).estimatedPeakRam.totalBytes }
             .getOrElse { defaultModelFileSystem().size(modelPath).coerceAtLeast(0) }
         return DiffusionImageGenerator(engine, modelPath, estimate)
@@ -77,6 +89,10 @@ class DiffusionImageGenerator(
     override val dimensionMultiple: Int get() = engine.modelInfo.dimensionMultiple
 
     override fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> = engine.generate(params)
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override fun refine(params: DiffusionGenerationParams, initImage: DiffusionImage, strength: Float): Flow<DiffusionEvent> =
+        engine.generate(params, DiffusionImageToImageParams(initImage, strength = strength))
 
     override suspend fun closeAndAwait() = engine.closeAndAwait()
 

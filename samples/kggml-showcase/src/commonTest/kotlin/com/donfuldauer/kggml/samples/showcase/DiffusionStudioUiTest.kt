@@ -64,6 +64,26 @@ class DiffusionStudioUiTest : UiTestBase() {
     }
 
     @Test
+    fun refineStartsFromTheShownImage() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.DIFFUSION_STUDIO)
+        setSlider(DiffusionStudioTags.STEPS, 2f)
+        click(DiffusionStudioTags.size(256))
+        click(DiffusionStudioTags.GENERATE)
+        waitForTag(DiffusionStudioTags.IMAGE)
+        onNodeWithTag(DiffusionStudioTags.REFINE_STRENGTH_LABEL).performScrollTo().assertTextEquals("Refine strength: 0.50")
+        setSlider(DiffusionStudioTags.REFINE_STRENGTH, 0.27f)
+        onNodeWithTag(DiffusionStudioTags.REFINE_STRENGTH_LABEL).assertTextEquals("Refine strength: 0.25")
+        onNodeWithTag(DiffusionStudioTags.REFINE).performScrollTo().assertIsEnabled()
+        click(DiffusionStudioTags.REFINE)
+        waitForText(DiffusionStudioTags.STATUS, "Refined 256x256 image (seed 42)")
+        onNodeWithTag(DiffusionStudioTags.IMAGE_INFO)
+            .assertTextEquals("256×256 · seed 42 · 2 steps · CFG 7.0 · refined at strength 0.25")
+        val generator = fakes.generatorFactory.opened.single()
+        assertEquals(0.25f, generator.refines.single().second)
+    }
+
+    @Test
     fun cancelStopsTheGeneration() = runComposeUiTest {
         val gate = Channel<Unit>(Channel.UNLIMITED)
         val fakes = FakeShowcase(generatorFactory = FakeImageGeneratorFactory { it.stepGate = gate })

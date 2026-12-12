@@ -34,6 +34,7 @@ add_executable(
     test_progress_abort.cpp
     test_gpu_failure.cpp
     test_upload.cpp
+    test_img2img.cpp
     fixtures.cpp
     # #317: UploadFailures (internal, hidden visibility) is compiled straight into the test binary.
     ${PROJECT_SOURCE_DIR}/src/tensor_alloc.cpp
@@ -62,8 +63,8 @@ kggml_copy_runtime_dlls(kggml_diffusion_tests)
 
 gtest_discover_tests(kggml_diffusion_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-diffusion")
 
-# #304: the build-tree patch of stable-diffusion.cpp adds kggml_sd_spatial_multiple() and refuses sources that lack the
-# accessors it relies on.
+# #304 / #291: the build-tree patch of stable-diffusion.cpp adds kggml_sd_spatial_multiple() and the VAE phase scopes,
+# and refuses sources that lack the accessors / functions it relies on.
 add_test(
     NAME DiffusionSdPatch.SpatialMultipleAccessor
     COMMAND

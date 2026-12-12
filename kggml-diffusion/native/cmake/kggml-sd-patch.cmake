@@ -43,6 +43,13 @@
 # logger and reached logcat only through the asynchronous stderr pipe (#220), if at all. The patched copy keeps the
 # logger the process has (kggml_diffusion_context_create() still restores it around new_sd_ctx()).
 #
+# #291: stable-diffusion.cpp reports denoising steps and VAE tiles (of a tiled encode or decode) through the same
+# progress hook, with nothing telling them apart, and an image-to-image request encodes before it denoises. The patched
+# copy opens a kggml_sd_phase_scope (src/sd_phase.hpp) as the first statement of
+# StableDiffusionGGML::encode_to_vae_latents() and decode_first_stage(), so kggml_diffusion_progress_phase() can report
+# KGGML_DIFFUSION_PHASE_VAE_ENCODE / _VAE_DECODE from inside the progress callback (denoising otherwise). The scope only
+# sets a thread_local; every result is exactly as before. Configuring fails unless each function is found exactly once.
+#
 # Every pattern must match the expected number of times: if a stable-diffusion.cpp bump changes these files,
 # configuring fails here instead of silently shipping an unpatched library.
 #
@@ -240,6 +247,28 @@ function(_kggml_sd_patch_model_loader content_var)
     )
 endfunction()
 
+# #291: opens a VAE phase scope at the start of encode_to_vae_latents() and decode_first_stage().
+function(_kggml_sd_patch_phases content_var)
+    set(_content "${${content_var}}")
+    _kggml_sd_replace_once(_content
+        "    sd::Tensor<float> encode_to_vae_latents(const sd::Tensor<float>& x) {\n"
+        "    sd::Tensor<float> encode_to_vae_latents(const sd::Tensor<float>& x) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_ENCODE);  // kggml #291\n"
+        "#291 encode_to_vae_latents phase"
+    )
+    _kggml_sd_replace_once(_content
+        "    sd::Tensor<float> decode_first_stage(const sd::Tensor<float>& x, bool decode_video = false) {\n"
+        "    sd::Tensor<float> decode_first_stage(const sd::Tensor<float>& x, bool decode_video = false) {\n        kggml_sd_phase_scope kggml_phase(KGGML_DIFFUSION_PHASE_VAE_DECODE);  // kggml #291\n"
+        "#291 decode_first_stage phase"
+    )
+    cmake_path(SET _kggml_sd_phase_header NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/sd_phase.hpp")
+    set(${content_var}
+        "// kggml #291: VAE phase scopes (kggml-diffusion/native/cmake/kggml-sd-patch.cmake)
+#include \"${_kggml_sd_phase_header}\"
+${_content}"
+        PARENT_SCOPE
+    )
+endfunction()
+
 function(kggml_patch_stable_diffusion src_dir out_dir)
     file(MAKE_DIRECTORY "${out_dir}")
 
@@ -252,6 +281,7 @@ function(kggml_patch_stable_diffusion src_dir out_dir)
     _kggml_sd_free_on_init_throw(_sd)
     _kggml_sd_free_init_ctx_on_throw(_sd)
     _kggml_sd_append_spatial_multiple(_sd)
+    _kggml_sd_patch_phases(_sd)
     _kggml_sd_replace_once(_sd
         "        ggml_log_set(ggml_log_callback_default, nullptr);\n"
         "        // kggml #317: keeps the process's ggml logger (upstream reset it to ggml's stderr default here).\n"
