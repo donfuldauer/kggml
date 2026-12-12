@@ -759,12 +759,12 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 
 | Module | `arm64-v8a` | `x86_64` |
 | --- | ---: | ---: |
-| `kggml-runtime` (every engine needs it) | 8.83 | 3.44 |
-| `kggml-whisper` | 0.56 | 0.59 |
-| `kggml-llama` | 7.18 | 8.06 |
-| `kggml-diffusion` | 22.49 | 22.87 |
-| `kggml-runtime-vulkan` (optional) | 21.72 | 21.91 |
-| `kggml-runtime-opencl` (optional) | 5.02 | 5.26 |
+| `kggml-runtime` (every engine needs it) | 8.91 | 3.55 |
+| `kggml-whisper` | 0.63 | 0.67 |
+| `kggml-llama` | 7.18 | 7.87 |
+| `kggml-diffusion` | 22.79 | 23.17 |
+| `kggml-runtime-vulkan` (optional) | 21.62 | 21.77 |
+| `kggml-runtime-opencl` (optional) | 5.02 | 5.18 |
 
 On `arm64-v8a`, 6.5 MB of the runtime are seven ggml CPU variants of which each phone loads one; an app can leave
 some out ([Dropping CPU variants from an app](kggml-runtime/native/README.md#dropping-cpu-variants-from-an-app)). CI

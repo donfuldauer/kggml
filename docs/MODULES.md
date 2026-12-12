@@ -82,19 +82,19 @@ is added, and listed in its README and in the error message of a model loaded wi
 ## Binary size
 
 Stripped sizes of the shipped native libraries (`llvm-strip --strip-unneeded`, what an app build does) per Android
-ABI, in MB, from `./scripts/ci/native-size-report.sh --markdown` on this checkout (the published 0.4.0 AARs measure
-within a few percent of these). Every engine needs the runtime; an add-on adds only its own library.
+ABI, in MB, from `./scripts/ci/native-size-report.sh --markdown` on this checkout, built with the NDK CI and releases
+use (30.0; the published 0.4.0 AARs measure within a few percent of these). Every engine needs the runtime; an add-on adds only its own library.
 
 | Module | Libraries | `arm64-v8a` | `x86_64` | Optional part every app of the module pays for today |
 | --- | --- | ---: | ---: | --- |
-| `kggml-runtime` | `libggml-base` 0.86, CPU backend (seven variants of 0.90 to 0.94 on `arm64-v8a`, one of 1.13 on `x86_64`), `libc++_shared` 1.29, `libggml`, `libkggml_runtime(_jni)` 0.21 | 8.83 | 3.44 | the seven `arm64-v8a` CPU variants (6.47 MB), see [Dropping CPU variants](../kggml-runtime/native/README.md#dropping-cpu-variants-from-an-app) |
-| `kggml-whisper` | `libkggml_whisper` 0.49, JNI 0.07 | 0.56 | 0.59 | none worth splitting |
-| `kggml-llama` | `libkggml_llama` 7.10 (llama.cpp + libmtmd), JNI 0.08 | 7.18 | 8.06 | libmtmd, about 1.8 MB of code, used only with a vision or audio projector |
-| `kggml-diffusion` | `libkggml_diffusion` 22.45 (stable-diffusion.cpp), JNI 0.04 | 22.49 | 22.87 | 19.6 MB of embedded tokenizer data: UMT5 9.1 MB (Wan), Mistral 5.9 MB (FLUX.2), T5 2.4 MB (SD3 / FLUX.1 / Chroma), Qwen2 1.7 MB (Qwen-Image, Z-Image, ...); only CLIP (0.5 MB) serves every SD 1.x / 2.x / XL model |
-| `kggml-runtime-vulkan` | `libggml-vulkan` (precompiled shaders) | 21.72 | 21.91 | (an add-on already) |
-| `kggml-runtime-opencl` | `libggml-opencl` (Adreno kernels) | 5.02 | 5.26 | (an add-on already) |
+| `kggml-runtime` | `libggml-base` 0.81, CPU backend (seven variants of 0.90 to 0.93 on `arm64-v8a`, one of 1.11 on `x86_64`), `libc++_shared` 1.42, `libggml`, `libkggml_runtime(_jni)` 0.21 | 8.91 | 3.55 | the seven `arm64-v8a` CPU variants (6.46 MB), see [Dropping CPU variants](../kggml-runtime/native/README.md#dropping-cpu-variants-from-an-app) |
+| `kggml-whisper` | `libkggml_whisper` 0.56, JNI 0.07 | 0.63 | 0.67 | none worth splitting |
+| `kggml-llama` | `libkggml_llama` 7.10 (llama.cpp + libmtmd), JNI 0.07 | 7.18 | 7.87 | libmtmd, about 1.8 MB of code, used only with a vision or audio projector |
+| `kggml-diffusion` | `libkggml_diffusion` 22.75 (stable-diffusion.cpp), JNI 0.04 | 22.79 | 23.17 | 19.6 MB of embedded tokenizer data: UMT5 9.1 MB (Wan), Mistral 5.9 MB (FLUX.2), T5 2.4 MB (SD3 / FLUX.1 / Chroma), Qwen2 1.7 MB (Qwen-Image, Z-Image, ...); only CLIP (0.5 MB) serves every SD 1.x / 2.x / XL model |
+| `kggml-runtime-vulkan` | `libggml-vulkan` (precompiled shaders) | 21.62 | 21.77 | (an add-on already) |
+| `kggml-runtime-opencl` | `libggml-opencl` (Adreno kernels) | 5.02 | 5.18 | (an add-on already) |
 
-With the planned add-ons an SD 1.x / SDXL app drops from about 22.5 MB to about 3.7 MB of diffusion native code per
+With the planned add-ons an SD 1.x / SDXL app drops from about 22.8 MB to about 3.7 MB of diffusion native code per
 ABI, and a text-only LLM app from about 7.1 MB to about 5.3 MB. The attribution of the optional parts (libmtmd, the
 tokenizer vocabularies) comes from the DWARF line tables of the unstripped libraries.
 
