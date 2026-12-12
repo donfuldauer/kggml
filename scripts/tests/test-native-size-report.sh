@@ -129,7 +129,9 @@ lib "$A" build/native-apple/ios-arm64/libkggml_runtime.a 300
 lib "$A" build/native-apple/macos-arm64/libkggml_whisper.a 30
 budget "$A" "apple-ios-arm64 libkggml_runtime.a 300" "apple-macos-arm64 libkggml_whisper.a 30"
 expect apple 0 "$A" --markdown
+# shellcheck disable=SC2016 # literal Markdown backticks in the expected table
 expect_out markdown-header '^\| Library \| Module \| `apple-ios-arm64` \(MB\) \| `apple-macos-arm64` \(MB\) \|$'
+# shellcheck disable=SC2016 # literal Markdown backticks in the expected table
 expect_out markdown-row '^\| `libkggml_whisper.a` \| whisper \|  \| 0\.03 \|$'
 lib "$A" build/native-apple/macos-arm64/libkggml_whisper.a 99
 expect platform-filter 0 "$A" --platform apple-ios-arm64
