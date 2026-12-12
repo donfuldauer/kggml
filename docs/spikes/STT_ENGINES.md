@@ -236,8 +236,9 @@ transcribe.cpp's Whisper against whisper.cpp, but nothing here depends on it.
 
 ## Plan for #402 (estimate)
 
-1. `:kggml-core-api` shared surface (`SpeechToTextEngine`, options, `TranscriptionSegment`, VAD move) and
-   `WhisperEngine` implementing it; `kggml_pcm_*` moved to `:kggml-runtime` (3–4 days).
+1. `:kggml-core-api` shared surface (`SpeechToTextEngine`, options, new core `TranscriptionSegment` / `VadConfig`,
+   VAD gate implementation) and the `WhisperEngine.asSpeechToTextEngine()` adapter (no new `WhisperEngine` overloads,
+   released Whisper classes kept); `kggml_pcm_*` moved to `:kggml-runtime` (3–4 days).
 2. `:kggml-transcribe` native: submodule, CMake with the three patches and `KGGML_TRANSCRIBE_FAMILIES=moonshine_streaming`,
    Kggml C ABI with CTest (errors, abort, short input, random-weight fixture), C ABI dump, hardening and linkage audits,
    Android / desktop / Apple static builds, `NOTICE` (5–7 days).
