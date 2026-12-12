@@ -23,6 +23,7 @@ import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -181,6 +182,8 @@ internal class BenchmarkRunner(
 
             suspend fun stream(): List<TranscriptionEvent.CommittedSegment> = engine
                 .transcribeStream(chunks.asFlow(), audio.sampleRate, 1, streaming)
+                // A failed decode ends the stream with an in-band Error: fail the scenario, never time a partial run.
+                .onEach { if (it is TranscriptionEvent.Error) throw it.exception }
                 .toList()
                 .filterIsInstance<TranscriptionEvent.CommittedSegment>()
 

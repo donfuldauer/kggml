@@ -370,9 +370,12 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 
 1. Run the showcase on a mid-range Android phone with `ggml-base.en.bin` (and, if available, `ggml-small.en.bin`) and
    the `CPU` backend.
-2. Open **Whisper**, press **Start dictation** and read the same short paragraph twice, pausing after each sentence:
-   once with **Fit encoder window** off, once with it on.
-3. Expected: with the toggle on, each sentence's committed line appears noticeably sooner after the pause (the
+2. Open **Whisper** with **Fit encoder window** off, press **Start dictation** and read a short paragraph, pausing
+   after each sentence. Press **Stop** and wait until the status reads **Idle** (the toggle is disabled while
+   dictation runs).
+3. Turn **Fit encoder window** on, press **Start dictation** again and read the same paragraph the same way, then
+   press **Stop**.
+4. Expected: with the toggle on, each sentence's committed line appears noticeably sooner after the pause (the
    partial hypothesis lag is lower), and the committed text matches the run with the toggle off, with no repeated or
    invented words at the end of a sentence.
 
