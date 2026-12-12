@@ -16,6 +16,8 @@ android-arm64-v8a    libggml-cpu-android_armv8.6_1.so             902
 android-arm64-v8a    libggml-cpu-android_armv9.0_1.so             921
 android-arm64-v8a    libggml-cpu-android_armv9.2_1.so             921
 android-arm64-v8a    libggml-cpu-android_armv9.2_2.so             921
+android-arm64-v8a    libggml-opencl.so                            4900
+android-arm64-v8a    libggml-vulkan.so                            21213
 android-arm64-v8a    libggml.so                                   57
 android-arm64-v8a    libkggml_diffusion.so                        21921
 android-arm64-v8a    libkggml_diffusion_jni.so                    38
@@ -29,6 +31,8 @@ android-arm64-v8a    libkggml_whisper_jni.so                      68
 android-x86_64       libc++_shared.so                             1223
 android-x86_64       libggml-base.so                              835
 android-x86_64       libggml-cpu.so                               1104
+android-x86_64       libggml-opencl.so                            5137
+android-x86_64       libggml-vulkan.so                            21398
 android-x86_64       libggml.so                                   56
 android-x86_64       libkggml_diffusion.so                        22299
 android-x86_64       libkggml_diffusion_jni.so                    37
