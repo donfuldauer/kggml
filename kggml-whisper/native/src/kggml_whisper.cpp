@@ -1858,7 +1858,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_status_from_full_rc(int32_t rc
 }
 
 KGGML_WHISPER_API kggml_status kggml_whisper_test_audio_ctx(const kggml_whisper_context * context,
-                                                            const kggml_whisper_state * state, int32_t * out_audio_ctx) {
+                                                            const kggml_whisper_state * state,
+                                                            int32_t * out_audio_ctx) {
     return guarded(__func__, [&] {
         if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
         if (out_audio_ctx == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_audio_ctx is NULL");

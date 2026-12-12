@@ -117,8 +117,8 @@ TEST(AudioCtx, WindowAboveTheModelsIsInvalidOnAStreamingState) {
     ASSERT_NE(st, nullptr);
     const auto pcm = audio(1.0);
     const auto p = fast_params(kModelCtx + 64);
-    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, nullptr, 0,
-                                                  nullptr, nullptr),
+    EXPECT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, nullptr, 0, nullptr,
+                                                  nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
 }
 
@@ -202,8 +202,8 @@ TEST(AudioCtx, StreamingStateUsesItsOwnWindow) {
     auto p = fast_params(64);
     p.no_context = 1;
     p.single_segment = 1;
-    ASSERT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, nullptr, 0,
-                                                  nullptr, nullptr),
+    ASSERT_EQ(kggml_whisper_transcribe_with_state(ctx.get(), st.get(), pcm.data(), pcm.size(), &p, nullptr, 0, nullptr,
+                                                  nullptr),
               KGGML_STATUS_OK)
         << kggml_whisper_last_error();
     EXPECT_EQ(context_window(ctx.get(), st.get()), 76); // 1.5 s = 75 frames, plus one
