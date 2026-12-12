@@ -35,7 +35,7 @@ module exists.
 ## Measurements
 
 Host: Linux x86_64, Intel Xeon @ 2.30 GHz, 4 cores, CPU backend, 4 threads; `jfk.wav` (11.0 s, 16 kHz mono). Whisper
-through `:benchmarks` (`python3 -I scripts/ci/benchmark.py run --scenarios whisper-{tiny,base}-en-q8{,-stream,-stream-fit-audio} --repetitions 3`,
+through `:benchmarks` (`python3 -I scripts/ci/benchmark.py run --scenarios whisper-tiny-en-q8,whisper-tiny-en-q8-stream,whisper-tiny-en-q8-stream-fit-audio,whisper-base-en-q8,whisper-base-en-q8-stream,whisper-base-en-q8-stream-fit-audio --repetitions 3`,
 medians); Moonshine through the prototype's driver (`kggml-transcribe-spike <model> jfk.wav 4 3 <chunkMs> <minDecodeIntervalMs>`,
 medians of 3 after a warm-up). The driver calls the C API directly, without the Kotlin and JNI layers `:benchmarks`
 adds (a few ms per call), so the comparison is indicative, not a benchmark result.
@@ -182,15 +182,21 @@ public class SpeechStreamOptions(
 public class SpeechResult(public val text: String, public val segments: List<TranscriptionSegment>, public val language: String?)
 ```
 
-- **`WhisperEngine` implements it** through additional members (overloads taking `SpeechOptions` /
-  `SpeechStreamOptions`, mapped to `TranscriptionOptions` / `StreamingOptions`), so every released `WhisperEngine`
-  member keeps its signature; `WhisperEngine`'s richer `TranscriptionResult` / `TranscriptionOptions` stay where they
-  are. `supportedLanguages` / `isMultilingual` already exist on `WhisperEngine` (experimental) with the same meaning.
+- **`WhisperEngine` is adapted, not extended:** `WhisperEngine.asSpeechToTextEngine(): SpeechToTextEngine`
+  (experimental) returns a view that delegates to the engine and maps `SpeechOptions` / `SpeechStreamOptions` to
+  `TranscriptionOptions` / `StreamingOptions`. Closing the view closes the engine. Overloads on `WhisperEngine` itself
+  would not work: both the released members and the new ones default every parameter after the audio, so
+  `engine.transcribe(samples)` and `engine.transcribeStream(flow)` would become ambiguous. With the adapter, every
+  released `WhisperEngine` member and call site stays as it is, and `WhisperEngine`'s richer `TranscriptionResult` /
+  `TranscriptionOptions` stay where they are. `TranscribeEngine` (#402) implements `SpeechToTextEngine` directly.
   Rule 7: every new declaration is experimental, and `ExperimentalApiTest` checks the overrides stay marked.
-- **`TranscriptionSegment`** (text, start/end ms) and **`VadConfig`** move to `:kggml-core-api`; the Whisper names
-  remain as `typealias`es (or deprecated copies) so no released API breaks. The VAD gate (`VadTurnDetector`,
-  `PcmRingBuffer`) moves with it into common code of `:kggml-core-api`, which already holds no native code and stays
-  so: it is pure Kotlin.
+- **Shared types are new core types; the released Whisper types stay.** `:kggml-core-api` gets its own
+  `TranscriptionSegment` (text, start/end ms) and `VadConfig`. `com.donfuldauer.kggml.whisper.streaming.VadConfig`,
+  Whisper's `TranscriptionSegment` and the `StreamingOptions` / `TranscriptionResult` signatures that name them keep
+  their classes and JVM descriptors (a `typealias` would not: existing binaries reference the old class names). The
+  Whisper adapter converts between the two. The VAD gate's implementation (`VadTurnDetector`, `PcmRingBuffer`) moves
+  into common code of `:kggml-core-api` (pure Kotlin, so the module still holds no native code), and Whisper's public
+  declarations delegate to it.
 - **Where the VAD lives in a stream:** Whisper needs turns (it decodes windows). Moonshine and Nemotron stream natively
   and commit text themselves (transcribe.cpp's commit policy: `committed_text` is append-only), so the VAD is optional
   for them: when set, a turn end calls `transcribe_stream_finalize` and starts a new stream (bounding Moonshine's
