@@ -67,7 +67,7 @@ internal class BenchmarkRunner(
             Result.failure(e)
         }
         // Read last: the CPU backend variant is only known once the runtime is loaded.
-        val runtime = runtimeInfo()
+        val runtime = runtimeInfo(log)
         val measurement = outcome.getOrNull()
         val error = outcome.exceptionOrNull()?.let { sanitize(it.toString(), scenario) }
         val status = when {
@@ -358,30 +358,31 @@ internal class BenchmarkRunner(
     private fun requestedBackend(): BackendSection = BackendSection(
         requested = options.backend.name,
         active = options.backend.name,
-        threads = if (options.threads == 0) recommendedThreadsOrZero() else options.threads,
+        threads = if (options.threads == 0) recommendedThreadsOrZero(log) else options.threads,
         flashAttention = options.backendConfig.useFlashAttention,
     )
-
-    /** `0` when the runtime cannot be loaded (the scenario then reports why). */
-    private fun recommendedThreadsOrZero(): Int = try {
-        KggmlRuntime.recommendedThreadCount()
-    } catch (e: InferenceException) {
-        log("recommended thread count unavailable: $e")
-        0
-    }
-
-    private fun runtimeInfo(): RuntimeInfo? = try {
-        KggmlRuntime.info()
-    } catch (e: InferenceException) {
-        log("runtime info unavailable: $e")
-        null
-    }
 
     internal companion object {
         /** Engine open time, one sample per open. */
         const val LOAD_MS: String = "loadMs"
 
         private const val MS_PER_S = 1000.0
+
+        /** `0` when the runtime cannot be loaded (the scenario then reports why); [log] says why. */
+        fun recommendedThreadsOrZero(log: (String) -> Unit): Int = try {
+            KggmlRuntime.recommendedThreadCount()
+        } catch (e: InferenceException) {
+            log("recommended thread count unavailable: $e")
+            0
+        }
+
+        /** The runtime's build information, or `null` (and a [log] line) when it cannot be loaded. */
+        fun runtimeInfo(log: (String) -> Unit): RuntimeInfo? = try {
+            KggmlRuntime.info()
+        } catch (e: InferenceException) {
+            log("runtime info unavailable: $e")
+            null
+        }
 
         /**
          * Summarizes each metric. Non-finite samples (a rate over a zero-length interval) are dropped, and so is a
