@@ -1557,8 +1557,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--set", choices=SETS, default="ci", help="ci (default) or extended (every manifest entry)")
         p.add_argument(
             "--scenarios",
-            help="comma-separated scenario ids: manifest ids, and <id>-stream / <id>-stream-fit-audio of whisper models "
-            "(overrides --set; noop always runs)",
+            help="comma-separated scenario ids: manifest ids, and <id>-stream / <id>-stream-fit-audio of whisper "
+            "models (overrides --set; noop always runs)",
         )
         p.add_argument("--cache", help="model cache (default ~/.cache/kggml/bench-models or $KGGML_BENCH_CACHE)")
 
