@@ -1,0 +1,49 @@
+# Stripped-size budgets of every shipped native library (issue #450), checked by scripts/ci/native-size-report.sh
+# after each Android native build (scripts/ci/build-android-natives.sh: ci.yml's Ubuntu job, ./scripts/ci-local.sh
+# step android). Sizes as an app ships them: `llvm-strip --strip-unneeded` (static archives: --strip-debug).
+#
+# Format: <platform> <library> <KiB>. A library more than 5 % over its budget fails, and so does a shipped library
+# without a line on a platform that has budgets. A deliberate increase (or a new library) runs
+# `./scripts/ci/native-size-report.sh --update` and commits the result in the same pull request, saying why in its
+# description. Platforms without lines here (desktop, Apple) are measured and reported only. Docs: docs/MODULES.md.
+#
+# The Android budgets follow the NDK CI and release.yml build with: the runner's newest NDK (ANDROID_NDK_LATEST_HOME,
+# 30.0.16248370 when these were measured). Another NDK gives other sizes (NDK 27.2: libc++_shared.so about 10 % smaller,
+# libggml-base.so about 6 % larger), so measure and update with that NDK (ANDROID_NDK_HOME) and expect the budgets to
+# move when the runner image's NDK does.
+
+android-arm64-v8a    libc++_shared.so                             1391
+android-arm64-v8a    libggml-base.so                              789
+android-arm64-v8a    libggml-cpu-android_armv8.0_1.so             880
+android-arm64-v8a    libggml-cpu-android_armv8.2_1.so             899
+android-arm64-v8a    libggml-cpu-android_armv8.2_2.so             898
+android-arm64-v8a    libggml-cpu-android_armv8.6_1.so             908
+android-arm64-v8a    libggml-cpu-android_armv9.0_1.so             910
+android-arm64-v8a    libggml-cpu-android_armv9.2_1.so             910
+android-arm64-v8a    libggml-cpu-android_armv9.2_2.so             910
+android-arm64-v8a    libggml-opencl.so                            4898
+android-arm64-v8a    libggml-vulkan.so                            21113
+android-arm64-v8a    libggml.so                                   56
+android-arm64-v8a    libkggml_diffusion.so                        22217
+android-arm64-v8a    libkggml_diffusion_jni.so                    38
+android-arm64-v8a    libkggml_llama.so                            6934
+android-arm64-v8a    libkggml_llama_jni.so                        73
+android-arm64-v8a    libkggml_runtime.so                          108
+android-arm64-v8a    libkggml_runtime_jni.so                      42
+android-arm64-v8a    libkggml_whisper.so                          551
+android-arm64-v8a    libkggml_whisper_jni.so                      68
+
+android-x86_64       libc++_shared.so                             1359
+android-x86_64       libggml-base.so                              823
+android-x86_64       libggml-cpu.so                               1082
+android-x86_64       libggml-opencl.so                            5063
+android-x86_64       libggml-vulkan.so                            21258
+android-x86_64       libggml.so                                   54
+android-x86_64       libkggml_diffusion.so                        22591
+android-x86_64       libkggml_diffusion_jni.so                    37
+android-x86_64       libkggml_llama.so                            7617
+android-x86_64       libkggml_llama_jni.so                        70
+android-x86_64       libkggml_runtime.so                          106
+android-x86_64       libkggml_runtime_jni.so                      40
+android-x86_64       libkggml_whisper.so                          587
+android-x86_64       libkggml_whisper_jni.so                      65

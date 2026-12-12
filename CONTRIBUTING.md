@@ -59,6 +59,12 @@ every platform.
   `.diffusion`, `.models`). Library modules use Kotlin explicit API mode.
 - **One ggml.** Only `kggml-runtime` builds ggml. Engine libraries link to it dynamically and must not contain
   `ggml_*` symbols of their own. CI checks this.
+- **Opt-in native features.** A feature that brings about 250 KB or more of stripped native code or data per ABI (or
+  5 % of its host library), a third-party native dependency, a platform permission, or that is used without its host
+  engine gets its own published add-on module; its engine builds and runs without it, and using the feature without
+  the add-on throws an `InferenceException` naming the coordinate to add. A native library that grows past its budget
+  in `scripts/ci/native-size-budget.txt` fails CI: update the budget in the same pull request and say why. See
+  [docs/MODULES.md](docs/MODULES.md).
 - **No singletons.** Engines are `AutoCloseable` classes. Each instance serializes `init`, inference and `close`
   on its own single-threaded dispatcher, and every inference call registers a native abort callback tied to the
   calling coroutine's job.

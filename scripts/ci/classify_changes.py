@@ -67,6 +67,7 @@ SCRIPT_TEST_KEYS = (
     "test_benchmark",
     "test_samples_at_tag",
     "test_report_nightly_failure",
+    "test_native_size_report",
 )
 
 ALL_OUTPUT_KEYS = (
@@ -258,6 +259,7 @@ CI_RULES: tuple[CiRule, ...] = (
             r"scripts/ci/native-(?:sanitizers|coverage)\.sh|scripts/ci/sanitizers/[^/]+|"
             r"scripts/ci/audit-android-linkage\.sh|"
             r"scripts/ci/build-android-natives\.sh|"
+            r"scripts/ci/(?:native-size-report\.sh|native_size_report\.py|native-size-budget\.txt)|"
             r"scripts/ci/android-lint\.sh|"
             r"scripts/ci/check-c-abi\.sh|"
             r"scripts/ci/verify-(?:whisper|llama|diffusion)-pin\.sh|"
@@ -482,6 +484,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"^scripts/ci/verify-(?:ggml|whisper|llama|diffusion)-pin\.sh$|"
     r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
     r"^scripts/ci/build-android-natives\.sh$|"
+    r"^scripts/ci/(?:native-size-report\.sh|native_size_report\.py|native-size-budget\.txt)$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"
     r"^scripts/ci/audit-apple-single-ggml\.sh$|"
     r"^scripts/ci/check-c-abi\.sh$|"
@@ -792,6 +795,11 @@ SCRIPT_TEST_PATTERNS: dict[str, re.Pattern[str]] = {
     "test_report_nightly_failure": re.compile(
         r"^scripts/(?:ci/report-nightly-failure\.sh|tests/test-report-nightly-failure\.sh|"
         r"ci/codeql-kotlin-diagnose\.sh|tests/test-codeql-kotlin-diagnose\.sh)$"
+    ),
+    # The native size report and its budgets (issue #450; scripts/ci/build-android-natives.sh runs it).
+    "test_native_size_report": re.compile(
+        r"^scripts/(?:ci/native-size-report\.sh|ci/native_size_report\.py|ci/native-size-budget\.txt|ci/python\.sh|"
+        r"tests/test-native-size-report\.sh)$"
     ),
     "test_classify_changes": re.compile(
         r"^(?:scripts/ci/classify_changes\.py|scripts/tests/test-classify-changes\.sh|"

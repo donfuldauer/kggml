@@ -192,6 +192,7 @@ expect_exact(
         "test_classify_changes",
         "test_cmake_dev_checks",
         "test_gradle_strict",
+        "test_native_size_report",
         "test_native_werror",
         "test_osv_scan",
         "test_publish_snapshot",
@@ -542,6 +543,7 @@ expect_exact(
         "test_verify_release",
         "test_check_native_arch",
         "test_audit_pe_linkage",
+        "test_native_size_report",
         "test_osv_scan",
         "test_sbom",
         "shell_lint",
@@ -720,6 +722,11 @@ expect_exact(
     "OSV submodule lookup (#204) -> its script test only",
     ["scripts/ci/osv_scan.py", "scripts/ci/osv-scan.sh", "scripts/tests/test-osv-scan.sh"],
     {"test_osv_scan", "shell_lint", "python_lint"},
+)
+expect_exact(
+    "native size report + budgets (#450) -> Linux + native (the Android build runs it) + its test",
+    ["scripts/ci/native-size-report.sh", "scripts/ci/native_size_report.py", "scripts/ci/native-size-budget.txt"],
+    {"ci_linux", "ci_native", "python_lint", "shell_lint", "test_native_size_report"},
 )
 expect_exact(
     "Android Lint script (#204) -> Linux only",

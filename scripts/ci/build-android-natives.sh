@@ -9,6 +9,8 @@
 #
 # Usage: scripts/ci/build-android-natives.sh [all | <module> ...]
 #   module: runtime whisper llama diffusion vulkan opencl
+# Finally the native size report (scripts/ci/native-size-report.sh, issue #450) checks every Android library built so
+# far against its budget in scripts/ci/native-size-budget.txt.
 # Environment: ANDROID_NDK_HOME (or what the build-android.sh scripts find), KGGML_ANDROID_ABIS (default
 # "arm64-v8a x86_64"), KGGML_DRY_RUN=1 prints the commands instead of running them.
 set -euo pipefail
@@ -31,7 +33,7 @@ for module in "${requested[@]}"; do
       ;;
     whisper | llama | diffusion | vulkan | opencl) selected+=("${module}") ;;
     -h | --help)
-      sed -n '2,14p' "$0"
+      sed -n '2,16p' "$0"
       exit 0
       ;;
     *)
@@ -73,3 +75,9 @@ for addon in vulkan opencl; do
     run "${REPO_ROOT}/scripts/ci/audit-gpu-addon.sh" "${addon}" "${abis[@]}"
   fi
 done
+# Stripped size of every Android library against its budget (issue #450; libraries a scoped build skipped: "not built").
+size_args=()
+for abi in "${abis[@]}"; do
+  size_args+=(--platform "android-${abi}" --require "android-${abi}")
+done
+run "${REPO_ROOT}/scripts/ci/native-size-report.sh" "${size_args[@]}"
