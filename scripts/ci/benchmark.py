@@ -255,10 +255,7 @@ def plan_scenarios(
     """The (scenario id, model, whisper workload) runs of `models`: those named in `scenarios`, or all of them."""
     wanted = set(scenarios) if scenarios else None
     return [
-        (sid, m, workload)
-        for m in models
-        for sid, workload in model_scenarios(m)
-        if wanted is None or sid in wanted
+        (sid, m, workload) for m in models for sid, workload in model_scenarios(m) if wanted is None or sid in wanted
     ]
 
 
