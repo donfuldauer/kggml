@@ -55,7 +55,7 @@ internal object WhisperWordTimestampsSnippet {
 }
 
 /**
- * Not a README snippet: code written against the v0.3.0 API that must keep compiling without any opt-in and without
+ * Not a README snippet: code written against the v0.4.0 API that must keep compiling without any opt-in and without
  * warnings now that `CommittedSegment` and `TranscriptionOptions` hold experimental word timestamps (#303). This
  * module compiles with `-Xwarning-level=OPT_IN_USAGE:error`.
  */
