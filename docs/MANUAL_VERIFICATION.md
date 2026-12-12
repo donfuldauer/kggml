@@ -388,3 +388,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#287] On a physical iPhone, a phone call interruption ends the flow with `INTERRUPTED` and re-collection
   resumes; switching to AirPods mid-capture continues without error; capture continues in the background with the
   `audio` background mode — [`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification)
+- [ ] [#287] `kggml-audio`'s instrumented test (`AndroidMicrophoneDeviceTest`: real `AudioRecord`, capture, release and
+  re-open) passes on an emulator, which CI does not run — `./scripts/ci/run-android-instrumented.sh`
+  ([`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification))
