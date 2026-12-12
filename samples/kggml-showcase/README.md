@@ -276,7 +276,7 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
 On a Mac the showcase runs as the JVM desktop app (`./gradlew run`), with the `macos-aarch64` natives of the Kggml
 jars and Metal. There is no Kotlin/Native `macosArm64` build of the showcase: Compose Multiplatform supports macOS
 native only experimentally, and the JVM app already covers macOS with the same engines. The Kotlin/Native macOS klibs
-(published for every module since 0.3.0, #93) are exercised by the SDK's own `macosArm64Test` suites and by the
+(published for every module since 0.4.0, #93) are exercised by the SDK's own `macosArm64Test` suites and by the
 `whisper-only-minimal` sample's Kotlin/Native macOS command-line executable
 ([whisper-only-minimal, "macOS (Kotlin/Native)"](../whisper-only-minimal/README.md#macos-kotlinnative), #372).
 
@@ -377,7 +377,7 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 
 ### Metal on the iOS simulator and on an iPhone
 
-With the showcase on an SDK release that includes #242 (0.3.0 or later):
+With the showcase on an SDK release that includes #242 (0.4.0 or later):
 
 1. Run the iOS host app in an **iPhone simulator**. In the Backend Inspector, Metal is listed as compiled but not
    available, and the Xcode console shows one `kggml: warning: Metal device '...' is not offered: the iOS simulator's
@@ -388,7 +388,7 @@ With the showcase on an SDK release that includes #242 (0.3.0 or later):
 
 ### GPU fallback reasons on Android phones
 
-With the showcase on an SDK release that includes #244 (0.3.0 or later), run `adb logcat -s kggml` while you test:
+With the showcase on an SDK release that includes #244 (0.4.0 or later), run `adb logcat -s kggml` while you test:
 
 1. On a **Pixel 10 or later** (PowerVR GPU): the Backend Inspector lists Vulkan as compiled but unavailable, with
    `PowerVR excluded (set KGGML_VULKAN_ALLOW_POWERVR=1 to allow): PowerVR ...` below it, and logcat shows one

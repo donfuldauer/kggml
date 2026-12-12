@@ -8,7 +8,7 @@ Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume t
   `gradle/libs.versions.toml` (the release itself): no Kggml build, no native build.
 
   ```bash
-  git checkout v0.3.0
+  git checkout v0.4.0
   cd samples/kggml-showcase && ./gradlew run
   ```
 
@@ -28,7 +28,7 @@ Both samples are standalone Gradle projects (`APP_VERSION=1.0.0`) that consume t
 | Sample | Targets | Purpose |
 | --- | --- | --- |
 | [kggml-showcase](kggml-showcase/README.md) | Android, iOS, JVM Desktop (Compose Multiplatform; the Android app adds the Vulkan and OpenCL GPU add-ons) | Five functional screens: **Hardware Backend Inspector** (`KggmlRuntime`), **Model Manager** (catalog, resumable / verified downloads, header metadata + peak-RAM estimate, manual / OS low-memory eviction), **Live Whisper Dictation & Audio Studio**, **LLM Chat, Structured Output & Vision** (streaming chat with a choice of chat template, thinking switch, template variables and the rendered prompt, thread / GPU-layer controls, KV snapshots, JSON-schema extraction, embeddings, in-memory VLM images, token scoring) and **Diffusion Image Studio** (steps / CFG / seed, sizes checked against the model, live progress, cancel, PNG export). Every engine screen shows the device-profile settings the engine runs with and why it fell back from the GPU. |
-| [whisper-only-minimal](whisper-only-minimal/README.md) | Android, iOS, JVM Desktop (platform UI toolkits), Kotlin/Native macOS (command line) | Minimal app depending only on `com.donfuldauer:kggml-bom:0.3.0` + `com.donfuldauer:kggml-whisper`: PCM file transcription, runtime `ComputeBackend` toggle, an iOS background `CPU_ONLY` test mode and a `macosArm64` command-line executable. `verifyMinimalDependencies` (part of `check`) fails if `kggml-llama`, `kggml-diffusion`, or GPU add-ons are ever resolved, and `scripts/ci/audit-minimal-sample.sh` provides a one-off binary symbol leakage audit (`scripts/audit-binary-symbols.sh`). |
+| [whisper-only-minimal](whisper-only-minimal/README.md) | Android, iOS, JVM Desktop (platform UI toolkits), Kotlin/Native macOS (command line) | Minimal app depending only on `com.donfuldauer:kggml-bom:0.4.0` + `com.donfuldauer:kggml-whisper`: PCM file transcription, runtime `ComputeBackend` toggle, an iOS background `CPU_ONLY` test mode and a `macosArm64` command-line executable. `verifyMinimalDependencies` (part of `check`) fails if `kggml-llama`, `kggml-diffusion`, or GPU add-ons are ever resolved, and `scripts/ci/audit-minimal-sample.sh` provides a one-off binary symbol leakage audit (`scripts/audit-binary-symbols.sh`). |
 
 ## Running
 
