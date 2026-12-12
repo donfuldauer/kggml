@@ -71,6 +71,10 @@ expect_out over-message 'libkggml_llama.so: .* over its budget'
 expect larger-tolerance 0 "$R" --tolerance 10
 KGGML_SIZE_TOLERANCE_PCT=10 expect tolerance-env 0 "$R"
 expect negative-tolerance 2 "$R" --tolerance -1
+expect nan-tolerance 2 "$R" --tolerance nan
+expect inf-tolerance 2 "$R" --tolerance inf
+KGGML_SIZE_TOLERANCE_PCT=nan expect nan-tolerance-env 2 "$R"
+KGGML_SIZE_TOLERANCE_PCT=lots expect bad-tolerance-env 2 "$R"
 
 # Shrinking passes with a note.
 lib "$R" build/native-android-llama-jniLibs/arm64-v8a/libkggml_llama.so 100
@@ -151,6 +155,17 @@ mkdir -p "$E"
 budget "$E" "android-arm64-v8a libggml-base.so 1"
 expect nothing-built 0 "$E"
 expect_out nothing-message 'no native libraries built'
+
+# Without KGGML_STRIP the NDK's llvm-strip is found through ANDROID_NDK_ROOT or ANDROID_HOME/ndk/<version>.
+N="$T/ndk"
+mkdir -p "$N/sdk/ndk/27.2/toolchains/llvm/prebuilt/host/bin"
+cp "$T/strip" "$N/sdk/ndk/27.2/toolchains/llvm/prebuilt/host/bin/llvm-strip"
+lib "$N" build/native-android-jniLibs/arm64-v8a/libggml-base.so 1
+budget "$N" "android-arm64-v8a libggml-base.so 1"
+KGGML_STRIP="" ANDROID_NDK_HOME="" ANDROID_NDK_ROOT="" ANDROID_SDK_ROOT="" ANDROID_HOME="$N/sdk" PATH="/usr/bin:/bin" \
+  expect ndk-from-android-home 0 "$N"
+KGGML_STRIP="" ANDROID_NDK_HOME="" ANDROID_NDK_ROOT="$N/sdk/ndk/27.2" ANDROID_SDK_ROOT="" ANDROID_HOME="" PATH="/usr/bin:/bin" \
+  expect ndk-from-ndk-root 0 "$N"
 
 # The checked-in budget file parses and names only known platforms.
 if python3 -I - "${REPO_ROOT}/scripts/ci/native-size-budget.txt" <<'PY'

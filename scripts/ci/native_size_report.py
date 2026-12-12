@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import math
 import os
 import platform
 import re
@@ -150,17 +151,28 @@ def discover(root: Path) -> list[Library]:
     return found
 
 
+def ndk_roots() -> list[str]:
+    """NDK directories in the order the Android build scripts look: ANDROID_NDK_HOME, ANDROID_NDK_ROOT, then the
+    newest `ndk/<version>` of ANDROID_HOME, ANDROID_SDK_ROOT and /opt/android-sdk."""
+    roots = [os.environ.get(name, "") for name in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT")]
+    for sdk in (os.environ.get("ANDROID_HOME", ""), os.environ.get("ANDROID_SDK_ROOT", ""), "/opt/android-sdk"):
+        if sdk:
+            roots.extend(sorted(glob.glob(os.path.join(sdk, "ndk", "*")), reverse=True))
+    return [root for root in roots if root]
+
+
 def find_strip() -> str | None:
-    """KGGML_STRIP, else the NDK's llvm-strip, else llvm-strip / strip on PATH."""
+    """KGGML_STRIP, else an NDK's llvm-strip (it handles every Android ABI), else llvm-strip on PATH, else (not on
+    macOS, whose own strip rejects the GNU options used here) strip."""
     explicit = os.environ.get("KGGML_STRIP")
     if explicit:
         return explicit
-    ndk = os.environ.get("ANDROID_NDK_HOME")
-    if ndk:
+    for ndk in ndk_roots():
         candidates = sorted(glob.glob(os.path.join(ndk, "toolchains", "llvm", "prebuilt", "*", "bin", "llvm-strip")))
         if candidates:
             return candidates[0]
-    for tool in ("llvm-strip", "strip"):
+    tools = ("llvm-strip",) if sys.platform == "darwin" else ("llvm-strip", "strip")
+    for tool in tools:
         resolved = shutil.which(tool)
         if resolved:
             return resolved
@@ -303,9 +315,12 @@ def main(argv: list[str]) -> int:
     budget_path = Path(args.budget) if args.budget else root / DEFAULT_BUDGET
     tolerance = args.tolerance
     if tolerance is None:
-        tolerance = float(os.environ.get("KGGML_SIZE_TOLERANCE_PCT", DEFAULT_TOLERANCE_PCT))
-    if tolerance < 0:
-        print("native-size-report: --tolerance must not be negative", file=sys.stderr)
+        try:
+            tolerance = float(os.environ.get("KGGML_SIZE_TOLERANCE_PCT", DEFAULT_TOLERANCE_PCT))
+        except ValueError:
+            tolerance = math.nan
+    if not math.isfinite(tolerance) or tolerance < 0:
+        print("native-size-report: the tolerance must be a finite, non-negative percentage", file=sys.stderr)
         return 2
     platforms = set(args.platform) if args.platform else None
 
@@ -320,7 +335,11 @@ def main(argv: list[str]) -> int:
     if libraries:
         strip = find_strip()
         if strip is None:
-            print("native-size-report: no strip tool (set KGGML_STRIP or ANDROID_NDK_HOME)", file=sys.stderr)
+            print(
+                "native-size-report: no strip tool: llvm-strip from an Android NDK or on PATH "
+                "(set KGGML_STRIP, ANDROID_NDK_HOME or ANDROID_HOME)",
+                file=sys.stderr,
+            )
             return 2
         with tempfile.TemporaryDirectory(prefix="kggml-size-") as scratch:
             for lib in libraries:
