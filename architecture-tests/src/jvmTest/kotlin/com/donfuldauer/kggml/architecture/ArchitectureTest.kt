@@ -21,6 +21,7 @@ class ArchitectureTest {
         "kggml-runtime-opencl" to "com.donfuldauer.kggml.runtime.opencl",
         "kggml-whisper" to "com.donfuldauer.kggml.whisper",
         "kggml-llama" to "com.donfuldauer.kggml.llama",
+        "kggml-llama-multimodal" to "com.donfuldauer.kggml.llama.multimodal",
         "kggml-diffusion" to "com.donfuldauer.kggml.diffusion",
         "kggml-model-manager" to "com.donfuldauer.kggml.models",
         "kggml-audio" to "com.donfuldauer.kggml.audio",

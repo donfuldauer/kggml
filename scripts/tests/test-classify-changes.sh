@@ -1310,25 +1310,25 @@ else:
 # 8. Module scoping (apple_test_modules, macos_test_modules, native_modules) and the unpublished benchmark harness
 # ------------------------------------------------------------------------------
 ENGINES_AND_RUNTIME = (
-    ":kggml-diffusion :kggml-llama :kggml-runtime :kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support "
+    ":kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-runtime :kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support "
     ":kggml-whisper"
 )
 scope_cases = [
     # (name, paths, apple_test_modules, macos_test_modules, native_modules)
-    ("llama commonMain: llama's iOS simulator tests only", ["kggml-llama/src/commonMain/kotlin/A.kt"], ":kggml-llama", "", ""),
-    ("llama appleMain: llama's iOS + macOS tests", ["kggml-llama/src/appleMain/kotlin/A.kt"], ":kggml-llama", ":kggml-llama", ""),
-    ("llama native: llama's Apple tests and native build", ["kggml-llama/native/src/kggml_llama.cpp"], ":kggml-llama", ":kggml-llama", "llama"),
-    ("llama cinterop .def scopes to llama", ["kggml-llama/src/nativeInterop/cinterop/kggml_llama.def"], ":kggml-llama", ":kggml-llama", ""),
-    ("llama klib ABI dump scopes to llama", ["kggml-llama/api/kggml-llama.klib.api"], ":kggml-llama", "", ""),
+    ("llama commonMain: llama's iOS simulator tests only", ["kggml-llama/src/commonMain/kotlin/A.kt"], ":kggml-llama :kggml-llama-multimodal", "", ""),
+    ("llama appleMain: llama's iOS + macOS tests", ["kggml-llama/src/appleMain/kotlin/A.kt"], ":kggml-llama :kggml-llama-multimodal", ":kggml-llama :kggml-llama-multimodal", ""),
+    ("llama native: llama's Apple tests and native build", ["kggml-llama/native/src/kggml_llama.cpp"], ":kggml-llama :kggml-llama-multimodal", ":kggml-llama :kggml-llama-multimodal", "llama"),
+    ("llama cinterop .def scopes to llama", ["kggml-llama/src/nativeInterop/cinterop/kggml_llama.def"], ":kggml-llama :kggml-llama-multimodal", ":kggml-llama :kggml-llama-multimodal", ""),
+    ("llama klib ABI dump scopes to llama", ["kggml-llama/api/kggml-llama.klib.api"], ":kggml-llama :kggml-llama-multimodal", "", ""),
     ("runtime commonMain: runtime and its dependents", ["kggml-runtime/src/commonMain/kotlin/A.kt"], ENGINES_AND_RUNTIME, "", ""),
     ("runtime native: every native module", ["kggml-runtime/native/src/x.cpp"], ENGINES_AND_RUNTIME, ENGINES_AND_RUNTIME, "all"),
     ("core-api: every Apple project but the benchmark", ["kggml-core-api/src/commonMain/kotlin/A.kt"],
-     ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-llama :kggml-model-manager :kggml-runtime "
+     ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-model-manager :kggml-runtime "
      ":kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support :kggml-whisper", "", ""),
     ("test-support: the engines", ["kggml-test-support/src/commonMain/kotlin/A.kt"],
-     ":kggml-diffusion :kggml-llama :kggml-test-support :kggml-whisper", "", ""),
+     ":kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-test-support :kggml-whisper", "", ""),
     ("two engines union", ["kggml-llama/src/commonTest/kotlin/A.kt", "kggml-whisper/src/iosTest/kotlin/B.kt"],
-     ":kggml-llama :kggml-whisper", "", ""),
+     ":kggml-llama :kggml-llama-multimodal :kggml-whisper", "", ""),
     ("opencl native: OpenCL only on Android", ["kggml-runtime-opencl/native/src/x.cpp"], "", "", "opencl"),
     ("vulkan + whisper native", ["kggml-runtime-vulkan/native/src/x.cpp", "kggml-whisper/native/src/w.cpp"],
      ":kggml-whisper", ":kggml-whisper", "vulkan whisper"),
@@ -1338,7 +1338,7 @@ scope_cases = [
     ("ci.yml: everything", [".github/workflows/ci.yml"], "all", "all", "all"),
     ("unclassified file: everything", ["mystery/file.xyz"], "all", "all", "all"),
     ("engine native plus a CI setup script: all native", ["kggml-llama/native/src/a.cpp", "scripts/ci/setup/linux.sh"],
-     ":kggml-llama", ":kggml-llama", "all"),
+     ":kggml-llama :kggml-llama-multimodal", ":kggml-llama :kggml-llama-multimodal", "all"),
     ("benchmark iosMain: the benchmark only", ["kggml-benchmark/src/iosMain/kotlin/A.kt"], ":kggml-benchmark", "", ""),
     ("benchmark commonMain: no Apple test", ["kggml-benchmark/src/commonMain/kotlin/A.kt"], "", "", ""),
     ("docs only: nothing", ["README.md"], "", "", ""),
@@ -1386,7 +1386,7 @@ subprocess.run(
 scope_text = gh_out_scope.read_text(encoding="utf-8")
 if all(
     line in scope_text.splitlines()
-    for line in ("apple_test_modules=:kggml-llama", "macos_test_modules=:kggml-llama", "native_modules=llama")
+    for line in ("apple_test_modules=:kggml-llama :kggml-llama-multimodal", "macos_test_modules=:kggml-llama :kggml-llama-multimodal", "native_modules=llama")
 ):
     ok("--github-output writes the module scopes")
 else:

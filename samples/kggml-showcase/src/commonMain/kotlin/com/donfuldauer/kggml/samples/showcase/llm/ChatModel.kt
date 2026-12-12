@@ -13,6 +13,7 @@ import com.donfuldauer.kggml.llama.KvCacheConfig
 import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
+import com.donfuldauer.kggml.llama.multimodal.LlamaMultimodal
 import com.donfuldauer.kggml.models.GgmlType
 import com.donfuldauer.kggml.models.ModelHeaderInfo
 import com.donfuldauer.kggml.models.ModelInspector
@@ -123,7 +124,10 @@ object LlamaChatModelFactory : ChatModelFactory {
     // quantized value cache needs.
     @OptIn(ExperimentalKggmlApi::class)
     override suspend fun open(spec: ChatModelSpec): ChatModel {
-        val options = LlamaEngineOptions(projectorPath = spec.projectorPath?.takeIf { it.isNotBlank() })
+        val projectorPath = spec.projectorPath?.takeIf { it.isNotBlank() }
+        // Image prompts need the multimodal add-on (kggml-llama-multimodal), registered once before the engine loads.
+        if (projectorPath != null) LlamaMultimodal.install()
+        val options = LlamaEngineOptions(projectorPath = projectorPath)
         val engine = if (spec.kvCache == KvCacheType.F16) {
             LlamaEngine(modelPath = spec.modelPath, backendConfig = spec.config, options = options)
         } else {

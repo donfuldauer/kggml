@@ -8,13 +8,14 @@ the README and samples document (the docs audit checks every documented coordina
 
 | Coordinate | Contents |
 | --- | --- |
-| `com.donfuldauer:kggml-bom` | BOM (`pom` packaging) constraining the nine libraries below |
+| `com.donfuldauer:kggml-bom` | BOM (`pom` packaging) constraining the ten libraries below |
 | `com.donfuldauer:kggml-core-api` | Kotlin Multiplatform library: root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64` |
 | `com.donfuldauer:kggml-runtime` | same; the `-jvm` jar carries the runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`; the AAR carries `arm64-v8a` and `x86_64` |
 | `com.donfuldauer:kggml-runtime-vulkan` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; optional GPU add-on: the AAR carries `libggml-vulkan.so` (`arm64-v8a`, `x86_64`), the `-jvm` jar the `linux-x86_64` and `windows-x86_64` Vulkan modules (the Windows one built with the pinned Vulkan SDK, `scripts/ci/setup/windows.ps1 -Vulkan`); no-op on iOS and macOS |
 | `com.donfuldauer:kggml-runtime-opencl` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; optional Android GPU add-on: the AAR carries `libggml-opencl.so` (`arm64-v8a`, `x86_64`); no-op on JVM, iOS and macOS |
 | `com.donfuldauer:kggml-whisper` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; the AAR carries the whisper JNI libraries |
 | `com.donfuldauer:kggml-llama` | same; the AAR carries the llama JNI libraries |
+| `com.donfuldauer:kggml-llama-multimodal` | same; optional add-on of `kggml-llama` (libmtmd, #450): the AAR carries `libkggml_llama_mtmd(_jni).so`, the `-jvm` jar the desktop libraries, the Apple klibs `libkggml_llama_mtmd.a` |
 | `com.donfuldauer:kggml-diffusion` | same; the AAR carries the diffusion JNI libraries |
 | `com.donfuldauer:kggml-model-manager` | same (pure Kotlin) |
 | `com.donfuldauer:kggml-audio` | same (pure Kotlin, optional microphone capture) |
