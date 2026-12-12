@@ -308,22 +308,24 @@ private fun RefineControls(state: DiffusionStudioState, actions: DiffusionStudio
         )
     }
     LaunchedEffect(state.refineStrength) { strengthState.value = state.refineStrength }
-    Text(
-        "Refine strength: ${formatDecimal(state.refineStrength.toDouble(), 2)}",
-        modifier = Modifier.testTag(DiffusionStudioTags.REFINE_STRENGTH_LABEL),
-    )
-    Slider(
-        state = strengthState,
-        onValueChange = {
-            val normalized = DiffusionStudioController.normalizeStrength(it)
-            strengthState.value = normalized
-            actions.setRefineStrength(normalized)
-        },
-        enabled = !state.isBusy,
-        modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.REFINE_STRENGTH),
-    )
-    Button(onClick = actions::refine, enabled = state.canRefine, modifier = Modifier.testTag(DiffusionStudioTags.REFINE)) {
-        Text("Refine this image")
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            "Refine strength: ${formatDecimal(state.refineStrength.toDouble(), 2)}",
+            modifier = Modifier.testTag(DiffusionStudioTags.REFINE_STRENGTH_LABEL),
+        )
+        Slider(
+            state = strengthState,
+            onValueChange = {
+                val normalized = DiffusionStudioController.normalizeStrength(it)
+                strengthState.value = normalized
+                actions.setRefineStrength(normalized)
+            },
+            enabled = !state.isBusy,
+            modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.REFINE_STRENGTH),
+        )
+        Button(onClick = actions::refine, enabled = state.canRefine, modifier = Modifier.testTag(DiffusionStudioTags.REFINE)) {
+            Text("Refine this image")
+        }
     }
 }
 
