@@ -6,7 +6,6 @@
 // - Show declarations: true
 
 // Library unique name: <com.donfuldauer:kggml-audio>
-
 final enum class com.donfuldauer.kggml.audio/AppleAudioSession : kotlin/Enum<com.donfuldauer.kggml.audio/AppleAudioSession> { // com.donfuldauer.kggml.audio/AppleAudioSession|null[0]
     enum entry PLAY_AND_RECORD // com.donfuldauer.kggml.audio/AppleAudioSession.PLAY_AND_RECORD|null[0]
     enum entry RECORD // com.donfuldauer.kggml.audio/AppleAudioSession.RECORD|null[0]
