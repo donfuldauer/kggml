@@ -10,10 +10,13 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * [AndroidMicrophone]'s format choice and `AudioRecord` handling over a fake `AudioRecord` (host JVM). The real
@@ -162,6 +165,21 @@ class AndroidMicrophoneTest {
             capture(FakeApi { throw IllegalArgumentException("bad") }).frames().collect()
         }
         assertEquals(AudioCaptureException.Reason.UNSUPPORTED_FORMAT, rejected.reason)
+    }
+
+    @Test
+    fun cancellingWhileNoAudioArrivesReturnsPromptlyAndReleasesTheRecord() = runBlocking {
+        val reading = java.util.concurrent.CountDownLatch(1)
+        val record = FakeRecord { _, _, _ ->
+            reading.countDown()
+            0 // a microphone that never delivers
+        }
+        val capture = capture(FakeApi { record })
+        val job = launch(Dispatchers.Default) { capture.frames().collect() }
+        assertTrue(reading.await(5, java.util.concurrent.TimeUnit.SECONDS), "the capture is polling for audio")
+        val cancelled: Unit? = withTimeoutOrNull(5_000) { job.cancelAndJoin() }
+        assertTrue(cancelled != null, "cancellation did not wait for audio that never comes")
+        assertEquals("release", record.calls.last())
     }
 
     @Test

@@ -29,7 +29,7 @@ internal interface RecordHandle {
     /** `AudioRecord.startRecording`. */
     fun startRecording()
 
-    /** `AudioRecord.read(float[], int, int, READ_BLOCKING)`. */
+    /** `AudioRecord.read(float[], int, int, READ_NON_BLOCKING)`: what is available now, possibly `0`. */
     fun read(buffer: FloatArray, offset: Int, length: Int): Int
 
     /** `AudioRecord.stop`. */
@@ -56,7 +56,7 @@ private object PlatformAudioRecordApi : AudioRecordApi {
             override fun startRecording() = record.startRecording()
 
             override fun read(buffer: FloatArray, offset: Int, length: Int): Int =
-                record.read(buffer, offset, length, AudioRecord.READ_BLOCKING)
+                record.read(buffer, offset, length, AudioRecord.READ_NON_BLOCKING)
 
             override fun stop() = record.stop()
 
@@ -144,26 +144,32 @@ internal class AndroidMicrophone(
         throw AudioCaptureException(AudioCaptureException.Reason.UNAVAILABLE, problem, startError)
     }
 
+    /**
+     * Reads without blocking in `AudioRecord` and polls every [POLL_MS] while no audio is available, so an
+     * [interrupt] always ends a pending read within one poll. A `READ_BLOCKING` read cannot promise that: a `stop()`
+     * landing between its active check and the native buffer wait leaves it waiting for audio that never comes.
+     */
     private class AudioRecordLine(private val record: RecordHandle, override val format: CaptureFormat) : BlockingLine {
+        @Volatile
+        private var interrupted = false
+
         override fun read(buffer: FloatArray, offset: Int, length: Int): Int {
-            val read = record.read(buffer, offset, length)
-            if (read < 0) {
-                throw AudioCaptureException(
-                    AudioCaptureException.Reason.DEVICE_LOST,
-                    "AudioRecord.read failed with $read: the microphone stopped delivering audio",
-                )
+            while (!interrupted) {
+                val read = record.read(buffer, offset, length)
+                if (read < 0) {
+                    throw AudioCaptureException(
+                        AudioCaptureException.Reason.DEVICE_LOST,
+                        "AudioRecord.read failed with $read: the microphone stopped delivering audio",
+                    )
+                }
+                if (read > 0) return read
+                Thread.sleep(POLL_MS)
             }
-            return read
+            return 0
         }
 
-        // AudioRecord.stop() interrupts a blocked read (the native proxy is interrupted); it throws only when the
-        // record was released meanwhile, which already ended the read.
         override fun interrupt() {
-            try {
-                record.stop()
-            } catch (_: IllegalStateException) {
-                // Released or never started: no read is blocked.
-            }
+            interrupted = true
         }
 
         override fun close() = release(record)
@@ -173,6 +179,9 @@ internal class AndroidMicrophone(
         const val ENCODING = AudioFormat.ENCODING_PCM_FLOAT
         const val FALLBACK_RATE = 48_000
         const val BUFFERED_CHUNKS = 4
+
+        /** Wait between two empty non-blocking reads: well below a chunk (10 ms minimum). */
+        const val POLL_MS = 5L
 
         fun channelMask(channels: Int): Int =
             if (channels == 2) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
