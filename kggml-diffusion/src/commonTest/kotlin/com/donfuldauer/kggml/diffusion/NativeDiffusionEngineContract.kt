@@ -25,8 +25,8 @@ import kotlinx.coroutines.withContext
  *
  * No diffusion model small enough to commit exists (the CTest suite has none either), so these cases cover what does
  * not need weights: the pinned native version, init-error mapping into typed exceptions and backend control. Real
- * generation (txt2img, image-to-image and inpainting) is covered by the manual check in `kggml-diffusion/README.md`; progress, cancellation and image
- * hand-over through the real bridges are covered by the JVM test hooks (`JvmNativeDiffusionTest`).
+ * generation (txt2img, image-to-image and inpainting) is covered by the manual check in `kggml-diffusion/README.md`;
+ * progress, cancellation and image hand-over through the real bridges are covered by the JVM test hooks (`JvmNativeDiffusionTest`).
  */
 abstract class NativeDiffusionEngineContract {
     /** Writes [bytes] to a fresh temporary file and returns its path. */

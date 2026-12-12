@@ -48,8 +48,9 @@ internal interface NativeDiffusionBridge {
 
     /**
      * `kggml_diffusion_generate()` (txt2img, or image-to-image with [RawGenerateParams.initImage]). The init / mask
-     * pixels are the caller's arrays: the bridge passes them to native code without a Kotlin-side copy. [listener] receives every progress point on the calling thread while
-     * the call runs. Abort is driven by the context's latched abort flag ([requestAbort]); no abort callback is used.
+     * pixels are the caller's arrays: the bridge passes them to native code without a Kotlin-side copy. [listener]
+     * receives every progress point on the calling thread while the call runs. Abort is driven by the context's
+     * latched abort flag ([requestAbort]); no abort callback is used.
      */
     fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult
 }
