@@ -5,6 +5,207 @@ fragments in [`changelog.d/`](changelog.d/README.md); the release pull request f
 and its GitHub release notes are rendered from that section ([`docs/RELEASING.md`](docs/RELEASING.md#release-notes)).
 Issue and pull request numbers (#123) refer to this repository.
 
+## 0.4.0 — 2026-12-12
+
+### New APIs
+
+- **Context shifting** (#290, experimental): `LlamaEngine.generate(prompt, options, ContextShift())` and
+  `generateText(prompt, options, ContextShift())` keep generating when the context fills: old tokens are discarded from
+  the KV cache and the rest move down, as `llama-server --context-shift` does, instead of ending with
+  `StopReason.CONTEXT_FULL`. `ContextShift(keepTokens, discardFraction)` sets what is kept (`ContextShift.KEEP_PROMPT`
+  keeps the whole prompt) and how much goes per shift.
+- **Long chats** (#290, experimental): `ChatOptions.contextShift` makes `chat` prefer discarding the oldest whole
+  exchanges (never the system messages or the current request; when no older exchange can go, or the shortened
+  rendering does not match the cache, the start of the reply being generated) when the context fills, and trim a conversation longer than the context by whole exchanges instead of
+  rejecting it. `LlamaEngine.chatDroppedMessages` counts the discarded messages; the
+  next turn with the full history skips them and reuses the KV cache. `LlamaEngine.supportsContextShift` tells whether
+  the model can shift (not M-RoPE vision models such as Qwen2-VL, nor recurrent or hybrid models such as Mamba).
+- **Hugging Face Hub downloads** (#294, experimental): `HuggingFaceResolver` resolves a `HuggingFaceFile`
+  (`hf://owner/name[@rev]/path` or a `huggingface.co/.../resolve/...` URL) to the commit its revision points to, with
+  the file's size and LFS SHA-256 from the Hub API, and returns a commit-pinned, verified `DownloadRequest`. Tokens
+  for gated or private repositories are sent only to the Hub endpoint, Hub errors are typed
+  (`HuggingFaceNotFoundException`, `HuggingFaceAccessException`, `HuggingFaceResponseException`), and
+  `resolve(file, cache)` keeps the resolution in a `<file>.kggml.json` sidecar (`ModelCache.METADATA_SUFFIX`) so
+  pinned references resolve offline. The showcase's model catalog now downloads every model this way, all verified.
+- **Quantized KV cache** (#295, experimental): `LlamaEngine(modelPath, KvCacheConfig(KvCacheType.Q8_0))` stores the
+  KV cache in 8-bit (`Q8_0`, about half of F16's memory) or 4-bit (`Q4_0`, about a quarter) blocks, so a longer
+  context fits next to the weights. Keys and values can use different types. A quantized value cache needs flash
+  attention: `BackendConfig.useFlashAttention = false` makes the factory throw `IllegalArgumentException` before
+  anything is loaded. The model's head sizes must be multiples of 32 (and an MLA model needs equal types): that is
+  checked once the model is loaded, when its context is created, and fails with `InvalidInputException`.
+  `LlamaEngine.kvCacheConfig` reports the types. The factory without `kvCache` keeps F16.
+- `estimateLlmPeakRam(header, options, keyCacheType, valueCacheType)` in `kggml-model-manager` (#295, experimental)
+  sizes the KV cache for F16, Q8_0 or Q4_0 keys and values with exact block arithmetic.
+- **The rest of llama.cpp's sampler chain** (#298, experimental): `GenerationOptions(sampler = SamplerOptions(...))`
+  adds presence and frequency penalties, a logit bias (`Float.NEGATIVE_INFINITY` bans a token), DRY (`DryOptions`),
+  XTC (`XtcOptions`), locally typical sampling, top-n-sigma, dynamic temperature and mirostat v1 / v2 (`Mirostat`).
+  Every option defaults to off, so existing `GenerationOptions` sample exactly the same tokens; the chain order per
+  mode is in the `kggml-llama` README ("Sampling").
+- **Token log-probabilities** (#298, experimental): with `SamplerOptions(topLogprobs = n)`, every
+  `TokenEvent.Token` carries `logprobs: TokenLogprobs` (the token's log-probability and its `n` most likely
+  `TokenAlternative`s, under the model's raw distribution) and `GenerationResult.logprobs` collects them, aligned with
+  `tokens`.
+- **Whisper beam search and decoding thresholds** (#300, experimental): `TranscriptionOptions.decoding` chooses
+  `WhisperDecoding.Greedy(bestOf)` (the default, best of 5 on temperature fallback) or
+  `WhisperDecoding.BeamSearch(beamSize, bestOf)`, which often lowers the error rate on hard audio (accents, noise,
+  rare words) at about `beamSize` times the decoding time. `noSpeechThreshold`, `entropyThreshold`,
+  `logProbThreshold`, `suppressBlank` and `suppressNonSpeechTokens` expose whisper.cpp's temperature-fallback,
+  no-speech and token-suppression settings. The defaults are exactly what Kggml passed before, so existing
+  transcripts do not change. Streaming partial hypotheses stay greedy with one decoder; committed segments use the
+  configured strategy. Values out of range (`bestOf` / `beamSize` outside `1..8`, thresholds outside their ranges or
+  NaN) throw `IllegalArgumentException`.
+- **Language detection** (#301, experimental): `WhisperEngine.detectLanguage(samples)` (float or 16-bit PCM, any
+  sample rate) returns a `LanguageDetection`: the most likely language and the probability of every language the model
+  supports (`LanguageProbability`, most likely first). It runs one encoder pass and one decoder step over the first
+  30 s, is serialized with transcriptions and is cancelled like them.
+- **The language of a transcription** (#301, experimental): `TranscriptionResult.language` is the language the
+  transcription decoded with, and `languageProbability` its detection probability when `language` was `"auto"` (or
+  `null` on a multilingual model). `WhisperEngine.isMultilingual` and `supportedLanguages` describe the loaded model.
+- `TranscriptionOptions.language` also accepts whisper's English language names and any letter case (`"German"`,
+  `"DE"`); the result reports the code (`"de"`) (#301).
+- **Whisper word timestamps** (#303, experimental): `TranscriptionOptions(timestamps = TimestampOptions())` fills
+  `WhisperSegment.words` with each word's start and end time and its confidence (the new core type
+  `TranscriptionWord`), for caption highlighting, karaoke-style playback or search in audio. `TimestampOptions(tokens =
+  true)` also fills `WhisperSegment.tokens` (`WhisperToken`: id, text, times, probability and log probability), and
+  `maxSegmentChars` / `splitOnWord` re-split long segments. Live streams carry the words on every
+  `TranscriptionEvent.CommittedSegment` (new property `words`), in milliseconds from the start of the stream; partial
+  hypotheses stay without timestamps. Words follow the spaces of the text; in Chinese, Japanese, Thai and other
+  scripts written without spaces every token is a word (tokens that only together form a character count as one), and
+  punctuation joins the word it belongs to. Without `timestamps` (the default) Whisper decodes exactly as before.
+- **DTW token alignment** (#303, experimental): `WhisperEngineOptions(alignmentHeads = WhisperAlignmentHeads.AUTO)`
+  (or a named model family) times tokens with whisper.cpp's dynamic time warping over the cross-attention alignment
+  heads, which is more accurate than the default heuristic but turns flash attention off (about 2x slower on mobile
+  CPUs). `AUTO` picks the heads from the model's header. A preset that does not fit the model throws
+  `InvalidInputException` when the model loads, and `BackendConfig(useFlashAttention = true)` together with DTW throws
+  `IllegalArgumentException`.
+- **Smaller compute buffer for large vocabularies** (#395): the experimental `LlamaContextConfig.maxOutputs` caps how
+  many logit rows llama.cpp reserves per batch (its `n_outputs_max`). By default it reserves a full batch,
+  `n_vocab x batchSize x 4` bytes, about 485 MiB for Qwen3.5 at the default batch of 512. Generation, chat and image
+  prompts read only the last row, so `maxOutputs = 1` removes nearly all of it (Qwen3.5 0.8B on the CPU: compute
+  buffer 501 MiB → 39 MiB, peak RSS 1.4 GB → 0.86 GB) and prompt evaluation runs just as fast. `LlamaEngine.score`
+  splits its evaluation into calls of at most `maxOutputs` scored tokens each: slower for long spans, with the rows
+  that scoring with `batchSize = maxOutputs` gives (quantized models' logits vary slightly with the batch width). `LlmRamEstimateOptions.maxOutputs` sizes `estimateLlmPeakRam`'s logits term from the same value.
+
+### Fixes
+
+- `DownloadRequest.toString()` no longer prints credentials (#294): the values of `Authorization`,
+  `Proxy-Authorization` and `Cookie` headers show as `<redacted>`.
+- `ModelCache` ignores `*.kggml.json` sidecars in `entries()` / `totalBytes()`, deletes a model's sidecar with the
+  model (`remove`, `trimToSize`), and `clearPartialDownloads()` removes sidecars whose model is gone (#294).
+  `pathFor()` rejects names ending in `.kggml.json`.
+- A very large `GenerationOptions.repeatLastN` no longer makes llama.cpp allocate the whole window up front: the
+  repetition (and DRY) window is capped at 1,048,576 tokens (#298).
+- Whisper: a decoder KV cache that cannot be allocated (more decoders need more memory) now throws
+  `OutOfMemoryException` instead of `NativeFailureException`, and the engine stays usable, e.g. with fewer decoders
+  (#300). Before, a failed allocation could leave whisper.cpp's state without a KV cache, and the next transcription
+  aborted the process; now the state is rebuilt (or, if even that fails, every call throws `OutOfMemoryException`
+  until the model is reloaded).
+- A language the model has no token for (`"yue"` on a model before large-v3) is rejected with
+  `InvalidInputException` instead of being decoded with an unrelated special token (#301).
+- An unsupported language now fails `transcribeStream` when it is called, before any audio is collected, instead of at
+  the first decode (#301).
+- With `language = "auto"` in a stream, partial hypotheses reuse the language of the last finished turn instead of
+  detecting it again at every step (#301).
+- Whisper C API: the new-segment callback of `kggml_whisper_transcribe_with_state()` reports each segment's range
+  itself rather than trusting whisper.cpp's count, which is not a count when DTW is on (#303).
+- **`WhisperEngine.reinitialize` applies the device profile** (#375): like the `WhisperEngine(modelPath, backendConfig)` factory, it now fills the settings you left on automatic (backend, CPU threads, flash attention) from Kggml's measured profile for this device when `BackendConfig.useDeviceProfile` is `true`, and `engine.backendConfig` reports what was actually loaded. Before, a reload (for example `WhisperBackgroundFallback` returning an iOS app to the foreground with `AUTO`) silently dropped the profile the engine was opened with. `LlamaEngine` and `DiffusionEngine` have no reload path and are unaffected.
+- **Memory pressure** (#387): a `MemoryPressureObserver` listener that throws no longer stops the delivery to the listeners after it, and on Android and iOS no longer escapes into the system callback (it is logged).
+- **Model manager** (#387): `ResidentModelCache.put` and `getOrPut` close the new model when making room or storing it fails instead of leaking it; `trimToSize` and `remove` no longer race a concurrent `pin`; a GGUF file type outside the `Int` range reads as unknown instead of a truncated value; RAM estimates whose KV cache does not fit a `Long` are a `ModelFormatException` instead of a wrong number.
+- **Downloads** (#387): two `ModelDownloader.download` calls to the same destination run one after the other instead of interleaving writes to one `.part` file; a server answering a resumed range with `416` (whole file already there, no length known) or with a short `206` completes correctly; a `200` response shorter than its `Content-Length` is a retried transport error instead of a truncated file passed to the checksum.
+- **Runtime** (#387): a desktop GPU add-on that cannot be extracted or loaded is reported as unavailable instead of failing `KggmlRuntime` initialization; add-on paths reach native code as exact UTF-8; a failure while loading the CPU backend is `BackendUnavailableException` instead of a crash.
+- **Whisper** (#387): `close()` that lands while a call is starting now cancels it instead of being lost; cancelling a `transcribeStream` collector while the stream opens frees its native state; a stream's turn finished before a malformed chunk is delivered before the error; the background CPU fallback restores the right backend after a cancelled or failed switch, and `activeBackend` / `usesGpu` are correct after `freeModel()`; segment and token times never exceed the audio's length; a temperature above 1 decodes once instead of not at all; language, initial prompt and model path reach native code as exact UTF-8; resampling lengths that would overflow are rejected.
+- **Llama** (#387): `close()` that lands while a call is starting now cancels it; a failed decode, image evaluation or decode after a context shift reports its own native diagnostic instead of an empty one; a failed (not cancelled) `kggml_llama_decode` leaves no partial batch in the KV cache; scoring, image evaluation and whole-context state loads after a context shift no longer make the next state save fail; a prompt ending in an image no longer claims logits it does not have; a rejected whole-context state leaves an empty KV cache instead of a partly restored one; NaN logits rank last and give no NaN log-probabilities.
+- **Llama embeddings** (#387): a reranker (RANK pooling) context returns its `n_cls_out` rank scores, unnormalized, instead of reading `n_embd` floats; a pooled embedding of more tokens than `n_batch` is rejected instead of pooling only the last slice.
+- **Diffusion** (#387): `close()` that lands while a generation is starting now cancels it instead of being lost.
+- **Prompt-cache reuse on recurrent and hybrid models** (#388): with the default `GenerationOptions.reusePromptCache = true`, a `generate` or `chat` on a recurrent or hybrid model (Mamba, RWKV, Jamba, Qwen3.5, ...) whose prompt diverged from the session before its end failed with `InvalidInputException` ("partial sequence removal is not supported by this model's memory"). The engine now clears the session and evaluates the whole prompt instead; a prompt that extends the session still reuses it.
+- **Engines load on JVM desktop from the published artifacts alone** (#389): the `kggml-whisper`, `kggml-llama` and `kggml-diffusion` JVM jars now carry their `kggml_<engine>` and `kggml_<engine>_jni` libraries for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` (under `/kggml/native/<os>-<arch>/`, like `kggml-runtime`), and the engines extract them next to the runtime's on first use. `WhisperEngine`, `LlamaEngine` and `DiffusionEngine` no longer fail with `UnsatisfiedLinkError: no kggml_<engine>_jni in java.library.path`, and you no longer need to build the native libraries or set `java.library.path` on these platforms. The `kggml.<engine>.native.path` / `KGGML_<ENGINE>_NATIVE_PATH` and `kggml.native.path` overrides still come first.
+- `estimateLlmPeakRam` (and `ModelInspector`'s `estimatedPeakRam`) no longer sizes a KV cache for the recurrent
+  layers of hybrid models (#390): like llama.cpp, it counts only attention layers (from
+  `attention.recurrent_layers`, `full_attention_interval`, or zero entries of a per-layer `head_count_kv`) and sizes
+  per-layer KV head counts layer by layer. It now adds the recurrent state of recurrent and hybrid models (Mamba-style
+  `ssm.*`, RWKV and LFM2 short-convolution layers) to `kvCacheBytes`, which now covers the model's whole context
+  memory. For Qwen3.5-2B at a 6144-token context the context memory drops from about 288 MiB to about 91 MiB (72 MiB
+  KV cache plus 19 MiB recurrent state). The logits term still covers a full batch, which is what llama.cpp reserves
+  in its compute buffer; a smaller `LlamaContextConfig.batchSize` (and `LlmRamEstimateOptions.batchSize`) shrinks it.
+
+### Security
+
+- **HTTPS-only model downloads** (#256): `DownloadRequest` refuses plain `http://` (and any non-HTTPS) URLs unless you set the new `allowInsecureHttp = true` (also on `ModelCache.downloadRequest`), so model bytes and request headers such as `Authorization` no longer travel in clear text by accident. On every platform transport, a redirect from HTTPS to plain HTTP now fails with `DownloadProtocolException`, and headers other than `Range` are no longer sent to a redirect target on another origin (scheme, host or port).
+- **`ModelCache` stays inside its directory** (#387): `pathFor`, `remove`, `touch` and `pin` reject names that are blank, contain `/` or `\`, are `.` or `..`, or end in the cache's metadata or `.part` suffixes; `contains` answers `false` for them. Affected: 0.1.0 through 0.3.0, where `remove`, `touch` and `pin` accepted any name and `remove("../x")` deleted a file outside the cache (`pathFor` already validated names).
+- **Image decompression bombs are refused** (#387): an encoded image (`LlamaImage`, `KGGML_LLAMA_IMAGE_ENCODED`) whose header declares more than 16384 pixels per side or 8192 × 8192 pixels in all is rejected with `InvalidInputException` before it is decoded. Affected: 0.1.0 through 0.3.0, where a 54-byte BMP header could make the decoder allocate gigabytes.
+
+### Platforms & distribution
+
+- **A Kotlin/Native macOS sample** (#372): `whisper-only-minimal` now also builds for `macosArm64`, as a command-line executable (`whisper-only-minimal <model> <audio> [--backend CPU_ONLY|GPU|AUTO]`) that prints the backend it ran on, the fallback reason and every segment. It links only `kggml-bom` + `kggml-whisper` from the klibs, and CI transcribes a WAV with it and audits the executable for exactly one ggml and no llama / stable-diffusion symbols.
+
+### Upgrading
+
+- `DownloadRequest` (and `ModelCache.downloadRequest`) throws `IllegalArgumentException` for an `http://` URL by default (#256): pass `allowInsecureHttp = true` for a local test server or a trusted network, and keep `expectedSha256` set so the file is still verified. Relative URLs and other schemes (`file:`, `ftp:`) are rejected in all cases.
+- Custom request headers (for example `Authorization`) are dropped when a download is redirected to another origin (#256). If a CDN behind a redirect needs credentials, sign the redirect URL instead, or plug in your own `HttpTransport`.
+- `ChatOptions` (experimental) has a fourth constructor parameter and `copy` parameter, `contextShift` (#290): code
+  compiled against the previous `ChatOptions` constructor or `copy` must be recompiled.
+- Saved sessions (`saveSession()`) now record the KV cache types (#295): a session saved with other types is rejected
+  by `restoreSession()` with `InvalidInputException`, leaving the current session untouched. Sessions saved by
+  earlier versions still restore into F16 engines.
+- C ABI: `kggml_llama_context_params` gained `type_k` / `type_v` (#295), which changes the struct's size. Native code
+  that calls the C API directly must fill it with `kggml_llama_context_default_params()` and rebuild.
+- `GenerationOptions.repeatLastN` values above 1,048,576 now act as 1,048,576 (#298): the repetition history never
+  grows past that many tokens.
+- `GenerationOptions.repeatPenalty` values below 0.01 now act as 0.01 (#298): smaller ones made repeated tokens'
+  logits too large for llama.cpp's sorting, which could drop the token they meant to favour.
+- `TranscriptionOptions.copy(...)` gained the new parameters (#300): code compiled against 0.3.0 that calls `copy`
+  must be recompiled (source compatible; the 0.3.0 constructor stays binary compatible).
+- C ABI: `kggml_whisper_transcribe_params` gained `decoding`, `best_of`, `beam_size`, `no_speech_thold`,
+  `entropy_thold`, `logprob_thold`, `suppress_blank` and `suppress_nst` (#300), which changes the struct's size.
+  Native code that calls the C API directly must fill it with `kggml_whisper_transcribe_default_params()` and
+  rebuild.
+- On an English-only (`.en`) model, `TranscriptionOptions(language = ...)` with any language other than English (or
+  `"auto"`) now throws `InvalidInputException` (#301). Until now such calls were silently transcribed as English; pass
+  `"en"`, `"auto"` or `null`, or load a multilingual model.
+- `TranscriptionOptions.language` is checked against the loaded model when `transcribe` / `transcribeStream` is called
+  (#301): an unknown language throws `InvalidInputException` there, before any native work.
+- `TranscriptionEvent.CommittedSegment`, `WhisperSegment` and `WhisperEngineOptions` gained a defaulted last
+  constructor parameter (#303); their earlier constructors and `copy` overloads stay binary compatible.
+  `TranscriptionOptions`' constructor and `copy(...)` gained `timestamps` (source compatible; the 0.3.0 constructor
+  stays binary compatible, but code compiled against a 0.4.0 snapshot that calls the decoding-options constructor or
+  `copy` must be recompiled).
+- C ABI: `kggml_whisper_transcribe_params` gained `token_timestamps`, `thold_pt`, `thold_ptsum`, `max_len` and
+  `split_on_word`, and `kggml_whisper_context_params` gained `alignment_heads` (#303), which changes both structs'
+  sizes: native code that calls the C API directly must fill them with the `*_default_params()` functions and rebuild.
+  New: `kggml_whisper_get_segment_token_data()`, `kggml_whisper_state_get_segment_token_data()` and
+  `kggml_whisper_get_alignment_heads()`.
+- `WhisperEngine.reinitialize(backendConfig)` now applies the device profile by default (#375). To reload with the configuration exactly as given, as before, pass `backendConfig.copy(useDeviceProfile = false)`.
+- `ModelCache.pathFor`, `remove`, `touch` and `pin` throw `IllegalArgumentException` for the names listed under Security, and file names ending in `.part` are reserved for downloads in progress (#387).
+- `TranscriptionOptions.temperature` and `temperatureIncrement` must be finite, and a temperature above 1 decodes once without the fallback loop (#387). `TranscriptionOptions.language` and `initialPrompt` must not contain NUL (U+0000).
+- `DiffusionGenerationParams.prompt` and `negativePrompt` must not contain NUL (U+0000), which was silently cutting the prompt (#387). The C ABI `kggml_diffusion_generate` rejects a NaN, infinite or negative `cfg_scale` / `distilled_guidance`.
+- C ABI (`kggml_llama.h`, #387): `repeat_last_n` must be `>= 0` (`-1` was accepted and disabled the repetition penalties); `kggml_llama_decode` in a pooled embeddings context needs `n_tokens <= n_batch`, and a failed decode other than `KGGML_STATUS_CANCELLED` removes the positions it added; `kggml_llama_get_embeddings` returns `n_cls_out` values with RANK pooling; encoded images over `KGGML_LLAMA_MAX_IMAGE_SIDE` / `KGGML_LLAMA_MAX_IMAGE_PIXELS` are `KGGML_STATUS_INVALID_ARGUMENT`.
+- C API: `kggml_llama_context_params` gains `n_outputs_max` at its end (#395), which changes the struct's size again
+  in 0.4.0. Fill the struct with `kggml_llama_context_default_params()`, which sets it to `0` (a full batch).
+
+### Internal
+
+- **The showcase sample demonstrates the 0.3 APIs** (#371): the LLM screen chooses the chat template (the model's, a builtin format from `LlamaEngine.builtinChatTemplates()` or custom Jinja), switches `enableThinking`, passes template variables, shows the rendered prompt (`formatChat`) and scores text with `LlamaEngine.score` (per-token probabilities, top alternatives, perplexity). Every engine screen has a **Use device profile** switch and shows the configuration the engine runs with (`backendConfig`) and its fallback reason; the diffusion screen checks width and height against `DiffusionModelInfo.dimensionMultiple` and snaps them; a replaced engine is released with `closeAndAwait()` before the next one loads.
+
+### Known limitations
+
+- **PowerVR Vulkan exclusion:** Imagination PowerVR GPUs (e.g., Pixel 10/11 Tensor) are excluded from Vulkan by default and fall back to CPU (`KGGML_VULKAN_ALLOW_POWERVR=1` overrides); `backendFallbackReason` says so.
+- **Desktop Vulkan:** `kggml-runtime-vulkan` ships desktop modules for `linux-x86_64` and `windows-x86_64` only (no `linux-aarch64` / `windows-aarch64`; Apple platforms use Metal).
+- **One ggml per app:** an app cannot ship another copy of ggml, whisper.cpp, llama.cpp or stable-diffusion.cpp next to Kggml. A second static copy fails the Apple link and a second dynamic copy is warned about at runtime, but a static library that only calls ggml links against Kggml's copy undetected, and copies built with hidden symbols are not seen (#285; README, "One ggml per app").
+- **No Swift-only distribution:** the Apple native code ships only inside the Kotlin klibs; there is no Swift package or xcframework for apps without a Kotlin shared module (#285).
+- **Android GPU `AUTO` policies** (#245) are based on Galaxy S22+ measurements; per-quantization device benchmarks are still pending.
+- **llama on Android OpenCL is not yet verified on a Kggml build:** on a Galaxy S22+ (Adreno 730), Qwen2.5-0.5B's greedy text on `GPU_OPENCL` differs from the CPU's at a near-tie (its third token, 0.04 logits apart), as any two backends may; its distribution matches the CPU's as closely as another CPU kernel's (KL divergence 0.0036, top-1 agreement 96.7 %). That was measured on upstream builds at Kggml's pins, without Kggml's OpenCL patches and against a different CPU variant; the teacher-forced benchmark on a Kggml build is pending (#339). `AUTO` uses the CPU for llama on Android, so only explicit requests are affected.
+- **OpenCL errors outside a tensor transfer still abort:** ggml's OpenCL backend reports a failed OpenCL call while uploading or reading tensors as an error Kggml can handle (a diffusion load falls back to the CPU, #317), but a failed call during graph compute, or another `GGML_ASSERT` in the backend, still ends the process; on Android its message is logged at FATAL priority (tag `ggml`) first. A failed transfer may also leave that one tensor's temporary OpenCL buffer allocated until the process exits.
+- **Whisper RAM estimates ignore extra decoders:** `ModelInspector` / `estimatedPeakRam` sizes a Whisper model's decoder KV cache for one decoder. Temperature fallback (best of 5 by default) and `WhisperDecoding.BeamSearch` grow it to `decoders + 2` units of that cache, e.g. from about 84 MB to 587 MB on `large` with 5 decoders (README, "Memory and quantization"; #300).
+- **Chat with images re-encodes them every turn:** a `LlamaEngine.chat` conversation that carries images starts a new session on each call, like `generate` with images, so every turn re-encodes its images and re-evaluates the whole prompt (#289).
+- **Context shifting is not available everywhere:** M-RoPE vision models (Qwen2-VL and later) and recurrent or hybrid models (Mamba, RWKV, Jamba, Granite-H, LFM2) cannot shift (`LlamaEngine.supportsContextShift` is `false`), and a session holding images does not shift either: with a `ContextShift` their generations still end with `StopReason.CONTEXT_FULL` (#290).
+- **Prompt reuse on recurrent and hybrid models only extends the session:** the memory of a recurrent or hybrid model (Mamba, RWKV, Jamba, Granite-H, LFM2, Qwen3.5) keeps no state per position, so `GenerationOptions.reusePromptCache` reuses its session only when the new prompt extends all of it; a prompt that diverges earlier (another suffix after a shared prefix, or the same prompt again) clears the session and evaluates the whole prompt. To reuse a shared prefix, save it once (`score` the prefix, `saveSession`) and `restoreSession` it before each prompt (#388).
+- **Encoded images have a size cap:** an encoded image (`LlamaImage`) whose header declares more than 16384 pixels per side or 8192 × 8192 pixels in all is rejected with `InvalidInputException` before decoding, so a few bytes cannot allocate gigabytes; downscale larger images first (#387).
+- **Chat scope:** `LlamaEngine.chat` always opens a new assistant turn: continuing a partial assistant message ("prefill") and tool calls are not supported (#289).
+- **Sampler history of image prompts:** the repetition penalties and DRY (`SamplerOptions`) see only the generated tokens of a prompt with images, not its text, since a multimodal prompt is evaluated in chunks without token ids (#298).
+- **Mirostat v1 with few admissible tokens:** when a grammar or `-infinity` logit biases leave fewer candidates than llama.cpp's Mirostat v1 estimate reads (its 100 most likely tokens), the estimate degenerates (upstream computes `log(0/0)` and converts the resulting NaN cutoff to an integer, which C++ leaves undefined), so that step's truncation is unspecified, in practice usually the single most likely token; use `Mirostat.V2`, which has no such window, with grammars or bans (#298).
+- **Diffusion on GPUs that cannot build some Vulkan pipelines** (e.g. Adreno 730, #231): only SD 2.x models (SD 2.1, SD-Turbo) compute on the GPU while loading, so only they fall back to the CPU at load; for other model families (SD 1.x, SDXL, SD3, Flux) `AUTO` / `GPU_VULKAN` load on Vulkan and the first generation throws `NativeFailureException`; reload with `CPU_ONLY` (#318).
+- **Whisper language detection reads one window:** `WhisperEngine.detectLanguage` (and the detection of an `"auto"` transcription) only uses the first 30 s of the audio, and a stream with `"auto"` reports no language per turn: `TranscriptionEvent.CommittedSegment` carries none, so call `detectLanguage` on the turn's audio if you need it (#301).
+
 ## 0.3.0 — 2026-12-09
 
 ### New APIs
