@@ -420,7 +420,9 @@ shipped library on a budgeted platform has no budget. A budgeted library a scope
 description. [`scripts/ci/build-android-natives.sh`](../scripts/ci/build-android-natives.sh) runs it last for the
 Android ABIs (the Ubuntu job and `./scripts/ci-local.sh` step `android`), so a change to the report or the budget file
 sets `ci_native`. Desktop release libraries (`build/native-release-install`) and Apple archives (`build/native-apple`)
-are measured when present; platforms without budget lines are only reported. `--markdown` prints the README's
+are measured when present; platforms without budget lines are only reported. The Android budgets are measured with the NDK CI and
+`release.yml` use (the runner's newest, `ANDROID_NDK_LATEST_HOME`); a local build with another NDK can land outside
+them, so update budgets with that NDK in `ANDROID_NDK_HOME`, and expect a runner image's NDK update to move them. `--markdown` prints the README's
 "Binary size" table. Its test is [`scripts/tests/test-native-size-report.sh`](../scripts/tests/test-native-size-report.sh).
 
 ## 4. Repo-Hygiene Audit Classification (`repo-hygiene.yml`)

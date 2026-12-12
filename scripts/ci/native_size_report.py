@@ -264,28 +264,29 @@ def evaluate(
     return rows
 
 
-def mib(size: int) -> str:
-    return f"{size / (KIB * KIB):.2f}"
+def kib(size: int) -> str:
+    """A size in KiB, rounded up: the unit of the budget file."""
+    return str(-(-size // KIB))
 
 
 def print_table(rows: list[Row]) -> None:
-    print(f"{'platform':<20} {'library':<44} {'module':<10} {'MiB':>7} {'budget':>7} {'delta':>7}  status")
+    print(f"{'platform':<20} {'library':<44} {'module':<16} {'KiB':>7} {'budget':>7} {'delta':>7}  status")
     current = None
     total = 0
     for row in rows:
         if current is not None and row.platform != current:
-            print(f"{'':<20} {'total':<44} {'':<10} {mib(total):>7}")
+            print(f"{'':<20} {'total':<44} {'':<16} {kib(total):>7}")
             total = 0
         current = row.platform
-        size = mib(row.size) if row.size is not None else "-"
-        budget = mib(row.budget) if row.budget is not None else "-"
+        size = kib(row.size) if row.size is not None else "-"
+        budget = kib(row.budget) if row.budget is not None else "-"
         delta = "-"
         if row.size is not None and row.budget:
             delta = f"{(row.size - row.budget) * 100.0 / row.budget:+.1f}%"
         total += row.size or 0
-        print(f"{row.platform:<20} {row.name:<44} {row.module:<10} {size:>7} {budget:>7} {delta:>7}  {row.status}")
+        print(f"{row.platform:<20} {row.name:<44} {row.module:<16} {size:>7} {budget:>7} {delta:>7}  {row.status}")
     if current is not None:
-        print(f"{'':<20} {'total':<44} {'':<10} {mib(total):>7}")
+        print(f"{'':<20} {'total':<44} {'':<16} {kib(total):>7}")
 
 
 def print_markdown(rows: list[Row]) -> None:
