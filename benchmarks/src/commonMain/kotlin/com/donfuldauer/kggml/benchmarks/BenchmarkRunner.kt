@@ -1,9 +1,11 @@
 package com.donfuldauer.kggml.benchmarks
 
 import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.TokenEvent
+import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionEngine
 import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
@@ -13,11 +15,15 @@ import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import com.donfuldauer.kggml.runtime.RuntimeInfo
+import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
+import com.donfuldauer.kggml.whisper.WhisperEncoderWindow
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperEngineOptions
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -92,6 +98,7 @@ internal class BenchmarkRunner(
     private suspend fun measure(scenario: BenchmarkScenario): Measurement = when (scenario) {
         is BenchmarkScenario.Noop -> noop()
         is BenchmarkScenario.WhisperTranscribe -> whisper(scenario)
+        is BenchmarkScenario.WhisperStream -> whisperStream(scenario)
         is BenchmarkScenario.LlamaGenerate -> llama(scenario)
         is BenchmarkScenario.DiffusionGenerate -> diffusion(scenario)
     }
@@ -144,6 +151,65 @@ internal class BenchmarkRunner(
                 details = mapOf(
                     "audioMs" to JsonPrimitive(audio.durationMs),
                     "transcriptChars" to JsonPrimitive(text.length),
+                ),
+            )
+        }
+    }
+
+    @OptIn(ExperimentalKggmlApi::class) // TranscriptionOptions.encoderWindow (#399)
+    private suspend fun whisperStream(scenario: BenchmarkScenario.WhisperStream): Measurement {
+        val audio = WavReader.read(readFile(scenario.audioPath))
+        val config = options.backendConfig
+        val (engine, loads) = openMeasured {
+            WhisperEngine(scenario.modelPath, config, WhisperEngineOptions(allowBackendFallback = false))
+        }
+        return engine.closing {
+            val streaming = StreamingOptions(
+                // No partial hypotheses: how many run depends on scheduling, so repetitions would differ.
+                partialStepMs = 0,
+                transcription = TranscriptionOptions(
+                    language = BenchmarkScenario.WhisperTranscribe.LANGUAGE,
+                    temperature = 0f,
+                    temperatureIncrement = 0f,
+                    encoderWindow = if (scenario.fitAudio) WhisperEncoderWindow.FitAudio() else WhisperEncoderWindow.Full,
+                ),
+            )
+            val chunk = audio.sampleRate / 1_000 * BenchmarkScenario.WhisperStream.CHUNK_MS
+            val chunks = (audio.samples.indices step chunk).map {
+                audio.samples.copyOfRange(it, minOf(audio.samples.size, it + chunk))
+            }
+
+            suspend fun stream(): List<TranscriptionEvent.CommittedSegment> = engine
+                .transcribeStream(chunks.asFlow(), audio.sampleRate, 1, streaming)
+                .toList()
+                .filterIsInstance<TranscriptionEvent.CommittedSegment>()
+
+            repeat(options.warmup) { val _ = stream() }
+            var segments = emptyList<TranscriptionEvent.CommittedSegment>()
+            val times = List(options.repetitions) {
+                val mark = timeSource.markNow()
+                segments = stream()
+                mark.elapsedNow().toDouble(DurationUnit.MILLISECONDS)
+            }
+            val text = segments.joinToString("") { it.text }
+            Measurement(
+                backend = BackendSection(
+                    requested = options.backend.name,
+                    active = engine.activeBackend.name,
+                    threads = resolvedThreads(engine.backendConfig),
+                    flashAttention = engine.backendConfig.resolveFlashAttention(engineDefault = true),
+                ),
+                metrics = mapOf(
+                    LOAD_MS to loads,
+                    "streamMs" to times,
+                    "realTimeFactor" to times.map { it / audio.durationMs },
+                ),
+                details = mapOf(
+                    "audioMs" to JsonPrimitive(audio.durationMs),
+                    "encoderWindow" to JsonPrimitive(if (scenario.fitAudio) "fit-audio" else "full"),
+                    "segments" to JsonPrimitive(segments.size),
+                    "transcriptChars" to JsonPrimitive(text.length),
+                    "wordErrorRate" to JsonPrimitive(WordErrorRate.of(BenchmarkScenario.WhisperStream.REFERENCE, text)),
                 ),
             )
         }
@@ -338,6 +404,7 @@ internal class BenchmarkRunner(
             val paths = when (scenario) {
                 is BenchmarkScenario.Noop -> emptyList()
                 is BenchmarkScenario.WhisperTranscribe -> listOf(scenario.modelPath, scenario.audioPath)
+                is BenchmarkScenario.WhisperStream -> listOf(scenario.modelPath, scenario.audioPath)
                 is BenchmarkScenario.LlamaGenerate -> listOf(scenario.modelPath)
                 is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)
             }

@@ -116,6 +116,32 @@ abstract class NativeWhisperEngineContract {
     }
 
     @Test
+    fun fittedEncoderWindowTranscribesAndStreams() = nativeTest {
+        // #399: whisper.cpp encodes only the fitted window (the JVM suite reads the window back through a test hook).
+        WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
+            val fit = TranscriptionOptions(encoderWindow = WhisperEncoderWindow.FitAudio())
+            for (samples in listOf(4_000, 32_000, 16_000 * 40)) {
+                val result = engine.transcribe(noise(samples), options = fit)
+                assertEquals(samples / 16L, result.audioDurationMs, "$samples samples")
+                result.segments.forEachIndexed { i, segment ->
+                    assertEquals(i, segment.index)
+                    assertTrue(segment.startMs in 0..segment.endMs, "$samples samples: $segment")
+                }
+            }
+            val words = TranscriptionOptions(
+                encoderWindow = WhisperEncoderWindow.FitAudio(marginMs = 0),
+                timestamps = TimestampOptions(words = true, tokens = true),
+            )
+            val timed = engine.transcribe(noise(32_000), options = words)
+            timed.segments.forEach { assertWordsValid(it.text, it.startMs, it.endMs, it.words) }
+
+            val options = StreamingOptions(partialStepMs = 300, transcription = fit)
+            val events = engine.transcribeStream(chunked(speech(1_500), silence(900)), options = options).toList()
+            assertIs<Completed>(events.last())
+        }
+    }
+
+    @Test
     fun reinitializeFreesAndReloadsTheNativeContext() = nativeTest {
         WhisperEngine(modelPath, BackendConfig.CPU).use { engine ->
             assertEquals(ComputeBackend.CPU_ONLY, engine.reinitialize(BackendConfig.CPU.copy(cpuThreads = 1)))

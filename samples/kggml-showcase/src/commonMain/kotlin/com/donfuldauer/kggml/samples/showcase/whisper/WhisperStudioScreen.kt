@@ -71,6 +71,7 @@ object WhisperStudioTags {
     const val BEAM_SIZE_UP = "whisper-beam-size-up"
     const val BEAM_SIZE = "whisper-beam-size"
     const val WORD_TIMESTAMPS = "whisper-word-timestamps"
+    const val FIT_AUDIO = "whisper-fit-audio"
 
     /** The word list of the committed line tagged [lineTag] (`TranscriptLine.testTag`). */
     fun words(lineTag: String): String = "$lineTag-words"
@@ -98,6 +99,7 @@ fun WhisperStudioScreen(controller: WhisperStudioController, modelChoices: List<
         onBeamSearchChange = controller::setBeamSearch,
         onBeamSizeChange = controller::setBeamSize,
         onWordTimestampsChange = controller::setWordTimestamps,
+        onFitAudioChange = controller::setFitAudio,
         onStart = controller::startLive,
         onStop = controller::stop,
         onCancel = controller::cancel,
@@ -120,6 +122,7 @@ fun WhisperStudioContent(
     onBeamSearchChange: (Boolean) -> Unit = {},
     onBeamSizeChange: (Int) -> Unit = {},
     onWordTimestampsChange: (Boolean) -> Unit = {},
+    onFitAudioChange: (Boolean) -> Unit = {},
     onStart: () -> Unit = {},
     onStop: () -> Unit = {},
     onCancel: () -> Unit = {},
@@ -166,6 +169,7 @@ fun WhisperStudioContent(
         ActiveBackendLines(state)
         DecodingControls(state, onBeamSearchChange, onBeamSizeChange)
         WordTimestampsToggle(state.wordTimestamps, enabled = !state.isBusy, onChange = onWordTimestampsChange)
+        FitAudioToggle(state.fitAudio, enabled = !state.isBusy, onChange = onFitAudioChange)
 
         if (state.backgroundStressSupported) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -350,6 +354,24 @@ private fun WordTimestampsToggle(checked: Boolean, enabled: Boolean, onChange: (
         )
         Text(
             "Word timestamps (each transcript line lists its words with their start times; unsure words are dimmed)",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/** Fits live dictation's encoder window to each turn's audio (#399). */
+@Composable
+private fun FitAudioToggle(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onChange,
+            enabled = enabled,
+            // The label is a sibling Text: name the checkbox itself for screen readers.
+            modifier = Modifier.semantics { contentDescription = "Fit encoder window" }.testTag(WhisperStudioTags.FIT_AUDIO),
+        )
+        Text(
+            "Fit encoder window (live dictation encodes each turn's audio instead of 30 s: faster, may cost accuracy)",
             style = MaterialTheme.typography.bodySmall,
         )
     }

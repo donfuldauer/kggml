@@ -11,6 +11,18 @@ internal enum class BenchmarkEngine(val id: String) {
     DIFFUSION("diffusion"),
 }
 
+/** What a [BenchmarkEngine.WHISPER] scenario runs (#399). */
+internal enum class WhisperWorkload(val id: String) {
+    /** `WhisperEngine.transcribe` of the whole clip. */
+    TRANSCRIBE("transcribe"),
+
+    /** `WhisperEngine.transcribeStream` of the clip, encoding the full 30 s window per turn. */
+    STREAM("stream"),
+
+    /** As [STREAM], with `WhisperEncoderWindow.FitAudio`: each turn encodes a window fitted to its audio. */
+    STREAM_FIT_AUDIO("stream-fit-audio"),
+}
+
 /**
  * One benchmark process's options: the command line of `BenchmarkMain` (`--name value`) and the Android
  * instrumentation arguments (`kggml.bench.<name>`) share these names and rules.
@@ -19,6 +31,7 @@ internal enum class BenchmarkEngine(val id: String) {
  * @property engine the engine to drive.
  * @property model the model file (not for [BenchmarkEngine.NOOP]).
  * @property audio the 16 kHz mono 16-bit WAV file ([BenchmarkEngine.WHISPER] only).
+ * @property workload what a [BenchmarkEngine.WHISPER] scenario runs ([WhisperWorkload.TRANSCRIBE] by default).
  * @property backend the requested compute backend.
  * @property threads CPU threads, `0` for [BackendConfig.AUTO_THREADS].
  * @property repetitions measured repetitions on one engine.
@@ -31,6 +44,7 @@ internal data class BenchmarkOptions(
     val engine: BenchmarkEngine,
     val model: String?,
     val audio: String?,
+    val workload: WhisperWorkload = WhisperWorkload.TRANSCRIBE,
     val backend: ComputeBackend,
     val threads: Int,
     val repetitions: Int,
@@ -51,6 +65,7 @@ internal data class BenchmarkOptions(
         const val ENGINE = "engine"
         const val MODEL = "model"
         const val AUDIO = "audio"
+        const val WORKLOAD = "workload"
         const val BACKEND = "backend"
         const val THREADS = "threads"
         const val REPETITIONS = "repetitions"
@@ -59,7 +74,8 @@ internal data class BenchmarkOptions(
         const val OUT = "out"
 
         /** Every option name. */
-        val NAMES: Set<String> = setOf(SCENARIO, ENGINE, MODEL, AUDIO, BACKEND, THREADS, REPETITIONS, WARMUP, LOAD_REPETITIONS, OUT)
+        val NAMES: Set<String> =
+            setOf(SCENARIO, ENGINE, MODEL, AUDIO, WORKLOAD, BACKEND, THREADS, REPETITIONS, WARMUP, LOAD_REPETITIONS, OUT)
 
         private const val DEFAULT_REPETITIONS = 5
         private const val DEFAULT_WARMUP = 1
@@ -72,6 +88,7 @@ internal data class BenchmarkOptions(
             |  --engine <e>               noop | whisper | llama | diffusion (required)
             |  --model <path>             model file (whisper, llama, diffusion)
             |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper)
+            |  --workload <w>             transcribe | stream | stream-fit-audio (whisper, default transcribe)
             |  --backend <name>           ComputeBackend name (default CPU_ONLY)
             |  --threads <n>              CPU threads, 0 = automatic (default 0)
             |  --repetitions <n>          measured repetitions (default $DEFAULT_REPETITIONS)
@@ -115,6 +132,13 @@ internal data class BenchmarkOptions(
             require(engine == BenchmarkEngine.NOOP || !model.isNullOrBlank()) { "--$MODEL is required for $engineName" }
             val audio = values[AUDIO]
             require(engine != BenchmarkEngine.WHISPER || !audio.isNullOrBlank()) { "--$AUDIO is required for whisper" }
+            val workloadName = values[WORKLOAD]
+            require(workloadName == null || engine == BenchmarkEngine.WHISPER) { "--$WORKLOAD is only for whisper" }
+            val workload = workloadName?.let { name ->
+                requireNotNull(WhisperWorkload.entries.firstOrNull { it.id == name }) {
+                    "unknown workload '$name' (${WhisperWorkload.entries.joinToString { it.id }})"
+                }
+            } ?: WhisperWorkload.TRANSCRIBE
             val backendName = values[BACKEND] ?: ComputeBackend.CPU_ONLY.name
             val backend = requireNotNull(ComputeBackend.entries.firstOrNull { it.name == backendName }) {
                 "unknown backend '$backendName' (${ComputeBackend.entries.joinToString()})"
@@ -124,6 +148,7 @@ internal data class BenchmarkOptions(
                 engine = engine,
                 model = model,
                 audio = audio,
+                workload = workload,
                 backend = backend,
                 threads = values.int(THREADS, 0, 0..BackendConfig.MAX_CPU_THREADS),
                 repetitions = values.int(REPETITIONS, DEFAULT_REPETITIONS, 1..Int.MAX_VALUE),

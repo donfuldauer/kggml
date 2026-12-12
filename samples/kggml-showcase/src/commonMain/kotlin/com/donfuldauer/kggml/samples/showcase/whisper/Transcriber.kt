@@ -10,6 +10,7 @@ import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperDecoding
+import com.donfuldauer.kggml.whisper.WhisperEncoderWindow
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -38,9 +39,15 @@ interface Transcriber : ReleasableEngine {
 
     /**
      * Streams [audio] (interleaved float PCM in [format]) into transcription events; with [wordTimestamps] the
-     * committed segments carry their words.
+     * committed segments carry their words, and with [fitAudio] every decode encodes a window fitted to its audio
+     * (`WhisperEncoderWindow.FitAudio`, #399) instead of 30 s.
      */
-    fun stream(audio: Flow<FloatArray>, format: CaptureFormat, wordTimestamps: Boolean = false): Flow<TranscriptionEvent>
+    fun stream(
+        audio: Flow<FloatArray>,
+        format: CaptureFormat,
+        wordTimestamps: Boolean = false,
+        fitAudio: Boolean = false,
+    ): Flow<TranscriptionEvent>
 
     /**
      * Transcribes a decoded file in one pass with [decoding] (language detected by the model), segments in order; with
@@ -104,13 +111,17 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
     override val activeDeviceName: String? get() = engine.activeDeviceName
     override val appliedConfig: BackendConfig get() = engine.backendConfig
 
-    override fun stream(audio: Flow<FloatArray>, format: CaptureFormat, wordTimestamps: Boolean): Flow<TranscriptionEvent> =
-        engine.transcribeStream(
-            audio,
-            sampleRate = format.sampleRate,
-            channels = format.channels,
-            options = studioStreamingOptions(wordTimestamps),
-        )
+    override fun stream(
+        audio: Flow<FloatArray>,
+        format: CaptureFormat,
+        wordTimestamps: Boolean,
+        fitAudio: Boolean,
+    ): Flow<TranscriptionEvent> = engine.transcribeStream(
+        audio,
+        sampleRate = format.sampleRate,
+        channels = format.channels,
+        options = studioStreamingOptions(wordTimestamps, fitAudio),
+    )
 
     @OptIn(ExperimentalKggmlApi::class) // TranscriptionResult.language (#301)
     override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding, wordTimestamps: Boolean): FileTranscript {
@@ -177,12 +188,18 @@ data class StudioDecoding(val beamSearch: Boolean = false, val beamSize: Int = D
 
 /**
  * The streaming options of live dictation: the defaults (greedy decoding), with word timestamps (#303) on the committed
- * segments when [wordTimestamps] is set. Word timestamps are experimental Kggml API.
+ * segments when [wordTimestamps] is set, and an encoder window fitted to each turn's audio (#399) when [fitAudio] is
+ * set. Word timestamps and the encoder window are experimental Kggml API.
  */
 @OptIn(ExperimentalKggmlApi::class)
-fun studioStreamingOptions(wordTimestamps: Boolean): StreamingOptions =
-    if (wordTimestamps) {
-        StreamingOptions(transcription = TranscriptionOptions(timestamps = TimestampOptions()))
+fun studioStreamingOptions(wordTimestamps: Boolean, fitAudio: Boolean = false): StreamingOptions =
+    if (wordTimestamps || fitAudio) {
+        StreamingOptions(
+            transcription = TranscriptionOptions(
+                timestamps = if (wordTimestamps) TimestampOptions() else null,
+                encoderWindow = if (fitAudio) WhisperEncoderWindow.FitAudio() else WhisperEncoderWindow.Full,
+            ),
+        )
     } else {
         StreamingOptions.DEFAULT
     }

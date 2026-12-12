@@ -10,6 +10,7 @@ import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.runtime.KggmlRuntime
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -26,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -205,6 +207,55 @@ class JvmNativeWhisperTest {
             val e = assertFailsWith<OutOfMemoryException> { engine.transcribe(noise(16_000), options = beam) }
             assertTrue("code -7" in e.message.orEmpty(), e.message)
             assertEquals(1000L, engine.transcribe(noise(16_000)).audioDurationMs) // greedy afterwards
+        }
+    }
+
+    @Test
+    fun fitAudioEncodesAShorterWindow() = runBlocking {
+        // #399: the window whisper.cpp ran with, read back from the native state after each decode.
+        assumeTrue(KggmlWhisperJni.nativeTestHooksAvailable(), "native test hooks not compiled in")
+        val jni = WhisperBridgeHolder.platform.get()
+        val windows = CopyOnWriteArrayList<Int>()
+        val reading = object : NativeWhisperBridge by jni {
+            override fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int =
+                jni.transcribe(handle, samples, count, params).also { windows += KggmlWhisperJni.nativeTestAudioCtx(handle, 0L) }
+
+            override fun transcribeWithState(
+                handle: Long,
+                state: Long,
+                samples: FloatArray,
+                count: Int,
+                params: RawTranscribeParams,
+                promptTokens: IntArray,
+                promptCount: Int,
+                listener: WhisperSegmentListener?,
+            ): Int = jni.transcribeWithState(handle, state, samples, count, params, promptTokens, promptCount, listener)
+                .also { windows += KggmlWhisperJni.nativeTestAudioCtx(handle, state) }
+        }
+        WhisperEngine.open(
+            modelPath = modelFile.absolutePath,
+            backendConfig = BackendConfig.CPU,
+            options = WhisperEngineOptions(),
+            bridges = WhisperBridgeHolder { reading },
+            availableBackends = { setOf(ComputeBackend.CPU_ONLY) },
+            dispatcherFactory = SerialDispatcherFactory.Default,
+        ).use { engine ->
+            val fit = TranscriptionOptions(encoderWindow = WhisperEncoderWindow.FitAudio())
+            assertEquals(2000L, engine.transcribe(noise(32_000), options = fit).audioDurationMs)
+            assertEquals(2000L, engine.transcribe(noise(32_000)).audioDurationMs)
+            assertEquals(40_000L, engine.transcribe(noise(16_000 * 40), options = fit).audioDurationMs)
+            // 2 s + 2 s margin = 200 frames -> 256; the default runs the full window; 40 s cannot be shortened.
+            assertEquals(listOf(256, 0, 0), windows.toList())
+
+            windows.clear()
+            val speech = FloatArray(1_500 * 16) { 0.1f * ((it % 100) / 50f - 1f) }
+            val stream = engine.transcribeStream(
+                flowOf(speech, FloatArray(900 * 16)),
+                options = StreamingOptions(partialStepMs = 0, transcription = fit),
+            )
+            stream.collect {} // only the windows matter
+            assertTrue(windows.isNotEmpty())
+            assertTrue(windows.all { it in 1 until 1_500 }, "streaming decodes are fitted: $windows")
         }
     }
 

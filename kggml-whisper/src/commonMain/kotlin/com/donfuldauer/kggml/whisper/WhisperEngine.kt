@@ -181,6 +181,9 @@ public class WhisperEngine internal constructor(
     /** Languages of the loaded model (fixed per model file, so they survive [reinitialize]). */
     private class ModelLanguages(val count: Int, val multilingual: Boolean)
 
+    /** Encoder window of the loaded model in frames (`kggml_whisper_n_audio_ctx`, fixed per model file, #399). */
+    private val modelAudioContext = AtomicInt(FULL_WINDOW_FRAMES)
+
     private val executor = SerialExecutor("kggml-whisper-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
     private val state = AtomicReference(LoadState(backendConfig, ComputeBackend.CPU_ONLY, usesGpu = false))
     private val closed = AtomicBoolean(false)
@@ -576,6 +579,9 @@ public class WhisperEngine internal constructor(
             languages.store(
                 ModelLanguages(languageCount.value.coerceIn(1, WhisperLanguages.CODES.size), multilingual.value != 0),
             )
+            val audioContext = bridge.audioContextSize(newHandle)
+            bridge.check(audioContext.status, "kggml_whisper_n_audio_ctx", requested)
+            modelAudioContext.store(audioContext.value)
             if (requested == ComputeBackend.NPU_COREML && backend != requested) {
                 fallback.note("the Core ML encoder (${coreMlEncoderOf(modelPath)}) could not be loaded")
             }
@@ -636,7 +642,8 @@ public class WhisperEngine internal constructor(
         val bridge = bridges.get()
         val config = state.load().config
 
-        val status = abortable(bridge, current) { bridge.transcribe(current, pcm, count, options.toRaw(config)) }
+        val params = options.toRaw(config, count, modelAudioContext.load())
+        val status = abortable(bridge, current) { bridge.transcribe(current, pcm, count, params) }
         throwOnFailure(bridge, status, "kggml_whisper_transcribe")
 
         val countResult = bridge.segmentCount(current)
@@ -796,7 +803,7 @@ public class WhisperEngine internal constructor(
         val current = loadedHandle()
         val bridge = bridges.get()
         val stateHandle = slot.ensureState(bridge, current)
-        val params = options.toRaw(state.load().config).copy(noContext = true)
+        val params = options.toRaw(state.load().config, count, modelAudioContext.load()).copy(noContext = true)
         val segments = ArrayList<StreamedSegment>()
         var listenerFailure: Throwable? = null
         val listener = WhisperSegmentListener { first, n ->
@@ -966,7 +973,8 @@ public class WhisperEngine internal constructor(
             return size / channels
         }
 
-        private fun TranscriptionOptions.toRaw(config: BackendConfig) = RawTranscribeParams(
+        /** `kggml_whisper_transcribe_params` of a decode of [samples] 16 kHz samples on a model of [modelFrames]. */
+        private fun TranscriptionOptions.toRaw(config: BackendConfig, samples: Int, modelFrames: Int) = RawTranscribeParams(
             language = language,
             initialPrompt = initialPrompt,
             threads = if (config.cpuThreads == BackendConfig.AUTO_THREADS) 0 else config.cpuThreads,
@@ -996,7 +1004,11 @@ public class WhisperEngine internal constructor(
             timestampTokenSumThreshold = timestamps?.timestampTokenSumThreshold ?: DEFAULT_TIMESTAMP_THRESHOLD,
             maxSegmentChars = timestamps?.maxSegmentChars ?: 0,
             splitOnWord = timestamps?.splitOnWord ?: true,
+            audioContext = encoderWindow.audioContextFor(samples, modelFrames),
         )
+
+        /** Encoder frames of every released Whisper model (30 s), until a model reports its own. */
+        private const val FULL_WINDOW_FRAMES = 1_500
 
         /** `kggml_whisper_transcribe_default_params()`'s `thold_pt` / `thold_ptsum`. */
         private const val DEFAULT_TIMESTAMP_THRESHOLD = 0.01f

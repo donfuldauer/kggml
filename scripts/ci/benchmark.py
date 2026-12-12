@@ -85,6 +85,8 @@ DEFAULT_ANDROID_TIMEOUT_MINUTES = 60
 
 NOOP = "noop"
 ENGINES = ("whisper", "llama", "diffusion")
+# The scenarios of a whisper model: scenario id suffix -> the harness's --workload (benchmarks/README.md, #399).
+WHISPER_WORKLOADS = {"": "transcribe", "-stream": "stream", "-stream-fit-audio": "stream-fit-audio"}
 SETS = ("ci", "extended")
 LICENSE_ALLOWLIST = frozenset({"MIT", "Apache-2.0", "CreativeML-OpenRAIL-M", "OpenRAIL++-M"})
 # CLI backend names -> com.donfuldauer.kggml.core.ComputeBackend.
@@ -222,18 +224,42 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
     return errors
 
 
+def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
+    """The (scenario id, whisper workload) pairs of `model`: one per workload for whisper, its id otherwise."""
+    if model["engine"] != "whisper":
+        return [(str(model["id"]), None)]
+    return [(f"{model['id']}{suffix}", workload) for suffix, workload in WHISPER_WORKLOADS.items()]
+
+
 def select_models(manifest: dict[str, Any], set_name: str, scenarios: Sequence[str] | None) -> list[dict[str, Any]]:
     models: list[dict[str, Any]] = list(manifest["models"])
     if scenarios:
-        by_id = {m["id"]: m for m in models}
+        by_scenario = {sid: m for m in models for sid, _ in model_scenarios(m)}
         wanted = [s for s in scenarios if s != NOOP]
-        unknown = [s for s in wanted if s not in by_id]
+        unknown = [s for s in wanted if s not in by_scenario]
         if unknown:
-            raise BenchmarkError(f"unknown scenario(s) {', '.join(unknown)}; known: {NOOP}, {', '.join(by_id)}")
-        return [by_id[s] for s in wanted]
+            raise BenchmarkError(f"unknown scenario(s) {', '.join(unknown)}; known: {NOOP}, {', '.join(by_scenario)}")
+        selected: list[dict[str, Any]] = []
+        for s in wanted:
+            if by_scenario[s] not in selected:
+                selected.append(by_scenario[s])
+        return selected
     if set_name == "ci":
         return [m for m in models if m["set"] == "ci"]
     return models
+
+
+def plan_scenarios(
+    models: Sequence[dict[str, Any]], scenarios: Sequence[str] | None
+) -> list[tuple[str, dict[str, Any], str | None]]:
+    """The (scenario id, model, whisper workload) runs of `models`: those named in `scenarios`, or all of them."""
+    wanted = set(scenarios) if scenarios else None
+    return [
+        (sid, m, workload)
+        for m in models
+        for sid, workload in model_scenarios(m)
+        if wanted is None or sid in wanted
+    ]
 
 
 def split_list(value: str | None) -> list[str]:
@@ -680,12 +706,15 @@ def child_args(
     model: Path | None,
     audio: Path | None,
     repetitions: int,
+    workload: str | None = None,
 ) -> list[str]:
     args = ["--scenario", scenario_id, "--engine", engine]
     if model is not None:
         args += ["--model", str(model)]
     if audio is not None:
         args += ["--audio", str(audio)]
+    if workload is not None:
+        args += ["--workload", workload]
     args += [
         "--backend",
         backend,
@@ -826,7 +855,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     raw_dir = out_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    def run_one(scenario_id: str, engine: str, cli_backend: str, model: dict[str, Any] | None, noop_raw: float | None):
+    def run_one(
+        scenario_id: str,
+        engine: str,
+        cli_backend: str,
+        model: dict[str, Any] | None,
+        noop_raw: float | None,
+        workload: str | None = None,
+    ):
         child_out = raw_dir / f"{scenario_id}-{cli_backend}.child.json"
         child_out.unlink(missing_ok=True)
         log(f"{scenario_id} on {BACKENDS[cli_backend]}")
@@ -841,6 +877,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 paths[model["id"]] if model else None,
                 audio if engine == "whisper" else None,
                 args.repetitions,
+                workload,
             ),
             timer,
             env,
@@ -855,9 +892,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     noop_child, noop_entry = run_one(NOOP, NOOP, "cpu", None, None)
     noop_raw = noop_entry["details"].get("peakRssRawMb")
     scenarios = [noop_entry]
-    for model in models:
+    for scenario_id, model, workload in plan_scenarios(models, split_list(args.scenarios)):
         for cli_backend in backends:
-            scenarios.append(run_one(model["id"], model["engine"], cli_backend, model, noop_raw)[1])
+            scenarios.append(run_one(scenario_id, model["engine"], cli_backend, model, noop_raw, workload)[1])
 
     runtime: dict[str, Any] = dict(submodule_commits())
     child_runtime = noop_child.get("runtime") if isinstance(noop_child, dict) else None
@@ -1068,7 +1105,12 @@ def cmd_android(args: argparse.Namespace) -> int:
         device_audio = push_input(serial, audio, str(manifest["audio"]["sha256"])) if audio else None
 
         def run_one(
-            scenario_id: str, engine: str, cli_backend: str, model: dict[str, Any] | None, noop_raw: float | None
+            scenario_id: str,
+            engine: str,
+            cli_backend: str,
+            model: dict[str, Any] | None,
+            noop_raw: float | None,
+            workload: str | None = None,
         ):
             name = f"{scenario_id}-{cli_backend}.json"
             # check=True: a report left by an earlier run must never be read as this run's result.
@@ -1079,6 +1121,7 @@ def cmd_android(args: argparse.Namespace) -> int:
                 "kggml.bench.engine": engine,
                 "kggml.bench.model": device_models[model["id"]] if model else None,
                 "kggml.bench.audio": device_audio if engine == "whisper" else None,
+                "kggml.bench.workload": workload,
                 "kggml.bench.backend": BACKENDS[cli_backend],
                 "kggml.bench.threads": "0",
                 "kggml.bench.repetitions": str(args.repetitions),
@@ -1122,9 +1165,9 @@ def cmd_android(args: argparse.Namespace) -> int:
         noop_child, noop_entry = run_one(NOOP, NOOP, "cpu", None, None)
         noop_raw = noop_entry["details"].get("peakRssRawMb")
         scenarios = [noop_entry]
-        for model in models:
+        for scenario_id, model, workload in plan_scenarios(models, split_list(args.scenarios)):
             for cli_backend in backends:
-                scenarios.append(run_one(model["id"], model["engine"], cli_backend, model, noop_raw)[1])
+                scenarios.append(run_one(scenario_id, model["engine"], cli_backend, model, noop_raw, workload)[1])
     finally:
         adb(serial, "shell", "rm", "-rf", ANDROID_STAGING, check=False)
 
@@ -1515,7 +1558,11 @@ def main(argv: list[str] | None = None) -> int:
 
     def selection(p: argparse.ArgumentParser) -> None:
         p.add_argument("--set", choices=SETS, default="ci", help="ci (default) or extended (every manifest entry)")
-        p.add_argument("--scenarios", help="comma-separated manifest ids (overrides --set; noop always runs)")
+        p.add_argument(
+            "--scenarios",
+            help="comma-separated scenario ids: manifest ids, and <id>-stream / <id>-stream-fit-audio of whisper models "
+            "(overrides --set; noop always runs)",
+        )
         p.add_argument("--cache", help="model cache (default ~/.cache/kggml/bench-models or $KGGML_BENCH_CACHE)")
 
     def running(p: argparse.ArgumentParser, default_out: str) -> None:

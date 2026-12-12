@@ -260,6 +260,22 @@ class WhisperStudioUiTest : UiTestBase() {
     }
 
     @Test
+    fun fitEncoderWindowIsOffByDefaultAndReachesLiveDictation() = runComposeUiTest {
+        val factory = FakeTranscriberFactory()
+        openStudio(factory = factory)
+        onNodeWithTag(WhisperStudioTags.FIT_AUDIO).performScrollTo().assertIsOff().performClick()
+        onNodeWithTag(WhisperStudioTags.FIT_AUDIO).assertIsOn()
+        onNodeWithTag(WhisperStudioTags.START).performScrollTo().performClick()
+        waitForText(WhisperStudioTags.ACTIVITY, "Listening")
+        onNodeWithTag(WhisperStudioTags.FIT_AUDIO).assertIsNotEnabled()
+        mic.sendMs(100)
+        waitForText(WhisperStudioTags.PARTIAL, "word1")
+        onNodeWithTag(WhisperStudioTags.STOP).performScrollTo().performClick()
+        waitForTag("committed-0")
+        assertEquals(listOf(true), factory.opened.single().streamFitAudio)
+    }
+
+    @Test
     fun detectLanguageShowsTheTopThreeAndTheTranscriptHeaderTheDetectedLanguage() = runComposeUiTest {
         val factory = FakeTranscriberFactory {
             it.fileSegments = listOf(TranscriptionEvent.CommittedSegment(0, " Guten Tag.", 0, 1_000))

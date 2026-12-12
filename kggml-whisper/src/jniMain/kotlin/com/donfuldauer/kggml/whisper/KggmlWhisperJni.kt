@@ -16,9 +16,9 @@ internal object KggmlWhisperJni {
     /**
      * Number of ints in the `ints` argument of [nativeTranscribe]: threads, translate, no_context, single_segment,
      * no_timestamps, max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst, token_timestamps, max_len,
-     * split_on_word.
+     * split_on_word, audio_ctx.
      */
-    const val TRANSCRIBE_INT_COUNT: Int = 14
+    const val TRANSCRIBE_INT_COUNT: Int = 15
 
     /**
      * Number of floats in the `floats` argument of [nativeTranscribe]: temperature, temperature_inc, no_speech_thold,
@@ -114,6 +114,9 @@ internal object KggmlWhisperJni {
     @JvmStatic external fun nativeStateFree(state: Long)
 
     @JvmStatic external fun nativeMaxPromptTokens(handle: Long, out: IntArray): Int
+
+    /** `kggml_whisper_n_audio_ctx()` into `out[0]` (#399). */
+    @JvmStatic external fun nativeAudioContextSize(handle: Long, out: IntArray): Int
 
     /**
      * `ints` and `floats` as for [nativeTranscribe]. [listener] (a [WhisperSegmentListener], may be null) is called back on this
@@ -227,6 +230,12 @@ internal object KggmlWhisperJni {
 
     /** Test hook: `flash_attn` context [handle] was loaded with (0/1, #303), or -1 when unavailable. */
     @JvmStatic external fun nativeTestFlashAttn(handle: Long): Int
+
+    /**
+     * Test hook: encoder window (0 = full) of the last decode on [state] (`0L`: the context's own state) of [handle]
+     * (#399), or -1 when unavailable.
+     */
+    @JvmStatic external fun nativeTestAudioCtx(handle: Long, state: Long): Int
 
     /** Test hook: live native streaming states in this process, or -1 when unavailable. */
     @JvmStatic external fun nativeTestLiveStateCount(): Long

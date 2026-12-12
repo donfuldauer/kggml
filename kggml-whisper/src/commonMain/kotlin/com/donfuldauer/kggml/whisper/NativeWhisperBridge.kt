@@ -108,6 +108,9 @@ internal interface NativeWhisperBridge {
     /** `kggml_whisper_max_prompt_tokens()`: how many prompt tokens whisper.cpp conditions a decode on. */
     fun maxPromptTokens(handle: Long): RawIntResult
 
+    /** `kggml_whisper_n_audio_ctx()`: the model's encoder window in frames of 20 ms (#399). */
+    fun audioContextSize(handle: Long): RawIntResult
+
     /**
      * `kggml_whisper_transcribe_with_state()` on the first [count] samples of [samples] with the first [promptCount]
      * ids of [promptTokens]. [listener] (optional) is invoked synchronously on the calling thread for each batch of
@@ -276,6 +279,8 @@ internal data class RawTranscribeParams(
     val timestampTokenSumThreshold: Float = 0.01f,
     val maxSegmentChars: Int = 0,
     val splitOnWord: Boolean = true,
+    /** `audio_ctx` (#399): encoder frames of 20 ms, `0` = the model's full window. */
+    val audioContext: Int = 0,
 )
 
 /** `kggml_whisper_decoding`. */

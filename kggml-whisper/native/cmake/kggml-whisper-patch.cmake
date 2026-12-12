@@ -19,6 +19,12 @@
 # a thin wrapper that passes kggml's abort callback through. It is hidden like every symbol of the library that is not
 # WHISPER_API / KGGML_WHISPER_API (CXX_VISIBILITY_PRESET hidden), so it is never part of the exported C ABI.
 #
+# #399: whisper_full_params.audio_ctx (a shorter encoder window) is stored in the state (exp_n_audio_ctx) and stays
+# there after the call, so a later language detection on the same state would encode only that window. The wrapper
+# above resets it to 0 (the model's full 30 s window) first, so detection always sees the first 30 s as before. Two
+# more hidden accessors read the state: kggml_upstream_state_audio_ctx() (the encoder window of the last call) and
+# kggml_upstream_state_uses_coreml() (the state runs the Core ML encoder, whose input is fixed at 30 s).
+#
 # The patched src/whisper.cpp is compiled instead of the submodule's; its quoted includes ("whisper-arch.h",
 # "coreml/whisper-encoder.h", ...) resolve through the submodule's src/ include directory.
 #
@@ -153,14 +159,32 @@ function(kggml_patch_whisper src_dir out_dir)
 extern \"C\" int kggml_upstream_lang_auto_detect(struct whisper_context * ctx, struct whisper_state * state,
                                                 int n_threads, float * lang_probs, ggml_abort_callback abort_callback,
                                                 void * abort_callback_data) {
+    // kggml #399: detection always encodes the model's full window, whatever audio_ctx the last decode used.
+    state->exp_n_audio_ctx = 0;
     return whisper_lang_auto_detect_internal(ctx, state, 0, n_threads, lang_probs, abort_callback, abort_callback_data);
+}
+
+// kggml #399: the encoder window (whisper_full_params.audio_ctx) the last whisper_full_with_state() on `state` ran with,
+// 0 = the model's full window. Hidden like the wrapper above.
+extern \"C\" int kggml_upstream_state_audio_ctx(const struct whisper_state * state) {
+    return state->exp_n_audio_ctx;
+}
+
+// kggml #399: 1 if `state` encodes with the Core ML model, whose input is fixed at the full 30 s window.
+extern \"C\" int kggml_upstream_state_uses_coreml(const struct whisper_state * state) {
+#ifdef WHISPER_USE_COREML
+    return state->ctx_coreml != nullptr ? 1 : 0;
+#else
+    (void) state;
+    return 0;
+#endif
 }
 "
     )
 
     _kggml_whisper_write_if_changed(
         "${out_dir}/whisper.cpp"
-        "// kggml #274, #300, #301: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
+        "// kggml #274, #300, #301, #399: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
 #include \"ggml-backend.h\"
 // src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors_from_buft() that records a failure (and lets tests force one).
 extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx,
