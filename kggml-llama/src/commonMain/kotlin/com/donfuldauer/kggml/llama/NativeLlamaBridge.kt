@@ -11,8 +11,8 @@ import kotlin.concurrent.atomics.AtomicReference
  * `LlamaMultimodal.install()` registered it ([LlamaAddons]) and throw [LlamaAddons.multimodalMissing] otherwise.
  *
  * Implemented by the JNI bridge (Android, JVM Desktop), the Kotlin/Native cinterop bridge (iOS), and by fakes in
- * tests (which override the multimodal methods too). Methods return raw native values (status codes, opaque `Long` handles); translation into Kotlin types
- * and typed exceptions happens once, in [LlamaEngine].
+ * tests (which override the multimodal methods too). Methods return raw native values (status codes, opaque `Long`
+ * handles); translation into Kotlin types and typed exceptions happens once, in [LlamaEngine].
  *
  * Token arrays are handed to [decode] **zero-copy**: the JNI bridge pins them with `GetPrimitiveArrayCritical`,
  * the iOS bridge with `usePinned`, and llama.cpp reads them in place. Text crosses as UTF-8 bytes. Image bytes of
@@ -154,8 +154,8 @@ internal interface NativeLlamaBridge {
 
     /** Splits [prompt] at its media markers and preprocesses [images] in memory into a chunks handle. */
     fun mtmdTokenize(mtmd: Long, prompt: String, images: List<RawImage>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult {
-        val images = images.map { LlamaMultimodalImage(it.format, it.width, it.height, it.bytes) }
-        val tokenized = requireMultimodal().tokenize(mtmd, prompt, images, addSpecial, parseSpecial)
+        val converted = images.map { LlamaMultimodalImage(it.format, it.width, it.height, it.bytes) }
+        val tokenized = requireMultimodal().tokenize(mtmd, prompt, converted, addSpecial, parseSpecial)
         return RawHandleResult(tokenized.status, tokenized.handle)
     }
 
@@ -168,7 +168,7 @@ internal interface NativeLlamaBridge {
 
     /** Encodes and evaluates [chunks] from position [nPast]; [RawIntResult.value] is the next position. */
     fun mtmdEvalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): RawIntResult =
-        requireMultimodal().evalChunks(mtmd, context, chunks, nPast, seqId, logitsLast).let {
+        requireMultimodal().evalChunks(mtmd, context, chunks, LlamaMultimodalPosition(nPast, seqId, logitsLast)).let {
             RawIntResult(it.status, it.nextPosition)
         }
 

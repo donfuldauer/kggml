@@ -24,8 +24,8 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
  * Applies [KggmlKmpLibraryPlugin].
  *
  * The add-on's names come from [KggmlAddonNames] (a table keyed by project name). What the plugin configures:
- * - `api(:kggml-<engine>)`: the add-on extends the engine's API (its `install()` registers the add-on's bridge with
- *   the engine), and the `jni` source-set group shared by androidMain + jvmMain, with the engine plugin's opt-ins.
+ * - `implementation(:kggml-<engine>)` (its `install()` registers the add-on's bridge with the engine; apps declare the
+ *   engine themselves), and the `jni` source-set group shared by androidMain + jvmMain, with the engine plugin's opt-ins.
  * - Android: the published consumer keep rules (`consumer-rules.pro`, the JNI entry points).
  * - Kotlin/Native: the add-on's cinterop (`src/nativeInterop/cinterop/<cinterop>.def`, include dirs of the engine and
  *   the runtime), which embeds its prelinked Apple archive `build/native-apple/<slice>/lib<staticLibrary>.a`
@@ -90,8 +90,13 @@ public class KggmlKmpEngineAddonPlugin : Plugin<Project> {
                 }
             }
             sourceSets.getByName("commonMain").dependencies {
-                // Re-exported: the add-on is used together with its engine's API.
-                api(project(engineProject))
+                // An app declares the engine itself; the add-on's own API (install()) exposes none of its types.
+                implementation(project(engineProject))
+                implementation(project(":kggml-core-api"))
+            }
+            sourceSets.getByName("jvmMain").dependencies {
+                // JvmEngineLibraryLoader loads the add-on's desktop libraries.
+                implementation(project(":kggml-runtime"))
             }
             sourceSets.getByName("commonTest").dependencies {
                 implementation(catalog.findLibrary("kotlinx-coroutines-test").get())

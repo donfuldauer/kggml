@@ -50,8 +50,8 @@ public interface LlamaMultimodalBridge {
     /** `kggml_llama_mtmd_chunks_info()`. */
     public fun chunksInfo(chunks: Long): LlamaMultimodalChunksInfo
 
-    /** `kggml_llama_mtmd_eval_chunks()`: encodes and evaluates [chunks] into [context] from position [nPast]. */
-    public fun evalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): LlamaMultimodalEval
+    /** `kggml_llama_mtmd_eval_chunks()`: encodes and evaluates [chunks] into [context] at [position]. */
+    public fun evalChunks(mtmd: Long, context: Long, chunks: Long, position: LlamaMultimodalPosition): LlamaMultimodalEval
 
     /** Test hook: the add-on's live projectors and chunks, or -1 when its library has no test hooks (release builds). */
     public fun testLiveObjects(): Long = -1L
@@ -117,6 +117,16 @@ public class LlamaMultimodalChunksInfo(
     public val positions: Int = 0,
     public val images: Int = 0,
 )
+
+/**
+ * Where `kggml_llama_mtmd_eval_chunks()` evaluates.
+ *
+ * @property nPast the first KV-cache position.
+ * @property seqId the sequence.
+ * @property logitsLast whether the logits of the last token are computed.
+ */
+@InternalKggmlApi
+public class LlamaMultimodalPosition(public val nPast: Int, public val seqId: Int, public val logitsLast: Boolean)
 
 /**
  * `kggml_llama_mtmd_eval_chunks()`.

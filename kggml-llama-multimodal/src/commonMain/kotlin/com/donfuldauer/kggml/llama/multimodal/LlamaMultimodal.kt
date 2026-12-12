@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.llama.multimodal
 
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.llama.LlamaAddons
@@ -29,16 +30,12 @@ public object LlamaMultimodal {
      */
     public fun install() {
         if (LlamaAddons.multimodal != null) return
-        val bridge = try {
-            createPlatformMultimodalBridge()
-        } catch (e: InvalidInputException) {
-            throw e
-        } catch (e: NativeFailureException) {
-            throw e
-        } catch (t: Throwable) {
-            throw NativeFailureException(
-                message = "Failed to load the Kggml multimodal native library: ${t.message ?: t::class.simpleName}",
-                cause = t,
+        // Typed failures (a version mismatch, the engine's own load failure) pass through; anything else, typically an
+        // UnsatisfiedLinkError, becomes a NativeFailureException.
+        val bridge = runCatching(::createPlatformMultimodalBridge).getOrElse { failure ->
+            throw failure as? InferenceException ?: NativeFailureException(
+                message = "Failed to load the Kggml multimodal native library: ${failure.message ?: failure::class.simpleName}",
+                cause = failure,
             )
         }
         val _ = LlamaAddons.registerMultimodal(bridge) // false: another thread installed it first, which is fine

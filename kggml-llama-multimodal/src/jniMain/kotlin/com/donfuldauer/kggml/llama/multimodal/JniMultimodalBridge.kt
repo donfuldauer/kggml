@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.llama.LlamaMultimodalEval
 import com.donfuldauer.kggml.llama.LlamaMultimodalHandle
 import com.donfuldauer.kggml.llama.LlamaMultimodalImage
 import com.donfuldauer.kggml.llama.LlamaMultimodalParams
+import com.donfuldauer.kggml.llama.LlamaMultimodalPosition
 
 /**
  * [LlamaMultimodalBridge] over JNI (Android, JVM desktop). Image bytes are passed by reference and copied natively for
@@ -18,13 +19,8 @@ internal object JniMultimodalBridge : LlamaMultimodalBridge {
     override fun lastError(): String = KggmlLlamaMtmdJni.nativeLastError().orEmpty()
 
     override fun init(model: Long, projectorPath: String, params: LlamaMultimodalParams): LlamaMultimodalHandle {
-        val ints = IntArray(KggmlLlamaMtmdJni.MTMD_PARAM_COUNT)
-        ints[0] = params.backend
-        ints[1] = params.threads
-        ints[2] = params.flashAttention
-        ints[3] = params.imageMinTokens
-        ints[4] = params.imageMaxTokens
-        ints[5] = params.warmup.toInt()
+        // KggmlLlamaMtmdJni.MTMD_PARAM_COUNT values, in the order of kggml_llama_mtmd_params.
+        val ints = with(params) { intArrayOf(backend, threads, flashAttention, imageMinTokens, imageMaxTokens, warmup.toInt()) }
         return handle { KggmlLlamaMtmdJni.nativeMtmdInit(model, projectorPath.encodeToByteArray(), ints, it) }
     }
 
@@ -80,9 +76,11 @@ internal object JniMultimodalBridge : LlamaMultimodalBridge {
         }
     }
 
-    override fun evalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): LlamaMultimodalEval {
-        val out = intArrayOf(nPast)
-        val status = KggmlLlamaMtmdJni.nativeMtmdEvalChunks(mtmd, context, chunks, nPast, seqId, logitsLast.toInt(), out)
+    override fun evalChunks(mtmd: Long, context: Long, chunks: Long, position: LlamaMultimodalPosition): LlamaMultimodalEval {
+        val out = intArrayOf(position.nPast)
+        val status = with(position) {
+            KggmlLlamaMtmdJni.nativeMtmdEvalChunks(mtmd, context, chunks, nPast, seqId, logitsLast.toInt(), out)
+        }
         return LlamaMultimodalEval(status, out[0])
     }
 

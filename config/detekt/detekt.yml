@@ -42,8 +42,17 @@ complexity:
   CyclomaticComplexMethod:
     excludes: *test-sources
   TooManyFunctions:
-    # EngineLifecycleContract (:kggml-test-support) is one test per lifecycle rule.
-    excludes: *test-sources
+    # EngineLifecycleContract (:kggml-test-support) is one test per lifecycle rule. A native bridge implements its
+    # interface one function per C function (overrides are not counted), and the JNI bindings (jniMain) declare one
+    # `external fun` each (#450).
+    ignoreOverridden: true
+    excludes:
+      - '**/jniMain/**'
+      - '**/test/**'
+      - '**/*Test/**'
+      - '**/kggml-test-support/**'
+      - '**/integration-tests/**'
+      - '**/architecture-tests/**'
   LongParameterList:
     # The JNI bindings (jniMain) declare `external fun`s whose parameters mirror the C ABI one-to-one.
     excludes:

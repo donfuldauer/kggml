@@ -12,6 +12,7 @@ import com.donfuldauer.kggml.llama.LlamaMultimodalEval
 import com.donfuldauer.kggml.llama.LlamaMultimodalHandle
 import com.donfuldauer.kggml.llama.LlamaMultimodalImage
 import com.donfuldauer.kggml.llama.LlamaMultimodalParams
+import com.donfuldauer.kggml.llama.LlamaMultimodalPosition
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_image
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_check_engine
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_chunks_free
@@ -140,17 +141,17 @@ internal object AppleMultimodalBridge : LlamaMultimodalBridge {
         }
     }
 
-    override fun evalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): LlamaMultimodalEval =
+    override fun evalChunks(mtmd: Long, context: Long, chunks: Long, position: LlamaMultimodalPosition): LlamaMultimodalEval =
         memScoped {
             val next = alloc<IntVar>()
-            next.value = nPast
+            next.value = position.nPast
             val status = kggml_llama_mtmd_eval_chunks(
                 mtmdPtr(mtmd),
                 contextPtr(context),
                 chunksPtr(chunks),
-                nPast,
-                seqId,
-                logitsLast.toInt(),
+                position.nPast,
+                position.seqId,
+                position.logitsLast.toInt(),
                 next.ptr,
             ).toInt()
             LlamaMultimodalEval(status, next.value)
