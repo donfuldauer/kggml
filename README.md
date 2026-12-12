@@ -757,7 +757,7 @@ stable-diffusion.cpp's, both at the pinned commits. The LLM figures are computed
 Mistral 7B and Llama 3.1 8B. Use `ModelInspector.inspectFile(path).estimatedPeakRam` from `kggml-model-manager` to
 estimate a specific Whisper or LLM file before loading it. Its estimate is deliberately conservative: it counts logits
 for a full batch (the compute buffer llama.cpp reserves, which for a large vocabulary is hundreds of MB at the default
-batch of 512) and, without flash attention, the whole attention-score buffer, so for LLMs it reads a few hundred MB
+batch of 512, unless the engine caps it with `maxOutputs`, below) and, without flash attention, the whole attention-score buffer, so for LLMs it reads a few hundred MB
 above these figures. For hybrid models (Qwen3.5, Jamba, LFM2) it sizes the KV cache of the attention layers only and
 adds the recurrent layers' state. For diffusion models it counts only the weights plus a fixed overhead.
 
@@ -780,6 +780,15 @@ Guidelines:
   or a 1–3 B LLM; 7–8 B models need 12 GB or more.
 - **Context length.** The KV cache grows with `LlamaContextConfig.contextLength`. `MODEL_CONTEXT_LENGTH` uses the
   model's training length, which can be very large; set an explicit length on mobile.
+- **Logits buffer.** llama.cpp reserves `n_vocab x batchSize x 4` bytes of logits in its compute buffer, although
+  generation reads only the last token's row: for Qwen3.5 (248,320-token vocabulary) at the default batch of 512 that
+  is about 485 MiB, more than its 4 K KV cache and recurrent state together. The experimental
+  `LlamaContextConfig(maxOutputs = 1)` caps it at one row (Qwen3.5 0.8B on the CPU: compute buffer 501 MiB → 39 MiB)
+  without slowing generation or prompt evaluation, which still runs `batchSize` tokens per call. `LlamaEngine.score`
+  then evaluates its scored span in calls of at most `maxOutputs` tokens, which is slower for long spans and gives
+  what scoring with `batchSize = maxOutputs` would (quantized models' logits differ slightly between batch sizes);
+  leave it `null` (a full batch) when scoring matters.
+  Pass the same value to `LlmRamEstimateOptions(maxOutputs = ...)` to size the estimate.
 - **KV cache.** Per token, the cache stores `n_layer * n_head_kv * (key_length + value_length)` values: 2 bytes each
   as F16 (the default), 34 bytes per 32 as `Q8_0`, 18 bytes per 32 as `Q4_0`. For Llama 3.2 1B (16 layers, 8 KV
   heads of 64) that is 32 KiB, 17 KiB or 9 KiB per token, so an 8 K context takes 256, 136 or 72 MiB. Choose the

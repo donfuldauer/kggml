@@ -644,6 +644,11 @@ public class LlamaEngine internal constructor(
      * them reuses their KV cache), and an aborted or failed call leaves it empty. Cancellation and
      * [abortActiveGeneration] stop the evaluation like a generation.
      *
+     * The evaluation runs in `llama_decode()` calls of at most [LlamaContextConfig.batchSize] tokens and, with
+     * [LlamaContextConfig.maxOutputs] set, at most that many scored rows each (#395): a small cap means more, narrower
+     * calls, which is slower for long spans and gives the rows that [LlamaContextConfig.batchSize] `= maxOutputs` would
+     * (logits of quantized models vary slightly with the batch width).
+     *
      * Experimental: new in 0.3 (#347) for backend accuracy checks; its shape may still change.
      *
      * @param tokens the sequence, e.g. a prompt's [tokenize]d tokens followed by a continuation; at most
@@ -1229,6 +1234,8 @@ private fun llamaContextParams(
         pooling = if (embeddings) contextConfig.embeddingPooling.nativeValue else LlamaPooling.MODEL_DEFAULT.nativeValue,
         keyCacheType = cache.keyType.ggmlTypeId,
         valueCacheType = cache.valueType.ggmlTypeId,
+        // The embedding context outputs every token of its batch: the cap applies to the generation context only.
+        maxOutputs = if (embeddings) 0 else contextConfig.maxOutputs ?: 0,
     )
 }
 

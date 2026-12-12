@@ -44,8 +44,8 @@ constexpr jsize kModelParamCount = 5;    // backend, gpu_layers, gpu_device, use
 constexpr jsize kModelInfoInts = 10;     // n_vocab, n_ctx_train, n_embd, n_layer, has_encoder, has_decoder, backend,
                                          // uses_gpu, bos, eos
 constexpr jsize kModelInfoLongs = 2;     // size_bytes, n_params
-constexpr jsize kContextParamCount = 11; // n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch,
-                                         // flash_attn, embeddings, pooling, type_k, type_v
+constexpr jsize kContextParamCount = 12; // n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch,
+                                         // flash_attn, embeddings, pooling, type_k, type_v, n_outputs_max
 constexpr jsize kSamplerIntCount = 7;    // top_k, repeat_last_n, seed (uint32 bits), dry_allowed_length,
                                          // dry_penalty_last_n, mirostat, n_top_logprobs
 constexpr jsize kSamplerFloatCount = 16; // temperature, top_p, min_p, repeat_penalty, frequency_penalty,
@@ -293,7 +293,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTokenToPiece)(JNIEnv * env, jclass, jlong
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `ints`: n_ctx, n_batch, n_ubatch, n_seq_max, n_threads, n_threads_batch, flash_attn, embeddings, pooling, type_k,
-/// type_v.
+/// type_v, n_outputs_max.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jlong model, jintArray ints,
                                                       jlongArray out_handle) {
     return jni_guard([&]() -> jint {
@@ -305,6 +305,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jlon
         for (int i = 0; i < 4; ++i) {
             if (v[i] < 0) return KGGML_STATUS_INVALID_ARGUMENT;
         }
+        if (v[11] < 0) return KGGML_STATUS_INVALID_ARGUMENT;
         kggml_llama_context_params params{};
         if (const auto s = kggml_llama_context_default_params(&params); s != KGGML_STATUS_OK) return s;
         params.n_ctx = static_cast<uint32_t>(v[0]);
@@ -318,6 +319,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextCreate)(JNIEnv * env, jclass, jlon
         params.pooling = v[8];
         params.type_k = v[9];
         params.type_v = v[10];
+        params.n_outputs_max = static_cast<uint32_t>(v[11]);
         kggml_llama_context * context = nullptr;
         const kggml_status s = kggml_llama_context_create(from_handle<kggml_llama_model>(model), &params, &context);
         set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(context) : 0);

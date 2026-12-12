@@ -232,6 +232,59 @@ TEST_F(LlamaScoreTest, RejectsAnEmbeddingsContext) {
               KGGML_STATUS_INVALID_ARGUMENT);
 }
 
+TEST_F(LlamaScoreTest, OutputCapSplitsTheScoredSpanWithTheSameRows) {
+    // n_outputs_max (#395) below the scored span: llama.cpp would abort on a llama_decode() call with more output rows
+    // than the cap, so kggml_llama_score() splits its calls. The rows must equal those of an uncapped context.
+    const auto tokens = letter_prompt(40);
+    constexpr int32_t kFirst = 5;
+    constexpr int32_t kRows = 40 - kFirst + 1;
+    constexpr int32_t kTopK = 3;
+    const auto score = [&](kggml_llama_context * c, std::vector<float> & token_lp, std::vector<kggml_llama_token> & ids,
+                           std::vector<float> & top_lp) {
+        token_lp.assign(kRows, 0.0f);
+        ids.assign(kRows * kTopK, -1);
+        top_lp.assign(kRows * kTopK, 0.0f);
+        return kggml_llama_score(c, tokens.data(), 40, 0, kFirst, kTopK, nullptr, 0, token_lp.data(), ids.data(),
+                                 top_lp.data(), nullptr);
+    };
+    auto full = make_context(model_.get(), small_context_params());
+    ASSERT_TRUE(full);
+    std::vector<float> want_lp;
+    std::vector<kggml_llama_token> want_ids;
+    std::vector<float> want_top;
+    ASSERT_EQ(score(full.get(), want_lp, want_ids, want_top), KGGML_STATUS_OK) << kggml_llama_last_error();
+
+    for (const uint32_t cap : {1U, 3U, 7U}) {
+        SCOPED_TRACE(cap);
+        auto p = small_context_params();
+        p.n_outputs_max = cap;
+        auto capped = make_context(model_.get(), p);
+        ASSERT_TRUE(capped);
+        std::vector<float> lp;
+        std::vector<kggml_llama_token> ids;
+        std::vector<float> top;
+        ASSERT_EQ(score(capped.get(), lp, ids, top), KGGML_STATUS_OK) << kggml_llama_last_error();
+        EXPECT_EQ(ids, want_ids);
+        for (int32_t r = 0; r + 1 < kRows; ++r) EXPECT_NEAR(lp[r], want_lp[r], 1e-4) << "row " << r;
+        EXPECT_TRUE(std::isnan(lp[kRows - 1]));
+        for (size_t i = 0; i < top.size(); ++i) EXPECT_NEAR(top[i], want_top[i], 1e-4) << "top " << i;
+        int32_t pos_max = -2;
+        ASSERT_EQ(kggml_llama_memory_seq_pos_max(capped.get(), 0, &pos_max), KGGML_STATUS_OK);
+        EXPECT_EQ(pos_max, 39);
+
+        // Generation with the cap: a multi-batch prompt and single-token steps output one row each.
+        ASSERT_EQ(kggml_llama_memory_clear(capped.get()), KGGML_STATUS_OK);
+        ASSERT_EQ(kggml_llama_memory_clear(full.get()), KGGML_STATUS_OK);
+        ASSERT_EQ(kggml_llama_decode(capped.get(), tokens.data(), 40, 0, 0, 1), KGGML_STATUS_OK)
+            << kggml_llama_last_error();
+        ASSERT_EQ(kggml_llama_decode(full.get(), tokens.data(), 40, 0, 0, 1), KGGML_STATUS_OK);
+        const auto got = last_logits(capped.get());
+        const auto expected = last_logits(full.get());
+        ASSERT_EQ(got.size(), expected.size());
+        for (size_t i = 0; i < got.size(); ++i) EXPECT_NEAR(got[i], expected[i], 1e-4) << "logit " << i;
+    }
+}
+
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 TEST(LlamaLogprobs, NanLogitsRankLastAndNoLogprobIsNan) {
     // #387 B068: NaN logits broke the comparator's strict weak ordering, and NaN / all -inf rows gave NaN logprobs.

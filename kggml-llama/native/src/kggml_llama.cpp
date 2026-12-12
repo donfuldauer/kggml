@@ -192,6 +192,7 @@ kggml_llama_context_params default_context_params() {
     p.pooling = KGGML_LLAMA_POOLING_UNSPECIFIED;
     p.type_k = KGGML_LLAMA_KV_CACHE_F16;
     p.type_v = KGGML_LLAMA_KV_CACHE_F16;
+    p.n_outputs_max = 0;
     return p;
 }
 
@@ -798,9 +799,10 @@ kggml_status accept_token(kggml_llama_sampler * sampler, kggml_llama_token token
     return KGGML_STATUS_OK;
 }
 
-/// The scoring loop of kggml_llama_score() (arguments validated there): decodes `tokens` from position 0 in
-/// llama_n_batch() slices with logits for every token from first_scored - 1 on, and writes each row as soon as its
-/// batch is processed (the next batch overwrites the logits).
+/// The scoring loop of kggml_llama_score() (arguments validated there): decodes `tokens` from position 0 in slices of
+/// at most llama_n_batch() tokens and at most context->n_outputs_max output rows (#395: llama.cpp aborts on a call over
+/// its n_outputs_max), with logits for every token from first_scored - 1 on, and writes each row as soon as its batch
+/// is processed (the next batch overwrites the logits).
 kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const ScoreOutputs & out) {
     context->logits_valid = false;
     // The whole sequence (p0 = p1 = -1): supported by every memory type, unlike a partial removal.
@@ -813,11 +815,14 @@ kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const S
     llama_batch_ext * batch = context->batch;
     std::vector<int32_t> order;
     std::vector<int32_t> output_index; // batch index of each output token of the current slice
-    for (int32_t start = 0; start < out.n_tokens; start += n_batch) {
+    const auto max_outputs = static_cast<int32_t>(context->n_outputs_max);
+    for (int32_t start = 0, n = 0; start < out.n_tokens; start += n) {
         if (context->abort.load(std::memory_order_acquire)) {
             return fail(KGGML_STATUS_CANCELLED, "score cancelled");
         }
-        const int32_t n = std::min(n_batch, out.n_tokens - start);
+        // Tokens before first_output produce no row: the slice may reach max_outputs tokens past them.
+        const int32_t output_limit = std::max(start, first_output) - start + max_outputs;
+        n = std::min({n_batch, output_limit, out.n_tokens - start});
         llama_batch_ext_clear(batch);
         output_index.clear();
         for (int32_t i = 0; i < n; ++i) {
@@ -1172,6 +1177,17 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         ("n_seq_max must be in [1, " + std::to_string(llama_max_parallel_sequences()) + "]").c_str());
         }
+        if (p.n_outputs_max != 0 && p.n_outputs_max < p.n_seq_max) {
+            // llama.cpp reserves n_seq_max output rows when the context is created and asserts they fit (#395).
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("n_outputs_max must be 0 or >= n_seq_max (" + std::to_string(p.n_seq_max) + "), was " +
+                         std::to_string(p.n_outputs_max))
+                            .c_str());
+        }
+        if (p.embeddings != 0 && p.n_outputs_max != 0 && p.n_outputs_max < p.n_batch) {
+            // An embeddings context outputs every token of a batch.
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_outputs_max must be 0 or >= n_batch with embeddings = 1");
+        }
         if (p.n_threads < 0 || p.n_threads_batch < 0) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_threads and n_threads_batch must be >= 0");
         }
@@ -1204,6 +1220,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
         cparams.pooling_type = static_cast<enum llama_pooling_type>(p.pooling);
         cparams.type_k = static_cast<ggml_type>(p.type_k);
         cparams.type_v = static_cast<ggml_type>(p.type_v);
+        cparams.n_outputs_max = p.n_outputs_max;
         cparams.no_perf = true;
         cparams.abort_callback = kggml::llama::abort_callback;
         cparams.abort_callback_data = context.get();
@@ -1220,6 +1237,12 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * mode
                 kggml::llama::kv_cache_types_note(p);
             return fail(KGGML_STATUS_NATIVE_FAILURE, message.c_str());
         }
+        // The cap llama.cpp applied (llama-context.cpp: 0 and encoder-decoder models mean n_batch, which may itself be
+        // clamped to n_ctx); score_tokens() never puts more output rows than this in one llama_decode() call.
+        const uint32_t n_batch = llama_n_batch(context->ctx);
+        context->n_outputs_max = p.n_outputs_max == 0 || llama_model_has_encoder(model->model)
+                                     ? n_batch
+                                     : std::min(p.n_outputs_max, n_batch);
         // Registered again explicitly so the abort hook does not depend on llama_context_params plumbing.
         llama_set_abort_callback(context->ctx, kggml::llama::abort_callback, context.get());
 

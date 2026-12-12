@@ -223,6 +223,7 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         p.pooling = params.pooling
         p.type_k = params.keyCacheType
         p.type_v = params.valueCacheType
+        p.n_outputs_max = params.maxOutputs.toUInt()
         val out = alloc<CPointerVar<kggml_llama_context>>()
         val status = kggml_llama_context_create(modelPtr(model), p.ptr, out.ptr).toInt()
         RawHandleResult(status, if (status == LlamaStatus.OK) out.value.toLong() else 0L)

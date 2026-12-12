@@ -181,8 +181,9 @@ typedef struct kggml_llama_context kggml_llama_context;
 #define KGGML_LLAMA_KV_CACHE_Q8_0 8
 
 /**
- * Context parameters. type_k / type_v were appended in 0.4.0 (#295), which changed the struct size: a C ABI break
- * accepted before 1.0 (docs/RELEASING.md); always fill the struct with kggml_llama_context_default_params().
+ * Context parameters. type_k / type_v (#295) and n_outputs_max (#395) were appended in 0.4.0, which changed the
+ * struct size: a C ABI break accepted before 1.0 (docs/RELEASING.md); always fill the struct with
+ * kggml_llama_context_default_params().
  */
 typedef struct kggml_llama_context_params {
     uint32_t n_ctx;          /* context length in tokens, 0 = model training length                   */
@@ -198,6 +199,9 @@ typedef struct kggml_llama_context_params {
                              /* KGGML_LLAMA_KV_CACHE_Q8_0 or KGGML_LLAMA_KV_CACHE_Q4_0                */
     int32_t type_v;          /* KV cache value type, same values; a quantized type needs flash_attn  */
                              /* != 0 (-1 turns flash attention on)                                    */
+    uint32_t n_outputs_max;  /* max output rows (logits) per llama_decode() call, 0 = n_batch (default): */
+                             /* sizes the compute buffer's n_vocab x rows logits. >= n_seq_max, and 0  */
+                             /* or >= n_batch with embeddings = 1 (every token is an output there)     */
 } kggml_llama_context_params;
 
 /** Fills `params` with defaults. */
@@ -217,6 +221,13 @@ KGGML_LLAMA_API kggml_status kggml_llama_context_default_params(kggml_llama_cont
  * model, or a quantized type whose block size (32) does not
  * divide the model's key / value head size (GGUF `<arch>.attention.key_length` / `value_length` and their `_swa`
  * variants, else n_embd / n_head). Models without attention heads skip the head-size check.
+ *
+ * n_outputs_max (#395) caps the output rows llama.cpp reserves per llama_decode() call (llama_context_params
+ * .n_outputs_max; ignored by encoder-decoder models, which keep n_batch). kggml never asks for more rows than the cap
+ * in one call: kggml_llama_decode() and multimodal evaluation output one row (the last token), the load-time warm-up
+ * one per decode, and kggml_llama_score() splits its llama_decode() calls to at most n_outputs_max scored rows each
+ * (llama.cpp would abort the process on a call over the cap). A value below n_seq_max, or below n_batch with
+ * embeddings = 1, returns KGGML_STATUS_INVALID_ARGUMENT.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_context_create(kggml_llama_model * model,
                                                         const kggml_llama_context_params * params,
@@ -294,6 +305,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_get_logits(kggml_llama_context * contex
  * last token are readable with kggml_llama_get_logits(). Returns KGGML_STATUS_CANCELLED on an abort (as
  * kggml_llama_decode(); `seq_id` then holds a partial batch), KGGML_STATUS_BUFFER_TOO_SMALL when the tokens do not
  * fit in the KV cache, and KGGML_STATUS_INVALID_ARGUMENT for invalid arguments or an embeddings = 1 context.
+ * Each llama_decode() call holds at most n_batch tokens and at most the context's n_outputs_max scored rows: a small
+ * n_outputs_max costs more calls over the scored span, with the rows a context of that n_batch would give.
  */
 KGGML_LLAMA_API kggml_status kggml_llama_score(kggml_llama_context * context, const kggml_llama_token * tokens,
                                                int32_t n_tokens, int32_t seq_id, int32_t first_scored, int32_t top_k,

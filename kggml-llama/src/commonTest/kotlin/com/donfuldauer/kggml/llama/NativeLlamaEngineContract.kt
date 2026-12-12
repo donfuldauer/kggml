@@ -372,6 +372,9 @@ abstract class NativeLlamaEngineContract {
     }
 
     @Test
+    fun outputCapKeepsScoresAndGenerationUnchanged() = nativeTest { NativeOutputCapChecks.scoresAndGenerationUnchanged { cpuEngine(it) } }
+
+    @Test
     fun contextFullEndsGeneration() = nativeTest {
         cpuEngine(LlamaContextConfig(contextLength = 32, batchSize = 8)).use { engine ->
             // A grammar that can never complete makes end-of-generation inadmissible, so the outcome does not depend on

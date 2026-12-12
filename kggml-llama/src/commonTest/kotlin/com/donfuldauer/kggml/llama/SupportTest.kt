@@ -110,6 +110,9 @@ class OptionsTest {
         assertFailsWith<IllegalArgumentException> { LlamaContextConfig(batchSize = 0) }
         assertFailsWith<IllegalArgumentException> { LlamaContextConfig(microBatchSize = -1) }
         assertFailsWith<IllegalArgumentException> { LlamaContextConfig(embeddingContextLength = 0) }
+        assertFailsWith<IllegalArgumentException> { LlamaContextConfig(maxOutputs = 0) }
+        assertEquals(null, LlamaContextConfig.DEFAULT.maxOutputs)
+        assertEquals(1, LlamaContextConfig(maxOutputs = 1).maxOutputs)
         assertFailsWith<IllegalArgumentException> { LlamaEngineOptions(gpuDevice = -1) }
         assertEquals(listOf(-1, 0, 1, 2, 3), LlamaPooling.entries.map { it.nativeValue })
     }

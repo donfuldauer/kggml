@@ -556,6 +556,7 @@ final class com.donfuldauer.kggml.models/HuggingFaceResponseException : com.donf
 
 final class com.donfuldauer.kggml.models/LlmRamEstimateOptions { // com.donfuldauer.kggml.models/LlmRamEstimateOptions|null[0]
     constructor <init>(kotlin/Long? = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.models/LlmRamEstimateOptions.<init>|<init>(kotlin.Long?;kotlin.Long;kotlin.Double;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Long? = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Long? = ...) // com.donfuldauer.kggml.models/LlmRamEstimateOptions.<init>|<init>(kotlin.Long?;kotlin.Long;kotlin.Double;kotlin.Boolean;kotlin.Long?){}[0]
 
     final val batchSize // com.donfuldauer.kggml.models/LlmRamEstimateOptions.batchSize|{}batchSize[0]
         final fun <get-batchSize>(): kotlin/Long // com.donfuldauer.kggml.models/LlmRamEstimateOptions.batchSize.<get-batchSize>|<get-batchSize>(){}[0]
@@ -565,12 +566,16 @@ final class com.donfuldauer.kggml.models/LlmRamEstimateOptions { // com.donfulda
         final fun <get-flashAttention>(): kotlin/Boolean // com.donfuldauer.kggml.models/LlmRamEstimateOptions.flashAttention.<get-flashAttention>|<get-flashAttention>(){}[0]
     final val kvCacheElementBytes // com.donfuldauer.kggml.models/LlmRamEstimateOptions.kvCacheElementBytes|{}kvCacheElementBytes[0]
         final fun <get-kvCacheElementBytes>(): kotlin/Double // com.donfuldauer.kggml.models/LlmRamEstimateOptions.kvCacheElementBytes.<get-kvCacheElementBytes>|<get-kvCacheElementBytes>(){}[0]
+    final val maxOutputs // com.donfuldauer.kggml.models/LlmRamEstimateOptions.maxOutputs|{}maxOutputs[0]
+        final fun <get-maxOutputs>(): kotlin/Long? // com.donfuldauer.kggml.models/LlmRamEstimateOptions.maxOutputs.<get-maxOutputs>|<get-maxOutputs>(){}[0]
 
     final fun component1(): kotlin/Long? // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component1|component1(){}[0]
     final fun component2(): kotlin/Long // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component2|component2(){}[0]
     final fun component3(): kotlin/Double // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component4|component4(){}[0]
+    final fun component5(): kotlin/Long? // com.donfuldauer.kggml.models/LlmRamEstimateOptions.component5|component5(){}[0]
     final fun copy(kotlin/Long? = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.models/LlmRamEstimateOptions // com.donfuldauer.kggml.models/LlmRamEstimateOptions.copy|copy(kotlin.Long?;kotlin.Long;kotlin.Double;kotlin.Boolean){}[0]
+    final fun copy(kotlin/Long? = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Long? = ...): com.donfuldauer.kggml.models/LlmRamEstimateOptions // com.donfuldauer.kggml.models/LlmRamEstimateOptions.copy|copy(kotlin.Long?;kotlin.Long;kotlin.Double;kotlin.Boolean;kotlin.Long?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.models/LlmRamEstimateOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.models/LlmRamEstimateOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.models/LlmRamEstimateOptions.toString|toString(){}[0]
