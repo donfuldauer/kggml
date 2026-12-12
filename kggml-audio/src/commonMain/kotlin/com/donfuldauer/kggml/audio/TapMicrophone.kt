@@ -111,6 +111,8 @@ internal class TapMicrophone(
         } catch (
             @Suppress("TooGenericExceptionCaught") e: Throwable, // Undo the session setup, then rethrow unchanged.
         ) {
+            // Closed under the listener's lock, so a configuration restart racing the failed start cannot run after it.
+            val _ = runCatching { listener.close() }
             interruptions?.close()
             if (manageSession) session.deactivate()
             throw e

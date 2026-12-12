@@ -174,6 +174,21 @@ class TapMicrophoneTest {
     }
 
     @Test
+    fun aConfigurationChangeAfterAFailedStartNeverRestartsTheInput() = runTest {
+        var listener: AudioInputListener? = null
+        val input = FakeInput().apply {
+            // The engine registered its configuration observer, then failed to start.
+            onStart = {
+                listener = it
+                throw AudioCaptureException(AudioCaptureException.Reason.UNAVAILABLE, "engine did not start")
+            }
+        }
+        assertFailsWith<AudioCaptureException> { MicrophoneCapture(config, TapMicrophone(FakeSession(), input)).frames().collect() }
+        listener!!.onConfigurationChange() // a notification delivered after the failed start
+        assertEquals(listOf("start:16000/1/10", "stop"), input.calls, "the input is not restarted")
+    }
+
+    @Test
     fun aFailedActivationIsReportedAndNothingIsStarted() = runTest {
         val refused = AudioCaptureException(AudioCaptureException.Reason.UNAVAILABLE, "session busy")
         val session = FakeSession().apply { activateError = refused }
