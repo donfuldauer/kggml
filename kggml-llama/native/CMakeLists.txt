@@ -1,11 +1,14 @@
-# Kggml llama.cpp + libmtmd engine (:kggml-llama native layer).
+# Kggml llama.cpp engine (:kggml-llama native layer) and its multimodal add-on (:kggml-llama-multimodal, #450).
 #
-# Builds ONE shared library, kggml_llama (for Apple Kotlin/Native a prelinked static libkggml_llama.a, issue #285), from the pinned llama.cpp sources
-# (git submodule third_party/llama.cpp: src/ = libllama, tools/mtmd/ = libmtmd, and from common/ only the Jinja chat
-# template engine common/jinja/ with its helpers common/json.cpp and common/unicode.cpp, issue #289) plus the Kggml C
-# ABI wrapper (include/kggml_llama.h): model / context lifecycle, backend selection, abort plumbing, KV-cache state
-# serialization, GBNF grammar samplers, embeddings, in-memory multimodal (libmtmd) evaluation, chat templates and FFI
-# error mapping.
+# Builds two shared libraries (for Apple Kotlin/Native prelinked static archives, issue #285) from the pinned llama.cpp
+# sources (git submodule third_party/llama.cpp):
+# - kggml_llama (libkggml_llama.a on Apple): src/ = libllama and from common/ only the Jinja chat template engine
+#   common/jinja/ with its helpers common/json.cpp and common/unicode.cpp (issue #289), plus the Kggml C ABI wrapper
+#   (include/kggml_llama.h): model / context lifecycle, backend selection, abort plumbing, KV-cache state
+#   serialization, GBNF grammar samplers, embeddings, chat templates and FFI error mapping.
+# - kggml_llama_mtmd (libkggml_llama_mtmd.a): tools/mtmd/ = libmtmd plus its wrapper (include/kggml_llama_mtmd.h,
+#   src/mtmd/): in-memory multimodal evaluation. It links kggml_llama for llama.cpp and reaches the engine's objects
+#   through its add-on interface (src/kggml_llama_addon.h); an app that does not use images never ships it.
 #
 # ggml is NOT built here. The library links the shared ggml of :kggml-runtime dynamically, found through the
 # runtime's CMake package (build tree or install prefix):
@@ -125,7 +128,7 @@ if(GIT_FOUND AND EXISTS "${KGGML_LLAMA_SOURCE_DIR}/.git")
 endif()
 
 # ---------------------------------------------------------------------------------------------------------
-# kggml_llama shared library = libllama + libmtmd + Kggml C ABI
+# kggml_llama shared library = libllama + Kggml C ABI (libmtmd: the kggml_llama_mtmd add-on below)
 # ---------------------------------------------------------------------------------------------------------
 
 # libllama: every translation unit of upstream src/CMakeLists.txt (src/*.cpp + src/models/*.cpp; verified equal
@@ -189,8 +192,8 @@ endif()
 
 # #276: libmtmd's projector loader (tools/mtmd/mtmd-model.cpp) hands an unchecked
 # ggml_backend_alloc_ctx_tensors_from_buft() result to ggml_backend_buffer_set_usage(), whose GGML_ASSERT(buffer) ends
-# the process when a GPU refuses the projector weights. src/mtmd_alloc_shim.h, force-included into that one source,
-# routes the call through src/projector_alloc.cpp, which throws instead (libmtmd's own load-failure path) and records
+# the process when a GPU refuses the projector weights. src/mtmd/mtmd_alloc_shim.h, force-included into that one source,
+# routes the call through src/mtmd/projector_alloc.cpp, which throws instead (libmtmd's own load-failure path) and records
 # the failure for kggml_llama_mtmd_init(). The submodule stays pristine. The call must appear exactly once: a llama.cpp
 # bump that changes it fails here instead of silently shipping an unguarded loader.
 set(_kggml_mtmd_model_src "${_kggml_mtmd_dir}/mtmd-model.cpp")
@@ -201,10 +204,10 @@ if(NOT _kggml_mtmd_alloc_count EQUAL 1)
     message(
         FATAL_ERROR
         "kggml #276: tools/mtmd/mtmd-model.cpp has ${_kggml_mtmd_alloc_count} ggml_backend_alloc_ctx_tensors_from_buft() "
-        "calls, expected 1; llama.cpp changed, review kggml-llama/native/src/mtmd_alloc_shim.h"
+        "calls, expected 1; llama.cpp changed, review kggml-llama/native/src/mtmd/mtmd_alloc_shim.h"
     )
 endif()
-set(_kggml_mtmd_alloc_shim "${CMAKE_CURRENT_SOURCE_DIR}/src/mtmd_alloc_shim.h")
+set(_kggml_mtmd_alloc_shim "${CMAKE_CURRENT_SOURCE_DIR}/src/mtmd/mtmd_alloc_shim.h")
 if(MSVC)
     set_property(SOURCE "${_kggml_mtmd_model_src}" APPEND PROPERTY COMPILE_OPTIONS "/FI${_kggml_mtmd_alloc_shim}")
 else()
@@ -261,8 +264,7 @@ endif()
 
 set(_kggml_own_sources
     src/kggml_llama.cpp
-    src/mtmd_bridge.cpp
-    src/projector_alloc.cpp
+    src/addon.cpp
     src/errors.cpp
     src/chat_template.cpp
     src/jinja_budget.cpp
@@ -281,7 +283,6 @@ add_library(
     ${_kggml_llama_library_type}
     ${_kggml_own_sources}
     ${_kggml_llama_src}
-    ${_kggml_mtmd_src}
     $<TARGET_OBJECTS:kggml_llama_chat>
 )
 add_library(kggml::llama ALIAS kggml_llama)
@@ -298,12 +299,11 @@ target_include_directories(
 target_include_directories(
     kggml_llama
     SYSTEM
-    PUBLIC $<BUILD_INTERFACE:${KGGML_LLAMA_SOURCE_DIR}/include> $<BUILD_INTERFACE:${_kggml_mtmd_dir}>
+    PUBLIC $<BUILD_INTERFACE:${KGGML_LLAMA_SOURCE_DIR}/include>
     PRIVATE
         ${KGGML_LLAMA_SOURCE_DIR}/src
         ${KGGML_LLAMA_SOURCE_DIR}
         ${KGGML_LLAMA_SOURCE_DIR}/vendor
-        ${KGGML_LLAMA_SOURCE_DIR}/vendor/hash
         ${_kggml_common_dir} # jinja/*.h and json.h for src/chat_template.cpp (after src/: see kggml_llama_chat)
 )
 
@@ -335,8 +335,6 @@ endif()
 if(MSVC)
     target_compile_options(kggml_llama PRIVATE /EHsc /utf-8 /bigobj)
 else()
-    # Upstream sets this for stb_image.h / miniaudio.h (tools/mtmd/CMakeLists.txt).
-    set_property(SOURCE ${_kggml_mtmd_src} APPEND PROPERTY COMPILE_OPTIONS -Wno-cast-qual)
 endif()
 set_source_files_properties(${_kggml_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
 
@@ -352,11 +350,76 @@ endif()
 # Install + exported CMake package (kggml-llama-config.cmake -> kggml::llama)
 # ---------------------------------------------------------------------------------------------------------
 
+
+# ---------------------------------------------------------------------------------------------------------
+# kggml_llama_mtmd: the multimodal add-on (#450) = libmtmd + its Kggml C ABI (include/kggml_llama_mtmd.h)
+# ---------------------------------------------------------------------------------------------------------
+
+# It links kggml_llama (llama.cpp's API, the add-on interface of src/kggml_llama_addon.h) and the runtime's ggml, so it
+# holds no copy of either (scripts/ci/audit-llama-linkage.sh checks both libraries).
+set(_kggml_mtmd_own_sources src/mtmd/mtmd_bridge.cpp src/mtmd/projector_alloc.cpp src/mtmd/errors.cpp)
+add_library(kggml_llama_mtmd ${_kggml_llama_library_type} ${_kggml_mtmd_own_sources} ${_kggml_mtmd_src})
+add_library(kggml::llama_mtmd ALIAS kggml_llama_mtmd)
+target_include_directories(
+    kggml_llama_mtmd
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/mtmd
+        ${CMAKE_CURRENT_SOURCE_DIR}/src # kggml_llama_addon.h, kggml_llama_testing.h (fault values)
+        ${KGGML_SHARED_INCLUDE_DIR} # kggml/ffi_guard.hpp (internal, never installed)
+)
+target_include_directories(
+    kggml_llama_mtmd
+    SYSTEM
+    PUBLIC $<BUILD_INTERFACE:${_kggml_mtmd_dir}>
+    PRIVATE ${KGGML_LLAMA_SOURCE_DIR} ${KGGML_LLAMA_SOURCE_DIR}/vendor ${KGGML_LLAMA_SOURCE_DIR}/vendor/hash
+)
+target_compile_definitions(
+    kggml_llama_mtmd
+    PRIVATE
+        KGGML_LLAMA_MTMD_BUILD
+        KGGML_LLAMA_MTMD_VERSION_STRING="${PROJECT_VERSION}"
+        _USE_MATH_DEFINES
+        $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>
+        $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_MTMD_TEST_HOOKS=1>
+    PUBLIC KGGML_LLAMA_MTMD_SHARED
+)
+if(WIN32)
+    # libmtmd's MTMD_API is dllexport with LLAMA_BUILD and dllimport with only LLAMA_SHARED (kggml_llama's interface):
+    # its own definitions need the former. llama.cpp's functions they call still resolve through kggml_llama's import
+    # library.
+    set_property(SOURCE ${_kggml_mtmd_src} APPEND PROPERTY COMPILE_DEFINITIONS LLAMA_BUILD)
+endif()
+set_target_properties(
+    kggml_llama_mtmd
+    PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME llama_mtmd
+)
+if(NOT ANDROID)
+    set_target_properties(kggml_llama_mtmd PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
+endif()
+if(MSVC)
+    target_compile_options(kggml_llama_mtmd PRIVATE /EHsc /utf-8 /bigobj)
+else()
+    # Upstream sets this for stb_image.h / miniaudio.h (tools/mtmd/CMakeLists.txt).
+    set_property(SOURCE ${_kggml_mtmd_src} APPEND PROPERTY COMPILE_OPTIONS -Wno-cast-qual)
+endif()
+set_source_files_properties(${_kggml_mtmd_own_sources} PROPERTIES COMPILE_OPTIONS "${KGGML_LIBRARY_WARNING_FLAGS}")
+target_link_libraries(kggml_llama_mtmd PUBLIC kggml_llama kggml::runtime kggml::ggml PRIVATE Threads::Threads)
+if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+    # llama.cpp and the engine's add-on interface stay unresolved: the Kotlin/Native final link resolves them against
+    # the :kggml-llama klib's libkggml_llama.a, as the engines' archives resolve ggml (#285).
+    kggml_apple_static_prelink(kggml_llama_mtmd kggml_llama_mtmd) # -> apple-static/libkggml_llama_mtmd.a
+endif()
+
 include(CMakePackageConfigHelpers)
 set(KGGML_LLAMA_CMAKE_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/kggml-llama")
 
 install(
-    TARGETS kggml_llama
+    TARGETS kggml_llama kggml_llama_mtmd
     EXPORT kggmlLlamaTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -367,6 +430,7 @@ install(
 install(
     FILES
         include/kggml_llama.h
+        include/kggml_llama_mtmd.h
         "${KGGML_LLAMA_SOURCE_DIR}/include/llama.h"
         "${_kggml_mtmd_dir}/mtmd.h"
         "${_kggml_mtmd_dir}/mtmd-helper.h"
@@ -447,6 +511,36 @@ if(KGGML_LLAMA_BUILD_JNI)
     # Installed next to kggml_llama but not part of the exported CMake package (private to the Kotlin bindings).
     install(
         TARGETS kggml_llama_jni
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+
+    # The multimodal add-on's JNI bridge (com.donfuldauer.kggml.llama.multimodal.KggmlLlamaMtmdJni, #450).
+    add_library(kggml_llama_mtmd_jni SHARED jni/kggml_llama_mtmd_jni.cpp)
+    target_include_directories(
+        kggml_llama_mtmd_jni
+        PRIVATE ${KGGML_LLAMA_JNI_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src/mtmd ${KGGML_SHARED_INCLUDE_DIR}
+    )
+    target_link_libraries(kggml_llama_mtmd_jni PRIVATE kggml_llama_mtmd kggml_llama kggml::runtime)
+    target_compile_definitions(
+        kggml_llama_mtmd_jni
+        PRIVATE $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>
+    )
+    set_target_properties(
+        kggml_llama_mtmd_jni
+        PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+    )
+    if(NOT APPLE AND NOT WIN32)
+        set(_kggml_mtmd_jni_map "${CMAKE_CURRENT_SOURCE_DIR}/jni/kggml_llama_mtmd_jni.map")
+        target_link_options(kggml_llama_mtmd_jni PRIVATE "LINKER:--version-script=${_kggml_mtmd_jni_map}")
+        set_property(TARGET kggml_llama_mtmd_jni APPEND PROPERTY LINK_DEPENDS "${_kggml_mtmd_jni_map}")
+    endif()
+    if(MSVC)
+        target_compile_options(kggml_llama_mtmd_jni PRIVATE /EHsc)
+    endif()
+    kggml_target_warnings(kggml_llama_mtmd_jni)
+    install(
+        TARGETS kggml_llama_mtmd_jni
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )

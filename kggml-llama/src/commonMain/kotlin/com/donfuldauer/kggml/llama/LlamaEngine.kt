@@ -59,7 +59,9 @@ import kotlinx.coroutines.job
  * token where the two best candidates are nearly tied, and the outputs differ from there on (#311).
  *
  * With [LlamaEngineOptions.projectorPath] a multimodal projector (libmtmd) is loaded as well, on the backend the model
- * runs on, enabling image prompts (see [LlamaEngine.generate] with images). If the GPU refuses the projector weights,
+ * runs on, enabling image prompts (see [LlamaEngine.generate] with images). Projectors need the multimodal add-on
+ * (`com.donfuldauer:kggml-llama-multimodal`, installed with `LlamaMultimodal.install()`); without it the engine fails
+ * with [com.donfuldauer.kggml.core.InvalidInputException] before the model loads. If the GPU refuses the projector weights,
  * the load fails with [com.donfuldauer.kggml.core.BackendUnavailableException], or, with
  * [LlamaEngineOptions.allowBackendFallback], the model and projector are loaded again on the next backend (the CPU).
  *
@@ -70,6 +72,8 @@ import kotlinx.coroutines.job
  *
  * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing or not a loadable GGUF model, or
  *   the projector is missing or does not match the model.
+ * @throws com.donfuldauer.kggml.core.InvalidInputException if a projector is set without the multimodal add-on
+ *   installed.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and fallback is off.
  * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the weights, the projector weights or the KV cache cannot be
  *   allocated.
@@ -805,6 +809,8 @@ public class LlamaEngine internal constructor(
 
     private fun load() {
         val bridge = bridges.get()
+        // A projector needs the multimodal add-on (#450): fail before the model loads.
+        if (options.projectorPath != null && !bridge.mtmdAvailable()) throw LlamaAddons.multimodalMissing()
         val available = availableBackends()
         val auto = backendConfig.backend == ComputeBackend.AUTO
         val candidates = if (auto) autoPolicy.autoCandidates(available) else available
@@ -913,7 +919,7 @@ public class LlamaEngine internal constructor(
     ): Boolean? {
         val created = bridge.mtmdInit(model, path, projectorParams(backendConfig, options, backend))
         if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && mayFallBack) {
-            fallback.failed(backend, bridge::lastError) // the thread-local message of the refused projector
+            fallback.failed(backend, bridge::mtmdLastError) // the thread-local message of the refused projector
             return null
         }
         bridge.check(created.status, "kggml_llama_mtmd_init", backend)

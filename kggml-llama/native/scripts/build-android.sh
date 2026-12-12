@@ -56,6 +56,12 @@ for abi in "${abis[@]}"; do
   mkdir -p "${out}"
   cp "${REPO_ROOT}/build/native-llama-${preset}/lib/libkggml_llama.so" "${out}/"
   cp "${REPO_ROOT}/build/native-llama-${preset}/lib/libkggml_llama_jni.so" "${out}/"
+  # The multimodal add-on (:kggml-llama-multimodal, #450) gets its own jniLibs: its AAR packages only these.
+  addon_out="${REPO_ROOT}/build/native-android-llama-multimodal-jniLibs/${abi}"
+  mkdir -p "${addon_out}"
+  cp "${REPO_ROOT}/build/native-llama-${preset}/lib/libkggml_llama_mtmd.so" "${addon_out}/"
+  cp "${REPO_ROOT}/build/native-llama-${preset}/lib/libkggml_llama_mtmd_jni.so" "${addon_out}/"
 done
 
 echo "==> libkggml_llama.so + libkggml_llama_jni.so staged under ${REPO_ROOT}/build/native-android-llama-jniLibs"
+echo "==> libkggml_llama_mtmd.so + libkggml_llama_mtmd_jni.so staged under ${REPO_ROOT}/build/native-android-llama-multimodal-jniLibs"

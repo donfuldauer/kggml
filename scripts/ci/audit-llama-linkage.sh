@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Audits that libkggml_llama (llama.cpp + libmtmd + Kggml C ABI) links the :kggml-runtime ggml dynamically and
-# contains no copy of ggml.
+# Audits that libkggml_llama (llama.cpp + Kggml C ABI) and its multimodal add-on libkggml_llama_mtmd (libmtmd + its C
+# ABI, #450) link the :kggml-runtime ggml dynamically and contain no copy of ggml, that the engine holds no libmtmd code
+# and the add-on no llama.cpp (it links libkggml_llama for it).
 #
 #   host               Linux / macOS desktop build in build/native-llama (runtime in build/native).
 #   android [abi ...]  Android build in build/native-llama-android-<abi> (runtime in build/native-android-<abi>);
@@ -8,9 +9,11 @@
 #
 # Checks: NEEDED / LC_LOAD_DYLIB entries on libggml, libggml-base and libkggml_runtime; no symbol that ggml
 # exports is *defined* in libkggml_llama (any binding, so a static copy hidden by visibility is caught too);
-# the llama.cpp + libmtmd + kggml C ABI is exported and no Jinja / JSON symbol is; no whisper.cpp symbol is defined; Android sonames are
-# unversioned and test hooks are absent from release (Android) builds; the libkggml_llama_jni bridge (ELF) links
-# libkggml_llama dynamically and exports only Java_* entry points. Shared by CI and ./scripts/ci-local.sh.
+# the llama.cpp + kggml C ABI is exported and no Jinja / JSON symbol is; no whisper.cpp symbol is defined; no libmtmd
+# (mtmd_* / clip_*) symbol is defined in libkggml_llama; libkggml_llama_mtmd links libkggml_llama, defines no llama.cpp
+# and exports the libmtmd + kggml_llama_mtmd C ABI; Android sonames are unversioned and test hooks are absent from
+# release (Android) builds; the JNI bridges (ELF) link their library dynamically and export only Java_* entry points.
+# Shared by CI and ./scripts/ci-local.sh.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -36,11 +39,23 @@ check_no_duplicate_ggml() {
 }
 
 REQUIRED_EXPORTS=(llama_decode llama_model_load_from_file llama_set_abort_callback llama_sampler_init_grammar
-  llama_state_seq_get_data mtmd_init_from_file mtmd_tokenize mtmd_helper_bitmap_init_from_buf
-  kggml_llama_model_load kggml_llama_decode kggml_llama_request_abort kggml_llama_state_save
-  kggml_llama_sampler_create kggml_llama_get_embeddings kggml_llama_mtmd_eval kggml_llama_mtmd_tokenize
-  kggml_llama_mtmd_eval_chunks kggml_llama_mtmd_chunks_free kggml_llama_chat_template_apply
-  kggml_llama_memory_seq_shift)
+  llama_state_seq_get_data kggml_llama_model_load kggml_llama_decode kggml_llama_request_abort kggml_llama_state_save
+  kggml_llama_sampler_create kggml_llama_get_embeddings kggml_llama_chat_template_apply kggml_llama_memory_seq_shift
+  kggml_llama_addon_interface kggml_llama_addon_check_context)
+# The multimodal add-on (#450): libmtmd's API and the kggml_llama_mtmd C ABI.
+MTMD_REQUIRED_EXPORTS=(mtmd_init_from_file mtmd_tokenize mtmd_helper_bitmap_init_from_buf kggml_llama_mtmd_eval
+  kggml_llama_mtmd_tokenize kggml_llama_mtmd_eval_chunks kggml_llama_mtmd_chunks_free kggml_llama_mtmd_check_engine
+  kggml_llama_mtmd_last_error)
+
+# libkggml_llama holds no libmtmd code (#450): no defined symbol of libmtmd's C API or its clip encoder.
+check_no_mtmd() {
+  local label="$1" llama_defs="$2" found
+  found="$(grep -E '^_?(mtmd_|clip_|kggml_llama_mtmd_)' <<<"${llama_defs}" || true)"
+  if [[ -n "${found}" ]]; then
+    echo "${found}" | head -n 10 >&2
+    fail "${label}: libkggml_llama defines $(wc -l <<<"${found}") libmtmd symbol(s) (they belong in libkggml_llama_mtmd)"
+  fi
+}
 
 # llama.cpp's Jinja chat-template engine and its JSON wrapper (common/jinja, common/json.cpp; nlohmann/json) are
 # compiled into libkggml_llama but must stay hidden (issue #289): no exported symbol may name them (the C ABI's own
@@ -77,37 +92,73 @@ elf_audit() {
     contains "${exports}" "^${sym}$" || fail "${label}: ${sym} is not exported"
   done
   check_no_chat_exports "${label}" "${exports}"
+  check_no_mtmd "${label}" "${llama_defs}"
   if [[ "${expect_versioned}" == "no" ]] && contains "${exports}" '^kggml_llama_test_'; then
     fail "${label}: release build exports test hooks"
   fi
-  jni_elf_audit "${label}" "$(dirname "${llama_so}")/libkggml_llama_jni.so" "${ggml_exports}" "${expect_versioned}"
+  jni_elf_audit "${label}" "$(dirname "${llama_so}")/libkggml_llama_jni.so" "${ggml_exports}" "${expect_versioned}" \
+    libkggml_llama 'Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_nativeDecode'
+  mtmd_elf_audit "${label}" "$(dirname "${llama_so}")/libkggml_llama_mtmd.so" "${ggml_exports}" "${expect_versioned}"
   echo "${label}: OK"
 }
 
-# The LlamaEngine JNI bridge must link libkggml_llama dynamically, embed neither ggml nor llama.cpp, and export
-# nothing but its JNI entry points (version script).
+# The multimodal add-on: links libkggml_llama and the runtime's ggml dynamically, embeds neither ggml nor llama.cpp,
+# exports libmtmd's API and its C ABI; its JNI bridge links it and exports only JNI entry points.
+mtmd_elf_audit() {
+  local label="$1" mtmd_so="$2" ggml_exports="$3" expect_versioned="$4"
+  [[ -f "${mtmd_so}" ]] || fail "${label}: ${mtmd_so} not found (multimodal add-on)"
+  local dyn defs exports
+  dyn="$(readelf -d "${mtmd_so}")"
+  for lib in libkggml_llama libggml-base; do
+    contains "${dyn}" "NEEDED.*\[${lib}\.so" || fail "${label}: libkggml_llama_mtmd does not link ${lib}.so dynamically"
+  done
+  if [[ "${expect_versioned}" == "no" ]]; then
+    contains "${dyn}" 'SONAME.*\[libkggml_llama_mtmd\.so\]' || fail "${label}: libkggml_llama_mtmd.so has a versioned SONAME"
+    if contains "${dyn}" 'NEEDED.*\.so\.[0-9]'; then fail "${label}: versioned NEEDED entry in libkggml_llama_mtmd"; fi
+  fi
+  defs="$(nm --defined-only "${mtmd_so}" 2>/dev/null | awk 'NF >= 3 {print $3}')"
+  [[ -n "${defs}" ]] || defs="$(nm -D --defined-only "${mtmd_so}" | awk '{print $3}')"
+  check_no_duplicate_ggml "${label} (mtmd)" "${defs}" "${ggml_exports}"
+  if grep -Eq '^_?(llama_decode|llama_model_load_from_file|llama_tokenize|kggml_llama_decode)$' <<<"${defs}"; then
+    fail "${label}: libkggml_llama_mtmd embeds llama.cpp or the engine"
+  fi
+  exports="$(nm -D --defined-only "${mtmd_so}" | awk '{print $3}')"
+  for sym in "${MTMD_REQUIRED_EXPORTS[@]}"; do
+    contains "${exports}" "^${sym}$" || fail "${label}: libkggml_llama_mtmd does not export ${sym}"
+  done
+  if [[ "${expect_versioned}" == "no" ]] && contains "${exports}" '^kggml_llama_mtmd_test_'; then
+    fail "${label}: release libkggml_llama_mtmd exports test hooks"
+  fi
+  jni_elf_audit "${label}" "$(dirname "${mtmd_so}")/libkggml_llama_mtmd_jni.so" "${ggml_exports}" "${expect_versioned}" \
+    libkggml_llama_mtmd 'Java_com_donfuldauer_kggml_llama_multimodal_KggmlLlamaMtmdJni_nativeMtmdEvalChunks'
+  echo "${label}: libkggml_llama_mtmd OK"
+}
+
+# A JNI bridge (<lib>_jni) must link <lib> dynamically, embed neither ggml nor llama.cpp / libmtmd, and export nothing
+# but its JNI entry points (version script).
 jni_elf_audit() {
-  local label="$1" jni_so="$2" ggml_exports="$3" expect_versioned="$4"
-  [[ -f "${jni_so}" ]] || fail "${label}: ${jni_so} not found (KggmlLlama JNI bridge)"
+  local label="$1" jni_so="$2" ggml_exports="$3" expect_versioned="$4" lib="$5" entry="$6"
+  local jni
+  jni="$(basename "${jni_so}" .so)"
+  [[ -f "${jni_so}" ]] || fail "${label}: ${jni_so} not found (JNI bridge of ${lib})"
   local dyn defs exports
   dyn="$(readelf -d "${jni_so}")"
-  contains "${dyn}" 'NEEDED.*\[libkggml_llama\.so' || fail "${label}: libkggml_llama_jni does not link libkggml_llama.so"
+  contains "${dyn}" "NEEDED.*\[${lib}\.so" || fail "${label}: ${jni} does not link ${lib}.so"
   if [[ "${expect_versioned}" == "no" ]] && contains "${dyn}" 'NEEDED.*\.so\.[0-9]'; then
-    fail "${label}: libkggml_llama_jni has a versioned NEEDED entry (Android loads by file name)"
+    fail "${label}: ${jni} has a versioned NEEDED entry (Android loads by file name)"
   fi
   defs="$(nm --defined-only "${jni_so}" 2>/dev/null | awk 'NF >= 3 {print $3}')"
   check_no_duplicate_ggml "${label} (jni)" "${defs}" "${ggml_exports}"
-  if grep -Eq '^_?(llama_decode|llama_model_load_from_file|mtmd_init_from_file)$' <<<"${defs}"; then
-    fail "${label}: libkggml_llama_jni embeds llama.cpp"
+  if grep -Eq '^_?(llama_decode|llama_model_load_from_file|mtmd_init_from_file|mtmd_tokenize)$' <<<"${defs}"; then
+    fail "${label}: ${jni} embeds llama.cpp or libmtmd"
   fi
   exports="$(nm -D --defined-only "${jni_so}" | awk '{print $3}')"
-  contains "${exports}" '^Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_nativeDecode$' \
-    || fail "${label}: libkggml_llama_jni does not export nativeDecode"
+  contains "${exports}" "^${entry}\$" || fail "${label}: ${jni} does not export ${entry}"
   if grep -Ev '^(Java_|JNI_On|_init$|_fini$|_edata$|_end$|__bss_start)' <<<"${exports}" | grep -q .; then
     grep -Ev '^(Java_|JNI_On|_init$|_fini$|_edata$|_end$|__bss_start)' <<<"${exports}" | head -n 10 >&2
-    fail "${label}: libkggml_llama_jni exports non-JNI symbols"
+    fail "${label}: ${jni} exports non-JNI symbols"
   fi
-  echo "${label}: libkggml_llama_jni OK"
+  echo "${label}: ${jni} OK"
 }
 
 macho_audit() {
@@ -128,6 +179,22 @@ macho_audit() {
     contains "${exports}" "^_${sym}$" || fail "${label}: _${sym} is not exported"
   done
   check_no_chat_exports "${label}" "${exports}"
+  check_no_mtmd "${label}" "${llama_defs}"
+  # The multimodal add-on next to it.
+  local mtmd_dylib
+  mtmd_dylib="$(dirname "${llama_dylib}")/libkggml_llama_mtmd.dylib"
+  [[ -f "${mtmd_dylib}" ]] || fail "${label}: ${mtmd_dylib} not found (multimodal add-on)"
+  libs="$(otool -L "${mtmd_dylib}")"
+  contains "${libs}" 'libkggml_llama\.' || fail "${label}: libkggml_llama_mtmd does not link libkggml_llama dynamically"
+  llama_defs="$(nm -U "${mtmd_dylib}" | awk 'NF >= 3 {print $3}')"
+  check_no_duplicate_ggml "${label} (mtmd)" "${llama_defs}" "${ggml_exports}"
+  if grep -Eq '^_(llama_decode|llama_model_load_from_file|kggml_llama_decode)$' <<<"${llama_defs}"; then
+    fail "${label}: libkggml_llama_mtmd embeds llama.cpp or the engine"
+  fi
+  exports="$(nm -gU "${mtmd_dylib}" | awk '{print $3}')"
+  for sym in "${MTMD_REQUIRED_EXPORTS[@]}"; do
+    contains "${exports}" "^_${sym}$" || fail "${label}: libkggml_llama_mtmd does not export _${sym}"
+  done
   echo "${label}: OK"
 }
 

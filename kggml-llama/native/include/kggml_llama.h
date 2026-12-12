@@ -1,9 +1,10 @@
 /*
- * kggml_llama.h - C ABI of the Kggml llama.cpp + libmtmd engine (:kggml-llama native layer).
+ * kggml_llama.h - C ABI of the Kggml llama.cpp engine (:kggml-llama native layer).
  *
- * libkggml_llama (KggmlLlama.framework on iOS) contains llama.cpp (libllama), libmtmd (multimodal vision /
- * audio projector) and this wrapper, and links the shared ggml from :kggml-runtime dynamically. It never
- * contains a copy of ggml.
+ * libkggml_llama contains llama.cpp (libllama) and this wrapper, and links the shared ggml from :kggml-runtime
+ * (dynamically on Android and the desktop, through the Apple klibs' static archives on iOS / macOS). It never
+ * contains a copy of ggml. libmtmd (multimodal vision / audio projectors) is the separate add-on library
+ * libkggml_llama_mtmd (kggml_llama_mtmd.h, :kggml-llama-multimodal, #450), which links this one.
  *
  * Conventions (same as kggml_runtime.h / kggml_whisper.h):
  *   - Every function returning kggml_status is wrapped in a C++ try/catch. No exception ever crosses this
@@ -14,8 +15,8 @@
  *   - Variable-size outputs use the BUFFER_TOO_SMALL protocol: when `capacity` is too small (or the buffer is
  *     NULL), KGGML_STATUS_BUFFER_TOO_SMALL is returned and the required size is stored in the `out_*` count.
  *
- * Object graph: kggml_llama_model -> kggml_llama_context / kggml_llama_sampler / kggml_llama_mtmd /
- * kggml_llama_chat_template. Free every context, sampler, mtmd and chat template object BEFORE the model it was
+ * Object graph: kggml_llama_model -> kggml_llama_context / kggml_llama_sampler / kggml_llama_chat_template (and
+ * the add-on's kggml_llama_mtmd). Free every context, sampler, mtmd and chat template object BEFORE the model it was
  * created from.
  *
  * Threading: none of these objects is thread-safe. Callers serialize every call on a model and the objects
@@ -538,115 +539,6 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_get_logprobs(const kggml_llama_
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_reset(kggml_llama_sampler * sampler);
 
 /* ------------------------------------------------------------------------------------------------------ */
-/* Multimodal (libmtmd): in-memory images, no temporary files                                              */
-/* ------------------------------------------------------------------------------------------------------ */
-
-typedef struct kggml_llama_mtmd kggml_llama_mtmd;
-
-typedef struct kggml_llama_mtmd_params {
-    /**
-     * kggml_backend_kind of the vision / audio encoder. KGGML_BACKEND_CPU sets mtmd_context_params.use_gpu =
-     * false (no GPU backend is created); METAL / VULKAN let libmtmd use the first GPU device. Default: the
-     * backend of the model.
-     */
-    int32_t backend;
-    int32_t n_threads;        /* 0 = kggml_runtime_performance_thread_count()          */
-    int32_t flash_attn;       /* -1 = auto (default), 0 = off, 1 = on                  */
-    int32_t image_min_tokens; /* 0 = from the projector metadata                       */
-    int32_t image_max_tokens; /* 0 = from the projector metadata                       */
-    int32_t warmup;           /* 1 = run a warmup encode at init, default 0            */
-} kggml_llama_mtmd_params;
-
-/** Fills `params` with defaults; `backend` is KGGML_BACKEND_CPU here and resolved to the model's in init. */
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_default_params(kggml_llama_mtmd_params * params);
-
-/**
- * Loads a multimodal projector GGUF (mmproj) for `model` (mtmd_init_from_file). MODEL_LOAD_FAILED when the file
- * is missing or not a projector compatible with the model. `params` may be NULL (defaults, model backend).
- */
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, const char * mmproj_path,
-                                                   const kggml_llama_mtmd_params * params,
-                                                   kggml_llama_mtmd ** out_mtmd);
-
-/** Frees a projector. NULL is a no-op. */
-KGGML_LLAMA_API void kggml_llama_mtmd_free(kggml_llama_mtmd * mtmd);
-
-/** Capabilities of a loaded projector: vision / audio input (1/0) and the audio sample rate (-1 if none). */
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_get_caps(kggml_llama_mtmd * mtmd, int32_t * out_vision,
-                                                       int32_t * out_audio, int32_t * out_audio_sample_rate);
-
-/** The media marker ("<__media__>") that kggml_llama_mtmd_eval() replaces by each image, in order. Static. */
-KGGML_LLAMA_API const char * kggml_llama_mtmd_default_marker(void);
-
-#define KGGML_LLAMA_IMAGE_RGB     0 /* raw packed RGB888, width * height * 3 bytes            */
-#define KGGML_LLAMA_IMAGE_ENCODED 1 /* PNG / JPEG / BMP / GIF / ... bytes, decoded in memory  */
-
-/* An encoded image whose header declares more than KGGML_LLAMA_MAX_IMAGE_SIDE pixels per side or
- * KGGML_LLAMA_MAX_IMAGE_PIXELS pixels in all is rejected with KGGML_STATUS_INVALID_ARGUMENT before it is decoded
- * (a few bytes can declare an image of gigabytes). Larger images: downscale them first, or pass them as RGB. */
-#define KGGML_LLAMA_MAX_IMAGE_SIDE   16384u
-#define KGGML_LLAMA_MAX_IMAGE_PIXELS (8192ull * 8192ull)
-
-typedef struct kggml_llama_image {
-    const uint8_t * data;
-    size_t size;     /* bytes                                        */
-    int32_t format;  /* KGGML_LLAMA_IMAGE_*                          */
-    uint32_t width;  /* RGB only                                     */
-    uint32_t height; /* RGB only                                     */
-} kggml_llama_image;
-
-/**
- * Tokenizes `prompt` (which contains one media marker per image) with libmtmd, encodes the images in memory
- * (no temporary files: RGB buffers are wrapped directly, encoded images are decoded from memory) and evaluates
- * all chunks into sequence `seq_id` of `context`, starting at position `n_past`. On success `out_n_past`
- * receives the next position; with `logits_last` = 1 the logits of the final prompt token are readable with
- * kggml_llama_get_logits(). Returns KGGML_STATUS_INVALID_ARGUMENT for undecodable images or a marker / image
- * count mismatch and KGGML_STATUS_CANCELLED when kggml_llama_request_abort() fired.
- */
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
-                                                   const char * prompt, const kggml_llama_image * images,
-                                                   int32_t n_images, int32_t n_past, int32_t seq_id,
-                                                   int32_t add_special, int32_t logits_last, int32_t * out_n_past);
-
-/**
- * Tokenized multimodal prompt: text tokens plus the *preprocessed* images (the caller's image bytes are no longer
- * referenced once kggml_llama_mtmd_tokenize() returns, so bindings only need to pin them for that call). Owned by
- * the caller; free with kggml_llama_mtmd_chunks_free() before the projector it was created with.
- */
-typedef struct kggml_llama_mtmd_chunks kggml_llama_mtmd_chunks;
-
-/**
- * First half of kggml_llama_mtmd_eval(): splits `prompt` at its media markers and preprocesses `images` (wrapped or
- * decoded in memory, never written to disk). `parse_special` = 1 parses control tokens written as text. Returns
- * KGGML_STATUS_INVALID_ARGUMENT for an undecodable / malformed image or a marker / image count mismatch.
- */
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * mtmd, const char * prompt,
-                                                       const kggml_llama_image * images, int32_t n_images,
-                                                       int32_t add_special, int32_t parse_special,
-                                                       kggml_llama_mtmd_chunks ** out_chunks);
-
-/** Frees tokenized chunks. NULL is a no-op. */
-KGGML_LLAMA_API void kggml_llama_mtmd_chunks_free(kggml_llama_mtmd_chunks * chunks);
-
-/**
- * Sizes of tokenized chunks: total tokens (text + image embeddings), KV positions they occupy (smaller than the
- * token count for M-RoPE models) and the number of images. Every out pointer may be NULL.
- */
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd_chunks * chunks,
-                                                          int32_t * out_n_tokens, int32_t * out_n_pos,
-                                                          int32_t * out_n_images);
-
-/**
- * Second half of kggml_llama_mtmd_eval(): encodes the images of `chunks` and evaluates every chunk into `seq_id` of
- * `context` from position `n_past`. KGGML_STATUS_BUFFER_TOO_SMALL (nothing evaluated) when the chunks do not fit
- * the context window; KGGML_STATUS_CANCELLED after kggml_llama_request_abort() (checked inside every text decode
- * and between chunks). `chunks` stays valid and can be evaluated again.
- */
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
-                                                          const kggml_llama_mtmd_chunks * chunks, int32_t n_past,
-                                                          int32_t seq_id, int32_t logits_last, int32_t * out_n_past);
-
-/* ------------------------------------------------------------------------------------------------------ */
 /* Chat templates                                                                                          */
 /* ------------------------------------------------------------------------------------------------------ */
 
@@ -672,8 +564,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
  *     add_special = 1 gives exactly one BOS. Tokenize it with parse_special = 1, so the template's control tokens
  *     (and any control-token text inside a message) become control tokens.
  *
- * Media markers (kggml_llama_mtmd_default_marker()) inside a message are plain text here: the result can go to
- * kggml_llama_mtmd_tokenize() unchanged. Rendering is not abortable, and a template can be untrusted input (a GGUF
+ * Media markers (kggml_llama_mtmd_default_marker() of the add-on, kggml_llama_mtmd.h) inside a message are plain text
+ * here: the result can go to kggml_llama_mtmd_tokenize() unchanged. Rendering is not abortable, and a template can be untrusted input (a GGUF
  * from the internet): every engine error is reported as KGGML_STATUS_INVALID_ARGUMENT with the engine's message.
  */
 
