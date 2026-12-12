@@ -68,10 +68,7 @@ target_include_directories(
     PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/mtmd ${KGGML_SHARED_INCLUDE_DIR}
 )
 target_link_libraries(kggml_llama_mtmd_tests PRIVATE kggml::llama_mtmd kggml::llama GTest::gtest_main Threads::Threads)
-target_compile_definitions(
-    kggml_llama_mtmd_tests
-    PRIVATE $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>
-)
+target_compile_definitions(kggml_llama_mtmd_tests PRIVATE $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>)
 if(MSVC)
     target_compile_options(kggml_llama_mtmd_tests PRIVATE /EHsc /utf-8)
 endif()
