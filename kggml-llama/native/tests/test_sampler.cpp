@@ -76,11 +76,29 @@ TEST_F(LlamaSamplerTest, SampleRequiresLogits) {
     EXPECT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &t), KGGML_STATUS_INVALID_ARGUMENT);
     const auto prompt = letter_prompt(3);
     ASSERT_EQ(kggml_llama_decode(ctx_.get(), prompt.data(), 3, 0, 0, 1), KGGML_STATUS_OK);
-    EXPECT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), 0, &t), KGGML_STATUS_INVALID_ARGUMENT) << "idx != -1";
+    // idx >= 0 numbers the outputs of the last decode (#299): logits_last = 1 has exactly one, idx 0.
+    EXPECT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), 1, &t), KGGML_STATUS_INVALID_ARGUMENT) << "one output";
+    EXPECT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -2, &t), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_last_error()).find("out of range"), std::string::npos)
+        << kggml_llama_last_error();
     EXPECT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     ASSERT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &t), KGGML_STATUS_OK);
     EXPECT_GE(t, 0);
     EXPECT_LT(t, kTinyVocab);
+}
+
+TEST_F(LlamaSamplerTest, IndexZeroIsTheLastTokenOfALogitsLastDecode) {
+    auto s = make(greedy());
+    const auto prompt = letter_prompt(5);
+    ASSERT_EQ(kggml_llama_decode(ctx_.get(), prompt.data(), 5, 0, 0, 1), KGGML_STATUS_OK);
+    kggml_llama_token last = -1;
+    ASSERT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), -1, &last), KGGML_STATUS_OK);
+    kggml_llama_token zero = -1;
+    ASSERT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), 0, &zero), KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(zero, last);
+    // A removal invalidates the outputs.
+    ASSERT_EQ(kggml_llama_memory_seq_rm(ctx_.get(), 0, 4, -1), KGGML_STATUS_OK);
+    EXPECT_EQ(kggml_llama_sampler_sample(s.get(), ctx_.get(), 0, &zero), KGGML_STATUS_INVALID_ARGUMENT);
 }
 
 TEST_F(LlamaSamplerTest, GreedyIsArgmaxAndDeterministic) {

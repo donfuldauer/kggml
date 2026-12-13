@@ -1020,8 +1020,8 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                 return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, e.what());
             } catch (const kggml::diffusion::VocabularyMissing & e) {
                 // #450: the model's text encoder needs a tokenizer vocabulary that no add-on registered; the message
-                // names the add-on. Not a backend problem: no fallback.
-                return fail(KGGML_STATUS_INVALID_ARGUMENT, e.what());
+                // names the add-on. The model cannot load on any backend: MODEL_LOAD_FAILED, no fallback.
+                return fail(KGGML_STATUS_MODEL_LOAD_FAILED, e.what());
             } catch (const nlohmann::json::exception & e) {
                 // A malformed JSON header (safetensors, tokenizer data) inside the model loader: the file is bad on
                 // every backend.

@@ -184,6 +184,18 @@ it would not build a pipeline either.
   the context's adapter set (`n = 0` clears it, without llama.cpp's assert on NULL arrays) and rejects an adapter of
   another model or a non-finite scale; it never touches the KV cache. Free contexts before the adapters set on them
   and adapters before their model. `tests/fuzz/fuzz_lora.cpp` fuzzes adapter files.
+- Speculative decoding (#299, `src/speculative.cpp`): `kggml_llama_speculative_create(target, draft, params, &spec)`
+  links a draft context to a target context after a port of llama.cpp's `common_speculative_are_compatible()` (vocabulary
+  type, BOS / EOS, sizes at most 128 apart, token texts from id 5; `INVALID_ARGUMENT` naming the failed check) and
+  rejects recurrent / hybrid models. The draft context then also stops on the target's abort flag (`linked_abort`).
+  `kggml_llama_speculative_sync(spec, tokens, n)` hands over the target's history after a prompt evaluation; each
+  `kggml_llama_speculative_step(spec, sampler, pending, n_past, n_max_out, out, cap, &count, &drafted)` drafts up to
+  `n_draft_max` tokens greedily on the draft, decodes `[pending, drafts...]` on the target with logits for every
+  position and samples the caller's sampler at each output until a sample differs from the draft (llama.cpp's
+  `common_sampler_sample_and_accept_n` semantics, so the output equals plain decoding), then drops the rejected tail
+  with `llama_memory_seq_rm`. A failure or `CANCELLED` leaves the target at `n_past`; a draft failure only turns
+  drafting off until the next sync. Every sample appends a log-probability record. `kggml_llama_sampler_sample` takes
+  `idx >= 0` for the outputs of the last decode. kggml builds no part of llama.cpp's `common/` for it.
 - `kggml_llama_get_embeddings` returns the pooled sequence embedding (or the last token's for `POOLING_NONE`),
   optionally L2-normalized.
 - `kggml_llama_mtmd_eval` takes images as raw RGB888 buffers (wrapped with `mtmd_bitmap_init`) or encoded bytes

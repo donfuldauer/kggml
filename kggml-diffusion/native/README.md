@@ -91,7 +91,7 @@ is built here too, as four data-only libraries `libkggml_diffusion_vocab_{t5,umt
 ([`include/kggml_diffusion_vocab.h`](include/kggml_diffusion_vocab.h)).
 
 A model whose conditioner needs a vocabulary that is not registered throws `VocabularyMissing` from the tokenizer
-constructor inside `new_sd_ctx()`; `kggml_diffusion_context_create()` returns `KGGML_STATUS_INVALID_ARGUMENT` with a
+constructor inside `new_sd_ctx()`; `kggml_diffusion_context_create()` returns `KGGML_STATUS_MODEL_LOAD_FAILED` with a
 message naming the add-on (no GPU fallback). CTest: `tests/test_vocab.cpp`. `scripts/ci/audit-diffusion-linkage.sh`
 checks that the data libraries export only their accessor and link no Kggml or ggml library.
 

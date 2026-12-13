@@ -23,6 +23,18 @@ internal enum class WhisperWorkload(val id: String) {
     STREAM_FIT_AUDIO("stream-fit-audio"),
 }
 
+/** What a [BenchmarkEngine.LLAMA] scenario runs (#299). */
+internal enum class LlamaWorkload(val id: String) {
+    /** `LlamaEngine.generate` of the benchmark prompt (the regression scenario). */
+    GENERATE("generate"),
+
+    /**
+     * The same prompt on an engine without and on one with the [BenchmarkOptions.draft] model (speculative decoding),
+     * greedy and sampled: report-only, never judged by the regression comparison.
+     */
+    SPECULATIVE("speculative"),
+}
+
 /**
  * One benchmark process's options: the command line of `BenchmarkMain` (`--name value`) and the Android
  * instrumentation arguments (`kggml.bench.<name>`) share these names and rules.
@@ -32,6 +44,8 @@ internal enum class WhisperWorkload(val id: String) {
  * @property model the model file (not for [BenchmarkEngine.NOOP]).
  * @property audio the 16 kHz mono 16-bit WAV file ([BenchmarkEngine.WHISPER] only).
  * @property workload what a [BenchmarkEngine.WHISPER] scenario runs ([WhisperWorkload.TRANSCRIBE] by default).
+ * @property llamaWorkload what a [BenchmarkEngine.LLAMA] scenario runs ([LlamaWorkload.GENERATE] by default).
+ * @property draft the draft model file of [LlamaWorkload.SPECULATIVE] (required there, rejected elsewhere).
  * @property backend the requested compute backend.
  * @property threads CPU threads, `0` for [BackendConfig.AUTO_THREADS].
  * @property repetitions measured repetitions on one engine.
@@ -45,6 +59,8 @@ internal data class BenchmarkOptions(
     val model: String?,
     val audio: String?,
     val workload: WhisperWorkload = WhisperWorkload.TRANSCRIBE,
+    val llamaWorkload: LlamaWorkload = LlamaWorkload.GENERATE,
+    val draft: String? = null,
     val backend: ComputeBackend,
     val threads: Int,
     val repetitions: Int,
@@ -66,6 +82,7 @@ internal data class BenchmarkOptions(
         const val MODEL = "model"
         const val AUDIO = "audio"
         const val WORKLOAD = "workload"
+        const val DRAFT = "draft"
         const val BACKEND = "backend"
         const val THREADS = "threads"
         const val REPETITIONS = "repetitions"
@@ -75,7 +92,7 @@ internal data class BenchmarkOptions(
 
         /** Every option name. */
         val NAMES: Set<String> =
-            setOf(SCENARIO, ENGINE, MODEL, AUDIO, WORKLOAD, BACKEND, THREADS, REPETITIONS, WARMUP, LOAD_REPETITIONS, OUT)
+            setOf(SCENARIO, ENGINE, MODEL, AUDIO, WORKLOAD, DRAFT, BACKEND, THREADS, REPETITIONS, WARMUP, LOAD_REPETITIONS, OUT)
 
         private const val DEFAULT_REPETITIONS = 5
         private const val DEFAULT_WARMUP = 1
@@ -88,7 +105,9 @@ internal data class BenchmarkOptions(
             |  --engine <e>               noop | whisper | llama | diffusion (required)
             |  --model <path>             model file (whisper, llama, diffusion)
             |  --audio <path>             16 kHz mono 16-bit PCM WAV (whisper)
-            |  --workload <w>             transcribe | stream | stream-fit-audio (whisper, default transcribe)
+            |  --workload <w>             whisper: transcribe | stream | stream-fit-audio (default transcribe);
+            |                             llama: generate | speculative (default generate)
+            |  --draft <path>             draft model file (llama, --workload speculative only)
             |  --backend <name>           ComputeBackend name (default CPU_ONLY)
             |  --threads <n>              CPU threads, 0 = automatic (default 0)
             |  --repetitions <n>          measured repetitions (default $DEFAULT_REPETITIONS)
@@ -133,12 +152,23 @@ internal data class BenchmarkOptions(
             val audio = values[AUDIO]
             require(engine != BenchmarkEngine.WHISPER || !audio.isNullOrBlank()) { "--$AUDIO is required for whisper" }
             val workloadName = values[WORKLOAD]
-            require(workloadName == null || engine == BenchmarkEngine.WHISPER) { "--$WORKLOAD is only for whisper" }
-            val workload = workloadName?.let { name ->
+            require(workloadName == null || engine == BenchmarkEngine.WHISPER || engine == BenchmarkEngine.LLAMA) {
+                "--$WORKLOAD is only for whisper and llama"
+            }
+            val workload = workloadName?.takeIf { engine == BenchmarkEngine.WHISPER }?.let { name ->
                 requireNotNull(WhisperWorkload.entries.firstOrNull { it.id == name }) {
                     "unknown workload '$name' (${WhisperWorkload.entries.joinToString { it.id }})"
                 }
             } ?: WhisperWorkload.TRANSCRIBE
+            val llamaWorkload = workloadName?.takeIf { engine == BenchmarkEngine.LLAMA }?.let { name ->
+                requireNotNull(LlamaWorkload.entries.firstOrNull { it.id == name }) {
+                    "unknown workload '$name' (${LlamaWorkload.entries.joinToString { it.id }})"
+                }
+            } ?: LlamaWorkload.GENERATE
+            val draft = values[DRAFT]
+            val speculative = engine == BenchmarkEngine.LLAMA && llamaWorkload == LlamaWorkload.SPECULATIVE
+            require(!speculative || !draft.isNullOrBlank()) { "--$DRAFT is required for --$WORKLOAD speculative" }
+            require(speculative || draft == null) { "--$DRAFT is only for llama --$WORKLOAD speculative" }
             val backendName = values[BACKEND] ?: ComputeBackend.CPU_ONLY.name
             val backend = requireNotNull(ComputeBackend.entries.firstOrNull { it.name == backendName }) {
                 "unknown backend '$backendName' (${ComputeBackend.entries.joinToString()})"
@@ -149,6 +179,8 @@ internal data class BenchmarkOptions(
                 model = model,
                 audio = audio,
                 workload = workload,
+                llamaWorkload = llamaWorkload,
+                draft = draft,
                 backend = backend,
                 threads = values.int(THREADS, 0, 0..BackendConfig.MAX_CPU_THREADS),
                 repetitions = values.int(REPETITIONS, DEFAULT_REPETITIONS, 1..Int.MAX_VALUE),

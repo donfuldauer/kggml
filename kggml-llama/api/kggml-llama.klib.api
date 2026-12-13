@@ -349,6 +349,35 @@ final class com.donfuldauer.kggml.llama/LlamaContextConfig { // com.donfuldauer.
     }
 }
 
+final class com.donfuldauer.kggml.llama/LlamaDraftModel { // com.donfuldauer.kggml.llama/LlamaDraftModel|null[0]
+    constructor <init>(kotlin/String, kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ...) // com.donfuldauer.kggml.llama/LlamaDraftModel.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Float;kotlin.Int){}[0]
+
+    final val gpuLayers // com.donfuldauer.kggml.llama/LlamaDraftModel.gpuLayers|{}gpuLayers[0]
+        final fun <get-gpuLayers>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaDraftModel.gpuLayers.<get-gpuLayers>|<get-gpuLayers>(){}[0]
+    final val maxDraftTokens // com.donfuldauer.kggml.llama/LlamaDraftModel.maxDraftTokens|{}maxDraftTokens[0]
+        final fun <get-maxDraftTokens>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaDraftModel.maxDraftTokens.<get-maxDraftTokens>|<get-maxDraftTokens>(){}[0]
+    final val minDraftProbability // com.donfuldauer.kggml.llama/LlamaDraftModel.minDraftProbability|{}minDraftProbability[0]
+        final fun <get-minDraftProbability>(): kotlin/Float // com.donfuldauer.kggml.llama/LlamaDraftModel.minDraftProbability.<get-minDraftProbability>|<get-minDraftProbability>(){}[0]
+    final val path // com.donfuldauer.kggml.llama/LlamaDraftModel.path|{}path[0]
+        final fun <get-path>(): kotlin/String // com.donfuldauer.kggml.llama/LlamaDraftModel.path.<get-path>|<get-path>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.llama/LlamaDraftModel.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaDraftModel.component2|component2(){}[0]
+    final fun component3(): kotlin/Float // com.donfuldauer.kggml.llama/LlamaDraftModel.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaDraftModel.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ...): com.donfuldauer.kggml.llama/LlamaDraftModel // com.donfuldauer.kggml.llama/LlamaDraftModel.copy|copy(kotlin.String;kotlin.Int;kotlin.Float;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaDraftModel.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaDraftModel.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaDraftModel.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.llama/LlamaDraftModel.Companion|null[0]
+        final const val DEFAULT_MAX_DRAFT_TOKENS // com.donfuldauer.kggml.llama/LlamaDraftModel.Companion.DEFAULT_MAX_DRAFT_TOKENS|{}DEFAULT_MAX_DRAFT_TOKENS[0]
+            final fun <get-DEFAULT_MAX_DRAFT_TOKENS>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaDraftModel.Companion.DEFAULT_MAX_DRAFT_TOKENS.<get-DEFAULT_MAX_DRAFT_TOKENS>|<get-DEFAULT_MAX_DRAFT_TOKENS>(){}[0]
+        final const val MAX_DRAFT_TOKENS // com.donfuldauer.kggml.llama/LlamaDraftModel.Companion.MAX_DRAFT_TOKENS|{}MAX_DRAFT_TOKENS[0]
+            final fun <get-MAX_DRAFT_TOKENS>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaDraftModel.Companion.MAX_DRAFT_TOKENS.<get-MAX_DRAFT_TOKENS>|<get-MAX_DRAFT_TOKENS>(){}[0]
+    }
+}
+
 final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core/InferenceEngine { // com.donfuldauer.kggml.llama/LlamaEngine|null[0]
     final val activeBackend // com.donfuldauer.kggml.llama/LlamaEngine.activeBackend|{}activeBackend[0]
         final fun <get-activeBackend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.llama/LlamaEngine.activeBackend.<get-activeBackend>|<get-activeBackend>(){}[0]
@@ -382,6 +411,8 @@ final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core
         final fun <get-options>(): com.donfuldauer.kggml.llama/LlamaEngineOptions // com.donfuldauer.kggml.llama/LlamaEngine.options.<get-options>|<get-options>(){}[0]
     final val sessionTokenCount // com.donfuldauer.kggml.llama/LlamaEngine.sessionTokenCount|{}sessionTokenCount[0]
         final fun <get-sessionTokenCount>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaEngine.sessionTokenCount.<get-sessionTokenCount>|<get-sessionTokenCount>(){}[0]
+    final val speculativeStats // com.donfuldauer.kggml.llama/LlamaEngine.speculativeStats|{}speculativeStats[0]
+        final fun <get-speculativeStats>(): com.donfuldauer.kggml.llama/LlamaSpeculativeStats? // com.donfuldauer.kggml.llama/LlamaEngine.speculativeStats.<get-speculativeStats>|<get-speculativeStats>(){}[0]
     final val supportsContextShift // com.donfuldauer.kggml.llama/LlamaEngine.supportsContextShift|{}supportsContextShift[0]
         final fun <get-supportsContextShift>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngine.supportsContextShift.<get-supportsContextShift>|<get-supportsContextShift>(){}[0]
     final val supportsVision // com.donfuldauer.kggml.llama/LlamaEngine.supportsVision|{}supportsVision[0]
@@ -395,6 +426,7 @@ final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core
     final fun generate(kotlin/String, com.donfuldauer.kggml.llama/GenerationOptions = ...): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TokenEvent> // com.donfuldauer.kggml.llama/LlamaEngine.generate|generate(kotlin.String;com.donfuldauer.kggml.llama.GenerationOptions){}[0]
     final fun generate(kotlin/String, com.donfuldauer.kggml.llama/GenerationOptions, com.donfuldauer.kggml.llama/ContextShift): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TokenEvent> // com.donfuldauer.kggml.llama/LlamaEngine.generate|generate(kotlin.String;com.donfuldauer.kggml.llama.GenerationOptions;com.donfuldauer.kggml.llama.ContextShift){}[0]
     final fun generate(kotlin/String, kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaImage>, com.donfuldauer.kggml.llama/GenerationOptions = ...): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TokenEvent> // com.donfuldauer.kggml.llama/LlamaEngine.generate|generate(kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaImage>;com.donfuldauer.kggml.llama.GenerationOptions){}[0]
+    final fun resetSpeculativeStats() // com.donfuldauer.kggml.llama/LlamaEngine.resetSpeculativeStats|resetSpeculativeStats(){}[0]
     final suspend fun chatText(kotlin.collections/List<com.donfuldauer.kggml.llama/ChatMessage>, com.donfuldauer.kggml.llama/GenerationOptions = ..., com.donfuldauer.kggml.llama/ChatOptions = ...): com.donfuldauer.kggml.llama/GenerationResult // com.donfuldauer.kggml.llama/LlamaEngine.chatText|chatText(kotlin.collections.List<com.donfuldauer.kggml.llama.ChatMessage>;com.donfuldauer.kggml.llama.GenerationOptions;com.donfuldauer.kggml.llama.ChatOptions){}[0]
     final suspend fun clearSession() // com.donfuldauer.kggml.llama/LlamaEngine.clearSession|clearSession(){}[0]
     final suspend fun closeAndAwait() // com.donfuldauer.kggml.llama/LlamaEngine.closeAndAwait|closeAndAwait(){}[0]
@@ -421,10 +453,12 @@ final class com.donfuldauer.kggml.llama/LlamaEngine : com.donfuldauer.kggml.core
 
 final class com.donfuldauer.kggml.llama/LlamaEngineOptions { // com.donfuldauer.kggml.llama/LlamaEngineOptions|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ...) // com.donfuldauer.kggml.llama/LlamaEngineOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.Int;kotlin.Int){}[0]
-    constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> = ...) // com.donfuldauer.kggml.llama/LlamaEngineOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaLoraAdapter>){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> = ..., com.donfuldauer.kggml.llama/LlamaDraftModel? = ...) // com.donfuldauer.kggml.llama/LlamaEngineOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaLoraAdapter>;com.donfuldauer.kggml.llama.LlamaDraftModel?){}[0]
 
     final val allowBackendFallback // com.donfuldauer.kggml.llama/LlamaEngineOptions.allowBackendFallback|{}allowBackendFallback[0]
         final fun <get-allowBackendFallback>(): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngineOptions.allowBackendFallback.<get-allowBackendFallback>|<get-allowBackendFallback>(){}[0]
+    final val draftModel // com.donfuldauer.kggml.llama/LlamaEngineOptions.draftModel|{}draftModel[0]
+        final fun <get-draftModel>(): com.donfuldauer.kggml.llama/LlamaDraftModel? // com.donfuldauer.kggml.llama/LlamaEngineOptions.draftModel.<get-draftModel>|<get-draftModel>(){}[0]
     final val gpuDevice // com.donfuldauer.kggml.llama/LlamaEngineOptions.gpuDevice|{}gpuDevice[0]
         final fun <get-gpuDevice>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaEngineOptions.gpuDevice.<get-gpuDevice>|<get-gpuDevice>(){}[0]
     final val imageMaxTokens // com.donfuldauer.kggml.llama/LlamaEngineOptions.imageMaxTokens|{}imageMaxTokens[0]
@@ -445,8 +479,9 @@ final class com.donfuldauer.kggml.llama/LlamaEngineOptions { // com.donfuldauer.
     final fun component5(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaEngineOptions.component5|component5(){}[0]
     final fun component6(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaEngineOptions.component6|component6(){}[0]
     final fun component7(): kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> // com.donfuldauer.kggml.llama/LlamaEngineOptions.component7|component7(){}[0]
+    final fun component8(): com.donfuldauer.kggml.llama/LlamaDraftModel? // com.donfuldauer.kggml.llama/LlamaEngineOptions.component8|component8(){}[0]
     final fun copy(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.llama/LlamaEngineOptions // com.donfuldauer.kggml.llama/LlamaEngineOptions.copy|copy(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.Int;kotlin.Int){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> = ...): com.donfuldauer.kggml.llama/LlamaEngineOptions // com.donfuldauer.kggml.llama/LlamaEngineOptions.copy|copy(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaLoraAdapter>){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<com.donfuldauer.kggml.llama/LlamaLoraAdapter> = ..., com.donfuldauer.kggml.llama/LlamaDraftModel? = ...): com.donfuldauer.kggml.llama/LlamaEngineOptions // com.donfuldauer.kggml.llama/LlamaEngineOptions.copy|copy(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.collections.List<com.donfuldauer.kggml.llama.LlamaLoraAdapter>;com.donfuldauer.kggml.llama.LlamaDraftModel?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaEngineOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaEngineOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaEngineOptions.toString|toString(){}[0]
@@ -545,6 +580,27 @@ final class com.donfuldauer.kggml.llama/LlamaNativeInfo { // com.donfuldauer.kgg
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaNativeInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaNativeInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaNativeInfo.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.llama/LlamaSpeculativeStats { // com.donfuldauer.kggml.llama/LlamaSpeculativeStats|null[0]
+    constructor <init>(kotlin/Long, kotlin/Long, kotlin/Long) // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long){}[0]
+
+    final val acceptanceRate // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.acceptanceRate|{}acceptanceRate[0]
+        final fun <get-acceptanceRate>(): kotlin/Double // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.acceptanceRate.<get-acceptanceRate>|<get-acceptanceRate>(){}[0]
+    final val acceptedTokens // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.acceptedTokens|{}acceptedTokens[0]
+        final fun <get-acceptedTokens>(): kotlin/Long // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.acceptedTokens.<get-acceptedTokens>|<get-acceptedTokens>(){}[0]
+    final val draftedTokens // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.draftedTokens|{}draftedTokens[0]
+        final fun <get-draftedTokens>(): kotlin/Long // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.draftedTokens.<get-draftedTokens>|<get-draftedTokens>(){}[0]
+    final val steps // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.steps|{}steps[0]
+        final fun <get-steps>(): kotlin/Long // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.steps.<get-steps>|<get-steps>(){}[0]
+
+    final fun component1(): kotlin/Long // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.component3|component3(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ...): com.donfuldauer.kggml.llama/LlamaSpeculativeStats // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaSpeculativeStats.toString|toString(){}[0]
 }
 
 final class com.donfuldauer.kggml.llama/SamplerOptions { // com.donfuldauer.kggml.llama/SamplerOptions|null[0]

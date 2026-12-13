@@ -572,6 +572,25 @@ suspend fun longChat(engine: LlamaEngine, messages: MutableList<ChatMessage>) {
 }
 ```
 
+Speculative decoding: a small draft model sharing the model's tokenizer proposes a few tokens per step, and the model
+verifies them in one batched decode with its own sampler, so the output stays the model's own (same sampler settings,
+grammar and seed) and only arrives faster when drafts are accepted; text prompts only (experimental; see
+[`kggml-llama/README.md`, "Speculative decoding"](kggml-llama/README.md#speculative-decoding)):
+
+<!-- snippet: llama-speculative -->
+```kotlin
+// Speculative decoding is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun fastReply(modelPath: String, draftPath: String, prompt: String): String =
+    // A small model with the same tokenizer (e.g. Qwen2.5-0.5B-Instruct for Qwen2.5-7B-Instruct) drafts tokens that
+    // the model checks in one batched decode: the reply is the model's own, only faster when drafts are accepted.
+    LlamaEngine(modelPath, options = LlamaEngineOptions(draftModel = LlamaDraftModel(draftPath))).use { engine ->
+        val reply = engine.generateText(prompt, GenerationOptions.GREEDY.copy(maxTokens = 256)).text
+        println("acceptance rate ${engine.speculativeStats?.acceptanceRate}")
+        reply
+    }
+```
+
 `kggml-llama` also provides:
 
 - sampling controls in `GenerationOptions` (temperature, top-k, top-p, min-p, repetition penalty, seed, stop
@@ -661,7 +680,7 @@ suspend fun repaint(photo: DiffusionImage, mask: DiffusionImage): DiffusionImage
 DiT models need a tokenizer add-on for their text encoder (`kggml-diffusion` itself only embeds the CLIP vocabulary of
 SD 1.x / 2.x / XL): `kggml-diffusion-tokenizer-t5` for SD3 / 3.5, FLUX.1 and Chroma, `-umt5` for Wan, `-qwen` for
 Qwen-Image, Z-Image and FLUX.2 klein, `-mistral` for FLUX.2. Add the dependency and call its `install()` once
-(`T5Tokenizer.install()`, ...) before creating the engine; without it the engine throws an `InvalidInputException`
+(`T5Tokenizer.install()`, ...) before creating the engine; without it the engine throws a `ModelLoadException`
 naming the module ([`kggml-diffusion-tokenizer-t5/README.md`](kggml-diffusion-tokenizer-t5/README.md) has the full
 table).
 

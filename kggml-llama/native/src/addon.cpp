@@ -44,6 +44,7 @@ KGGML_LLAMA_API void kggml_llama_addon_context_end_decode(kggml_llama_context * 
                                                           int32_t decoded) {
     if (context == nullptr) return;
     context->logits_valid = logits_valid != 0;
+    context->outputs_count = 0; // the add-on's outputs are addressable only as the last one (idx = -1)
     // Every llama_decode() applies pending K rotations (kggml_llama_memory_seq_shift).
     if (decoded != 0) context->shift_pending = false;
 }

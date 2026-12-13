@@ -14,7 +14,7 @@ add-on (from 0.5.0 on; #450), installed once before the engine loads such a mode
 | Qwen-Image (+ Edit), Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1, Anima | `com.donfuldauer:kggml-diffusion-tokenizer-qwen` | `QwenTokenizer.install()` |
 | FLUX.2, ERNIE-Image | `com.donfuldauer:kggml-diffusion-tokenizer-mistral` | `MistralTokenizer.install()` |
 
-Without it, the engine throws an `InvalidInputException` naming the add-on while loading the model
+Without it, the engine throws a `ModelLoadException` naming the add-on while loading the model
 ([`../kggml-diffusion-tokenizer-t5/README.md`](../kggml-diffusion-tokenizer-t5/README.md)).
 
 ```kotlin

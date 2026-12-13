@@ -63,6 +63,23 @@ const std::string & tiny_chat_model_path();
 /// a127959b221240975a701bc087e80d38f4b4db075833f62680122aecb6442d75. Generated once per test process.
 const std::string & tiny_head32_model_path();
 
+/// Draft-model variants of the tiny model (speculative decoding, #299), written by tiny_variant_model_path().
+enum class TinyVariant {
+    BASE,               // tiny_model_path()
+    ALT_WEIGHTS,        // the base model with noise added to its feed-forward weights (blk.0.ffn_gate / _down / _up):
+                        // each value plus one draw in [-kTinyAltScale, kTinyAltScale] of the xorshift stream seeded
+                        // kTinyAltSeed, so it agrees with the base model on some greedy tokens, not all
+    INCOMPATIBLE_VOCAB, // token 260 spelled "A" instead of "a", so the token text check from id 5 on fails
+};
+
+/// The xorshift seed and scale of TinyVariant::ALT_WEIGHTS's feed-forward noise.
+constexpr uint32_t kTinyAltSeed = 0x85EBCA6Bu;
+constexpr float kTinyAltScale = 0.25f;
+
+/// Path of the tiny model `variant`, generated once per test process. Ported byte for byte by
+/// TinyLlamaModel.bytes(variant = ...) in kggml-llama's commonTest (SHA-256 asserted in jvmTest).
+const std::string & tiny_variant_model_path(TinyVariant variant);
+
 // Tiny Qwen2-architecture model (tiny_qwen2_model_path()): the shape of Qwen2.5-0.5B's attention at a fraction of its
 // size: 64-wide heads, grouped-query attention (2 query heads per KV head), Q/K/V biases with a large K bias, NEOX RoPE
 // and the output tied to the token embedding; two blocks, F32 weights, the tiny SentencePiece vocabulary.

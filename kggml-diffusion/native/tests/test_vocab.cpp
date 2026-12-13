@@ -1,6 +1,6 @@
 // Tokenizer vocabularies (#450): libkggml_diffusion embeds only CLIP; the T5, UMT5, Qwen2 and Mistral vocabularies
 // come from the add-on libraries (libkggml_diffusion_vocab_<name>) through kggml_diffusion_register_vocab(). A model
-// that needs an unregistered one fails to load with INVALID_ARGUMENT naming the add-on, never a crash.
+// that needs an unregistered one fails to load with MODEL_LOAD_FAILED naming the add-on, never a crash.
 #include "fixtures.hpp"
 
 #include "kggml_diffusion_vocab_addons.h"
@@ -63,7 +63,7 @@ TEST_F(DiffusionVocab, AnUnregisteredVocabularyNamesItsAddon) {
     for (const Addon & addon : kAddons) {
         EXPECT_EQ(kggml_diffusion_vocab_registered(addon.kind), 0);
         const auto [status, size] = read_vocab(addon.kind);
-        EXPECT_EQ(status, KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(status, KGGML_STATUS_MODEL_LOAD_FAILED);
         EXPECT_EQ(size, 0U);
         const std::string message = kggml_diffusion_last_error();
         EXPECT_TRUE(contains(message, addon.coordinate)) << message;
@@ -101,7 +101,7 @@ TEST_F(DiffusionVocab, RegisteringAgainReplacesTheData) {
     ASSERT_EQ(kggml_diffusion_register_vocab(t5), KGGML_STATUS_OK);
     EXPECT_EQ(read_vocab(KGGML_DIFFUSION_VOCAB_T5).second, t5->primary_size);
     // Registering T5 provides nothing else.
-    EXPECT_EQ(read_vocab(KGGML_DIFFUSION_VOCAB_UMT5).first, KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(read_vocab(KGGML_DIFFUSION_VOCAB_UMT5).first, KGGML_STATUS_MODEL_LOAD_FAILED);
 }
 
 TEST_F(DiffusionVocab, RejectsMalformedData) {
@@ -137,7 +137,7 @@ TEST_F(DiffusionVocab, RejectsMalformedData) {
 }
 
 TEST_F(DiffusionVocab, AModelNeedingAMissingVocabularyFailsToLoadWithoutFallback) {
-    // The tokenizer constructors run inside new_sd_ctx(): VocabularyMissing is INVALID_ARGUMENT (no GPU fallback),
+    // The tokenizer constructors run inside new_sd_ctx(): VocabularyMissing is MODEL_LOAD_FAILED (no GPU fallback),
     // on the CPU and on a GPU backend alike, and the context is freed.
     const std::string path = write_gguf("kggml-diffusion-vocab-", "kggml.test.weight", 16);
     for (const int32_t gpu : {KGGML_BACKEND_CPU, KGGML_BACKEND_VULKAN}) {
@@ -146,7 +146,7 @@ TEST_F(DiffusionVocab, AModelNeedingAMissingVocabularyFailsToLoadWithoutFallback
         const int32_t refs = kggml_runtime_ref_count();
         const int64_t live = kggml_diffusion_test_live_objects();
         kggml_diffusion_context * c = nullptr;
-        EXPECT_EQ(kggml_diffusion_context_create(&p, &c), KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(kggml_diffusion_context_create(&p, &c), KGGML_STATUS_MODEL_LOAD_FAILED);
         EXPECT_EQ(c, nullptr);
         EXPECT_EQ(kggml_runtime_ref_count(), refs);
         EXPECT_EQ(kggml_diffusion_test_live_objects(), live);

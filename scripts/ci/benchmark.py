@@ -28,10 +28,13 @@ Commands:
   record --history DIR --report FILE
       Files a report into the nightly history as <DIR>/<fingerprint>/<yyyy-mm-dd>-<sha12>.json (benchmarks.yml).
   validate-manifest [--manifest FILE]
-      Checks benchmarks/models.json (commit-pinned URLs, SHA-256, sizes, licence allowlist).
+      Checks benchmarks/models.json (commit-pinned URLs, SHA-256, sizes, licence allowlist, drafts).
 
 `--set ci` selects the CI entries of the manifest, `--set extended` every entry. `--scenarios` names manifest ids
 (and overrides `--set`); `noop` always runs, because every other scenario's peakRssMb is measured against it.
+A llama entry with `"draft": "<llama id>"` also runs `<id>-speculative` (speculative decoding, #299) with that model
+as the harness's `--draft`; the draft is fetched and copied with it, and `compare` lists its metrics without judging
+them.
 """
 
 from __future__ import annotations
@@ -87,6 +90,13 @@ NOOP = "noop"
 ENGINES = ("whisper", "llama", "diffusion")
 # The scenarios of a whisper model: scenario id suffix -> the harness's --workload (benchmarks/README.md, #399).
 WHISPER_WORKLOADS = {"": "transcribe", "-stream": "stream", "-stream-fit-audio": "stream-fit-audio"}
+# A llama entry with a `draft` (another llama entry's id) adds `<id>-speculative`: the harness's --workload speculative
+# with that model as --draft (#299). Report-only: `compare` lists its metrics and never judges them.
+SPECULATIVE_SUFFIX = "-speculative"
+SPECULATIVE_WORKLOAD = "speculative"
+# Scenario detail the harness writes on a report-only scenario (BenchmarkRunner.REPORT_ONLY).
+REPORT_ONLY_DETAIL = "reportOnly"
+REPORT_ONLY_VERDICT = "report only"
 SETS = ("ci", "extended")
 LICENSE_ALLOWLIST = frozenset({"MIT", "Apache-2.0", "CreativeML-OpenRAIL-M", "OpenRAIL++-M"})
 # CLI backend names -> com.donfuldauer.kggml.core.ComputeBackend.
@@ -209,6 +219,8 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: licenseUrl must be an https URL")
         if entry.get("set") not in SETS:
             errors.append(f"{name}: set must be one of {', '.join(SETS)}")
+        if "draft" in entry:
+            errors.extend(draft_errors(name, entry, models))
     audio = data.get("audio")
     if not isinstance(audio, dict):
         errors.append("audio must be an object")
@@ -224,11 +236,39 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
     return errors
 
 
+def draft_errors(name: str, entry: dict[str, Any], models: Sequence[Any]) -> list[str]:
+    """The problems of `entry`'s `draft`: another llama entry, in the `ci` set or the entry's own (so every run that
+    selects the speculative scenario by `--set` also fetches its draft)."""
+    draft = entry.get("draft")
+    if entry.get("engine") != "llama":
+        return [f"{name}: draft is only for llama entries"]
+    target = next((m for m in models if isinstance(m, dict) and m.get("id") == draft), None)
+    if not isinstance(draft, str) or draft == entry.get("id") or target is None:
+        return [f"{name}: draft must be the id of another entry"]
+    errors: list[str] = []
+    if target.get("engine") != "llama":
+        errors.append(f"{name}: draft {draft} must be a llama entry")
+    if target.get("set") not in ("ci", entry.get("set")):
+        errors.append(f"{name}: draft {draft} must be in the ci set or in {entry.get('set')!r} like the entry")
+    if "draft" in target:
+        errors.append(f"{name}: draft {draft} must not have a draft itself")
+    return errors
+
+
 def model_scenarios(model: dict[str, Any]) -> list[tuple[str, str | None]]:
-    """The (scenario id, whisper workload) pairs of `model`: one per workload for whisper, its id otherwise."""
-    if model["engine"] != "whisper":
-        return [(str(model["id"]), None)]
-    return [(f"{model['id']}{suffix}", workload) for suffix, workload in WHISPER_WORKLOADS.items()]
+    """The (scenario id, workload) pairs of `model`: one per workload for whisper; its id for llama, plus
+    `<id>-speculative` when it has a draft; its id otherwise."""
+    if model["engine"] == "whisper":
+        return [(f"{model['id']}{suffix}", workload) for suffix, workload in WHISPER_WORKLOADS.items()]
+    scenarios: list[tuple[str, str | None]] = [(str(model["id"]), None)]
+    if model["engine"] == "llama" and model.get("draft"):
+        scenarios.append((f"{model['id']}{SPECULATIVE_SUFFIX}", SPECULATIVE_WORKLOAD))
+    return scenarios
+
+
+def draft_id(model: dict[str, Any], workload: str | None) -> str | None:
+    """The manifest id of the draft model a run of `model` with `workload` needs (None: no draft)."""
+    return str(model["draft"]) if workload == SPECULATIVE_WORKLOAD else None
 
 
 def select_models(manifest: dict[str, Any], set_name: str, scenarios: Sequence[str] | None) -> list[dict[str, Any]]:
@@ -243,16 +283,24 @@ def select_models(manifest: dict[str, Any], set_name: str, scenarios: Sequence[s
         for s in wanted:
             if by_scenario[s] not in selected:
                 selected.append(by_scenario[s])
-        return selected
-    if set_name == "ci":
-        return [m for m in models if m["set"] == "ci"]
-    return models
+    elif set_name == "ci":
+        selected = [m for m in models if m["set"] == "ci"]
+    else:
+        selected = models
+    # The draft models of the speculative scenarios that will run: fetched and copied with the others, never run on
+    # their own unless selected (plan_scenarios filters by the wanted ids).
+    by_id = {m["id"]: m for m in models}
+    for _, model, workload in plan_scenarios(selected, scenarios or None):
+        draft = draft_id(model, workload)
+        if draft is not None and by_id[draft] not in selected:
+            selected = [*selected, by_id[draft]]
+    return selected
 
 
 def plan_scenarios(
     models: Sequence[dict[str, Any]], scenarios: Sequence[str] | None
 ) -> list[tuple[str, dict[str, Any], str | None]]:
-    """The (scenario id, model, whisper workload) runs of `models`: those named in `scenarios`, or all of them."""
+    """The (scenario id, model, workload) runs of `models`: those named in `scenarios`, or all of them."""
     wanted = set(scenarios) if scenarios else None
     return [
         (sid, m, workload) for m in models for sid, workload in model_scenarios(m) if wanted is None or sid in wanted
@@ -630,17 +678,17 @@ def read_child(path: Path) -> dict[str, Any] | None:
 
 
 def print_table(report: dict[str, Any]) -> None:
-    print(f"{'scenario':<22} {'backend':<11} {'status':<8} {'metric':<24} {'median':>12} {'cv':>7}")
+    print(f"{'scenario':<28} {'backend':<11} {'status':<8} {'metric':<40} {'median':>12} {'cv':>7}")
     for s in report["scenarios"]:
         metrics = s.get("metrics") or {}
         backend = (s.get("backend") or {}).get("requested", "")
         if not metrics:
-            print(f"{s['id']:<22} {backend:<11} {s['status']:<8} {s.get('error', '')}")
+            print(f"{s['id']:<28} {backend:<11} {s['status']:<8} {s.get('error', '')}")
         for name, m in sorted(metrics.items()):
             median = m.get("median")
             cv = m.get("cv")
             print(
-                f"{s['id']:<22} {backend:<11} {s['status']:<8} {name:<24} "
+                f"{s['id']:<28} {backend:<11} {s['status']:<8} {name:<40} "
                 f"{'' if median is None else f'{median:.2f}':>12} {'' if cv is None else f'{cv:.3f}':>7}"
             )
 
@@ -704,6 +752,7 @@ def child_args(
     audio: Path | None,
     repetitions: int,
     workload: str | None = None,
+    draft: Path | None = None,
 ) -> list[str]:
     args = ["--scenario", scenario_id, "--engine", engine]
     if model is not None:
@@ -712,6 +761,8 @@ def child_args(
         args += ["--audio", str(audio)]
     if workload is not None:
         args += ["--workload", workload]
+    if draft is not None:
+        args += ["--draft", str(draft)]
     args += [
         "--backend",
         backend,
@@ -863,6 +914,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         child_out = raw_dir / f"{scenario_id}-{cli_backend}.child.json"
         child_out.unlink(missing_ok=True)
         log(f"{scenario_id} on {BACKENDS[cli_backend]}")
+        draft = draft_id(model, workload) if model else None
         rc, peak, tail = run_jvm_child(
             java,
             natives,
@@ -875,6 +927,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 audio if engine == "whisper" else None,
                 args.repetitions,
                 workload,
+                paths[draft] if draft else None,
             ),
             timer,
             env,
@@ -884,6 +937,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         entry = jvm_scenario_entry(
             scenario_id, model["id"] if model else None, BACKENDS[cli_backend], child, rc, tail, peak, noop_raw
         )
+        if draft:
+            entry["details"]["draftModel"] = draft
         return child, scrub_tree(entry, replacements)
 
     noop_child, noop_entry = run_one(NOOP, NOOP, "cpu", None, None)
@@ -1110,6 +1165,7 @@ def cmd_android(args: argparse.Namespace) -> int:
             workload: str | None = None,
         ):
             name = f"{scenario_id}-{cli_backend}.json"
+            draft = draft_id(model, workload) if model else None
             # check=True: a report left by an earlier run must never be read as this run's result.
             adb(serial, "shell", "run-as", ANDROID_PACKAGE, "rm", "-f", f"{ANDROID_FILES_DIR}/{name}")
             extras = {
@@ -1119,6 +1175,7 @@ def cmd_android(args: argparse.Namespace) -> int:
                 "kggml.bench.model": device_models[model["id"]] if model else None,
                 "kggml.bench.audio": device_audio if engine == "whisper" else None,
                 "kggml.bench.workload": workload,
+                "kggml.bench.draft": device_models[draft] if draft else None,
                 "kggml.bench.backend": BACKENDS[cli_backend],
                 "kggml.bench.threads": "0",
                 "kggml.bench.repetitions": str(args.repetitions),
@@ -1141,6 +1198,8 @@ def cmd_android(args: argparse.Namespace) -> int:
                     scenario_id, model["id"] if model else None, BACKENDS[cli_backend], None, None, noop_raw
                 )
                 entry["error"] = f"the instrumentation timed out after {args.timeout_minutes} min: {e.output[-2000:]}"
+                if draft:
+                    entry["details"]["draftModel"] = draft
                 return None, scrub_tree(entry, replacements)
             print(output, file=sys.stderr)
             raw = adb(serial, "exec-out", "run-as", ANDROID_PACKAGE, "cat", f"{ANDROID_FILES_DIR}/{name}", check=False)
@@ -1157,6 +1216,8 @@ def cmd_android(args: argparse.Namespace) -> int:
             )
             if error:
                 entry["error"] = error
+            if draft:
+                entry["details"]["draftModel"] = draft
             return child, scrub_tree(entry, replacements)
 
         noop_child, noop_entry = run_one(NOOP, NOOP, "cpu", None, None)
@@ -1244,6 +1305,14 @@ def history_before(history: Sequence[dict[str, Any]], record: dict[str, Any]) ->
     return sorted(selected, key=lambda r: str(r.get("timestamp", "")))
 
 
+def is_report_only(scenario: dict[str, Any]) -> bool:
+    """A scenario `compare` lists but never judges: the speculative workload (by its id suffix, or the harness's
+    `details.reportOnly`), whose speedup depends on the draft model more than on Kggml's code."""
+    details = scenario.get("details")
+    flagged = isinstance(details, dict) and details.get(REPORT_ONLY_DETAIL) is True
+    return flagged or str(scenario.get("id", "")).endswith(SPECULATIVE_SUFFIX)
+
+
 def scenario_metrics(record: dict[str, Any]) -> dict[tuple[str, str, str], dict[str, Any]]:
     """(scenario id, requested backend, metric) -> metric, for the scenarios with status ok."""
     out: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -1290,8 +1359,25 @@ def judge(
         (str(s.get("id")), str((s.get("backend") or {}).get("requested", ""))): s.get("status")
         for s in current.get("scenarios") or []
     }
+    report_only = {
+        (str(s.get("id")), str((s.get("backend") or {}).get("requested", "")))
+        for s in current.get("scenarios") or []
+        if is_report_only(s)
+    }
     for key, metric in sorted(scenario_metrics(current).items()):
         name = key[2]
+        if (key[0], key[1]) in report_only:
+            rows[key] = {
+                "scenario": key[0],
+                "backend": key[1],
+                "metric": name,
+                "current": float(metric["median"]),
+                "cv": metric.get("cv"),
+                "baseline": None,
+                "change": None,
+                "verdict": REPORT_ONLY_VERDICT,
+            }
+            continue
         if metric_direction(name) is None or (key[0] == NOOP and name != "peakRssMb"):
             continue
         active = current_active.get((key[0], key[1]))
@@ -1557,8 +1643,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--set", choices=SETS, default="ci", help="ci (default) or extended (every manifest entry)")
         p.add_argument(
             "--scenarios",
-            help="comma-separated scenario ids: manifest ids, and <id>-stream / <id>-stream-fit-audio of whisper "
-            "models (overrides --set; noop always runs)",
+            help="comma-separated scenario ids: manifest ids, <id>-stream / <id>-stream-fit-audio of whisper "
+            "models and <id>-speculative of llama models with a draft (overrides --set; noop always runs)",
         )
         p.add_argument("--cache", help="model cache (default ~/.cache/kggml/bench-models or $KGGML_BENCH_CACHE)")
 

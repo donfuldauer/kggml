@@ -111,6 +111,12 @@ vision app pays 7.32 MB for both: the add-on repeats a few helpers the engine li
 of the optional parts (libmtmd, the tokenizer vocabularies) came from the DWARF line tables of the unstripped
 libraries.
 
+The split is audited, not only measured: `scripts/ci/audit-llama-linkage.sh` fails when `libkggml_llama` defines a
+libmtmd symbol, and `scripts/ci/audit-diffusion-linkage.sh` (with
+[`scripts/ci/check_vocab_placement.py`](../scripts/ci/check_vocab_placement.py), which samples the pinned upstream
+vocabulary data) fails when `libkggml_diffusion` holds any vocabulary but CLIP or an add-on lacks its own, on the host,
+Android and Apple builds.
+
 ### The size report and its budgets
 
 [`scripts/ci/native-size-report.sh`](../scripts/ci/native-size-report.sh) strips and measures every native library the

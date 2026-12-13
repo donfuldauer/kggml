@@ -396,6 +396,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#296] A real PEFT LoRA adapter on a real base model changes its replies as llama.cpp's `--lora` does, scale 0
   restores the base model, and the adapter's memory matches `estimateLoraAdapterRam`, on desktop, iPhone and Android —
   [`kggml-llama/README.md` ("Manual verification", step 10)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#299] Speculative decoding speedup and acceptance on Android / iOS / desktop with a real model pair (greedy
+  output equal to plain decoding, tokens/s with and without the draft, `acceptanceRate`) —
+  [`kggml-llama/README.md` ("Manual verification", step 11)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
 - [ ] [#302] Silero VAD with the released `ggml-silero-v6.2.0.bin` model removes silence and hallucinations on a real
   recording with long pauses, and Silero turn detection closes turns in background noise where the energy gate does
   not — [`README.md` ("Manual check: Silero VAD")](../README.md#manual-check-silero-vad)

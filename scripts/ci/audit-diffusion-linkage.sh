@@ -149,6 +149,22 @@ vocab_elf_audit() {
     fi
   done
   echo "${label}: tokenizer add-ons (${VOCAB_ADDONS[*]}) OK"
+  vocab_placement "${dir}/libkggml_diffusion.so" "${dir}/libkggml_diffusion_vocab_%s.so"
+}
+
+# The engine embeds the CLIP merges and none of the add-ons' vocabularies, each of which is in its own add-on
+# (scripts/ci/check_vocab_placement.py samples the pinned upstream data). $2: the add-on path, %s = the vocabulary.
+vocab_placement() {
+  local engine="$1" pattern="$2" name args=()
+  for name in "${VOCAB_ADDONS[@]}"; do
+    # shellcheck disable=SC2059 # the pattern is ours, with one %s for the vocabulary name
+    args+=("${name}=$(printf "${pattern}" "${name}")")
+  done
+  # shellcheck source=scripts/ci/python.sh
+  source "${REPO_ROOT}/scripts/ci/python.sh" && kggml_require_python 3.9
+  kggml_python "${REPO_ROOT}/scripts/ci/check_vocab_placement.py" \
+    "${REPO_ROOT}/kggml-diffusion/native/third_party/stable-diffusion.cpp/src" "${engine}" "${args[@]}" \
+    || fail "tokenizer vocabularies are not where they belong (see above)"
 }
 
 vocab_macho_audit() {
@@ -169,6 +185,7 @@ vocab_macho_audit() {
       || fail "${label}: libkggml_diffusion_vocab_${name} must export only _kggml_diffusion_vocab_${name}, got: $(echo "${exports}" | xargs)"
   done
   echo "${label}: tokenizer add-ons (${VOCAB_ADDONS[*]}) OK"
+  vocab_placement "${dir}/libkggml_diffusion.dylib" "${dir}/libkggml_diffusion_vocab_%s.dylib"
 }
 
 macho_audit() {

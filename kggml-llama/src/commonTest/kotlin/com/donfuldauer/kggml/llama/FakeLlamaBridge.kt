@@ -69,6 +69,9 @@ internal fun fakeLogProbability(row: Int, token: Int): Float = -0.5f - ((token +
 
 internal data class ShiftCall(val context: Long, val seqId: Int, val keep: Int, val discard: Int)
 
+/** One `speculativeStep`: its arguments, the drafted count and the sampled outputs. */
+internal data class StepCall(val pending: Int, val nPast: Int, val nMaxOut: Int, val drafted: Int, val outputs: List<Int>)
+
 internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos0: Int, val seqId: Int, val logitsLast: Boolean)
 
 /**
@@ -145,6 +148,26 @@ internal class FakeLlamaBridge(
     /** Status of `contextSetLoras` per context (OK by default); a failure leaves the context's adapters unchanged. */
     var setLorasStatus: (context: Long) -> Int = { LlamaStatus.OK }
 
+    /** Status of `speculativeCreate` (OK by default); a failure sets [lastErrorText] to [speculativeError]. */
+    var speculativeStatus: Int = LlamaStatus.OK
+    var speculativeError: String = "draft model vocabulary is incompatible with the target: the text of token 260 differs"
+
+    /** How many of a step's `k` drafts the target accepts (`k` = all by default); `step` counts the steps from 0. */
+    var acceptDrafts: (step: Int, k: Int) -> Int = { _, k -> k }
+
+    /** Statuses the next `speculativeStep`s return, one each, instead of stepping (the caches stay as they were). */
+    val stepStatusQueue = ArrayDeque<Int>()
+
+    /** Status of every `speculativeSync` (OK by default). */
+    var syncStatus: Int = LlamaStatus.OK
+
+    /** Every `speculativeSync`: the history handed over. */
+    val syncs = ConcurrentLog<List<Int>>()
+    val steps = ConcurrentLog<StepCall>()
+    private val specLinks = HashMap<Long, Pair<Long, Long>>() // spec -> (target, draft)
+    private val specMaxDraft = HashMap<Long, Int>()
+    private val samplerRecords = HashMap<Long, IntRange>() // the sample indices of the last sampling call
+
     private val loraPaths = HashMap<Long, String>()
     private val contextLoras = HashMap<Long, List<Long>>()
 
@@ -209,6 +232,7 @@ internal class FakeLlamaBridge(
         check(m[h] == kind) { "freeing $kind $h which is not live (${m[h]})" }
         if (kind == "model") check(m.values.none { it != "model" }) { "model freed before its children" }
         if (kind == "mtmd") check(m.values.none { it == "chunks" }) { "projector freed before its chunks" }
+        if (kind == "context") check(specLinks.values.none { (t, d) -> h == t || h == d }) { "context freed before its speculative object" }
         if (kind == "lora") {
             check(contextLoras.none { (ctx, set) -> m[ctx] == "context" && h in set }) { "lora freed while set on a live context" }
         }
@@ -227,7 +251,7 @@ internal class FakeLlamaBridge(
 
     override fun modelLoad(path: String, params: RawModelParams): RawHandleResult {
         loads.add(path to params)
-        val status = loadStatus(params.backend)
+        val status = if ("missing" in path) LlamaStatus.MODEL_LOAD_FAILED else loadStatus(params.backend)
         if (status != LlamaStatus.OK) {
             lastErrorText = "cannot load $path"
             return RawHandleResult(status, 0L)
@@ -268,6 +292,76 @@ internal class FakeLlamaBridge(
         contextLoras[context] = loras.toList()
         loraSets.add(context to loras.indices.map { loraPaths.getValue(loras[it]) to scales[it] })
         return LlamaStatus.OK
+    }
+
+    override fun speculativeCreate(target: Long, draft: Long, maxDraft: Int, minProbability: Float): RawHandleResult {
+        checkLive(target, "context")
+        checkLive(draft, "context")
+        if (speculativeStatus != LlamaStatus.OK) {
+            lastErrorText = speculativeError
+            return RawHandleResult(speculativeStatus, 0L)
+        }
+        val h = alloc("speculative")
+        specLinks[h] = target to draft
+        specMaxDraft[h] = maxDraft
+        return RawHandleResult(LlamaStatus.OK, h)
+    }
+
+    override fun speculativeFree(spec: Long) {
+        release(spec, "speculative")
+        specLinks.remove(spec)
+    }
+
+    override fun speculativeSync(spec: Long, tokens: IntArray, count: Int): Int {
+        checkLive(spec, "speculative")
+        syncs.add(tokens.copyOf(count).toList())
+        val target = specLinks.getValue(spec).first
+        check(count == kvLength(target)) { "sync of $count tokens but the target holds ${kvLength(target)}" }
+        return syncStatus
+    }
+
+    /**
+     * Drafts `k = min(maxDraft, nMaxOut - 1, contextSize - nPast - 2)` tokens, accepts [acceptDrafts] of them and samples
+     * the outputs from [script] (stopping at [EOS], like the native verification), checking that the target holds
+     * exactly `nPast` positions.
+     */
+    override fun speculativeStep(spec: Long, sampler: Long, request: RawStepRequest, out: IntArray): RawStepResult {
+        val (pending, nPast, nMaxOut) = request
+        checkLive(spec, "speculative")
+        checkLive(sampler, "sampler")
+        val target = specLinks.getValue(spec).first
+        check(nPast == kvLength(target)) { "step at $nPast but the KV cache holds ${kvLength(target)}" }
+        check(nMaxOut >= 1 && out.size >= LlamaDraftModel.MAX_DRAFT_TOKENS + 1) { "nMaxOut $nMaxOut, capacity ${out.size}" }
+        check(pending >= 0) { "pending $pending" }
+        if (abortRequested(target)) return RawStepResult(LlamaStatus.CANCELLED)
+        stepStatusQueue.removeFirstOrNull()?.let { status ->
+            lastErrorText = "step failed"
+            return RawStepResult(status)
+        }
+        val k = minOf(specMaxDraft.getValue(spec), nMaxOut - 1, contextSize - nPast - 2).coerceAtLeast(0)
+        val accept = acceptDrafts(steps.items.size, k).coerceIn(0, k)
+        val gated = gate.run({ abortRequested(target) }) {
+            val hook = onDecode(this, target, nPast)
+            when {
+                hook != LlamaStatus.OK -> hook
+                abortRequested(target) -> LlamaStatus.CANCELLED
+                else -> LlamaStatus.OK
+            }
+        }
+        if (gated != LlamaStatus.OK) return RawStepResult(gated)
+        val first = samplerPos.getValue(sampler)
+        var count = 0
+        for (i in 0..accept) {
+            val token = script.getOrElse(first + i) { EOS }
+            out[i] = token
+            count = i + 1
+            if (token == EOS) break
+        }
+        samplerPos[sampler] = first + count
+        samplerRecords[sampler] = first until first + count
+        kv[target] = nPast + count // pending and the accepted drafts
+        steps.add(StepCall(pending, nPast, nMaxOut, k, out.copyOf(count).toList()))
+        return RawStepResult(LlamaStatus.OK, count, k)
     }
 
     override fun modelInfo(model: Long): RawModelInfo {
@@ -472,6 +566,7 @@ internal class FakeLlamaBridge(
         checkLive(context, "context")
         val i = samplerPos.getValue(sampler)
         samplerPos[sampler] = i + 1
+        samplerRecords[sampler] = i..i
         return RawIntResult(LlamaStatus.OK, script.getOrElse(i) { EOS })
     }
 
@@ -491,10 +586,10 @@ internal class FakeLlamaBridge(
     override fun samplerLogprobs(sampler: Long, record: Int, capacity: Int): RawLogprobsResult {
         checkLive(sampler, "sampler")
         val n = samplerTop.getValue(sampler)
-        val samples = samplerPos.getValue(sampler)
-        if (n == 0 || record != 0 || samples == 0) return RawLogprobsResult(LlamaStatus.INVALID_ARGUMENT)
+        val records = samplerRecords[sampler] ?: IntRange.EMPTY
+        if (n == 0 || record !in 0 until records.count()) return RawLogprobsResult(LlamaStatus.INVALID_ARGUMENT)
         if (capacity < n) return RawLogprobsResult(LlamaStatus.BUFFER_TOO_SMALL, count = n)
-        return logprobsOf(samples - 1, n)
+        return logprobsOf(records.first + record, n)
     }
 
     override fun samplerReset(sampler: Long): Int = LlamaStatus.OK

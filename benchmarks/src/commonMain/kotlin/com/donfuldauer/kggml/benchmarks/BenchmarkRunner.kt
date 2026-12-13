@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.benchmarks
 
 import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
@@ -11,6 +12,7 @@ import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.LlamaContextConfig
+import com.donfuldauer.kggml.llama.LlamaDraftModel
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.runtime.KggmlRuntime
@@ -101,6 +103,7 @@ internal class BenchmarkRunner(
         is BenchmarkScenario.WhisperTranscribe -> whisper(scenario)
         is BenchmarkScenario.WhisperStream -> whisperStream(scenario)
         is BenchmarkScenario.LlamaGenerate -> llama(scenario)
+        is BenchmarkScenario.LlamaSpeculative -> llamaSpeculative(scenario)
         is BenchmarkScenario.DiffusionGenerate -> diffusion(scenario)
     }
 
@@ -220,10 +223,7 @@ internal class BenchmarkRunner(
 
     private suspend fun llama(scenario: BenchmarkScenario.LlamaGenerate): Measurement {
         val config = options.backendConfig
-        val contextConfig = LlamaContextConfig(
-            contextLength = BenchmarkScenario.LlamaGenerate.CONTEXT_LENGTH,
-            batchSize = BenchmarkScenario.LlamaGenerate.BATCH_SIZE,
-        )
+        val contextConfig = llamaContextConfig()
         val (engine, loads) = openMeasured {
             LlamaEngine(scenario.modelPath, config, contextConfig, LlamaEngineOptions(allowBackendFallback = false))
         }
@@ -231,23 +231,12 @@ internal class BenchmarkRunner(
             val prompt = PromptBuilder.build(tokenize = { engine.tokenize(it) }, detokenize = { engine.detokenize(it) })
             // As generate() tokenizes it (GenerationOptions' defaults: special tokens added and parsed).
             val promptTokens = engine.tokenize(prompt, addSpecial = true, parseSpecial = true).size
-            val generation = GenerationOptions(
-                maxTokens = BenchmarkScenario.LlamaGenerate.MAX_TOKENS,
-                temperature = 0f,
-                seed = BenchmarkScenario.LlamaGenerate.SEED,
-                reusePromptCache = false,
-            )
+            val generation = llamaGeneration(temperature = 0f)
             repeat(options.warmup) { val _ = generateOnce(engine, prompt, generation) }
             val runs = List(options.repetitions) { generateOnce(engine, prompt, generation) }
             val generated = runs.minOf { it.tokens }
             Measurement(
-                backend = BackendSection(
-                    requested = options.backend.name,
-                    active = engine.activeBackend.name,
-                    threads = resolvedThreads(engine.backendConfig),
-                    // null: llama.cpp's automatic choice per device.
-                    flashAttention = engine.backendConfig.useFlashAttention,
-                ),
+                backend = engine.backendSection(options.backend),
                 metrics = mapOf(
                     LOAD_MS to loads,
                     "timeToFirstTokenMs" to runs.mapNotNull { it.firstTokenMs },
@@ -265,8 +254,105 @@ internal class BenchmarkRunner(
         }
     }
 
+    /** The measured repetitions of one engine in [llamaSpeculative]: greedy and sampled, with their draft counters. */
+    private class SpeculativeSide(
+        val loads: List<Double>,
+        val greedy: List<Generation>,
+        val sampled: List<Generation>,
+        val greedyStats: List<SpeculativeCounters>,
+        val sampledStats: List<SpeculativeCounters>,
+    )
+
+    /**
+     * The speculative workload (#299, report-only): the llama prompt without and then with the draft model (the plain
+     * engine is closed before the draft one opens, so only one is in memory), greedy and sampled, the draft counters
+     * reset before every measured repetition.
+     */
+    @OptIn(ExperimentalKggmlApi::class) // LlamaEngineOptions.draftModel, LlamaEngine.speculativeStats (#299)
+    private suspend fun llamaSpeculative(scenario: BenchmarkScenario.LlamaSpeculative): Measurement {
+        val config = options.backendConfig
+        val contextConfig = llamaContextConfig()
+        val greedy = llamaGeneration(temperature = 0f)
+        val sampled = llamaGeneration(temperature = BenchmarkScenario.LlamaSpeculative.SAMPLED_TEMPERATURE)
+
+        suspend fun side(engineOptions: LlamaEngineOptions, prompt: suspend (LlamaEngine) -> String): SpeculativeSide {
+            val (engine, loads) = openMeasured { LlamaEngine(scenario.modelPath, config, contextConfig, engineOptions) }
+            return engine.closing {
+                val text = prompt(engine)
+                repeat(options.warmup) { val _ = generateOnce(engine, text, greedy) }
+                suspend fun measured(generation: GenerationOptions): Pair<List<Generation>, List<SpeculativeCounters>> {
+                    val runs = mutableListOf<Generation>()
+                    val stats = mutableListOf<SpeculativeCounters>()
+                    repeat(options.repetitions) {
+                        engine.resetSpeculativeStats()
+                        runs += generateOnce(engine, text, generation, captureText = true)
+                        engine.speculativeStats?.let { counters ->
+                            stats += SpeculativeCounters(counters.steps, counters.draftedTokens, counters.acceptedTokens)
+                        }
+                    }
+                    return runs to stats
+                }
+                val (greedyRuns, greedyStats) = measured(greedy)
+                val (sampledRuns, sampledStats) = measured(sampled)
+                SpeculativeSide(loads, greedyRuns, sampledRuns, greedyStats, sampledStats)
+            }
+        }
+
+        var prompt = ""
+        var promptTokens = 0
+        var backend: BackendSection? = null
+        val plain = side(LlamaEngineOptions(allowBackendFallback = false)) { engine ->
+            prompt = PromptBuilder.build(tokenize = { engine.tokenize(it) }, detokenize = { engine.detokenize(it) })
+            promptTokens = engine.tokenize(prompt, addSpecial = true, parseSpecial = true).size
+            backend = engine.backendSection(options.backend)
+            prompt
+        }
+        val draft = LlamaDraftModel(path = scenario.draftPath)
+        val speculative = side(LlamaEngineOptions(allowBackendFallback = false, draftModel = draft)) { prompt }
+        val generated = (plain.greedy + plain.sampled + speculative.greedy + speculative.sampled).minOf { it.tokens }
+        val greedyTotals = SpeculativeCounters.sum(speculative.greedyStats)
+        val sampledTotals = SpeculativeCounters.sum(speculative.sampledStats)
+        return Measurement(
+            backend = requireNotNull(backend),
+            metrics = mapOf(
+                LOAD_MS to plain.loads,
+                "speculativeLoadMs" to speculative.loads,
+                "greedyDecodeTokensPerSecond" to plain.greedy.mapNotNull { it.decodeTokensPerSecond },
+                "greedySpeculativeDecodeTokensPerSecond" to speculative.greedy.mapNotNull { it.decodeTokensPerSecond },
+                "greedySpeedup" to speedups(
+                    withoutDraft = plain.greedy.map { it.rateOrZero },
+                    withDraft = speculative.greedy.map { it.rateOrZero },
+                ),
+                "greedyAcceptanceRate" to speculative.greedyStats.mapNotNull { it.acceptanceRate },
+                "sampledDecodeTokensPerSecond" to plain.sampled.mapNotNull { it.decodeTokensPerSecond },
+                "sampledSpeculativeDecodeTokensPerSecond" to speculative.sampled.mapNotNull { it.decodeTokensPerSecond },
+                "sampledSpeedup" to speedups(
+                    withoutDraft = plain.sampled.map { it.rateOrZero },
+                    withDraft = speculative.sampled.map { it.rateOrZero },
+                ),
+                "sampledAcceptanceRate" to speculative.sampledStats.mapNotNull { it.acceptanceRate },
+            ),
+            details = mapOf(
+                REPORT_ONLY to JsonPrimitive(true),
+                "promptTokens" to JsonPrimitive(promptTokens),
+                "generatedTokens" to JsonPrimitive(generated),
+                "maxDraftTokens" to JsonPrimitive(draft.maxDraftTokens),
+                "sampledTemperature" to JsonPrimitive(BenchmarkScenario.LlamaSpeculative.SAMPLED_TEMPERATURE),
+                "greedyOutputMatches" to JsonPrimitive(outputsMatch(plain.greedy.map { it.text }, speculative.greedy.map { it.text })),
+                "sampledOutputMatches" to JsonPrimitive(outputsMatch(plain.sampled.map { it.text }, speculative.sampled.map { it.text })),
+                "greedySteps" to JsonPrimitive(greedyTotals.steps),
+                "greedyDraftedTokens" to JsonPrimitive(greedyTotals.drafted),
+                "greedyAcceptedTokens" to JsonPrimitive(greedyTotals.accepted),
+                "sampledSteps" to JsonPrimitive(sampledTotals.steps),
+                "sampledDraftedTokens" to JsonPrimitive(sampledTotals.drafted),
+                "sampledAcceptedTokens" to JsonPrimitive(sampledTotals.accepted),
+            ),
+            valid = generated >= BenchmarkScenario.LlamaGenerate.MIN_GENERATED_TOKENS,
+        )
+    }
+
     /** One generation's timing. [firstTokenMs] is `null` when no token was generated. */
-    private class Generation(val firstTokenMs: Double?, val lastTokenMs: Double?, val tokens: Int) {
+    private class Generation(val firstTokenMs: Double?, val lastTokenMs: Double?, val tokens: Int, val text: String? = null) {
         /** (n - 1) tokens over the time between the first and the last one; `null` below two tokens. */
         val decodeTokensPerSecond: Double?
             get() {
@@ -274,14 +360,27 @@ internal class BenchmarkRunner(
                 val last = lastTokenMs ?: return null
                 return if (tokens > 1 && last > first) (tokens - 1) / ((last - first) / MS_PER_S) else null
             }
+
+        /** [decodeTokensPerSecond] or `0` (skipped by [speedups]), so speedups pair repetitions by index. */
+        val rateOrZero: Double
+            get() = decodeTokensPerSecond ?: 0.0
     }
 
-    /** Clears the session (full prefill every time) and times one generation from the call to every token. */
-    private suspend fun generateOnce(engine: LlamaEngine, prompt: String, generation: GenerationOptions): Generation {
+    /**
+     * Clears the session (full prefill every time) and times one generation from the call to every token; with
+     * [captureText] it also keeps the generated text (the regression workload does not, so its loop stays unchanged).
+     */
+    private suspend fun generateOnce(
+        engine: LlamaEngine,
+        prompt: String,
+        generation: GenerationOptions,
+        captureText: Boolean = false,
+    ): Generation {
         engine.clearSession()
         var first: Double? = null
         var last: Double? = null
         var tokens = 0
+        val text = if (captureText) StringBuilder() else null
         val start = timeSource.markNow()
         engine.generate(prompt, generation).collect { event ->
             when (event) {
@@ -290,12 +389,13 @@ internal class BenchmarkRunner(
                     if (first == null) first = now
                     last = now
                     tokens++
+                    text?.append(event.text)
                 }
                 is TokenEvent.Error -> throw event.exception
                 is TokenEvent.Completed -> Unit
             }
         }
-        return Generation(first, last, tokens)
+        return Generation(first, last, tokens, text?.toString())
     }
 
     private suspend fun diffusion(scenario: BenchmarkScenario.DiffusionGenerate): Measurement {
@@ -369,6 +469,12 @@ internal class BenchmarkRunner(
         /** Engine open time, one sample per open. */
         const val LOAD_MS: String = "loadMs"
 
+        /**
+         * Detail of a report-only scenario (the speculative workload): `scripts/ci/benchmark.py compare` lists its
+         * metrics but never judges them.
+         */
+        const val REPORT_ONLY: String = "reportOnly"
+
         private const val MS_PER_S = 1000.0
 
         /** `0` when the runtime cannot be loaded (the scenario then reports why); [log] says why. */
@@ -396,6 +502,22 @@ internal class BenchmarkRunner(
             .filterValues { it.isNotEmpty() }
             .mapValues { MetricSummary.of(it.value) }
 
+        /**
+         * Speedup samples of the speculative workload: each rate [withDraft] over the rate [withoutDraft] of the same
+         * repetition index (the two engines run one after the other). Pairs with a non-positive rate are skipped;
+         * extra samples on either side are ignored.
+         */
+        fun speedups(withoutDraft: List<Double>, withDraft: List<Double>): List<Double> = withoutDraft.zip(withDraft)
+            .filter { (plain, speculative) -> plain > 0.0 && speculative > 0.0 }
+            .map { (plain, speculative) -> speculative / plain }
+
+        /**
+         * Whether every measured output [withDraft] equals the one [withoutDraft] of the same repetition index (`false`
+         * when the counts differ, nothing was measured, or a run kept no text).
+         */
+        fun outputsMatch(withoutDraft: List<String?>, withDraft: List<String?>): Boolean =
+            withoutDraft.isNotEmpty() && withoutDraft.none { it == null } && withoutDraft == withDraft
+
         /** The thread count an engine runs with: its explicit setting, or the runtime's choice for automatic. */
         fun resolvedThreads(config: BackendConfig): Int =
             if (config.cpuThreads == BackendConfig.AUTO_THREADS) KggmlRuntime.recommendedThreadCount() else config.cpuThreads
@@ -410,6 +532,7 @@ internal class BenchmarkRunner(
                 is BenchmarkScenario.WhisperTranscribe -> listOf(scenario.modelPath, scenario.audioPath)
                 is BenchmarkScenario.WhisperStream -> listOf(scenario.modelPath, scenario.audioPath)
                 is BenchmarkScenario.LlamaGenerate -> listOf(scenario.modelPath)
+                is BenchmarkScenario.LlamaSpeculative -> listOf(scenario.modelPath, scenario.draftPath)
                 is BenchmarkScenario.DiffusionGenerate -> listOf(scenario.modelPath)
             }
             var result = message
@@ -424,9 +547,54 @@ internal class BenchmarkRunner(
     }
 }
 
+/** The llama workloads' context: [BenchmarkScenario.LlamaGenerate.CONTEXT_LENGTH], one 512-token batch. */
+private fun llamaContextConfig(): LlamaContextConfig = LlamaContextConfig(
+    contextLength = BenchmarkScenario.LlamaGenerate.CONTEXT_LENGTH,
+    batchSize = BenchmarkScenario.LlamaGenerate.BATCH_SIZE,
+)
+
+/** The llama workloads' generation: the token budget and seed of [BenchmarkScenario.LlamaGenerate], full prefill. */
+private fun llamaGeneration(temperature: Float): GenerationOptions = GenerationOptions(
+    maxTokens = BenchmarkScenario.LlamaGenerate.MAX_TOKENS,
+    temperature = temperature,
+    seed = BenchmarkScenario.LlamaGenerate.SEED,
+    reusePromptCache = false,
+)
+
+/** The backend this llama engine ran on, [requested] being the asked-for one. */
+private fun LlamaEngine.backendSection(requested: ComputeBackend): BackendSection = BackendSection(
+    requested = requested.name,
+    active = activeBackend.name,
+    threads = BenchmarkRunner.resolvedThreads(backendConfig),
+    // null: llama.cpp's automatic choice per device.
+    flashAttention = backendConfig.useFlashAttention,
+)
+
 /** Runs [block] and then closes the engine, waiting for its native teardown. */
 private suspend fun <R> InferenceEngine.closing(block: suspend () -> R): R = try {
     block()
 } finally {
     closeAndAwait()
+}
+
+/**
+ * One measured repetition's (or a sum of repetitions') speculative-decoding counters (`LlamaSpeculativeStats`, #299).
+ *
+ * @property steps verification steps.
+ * @property drafted tokens the draft proposed.
+ * @property accepted drafted tokens the target accepted.
+ */
+internal data class SpeculativeCounters(val steps: Long, val drafted: Long, val accepted: Long) {
+    /** [accepted] / [drafted], `null` before anything was drafted (no sample rather than a misleading `0`). */
+    val acceptanceRate: Double?
+        get() = if (drafted <= 0L) null else accepted.toDouble() / drafted
+
+    internal companion object {
+        /** The totals of [counters]. */
+        fun sum(counters: List<SpeculativeCounters>): SpeculativeCounters = SpeculativeCounters(
+            steps = counters.sumOf { it.steps },
+            drafted = counters.sumOf { it.drafted },
+            accepted = counters.sumOf { it.accepted },
+        )
+    }
 }
