@@ -103,10 +103,8 @@ class AttachedAudio(val clip: LlamaAudio.Pcm) {
 fun audioClipLabel(durationMs: Long): String = "Audio clip (${clipSeconds(durationMs)})"
 
 /** [durationMs] as seconds with one decimal: `12.3 s`. */
-fun clipSeconds(durationMs: Long): String = "${formatDecimal(durationMs / MS_PER_SECOND.toDouble(), 1)} s"
-
-/** Milliseconds per second. */
-const val MS_PER_SECOND: Long = 1000
+fun clipSeconds(durationMs: Long): String =
+    "${formatDecimal(durationMs / LlmChatController.MS_PER_SECOND.toDouble(), 1)} s"
 
 /** View state of the LLM Chat, Structured Output & Vision screen. */
 @OptIn(ExperimentalKggmlApi::class)
@@ -889,6 +887,9 @@ class LlmChatController(
 
         /** Longest audio clip "Attach audio" records; the recording stops by itself there. */
         const val MAX_AUDIO_CLIP_SECONDS: Int = 30
+
+        /** Milliseconds per second. */
+        const val MS_PER_SECOND: Long = 1000
 
         /** The alternatives listed per scored token until the user picks another number. */
         const val DEFAULT_SCORE_TOP_K: Int = 3

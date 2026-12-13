@@ -464,38 +464,6 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
     }
 }
 
-/**
- * "Attach audio" (tap to start recording, tap again to stop; at most [LlmChatController.MAX_AUDIO_CLIP_SECONDS]) and
- * the pending clip with its remove button. Enabled once a model whose projector takes audio is loaded.
- */
-@Composable
-private fun AudioAttachment(state: LlmChatState, actions: LlmChatController) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val recordingMs = state.recordingMs
-        FlowRowButtons {
-            OutlinedButton(
-                onClick = actions::toggleAudioRecording,
-                enabled = state.isRecordingAudio || state.canRecordAudio,
-                modifier = Modifier.testTag(LlmChatTags.ATTACH_AUDIO),
-            ) {
-                val maxMs = LlmChatController.MAX_AUDIO_CLIP_SECONDS * MS_PER_SECOND
-                Text(if (recordingMs != null) "Stop recording (${clipSeconds(recordingMs)} / ${clipSeconds(maxMs)})" else "Attach audio")
-            }
-            state.audio?.let { audio ->
-                Text(audio.label, modifier = Modifier.testTag(LlmChatTags.AUDIO_CLIP))
-                OutlinedButton(
-                    onClick = actions::clearAudio,
-                    enabled = !state.isRecordingAudio,
-                    modifier = Modifier.testTag(LlmChatTags.AUDIO_REMOVE),
-                ) { Text("Remove") }
-            }
-        }
-        if (state.loaded?.supportsAudio != true && state.micAvailable) {
-            Text("Audio clips need a model whose projector has an audio encoder.", style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
 @OptIn(ExperimentalKggmlApi::class)
 @Composable
 private fun MessageBubble(message: ChatMessage, tag: String) {

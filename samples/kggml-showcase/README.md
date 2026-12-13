@@ -262,9 +262,10 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
     (system prompt first), the model's own template or the ChatML fallback for a model without one, cancel mid-stream,
     in-band and load errors, thread / GPU-layer / backend reloads, snapshot save / restore, clear, eviction and
     reload, JSON-schema extraction (grammar, greedy, live validation, schema violations, invalid schema), embedding
-    similarity, VLM bytes from a path / gallery / camera, missing projector, **Attach audio** (enabled only with a
-    microphone and a model that takes audio, record / stop, the 30 s cap, the clip reaching `chat` as `LlamaAudio.Pcm`
-    in the capture's rate and channels, a clip alone, remove, microphone errors, an empty recording).
+    similarity, VLM bytes from a path / gallery / camera, missing projector. `LlmChatAudioTest`: **Attach audio**
+    (enabled only with a microphone and a model that takes audio, record / stop, the 30 s cap, the clip reaching
+    `chat` as `LlamaAudio.Pcm` in the capture's rate and channels, a clip alone, remove, microphone errors, an empty
+    recording).
   - `LlmChatTimingTest`: prefill / decode / TTFT status (virtual clock); the prefill only when the whole prompt was
     evaluated (first reply after a load or **Clear**, not after a cached turn, a restored snapshot or an extraction);
     a failing token count still ends the streaming reply.
