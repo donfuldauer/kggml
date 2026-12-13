@@ -69,9 +69,18 @@ dependencies {
 // Guard: this sample APK must resolve `com.donfuldauer:kggml-whisper` from where kggml.sdk says (central: Maven
 // Central at kggmlVersion; checkout: the included Kggml checkout's project, settings.gradle.kts) and never pull in
 // llama, diffusion, or GPU add-ons.
-val forbiddenKggmlModules =
-    setOf("kggml-llama", "kggml-llama-multimodal", "kggml-diffusion",
-        "kggml-diffusion-tokenizer-t5", "kggml-diffusion-tokenizer-umt5", "kggml-diffusion-tokenizer-qwen", "kggml-diffusion-tokenizer-mistral", "kggml-runtime-vulkan", "kggml-runtime-opencl", "kggml-audio")
+val forbiddenKggmlModules = setOf(
+    "kggml-llama",
+    "kggml-llama-multimodal",
+    "kggml-diffusion",
+    "kggml-diffusion-tokenizer-t5",
+    "kggml-diffusion-tokenizer-umt5",
+    "kggml-diffusion-tokenizer-qwen",
+    "kggml-diffusion-tokenizer-mistral",
+    "kggml-runtime-vulkan",
+    "kggml-runtime-opencl",
+    "kggml-audio",
+)
 val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
     group = "verification"
     description = "Fails if :androidApp resolves forbidden Kggml modules or Kggml from the wrong source."
