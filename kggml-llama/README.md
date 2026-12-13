@@ -36,6 +36,7 @@ engine.close()
 | KV cache types (experimental, #295) | `LlamaEngine(modelPath, KvCacheConfig(keyType, valueType), …)`, `kvCacheConfig` | Store keys and values as F16 (default), `Q8_0` or `Q4_0` (llama.cpp `type_k` / `type_v`): about 1/2 or 1/4 of the F16 cache memory, so a longer context fits. See [KV cache types](#kv-cache-types). |
 | Embeddings | `embed(text, normalize = true): FloatArray` | Separate lazily created embedding context (pooling: `LlamaContextConfig.embeddingPooling`), never disturbs the generation session. |
 | Token scoring (experimental, #347) | `score(tokens, firstScored, topK, queries): TokenScores` | Teacher-forced, one pass over the generation context: per position the log-probability of the next token, the top-k tokens and any queried tokens (perplexity, KL divergence between backends or models). The last row predicts the token after the sequence, so its `tokenLogProbabilities` entry is `NaN`: leave it out of a perplexity. The scored tokens become the session. |
+| LoRA adapters (experimental, #296) | `LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(path, scale)))`, `setLoraScales()`, `loraScales` | Fine-tuned adapters (`convert_lora_to_gguf.py`) loaded with the model and applied to generation, chat, scoring and embeddings; scales change at run time. See [LoRA adapters](#lora-adapters). |
 | Tokenizer | `tokenize()`, `detokenize()` | |
 | Vision-language models | `LlamaEngineOptions(projectorPath)`, `generate(prompt, images, options)` | libmtmd projector (`mmproj-*.gguf`) loaded next to the model on the same backend. `LlamaImage.Encoded` (PNG / JPEG / BMP / GIF / ... bytes) or `LlamaImage.Rgb` (packed RGB888) — in memory only, never written to a temporary file. One `LlamaEngine.MEDIA_MARKER` per image in the prompt (prepended when absent). |
 
@@ -238,6 +239,49 @@ chooses how the generation context stores its KV cache; the factory without it, 
 - **Shifting.** With a quantized K cache each [context shift](#context-shifting) dequantizes, rotates and
   re-quantizes the keys.
 
+## LoRA adapters
+
+A LoRA adapter (#296, experimental) is a fine-tune (a persona, an output format, a domain) stored as a few MB of
+low-rank weights for one base model, so one copy of the base weights serves several variants. Convert a PEFT adapter
+with llama.cpp's `convert_lora_to_gguf.py <adapter dir> --base <base model dir> --outtype f16` (the same base model
+the GGUF you load was converted from), then list it in the engine options:
+
+```kotlin
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun persona(modelPath: String, adapterPath: String): String =
+    LlamaEngine(
+        modelPath,
+        BackendConfig(),
+        LlamaContextConfig(),
+        LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(adapterPath, scale = 1f))),
+    ).use { engine ->
+        val tuned = engine.generateText("Hello", GenerationOptions.GREEDY).text
+        engine.setLoraScales(listOf(0f)) // the base model's behaviour, without unloading the adapter
+        tuned + " / " + engine.generateText("Hello", GenerationOptions.GREEDY).text
+    }
+```
+
+- **Scales.** `scale = 1` applies the adapter as trained, `0` keeps it loaded but inactive (bit-identical to an engine
+  without it), negative values subtract it; several adapters add up. `setLoraScales(scales)` takes one scale per
+  adapter, in the order of `loraAdapters`, and `loraScales` reads them.
+- **Cache invalidation.** Keys and values in the KV cache were computed with the weights of their time, so a
+  `setLoraScales` that changes the active adapters or a scale clears the session (`sessionTokenCount` is `0`; the next
+  prompt is evaluated in full). Setting the current scales again keeps it.
+- **Sessions.** `saveSession()` records the active adapters (by a digest of each file's header, so the same file at
+  another path counts as the same adapter) and their scales; `restoreSession()` of a session saved with other active
+  adapters or scales throws `InvalidInputException`.
+- **Embeddings.** `embed()` uses the adapters too, so a fine-tuned embedding model's adapter applies.
+- **Memory.** llama.cpp reads an adapter's tensors into memory when the engine is created (they are not memory-mapped)
+  and keeps them until it closes; for layers offloaded to a GPU they live in GPU memory. `kggml-model-manager`'s
+  `estimateLoraAdapterRam(header)` returns that size. `ComputeBackend.CPU_ONLY` keeps them on the CPU.
+- **Errors.** Creating the engine fails with `ModelLoadException` when an adapter file cannot be opened or is not a
+  GGUF file, and with `InvalidInputException` when it is not a LoRA adapter (e.g. a base model), was converted for
+  another architecture, or llama.cpp rejects its tensors (another base model of the same architecture, a truncated
+  file, or a buffer that could not be allocated; the native log says which). Adapters cannot be added or removed on a
+  live engine: create another engine.
+- **Not supported.** Activated LoRA (aLoRA, `adapter.alora.invocation_tokens`) adapters are rejected, and control
+  vectors are not exposed.
+
 ## Images (VLM)
 
 Image input needs the optional add-on `com.donfuldauer:kggml-llama-multimodal` (libmtmd, from 0.5.0 on; 2.46 MB per
@@ -352,3 +396,11 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
    `activeBackend` is `CPU_ONLY` and `usesGpu` is `false`. Each run must answer a few chat questions sensibly, and the
    resident memory of the Q8_0 / Q4_0 runs must be lower than the F16 run's by about the difference of the
    `kvCacheBytes` of `estimateLlmPeakRam(header, options, GgmlType.Q8_0)` / `GgmlType.Q4_0` and of the F16 estimate.
+10. LoRA adapters (#296): convert a small public PEFT LoRA for a small base model (e.g. a Qwen2.5-0.5B-Instruct
+    adapter) with `convert_lora_to_gguf.py --base <base model dir> --outtype f16`, and the base model with
+    `convert_hf_to_gguf.py`. Load the base GGUF with `LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(adapter)))`
+    on desktop CPU, an iPhone (`GPU_METAL`) and Android (CPU, and `GPU_VULKAN` / `GPU_OPENCL` with the add-ons): the
+    replies must show the fine-tune's behaviour and, after `setLoraScales(listOf(0f))`, the base model's (compare with
+    llama.cpp's `llama-cli -m <base> --lora <adapter>` on the same prompt, greedy). Resident memory must grow by about
+    `estimateLoraAdapterRam(header).totalBytes` over the base model alone. An adapter converted for another base model
+    must fail with `InvalidInputException`.

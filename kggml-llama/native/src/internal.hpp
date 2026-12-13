@@ -12,7 +12,7 @@
 namespace kggml::llama {
 
 #if defined(KGGML_LLAMA_TEST_HOOKS)
-/// Live kggml_llama_{model,context,sampler,chat_template} objects (leak / deterministic-free checks).
+/// Live kggml_llama_{model,context,sampler,chat_template,lora} objects (leak / deterministic-free checks).
 extern std::atomic<int64_t> g_live_objects;
 #endif
 
@@ -52,6 +52,20 @@ struct kggml_llama_model {
     kggml_llama_model(kggml_llama_model &&) = delete;
     kggml_llama_model & operator=(kggml_llama_model &&) = delete;
     ~kggml_llama_model();
+};
+
+struct kggml_llama_lora {
+    kggml::llama::LiveCounter live;
+    const kggml_llama_model * owner = nullptr;
+    llama_adapter_lora * adapter = nullptr;
+    kggml_llama_lora_info info{};
+
+    kggml_llama_lora() = default;
+    kggml_llama_lora(const kggml_llama_lora &) = delete;
+    kggml_llama_lora & operator=(const kggml_llama_lora &) = delete;
+    kggml_llama_lora(kggml_llama_lora &&) = delete;
+    kggml_llama_lora & operator=(kggml_llama_lora &&) = delete;
+    ~kggml_llama_lora();
 };
 
 struct kggml_llama_context {

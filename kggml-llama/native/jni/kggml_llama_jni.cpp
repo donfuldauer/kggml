@@ -200,6 +200,65 @@ JNIEXPORT void JNICALL KGGML_JNI(nativeModelFree)(JNIEnv *, jclass, jlong handle
     kggml_llama_model_free(from_handle<kggml_llama_model>(handle));
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// LoRA adapters (#296)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Loads the adapter at `path_utf8` for `model`; `out_handle[0]` receives the adapter (0 on failure). Reads the whole
+/// file: no critical region is held (the path is a copy).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeLoraLoad)(JNIEnv * env, jclass, jlong model, jbyteArray path_utf8,
+                                                 jlongArray out_handle) {
+    return jni_guard([&]() -> jint {
+        if (path_utf8 == nullptr || !has_length(env, out_handle, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        const Utf8Bytes path(env, path_utf8);
+        kggml_llama_lora * lora = nullptr;
+        const kggml_status s = kggml_llama_lora_load(from_handle<kggml_llama_model>(model), path.c_str(), &lora);
+        set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(lora) : 0);
+        return s;
+    });
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeLoraFree)(JNIEnv *, jclass, jlong handle) {
+    kggml_llama_lora_free(from_handle<kggml_llama_lora>(handle));
+}
+
+/// `out_longs` = {identity, size_bytes}, `out_floats` = {alpha}.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeLoraInfo)(JNIEnv * env, jclass, jlong handle, jlongArray out_longs,
+                                                 jfloatArray out_floats) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out_longs, 2) || !has_length(env, out_floats, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        kggml_llama_lora_info info{};
+        const kggml_status s = kggml_llama_lora_get_info(from_handle<const kggml_llama_lora>(handle), &info);
+        if (s != KGGML_STATUS_OK) return s;
+        const jlong longs[2] = {static_cast<jlong>(info.identity), static_cast<jlong>(info.size_bytes)};
+        env->SetLongArrayRegion(out_longs, 0, 2, longs);
+        const jfloat floats[1] = {info.alpha};
+        env->SetFloatArrayRegion(out_floats, 0, 1, floats);
+        return KGGML_STATUS_OK;
+    });
+}
+
+/// Sets `loras` (adapter handles) with `scales` (same length) on the context; empty arrays clear the set. Both arrays
+/// are copied first.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeContextSetLoras)(JNIEnv * env, jclass, jlong context, jlongArray loras,
+                                                        jfloatArray scales) {
+    return jni_guard([&]() -> jint {
+        if (loras == nullptr || scales == nullptr) return KGGML_STATUS_INVALID_ARGUMENT;
+        const jsize n = env->GetArrayLength(loras);
+        if (env->GetArrayLength(scales) != n) return KGGML_STATUS_INVALID_ARGUMENT;
+        std::vector<jlong> handles(static_cast<size_t>(n));
+        std::vector<float> values(static_cast<size_t>(n));
+        if (n > 0) {
+            env->GetLongArrayRegion(loras, 0, n, handles.data());
+            env->GetFloatArrayRegion(scales, 0, n, values.data());
+        }
+        std::vector<kggml_llama_lora *> adapters(static_cast<size_t>(n));
+        for (size_t i = 0; i < adapters.size(); ++i) adapters[i] = from_handle<kggml_llama_lora>(handles[i]);
+        return kggml_llama_context_set_loras(from_handle<kggml_llama_context>(context),
+                                             n > 0 ? adapters.data() : nullptr, n > 0 ? values.data() : nullptr, n);
+    });
+}
+
 JNIEXPORT jint JNICALL KGGML_JNI(nativeModelInfo)(JNIEnv * env, jclass, jlong handle, jintArray out_ints,
                                                   jlongArray out_longs) {
     return jni_guard([&]() -> jint {

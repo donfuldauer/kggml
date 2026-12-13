@@ -36,6 +36,7 @@ add_executable(
     test_shift.cpp
     test_kv_cache.cpp
     test_recurrent.cpp
+    test_lora.cpp
     tiny_model.cpp
 )
 

@@ -136,6 +136,21 @@ internal class FakeLlamaBridge(
     /** Invoked on the engine thread inside every `clearAbort` (e.g. to hold it right before the abort is armed). */
     var onClearAbort: () -> Unit = {}
 
+    /** Status of `loraLoad` per adapter path (OK by default); a failure sets [lastErrorText] to "bad lora <path>". */
+    var loraStatus: (path: String) -> Int = { LlamaStatus.OK }
+
+    /** Identity `loraInfo` reports per adapter path (by default the path without its directory, hashed). */
+    var loraIdentity: (path: String) -> Long = { path -> path.substringAfterLast('/').hashCode().toLong() }
+
+    private val loraPaths = HashMap<Long, String>()
+    private val contextLoras = HashMap<Long, List<Long>>()
+
+    /** Paths passed to `loraLoad`, in order. */
+    val loraLoads = ConcurrentLog<String>()
+
+    /** Every `contextSetLoras` call: the context and its (adapter path, scale) pairs. */
+    val loraSets = ConcurrentLog<Pair<Long, List<Pair<String, Float>>>>()
+
     private val nextHandle = AtomicInt(1000)
     private val liveRef = AtomicReference<Map<Long, String>>(emptyMap())
     private val aborts = ConcurrentSet<Long>()
@@ -191,6 +206,9 @@ internal class FakeLlamaBridge(
         check(m[h] == kind) { "freeing $kind $h which is not live (${m[h]})" }
         if (kind == "model") check(m.values.none { it != "model" }) { "model freed before its children" }
         if (kind == "mtmd") check(m.values.none { it == "chunks" }) { "projector freed before its chunks" }
+        if (kind == "lora") {
+            check(contextLoras.none { (ctx, set) -> m[ctx] == "context" && h in set }) { "lora freed while set on a live context" }
+        }
         liveRef.update { it - h }
         frees.add(kind)
     }
@@ -215,6 +233,35 @@ internal class FakeLlamaBridge(
     }
 
     override fun modelFree(model: Long) = release(model, "model")
+
+    override fun loraLoad(model: Long, path: String): RawHandleResult {
+        checkLive(model, "model")
+        loraLoads.add(path)
+        val status = loraStatus(path)
+        if (status != LlamaStatus.OK) {
+            lastErrorText = "bad lora $path"
+            return RawHandleResult(status, 0L)
+        }
+        val h = alloc("lora")
+        loraPaths[h] = path
+        return RawHandleResult(LlamaStatus.OK, h)
+    }
+
+    override fun loraFree(lora: Long) = release(lora, "lora")
+
+    override fun loraInfo(lora: Long): RawLoraInfo {
+        checkLive(lora, "lora")
+        return RawLoraInfo(LlamaStatus.OK, loraIdentity(loraPaths.getValue(lora)), 2048L, 8f)
+    }
+
+    override fun contextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int {
+        checkLive(context, "context")
+        check(loras.size == scales.size) { "loras / scales size mismatch" }
+        loras.forEach { checkLive(it, "lora") }
+        contextLoras[context] = loras.toList()
+        loraSets.add(context to loras.indices.map { loraPaths.getValue(loras[it]) to scales[it] })
+        return LlamaStatus.OK
+    }
 
     override fun modelInfo(model: Long): RawModelInfo {
         checkLive(model, "model")

@@ -361,6 +361,68 @@ std::string write_tiny_mmproj() {
 
 } // namespace
 
+void write_tiny_lora(const std::string & path, TinyLora variant) {
+    if (variant == TinyLora::TRUNCATED) {
+        const std::string & valid = tiny_lora_path(TinyLora::VALID);
+        std::ifstream in(valid, std::ios::binary);
+        std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size() / 2));
+        if (!out) throw std::runtime_error("could not write " + path);
+        return;
+    }
+    constexpr int32_t kRank = 4;
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", variant == TinyLora::WRONG_ARCH ? "gpt2" : "llama");
+    gguf_set_val_str(gguf, "general.type", variant == TinyLora::NOT_ADAPTER ? "model" : "adapter");
+    gguf_set_val_str(gguf, "adapter.type", "lora");
+    gguf_set_val_f32(gguf, "adapter.lora.alpha", 8.0f);
+    if (variant == TinyLora::ALORA) {
+        const uint32_t invocation[2] = {static_cast<uint32_t>(kTinyLetterBase),
+                                        static_cast<uint32_t>(kTinyLetterBase + 1)};
+        gguf_set_arr_data(gguf, "adapter.alora.invocation_tokens", GGUF_TYPE_UINT32, invocation, 2);
+    }
+
+    ggml_init_params ip{};
+    ip.mem_size = 256 * 1024;
+    ip.mem_buffer = nullptr;
+    ip.no_alloc = false;
+    ggml_context * ctx = ggml_init(ip);
+    Rng rng{0x1F83D9ABu};
+    auto tensor = [&](const char * name, int64_t ne0, int64_t ne1) {
+        ggml_tensor * t = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1);
+        ggml_set_name(t, name);
+        auto * d = static_cast<float *>(t->data);
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = rng.next(0.5f);
+        gguf_add_tensor(gguf, t);
+    };
+    // A is [n_in, rank], B is [rank, n_out] (ggml ne0 first): delta W x = B (A x), as convert_lora_to_gguf.py writes.
+    tensor("blk.0.attn_q.weight.lora_a", variant == TinyLora::WRONG_SHAPE ? kTinyEmbd / 2 : kTinyEmbd, kRank);
+    tensor("blk.0.attn_q.weight.lora_b", kRank, kTinyEmbd);
+    tensor("blk.0.attn_v.weight.lora_a", kTinyEmbd, kRank);
+    tensor("blk.0.attn_v.weight.lora_b", kRank, kTinyEmbd);
+
+    const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    ggml_free(ctx);
+    gguf_free(gguf);
+    if (!ok) throw std::runtime_error("could not write " + path);
+}
+
+const std::string & tiny_lora_path(TinyLora variant) {
+    static const std::string paths[] = {
+        temp_path("kggml-llama-tiny-lora-valid-", ".gguf"), temp_path("kggml-llama-tiny-lora-shape-", ".gguf"),
+        temp_path("kggml-llama-tiny-lora-arch-", ".gguf"),  temp_path("kggml-llama-tiny-lora-model-", ".gguf"),
+        temp_path("kggml-llama-tiny-lora-alora-", ".gguf"), temp_path("kggml-llama-tiny-lora-truncated-", ".gguf"),
+    };
+    static bool written[std::size(paths)] = {};
+    const auto index = static_cast<size_t>(variant);
+    if (!written[index]) {
+        write_tiny_lora(paths[index], variant);
+        written[index] = true;
+    }
+    return paths[index];
+}
+
 const std::string & tiny_mmproj_path() {
     static const std::string path = write_tiny_mmproj();
     return path;

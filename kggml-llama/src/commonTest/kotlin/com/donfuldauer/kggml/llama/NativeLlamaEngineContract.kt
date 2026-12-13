@@ -388,6 +388,17 @@ abstract class NativeLlamaEngineContract {
         nativeTest { NativeRecurrentChecks.promptReuseStartsOverOnDivergence(::writeTempFile, ::deleteFile) }
 
     @Test
+    fun loraAdapterChangesOutputAndScaleChangesClearTheSession() =
+        nativeTest { NativeLoraChecks.adapterChangesOutputAndScalesClearTheSession(::writeTempFile, ::deleteFile) }
+
+    @Test
+    fun unusableLoraAdaptersFailTyped() = nativeTest { NativeLoraChecks.unusableAdaptersFailTyped(::writeTempFile, ::deleteFile) }
+
+    @Test
+    fun sessionsCarryTheActiveLoraAdapters() =
+        nativeTest { NativeLoraChecks.sessionsCarryTheActiveAdapters(::writeTempFile, ::deleteFile) }
+
+    @Test
     fun contextShiftingGeneratesPastTheContext() = nativeTest {
         cpuEngine(LlamaContextConfig(contextLength = 64, batchSize = 8)).use { engine ->
             assertTrue(engine.supportsContextShift, "the tiny llama model can shift")

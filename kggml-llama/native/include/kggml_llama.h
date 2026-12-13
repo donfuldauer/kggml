@@ -15,9 +15,10 @@
  *   - Variable-size outputs use the BUFFER_TOO_SMALL protocol: when `capacity` is too small (or the buffer is
  *     NULL), KGGML_STATUS_BUFFER_TOO_SMALL is returned and the required size is stored in the `out_*` count.
  *
- * Object graph: kggml_llama_model -> kggml_llama_context / kggml_llama_sampler / kggml_llama_chat_template (and
- * the add-on's kggml_llama_mtmd). Free every context, sampler, mtmd and chat template object BEFORE the model it was
- * created from.
+ * Object graph: kggml_llama_model -> kggml_llama_context / kggml_llama_sampler / kggml_llama_chat_template /
+ * kggml_llama_lora (and the add-on's kggml_llama_mtmd). Free every context, sampler, mtmd and chat template object
+ * BEFORE the model it was created from, every context BEFORE the LoRA adapters set on it, and every adapter BEFORE
+ * its model.
  *
  * Threading: none of these objects is thread-safe. Callers serialize every call on a model and the objects
  * created from it on one thread (the Kotlin engines use a dedicated single-threaded dispatcher per instance).
@@ -117,7 +118,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_model_default_params(kggml_llama_model_
 KGGML_LLAMA_API kggml_status kggml_llama_model_load(const char * model_path, const kggml_llama_model_params * params,
                                                     kggml_llama_model ** out_model);
 
-/** Frees a model. NULL is a no-op. Every context / sampler / mtmd object created from it must be freed first. */
+/** Frees a model. NULL is a no-op. Every context / sampler / mtmd object / LoRA adapter created from it must be freed
+ *  first. */
 KGGML_LLAMA_API void kggml_llama_model_free(kggml_llama_model * model);
 
 typedef struct kggml_llama_model_info {
@@ -388,6 +390,62 @@ KGGML_LLAMA_API kggml_status kggml_llama_state_save(kggml_llama_context * contex
  */
 KGGML_LLAMA_API kggml_status kggml_llama_state_load(kggml_llama_context * context, int32_t seq_id, const uint8_t * data,
                                                     size_t size);
+
+/* ------------------------------------------------------------------------------------------------------ */
+/* LoRA adapters (#296)                                                                                    */
+/* ------------------------------------------------------------------------------------------------------ */
+
+typedef struct kggml_llama_lora kggml_llama_lora;
+
+typedef struct kggml_llama_lora_info {
+    /**
+     * Path-independent identity of the adapter file, from its GGUF header only: FNV-1a 64 over the file size (u64
+     * little-endian), the raw bits of adapter.lora.alpha (u32 little-endian, 0 when absent) and, for every tensor in
+     * file order, its name bytes, one NUL byte and its data size in bytes (u64 little-endian).
+     */
+    uint64_t identity;
+    uint64_t size_bytes; /* adapter tensor bytes, resident (read into memory, not mmapped) while the adapter lives */
+    float alpha;         /* adapter.lora.alpha, 0 if absent                                                         */
+} kggml_llama_lora_info;
+
+/**
+ * Loads a LoRA adapter GGUF (llama.cpp's convert_lora_to_gguf.py) for `model`. llama.cpp reports no reason for a
+ * rejected adapter, so the file's header is checked first:
+ *   - `path` NULL or empty, `out_lora` NULL                           -> KGGML_STATUS_INVALID_ARGUMENT;
+ *   - the file cannot be opened or is not a GGUF file                 -> KGGML_STATUS_MODEL_LOAD_FAILED;
+ *   - general.type is not "adapter" (e.g. a base model)               -> KGGML_STATUS_INVALID_ARGUMENT;
+ *   - adapter.type is not "lora"                                      -> KGGML_STATUS_INVALID_ARGUMENT;
+ *   - general.architecture differs from the model's                   -> KGGML_STATUS_INVALID_ARGUMENT;
+ *   - an activated LoRA (adapter.alora.invocation_tokens, unsupported) -> KGGML_STATUS_INVALID_ARGUMENT;
+ *   - a header key of the wrong type                                  -> KGGML_STATUS_INVALID_ARGUMENT;
+ *   - llama_adapter_lora_init() rejects it after these checks         -> KGGML_STATUS_INVALID_ARGUMENT: its tensors do
+ *     not match the base model, the file is truncated or the buffer could not be allocated (llama.cpp logs which).
+ * The adapter tensors are read into backend buffers next to the base tensors they modify (GPU memory for offloaded
+ * layers) and stay resident until kggml_llama_lora_free(). Reads the whole adapter file: never call it with a JNI
+ * critical region held.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_lora_load(kggml_llama_model * model, const char * path,
+                                                   kggml_llama_lora ** out_lora);
+
+/**
+ * Frees an adapter (llama_adapter_lora_free). NULL is a no-op. It must not be set on any live context (free those
+ * contexts, or clear their adapters, first) and must be freed before its model.
+ */
+KGGML_LLAMA_API void kggml_llama_lora_free(kggml_llama_lora * lora);
+
+/** The adapter's identity, tensor size and alpha (see kggml_llama_lora_info). */
+KGGML_LLAMA_API kggml_status kggml_llama_lora_get_info(const kggml_llama_lora * lora, kggml_llama_lora_info * out_info);
+
+/**
+ * Replaces the adapter set of `context` (llama_set_adapters_lora): `n` adapters with their `scales` (an adapter with
+ * scale 0 is skipped; a negative scale subtracts it). n = 0 clears the set (`loras` / `scales` may be NULL then). An
+ * unchanged set is a no-op. KGGML_STATUS_INVALID_ARGUMENT for n < 0, NULL arrays with n > 0, a NULL adapter, an
+ * adapter loaded for another model or a non-finite scale. Does not modify the KV cache: positions evaluated with the
+ * previous set stay, so the caller clears or re-evaluates them.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_context_set_loras(kggml_llama_context * context,
+                                                           kggml_llama_lora * const * loras, const float * scales,
+                                                           int32_t n);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Sampling (+ GBNF grammar constraints)                                                                   */

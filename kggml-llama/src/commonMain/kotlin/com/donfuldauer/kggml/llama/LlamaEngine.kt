@@ -302,6 +302,18 @@ public class LlamaEngine internal constructor(
     private var embeddingContext: Long = 0L
     private var projector: Long = 0L
 
+    /** The LoRA adapters of [LlamaEngineOptions.loraAdapters] (#296), in order; freed in [freeAll] after the contexts. */
+    private var loras: LongArray = LongArray(0)
+
+    /** [RawLoraInfo.identity] of each adapter in [loras]. */
+    private var loraIdentities: LongArray = LongArray(0)
+
+    /** The adapters' current scales, readable from any thread ([loraScales]). */
+    private val currentLoraScales = AtomicReference(options.loraAdapters.map { it.scale })
+
+    /** [LoraDigest] of the active adapters, part of every saved session. */
+    private var adapterDigest: Long = 0L
+
     /** Parsed chat templates of [model]: created lazily, freed in [freeAll] before the model. */
     private val chatTemplates = ChatTemplateCache()
 
@@ -384,6 +396,14 @@ public class LlamaEngine internal constructor(
     @ExperimentalKggmlApi
     public val chatDroppedMessages: Int
         get() = shifting.droppedMessages
+
+    /**
+     * The current scale of each adapter of [LlamaEngineOptions.loraAdapters], in order (initially their
+     * [LlamaLoraAdapter.scale]); readable from any thread. Experimental (#296).
+     */
+    @ExperimentalKggmlApi
+    public val loraScales: List<Float>
+        get() = currentLoraScales.load()
 
     /** Number of tokens (KV-cache positions, including image embeddings) currently held in the session. */
     public val sessionTokenCount: Int
@@ -703,7 +723,7 @@ public class LlamaEngine internal constructor(
         val bridge = bridges.get()
         val state = bridge.stateSave(context, SESSION_SEQ)
         bridge.check(state.status, "kggml_llama_state_save")
-        SessionCodec.encode(fingerprint, SessionCodec.CacheTypes.of(kvCacheConfig), session.snapshot(), state.bytes)
+        SessionCodec.encode(fingerprint, SessionCodec.CacheTypes.of(kvCacheConfig), session.snapshot(), state.bytes, adapterDigest)
     }
 
     /**
@@ -713,9 +733,12 @@ public class LlamaEngine internal constructor(
      * Experimental: the snapshot is llama.cpp's state format, which changes with upstream bumps.
      *
      * A session is tied to the KV cache types ([kvCacheConfig]) of the engine that saved it: one saved with other types
-     * is rejected before the current session is touched.
+     * is rejected before the current session is touched. So are its active LoRA adapters (#296): a session saved with
+     * other adapter files or [loraScales] (adapters at scale `0` do not count) is rejected; the same adapter file at
+     * another path is the same adapter.
      *
-     * @throws InvalidInputException if [session] is corrupt, belongs to a different model or other KV cache types, or
+     * @throws InvalidInputException if [session] is corrupt, belongs to a different model, other KV cache types or
+     *   other active LoRA adapters, or
      *   does not fit this engine's context. A container rejected before reaching llama.cpp leaves the current session untouched; if
      *   llama.cpp rejects the KV-cache payload, the session is empty afterwards.
      */
@@ -727,6 +750,9 @@ public class LlamaEngine internal constructor(
             throw InvalidInputException("session was saved with a different model (${decoded.fingerprint} != $fingerprint)")
         }
         decoded.requireCacheTypes(SessionCodec.CacheTypes.of(kvCacheConfig))
+        if (decoded.adapterDigest != adapterDigest) {
+            throw InvalidInputException("session was saved with different LoRA adapters or scales")
+        }
         if (decoded.tokens.size > contextLength) {
             throw InvalidInputException("session holds ${decoded.tokens.size} tokens; the context fits $contextLength")
         }
@@ -744,6 +770,28 @@ public class LlamaEngine internal constructor(
             runCatching { clearSessionOnThread(bridge) }.onFailure(failure::addSuppressed)
             throw failure
         }
+    }
+
+    /**
+     * Sets the scale of every adapter of [LlamaEngineOptions.loraAdapters] (index-aligned with it; `0` disables an
+     * adapter without unloading it, negative values subtract it), on the generation context and the [embed] context.
+     * Runs on the engine thread after queued work. When the set of active adapters or one of their scales changes, the
+     * session (KV cache and token history) is cleared, because its keys and values were computed with the old weights:
+     * the next [generate] evaluates its whole prompt. Setting the current scales again keeps the session.
+     *
+     * Experimental (#296).
+     *
+     * @throws IllegalArgumentException if [scales] has another size than [LlamaEngineOptions.loraAdapters] or a value
+     *   that is not finite.
+     * @throws IllegalStateException if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun setLoraScales(scales: List<Float>) {
+        val adapters = options.loraAdapters.size
+        require(scales.size == adapters) { "expected $adapters scales (one per LoRA adapter), got ${scales.size}" }
+        scales.forEachIndexed { i, scale -> require(scale.isFinite()) { "scale $i must be finite, was $scale" } }
+        val requested = scales.toList()
+        serial { applyLoraScales(bridges.get(), requested) }
     }
 
     /** Empties the session (KV cache and token history). */
@@ -863,6 +911,7 @@ public class LlamaEngine internal constructor(
             val raw = bridge.modelInfo(newModel)
             bridge.check(raw.status, "kggml_llama_model_get_info", requested)
             if (!raw.hasDecoder) throw InvalidInputException("model cannot generate text (no decoder)")
+            loadLoras(bridge, newModel, requested)
             val template = bridge.modelChatTemplateOrNull(newModel, requested)
             val info = raw.toModelInfo(bridge.modelDescription(newModel))
             val created = bridge.contextCreate(
@@ -874,6 +923,7 @@ public class LlamaEngine internal constructor(
             if (adopted) {
                 bridge.check(created.status, "kggml_llama_context_create", requested)
                 context = created.handle
+                setLorasOn(bridge, context, currentLoraScales.load())
             } else {
                 fallback.failed(requested, bridge::lastError) // the thread-local message of the failed context create
             }
@@ -936,7 +986,60 @@ public class LlamaEngine internal constructor(
         val created = bridge.contextCreate(model, llamaContextParams(backendConfig, contextConfig, length, length, kvCache = null))
         bridge.check(created.status, "kggml_llama_context_create (embeddings)", activeBackend)
         embeddingContext = created.handle
+        // A fine-tuned embedder's adapter applies to embed() too (#296).
+        setLorasOn(bridge, embeddingContext, currentLoraScales.load())
         return embeddingContext
+    }
+
+    /**
+     * Loads [LlamaEngineOptions.loraAdapters] for [newModel] (#296). [loras] holds every loaded handle as it goes, so
+     * [freeAll] frees them when a later one fails. An adapter failure is never a backend failure: it does not fall back.
+     */
+    private fun loadLoras(bridge: NativeLlamaBridge, newModel: Long, backend: ComputeBackend) {
+        val adapters = options.loraAdapters
+        loras = LongArray(adapters.size)
+        loraIdentities = LongArray(adapters.size)
+        adapters.forEachIndexed { i, adapter ->
+            val loaded = bridge.loraLoad(newModel, adapter.path)
+            bridge.check(loaded.status, "kggml_llama_lora_load", backend)
+            loras[i] = loaded.handle
+            val info = bridge.loraInfo(loaded.handle)
+            bridge.check(info.status, "kggml_llama_lora_get_info", backend)
+            loraIdentities[i] = info.identity
+        }
+        adapterDigest = LoraDigest.of(loraIdentities, currentLoraScales.load())
+    }
+
+    /** Sets [loras] with [scales] on [ctx]; nothing without adapters. */
+    private fun setLorasOn(bridge: NativeLlamaBridge, ctx: Long, scales: List<Float>) {
+        if (loras.isEmpty()) return
+        bridge.check(bridge.contextSetLoras(ctx, loras, scales.toFloatArray()), "kggml_llama_context_set_loras")
+    }
+
+    /** [setLoraScales] on the engine thread: applies [scales] to both contexts, clearing the session if they changed. */
+    private fun applyLoraScales(bridge: NativeLlamaBridge, scales: List<Float>) {
+        val previous = currentLoraScales.load()
+        if (loras.isEmpty() || LoraDigest.active(previous) == LoraDigest.active(scales)) {
+            currentLoraScales.store(scales) // the same active adapters and scales: the session stays valid
+            return
+        }
+        try {
+            setLorasOn(bridge, context, scales)
+            if (embeddingContext != 0L) setLorasOn(bridge, embeddingContext, scales)
+        } catch (failure: Throwable) {
+            // Best effort back to the previous weights; the session is dropped either way.
+            runCatching {
+                setLorasOn(bridge, context, previous)
+                if (embeddingContext != 0L) setLorasOn(bridge, embeddingContext, previous)
+            }.onFailure(failure::addSuppressed)
+            runCatching { clearSessionOnThread(bridge) }.onFailure(failure::addSuppressed)
+            throw failure
+        }
+        currentLoraScales.store(scales)
+        adapterDigest = LoraDigest.of(loraIdentities, scales)
+        // Keys and values in the KV cache were computed with the previous weights.
+        shifting.reset()
+        clearSessionOnThread(bridge)
     }
 
     private fun freeAll() {
@@ -950,6 +1053,9 @@ public class LlamaEngine internal constructor(
         if (embeddingContext != 0L) bridge.contextFree(embeddingContext)
         if (context != 0L) bridge.contextFree(context)
         if (projector != 0L) bridge.mtmdFree(projector)
+        // After every context they were set on, before their model (#296).
+        loras.forEach { if (it != 0L) bridge.loraFree(it) }
+        loras = LongArray(0)
         if (model != 0L) bridge.modelFree(model)
         embeddingContext = 0L
         context = 0L
