@@ -47,6 +47,10 @@ DEFAULT_LIBRARIES = [
     "kggml-whisper",
     "kggml-llama",
     "kggml-llama-multimodal",
+    "kggml-diffusion-tokenizer-t5",
+    "kggml-diffusion-tokenizer-umt5",
+    "kggml-diffusion-tokenizer-qwen",
+    "kggml-diffusion-tokenizer-mistral",
     "kggml-diffusion",
     "kggml-model-manager",
     "kggml-audio",
@@ -60,7 +64,11 @@ DEFAULT_APPLE_STATIC_LIBS = (
     "kggml-whisper:libkggml_whisper.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-llama:libkggml_llama.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-llama-multimodal:libkggml_llama_mtmd.a:iosArm64+iosSimulatorArm64+macosArm64,"
-    "kggml-diffusion:libkggml_diffusion.a:iosArm64+iosSimulatorArm64+macosArm64"
+    "kggml-diffusion:libkggml_diffusion.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-diffusion-tokenizer-t5:libkggml_diffusion_vocab_t5.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-diffusion-tokenizer-umt5:libkggml_diffusion_vocab_umt5.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-diffusion-tokenizer-qwen:libkggml_diffusion_vocab_qwen.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-diffusion-tokenizer-mistral:libkggml_diffusion_vocab_mistral.a:iosArm64+iosSimulatorArm64+macosArm64"
 )
 # The platform components every published library has (kggml.kmp.library's targets, issue #93).
 DEFAULT_REQUIRED_TARGETS = "android,jvm,iosarm64,iossimulatorarm64,macosarm64"

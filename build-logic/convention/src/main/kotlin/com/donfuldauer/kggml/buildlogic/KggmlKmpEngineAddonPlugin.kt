@@ -19,8 +19,9 @@ import org.jetbrains.kotlin.konan.target.KonanTarget
 
 /**
  * `kggml.kmp.engine-addon` — the shared build of an engine add-on module (#450, `docs/MODULES.md`): an optional,
- * separately published module whose native library is built by its host engine's native project and links the
- * engine's library (e.g. `:kggml-llama-multimodal`, libmtmd in `libkggml_llama_mtmd`, built by `kggml-llama/native`).
+ * separately published module whose native library is built by its host engine's native project (e.g.
+ * `:kggml-llama-multimodal`, libmtmd in `libkggml_llama_mtmd`, built by `kggml-llama/native` and linking the engine's
+ * library; the `:kggml-diffusion-tokenizer-<name>` vocabularies, data libraries built by `kggml-diffusion/native`).
  * Applies [KggmlKmpLibraryPlugin].
  *
  * The add-on's names come from [KggmlAddonNames] (a table keyed by project name). What the plugin configures:
@@ -224,6 +225,34 @@ public data class KggmlAddonNames(
                 staticLibrary = "kggml_llama_mtmd",
                 cinterop = "kggmlLlamaMtmd",
                 jniLibsName = "llama-multimodal",
+            ),
+            "kggml-diffusion-tokenizer-t5" to KggmlAddonNames(
+                engine = "diffusion",
+                library = "diffusion_vocab_t5",
+                staticLibrary = "kggml_diffusion_vocab_t5",
+                cinterop = "kggmlDiffusionVocabT5",
+                jniLibsName = "diffusion-tokenizer-t5",
+            ),
+            "kggml-diffusion-tokenizer-umt5" to KggmlAddonNames(
+                engine = "diffusion",
+                library = "diffusion_vocab_umt5",
+                staticLibrary = "kggml_diffusion_vocab_umt5",
+                cinterop = "kggmlDiffusionVocabUmt5",
+                jniLibsName = "diffusion-tokenizer-umt5",
+            ),
+            "kggml-diffusion-tokenizer-qwen" to KggmlAddonNames(
+                engine = "diffusion",
+                library = "diffusion_vocab_qwen",
+                staticLibrary = "kggml_diffusion_vocab_qwen",
+                cinterop = "kggmlDiffusionVocabQwen",
+                jniLibsName = "diffusion-tokenizer-qwen",
+            ),
+            "kggml-diffusion-tokenizer-mistral" to KggmlAddonNames(
+                engine = "diffusion",
+                library = "diffusion_vocab_mistral",
+                staticLibrary = "kggml_diffusion_vocab_mistral",
+                cinterop = "kggmlDiffusionVocabMistral",
+                jniLibsName = "diffusion-tokenizer-mistral",
             ),
         )
 

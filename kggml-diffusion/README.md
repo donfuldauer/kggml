@@ -4,6 +4,19 @@ On-device text-to-image generation with [stable-diffusion.cpp](https://github.co
 Android, iOS and JVM Desktop. stable-diffusion.cpp is linked dynamically against the shared ggml in `:kggml-runtime`;
 see [`native/README.md`](native/README.md) for the native layer, its C ABI and the build scripts.
 
+The engine embeds only the CLIP vocabulary of SD 1.x / 2.x / XL. The DiT model families need an optional tokenizer
+add-on (from 0.5.0 on; #450), installed once before the engine loads such a model:
+
+| Models | Add-on | Install |
+| --- | --- | --- |
+| SD3 / 3.5, FLUX.1, Chroma, Anima | `com.donfuldauer:kggml-diffusion-tokenizer-t5` | `T5Tokenizer.install()` |
+| Wan 2.1 / 2.2 | `com.donfuldauer:kggml-diffusion-tokenizer-umt5` | `Umt5Tokenizer.install()` |
+| Qwen-Image (+ Edit), Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1, Anima | `com.donfuldauer:kggml-diffusion-tokenizer-qwen` | `QwenTokenizer.install()` |
+| FLUX.2, ERNIE-Image | `com.donfuldauer:kggml-diffusion-tokenizer-mistral` | `MistralTokenizer.install()` |
+
+Without it, the engine throws an `InvalidInputException` naming the add-on while loading the model
+([`../kggml-diffusion-tokenizer-t5/README.md`](../kggml-diffusion-tokenizer-t5/README.md)).
+
 ```kotlin
 val engine = DiffusionEngine(
     modelPath = "/path/to/sd-v1-5-q8_0.gguf",

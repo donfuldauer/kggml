@@ -42,6 +42,7 @@ kotlin {
             implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
             implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images for vision models (from 0.5.0 on)
             implementation("com.donfuldauer:kggml-diffusion") // text-to-image
+            implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.5.0 on)
             implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
             implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.5.0 on)
             implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
@@ -51,7 +52,7 @@ kotlin {
     // snippet:end gradle-dependencies
 }
 
-// The ten libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
+// The fourteen libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
 val kggmlProjects = listOf(
     ":kggml-core-api",
     ":kggml-runtime",
@@ -60,6 +61,10 @@ val kggmlProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-llama-multimodal",
+    ":kggml-diffusion-tokenizer-t5",
+    ":kggml-diffusion-tokenizer-umt5",
+    ":kggml-diffusion-tokenizer-qwen",
+    ":kggml-diffusion-tokenizer-mistral",
     ":kggml-diffusion",
     ":kggml-model-manager",
     ":kggml-audio",

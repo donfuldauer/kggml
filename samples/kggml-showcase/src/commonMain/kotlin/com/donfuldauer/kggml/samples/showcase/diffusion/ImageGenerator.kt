@@ -9,6 +9,10 @@ import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
 import com.donfuldauer.kggml.diffusion.DiffusionImageToImageParams
+import com.donfuldauer.kggml.diffusion.tokenizer.mistral.MistralTokenizer
+import com.donfuldauer.kggml.diffusion.tokenizer.qwen.QwenTokenizer
+import com.donfuldauer.kggml.diffusion.tokenizer.t5.T5Tokenizer
+import com.donfuldauer.kggml.diffusion.tokenizer.umt5.Umt5Tokenizer
 import com.donfuldauer.kggml.models.ModelInspector
 import com.donfuldauer.kggml.models.defaultModelFileSystem
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
@@ -66,11 +70,25 @@ object DiffusionImageGeneratorFactory : ImageGeneratorFactory {
         // imageToImage loads the VAE encoder too, for the studio's "Refine" action.
         @OptIn(ExperimentalKggmlApi::class)
         val options = DiffusionEngineOptions(imageToImage = true)
+        installTokenizers()
         val engine = DiffusionEngine(modelPath, config, options)
         val estimate = runCatching { ModelInspector.inspectFile(modelPath).estimatedPeakRam.totalBytes }
             .getOrElse { defaultModelFileSystem().size(modelPath).coerceAtLeast(0) }
         return DiffusionImageGenerator(engine, modelPath, estimate)
     }
+}
+
+/**
+ * The showcase opens any model file the user picks, so it ships every tokenizer add-on (#450): SD3 / FLUX.1 / Chroma
+ * (T5), Wan (UMT5), Qwen-Image / Z-Image (Qwen2), FLUX.2 (Mistral). An app for SD 1.x / 2.x / XL needs none of them.
+ * Idempotent.
+ */
+@OptIn(ExperimentalKggmlApi::class)
+private fun installTokenizers() {
+    T5Tokenizer.install()
+    Umt5Tokenizer.install()
+    QwenTokenizer.install()
+    MistralTokenizer.install()
 }
 
 /** [ImageGenerator] over a [DiffusionEngine]. */

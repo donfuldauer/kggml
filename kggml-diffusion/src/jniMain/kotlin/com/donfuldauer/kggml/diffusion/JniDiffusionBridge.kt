@@ -70,6 +70,10 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
 
     override fun abortRequested(context: Long): Boolean = KggmlDiffusionJni.nativeAbortRequested(context) != 0
 
+    override fun registerVocab(address: Long): Int = KggmlDiffusionJni.nativeRegisterVocab(address)
+
+    override fun vocabRegistered(kind: Int): Boolean = KggmlDiffusionJni.nativeVocabRegistered(kind) != 0
+
     override fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
         val ints = IntArray(KggmlDiffusionJni.GENERATE_INT_COUNT)
         ints[0] = params.width

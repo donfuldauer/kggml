@@ -106,8 +106,10 @@ cet=()
 # engine (readelf only: it reads ELF files of any architecture).
 if [[ ${engines} -eq 1 ]]; then
   lib="${REPO_ROOT}/build/native-release-install/lib"
-  # llama_mtmd: kggml-llama-multimodal's add-on library (issue #450), linking llama's library instead of the runtime.
-  for engine in whisper llama llama_mtmd diffusion; do
+  # llama_mtmd: kggml-llama-multimodal's add-on library (issue #450), linking llama's library instead of the runtime;
+  # diffusion_vocab_<name>: the tokenizer add-ons' data libraries, linking no Kggml or ggml library at all.
+  for engine in whisper llama llama_mtmd diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen \
+    diffusion_vocab_mistral; do
     core="${lib}/libkggml_${engine}.so.0"
     jni="${lib}/libkggml_${engine}_jni.so"
     [[ -f "${core}" && -f "${jni}" ]] || {
@@ -117,7 +119,14 @@ if [[ ${engines} -eq 1 ]]; then
     needed="$(readelf -d "${core}" | sed -n 's/.*NEEDED.*\[\(.*\)\].*/\1/p')"
     deps=(libggml-base.so libggml.so libkggml_runtime.so)
     [[ "${engine}" != llama_mtmd ]] || deps=(libggml-base.so libkggml_llama.so)
-    for dep in "${deps[@]}"; do
+    if [[ "${engine}" == diffusion_vocab_* ]]; then
+      deps=()
+      if grep -Eq '^lib(ggml|kggml_)' <<<"${needed}"; then
+        echo "FAIL: libkggml_${engine} links a Kggml / ggml library (it is data only): $(echo "${needed}" | xargs)" >&2
+        exit 1
+      fi
+    fi
+    for dep in ${deps[@]+"${deps[@]}"}; do
       grep -q "^${dep}\." <<<"${needed}" || {
         echo "FAIL: libkggml_${engine} does not link ${dep} dynamically (NEEDED: $(echo "${needed}" | xargs))" >&2
         exit 1

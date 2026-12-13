@@ -1,0 +1,14 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-diffusion-tokenizer-umt5>
+final object com.donfuldauer.kggml.diffusion.tokenizer.umt5/Umt5Tokenizer { // com.donfuldauer.kggml.diffusion.tokenizer.umt5/Umt5Tokenizer|null[0]
+    final val isInstalled // com.donfuldauer.kggml.diffusion.tokenizer.umt5/Umt5Tokenizer.isInstalled|{}isInstalled[0]
+        final fun <get-isInstalled>(): kotlin/Boolean // com.donfuldauer.kggml.diffusion.tokenizer.umt5/Umt5Tokenizer.isInstalled.<get-isInstalled>|<get-isInstalled>(){}[0]
+
+    final fun install() // com.donfuldauer.kggml.diffusion.tokenizer.umt5/Umt5Tokenizer.install|install(){}[0]
+}

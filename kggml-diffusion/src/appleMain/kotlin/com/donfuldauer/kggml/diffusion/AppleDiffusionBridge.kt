@@ -17,11 +17,14 @@ import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_free
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_view
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_last_error
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_progress_phase
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_register_vocab
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_request_abort
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_system_info
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_upstream_commit
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_upstream_version
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_version
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_vocab_data
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_vocab_registered
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
@@ -121,6 +124,11 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
     override fun clearAbort(context: Long) = kggml_diffusion_clear_abort(contextPtr(context))
 
     override fun abortRequested(context: Long): Boolean = kggml_diffusion_abort_requested(contextPtr(context)) != 0
+
+    override fun registerVocab(address: Long): Int =
+        kggml_diffusion_register_vocab(address.toCPointer<kggml_diffusion_vocab_data>()).toInt()
+
+    override fun vocabRegistered(kind: Int): Boolean = kggml_diffusion_vocab_registered(kind) != 0
 
     override fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult =
         memScoped {

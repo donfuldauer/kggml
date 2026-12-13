@@ -35,6 +35,7 @@ add_executable(
     test_gpu_failure.cpp
     test_upload.cpp
     test_img2img.cpp
+    test_vocab.cpp
     fixtures.cpp
     # #317: UploadFailures (internal, hidden visibility) is compiled straight into the test binary.
     ${PROJECT_SOURCE_DIR}/src/tensor_alloc.cpp
@@ -45,6 +46,10 @@ target_include_directories(kggml_diffusion_tests PRIVATE ${PROJECT_SOURCE_DIR}/s
 target_include_directories(kggml_diffusion_tests SYSTEM PRIVATE ${KGGML_DIFFUSION_GGML_SOURCE_DIR}/src)
 # kggml::diffusion carries kggml::runtime / kggml::ggml (and GGML_MAX_NAME=128) for the gguf_* fixture writer.
 target_link_libraries(kggml_diffusion_tests PRIVATE kggml::diffusion GTest::gtest_main Threads::Threads)
+# #450: test_vocab.cpp registers each tokenizer add-on's vocabulary.
+foreach(_vocab IN LISTS KGGML_DIFFUSION_VOCAB_ADDONS)
+    target_link_libraries(kggml_diffusion_tests PRIVATE kggml::diffusion_vocab_${_vocab})
+endforeach()
 target_compile_definitions(
     kggml_diffusion_tests
     PRIVATE

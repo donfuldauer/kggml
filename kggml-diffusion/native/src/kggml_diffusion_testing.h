@@ -132,9 +132,10 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_set_ggml_log_tap_target(ggml_log_c
 KGGML_DIFFUSION_API void kggml_diffusion_test_throw_in_next_sd_ctx(void);
 
 /** Kinds of exception kggml_diffusion_test_throw_in_next_sd_ctx_as() throws. */
-#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_RUNTIME_ERROR    1 /* std::runtime_error                                */
-#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_JSON_PARSE_ERROR 2 /* nlohmann::json::parse_error (a malformed header) */
-#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR     3 /* std::system_error, as ggml-vulkan's vk::SystemError   */
+#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_RUNTIME_ERROR      1 /* std::runtime_error                                */
+#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_JSON_PARSE_ERROR   2 /* nlohmann::json::parse_error (a malformed header) */
+#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR       3 /* std::system_error, as ggml-vulkan's vk::SystemError   */
+#define KGGML_DIFFUSION_TEST_SD_CTX_THROW_VOCABULARY_MISSING 4 /* the T5 vocabulary is not registered (#450)          */
 
 /**
  * Like kggml_diffusion_test_throw_in_next_sd_ctx(), throwing a `kind` (KGGML_DIFFUSION_TEST_SD_CTX_THROW_*; 0
@@ -167,6 +168,17 @@ KGGML_DIFFUSION_API int64_t kggml_diffusion_test_live_objects(void);
 KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_resolve_backend(const kggml_diffusion_context_params * params,
                                                                       char * buffer, size_t capacity,
                                                                       int32_t * out_uses_gpu);
+
+/** Forgets every registered tokenizer vocabulary (#450), so a test can start without them. */
+KGGML_DIFFUSION_API void kggml_diffusion_test_unregister_vocabs(void);
+
+/**
+ * Reads the vocabulary of `kind` the way stable-diffusion.cpp's tokenizers do (tokenizers/vocab/vocab.h; for Mistral
+ * the merges, with `secondary` = 1 its vocab.json). `*out_size` = its size in bytes. KGGML_STATUS_INVALID_ARGUMENT
+ * with the add-on message when it is not registered, as a model load would get. KGGML_DIFFUSION_VOCAB_COUNT reads
+ * the embedded CLIP merges.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_read_vocab(int32_t kind, int32_t secondary, size_t * out_size);
 
 #ifdef __cplusplus
 }

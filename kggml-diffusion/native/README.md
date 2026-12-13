@@ -8,8 +8,9 @@
   leejet's ggml fork (`ggml-ext.h` / custom ops) that the shared runtime does not have. A generated build-time header
   shim (`sd_ggml_compat.h`) maps the removed `ggml_*_set_prec` helpers to `ggml_prec_set_acc` so it links cleanly
   against `:kggml-runtime` ggml v1.1.1 (`bb877c0c`). Every translation unit of upstream's `stable-diffusion` library target is compiled
-  (`src/*.cpp`, `src/model_io/*.cpp`, `src/tokenizers/*.cpp`, `src/tokenizers/vocab/*.cpp`, the same GLOB as its
-  `CMakeLists.txt`) plus `thirdparty/zip.c` (kuba--/zip + miniz, for `.ckpt` files); `json.hpp` and `darts.h` are
+  (`src/*.cpp`, `src/model_io/*.cpp`, `src/tokenizers/*.cpp`, the same GLOB as its `CMakeLists.txt`) except
+  `src/tokenizers/vocab/vocab.cpp`, which Kggml replaces (see [Tokenizer vocabularies](#tokenizer-vocabularies-450)),
+  plus `thirdparty/zip.c` (kuba--/zip + miniz, for `.ckpt` files); `json.hpp` and `darts.h` are
   header-only. `sd_version()` / `sd_commit()` are baked from the pin, not from the checkout.
 - The Kggml C ABI in [`include/kggml_diffusion.h`](include/kggml_diffusion.h): context lifecycle, backend selection,
   txt2img generation with a per-step progress callback and a mid-generation abort, RGB8 output, and FFI error
@@ -76,6 +77,23 @@ The pin cannot simply move to a fixed upstream: every newer stable-diffusion.cpp
 rather than upstream ggml (see the pin comment in `CMakeLists.txt`). The overrides are spread over seven headers that
 the sources include relative to themselves, so a build-time patch would have to shadow most of `src/`. Revisit these
 suppressions whenever the pin changes.
+
+## Tokenizer vocabularies (#450)
+
+Upstream's `src/tokenizers/vocab/vocab.cpp` embeds six tokenizer vocabularies (~20 MB). Kggml compiles
+[`src/vocab_registry.cpp`](src/vocab_registry.cpp) in its place: it implements the same `vocab.h` functions, embeds
+only the CLIP merges (every SD 1.x / 2.x / XL model) and serves T5, UMT5, Qwen2 and Mistral from a registry. Their data
+is built here too, as four data-only libraries `libkggml_diffusion_vocab_{t5,umt5,qwen,mistral}`
+([`src/vocab_addon/`](src/vocab_addon)), each upstream's generated header plus one accessor
+([`include/kggml_diffusion_vocab_addons.h`](include/kggml_diffusion_vocab_addons.h)), linking nothing, and a
+`libkggml_diffusion_vocab_<name>_jni` returning the data's address to the Kotlin add-on
+(`:kggml-diffusion-tokenizer-<name>`), which registers it with `kggml_diffusion_register_vocab()`
+([`include/kggml_diffusion_vocab.h`](include/kggml_diffusion_vocab.h)).
+
+A model whose conditioner needs a vocabulary that is not registered throws `VocabularyMissing` from the tokenizer
+constructor inside `new_sd_ctx()`; `kggml_diffusion_context_create()` returns `KGGML_STATUS_INVALID_ARGUMENT` with a
+message naming the add-on (no GPU fallback). CTest: `tests/test_vocab.cpp`. `scripts/ci/audit-diffusion-linkage.sh`
+checks that the data libraries export only their accessor and link no Kggml or ggml library.
 
 ## Build
 

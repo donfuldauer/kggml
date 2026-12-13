@@ -1310,8 +1310,9 @@ else:
 # 8. Module scoping (apple_test_modules, macos_test_modules, native_modules) and the unpublished benchmark harness
 # ------------------------------------------------------------------------------
 ENGINES_AND_RUNTIME = (
-    ":kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-runtime :kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support "
-    ":kggml-whisper"
+    ":kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 "
+    ":kggml-diffusion-tokenizer-umt5 :kggml-llama :kggml-llama-multimodal :kggml-runtime :kggml-runtime-opencl "
+    ":kggml-runtime-vulkan :kggml-test-support :kggml-whisper"
 )
 scope_cases = [
     # (name, paths, apple_test_modules, macos_test_modules, native_modules)
@@ -1323,10 +1324,12 @@ scope_cases = [
     ("runtime commonMain: runtime and its dependents", ["kggml-runtime/src/commonMain/kotlin/A.kt"], ENGINES_AND_RUNTIME, "", ""),
     ("runtime native: every native module", ["kggml-runtime/native/src/x.cpp"], ENGINES_AND_RUNTIME, ENGINES_AND_RUNTIME, "all"),
     ("core-api: every Apple project but the benchmark", ["kggml-core-api/src/commonMain/kotlin/A.kt"],
-     ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-model-manager :kggml-runtime "
+     ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 :kggml-diffusion-tokenizer-umt5 "
+     ":kggml-llama :kggml-llama-multimodal :kggml-model-manager :kggml-runtime "
      ":kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support :kggml-whisper", "", ""),
     ("test-support: the engines", ["kggml-test-support/src/commonMain/kotlin/A.kt"],
-     ":kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-test-support :kggml-whisper", "", ""),
+     ":kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 :kggml-diffusion-tokenizer-umt5 "
+     ":kggml-llama :kggml-llama-multimodal :kggml-test-support :kggml-whisper", "", ""),
     ("two engines union", ["kggml-llama/src/commonTest/kotlin/A.kt", "kggml-whisper/src/iosTest/kotlin/B.kt"],
      ":kggml-llama :kggml-llama-multimodal :kggml-whisper", "", ""),
     ("opencl native: OpenCL only on Android", ["kggml-runtime-opencl/native/src/x.cpp"], "", "", "opencl"),
