@@ -1,0 +1,6 @@
+public final class com/donfuldauer/kggml/diffusion/tokenizer/umt5/Umt5Tokenizer {
+	public static final field INSTANCE Lcom/donfuldauer/kggml/diffusion/tokenizer/umt5/Umt5Tokenizer;
+	public final fun install ()V
+	public final fun isInstalled ()Z
+}
+

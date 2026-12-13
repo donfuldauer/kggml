@@ -506,6 +506,7 @@ install(
     FILES
         include/kggml_diffusion.h
         include/kggml_diffusion_vocab.h
+        include/kggml_diffusion_vocab_addons.h
         "${KGGML_DIFFUSION_SOURCE_DIR}/include/stable-diffusion.h"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )

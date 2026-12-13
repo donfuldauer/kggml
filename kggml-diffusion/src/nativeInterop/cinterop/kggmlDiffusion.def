@@ -8,7 +8,7 @@
 package = com.donfuldauer.kggml.diffusion.cinterop
 headers = kggml_diffusion.h
 # kggml_runtime.h is included for kggml_status. (kggml_status_name() is bound by :kggml-runtime, not here.)
-headerFilter = kggml_diffusion.h kggml_runtime.h
+headerFilter = kggml_diffusion.h kggml_diffusion_vocab.h kggml_runtime.h
 # Keep enums as plain integers so unknown (future) native values never crash the bindings.
 nonStrictEnums = kggml_status kggml_backend_kind
 linkerOpts = -lc++

@@ -3,7 +3,7 @@
 // that needs an unregistered one fails to load with INVALID_ARGUMENT naming the add-on, never a crash.
 #include "fixtures.hpp"
 
-#include "kggml_diffusion_vocab.h"
+#include "kggml_diffusion_vocab_addons.h"
 
 #include <array>
 #include <string>

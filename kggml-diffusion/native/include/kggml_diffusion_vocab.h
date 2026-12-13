@@ -4,7 +4,7 @@
  * libkggml_diffusion embeds only the CLIP vocabulary (every SD 1.x / 2.x / XL model needs it). The T5, UMT5, Qwen2
  * and Mistral vocabularies (~19 MB together) live in the opt-in tokenizer add-ons, one data library each
  * (libkggml_diffusion_vocab_<name>, published as com.donfuldauer:kggml-diffusion-tokenizer-<name>). An add-on's
- * library exports one accessor returning a static kggml_diffusion_vocab_data; the app hands that pointer to the
+ * library exports one accessor (kggml_diffusion_vocab_addons.h) returning a static kggml_diffusion_vocab_data; the app hands that pointer to the
  * engine with kggml_diffusion_register_vocab() (the Kotlin add-on's install() does this). The add-ons link nothing:
  * this header holds only data types.
  *
@@ -50,26 +50,6 @@ typedef struct kggml_diffusion_vocab_data {
     const unsigned char * secondary;
     size_t secondary_size;
 } kggml_diffusion_vocab_data;
-
-/* The accessors of the tokenizer add-ons' libraries (libkggml_diffusion_vocab_<name>): each returns its static data. */
-#if defined(_WIN32) || defined(__CYGWIN__)
-#    if defined(KGGML_DIFFUSION_VOCAB_ADDON_BUILD)
-#        define KGGML_DIFFUSION_VOCAB_ADDON_API __declspec(dllexport)
-#    else
-#        define KGGML_DIFFUSION_VOCAB_ADDON_API
-#    endif
-#else
-#    define KGGML_DIFFUSION_VOCAB_ADDON_API __attribute__((visibility("default")))
-#endif
-
-/** libkggml_diffusion_vocab_t5 (kggml-diffusion-tokenizer-t5). */
-KGGML_DIFFUSION_VOCAB_ADDON_API const kggml_diffusion_vocab_data * kggml_diffusion_vocab_t5(void);
-/** libkggml_diffusion_vocab_umt5 (kggml-diffusion-tokenizer-umt5). */
-KGGML_DIFFUSION_VOCAB_ADDON_API const kggml_diffusion_vocab_data * kggml_diffusion_vocab_umt5(void);
-/** libkggml_diffusion_vocab_qwen (kggml-diffusion-tokenizer-qwen). */
-KGGML_DIFFUSION_VOCAB_ADDON_API const kggml_diffusion_vocab_data * kggml_diffusion_vocab_qwen(void);
-/** libkggml_diffusion_vocab_mistral (kggml-diffusion-tokenizer-mistral). */
-KGGML_DIFFUSION_VOCAB_ADDON_API const kggml_diffusion_vocab_data * kggml_diffusion_vocab_mistral(void);
 
 #ifdef __cplusplus
 }

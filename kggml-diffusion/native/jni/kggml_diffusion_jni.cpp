@@ -362,6 +362,21 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Tokenizer vocabularies (#450)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `address` is the `const kggml_diffusion_vocab_data *` a tokenizer add-on's JNI library returned (its static data).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeRegisterVocab)(JNIEnv *, jclass, jlong address) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): the address crosses JNI as a jlong
+    const auto * data = reinterpret_cast<const kggml_diffusion_vocab_data *>(static_cast<std::uintptr_t>(address));
+    return kggml_diffusion_register_vocab(data);
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeVocabRegistered)(JNIEnv *, jclass, jint kind) {
+    return kggml_diffusion_vocab_registered(kind);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Generation
 // ---------------------------------------------------------------------------------------------------------------
 

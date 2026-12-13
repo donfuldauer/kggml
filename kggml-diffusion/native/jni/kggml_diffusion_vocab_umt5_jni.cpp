@@ -1,7 +1,7 @@
 // kggml_diffusion_vocab_umt5_jni.cpp - JNI entry of kggml-diffusion-tokenizer-umt5 (#450): the address of
 // libkggml_diffusion_vocab_umt5's static vocabulary data, which the Kotlin add-on hands to the engine
 // (kggml_diffusion_register_vocab()). The data stays valid while the library is loaded, i.e. for the process.
-#include "kggml_diffusion_vocab.h"
+#include "kggml_diffusion_vocab_addons.h"
 
 #include <jni.h>
 

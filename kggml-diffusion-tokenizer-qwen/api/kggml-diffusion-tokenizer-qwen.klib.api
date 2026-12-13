@@ -1,0 +1,14 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-diffusion-tokenizer-qwen>
+final object com.donfuldauer.kggml.diffusion.tokenizer.qwen/QwenTokenizer { // com.donfuldauer.kggml.diffusion.tokenizer.qwen/QwenTokenizer|null[0]
+    final val isInstalled // com.donfuldauer.kggml.diffusion.tokenizer.qwen/QwenTokenizer.isInstalled|{}isInstalled[0]
+        final fun <get-isInstalled>(): kotlin/Boolean // com.donfuldauer.kggml.diffusion.tokenizer.qwen/QwenTokenizer.isInstalled.<get-isInstalled>|<get-isInstalled>(){}[0]
+
+    final fun install() // com.donfuldauer.kggml.diffusion.tokenizer.qwen/QwenTokenizer.install|install(){}[0]
+}

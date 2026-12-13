@@ -1,7 +1,7 @@
 // kggml_diffusion_vocab_mistral.cpp - libkggml_diffusion_vocab_mistral (#450): the Mistral BPE merges and vocab.json (FLUX.2, ERNIE-Image),
 // as data for kggml_diffusion_register_vocab(). Links nothing; the bytes are stable-diffusion.cpp's own generated
 // tokenizers/vocab/mistral.hpp at the pinned commit.
-#include "kggml_diffusion_vocab.h"
+#include "kggml_diffusion_vocab_addons.h"
 
 #include "tokenizers/vocab/mistral.hpp"
 

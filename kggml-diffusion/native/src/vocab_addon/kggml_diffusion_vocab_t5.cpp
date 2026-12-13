@@ -2,7 +2,7 @@
 // as data for kggml_diffusion_register_vocab(). Links nothing; the bytes are stable-diffusion.cpp's own generated
 // tokenizers/vocab/clip_t5.hpp at the pinned commit.
 // clip_t5.hpp also holds the CLIP merges, which the engine embeds; unreferenced here, that static array is not emitted.
-#include "kggml_diffusion_vocab.h"
+#include "kggml_diffusion_vocab_addons.h"
 
 #include "tokenizers/vocab/clip_t5.hpp"
 
