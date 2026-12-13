@@ -7,6 +7,7 @@ package com.donfuldauer.kggml.upscaler
  * Members are deliberately public inside this internal object: Kotlin mangles the JVM names of `internal`
  * members, which would break the JNI symbol names. The model path crosses as a UTF-8 `ByteArray`.
  */
+@Suppress("TooManyFunctions") // One external function per JNI entry point.
 internal object KggmlUpscalerJni {
     const val VERSION_MODULE: Int = 0
     const val VERSION_UPSTREAM: Int = 1

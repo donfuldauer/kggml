@@ -52,6 +52,7 @@ import kotlinx.cinterop.value
  * linked statically through this module's klib (`libkggml_upscaler.a`), so there is nothing to load at runtime.
  */
 @OptIn(ExperimentalForeignApi::class)
+@Suppress("TooManyFunctions") // One function per C ABI entry point.
 internal object AppleUpscalerBridge : NativeUpscalerBridge {
     override fun moduleVersion(): String = kggml_upscaler_version()?.toKString().orEmpty()
 

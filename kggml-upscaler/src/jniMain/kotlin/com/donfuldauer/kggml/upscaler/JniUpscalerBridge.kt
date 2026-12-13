@@ -9,6 +9,7 @@ package com.donfuldauer.kggml.upscaler
  *
  * @param loadLibraries loads `kggml_upscaler_jni` and its dependencies; invoked once, before any native call.
  */
+@Suppress("TooManyFunctions") // One function per C ABI entry point.
 internal class JniUpscalerBridge(loadLibraries: () -> Unit) : NativeUpscalerBridge {
     init {
         loadLibraries()
@@ -25,12 +26,15 @@ internal class JniUpscalerBridge(loadLibraries: () -> Unit) : NativeUpscalerBrid
     override fun lastError(): String = KggmlUpscalerJni.nativeLastError().orEmpty()
 
     override fun create(params: RawUpscalerParams): RawHandleResult {
-        val ints = IntArray(KggmlUpscalerJni.PARAM_COUNT)
-        ints[0] = params.backend
-        ints[1] = params.gpuDevice
-        ints[2] = params.threads
-        ints[3] = params.tileSize
-        ints[4] = if (params.offloadParamsToCpu) 1 else 0
+        // backend, gpu_device, n_threads, tile_size, offload_params_to_cpu (KggmlUpscalerJni.PARAM_COUNT).
+        val ints = intArrayOf(
+            params.backend,
+            params.gpuDevice,
+            params.threads,
+            params.tileSize,
+            if (params.offloadParamsToCpu) 1 else 0,
+        )
+        check(ints.size == KggmlUpscalerJni.PARAM_COUNT)
         val out = LongArray(1)
         val status = KggmlUpscalerJni.nativeCreate(params.modelPath.encodeToByteArray(), ints, out)
         return RawHandleResult(status, if (status == UpscalerStatus.OK) out[0] else 0L)

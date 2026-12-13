@@ -19,6 +19,7 @@ import kotlin.concurrent.atomics.AtomicReference
  * message is thread-local). Every method taking a handle except [requestAbort] and [abortRequested] must be called from
  * the owning upscaler's serial dispatcher.
  */
+@Suppress("TooManyFunctions") // One function per C ABI entry point.
 internal interface NativeUpscalerBridge {
     fun moduleVersion(): String
 
@@ -160,7 +161,9 @@ internal class UpscalerBridgeHolder(private val factory: () -> NativeUpscalerBri
             factory()
         } catch (e: InferenceException) {
             throw e
-        } catch (t: Throwable) {
+        } catch (
+            @Suppress("TooGenericExceptionCaught") t: Throwable, // A library load failure (UnsatisfiedLinkError, ...), typed.
+        ) {
             throw NativeFailureException(
                 message = "Failed to load the Kggml upscaler native library: ${t.message ?: t::class.simpleName}",
                 cause = t,

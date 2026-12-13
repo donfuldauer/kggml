@@ -117,6 +117,7 @@ internal class UpscalerBackendSource(
  * Experimental: new in 0.5.0.
  */
 @ExperimentalKggmlApi
+@Suppress("TooManyFunctions") // The InferenceEngine surface plus one function per upscaler-thread step.
 public class ImageUpscaler internal constructor(
     /** The model file this upscaler was loaded from. */
     public val modelPath: String,
@@ -295,7 +296,9 @@ public class ImageUpscaler internal constructor(
     internal suspend fun start() {
         try {
             executor.execute { load() }
-        } catch (failure: Throwable) {
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: Throwable, // Close the half-opened upscaler, then rethrow.
+        ) {
             close()
             throw failure
         }
@@ -338,7 +341,7 @@ public class ImageUpscaler internal constructor(
         try {
             val raw = bridge.info(created)
             bridge.check(raw.status, "kggml_upscaler_get_info", requested)
-            if (raw.scale != 1 && raw.scale != 2 && raw.scale != 4) {
+            if (raw.scale !in SUPPORTED_SCALES) {
                 // A supported model never reports this; guards against an upstream change.
                 throw ModelLoadException("unexpected ESRGAN scale ${raw.scale}")
             }
@@ -353,7 +356,9 @@ public class ImageUpscaler internal constructor(
                     deviceName = BackendFallbackTracker.activeDeviceName(backend, options.gpuDevice, backends.diagnostics),
                 ),
             )
-        } catch (failure: Throwable) {
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: Throwable, // Free the native upscaler, then rethrow.
+        ) {
             freeAll()
             throw failure
         }
@@ -453,6 +458,9 @@ public class ImageUpscaler internal constructor(
 
         private val nextInstanceId = AtomicInt(0)
 
+        /** The factors stable-diffusion.cpp's ESRGAN loader detects (`get_upscale_factor()`). */
+        private val SUPPORTED_SCALES = setOf(1, 2, 4)
+
         /** Version information of the loaded native upscaler library. */
         public fun nativeInfo(): UpscalerNativeInfo = nativeInfo(UpscalerBridgeHolder.platform.get())
 
@@ -470,6 +478,7 @@ public class ImageUpscaler internal constructor(
                 "AUTO skips ${excluded.sorted().joinToString()} for the upscaler on this platform (missing kernels, #238)"
             }
 
+        @Suppress("LongParameterList") // Every collaborator is injectable for the tests; the public factory has three.
         internal suspend fun open(
             modelPath: String,
             backendConfig: BackendConfig,
