@@ -49,7 +49,8 @@
       "sizeBytes": 1066227232,
       "license": "Apache-2.0",
       "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/LICENSE",
-      "set": "extended"
+      "set": "extended",
+      "draft": "llama-qwen05-q4km"
     },
     {
       "id": "diffusion-sdxs-512",

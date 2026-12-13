@@ -11,6 +11,7 @@ import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.KvCacheConfig
 import com.donfuldauer.kggml.llama.KvCacheType
 import com.donfuldauer.kggml.llama.LlamaContextConfig
+import com.donfuldauer.kggml.llama.LlamaDraftModel
 import com.donfuldauer.kggml.llama.LlamaEngine
 import com.donfuldauer.kggml.llama.LlamaEngineOptions
 import com.donfuldauer.kggml.llama.LlamaGrammar
@@ -128,6 +129,21 @@ internal object LlamaContextShiftSnippet {
         if (engine.chatDroppedMessages > 0) println("${engine.chatDroppedMessages} earlier messages are no longer in context")
     }
     // snippet:end llama-context-shift
+}
+
+internal object LlamaSpeculativeSnippet {
+    // snippet:start llama-speculative
+    // Speculative decoding is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun fastReply(modelPath: String, draftPath: String, prompt: String): String =
+        // A small model with the same tokenizer (e.g. Qwen2.5-0.5B-Instruct for Qwen2.5-7B-Instruct) drafts tokens that
+        // the model checks in one batched decode: the reply is the model's own, only faster when drafts are accepted.
+        LlamaEngine(modelPath, options = LlamaEngineOptions(draftModel = LlamaDraftModel(draftPath))).use { engine ->
+            val reply = engine.generateText(prompt, GenerationOptions.GREEDY.copy(maxTokens = 256)).text
+            println("acceptance rate ${engine.speculativeStats?.acceptanceRate}")
+            reply
+        }
+    // snippet:end llama-speculative
 }
 
 internal object LlamaKvCacheSnippet {

@@ -12,6 +12,7 @@ package com.donfuldauer.kggml.llama
  * `bytes(CHAT_TEMPLATE)` is the tiny chat model of `tiny_chat_model_path()`: the same file plus a
  * `tokenizer.chat_template` KV appended last. `bytes(heads = 1)` is the head-32 variant of `tiny_head32_model_path()`
  * (one 32-wide attention head, for quantized KV caches, #295): the same tensors with other head counts.
+ * `bytes(variant = ...)` are the draft-model variants of `tiny_variant_model_path()` (speculative decoding, #299).
  */
 internal object TinyLlamaModel {
     const val VOCAB = 288
@@ -32,6 +33,22 @@ internal object TinyLlamaModel {
     const val CHAT_TEMPLATE: String =
         "{{ bos_token }}{% for m in messages %}{{ m['role'] }} {{ m['content'] }}</s>{% endfor %}" +
             "{% if add_generation_prompt %}assistant {% endif %}"
+
+    /** Draft-model variants of the tiny model (`TinyVariant` in `tiny_model.hpp`, #299). */
+    enum class Variant {
+        /** The plain model. */
+        BASE,
+
+        /** The plain model with noise added to its feed-forward weights: a related draft, partly accepted. */
+        ALT_WEIGHTS,
+
+        /** Token 260 spelled `"A"` instead of `"a"`: the vocabulary check rejects it as a draft. */
+        INCOMPATIBLE_VOCAB,
+    }
+
+    /** The xorshift seed and scale of [Variant.ALT_WEIGHTS]'s feed-forward noise (`kTinyAltSeed`, `kTinyAltScale`). */
+    private const val ALT_SEED = 0x85EBCA6B.toInt()
+    private const val ALT_SCALE = 0.25f
 
     /** Attention heads of the plain model (16 wide); `bytes(heads = 1)` is the head-32 variant. */
     const val HEADS = 2
@@ -56,7 +73,7 @@ internal object TinyLlamaModel {
      * The model file contents; with [chatTemplate] plus a `tokenizer.chat_template` KV appended after every other KV,
      * with [heads] attention heads (and as many KV heads) of `EMBD / heads` values each.
      */
-    fun bytes(chatTemplate: String? = null, heads: Int = HEADS): ByteArray {
+    fun bytes(chatTemplate: String? = null, heads: Int = HEADS, variant: Variant = Variant.BASE): ByteArray {
         val headsKv = heads
         val kv = GgufKv()
         kv.str("general.architecture", "llama")
@@ -72,15 +89,20 @@ internal object TinyLlamaModel {
         kv.u32("llama.rope.dimension_count", EMBD / heads)
         kv.f32("llama.rope.freq_base", 10000.0f)
         kv.u32("llama.vocab_size", VOCAB)
-        spmVocab(kv)
+        spmVocab(kv, incompatible = variant == Variant.INCOMPATIBLE_VOCAB)
         if (chatTemplate != null) kv.str("tokenizer.chat_template", chatTemplate)
 
         // Tensors (F32), created in the same order (and drawing from the same xorshift stream) as tiny_model.cpp.
         val nEmbdKv = EMBD / heads * headsKv
         val rng = XorShiftRng(0x9E3779B9.toInt())
+        val alt = XorShiftRng(ALT_SEED)
         val tensors = ArrayList<GgufTensor>()
         fun tensor(name: String, ne0: Int, ne1: Int, norm: Boolean) {
-            tensors += GgufTensor.of(name, ne0, ne1) { if (norm) 1f else rng.next(0.5f) }
+            val perturbed = variant == Variant.ALT_WEIGHTS && name.startsWith("blk.0.ffn_")
+            tensors += GgufTensor.of(name, ne0, ne1) {
+                val value = if (norm) 1f else rng.next(0.5f)
+                if (perturbed) value + alt.next(ALT_SCALE) else value
+            }
         }
         tensor("token_embd.weight", EMBD, VOCAB, false)
         tensor("output_norm.weight", EMBD, 0, true)
@@ -98,7 +120,7 @@ internal object TinyLlamaModel {
     }
 
     /** The tiny SentencePiece vocabulary with byte fallback ([VOCAB] tokens) and its special token KVs, in this order. */
-    fun spmVocab(kv: GgufKv) {
+    fun spmVocab(kv: GgufKv, incompatible: Boolean = false) {
         val tokens = ArrayList<String>()
         val scores = ArrayList<Float>()
         val types = ArrayList<Int>()
@@ -112,7 +134,7 @@ internal object TinyLlamaModel {
         add("</s>", 0f, TYPE_CONTROL)
         for (b in 0 until 256) add("<0x" + b.toString(16).uppercase().padStart(2, '0') + ">", 0f, TYPE_BYTE)
         add("▁", -1f, TYPE_NORMAL)
-        for (c in 'a'..'z') add(c.toString(), -2f, TYPE_NORMAL)
+        for (c in 'a'..'z') add(if (incompatible && c == 'a') "A" else c.toString(), -2f, TYPE_NORMAL)
         add("▁ab", -0.5f, TYPE_NORMAL)
         add("▁z", -0.5f, TYPE_NORMAL)
         check(tokens.size == VOCAB)

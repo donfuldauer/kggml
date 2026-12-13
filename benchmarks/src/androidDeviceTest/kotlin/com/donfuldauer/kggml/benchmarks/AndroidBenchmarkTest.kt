@@ -11,8 +11,8 @@ import org.junit.Test
  * Runs one benchmark scenario on the connected device / emulator (`scripts/ci/benchmark.py android`).
  *
  * Instrumentation arguments `kggml.bench.<option>` carry the same options as the JVM command line
- * ([BenchmarkOptions]); `kggml.bench.model`, `kggml.bench.audio` and `kggml.bench.out` are file names under this test
- * APK's `files/kggml-bench/` (the driver copies the inputs there with `run-as`). The report adds `peakRssRawMb`
+ * ([BenchmarkOptions]); `kggml.bench.model`, `kggml.bench.draft`, `kggml.bench.audio` and `kggml.bench.out` are file
+ * names under this test APK's `files/kggml-bench/` (the driver copies the inputs there with `run-as`). The report adds `peakRssRawMb`
  * (`VmHWM` of `/proc/self/status`) to its details. Without `kggml.bench.scenario` the test is skipped, so ordinary
  * device-test runs stay fast.
  */

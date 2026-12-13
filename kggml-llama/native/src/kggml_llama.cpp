@@ -121,7 +121,7 @@ bool abort_callback(void * user_data) {
 #else
     (void) polls;
 #endif
-    return c->abort.load(std::memory_order_acquire);
+    return abort_requested(c);
 }
 
 kggml_status check_context(const kggml_llama_context * context) noexcept {
@@ -462,7 +462,7 @@ bool any_admissible(const llama_token_data_array & arr) {
 kggml_status process_batch(kggml_llama_context * context, llama_batch_ext * batch) {
     const int32_t ret = llama_process(context->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
     if (ret == 0) return KGGML_STATUS_OK;
-    if (ret == 2 || context->abort.load(std::memory_order_acquire)) {
+    if (ret == 2 || abort_requested(context)) {
         return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
     }
     if (ret == 1) {
@@ -476,19 +476,30 @@ kggml_status process_batch(kggml_llama_context * context, llama_batch_ext * batc
     return fail(KGGML_STATUS_NATIVE_FAILURE, ("llama_process (decode) failed with " + std::to_string(ret)).c_str());
 }
 
-/// Feeds `tokens` to llama_process() in llama_n_batch() slices at positions pos0.. of `seq_id` and records whether
-/// the last token's logits were computed. The arguments are validated by the caller (kggml_llama_decode(), the
-/// load-time warm-up).
+} // namespace
+
+/// Feeds `tokens` to llama_process() in llama_n_batch() slices at positions pos0.. of `seq_id` and records which
+/// outputs were computed (see DecodeOutputs). The arguments are validated by the caller (kggml_llama_decode(), the
+/// load-time warm-up, the speculative step).
 kggml_status decode_tokens(kggml_llama_context * context, const kggml_llama_token * tokens, int32_t n_tokens,
-                           int32_t pos0, int32_t seq_id, int32_t logits_last) {
+                           int32_t pos0, int32_t seq_id, DecodeOutputs outputs) {
     context->logits_valid = false;
+    context->outputs_first = 0;
+    context->outputs_count = 0;
     const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+    if (outputs == DecodeOutputs::ALL &&
+        (n_tokens > n_batch || static_cast<uint32_t>(n_tokens) > context->n_outputs_max)) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    "every token's logits need one batch within n_batch / n_outputs_max");
+    }
     llama_batch_ext * batch = context->batch;
+    int32_t last_slice = 0;
     for (int32_t start = 0; start < n_tokens; start += n_batch) {
-        if (context->abort.load(std::memory_order_acquire)) {
+        if (abort_requested(context)) {
             return fail(KGGML_STATUS_CANCELLED, "decode cancelled");
         }
         const int32_t n = std::min(n_batch, n_tokens - start);
+        last_slice = n;
         llama_batch_ext_clear(batch);
         for (int32_t i = 0; i < n; ++i) {
             const llama_pos pos = pos0 + start + i;
@@ -498,15 +509,25 @@ kggml_status decode_tokens(kggml_llama_context * context, const kggml_llama_toke
                                                           std::to_string(start + i) + " (" + std::to_string(idx) + ")")
                                                              .c_str());
             }
-            if (logits_last != 0 && start + i == n_tokens - 1 && !llama_batch_ext_set_output_logits(batch, idx, true)) {
+            const bool output =
+                outputs == DecodeOutputs::ALL || (outputs == DecodeOutputs::LAST && start + i == n_tokens - 1);
+            if (output && !llama_batch_ext_set_output_logits(batch, idx, true)) {
                 return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_batch_ext_set_output_logits failed");
             }
         }
         if (const auto s = process_batch(context, batch); s != KGGML_STATUS_OK) return s;
     }
-    context->logits_valid = logits_last != 0;
+    context->logits_valid = outputs != DecodeOutputs::NONE;
+    if (outputs == DecodeOutputs::ALL) {
+        context->outputs_count = n_tokens;
+    } else if (outputs == DecodeOutputs::LAST) {
+        context->outputs_first = last_slice - 1;
+        context->outputs_count = 1;
+    }
     return KGGML_STATUS_OK;
 }
+
+namespace {
 
 /// A logit as an ordering key: NaN (a degenerate model output) ranks below every number, so the comparators below
 /// stay a strict weak ordering (#387).
@@ -816,7 +837,7 @@ kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const S
     std::vector<int32_t> output_index; // batch index of each output token of the current slice
     const auto max_outputs = static_cast<int32_t>(context->n_outputs_max);
     for (int32_t start = 0, n = 0; start < out.n_tokens; start += n) {
-        if (context->abort.load(std::memory_order_acquire)) {
+        if (abort_requested(context)) {
             return fail(KGGML_STATUS_CANCELLED, "score cancelled");
         }
         // Tokens before first_output produce no row: the slice may reach max_outputs tokens past them.
@@ -848,6 +869,7 @@ kggml_status score_tokens(kggml_llama_context * context, int32_t seq_id, const S
         }
     }
     context->logits_valid = true;
+    context->outputs_count = 0; // the rows were written out; only idx = -1 samples the last one
     // llama_decode() applied any pending K rotation (#387).
     context->shift_pending = false;
     return KGGML_STATUS_OK;
@@ -908,7 +930,7 @@ std::string warm_up(kggml_llama_context * context) {
             if (n <= done) break;
             done = n;
             llama_memory_clear(memory, true);
-            if (decode_tokens(context, tokens.data(), n, 0, 0, 1) != KGGML_STATUS_OK) {
+            if (decode_tokens(context, tokens.data(), n, 0, 0, DecodeOutputs::LAST) != KGGML_STATUS_OK) {
                 why = "decode failed (" + std::to_string(n) + " tokens): " + last_error();
                 break;
             }
@@ -1302,7 +1324,7 @@ KGGML_LLAMA_API void kggml_llama_clear_abort(kggml_llama_context * context) {
 }
 
 KGGML_LLAMA_API int32_t kggml_llama_abort_requested(const kggml_llama_context * context) {
-    return context != nullptr && context->abort.load(std::memory_order_acquire) ? 1 : 0;
+    return context != nullptr && kggml::llama::abort_requested(context) ? 1 : 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1348,7 +1370,9 @@ KGGML_LLAMA_API kggml_status kggml_llama_decode(kggml_llama_context * context, c
         };
         kggml_status status = KGGML_STATUS_OK;
         try {
-            status = kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id, logits_last);
+            status = kggml::llama::decode_tokens(context, tokens, n_tokens, pos0, seq_id,
+                                                 logits_last != 0 ? kggml::llama::DecodeOutputs::LAST
+                                                                  : kggml::llama::DecodeOutputs::NONE);
         } catch (...) {
             roll_back(); // an exception (e.g. std::bad_alloc in a later slice) is a failure too: guarded maps it
             throw;
@@ -1691,65 +1715,90 @@ KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler) {
     }
 }
 
+} // extern "C"
+
+namespace kggml::llama {
+
+kggml_status check_live_sampler(const kggml_llama_sampler * sampler) noexcept {
+    return check_sampler(sampler);
+}
+
+void clear_sample_records(kggml_llama_sampler * sampler) noexcept {
+    sampler->records.clear();
+}
+
+kggml_status sample_into(kggml_llama_sampler * sampler, kggml_llama_context * context, int32_t idx,
+                         kggml_llama_token * out_token) {
+    if (const auto s = check_context(context); s != KGGML_STATUS_OK) return s;
+    if (out_token == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_token is NULL");
+    if (sampler->vocab != context->owner->vocab) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "sampler and context belong to different models");
+    }
+    if (!context->logits_valid) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "no logits: the last decode did not request logits_last");
+    }
+    if (idx < -1 || idx >= context->outputs_count) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("idx " + std::to_string(idx) + " out of range [-1, " +
+                                                    std::to_string(context->outputs_count) + ") of the last decode")
+                                                       .c_str());
+    }
+    const float * logits = llama_get_logits_ith(context->ctx, idx < 0 ? -1 : context->outputs_first + idx);
+    if (logits == nullptr) return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_get_logits_ith returned NULL");
+
+    const int32_t n_vocab = llama_vocab_n_tokens(sampler->vocab);
+    LogprobRecord record;
+    double lse = 0.0;
+    if (sampler->n_top_logprobs > 0) {
+        // From the raw logits, before the grammar and the chain change the candidates (#298).
+        lse = begin_logprob_record(logits, n_vocab, sampler->n_top_logprobs, record, sampler->order);
+    }
+    auto & cand = sampler->candidates;
+    cand.resize(static_cast<size_t>(n_vocab));
+    for (int32_t t = 0; t < n_vocab; ++t) {
+        cand[static_cast<size_t>(t)] = llama_token_data{t, logits[t], 0.0f};
+    }
+    llama_token_data_array arr{cand.data(), cand.size(), -1, false};
+
+    // The grammar runs first and on its own, so "no admissible token" is reported instead of reaching
+    // llama.cpp's GGML_ASSERT on an empty selection.
+    if (sampler->grammar != nullptr) {
+        llama_sampler_apply(sampler->grammar, &arr);
+        if (!any_admissible(arr)) {
+            return fail(KGGML_STATUS_NATIVE_FAILURE, "the grammar admits no token in the current state");
+        }
+    }
+    llama_sampler_apply(sampler->chain, &arr);
+    if (arr.selected < 0 || static_cast<size_t>(arr.selected) >= arr.size) {
+        return fail(KGGML_STATUS_NATIVE_FAILURE, "sampler chain selected no token");
+    }
+    if (!std::isfinite(arr.data[arr.selected].logit)) {
+        // Every candidate was banned (logit biases of -INFINITY, possibly together with a grammar): never return
+        // a banned token.
+        return fail(KGGML_STATUS_NATIVE_FAILURE, "no admissible token: every candidate is banned");
+    }
+    const llama_token token = arr.data[arr.selected].id;
+    if (sampler->grammar != nullptr) {
+        llama_sampler_accept(sampler->grammar, token);
+    }
+    llama_sampler_accept(sampler->chain, token);
+    if (sampler->n_top_logprobs > 0) {
+        record.logprob = log_probability(logits[token], lse);
+        sampler->records.push_back(std::move(record));
+    }
+    *out_token = token;
+    return KGGML_STATUS_OK;
+}
+
+} // namespace kggml::llama
+
+extern "C" {
+
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_sample(kggml_llama_sampler * sampler, kggml_llama_context * context,
                                                         int32_t idx, kggml_llama_token * out_token) {
     return guarded(__func__, [&]() -> kggml_status {
         if (const auto s = kggml::llama::check_sampler(sampler); s != KGGML_STATUS_OK) return s;
         sampler->records.clear(); // the records describe the most recent call, even a failed one
-        if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
-        if (out_token == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_token is NULL");
-        if (sampler->vocab != context->owner->vocab) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "sampler and context belong to different models");
-        }
-        if (!context->logits_valid) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "no logits: the last decode did not request logits_last");
-        }
-        if (idx != -1) return fail(KGGML_STATUS_INVALID_ARGUMENT, "only idx = -1 (last output) is supported");
-        const float * logits = llama_get_logits_ith(context->ctx, idx);
-        if (logits == nullptr) return fail(KGGML_STATUS_NATIVE_FAILURE, "llama_get_logits_ith returned NULL");
-
-        const int32_t n_vocab = llama_vocab_n_tokens(sampler->vocab);
-        kggml::llama::LogprobRecord record;
-        double lse = 0.0;
-        if (sampler->n_top_logprobs > 0) {
-            // From the raw logits, before the grammar and the chain change the candidates (#298).
-            lse = kggml::llama::begin_logprob_record(logits, n_vocab, sampler->n_top_logprobs, record, sampler->order);
-        }
-        auto & cand = sampler->candidates;
-        cand.resize(static_cast<size_t>(n_vocab));
-        for (int32_t t = 0; t < n_vocab; ++t) {
-            cand[static_cast<size_t>(t)] = llama_token_data{t, logits[t], 0.0f};
-        }
-        llama_token_data_array arr{cand.data(), cand.size(), -1, false};
-
-        // The grammar runs first and on its own, so "no admissible token" is reported instead of reaching
-        // llama.cpp's GGML_ASSERT on an empty selection.
-        if (sampler->grammar != nullptr) {
-            llama_sampler_apply(sampler->grammar, &arr);
-            if (!kggml::llama::any_admissible(arr)) {
-                return fail(KGGML_STATUS_NATIVE_FAILURE, "the grammar admits no token in the current state");
-            }
-        }
-        llama_sampler_apply(sampler->chain, &arr);
-        if (arr.selected < 0 || static_cast<size_t>(arr.selected) >= arr.size) {
-            return fail(KGGML_STATUS_NATIVE_FAILURE, "sampler chain selected no token");
-        }
-        if (!std::isfinite(arr.data[arr.selected].logit)) {
-            // Every candidate was banned (logit biases of -INFINITY, possibly together with a grammar): never return
-            // a banned token.
-            return fail(KGGML_STATUS_NATIVE_FAILURE, "no admissible token: every candidate is banned");
-        }
-        const llama_token token = arr.data[arr.selected].id;
-        if (sampler->grammar != nullptr) {
-            llama_sampler_accept(sampler->grammar, token);
-        }
-        llama_sampler_accept(sampler->chain, token);
-        if (sampler->n_top_logprobs > 0) {
-            record.logprob = kggml::llama::log_probability(logits[token], lse);
-            sampler->records.push_back(std::move(record));
-        }
-        *out_token = token;
-        return KGGML_STATUS_OK;
+        return kggml::llama::sample_into(sampler, context, idx, out_token);
     });
 }
 

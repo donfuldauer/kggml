@@ -553,8 +553,11 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_create(const kggml_llama_model 
 KGGML_LLAMA_API void kggml_llama_sampler_free(kggml_llama_sampler * sampler);
 
 /**
- * Samples a token from the logits of output `idx` of the last decode (-1 = last output) and accepts it into
- * the chain (grammar state, repetition history). Returns KGGML_STATUS_NATIVE_FAILURE when a grammar, or logit biases
+ * Samples a token from the logits of output `idx` of the last decode and accepts it into the chain (grammar state,
+ * repetition history). `idx` = -1 is the last output; `idx` >= 0 numbers the outputs of the last
+ * kggml_llama_decode() (only its last token, idx 0, with logits_last = 1) or speculative verification (#299);
+ * KGGML_STATUS_INVALID_ARGUMENT for any other index, and after kggml_llama_score() or a multimodal evaluation (whose
+ * last output is idx = -1). Returns KGGML_STATUS_NATIVE_FAILURE when a grammar, or logit biases
  * of -INFINITY, leave no admissible token. With n_top_logprobs > 0 it also records the log-probabilities of this sample (one record,
  * kggml_llama_sampler_get_logprobs()), computed from the raw logits before any sampler changes them.
  */
@@ -594,6 +597,85 @@ KGGML_LLAMA_API kggml_status kggml_llama_sampler_get_logprobs(const kggml_llama_
 
 /** Resets grammar and repetition state (start of a new generation). */
 KGGML_LLAMA_API kggml_status kggml_llama_sampler_reset(kggml_llama_sampler * sampler);
+
+/* ------------------------------------------------------------------------------------------------------ */
+/* Speculative decoding (#299)                                                                             */
+/* ------------------------------------------------------------------------------------------------------ */
+
+/*
+ * A small draft model sharing the target's tokenizer proposes up to n_draft_max tokens greedily; the target verifies
+ * them in one batched decode with the caller's own sampler (llama.cpp's DRAFT_SIMPLE scheme, common/speculative.cpp,
+ * examples/speculative-simple, without common/). Every emitted token is one target sample with the same history and
+ * the same sampler (RNG) calls as plain decoding, so the output equals plain decoding apart from the floating-point
+ * differences between batched and single-token decodes.
+ *
+ * KV contract of sequence 0 of both contexts: the caller keeps the target's token history (what the target's
+ * sequence 0 holds) and the last sampled token that is not yet decoded (`pending`). kggml_llama_speculative_sync()
+ * hands the history over after a prompt evaluation; each kggml_llama_speculative_step() continues from `pending` at
+ * position `n_past` (the history's length, which may be shorter than after the previous step when the caller removed
+ * the end of the target's sequence) and leaves the target holding `pending` and the accepted drafts; its last output
+ * is the next `pending`. The draft context keeps its own history and brings itself up to date on every call.
+ */
+
+typedef struct kggml_llama_speculative kggml_llama_speculative;
+
+/** Largest kggml_llama_speculative_params.n_draft_max. */
+#define KGGML_LLAMA_SPECULATIVE_MAX_DRAFT 16
+
+typedef struct kggml_llama_speculative_params {
+    int32_t n_draft_max; /* tokens drafted per step, 1 .. KGGML_LLAMA_SPECULATIVE_MAX_DRAFT (llama.cpp: 3) */
+    float p_min;         /* stop drafting below this top-token probability of the draft, 0 .. 1 (0 = never) */
+} kggml_llama_speculative_params;
+
+/**
+ * Links the `draft` context to the `target` context, after llama.cpp's common_speculative_are_compatible()
+ * (common/speculative.cpp): the same vocabulary type, the same add_bos / BOS and add_eos / EOS, vocabulary sizes at
+ * most 128 apart and identical token text from id 5 up to the smaller vocabulary. Both models must be transformers:
+ * a recurrent or hybrid memory cannot drop a rejected tail. KGGML_STATUS_INVALID_ARGUMENT with a message naming the
+ * failed check, for invalid params, the same context twice, an embeddings context, a context of another sequence
+ * count than 1, or a draft context whose n_batch is below n_draft_max + 1. The draft context then stops on the target's
+ * abort flag too (kggml_llama_request_abort(target)), until kggml_llama_speculative_free(). Free the speculative object
+ * before either context.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_speculative_create(kggml_llama_context * target, kggml_llama_context * draft,
+                                                            const kggml_llama_speculative_params * params,
+                                                            kggml_llama_speculative ** out_spec);
+
+/** Frees a speculative object and unlinks the draft's abort. NULL is a no-op. */
+KGGML_LLAMA_API void kggml_llama_speculative_free(kggml_llama_speculative * spec);
+
+/**
+ * Hands the target's sequence-0 history (`n_tokens` tokens, 0 = empty) to `spec` and brings the draft context up to
+ * it, reusing their common prefix. Call it after every prompt evaluation of the target, before the first step.
+ * Re-enables drafting after a draft failure. Returns KGGML_STATUS_CANCELLED on an abort (the draft keeps what it
+ * held); any other draft failure is not an error: drafting stays off until the next sync.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_speculative_sync(kggml_llama_speculative * spec,
+                                                          const kggml_llama_token * tokens, int32_t n_tokens);
+
+/**
+ * One draft + verify step. Decodes `pending` at position `n_past` (<= the synced history plus earlier steps) on the
+ * target, preceded by up to k = min(n_draft_max, n_max_out - 1, n_ctx - n_past - 2, n_batch - 1, n_outputs_max - 1)
+ * tokens the draft proposed greedily (fewer when the draft's top probability falls below p_min, it proposes an
+ * end-of-generation token or an id outside the target's vocabulary), with logits for every position. Then samples
+ * `sampler` at output i = 0 .. k in order, accepting each sample, until a sample differs from drafted token i + 1 or is
+ * an end-of-generation token; when all k drafts match, the sample at k is a bonus token. Removes the rejected tail
+ * from both contexts. Writes the m + 1 samples (m = accepted drafts, 1 <= m + 1 <= n_max_out) to `out_tokens`
+ * (`out_capacity` >= n_max_out or KGGML_LLAMA_SPECULATIVE_MAX_DRAFT + 1), `*out_count` = m + 1 and
+ * `*out_drafted` = k (0: a plain single-token step). The target's sequence 0 then holds positions [0, n_past + m]:
+ * `pending` and the m accepted drafts; out_tokens[m] is the next `pending`. Each sample appends one log-probability
+ * record to `sampler` (kggml_llama_sampler_get_logprobs(): record i belongs to out_tokens[i]).
+ *
+ * KGGML_STATUS_CANCELLED (an abort of the target) and every other failure leave the target's sequence 0 at
+ * [0, n_past); a draft failure is not an error, the step is then a plain one and drafting stays off until the next
+ * kggml_llama_speculative_sync(). KGGML_STATUS_INVALID_ARGUMENT for n_past outside 0 .. the known history, n_max_out < 1,
+ * a small `out_capacity`, an invalid `pending`, or a sampler of another model; KGGML_STATUS_BUFFER_TOO_SMALL when
+ * n_past + 1 > n_ctx.
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_speculative_step(kggml_llama_speculative * spec, kggml_llama_sampler * sampler,
+                                                          kggml_llama_token pending, int32_t n_past, int32_t n_max_out,
+                                                          kggml_llama_token * out_tokens, int32_t out_capacity,
+                                                          int32_t * out_count, int32_t * out_drafted);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Chat templates                                                                                          */

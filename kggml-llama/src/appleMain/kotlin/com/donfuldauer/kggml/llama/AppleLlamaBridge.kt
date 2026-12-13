@@ -5,6 +5,7 @@ import cnames.structs.kggml_llama_context
 import cnames.structs.kggml_llama_lora
 import cnames.structs.kggml_llama_model
 import cnames.structs.kggml_llama_sampler
+import cnames.structs.kggml_llama_speculative
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_abort_requested
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_builtin_templates
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_message
@@ -52,6 +53,11 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_reset
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_sampler_sample
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_score
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_speculative_create
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_speculative_free
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_speculative_params
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_speculative_step
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_speculative_sync
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_state_load
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_state_save
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_state_size
@@ -153,6 +159,48 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
             }
         }
     }
+
+    override fun speculativeCreate(target: Long, draft: Long, maxDraft: Int, minProbability: Float): RawHandleResult = memScoped {
+        val params = alloc<kggml_llama_speculative_params>()
+        params.n_draft_max = maxDraft
+        params.p_min = minProbability
+        val out = alloc<CPointerVar<kggml_llama_speculative>>()
+        val status = kggml_llama_speculative_create(contextPtr(target), contextPtr(draft), params.ptr, out.ptr).toInt()
+        RawHandleResult(status, if (status == LlamaStatus.OK) out.value.toLong() else 0L)
+    }
+
+    override fun speculativeFree(spec: Long) = kggml_llama_speculative_free(speculativePtr(spec))
+
+    override fun speculativeSync(spec: Long, tokens: IntArray, count: Int): Int = when {
+        count < 0 || count > tokens.size -> LlamaStatus.INVALID_ARGUMENT
+        count == 0 -> kggml_llama_speculative_sync(speculativePtr(spec), null, 0).toInt()
+        // Pinned for the call only: usePinned does not block the GC on Kotlin/Native.
+        else -> tokens.usePinned { kggml_llama_speculative_sync(speculativePtr(spec), it.addressOf(0), count).toInt() }
+    }
+
+    override fun speculativeStep(spec: Long, sampler: Long, request: RawStepRequest, out: IntArray): RawStepResult =
+        if (out.isEmpty()) {
+            RawStepResult(LlamaStatus.INVALID_ARGUMENT)
+        } else {
+            memScoped {
+                val count = alloc<IntVar>()
+                val drafted = alloc<IntVar>()
+                val status = out.usePinned {
+                    kggml_llama_speculative_step(
+                        speculativePtr(spec),
+                        samplerPtr(sampler),
+                        request.pending,
+                        request.nPast,
+                        request.maxOut,
+                        it.addressOf(0),
+                        out.size,
+                        count.ptr,
+                        drafted.ptr,
+                    ).toInt()
+                }
+                RawStepResult(status, count.value, drafted.value)
+            }
+        }
 
     override fun modelInfo(model: Long): RawModelInfo = memScoped {
         val info = alloc<kggml_llama_model_info>()
@@ -533,6 +581,8 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
     private fun contextPtr(handle: Long): CPointer<kggml_llama_context>? = handle.toCPointer()
 
     private fun samplerPtr(handle: Long): CPointer<kggml_llama_sampler>? = handle.toCPointer()
+
+    private fun speculativePtr(handle: Long): CPointer<kggml_llama_speculative>? = handle.toCPointer()
 
     private fun Boolean.toInt(): Int = if (this) 1 else 0
 

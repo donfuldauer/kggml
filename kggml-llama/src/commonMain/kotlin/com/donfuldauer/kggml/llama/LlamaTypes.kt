@@ -101,6 +101,9 @@ public enum class LlamaPooling(internal val nativeValue: Int) {
  * @property loraAdapters LoRA adapters loaded with the model, in this order, each applied with its
  *   [LlamaLoraAdapter.scale]; change the scales at run time with [LlamaEngine.setLoraScales]. An adapter that does
  *   not fit the model fails the engine's creation ([LlamaLoraAdapter] lists how). Experimental (#296).
+ * @property draftModel a small model sharing the model's tokenizer for speculative decoding of text prompts (#299):
+ *   it proposes tokens the model verifies in one batched decode, so the output stays the model's own, only faster
+ *   when the drafts are accepted; `null` (default) = plain decoding. See [LlamaDraftModel]. Experimental (#299).
  *
  * Experimental: [projectorPath], [imageMinTokens] and [imageMaxTokens] are vision input, which follows libmtmd, whose
  * API and marker conventions are still changing upstream. Reading them requires `@OptIn(ExperimentalKggmlApi::class)`;
@@ -117,6 +120,7 @@ public data class LlamaEngineOptions(
     @property:ExperimentalKggmlApi
     val imageMaxTokens: Int = 0,
     @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi val loraAdapters: List<LlamaLoraAdapter> = emptyList(),
+    @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi val draftModel: LlamaDraftModel? = null,
 ) {
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }

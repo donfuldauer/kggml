@@ -21,6 +21,7 @@
 #    include "kggml_llama_testing.h"
 #endif
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -256,6 +257,63 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextSetLoras)(JNIEnv * env, jclass, jl
         for (size_t i = 0; i < adapters.size(); ++i) adapters[i] = from_handle<kggml_llama_lora>(handles[i]);
         return kggml_llama_context_set_loras(from_handle<kggml_llama_context>(context),
                                              n > 0 ? adapters.data() : nullptr, n > 0 ? values.data() : nullptr, n);
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Speculative decoding (#299)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Links `draft` to `target`; `out_handle[0]` receives the speculative object (0 on failure).
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSpeculativeCreate)(JNIEnv * env, jclass, jlong target, jlong draft,
+                                                          jint n_draft_max, jfloat p_min, jlongArray out_handle) {
+    return jni_guard([&]() -> jint {
+        if (!has_length(env, out_handle, 1)) return KGGML_STATUS_INVALID_ARGUMENT;
+        const kggml_llama_speculative_params params{n_draft_max, p_min};
+        kggml_llama_speculative * spec = nullptr;
+        const kggml_status s = kggml_llama_speculative_create(from_handle<kggml_llama_context>(target),
+                                                              from_handle<kggml_llama_context>(draft), &params, &spec);
+        set_long(env, out_handle, s == KGGML_STATUS_OK ? to_handle(spec) : 0);
+        return s;
+    });
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeSpeculativeFree)(JNIEnv *, jclass, jlong handle) {
+    kggml_llama_speculative_free(from_handle<kggml_llama_speculative>(handle));
+}
+
+/// Hands `tokens[0, count)` (copied out of the Java array first: the draft decodes them) to the speculative object.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSpeculativeSync)(JNIEnv * env, jclass, jlong spec, jintArray tokens,
+                                                        jint count) {
+    return jni_guard([&]() -> jint {
+        if (tokens == nullptr || count < 0 || count > env->GetArrayLength(tokens)) return KGGML_STATUS_INVALID_ARGUMENT;
+        static_assert(sizeof(jint) == sizeof(kggml_llama_token), "token ids are int32");
+        std::vector<kggml_llama_token> ids(static_cast<size_t>(count));
+        if (count > 0) env->GetIntArrayRegion(tokens, 0, count, reinterpret_cast<jint *>(ids.data()));
+        return kggml_llama_speculative_sync(from_handle<kggml_llama_speculative>(spec), ids.data(), count);
+    });
+}
+
+/// One step; the sampled tokens are written back into `out_tokens` (its length is the capacity) and
+/// `out_counts` = {count, drafted}. No critical region: the outputs are a native buffer copied out afterwards.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSpeculativeStep)(JNIEnv * env, jclass, jlong spec, jlong sampler, jint pending,
+                                                        jint n_past, jint n_max_out, jintArray out_tokens,
+                                                        jintArray out_counts) {
+    return jni_guard([&]() -> jint {
+        if (out_tokens == nullptr || !has_length(env, out_counts, 2)) return KGGML_STATUS_INVALID_ARGUMENT;
+        const jsize capacity = env->GetArrayLength(out_tokens);
+        std::vector<kggml_llama_token> out(static_cast<size_t>(std::max<jsize>(capacity, 1)));
+        int32_t count = 0;
+        int32_t drafted = 0;
+        const kggml_status s = kggml_llama_speculative_step(from_handle<kggml_llama_speculative>(spec),
+                                                            from_handle<kggml_llama_sampler>(sampler), pending, n_past,
+                                                            n_max_out, out.data(), capacity, &count, &drafted);
+        if (s == KGGML_STATUS_OK && count > 0) {
+            env->SetIntArrayRegion(out_tokens, 0, count, reinterpret_cast<const jint *>(out.data()));
+        }
+        const jint counts[2] = {count, drafted};
+        env->SetIntArrayRegion(out_counts, 0, 2, counts);
+        return s;
     });
 }
 
