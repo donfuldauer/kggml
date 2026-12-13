@@ -1,15 +1,17 @@
 // make_corpus.cpp - writes the seed corpus of the kggml-llama fuzz targets (issue #204).
 //
 // Usage: kggml_llama_fuzz_corpus <dir>  ->  <dir>/grammar/seed-*, <dir>/state/seed-*, <dir>/image/seed-*,
-//                                         <dir>/chat_template/seed-*, <dir>/sampler/seed-*, <dir>/lora/seed-*
+//                                         <dir>/audio/seed-*, <dir>/chat_template/seed-*, <dir>/sampler/seed-*,
+//                                         <dir>/lora/seed-*
 //
 // The repository commits no binary fixtures (NOTICE, scripts/ci/verify-licenses.sh): the seeds are generated here at
-// test time, in the layouts fuzz_grammar.cpp / fuzz_state.cpp / fuzz_image.cpp read. The state seeds are real
+// test time, in the layouts fuzz_grammar.cpp / fuzz_state.cpp / fuzz_image.cpp / fuzz_audio.cpp read. The state seeds are real
 // snapshots of the tiny model's context (tests/tiny_model.cpp), so the fuzzer starts from the accepted format. The
 // chat_template seeds wrap the real templates of the llama.cpp submodule (third_party/llama.cpp/models/templates,
 // KGGML_TEST_TEMPLATES_DIR, read here: nothing is copied into this repository) plus builtin names and broken templates.
 // A crash libFuzzer finds becomes a GoogleTest case in test_sampler.cpp / test_context.cpp / test_mtmd.cpp
 // (bytes inline), not a committed file.
+#include "../audio_clips.hpp"
 #include "fuzz_fixture.hpp"
 
 #include <algorithm>
@@ -105,7 +107,7 @@ int main(int argc, char ** argv) {
         return 2;
     }
     const std::filesystem::path root(argv[1]);
-    for (const char * dir : {"grammar", "state", "image", "chat_template", "sampler", "lora"}) {
+    for (const char * dir : {"grammar", "state", "image", "audio", "chat_template", "sampler", "lora"}) {
         std::filesystem::create_directories(root / dir);
     }
     int written = 0;
@@ -260,6 +262,41 @@ int main(int argc, char ** argv) {
     const Bytes full = bmp(16, 16);
     encoded("bmp-truncated", Bytes(full.begin(), full.begin() + 80));
     encoded("not-an-image", Bytes{'G', 'I', 'F', '8', '9', 'a', 0, 0});
+
+    // fuzz_audio: kind byte (0 PCM F32, 1 PCM S16, 2 encoded), u32 sample rate, u8 channels, then the clip bytes. WAV
+    // and FLAC seeds are built in memory (tests/audio_clips.hpp); there is no MP3 seed (no encoder to write one with).
+    {
+        auto audio = [&](const char * name, uint8_t kind, uint32_t rate, uint8_t channels, const Bytes & payload) {
+            Bytes b{kind};
+            le32(b, rate);
+            b.push_back(channels);
+            b.insert(b.end(), payload.begin(), payload.end());
+            put(root / "audio" / (std::string("seed-") + name), b, written);
+        };
+        auto raw = [](const auto & samples) {
+            const auto * p = reinterpret_cast<const uint8_t *>(samples.data());
+            return Bytes(p, p + samples.size() * sizeof(samples[0]));
+        };
+        const auto clip = kggml::test::sweep(0.1, 16000);
+        const auto s16 = kggml::test::to_s16(clip);
+        audio("f32-16k-mono", 0, 16000, 1, raw(clip));
+        audio("f32-48k-stereo", 0, 48000, 2, raw(kggml::test::duplicate_channels(kggml::test::sweep(0.05, 48000), 2)));
+        audio("s16-16k-mono", 1, 16000, 1, raw(s16));
+        audio("s16-8k-mono", 1, 8000, 1, raw(kggml::test::to_s16(kggml::test::sweep(0.1, 8000))));
+        audio("s16-44k-quad", 1, 44100, 4, raw(kggml::test::duplicate_channels(s16, 4)));
+        audio("f32-one-sample", 0, 16000, 1, raw(std::vector<float>{0.25f}));
+        audio("f32-bad-rate", 0, 999, 1, raw(clip));
+        audio("s16-bad-size", 1, 16000, 2, Bytes{1, 2, 3, 4, 5, 6});
+        audio("wav-16k-mono", 2, 0, 0, kggml::test::wav_s16(s16, 16000, 1));
+        audio("wav-22k-stereo", 2, 0, 0,
+              kggml::test::wav_s16(
+                  kggml::test::duplicate_channels(kggml::test::to_s16(kggml::test::sweep(0.05, 22050)), 2), 22050, 2));
+        audio("flac-16k-mono", 2, 0, 0, kggml::test::flac_mono_s16(s16, 16000));
+        audio("flac-declares-hours", 2, 0, 0,
+              kggml::test::flac_mono_s16(std::vector<int16_t>(s16.begin(), s16.begin() + 64), 16000,
+                                         uint64_t{4} * 3600 * 16000));
+        audio("not-audio", 2, 0, 0, bmp(4, 4));
+    }
 
     // fuzz_chat_template: flags (bit 0 generation prompt, bits 1-2 enable_thinking, bit 3 BUILTIN, bit 4 variables,
     // bits 5-6 role of the third message), u16 message length, message, template source.

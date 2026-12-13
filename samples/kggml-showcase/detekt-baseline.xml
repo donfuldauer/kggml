@@ -98,7 +98,6 @@
     <ID>MatchingDeclarationName:UiTestBase.desktop.kt:UiTestBase</ID>
     <ID>MatchingDeclarationName:UiTestSupport.kt:FakeShowcase</ID>
     <ID>MatchingDeclarationName:WhisperStudioScreen.kt:WhisperStudioTags</ID>
-    <ID>MaxLineLength:LlmChatScreen.kt:"threads $threads · GPU layers $layers · context ${loaded.contextLength} · vision ${if (loaded.supportsVision) "yes" else "no"}"</ID>
     <ID>ModifierMissing:DiffusionStudioScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun DiffusionStudioContent</ID>
     <ID>ModifierMissing:LlmChatScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun LlmChatContent</ID>
     <ID>ModifierMissing:ModelManagerScreen.kt:@Composable fun ModelManagerContent</ID>

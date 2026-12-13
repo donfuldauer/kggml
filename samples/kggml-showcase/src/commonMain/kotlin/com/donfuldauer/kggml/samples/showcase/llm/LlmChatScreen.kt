@@ -41,6 +41,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.llama.ChatMessage
 import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.KvCacheType
+import com.donfuldauer.kggml.llama.LlamaAudio
 import com.donfuldauer.kggml.samples.showcase.BackendChips
 import com.donfuldauer.kggml.samples.showcase.DeviceProfileToggle
 import com.donfuldauer.kggml.samples.showcase.ErrorCard
@@ -55,6 +56,7 @@ import com.donfuldauer.kggml.samples.showcase.models.ModelChoice
 import com.donfuldauer.kggml.samples.showcase.models.ModelPathPicker
 import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import com.donfuldauer.kggml.samples.showcase.models.ResidentState
+import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 
 /** Panels of the LLM screen below the model controls. */
 enum class LlmPanel(val label: String) {
@@ -101,6 +103,9 @@ object LlmChatTags {
     const val CLEAR = "llm-clear"
     const val STREAMING = "chat-streaming"
     const val SAVE_SNAPSHOT = "llm-save-snapshot"
+    const val ATTACH_AUDIO = "llm-attach-audio"
+    const val AUDIO_CLIP = "llm-audio-clip"
+    const val AUDIO_REMOVE = "llm-audio-remove"
     const val CONTEXT_SHIFT = "llm-context-shift"
 
     const val SCHEMA = "llm-schema"
@@ -319,8 +324,10 @@ private fun ModelControls(
                     " (GPU ${if (loaded.usesGpu) "on" else "off"})",
                 fontWeight = FontWeight.Medium,
             )
+            val vision = if (loaded.supportsVision) "yes" else "no"
+            val audio = if (loaded.supportsAudio) "yes" else "no"
             Text(
-                "threads $threads · GPU layers $layers · context ${loaded.contextLength} · vision ${if (loaded.supportsVision) "yes" else "no"}",
+                "threads $threads · GPU layers $layers · context ${loaded.contextLength} · vision $vision · audio $audio",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
@@ -420,6 +427,7 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
         label = { Text("Message") },
         modifier = Modifier.fillMaxWidth().testTag(LlmChatTags.DRAFT),
     )
+    AudioAttachment(state, actions)
     ContextShiftSwitch(state, actions)
     FlowRowButtons {
         Button(onClick = actions::send, enabled = state.canSend, modifier = Modifier.testTag(LlmChatTags.SEND)) { Text("Send") }
@@ -456,6 +464,38 @@ private fun ChatPanel(state: LlmChatState, actions: LlmChatController) {
     }
 }
 
+/**
+ * "Attach audio" (tap to start recording, tap again to stop; at most [LlmChatController.MAX_AUDIO_CLIP_SECONDS]) and
+ * the pending clip with its remove button. Enabled once a model whose projector takes audio is loaded.
+ */
+@Composable
+private fun AudioAttachment(state: LlmChatState, actions: LlmChatController) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val recordingMs = state.recordingMs
+        FlowRowButtons {
+            OutlinedButton(
+                onClick = actions::toggleAudioRecording,
+                enabled = state.isRecordingAudio || state.canRecordAudio,
+                modifier = Modifier.testTag(LlmChatTags.ATTACH_AUDIO),
+            ) {
+                val maxMs = LlmChatController.MAX_AUDIO_CLIP_SECONDS * MS_PER_SECOND
+                Text(if (recordingMs != null) "Stop recording (${clipSeconds(recordingMs)} / ${clipSeconds(maxMs)})" else "Attach audio")
+            }
+            state.audio?.let { audio ->
+                Text(audio.label, modifier = Modifier.testTag(LlmChatTags.AUDIO_CLIP))
+                OutlinedButton(
+                    onClick = actions::clearAudio,
+                    enabled = !state.isRecordingAudio,
+                    modifier = Modifier.testTag(LlmChatTags.AUDIO_REMOVE),
+                ) { Text("Remove") }
+            }
+        }
+        if (state.loaded?.supportsAudio != true && state.micAvailable) {
+            Text("Audio clips need a model whose projector has an audio encoder.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 @OptIn(ExperimentalKggmlApi::class)
 @Composable
 private fun MessageBubble(message: ChatMessage, tag: String) {
@@ -468,7 +508,11 @@ private fun MessageBubble(message: ChatMessage, tag: String) {
     ) {
         Column(Modifier.padding(12.dp)) {
             Text(if (user) "You" else "Assistant", style = MaterialTheme.typography.labelSmall)
-            Text(message.content.trim())
+            message.media.filterIsInstance<LlamaAudio.Pcm>().forEach { clip ->
+                val durationMs = CaptureFormat(clip.sampleRate, clip.channels).durationMs(clip.samples.size)
+                Text(audioClipLabel(durationMs), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
+            }
+            if (message.content.isNotBlank()) Text(message.content.trim())
         }
     }
 }
