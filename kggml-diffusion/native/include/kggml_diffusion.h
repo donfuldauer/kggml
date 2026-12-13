@@ -149,10 +149,9 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_default_params(kggml_di
 
 /**
  * Loads the model files and creates a context (new_sd_ctx). Returns KGGML_STATUS_INVALID_ARGUMENT for NULL /
- * empty arguments or out-of-range values, and for a model whose text encoder needs a tokenizer vocabulary that is
- * not registered (kggml_diffusion_register_vocab(); the message names the add-on to add),
- * KGGML_STATUS_MODEL_LOAD_FAILED when a model file is missing, empty, not a supported format or not a loadable
- * diffusion model, KGGML_STATUS_BACKEND_UNAVAILABLE when the requested
+ * empty arguments or out-of-range values, KGGML_STATUS_MODEL_LOAD_FAILED when a model file is missing, empty, not a
+ * supported format or not a loadable diffusion model, and for a model whose text encoder needs a tokenizer vocabulary
+ * that is not registered (kggml_diffusion_register_vocab(); the message names the add-on to add), KGGML_STATUS_BACKEND_UNAVAILABLE when the requested
  * backend is not compiled into the runtime / not present on this device. Holds one kggml_runtime_init()
  * reference until kggml_diffusion_context_free().
  */

@@ -616,7 +616,7 @@ suspend fun repaint(photo: DiffusionImage, mask: DiffusionImage): DiffusionImage
 DiT models need a tokenizer add-on for their text encoder (`kggml-diffusion` itself only embeds the CLIP vocabulary of
 SD 1.x / 2.x / XL): `kggml-diffusion-tokenizer-t5` for SD3 / 3.5, FLUX.1 and Chroma, `-umt5` for Wan, `-qwen` for
 Qwen-Image, Z-Image and FLUX.2 klein, `-mistral` for FLUX.2. Add the dependency and call its `install()` once
-(`T5Tokenizer.install()`, ...) before creating the engine; without it the engine throws an `InvalidInputException`
+(`T5Tokenizer.install()`, ...) before creating the engine; without it the engine throws a `ModelLoadException`
 naming the module ([`kggml-diffusion-tokenizer-t5/README.md`](kggml-diffusion-tokenizer-t5/README.md) has the full
 table).
 

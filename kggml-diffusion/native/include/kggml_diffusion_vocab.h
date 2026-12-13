@@ -9,7 +9,7 @@
  * this header holds only data types.
  *
  * A model whose text encoder needs a vocabulary that is not registered fails in kggml_diffusion_context_create()
- * with KGGML_STATUS_INVALID_ARGUMENT and a message naming the add-on to add.
+ * with KGGML_STATUS_MODEL_LOAD_FAILED and a message naming the add-on to add.
  */
 #ifndef KGGML_DIFFUSION_VOCAB_H
 #define KGGML_DIFFUSION_VOCAB_H

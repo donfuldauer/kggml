@@ -20,9 +20,9 @@
 
 - **SD3 / 3.5, FLUX, Chroma, Wan, Qwen-Image, Z-Image and the other DiT models need their tokenizer add-on** (#450):
   add the module for your model family (table above, or `kggml-diffusion/README.md`) through `kggml-bom` and call its
-  `install()` once before creating the `DiffusionEngine`. Without it, loading such a model now throws an
-  `InvalidInputException` naming the module to add (it is not a backend failure, so the engine does not fall back).
+  `install()` once before creating the `DiffusionEngine`. Without it, loading such a model now throws a
+  `ModelLoadException` naming the module to add (it is not a backend failure, so the engine does not fall back).
   SD 1.x / 2.x / XL models need nothing.
 - **C ABI:** `kggml_diffusion_register_vocab()` and `kggml_diffusion_vocab_registered()` are new
-  (`kggml_diffusion_vocab.h`); `kggml_diffusion_context_create()` returns `KGGML_STATUS_INVALID_ARGUMENT` for a model
+  (`kggml_diffusion_vocab.h`); `kggml_diffusion_context_create()` returns `KGGML_STATUS_MODEL_LOAD_FAILED` for a model
   whose vocabulary is not registered.
