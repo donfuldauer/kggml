@@ -9,3 +9,9 @@
   vocabulary does not match the model, or a recurrent / hybrid model or draft, fails the engine's creation with
   `InvalidInputException`; a missing draft file with `ModelLoadException`. Image prompts decode without the draft. See
   `kggml-llama/README.md`, "Speculative decoding".
+
+### Upgrading
+
+- The `LlamaEngineOptions` constructor and `copy` that take `loraAdapters` (added for 0.5.0, #296) take `draftModel`
+  as a further last parameter (#299). Kotlin calls with named or default arguments are unaffected; Java and other
+  positional callers of that overload pass `null` for `draftModel`.
