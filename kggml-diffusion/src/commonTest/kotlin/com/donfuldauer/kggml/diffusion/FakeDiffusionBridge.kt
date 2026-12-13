@@ -64,11 +64,17 @@ internal class FakeDiffusionBridge(
     var vaeTiles: Int = 0,
     /** `spatial_multiple` reported by contextInfo (8, like the native test stub; 64 = an SD 1.x / 2.x / XL model). */
     var spatialMultiple: Int = 8,
+    /**
+     * Progress points reported before the denoising steps of an image-to-image request (simulated VAE encode tiles,
+     * [DiffusionNativePhase.VAE_ENCODE]), `0..encodeTiles`.
+     */
+    var encodeTiles: Int = 0,
 ) : NativeDiffusionBridge {
     private val nextHandle = AtomicInt(1000)
     private val liveRef = ConcurrentSet<Long>()
     private val aborts = ConcurrentSet<Long>()
     private val backendOf = AtomicReference<Map<Long, Int>>(emptyMap())
+    private val encoderOf = AtomicReference<Map<Long, Boolean>>(emptyMap())
 
     val creates = ConcurrentLog<RawContextParams>()
     val generates = ConcurrentLog<GenerateCall>()
@@ -105,6 +111,7 @@ internal class FakeDiffusionBridge(
         }
         val handle = nextHandle.addAndFetch(1).toLong()
         backendOf.update { it + (handle to params.backend) }
+        encoderOf.update { it + (handle to !params.vaeDecodeOnly) }
         liveRef.add(handle)
         return RawHandleResult(DiffusionStatus.OK, handle)
     }
@@ -127,6 +134,7 @@ internal class FakeDiffusionBridge(
             supportsImageGeneration = supportsImageGeneration,
             defaultSampleMethod = DiffusionSampler.EULER_A.nativeValue,
             spatialMultiple = spatialMultiple,
+            vaeEncoder = encoderOf.load().getValue(context),
         )
     }
 
@@ -155,9 +163,9 @@ internal class FakeDiffusionBridge(
     }
 
     private fun render(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
-        fun phase(total: Int): Boolean {
+        fun phase(total: Int, nativePhase: Int = DiffusionNativePhase.DENOISING): Boolean {
             for (step in 0..total) {
-                listener?.onProgress(step, total, 0.25f)
+                listener?.onProgress(nativePhase, step, total, 0.25f)
                 onStep(this, context, step)
                 if (abortRequested(context)) {
                     lastErrorText = "generation aborted at progress step $step/$total"
@@ -167,8 +175,15 @@ internal class FakeDiffusionBridge(
             }
             return true
         }
+        if (params.initImage != null && !encoderOf.load().getValue(context)) {
+            lastErrorText = "init_image needs a context created with vae_decode_only = 0"
+            return RawImageResult(DiffusionStatus.INVALID_ARGUMENT)
+        }
+        if (params.initImage != null && encodeTiles > 0 && !phase(encodeTiles, DiffusionNativePhase.VAE_ENCODE)) {
+            return RawImageResult(DiffusionStatus.CANCELLED)
+        }
         if (!phase(params.sampleSteps)) return RawImageResult(DiffusionStatus.CANCELLED)
-        if (vaeTiles > 0 && !phase(vaeTiles)) return RawImageResult(DiffusionStatus.CANCELLED)
+        if (vaeTiles > 0 && !phase(vaeTiles, DiffusionNativePhase.VAE_DECODE)) return RawImageResult(DiffusionStatus.CANCELLED)
         if (generateStatus != DiffusionStatus.OK) {
             lastErrorText = "forced failure"
             return RawImageResult(generateStatus)

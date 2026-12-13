@@ -120,7 +120,7 @@ internal class DiffusionBackendSource(
 )
 
 /**
- * stable-diffusion.cpp text-to-image engine with streamed progress and cooperative cancellation.
+ * stable-diffusion.cpp text-to-image (and image-to-image) engine with streamed progress and cooperative cancellation.
  *
  * Create instances with the [DiffusionEngine] factory functions. Engines are ordinary objects — never singletons —
  * and any number of them can coexist and generate concurrently: each owns its native context (weights + backends)
@@ -221,24 +221,61 @@ public class DiffusionEngine internal constructor(
      *   (64 for SD 1.x / 2.x / XL), before any native work.
      */
     public fun generate(params: DiffusionGenerationParams): Flow<DiffusionEvent> {
+        checkGenerate(params)
+        return generationFlow(params, imageToImage = null)
+    }
+
+    /**
+     * Image-to-image (and, with [DiffusionImageToImageParams.mask], inpainting): starts from
+     * [DiffusionImageToImageParams.initImage] instead of pure noise. Otherwise like [generate]: the same events, the
+     * same cancellation and the same size check. With [DiffusionGenerationParams.vaeTiling] the tiles of the VAE encode
+     * come first ([DiffusionPhase.VAE_ENCODE_TILES]); a non-tiled encode is one graph and cannot be cancelled midway.
+     * [DiffusionPhase.DENOISING] reports the steps the sampler runs: `floor(sampleSteps * strength) + 1` for a
+     * strength below 1, `sampleSteps` at 1. The same seed, inputs, model and backend reproduce the same image.
+     *
+     * Experimental: new in 0.5.0.
+     *
+     * @throws IllegalStateException immediately if the engine is closed, or was not loaded with
+     *   [DiffusionEngineOptions.imageToImage] = `true` (the VAE encoder is not loaded).
+     * @throws IllegalArgumentException immediately if the init image is not exactly [DiffusionGenerationParams.width] x
+     *   [DiffusionGenerationParams.height], or the size is not a multiple of [DiffusionModelInfo.dimensionMultiple].
+     */
+    @ExperimentalKggmlApi
+    public fun generate(params: DiffusionGenerationParams, imageToImage: DiffusionImageToImageParams): Flow<DiffusionEvent> {
+        checkGenerate(params)
+        check(options.imageToImage) {
+            "image-to-image needs the VAE encoder: load the engine with DiffusionEngineOptions(imageToImage = true)"
+        }
+        val init = imageToImage.initImage
+        require(init.width == params.width && init.height == params.height) {
+            "initImage must be exactly ${params.width}x${params.height} (DiffusionGenerationParams width x height), " +
+                "was ${init.width}x${init.height}"
+        }
+        return generationFlow(params, imageToImage)
+    }
+
+    /** The checks every [generate] runs before any native work. */
+    private fun checkGenerate(params: DiffusionGenerationParams) {
         check(!isClosed) { "DiffusionEngine is closed" }
         val multiple = modelInfo.dimensionMultiple
         require(params.width % multiple == 0 && params.height % multiple == 0) {
             "width and height must be multiples of $multiple for this model (DiffusionModelInfo.dimensionMultiple), " +
                 "got ${params.width}x${params.height}"
         }
-        return channelFlow {
+    }
+
+    private fun generationFlow(params: DiffusionGenerationParams, imageToImage: DiffusionImageToImageParams?): Flow<DiffusionEvent> =
+        channelFlow {
             // The final send() may suspend on the engine thread while the collector is slow. close() must not shut
             // that thread down underneath it (on Kotlin/Native the terminated worker would never resume the producer),
             // so the last generation to leave shuts the executor down instead (see close()).
             activeGenerations += 1
             try {
-                serial { runGeneration(params, this@channelFlow) }
+                serial { runGeneration(params.toRaw(imageToImage), params, this@channelFlow) }
             } finally {
                 if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
             }
         }.buffer(Channel.UNLIMITED)
-    }
 
     /**
      * Runs [generate] to completion and returns the image. [onProgress] (optional) receives every
@@ -252,9 +289,33 @@ public class DiffusionEngine internal constructor(
     public suspend fun generateImage(
         params: DiffusionGenerationParams,
         onProgress: ((DiffusionEvent.Progress) -> Unit)? = null,
+    ): DiffusionImage = collectImage(generate(params), onProgress)
+
+    /**
+     * Runs the image-to-image [generate] to completion and returns the image. [onProgress] (optional) receives every
+     * [DiffusionEvent.Progress] on the calling coroutine.
+     *
+     * Experimental: new in 0.5.0.
+     *
+     * @throws InferenceException for the failure a [DiffusionEvent.Error] would report.
+     * @throws IllegalStateException if the engine is closed or was not loaded with
+     *   [DiffusionEngineOptions.imageToImage] = `true`.
+     * @throws IllegalArgumentException if the init image or the size does not fit (see [generate]), before any native
+     *   work.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun generateImage(
+        params: DiffusionGenerationParams,
+        imageToImage: DiffusionImageToImageParams,
+        onProgress: ((DiffusionEvent.Progress) -> Unit)? = null,
+    ): DiffusionImage = collectImage(generate(params, imageToImage), onProgress)
+
+    private suspend fun collectImage(
+        flow: Flow<DiffusionEvent>,
+        onProgress: ((DiffusionEvent.Progress) -> Unit)?,
     ): DiffusionImage {
         var image: DiffusionImage? = null
-        generate(params).collect { event ->
+        flow.collect { event ->
             when (event) {
                 is DiffusionEvent.Progress -> onProgress?.invoke(event)
                 is DiffusionEvent.Completed -> image = event.image
@@ -354,7 +415,7 @@ public class DiffusionEngine internal constructor(
         offloadParamsToCpu = backend != ComputeBackend.CPU_ONLY && backendConfig.effectiveGpuLayers(backend) == 0,
         keepClipOnCpu = options.keepTextEncoderOnCpu,
         keepVaeOnCpu = options.keepVaeOnCpu,
-        vaeDecodeOnly = true,
+        vaeDecodeOnly = !options.imageToImage,
         weightType = options.weightType,
     )
 
@@ -393,6 +454,7 @@ public class DiffusionEngine internal constructor(
             defaultSampler = DiffusionSampler.fromNative(raw.defaultSampleMethod) ?: DiffusionSampler.MODEL_DEFAULT,
             threads = raw.threads,
             dimensionMultiple = multiple,
+            supportsImageToImage = raw.vaeEncoder,
         )
     }
 
@@ -404,21 +466,25 @@ public class DiffusionEngine internal constructor(
         context = 0L
     }
 
-    private suspend fun runGeneration(params: DiffusionGenerationParams, out: ProducerScope<DiffusionEvent>) {
+    private suspend fun runGeneration(
+        raw: RawGenerateParams,
+        params: DiffusionGenerationParams,
+        out: ProducerScope<DiffusionEvent>,
+    ) {
         val bridge = bridges.get()
         try {
             val tracker = DiffusionProgressTracker()
             // Runs inside the blocking native call: never suspends and never throws into native code. The flow's
             // channel is unbounded, so trySend only fails once the collector is gone.
-            val listener = DiffusionProgressListener { step, total, secondsPerStep ->
+            val listener = DiffusionProgressListener { phase, step, total, secondsPerStep ->
                 try {
-                    tracker.onProgress(step, total, secondsPerStep)?.let { out.trySend(it) }
+                    tracker.onProgress(phase, step, total, secondsPerStep)?.let { out.trySend(it) }
                 } catch (_: Throwable) {
                     // A progress event is never worth failing a generation for.
                 }
             }
             val ctx = context
-            val result = abortable(bridge, ctx) { bridge.generate(ctx, params.toRaw(), listener) }
+            val result = abortable(bridge, ctx) { bridge.generate(ctx, raw, listener) }
             throwOnFailure(bridge, result.status, "kggml_diffusion_generate")
             val image = try {
                 DiffusionImage(result.width, result.height, result.channels, result.pixels)
@@ -516,7 +582,10 @@ public class DiffusionEngine internal constructor(
     }
 }
 
-internal fun DiffusionGenerationParams.toRaw(): RawGenerateParams = RawGenerateParams(
+/**
+ * The raw request; with [imageToImage] its init image / mask are passed on as the caller's arrays (no copy, rule 4).
+ */
+internal fun DiffusionGenerationParams.toRaw(imageToImage: DiffusionImageToImageParams? = null): RawGenerateParams = RawGenerateParams(
     prompt = prompt,
     negativePrompt = negativePrompt,
     width = width,
@@ -529,4 +598,7 @@ internal fun DiffusionGenerationParams.toRaw(): RawGenerateParams = RawGenerateP
     seed = if (seed < 0) DiffusionGenerationParams.RANDOM_SEED else seed,
     clipSkip = clipSkip,
     vaeTiling = vaeTiling,
+    initImage = imageToImage?.let { RawImageInput.of(it.initImage) },
+    mask = imageToImage?.mask?.let(RawImageInput::of),
+    strength = imageToImage?.strength ?: DiffusionImageToImageParams.DEFAULT_STRENGTH,
 )

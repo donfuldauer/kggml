@@ -1,5 +1,5 @@
-// kggml_diffusion.cpp - extern "C" stable-diffusion.cpp wrapper: context lifecycle, backend selection, txt2img
-// generation with per-generation progress / abort dispatch, and log routing. Every entry point that can fail runs
+// kggml_diffusion.cpp - extern "C" stable-diffusion.cpp wrapper: context lifecycle, backend selection, txt2img and
+// image-to-image generation with per-generation progress / abort dispatch, and log routing. Every entry point that can fail runs
 // behind kggml::diffusion::guarded().
 //
 // stable-diffusion.cpp's progress and log hooks are PROCESS-WIDE (sd_set_progress_callback / sd_set_log_callback)
@@ -14,6 +14,7 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
+#include "sd_phase.hpp"
 #include "sd_spatial.hpp"
 #include "tensor_alloc.hpp"
 
@@ -112,6 +113,21 @@ struct Generation {
 /// to a thread-local (CodeQL cpp/stack-address-escape, #353).
 thread_local Generation t_generation_slot;
 thread_local Generation * t_generation = nullptr;
+
+/// True while the calling thread runs a progress callback: kggml_diffusion_progress_phase() reports t_sd_phase only
+/// then (#291).
+thread_local bool t_reporting_progress = false;
+
+/// Marks the calling thread as inside a progress callback for the lifetime of the scope.
+class ReportingScope {
+public:
+    ReportingScope() noexcept { t_reporting_progress = true; }
+    ~ReportingScope() { t_reporting_progress = false; }
+    ReportingScope(const ReportingScope &) = delete;
+    ReportingScope & operator=(const ReportingScope &) = delete;
+    ReportingScope(ReportingScope &&) = delete;
+    ReportingScope & operator=(ReportingScope &&) = delete;
+};
 
 /// Makes a copy of `g` the calling thread's active generation for the lifetime of the scope, and copies the state
 /// the callbacks recorded (last step, test faults) back into `g` when it closes, also during an exception unwind.
@@ -283,6 +299,7 @@ void progress_dispatch(int step, int steps, float time, void * /*data*/) {
 #endif
     if (g->progress_cb != nullptr) {
         try {
+            const ReportingScope reporting;
             g->progress_cb(step, steps, time, g->user_data);
         } catch (...) {
             throw AbortSignal{}; // a C callback must not throw; treat it as a request to stop
@@ -372,6 +389,9 @@ kggml_diffusion_generate_params default_generate_params() {
     p.seed = -1;
     p.clip_skip = -1;
     p.vae_tiling = 0;
+    p.init_image = kggml_diffusion_image_view{nullptr, 0, 0, 0};
+    p.mask_image = kggml_diffusion_image_view{nullptr, 0, 0, 0};
+    p.strength = 0.75f; // = sd_img_gen_params_init()
     return p;
 }
 
@@ -629,6 +649,60 @@ kggml_status validate_generate_params(const kggml_diffusion_generate_params & p)
     return KGGML_STATUS_OK;
 }
 
+/// Rejects an image-to-image request (#291) that is not well-formed for `context`. Runs before any stable-diffusion.cpp
+/// call: an init image on a context without the VAE encoder would hit upstream's GGML_ASSERT(!decode_only) and abort the
+/// process, and a size mismatch would be resized silently.
+kggml_status validate_image_to_image(const kggml_diffusion_context & context,
+                                     const kggml_diffusion_generate_params & p) {
+    const kggml_diffusion_image_view & init = p.init_image;
+    const kggml_diffusion_image_view & mask = p.mask_image;
+    if (init.data == nullptr) {
+        if (mask.data != nullptr) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "mask_image needs an init_image");
+        }
+        return KGGML_STATUS_OK;
+    }
+    if (context.vae_decode_only) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    "init_image needs a context created with vae_decode_only = 0 (the VAE encoder is not loaded)");
+    }
+    if (init.channels != 3) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("init_image must have 3 channels (RGB8), got " + std::to_string(init.channels)).c_str());
+    }
+    if (init.width != static_cast<uint32_t>(p.width) || init.height != static_cast<uint32_t>(p.height)) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("init_image must be exactly " + std::to_string(p.width) + "x" + std::to_string(p.height) +
+                     " (width x height), got " + std::to_string(init.width) + "x" + std::to_string(init.height))
+                        .c_str());
+    }
+    if (mask.data != nullptr) {
+        if (mask.channels != 1) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("mask_image must have 1 channel, got " + std::to_string(mask.channels)).c_str());
+        }
+        if (mask.width != init.width || mask.height != init.height) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("mask_image must be the init_image's size " + std::to_string(init.width) + "x" +
+                         std::to_string(init.height) + ", got " + std::to_string(mask.width) + "x" +
+                         std::to_string(mask.height))
+                            .c_str());
+        }
+    }
+    if (std::isnan(p.strength) || p.strength <= 0.0f || p.strength > 1.0f) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("strength must be in (0, 1], got " + std::to_string(p.strength)).c_str());
+    }
+    return KGGML_STATUS_OK;
+}
+
+/// Upstream's view of a borrowed image. stable-diffusion.cpp only reads init / mask images (sd_image_to_tensor()), so
+/// casting away const is safe; nothing is copied here.
+sd_image_t to_sd_image(const kggml_diffusion_image_view & view) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): upstream only reads it, see above
+    return sd_image_t{view.width, view.height, view.channels, const_cast<uint8_t *>(view.data)};
+}
+
 /// The multiple a generation's width / height must have on `context` (#304).
 int32_t spatial_multiple(const kggml_diffusion_context & context) {
     return context.sd != nullptr ? kggml_sd_spatial_multiple(context.sd) : context.stub_spatial_multiple;
@@ -876,6 +950,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
         context->watch_gpu_log = p.backend == KGGML_BACKEND_METAL && resolved.uses_gpu;
         context->backend_spec = resolved.spec;
         context->n_threads = d::resolve_threads(p.n_threads);
+        context->vae_decode_only = p.vae_decode_only != 0;
 
         d::install_hooks();
 
@@ -985,6 +1060,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_get_info(const kggml_di
         info.default_sample_method =
             context->sd != nullptr ? static_cast<int32_t>(sd_get_default_sample_method(context->sd)) : -1;
         info.spatial_multiple = kggml::diffusion::spatial_multiple(*context);
+        info.vae_encoder = context->vae_decode_only ? 0 : 1;
         *out_info = info;
         return KGGML_STATUS_OK;
     });
@@ -1036,6 +1112,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         const kggml_diffusion_generate_params p = *params;
         if (const auto s = d::validate_generate_params(p); s != KGGML_STATUS_OK) return s;
         if (const auto s = d::validate_size_for_model(*context, p); s != KGGML_STATUS_OK) return s;
+        if (const auto s = d::validate_image_to_image(*context, p); s != KGGML_STATUS_OK) return s;
         if (context->sd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has no model");
 
         sd_img_gen_params_t gp;
@@ -1054,6 +1131,13 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
             p.sample_method < 0 ? SAMPLE_METHOD_COUNT : static_cast<sample_method_t>(p.sample_method);
         gp.sample_params.scheduler = p.scheduler < 0 ? SCHEDULER_COUNT : static_cast<scheduler_t>(p.scheduler);
         gp.vae_tiling_params.enabled = p.vae_tiling != 0;
+        if (p.init_image.data != nullptr) {
+            gp.init_image = d::to_sd_image(p.init_image);
+            gp.strength = p.strength;
+            if (p.mask_image.data != nullptr) {
+                gp.mask_image = d::to_sd_image(p.mask_image);
+            }
+        }
 
         d::Generation g;
         g.context = context;
@@ -1063,6 +1147,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_generate(kggml_diffusion_contex
         sd_ctx_t * sd = context->sd;
         return d::run_generation(g, out_image, [&]() -> sd_image_t * { return generate_image(sd, &gp); });
     });
+}
+
+KGGML_DIFFUSION_API int32_t kggml_diffusion_progress_phase(void) {
+    return kggml::diffusion::t_reporting_progress ? kggml::diffusion::t_sd_phase : KGGML_DIFFUSION_PHASE_NONE;
 }
 
 KGGML_DIFFUSION_API void kggml_diffusion_image_free(kggml_diffusion_image * image) {
@@ -1091,13 +1179,22 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_simulate_generate(
     kggml_diffusion_context * context, int32_t steps, int32_t width, int32_t height,
     kggml_diffusion_progress_callback progress_cb, kggml_diffusion_abort_callback abort_cb, void * user_data,
     int32_t fault_at_step, int32_t fault, kggml_diffusion_image * out_image) {
+    return kggml_diffusion_test_simulate_generate_phases(context, 0, steps, 0, width, height, progress_cb, abort_cb,
+                                                         user_data, fault_at_step, fault, out_image);
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_simulate_generate_phases(
+    kggml_diffusion_context * context, int32_t encode_tiles, int32_t steps, int32_t decode_tiles, int32_t width,
+    int32_t height, kggml_diffusion_progress_callback progress_cb, kggml_diffusion_abort_callback abort_cb,
+    void * user_data, int32_t fault_at_step, int32_t fault, kggml_diffusion_image * out_image) {
     return guarded(__func__, [&] {
         namespace d = kggml::diffusion;
         if (out_image == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_image is NULL");
         *out_image = kggml_diffusion_image{};
         if (const auto s = d::check_context(context); s != KGGML_STATUS_OK) return s;
-        if (steps <= 0 || width <= 0 || height <= 0) {
-            return fail(KGGML_STATUS_INVALID_ARGUMENT, "steps / width / height must be > 0");
+        if (steps <= 0 || width <= 0 || height <= 0 || encode_tiles < 0 || decode_tiles < 0) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "steps / width / height must be > 0 and encode_tiles / decode_tiles >= 0");
         }
         d::Generation g;
         g.context = context;
@@ -1107,9 +1204,22 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_simulate_generate(
         g.fault_at_step = fault_at_step;
         g.fault = fault;
         return d::run_generation(g, out_image, [&]() -> sd_image_t * {
+            // Tiled VAE encode (#291): the tiles of process_tiles_2d(), inside the scope the patch opens.
+            if (encode_tiles > 0) {
+                const kggml_sd_phase_scope phase(KGGML_DIFFUSION_PHASE_VAE_ENCODE);
+                for (int32_t tile = 0; tile <= encode_tiles; ++tile) {
+                    pretty_progress(tile, encode_tiles, 0.02f);
+                }
+            }
             // Same reporting pattern as StableDiffusionGGML::sample(): 0 at the start, then 1..steps.
             for (int32_t step = 0; step <= steps; ++step) {
                 pretty_progress(step, steps, 0.01f);
+            }
+            if (decode_tiles > 0) {
+                const kggml_sd_phase_scope phase(KGGML_DIFFUSION_PHASE_VAE_DECODE);
+                for (int32_t tile = 0; tile <= decode_tiles; ++tile) {
+                    pretty_progress(tile, decode_tiles, 0.03f);
+                }
             }
             auto * images = static_cast<sd_image_t *>(std::calloc(1, sizeof(sd_image_t)));
             if (images == nullptr) throw std::bad_alloc();
@@ -1212,6 +1322,16 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_stub_spatial_multiple(
         if (const auto s = kggml::diffusion::check_context(context); s != KGGML_STATUS_OK) return s;
         if (context->sd != nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has a model");
         context->stub_spatial_multiple = multiple;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_vae_encoder(kggml_diffusion_context * context,
+                                                                      int32_t vae_encoder) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::diffusion::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (context->sd != nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "context has a model");
+        context->vae_decode_only = vae_encoder == 0;
         return KGGML_STATUS_OK;
     });
 }

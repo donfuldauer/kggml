@@ -367,7 +367,50 @@ class DiffusionStudioControllerTest {
     }
 
     @Test
+    fun refineStartsFromTheCurrentResultWithTheChosenStrength() = runTest {
+        val h = Harness(this)
+        h.controller.setSteps(2)
+        h.controller.setSize(256)
+        assertFalse(h.state.canRefine, "nothing to refine yet")
+        h.controller.refine()
+        advanceUntilIdle()
+        assertTrue(h.factory.opened.isEmpty())
+
+        h.controller.generate()
+        advanceUntilIdle()
+        val first = assertNotNull(h.state.result)
+        assertNull(first.refinedWithStrength)
+        assertEquals(DiffusionStudioController.DEFAULT_REFINE_STRENGTH, h.state.refineStrength)
+        h.controller.setRefineStrength(0.33f)
+        assertEquals(0.35f, h.state.refineStrength, "rounded to 0.05")
+        assertTrue(h.state.canRefine)
+        h.controller.refine()
+        advanceUntilIdle()
+        val (init, strength) = h.generator.refines.single()
+        assertTrue(init === first.image, "the current result itself is the init image (no copy, no file I/O)")
+        assertEquals(0.35f, strength)
+        assertEquals(1, h.factory.opened.size, "the loaded engine is reused")
+        assertEquals(listOf(42L, 42L), h.generator.requests.map { it.seed }, "same seed controls")
+        assertEquals(0.35f, h.state.result!!.refinedWithStrength)
+        assertContains(h.state.status!!, "Refined 256x256 image (seed 42)")
+
+        // A size other than the result's cannot start from it.
+        h.controller.setSize(512)
+        assertFalse(h.state.canRefine)
+    }
+
+    @Test
+    fun refineStrengthIsClamped() {
+        assertEquals(0.05f, DiffusionStudioController.normalizeStrength(0f))
+        assertEquals(0.05f, DiffusionStudioController.normalizeStrength(-3f))
+        assertEquals(1f, DiffusionStudioController.normalizeStrength(1.7f))
+        assertEquals(0.5f, DiffusionStudioController.normalizeStrength(0.51f))
+    }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    @Test
     fun progressLabelsAndFractions() {
+        assertEquals("Encoding VAE tile 1 / 3", GenerationProgress(DiffusionPhase.VAE_ENCODE_TILES, 1, 3, 0.1f).label)
         assertEquals("Decoding VAE tile 2 / 4", GenerationProgress(DiffusionPhase.VAE_TILES, 2, 4, 0.1f).label)
         assertEquals("Denoising step 3 / 20", GenerationProgress(DiffusionPhase.DENOISING, 3, 20, 0.1f).label)
         assertEquals(0f, GenerationProgress(DiffusionPhase.DENOISING, 0, 0, 0f).fraction, "no division by zero steps")

@@ -61,6 +61,25 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_simulate_generate(
     int32_t fault_at_step, int32_t fault, kggml_diffusion_image * out_image);
 
 /**
+ * kggml_diffusion_test_simulate_generate() with the VAE phases of a tiled image-to-image run (#291): reports tiles
+ * 0..`encode_tiles` inside a KGGML_DIFFUSION_PHASE_VAE_ENCODE scope (the one cmake/kggml-sd-patch.cmake opens in
+ * encode_to_vae_latents()), then steps 0..`steps`, then tiles 0..`decode_tiles` inside a VAE_DECODE scope, all through
+ * upstream's pretty_progress(). 0 tiles = no such phase. `fault_at_step` matches the step value of any phase.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_simulate_generate_phases(
+    kggml_diffusion_context * context, int32_t encode_tiles, int32_t steps, int32_t decode_tiles, int32_t width,
+    int32_t height, kggml_diffusion_progress_callback progress_cb, kggml_diffusion_abort_callback abort_cb,
+    void * user_data, int32_t fault_at_step, int32_t fault, kggml_diffusion_image * out_image);
+
+/**
+ * Makes a STUB context (no model) accept init images as a context created with vae_decode_only = 0 does
+ * (`vae_encoder` != 0), or reject them again (0, the default), and report it in kggml_diffusion_context_info (#291).
+ * Returns KGGML_STATUS_INVALID_ARGUMENT for a context with a model.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_set_vae_encoder(kggml_diffusion_context * context,
+                                                                      int32_t vae_encoder);
+
+/**
  * Emits `text` through stable-diffusion.cpp's own logger (log_printf) at `level` (sd_log_level_t) on this thread,
  * so the test can observe the wrapper's log routing (ERROR lines are captured for last_error).
  */

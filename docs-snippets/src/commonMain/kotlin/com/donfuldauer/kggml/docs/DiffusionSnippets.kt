@@ -1,9 +1,12 @@
 package com.donfuldauer.kggml.docs
 
 import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.diffusion.DiffusionEngine
+import com.donfuldauer.kggml.diffusion.DiffusionEngineOptions
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
+import com.donfuldauer.kggml.diffusion.DiffusionImageToImageParams
 
 // README.md snippets for :kggml-diffusion. Compiled by :docs-snippets; see build.gradle.kts.
 
@@ -25,4 +28,20 @@ internal suspend fun diffusionGenerate(modelPath: String) {
         check(image.pixels.size == image.width * image.height * image.channels)
     }
     // snippet:end diffusion-generate
+}
+
+internal fun diffusionImageToImage(modelPath: String) {
+    // snippet:start diffusion-img2img
+    // Image-to-image and inpainting are experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun repaint(photo: DiffusionImage, mask: DiffusionImage): DiffusionImage =
+        // imageToImage = true also loads the VAE encoder the init image needs.
+        DiffusionEngine(modelPath, BackendConfig.DEFAULT, DiffusionEngineOptions(imageToImage = true)).use { engine ->
+            engine.generateImage(
+                DiffusionGenerationParams(prompt = "a red sailboat", width = photo.width, height = photo.height, seed = 42),
+                // photo: RGB, exactly width x height; mask: 1 channel, white (>= 128) = repaint, black = keep.
+                DiffusionImageToImageParams(initImage = photo, mask = mask, strength = 0.75f),
+            )
+        }
+    // snippet:end diffusion-img2img
 }

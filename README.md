@@ -580,7 +580,28 @@ DiffusionEngine(modelPath, BackendConfig.DEFAULT).use { engine ->
 
 `width` and `height` must be multiples of `engine.modelInfo.dimensionMultiple` (64 for SD 1.x / 2.x / XL, 8 or 16 for
 Flux / SD 3.5): other sizes throw `IllegalArgumentException` before any work. `generate(params)` returns a
-`Flow<DiffusionEvent>` with `Progress`, `Completed` and `Error` events if you prefer a stream. Cancellation takes effect between denoising steps. See
+`Flow<DiffusionEvent>` with `Progress`, `Completed` and `Error` events if you prefer a stream. Cancellation takes effect between denoising steps.
+
+Image-to-image and inpainting start from an existing picture instead of noise: load the engine with
+`DiffusionEngineOptions(imageToImage = true)` and pass a `DiffusionImageToImageParams` with the init image, an optional
+mask and a strength:
+
+<!-- snippet: diffusion-img2img -->
+```kotlin
+// Image-to-image and inpainting are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun repaint(photo: DiffusionImage, mask: DiffusionImage): DiffusionImage =
+    // imageToImage = true also loads the VAE encoder the init image needs.
+    DiffusionEngine(modelPath, BackendConfig.DEFAULT, DiffusionEngineOptions(imageToImage = true)).use { engine ->
+        engine.generateImage(
+            DiffusionGenerationParams(prompt = "a red sailboat", width = photo.width, height = photo.height, seed = 42),
+            // photo: RGB, exactly width x height; mask: 1 channel, white (>= 128) = repaint, black = keep.
+            DiffusionImageToImageParams(initImage = photo, mask = mask, strength = 0.75f),
+        )
+    }
+```
+
+See
 [`kggml-diffusion/README.md`](kggml-diffusion/README.md).
 
 ### Downloads and memory (`kggml-model-manager`)

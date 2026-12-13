@@ -391,3 +391,5 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#287] `kggml-audio`'s instrumented test (`AndroidMicrophoneDeviceTest`: real `AudioRecord`, capture, release and
   re-open) passes on an emulator, which CI does not run — `./scripts/ci/run-android-instrumented.sh`
   ([`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification))
+- [ ] [#291] img2img + inpainting with SD-Turbo on desktop CPU, Android (Vulkan) and iPhone (Metal) —
+  [`kggml-diffusion/README.md` ("Manual check: image to image and inpainting")](../kggml-diffusion/README.md#manual-check-image-to-image-and-inpainting-291)

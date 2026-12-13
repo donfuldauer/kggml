@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.diffusion
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
 import com.donfuldauer.kggml.diffusion.DiffusionImage
@@ -33,14 +34,26 @@ enum class DiffusionActivity(val label: String) {
 data class GenerationProgress(val phase: DiffusionPhase, val step: Int, val totalSteps: Int, val secondsPerStep: Float) {
     val fraction: Float get() = if (totalSteps <= 0) 0f else step.toFloat() / totalSteps
     val label: String
+        @OptIn(ExperimentalKggmlApi::class)
         get() = when (phase) {
             DiffusionPhase.DENOISING -> "Denoising step $step / $totalSteps"
             DiffusionPhase.VAE_TILES -> "Decoding VAE tile $step / $totalSteps"
+            DiffusionPhase.VAE_ENCODE_TILES -> "Encoding VAE tile $step / $totalSteps"
         }
 }
 
-/** A finished image with the seed and settings that reproduce it. */
-data class GeneratedImage(val image: DiffusionImage, val seed: Long, val prompt: String, val steps: Int, val cfgScale: Float)
+/**
+ * A finished image with the seed and settings that reproduce it; [refinedWithStrength] is the strength of the
+ * image-to-image "Refine" that produced it (`null` for text-to-image).
+ */
+data class GeneratedImage(
+    val image: DiffusionImage,
+    val seed: Long,
+    val prompt: String,
+    val steps: Int,
+    val cfgScale: Float,
+    val refinedWithStrength: Float? = null,
+)
 
 data class DiffusionStudioState(
     val modelPath: String = "",
@@ -56,6 +69,8 @@ data class DiffusionStudioState(
     val seedText: String = "42",
     /** Pick a new random seed for every generation (the chosen seed is shown so the image can be reproduced). */
     val randomSeed: Boolean = false,
+    /** Image-to-image strength of "Refine" (how far the current result is noised), `0.05..1`. */
+    val refineStrength: Float = DiffusionStudioController.DEFAULT_REFINE_STRENGTH,
     val loadedBackend: ComputeBackend? = null,
     val usesGpu: Boolean = false,
     /** The configuration the last load asked for, and what the engine runs with (device profile applied). */
@@ -96,6 +111,11 @@ data class DiffusionStudioState(
             }
             else -> null
         }
+
+    /** "Refine" starts from the current result, so it needs one of the requested size. */
+    val canRefine: Boolean
+        get() = canGenerate && result != null && result.image.width == width && result.image.height == height &&
+            result.image.channels == DiffusionStudioController.RGB_CHANNELS
     val canCancel: Boolean get() = activity == DiffusionActivity.GENERATING || activity == DiffusionActivity.LOADING_MODEL
     val canExport: Boolean get() = !isBusy && result != null && exportPath.isNotBlank()
 }
@@ -173,95 +193,41 @@ class DiffusionStudioController(
     }
     fun setSeedText(text: String) = mutableState.update { it.copy(seedText = text.filter { c -> c.isDigit() }.take(10)) }
     fun setRandomSeed(enabled: Boolean) = mutableState.update { it.copy(randomSeed = enabled) }
+
+    /** Image-to-image strength of "Refine", rounded to 0.05 and clamped to `0.05..1`. */
+    fun setRefineStrength(strength: Float) = mutableState.update { it.copy(refineStrength = normalizeStrength(strength)) }
     fun setExportPath(path: String) = mutableState.update { it.copy(exportPath = path) }
 
     /** Rolls a new seed into the seed field. */
     fun randomizeSeed() = mutableState.update { it.copy(seedText = nextSeed().toString()) }
 
     /** Generates an image with the current settings, streaming step progress. */
-    fun generate() {
+    fun generate() = generate(refine = false)
+
+    /**
+     * Image-to-image: generates a new image from the current result (no picker, no file I/O) with the same prompt,
+     * seed and step controls, noised by [DiffusionStudioState.refineStrength].
+     */
+    fun refine() = generate(refine = true)
+
+    /** One generation request: the parameters, its seed, and the init image and strength of a "Refine". */
+    private class Request(val params: DiffusionGenerationParams, val seed: Long, val init: DiffusionImage?, val strength: Float)
+
+    private fun generate(refine: Boolean) {
         val current = mutableState.value
-        if (!current.canGenerate || closed) return
-        val seed = if (current.randomSeed) nextSeed() else current.seed ?: return
-        val params = try {
-            DiffusionGenerationParams(
-                prompt = current.prompt.trim(),
-                negativePrompt = current.negativePrompt.trim(),
-                width = current.width,
-                height = current.height,
-                sampleSteps = current.steps,
-                cfgScale = current.cfgScale,
-                seed = seed,
-            )
-        } catch (e: IllegalArgumentException) {
-            mutableState.update { it.copy(error = "Invalid parameters: ${e.message}") }
-            return
-        }
+        val request = requestOf(current, refine) ?: return
         mutableState.update {
-            it.copy(seedText = seed.toString(), activity = DiffusionActivity.LOADING_MODEL, progress = null, error = null, status = null)
+            it.copy(
+                seedText = request.seed.toString(),
+                activity = DiffusionActivity.LOADING_MODEL,
+                progress = null,
+                error = null,
+                status = null,
+            )
         }
         job = scope.launch {
             try {
-                val config = BackendConfig(
-                    backend = current.backend,
-                    gpuLayers = if (current.backend == ComputeBackend.CPU_ONLY) 0 else BackendConfig.ALL_GPU_LAYERS,
-                    useDeviceProfile = current.useDeviceProfile,
-                )
-                val path = current.modelPath.trim()
-                val key = "sd:$path|${config.backend}" + if (config.useDeviceProfile) "" else "|no-profile"
-                // A different model or configuration: free the old engine's native memory before the new one loads.
-                loadedKey?.takeIf { it != key }?.let { residents.removeAndAwait(it) }
-                val lease = residents.lease(key) {
-                    var opened: ImageGenerator? = null
-                    val generator = try {
-                        withContext(ioDispatcher) { factory.open(path, config).also { opened = it } }
-                    } catch (e: CancellationException) {
-                        opened?.close()
-                        throw e
-                    }
-                    if (closed) {
-                        generator.close()
-                        throw CancellationException("Diffusion Studio closed")
-                    }
-                    generator to generator.estimatedBytes
-                }
-                loadedKey = key
-                try {
-                    val generator = lease.resource
-                    mutableState.update {
-                        it.copy(
-                            activity = DiffusionActivity.GENERATING,
-                            loadedBackend = generator.activeBackend,
-                            usesGpu = generator.usesGpu,
-                            requestedConfig = config,
-                            appliedConfig = generator.config,
-                            fallbackReason = generator.backendFallbackReason,
-                            deviceName = generator.activeDeviceName,
-                            // Another model may have been chosen while this one loaded: its multiple is not this one's.
-                            dimensionMultiple = if (it.modelPath.trim() == path) generator.dimensionMultiple else it.dimensionMultiple,
-                        )
-                    }
-                    generator.generate(params).collect { event ->
-                        when (event) {
-                            is DiffusionEvent.Progress -> mutableState.update {
-                                it.copy(progress = GenerationProgress(event.phase, event.step, event.totalSteps, event.secondsPerStep))
-                            }
-
-                            is DiffusionEvent.Completed -> mutableState.update {
-                                it.copy(
-                                    result = GeneratedImage(event.image, seed, params.prompt, params.sampleSteps, params.cfgScale),
-                                    exportPath = joinExportPath(exportDirectory, "kggml-diffusion-$seed.png"),
-                                    status = "Generated ${event.image.width}x${event.image.height} image (seed $seed)",
-                                )
-                            }
-
-                            is DiffusionEvent.Error -> throw event.exception
-                        }
-                    }
-                } finally {
-                    lease.close()
-                    residents.refresh()
-                }
+                run(current, request)
             } catch (e: CancellationException) {
                 val at = mutableState.value.progress?.let { " at ${it.label.lowercase()}" }.orEmpty()
                 mutableState.update { it.copy(status = "Cancelled$at") }
@@ -271,6 +237,113 @@ class DiffusionStudioController(
             } finally {
                 mutableState.update { it.copy(activity = DiffusionActivity.IDLE) }
             }
+        }
+    }
+
+    /** The request of the current settings, or `null` when nothing can run (an invalid setting is shown as an error). */
+    private fun requestOf(current: DiffusionStudioState, refine: Boolean): Request? {
+        val allowed = if (refine) current.canRefine else current.canGenerate
+        val init = if (refine) current.result?.image else null
+        val seed = if (current.randomSeed) nextSeed() else current.seed
+        // canRefine implies a result, so a refine always has its init image here.
+        if (!allowed || closed || seed == null) return null
+        return try {
+            val params = DiffusionGenerationParams(
+                prompt = current.prompt.trim(),
+                negativePrompt = current.negativePrompt.trim(),
+                width = current.width,
+                height = current.height,
+                sampleSteps = current.steps,
+                cfgScale = current.cfgScale,
+                seed = seed,
+            )
+            Request(params, seed, init, current.refineStrength)
+        } catch (e: IllegalArgumentException) {
+            mutableState.update { it.copy(error = "Invalid parameters: ${e.message}") }
+            null
+        }
+    }
+
+    /** Loads (or reuses) the engine for [current]'s model and configuration and runs [request] on it. */
+    private suspend fun run(current: DiffusionStudioState, request: Request) {
+        val config = BackendConfig(
+            backend = current.backend,
+            gpuLayers = if (current.backend == ComputeBackend.CPU_ONLY) 0 else BackendConfig.ALL_GPU_LAYERS,
+            useDeviceProfile = current.useDeviceProfile,
+        )
+        val path = current.modelPath.trim()
+        val key = "sd:$path|${config.backend}" + if (config.useDeviceProfile) "" else "|no-profile"
+        // A different model or configuration: free the old engine's native memory before the new one loads.
+        loadedKey?.takeIf { it != key }?.let { residents.removeAndAwait(it) }
+        val lease = residents.lease(key) { open(path, config) }
+        loadedKey = key
+        try {
+            val generator = lease.resource
+            mutableState.update {
+                it.copy(
+                    activity = DiffusionActivity.GENERATING,
+                    loadedBackend = generator.activeBackend,
+                    usesGpu = generator.usesGpu,
+                    requestedConfig = config,
+                    appliedConfig = generator.config,
+                    fallbackReason = generator.backendFallbackReason,
+                    deviceName = generator.activeDeviceName,
+                    // Another model may have been chosen while this one loaded: its multiple is not this one's.
+                    dimensionMultiple = if (it.modelPath.trim() == path) generator.dimensionMultiple else it.dimensionMultiple,
+                )
+            }
+            val init = request.init
+            val events = if (init != null) generator.refine(request.params, init, request.strength) else generator.generate(request.params)
+            events.collect { event -> onEvent(event, request) }
+        } finally {
+            lease.close()
+            residents.refresh()
+        }
+    }
+
+    /** Opens the engine on the I/O dispatcher; closes it again when the studio closed or the load was cancelled. */
+    private suspend fun open(path: String, config: BackendConfig): Pair<ImageGenerator, Long> {
+        var opened: ImageGenerator? = null
+        val generator = try {
+            withContext(ioDispatcher) { factory.open(path, config).also { opened = it } }
+        } catch (e: CancellationException) {
+            opened?.close()
+            throw e
+        }
+        if (closed) {
+            generator.close()
+            throw CancellationException("Diffusion Studio closed")
+        }
+        return generator to generator.estimatedBytes
+    }
+
+    private fun onEvent(event: DiffusionEvent, request: Request) {
+        when (event) {
+            is DiffusionEvent.Progress -> mutableState.update {
+                it.copy(progress = GenerationProgress(event.phase, event.step, event.totalSteps, event.secondsPerStep))
+            }
+
+            is DiffusionEvent.Completed -> {
+                val refined = request.init != null
+                val seed = request.seed
+                mutableState.update {
+                    it.copy(
+                        result = GeneratedImage(
+                            event.image,
+                            seed,
+                            request.params.prompt,
+                            request.params.sampleSteps,
+                            request.params.cfgScale,
+                            refinedWithStrength = if (refined) request.strength else null,
+                        ),
+                        exportPath = joinExportPath(exportDirectory, "kggml-diffusion-$seed.png"),
+                        status = (if (refined) "Refined" else "Generated") +
+                            " ${event.image.width}x${event.image.height} image (seed $seed)",
+                    )
+                }
+            }
+
+            is DiffusionEvent.Error -> throw event.exception
         }
     }
 
@@ -330,6 +403,22 @@ class DiffusionStudioController(
             val rounded = ((value + multiple / 2) / multiple) * multiple
             return rounded.coerceIn(multiple, MAX_SIZE / multiple * multiple)
         }
+
+        /** Channels of the RGB images the engine produces and "Refine" starts from. */
+        const val RGB_CHANNELS: Int = 3
+
+        /** Default image-to-image strength of "Refine". */
+        const val DEFAULT_REFINE_STRENGTH: Float = 0.5f
+
+        /** Smallest "Refine" strength the studio offers. */
+        const val MIN_REFINE_STRENGTH: Float = 0.05f
+
+        /** Rounds a "Refine" strength to 0.05 and clamps it to `0.05..1`. */
+        fun normalizeStrength(strength: Float): Float =
+            (kotlin.math.round(strength * STRENGTH_STEPS) / STRENGTH_STEPS).coerceIn(MIN_REFINE_STRENGTH, 1f)
+
+        /** "Refine" strengths are multiples of `1 / STRENGTH_STEPS` (0.05). */
+        private const val STRENGTH_STEPS: Float = 20f
 
         /** Rounds CFG scale to 0.5 and clamps to `1..20`. */
         fun normalizeCfgScale(scale: Float): Float = (kotlin.math.round(scale * 2) / 2f).coerceIn(1f, MAX_CFG)

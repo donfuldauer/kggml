@@ -14,7 +14,9 @@ import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_generate_default
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_generate_params
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_free
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_image_view
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_last_error
+import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_progress_phase
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_request_abort
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_system_info
 import com.donfuldauer.kggml.diffusion.cinterop.kggml_diffusion_upstream_commit
@@ -25,7 +27,10 @@ import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.Pinned
 import kotlinx.cinterop.StableRef
+import kotlinx.cinterop.UByteVar
+import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.cstr
@@ -37,6 +42,7 @@ import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toCPointer
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.toLong
+import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 
 /**
@@ -45,7 +51,9 @@ import kotlinx.cinterop.value
  * The generated RGB8 image is copied into a `ByteArray` and its native buffer is released with
  * `kggml_diffusion_image_free()` in a `finally`, so it never outlives the call. Progress reaches the
  * [DiffusionProgressListener] through a [StableRef] passed as `user_data` (disposed on every path). Every C entry
- * point catches C++ exceptions and returns a status code, so nothing can unwind into Kotlin/Native frames. The
+ * point catches C++ exceptions and returns a status code, so nothing can unwind into Kotlin/Native frames. The init /
+ * mask pixels of an image-to-image request are pinned (`usePinned`, which does not block the GC) for the call and
+ * read in place, never copied. The
  * library is linked dynamically (`KggmlDiffusion.framework`), so there is nothing to load at runtime.
  */
 @OptIn(ExperimentalForeignApi::class)
@@ -104,6 +112,7 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             supportsImageGeneration = info.supports_image_generation != 0,
             defaultSampleMethod = info.default_sample_method,
             spatialMultiple = info.spatial_multiple,
+            vaeEncoder = info.vae_encoder != 0,
         )
     }
 
@@ -130,18 +139,25 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
             p.seed = params.seed
             p.clip_skip = params.clipSkip
             p.vae_tiling = params.vaeTiling.toInt()
+            p.strength = params.strength
             val image = alloc<kggml_diffusion_image>()
             // The listener reaches the C callback as a StableRef; disposed on every path once the call returns.
             val ref = listener?.let { StableRef.create(ProgressForward(context, it)) }
             try {
-                val status = kggml_diffusion_generate(
-                    contextPtr(context),
-                    p.ptr,
-                    if (ref != null) progressCallback else null,
-                    null,
-                    ref?.asCPointer(),
-                    image.ptr,
-                ).toInt()
+                val status = withPinned(params.initImage) { init ->
+                    withPinned(params.mask) { mask ->
+                        init?.let { p.init_image.describe(params.initImage, it) }
+                        mask?.let { p.mask_image.describe(params.mask, it) }
+                        kggml_diffusion_generate(
+                            contextPtr(context),
+                            p.ptr,
+                            if (ref != null) progressCallback else null,
+                            null,
+                            ref?.asCPointer(),
+                            image.ptr,
+                        ).toInt()
+                    }
+                }
                 if (status != DiffusionStatus.OK) return@memScoped RawImageResult(status)
                 copyImage(image)
             } finally {
@@ -160,6 +176,19 @@ internal object AppleDiffusionBridge : NativeDiffusionBridge {
         if (data == null || size <= 0L || size > Int.MAX_VALUE) return RawImageResult(DiffusionStatus.NATIVE_FAILURE)
         val pixels = data.reinterpret<ByteVar>().readBytes(size.toInt())
         return RawImageResult(DiffusionStatus.OK, width, height, channels, pixels)
+    }
+
+    /** Runs [block] with [input]'s pixels pinned (or `null` without an input). */
+    private inline fun <T> withPinned(input: RawImageInput?, block: (Pinned<ByteArray>?) -> T): T =
+        if (input == null) block(null) else input.pixels.usePinned { block(it) }
+
+    /** Points the view at the pinned caller's pixels of [input] (no copy). */
+    private fun kggml_diffusion_image_view.describe(input: RawImageInput?, pinned: Pinned<ByteArray>) {
+        if (input == null) return
+        data = pinned.addressOf(0).reinterpret<UByteVar>()
+        width = input.width.toUInt()
+        height = input.height.toUInt()
+        channels = input.channels.toUInt()
     }
 
     private fun contextPtr(handle: Long): CPointer<kggml_diffusion_context>? = handle.toCPointer()
@@ -194,7 +223,7 @@ private val progressCallback = staticCFunction { step: Int, total: Int, secondsP
     val forward = userData?.asStableRef<ProgressForward>()?.get()
     if (forward != null) {
         try {
-            forward.listener.onProgress(step, total, secondsPerStep)
+            forward.listener.onProgress(kggml_diffusion_progress_phase(), step, total, secondsPerStep)
         } catch (_: Throwable) {
             kggml_diffusion_request_abort(forward.context.toCPointer<kggml_diffusion_context>())
         }
