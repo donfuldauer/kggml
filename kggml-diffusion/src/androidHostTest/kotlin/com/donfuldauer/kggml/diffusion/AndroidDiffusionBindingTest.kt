@@ -51,12 +51,18 @@ class AndroidDiffusionBindingTest {
 
     @Test
     fun progressCallbackSignatureMatchesTheNativeLookup() {
-        // GetMethodID(listener class, "onProgress", "(IIF)V") in kggml_diffusion_jni.cpp; consumer-rules.pro keeps it.
+        // GetMethodID(listener class, "onProgress", "(IIIF)V") in kggml_diffusion_jni.cpp; consumer-rules.pro keeps it.
         val cpp = java.io.File("native/jni/kggml_diffusion_jni.cpp").readText()
-        assertTrue(cpp.contains("\"onProgress\", \"(IIF)V\""))
-        val method = DiffusionProgressListener::class.java.getMethod("onProgress", Int::class.java, Int::class.java, Float::class.java)
+        assertTrue(cpp.contains("\"onProgress\", \"(IIIF)V\""))
+        val method = DiffusionProgressListener::class.java.getMethod(
+            "onProgress",
+            Int::class.java,
+            Int::class.java,
+            Int::class.java,
+            Float::class.java,
+        )
         assertEquals(Void.TYPE, method.returnType)
         val rules = java.io.File("consumer-rules.pro").readText()
-        assertTrue(rules.contains("void onProgress(int, int, float);") && rules.contains("KggmlDiffusionJni"))
+        assertTrue(rules.contains("void onProgress(int, int, int, float);") && rules.contains("KggmlDiffusionJni"))
     }
 }

@@ -40,13 +40,61 @@ engine.close()
 | `DiffusionEngine(modelPath, backendConfig, options)` / `DiffusionEngine(DiffusionModelFiles, ...)` | Suspend factories: load the weights on the new engine's own thread. `DiffusionModelFiles` takes either a full checkpoint (`modelPath`) or a standalone diffusion model (`diffusionModelPath`) plus optional VAE / TAESD / CLIP-L / CLIP-G / T5-XXL / LLM text-encoder files. |
 | `generate(params): Flow<DiffusionEvent>` | Cold flow, one generation per collection: `Progress(phase, step, totalSteps, secondsPerStep)` (`step = 0` at the start, then one per denoising step; `VAE_TILES` progress follows with `vaeTiling = true`), then `Completed(image)` or a terminal `Error(InferenceException)`. Progress is buffered, so a slow collector never stalls the sampler. |
 | `generateImage(params, onProgress)` | Collects `generate` and returns the `DiffusionImage`, throwing the typed `InferenceException` of an `Error`. |
+| `generate(params, DiffusionImageToImageParams)` / `generateImage(params, imageToImage, onProgress)` | Image-to-image and inpainting (experimental, [below](#image-to-image-and-inpainting)): starts from an init image instead of noise. Needs `DiffusionEngineOptions(imageToImage = true)`. With `vaeTiling = true`, `VAE_ENCODE_TILES` progress comes before the denoising steps. |
 | `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`; `generate()` also requires multiples of the loaded model's `modelInfo.dimensionMultiple`: 64 for SD 1.x / 2.x / XL), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
-| `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. |
+| `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. Also the input of image-to-image: an RGB init image and a 1-channel mask. |
+| `DiffusionPhase` | `DENOISING` (sampler steps), `VAE_TILES` (tiles of a tiled VAE decode, after the steps), `VAE_ENCODE_TILES` (experimental: tiles of the tiled VAE encode of an image-to-image request, before the steps). The phase comes from native code (`kggml_diffusion_progress_phase()`). |
 | `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `modelInfo.dimensionMultiple` is the size multiple the loaded model needs (64 for SD 1.x / 2.x / XL, 8 or 16 for Flux / SD3 / other DiT models); `generate()` rejects other sizes before any native work. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
 
 Errors are the typed `InferenceException`s of `:kggml-core-api`: `ModelLoadException` (missing / unreadable / not a
 diffusion model, naming the file), `BackendUnavailableException`, `OutOfMemoryException`, `InvalidInputException`,
 `NativeFailureException`, and `InferenceCancelledException` for `abortActiveGeneration()` / `close()`.
+
+## Image to image and inpainting
+
+`DiffusionEngine` can start from an existing picture instead of pure noise (#291, `@ExperimentalKggmlApi`):
+
+```kotlin
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun refine(modelPath: String, photo: DiffusionImage, mask: DiffusionImage?): DiffusionImage {
+    // imageToImage = true also loads the VAE encoder (about 34M parameters for SD 1.x).
+    val engine = DiffusionEngine(modelPath, BackendConfig.DEFAULT, DiffusionEngineOptions(imageToImage = true))
+    return engine.use {
+        val params = DiffusionGenerationParams(prompt = "the same scene in winter", width = photo.width, height = photo.height)
+        it.generateImage(params, DiffusionImageToImageParams(initImage = photo, mask = mask, strength = 0.6f))
+    }
+}
+```
+
+- **The option.** `DiffusionEngineOptions(imageToImage = true)` loads the VAE encoder next to the decoder; it costs the
+  encoder's weights in memory (about 34M parameters, roughly 70 MB in f16, for SD 1.x). Without it the image-to-image
+  overloads throw `IllegalStateException` before any native work, and `modelInfo.supportsImageToImage` is `false`. The
+  native layer rejects an init image on a context without the encoder too (`INVALID_ARGUMENT`), where
+  stable-diffusion.cpp would otherwise abort the process.
+- **Exact sizes.** `initImage` must be RGB (3 channels: drop an alpha channel yourself) and exactly `width` x `height`
+  of the request, which must be a multiple of `modelInfo.dimensionMultiple` as for text-to-image.
+  stable-diffusion.cpp would silently resize a mismatched image, which hides caller bugs and changes results, so
+  Kggml throws `IllegalArgumentException` instead.
+- **Mask.** An optional 1-channel image of the same size. A byte `>= 128` (white) is repainted, `<= 127` (black) keeps
+  the init image (`DiffusionImageToImageParams.MASK_THRESHOLD`; stable-diffusion.cpp rounds `v / 255`). Without a mask
+  the whole image is denoised. Ordinary checkpoints blend in latent space, so the kept region is preserved in latent
+  terms: visually unchanged, but not bit-identical. Dedicated inpainting checkpoints also get the masked image.
+- **Strength vs. steps.** `strength` in `(0, 1]` (default `0.75`, stable-diffusion.cpp's) sets how far the init image is
+  noised: low values stay close to it, `1` ignores it (except the mask's kept region). The sampler then runs only the
+  last part of the schedule: `DENOISING` progress reports `floor(sampleSteps * strength) + 1` steps below 1 (16 of 20
+  at 0.75) and `sampleSteps` at 1.
+- **VAE tiling.** `vaeTiling = true` tiles the encode as well as the decode (stable-diffusion.cpp sets the tiling once per
+  request). The encode tiles are reported as `VAE_ENCODE_TILES` before the denoising steps, once per encoded image
+  (twice for dedicated inpainting checkpoints, which also encode the masked image). Tile above about 768x768 on
+  phones: a non-tiled encode of a large image has a high memory peak.
+- **Cancellation.** The abort is checked at every progress point, encode tiles included. A non-tiled VAE encode is one
+  graph and cannot be interrupted midway, like the non-tiled decode.
+- **Zero-copy.** The init / mask pixel arrays are passed to native code as they are: pinned for the call on iOS and
+  macOS, copied once into native memory by the JNI layer (a pinned array must not be held across inference on ART).
+  Do not modify them until the generation has finished.
+- **Out of scope.** Reference images of edit models (Flux Kontext, Qwen-Image-Edit, FLUX.2), ControlNet control
+  images, PhotoMaker, hires fix and encoded (PNG / JPEG) input. Decode pictures with the platform's image APIs into a
+  `DiffusionImage` first.
 
 ## Backends
 
@@ -85,8 +133,8 @@ Cancellation is cooperative at **denoising-step granularity**. Cancelling the co
 `abortActiveGeneration()` / `close()`) latches the native abort flag of the engine's context
 (`kggml_diffusion_request_abort`); stable-diffusion.cpp checks it at every progress point, so the step that is
 computing when the abort arrives finishes first and the generation stops before the next one (with `vaeTiling`, also
-between VAE tiles). stable-diffusion.cpp has no abort hook inside a graph computation at the pinned commit, so a single
-step (and the non-tiled VAE decode) is never interrupted midway; on a phone a step of a 512×512 SD 1.5 model takes
+between VAE tiles, of the decode and of an image-to-image encode). stable-diffusion.cpp has no abort hook inside a graph
+computation at the pinned commit, so a single step (and the non-tiled VAE encode or decode) is never interrupted midway; on a phone a step of a 512×512 SD 1.5 model takes
 roughly 1–5 s. A collector cancellation surfaces as `CancellationException`; `abortActiveGeneration()` / `close()` end
 the flow with `DiffusionEvent.Error(InferenceCancelledException)`. No image buffer is produced or leaked for an
 aborted run, and the engine stays usable: the latch is cleared at the start of the next generation.
@@ -164,6 +212,28 @@ Automated tests cannot generate a real image, so this is checked by hand during 
    `generate(DiffusionGenerationParams(prompt = "a lighthouse", width = 520, height = 520, sampleSteps = 20))` throws
    `IllegalArgumentException` naming `64` at once (no `Progress`, no CPU / GPU load), while 512×512 and 576×576 return
    images of exactly that size.
+
+### Manual check: image to image and inpainting (#291)
+
+With SD-Turbo (`sd_turbo-f16-q8_0.gguf`), once per platform and backend: the desktop with `BackendConfig.CPU`, an
+Android phone with `BackendConfig(ComputeBackend.GPU_VULKAN)` and an iPhone with `BackendConfig(ComputeBackend.GPU_METAL)`:
+
+1. Load with `DiffusionEngineOptions(imageToImage = true, allowBackendFallback = false)` and check that
+   `activeBackend` is the requested backend (`CPU_ONLY`, `GPU_VULKAN`, `GPU_METAL`) and `modelInfo.supportsImageToImage`
+   is `true`. A load that fails with `BackendUnavailableException` (e.g. SD-Turbo on an Adreno 730 whose Vulkan driver
+   cannot build a pipeline, #318) does not count as that backend's check: record it as a fallback in the acceptance
+   notes and run the steps below with `BackendConfig.CPU` instead.
+2. Generate a 512×512 text-to-image picture (`"a lighthouse on a cliff at sunset"`, `sampleSteps = 4`, `cfgScale = 1`,
+   `seed = 42`) and keep it as the init image.
+3. `generateImage(params.copy(prompt = "the same lighthouse in a snow storm"), DiffusionImageToImageParams(init,
+   strength = 0.5f))`: the result keeps the composition of the init image and shows the new prompt; `DENOISING`
+   progress reports `3` steps (`floor(4 * 0.5) + 1`). Run it again with the same inputs: the image is identical.
+4. Inpainting: a 1-channel 512×512 mask, white (255) in the centre 256×256 square and black (0) elsewhere, at
+   `strength = 0.5f`: only the centre square changes visibly; the border stays visually unchanged (latent blending,
+   not bit-identical).
+5. With `vaeTiling = true`: `VAE_ENCODE_TILES` progress arrives before `DENOISING`, then `VAE_TILES`.
+6. Load without `imageToImage`: the image-to-image overload throws `IllegalStateException` at once.
+7. In the showcase's Diffusion Studio, "Refine this image" at strength 0.5 produces a variation of the shown image.
 
 ### Manual check: OpenCL on an Adreno phone
 

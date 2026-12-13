@@ -47,20 +47,31 @@ internal interface NativeDiffusionBridge {
     fun abortRequested(context: Long): Boolean
 
     /**
-     * `kggml_diffusion_generate()` (txt2img). [listener] receives every progress point on the calling thread while
-     * the call runs. Abort is driven by the context's latched abort flag ([requestAbort]); no abort callback is used.
+     * `kggml_diffusion_generate()` (txt2img, or image-to-image with [RawGenerateParams.initImage]). The init / mask
+     * pixels are the caller's arrays: the bridge passes them to native code without a Kotlin-side copy. [listener]
+     * receives every progress point on the calling thread while the call runs. Abort is driven by the context's
+     * latched abort flag ([requestAbort]); no abort callback is used.
      */
     fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult
 }
 
 /**
- * Receives `kggml_diffusion_progress_callback` notifications on the thread running [NativeDiffusionBridge.generate].
+ * Receives `kggml_diffusion_progress_callback` notifications on the thread running [NativeDiffusionBridge.generate],
+ * with the `kggml_diffusion_progress_phase()` of each point ([DiffusionNativePhase]).
  * Implementations must not throw; a throwable is treated as an abort request by the bridges.
  *
- * The JNI bridge invokes [onProgress] by name (signature `(IIF)V`); keep it stable.
+ * The JNI bridge invokes [onProgress] by name (signature `(IIIF)V`); keep it stable.
  */
 internal fun interface DiffusionProgressListener {
-    fun onProgress(step: Int, totalSteps: Int, secondsPerStep: Float)
+    fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float)
+}
+
+/** `KGGML_DIFFUSION_PHASE_*` values of `kggml_diffusion_progress_phase()`. */
+internal object DiffusionNativePhase {
+    const val NONE: Int = -1
+    const val DENOISING: Int = 0
+    const val VAE_DECODE: Int = 1
+    const val VAE_ENCODE: Int = 2
 }
 
 /** `kggml_diffusion_context_params`. [paths] holds the 8 model paths in C struct order (`null` = unused). */
@@ -96,6 +107,8 @@ internal data class RawContextInfo(
     val defaultSampleMethod: Int = -1,
     /** `spatial_multiple`: width / height must be multiples of this for the loaded model (#304). */
     val spatialMultiple: Int = 0,
+    /** `vae_encoder`: the context loaded the VAE encoder and accepts init images (#291). */
+    val vaeEncoder: Boolean = false,
 )
 
 /** `kggml_diffusion_generate_params`. */
@@ -112,7 +125,24 @@ internal data class RawGenerateParams(
     val seed: Long,
     val clipSkip: Int,
     val vaeTiling: Boolean,
+    /** `init_image` (#291), `null` = txt2img. */
+    val initImage: RawImageInput? = null,
+    /** `mask_image` (#291), `null` = no mask. */
+    val mask: RawImageInput? = null,
+    /** `strength`, only read with [initImage]. */
+    val strength: Float = DiffusionImageToImageParams.DEFAULT_STRENGTH,
 )
+
+/**
+ * A `kggml_diffusion_image_view`: [pixels] is the caller's [DiffusionImage.pixels] **instance**, never a copy (rule 4).
+ * The JNI bridge copies it natively before the call; the Kotlin/Native bridge pins it for the call.
+ */
+internal class RawImageInput(val width: Int, val height: Int, val channels: Int, val pixels: ByteArray) {
+    companion object {
+        fun of(image: DiffusionImage): RawImageInput =
+            RawImageInput(image.width, image.height, image.channels, image.pixels)
+    }
+}
 
 /** A status code plus an opaque handle (`0` unless [status] is OK). */
 internal data class RawHandleResult(val status: Int, val handle: Long)

@@ -9,8 +9,11 @@
 //    never mangled by JNI's modified UTF-8. Nothing is pinned while stable-diffusion.cpp runs.
 //  * The generated RGB8 image is copied into a new byte[] and its native buffer is released with
 //    kggml_diffusion_image_free() on every path (RAII, including exceptions and failed Java allocations).
-//  * Progress is forwarded to a Kotlin DiffusionProgressListener (onProgress(int, int, float), looked up by name) on
-//    the generating thread. A Java exception thrown by the listener is cleared and turned into an abort request on
+//  * Init / mask images of an image-to-image request (#291) are copied into native buffers with GetByteArrayRegion
+//    before the call: a critical region (kggml::jni::PinnedArray) must never be held across inference (#218,
+//    scripts/ci/check-jni-critical.sh). That is the one native-side copy; Kotlin passes the caller's arrays as they are.
+//  * Progress is forwarded to a Kotlin DiffusionProgressListener (onProgress(int, int, int, float): phase, step, total,
+//    seconds per step; looked up by name) on the generating thread. A Java exception thrown by the listener is cleared and turned into an abort request on
 //    the context, so the generation stops at its next step boundary; no exception is ever left pending in native
 //    code.
 //  * Contexts cross as opaque jlong handles; Kotlin serializes every call on one engine except nativeRequestAbort /
@@ -29,9 +32,10 @@
 #include <cstdint>
 #include <exception>
 #include <new>
-#include <string>
 #include <array>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -45,10 +49,11 @@ constexpr jint kVersionSystemInfo = 3;
 constexpr jsize kModelPathCount = 8;     // model, diffusion_model, vae, taesd, clip_l, clip_g, t5xxl, llm
 constexpr jsize kContextParamCount = 10; // backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu,
                                          // keep_clip_on_cpu, keep_vae_on_cpu, vae_decode_only, weight_type
-constexpr jsize kContextInfoCount = 6;   // backend, uses_gpu, n_threads, supports_image_generation,
-                                         // default_sample_method, spatial_multiple
-constexpr jsize kGenerateIntCount = 7;   // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling
-constexpr jsize kGenerateFloatCount = 2; // cfg_scale, distilled_guidance
+constexpr jsize kContextInfoCount = 7;   // backend, uses_gpu, n_threads, supports_image_generation,
+                                         // default_sample_method, spatial_multiple, vae_encoder
+constexpr jsize kGenerateIntCount = 13; // width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling,
+                                        // init width / height / channels, mask width / height / channels
+constexpr jsize kGenerateFloatCount = 3; // cfg_scale, distilled_guidance, strength
 constexpr jsize kImageDimsCount = 3;     // width, height, channels
 
 /// Runs `body` (returning jint status) behind the FFI exception firewall.
@@ -116,6 +121,28 @@ bool has_length(JNIEnv * env, jarray array, jsize n) {
     return array != nullptr && env->GetArrayLength(array) >= n;
 }
 
+/// A native copy of an optional image byte[] (init / mask, #291), taken with GetByteArrayRegion so nothing is pinned
+/// while stable-diffusion.cpp runs. `view` describes it with the dimensions Kotlin sent; data NULL when absent.
+struct ImageBytes {
+    std::vector<uint8_t> bytes;
+    kggml_diffusion_image_view view{nullptr, 0, 0, 0};
+
+    /// False when the array is shorter than width * height * channels (dimensions that do not describe it).
+    bool load(JNIEnv * env, jbyteArray array, jint width, jint height, jint channels) {
+        if (array == nullptr) return true;
+        if (width <= 0 || height <= 0 || channels <= 0) return false;
+        const auto expected =
+            static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * static_cast<uint64_t>(channels);
+        const jsize n = env->GetArrayLength(array);
+        if (static_cast<uint64_t>(n) != expected) return false;
+        bytes.resize(static_cast<size_t>(n));
+        env->GetByteArrayRegion(array, 0, n, reinterpret_cast<jbyte *>(bytes.data()));
+        view = kggml_diffusion_image_view{bytes.data(), static_cast<uint32_t>(width), static_cast<uint32_t>(height),
+                                          static_cast<uint32_t>(channels)};
+        return true;
+    }
+};
+
 /// Owns a kggml_diffusion_image and releases it with kggml_diffusion_image_free() on scope exit.
 struct ImageGuard {
     kggml_diffusion_image image{};
@@ -131,7 +158,7 @@ struct ImageGuard {
 struct JavaProgressListener {
     JNIEnv * env = nullptr;
     jobject listener = nullptr;
-    jmethodID method = nullptr; // void onProgress(int step, int totalSteps, float secondsPerStep)
+    jmethodID method = nullptr; // void onProgress(int phase, int step, int totalSteps, float secondsPerStep)
     kggml_diffusion_context * context = nullptr;
     bool failed = false;
 };
@@ -139,7 +166,8 @@ struct JavaProgressListener {
 void forward_progress(int32_t step, int32_t total_steps, float seconds_per_step, void * user_data) {
     auto * l = static_cast<JavaProgressListener *>(user_data);
     if (l == nullptr || l->failed) return;
-    l->env->CallVoidMethod(l->listener, l->method, static_cast<jint>(step), static_cast<jint>(total_steps),
+    l->env->CallVoidMethod(l->listener, l->method, static_cast<jint>(kggml_diffusion_progress_phase()),
+                           static_cast<jint>(step), static_cast<jint>(total_steps),
                            static_cast<jfloat>(seconds_per_step));
     if (l->env->ExceptionCheck() != JNI_FALSE) {
         // Never leave a Java exception pending inside native code: clear it and stop at the next step boundary.
@@ -149,14 +177,14 @@ void forward_progress(int32_t step, int32_t total_steps, float seconds_per_step,
     }
 }
 
-/// Resolves `listener.onProgress(IIF)V`. Returns false (with no exception pending) when it cannot.
+/// Resolves `listener.onProgress(IIIF)V`. Returns false (with no exception pending) when it cannot.
 bool resolve_listener(JNIEnv * env, jobject listener, jmethodID * out_method) {
     jclass cls = env->GetObjectClass(listener);
     if (cls == nullptr) {
         env->ExceptionClear();
         return false;
     }
-    const jmethodID method = env->GetMethodID(cls, "onProgress", "(IIF)V");
+    const jmethodID method = env->GetMethodID(cls, "onProgress", "(IIIF)V");
     env->DeleteLocalRef(cls);
     if (method == nullptr) {
         env->ExceptionClear(); // NoSuchMethodError
@@ -297,7 +325,8 @@ JNIEXPORT void JNICALL KGGML_JNI(nativeContextFree)(JNIEnv *, jclass, jlong hand
     kggml_diffusion_context_free(from_handle(handle));
 }
 
-/// `out`: backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple.
+/// `out`: backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple,
+/// vae_encoder.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeContextInfo)(JNIEnv * env, jclass, jlong handle, jintArray out) {
     return jni_guard([&]() -> jint {
         if (!has_length(env, out, kContextInfoCount)) return KGGML_STATUS_INVALID_ARGUMENT;
@@ -309,7 +338,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeContextInfo)(JNIEnv * env, jclass, jlong 
                                                 info.n_threads,
                                                 info.supports_image_generation,
                                                 info.default_sample_method,
-                                                info.spatial_multiple};
+                                                info.spatial_multiple,
+                                                info.vae_encoder};
         env->SetIntArrayRegion(out, 0, kContextInfoCount, values);
         return KGGML_STATUS_OK;
     });
@@ -335,13 +365,15 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
 // Generation
 // ---------------------------------------------------------------------------------------------------------------
 
-/// txt2img. `ints`: width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling. `floats`: cfg_scale,
-/// distilled_guidance. `listener` (a DiffusionProgressListener, may be null) receives every progress point on this
+/// txt2img, or image-to-image with `init_pixels` (+ inpainting with `mask_pixels`, #291). `ints`: width, height,
+/// sample_steps, sample_method, scheduler, clip_skip, vae_tiling, init width / height / channels, mask width / height /
+/// channels. `floats`: cfg_scale, distilled_guidance, strength. The init / mask bytes are copied (GetByteArrayRegion)
+/// before the call. `listener` (a DiffusionProgressListener, may be null) receives every progress point on this
 /// thread. On OK, `out_dims` = width, height, channels and `out_pixels[0]` = a new byte[] with the RGB8 pixels.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong handle, jbyteArray prompt_utf8,
                                                  jbyteArray negative_utf8, jintArray ints, jfloatArray floats,
-                                                 jlong seed, jobject listener, jintArray out_dims,
-                                                 jobjectArray out_pixels) {
+                                                 jlong seed, jbyteArray init_pixels, jbyteArray mask_pixels,
+                                                 jobject listener, jintArray out_dims, jobjectArray out_pixels) {
     return jni_guard([&]() -> jint {
         if (prompt_utf8 == nullptr || !has_length(env, ints, kGenerateIntCount) ||
             !has_length(env, floats, kGenerateFloatCount) || !image_out_arrays_valid(env, out_dims, out_pixels)) {
@@ -368,7 +400,15 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeGenerate)(JNIEnv * env, jclass, jlong han
         p.vae_tiling = v[6];
         p.cfg_scale = f[0];
         p.distilled_guidance = f[1];
+        p.strength = f[2];
         p.seed = static_cast<int64_t>(seed);
+        ImageBytes init;
+        ImageBytes mask;
+        if (!init.load(env, init_pixels, v[7], v[8], v[9]) || !mask.load(env, mask_pixels, v[10], v[11], v[12])) {
+            return KGGML_STATUS_INVALID_ARGUMENT; // the dimensions do not describe the arrays
+        }
+        p.init_image = init.view;
+        p.mask_image = mask.view;
 
         kggml_diffusion_context * context = from_handle(handle);
         return generate_with_listener(
@@ -418,10 +458,25 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTestContextCreateStub)(JNIEnv * env, jcla
 #endif
 }
 
-/// kggml_diffusion_test_simulate_generate(): the real generation machinery (progress dispatch, latched abort,
-/// image hand-over) with the sampler replaced by `steps` simulated steps and a deterministic width x height gradient.
-JNIEXPORT jint JNICALL KGGML_JNI(nativeTestSimulateGenerate)(JNIEnv * env, jclass, jlong handle, jint steps, jint width,
-                                                             jint height, jobject listener, jintArray out_dims,
+/// kggml_diffusion_test_set_vae_encoder(): makes a stub context accept (1) or reject (0) init images.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTestSetVaeEncoder)(JNIEnv *, jclass, jlong handle, jint vae_encoder) {
+#if defined(KGGML_DIFFUSION_TEST_HOOKS)
+    return jni_guard([&]() -> jint {
+        return static_cast<jint>(kggml_diffusion_test_set_vae_encoder(from_handle(handle), vae_encoder));
+    });
+#else
+    (void) handle;
+    (void) vae_encoder;
+    return KGGML_STATUS_BACKEND_UNAVAILABLE;
+#endif
+}
+
+/// kggml_diffusion_test_simulate_generate_phases(): the real generation machinery (progress dispatch, latched abort,
+/// image hand-over) with the sampler replaced by `encode_tiles` VAE encode tiles, `steps` simulated steps and
+/// `decode_tiles` VAE decode tiles, and a deterministic width x height gradient.
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTestSimulateGenerate)(JNIEnv * env, jclass, jlong handle, jint encode_tiles,
+                                                             jint steps, jint decode_tiles, jint width, jint height,
+                                                             jobject listener, jintArray out_dims,
                                                              jobjectArray out_pixels) {
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
     return jni_guard([&]() -> jint {
@@ -430,13 +485,16 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTestSimulateGenerate)(JNIEnv * env, jclas
         return generate_with_listener(
             env, context, listener, out_dims, out_pixels,
             [&](kggml_diffusion_progress_callback cb, void * user_data, kggml_diffusion_image * out) {
-                return kggml_diffusion_test_simulate_generate(context, steps, width, height, cb, nullptr, user_data, -1,
-                                                              KGGML_DIFFUSION_TEST_FAULT_NONE, out);
+                return kggml_diffusion_test_simulate_generate_phases(context, encode_tiles, steps, decode_tiles, width,
+                                                                     height, cb, nullptr, user_data, -1,
+                                                                     KGGML_DIFFUSION_TEST_FAULT_NONE, out);
             });
     });
 #else
     (void) env;
     (void) handle;
+    (void) encode_tiles;
+    (void) decode_tiles;
     (void) steps;
     (void) width;
     (void) height;

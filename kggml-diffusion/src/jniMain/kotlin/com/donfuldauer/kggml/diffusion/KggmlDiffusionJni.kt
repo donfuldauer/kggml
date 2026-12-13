@@ -22,14 +22,17 @@ internal object KggmlDiffusionJni {
      */
     const val CONTEXT_PARAM_COUNT: Int = 10
 
-    /** backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple. */
-    const val CONTEXT_INFO_COUNT: Int = 6
+    /** backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple, vae_encoder. */
+    const val CONTEXT_INFO_COUNT: Int = 7
 
-    /** width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling. */
-    const val GENERATE_INT_COUNT: Int = 7
+    /**
+     * width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling, init width / height / channels,
+     * mask width / height / channels.
+     */
+    const val GENERATE_INT_COUNT: Int = 13
 
-    /** cfg_scale, distilled_guidance. */
-    const val GENERATE_FLOAT_COUNT: Int = 2
+    /** cfg_scale, distilled_guidance, strength. */
+    const val GENERATE_FLOAT_COUNT: Int = 3
 
     /** width, height, channels. */
     const val IMAGE_DIMS_COUNT: Int = 3
@@ -53,9 +56,10 @@ internal object KggmlDiffusionJni {
     @JvmStatic external fun nativeAbortRequested(handle: Long): Int
 
     /**
-     * txt2img. [listener] (may be null) is called back on this thread for every progress point. On OK [outDims] holds
-     * width, height, channels and `outPixels[0]` the RGB8 pixels; the native image buffer is always freed before
-     * returning.
+     * txt2img, or image-to-image with [initPixels] (+ inpainting with [maskPixels]); their dimensions travel in [ints].
+     * The native side copies them before the call (nothing is pinned during inference). [listener] (may be null) is
+     * called back on this thread for every progress point. On OK [outDims] holds width, height, channels and
+     * `outPixels[0]` the RGB8 pixels; the native image buffer is always freed before returning.
      */
     @JvmStatic external fun nativeGenerate(
         handle: Long,
@@ -64,6 +68,8 @@ internal object KggmlDiffusionJni {
         ints: IntArray,
         floats: FloatArray,
         seed: Long,
+        initPixels: ByteArray?,
+        maskPixels: ByteArray?,
         listener: DiffusionProgressListener?,
         outDims: IntArray,
         outPixels: Array<ByteArray?>,
@@ -78,10 +84,18 @@ internal object KggmlDiffusionJni {
     /** Test hook: creates a model-less stub context (abort flag + simulated generation only). */
     @JvmStatic external fun nativeTestContextCreateStub(outHandle: LongArray): Int
 
-    /** Test hook: the real generation machinery with [steps] simulated steps and a deterministic RGB8 gradient. */
+    /** Test hook: makes a stub context accept (`1`) or reject (`0`) init images (#291). */
+    @JvmStatic external fun nativeTestSetVaeEncoder(handle: Long, vaeEncoder: Int): Int
+
+    /**
+     * Test hook: the real generation machinery with [encodeTiles] VAE encode tiles, [steps] simulated steps and
+     * [decodeTiles] VAE decode tiles (0 = no such phase), and a deterministic RGB8 gradient.
+     */
     @JvmStatic external fun nativeTestSimulateGenerate(
         handle: Long,
+        encodeTiles: Int,
         steps: Int,
+        decodeTiles: Int,
         width: Int,
         height: Int,
         listener: DiffusionProgressListener?,

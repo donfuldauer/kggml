@@ -60,6 +60,9 @@ object DiffusionStudioTags {
     const val RANDOM_SEED = "sd-random-seed"
     const val RANDOMIZE = "sd-randomize"
     const val GENERATE = "sd-generate"
+    const val REFINE = "sd-refine"
+    const val REFINE_STRENGTH = "sd-refine-strength"
+    const val REFINE_STRENGTH_LABEL = "sd-refine-strength-label"
     const val CANCEL = "sd-cancel"
     const val ACTIVITY = "sd-activity"
     const val PROGRESS = "sd-progress"
@@ -272,10 +275,12 @@ fun DiffusionStudioContent(
             )
             Text(
                 "${result.image.width}×${result.image.height} · seed ${result.seed} · ${result.steps} steps · " +
-                    "CFG ${formatDecimal(result.cfgScale.toDouble(), 1)}",
+                    "CFG ${formatDecimal(result.cfgScale.toDouble(), 1)}" +
+                    result.refinedWithStrength?.let { " · refined at strength ${formatDecimal(it.toDouble(), 2)}" }.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag(DiffusionStudioTags.IMAGE_INFO),
             )
+            RefineControls(state, actions)
             OutlinedTextField(
                 value = state.exportPath,
                 onValueChange = actions::setExportPath,
@@ -286,6 +291,40 @@ fun DiffusionStudioContent(
             Button(onClick = actions::export, enabled = state.canExport, modifier = Modifier.testTag(DiffusionStudioTags.EXPORT)) {
                 Text("Export PNG")
             }
+        }
+    }
+}
+
+/**
+ * Image-to-image "Refine": the current result becomes the init image of a new generation with the same prompt, seed
+ * and step controls; the strength says how far it is noised (low values stay close to it).
+ */
+@Composable
+private fun RefineControls(state: DiffusionStudioState, actions: DiffusionStudioController) {
+    val strengthState = remember {
+        SliderState(
+            value = state.refineStrength,
+            trackRange = DiffusionStudioController.MIN_REFINE_STRENGTH..1f,
+        )
+    }
+    LaunchedEffect(state.refineStrength) { strengthState.value = state.refineStrength }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            "Refine strength: ${formatDecimal(state.refineStrength.toDouble(), 2)}",
+            modifier = Modifier.testTag(DiffusionStudioTags.REFINE_STRENGTH_LABEL),
+        )
+        Slider(
+            state = strengthState,
+            onValueChange = {
+                val normalized = DiffusionStudioController.normalizeStrength(it)
+                strengthState.value = normalized
+                actions.setRefineStrength(normalized)
+            },
+            enabled = !state.isBusy,
+            modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.REFINE_STRENGTH),
+        )
+        Button(onClick = actions::refine, enabled = state.canRefine, modifier = Modifier.testTag(DiffusionStudioTags.REFINE)) {
+            Text("Refine this image")
         }
     }
 }

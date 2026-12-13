@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.samples.showcase.diffusion
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.diffusion.DiffusionEvent
 import com.donfuldauer.kggml.diffusion.DiffusionGenerationParams
@@ -28,6 +29,9 @@ class FakeImageGenerator(
     var profileConfig: BackendConfig? = null,
 ) : ImageGenerator {
     val requests = mutableListOf<DiffusionGenerationParams>()
+
+    /** The init image (the same instance the studio passed) and strength of each [refine] request. */
+    val refines = mutableListOf<Pair<DiffusionImage, Float>>()
     var closed = false
         private set
     var awaitedClose = false
@@ -48,8 +52,18 @@ class FakeImageGenerator(
         return steps(params)
     }
 
-    private fun steps(params: DiffusionGenerationParams): Flow<DiffusionEvent> = flow {
+    override fun refine(params: DiffusionGenerationParams, initImage: DiffusionImage, strength: Float): Flow<DiffusionEvent> {
+        require(initImage.width == params.width && initImage.height == params.height) { "initImage size" }
+        refines += initImage to strength
+        return steps(params, encodeTiles = 1)
+    }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    private fun steps(params: DiffusionGenerationParams, encodeTiles: Int = 0): Flow<DiffusionEvent> = flow {
         requests += params
+        for (tile in 0..encodeTiles) {
+            if (encodeTiles > 0) emit(DiffusionEvent.Progress(DiffusionPhase.VAE_ENCODE_TILES, tile, encodeTiles, 0f))
+        }
         emit(DiffusionEvent.Progress(DiffusionPhase.DENOISING, 0, params.sampleSteps, 0f))
         for (step in 1..params.sampleSteps) {
             stepGate?.receive()

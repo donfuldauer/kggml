@@ -4,7 +4,8 @@ package com.donfuldauer.kggml.diffusion
  * [NativeDiffusionBridge] over the `kggml_diffusion_jni` JNI library (Android + JVM Desktop).
  *
  * The native side copies the generated RGB8 pixels into a new `ByteArray` and releases the native image buffer
- * (`kggml_diffusion_image_free`) on every path. Progress reaches the [DiffusionProgressListener] on the generating
+ * (`kggml_diffusion_image_free`) on every path. Init / mask images are copied into native memory before the call, so
+ * nothing is pinned during inference (#218). Progress reaches the [DiffusionProgressListener] on the generating
  * thread.
  *
  * @param loadLibraries loads `kggml_diffusion_jni` and its dependencies; invoked once, before any native call.
@@ -59,6 +60,7 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
             supportsImageGeneration = out[3] != 0,
             defaultSampleMethod = out[4],
             spatialMultiple = out[5],
+            vaeEncoder = out[6] != 0,
         )
     }
 
@@ -77,11 +79,14 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
         ints[4] = params.scheduler
         ints[5] = params.clipSkip
         ints[6] = params.vaeTiling.toInt()
-        val floats = floatArrayOf(params.cfgScale, params.distilledGuidance)
+        params.initImage?.copyDimensionsInto(ints, INIT_DIMS_OFFSET)
+        params.mask?.copyDimensionsInto(ints, MASK_DIMS_OFFSET)
+        val floats = floatArrayOf(params.cfgScale, params.distilledGuidance, params.strength)
         return imageResult { dims, pixels ->
+            // The caller's pixel arrays as they are: the native side copies them (GetByteArrayRegion) before the call.
             KggmlDiffusionJni.nativeGenerate(
                 context, params.prompt.encodeToByteArray(), params.negativePrompt.encodeToByteArray(), ints, floats,
-                params.seed, listener, dims, pixels,
+                params.seed, params.initImage?.pixels, params.mask?.pixels, listener, dims, pixels,
             )
         }
     }
@@ -90,7 +95,19 @@ internal class JniDiffusionBridge(loadLibraries: () -> Unit) : NativeDiffusionBr
 
     private fun Boolean.toInt(): Int = if (this) 1 else 0
 
+    private fun RawImageInput.copyDimensionsInto(ints: IntArray, offset: Int) {
+        ints[offset] = width
+        ints[offset + 1] = height
+        ints[offset + 2] = channels
+    }
+
     internal companion object {
+        /** Index of the init image's width / height / channels in the generate ints (`KggmlDiffusionJni`). */
+        private const val INIT_DIMS_OFFSET = 7
+
+        /** Index of the mask's width / height / channels in the generate ints. */
+        private const val MASK_DIMS_OFFSET = 10
+
         /** Runs a JNI call that fills (dims, pixels) and wraps the outcome. */
         inline fun imageResult(call: (IntArray, Array<ByteArray?>) -> Int): RawImageResult {
             val dims = IntArray(KggmlDiffusionJni.IMAGE_DIMS_COUNT)
