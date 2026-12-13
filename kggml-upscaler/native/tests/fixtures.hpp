@@ -43,13 +43,21 @@ inline UpscalerPtr make_stub(int32_t scale) {
     return UpscalerPtr(u);
 }
 
-inline kggml_upscaler_params cpu_params(const std::string & model_path) {
+/// The params keep `model_path`'s pointer: pass a string literal or a string that outlives every use of the params.
+inline kggml_upscaler_params cpu_params(const char * model_path) {
     kggml_upscaler_params p{};
     EXPECT_EQ(kggml_upscaler_default_params(&p), KGGML_STATUS_OK);
-    p.model_path = model_path.c_str();
+    p.model_path = model_path;
     p.n_threads = 2;
     return p;
 }
+
+inline kggml_upscaler_params cpu_params(const std::string & model_path) {
+    return cpu_params(model_path.c_str());
+}
+
+/// A temporary string would leave the params with a dangling model_path.
+kggml_upscaler_params cpu_params(std::string && model_path) = delete;
 
 /// <gtest temp dir>/<stem><pid>-<n><ext>, unique per call.
 std::string temp_path(const char * stem, const char * ext);

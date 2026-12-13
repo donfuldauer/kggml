@@ -1,4 +1,4 @@
-# Kggml patch of the pinned stable-diffusion.cpp's src/upscaler.cpp (#292), applied to a copy in the build tree; the
+# Kggml patch of the pinned stable-diffusion.cpp's src/upscaler.cpp and src/util.cpp (#292), applied to a copy in the build tree; the
 # submodule (shared with :kggml-diffusion) is never modified. Same approach and helpers as
 # kggml-diffusion/native/cmake/kggml-sd-patch.cmake.
 #
@@ -11,6 +11,10 @@
 #   every engine in the process would bypass Kggml's routing (logcat on Android) from then on. The patched copy keeps
 #   the logger the process has (kggml_upscaler_create() still restores it around the load, for a backend that resets
 #   it).
+# - log_printf() (src/util.cpp) formats every stable-diffusion.cpp log line into one function-static buffer, so two
+#   upscalers working on different threads (ESRGAN logs per tile) race on it: torn or swapped log lines, and a data race
+#   (undefined behaviour) ThreadSanitizer reports. The patched copy makes the buffer thread_local; each line is still
+#   formatted and handed to the callback exactly as before.
 #
 # Every pattern must match exactly once: if a stable-diffusion.cpp bump changes the file, configuring fails here instead
 # of silently shipping an unpatched library. The copy's quoted `#include "upscaler.h"` (and the others) fall through to
@@ -49,6 +53,17 @@ function(kggml_patch_sd_upscaler src_dir out_dir)
     _kggml_sd_write_if_changed(
         "${out_dir}/upscaler.cpp"
         "// kggml #292: patched copy (kggml-upscaler/native/cmake/kggml-upscaler-patch.cmake)\n${_upscaler}"
+    )
+
+    file(READ "${src_dir}/util.cpp" _util)
+    _kggml_sd_replace_once(_util
+        "    static char log_buffer[LOG_BUFFER_SIZE + 1];\n"
+        "    // kggml #292: one buffer per thread (upstream shared one between every thread that logs).\n    thread_local static char log_buffer[LOG_BUFFER_SIZE + 1];\n"
+        "#292 util.cpp thread-local log buffer"
+    )
+    _kggml_sd_write_if_changed(
+        "${out_dir}/util.cpp"
+        "// kggml #292: patched copy (kggml-upscaler/native/cmake/kggml-upscaler-patch.cmake)\n${_util}"
     )
 endfunction()
 

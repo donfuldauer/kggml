@@ -1,7 +1,8 @@
 # CTest script (#292): checks cmake/kggml-upscaler-patch.cmake against the pinned stable-diffusion.cpp sources.
 # - The patched copy of src/upscaler.cpp frees new_upscaler_ctx()'s allocations when load_from_file() throws, and no
 #   longer resets ggml's process-wide logger.
-# - Patching fails (configuring would fail) when a copy lacks either patched site.
+# - The patched copy of src/util.cpp formats log lines into a thread_local buffer.
+# - Patching fails (configuring would fail) when a copy lacks any patched site.
 #
 # cmake -DKGGML_SD_SRC_DIR=<stable-diffusion.cpp src> -DKGGML_UPSCALER_PATCH_SCRIPT=<kggml-upscaler-patch.cmake>
 #       -DKGGML_SD_WORK_DIR=<scratch dir> -P upscaler_patch_test.cmake
@@ -36,12 +37,31 @@ if(NOT _position EQUAL -1)
     message(FATAL_ERROR "the patched upscaler.cpp still resets ggml's logger")
 endif()
 
+file(READ "${KGGML_SD_WORK_DIR}/ok/util.cpp" _patched_util)
+string(FIND "${_patched_util}" "thread_local static char log_buffer[" _position)
+if(_position EQUAL -1)
+    message(FATAL_ERROR "the patched util.cpp does not make log_printf()'s buffer thread_local")
+endif()
+
 # A source without the patched sites is refused.
-foreach(_site "ggml_log_set(ggml_log_callback_default, nullptr);" "->load_from_file(esrgan_path, offload_params_to_cpu")
+foreach(
+    _case
+    "upscaler.cpp|ggml_log_set(ggml_log_callback_default, nullptr);"
+    "upscaler.cpp|->load_from_file(esrgan_path, offload_params_to_cpu"
+    "util.cpp|static char log_buffer[LOG_BUFFER_SIZE + 1];"
+)
+    string(FIND "${_case}" "|" _bar)
+    string(SUBSTRING "${_case}" 0 ${_bar} _file)
+    math(EXPR _bar "${_bar} + 1")
+    string(SUBSTRING "${_case}" ${_bar} -1 _site)
+    file(REMOVE_RECURSE "${KGGML_SD_WORK_DIR}/src")
     file(MAKE_DIRECTORY "${KGGML_SD_WORK_DIR}/src")
-    file(READ "${KGGML_SD_SRC_DIR}/upscaler.cpp" _source)
+    foreach(_copy upscaler.cpp util.cpp)
+        file(COPY "${KGGML_SD_SRC_DIR}/${_copy}" DESTINATION "${KGGML_SD_WORK_DIR}/src")
+    endforeach()
+    file(READ "${KGGML_SD_SRC_DIR}/${_file}" _source)
     string(REPLACE "${_site}" "/* removed */" _source "${_source}")
-    file(WRITE "${KGGML_SD_WORK_DIR}/src/upscaler.cpp" "${_source}")
+    file(WRITE "${KGGML_SD_WORK_DIR}/src/${_file}" "${_source}")
     execute_process(
         COMMAND
             "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${KGGML_SD_WORK_DIR}/src"
@@ -51,7 +71,7 @@ foreach(_site "ggml_log_set(ggml_log_callback_default, nullptr);" "->load_from_f
         ERROR_QUIET
     )
     if(_result EQUAL 0)
-        message(FATAL_ERROR "patching a src/upscaler.cpp without `${_site}` did not fail")
+        message(FATAL_ERROR "patching a src/${_file} without `${_site}` did not fail")
     endif()
 endforeach()
 message(STATUS "upscaler patch: OK")

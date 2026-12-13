@@ -147,10 +147,9 @@ set(_kggml_sd_src
     "${_kggml_sd_src_dir}/ggml_extend_backend.cpp"
     "${_kggml_sd_src_dir}/ggml_graph_cut.cpp"
     "${_kggml_sd_src_dir}/name_conversion.cpp"
-    "${_kggml_sd_src_dir}/util.cpp"
     ${_kggml_sd_model_io}
 )
-foreach(_source ${_kggml_sd_src})
+foreach(_source ${_kggml_sd_src} "${_kggml_sd_src_dir}/util.cpp")
     if(NOT EXISTS "${_source}")
         message(FATAL_ERROR "stable-diffusion.cpp source ${_source} not found: the pin changed, update the list")
     endif()
@@ -158,13 +157,19 @@ endforeach()
 
 # Patched copies (the submodule stays pristine):
 # - src/upscaler.cpp (#292): free on throw, keep the process's ggml logger (cmake/kggml-upscaler-patch.cmake);
+# - src/util.cpp (#292): a thread-local log buffer, so concurrent upscalers do not race on it (same file);
 # - src/model.cpp (#317): GPU weight uploads that fail without aborting (:kggml-diffusion's kggml-sd-patch.cmake; that
 #   function also writes the copies only :kggml-diffusion compiles).
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-upscaler-patch.cmake")
 set(_kggml_sd_patched_dir "${CMAKE_CURRENT_BINARY_DIR}/kggml-patched/stable-diffusion.cpp")
 kggml_patch_stable_diffusion("${_kggml_sd_src_dir}" "${_kggml_sd_patched_dir}")
 kggml_patch_sd_upscaler("${_kggml_sd_src_dir}" "${_kggml_sd_patched_dir}")
-list(APPEND _kggml_sd_src "${_kggml_sd_patched_dir}/upscaler.cpp" "${_kggml_sd_patched_dir}/model.cpp")
+list(
+    APPEND _kggml_sd_src
+    "${_kggml_sd_patched_dir}/upscaler.cpp"
+    "${_kggml_sd_patched_dir}/model.cpp"
+    "${_kggml_sd_patched_dir}/util.cpp"
+)
 set_property(
     DIRECTORY
     APPEND
@@ -174,6 +179,7 @@ set_property(
             "${KGGML_DIFFUSION_NATIVE_DIR}/cmake/kggml-sd-patch.cmake"
             "${KGGML_DIFFUSION_NATIVE_DIR}/src/sd_phase.hpp"
             "${_kggml_sd_src_dir}/upscaler.cpp"
+            "${_kggml_sd_src_dir}/util.cpp"
             "${_kggml_sd_src_dir}/model.cpp"
             "${_kggml_sd_src_dir}/conditioner.hpp"
             "${_kggml_sd_src_dir}/stable-diffusion.cpp"
@@ -206,7 +212,7 @@ kggml_sd_prepare_sources(
     SOURCES ${_kggml_sd_src}
     SHIM_DIR "${_kggml_ggml_shim}"
     GGML_SOURCE_DIR "${KGGML_UPSCALER_GGML_SOURCE_DIR}"
-    UTIL_SOURCE "${_kggml_sd_src_dir}/util.cpp"
+    UTIL_SOURCE "${_kggml_sd_patched_dir}/util.cpp"
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_property(SOURCE ${_kggml_sd_zip_src} APPEND PROPERTY COMPILE_DEFINITIONS _LARGEFILE64_SOURCE=1)
