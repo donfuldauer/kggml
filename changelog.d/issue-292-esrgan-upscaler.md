@@ -5,3 +5,7 @@
 ### Platforms & distribution
 
 - `kggml-upscaler` ships like the engines (#292): `libkggml_upscaler(_jni).so` in the AAR (`arm64-v8a`, `x86_64`), the desktop libraries for every JVM platform in the `-jvm` jar, and a prelinked `libkggml_upscaler.a` in the Apple klibs. It exports only its own C ABI, so it shares a process (and an iOS / macOS final link) with `kggml-diffusion`, which is built from the same stable-diffusion.cpp sources. It is in `kggml-bom`.
+
+### Internal
+
+- The showcase installs `RealESRGAN_x4plus_anime_6B` from its model catalog ("Upscaler (ESRGAN)") and its Diffusion Studio gets an "Upscale ×N" action on the current result, with tile progress and cancellation (#292).
