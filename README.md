@@ -531,6 +531,9 @@ suspend fun longChat(engine: LlamaEngine, messages: MutableList<ChatMessage>) {
   ([details](kggml-llama/README.md#sampling));
 - grammars: `LlamaGrammar.gbnf(...)`, `LlamaGrammar.jsonSchema(...)` and `LlamaGrammar.json()`;
 - prompt-prefix reuse, and `saveSession()` / `restoreSession()` to persist the KV cache of a conversation;
+- LoRA adapters (experimental): fine-tunes converted with `convert_lora_to_gguf.py`, loaded with the model through
+  `LlamaEngineOptions(loraAdapters = ...)` and re-weighted at run time with `setLoraScales(...)`
+  ([details](kggml-llama/README.md#lora-adapters));
 - vision-language models (with the `kggml-llama-multimodal` add-on and `LlamaMultimodal.install()`): pass
   `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and attach in-memory
   `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images to a `ChatMessage.user(...)`, or call

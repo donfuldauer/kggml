@@ -396,3 +396,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#292] ESRGAN x4 upscale of a 512 x 512 image with RealESRGAN_x4plus_anime_6B on desktop CPU, Android (Vulkan)
   and iPhone (Metal), incl. cancel mid-tiles —
   [`kggml-upscaler/README.md` ("Manual verification")](../kggml-upscaler/README.md#manual-verification)
+- [ ] [#296] A real PEFT LoRA adapter on a real base model changes its replies as llama.cpp's `--lora` does, scale 0
+  restores the base model, and the adapter's memory matches `estimateLoraAdapterRam`, on desktop, iPhone and Android —
+  [`kggml-llama/README.md` ("Manual verification", step 10)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)

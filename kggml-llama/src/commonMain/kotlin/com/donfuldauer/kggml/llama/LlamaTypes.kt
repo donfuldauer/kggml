@@ -98,6 +98,9 @@ public enum class LlamaPooling(internal val nativeValue: Int) {
  *   projector's default.
  * @property imageMaxTokens maximum embeddings per image for projectors with dynamic resolution, `0` = the
  *   projector's default.
+ * @property loraAdapters LoRA adapters loaded with the model, in this order, each applied with its
+ *   [LlamaLoraAdapter.scale]; change the scales at run time with [LlamaEngine.setLoraScales]. An adapter that does
+ *   not fit the model fails the engine's creation ([LlamaLoraAdapter] lists how). Experimental (#296).
  *
  * Experimental: [projectorPath], [imageMinTokens] and [imageMaxTokens] are vision input, which follows libmtmd, whose
  * API and marker conventions are still changing upstream. Reading them requires `@OptIn(ExperimentalKggmlApi::class)`;
@@ -113,6 +116,7 @@ public data class LlamaEngineOptions(
     val imageMinTokens: Int = 0,
     @property:ExperimentalKggmlApi
     val imageMaxTokens: Int = 0,
+    @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi val loraAdapters: List<LlamaLoraAdapter> = emptyList(),
 ) {
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }
@@ -122,6 +126,35 @@ public data class LlamaEngineOptions(
         require(imageMaxTokens == 0 || imageMaxTokens >= imageMinTokens) {
             "imageMaxTokens ($imageMaxTokens) must be >= imageMinTokens ($imageMinTokens)"
         }
+    }
+}
+
+/**
+ * A LoRA adapter GGUF applied on top of the base model of a [LlamaEngine] ([LlamaEngineOptions.loraAdapters], #296):
+ * a fine-tune (a persona, an output format, a domain) stored as a few MB of low-rank weights next to one copy of the
+ * base model. Convert it with llama.cpp's `convert_lora_to_gguf.py --base <the base model>` for the same base model.
+ *
+ * The adapter's tensors are read into memory when the engine is created (they are not memory-mapped; on offloaded
+ * GPU layers they live in GPU memory) and stay there until it closes. Creating the engine fails with
+ * [com.donfuldauer.kggml.core.ModelLoadException] when the file cannot be opened or is not a GGUF file, and with
+ * [com.donfuldauer.kggml.core.InvalidInputException] when it is not a LoRA adapter (e.g. a base model), was converted
+ * for another architecture, is an activated LoRA (aLoRA, not supported), or llama.cpp rejects its tensors (another
+ * base model of the same architecture, a truncated file, or a buffer that could not be allocated).
+ *
+ * Experimental: marked on its constructor and properties, not the class, because the stable [LlamaEngineOptions]
+ * constructor names it (#293).
+ *
+ * @property path the adapter GGUF file.
+ * @property scale how strongly the adapter applies: `1` as trained, `0` loaded but inactive, negative values subtract
+ *   it. Must be finite.
+ */
+public data class LlamaLoraAdapter @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi val path: String,
+    @property:ExperimentalKggmlApi val scale: Float = 1f,
+) {
+    init {
+        require(path.isNotEmpty()) { "path must not be empty" }
+        require(scale.isFinite()) { "scale must be finite, was $scale" }
     }
 }
 

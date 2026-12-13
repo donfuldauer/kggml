@@ -27,7 +27,7 @@ android-arm64-v8a    libggml.so                                   56
 android-arm64-v8a    libkggml_diffusion.so                        22217
 android-arm64-v8a    libkggml_diffusion_jni.so                    41
 android-arm64-v8a    libkggml_llama.so                            4676
-android-arm64-v8a    libkggml_llama_jni.so                        66
+android-arm64-v8a    libkggml_llama_jni.so                        70
 android-arm64-v8a    libkggml_llama_mtmd.so                       2360
 android-arm64-v8a    libkggml_llama_mtmd_jni.so                   39
 android-arm64-v8a    libkggml_runtime.so                          108
@@ -46,7 +46,7 @@ android-x86_64       libggml.so                                   54
 android-x86_64       libkggml_diffusion.so                        22591
 android-x86_64       libkggml_diffusion_jni.so                    40
 android-x86_64       libkggml_llama.so                            5070
-android-x86_64       libkggml_llama_jni.so                        63
+android-x86_64       libkggml_llama_jni.so                        69
 android-x86_64       libkggml_llama_mtmd.so                       2646
 android-x86_64       libkggml_llama_mtmd_jni.so                   38
 android-x86_64       libkggml_runtime.so                          106

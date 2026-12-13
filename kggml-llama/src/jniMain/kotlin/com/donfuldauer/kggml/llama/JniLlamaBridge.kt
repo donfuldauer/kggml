@@ -38,6 +38,21 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
 
     override fun modelFree(model: Long) = KggmlLlamaJni.nativeModelFree(model)
 
+    override fun loraLoad(model: Long, path: String): RawHandleResult =
+        handleResult { KggmlLlamaJni.nativeLoraLoad(model, path.encodeToByteArray(), it) }
+
+    override fun loraFree(lora: Long) = KggmlLlamaJni.nativeLoraFree(lora)
+
+    override fun loraInfo(lora: Long): RawLoraInfo {
+        val longs = LongArray(2)
+        val floats = FloatArray(1)
+        val status = KggmlLlamaJni.nativeLoraInfo(lora, longs, floats)
+        return if (status == LlamaStatus.OK) RawLoraInfo(status, longs[0], longs[1], floats[0]) else RawLoraInfo(status)
+    }
+
+    override fun contextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int =
+        KggmlLlamaJni.nativeContextSetLoras(context, loras, scales)
+
     override fun modelInfo(model: Long): RawModelInfo {
         val ints = IntArray(KggmlLlamaJni.MODEL_INFO_INT_COUNT)
         val longs = LongArray(KggmlLlamaJni.MODEL_INFO_LONG_COUNT)

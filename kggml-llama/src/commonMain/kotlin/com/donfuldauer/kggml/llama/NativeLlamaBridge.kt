@@ -94,6 +94,20 @@ internal interface NativeLlamaBridge {
 
     fun stateLoad(context: Long, seqId: Int, data: ByteArray): Int
 
+    // ---- LoRA adapters (#296) ----
+
+    /** `kggml_llama_lora_load()`: loads the adapter GGUF at [path] for [model] (header pre-check, then llama.cpp). */
+    fun loraLoad(model: Long, path: String): RawHandleResult
+
+    /** `kggml_llama_lora_free()`; `0` is a no-op. No context may still have the adapter set. */
+    fun loraFree(lora: Long)
+
+    /** `kggml_llama_lora_get_info()`. */
+    fun loraInfo(lora: Long): RawLoraInfo
+
+    /** `kggml_llama_context_set_loras()`: replaces [context]'s adapter set ([loras] with [scales], same size; empty clears it). */
+    fun contextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int
+
     // ---- sampler ----
 
     fun samplerCreate(model: Long, params: RawSamplerParams): RawHandleResult
@@ -328,6 +342,9 @@ internal class RawLogprobsResult(
     val count: Int = 0,
 )
 
+/** `kggml_llama_lora_info`: the path-independent [identity] of the adapter file, its tensor bytes and `adapter.lora.alpha`. */
+internal data class RawLoraInfo(val status: Int, val identity: Long = 0L, val sizeBytes: Long = 0L, val alpha: Float = 0f)
+
 /** `kggml_llama_model_info`. */
 internal data class RawModelInfo(
     val status: Int,
@@ -451,6 +468,14 @@ internal const val DEFAULT_MEDIA_MARKER: String = "<__media__>"
 
 /** The installed multimodal add-on, or [LlamaAddons.multimodalMissing]. */
 internal fun NativeLlamaBridge.requireMultimodal(): LlamaMultimodalBridge = multimodal() ?: throw LlamaAddons.multimodalMissing()
+
+/** Version information of the native llama library behind this bridge ([LlamaEngine.nativeInfo]). */
+internal fun NativeLlamaBridge.nativeInfo(): LlamaNativeInfo = LlamaNativeInfo(
+    moduleVersion = moduleVersion(),
+    llamaCppVersion = upstreamVersion(),
+    llamaCppCommit = upstreamCommit(),
+    systemInfo = systemInfo(),
+)
 
 /** Lazily creates the platform bridge once and translates load failures into [NativeFailureException]. */
 internal class LlamaBridgeHolder(private val factory: () -> NativeLlamaBridge) {

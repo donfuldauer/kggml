@@ -387,6 +387,10 @@ abstract class NativeLlamaEngineContract {
     fun recurrentModelsStartOverWhenAPromptDivergesInsideTheSession() =
         nativeTest { NativeRecurrentChecks.promptReuseStartsOverOnDivergence(::writeTempFile, ::deleteFile) }
 
+    /** #296: LoRA adapters (bodies in NativeLoraChecks.kt). */
+    @Test
+    fun loraAdapters() = nativeTest { NativeLoraChecks.all.forEach { check -> check(::writeTempFile, ::deleteFile) } }
+
     @Test
     fun contextShiftingGeneratesPastTheContext() = nativeTest {
         cpuEngine(LlamaContextConfig(contextLength = 64, batchSize = 8)).use { engine ->

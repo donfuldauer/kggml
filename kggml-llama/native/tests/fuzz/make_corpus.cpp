@@ -1,7 +1,7 @@
 // make_corpus.cpp - writes the seed corpus of the kggml-llama fuzz targets (issue #204).
 //
 // Usage: kggml_llama_fuzz_corpus <dir>  ->  <dir>/grammar/seed-*, <dir>/state/seed-*, <dir>/image/seed-*,
-//                                         <dir>/chat_template/seed-*, <dir>/sampler/seed-*
+//                                         <dir>/chat_template/seed-*, <dir>/sampler/seed-*, <dir>/lora/seed-*
 //
 // The repository commits no binary fixtures (NOTICE, scripts/ci/verify-licenses.sh): the seeds are generated here at
 // test time, in the layouts fuzz_grammar.cpp / fuzz_state.cpp / fuzz_image.cpp read. The state seeds are real
@@ -22,6 +22,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -104,7 +105,7 @@ int main(int argc, char ** argv) {
         return 2;
     }
     const std::filesystem::path root(argv[1]);
-    for (const char * dir : {"grammar", "state", "image", "chat_template", "sampler"}) {
+    for (const char * dir : {"grammar", "state", "image", "chat_template", "sampler", "lora"}) {
         std::filesystem::create_directories(root / dir);
     }
     int written = 0;
@@ -333,6 +334,23 @@ int main(int argc, char ** argv) {
         for (const auto & c : chats) {
             put(root / "chat_template" / (std::string("seed-") + c.name), chat_seed(c.flags, c.message, c.source),
                 written);
+        }
+    }
+
+    // fuzz_lora: whole adapter files, every variant of the tiny adapter (tests/tiny_model.cpp, #296).
+    {
+        const struct {
+            const char * name;
+            kggml::test::TinyLora variant;
+        } loras[] = {
+            {"valid", kggml::test::TinyLora::VALID},           {"wrong-shape", kggml::test::TinyLora::WRONG_SHAPE},
+            {"wrong-arch", kggml::test::TinyLora::WRONG_ARCH}, {"not-adapter", kggml::test::TinyLora::NOT_ADAPTER},
+            {"alora", kggml::test::TinyLora::ALORA},           {"truncated", kggml::test::TinyLora::TRUNCATED},
+        };
+        for (const auto & l : loras) {
+            std::ifstream in(kggml::test::tiny_lora_path(l.variant), std::ios::binary);
+            const Bytes bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            put(root / "lora" / (std::string("seed-") + l.name), bytes, written);
         }
     }
 

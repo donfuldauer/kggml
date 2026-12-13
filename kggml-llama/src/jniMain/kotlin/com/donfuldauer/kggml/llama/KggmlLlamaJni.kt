@@ -57,6 +57,17 @@ internal object KggmlLlamaJni {
 
     @JvmStatic external fun nativeModelInfo(handle: Long, outInts: IntArray, outLongs: LongArray): Int
 
+    /** `outHandle[0]` receives the adapter (#296). */
+    @JvmStatic external fun nativeLoraLoad(model: Long, pathUtf8: ByteArray, outHandle: LongArray): Int
+
+    @JvmStatic external fun nativeLoraFree(handle: Long)
+
+    /** `outLongs` = identity, size_bytes; `outFloats` = alpha. */
+    @JvmStatic external fun nativeLoraInfo(handle: Long, outLongs: LongArray, outFloats: FloatArray): Int
+
+    /** [loras] and [scales] have the same size; empty arrays clear the context's adapters. */
+    @JvmStatic external fun nativeContextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int
+
     @JvmStatic external fun nativeModelDesc(handle: Long, out: Array<ByteArray?>): Int
 
     @JvmStatic external fun nativeTokenIsEog(model: Long, token: Int): Int
