@@ -163,7 +163,9 @@ class ManifestTest(unittest.TestCase):
         ci_ids = [sid for sid, _, _ in bench.plan_scenarios(bench.select_models(manifest, "ci", None), None)]
         self.assertFalse([sid for sid in ci_ids if sid.endswith("-speculative")], "never in the ci set")
         extended = bench.select_models(manifest, "extended", None)
-        self.assertEqual(len(extended), len(manifest["models"]), "the draft is an existing entry: nothing new to download")
+        self.assertEqual(
+            len(extended), len(manifest["models"]), "the draft is an existing entry: nothing new to download"
+        )
         self.assertIn(
             ("llama-qwen15-q40-speculative", "speculative"),
             [(sid, w) for sid, _, w in bench.plan_scenarios(extended, None)],
