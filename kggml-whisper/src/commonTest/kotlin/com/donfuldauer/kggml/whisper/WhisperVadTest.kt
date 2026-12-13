@@ -145,6 +145,8 @@ class WhisperVadTest {
         bridge.vadInitStatus = { WhisperStatus.MODEL_LOAD_FAILED }
         val failure = assertFailsWith<ModelLoadException> { openTestEngine(bridge, options = vadOptions) }
         assertTrue(failure.message!!.contains("kggml_whisper_vad_init_from_file"), failure.message)
+        // The failed factory closes the engine; the context is freed on its thread, asynchronously.
+        awaitCondition { bridge.freedHandles == bridge.createdHandles }
         assertEquals(bridge.createdHandles, bridge.freedHandles, "the Whisper context is freed")
         assertEquals(0, bridge.liveVadCount)
     }
