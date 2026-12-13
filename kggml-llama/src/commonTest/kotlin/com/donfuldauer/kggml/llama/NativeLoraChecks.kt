@@ -17,6 +17,13 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalKggmlApi::class)
 internal object NativeLoraChecks {
+    /** Every check, in order. */
+    val all: List<suspend ((String, ByteArray) -> String, (String) -> Unit) -> Unit> = listOf(
+        ::adapterChangesOutputAndScalesClearTheSession,
+        ::unusableAdaptersFailTyped,
+        ::sessionsCarryTheActiveAdapters,
+    )
+
     private val CPU2 = BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2)
     private val CONTEXT = LlamaContextConfig(contextLength = 256, batchSize = 16, embeddingPooling = LlamaPooling.MEAN)
 

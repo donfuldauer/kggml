@@ -34,6 +34,9 @@ internal object SessionCodec {
     /** u32 native_size, u32 crc32: the fixed fields after the tokens. */
     private const val TRAILER_SIZE = 8
 
+    /** Mask of the low half of the adapter digest, read as two `i32`s. */
+    private const val LOW_32_BITS = 0xFFFFFFFFL
+
     /** `GGML_TYPE_F16`: the KV cache type of every version 1 session. */
     private const val GGML_TYPE_F16 = 1
 
@@ -79,10 +82,16 @@ internal object SessionCodec {
         /** [LoraDigest.of] the adapters active when the session was saved (`0`: none). */
         val adapterDigest: Long = 0L,
     ) {
-        /** @throws InvalidInputException if the session was saved with other KV cache types than [engine]'s. */
-        fun requireCacheTypes(engine: CacheTypes) {
+        /**
+         * @throws InvalidInputException if the session was saved with other KV cache types than [engine]'s, or with other
+         *   active LoRA adapters than those of [adapterDigest] ([LoraDigest]).
+         */
+        fun requireCacheTypes(engine: CacheTypes, adapterDigest: Long = 0L) {
             if (cacheTypes != engine) {
                 throw InvalidInputException("session was saved with ${cacheTypes.describe()}; this engine uses $engine")
+            }
+            if (adapterDigest != this.adapterDigest) {
+                throw InvalidInputException("session was saved with different LoRA adapters or scales")
             }
         }
     }
@@ -114,7 +123,7 @@ internal object SessionCodec {
         i32(cacheTypes.key)
         i32(cacheTypes.value)
         i32(adapterDigest.toInt())
-        i32((adapterDigest ushr 32).toInt())
+        i32((adapterDigest ushr Int.SIZE_BITS).toInt())
         i32(tokens.size)
         tokens.forEach(::i32)
         i32(nativeState.size)
@@ -129,7 +138,7 @@ internal object SessionCodec {
         val version = r.header()
         val fingerprint = Fingerprint(r.i32(), r.i32(), r.i32())
         val cacheTypes = if (version == VERSION_1) CacheTypes.F16 else CacheTypes(r.i32(), r.i32())
-        val adapterDigest = if (version == VERSION) (r.i32().toLong() and 0xFFFFFFFFL) or (r.i32().toLong() shl 32) else 0L
+        val adapterDigest = if (version == VERSION) (r.i32().toLong() and LOW_32_BITS) or (r.i32().toLong() shl Int.SIZE_BITS) else 0L
         val count = r.i32()
         if (count < 0 || count.toLong() * 4 > r.remaining - 8) fail("token count $count exceeds the data")
         val tokens = IntArray(count) { r.i32() }

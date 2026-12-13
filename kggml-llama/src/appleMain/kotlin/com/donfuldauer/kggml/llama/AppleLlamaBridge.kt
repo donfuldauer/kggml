@@ -142,10 +142,10 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
         RawLoraInfo(status, info.identity.toLong(), info.size_bytes.toLong(), info.alpha)
     }
 
-    override fun contextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int {
-        if (loras.size != scales.size) return LlamaStatus.INVALID_ARGUMENT
-        if (loras.isEmpty()) return kggml_llama_context_set_loras(contextPtr(context), null, null, 0).toInt()
-        return memScoped {
+    override fun contextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int = when {
+        loras.size != scales.size -> LlamaStatus.INVALID_ARGUMENT
+        loras.isEmpty() -> kggml_llama_context_set_loras(contextPtr(context), null, null, 0).toInt()
+        else -> memScoped {
             val handles = allocArray<CPointerVar<kggml_llama_lora>>(loras.size)
             loras.forEachIndexed { i, h -> handles[i] = loraPtr(h) }
             scales.usePinned { pinned ->

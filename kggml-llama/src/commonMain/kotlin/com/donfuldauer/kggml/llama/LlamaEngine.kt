@@ -302,17 +302,9 @@ public class LlamaEngine internal constructor(
     private var embeddingContext: Long = 0L
     private var projector: Long = 0L
 
-    /** The LoRA adapters of [LlamaEngineOptions.loraAdapters] (#296), in order; freed in [freeAll] after the contexts. */
-    private var loras: LongArray = LongArray(0)
-
-    /** [RawLoraInfo.identity] of each adapter in [loras]. */
-    private var loraIdentities: LongArray = LongArray(0)
-
-    /** The adapters' current scales, readable from any thread ([loraScales]). */
-    private val currentLoraScales = AtomicReference(options.loraAdapters.map { it.scale })
-
-    /** [LoraDigest] of the active adapters, part of every saved session. */
-    private var adapterDigest: Long = 0L
+    /** The LoRA adapters of [LlamaEngineOptions.loraAdapters] (#296); freed in [freeAll] after the contexts. */
+    private val loras =
+        LlamaLoras(options.loraAdapters, { longArrayOf(context, embeddingContext) }) { clearSessionOnThread(it).also { shifting.reset() } }
 
     /** Parsed chat templates of [model]: created lazily, freed in [freeAll] before the model. */
     private val chatTemplates = ChatTemplateCache()
@@ -403,7 +395,7 @@ public class LlamaEngine internal constructor(
      */
     @ExperimentalKggmlApi
     public val loraScales: List<Float>
-        get() = currentLoraScales.load()
+        get() = loras.scales
 
     /** Number of tokens (KV-cache positions, including image embeddings) currently held in the session. */
     public val sessionTokenCount: Int
@@ -723,7 +715,7 @@ public class LlamaEngine internal constructor(
         val bridge = bridges.get()
         val state = bridge.stateSave(context, SESSION_SEQ)
         bridge.check(state.status, "kggml_llama_state_save")
-        SessionCodec.encode(fingerprint, SessionCodec.CacheTypes.of(kvCacheConfig), session.snapshot(), state.bytes, adapterDigest)
+        SessionCodec.encode(fingerprint, SessionCodec.CacheTypes.of(kvCacheConfig), session.snapshot(), state.bytes, loras.digest)
     }
 
     /**
@@ -749,10 +741,7 @@ public class LlamaEngine internal constructor(
         if (decoded.fingerprint != fingerprint) {
             throw InvalidInputException("session was saved with a different model (${decoded.fingerprint} != $fingerprint)")
         }
-        decoded.requireCacheTypes(SessionCodec.CacheTypes.of(kvCacheConfig))
-        if (decoded.adapterDigest != adapterDigest) {
-            throw InvalidInputException("session was saved with different LoRA adapters or scales")
-        }
+        decoded.requireCacheTypes(SessionCodec.CacheTypes.of(kvCacheConfig), loras.digest)
         if (decoded.tokens.size > contextLength) {
             throw InvalidInputException("session holds ${decoded.tokens.size} tokens; the context fits $contextLength")
         }
@@ -786,13 +775,7 @@ public class LlamaEngine internal constructor(
      * @throws IllegalStateException if the engine is closed.
      */
     @ExperimentalKggmlApi
-    public suspend fun setLoraScales(scales: List<Float>) {
-        val adapters = options.loraAdapters.size
-        require(scales.size == adapters) { "expected $adapters scales (one per LoRA adapter), got ${scales.size}" }
-        scales.forEachIndexed { i, scale -> require(scale.isFinite()) { "scale $i must be finite, was $scale" } }
-        val requested = scales.toList()
-        serial { applyLoraScales(bridges.get(), requested) }
-    }
+    public suspend fun setLoraScales(scales: List<Float>): Unit = loras.validate(scales).let { serial { loras.apply(bridges.get(), it) } }
 
     /** Empties the session (KV cache and token history). */
     public suspend fun clearSession(): Unit = serial { clearSessionOnThread(bridges.get()).also { shifting.reset() } }
@@ -911,7 +894,7 @@ public class LlamaEngine internal constructor(
             val raw = bridge.modelInfo(newModel)
             bridge.check(raw.status, "kggml_llama_model_get_info", requested)
             if (!raw.hasDecoder) throw InvalidInputException("model cannot generate text (no decoder)")
-            loadLoras(bridge, newModel, requested)
+            loras.load(bridge, newModel, requested)
             val template = bridge.modelChatTemplateOrNull(newModel, requested)
             val info = raw.toModelInfo(bridge.modelDescription(newModel))
             val created = bridge.contextCreate(
@@ -923,7 +906,7 @@ public class LlamaEngine internal constructor(
             if (adopted) {
                 bridge.check(created.status, "kggml_llama_context_create", requested)
                 context = created.handle
-                setLorasOn(bridge, context, currentLoraScales.load())
+                loras.setOn(bridge, context)
             } else {
                 fallback.failed(requested, bridge::lastError) // the thread-local message of the failed context create
             }
@@ -932,7 +915,12 @@ public class LlamaEngine internal constructor(
             val backend = LlamaBackendKind.toComputeBackend(raw.backend) ?: requested
             val vision = when (val path = options.projectorPath) {
                 null -> false
-                else -> if (adopted) loadProjector(bridge, path, backend, fallback, mayFallBack) else null
+                else -> if (adopted) {
+                    val params = projectorParams(backendConfig, options, backend)
+                    bridge.loadProjector(newModel, path, params, fallback.takeIf { mayFallBack }) { projector = it }
+                } else {
+                    null
+                }
             }
             if (nCtx != null && vision != null) {
                 fingerprint = SessionCodec.Fingerprint(raw.vocabularySize, raw.embeddingSize, raw.layerCount)
@@ -956,90 +944,14 @@ public class LlamaEngine internal constructor(
         }
     }
 
-    /**
-     * Loads the libmtmd projector for [model] on [backend]; returns whether it accepts images, or `null` when
-     * [mayFallBack] and the load reports `BACKEND_UNAVAILABLE` (the GPU refused the projector weights, #276).
-     */
-    private fun loadProjector(
-        bridge: NativeLlamaBridge,
-        path: String,
-        backend: ComputeBackend,
-        fallback: BackendFallbackTracker,
-        mayFallBack: Boolean,
-    ): Boolean? {
-        val created = bridge.mtmdInit(model, path, projectorParams(backendConfig, options, backend))
-        if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && mayFallBack) {
-            fallback.failed(backend, bridge::mtmdLastError) // the thread-local message of the refused projector
-            return null
-        }
-        bridge.check(created.status, "kggml_llama_mtmd_init", backend)
-        projector = created.handle
-        val caps = bridge.mtmdCaps(projector)
-        bridge.check(caps.status, "kggml_llama_mtmd_get_caps", backend)
-        return caps.vision
-    }
-
     private fun ensureEmbeddingContext(bridge: NativeLlamaBridge): Long {
         if (embeddingContext != 0L) return embeddingContext
         val length = contextConfig.embeddingContextLength
         // n_batch = n_ubatch = the whole window: pooled (non-causal) embeddings need the input in one micro-batch.
         val created = bridge.contextCreate(model, llamaContextParams(backendConfig, contextConfig, length, length, kvCache = null))
         bridge.check(created.status, "kggml_llama_context_create (embeddings)", activeBackend)
-        embeddingContext = created.handle
-        // A fine-tuned embedder's adapter applies to embed() too (#296).
-        setLorasOn(bridge, embeddingContext, currentLoraScales.load())
+        embeddingContext = created.handle.also { loras.setOn(bridge, it) } // a fine-tuned embedder's adapters apply (#296)
         return embeddingContext
-    }
-
-    /**
-     * Loads [LlamaEngineOptions.loraAdapters] for [newModel] (#296). [loras] holds every loaded handle as it goes, so
-     * [freeAll] frees them when a later one fails. An adapter failure is never a backend failure: it does not fall back.
-     */
-    private fun loadLoras(bridge: NativeLlamaBridge, newModel: Long, backend: ComputeBackend) {
-        val adapters = options.loraAdapters
-        loras = LongArray(adapters.size)
-        loraIdentities = LongArray(adapters.size)
-        adapters.forEachIndexed { i, adapter ->
-            val loaded = bridge.loraLoad(newModel, adapter.path)
-            bridge.check(loaded.status, "kggml_llama_lora_load", backend)
-            loras[i] = loaded.handle
-            val info = bridge.loraInfo(loaded.handle)
-            bridge.check(info.status, "kggml_llama_lora_get_info", backend)
-            loraIdentities[i] = info.identity
-        }
-        adapterDigest = LoraDigest.of(loraIdentities, currentLoraScales.load())
-    }
-
-    /** Sets [loras] with [scales] on [ctx]; nothing without adapters. */
-    private fun setLorasOn(bridge: NativeLlamaBridge, ctx: Long, scales: List<Float>) {
-        if (loras.isEmpty()) return
-        bridge.check(bridge.contextSetLoras(ctx, loras, scales.toFloatArray()), "kggml_llama_context_set_loras")
-    }
-
-    /** [setLoraScales] on the engine thread: applies [scales] to both contexts, clearing the session if they changed. */
-    private fun applyLoraScales(bridge: NativeLlamaBridge, scales: List<Float>) {
-        val previous = currentLoraScales.load()
-        if (loras.isEmpty() || LoraDigest.active(previous) == LoraDigest.active(scales)) {
-            currentLoraScales.store(scales) // the same active adapters and scales: the session stays valid
-            return
-        }
-        try {
-            setLorasOn(bridge, context, scales)
-            if (embeddingContext != 0L) setLorasOn(bridge, embeddingContext, scales)
-        } catch (failure: Throwable) {
-            // Best effort back to the previous weights; the session is dropped either way.
-            runCatching {
-                setLorasOn(bridge, context, previous)
-                if (embeddingContext != 0L) setLorasOn(bridge, embeddingContext, previous)
-            }.onFailure(failure::addSuppressed)
-            runCatching { clearSessionOnThread(bridge) }.onFailure(failure::addSuppressed)
-            throw failure
-        }
-        currentLoraScales.store(scales)
-        adapterDigest = LoraDigest.of(loraIdentities, scales)
-        // Keys and values in the KV cache were computed with the previous weights.
-        shifting.reset()
-        clearSessionOnThread(bridge)
     }
 
     private fun freeAll() {
@@ -1053,9 +965,7 @@ public class LlamaEngine internal constructor(
         if (embeddingContext != 0L) bridge.contextFree(embeddingContext)
         if (context != 0L) bridge.contextFree(context)
         if (projector != 0L) bridge.mtmdFree(projector)
-        // After every context they were set on, before their model (#296).
-        loras.forEach { if (it != 0L) bridge.loraFree(it) }
-        loras = LongArray(0)
+        loras.free(bridge) // after every context they were set on, before their model (#296)
         if (model != 0L) bridge.modelFree(model)
         embeddingContext = 0L
         context = 0L
@@ -1280,14 +1190,7 @@ public class LlamaEngine internal constructor(
         public fun builtinChatTemplates(): List<String> = LlamaBridgeHolder.platform.get().chatBuiltinTemplates()
 
         /** Version information of the loaded native llama library. */
-        public fun nativeInfo(): LlamaNativeInfo = nativeInfo(LlamaBridgeHolder.platform.get())
-
-        internal fun nativeInfo(bridge: NativeLlamaBridge): LlamaNativeInfo = LlamaNativeInfo(
-            moduleVersion = bridge.moduleVersion(),
-            llamaCppVersion = bridge.upstreamVersion(),
-            llamaCppCommit = bridge.upstreamCommit(),
-            systemInfo = bridge.systemInfo(),
-        )
+        public fun nativeInfo(): LlamaNativeInfo = LlamaBridgeHolder.platform.get().nativeInfo()
 
         internal suspend fun open(
             modelPath: String,

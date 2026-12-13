@@ -469,6 +469,14 @@ internal const val DEFAULT_MEDIA_MARKER: String = "<__media__>"
 /** The installed multimodal add-on, or [LlamaAddons.multimodalMissing]. */
 internal fun NativeLlamaBridge.requireMultimodal(): LlamaMultimodalBridge = multimodal() ?: throw LlamaAddons.multimodalMissing()
 
+/** Version information of the native llama library behind this bridge ([LlamaEngine.nativeInfo]). */
+internal fun NativeLlamaBridge.nativeInfo(): LlamaNativeInfo = LlamaNativeInfo(
+    moduleVersion = moduleVersion(),
+    llamaCppVersion = upstreamVersion(),
+    llamaCppCommit = upstreamCommit(),
+    systemInfo = systemInfo(),
+)
+
 /** Lazily creates the platform bridge once and translates load failures into [NativeFailureException]. */
 internal class LlamaBridgeHolder(private val factory: () -> NativeLlamaBridge) {
     private val ref = AtomicReference<NativeLlamaBridge?>(null)

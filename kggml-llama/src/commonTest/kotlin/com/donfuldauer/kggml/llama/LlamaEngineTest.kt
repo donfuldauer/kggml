@@ -604,7 +604,7 @@ class LlamaEngineTest {
 
     @Test
     fun nativeInfoReportsThePinnedUpstream() {
-        val info = LlamaEngine.nativeInfo(FakeLlamaBridge())
+        val info = FakeLlamaBridge().nativeInfo()
         assertEquals("b12816", info.llamaCppVersion)
         assertEquals("7b74cb92d67384373e87512f4ffd2dbef756b944", info.llamaCppCommit)
     }
