@@ -22,6 +22,16 @@
       "set": "extended"
     },
     {
+      "id": "whisper-distil-large-v35-f16",
+      "engine": "whisper",
+      "url": "https://huggingface.co/distil-whisper/distil-large-v3.5-ggml/resolve/960ecb5c2ecfba3ebb9ebe485c1032ec266cf436/ggml-model.bin",
+      "sha256": "ec2498919b498c5f6b00041adb45650124b3cd9f26f545fffa8f5d11c28dcf26",
+      "sizeBytes": 1519521155,
+      "license": "MIT",
+      "licenseUrl": "https://huggingface.co/distil-whisper/distil-large-v3.5-ggml/blob/960ecb5c2ecfba3ebb9ebe485c1032ec266cf436/README.md",
+      "set": "extended"
+    },
+    {
       "id": "llama-qwen05-q4km",
       "engine": "llama",
       "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
