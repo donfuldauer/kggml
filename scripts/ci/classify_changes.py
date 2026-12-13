@@ -557,7 +557,11 @@ APPLE_PROJECT_DEPENDENTS: dict[str, tuple[str, ...]] = {
     "kggml-llama": ("kggml-llama-multimodal",),
     # Its add-on's tests depend on :kggml-llama, whose vision tests use the add-on (#450).
     "kggml-llama-multimodal": ("kggml-llama",),
-    "kggml-diffusion": (),
+    "kggml-diffusion": ("kggml-diffusion-tokenizer-t5", "kggml-diffusion-tokenizer-umt5", "kggml-diffusion-tokenizer-qwen", "kggml-diffusion-tokenizer-mistral"),
+    "kggml-diffusion-tokenizer-t5": (),
+    "kggml-diffusion-tokenizer-umt5": (),
+    "kggml-diffusion-tokenizer-qwen": (),
+    "kggml-diffusion-tokenizer-mistral": (),
     "kggml-model-manager": (),
     "kggml-audio": (),
     "kggml-benchmark": (),

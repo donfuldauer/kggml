@@ -2,7 +2,7 @@
 
 Optional, experimental tokenizer add-on of [`kggml-diffusion`](../kggml-diffusion/README.md) (#450): the UMT5
 vocabulary (SentencePiece unigram tokenizer.json) that **Wan 2.1 / 2.2** need. It lives in its own native data library
-(`libkggml_diffusion_vocab_umt5`, 9.15 MB per Android ABI) so that apps for other model families do not ship it; SD 1.x / 2.x /
+(`libkggml_diffusion_vocab_umt5`, 9.16 MB per Android ABI) so that apps for other model families do not ship it; SD 1.x / 2.x /
 XL models use the CLIP vocabulary built into `kggml-diffusion` and need no tokenizer add-on
 ([docs/MODULES.md](../docs/MODULES.md#binary-size)).
 

@@ -177,8 +177,11 @@ jobs:
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
           version="${version%-SNAPSHOT}"   # a dry run of main stages the release it leads to (stage-release.sh)
           # The runtime (index.txt) and, issue #389, each engine (index-<engine>.txt) for every desktop platform.
-          # <module>:<native library>; kggml-llama-multimodal ships llama's add-on library llama_mtmd (issue #450).
-          for entry in runtime:runtime whisper:whisper llama:llama diffusion:diffusion llama-multimodal:llama_mtmd; do
+          # <module>:<native library>; the add-ons (issue #450) ship libraries their engine's native project builds:
+          # kggml-llama-multimodal llama_mtmd, kggml-diffusion-tokenizer-<name> diffusion_vocab_<name>.
+          for entry in runtime:runtime whisper:whisper llama:llama diffusion:diffusion llama-multimodal:llama_mtmd \
+            diffusion-tokenizer-t5:diffusion_vocab_t5 diffusion-tokenizer-umt5:diffusion_vocab_umt5 \
+            diffusion-tokenizer-qwen:diffusion_vocab_qwen diffusion-tokenizer-mistral:diffusion_vocab_mistral; do
             module="${entry%%:*}"
             jar="build/kggml-staging-repo/com/donfuldauer/kggml-${module}-jvm/${version}/kggml-${module}-jvm-${version}.jar"
             index="index.txt"

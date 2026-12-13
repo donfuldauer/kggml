@@ -180,11 +180,17 @@ jobs:
           done
           # kggml-llama-multimodal's library (issue #450), installed by llama's release build above.
           tasks+=(:kggml-llama-multimodal:stageJvmNativeResources)
+          # kggml-diffusion-tokenizer-<name>'s data libraries (issue #450), installed by diffusion's release build above.
+          for vocab in t5 umt5 qwen mistral; do
+            tasks+=(":kggml-diffusion-tokenizer-${vocab}:stageJvmNativeResources")
+          done
           ./scripts/ci/gradle-strict.sh "${tasks[@]}" -x :kggml-runtime:buildNativeHostRelease --console=plain \
             -Pkggml.nativePlatform=${{ matrix.platform }}
           rm -rf build/jvm-engine-natives
           # <library>:<project>: staged as build/jvm-engine-natives/<library>/ (kggml.extraJvmEngineNativeResources).
-          for entry in whisper:whisper llama:llama diffusion:diffusion llama_mtmd:llama-multimodal; do
+          for entry in whisper:whisper llama:llama diffusion:diffusion llama_mtmd:llama-multimodal \
+            diffusion_vocab_t5:diffusion-tokenizer-t5 diffusion_vocab_umt5:diffusion-tokenizer-umt5 \
+            diffusion_vocab_qwen:diffusion-tokenizer-qwen diffusion_vocab_mistral:diffusion-tokenizer-mistral; do
             engine="${entry%%:*}"
             staged="kggml-${entry#*:}/build/generated/kggml-native/jvm"
             index="${staged}/kggml/native/${{ matrix.platform }}/index-${engine}.txt"
@@ -194,7 +200,7 @@ jobs:
             cp -R "${staged}/kggml" "build/jvm-engine-natives/${engine}/"
           done
           source scripts/ci/python.sh && kggml_require_python 3.9
-          for engine in whisper llama llama_mtmd diffusion; do
+          for engine in whisper llama llama_mtmd diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral; do
             kggml_python scripts/ci/check_native_arch.py "build/jvm-engine-natives/${engine}" ${{ matrix.platform }}
           done
 
