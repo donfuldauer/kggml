@@ -516,8 +516,9 @@ for step in "${all_steps[@]}"; do
       # Every native-backed JVM test, or only the changed engines' (the runtime's and the cross-engine
       # :integration-tests need every host library, which a scoped native step does not build).
       if [[ "${jvm_modules}" == "all" ]]; then
-        jvm_tasks=(:kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-llama-multimodal:jvmTest
-          :kggml-diffusion:jvmTest :kggml-upscaler:jvmTest :integration-tests:jvmTest)
+        jvm_tasks=(:kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-llama-multimodal:jvmTest :kggml-diffusion:jvmTest :kggml-diffusion-tokenizer-t5:jvmTest :kggml-diffusion-tokenizer-umt5:jvmTest
+          :kggml-diffusion-tokenizer-qwen:jvmTest :kggml-diffusion-tokenizer-mistral:jvmTest :kggml-upscaler:jvmTest
+          :integration-tests:jvmTest)
       else
         jvm_tasks=()
         for engine in whisper llama diffusion upscaler; do
@@ -525,6 +526,9 @@ for step in "${all_steps[@]}"; do
         done
         # llama's add-on (issue #450) is built by llama's native project.
         if jvm_in llama; then jvm_tasks+=(":kggml-llama-multimodal:jvmTest"); fi
+        if jvm_in diffusion; then
+          for vocab in t5 umt5 qwen mistral; do jvm_tasks+=(":kggml-diffusion-tokenizer-${vocab}:jvmTest"); done
+        fi
       fi
       if [[ ${#jvm_tasks[@]} -gt 0 ]]; then
         run_step jvm ./scripts/ci/gradle-strict.sh "${jvm_tasks[@]}" -Pkggml.requireNative=true -Pkggml.werror=true --console=plain

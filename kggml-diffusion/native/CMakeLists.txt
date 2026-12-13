@@ -153,8 +153,10 @@ file(
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/*.cpp"
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/model_io/*.cpp"
     "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/*.cpp"
-    "${KGGML_DIFFUSION_SOURCE_DIR}/src/tokenizers/vocab/*.cpp"
 )
+# #450: upstream's src/tokenizers/vocab/vocab.cpp (all six tokenizer vocabularies, ~20 MB) is replaced by Kggml's
+# src/vocab_registry.cpp, which embeds only CLIP; T5, UMT5, Qwen2 and Mistral are the tokenizer add-ons'
+# (libkggml_diffusion_vocab_<name>, built below).
 # #238: compile a patched copy of src/stable-diffusion.cpp (with copies of the headers that lead to conditioner.hpp)
 # whose `GGML_ASSERT(!result.empty())` after a graph compute throw instead of aborting the process; see
 # cmake/kggml-sd-patch.cmake. The submodule stays pristine.
@@ -199,7 +201,7 @@ if(KGGML_SANITIZE MATCHES "undefined")
     )
 endif()
 
-set(_kggml_own_sources src/kggml_diffusion.cpp src/errors.cpp src/tensor_alloc.cpp)
+set(_kggml_own_sources src/kggml_diffusion.cpp src/errors.cpp src/tensor_alloc.cpp src/vocab_registry.cpp)
 
 # Generated ggml compatibility shims and scoped third-party warning suppressions for the stable-diffusion.cpp sources
 # (shared with :kggml-upscaler, #292): cmake/kggml-sd-shims.cmake.
@@ -337,7 +339,11 @@ install(
     PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 install(
-    FILES include/kggml_diffusion.h "${KGGML_DIFFUSION_SOURCE_DIR}/include/stable-diffusion.h"
+    FILES
+        include/kggml_diffusion.h
+        include/kggml_diffusion_vocab.h
+        include/kggml_diffusion_vocab_addons.h
+        "${KGGML_DIFFUSION_SOURCE_DIR}/include/stable-diffusion.h"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 install(
@@ -427,6 +433,81 @@ if(KGGML_DIFFUSION_BUILD_JNI)
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
 endif()
+
+# ---------------------------------------------------------------------------------------------------------
+# The tokenizer add-ons (#450): kggml_diffusion_vocab_<name> holds one vocabulary as static data (upstream's
+# generated tokenizers/vocab/<header>) and exports one accessor (kggml_diffusion_vocab.h); it links nothing, not even
+# the engine. kggml_diffusion_vocab_<name>_jni hands the data's address to the Kotlin add-on, which registers it with
+# the engine (kggml_diffusion_register_vocab()). Same library type as the engine: SHARED, or STATIC (prelinked) in the
+# Apple static layout.
+# ---------------------------------------------------------------------------------------------------------
+
+set(KGGML_DIFFUSION_VOCAB_ADDONS t5 umt5 qwen mistral)
+foreach(_vocab IN LISTS KGGML_DIFFUSION_VOCAB_ADDONS)
+    set(_target kggml_diffusion_vocab_${_vocab})
+    add_library(${_target} ${_kggml_diffusion_library_type} src/vocab_addon/${_target}.cpp)
+    add_library(kggml::diffusion_vocab_${_vocab} ALIAS ${_target})
+    target_include_directories(
+        ${_target}
+        PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+    # The generated vocabulary headers are third-party data.
+    target_include_directories(${_target} SYSTEM PRIVATE ${KGGML_DIFFUSION_SOURCE_DIR}/src)
+    target_compile_definitions(${_target} PRIVATE KGGML_DIFFUSION_VOCAB_ADDON_BUILD)
+    set_target_properties(
+        ${_target}
+        PROPERTIES
+            C_VISIBILITY_PRESET hidden
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME diffusion_vocab_${_vocab}
+    )
+    if(NOT ANDROID)
+        set_target_properties(${_target} PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
+    endif()
+    if(MSVC)
+        target_compile_options(${_target} PRIVATE /utf-8 /bigobj)
+    elseif(KGGML_HARDENING)
+        # A data library has no stack buffer, so -fstack-protector-strong instruments nothing and the hardening audit
+        # (every shipped library imports __stack_chk_fail) would fail: protect every function instead (one accessor).
+        target_compile_options(${_target} PRIVATE -fstack-protector-all)
+    endif()
+    kggml_target_warnings(${_target})
+    if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
+        kggml_apple_static_prelink(${_target} ${_target}) # -> ${CMAKE_BINARY_DIR}/apple-static/lib<target>.a
+    endif()
+    install(
+        TARGETS ${_target}
+        EXPORT kggmlDiffusionTargets
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+
+    if(KGGML_DIFFUSION_BUILD_JNI)
+        add_library(${_target}_jni SHARED jni/${_target}_jni.cpp)
+        target_include_directories(${_target}_jni PRIVATE ${KGGML_DIFFUSION_JNI_INCLUDE_DIRS})
+        target_link_libraries(${_target}_jni PRIVATE ${_target})
+        set_target_properties(
+            ${_target}_jni
+            PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+        )
+        if(NOT APPLE AND NOT WIN32)
+            set(_kggml_vocab_jni_map "${CMAKE_CURRENT_SOURCE_DIR}/jni/${_target}_jni.map")
+            target_link_options(${_target}_jni PRIVATE "LINKER:--version-script=${_kggml_vocab_jni_map}")
+            set_property(TARGET ${_target}_jni APPEND PROPERTY LINK_DEPENDS "${_kggml_vocab_jni_map}")
+        endif()
+        if(NOT MSVC AND KGGML_HARDENING)
+            target_compile_options(${_target}_jni PRIVATE -fstack-protector-all) # as for the data library above
+        endif()
+        kggml_target_warnings(${_target}_jni)
+        install(
+            TARGETS ${_target}_jni
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        )
+    endif()
+endforeach()
 
 # ---------------------------------------------------------------------------------------------------------
 # Tests

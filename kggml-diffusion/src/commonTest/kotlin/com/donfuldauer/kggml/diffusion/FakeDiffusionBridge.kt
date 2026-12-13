@@ -151,6 +151,22 @@ internal class FakeDiffusionBridge(
 
     override fun abortRequested(context: Long): Boolean = context in aborts
 
+    /** Addresses passed to [registerVocab], in order. */
+    val registeredVocabAddresses: MutableList<Long> = mutableListOf()
+
+    /** Kinds [vocabRegistered] reports as registered. */
+    val registeredVocabKinds: MutableSet<Int> = mutableSetOf()
+
+    /** Status [registerVocab] returns. */
+    var registerVocabStatus: Int = DiffusionStatus.OK
+
+    override fun registerVocab(address: Long): Int {
+        registeredVocabAddresses += address
+        return registerVocabStatus
+    }
+
+    override fun vocabRegistered(kind: Int): Boolean = kind in registeredVocabKinds
+
     override fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
         check(context in live) { "generate on dead context $context" }
         generates.add(GenerateCall(context, params, listener != null))

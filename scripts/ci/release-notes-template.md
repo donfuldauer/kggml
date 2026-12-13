@@ -27,6 +27,7 @@ dependencies {
     implementation("com.donfuldauer:kggml-llama")          // text generation, embeddings (llama.cpp)
     implementation("com.donfuldauer:kggml-llama-multimodal") // optional: image input for vision models (libmtmd)
     implementation("com.donfuldauer:kggml-diffusion")      // text-to-image (stable-diffusion.cpp)
+    implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: T5 vocabulary (SD3, FLUX.1, Chroma)
     implementation("com.donfuldauer:kggml-upscaler")       // optional: ESRGAN image upscaling, no diffusion model needed
     implementation("com.donfuldauer:kggml-model-manager")  // optional: resumable SHA-256 downloads, RAM estimator, cache
     implementation("com.donfuldauer:kggml-audio")          // optional: microphone capture for Whisper streaming
@@ -50,6 +51,10 @@ dependencies {
 | `com.donfuldauer:kggml-llama` | `LlamaEngine` (streaming generation, GBNF / JSON Schema grammars, KV-cache sessions, embeddings) |
 | `com.donfuldauer:kggml-llama-multimodal` | Optional, experimental add-on: `libmtmd` for in-memory image input to vision-language models (`LlamaMultimodal.install()`) |
 | `com.donfuldauer:kggml-diffusion` | `DiffusionEngine` (SD 1.x / 2.x / XL / Flux / SD 3.5 image generation with step progress and cancellation) |
+| `com.donfuldauer:kggml-diffusion-tokenizer-t5` | Optional, experimental: the T5 tokenizer vocabulary of SD3 / 3.5, FLUX.1, Chroma and Anima (`T5Tokenizer.install()`; SD 1.x / 2.x / XL need no tokenizer add-on) |
+| `com.donfuldauer:kggml-diffusion-tokenizer-umt5` | Optional, experimental: the UMT5 tokenizer vocabulary of Wan 2.1 / 2.2 (`Umt5Tokenizer.install()`) |
+| `com.donfuldauer:kggml-diffusion-tokenizer-qwen` | Optional, experimental: the Qwen2 tokenizer vocabulary of Qwen-Image, Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1 and Anima (`QwenTokenizer.install()`) |
+| `com.donfuldauer:kggml-diffusion-tokenizer-mistral` | Optional, experimental: the Mistral tokenizer vocabulary of FLUX.2 and ERNIE-Image (`MistralTokenizer.install()`) |
 | `com.donfuldauer:kggml-upscaler` | Experimental: `ImageUpscaler` (ESRGAN / Real-ESRGAN 2x / 4x upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation) |
 | `com.donfuldauer:kggml-model-manager` | Pure Kotlin: resumable HTTP Range downloads, SHA-256 verification, GGUF/Whisper header RAM estimator, memory-pressure cache eviction |
 | `com.donfuldauer:kggml-audio` | Pure Kotlin, experimental: microphone capture (`AudioRecord`, `AVAudioEngine`, `javax.sound.sampled`) as a `Flow<FloatArray>` for `WhisperEngine.transcribeStream` |

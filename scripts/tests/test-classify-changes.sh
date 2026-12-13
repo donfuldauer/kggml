@@ -1310,8 +1310,13 @@ else:
 # 8. Module scoping (apple_test_modules, macos_test_modules, native_modules) and the unpublished benchmark harness
 # ------------------------------------------------------------------------------
 ENGINES_AND_RUNTIME = (
-    ":kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-runtime :kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support "
-    ":kggml-upscaler :kggml-whisper"
+    ":kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 "
+    ":kggml-diffusion-tokenizer-umt5 :kggml-llama :kggml-llama-multimodal :kggml-runtime :kggml-runtime-opencl "
+    ":kggml-runtime-vulkan :kggml-test-support :kggml-upscaler :kggml-whisper"
+)
+DIFFUSION_NATIVE = (
+    ":kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 "
+    ":kggml-diffusion-tokenizer-umt5 :kggml-upscaler"
 )
 scope_cases = [
     # (name, paths, apple_test_modules, macos_test_modules, native_modules)
@@ -1323,13 +1328,15 @@ scope_cases = [
     ("runtime commonMain: runtime and its dependents", ["kggml-runtime/src/commonMain/kotlin/A.kt"], ENGINES_AND_RUNTIME, "", ""),
     ("runtime native: every native module", ["kggml-runtime/native/src/x.cpp"], ENGINES_AND_RUNTIME, ENGINES_AND_RUNTIME, "all"),
     ("core-api: every Apple project but the benchmark", ["kggml-core-api/src/commonMain/kotlin/A.kt"],
-     ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-model-manager :kggml-runtime "
+     ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 :kggml-diffusion-tokenizer-umt5 "
+     ":kggml-llama :kggml-llama-multimodal :kggml-model-manager :kggml-runtime "
      ":kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support :kggml-upscaler :kggml-whisper", "", ""),
     ("test-support: the engines", ["kggml-test-support/src/commonMain/kotlin/A.kt"],
-     ":kggml-diffusion :kggml-llama :kggml-llama-multimodal :kggml-test-support :kggml-upscaler :kggml-whisper", "", ""),
-    # #292: :kggml-upscaler builds from kggml-diffusion/native's submodule and scripts.
-    ("diffusion native: diffusion and the upscaler", ["kggml-diffusion/native/cmake/kggml-sd-patch.cmake"],
-     ":kggml-diffusion :kggml-upscaler", ":kggml-diffusion :kggml-upscaler", "diffusion upscaler"),
+     ":kggml-diffusion :kggml-diffusion-tokenizer-mistral :kggml-diffusion-tokenizer-qwen :kggml-diffusion-tokenizer-t5 :kggml-diffusion-tokenizer-umt5 "
+     ":kggml-llama :kggml-llama-multimodal :kggml-test-support :kggml-upscaler :kggml-whisper", "", ""),
+    # #292: :kggml-upscaler builds from kggml-diffusion/native's submodule and scripts (as the tokenizer add-ons, #450).
+    ("diffusion native: diffusion, its add-ons and the upscaler", ["kggml-diffusion/native/cmake/kggml-sd-patch.cmake"],
+     DIFFUSION_NATIVE, DIFFUSION_NATIVE, "diffusion upscaler"),
     ("upscaler native: the upscaler only", ["kggml-upscaler/native/src/kggml_upscaler.cpp"],
      ":kggml-upscaler", ":kggml-upscaler", "upscaler"),
     ("two engines union", ["kggml-llama/src/commonTest/kotlin/A.kt", "kggml-whisper/src/iosTest/kotlin/B.kt"],

@@ -55,6 +55,12 @@ internal object KggmlDiffusionJni {
 
     @JvmStatic external fun nativeAbortRequested(handle: Long): Int
 
+    /** `kggml_diffusion_register_vocab()`; [address] is a tokenizer add-on's `kggml_diffusion_vocab_data` (#450). */
+    @JvmStatic external fun nativeRegisterVocab(address: Long): Int
+
+    /** `kggml_diffusion_vocab_registered()`. */
+    @JvmStatic external fun nativeVocabRegistered(kind: Int): Int
+
     /**
      * txt2img, or image-to-image with [initPixels] (+ inpainting with [maskPixels]); their dimensions travel in [ints].
      * The native side copies them before the call (nothing is pinned during inference). [listener] (may be null) is

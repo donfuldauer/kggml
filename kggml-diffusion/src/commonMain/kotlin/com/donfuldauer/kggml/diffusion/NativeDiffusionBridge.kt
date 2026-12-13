@@ -47,6 +47,15 @@ internal interface NativeDiffusionBridge {
     fun abortRequested(context: Long): Boolean
 
     /**
+     * `kggml_diffusion_register_vocab()` (#450): [address] is the `const kggml_diffusion_vocab_data *` a tokenizer
+     * add-on's library returned; process-wide, any thread. Returns the status.
+     */
+    fun registerVocab(address: Long): Int
+
+    /** `kggml_diffusion_vocab_registered()`: whether a vocabulary of [kind] (`kggml_diffusion_vocab_kind`) is registered. */
+    fun vocabRegistered(kind: Int): Boolean
+
+    /**
      * `kggml_diffusion_generate()` (txt2img, or image-to-image with [RawGenerateParams.initImage]). The init / mask
      * pixels are the caller's arrays: the bridge passes them to native code without a Kotlin-side copy. [listener]
      * receives every progress point on the calling thread while the call runs. Abort is driven by the context's

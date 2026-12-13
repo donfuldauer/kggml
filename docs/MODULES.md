@@ -19,7 +19,11 @@ Import `kggml-bom` once, then add only these (every engine brings `kggml-core-ap
 | Live dictation from the microphone | `kggml-whisper`, `kggml-audio` |
 | Text generation, structured output, embeddings | `kggml-llama` |
 | Image understanding (vision-language models) | `kggml-llama`, `kggml-llama-multimodal` (call `LlamaMultimodal.install()` once) |
-| Text-to-image | `kggml-diffusion` |
+| Text-to-image with SD 1.x / 2.x / XL | `kggml-diffusion` |
+| Text-to-image with SD3 / 3.5, FLUX.1, Chroma | `kggml-diffusion`, `kggml-diffusion-tokenizer-t5` |
+| Text-to-image with FLUX.2 | `kggml-diffusion`, `kggml-diffusion-tokenizer-mistral` |
+| Text-to-image with Qwen-Image, Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1 | `kggml-diffusion`, `kggml-diffusion-tokenizer-qwen` |
+| Image generation with Wan 2.1 / 2.2 models | `kggml-diffusion`, `kggml-diffusion-tokenizer-umt5` |
 | Image upscaling (ESRGAN), with or without diffusion | `kggml-upscaler` |
 | Model downloads, verification, RAM estimates | `kggml-model-manager` |
 | Vulkan GPU (Android, desktop Linux and Windows x86_64) | `kggml-runtime-vulkan` |
@@ -68,17 +72,19 @@ Every engine add-on follows the same pattern, so an app adds one dependency and,
 | `kggml-model-manager` | Downloads, SHA-256 verification, RAM estimates | shipped |
 | `kggml-audio` | Microphone capture as `Flow<FloatArray>` | shipped (0.5.0, [#287](https://github.com/donfuldauer/kggml/issues/287)) |
 | `kggml-llama-multimodal` | libmtmd: image input; later audio input ([#297](https://github.com/donfuldauer/kggml/issues/297)), video input, realtime audio, text-to-speech | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
-| `kggml-diffusion-tokenizer-t5` | T5 vocabulary: SD3 / 3.5, FLUX.1, Chroma, ... | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
-| `kggml-diffusion-tokenizer-qwen` | Qwen2 vocabulary: Qwen-Image (+ Edit), Z-Image, ... | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
-| `kggml-diffusion-tokenizer-mistral` | Mistral vocabulary: FLUX.2 | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
-| `kggml-diffusion-tokenizer-umt5` | UMT5 vocabulary: Wan 2.1 / 2.2 | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
+| `kggml-diffusion-tokenizer-t5` | T5 vocabulary: SD3 / 3.5, FLUX.1, Chroma, Anima | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
+| `kggml-diffusion-tokenizer-qwen` | Qwen2 vocabulary: Qwen-Image (+ Edit), Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1, Anima | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
+| `kggml-diffusion-tokenizer-mistral` | Mistral vocabulary: FLUX.2, ERNIE-Image | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
+| `kggml-diffusion-tokenizer-umt5` | UMT5 vocabulary: Wan 2.1 / 2.2 | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
 | `kggml-upscaler` | ESRGAN upscaling without a diffusion model | shipped (0.5.0, [#292](https://github.com/donfuldauer/kggml/issues/292)) |
 | `kggml-transcribe` (+ one add-on per model family) | Moonshine, FastConformer | planned |
 | `kggml-llama-agent` | llama.cpp's chat parser: reasoning separation, tool calling | planned |
 | `kggml-runtime-cuda`, `kggml-runtime-hexagon` | GPU / NPU backend add-ons | planned |
 
-The model families each tokenizer module serves are verified against the pinned stable-diffusion.cpp when the module
-is added, and listed in its README and in the error message of a model loaded without it.
+The model families each tokenizer module serves were verified against the conditioners of the pinned
+stable-diffusion.cpp (`src/conditioner.hpp`, `src/stable-diffusion.cpp`) and are listed in the modules' READMEs and in
+the error message of a model loaded without its vocabulary (`kggml-diffusion/native/src/vocab_registry.cpp`). Anima
+needs both T5 and Qwen2.
 
 ## Binary size
 
@@ -92,15 +98,20 @@ use (30.0; the published 0.4.0 AARs measure within a few percent of these). Ever
 | `kggml-whisper` | `libkggml_whisper` 0.56, JNI 0.07 | 0.63 | 0.67 | none worth splitting |
 | `kggml-llama` | `libkggml_llama` 4.79 (llama.cpp), JNI 0.07 | 4.86 | 5.26 | none worth splitting (libmtmd moved to `kggml-llama-multimodal` in 0.5.0; 7.18 MB before) |
 | `kggml-llama-multimodal` | `libkggml_llama_mtmd` 2.42 (libmtmd and its C ABI), JNI 0.04 | 2.46 | 2.75 | (an add-on) |
-| `kggml-diffusion` | `libkggml_diffusion` 22.75 (stable-diffusion.cpp), JNI 0.04 | 22.79 | 23.17 | 19.6 MB of embedded tokenizer data: UMT5 9.1 MB (Wan), Mistral 5.9 MB (FLUX.2), T5 2.4 MB (SD3 / FLUX.1 / Chroma), Qwen2 1.7 MB (Qwen-Image, Z-Image, ...); only CLIP (0.5 MB) serves every SD 1.x / 2.x / XL model |
+| `kggml-diffusion` | `libkggml_diffusion` 3.65 (stable-diffusion.cpp + the CLIP vocabulary), JNI 0.04 | 3.70 | 4.08 | none worth splitting (the T5, UMT5, Qwen2 and Mistral vocabularies moved to the tokenizer add-ons in 0.5.0; 22.79 MB before) |
+| `kggml-diffusion-tokenizer-t5` | `libkggml_diffusion_vocab_t5` 2.43 (data), JNI 0.01 | 2.43 | 2.43 | (an add-on) |
+| `kggml-diffusion-tokenizer-umt5` | `libkggml_diffusion_vocab_umt5` 9.15 (data), JNI 0.01 | 9.16 | 9.16 | (an add-on) |
+| `kggml-diffusion-tokenizer-qwen` | `libkggml_diffusion_vocab_qwen` 1.68 (data), JNI 0.01 | 1.68 | 1.68 | (an add-on) |
+| `kggml-diffusion-tokenizer-mistral` | `libkggml_diffusion_vocab_mistral` 5.87 (data), JNI 0.01 | 5.87 | 5.87 | (an add-on) |
 | `kggml-upscaler` | `libkggml_upscaler` 0.79 (stable-diffusion.cpp's ESRGAN upscaler only, measured with NDK 27.2), JNI 0.04 | 0.83 | 0.91 | none (an add-on already, #292) |
 | `kggml-runtime-vulkan` | `libggml-vulkan` (precompiled shaders) | 21.62 | 21.77 | (an add-on already) |
 | `kggml-runtime-opencl` | `libggml-opencl` (Adreno kernels) | 5.02 | 5.18 | (an add-on already) |
 
-With the planned tokenizer add-ons an SD 1.x / SDXL app drops from about 22.8 MB to about 3.7 MB of diffusion native
-code per ABI. A text-only LLM app already went from 7.18 MB to 4.86 MB on `arm64-v8a` with `kggml-llama-multimodal`
-(a vision app pays 7.32 MB for both: the add-on repeats a few helpers the engine library also contains). The attribution of the optional parts (libmtmd, the
-tokenizer vocabularies) comes from the DWARF line tables of the unstripped libraries.
+On `arm64-v8a`, an SD 1.x / SDXL app went from 22.79 MB to 3.70 MB of diffusion native code with the tokenizer add-ons
+(a FLUX.1 app pays 3.70 + 2.43 MB), and a text-only LLM app from 7.18 MB to 4.86 MB with `kggml-llama-multimodal` (a
+vision app pays 7.32 MB for both: the add-on repeats a few helpers the engine library also contains). The attribution
+of the optional parts (libmtmd, the tokenizer vocabularies) came from the DWARF line tables of the unstripped
+libraries.
 
 ### The size report and its budgets
 

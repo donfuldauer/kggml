@@ -58,6 +58,14 @@ for abi in "${abis[@]}"; do
   mkdir -p "${out}"
   cp "${REPO_ROOT}/build/native-diffusion-${preset}/lib/libkggml_diffusion.so" "${out}/"
   cp "${REPO_ROOT}/build/native-diffusion-${preset}/lib/libkggml_diffusion_jni.so" "${out}/"
+  # The tokenizer add-ons (:kggml-diffusion-tokenizer-<name>, #450) get their own jniLibs: each AAR packages only its own.
+  for vocab in t5 umt5 qwen mistral; do
+    addon_out="${REPO_ROOT}/build/native-android-diffusion-tokenizer-${vocab}-jniLibs/${abi}"
+    mkdir -p "${addon_out}"
+    cp "${REPO_ROOT}/build/native-diffusion-${preset}/lib/libkggml_diffusion_vocab_${vocab}.so" "${addon_out}/"
+    cp "${REPO_ROOT}/build/native-diffusion-${preset}/lib/libkggml_diffusion_vocab_${vocab}_jni.so" "${addon_out}/"
+  done
 done
 
 echo "==> libkggml_diffusion.so + libkggml_diffusion_jni.so staged under ${REPO_ROOT}/build/native-android-diffusion-jniLibs"
+echo "==> libkggml_diffusion_vocab_<name>(_jni).so staged under ${REPO_ROOT}/build/native-android-diffusion-tokenizer-<name>-jniLibs"

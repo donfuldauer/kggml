@@ -1,0 +1,10 @@
+# Kotlin/Native bindings for the accessor of the Qwen2 tokenizer add-on (#450; iosArm64, iosSimulatorArm64,
+# macosArm64).
+#
+# The include directories (kggml-diffusion/native/include + kggml-runtime/native/include) are supplied by the
+# kggml.kmp.engine-addon convention plugin (build-logic/), which also embeds the prelinked static libkggml_diffusion_vocab_qwen.a
+# (kggml-diffusion/native/scripts/build-apple-static.sh) in this cinterop's klib (-staticLibrary). The archive is data
+# plus one accessor and references nothing.
+package = com.donfuldauer.kggml.diffusion.tokenizer.qwen.cinterop
+headers = kggml_diffusion_vocab_addons.h
+headerFilter = kggml_diffusion_vocab_addons.h kggml_diffusion_vocab.h

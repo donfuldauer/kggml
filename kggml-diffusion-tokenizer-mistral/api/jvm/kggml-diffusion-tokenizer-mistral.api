@@ -1,0 +1,6 @@
+public final class com/donfuldauer/kggml/diffusion/tokenizer/mistral/MistralTokenizer {
+	public static final field INSTANCE Lcom/donfuldauer/kggml/diffusion/tokenizer/mistral/MistralTokenizer;
+	public final fun install ()V
+	public final fun isInstalled ()Z
+}
+

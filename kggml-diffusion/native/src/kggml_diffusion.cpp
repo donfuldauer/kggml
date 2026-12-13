@@ -17,6 +17,7 @@
 #include "sd_phase.hpp"
 #include "sd_spatial.hpp"
 #include "tensor_alloc.hpp"
+#include "vocab_registry.hpp"
 
 #if defined(KGGML_DIFFUSION_TEST_HOOKS)
 #    include "kggml_diffusion_testing.h"
@@ -435,6 +436,9 @@ kggml_status fail_load_exception(bool uses_gpu, int32_t backend, const char * wh
                 const nlohmann::json parsed = nlohmann::json::parse("{\"injected\": ");
                 throw std::logic_error("nlohmann::json::parse accepted " + parsed.dump()); // unreachable
             }
+        case KGGML_DIFFUSION_TEST_SD_CTX_THROW_VOCABULARY_MISSING:
+            // What a tokenizer constructor throws for a vocabulary no add-on registered (#450).
+            throw VocabularyMissing(KGGML_DIFFUSION_VOCAB_T5);
         case KGGML_DIFFUSION_TEST_SD_CTX_THROW_SYSTEM_ERROR:
             // The shape of ggml-vulkan's vk::SystemError (a std::system_error) on an Adreno 730 (#318).
             throw std::system_error(std::make_error_code(std::errc::io_error),
@@ -1014,6 +1018,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_create(const kggml_diff
                 // thrown instead of aborting); new_sd_ctx() (patched) freed what it had built. The engine may fall
                 // back to the CPU.
                 return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, e.what());
+            } catch (const kggml::diffusion::VocabularyMissing & e) {
+                // #450: the model's text encoder needs a tokenizer vocabulary that no add-on registered; the message
+                // names the add-on. Not a backend problem: no fallback.
+                return fail(KGGML_STATUS_INVALID_ARGUMENT, e.what());
             } catch (const nlohmann::json::exception & e) {
                 // A malformed JSON header (safetensors, tokenizer data) inside the model loader: the file is bad on
                 // every backend.

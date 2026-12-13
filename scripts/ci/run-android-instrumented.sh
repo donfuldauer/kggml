@@ -109,6 +109,10 @@ rc=0
   :kggml-llama:connectedAndroidDeviceTest \
   :kggml-llama-multimodal:connectedAndroidDeviceTest \
   :kggml-diffusion:connectedAndroidDeviceTest \
+  :kggml-diffusion-tokenizer-t5:connectedAndroidDeviceTest \
+  :kggml-diffusion-tokenizer-umt5:connectedAndroidDeviceTest \
+  :kggml-diffusion-tokenizer-qwen:connectedAndroidDeviceTest \
+  :kggml-diffusion-tokenizer-mistral:connectedAndroidDeviceTest \
   :kggml-upscaler:connectedAndroidDeviceTest \
   :kggml-model-manager:connectedAndroidDeviceTest \
   :kggml-audio:connectedAndroidDeviceTest \
