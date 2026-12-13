@@ -5,13 +5,14 @@ import com.donfuldauer.kggml.llama.LlamaMultimodalCaps
 import com.donfuldauer.kggml.llama.LlamaMultimodalChunksInfo
 import com.donfuldauer.kggml.llama.LlamaMultimodalEval
 import com.donfuldauer.kggml.llama.LlamaMultimodalHandle
-import com.donfuldauer.kggml.llama.LlamaMultimodalImage
+import com.donfuldauer.kggml.llama.LlamaMultimodalMedia
 import com.donfuldauer.kggml.llama.LlamaMultimodalParams
 import com.donfuldauer.kggml.llama.LlamaMultimodalPosition
 
 /**
- * [LlamaMultimodalBridge] over JNI (Android, JVM desktop). Image bytes are passed by reference and copied natively for
- * [tokenize] only: no JNI critical region is held while libmtmd decodes or preprocesses them (#218).
+ * [LlamaMultimodalBridge] over JNI (Android, JVM desktop). Media arrays (image bytes, audio samples) are passed by
+ * reference and copied natively for [tokenize] only: no JNI critical region is held while libmtmd decodes, converts or
+ * preprocesses them (#218).
  */
 internal object JniMultimodalBridge : LlamaMultimodalBridge {
     override fun version(): String = KggmlLlamaMtmdJni.nativeVersion().orEmpty()
@@ -37,18 +38,20 @@ internal object JniMultimodalBridge : LlamaMultimodalBridge {
     override fun tokenize(
         mtmd: Long,
         prompt: String,
-        images: List<LlamaMultimodalImage>,
+        media: List<LlamaMultimodalMedia>,
         addSpecial: Boolean,
         parseSpecial: Boolean,
     ): LlamaMultimodalHandle {
-        val stride = KggmlLlamaMtmdJni.IMAGE_META_STRIDE
-        val meta = IntArray(images.size * stride)
-        images.forEachIndexed { i, image ->
-            meta[i * stride] = image.format
-            meta[i * stride + 1] = image.width
-            meta[i * stride + 2] = image.height
+        val stride = KggmlLlamaMtmdJni.MEDIA_META_STRIDE
+        val meta = IntArray(media.size * stride)
+        media.forEachIndexed { i, item ->
+            meta[i * stride] = item.kind
+            meta[i * stride + 1] = item.width
+            meta[i * stride + 2] = item.height
+            meta[i * stride + 3] = item.sampleRate
+            meta[i * stride + 4] = item.channels
         }
-        val arrays = Array(images.size) { images[it].bytes }
+        val arrays = Array(media.size) { media[it].data }
         return handle {
             KggmlLlamaMtmdJni.nativeMtmdTokenize(
                 mtmd,

@@ -9,8 +9,8 @@ import kotlinx.coroutines.ensureActive
 
 // Native helpers of LlamaEngine that need none of its private state.
 
-/** Session entry of a KV-cache position that holds an image embedding (never a valid token id). */
-internal const val IMAGE_POSITION: Int = -1
+/** Session entry of a KV-cache position that holds a media (image or audio) embedding (never a valid token id). */
+internal const val MEDIA_POSITION: Int = -1
 
 /** The KV-cache sequence of a [LlamaEngine]'s session. */
 internal const val SESSION_SEQ: Int = 0
@@ -46,15 +46,28 @@ internal suspend fun LlamaEngine.throwNativeError(status: Int, error: InferenceE
     throw error
 }
 
-/** Tokenizes a multimodal prompt (images preprocessed in memory) with [projector] and returns the chunks handle. */
-internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, supportsVision: Boolean, prompt: PromptInput): Long {
+/**
+ * Tokenizes a multimodal prompt (media preprocessed in memory) with [projector] and returns the chunks handle. Each
+ * media item is checked against what [loaded]'s projector accepts first, so the native side never sees an image
+ * without vision or a clip without audio input.
+ */
+internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, loaded: LoadedModelView, prompt: PromptInput): Long {
     if (projector == 0L) {
         throw InvalidInputException("this LlamaEngine has no multimodal projector; set LlamaEngineOptions.projectorPath")
     }
-    if (!supportsVision) throw InvalidInputException("the loaded projector does not accept images")
+    prompt.media.forEachIndexed { index, item ->
+        when (item) {
+            is LlamaImage -> if (!loaded.supportsVision) {
+                throw InvalidInputException("media $index is an image, but the loaded projector does not accept images")
+            }
+            is LlamaAudio -> if (!loaded.supportsAudio) {
+                throw InvalidInputException("media $index is an audio clip, but the loaded projector does not accept audio")
+            }
+        }
+    }
     val text = prompt.textWithMarkers(mtmdDefaultMarker())
-    val result = mtmdTokenize(projector, text, prompt.images.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)
-    check(result.status, "kggml_llama_mtmd_tokenize")
+    val result = mtmdTokenize(projector, text, prompt.media.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)
+    check(result.status, "kggml_llama_mtmd_tokenize_media")
     return result.handle
 }
 
@@ -77,6 +90,9 @@ internal interface LoadedModelView {
 
     /** Whether a projector with vision input is loaded. */
     val supportsVision: Boolean
+
+    /** Whether a projector with (regular, non-streaming) audio input is loaded. */
+    val supportsAudio: Boolean
 }
 
 /** A context's effective length and whether it can shift (#290). */
@@ -94,7 +110,7 @@ internal class LlamaShiftHost(
     override val supportsContextShift: Boolean get() = handles().loaded.supportsContextShift
     override val bosToken: Int get() = handles().loaded.bosToken
 
-    override fun sessionHasImages(): Boolean = session.containsValue(IMAGE_POSITION)
+    override fun sessionHasMedia(): Boolean = session.containsValue(MEDIA_POSITION)
 
     override fun render(request: ChatRenderRequest): RenderedChat {
         val h = handles()
@@ -105,10 +121,10 @@ internal class LlamaShiftHost(
         bridges.get().tokenizeText(handles().model, rendered.text, addSpecial = true, parseSpecial = true)
 
     override fun positions(rendered: RenderedChat): Int {
-        if (rendered.images.isEmpty()) return tokens(rendered).size
+        if (rendered.media.isEmpty()) return tokens(rendered).size
         val bridge = bridges.get()
         val h = handles()
-        val chunks = bridge.tokenizeMultimodal(h.projector, h.loaded.supportsVision, PromptInput.chat(rendered))
+        val chunks = bridge.tokenizeMultimodal(h.projector, h.loaded, PromptInput.chat(rendered))
         try {
             val info = bridge.mtmdChunksInfo(chunks)
             bridge.check(info.status, "kggml_llama_mtmd_chunks_info")

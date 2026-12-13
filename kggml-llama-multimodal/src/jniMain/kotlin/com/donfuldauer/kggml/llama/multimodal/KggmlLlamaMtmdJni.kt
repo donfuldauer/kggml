@@ -12,10 +12,10 @@ internal object KggmlLlamaMtmdJni {
     /** vision, audio, audio_sample_rate. */
     const val MTMD_CAPS_COUNT: Int = 3
 
-    /** Per image in `nativeMtmdTokenize(meta)`: format, width, height. */
-    const val IMAGE_META_STRIDE: Int = 3
+    /** Per media item in `nativeMtmdTokenize(meta)`: kind, width, height, sample rate, channels. */
+    const val MEDIA_META_STRIDE: Int = 5
 
-    /** n_tokens, n_pos, n_images. */
+    /** n_tokens, n_pos, n_media. */
     const val CHUNKS_INFO_COUNT: Int = 3
 
     @JvmStatic external fun nativeVersion(): String?
@@ -32,11 +32,14 @@ internal object KggmlLlamaMtmdJni {
 
     @JvmStatic external fun nativeMtmdDefaultMarker(): String?
 
-    /** The image bytes are copied natively (`GetByteArrayRegion`) for the duration of the call, never pinned. */
+    /**
+     * `kggml_llama_mtmd_tokenize_media`. [media] holds one `ByteArray` / `FloatArray` / `ShortArray` per item (as its
+     * kind in [meta] says), each copied natively (`Get<Type>ArrayRegion`) for the duration of the call, never pinned.
+     */
     @JvmStatic external fun nativeMtmdTokenize(
         mtmd: Long,
         promptUtf8: ByteArray,
-        images: Array<ByteArray>,
+        media: Array<Any>,
         meta: IntArray,
         addSpecial: Int,
         parseSpecial: Int,

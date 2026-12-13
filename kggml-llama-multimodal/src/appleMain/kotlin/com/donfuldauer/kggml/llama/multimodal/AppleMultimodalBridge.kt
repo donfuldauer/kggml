@@ -10,10 +10,10 @@ import com.donfuldauer.kggml.llama.LlamaMultimodalCaps
 import com.donfuldauer.kggml.llama.LlamaMultimodalChunksInfo
 import com.donfuldauer.kggml.llama.LlamaMultimodalEval
 import com.donfuldauer.kggml.llama.LlamaMultimodalHandle
-import com.donfuldauer.kggml.llama.LlamaMultimodalImage
+import com.donfuldauer.kggml.llama.LlamaMultimodalMedia
 import com.donfuldauer.kggml.llama.LlamaMultimodalParams
 import com.donfuldauer.kggml.llama.LlamaMultimodalPosition
-import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_image
+import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_media
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_check_engine
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_chunks_free
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_chunks_info
@@ -25,14 +25,14 @@ import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_get_caps
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_init
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_last_error
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_params
-import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_tokenize
+import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_tokenize_media
 import com.donfuldauer.kggml.llama.multimodal.cinterop.kggml_llama_mtmd_version
+import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.Pinned
-import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
@@ -41,7 +41,6 @@ import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pin
 import kotlinx.cinterop.ptr
-import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.toCPointer
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.toLong
@@ -49,8 +48,9 @@ import kotlinx.cinterop.value
 
 /**
  * [LlamaMultimodalBridge] calling the `kggml_llama_mtmd.h` C ABI directly through Kotlin/Native cinterop. The add-on's
- * archive is linked statically with the app (nothing to load at run time). Image bytes are pinned
- * (`pin()`, zero-copy) for [tokenize] only; libmtmd copies or decodes them into the chunks.
+ * archive is linked statically with the app (nothing to load at run time). Media arrays (image bytes,
+ * audio samples) are pinned (`pin()`, zero-copy) for [tokenize] only; libmtmd copies, decodes or converts them into the
+ * chunks.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal object AppleMultimodalBridge : LlamaMultimodalBridge {
@@ -92,30 +92,33 @@ internal object AppleMultimodalBridge : LlamaMultimodalBridge {
     override fun tokenize(
         mtmd: Long,
         prompt: String,
-        images: List<LlamaMultimodalImage>,
+        media: List<LlamaMultimodalMedia>,
         addSpecial: Boolean,
         parseSpecial: Boolean,
     ): LlamaMultimodalHandle {
-        // Every image is pinned (zero-copy) for this call only; libmtmd copies / decodes it into the chunks.
-        val pins = ArrayList<Pinned<ByteArray>?>(images.size)
+        // Every array is pinned (zero-copy) for this call only; libmtmd copies / decodes / converts it into the chunks.
+        val pins = ArrayList<PinnedMedia?>(media.size)
         try {
-            for (image in images) pins += if (image.bytes.isEmpty()) null else image.bytes.pin()
+            for (item in media) pins += PinnedMedia.of(item.data)
             return memScoped {
-                val descs = if (images.isEmpty()) null else allocArray<kggml_llama_image>(images.size)
-                images.forEachIndexed { i, image ->
+                val descs = if (media.isEmpty()) null else allocArray<kggml_llama_media>(media.size)
+                media.forEachIndexed { i, item ->
                     val d = descs!![i]
-                    d.data = pins[i]?.addressOf(0)?.reinterpret<UByteVar>()
-                    d.size = image.bytes.size.convert()
-                    d.format = image.format
-                    d.width = image.width.coerceAtLeast(0).toUInt()
-                    d.height = image.height.coerceAtLeast(0).toUInt()
+                    val pinned = pins[i]
+                    d.data = pinned?.address
+                    d.size = (pinned?.byteSize ?: 0L).convert()
+                    d.kind = item.kind
+                    d.width = item.width.coerceAtLeast(0).toUInt()
+                    d.height = item.height.coerceAtLeast(0).toUInt()
+                    d.sample_rate = item.sampleRate
+                    d.channels = item.channels
                 }
                 val out = alloc<CPointerVar<kggml_llama_mtmd_chunks>>()
-                val status = kggml_llama_mtmd_tokenize(
+                val status = kggml_llama_mtmd_tokenize_media(
                     mtmdPtr(mtmd),
                     prompt,
                     descs,
-                    images.size,
+                    media.size,
                     addSpecial.toInt(),
                     parseSpecial.toInt(),
                     out.ptr,
@@ -169,6 +172,26 @@ internal object AppleMultimodalBridge : LlamaMultimodalBridge {
     private fun chunksPtr(handle: Long): CPointer<kggml_llama_mtmd_chunks>? = handle.toCPointer()
 
     private fun Boolean.toInt(): Int = if (this) 1 else 0
+}
+
+/** One pinned media array: its address and size in bytes, unpinned after the tokenize call. Empty arrays are not pinned. */
+@OptIn(ExperimentalForeignApi::class)
+private class PinnedMedia(private val pinned: Pinned<*>, val address: COpaquePointer, val byteSize: Long) {
+    fun unpin(): Unit = pinned.unpin()
+
+    companion object {
+        /** Pins [data] (a `ByteArray`, `FloatArray` or `ShortArray`); `null` when it is empty or of another type. */
+        fun of(data: Any): PinnedMedia? = when (data) {
+            is ByteArray -> data.takeIf { it.isNotEmpty() }?.pin()?.let { PinnedMedia(it, it.addressOf(0), it.get().size.toLong()) }
+            is FloatArray -> data.takeIf { it.isNotEmpty() }?.pin()?.let {
+                PinnedMedia(it, it.addressOf(0), it.get().size.toLong() * Float.SIZE_BYTES)
+            }
+            is ShortArray -> data.takeIf { it.isNotEmpty() }?.pin()?.let {
+                PinnedMedia(it, it.addressOf(0), it.get().size.toLong() * Short.SIZE_BYTES)
+            }
+            else -> null
+        }
+    }
 }
 
 /** The archive is linked statically: nothing to load, only the engine check (after the engine's bridge exists). */

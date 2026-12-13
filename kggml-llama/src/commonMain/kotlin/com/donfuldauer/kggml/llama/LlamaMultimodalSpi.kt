@@ -8,7 +8,7 @@ import kotlin.concurrent.atomics.AtomicReference
 /**
  * The native interface of the multimodal add-on `kggml-llama-multimodal` (#450): a 1:1 view of its C ABI
  * (`kggml_llama_mtmd.h`, libmtmd), implemented by the add-on's JNI and cinterop bridges and registered with
- * [LlamaAddons.registerMultimodal] by `LlamaMultimodal.install()`. [LlamaEngine] calls it for projectors and image
+ * [LlamaAddons.registerMultimodal] by `LlamaMultimodal.install()`. [LlamaEngine] calls it for projectors and media
  * prompts; without it a projector fails with an [InvalidInputException] that names the add-on.
  *
  * Handles are the engine's `kggml_llama_model` / `kggml_llama_context` pointers and the add-on's projector / chunks
@@ -33,14 +33,17 @@ public interface LlamaMultimodalBridge {
     /** `kggml_llama_mtmd_get_caps()`. */
     public fun caps(mtmd: Long): LlamaMultimodalCaps
 
-    /** `kggml_llama_mtmd_default_marker()`: the media marker that stands for one image (`"<__media__>"`). */
+    /** `kggml_llama_mtmd_default_marker()`: the media marker that stands for one media item (`"<__media__>"`). */
     public fun defaultMarker(): String
 
-    /** `kggml_llama_mtmd_tokenize()`: splits [prompt] at its markers and preprocesses [images] in memory. */
+    /**
+     * `kggml_llama_mtmd_tokenize_media()`: splits [prompt] at its markers and preprocesses [media] (images, audio) in
+     * memory.
+     */
     public fun tokenize(
         mtmd: Long,
         prompt: String,
-        images: List<LlamaMultimodalImage>,
+        media: List<LlamaMultimodalMedia>,
         addSpecial: Boolean,
         parseSpecial: Boolean,
     ): LlamaMultimodalHandle
@@ -92,8 +95,8 @@ public class LlamaMultimodalHandle(public val status: Int, public val handle: Lo
  *
  * @property status the `kggml_status`.
  * @property vision whether the projector accepts images.
- * @property audio whether it accepts audio.
- * @property audioSampleRate the audio sample rate, -1 without audio.
+ * @property audio whether it accepts audio in regular prompts (an audio encoder that is not stream-only or speech output).
+ * @property audioSampleRate the audio encoder's sample rate, -1 without one.
  */
 @InternalKggmlApi
 public class LlamaMultimodalCaps(
@@ -107,16 +110,16 @@ public class LlamaMultimodalCaps(
  * `kggml_llama_mtmd_chunks_info()`.
  *
  * @property status the `kggml_status`.
- * @property tokens text tokens plus image embeddings.
+ * @property tokens text tokens plus media embeddings.
  * @property positions KV-cache positions the chunks occupy.
- * @property images the number of images.
+ * @property media the number of media chunks (images and audio).
  */
 @InternalKggmlApi
 public class LlamaMultimodalChunksInfo(
     public val status: Int,
     public val tokens: Int = 0,
     public val positions: Int = 0,
-    public val images: Int = 0,
+    public val media: Int = 0,
 )
 
 /**
@@ -139,26 +142,45 @@ public class LlamaMultimodalPosition(public val nPast: Int, public val seqId: In
 public class LlamaMultimodalEval(public val status: Int, public val nextPosition: Int)
 
 /**
- * `kggml_llama_image`: [bytes] are read in place by the bridges (pinned or copied natively only for the call).
+ * `kggml_llama_media`: [data] is read in place by the bridges (pinned or copied natively only for the call).
  *
- * @property format [FORMAT_RGB] or [FORMAT_ENCODED].
- * @property width pixels per row ([FORMAT_RGB] only).
- * @property height rows ([FORMAT_RGB] only).
- * @property bytes packed RGB888 pixels, or the encoded file.
+ * @property kind one of the `KIND_*` constants.
+ * @property width pixels per row ([KIND_IMAGE_RGB] only).
+ * @property height rows ([KIND_IMAGE_RGB] only).
+ * @property sampleRate samples per second ([KIND_AUDIO_PCM_F32] / [KIND_AUDIO_PCM_S16] only).
+ * @property channels interleaved channels ([KIND_AUDIO_PCM_F32] / [KIND_AUDIO_PCM_S16] only).
+ * @property data a `ByteArray` (images, encoded audio), a `FloatArray` ([KIND_AUDIO_PCM_F32]) or a `ShortArray`
+ *   ([KIND_AUDIO_PCM_S16]).
  */
 @InternalKggmlApi
-public class LlamaMultimodalImage(public val format: Int, public val width: Int, public val height: Int, public val bytes: ByteArray) {
+public class LlamaMultimodalMedia(
+    public val kind: Int,
+    public val width: Int,
+    public val height: Int,
+    public val sampleRate: Int,
+    public val channels: Int,
+    public val data: Any,
+) {
     /**
-     * `KGGML_LLAMA_IMAGE_*`. Annotated on its own: the JVM ABI dump lists the companion as a separate class, which the
+     * `KGGML_LLAMA_MEDIA_*`. Annotated on its own: the JVM ABI dump lists the companion as a separate class, which the
      * class-level annotation does not filter out.
      */
     @InternalKggmlApi
     public companion object {
-        /** Raw packed RGB888 (`KGGML_LLAMA_IMAGE_RGB`). */
-        public const val FORMAT_RGB: Int = 0
+        /** Raw packed RGB888 (`KGGML_LLAMA_MEDIA_IMAGE_RGB`). */
+        public const val KIND_IMAGE_RGB: Int = 0
 
-        /** PNG / JPEG / BMP / GIF / ... bytes (`KGGML_LLAMA_IMAGE_ENCODED`). */
-        public const val FORMAT_ENCODED: Int = 1
+        /** PNG / JPEG / BMP / GIF / ... bytes (`KGGML_LLAMA_MEDIA_IMAGE_ENCODED`). */
+        public const val KIND_IMAGE_ENCODED: Int = 1
+
+        /** Interleaved float PCM (`KGGML_LLAMA_MEDIA_AUDIO_PCM_F32`). */
+        public const val KIND_AUDIO_PCM_F32: Int = 2
+
+        /** Interleaved signed 16-bit PCM (`KGGML_LLAMA_MEDIA_AUDIO_PCM_S16`). */
+        public const val KIND_AUDIO_PCM_S16: Int = 3
+
+        /** WAV / MP3 / FLAC bytes (`KGGML_LLAMA_MEDIA_AUDIO_ENCODED`). */
+        public const val KIND_AUDIO_ENCODED: Int = 4
     }
 }
 
@@ -191,15 +213,15 @@ public object LlamaAddons {
         val _ = LlamaBridgeHolder.platform.get() // loads on first use; the bridge itself is not needed here
     }
 
-    /** The error of a projector, or an image prompt, without the multimodal add-on. */
+    /** The error of a projector, or a media prompt, without the multimodal add-on. */
     internal fun multimodalMissing(): InvalidInputException = InvalidInputException(
-        "images and LlamaEngineOptions.projectorPath need the multimodal add-on: add $MULTIMODAL_COORDINATE and call " +
+        "images, audio and LlamaEngineOptions.projectorPath need the multimodal add-on: add $MULTIMODAL_COORDINATE and call " +
             "LlamaMultimodal.install() before creating the engine",
     )
 }
 
 /**
- * Loads the libmtmd projector at [path] for [model] with [params] (on their backend); returns whether it accepts images, or `null` when the
+ * Loads the libmtmd projector at [path] for [model] with [params] (on their backend); returns its capabilities, or `null` when the
  * engine may fall back ([fallback] is not `null`) and the load reports `BACKEND_UNAVAILABLE` (the GPU refused the
  * projector weights, #276). [adopt] receives the projector handle as soon as it exists, so the engine frees it when a
  * later step fails.
@@ -210,7 +232,7 @@ internal fun NativeLlamaBridge.loadProjector(
     params: RawMtmdParams,
     fallback: BackendFallbackTracker?,
     adopt: (Long) -> Unit,
-): Boolean? {
+): RawMtmdCaps? {
     val backend = requireNotNull(LlamaBackendKind.toComputeBackend(params.backend)) { "unknown backend kind ${params.backend}" }
     val created = mtmdInit(model, path, params)
     if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && fallback != null) {
@@ -221,5 +243,5 @@ internal fun NativeLlamaBridge.loadProjector(
     adopt(created.handle)
     val caps = mtmdCaps(created.handle)
     check(caps.status, "kggml_llama_mtmd_get_caps", backend)
-    return caps.vision
+    return caps
 }
