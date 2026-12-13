@@ -443,7 +443,8 @@ class WhisperStudioController(
         // The VAD model is loaded with the engine: Silero VAD on an engine opened without it (or with another file)
         // opens the model again. An engine that has one keeps it while Silero VAD is off.
         val vadMissing = state.sileroVad && current?.vadModelPath != vadPath
-        val loaded = if (current != null && current.modelPath == path && !profileChanged && !vadMissing) {
+        val reopen = profileChanged || vadMissing
+        val loaded = if (current != null && current.modelPath == path && !reopen) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
                 current.reinitialize(config)
