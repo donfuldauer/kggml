@@ -21,5 +21,4 @@ internal fun upscalerUpscale(esrganPath: String) {
             }
         }
     // snippet:end upscaler-upscale
-    check(::upscale.name.isNotEmpty())
 }
