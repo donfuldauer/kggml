@@ -292,9 +292,6 @@ TEST(LlamaResources, FailedCreationsLeakNothing) {
     sp.grammar = "root ::= (";
     kggml_llama_sampler * s = nullptr;
     EXPECT_EQ(kggml_llama_sampler_create(model.get(), &sp, &s), KGGML_STATUS_INVALID_ARGUMENT);
-    kggml_llama_mtmd * mt = nullptr;
-    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), garbage_model_path().c_str(), nullptr, &mt),
-              KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_EQ(kggml_llama_test_live_objects(), live + 1);
     model.reset();
     EXPECT_EQ(kggml_llama_test_live_objects(), live);

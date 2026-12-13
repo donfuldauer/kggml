@@ -1,0 +1,16 @@
+# Kotlin/Native bindings for the kggml_llama_mtmd C ABI of the multimodal add-on (#450; iosArm64, iosSimulatorArm64,
+# macosArm64).
+#
+# The include directories (kggml-llama/native/include + kggml-runtime/native/include) are supplied by the
+# kggml.kmp.engine-addon convention plugin (build-logic/), which also embeds the prelinked static libkggml_llama_mtmd.a
+# (kggml-llama/native/scripts/build-apple-static.sh) in this cinterop's klib (-staticLibrary). Its llama.cpp, engine
+# (kggml_llama_addon_*) and ggml symbols stay unresolved there and resolve in the consumer's final link against
+# :kggml-llama's libkggml_llama.a and :kggml-runtime's libkggml_runtime.a. kggml_llama_model / kggml_llama_context are
+# opaque structs here, shared with :kggml-llama's bindings (cnames.structs).
+package = com.donfuldauer.kggml.llama.multimodal.cinterop
+headers = kggml_llama_mtmd.h
+# kggml_runtime.h is included for kggml_status, kggml_llama.h only for the opaque model / context types.
+headerFilter = kggml_llama_mtmd.h kggml_runtime.h
+# Keep enums as plain integers so unknown (future) native values never crash the bindings.
+nonStrictEnums = kggml_status kggml_backend_kind
+linkerOpts = -lc++

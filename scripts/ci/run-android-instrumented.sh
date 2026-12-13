@@ -107,6 +107,7 @@ rc=0
   :kggml-runtime-opencl:connectedAndroidDeviceTest \
   :kggml-whisper:connectedAndroidDeviceTest \
   :kggml-llama:connectedAndroidDeviceTest \
+  :kggml-llama-multimodal:connectedAndroidDeviceTest \
   :kggml-diffusion:connectedAndroidDeviceTest \
   :kggml-model-manager:connectedAndroidDeviceTest \
   :kggml-audio:connectedAndroidDeviceTest \

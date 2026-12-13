@@ -45,18 +45,6 @@ internal object KggmlLlamaJni {
      */
     const val SAMPLER_FLOAT_COUNT: Int = 16
 
-    /** backend, n_threads, flash_attn, image_min_tokens, image_max_tokens, warmup. */
-    const val MTMD_PARAM_COUNT: Int = 6
-
-    /** vision, audio, audio_sample_rate. */
-    const val MTMD_CAPS_COUNT: Int = 3
-
-    /** Per image in `nativeMtmdTokenize(meta)`: format, width, height. */
-    const val IMAGE_META_STRIDE: Int = 3
-
-    /** n_tokens, n_pos, n_images. */
-    const val CHUNKS_INFO_COUNT: Int = 3
-
     @JvmStatic external fun nativeVersionString(which: Int): String?
 
     @JvmStatic external fun nativeStatusName(status: Int): String?
@@ -160,39 +148,6 @@ internal object KggmlLlamaJni {
 
     @JvmStatic external fun nativeSamplerReset(sampler: Long): Int
 
-    @JvmStatic external fun nativeMtmdInit(model: Long, pathUtf8: ByteArray, ints: IntArray, outHandle: LongArray): Int
-
-    @JvmStatic external fun nativeMtmdFree(handle: Long)
-
-    @JvmStatic external fun nativeMtmdCaps(handle: Long, out: IntArray): Int
-
-    @JvmStatic external fun nativeMtmdDefaultMarker(): String?
-
-    /** [images] are pinned (`GetPrimitiveArrayCritical`) only for the duration of the call. */
-    @JvmStatic external fun nativeMtmdTokenize(
-        mtmd: Long,
-        promptUtf8: ByteArray,
-        images: Array<ByteArray>,
-        meta: IntArray,
-        addSpecial: Int,
-        parseSpecial: Int,
-        outHandle: LongArray,
-    ): Int
-
-    @JvmStatic external fun nativeMtmdChunksFree(handle: Long)
-
-    @JvmStatic external fun nativeMtmdChunksInfo(handle: Long, out: IntArray): Int
-
-    @JvmStatic external fun nativeMtmdEvalChunks(
-        mtmd: Long,
-        context: Long,
-        chunks: Long,
-        nPast: Int,
-        seqId: Int,
-        logitsLast: Int,
-        out: IntArray,
-    ): Int
-
     /** `out[0]` receives the model's `tokenizer.chat_template` as UTF-8, `outPresent[0]` whether the GGUF has one. */
     @JvmStatic external fun nativeModelChatTemplate(model: Long, out: Array<ByteArray?>, outPresent: IntArray): Int
 
@@ -229,7 +184,7 @@ internal object KggmlLlamaJni {
     @JvmStatic external fun nativeTestHooksAvailable(): Boolean
 
     /**
-     * Test hook: live native models / contexts / samplers / projectors / chunks / chat templates in this process, or -1
+     * Test hook: live native models / contexts / samplers / chat templates in this process, or -1
      * when unavailable.
      */
     @JvmStatic external fun nativeTestLiveObjects(): Long

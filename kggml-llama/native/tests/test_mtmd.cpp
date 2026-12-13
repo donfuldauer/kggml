@@ -1,6 +1,12 @@
-// libmtmd entry points: projector load error handling and argument validation (no projector weights are shipped;
-// end-to-end vision inference is covered by the :kggml-llama VLM integration tests).
+// The multimodal add-on (libkggml_llama_mtmd, kggml_llama_mtmd.h, #450): projector load error handling, argument
+// validation and in-memory image evaluation on the tiny model and projector (end-to-end vision inference is covered
+// by the :kggml-llama-multimodal integration tests).
 #include "fixtures.hpp"
+#include "kggml_llama_mtmd.h"
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+#    include "kggml_llama_mtmd_testing.h"
+#    include "kggml_llama_testing.h"
+#endif
 
 #include <filesystem>
 #include <memory>
@@ -10,6 +16,60 @@
 #include <vector>
 
 using namespace kggml::test;
+
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+namespace {
+/// Live objects of the engine (models, contexts) and of the add-on (projectors, chunks) together.
+int64_t live_objects() {
+    return kggml_llama_test_live_objects() + kggml_llama_mtmd_test_live_objects();
+}
+} // namespace
+#endif
+
+TEST(LlamaMtmdAddon, VersionMatchesTheEngine) {
+    EXPECT_STREQ(kggml_llama_mtmd_version(), kggml_llama_version());
+    EXPECT_EQ(kggml_llama_mtmd_check_engine(), KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
+    EXPECT_STREQ(kggml_llama_mtmd_default_marker(), "<__media__>");
+}
+
+TEST(LlamaMtmdAddon, NullArgumentsAreRejectedWithTheAddonsOwnError) {
+    kggml_llama_clear_last_error();
+    EXPECT_EQ(kggml_llama_mtmd_default_params(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("params is NULL"), std::string::npos);
+    EXPECT_STREQ(kggml_llama_last_error(), "") << "the add-on reports its errors, not the engine";
+    int32_t np = 0;
+    EXPECT_EQ(kggml_llama_mtmd_eval(nullptr, nullptr, "", nullptr, 0, 0, 0, 1, 1, &np), KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_llama_mtmd_get_caps(nullptr, nullptr, nullptr, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
+    kggml_llama_mtmd_free(nullptr);
+    kggml_llama_mtmd_chunks_free(nullptr);
+    kggml_llama_mtmd_clear_last_error();
+    EXPECT_STREQ(kggml_llama_mtmd_last_error(), "");
+}
+
+#if defined(KGGML_LLAMA_TEST_HOOKS)
+TEST(LlamaMtmdAddon, InjectedExceptionsBecomeStatusCodes) {
+    kggml_llama_mtmd_params p{};
+    kggml_llama_mtmd_test_inject_fault(KGGML_LLAMA_TEST_FAULT_BAD_ALLOC);
+    EXPECT_EQ(kggml_llama_mtmd_default_params(&p), KGGML_STATUS_OUT_OF_MEMORY);
+    kggml_llama_mtmd_test_inject_fault(KGGML_LLAMA_TEST_FAULT_RUNTIME_ERROR);
+    EXPECT_EQ(kggml_llama_mtmd_default_params(&p), KGGML_STATUS_NATIVE_FAILURE);
+    EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("injected runtime_error"), std::string::npos);
+    kggml_llama_mtmd_test_inject_fault(KGGML_LLAMA_TEST_FAULT_NON_STD);
+    EXPECT_EQ(kggml_llama_mtmd_default_params(&p), KGGML_STATUS_UNKNOWN);
+    EXPECT_EQ(kggml_llama_mtmd_default_params(&p), KGGML_STATUS_OK);
+}
+
+TEST(LlamaMtmdAddon, AFailedModelLoadInTheEngineLeavesNoProjector) {
+    auto model = load_tiny_model();
+    ASSERT_TRUE(model);
+    const int64_t live = live_objects();
+    kggml_llama_mtmd * mt = nullptr;
+    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), garbage_model_path().c_str(), nullptr, &mt),
+              KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(mt, nullptr);
+    EXPECT_EQ(live_objects(), live);
+}
+#endif
 
 TEST(LlamaMtmd, DefaultParams) {
     kggml_llama_mtmd_params p{};
@@ -33,13 +93,13 @@ TEST(LlamaMtmd, ProjectorLoadErrors) {
 
     EXPECT_EQ(kggml_llama_mtmd_init(model.get(), (::testing::TempDir() + "kggml-no-mmproj.gguf").c_str(), nullptr, &mt),
               KGGML_STATUS_MODEL_LOAD_FAILED);
-    EXPECT_NE(std::string(kggml_llama_last_error()).find("cannot open mmproj"), std::string::npos);
+    EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("cannot open mmproj"), std::string::npos);
     EXPECT_EQ(kggml_llama_mtmd_init(model.get(), garbage_model_path().c_str(), nullptr, &mt),
               KGGML_STATUS_MODEL_LOAD_FAILED);
     // A valid GGUF that is a text model, not a projector: libmtmd's clip loader throws, the bridge reports it.
     EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_model_path().c_str(), nullptr, &mt),
               KGGML_STATUS_MODEL_LOAD_FAILED);
-    EXPECT_NE(std::string(kggml_llama_last_error()).find("libmtmd could not load projector"), std::string::npos);
+    EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("libmtmd could not load projector"), std::string::npos);
     EXPECT_EQ(mt, nullptr);
 }
 
@@ -83,7 +143,7 @@ MtmdPtr load_tiny_mmproj(kggml_llama_model * model) {
     p.n_threads = 2;
     kggml_llama_mtmd * mt = nullptr;
     const kggml_status s = kggml_llama_mtmd_init(model, tiny_mmproj_path().c_str(), &p, &mt);
-    EXPECT_EQ(s, KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(s, KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
     return MtmdPtr(mt);
 }
 
@@ -171,7 +231,7 @@ std::vector<float> eval_logits(kggml_llama_model * model, kggml_llama_mtmd * mt,
     int32_t n_past = -1;
     const kggml_status s = kggml_llama_mtmd_eval(mt, ctx.get(), prompt.c_str(), images.data(),
                                                  static_cast<int32_t>(images.size()), 0, 0, 1, 1, &n_past);
-    EXPECT_EQ(s, KGGML_STATUS_OK) << kggml_llama_last_error();
+    EXPECT_EQ(s, KGGML_STATUS_OK) << kggml_llama_mtmd_last_error();
     if (out_n_past != nullptr) *out_n_past = n_past;
     return s == KGGML_STATUS_OK ? last_logits(ctx.get()) : std::vector<float>{};
 }
@@ -201,7 +261,7 @@ TEST(LlamaMtmd, TokenizeReportsChunkSizes) {
     kggml_llama_mtmd_chunks * raw = nullptr;
     ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(2).c_str(), images.data(), 2, 1, 1, &raw),
               KGGML_STATUS_OK)
-        << kggml_llama_last_error();
+        << kggml_llama_mtmd_last_error();
     ChunksPtr chunks(raw);
 
     // Text-only reference: the same prompt without markers.
@@ -274,7 +334,7 @@ TEST(LlamaMtmd, TopDownBmpPassesTheSizeCheck) {
     const kggml_llama_image image = encoded_image(bmp);
     kggml_llama_mtmd_chunks * chunks = nullptr;
     ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(1).c_str(), &image, 1, 1, 1, &chunks), KGGML_STATUS_OK)
-        << kggml_llama_last_error();
+        << kggml_llama_mtmd_last_error();
     kggml_llama_mtmd_chunks_free(chunks);
 }
 
@@ -321,7 +381,8 @@ TEST(LlamaMtmd, InvalidImagesAreRejectedWithErrorCodes) {
                   KGGML_STATUS_INVALID_ARGUMENT)
             << c.expect << " (case " << (&c - cases) << ")";
         EXPECT_EQ(chunks, nullptr);
-        EXPECT_NE(std::string(kggml_llama_last_error()).find(c.expect), std::string::npos) << kggml_llama_last_error();
+        EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find(c.expect), std::string::npos)
+            << kggml_llama_mtmd_last_error();
     }
 
     // Marker / image count mismatch, both ways.
@@ -330,7 +391,7 @@ TEST(LlamaMtmd, InvalidImagesAreRejectedWithErrorCodes) {
     kggml_llama_mtmd_chunks * chunks = nullptr;
     EXPECT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(2).c_str(), &image, 1, 1, 1, &chunks),
               KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_NE(std::string(kggml_llama_last_error()).find("media markers"), std::string::npos);
+    EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("media markers"), std::string::npos);
     EXPECT_EQ(kggml_llama_mtmd_tokenize(mt.get(), "ab", &image, 1, 1, 1, &chunks), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(chunks, nullptr);
 
@@ -359,7 +420,7 @@ TEST(LlamaMtmd, APromptEndingInAnImageHasNoLogits) {
     int32_t n_past = -1;
     ASSERT_EQ(kggml_llama_mtmd_eval(mt.get(), ctx.get(), prompt.c_str(), &image, 1, 0, 0, 0, 1, &n_past),
               KGGML_STATUS_OK)
-        << kggml_llama_last_error();
+        << kggml_llama_mtmd_last_error();
     // The image chunk computes no logits: asking for them is an argument error, not a native failure (#387).
     const float * logits = nullptr;
     int32_t n_vocab = 0;
@@ -410,7 +471,7 @@ TEST(LlamaMtmd, EvalChecksContextCapacityAndOwnership) {
 
     // Evaluating appends at n_past; the chunks can be evaluated again (e.g. after clearing the cache).
     ASSERT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 0, 1, &n_past), KGGML_STATUS_OK)
-        << kggml_llama_last_error();
+        << kggml_llama_mtmd_last_error();
     EXPECT_EQ(n_past, n_pos);
     ASSERT_EQ(kggml_llama_memory_seq_pos_max(ctx.get(), 0, &pos_max), KGGML_STATUS_OK);
     EXPECT_EQ(pos_max, n_pos - 1);
@@ -440,30 +501,30 @@ TEST(LlamaMtmd, AbortRequestCancelsEvaluation) {
     kggml_llama_clear_abort(ctx.get());
     EXPECT_EQ(kggml_llama_mtmd_eval(mt.get(), ctx.get(), prompt_with(1).c_str(), &image, 1, 0, 0, 1, 1, &n_past),
               KGGML_STATUS_OK)
-        << kggml_llama_last_error();
+        << kggml_llama_mtmd_last_error();
 }
 
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 TEST(LlamaMtmd, ProjectorAndChunksAreFreedDeterministically) {
-    const int64_t baseline = kggml_llama_test_live_objects();
+    const int64_t baseline = live_objects();
     {
         auto model = load_tiny_model();
         ASSERT_TRUE(model);
         auto mt = load_tiny_mmproj(model.get());
         ASSERT_TRUE(mt);
-        EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 2);
+        EXPECT_EQ(live_objects(), baseline + 2);
         const auto px = rgb_pattern(kTinyMmprojImageSize, kTinyMmprojImageSize, 1);
         const kggml_llama_image image = rgb_image(px, kTinyMmprojImageSize, kTinyMmprojImageSize);
         kggml_llama_mtmd_chunks * raw = nullptr;
         ASSERT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(1).c_str(), &image, 1, 1, 1, &raw), KGGML_STATUS_OK);
-        EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 3);
+        EXPECT_EQ(live_objects(), baseline + 3);
         kggml_llama_mtmd_chunks_free(raw);
-        EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 2);
+        EXPECT_EQ(live_objects(), baseline + 2);
         // A failed tokenize leaves nothing behind.
         const kggml_llama_image bad{px.data(), 3, KGGML_LLAMA_IMAGE_ENCODED, 0, 0};
         EXPECT_EQ(kggml_llama_mtmd_tokenize(mt.get(), prompt_with(1).c_str(), &bad, 1, 1, 1, &raw),
                   KGGML_STATUS_INVALID_ARGUMENT);
-        EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 2);
+        EXPECT_EQ(live_objects(), baseline + 2);
         // So does the one-shot eval, on success and on cancellation.
         auto ctx = make_context(model.get(), small_context_params());
         int32_t n_past = 0;
@@ -473,14 +534,14 @@ TEST(LlamaMtmd, ProjectorAndChunksAreFreedDeterministically) {
         EXPECT_EQ(
             kggml_llama_mtmd_eval(mt.get(), ctx.get(), prompt_with(1).c_str(), &image, 1, n_past, 0, 1, 1, &n_past),
             KGGML_STATUS_CANCELLED);
-        EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 3); // model, mtmd, context
+        EXPECT_EQ(live_objects(), baseline + 3); // model, mtmd, context
     }
-    EXPECT_EQ(kggml_llama_test_live_objects(), baseline);
+    EXPECT_EQ(live_objects(), baseline);
 }
 // #276: a projector weight buffer the backend refuses fails the load with a typed status instead of hitting
 // GGML_ASSERT(buffer) in libmtmd's loader, frees everything, and leaves the model able to load the projector again.
 TEST(LlamaMtmd, RefusedProjectorWeightBufferFailsTheLoadInsteadOfAborting) {
-    const int64_t baseline = kggml_llama_test_live_objects();
+    const int64_t baseline = live_objects();
     {
         auto model = load_tiny_model();
         ASSERT_TRUE(model);
@@ -488,14 +549,14 @@ TEST(LlamaMtmd, RefusedProjectorWeightBufferFailsTheLoadInsteadOfAborting) {
         ASSERT_EQ(kggml_llama_mtmd_default_params(&p), KGGML_STATUS_OK);
         p.n_threads = 2;
         kggml_llama_mtmd * mt = reinterpret_cast<kggml_llama_mtmd *>(0x1);
-        kggml_llama_test_fail_projector_allocs(1);
+        kggml_llama_mtmd_test_fail_projector_allocs(1);
         EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_mmproj_path().c_str(), &p, &mt), KGGML_STATUS_OUT_OF_MEMORY);
-        kggml_llama_test_fail_projector_allocs(0);
+        kggml_llama_mtmd_test_fail_projector_allocs(0);
         EXPECT_EQ(mt, nullptr);
-        const std::string message = kggml_llama_last_error();
+        const std::string message = kggml_llama_mtmd_last_error();
         EXPECT_NE(message.find("could not allocate the CPU projector weight buffer"), std::string::npos) << message;
         EXPECT_NE(message.find("out of memory"), std::string::npos) << message;
-        EXPECT_EQ(kggml_llama_test_live_objects(), baseline + 1); // the model only
+        EXPECT_EQ(live_objects(), baseline + 1); // the model only
 
         // The failure is not sticky: the next load succeeds and works.
         auto loaded = load_tiny_mmproj(model.get());
@@ -504,6 +565,6 @@ TEST(LlamaMtmd, RefusedProjectorWeightBufferFailsTheLoadInsteadOfAborting) {
         ASSERT_EQ(kggml_llama_mtmd_get_caps(loaded.get(), &vision, nullptr, nullptr), KGGML_STATUS_OK);
         EXPECT_EQ(vision, 1);
     }
-    EXPECT_EQ(kggml_llama_test_live_objects(), baseline);
+    EXPECT_EQ(live_objects(), baseline);
 }
 #endif

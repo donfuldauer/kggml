@@ -554,7 +554,9 @@ APPLE_PROJECT_DEPENDENTS: dict[str, tuple[str, ...]] = {
     "kggml-runtime-opencl": (),
     "kggml-test-support": ("kggml-whisper", "kggml-llama", "kggml-diffusion"),
     "kggml-whisper": (),
-    "kggml-llama": (),
+    "kggml-llama": ("kggml-llama-multimodal",),
+    # Its add-on's tests depend on :kggml-llama, whose vision tests use the add-on (#450).
+    "kggml-llama-multimodal": ("kggml-llama",),
     "kggml-diffusion": (),
     "kggml-model-manager": (),
     "kggml-audio": (),

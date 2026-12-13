@@ -91,7 +91,9 @@ public enum class LlamaPooling(internal val nativeValue: Int) {
  * @property projectorPath multimodal projector GGUF (`mmproj-*.gguf`) matching the model. When set, it is loaded
  *   with libmtmd next to the model, on the same backend ([com.donfuldauer.kggml.core.ComputeBackend.CPU_ONLY]
  *   creates no GPU backend for the image encoder either), and enables the image overloads of
- *   [LlamaEngine.generate]. `null` = text only.
+ *   [LlamaEngine.generate]. `null` = text only. Needs the multimodal add-on `com.donfuldauer:kggml-llama-multimodal`
+ *   (call `LlamaMultimodal.install()` first); without it creating the engine fails with
+ *   [com.donfuldauer.kggml.core.InvalidInputException].
  * @property imageMinTokens minimum embeddings per image for projectors with dynamic resolution, `0` = the
  *   projector's default.
  * @property imageMaxTokens maximum embeddings per image for projectors with dynamic resolution, `0` = the

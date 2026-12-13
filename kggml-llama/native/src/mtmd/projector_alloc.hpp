@@ -17,7 +17,7 @@
 
 #include <cstdint>
 
-namespace kggml::llama::projector_alloc {
+namespace kggml::llama_mtmd::projector_alloc {
 
 /// ggml_backend_alloc_ctx_tensors_from_buft() for libmtmd's projector weights: throws std::runtime_error (after
 /// recording the failure for the calling thread's Scope) when `ctx` has tensors to allocate and no buffer could be
@@ -47,4 +47,4 @@ public:
 /// 0 disarms. Process-wide; production never arms it.
 void fail_next(int32_t n) noexcept;
 
-} // namespace kggml::llama::projector_alloc
+} // namespace kggml::llama_mtmd::projector_alloc

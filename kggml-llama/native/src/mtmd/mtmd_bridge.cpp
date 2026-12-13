@@ -1,9 +1,12 @@
-// mtmd_bridge.cpp - extern "C" libmtmd wrapper: multimodal projector lifecycle and in-memory image evaluation.
-// Images are wrapped (raw RGB) or decoded from memory (PNG / JPEG / ...); nothing is ever written to disk.
-#include "kggml_llama.h"
+// mtmd_bridge.cpp - extern "C" libmtmd wrapper of the multimodal add-on (kggml_llama_mtmd.h, #450): projector
+// lifecycle and in-memory image evaluation. Images are wrapped (raw RGB) or decoded from memory (PNG / JPEG / ...);
+// nothing is ever written to disk. The engine's model and context objects are reached through libkggml_llama's add-on
+// interface (kggml_llama_addon.h), never through their layout.
+#include "kggml_llama_mtmd.h"
 
 #include "guard.hpp"
-#include "internal.hpp"
+#include "kggml_llama_addon.h"
+#include "llama.h"
 
 #include "mtmd-helper.h"
 #include "mtmd.h"
@@ -18,7 +21,7 @@
 #include <vector>
 
 struct kggml_llama_mtmd {
-    kggml::llama::LiveCounter live;
+    kggml::llama_mtmd::LiveCounter live;
     const kggml_llama_model * owner = nullptr; // identity check only
     mtmd_context * ctx = nullptr;
 
@@ -38,13 +41,13 @@ struct kggml_llama_mtmd_chunks {
     struct Deleter {
         void operator()(mtmd_input_chunks * c) const noexcept { mtmd_input_chunks_free(c); }
     };
-    kggml::llama::LiveCounter live;
+    kggml::llama_mtmd::LiveCounter live;
     const kggml_llama_mtmd * owner = nullptr; // identity check only
     std::unique_ptr<mtmd_input_chunks, Deleter> chunks;
     int32_t n_images = 0;
 };
 
-namespace kggml::llama {
+namespace kggml::llama_mtmd {
 namespace {
 
 kggml_llama_mtmd_params default_mtmd_params() {
@@ -142,37 +145,48 @@ kggml_status make_bitmap(mtmd_context * ctx, const kggml_llama_image & image, in
     return KGGML_STATUS_OK;
 }
 
-} // namespace
-} // namespace kggml::llama
+/// Checks `context` (and `seq_id` unless < 0) through the engine; its message becomes this library's last error.
+kggml_status check_context(const kggml_llama_context * context, int32_t seq_id) {
+    const kggml_status s = kggml_llama_addon_check_context(context, seq_id);
+    if (s != KGGML_STATUS_OK) {
+        const char * reason = kggml_llama_last_error();
+        return fail(s, reason != nullptr && reason[0] != '\0' ? reason : "invalid context");
+    }
+    return KGGML_STATUS_OK;
+}
 
-using kggml::llama::fail;
-using kggml::llama::guarded;
+} // namespace
+} // namespace kggml::llama_mtmd
+
+using kggml::llama_mtmd::fail;
+using kggml::llama_mtmd::guarded;
 
 extern "C" {
 
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_default_params(kggml_llama_mtmd_params * params) {
+KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_default_params(kggml_llama_mtmd_params * params) {
     return guarded(__func__, [&] {
         if (params == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "params is NULL");
-        *params = kggml::llama::default_mtmd_params();
+        *params = kggml::llama_mtmd::default_mtmd_params();
         return KGGML_STATUS_OK;
     });
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, const char * mmproj_path,
-                                                   const kggml_llama_mtmd_params * params,
-                                                   kggml_llama_mtmd ** out_mtmd) {
+KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, const char * mmproj_path,
+                                                        const kggml_llama_mtmd_params * params,
+                                                        kggml_llama_mtmd ** out_mtmd) {
     return guarded(__func__, [&] {
         if (out_mtmd == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_mtmd is NULL");
         *out_mtmd = nullptr;
-        if (model == nullptr || model->model == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "model is NULL");
+        llama_model * llama = kggml_llama_addon_model(model);
+        if (llama == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "model is NULL");
         if (mmproj_path == nullptr || mmproj_path[0] == '\0') {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "mmproj_path is NULL or empty");
         }
-        kggml_llama_mtmd_params p = kggml::llama::default_mtmd_params();
+        kggml_llama_mtmd_params p = kggml::llama_mtmd::default_mtmd_params();
         if (params != nullptr) {
             p = *params;
         } else {
-            p.backend = model->backend;
+            p.backend = kggml_llama_addon_model_backend(model);
         }
         if (p.backend < KGGML_BACKEND_CPU || p.backend > KGGML_BACKEND_COREML) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown backend kind " + std::to_string(p.backend)).c_str());
@@ -205,7 +219,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, co
         mtmd_context_params mparams = mtmd_context_params_default();
         mparams.use_gpu = p.backend != KGGML_BACKEND_CPU; // decided before any clip backend exists
         mparams.print_timings = false;
-        mparams.n_threads = kggml::llama::resolve_threads(p.n_threads);
+        mparams.n_threads = kggml_llama_addon_resolve_threads(p.n_threads);
         mparams.flash_attn_type = static_cast<llama_flash_attn_type>(p.flash_attn);
         mparams.warmup = p.warmup != 0;
         mparams.image_min_tokens = p.image_min_tokens;
@@ -213,8 +227,8 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, co
 
         auto mtmd = std::make_unique<kggml_llama_mtmd>();
         mtmd->owner = model;
-        const kggml::llama::projector_alloc::Scope alloc_scope;
-        mtmd->ctx = mtmd_init_from_file(mmproj_path, model->model, mparams);
+        const kggml::llama_mtmd::projector_alloc::Scope alloc_scope;
+        mtmd->ctx = mtmd_init_from_file(mmproj_path, llama, mparams);
         if (mtmd->ctx == nullptr && alloc_scope.failed()) {
             // #276: a refused projector weight buffer. On a GPU the engine may retry on the CPU.
             const bool gpu = alloc_scope.failed_on_gpu();
@@ -235,17 +249,17 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * model, co
     });
 }
 
-KGGML_LLAMA_API void kggml_llama_mtmd_free(kggml_llama_mtmd * mtmd) {
+KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_free(kggml_llama_mtmd * mtmd) {
     try {
         delete mtmd;
     } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
     }
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_get_caps(kggml_llama_mtmd * mtmd, int32_t * out_vision,
-                                                       int32_t * out_audio, int32_t * out_audio_sample_rate) {
+KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_get_caps(kggml_llama_mtmd * mtmd, int32_t * out_vision,
+                                                            int32_t * out_audio, int32_t * out_audio_sample_rate) {
     return guarded(__func__, [&] {
-        if (const auto s = kggml::llama::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::llama_mtmd::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
         if (out_vision != nullptr) *out_vision = mtmd_support_vision(mtmd->ctx) ? 1 : 0;
         if (out_audio != nullptr) *out_audio = mtmd_support_audio(mtmd->ctx) ? 1 : 0;
         if (out_audio_sample_rate != nullptr) *out_audio_sample_rate = mtmd_get_audio_sample_rate(mtmd->ctx);
@@ -253,7 +267,7 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_get_caps(kggml_llama_mtmd * mtmd, 
     });
 }
 
-KGGML_LLAMA_API const char * kggml_llama_mtmd_default_marker(void) {
+KGGML_LLAMA_MTMD_API const char * kggml_llama_mtmd_default_marker(void) {
     try {
         return mtmd_default_marker();
     } catch (...) {
@@ -261,24 +275,24 @@ KGGML_LLAMA_API const char * kggml_llama_mtmd_default_marker(void) {
     }
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * mtmd, const char * prompt,
-                                                       const kggml_llama_image * images, int32_t n_images,
-                                                       int32_t add_special, int32_t parse_special,
-                                                       kggml_llama_mtmd_chunks ** out_chunks) {
+KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * mtmd, const char * prompt,
+                                                            const kggml_llama_image * images, int32_t n_images,
+                                                            int32_t add_special, int32_t parse_special,
+                                                            kggml_llama_mtmd_chunks ** out_chunks) {
     return guarded(__func__, [&]() -> kggml_status {
         if (out_chunks == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_chunks is NULL");
         *out_chunks = nullptr;
-        if (const auto s = kggml::llama::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::llama_mtmd::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
         if (prompt == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "prompt is NULL");
         if (n_images < 0 || (n_images > 0 && images == nullptr)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "images is NULL or n_images < 0");
         }
 
         // The bitmaps only live for this call: mtmd_tokenize() preprocesses them into the chunks.
-        std::vector<kggml::llama::BitmapPtr> owned(static_cast<size_t>(n_images));
+        std::vector<kggml::llama_mtmd::BitmapPtr> owned(static_cast<size_t>(n_images));
         std::vector<const mtmd_bitmap *> bitmaps(static_cast<size_t>(n_images));
         for (int32_t i = 0; i < n_images; ++i) {
-            if (const auto s = kggml::llama::make_bitmap(mtmd->ctx, images[i], i, owned[static_cast<size_t>(i)]);
+            if (const auto s = kggml::llama_mtmd::make_bitmap(mtmd->ctx, images[i], i, owned[static_cast<size_t>(i)]);
                 s != KGGML_STATUS_OK) {
                 return s;
             }
@@ -315,16 +329,16 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_tokenize(kggml_llama_mtmd * mtmd, 
     });
 }
 
-KGGML_LLAMA_API void kggml_llama_mtmd_chunks_free(kggml_llama_mtmd_chunks * chunks) {
+KGGML_LLAMA_MTMD_API void kggml_llama_mtmd_chunks_free(kggml_llama_mtmd_chunks * chunks) {
     try {
         delete chunks;
     } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
     }
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd_chunks * chunks,
-                                                          int32_t * out_n_tokens, int32_t * out_n_pos,
-                                                          int32_t * out_n_images) {
+KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd_chunks * chunks,
+                                                               int32_t * out_n_tokens, int32_t * out_n_pos,
+                                                               int32_t * out_n_images) {
     return guarded(__func__, [&]() -> kggml_status {
         if (chunks == nullptr || !chunks->chunks) return fail(KGGML_STATUS_INVALID_ARGUMENT, "chunks is NULL");
         const size_t n_tokens = mtmd_helper_get_n_tokens(chunks->chunks.get());
@@ -336,23 +350,25 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_chunks_info(const kggml_llama_mtmd
     });
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
-                                                          const kggml_llama_mtmd_chunks * chunks, int32_t n_past,
-                                                          int32_t seq_id, int32_t logits_last, int32_t * out_n_past) {
+KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
+                                                               const kggml_llama_mtmd_chunks * chunks, int32_t n_past,
+                                                               int32_t seq_id, int32_t logits_last,
+                                                               int32_t * out_n_past) {
     return guarded(__func__, [&]() -> kggml_status {
-        if (const auto s = kggml::llama::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
-        if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::llama_mtmd::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::llama_mtmd::check_context(context, -1); s != KGGML_STATUS_OK) return s;
         if (chunks == nullptr || !chunks->chunks) return fail(KGGML_STATUS_INVALID_ARGUMENT, "chunks is NULL");
         if (chunks->owner != mtmd) return fail(KGGML_STATUS_INVALID_ARGUMENT, "chunks were tokenized by another mtmd");
-        if (mtmd->owner != context->owner) {
+        if (mtmd->owner != kggml_llama_addon_context_model(context)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "mtmd and context belong to different models");
         }
         if (n_past < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_past must be >= 0");
-        if (const auto s = kggml::llama::check_seq(context, seq_id); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::llama_mtmd::check_context(context, seq_id); s != KGGML_STATUS_OK) return s;
         if (out_n_past == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_n_past is NULL");
         *out_n_past = n_past;
 
-        const auto n_ctx = static_cast<int64_t>(llama_n_ctx(context->ctx));
+        llama_context * lctx = kggml_llama_addon_context(context);
+        const auto n_ctx = static_cast<int64_t>(llama_n_ctx(lctx));
         const int64_t n_pos = mtmd_helper_get_n_pos(chunks->chunks.get());
         if (static_cast<int64_t>(n_past) + n_pos > n_ctx) {
             return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
@@ -361,24 +377,24 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
                             .c_str());
         }
 
-        context->logits_valid = false;
+        kggml_llama_addon_context_begin_decode(context);
         const size_t n_chunks = mtmd_input_chunks_size(chunks->chunks.get());
-        const auto n_batch = static_cast<int32_t>(llama_n_batch(context->ctx));
+        const auto n_batch = static_cast<int32_t>(llama_n_batch(lctx));
         llama_pos pos = n_past;
         for (size_t i = 0; i < n_chunks; ++i) {
             // Checked between chunks too: an image encode (clip) is not interruptible by the llama abort callback.
-            if (context->abort.load(std::memory_order_acquire)) {
+            if (kggml_llama_abort_requested(context) != 0) {
                 *out_n_past = pos;
                 return fail(KGGML_STATUS_CANCELLED, "multimodal evaluation cancelled");
             }
             const bool last = i + 1 == n_chunks;
             llama_pos next = pos;
             const int32_t ret =
-                mtmd_helper_eval_chunk_single(mtmd->ctx, context->ctx, mtmd_input_chunks_get(chunks->chunks.get(), i),
-                                              pos, seq_id, n_batch, last && logits_last != 0, &next);
+                mtmd_helper_eval_chunk_single(mtmd->ctx, lctx, mtmd_input_chunks_get(chunks->chunks.get(), i), pos,
+                                              seq_id, n_batch, last && logits_last != 0, &next);
             if (ret != 0) {
                 *out_n_past = pos;
-                if (context->abort.load(std::memory_order_acquire)) {
+                if (kggml_llama_abort_requested(context) != 0) {
                     return fail(KGGML_STATUS_CANCELLED, "multimodal evaluation cancelled");
                 }
                 return fail(KGGML_STATUS_NATIVE_FAILURE, ("mtmd_helper_eval_chunk_single failed on chunk " +
@@ -387,27 +403,29 @@ KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd * mtm
             }
             pos = next;
         }
-        // Only a text chunk computes logits: a prompt ending in an image has none to sample from (#387).
-        context->logits_valid = logits_last != 0 && n_chunks > 0 &&
-                                mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks->chunks.get(), n_chunks - 1)) ==
-                                    MTMD_INPUT_CHUNK_TYPE_TEXT;
-        // Every chunk went through llama_decode(), which applies pending K rotations.
-        if (n_chunks > 0) context->shift_pending = false;
+        // Only a text chunk computes logits: a prompt ending in an image has none to sample from (#387). Every chunk
+        // went through llama_decode(), which applies pending K rotations.
+        const bool logits_valid =
+            logits_last != 0 && n_chunks > 0 &&
+            mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks->chunks.get(), n_chunks - 1)) ==
+                MTMD_INPUT_CHUNK_TYPE_TEXT;
+        kggml_llama_addon_context_end_decode(context, logits_valid ? 1 : 0, n_chunks > 0 ? 1 : 0);
         *out_n_past = pos;
         return KGGML_STATUS_OK;
     });
 }
 
-KGGML_LLAMA_API kggml_status kggml_llama_mtmd_eval(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
-                                                   const char * prompt, const kggml_llama_image * images,
-                                                   int32_t n_images, int32_t n_past, int32_t seq_id,
-                                                   int32_t add_special, int32_t logits_last, int32_t * out_n_past) {
+KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval(kggml_llama_mtmd * mtmd, kggml_llama_context * context,
+                                                        const char * prompt, const kggml_llama_image * images,
+                                                        int32_t n_images, int32_t n_past, int32_t seq_id,
+                                                        int32_t add_special, int32_t logits_last,
+                                                        int32_t * out_n_past) {
     return guarded(__func__, [&]() -> kggml_status {
         if (out_n_past == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_n_past is NULL");
         *out_n_past = n_past;
-        if (const auto s = kggml::llama::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
-        if (const auto s = kggml::llama::check_context(context); s != KGGML_STATUS_OK) return s;
-        if (mtmd->owner != context->owner) {
+        if (const auto s = kggml::llama_mtmd::check_mtmd(mtmd); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::llama_mtmd::check_context(context, -1); s != KGGML_STATUS_OK) return s;
+        if (mtmd->owner != kggml_llama_addon_context_model(context)) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "mtmd and context belong to different models");
         }
         kggml_llama_mtmd_chunks * raw = nullptr;

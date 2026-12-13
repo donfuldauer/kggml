@@ -6,11 +6,13 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import kotlin.concurrent.atomics.AtomicReference
 
 /**
- * Raw, 1:1 view of the `kggml_llama.h` C ABI (text generation plus the libmtmd multimodal part).
+ * Raw, 1:1 view of the `kggml_llama.h` C ABI (text generation), plus the multimodal part (`kggml_llama_mtmd.h`, libmtmd)
+ * of the add-on `kggml-llama-multimodal` (#450): its methods delegate to the add-on's [LlamaMultimodalBridge] when
+ * `LlamaMultimodal.install()` registered it ([LlamaAddons]) and throw [LlamaAddons.multimodalMissing] otherwise.
  *
  * Implemented by the JNI bridge (Android, JVM Desktop), the Kotlin/Native cinterop bridge (iOS), and by fakes in
- * tests. Methods return raw native values (status codes, opaque `Long` handles); translation into Kotlin types
- * and typed exceptions happens once, in [LlamaEngine].
+ * tests (which override the multimodal methods too). Methods return raw native values (status codes, opaque `Long`
+ * handles); translation into Kotlin types and typed exceptions happens once, in [LlamaEngine].
  *
  * Token arrays are handed to [decode] **zero-copy**: the JNI bridge pins them with `GetPrimitiveArrayCritical`,
  * the iOS bridge with `usePinned`, and llama.cpp reads them in place. Text crosses as UTF-8 bytes. Image bytes of
@@ -110,26 +112,65 @@ internal interface NativeLlamaBridge {
 
     fun samplerReset(sampler: Long): Int
 
-    // ---- multimodal (libmtmd) ----
+    // ---- multimodal (libmtmd): the kggml-llama-multimodal add-on (#450) ----
 
-    fun mtmdInit(model: Long, projectorPath: String, params: RawMtmdParams): RawHandleResult
+    /** The installed multimodal add-on, `null` when `LlamaMultimodal.install()` was not called. */
+    fun multimodal(): LlamaMultimodalBridge? = LlamaAddons.multimodal
 
-    fun mtmdFree(mtmd: Long)
+    /** Whether the multimodal add-on is installed: projectors and image prompts work. */
+    fun mtmdAvailable(): Boolean = multimodal() != null
 
-    fun mtmdCaps(mtmd: Long): RawMtmdCaps
+    /** The add-on's last error (`kggml_llama_mtmd_last_error`), read like [lastError]. */
+    fun mtmdLastError(): String = multimodal()?.lastError().orEmpty()
 
-    /** The media marker that stands for one image in a multimodal prompt (`"<__media__>"`). */
-    fun mtmdDefaultMarker(): String
+    fun mtmdInit(model: Long, projectorPath: String, params: RawMtmdParams): RawHandleResult {
+        val created = requireMultimodal().init(
+            model,
+            projectorPath,
+            LlamaMultimodalParams(
+                params.backend,
+                params.threads,
+                params.flashAttention,
+                params.imageMinTokens,
+                params.imageMaxTokens,
+                params.warmup,
+            ),
+        )
+        return RawHandleResult(created.status, created.handle)
+    }
+
+    fun mtmdFree(mtmd: Long) {
+        multimodal()?.free(mtmd)
+    }
+
+    fun mtmdCaps(mtmd: Long): RawMtmdCaps =
+        requireMultimodal().caps(mtmd).let { RawMtmdCaps(it.status, it.vision, it.audio, it.audioSampleRate) }
+
+    /**
+     * The media marker that stands for one image in a multimodal prompt (`"<__media__>"`): libmtmd's, or the same
+     * [LlamaEngine.MEDIA_MARKER] without the add-on (chat rendering counts markers even without images).
+     */
+    fun mtmdDefaultMarker(): String = multimodal()?.defaultMarker() ?: DEFAULT_MEDIA_MARKER
 
     /** Splits [prompt] at its media markers and preprocesses [images] in memory into a chunks handle. */
-    fun mtmdTokenize(mtmd: Long, prompt: String, images: List<RawImage>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult
+    fun mtmdTokenize(mtmd: Long, prompt: String, images: List<RawImage>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult {
+        val converted = images.map { LlamaMultimodalImage(it.format, it.width, it.height, it.bytes) }
+        val tokenized = requireMultimodal().tokenize(mtmd, prompt, converted, addSpecial, parseSpecial)
+        return RawHandleResult(tokenized.status, tokenized.handle)
+    }
 
-    fun mtmdChunksFree(chunks: Long)
+    fun mtmdChunksFree(chunks: Long) {
+        multimodal()?.chunksFree(chunks)
+    }
 
-    fun mtmdChunksInfo(chunks: Long): RawChunksInfo
+    fun mtmdChunksInfo(chunks: Long): RawChunksInfo =
+        requireMultimodal().chunksInfo(chunks).let { RawChunksInfo(it.status, it.tokens, it.positions, it.images) }
 
     /** Encodes and evaluates [chunks] from position [nPast]; [RawIntResult.value] is the next position. */
-    fun mtmdEvalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): RawIntResult
+    fun mtmdEvalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): RawIntResult =
+        requireMultimodal().evalChunks(mtmd, context, chunks, LlamaMultimodalPosition(nPast, seqId, logitsLast)).let {
+            RawIntResult(it.status, it.nextPosition)
+        }
 
     // ---- chat templates ----
 
@@ -405,6 +446,12 @@ internal object LlamaBackendKind {
  */
 internal expect fun createPlatformLlamaBridge(): NativeLlamaBridge
 
+/** libmtmd's default media marker (`mtmd_default_marker()`), [LlamaEngine.MEDIA_MARKER]. */
+internal const val DEFAULT_MEDIA_MARKER: String = "<__media__>"
+
+/** The installed multimodal add-on, or [LlamaAddons.multimodalMissing]. */
+internal fun NativeLlamaBridge.requireMultimodal(): LlamaMultimodalBridge = multimodal() ?: throw LlamaAddons.multimodalMissing()
+
 /** Lazily creates the platform bridge once and translates load failures into [NativeFailureException]. */
 internal class LlamaBridgeHolder(private val factory: () -> NativeLlamaBridge) {
     private val ref = AtomicReference<NativeLlamaBridge?>(null)
@@ -430,13 +477,16 @@ internal class LlamaBridgeHolder(private val factory: () -> NativeLlamaBridge) {
     }
 }
 
-/** Builds the typed exception for a non-OK native [status], with status name and native diagnostic attached. */
+/**
+ * Builds the typed exception for a non-OK native [status], with status name and native diagnostic attached: the
+ * multimodal add-on's ([NativeLlamaBridge.mtmdLastError]) for a `kggml_llama_mtmd_*` [operation], the engine's otherwise.
+ */
 internal fun NativeLlamaBridge.nativeError(
     status: Int,
     operation: String,
     backend: ComputeBackend? = null,
 ): InferenceException {
-    val detail = runCatching { lastError() }.getOrDefault("")
+    val detail = runCatching { if (operation.startsWith(MTMD_OPERATION_PREFIX)) mtmdLastError() else lastError() }.getOrDefault("")
     val name = runCatching { statusName(status) }.getOrDefault("KGGML_STATUS_$status")
     val message = buildString {
         append(operation).append(" failed: ").append(name).append(" (").append(status).append(')')
@@ -444,6 +494,9 @@ internal fun NativeLlamaBridge.nativeError(
     }
     return InferenceException.fromNativeError(status, message, backend)
 }
+
+/** The C ABI prefix of the multimodal add-on's functions, whose errors [nativeError] reads from the add-on. */
+private const val MTMD_OPERATION_PREFIX = "kggml_llama_mtmd_"
 
 /** Throws [nativeError] unless [status] is OK. Must be called right after the native call. */
 internal fun NativeLlamaBridge.check(status: Int, operation: String, backend: ComputeBackend? = null) {

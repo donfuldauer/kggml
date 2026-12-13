@@ -15,7 +15,6 @@ TEST(LlamaVersion, ReportsPinnedUpstream) {
     EXPECT_EQ(std::string(kggml_llama_upstream_commit()).size(), 40u);
     ASSERT_NE(kggml_llama_system_info(), nullptr);
     EXPECT_NE(std::string(kggml_llama_system_info()).find("CPU"), std::string::npos);
-    EXPECT_STREQ(kggml_llama_mtmd_default_marker(), "<__media__>");
 }
 
 TEST(LlamaErrors, NullArgumentsAreRejectedWithMessages) {
@@ -23,7 +22,6 @@ TEST(LlamaErrors, NullArgumentsAreRejectedWithMessages) {
     EXPECT_NE(std::string(kggml_llama_last_error()).find("params is NULL"), std::string::npos);
     EXPECT_EQ(kggml_llama_context_default_params(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_sampler_default_params(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_mtmd_default_params(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
 
     kggml_llama_model * m = reinterpret_cast<kggml_llama_model *>(0x1);
     EXPECT_EQ(kggml_llama_model_load(nullptr, nullptr, &m), KGGML_STATUS_INVALID_ARGUMENT);
@@ -46,15 +44,11 @@ TEST(LlamaErrors, NullArgumentsAreRejectedWithMessages) {
     EXPECT_EQ(kggml_llama_sampler_sample(nullptr, nullptr, -1, &out), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_sampler_accept(nullptr, 0, 0), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_sampler_reset(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
-    int32_t np = 0;
-    EXPECT_EQ(kggml_llama_mtmd_eval(nullptr, nullptr, "", nullptr, 0, 0, 0, 1, 1, &np), KGGML_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(kggml_llama_mtmd_get_caps(nullptr, nullptr, nullptr, nullptr), KGGML_STATUS_INVALID_ARGUMENT);
 
     // Free / abort functions accept NULL.
     kggml_llama_model_free(nullptr);
     kggml_llama_context_free(nullptr);
     kggml_llama_sampler_free(nullptr);
-    kggml_llama_mtmd_free(nullptr);
     kggml_llama_request_abort(nullptr);
     kggml_llama_clear_abort(nullptr);
     EXPECT_EQ(kggml_llama_abort_requested(nullptr), 0);

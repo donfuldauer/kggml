@@ -39,7 +39,8 @@ kotlin {
 
             // Pick only the engines you ship; unused engines add no native code to your app.
             implementation("com.donfuldauer:kggml-whisper") // speech-to-text
-            implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
+            implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
+            implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images for vision models (from 0.5.0 on)
             implementation("com.donfuldauer:kggml-diffusion") // text-to-image
             implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
             implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.5.0 on)
@@ -50,7 +51,7 @@ kotlin {
     // snippet:end gradle-dependencies
 }
 
-// The nine libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
+// The ten libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
 val kggmlProjects = listOf(
     ":kggml-core-api",
     ":kggml-runtime",
@@ -58,6 +59,7 @@ val kggmlProjects = listOf(
     ":kggml-runtime-opencl",
     ":kggml-whisper",
     ":kggml-llama",
+    ":kggml-llama-multimodal",
     ":kggml-diffusion",
     ":kggml-model-manager",
     ":kggml-audio",

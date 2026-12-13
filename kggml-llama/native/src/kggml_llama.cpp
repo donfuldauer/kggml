@@ -5,7 +5,6 @@
 
 #include "guard.hpp"
 #include "internal.hpp"
-#include "projector_alloc.hpp"
 
 #if defined(KGGML_LLAMA_TEST_HOOKS)
 #    include "kggml_llama_testing.h"
@@ -1906,10 +1905,6 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_sampler_chain(kggml_llama_sampler 
         std::memcpy(buf, names.c_str(), names.size() + 1);
         return KGGML_STATUS_OK;
     });
-}
-
-KGGML_LLAMA_API void kggml_llama_test_fail_projector_allocs(int32_t n) {
-    kggml::llama::projector_alloc::fail_next(n);
 }
 
 KGGML_LLAMA_API kggml_status kggml_llama_test_top_logprobs(const float * logits, int32_t n_vocab, int32_t n,

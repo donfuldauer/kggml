@@ -33,6 +33,10 @@ gradlePlugin {
             id = libs.plugins.kggml.kmp.engine.get().pluginId
             implementationClass = "com.donfuldauer.kggml.buildlogic.KggmlKmpEnginePlugin"
         }
+        register("kggmlKmpEngineAddon") {
+            id = libs.plugins.kggml.kmp.addon.get().pluginId
+            implementationClass = "com.donfuldauer.kggml.buildlogic.KggmlKmpEngineAddonPlugin"
+        }
         register("kggmlKmpTestSupport") {
             id = libs.plugins.kggml.kmp.test.support.get().pluginId
             implementationClass = "com.donfuldauer.kggml.buildlogic.KggmlKmpTestSupportPlugin"

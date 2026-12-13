@@ -24,7 +24,8 @@ dependencies {
     implementation(platform("com.donfuldauer:kggml-bom:{{version}}"))
 
     implementation("com.donfuldauer:kggml-whisper")        // speech-to-text (whisper.cpp)
-    implementation("com.donfuldauer:kggml-llama")          // text generation, embeddings, vision (llama.cpp + libmtmd)
+    implementation("com.donfuldauer:kggml-llama")          // text generation, embeddings (llama.cpp)
+    implementation("com.donfuldauer:kggml-llama-multimodal") // optional: image input for vision models (libmtmd)
     implementation("com.donfuldauer:kggml-diffusion")      // text-to-image (stable-diffusion.cpp)
     implementation("com.donfuldauer:kggml-model-manager")  // optional: resumable SHA-256 downloads, RAM estimator, cache
     implementation("com.donfuldauer:kggml-audio")          // optional: microphone capture for Whisper streaming
@@ -45,7 +46,8 @@ dependencies {
 | `com.donfuldauer:kggml-runtime-vulkan` | Optional Vulkan GPU add-on: Android AAR (`arm64-v8a`, `x86_64`), JVM jar (`linux-x86_64`, `windows-x86_64`); no-op on other platforms |
 | `com.donfuldauer:kggml-runtime-opencl` | Optional OpenCL GPU add-on: Android AAR (`arm64-v8a`, `x86_64`); no-op on other platforms |
 | `com.donfuldauer:kggml-whisper` | `WhisperEngine` (one-shot + live streaming with native resampler & VAD, Core ML encoder on iOS and macOS Kotlin/Native, iOS CPU-only background safety) |
-| `com.donfuldauer:kggml-llama` | `LlamaEngine` (streaming generation, GBNF / JSON Schema grammars, KV-cache sessions, embeddings, in-memory VLM via `libmtmd`) |
+| `com.donfuldauer:kggml-llama` | `LlamaEngine` (streaming generation, GBNF / JSON Schema grammars, KV-cache sessions, embeddings) |
+| `com.donfuldauer:kggml-llama-multimodal` | Optional, experimental add-on: `libmtmd` for in-memory image input to vision-language models (`LlamaMultimodal.install()`) |
 | `com.donfuldauer:kggml-diffusion` | `DiffusionEngine` (SD 1.x / 2.x / XL / Flux / SD 3.5 image generation with step progress and cancellation) |
 | `com.donfuldauer:kggml-model-manager` | Pure Kotlin: resumable HTTP Range downloads, SHA-256 verification, GGUF/Whisper header RAM estimator, memory-pressure cache eviction |
 | `com.donfuldauer:kggml-audio` | Pure Kotlin, experimental: microphone capture (`AudioRecord`, `AVAudioEngine`, `javax.sound.sampled`) as a `Flow<FloatArray>` for `WhisperEngine.transcribeStream` |

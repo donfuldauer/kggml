@@ -12,7 +12,11 @@ directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
     no other engine's upstream API, and no test hooks; it exports the upstream + kggml C ABI the bindings need;
   * kggml_<engine>_jni.dll imports kggml_<engine>.dll and exports only JNI entry points (Java_* / JNI_On*).
 
-Usage: audit_pe_linkage.py <whisper|llama|diffusion> <engine-bin-dir> <runtime-bin-dir> [--arch x86_64|aarch64]
+llama_mtmd audits kggml-llama-multimodal's add-on library (issue #450) the same way, except that kggml_llama_mtmd.dll
+imports kggml_llama.dll and ggml-base.dll (not kggml_runtime.dll) and exports libmtmd but no llama_* name.
+
+Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|diffusion> <engine-bin-dir> <runtime-bin-dir>
+                           [--arch x86_64|aarch64]
        audit_pe_linkage.py gpu-addon <module.dll> <api-loader.dll> [--arch x86_64|aarch64]
        audit_pe_linkage.py hardening <dll-or-dir> [...] [--arch x86_64|aarch64]
 
@@ -49,16 +53,21 @@ REQUIRED_EXPORTS = {
         "llama_set_abort_callback",
         "llama_sampler_init_grammar",
         "llama_state_seq_get_data",
-        "mtmd_init_from_file",
-        "mtmd_tokenize",
-        "mtmd_helper_bitmap_init_from_buf",
         "kggml_llama_model_load",
         "kggml_llama_decode",
         "kggml_llama_request_abort",
         "kggml_llama_state_save",
         "kggml_llama_sampler_create",
         "kggml_llama_get_embeddings",
-        "kggml_llama_mtmd_eval",
+        "kggml_llama_addon_interface",
+    ],
+    # kggml-llama-multimodal's library (issue #450): libmtmd + its C ABI, on top of kggml_llama.dll.
+    "llama_mtmd": [
+        "mtmd_init_from_file",
+        "mtmd_tokenize",
+        "mtmd_helper_bitmap_init_from_buf",
+        "kggml_llama_mtmd_version",
+        "kggml_llama_mtmd_check_engine",
         "kggml_llama_mtmd_tokenize",
         "kggml_llama_mtmd_eval_chunks",
         "kggml_llama_mtmd_chunks_free",
@@ -83,17 +92,24 @@ REQUIRED_EXPORTS = {
 # Upstream API prefixes of the *other* engines: finding one exported means an engine embeds another's library.
 FOREIGN_PREFIXES = {
     "whisper": ("llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_"),
-    "llama": ("whisper_", "new_sd_ctx", "generate_image", "sd_"),
+    "llama": ("whisper_", "mtmd_", "kggml_llama_mtmd_", "new_sd_ctx", "generate_image", "sd_"),
+    # The add-on uses llama.cpp from kggml_llama.dll: exporting llama_* would mean a second llama.cpp copy.
+    "llama_mtmd": ("whisper_", "llama_", "kggml_llama_model", "new_sd_ctx", "generate_image", "sd_"),
     "diffusion": ("whisper_", "llama_", "mtmd_"),
 }
 
 JNI_ENTRY = {
     "whisper": "Java_com_donfuldauer_kggml_whisper_KggmlWhisperJni_nativeTranscribe",
     "llama": "Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_nativeDecode",
+    "llama_mtmd": "Java_com_donfuldauer_kggml_llama_multimodal_KggmlLlamaMtmdJni_nativeMtmdEvalChunks",
     "diffusion": "Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate",
 }
 
 RUNTIME_DLLS = ("ggml.dll", "ggml-base.dll", "kggml_runtime.dll")
+
+# The DLLs an engine's library must import. An add-on library imports its engine's DLL (whose llama.cpp it uses)
+# and ggml from the runtime; it needs nothing of kggml_runtime.dll itself.
+REQUIRED_IMPORTS = {"llama_mtmd": ("ggml-base.dll", "kggml_llama.dll")}
 
 
 class PeError(Exception):
@@ -278,7 +294,8 @@ def audit(engine, engine_dir, runtime_dir, arch):
     lib = PeImage(lib_path)
     if lib.arch != arch:
         errors.append(f"{lib_name} is built for {lib.arch}, expected {arch}")
-    for dll in RUNTIME_DLLS:
+    required_imports = REQUIRED_IMPORTS.get(engine, RUNTIME_DLLS)
+    for dll in required_imports:
         if dll not in lib.imports:
             errors.append(f"{lib_name} does not import {dll} (not linked dynamically against :kggml-runtime)")
     ggml_imported = [
@@ -318,7 +335,7 @@ def audit(engine, engine_dir, runtime_dir, arch):
 
     if not errors:
         print(
-            f"ok   {lib_name} ({arch}): imports {', '.join(RUNTIME_DLLS)} ({len(ggml_imported)} ggml functions), "
+            f"ok   {lib_name} ({arch}): imports {', '.join(required_imports)} ({len(ggml_imported)} ggml functions), "
             f"{len(lib.exports)} exports, no ggml copy"
         )
         print(f"ok   {jni_name} ({arch}): imports {lib_name}, {len(jni.exports)} JNI exports")

@@ -76,7 +76,7 @@ exports_of() {
 targets=(
   "kggml-runtime native kggml_runtime kggml_runtime_jni"
   "kggml-whisper native-whisper kggml_whisper kggml_whisper_jni"
-  "kggml-llama native-llama kggml_llama kggml_llama_jni"
+  "kggml-llama native-llama kggml_llama kggml_llama_jni kggml_llama_mtmd kggml_llama_mtmd_jni"
   "kggml-diffusion native-diffusion kggml_diffusion kggml_diffusion_jni"
 )
 

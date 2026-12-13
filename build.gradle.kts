@@ -33,6 +33,7 @@ val documentedProjects = listOf(
     ":kggml-runtime-opencl",
     ":kggml-whisper",
     ":kggml-llama",
+    ":kggml-llama-multimodal",
     ":kggml-diffusion",
     ":kggml-model-manager",
     ":kggml-audio",
@@ -90,6 +91,7 @@ val coveredProjects = listOf(
     ":kggml-runtime",
     ":kggml-whisper",
     ":kggml-llama",
+    ":kggml-llama-multimodal",
     ":kggml-diffusion",
     ":kggml-model-manager",
     ":kggml-audio",
@@ -176,6 +178,7 @@ val detektedProjects = listOf(
     ":kggml-runtime-opencl",
     ":kggml-whisper",
     ":kggml-llama",
+    ":kggml-llama-multimodal",
     ":kggml-diffusion",
     ":kggml-model-manager",
     ":kggml-audio",
@@ -269,6 +272,7 @@ val dependencyAnalysedProjects = listOf(
     ":kggml-runtime-opencl",
     ":kggml-whisper",
     ":kggml-llama",
+    ":kggml-llama-multimodal",
     ":kggml-diffusion",
     ":kggml-model-manager",
     ":kggml-audio",
@@ -288,9 +292,10 @@ dependencyAnalysis {
             onIncorrectConfiguration { exclude(":kggml-runtime") }
             // Test-classpath advice that ignoreSourceSet does not catch for KMP test source sets (DAGP 3.21): kotlin-test
             // resolves to its JUnit capability per platform, androidx.test:monitor comes with the runner, and
-            // :kggml-test-support *is* declared in the engines' commonTest (KggmlKmpEnginePlugin).
+            // :kggml-test-support *is* declared in the engines' commonTest (KggmlKmpEnginePlugin), and :kggml-llama-multimodal
+            // in :kggml-llama's (its vision tests install the add-on, #450).
             onUsedTransitiveDependencies {
-                exclude("org.jetbrains.kotlin:kotlin-test-junit", "androidx.test:monitor", ":kggml-test-support")
+                exclude("org.jetbrains.kotlin:kotlin-test-junit", "androidx.test:monitor", ":kggml-test-support", ":kggml-llama-multimodal")
             }
         }
         // :kggml-audio uses only the @ExperimentalKggmlApi marker from :kggml-core-api, which the plugin sees as an

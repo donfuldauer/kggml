@@ -1,0 +1,65 @@
+/*
+ * kggml_llama_addon.h - INTERNAL add-on interface of libkggml_llama (#450): the functions the native add-ons of
+ * :kggml-llama (libkggml_llama_mtmd, :kggml-llama-multimodal) call to work with the engine's model and context objects
+ * without depending on their memory layout. Exported (an add-on is a separate shared library or prelinked archive),
+ * but not public API: apps never call these, and they may change in any release together with the add-ons, which are
+ * always built from the same Kggml version (kggml_llama_mtmd_check_engine() checks it at install time).
+ *
+ * The context accessors expect a context that passed kggml_llama_addon_check_context(); none of them sets the last
+ * error except that check.
+ */
+#ifndef KGGML_LLAMA_ADDON_H
+#define KGGML_LLAMA_ADDON_H
+
+#include "kggml_llama.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct llama_model;
+struct llama_context;
+
+/** Version of this interface; an add-on built against another one refuses to install. Bump on every change. */
+#define KGGML_LLAMA_ADDON_INTERFACE 1
+
+/** KGGML_LLAMA_ADDON_INTERFACE of the loaded libkggml_llama. */
+KGGML_LLAMA_API int32_t kggml_llama_addon_interface(void);
+
+/** The llama.cpp model of `model`, NULL for a NULL or unloaded model. */
+KGGML_LLAMA_API struct llama_model * kggml_llama_addon_model(const kggml_llama_model * model);
+
+/** The effective kggml_backend_kind `model` runs on (KGGML_BACKEND_CPU for NULL). */
+KGGML_LLAMA_API int32_t kggml_llama_addon_model_backend(const kggml_llama_model * model);
+
+/**
+ * OK when `context` is a live context and, unless `seq_id` < 0, `seq_id` one of its sequences; INVALID_ARGUMENT
+ * otherwise, with the reason in kggml_llama_last_error().
+ */
+KGGML_LLAMA_API kggml_status kggml_llama_addon_check_context(const kggml_llama_context * context, int32_t seq_id);
+
+/** The llama.cpp context of `context`. */
+KGGML_LLAMA_API struct llama_context * kggml_llama_addon_context(const kggml_llama_context * context);
+
+/** The model `context` was created from. */
+KGGML_LLAMA_API const kggml_llama_model * kggml_llama_addon_context_model(const kggml_llama_context * context);
+
+/** Invalidates the logits of `context`: called before an add-on starts decoding into it. */
+KGGML_LLAMA_API void kggml_llama_addon_context_begin_decode(kggml_llama_context * context);
+
+/**
+ * Records the end of an add-on's decoding into `context`: `logits_valid` = 1 when the last decode computed the logits of
+ * its final token (kggml_llama_get_logits() may read them); `decoded` = 1 when at least one llama_decode() ran (which
+ * applies a pending context shift).
+ */
+KGGML_LLAMA_API void kggml_llama_addon_context_end_decode(kggml_llama_context * context, int32_t logits_valid,
+                                                          int32_t decoded);
+
+/** The CPU thread count kggml_llama uses for `requested` (<= 0: kggml_runtime_performance_thread_count()). */
+KGGML_LLAMA_API int32_t kggml_llama_addon_resolve_threads(int32_t requested);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* KGGML_LLAMA_ADDON_H */

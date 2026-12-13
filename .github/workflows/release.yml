@@ -177,10 +177,12 @@ jobs:
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
           version="${version%-SNAPSHOT}"   # a dry run of main stages the release it leads to (stage-release.sh)
           # The runtime (index.txt) and, issue #389, each engine (index-<engine>.txt) for every desktop platform.
-          for module in runtime whisper llama diffusion; do
+          # <module>:<native library>; kggml-llama-multimodal ships llama's add-on library llama_mtmd (issue #450).
+          for entry in runtime:runtime whisper:whisper llama:llama diffusion:diffusion llama-multimodal:llama_mtmd; do
+            module="${entry%%:*}"
             jar="build/kggml-staging-repo/com/donfuldauer/kggml-${module}-jvm/${version}/kggml-${module}-jvm-${version}.jar"
             index="index.txt"
-            [[ "${module}" == runtime ]] || index="index-${module}.txt"
+            [[ "${module}" == runtime ]] || index="index-${entry#*:}.txt"
             for platform in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-aarch64; do
               unzip -l "${jar}" "kggml/native/${platform}/${index}" >/dev/null \
                 || { echo "kggml-${module}-jvm jar is missing kggml/native/${platform}/${index}" >&2; exit 1; }

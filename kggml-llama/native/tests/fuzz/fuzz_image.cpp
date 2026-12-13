@@ -6,6 +6,7 @@
 // small), then the image bytes. Invariants: tokenize returns OK or INVALID_ARGUMENT; an RGB buffer whose size is not
 // width * height * 3 is always rejected; on success the chunks hold exactly one image and at least its tokens.
 #include "fuzz_fixture.hpp"
+#include "kggml_llama_mtmd.h"
 
 #include <cstdint>
 #include <string>

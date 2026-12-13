@@ -32,11 +32,15 @@ MODULES = (
     "kggml-runtime-opencl",
     "kggml-whisper",
     "kggml-llama",
+    "kggml-llama-multimodal",
     "kggml-diffusion",
     "kggml-model-manager",
     "kggml-audio",
 )
 GROUP = "com.donfuldauer"
+# Modules whose native library is built from another module's pinned sources: the multimodal add-on's libmtmd comes
+# from kggml-llama's llama.cpp submodule (#450).
+NATIVE_SOURCE_MODULE = {"kggml-llama-multimodal": "kggml-llama"}
 
 
 def git(repo: Path, *args: str) -> str:
@@ -150,7 +154,7 @@ def main(argv: list[str]) -> int:
             print(f"FAIL {module}: {source.relative_to(repo)} not found (run ./gradlew cyclonedxDirectBom)")
             failures += 1
             continue
-        native = [(path, urls[path], sha) for path, sha in pins(repo, module)]
+        native = [(path, urls[path], sha) for path, sha in pins(repo, NATIVE_SOURCE_MODULE.get(module, module))]
         bom = finish(json.loads(source.read_text()), module, args.version, native)
         errors = validate(bom, module, args.version, native)
         for message in errors:
