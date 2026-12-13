@@ -55,7 +55,8 @@ for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
   # Audit: the C ABI and the upstream API are defined, ggml is referenced but not embedded, no test hooks, no symbols
   # of another engine.
   kggml_apple_require_symbols "${lib}" _kggml_diffusion_generate _kggml_diffusion_context_create _kggml_diffusion_request_abort _generate_image _new_sd_ctx
-  kggml_apple_audit_engine "${lib}" "${runtime_lib}" '^_(whisper|llama|mtmd|kggml_diffusion_vocab)_'
+  kggml_apple_audit_engine "${lib}" "${runtime_lib}" \
+    '^_(whisper|llama|mtmd)_|^_kggml_diffusion_vocab_(t5|umt5|qwen|mistral)$'
   # The same build produced the tokenizer add-ons' archives (#450): data only, so each defines just its accessor and
   # references neither ggml nor any Kggml library. Captured first: grep -q on a pipe can end nm early (pipefail).
   for vocab in t5 umt5 qwen mistral; do
