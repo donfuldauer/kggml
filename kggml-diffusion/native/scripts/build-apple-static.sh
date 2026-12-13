@@ -55,6 +55,28 @@ for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
   # Audit: the C ABI and the upstream API are defined, ggml is referenced but not embedded, no test hooks, no symbols
   # of another engine.
   kggml_apple_require_symbols "${lib}" _kggml_diffusion_generate _kggml_diffusion_context_create _kggml_diffusion_request_abort _generate_image _new_sd_ctx
-  kggml_apple_audit_engine "${lib}" "${runtime_lib}" '^_(whisper|llama|mtmd)_'
+  kggml_apple_audit_engine "${lib}" "${runtime_lib}" '^_(whisper|llama|mtmd|kggml_diffusion_vocab)_'
+  # The same build produced the tokenizer add-ons' archives (#450): data only, so each defines just its accessor and
+  # references neither ggml nor any Kggml library. Captured first: grep -q on a pipe can end nm early (pipefail).
+  for vocab in t5 umt5 qwen mistral; do
+    vocab_lib="$(dirname "${lib}")/libkggml_diffusion_vocab_${vocab}.a"
+    built_vocab="${REPO_ROOT}/build/native-diffusion-${preset}/apple-static/libkggml_diffusion_vocab_${vocab}.a"
+    [[ -f "${built_vocab}" ]] || {
+      echo "${built_vocab} was not produced (kggml_apple_static_prelink)" >&2
+      exit 1
+    }
+    cp "${built_vocab}" "${vocab_lib}"
+    echo "    ${vocab_lib} ($(du -h "${vocab_lib}" | cut -f1))"
+    vocab_defined="$(nm -gU "${vocab_lib}" 2>/dev/null | awk 'NF >= 3 {print $3}' | sort -u)"
+    [[ "${vocab_defined}" == "_kggml_diffusion_vocab_${vocab}" ]] || {
+      echo "libkggml_diffusion_vocab_${vocab}.a must define only _kggml_diffusion_vocab_${vocab}, got: $(echo "${vocab_defined}" | xargs)" >&2
+      exit 1
+    }
+    vocab_undefined="$(nm -u "${vocab_lib}" 2>/dev/null)"
+    if grep -Eq '^_(ggml|gguf|kggml)_' <<<"${vocab_undefined}"; then
+      echo "libkggml_diffusion_vocab_${vocab}.a references ggml or a Kggml library (it is data only)" >&2
+      exit 1
+    fi
+  done
 done
 echo "==> ${KGGML_APPLE_OUT_ROOT}"
