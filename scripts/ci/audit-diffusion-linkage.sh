@@ -11,7 +11,9 @@
 # stable-diffusion.cpp + kggml C ABI is exported; no whisper.cpp / llama.cpp / libmtmd symbol is defined; Android
 # sonames are unversioned and test hooks are absent from release (Android) builds; the libkggml_diffusion_jni bridge
 # (ELF) links libkggml_diffusion dynamically, defines no ggml / gguf / whisper.cpp / llama.cpp / stable-diffusion.cpp
-# symbols and exports only Java_* entry points. Shared by CI and ./scripts/ci-local.sh.
+# symbols and exports only Java_* entry points. The tokenizer add-ons' libraries (#450, libkggml_diffusion_vocab_<name>
+# and its _jni bridge) link no Kggml or ggml library, export only their accessor (the bridge: only Java_* entry points,
+# linking its data library), and the engine defines none of their accessors. Shared by CI and ./scripts/ci-local.sh.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -74,6 +76,7 @@ elf_audit() {
   fi
   echo "${label}: OK"
   jni_elf_audit "${label}" "$(dirname "${sd_so}")/libkggml_diffusion_jni.so" "${ggml_exports}" "${expect_versioned}"
+  vocab_elf_audit "${label}" "$(dirname "${sd_so}")" "${expect_versioned}"
 }
 
 # The DiffusionEngine JNI bridge must link libkggml_diffusion dynamically, embed neither ggml / gguf nor any engine
@@ -105,6 +108,65 @@ jni_elf_audit() {
   echo "${label}: libkggml_diffusion_jni OK"
 }
 
+VOCAB_ADDONS=(t5 umt5 qwen mistral)
+VOCAB_JNI_CLASSES=(KggmlT5VocabJni KggmlUmt5VocabJni KggmlQwenVocabJni KggmlMistralVocabJni)
+
+# The tokenizer add-ons (#450): data libraries that link nothing of Kggml / ggml and export only their accessor.
+vocab_elf_audit() {
+  local label="$1" dir="$2" expect_versioned="$3" i name so jni dyn exports
+  local engine_exports
+  engine_exports="$(nm -D --defined-only "${dir}/libkggml_diffusion.so" | awk '{print $3}')"
+  if contains "${engine_exports}" '^kggml_diffusion_vocab_(t5|umt5|qwen|mistral)$'; then
+    fail "${label}: libkggml_diffusion defines a tokenizer add-on's accessor (its vocabulary is embedded)"
+  fi
+  for i in "${!VOCAB_ADDONS[@]}"; do
+    name="${VOCAB_ADDONS[${i}]}"
+    so="${dir}/libkggml_diffusion_vocab_${name}.so"
+    jni="${dir}/libkggml_diffusion_vocab_${name}_jni.so"
+    [[ -f "${so}" && -f "${jni}" ]] || fail "${label}: libkggml_diffusion_vocab_${name}(_jni).so not found in ${dir}"
+    dyn="$(readelf -d "${so}")"
+    if contains "${dyn}" 'NEEDED.*\[lib(ggml|kggml_|stable)'; then
+      fail "${label}: libkggml_diffusion_vocab_${name} links a Kggml / ggml library (it is data only)"
+    fi
+    if [[ "${expect_versioned}" == "no" ]]; then
+      contains "${dyn}" "SONAME.*\[libkggml_diffusion_vocab_${name}\.so\]" \
+        || fail "${label}: libkggml_diffusion_vocab_${name}.so has a versioned SONAME"
+    fi
+    exports="$(nm -D --defined-only "${so}" | awk '{print $3}' | grep -Ev '^(_init|_fini|_edata|_end|__bss_start)$' || true)"
+    [[ "${exports}" == "kggml_diffusion_vocab_${name}" ]] \
+      || fail "${label}: libkggml_diffusion_vocab_${name} must export only kggml_diffusion_vocab_${name}, got: $(echo "${exports}" | xargs)"
+    dyn="$(readelf -d "${jni}")"
+    contains "${dyn}" "NEEDED.*\[libkggml_diffusion_vocab_${name}\.so" \
+      || fail "${label}: libkggml_diffusion_vocab_${name}_jni does not link libkggml_diffusion_vocab_${name}.so"
+    if contains "${dyn}" 'NEEDED.*\[lib(ggml|kggml_(runtime|diffusion\.))'; then
+      fail "${label}: libkggml_diffusion_vocab_${name}_jni links the engine or ggml"
+    fi
+    exports="$(nm -D --defined-only "${jni}" | awk '{print $3}')"
+    contains "${exports}" "^Java_com_donfuldauer_kggml_diffusion_tokenizer_${name}_${VOCAB_JNI_CLASSES[${i}]}_nativeData$" \
+      || fail "${label}: libkggml_diffusion_vocab_${name}_jni does not export its nativeData entry point"
+    if grep -Ev '^(Java_|JNI_On|_init$|_fini$|_edata$|_end$|__bss_start)' <<<"${exports}" | grep -q .; then
+      fail "${label}: libkggml_diffusion_vocab_${name}_jni exports non-JNI symbols"
+    fi
+  done
+  echo "${label}: tokenizer add-ons (${VOCAB_ADDONS[*]}) OK"
+}
+
+vocab_macho_audit() {
+  local label="$1" dir="$2" name exports
+  for name in "${VOCAB_ADDONS[@]}"; do
+    local dylib="${dir}/libkggml_diffusion_vocab_${name}.dylib"
+    [[ -f "${dylib}" ]] || fail "${label}: ${dylib} not found"
+    if otool -L "${dylib}" | tail -n +2 | grep -Eq 'lib(ggml|kggml_)'; then
+      fail "${label}: libkggml_diffusion_vocab_${name} links a Kggml / ggml library (it is data only)"
+    fi
+    # (Linker-provided header symbols, __mh_*, are not part of the library's API.)
+    exports="$(nm -gU "${dylib}" | awk '{print $3}' | grep -v '^__mh_' || true)"
+    [[ "${exports}" == "_kggml_diffusion_vocab_${name}" ]] \
+      || fail "${label}: libkggml_diffusion_vocab_${name} must export only _kggml_diffusion_vocab_${name}, got: $(echo "${exports}" | xargs)"
+  done
+  echo "${label}: tokenizer add-ons (${VOCAB_ADDONS[*]}) OK"
+}
+
 macho_audit() {
   local label="$1" sd_dylib="$2" ggml_dir="$3"
   [[ -f "${sd_dylib}" ]] || fail "${label}: ${sd_dylib} not found"
@@ -124,6 +186,7 @@ macho_audit() {
   done
   if contains "${exports}" '^_(zip_|mz_|tdefl_|tinfl_)'; then fail "${label}: vendored zip / miniz symbols are exported"; fi
   echo "${label}: OK"
+  vocab_macho_audit "${label}" "$(dirname "${sd_dylib}")"
 }
 
 mode="${1:-host}"

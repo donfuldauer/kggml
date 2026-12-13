@@ -1,0 +1,11 @@
+/*
+ * ELF export list of libkggml_diffusion_vocab_t5_jni (Linux, Android; #450): only the JNI entry points are global.
+ * Patterns only (LLD >= 16 rejects exact names of symbols that do not exist).
+ */
+{
+  global:
+    Java_*;
+    JNI_On*;
+  local:
+    *;
+};

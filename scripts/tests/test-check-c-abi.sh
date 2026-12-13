@@ -54,6 +54,12 @@ reset_build() {
   lib native-llama kggml_llama_mtmd_jni Java_com_donfuldauer_kggml_llama_multimodal_KggmlLlamaMtmdJni_nativeMtmdFree
   lib native-diffusion kggml_diffusion kggml_diffusion_generate
   lib native-diffusion kggml_diffusion_jni Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate
+  # The tokenizer add-ons (issue #450), built by diffusion's native project.
+  local vocab
+  for vocab in t5 umt5 qwen mistral; do
+    lib native-diffusion "kggml_diffusion_vocab_${vocab}" "kggml_diffusion_vocab_${vocab}"
+    lib native-diffusion "kggml_diffusion_vocab_${vocab}_jni" "Java_com_donfuldauer_kggml_diffusion_tokenizer_${vocab}_VocabJni_nativeData"
+  done
 }
 
 fails=0

@@ -29,7 +29,8 @@
 #ifndef KGGML_DIFFUSION_H
 #define KGGML_DIFFUSION_H
 
-#include "kggml_runtime.h" /* kggml_status, kggml_backend_kind */
+#include "kggml_diffusion_vocab.h" /* kggml_diffusion_vocab_data */
+#include "kggml_runtime.h"         /* kggml_status, kggml_backend_kind */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -75,6 +76,22 @@ KGGML_DIFFUSION_API const char * kggml_diffusion_last_error(void);
 
 /** Clears the calling thread's diffusion last error. */
 KGGML_DIFFUSION_API void kggml_diffusion_clear_last_error(void);
+
+/* ------------------------------------------------------------------------------------------------------ */
+/* Tokenizer vocabularies (#450, kggml_diffusion_vocab.h)                                                  */
+/* ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * Registers a tokenizer vocabulary provided by a tokenizer add-on's library, for every later
+ * kggml_diffusion_context_create() of the process. `data` and what it points to must stay valid for the rest of
+ * the process (it is the add-on's static data; the engine copies nothing until a model needs it). Registering the
+ * same kind again replaces the earlier data. Thread-safe. Returns KGGML_STATUS_INVALID_ARGUMENT for NULL, another
+ * KGGML_DIFFUSION_VOCAB_ABI_VERSION, an unknown kind, empty data or Mistral data without its vocab.json.
+ */
+KGGML_DIFFUSION_API kggml_status kggml_diffusion_register_vocab(const kggml_diffusion_vocab_data * data);
+
+/** 1 if a vocabulary of `kind` (kggml_diffusion_vocab_kind) is registered, else 0 (also for an unknown kind). */
+KGGML_DIFFUSION_API int32_t kggml_diffusion_vocab_registered(int32_t kind);
 
 /* ------------------------------------------------------------------------------------------------------ */
 /* Context (model weights + backends)                                                                     */
@@ -132,8 +149,10 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_context_default_params(kggml_di
 
 /**
  * Loads the model files and creates a context (new_sd_ctx). Returns KGGML_STATUS_INVALID_ARGUMENT for NULL /
- * empty arguments or out-of-range values, KGGML_STATUS_MODEL_LOAD_FAILED when a model file is missing, empty,
- * not a supported format or not a loadable diffusion model, KGGML_STATUS_BACKEND_UNAVAILABLE when the requested
+ * empty arguments or out-of-range values, and for a model whose text encoder needs a tokenizer vocabulary that is
+ * not registered (kggml_diffusion_register_vocab(); the message names the add-on to add),
+ * KGGML_STATUS_MODEL_LOAD_FAILED when a model file is missing, empty, not a supported format or not a loadable
+ * diffusion model, KGGML_STATUS_BACKEND_UNAVAILABLE when the requested
  * backend is not compiled into the runtime / not present on this device. Holds one kggml_runtime_init()
  * reference until kggml_diffusion_context_free().
  */
