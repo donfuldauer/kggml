@@ -309,6 +309,7 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun getContextConfig ()Lcom/donfuldauer/kggml/llama/LlamaContextConfig;
 	public final fun getContextLength ()I
 	public final fun getKvCacheConfig ()Lcom/donfuldauer/kggml/llama/KvCacheConfig;
+	public final fun getLoraScales ()Ljava/util/List;
 	public final fun getModelInfo ()Lcom/donfuldauer/kggml/llama/LlamaModelInfo;
 	public final fun getModelPath ()Ljava/lang/String;
 	public final fun getOptions ()Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
@@ -322,6 +323,7 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun saveSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun score ([IIILjava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun score$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;[IIILjava/util/List;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun setLoraScales (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun tokenize (Ljava/lang/String;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun tokenize$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;ZZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -342,19 +344,25 @@ public final class com/donfuldauer/kggml/llama/LlamaEngineOptions {
 	public fun <init> ()V
 	public fun <init> (IZZLjava/lang/String;II)V
 	public synthetic fun <init> (IZZLjava/lang/String;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IZZLjava/lang/String;IILjava/util/List;)V
+	public synthetic fun <init> (IZZLjava/lang/String;IILjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()Z
 	public final fun component3 ()Z
 	public final fun component4 ()Ljava/lang/String;
 	public final fun component5 ()I
 	public final fun component6 ()I
+	public final fun component7 ()Ljava/util/List;
 	public final fun copy (IZZLjava/lang/String;II)Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
+	public final fun copy (IZZLjava/lang/String;IILjava/util/List;)Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;IZZLjava/lang/String;IIILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;IZZLjava/lang/String;IILjava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAllowBackendFallback ()Z
 	public final fun getGpuDevice ()I
 	public final fun getImageMaxTokens ()I
 	public final fun getImageMinTokens ()I
+	public final fun getLoraAdapters ()Ljava/util/List;
 	public final fun getProjectorPath ()Ljava/lang/String;
 	public final fun getUseMlock ()Z
 	public fun hashCode ()I
@@ -391,6 +399,20 @@ public final class com/donfuldauer/kggml/llama/LlamaImage$Rgb : com/donfuldauer/
 	public final fun getHeight ()I
 	public final fun getPixels ()[B
 	public final fun getWidth ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaLoraAdapter {
+	public fun <init> (Ljava/lang/String;F)V
+	public synthetic fun <init> (Ljava/lang/String;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()F
+	public final fun copy (Ljava/lang/String;F)Lcom/donfuldauer/kggml/llama/LlamaLoraAdapter;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/LlamaLoraAdapter;Ljava/lang/String;FILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/LlamaLoraAdapter;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPath ()Ljava/lang/String;
+	public final fun getScale ()F
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
