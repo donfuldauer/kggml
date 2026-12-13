@@ -122,20 +122,19 @@ TEST(UpscalerErrors, InvalidInputsAreRejectedBeforeAnyNativeWork) {
     UpscalerPtr stub = make_stub(4);
     Image img;
     Rgb rgba(4, 4, 4);
-    EXPECT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &rgba.view, 0, nullptr, nullptr, nullptr, -1, 0,
-                                                   img.out()),
-              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(
+        kggml_upscaler_test_simulate_upscale(stub.get(), &rgba.view, 0, nullptr, nullptr, nullptr, -1, 0, img.out()),
+        KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_TRUE(contains(kggml_upscaler_last_error(), "3 channels")) << kggml_upscaler_last_error();
     Rgb gray(4, 4, 1);
-    EXPECT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &gray.view, 0, nullptr, nullptr, nullptr, -1, 0,
-                                                   img.out()),
-              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(
+        kggml_upscaler_test_simulate_upscale(stub.get(), &gray.view, 0, nullptr, nullptr, nullptr, -1, 0, img.out()),
+        KGGML_STATUS_INVALID_ARGUMENT);
     Rgb rgb(4, 4);
     kggml_upscaler_image_view empty = rgb.view;
     empty.width = 0;
-    EXPECT_EQ(
-        kggml_upscaler_test_simulate_upscale(stub.get(), &empty, 0, nullptr, nullptr, nullptr, -1, 0, img.out()),
-        KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &empty, 0, nullptr, nullptr, nullptr, -1, 0, img.out()),
+              KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_TRUE(contains(kggml_upscaler_last_error(), "empty"));
     // 4097 x 4 = 16388 > 16384 (the view's data is never read: the size is rejected first).
     kggml_upscaler_image_view wide = rgb.view;
@@ -155,8 +154,8 @@ TEST(UpscalerSimulation, HandsOverANearestNeighbourImageAndReportsTiles) {
     Rgb rgb(5, 3);
     Progress progress;
     Image img;
-    ASSERT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &rgb.view, 4, record_progress, nullptr, &progress, -1,
-                                                   0, img.out()),
+    ASSERT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &rgb.view, 4, record_progress, nullptr, &progress, -1, 0,
+                                                   img.out()),
               KGGML_STATUS_OK)
         << kggml_upscaler_last_error();
     EXPECT_EQ(img.img.width, 10u);
@@ -189,8 +188,8 @@ TEST(UpscalerSimulation, AbortStopsAtTheNextTileAndTheUpscalerStaysUsable) {
     progress.upscaler = stub.get();
     progress.abort_at = 1;
     Image img;
-    EXPECT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &rgb.view, 6, record_progress, nullptr, &progress, -1,
-                                                   0, img.out()),
+    EXPECT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &rgb.view, 6, record_progress, nullptr, &progress, -1, 0,
+                                                   img.out()),
               KGGML_STATUS_CANCELLED);
     EXPECT_TRUE(contains(kggml_upscaler_last_error(), "aborted at tile 1/6")) << kggml_upscaler_last_error();
     EXPECT_EQ(progress.tiles, (std::vector<int32_t>{0, 1}));
@@ -198,14 +197,14 @@ TEST(UpscalerSimulation, AbortStopsAtTheNextTileAndTheUpscalerStaysUsable) {
 
     // The abort is latched until cleared.
     EXPECT_EQ(kggml_upscaler_abort_requested(stub.get()), 1);
-    EXPECT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &rgb.view, 6, nullptr, nullptr, nullptr, -1, 0,
-                                                   img.out()),
-              KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(
+        kggml_upscaler_test_simulate_upscale(stub.get(), &rgb.view, 6, nullptr, nullptr, nullptr, -1, 0, img.out()),
+        KGGML_STATUS_CANCELLED);
     EXPECT_TRUE(contains(kggml_upscaler_last_error(), "latched"));
     kggml_upscaler_clear_abort(stub.get());
-    EXPECT_EQ(kggml_upscaler_test_simulate_upscale(stub.get(), &rgb.view, 6, nullptr, nullptr, nullptr, -1, 0,
-                                                   img.out()),
-              KGGML_STATUS_OK);
+    EXPECT_EQ(
+        kggml_upscaler_test_simulate_upscale(stub.get(), &rgb.view, 6, nullptr, nullptr, nullptr, -1, 0, img.out()),
+        KGGML_STATUS_OK);
     EXPECT_EQ(img.img.width, 16u);
 
     // The abort callback stops it as well.

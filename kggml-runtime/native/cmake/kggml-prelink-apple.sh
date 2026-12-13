@@ -60,9 +60,9 @@ if [ -z "${platform}" ]; then
   echo "kggml-prelink-apple.sh: no LC_BUILD_VERSION in $1" >&2
   exit 1
 fi
-# shellcheck disable=SC2086 # word splitting of ${platform} / ${exports} / ${loads} is intended (no spaces; the
-# patterns are passed unquoted to ld, which matches them itself, so glob expansion is turned off first)
+# The --exported-symbol patterns reach ld unexpanded (ld matches them itself): no glob expansion around the call.
 set -f
+# shellcheck disable=SC2086 # word splitting of ${platform} / ${exports} / ${loads} is intended (no spaces: build tree)
 xcrun ld -r -arch "${arch}" -platform_version ${platform} -o "${tmp}" ${exports} ${loads}
 set +f
 xcrun libtool -static -no_warning_for_no_symbols -o "${out}" "${tmp}"

@@ -186,10 +186,6 @@ function(kggml_sd_prepare_sources)
         # - -Wdeprecated-declarations in src/util.cpp only: utf8_to_utf32() / utf32_to_utf8() use std::wstring_convert
         #   with std::codecvt_utf8<char32_t> (deprecated in C++17, still provided by libc++ / libstdc++). MSVC gets the same
         #   via _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING below.
-        set_property(
-            SOURCE "${util_source}"
-            APPEND
-            PROPERTY COMPILE_OPTIONS "-Wno-deprecated-declarations"
-        )
+        set_property(SOURCE "${util_source}" APPEND PROPERTY COMPILE_OPTIONS "-Wno-deprecated-declarations")
     endif()
 endfunction()

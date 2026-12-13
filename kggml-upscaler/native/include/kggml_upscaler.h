@@ -81,11 +81,11 @@ KGGML_UPSCALER_API void kggml_upscaler_clear_last_error(void);
 typedef struct kggml_upscaler kggml_upscaler;
 
 /** Largest output width / height in pixels (input size times the model's scale). */
-#define KGGML_UPSCALER_MAX_DIMENSION 16384
+#define KGGML_UPSCALER_MAX_DIMENSION     16384
 /** tile_size bounds (input pixels per tile edge); KGGML_UPSCALER_NO_TILING runs the whole image as one graph. */
-#define KGGML_UPSCALER_NO_TILING 0
-#define KGGML_UPSCALER_MIN_TILE_SIZE 16
-#define KGGML_UPSCALER_MAX_TILE_SIZE 2048
+#define KGGML_UPSCALER_NO_TILING         0
+#define KGGML_UPSCALER_MIN_TILE_SIZE     16
+#define KGGML_UPSCALER_MAX_TILE_SIZE     2048
 #define KGGML_UPSCALER_DEFAULT_TILE_SIZE 128
 
 typedef struct kggml_upscaler_params {

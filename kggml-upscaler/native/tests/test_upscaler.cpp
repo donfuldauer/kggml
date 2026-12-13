@@ -255,13 +255,11 @@ TEST(UpscalerUpscale, SeveralUpscalersRunConcurrently) {
         threads.emplace_back([&, i] {
             Rgb rgb(32, 20);
             Image img;
-            statuses[static_cast<size_t>(i)] =
-                kggml_upscaler_upscale(upscalers[static_cast<size_t>(i)].get(), &rgb.view, nullptr, nullptr, nullptr,
-                                       img.out());
+            statuses[static_cast<size_t>(i)] = kggml_upscaler_upscale(upscalers[static_cast<size_t>(i)].get(),
+                                                                      &rgb.view, nullptr, nullptr, nullptr, img.out());
             if (img.img.data != nullptr) {
-                results[static_cast<size_t>(i)].assign(img.img.data,
-                                                       img.img.data + static_cast<size_t>(img.img.width) *
-                                                                          img.img.height * 3);
+                results[static_cast<size_t>(i)].assign(img.img.data, img.img.data + static_cast<size_t>(img.img.width) *
+                                                                                        img.img.height * 3);
             }
         });
     }

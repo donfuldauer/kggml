@@ -118,8 +118,7 @@ struct ImageBytes {
         std::array<jint, kImageDimsCount> d{};
         env->GetIntArrayRegion(dims, 0, kImageDimsCount, d.data());
         if (d[0] <= 0 || d[1] <= 0 || d[2] <= 0) return false;
-        const auto expected =
-            static_cast<uint64_t>(d[0]) * static_cast<uint64_t>(d[1]) * static_cast<uint64_t>(d[2]);
+        const auto expected = static_cast<uint64_t>(d[0]) * static_cast<uint64_t>(d[1]) * static_cast<uint64_t>(d[2]);
         const jsize n = env->GetArrayLength(array);
         if (static_cast<uint64_t>(n) != expected) return false;
         bytes.resize(static_cast<size_t>(n));

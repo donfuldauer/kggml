@@ -632,9 +632,9 @@ KGGML_UPSCALER_API kggml_status kggml_upscaler_create(const kggml_upscaler_param
                 throw; // new_upscaler_ctx() (patched) freed what it had built; the guard reports OUT_OF_MEMORY
             } catch (const u::tensor_alloc::AllocationError & e) {
                 // #276: the backend refused the weight buffer; on a GPU the engine may fall back to the CPU.
-                return fail(e.gpu() ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
-                            (std::string("stable-diffusion.cpp could not allocate the ESRGAN weights: ") + e.what())
-                                .c_str());
+                return fail(
+                    e.gpu() ? KGGML_STATUS_BACKEND_UNAVAILABLE : KGGML_STATUS_OUT_OF_MEMORY,
+                    (std::string("stable-diffusion.cpp could not allocate the ESRGAN weights: ") + e.what()).c_str());
             } catch (const u::tensor_alloc::UploadError & e) {
                 // #317: a GPU backend failed a weight upload; the engine may fall back to the CPU.
                 return fail(KGGML_STATUS_BACKEND_UNAVAILABLE, e.what());
@@ -654,8 +654,9 @@ KGGML_UPSCALER_API kggml_status kggml_upscaler_create(const kggml_upscaler_param
         }
         upscaler->scale = get_upscale_factor(upscaler->ctx);
         if (upscaler->scale != 1 && upscaler->scale != 2 && upscaler->scale != 4) {
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                        ("unsupported ESRGAN scale " + std::to_string(upscaler->scale) + " (expected 1, 2 or 4)").c_str());
+            return fail(
+                KGGML_STATUS_MODEL_LOAD_FAILED,
+                ("unsupported ESRGAN scale " + std::to_string(upscaler->scale) + " (expected 1, 2 or 4)").c_str());
         }
         *out_upscaler = upscaler.release();
         return KGGML_STATUS_OK;
@@ -755,7 +756,8 @@ KGGML_UPSCALER_API kggml_status kggml_upscaler_test_create_stub(int32_t scale, k
     return guarded(__func__, [&] {
         if (out_upscaler == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_upscaler is NULL");
         *out_upscaler = nullptr;
-        if (scale != 1 && scale != 2 && scale != 4) return fail(KGGML_STATUS_INVALID_ARGUMENT, "scale must be 1, 2 or 4");
+        if (scale != 1 && scale != 2 && scale != 4)
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "scale must be 1, 2 or 4");
         auto upscaler = std::make_unique<kggml_upscaler>();
         upscaler->scale = scale;
         *out_upscaler = upscaler.release();

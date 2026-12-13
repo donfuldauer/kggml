@@ -219,13 +219,7 @@ if(APPLE AND KGGML_RUNTIME_MONOLITHIC)
 else()
     set(_kggml_upscaler_library_type SHARED)
 endif()
-add_library(
-    kggml_upscaler
-    ${_kggml_upscaler_library_type}
-    ${_kggml_own_sources}
-    ${_kggml_sd_src}
-    ${_kggml_sd_zip_src}
-)
+add_library(kggml_upscaler ${_kggml_upscaler_library_type} ${_kggml_own_sources} ${_kggml_sd_src} ${_kggml_sd_zip_src})
 add_library(kggml::upscaler ALIAS kggml_upscaler)
 
 target_include_directories(
@@ -264,11 +258,7 @@ target_compile_definitions(
 
 set_target_properties(
     kggml_upscaler
-    PROPERTIES
-        C_VISIBILITY_PRESET hidden
-        CXX_VISIBILITY_PRESET hidden
-        VISIBILITY_INLINES_HIDDEN ON
-        EXPORT_NAME upscaler
+    PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON EXPORT_NAME upscaler
 )
 if(NOT ANDROID)
     set_target_properties(kggml_upscaler PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})

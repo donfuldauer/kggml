@@ -44,8 +44,8 @@ foreach(_site "ggml_log_set(ggml_log_callback_default, nullptr);" "->load_from_f
     file(WRITE "${KGGML_SD_WORK_DIR}/src/upscaler.cpp" "${_source}")
     execute_process(
         COMMAND
-            "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${KGGML_SD_WORK_DIR}/src" "-DKGGML_SD_OUT_DIR=${KGGML_SD_WORK_DIR}/bad"
-            -P "${KGGML_UPSCALER_PATCH_SCRIPT}"
+            "${CMAKE_COMMAND}" "-DKGGML_SD_SRC_DIR=${KGGML_SD_WORK_DIR}/src"
+            "-DKGGML_SD_OUT_DIR=${KGGML_SD_WORK_DIR}/bad" -P "${KGGML_UPSCALER_PATCH_SCRIPT}"
         RESULT_VARIABLE _result
         OUTPUT_QUIET
         ERROR_QUIET
