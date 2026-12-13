@@ -16,15 +16,16 @@ internal object KggmlWhisperJni {
     /**
      * Number of ints in the `ints` argument of [nativeTranscribe]: threads, translate, no_context, single_segment,
      * no_timestamps, max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst, token_timestamps, max_len,
-     * split_on_word, audio_ctx.
+     * split_on_word, audio_ctx, then the VAD's min_speech_ms, min_silence_ms, max_speech_s, speech_pad_ms, overlap_ms
+     * (#302).
      */
-    const val TRANSCRIBE_INT_COUNT: Int = 15
+    const val TRANSCRIBE_INT_COUNT: Int = 20
 
     /**
      * Number of floats in the `floats` argument of [nativeTranscribe]: temperature, temperature_inc, no_speech_thold,
-     * entropy_thold, logprob_thold, thold_pt, thold_ptsum.
+     * entropy_thold, logprob_thold, thold_pt, thold_ptsum, vad threshold.
      */
-    const val TRANSCRIBE_FLOAT_COUNT: Int = 7
+    const val TRANSCRIBE_FLOAT_COUNT: Int = 8
 
     /** Slots of the `out` argument of [nativeGetSegmentTokenData]: ids, flags, times, probs, texts. */
     const val TOKEN_DATA_SLOTS: Int = 5
@@ -59,7 +60,7 @@ internal object KggmlWhisperJni {
 
     @JvmStatic external fun nativeAbortRequested(handle: Long): Int
 
-    /** `ints` / `floats` in [TRANSCRIBE_INT_COUNT] / [TRANSCRIBE_FLOAT_COUNT] order. */
+    /** `ints` / `floats` in [TRANSCRIBE_INT_COUNT] / [TRANSCRIBE_FLOAT_COUNT] order; [vad] a VAD handle or 0. */
     @JvmStatic external fun nativeTranscribe(
         handle: Long,
         samples: FloatArray,
@@ -68,6 +69,7 @@ internal object KggmlWhisperJni {
         initialPromptUtf8: ByteArray?,
         ints: IntArray,
         floats: FloatArray,
+        vad: Long,
     ): Int
 
     @JvmStatic external fun nativeSegmentCount(handle: Long, out: IntArray): Int
@@ -131,10 +133,48 @@ internal object KggmlWhisperJni {
         initialPromptUtf8: ByteArray?,
         ints: IntArray,
         floats: FloatArray,
+        vad: Long,
         promptTokens: IntArray,
         promptCount: Int,
         listener: Any?,
     ): Int
+
+    /** [modelPathUtf8]: the path as UTF-8; `outHandle[0]` receives the VAD handle (#302). */
+    @JvmStatic external fun nativeVadInit(modelPathUtf8: ByteArray, threads: Int, outHandle: LongArray): Int
+
+    @JvmStatic external fun nativeVadFree(vad: Long)
+
+    @JvmStatic external fun nativeVadWindowSamples(vad: Long, out: IntArray): Int
+
+    @JvmStatic external fun nativeVadReset(vad: Long): Int
+
+    @JvmStatic external fun nativeVadRequestAbort(vad: Long)
+
+    /** Probabilities of `samples[offset, offset + count)` into [probs]; `outCount[0]` = their number. */
+    @JvmStatic external fun nativeVadProbabilities(
+        vad: Long,
+        samples: FloatArray,
+        offset: Int,
+        count: Int,
+        probs: FloatArray,
+        outCount: IntArray,
+    ): Int
+
+    /**
+     * Speech regions of the first [count] samples; `ints` = min_speech_ms, min_silence_ms, max_speech_s, speech_pad_ms,
+     * overlap_ms. `out[0]` receives a `LongArray` of start, end pairs.
+     */
+    @JvmStatic external fun nativeVadDetectSpeech(
+        vad: Long,
+        samples: FloatArray,
+        count: Int,
+        ints: IntArray,
+        threshold: Float,
+        out: Array<Any?>,
+    ): Int
+
+    /** Speech regions of the last transcription on [handle] ([state] = 0) or [state]: `out[0]` = start, end pairs. */
+    @JvmStatic external fun nativeSpeechRegions(handle: Long, state: Long, out: Array<Any?>): Int
 
     @JvmStatic external fun nativeStateSegmentCount(state: Long, out: IntArray): Int
 
@@ -239,6 +279,12 @@ internal object KggmlWhisperJni {
 
     /** Test hook: live native streaming states in this process, or -1 when unavailable. */
     @JvmStatic external fun nativeTestLiveStateCount(): Long
+
+    /** Test hook: live native VAD handles in this process (#302), or -1 when unavailable. */
+    @JvmStatic external fun nativeTestLiveVadCount(): Long
+
+    /** Test hook: whisper_full_with_state() calls in this process (#302), or -1 when unavailable. */
+    @JvmStatic external fun nativeTestFullCallCount(): Long
 
     /** Test hook: prompt tokens the last decode on [state] handed to whisper.cpp, or null when unavailable. */
     @JvmStatic external fun nativeTestStateLastPrompt(state: Long): IntArray?

@@ -5,6 +5,8 @@
 #include "coreml_gate.hpp"
 #include "guard.hpp"
 #include "resampler.hpp"
+#include "upstream_vad.hpp"
+#include "vad_splice.hpp"
 #include "weight_alloc.hpp"
 
 #if defined(KGGML_WHISPER_TEST_HOOKS)
@@ -21,7 +23,9 @@
 #include <climits>
 #include <cmath>
 #include <cstddef>
+#include <cfloat>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -76,6 +80,11 @@ struct kggml_whisper_context {
     int32_t n_segments = 0;
     int64_t audio_ms = INT64_MAX; // length of the caller's audio of the last call; times past it are padding
 
+    // #302: the speech regions and the spliced -> original time map of the last transcription with a VAD.
+    std::vector<kggml_whisper_speech_region> speech_regions;
+    kggml::whisper::vad::Mapping vad_mapping;
+    std::vector<float> vad_scratch; // the spliced speech of the last transcription with a VAD
+
     ~kggml_whisper_context() {
         if (state != nullptr) {
             whisper_free_state(state);
@@ -111,6 +120,9 @@ struct kggml_whisper_state {
     int32_t last_lang_id = -1;
     float last_lang_prob = -1.0f;
     std::vector<float> pad_scratch;
+    std::vector<kggml_whisper_speech_region> speech_regions; // #302, as in kggml_whisper_context
+    kggml::whisper::vad::Mapping vad_mapping;
+    std::vector<float> vad_scratch;
 #if defined(KGGML_WHISPER_TEST_HOOKS)
     std::vector<int32_t> last_prompt;
 #endif
@@ -131,6 +143,57 @@ struct kggml_whisper_state {
         }
 #if defined(KGGML_WHISPER_TEST_HOOKS)
         g_live_states.fetch_sub(1, std::memory_order_relaxed);
+#endif
+    }
+};
+
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+namespace {
+std::atomic<int64_t> g_live_vads{0};
+std::atomic<int64_t> g_full_calls{0};
+} // namespace
+#endif
+
+/// A Silero VAD model and its LSTM state (#302). Runs on the CPU only.
+struct kggml_whisper_vad {
+    whisper_vad_context * vctx = nullptr;
+    int32_t n_window = 0;
+    bool holds_runtime_ref = false;
+    std::atomic<bool> abort{false};
+
+    std::vector<float> probs; // scratch of kggml_whisper_vad_detect_speech()
+
+    // kggml_whisper_vad_detect_speech(): the regions of the last call, kept for its BUFFER_TOO_SMALL retry.
+    bool cache_valid = false;
+    const float * cache_samples = nullptr;
+    int32_t cache_n_samples = 0;
+    kggml_whisper_vad_params cache_params{};
+    std::vector<kggml_whisper_speech_region> cache_regions;
+
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    std::atomic<int64_t> blocks{0};              // detection blocks run by the last call
+    std::atomic<int64_t> abort_after_blocks{-1}; // test countdown: abort once this many blocks ran
+#endif
+
+    kggml_whisper_vad() {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+        g_live_vads.fetch_add(1, std::memory_order_relaxed);
+#endif
+    }
+    kggml_whisper_vad(const kggml_whisper_vad &) = delete;
+    kggml_whisper_vad & operator=(const kggml_whisper_vad &) = delete;
+    kggml_whisper_vad(kggml_whisper_vad &&) = delete;
+    kggml_whisper_vad & operator=(kggml_whisper_vad &&) = delete;
+
+    ~kggml_whisper_vad() {
+        if (vctx != nullptr) {
+            whisper_vad_free(vctx);
+        }
+        if (holds_runtime_ref) {
+            kggml_runtime_shutdown();
+        }
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+        g_live_vads.fetch_sub(1, std::memory_order_relaxed);
 #endif
     }
 };
@@ -352,6 +415,8 @@ kggml_whisper_context_params default_context_params() {
     return p;
 }
 
+kggml_whisper_vad_params default_vad_params();
+
 kggml_whisper_transcribe_params default_transcribe_params() {
     kggml_whisper_transcribe_params p{};
     p.language = nullptr;
@@ -378,6 +443,8 @@ kggml_whisper_transcribe_params default_transcribe_params() {
     p.max_len = 0;
     p.split_on_word = 1;
     p.audio_ctx = 0;
+    p.vad = nullptr;
+    p.vad_params = default_vad_params();
     return p;
 }
 
@@ -665,6 +732,7 @@ kggml_status status_from_full_rc(int rc) noexcept {
 int run_full(kggml_whisper_context * context, whisper_state * state, const whisper_full_params & wparams,
              const float * feed, size_t n_feed) {
 #if defined(KGGML_WHISPER_TEST_HOOKS)
+    g_full_calls.fetch_add(1, std::memory_order_relaxed);
     if (const int32_t forced = std::exchange(context->forced_full_rc, 0); forced != 0) {
         return forced;
     }
@@ -748,10 +816,13 @@ int64_t clamp_to_audio(int64_t ms, int64_t audio_ms) {
     return ms > audio_ms ? audio_ms : ms;
 }
 
-void read_segment(whisper_state * st, int32_t index, int64_t audio_ms, kggml_whisper_segment * out_segment) {
-    // centiseconds -> ms
-    out_segment->t0_ms = clamp_to_audio(whisper_full_get_segment_t0_from_state(st, index) * 10, audio_ms);
-    out_segment->t1_ms = clamp_to_audio(whisper_full_get_segment_t1_from_state(st, index) * 10, audio_ms);
+void read_segment(whisper_state * st, int32_t index, int64_t audio_ms, const vad::Mapping & mapping,
+                  kggml_whisper_segment * out_segment) {
+    // Spliced times (#302) mapped back to the input, then centiseconds -> ms.
+    const int64_t t0 = vad::map_segment_t0(whisper_full_get_segment_t0_from_state(st, index), mapping);
+    const int64_t t1 = vad::map_segment_t1(whisper_full_get_segment_t1_from_state(st, index), t0, mapping);
+    out_segment->t0_ms = clamp_to_audio(t0 * 10, audio_ms);
+    out_segment->t1_ms = clamp_to_audio(t1 * 10, audio_ms);
     out_segment->no_speech_prob = whisper_full_get_segment_no_speech_prob_from_state(st, index);
     const char * text = whisper_full_get_segment_text_from_state(st, index);
     out_segment->text = text != nullptr ? text : "";
@@ -780,7 +851,8 @@ int64_t centis_to_ms(int64_t centis) {
 
 /// Token data of segment `index` of `st` with the BUFFER_TOO_SMALL size-query protocol (#303).
 kggml_status copy_token_data(whisper_context * ctx, whisper_state * st, int32_t index, int64_t audio_ms,
-                             kggml_whisper_token * out, int32_t capacity, int32_t * out_count) {
+                             const vad::Mapping & mapping, kggml_whisper_token * out, int32_t capacity,
+                             int32_t * out_count) {
     if (capacity < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "capacity must be >= 0");
     const int n = std::max(0, whisper_full_n_tokens_from_state(st, index));
     *out_count = n;
@@ -794,10 +866,15 @@ kggml_status copy_token_data(whisper_context * ctx, whisper_state * st, int32_t 
         kggml_whisper_token & t = out[j];
         t.id = d.id;
         t.flags = d.id >= eot ? KGGML_WHISPER_TOKEN_SPECIAL : 0;
-        t.t0_ms = clamp_to_audio(centis_to_ms(d.t0), audio_ms);
-        t.t1_ms = clamp_to_audio(centis_to_ms(d.t1), audio_ms);
-        t.dtw_t0_ms = clamp_to_audio(centis_to_ms(d.t_dtw_start), audio_ms);
-        t.dtw_t1_ms = clamp_to_audio(centis_to_ms(d.t_dtw), audio_ms);
+        // Spliced times (#302) mapped segment-aware like upstream's whisper_full_get_token_*_from_state(); a mapped
+        // heuristic end keeps a strictly positive duration.
+        const int64_t t0 = vad::map_token_time(d.t0, mapping);
+        int64_t t1 = vad::map_token_time(d.t1, mapping);
+        if (mapping.active() && t0 >= 0 && t1 >= 0 && t1 < t0 + 1) t1 = t0 + 1;
+        t.t0_ms = clamp_to_audio(centis_to_ms(t0), audio_ms);
+        t.t1_ms = clamp_to_audio(centis_to_ms(t1), audio_ms);
+        t.dtw_t0_ms = clamp_to_audio(centis_to_ms(vad::map_token_time(d.t_dtw_start, mapping)), audio_ms);
+        t.dtw_t1_ms = clamp_to_audio(centis_to_ms(vad::map_token_time(d.t_dtw, mapping)), audio_ms);
         t.p = d.p;
         t.plog = d.plog;
         const char * text = whisper_token_to_str(ctx, d.id);
@@ -937,6 +1014,242 @@ kggml_status alignment_heads_for(const char * model_path, int32_t requested, Ahe
     return resolve_alignment_heads(requested, header, out);
 }
 
+// ---- Logging (#302) ----------------------------------------------------------------------------------------
+
+/// Where filtered whisper / ggml messages go: ggml's logger at the first context or VAD init.
+std::atomic<ggml_log_callback> g_log_sink{nullptr};
+std::atomic<void *> g_log_sink_data{nullptr};
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+/// kggml_whisper_test_capture_log(): receives the filtered messages instead of the sink while set.
+std::atomic<kggml_whisper_test_log_fn> g_test_log{nullptr};
+std::atomic<void *> g_test_log_data{nullptr};
+#endif
+/// Whether the last message on this thread was a dropped VAD line, so its GGML_LOG_LEVEL_CONT lines are dropped too.
+thread_local bool t_dropping_vad_line = false;
+
+/// whisper_log_set() callback: drops whisper.cpp's INFO / DEBUG lines of the VAD (several per detection, i.e. per
+/// stream drain) and forwards everything else unchanged.
+void filtered_log(ggml_log_level level, const char * text, void * /*user_data*/) {
+    if (level == GGML_LOG_LEVEL_CONT) {
+        if (t_dropping_vad_line) return;
+    } else {
+        t_dropping_vad_line = (level == GGML_LOG_LEVEL_INFO || level == GGML_LOG_LEVEL_DEBUG) && text != nullptr &&
+                              std::strncmp(text, "whisper_vad", 11) == 0;
+        if (t_dropping_vad_line) return;
+    }
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    if (const kggml_whisper_test_log_fn capture = g_test_log.load(std::memory_order_acquire); capture != nullptr) {
+        capture(static_cast<int32_t>(level), text, g_test_log_data.load(std::memory_order_acquire));
+        return;
+    }
+#endif
+    const ggml_log_callback sink = g_log_sink.load(std::memory_order_acquire);
+    if (sink != nullptr) {
+        sink(level, text, g_log_sink_data.load(std::memory_order_acquire));
+    }
+}
+
+void install_log_filter() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        ggml_log_callback callback = nullptr;
+        void * user_data = nullptr;
+        ggml_log_get(&callback, &user_data);
+        if (callback != filtered_log) {
+            g_log_sink_data.store(user_data, std::memory_order_release);
+            g_log_sink.store(callback, std::memory_order_release);
+        }
+        whisper_log_set(filtered_log, nullptr);
+    });
+}
+
+// ---- Silero VAD (#302) --------------------------------------------------------------------------------------
+
+/// Windows per abortable detection block: 960 x 512 samples = 30.72 s.
+constexpr int kVadBlockWindows = 960;
+
+kggml_whisper_vad_params default_vad_params() {
+    kggml_whisper_vad_params p{};
+    p.threshold = 0.5f;
+    p.min_speech_ms = 250;
+    p.min_silence_ms = 100;
+    p.max_speech_s = 0;
+    p.speech_pad_ms = 30;
+    p.overlap_ms = 100;
+    return p;
+}
+
+kggml_status check_vad_params(const kggml_whisper_vad_params & p) {
+    if (!std::isfinite(p.threshold) || p.threshold <= 0.0f || p.threshold >= 1.0f) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "vad threshold must be in (0, 1)");
+    }
+    if (p.min_speech_ms < 0 || p.min_silence_ms < 0 || p.max_speech_s < 0 || p.speech_pad_ms < 0 || p.overlap_ms < 0) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    "vad min_speech_ms, min_silence_ms, max_speech_s, speech_pad_ms and overlap_ms must be >= 0");
+    }
+    // Upstream converts the ms values to samples in int: keep every product with the sample rate in range.
+    constexpr int32_t kMaxMs = INT32_MAX / vad::kSampleRate;
+    if (p.min_speech_ms > kMaxMs || p.min_silence_ms > kMaxMs || p.speech_pad_ms > kMaxMs || p.overlap_ms > kMaxMs) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "vad durations must be at most 134217 ms");
+    }
+    return KGGML_STATUS_OK;
+}
+
+whisper_vad_params to_upstream(const kggml_whisper_vad_params & p) {
+    whisper_vad_params w = whisper_vad_default_params();
+    w.threshold = p.threshold;
+    w.min_speech_duration_ms = p.min_speech_ms;
+    w.min_silence_duration_ms = p.min_silence_ms;
+    w.max_speech_duration_s = p.max_speech_s == 0 ? FLT_MAX : static_cast<float>(p.max_speech_s);
+    w.speech_pad_ms = p.speech_pad_ms;
+    w.samples_overlap = static_cast<float>(p.overlap_ms) / 1000.0f;
+    return w;
+}
+
+kggml_status check_vad(const kggml_whisper_vad * vad) {
+    if (vad == nullptr || vad->vctx == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "vad is NULL");
+    return KGGML_STATUS_OK;
+}
+
+kggml_status check_vad_samples(const float * samples, int32_t n_samples) {
+    if (n_samples < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_samples must be >= 0");
+    if (samples == nullptr && n_samples > 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "samples is NULL");
+    return KGGML_STATUS_OK;
+}
+
+/// Probabilities a detection over `n` samples produces: one per window, the last one zero-padded.
+int32_t vad_prob_count(const kggml_whisper_vad * vad, int32_t n) {
+    return static_cast<int32_t>((static_cast<int64_t>(n) + vad->n_window - 1) / vad->n_window);
+}
+
+/**
+ * One probability per window of `samples` into `out`, continuing the LSTM state (reset first with `reset`), in blocks
+ * of kVadBlockWindows windows with `aborted()` checked before each: the probabilities equal one upstream detection call
+ * over the whole input, because every block but the last is a whole number of windows. `trip()` is the test hook's
+ * simulated cancellation (KGGML_WHISPER_TEST_HOOKS builds).
+ */
+template <typename Aborted, typename Trip>
+kggml_status vad_probabilities(kggml_whisper_vad * vad, const float * samples, int32_t n_samples, bool reset,
+                               Aborted aborted, [[maybe_unused]] Trip trip, std::vector<float> & out) {
+    out.clear();
+    out.reserve(static_cast<size_t>(vad_prob_count(vad, n_samples)));
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    vad->blocks.store(0, std::memory_order_relaxed);
+#endif
+    if (reset) whisper_vad_reset_state(vad->vctx);
+    const int64_t block = static_cast<int64_t>(kVadBlockWindows) * vad->n_window;
+    for (int64_t offset = 0; offset < n_samples; offset += block) {
+        if (aborted()) return fail(KGGML_STATUS_CANCELLED, "speech detection cancelled");
+        const auto length = static_cast<int>(std::min<int64_t>(block, n_samples - offset));
+        if (!whisper_vad_detect_speech_no_reset(vad->vctx, samples + offset, length)) {
+            return fail(KGGML_STATUS_NATIVE_FAILURE, "whisper_vad_detect_speech_no_reset failed");
+        }
+        const int n = whisper_vad_n_probs(vad->vctx);
+        const float * probs = whisper_vad_probs(vad->vctx);
+        if (n > 0 && probs != nullptr) out.insert(out.end(), probs, probs + n);
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+        const int64_t blocks = vad->blocks.fetch_add(1, std::memory_order_relaxed) + 1;
+        const int64_t after = vad->abort_after_blocks.load(std::memory_order_relaxed);
+        if (after >= 0 && blocks >= after) trip();
+#endif
+    }
+    if (aborted()) return fail(KGGML_STATUS_CANCELLED, "speech detection cancelled");
+    return KGGML_STATUS_OK;
+}
+
+/// Upstream's segmentation of `probs` with `params`, as centisecond regions.
+kggml_status vad_regions(kggml_whisper_vad * vad, std::vector<float> & probs, const kggml_whisper_vad_params & params,
+                         std::vector<vad::Region> & out) {
+    out.clear();
+    const std::unique_ptr<whisper_vad_segments, void (*)(whisper_vad_segments *)> segments(
+        kggml_upstream_vad_segments_from_probs(vad->vctx, to_upstream(params), probs), whisper_vad_free_segments);
+    if (segments == nullptr) return fail(KGGML_STATUS_NATIVE_FAILURE, "whisper_vad_segments_from_probs failed");
+    const int n = whisper_vad_segments_n_segments(segments.get());
+    out.reserve(static_cast<size_t>(std::max(n, 0)));
+    for (int i = 0; i < n; ++i) {
+        // Centiseconds stored as float by upstream: exact below 2^24 cs (46 h).
+        out.push_back({static_cast<int64_t>(std::llround(whisper_vad_segments_get_segment_t0(segments.get(), i))),
+                       static_cast<int64_t>(std::llround(whisper_vad_segments_get_segment_t1(segments.get(), i)))});
+    }
+    return KGGML_STATUS_OK;
+}
+
+void to_ms(const std::vector<vad::Region> & regions, std::vector<kggml_whisper_speech_region> & out) {
+    out.clear();
+    out.reserve(regions.size());
+    for (const auto & r : regions) out.push_back({r.start * 10, r.end * 10});
+}
+
+/// The VAD of one transcription (kggml_whisper_transcribe_params.vad / vad_params), validated.
+struct VadRequest {
+    kggml_whisper_vad * vad = nullptr;
+    kggml_whisper_vad_params params{};
+};
+
+kggml_status vad_request(const kggml_whisper_transcribe_params * params, VadRequest & out) {
+    out = {};
+    if (params == nullptr || params->vad == nullptr) return KGGML_STATUS_OK;
+    if (const auto s = check_vad(params->vad); s != KGGML_STATUS_OK) return s;
+    if (const auto s = check_vad_params(params->vad_params); s != KGGML_STATUS_OK) return s;
+    out.vad = params->vad;
+    out.params = params->vad_params;
+    return KGGML_STATUS_OK;
+}
+
+/// Detects the speech of `samples` and splices it into `spliced` with its time map (`mapping`) and regions (ms).
+template <typename Aborted, typename Trip>
+kggml_status run_vad(const VadRequest & request, const float * samples, size_t n_samples, Aborted aborted, Trip trip,
+                     std::vector<float> & spliced, vad::Mapping & mapping,
+                     std::vector<kggml_whisper_speech_region> & regions) {
+    const auto n = static_cast<int32_t>(n_samples); // check_samples() bounds n_samples by INT_MAX
+    std::vector<float> probs;
+    if (const auto s = vad_probabilities(request.vad, samples, n, true, aborted, trip, probs); s != KGGML_STATUS_OK) {
+        return s;
+    }
+    std::vector<vad::Region> cs;
+    if (const auto s = vad_regions(request.vad, probs, request.params, cs); s != KGGML_STATUS_OK) return s;
+    to_ms(cs, regions);
+    vad::splice(samples, n, cs, request.params.overlap_ms * (vad::kSampleRate / 1000), spliced, mapping);
+    return KGGML_STATUS_OK;
+}
+
+/// Clears the VAD results of a context / state when a transcription does not complete (kept with `ok = true`).
+struct VadResultGuard {
+    std::vector<kggml_whisper_speech_region> & regions;
+    vad::Mapping & mapping;
+    bool ok = false;
+    VadResultGuard(std::vector<kggml_whisper_speech_region> & r, vad::Mapping & m) : regions(r), mapping(m) {
+        regions.clear();
+        mapping.clear();
+    }
+    VadResultGuard(const VadResultGuard &) = delete;
+    VadResultGuard & operator=(const VadResultGuard &) = delete;
+    VadResultGuard(VadResultGuard &&) = delete;
+    VadResultGuard & operator=(VadResultGuard &&) = delete;
+    ~VadResultGuard() {
+        if (!ok) {
+            regions.clear();
+            mapping.clear();
+        }
+    }
+};
+
+kggml_status copy_region(const std::vector<kggml_whisper_speech_region> & regions, int32_t index,
+                         kggml_whisper_speech_region * out) {
+    if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+    if (index < 0 || static_cast<size_t>(index) >= regions.size()) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, ("speech region index " + std::to_string(index) +
+                                                    " out of range [0, " + std::to_string(regions.size()) + ")")
+                                                       .c_str());
+    }
+    *out = regions[static_cast<size_t>(index)];
+    return KGGML_STATUS_OK;
+}
+
+int32_t region_count(const std::vector<kggml_whisper_speech_region> & regions) {
+    return static_cast<int32_t>(std::min(regions.size(), static_cast<size_t>(INT32_MAX)));
+}
+
 } // namespace
 } // namespace kggml::whisper
 
@@ -1023,19 +1336,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_init_from_file(const char * model_p
             return fail(rt, (std::string("kggml_runtime_init failed: ") + kggml_runtime_last_error()).c_str());
         }
         context->holds_runtime_ref = true;
-#if defined(__ANDROID__)
-        {
-            // whisper.cpp puts its own logger (stderr) back into ggml whenever it creates a backend; give it the
-            // runtime's logcat logger instead, installed by kggml_runtime_init (#220).
-            static std::once_flag log_once;
-            std::call_once(log_once, [] {
-                ggml_log_callback callback = nullptr;
-                void * user_data = nullptr;
-                ggml_log_get(&callback, &user_data);
-                whisper_log_set(callback, user_data);
-            });
-        }
-#endif
+        // whisper.cpp puts its own logger back into ggml whenever it creates a backend; give it ggml's current logger
+        // (the runtime's logcat logger on Android, #220), behind the filter of whisper's per-call VAD lines (#302).
+        kggml::whisper::install_log_filter();
 
         if (p.backend == KGGML_BACKEND_COREML) {
             if (kggml_whisper_has_coreml() == 0) {
@@ -1284,6 +1587,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_detect_language(kggml_whisper_conte
         context->n_segments = 0; // the built-in state's decoder results are replaced below
         context->last_lang_id = -1;
         context->last_lang_prob = -1.0f;
+        context->speech_regions.clear();
+        context->vad_mapping.clear();
         if (context->n_languages <= 1) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "cannot detect a language: the model is English-only");
         }
@@ -1338,6 +1643,179 @@ KGGML_WHISPER_API int32_t kggml_whisper_abort_requested(const kggml_whisper_cont
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Voice activity detection (#302)
+// ---------------------------------------------------------------------------------------------------------
+
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_default_params(kggml_whisper_vad_params * params) {
+    return guarded(__func__, [&] {
+        if (params == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "params is NULL");
+        *params = kggml::whisper::default_vad_params();
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_init_from_file(const char * path, int32_t n_threads,
+                                                                kggml_whisper_vad ** out_vad) {
+    return guarded(__func__, [&] {
+        if (out_vad == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_vad is NULL");
+        *out_vad = nullptr;
+        if (path == nullptr || path[0] == '\0') return fail(KGGML_STATUS_INVALID_ARGUMENT, "path is NULL or empty");
+        if (n_threads < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_threads must be >= 0");
+
+        auto vad = std::make_unique<kggml_whisper_vad>();
+        const kggml_status rt = kggml_runtime_init();
+        if (rt != KGGML_STATUS_OK) {
+            return fail(rt, (std::string("kggml_runtime_init failed: ") + kggml_runtime_last_error()).c_str());
+        }
+        vad->holds_runtime_ref = true;
+        kggml::whisper::install_log_filter();
+        {
+            std::FILE * f = std::fopen(path, "rb");
+            if (f == nullptr) {
+                return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                            (std::string("cannot open VAD model file '") + path + "'").c_str());
+            }
+            static_cast<void>(std::fclose(f)); // read-only existence probe
+        }
+        whisper_vad_context_params cparams = whisper_vad_default_context_params();
+        cparams.n_threads = kggml::whisper::resolve_threads(n_threads);
+        cparams.use_gpu = false; // upstream forces the CPU anyway
+        bool weights_unallocated = false;
+        try {
+            const kggml::whisper::weight_alloc::Scope alloc_scope;
+            vad->vctx = whisper_vad_init_from_file_with_params(path, cparams);
+            weights_unallocated = alloc_scope.failed();
+        } catch (const std::bad_alloc &) {
+            throw;
+        } catch (const std::exception & e) {
+            // The loader throws for some malformed files (e.g. no buffer type for a tensor): a load failure.
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                        (std::string("invalid VAD model '") + path + "': " + e.what()).c_str());
+        }
+        if (vad->vctx == nullptr) {
+            if (weights_unallocated) {
+                return fail(KGGML_STATUS_OUT_OF_MEMORY,
+                            (std::string("could not allocate the weights of VAD model '") + path + "'").c_str());
+            }
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                        (std::string("'") + path + "' is not a valid Silero VAD model (whisper.cpp ggml format)").c_str());
+        }
+        vad->n_window = kggml_upstream_vad_n_window(vad->vctx);
+        if (vad->n_window <= 0) {
+            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
+                        (std::string("VAD model '") + path + "' has an invalid window size").c_str());
+        }
+        *out_vad = vad.release();
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API void kggml_whisper_vad_free(kggml_whisper_vad * vad) {
+    try {
+        delete vad;
+    } catch (...) { // NOLINT(bugprone-empty-catch): a C ABI free() must swallow everything
+    }
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_window_samples(const kggml_whisper_vad * vad, int32_t * out) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_vad(vad); s != KGGML_STATUS_OK) return s;
+        if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+        *out = vad->n_window;
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_reset(kggml_whisper_vad * vad) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_vad(vad); s != KGGML_STATUS_OK) return s;
+        whisper_vad_reset_state(vad->vctx);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API void kggml_whisper_vad_request_abort(kggml_whisper_vad * vad) {
+    if (vad != nullptr) {
+        vad->abort.store(true, std::memory_order_release);
+    }
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_probabilities(kggml_whisper_vad * vad, const float * samples,
+                                                               int32_t n_samples, float * out_probs, int32_t capacity,
+                                                               int32_t * out_count) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_vad(vad); s != KGGML_STATUS_OK) return s;
+        if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
+        *out_count = 0;
+        vad->abort.store(false, std::memory_order_release);
+        if (const auto s = kggml::whisper::check_vad_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
+        if (capacity < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "capacity must be >= 0");
+        const int32_t needed = kggml::whisper::vad_prob_count(vad, n_samples);
+        *out_count = needed;
+        if (needed > capacity || (needed > 0 && out_probs == nullptr)) {
+            return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
+                        ("probability buffer too small, need " + std::to_string(needed) + " entries").c_str());
+        }
+        std::vector<float> probs;
+        const auto s = kggml::whisper::vad_probabilities(
+            vad, samples, n_samples, false, [vad] { return vad->abort.load(std::memory_order_acquire); },
+            [vad] { vad->abort.store(true, std::memory_order_release); }, probs);
+        if (s != KGGML_STATUS_OK) {
+            *out_count = 0;
+            return s;
+        }
+        if (probs.size() != static_cast<size_t>(needed)) {
+            *out_count = 0;
+            return fail(KGGML_STATUS_NATIVE_FAILURE, "VAD produced an unexpected number of probabilities");
+        }
+        std::copy(probs.begin(), probs.end(), out_probs);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_detect_speech(kggml_whisper_vad * vad, const float * samples,
+                                                               int32_t n_samples,
+                                                               const kggml_whisper_vad_params * params,
+                                                               kggml_whisper_speech_region * out_regions,
+                                                               int32_t capacity, int32_t * out_count) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_vad(vad); s != KGGML_STATUS_OK) return s;
+        if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
+        *out_count = 0;
+        vad->abort.store(false, std::memory_order_release);
+        if (const auto s = kggml::whisper::check_vad_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
+        if (capacity < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "capacity must be >= 0");
+        const kggml_whisper_vad_params p = params != nullptr ? *params : kggml::whisper::default_vad_params();
+        if (const auto s = kggml::whisper::check_vad_params(p); s != KGGML_STATUS_OK) return s;
+
+        const bool cached = vad->cache_valid && vad->cache_samples == samples && vad->cache_n_samples == n_samples &&
+                            std::memcmp(&vad->cache_params, &p, sizeof p) == 0;
+        vad->cache_valid = false;
+        if (!cached) {
+            const auto s = kggml::whisper::vad_probabilities(
+                vad, samples, n_samples, true, [vad] { return vad->abort.load(std::memory_order_acquire); },
+                [vad] { vad->abort.store(true, std::memory_order_release); }, vad->probs);
+            if (s != KGGML_STATUS_OK) return s;
+            std::vector<kggml::whisper::vad::Region> cs;
+            if (const auto r = kggml::whisper::vad_regions(vad, vad->probs, p, cs); r != KGGML_STATUS_OK) return r;
+            kggml::whisper::to_ms(cs, vad->cache_regions);
+        }
+        const int32_t n = kggml::whisper::region_count(vad->cache_regions);
+        *out_count = n;
+        if (n > capacity || (n > 0 && out_regions == nullptr)) {
+            vad->cache_valid = true;
+            vad->cache_samples = samples;
+            vad->cache_n_samples = n_samples;
+            vad->cache_params = p;
+            return fail(KGGML_STATUS_BUFFER_TOO_SMALL,
+                        ("region buffer too small, need " + std::to_string(n) + " entries").c_str());
+        }
+        std::copy(vad->cache_regions.begin(), vad->cache_regions.end(), out_regions);
+        return KGGML_STATUS_OK;
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Transcription
 // ---------------------------------------------------------------------------------------------------------
 
@@ -1359,6 +1837,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
         context->n_segments = 0;
         context->last_lang_id = -1;
         context->last_lang_prob = -1.0f;
+        kggml::whisper::VadResultGuard vad_result(context->speech_regions, context->vad_mapping);
+        context->vad_scratch.clear();
         if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
         context->audio_ms = kggml::whisper::audio_duration_ms(n_samples);
         whisper_full_params wparams{};
@@ -1366,6 +1846,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
         if (const auto s = kggml::whisper::make_full_params(context, params, wparams, language); s != KGGML_STATUS_OK) {
             return s;
         }
+        kggml::whisper::VadRequest vad{};
+        if (const auto s = kggml::whisper::vad_request(params, vad); s != KGGML_STATUS_OK) return s;
 
         context->abort_polls.store(0, std::memory_order_relaxed);
         if (context->abort.load(std::memory_order_acquire)) {
@@ -1377,9 +1859,28 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
         wparams.encoder_begin_callback = kggml::whisper::encoder_begin_callback;
         wparams.encoder_begin_callback_user_data = context;
 
+        const float * input = samples;
+        size_t n_input = n_samples;
+        if (vad.vad != nullptr) {
+            // #302: decode only the detected speech; the times are mapped back by the accessors.
+            const auto s = kggml::whisper::run_vad(
+                vad, samples, n_samples, [context] { return context->abort.load(std::memory_order_acquire); },
+                [context] { context->abort.store(true, std::memory_order_release); }, context->vad_scratch,
+                context->vad_mapping, context->speech_regions);
+            if (s != KGGML_STATUS_OK) return s;
+            if (context->vad_scratch.empty()) {
+                // No speech: no decode, zero segments (upstream's whisper_full does the same).
+                context->last_lang_id = language.detect ? -1 : language.id;
+                vad_result.ok = true;
+                return KGGML_STATUS_OK;
+            }
+            input = context->vad_scratch.data();
+            n_input = context->vad_scratch.size();
+        }
+
         // >= 1000 ms floor: whisper.cpp silently returns no output for < 100 ms and degrades badly below 1 s.
         size_t n_feed = 0;
-        const float * feed = kggml::whisper::pad_to_min_length(samples, n_samples, KGGML_WHISPER_MIN_SAMPLES,
+        const float * feed = kggml::whisper::pad_to_min_length(input, n_input, KGGML_WHISPER_MIN_SAMPLES,
                                                                context->pad_scratch, n_feed);
 
         float lang_prob = -1.0f;
@@ -1413,7 +1914,25 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
         context->n_segments = whisper_full_n_segments_from_state(context->state);
         context->last_lang_id = language.id;
         context->last_lang_prob = lang_prob;
+        vad_result.ok = true;
         return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_speech_region_count(const kggml_whisper_context * context, int32_t * out) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+        *out = kggml::whisper::region_count(context->speech_regions);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_get_speech_region(const kggml_whisper_context * context, int32_t index,
+                                                               kggml_whisper_speech_region * out) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        return kggml::whisper::copy_region(context->speech_regions, index, out);
     });
 }
 
@@ -1434,7 +1953,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment(const kggml_whisper_con
         if (const auto s = kggml::whisper::check_segment_index(index, context->n_segments); s != KGGML_STATUS_OK) {
             return s;
         }
-        kggml::whisper::read_segment(context->state, index, context->audio_ms, out_segment);
+        kggml::whisper::read_segment(context->state, index, context->audio_ms, context->vad_mapping, out_segment);
         return KGGML_STATUS_OK;
     });
 }
@@ -1449,8 +1968,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment_token_data(const kggml_
         if (const auto s = kggml::whisper::check_segment_index(index, context->n_segments); s != KGGML_STATUS_OK) {
             return s;
         }
-        return kggml::whisper::copy_token_data(context->ctx, context->state, index, context->audio_ms, out, capacity,
-                                               out_count);
+        return kggml::whisper::copy_token_data(context->ctx, context->state, index, context->audio_ms,
+                                               context->vad_mapping, out, capacity, out_count);
     });
 }
 
@@ -1538,6 +2057,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         state->n_segments = 0;
         state->last_lang_id = -1;
         state->last_lang_prob = -1.0f;
+        kggml::whisper::VadResultGuard vad_result(state->speech_regions, state->vad_mapping);
+        state->vad_scratch.clear();
         if (const auto s = kggml::whisper::check_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
         state->audio_ms = kggml::whisper::audio_duration_ms(n_samples);
         if (n_prompt_tokens < 0 || (n_prompt_tokens > 0 && prompt_tokens == nullptr)) {
@@ -1556,6 +2077,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         if (const auto s = kggml::whisper::make_full_params(context, params, wparams, language); s != KGGML_STATUS_OK) {
             return s;
         }
+        kggml::whisper::VadRequest vad{};
+        if (const auto s = kggml::whisper::vad_request(params, vad); s != KGGML_STATUS_OK) return s;
 
 #if defined(KGGML_WHISPER_TEST_HOOKS)
         state->last_prompt.assign(prompt_tokens, prompt_tokens + n_prompt_tokens);
@@ -1575,8 +2098,25 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         wparams.new_segment_callback = kggml::whisper::stream_new_segment_callback;
         wparams.new_segment_callback_user_data = &call;
 
+        const float * input = samples;
+        size_t n_input = n_samples;
+        if (vad.vad != nullptr) {
+            const auto s = kggml::whisper::run_vad(
+                vad, samples, n_samples, [&call] { return kggml::whisper::stream_abort_callback(&call); },
+                [context] { context->abort.store(true, std::memory_order_release); }, state->vad_scratch,
+                state->vad_mapping, state->speech_regions);
+            if (s != KGGML_STATUS_OK) return s;
+            if (state->vad_scratch.empty()) {
+                state->last_lang_id = language.detect ? -1 : language.id;
+                vad_result.ok = true;
+                return KGGML_STATUS_OK;
+            }
+            input = state->vad_scratch.data();
+            n_input = state->vad_scratch.size();
+        }
+
         size_t n_feed = 0;
-        const float * feed = kggml::whisper::pad_to_min_length(samples, n_samples, KGGML_WHISPER_MIN_SAMPLES,
+        const float * feed = kggml::whisper::pad_to_min_length(input, n_input, KGGML_WHISPER_MIN_SAMPLES,
                                                                state->pad_scratch, n_feed);
 
         float lang_prob = -1.0f;
@@ -1616,6 +2156,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         state->n_segments = whisper_full_n_segments_from_state(state->state);
         state->last_lang_id = language.id;
         state->last_lang_prob = lang_prob;
+        vad_result.ok = true;
         return KGGML_STATUS_OK;
     });
 }
@@ -1630,6 +2171,24 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_result_language(const kggml_w
         *out_id = state->last_lang_id;
         *out_probability = state->last_lang_prob;
         return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_state_speech_region_count(const kggml_whisper_state * state,
+                                                                       int32_t * out) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
+        if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+        *out = kggml::whisper::region_count(state->speech_regions);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_state_get_speech_region(const kggml_whisper_state * state, int32_t index,
+                                                                     kggml_whisper_speech_region * out) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_state(state); s != KGGML_STATUS_OK) return s;
+        return kggml::whisper::copy_region(state->speech_regions, index, out);
     });
 }
 
@@ -1651,7 +2210,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment(const kggml_whisp
         if (const auto s = kggml::whisper::check_segment_index(index, state->n_segments); s != KGGML_STATUS_OK) {
             return s;
         }
-        kggml::whisper::read_segment(state->state, index, state->audio_ms, out_segment);
+        kggml::whisper::read_segment(state->state, index, state->audio_ms, state->vad_mapping, out_segment);
         return KGGML_STATUS_OK;
     });
 }
@@ -1689,8 +2248,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_token_data(const 
         if (const auto s = kggml::whisper::check_segment_index(index, state->n_segments); s != KGGML_STATUS_OK) {
             return s;
         }
-        return kggml::whisper::copy_token_data(state->ctx, state->state, index, state->audio_ms, out, capacity,
-                                               out_count);
+        return kggml::whisper::copy_token_data(state->ctx, state->state, index, state->audio_ms, state->vad_mapping,
+                                               out, capacity, out_count);
     });
 }
 
@@ -1869,6 +2428,47 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_audio_ctx(const kggml_whisper_
         *out_audio_ctx = kggml_upstream_state_audio_ctx(state != nullptr ? state->state : context->state);
         return KGGML_STATUS_OK;
     });
+}
+
+KGGML_WHISPER_API int64_t kggml_whisper_test_full_call_count(void) {
+    return g_full_calls.load(std::memory_order_relaxed);
+}
+
+KGGML_WHISPER_API int64_t kggml_whisper_test_live_vad_count(void) {
+    return g_live_vads.load(std::memory_order_relaxed);
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_vad_abort_after_blocks(kggml_whisper_vad * vad, int32_t n) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_vad(vad); s != KGGML_STATUS_OK) return s;
+        vad->abort_after_blocks.store(n, std::memory_order_relaxed);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_vad_block_count(const kggml_whisper_vad * vad, int64_t * out) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_vad(vad); s != KGGML_STATUS_OK) return s;
+        if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+        *out = vad->blocks.load(std::memory_order_relaxed);
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API kggml_status kggml_whisper_test_spliced_samples(const kggml_whisper_context * context,
+                                                                  const kggml_whisper_state * state, int64_t * out) {
+    return guarded(__func__, [&] {
+        if (const auto s = kggml::whisper::check_context(context); s != KGGML_STATUS_OK) return s;
+        if (out == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out is NULL");
+        *out = static_cast<int64_t>(state != nullptr ? state->vad_scratch.size() : context->vad_scratch.size());
+        return KGGML_STATUS_OK;
+    });
+}
+
+KGGML_WHISPER_API void kggml_whisper_test_capture_log(kggml_whisper_test_log_fn callback, void * user_data) {
+    kggml::whisper::install_log_filter();
+    kggml::whisper::g_test_log_data.store(user_data, std::memory_order_release);
+    kggml::whisper::g_test_log.store(callback, std::memory_order_release);
 }
 
 KGGML_WHISPER_API int32_t kggml_whisper_test_fit_audio_ctx(int32_t requested, int32_t model_ctx, size_t n_samples,

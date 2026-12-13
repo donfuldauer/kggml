@@ -267,7 +267,11 @@ internal class FakeWhisperBridge(
         check(handle in live.items) { "free of unknown handle $handle" }
         check(handle !in freed.items) { "double free of $handle" }
         freed.add(handle)
+        releaseOrder.add("context:$handle")
     }
+
+    /** Every context, state and VAD free in order (`context:<h>`, `state:<h>`, `vad:<h>`). */
+    val releaseOrder = ConcurrentLog<String>()
 
     private fun checkAlive(handle: Long) {
         check(handle in live.items && handle !in freed.items) { "use of dead handle $handle" }
@@ -318,6 +322,10 @@ internal class FakeWhisperBridge(
         if (abortRequested(handle)) {
             lastErrorMessage = "transcription cancelled before it started"
             return WhisperStatus.CANCELLED
+        }
+        if (!recordVad(handle, samples.copyOf(count), params)) {
+            recordLanguage(handle, -1 to -1f)
+            return WhisperStatus.OK // no speech: no decode, zero segments
         }
         recordLanguage(handle, -1 to -1f)
         return gate.run({ abortRequested(handle) }) {
@@ -390,7 +398,7 @@ internal class FakeWhisperBridge(
 
     override fun segmentCount(handle: Long): RawIntResult {
         checkAlive(handle)
-        return RawIntResult(WhisperStatus.OK, segments.size)
+        return RawIntResult(WhisperStatus.OK, if (handle in noSpeech) 0 else segments.size)
     }
 
     override fun segment(handle: Long, index: Int): RawSegmentResult {
@@ -436,6 +444,7 @@ internal class FakeWhisperBridge(
         val owner = liveStates.items.first { it.first == state }.second
         check(owner !in freed.items) { "state $state freed after its context $owner" }
         freedStateLog.add(state)
+        releaseOrder.add("state:$state")
     }
 
     private fun checkStateAlive(state: Long) {
@@ -495,7 +504,7 @@ internal class FakeWhisperBridge(
             lastErrorMessage = "transcription cancelled"
             return WhisperStatus.CANCELLED
         }
-        val produced = streamSegments(call)
+        val produced = if (recordVad(state, call.samples, params)) streamSegments(call) else emptyList()
         val visible = ArrayList<FakeSegment>()
         for ((i, segment) in produced.withIndex()) {
             visible += segment
@@ -544,6 +553,185 @@ internal class FakeWhisperBridge(
             ?: return RawTokenDataResult(WhisperStatus.INVALID_ARGUMENT)
         tokenDataReads.add(index)
         return fakeTokenData(segment.timed.ifEmpty { listOf(FakeToken(segment.text, segment.startMs, segment.endMs)) })
+    }
+
+    // ---- Silero VAD (#302) ----
+
+    /** One [vadInit] call. */
+    class VadInitCall(val modelPath: String, val threads: Int)
+
+    /** One [vadProbabilities] call: the VAD and the samples it classified. */
+    class VadProbabilityCall(val vad: Long, val samples: FloatArray)
+
+    /** One [vadDetectSpeech] call. */
+    class VadDetectCall(val vad: Long, val samples: FloatArray, val params: RawVadParams)
+
+    /** Result of [vadInit] for a model path (e.g. `MODEL_LOAD_FAILED` for a missing file). */
+    var vadInitStatus: (path: String) -> Int = { WhisperStatus.OK }
+
+    /** Samples per probability. */
+    var vadWindow: Int = 512
+
+    /**
+     * Speech probability of the window starting at stream sample [position] (counted from the VAD's last reset) with
+     * [samples]; by default 0.9 when the window's RMS is at least 0.01, else 0.05.
+     */
+    var vadProbability: (position: Long, samples: FloatArray) -> Float = { _, window ->
+        val rms = kotlin.math.sqrt(window.sumOf { (it * it).toDouble() } / window.size.coerceAtLeast(1))
+        if (rms >= 0.01) 0.9f else 0.05f
+    }
+
+    /** Speech regions (`start_ms, end_ms` pairs) [vadDetectSpeech] and transcriptions with a VAD report. */
+    var vadRegions: (samples: FloatArray, params: RawVadParams) -> LongArray = { samples, params ->
+        defaultRegions(samples, params)
+    }
+
+    /** Status of [vadProbabilities] / [vadDetectSpeech] (after the abort check). */
+    var vadStatus: Int = WhisperStatus.OK
+
+    val vadInits = ConcurrentLog<VadInitCall>()
+    val vadProbabilityCalls = ConcurrentLog<VadProbabilityCall>()
+    val vadDetectCalls = ConcurrentLog<VadDetectCall>()
+    val vadResets = ConcurrentLog<Long>()
+    val vadAbortRequests = ConcurrentLog<Long>()
+    private val nextVad = AtomicLong(0x7000)
+    private val createdVadLog = ConcurrentLog<Long>()
+    private val freedVadLog = ConcurrentLog<Long>()
+    private val vadPositions = AtomicReference<Map<Long, Long>>(emptyMap())
+    private val vadAborts = ConcurrentSet<Long>()
+    private val regionsOf = AtomicReference<Map<Long, LongArray>>(emptyMap())
+    private val noSpeech = ConcurrentSet<Long>()
+
+    val createdVads: List<Long> get() = createdVadLog.items
+    val freedVads: List<Long> get() = freedVadLog.items
+    val liveVadCount: Int get() = createdVads.size - freedVads.size
+
+    private fun checkVadAlive(vad: Long) {
+        check(vad in createdVads && vad !in freedVads) { "use of dead VAD $vad" }
+    }
+
+    override fun vadInit(modelPath: String, threads: Int): RawHandleResult {
+        vadInits.add(VadInitCall(modelPath, threads))
+        val status = vadInitStatus(modelPath)
+        if (status != WhisperStatus.OK) {
+            lastErrorMessage = "fake VAD load failure: '$modelPath'"
+            return RawHandleResult(status, 0L)
+        }
+        val vad = nextVad.fetchAndAdd(1L)
+        createdVadLog.add(vad)
+        return RawHandleResult(WhisperStatus.OK, vad)
+    }
+
+    override fun vadFree(vad: Long) {
+        check(vad in createdVads) { "free of unknown VAD $vad" }
+        check(vad !in freedVads) { "double free of VAD $vad" }
+        freedVadLog.add(vad)
+        releaseOrder.add("vad:$vad")
+    }
+
+    override fun vadWindowSamples(vad: Long): RawIntResult {
+        checkVadAlive(vad)
+        return RawIntResult(WhisperStatus.OK, vadWindow)
+    }
+
+    override fun vadReset(vad: Long): Int {
+        checkVadAlive(vad)
+        vadResets.add(vad)
+        vadPositions.update { it - vad }
+        return WhisperStatus.OK
+    }
+
+    override fun vadRequestAbort(vad: Long) {
+        vadAbortRequests.add(vad)
+        vadAborts.add(vad)
+    }
+
+    override fun vadProbabilities(vad: Long, samples: FloatArray, offset: Int, count: Int): RawFloatsResult {
+        checkVadAlive(vad)
+        vadAborts.remove(vad) // a request is cleared when the next call starts, like the native library
+        val input = samples.copyOfRange(offset, offset + count)
+        vadProbabilityCalls.add(VadProbabilityCall(vad, input))
+        val aborted = gate.run({ vad in vadAborts }) { vad in vadAborts }
+        if (aborted) {
+            lastErrorMessage = "speech detection cancelled"
+            return RawFloatsResult(WhisperStatus.CANCELLED)
+        }
+        if (vadStatus != WhisperStatus.OK) {
+            lastErrorMessage = "fake VAD failure"
+            return RawFloatsResult(vadStatus)
+        }
+        val start = vadPositions.load()[vad] ?: 0L
+        val windows = (count + vadWindow - 1) / vadWindow
+        val probs = FloatArray(windows) { w ->
+            val window = FloatArray(vadWindow)
+            input.copyInto(window, 0, w * vadWindow, minOf(count, (w + 1) * vadWindow))
+            vadProbability(start + w.toLong() * vadWindow, window)
+        }
+        vadPositions.update { it + (vad to start + windows.toLong() * vadWindow) }
+        return RawFloatsResult(WhisperStatus.OK, probs)
+    }
+
+    override fun vadDetectSpeech(vad: Long, samples: FloatArray, count: Int, params: RawVadParams): RawRegionsResult {
+        checkVadAlive(vad)
+        vadAborts.remove(vad)
+        val input = samples.copyOf(count)
+        vadDetectCalls.add(VadDetectCall(vad, input, params))
+        val aborted = gate.run({ vad in vadAborts }) { vad in vadAborts }
+        if (aborted) {
+            lastErrorMessage = "speech detection cancelled"
+            return RawRegionsResult(WhisperStatus.CANCELLED)
+        }
+        if (vadStatus != WhisperStatus.OK) {
+            lastErrorMessage = "fake VAD failure"
+            return RawRegionsResult(vadStatus)
+        }
+        return RawRegionsResult(WhisperStatus.OK, vadRegions(input, params))
+    }
+
+    override fun speechRegions(handle: Long): RawRegionsResult {
+        checkAlive(handle)
+        return RawRegionsResult(WhisperStatus.OK, regionsOf.load()[handle] ?: LongArray(0))
+    }
+
+    override fun stateSpeechRegions(state: Long): RawRegionsResult {
+        checkStateAlive(state)
+        return RawRegionsResult(WhisperStatus.OK, regionsOf.load()[state] ?: LongArray(0))
+    }
+
+    /** Records the VAD result of a transcription on [owner] (a context or state); true when it found speech. */
+    private fun recordVad(owner: Long, samples: FloatArray, params: RawTranscribeParams): Boolean {
+        if (params.vadHandle == 0L) {
+            regionsOf.update { it - owner }
+            noSpeech.remove(owner)
+            return true
+        }
+        checkVadAlive(params.vadHandle)
+        val regions = vadRegions(samples, params.vad)
+        regionsOf.update { it + (owner to regions) }
+        if (regions.isEmpty()) noSpeech.add(owner) else noSpeech.remove(owner)
+        return regions.isNotEmpty()
+    }
+
+    /** Contiguous windows of [vadProbability] >= threshold, as `start_ms, end_ms` pairs (no padding or merging). */
+    private fun defaultRegions(samples: FloatArray, params: RawVadParams): LongArray {
+        val out = ArrayList<Long>()
+        var start = -1L
+        val windows = (samples.size + vadWindow - 1) / vadWindow
+        for (w in 0..windows) {
+            val speech = w < windows && run {
+                val window = FloatArray(vadWindow)
+                samples.copyInto(window, 0, w * vadWindow, minOf(samples.size, (w + 1) * vadWindow))
+                vadProbability(w.toLong() * vadWindow, window) >= params.threshold
+            }
+            val ms = w.toLong() * vadWindow * 1000 / 16_000
+            if (speech && start < 0) start = ms
+            if (!speech && start >= 0) {
+                out += start
+                out += minOf(ms, samples.size * 1000L / 16_000)
+                start = -1
+            }
+        }
+        return out.toLongArray()
     }
 
     override fun resamplerCreate(inputRate: Int, channels: Int, format: Int): RawHandleResult {

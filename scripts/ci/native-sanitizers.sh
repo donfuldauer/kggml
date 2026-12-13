@@ -3,7 +3,8 @@
 # their CTest suites (issue #138):
 #   asan  AddressSanitizer + UndefinedBehaviorSanitizer (+ LeakSanitizer on Linux) -> build/native{,-<engine>}-asan
 #   tsan  ThreadSanitizer                                                          -> build/native{,-<engine>}-tsan
-#   fuzz  libFuzzer targets of the whisper PCM path (kggml-whisper/native/tests/fuzz: fuzz_resampler, fuzz_pcm) built
+#   fuzz  libFuzzer targets of the whisper PCM path and VAD splice (kggml-whisper/native/tests/fuzz: fuzz_resampler,
+#         fuzz_pcm, fuzz_vad_splice, #302) built
 #         with -fsanitize=fuzzer,address,undefined (KGGML_FUZZ=ON) into build/native-whisper-fuzz, each run for
 #         KGGML_FUZZ_SECONDS (default 60) from a generated seed corpus (issue #151). Needs Clang with libFuzzer
 #         (KGGML_FUZZ_CXX, else clang++; Linux: scripts/ci/setup/linux.sh --fuzz; macOS: Homebrew llvm). Crashing
@@ -78,7 +79,7 @@ run_fuzz() {
   kggml_sanitizer_env asan
   mkdir -p "${dir}/artifacts"
   local target status=0
-  for target in resampler pcm; do
+  for target in resampler pcm vad_splice; do
     mkdir -p "${dir}/corpus/${target}"
     echo "==> [fuzz] fuzz_${target} for ${seconds} s"
     "${dir}/fuzz_${target}" -max_total_time="${seconds}" -timeout=10 -rss_limit_mb=4096 -print_final_stats=1 \

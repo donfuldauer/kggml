@@ -30,6 +30,30 @@ final enum class com.donfuldauer.kggml.whisper/WhisperAlignmentHeads : kotlin/En
     final fun values(): kotlin/Array<com.donfuldauer.kggml.whisper/WhisperAlignmentHeads> // com.donfuldauer.kggml.whisper/WhisperAlignmentHeads.values|values#static(){}[0]
 }
 
+sealed interface com.donfuldauer.kggml.whisper.streaming/VadDetector { // com.donfuldauer.kggml.whisper.streaming/VadDetector|null[0]
+    final class Silero : com.donfuldauer.kggml.whisper.streaming/VadDetector { // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero|null[0]
+        constructor <init>(kotlin/Float = ..., kotlin/Float = ...) // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.<init>|<init>(kotlin.Float;kotlin.Float){}[0]
+
+        final val negativeThresholdOffset // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.negativeThresholdOffset|{}negativeThresholdOffset[0]
+            final fun <get-negativeThresholdOffset>(): kotlin/Float // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.negativeThresholdOffset.<get-negativeThresholdOffset>|<get-negativeThresholdOffset>(){}[0]
+        final val threshold // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.threshold|{}threshold[0]
+            final fun <get-threshold>(): kotlin/Float // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.threshold.<get-threshold>|<get-threshold>(){}[0]
+
+        final fun component1(): kotlin/Float // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.component1|component1(){}[0]
+        final fun component2(): kotlin/Float // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.component2|component2(){}[0]
+        final fun copy(kotlin/Float = ..., kotlin/Float = ...): com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.copy|copy(kotlin.Float;kotlin.Float){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper.streaming/VadDetector.Silero.toString|toString(){}[0]
+    }
+
+    final object Energy : com.donfuldauer.kggml.whisper.streaming/VadDetector { // com.donfuldauer.kggml.whisper.streaming/VadDetector.Energy|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper.streaming/VadDetector.Energy.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper.streaming/VadDetector.Energy.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper.streaming/VadDetector.Energy.toString|toString(){}[0]
+    }
+}
+
 sealed interface com.donfuldauer.kggml.whisper/WhisperDecoding { // com.donfuldauer.kggml.whisper/WhisperDecoding|null[0]
     final class BeamSearch : com.donfuldauer.kggml.whisper/WhisperDecoding { // com.donfuldauer.kggml.whisper/WhisperDecoding.BeamSearch|null[0]
         constructor <init>(kotlin/Int = ..., kotlin/Int = ...) // com.donfuldauer.kggml.whisper/WhisperDecoding.BeamSearch.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
@@ -104,7 +128,10 @@ sealed interface com.donfuldauer.kggml.whisper/WhisperEncoderWindow { // com.don
 
 final class com.donfuldauer.kggml.whisper.streaming/VadConfig { // com.donfuldauer.kggml.whisper.streaming/VadConfig|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // com.donfuldauer.kggml.whisper.streaming/VadConfig.<init>|<init>(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper.streaming/VadDetector = ...) // com.donfuldauer.kggml.whisper.streaming/VadConfig.<init>|<init>(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.streaming.VadDetector){}[0]
 
+    final val detector // com.donfuldauer.kggml.whisper.streaming/VadConfig.detector|{}detector[0]
+        final fun <get-detector>(): com.donfuldauer.kggml.whisper.streaming/VadDetector // com.donfuldauer.kggml.whisper.streaming/VadConfig.detector.<get-detector>|<get-detector>(){}[0]
     final val frameMs // com.donfuldauer.kggml.whisper.streaming/VadConfig.frameMs|{}frameMs[0]
         final fun <get-frameMs>(): kotlin/Int // com.donfuldauer.kggml.whisper.streaming/VadConfig.frameMs.<get-frameMs>|<get-frameMs>(){}[0]
     final val maxTurnMs // com.donfuldauer.kggml.whisper.streaming/VadConfig.maxTurnMs|{}maxTurnMs[0]
@@ -124,7 +151,9 @@ final class com.donfuldauer.kggml.whisper.streaming/VadConfig { // com.donfuldau
     final fun component4(): kotlin/Int // com.donfuldauer.kggml.whisper.streaming/VadConfig.component4|component4(){}[0]
     final fun component5(): kotlin/Int // com.donfuldauer.kggml.whisper.streaming/VadConfig.component5|component5(){}[0]
     final fun component6(): kotlin/Int // com.donfuldauer.kggml.whisper.streaming/VadConfig.component6|component6(){}[0]
+    final fun component7(): com.donfuldauer.kggml.whisper.streaming/VadDetector // com.donfuldauer.kggml.whisper.streaming/VadConfig.component7|component7(){}[0]
     final fun copy(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.whisper.streaming/VadConfig // com.donfuldauer.kggml.whisper.streaming/VadConfig.copy|copy(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper.streaming/VadDetector = ...): com.donfuldauer.kggml.whisper.streaming/VadConfig // com.donfuldauer.kggml.whisper.streaming/VadConfig.copy|copy(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.streaming.VadDetector){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper.streaming/VadConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper.streaming/VadConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper.streaming/VadConfig.toString|toString(){}[0]
@@ -166,6 +195,50 @@ final class com.donfuldauer.kggml.whisper/LanguageProbability { // com.donfuldau
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper/LanguageProbability.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper/LanguageProbability.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper/LanguageProbability.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.whisper/SileroVadOptions { // com.donfuldauer.kggml.whisper/SileroVadOptions|null[0]
+    constructor <init>(kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // com.donfuldauer.kggml.whisper/SileroVadOptions.<init>|<init>(kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val maxSpeechSeconds // com.donfuldauer.kggml.whisper/SileroVadOptions.maxSpeechSeconds|{}maxSpeechSeconds[0]
+        final fun <get-maxSpeechSeconds>(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.maxSpeechSeconds.<get-maxSpeechSeconds>|<get-maxSpeechSeconds>(){}[0]
+    final val minSilenceMs // com.donfuldauer.kggml.whisper/SileroVadOptions.minSilenceMs|{}minSilenceMs[0]
+        final fun <get-minSilenceMs>(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.minSilenceMs.<get-minSilenceMs>|<get-minSilenceMs>(){}[0]
+    final val minSpeechMs // com.donfuldauer.kggml.whisper/SileroVadOptions.minSpeechMs|{}minSpeechMs[0]
+        final fun <get-minSpeechMs>(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.minSpeechMs.<get-minSpeechMs>|<get-minSpeechMs>(){}[0]
+    final val overlapMs // com.donfuldauer.kggml.whisper/SileroVadOptions.overlapMs|{}overlapMs[0]
+        final fun <get-overlapMs>(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.overlapMs.<get-overlapMs>|<get-overlapMs>(){}[0]
+    final val speechPadMs // com.donfuldauer.kggml.whisper/SileroVadOptions.speechPadMs|{}speechPadMs[0]
+        final fun <get-speechPadMs>(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.speechPadMs.<get-speechPadMs>|<get-speechPadMs>(){}[0]
+    final val threshold // com.donfuldauer.kggml.whisper/SileroVadOptions.threshold|{}threshold[0]
+        final fun <get-threshold>(): kotlin/Float // com.donfuldauer.kggml.whisper/SileroVadOptions.threshold.<get-threshold>|<get-threshold>(){}[0]
+
+    final fun component1(): kotlin/Float // com.donfuldauer.kggml.whisper/SileroVadOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.component4|component4(){}[0]
+    final fun component5(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.component5|component5(){}[0]
+    final fun component6(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.component6|component6(){}[0]
+    final fun copy(kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.whisper/SileroVadOptions // com.donfuldauer.kggml.whisper/SileroVadOptions.copy|copy(kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper/SileroVadOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper/SileroVadOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper/SileroVadOptions.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.whisper/SpeechRegion { // com.donfuldauer.kggml.whisper/SpeechRegion|null[0]
+    constructor <init>(kotlin/Long, kotlin/Long) // com.donfuldauer.kggml.whisper/SpeechRegion.<init>|<init>(kotlin.Long;kotlin.Long){}[0]
+
+    final val endMs // com.donfuldauer.kggml.whisper/SpeechRegion.endMs|{}endMs[0]
+        final fun <get-endMs>(): kotlin/Long // com.donfuldauer.kggml.whisper/SpeechRegion.endMs.<get-endMs>|<get-endMs>(){}[0]
+    final val startMs // com.donfuldauer.kggml.whisper/SpeechRegion.startMs|{}startMs[0]
+        final fun <get-startMs>(): kotlin/Long // com.donfuldauer.kggml.whisper/SpeechRegion.startMs.<get-startMs>|<get-startMs>(){}[0]
+
+    final fun component1(): kotlin/Long // com.donfuldauer.kggml.whisper/SpeechRegion.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.donfuldauer.kggml.whisper/SpeechRegion.component2|component2(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ...): com.donfuldauer.kggml.whisper/SpeechRegion // com.donfuldauer.kggml.whisper/SpeechRegion.copy|copy(kotlin.Long;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper/SpeechRegion.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper/SpeechRegion.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper/SpeechRegion.toString|toString(){}[0]
 }
 
 final class com.donfuldauer.kggml.whisper/StreamingOptions { // com.donfuldauer.kggml.whisper/StreamingOptions|null[0]
@@ -239,7 +312,7 @@ final class com.donfuldauer.kggml.whisper/TimestampOptions { // com.donfuldauer.
 final class com.donfuldauer.kggml.whisper/TranscriptionOptions { // com.donfuldauer.kggml.whisper/TranscriptionOptions|null[0]
     constructor <init>(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ...) // com.donfuldauer.kggml.whisper/TranscriptionOptions.<init>|<init>(kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Float;kotlin.Float){}[0]
     constructor <init>(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., com.donfuldauer.kggml.whisper/WhisperDecoding = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/TimestampOptions? = ...) // com.donfuldauer.kggml.whisper/TranscriptionOptions.<init>|<init>(kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Float;kotlin.Float;com.donfuldauer.kggml.whisper.WhisperDecoding;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Boolean;com.donfuldauer.kggml.whisper.TimestampOptions?){}[0]
-    constructor <init>(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., com.donfuldauer.kggml.whisper/WhisperDecoding = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/TimestampOptions? = ..., com.donfuldauer.kggml.whisper/WhisperEncoderWindow = ...) // com.donfuldauer.kggml.whisper/TranscriptionOptions.<init>|<init>(kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Float;kotlin.Float;com.donfuldauer.kggml.whisper.WhisperDecoding;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Boolean;com.donfuldauer.kggml.whisper.TimestampOptions?;com.donfuldauer.kggml.whisper.WhisperEncoderWindow){}[0]
+    constructor <init>(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., com.donfuldauer.kggml.whisper/WhisperDecoding = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/TimestampOptions? = ..., com.donfuldauer.kggml.whisper/WhisperEncoderWindow = ..., com.donfuldauer.kggml.whisper/SileroVadOptions? = ...) // com.donfuldauer.kggml.whisper/TranscriptionOptions.<init>|<init>(kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Float;kotlin.Float;com.donfuldauer.kggml.whisper.WhisperDecoding;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Boolean;com.donfuldauer.kggml.whisper.TimestampOptions?;com.donfuldauer.kggml.whisper.WhisperEncoderWindow;com.donfuldauer.kggml.whisper.SileroVadOptions?){}[0]
 
     final val decoding // com.donfuldauer.kggml.whisper/TranscriptionOptions.decoding|{}decoding[0]
         final fun <get-decoding>(): com.donfuldauer.kggml.whisper/WhisperDecoding // com.donfuldauer.kggml.whisper/TranscriptionOptions.decoding.<get-decoding>|<get-decoding>(){}[0]
@@ -275,6 +348,8 @@ final class com.donfuldauer.kggml.whisper/TranscriptionOptions { // com.donfulda
         final fun <get-timestamps>(): com.donfuldauer.kggml.whisper/TimestampOptions? // com.donfuldauer.kggml.whisper/TranscriptionOptions.timestamps.<get-timestamps>|<get-timestamps>(){}[0]
     final val translate // com.donfuldauer.kggml.whisper/TranscriptionOptions.translate|{}translate[0]
         final fun <get-translate>(): kotlin/Boolean // com.donfuldauer.kggml.whisper/TranscriptionOptions.translate.<get-translate>|<get-translate>(){}[0]
+    final val vad // com.donfuldauer.kggml.whisper/TranscriptionOptions.vad|{}vad[0]
+        final fun <get-vad>(): com.donfuldauer.kggml.whisper/SileroVadOptions? // com.donfuldauer.kggml.whisper/TranscriptionOptions.vad.<get-vad>|<get-vad>(){}[0]
 
     final fun component1(): kotlin/String? // com.donfuldauer.kggml.whisper/TranscriptionOptions.component1|component1(){}[0]
     final fun component10(): com.donfuldauer.kggml.whisper/WhisperDecoding // com.donfuldauer.kggml.whisper/TranscriptionOptions.component10|component10(){}[0]
@@ -285,6 +360,7 @@ final class com.donfuldauer.kggml.whisper/TranscriptionOptions { // com.donfulda
     final fun component15(): kotlin/Boolean // com.donfuldauer.kggml.whisper/TranscriptionOptions.component15|component15(){}[0]
     final fun component16(): com.donfuldauer.kggml.whisper/TimestampOptions? // com.donfuldauer.kggml.whisper/TranscriptionOptions.component16|component16(){}[0]
     final fun component17(): com.donfuldauer.kggml.whisper/WhisperEncoderWindow // com.donfuldauer.kggml.whisper/TranscriptionOptions.component17|component17(){}[0]
+    final fun component18(): com.donfuldauer.kggml.whisper/SileroVadOptions? // com.donfuldauer.kggml.whisper/TranscriptionOptions.component18|component18(){}[0]
     final fun component2(): kotlin/Boolean // com.donfuldauer.kggml.whisper/TranscriptionOptions.component2|component2(){}[0]
     final fun component3(): kotlin/String? // com.donfuldauer.kggml.whisper/TranscriptionOptions.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean // com.donfuldauer.kggml.whisper/TranscriptionOptions.component4|component4(){}[0]
@@ -294,7 +370,7 @@ final class com.donfuldauer.kggml.whisper/TranscriptionOptions { // com.donfulda
     final fun component8(): kotlin/Float // com.donfuldauer.kggml.whisper/TranscriptionOptions.component8|component8(){}[0]
     final fun component9(): kotlin/Float // com.donfuldauer.kggml.whisper/TranscriptionOptions.component9|component9(){}[0]
     final fun copy(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., com.donfuldauer.kggml.whisper/WhisperDecoding = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/TimestampOptions? = ...): com.donfuldauer.kggml.whisper/TranscriptionOptions // com.donfuldauer.kggml.whisper/TranscriptionOptions.copy|copy(kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Float;kotlin.Float;com.donfuldauer.kggml.whisper.WhisperDecoding;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Boolean;com.donfuldauer.kggml.whisper.TimestampOptions?){}[0]
-    final fun copy(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., com.donfuldauer.kggml.whisper/WhisperDecoding = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/TimestampOptions? = ..., com.donfuldauer.kggml.whisper/WhisperEncoderWindow = ...): com.donfuldauer.kggml.whisper/TranscriptionOptions // com.donfuldauer.kggml.whisper/TranscriptionOptions.copy|copy(kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Float;kotlin.Float;com.donfuldauer.kggml.whisper.WhisperDecoding;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Boolean;com.donfuldauer.kggml.whisper.TimestampOptions?;com.donfuldauer.kggml.whisper.WhisperEncoderWindow){}[0]
+    final fun copy(kotlin/String? = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., com.donfuldauer.kggml.whisper/WhisperDecoding = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/TimestampOptions? = ..., com.donfuldauer.kggml.whisper/WhisperEncoderWindow = ..., com.donfuldauer.kggml.whisper/SileroVadOptions? = ...): com.donfuldauer.kggml.whisper/TranscriptionOptions // com.donfuldauer.kggml.whisper/TranscriptionOptions.copy|copy(kotlin.String?;kotlin.Boolean;kotlin.String?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Float;kotlin.Float;com.donfuldauer.kggml.whisper.WhisperDecoding;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Boolean;com.donfuldauer.kggml.whisper.TimestampOptions?;com.donfuldauer.kggml.whisper.WhisperEncoderWindow;com.donfuldauer.kggml.whisper.SileroVadOptions?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper/TranscriptionOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper/TranscriptionOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper/TranscriptionOptions.toString|toString(){}[0]
@@ -308,6 +384,7 @@ final class com.donfuldauer.kggml.whisper/TranscriptionOptions { // com.donfulda
 final class com.donfuldauer.kggml.whisper/TranscriptionResult { // com.donfuldauer.kggml.whisper/TranscriptionResult|null[0]
     constructor <init>(kotlin.collections/List<com.donfuldauer.kggml.whisper/WhisperSegment>, kotlin/Long, com.donfuldauer.kggml.core/ComputeBackend) // com.donfuldauer.kggml.whisper/TranscriptionResult.<init>|<init>(kotlin.collections.List<com.donfuldauer.kggml.whisper.WhisperSegment>;kotlin.Long;com.donfuldauer.kggml.core.ComputeBackend){}[0]
     constructor <init>(kotlin.collections/List<com.donfuldauer.kggml.whisper/WhisperSegment>, kotlin/Long, com.donfuldauer.kggml.core/ComputeBackend, kotlin/String? = ..., kotlin/Float? = ...) // com.donfuldauer.kggml.whisper/TranscriptionResult.<init>|<init>(kotlin.collections.List<com.donfuldauer.kggml.whisper.WhisperSegment>;kotlin.Long;com.donfuldauer.kggml.core.ComputeBackend;kotlin.String?;kotlin.Float?){}[0]
+    constructor <init>(kotlin.collections/List<com.donfuldauer.kggml.whisper/WhisperSegment>, kotlin/Long, com.donfuldauer.kggml.core/ComputeBackend, kotlin/String? = ..., kotlin/Float? = ..., kotlin.collections/List<com.donfuldauer.kggml.whisper/SpeechRegion>? = ...) // com.donfuldauer.kggml.whisper/TranscriptionResult.<init>|<init>(kotlin.collections.List<com.donfuldauer.kggml.whisper.WhisperSegment>;kotlin.Long;com.donfuldauer.kggml.core.ComputeBackend;kotlin.String?;kotlin.Float?;kotlin.collections.List<com.donfuldauer.kggml.whisper.SpeechRegion>?){}[0]
 
     final val audioDurationMs // com.donfuldauer.kggml.whisper/TranscriptionResult.audioDurationMs|{}audioDurationMs[0]
         final fun <get-audioDurationMs>(): kotlin/Long // com.donfuldauer.kggml.whisper/TranscriptionResult.audioDurationMs.<get-audioDurationMs>|<get-audioDurationMs>(){}[0]
@@ -319,6 +396,8 @@ final class com.donfuldauer.kggml.whisper/TranscriptionResult { // com.donfuldau
         final fun <get-languageProbability>(): kotlin/Float? // com.donfuldauer.kggml.whisper/TranscriptionResult.languageProbability.<get-languageProbability>|<get-languageProbability>(){}[0]
     final val segments // com.donfuldauer.kggml.whisper/TranscriptionResult.segments|{}segments[0]
         final fun <get-segments>(): kotlin.collections/List<com.donfuldauer.kggml.whisper/WhisperSegment> // com.donfuldauer.kggml.whisper/TranscriptionResult.segments.<get-segments>|<get-segments>(){}[0]
+    final val speechRegions // com.donfuldauer.kggml.whisper/TranscriptionResult.speechRegions|{}speechRegions[0]
+        final fun <get-speechRegions>(): kotlin.collections/List<com.donfuldauer.kggml.whisper/SpeechRegion>? // com.donfuldauer.kggml.whisper/TranscriptionResult.speechRegions.<get-speechRegions>|<get-speechRegions>(){}[0]
     final val text // com.donfuldauer.kggml.whisper/TranscriptionResult.text|{}text[0]
         final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.whisper/TranscriptionResult.text.<get-text>|<get-text>(){}[0]
 
@@ -327,8 +406,10 @@ final class com.donfuldauer.kggml.whisper/TranscriptionResult { // com.donfuldau
     final fun component3(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.whisper/TranscriptionResult.component3|component3(){}[0]
     final fun component4(): kotlin/String? // com.donfuldauer.kggml.whisper/TranscriptionResult.component4|component4(){}[0]
     final fun component5(): kotlin/Float? // com.donfuldauer.kggml.whisper/TranscriptionResult.component5|component5(){}[0]
+    final fun component6(): kotlin.collections/List<com.donfuldauer.kggml.whisper/SpeechRegion>? // com.donfuldauer.kggml.whisper/TranscriptionResult.component6|component6(){}[0]
     final fun copy(kotlin.collections/List<com.donfuldauer.kggml.whisper/WhisperSegment> = ..., kotlin/Long = ..., com.donfuldauer.kggml.core/ComputeBackend = ...): com.donfuldauer.kggml.whisper/TranscriptionResult // com.donfuldauer.kggml.whisper/TranscriptionResult.copy|copy(kotlin.collections.List<com.donfuldauer.kggml.whisper.WhisperSegment>;kotlin.Long;com.donfuldauer.kggml.core.ComputeBackend){}[0]
     final fun copy(kotlin.collections/List<com.donfuldauer.kggml.whisper/WhisperSegment> = ..., kotlin/Long = ..., com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/String? = ..., kotlin/Float? = ...): com.donfuldauer.kggml.whisper/TranscriptionResult // com.donfuldauer.kggml.whisper/TranscriptionResult.copy|copy(kotlin.collections.List<com.donfuldauer.kggml.whisper.WhisperSegment>;kotlin.Long;com.donfuldauer.kggml.core.ComputeBackend;kotlin.String?;kotlin.Float?){}[0]
+    final fun copy(kotlin.collections/List<com.donfuldauer.kggml.whisper/WhisperSegment> = ..., kotlin/Long = ..., com.donfuldauer.kggml.core/ComputeBackend = ..., kotlin/String? = ..., kotlin/Float? = ..., kotlin.collections/List<com.donfuldauer.kggml.whisper/SpeechRegion>? = ...): com.donfuldauer.kggml.whisper/TranscriptionResult // com.donfuldauer.kggml.whisper/TranscriptionResult.copy|copy(kotlin.collections.List<com.donfuldauer.kggml.whisper.WhisperSegment>;kotlin.Long;com.donfuldauer.kggml.core.ComputeBackend;kotlin.String?;kotlin.Float?;kotlin.collections.List<com.donfuldauer.kggml.whisper.SpeechRegion>?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper/TranscriptionResult.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper/TranscriptionResult.hashCode|hashCode(){}[0]
     final fun toEvents(): kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionEvent> // com.donfuldauer.kggml.whisper/TranscriptionResult.toEvents|toEvents(){}[0]
@@ -355,6 +436,8 @@ final class com.donfuldauer.kggml.whisper/WhisperEngine : com.donfuldauer.kggml.
         final fun <get-backendConfig>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.whisper/WhisperEngine.backendConfig.<get-backendConfig>|<get-backendConfig>(){}[0]
     final val backendFallbackReason // com.donfuldauer.kggml.whisper/WhisperEngine.backendFallbackReason|{}backendFallbackReason[0]
         final fun <get-backendFallbackReason>(): kotlin/String? // com.donfuldauer.kggml.whisper/WhisperEngine.backendFallbackReason.<get-backendFallbackReason>|<get-backendFallbackReason>(){}[0]
+    final val hasVadModel // com.donfuldauer.kggml.whisper/WhisperEngine.hasVadModel|{}hasVadModel[0]
+        final fun <get-hasVadModel>(): kotlin/Boolean // com.donfuldauer.kggml.whisper/WhisperEngine.hasVadModel.<get-hasVadModel>|<get-hasVadModel>(){}[0]
     final val isClosed // com.donfuldauer.kggml.whisper/WhisperEngine.isClosed|{}isClosed[0]
         final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.whisper/WhisperEngine.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
     final val isMultilingual // com.donfuldauer.kggml.whisper/WhisperEngine.isMultilingual|{}isMultilingual[0]
@@ -377,6 +460,8 @@ final class com.donfuldauer.kggml.whisper/WhisperEngine : com.donfuldauer.kggml.
     final suspend fun closeAndAwait() // com.donfuldauer.kggml.whisper/WhisperEngine.closeAndAwait|closeAndAwait(){}[0]
     final suspend fun detectLanguage(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.whisper/LanguageDetection // com.donfuldauer.kggml.whisper/WhisperEngine.detectLanguage|detectLanguage(kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
     final suspend fun detectLanguage(kotlin/ShortArray, kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.whisper/LanguageDetection // com.donfuldauer.kggml.whisper/WhisperEngine.detectLanguage|detectLanguage(kotlin.ShortArray;kotlin.Int;kotlin.Int){}[0]
+    final suspend fun detectSpeech(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper/SileroVadOptions = ...): kotlin.collections/List<com.donfuldauer.kggml.whisper/SpeechRegion> // com.donfuldauer.kggml.whisper/WhisperEngine.detectSpeech|detectSpeech(kotlin.FloatArray;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.SileroVadOptions){}[0]
+    final suspend fun detectSpeech(kotlin/ShortArray, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper/SileroVadOptions = ...): kotlin.collections/List<com.donfuldauer.kggml.whisper/SpeechRegion> // com.donfuldauer.kggml.whisper/WhisperEngine.detectSpeech|detectSpeech(kotlin.ShortArray;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.SileroVadOptions){}[0]
     final suspend fun reinitialize(com.donfuldauer.kggml.core/BackendConfig): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.whisper/WhisperEngine.reinitialize|reinitialize(com.donfuldauer.kggml.core.BackendConfig){}[0]
     final suspend fun transcribe(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper/TranscriptionOptions = ...): com.donfuldauer.kggml.whisper/TranscriptionResult // com.donfuldauer.kggml.whisper/WhisperEngine.transcribe|transcribe(kotlin.FloatArray;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.TranscriptionOptions){}[0]
     final suspend fun transcribe(kotlin/ShortArray, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.whisper/TranscriptionOptions = ...): com.donfuldauer.kggml.whisper/TranscriptionResult // com.donfuldauer.kggml.whisper/WhisperEngine.transcribe|transcribe(kotlin.ShortArray;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.whisper.TranscriptionOptions){}[0]
@@ -398,6 +483,7 @@ final class com.donfuldauer.kggml.whisper/WhisperEngine : com.donfuldauer.kggml.
 final class com.donfuldauer.kggml.whisper/WhisperEngineOptions { // com.donfuldauer.kggml.whisper/WhisperEngineOptions|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.whisper/WhisperEngineOptions.<init>|<init>(kotlin.Int;kotlin.Boolean){}[0]
     constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/WhisperAlignmentHeads = ...) // com.donfuldauer.kggml.whisper/WhisperEngineOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;com.donfuldauer.kggml.whisper.WhisperAlignmentHeads){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/WhisperAlignmentHeads = ..., kotlin/String? = ...) // com.donfuldauer.kggml.whisper/WhisperEngineOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;com.donfuldauer.kggml.whisper.WhisperAlignmentHeads;kotlin.String?){}[0]
 
     final val alignmentHeads // com.donfuldauer.kggml.whisper/WhisperEngineOptions.alignmentHeads|{}alignmentHeads[0]
         final fun <get-alignmentHeads>(): com.donfuldauer.kggml.whisper/WhisperAlignmentHeads // com.donfuldauer.kggml.whisper/WhisperEngineOptions.alignmentHeads.<get-alignmentHeads>|<get-alignmentHeads>(){}[0]
@@ -405,12 +491,16 @@ final class com.donfuldauer.kggml.whisper/WhisperEngineOptions { // com.donfulda
         final fun <get-allowBackendFallback>(): kotlin/Boolean // com.donfuldauer.kggml.whisper/WhisperEngineOptions.allowBackendFallback.<get-allowBackendFallback>|<get-allowBackendFallback>(){}[0]
     final val gpuDevice // com.donfuldauer.kggml.whisper/WhisperEngineOptions.gpuDevice|{}gpuDevice[0]
         final fun <get-gpuDevice>(): kotlin/Int // com.donfuldauer.kggml.whisper/WhisperEngineOptions.gpuDevice.<get-gpuDevice>|<get-gpuDevice>(){}[0]
+    final val vadModelPath // com.donfuldauer.kggml.whisper/WhisperEngineOptions.vadModelPath|{}vadModelPath[0]
+        final fun <get-vadModelPath>(): kotlin/String? // com.donfuldauer.kggml.whisper/WhisperEngineOptions.vadModelPath.<get-vadModelPath>|<get-vadModelPath>(){}[0]
 
     final fun component1(): kotlin/Int // com.donfuldauer.kggml.whisper/WhisperEngineOptions.component1|component1(){}[0]
     final fun component2(): kotlin/Boolean // com.donfuldauer.kggml.whisper/WhisperEngineOptions.component2|component2(){}[0]
     final fun component3(): com.donfuldauer.kggml.whisper/WhisperAlignmentHeads // com.donfuldauer.kggml.whisper/WhisperEngineOptions.component3|component3(){}[0]
+    final fun component4(): kotlin/String? // com.donfuldauer.kggml.whisper/WhisperEngineOptions.component4|component4(){}[0]
     final fun copy(kotlin/Int = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.whisper/WhisperEngineOptions // com.donfuldauer.kggml.whisper/WhisperEngineOptions.copy|copy(kotlin.Int;kotlin.Boolean){}[0]
     final fun copy(kotlin/Int = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/WhisperAlignmentHeads = ...): com.donfuldauer.kggml.whisper/WhisperEngineOptions // com.donfuldauer.kggml.whisper/WhisperEngineOptions.copy|copy(kotlin.Int;kotlin.Boolean;com.donfuldauer.kggml.whisper.WhisperAlignmentHeads){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Boolean = ..., com.donfuldauer.kggml.whisper/WhisperAlignmentHeads = ..., kotlin/String? = ...): com.donfuldauer.kggml.whisper/WhisperEngineOptions // com.donfuldauer.kggml.whisper/WhisperEngineOptions.copy|copy(kotlin.Int;kotlin.Boolean;com.donfuldauer.kggml.whisper.WhisperAlignmentHeads;kotlin.String?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.whisper/WhisperEngineOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.whisper/WhisperEngineOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.whisper/WhisperEngineOptions.toString|toString(){}[0]

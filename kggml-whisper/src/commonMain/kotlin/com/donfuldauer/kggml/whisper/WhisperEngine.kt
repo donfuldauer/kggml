@@ -25,7 +25,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
@@ -63,7 +62,11 @@ import kotlinx.coroutines.withContext
  * @throws IllegalArgumentException if [WhisperEngineOptions.alignmentHeads] is set and `useFlashAttention` is `true`.
  * @throws com.donfuldauer.kggml.core.InvalidInputException if [WhisperEngineOptions.alignmentHeads] names a preset that
  *   does not fit the model.
- * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing or not a whisper model.
+ * With [WhisperEngineOptions.vadModelPath] the Silero VAD model is loaded too, on the CPU, right after the Whisper
+ * model.
+ *
+ * @throws com.donfuldauer.kggml.core.ModelLoadException if the file (or [WhisperEngineOptions.vadModelPath]) is missing
+ *   or not a whisper (Silero VAD) model.
  * @throws com.donfuldauer.kggml.core.BackendUnavailableException if the backend is unavailable and
  *   [WhisperEngineOptions.allowBackendFallback] is `false`.
  * @throws com.donfuldauer.kggml.core.NativeFailureException if the native libraries cannot be loaded.
@@ -193,6 +196,15 @@ public class WhisperEngine internal constructor(
     /** Native context handle. Only read or written on [executor]'s thread; `0` when no model is loaded. */
     private var handle: Long = 0L
 
+    /**
+     * Native Silero VAD handle of [WhisperEngineOptions.vadModelPath] (#302), for [detectSpeech] and
+     * [TranscriptionOptions.vad]. Only read or written on [executor]'s thread; `0` when none is loaded.
+     */
+    private var vadHandle: Long = 0L
+
+    /** How [abortActiveTranscription] aborts the handle [abortGate] is armed with: a context's or a VAD's abort. */
+    private val abortAction = AtomicReference<(NativeWhisperBridge, Long) -> Unit>(CONTEXT_ABORT)
+
     /** Native streaming states of the [transcribeStream] collections currently running on this engine. */
     private val streamSlots = AtomicReference<Set<StreamSlot>>(emptySet())
 
@@ -268,6 +280,16 @@ public class WhisperEngine internal constructor(
         get() = WhisperLanguages.CODES.take(languages.load().count)
 
     /**
+     * `true` if the engine was created with [WhisperEngineOptions.vadModelPath]: [detectSpeech], [TranscriptionOptions.vad]
+     * and [com.donfuldauer.kggml.whisper.streaming.VadDetector.Silero] can be used.
+     *
+     * Experimental: VAD options and results may change (#302).
+     */
+    @ExperimentalKggmlApi
+    public val hasVadModel: Boolean
+        get() = options.vadModelPath != null
+
+    /**
      * Transcribes interleaved float PCM in `[-1, 1]`.
      *
      * 16 kHz mono input is passed to whisper.cpp zero-copy; any other [sampleRate] / [channels] is downmixed and
@@ -276,6 +298,8 @@ public class WhisperEngine internal constructor(
      * @param samples interleaved samples; `samples.size` must be a multiple of [channels].
      * @param sampleRate input sample rate in Hz, `1000..384000`.
      * @param channels interleaved channel count, `1..8`.
+     * @throws IllegalArgumentException if [TranscriptionOptions.vad] is set on an engine without
+     *   [WhisperEngineOptions.vadModelPath] ([hasVadModel] `false`).
      * @throws InvalidInputException for malformed audio or options the native layer rejects (e.g. unknown language).
      * @throws IllegalStateException if the engine is closed.
      * @throws InferenceCancelledException if [close] or [abortActiveTranscription] interrupted the call.
@@ -287,13 +311,14 @@ public class WhisperEngine internal constructor(
         channels: Int = 1,
         options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
     ): TranscriptionResult {
+        checkVadAvailable(options)
         val frames = validateShape(samples.size, sampleRate, channels)
         val checked = withCheckedLanguage(options)
         return executor.execute {
             if (sampleRate == SAMPLE_RATE && channels == 1) {
                 runTranscription(samples, samples.size, frames, sampleRate, checked)
             } else {
-                val (pcm, count) = convert(frames, sampleRate) { bridge, out ->
+                val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
                     bridge.convertF32(samples, frames, channels, sampleRate, out)
                 }
                 runTranscription(pcm, count, frames, sampleRate, checked)
@@ -311,10 +336,11 @@ public class WhisperEngine internal constructor(
         channels: Int = 1,
         options: TranscriptionOptions = TranscriptionOptions.DEFAULT,
     ): TranscriptionResult {
+        checkVadAvailable(options)
         val frames = validateShape(samples.size, sampleRate, channels)
         val checked = withCheckedLanguage(options)
         return executor.execute {
-            val (pcm, count) = convert(frames, sampleRate) { bridge, out ->
+            val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
                 bridge.convertS16(samples, frames, channels, sampleRate, out)
             }
             runTranscription(pcm, count, frames, sampleRate, checked)
@@ -353,7 +379,7 @@ public class WhisperEngine internal constructor(
             if (sampleRate == SAMPLE_RATE && channels == 1) {
                 runDetection(samples, samples.size)
             } else {
-                val (pcm, count) = convert(frames, sampleRate) { bridge, out ->
+                val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
                     bridge.convertF32(samples, frames, channels, sampleRate, out)
                 }
                 runDetection(pcm, count)
@@ -376,10 +402,72 @@ public class WhisperEngine internal constructor(
     ): LanguageDetection {
         val frames = checkDetectable(samples.size, sampleRate, channels)
         return executor.execute {
-            val (pcm, count) = convert(frames, sampleRate) { bridge, out ->
+            val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
                 bridge.convertS16(samples, frames, channels, sampleRate, out)
             }
             runDetection(pcm, count)
+        }
+    }
+
+    /**
+     * The regions of [samples] that hold speech, detected with the Silero VAD of [WhisperEngineOptions.vadModelPath],
+     * without transcribing anything: for trimming, chaptering or "skip silence" playback. Audio is resampled and
+     * downmixed natively like for [transcribe] (region times are ms of the input). The detection runs on the engine's
+     * thread on the CPU, serialized with transcriptions; cancelling the caller, [abortActiveTranscription] or [close]
+     * stop it between blocks of 30.72 s of audio.
+     *
+     * Experimental: VAD options and results may change (#302).
+     *
+     * @param samples interleaved samples; `samples.size` must be a multiple of [channels].
+     * @param sampleRate input sample rate in Hz, `1000..384000`.
+     * @param channels interleaved channel count, `1..8`.
+     * @param options segmentation parameters ([SileroVadOptions.overlapMs] is not used here).
+     * @throws IllegalArgumentException if the engine has no VAD model ([hasVadModel] `false`).
+     * @throws InvalidInputException for malformed audio.
+     * @throws IllegalStateException if the engine is closed.
+     * @throws InferenceCancelledException if [close] or [abortActiveTranscription] interrupted the call.
+     * @throws kotlinx.coroutines.CancellationException if the calling coroutine was cancelled.
+     */
+    @ExperimentalKggmlApi
+    public suspend fun detectSpeech(
+        samples: FloatArray,
+        sampleRate: Int = SAMPLE_RATE,
+        channels: Int = 1,
+        options: SileroVadOptions = SileroVadOptions(),
+    ): List<SpeechRegion> {
+        val frames = checkSpeechDetectable(samples.size, sampleRate, channels)
+        return executor.execute {
+            if (sampleRate == SAMPLE_RATE && channels == 1) {
+                runSpeechDetection(samples, samples.size, frames, sampleRate, options)
+            } else {
+                val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
+                    bridge.convertF32(samples, frames, channels, sampleRate, out)
+                }
+                runSpeechDetection(pcm, count, frames, sampleRate, options)
+            }
+        }
+    }
+
+    /**
+     * [detectSpeech] for interleaved signed 16-bit PCM (normalized as `sample / 32768`). See the `FloatArray` overload.
+     * (On the JVM this overload is named `detectSpeechPcm16`.)
+     *
+     * Experimental: VAD options and results may change (#302).
+     */
+    @ExperimentalKggmlApi
+    @JvmName("detectSpeechPcm16")
+    public suspend fun detectSpeech(
+        samples: ShortArray,
+        sampleRate: Int = SAMPLE_RATE,
+        channels: Int = 1,
+        options: SileroVadOptions = SileroVadOptions(),
+    ): List<SpeechRegion> {
+        val frames = checkSpeechDetectable(samples.size, sampleRate, channels)
+        return executor.execute {
+            val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
+                bridge.convertS16(samples, frames, channels, sampleRate, out)
+            }
+            runSpeechDetection(pcm, count, frames, sampleRate, options)
         }
     }
 
@@ -414,6 +502,10 @@ public class WhisperEngine internal constructor(
      * @param channels interleaved channel count, `1..8`; every chunk's size must be a multiple of it.
      * @throws InvalidInputException immediately for an unsupported [sampleRate] / [channels] or a language the model
      *   does not support ([TranscriptionOptions.language]), before any audio is collected.
+     * @throws IllegalArgumentException immediately if [StreamingOptions.transcription] has a [TranscriptionOptions.vad]
+     *   (streams segment turns with [com.donfuldauer.kggml.whisper.streaming.VadConfig.detector]), or if the detector is
+     *   [com.donfuldauer.kggml.whisper.streaming.VadDetector.Silero] and the engine has no
+     *   [WhisperEngineOptions.vadModelPath].
      * @throws IllegalStateException immediately if the engine is closed.
      */
     public fun transcribeStream(
@@ -423,6 +515,7 @@ public class WhisperEngine internal constructor(
         options: StreamingOptions = StreamingOptions.DEFAULT,
     ): Flow<TranscriptionEvent> {
         validateFormat(sampleRate, channels)
+        checkStreamVad(options)
         check(!isClosed) { "WhisperEngine is closed" }
         val checked = options.copy(transcription = withCheckedLanguage(options.transcription))
         return WhisperStream(this, bridges, sampleRate, channels, checked, StreamSource.F32(audioFlow)).flow()
@@ -441,6 +534,7 @@ public class WhisperEngine internal constructor(
         options: StreamingOptions = StreamingOptions.DEFAULT,
     ): Flow<TranscriptionEvent> {
         validateFormat(sampleRate, channels)
+        checkStreamVad(options)
         check(!isClosed) { "WhisperEngine is closed" }
         val checked = options.copy(transcription = withCheckedLanguage(options.transcription))
         return WhisperStream(this, bridges, sampleRate, channels, checked, StreamSource.S16(audioFlow)).flow()
@@ -489,7 +583,7 @@ public class WhisperEngine internal constructor(
      * @return `true` if a running transcription was signalled.
      */
     @IgnorableReturnValue
-    public fun abortActiveTranscription(): Boolean = abortGate.fire { bridges.get().requestAbort(it) }
+    public fun abortActiveTranscription(): Boolean = abortGate.fire { abortAction.load()(bridges.get(), it) }
 
     /**
      * Closes the engine: aborts a running transcription, rejects queued and future calls with
@@ -501,7 +595,7 @@ public class WhisperEngine internal constructor(
         if (!closed.compareAndSet(expectedValue = false, newValue = true)) return
         abortActiveTranscription()
         streamSlots.load().forEach { it.onEngineClosed() } // wake idle streams so they end promptly
-        executor.close(release = ::freeModel)
+        executor.close(release = ::freeNative)
     }
 
     /**
@@ -520,11 +614,31 @@ public class WhisperEngine internal constructor(
 
     internal suspend fun start() {
         try {
-            executor.execute { loadModel(state.load().config) }
+            executor.execute {
+                loadModel(state.load().config)
+                loadVad()
+            }
         } catch (failure: Throwable) {
             close()
             throw failure
         }
+    }
+
+    /** Loads [WhisperEngineOptions.vadModelPath], if set (#302): CPU only, so it survives [reinitialize]. */
+    private fun loadVad() {
+        val path = options.vadModelPath ?: return
+        val bridge = bridges.get()
+        val result = bridge.vadInit(path, threadsOf(state.load().config))
+        bridge.check(result.status, "kggml_whisper_vad_init_from_file")
+        vadHandle = result.handle
+    }
+
+    /** [close]'s release on the engine thread: the model (and every stream's state and VAD), then the VAD model. */
+    private fun freeNative() {
+        freeModel()
+        val vad = vadHandle
+        vadHandle = 0L
+        if (vad != 0L) bridges.get().vadFree(vad)
     }
 
     private fun loadModel(requested: BackendConfig) {
@@ -615,22 +729,6 @@ public class WhisperEngine internal constructor(
         bridge.free(current)
     }
 
-    private inline fun convert(
-        frames: Int,
-        sampleRate: Int,
-        call: (NativeWhisperBridge, FloatArray) -> RawIntResult,
-    ): Pair<FloatArray, Int> {
-        val bridge = bridges.get()
-        val length = bridge.resampledLength(frames, sampleRate)
-        if (length < 0 || length > Int.MAX_VALUE) {
-            throw InvalidInputException("Cannot resample $frames frames at $sampleRate Hz to $SAMPLE_RATE Hz")
-        }
-        val out = FloatArray(length.toInt())
-        val result = call(bridge, out)
-        bridge.check(result.status, "kggml_whisper_pcm_to_whisper")
-        return out to result.value.coerceIn(0, out.size)
-    }
-
     private suspend fun runTranscription(
         pcm: FloatArray,
         count: Int,
@@ -642,9 +740,17 @@ public class WhisperEngine internal constructor(
         val bridge = bridges.get()
         val config = state.load().config
 
-        val params = options.toRaw(config, count, modelAudioContext.load())
+        val params = options.toRaw(config, count, modelAudioContext.load(), vadHandle = if (options.vad != null) vadHandle else 0L)
         val status = abortable(bridge, current) { bridge.transcribe(current, pcm, count, params) }
         throwOnFailure(bridge, status, "kggml_whisper_transcribe")
+        val audioDurationMs = inputFrames.toLong() * MS_PER_SECOND / inputRate
+        val speechRegions = if (options.vad == null) {
+            null
+        } else {
+            val regions = bridge.speechRegions(current)
+            bridge.check(regions.status, "kggml_whisper_get_speech_region")
+            regions.toSpeechRegions(audioDurationMs)
+        }
 
         val countResult = bridge.segmentCount(current)
         bridge.check(countResult.status, "kggml_whisper_segment_count")
@@ -675,17 +781,33 @@ public class WhisperEngine internal constructor(
         bridge.check(language.status, "kggml_whisper_result_language")
         return TranscriptionResult(
             segments = segments,
-            audioDurationMs = inputFrames.toLong() * 1000L / inputRate,
+            audioDurationMs = audioDurationMs,
             backend = activeBackend,
             language = WhisperLanguages.CODES.getOrNull(language.id),
             languageProbability = language.probability.takeIf { language.id >= 0 && it >= 0f },
+            speechRegions = speechRegions,
         )
+    }
+
+    private suspend fun runSpeechDetection(
+        pcm: FloatArray,
+        count: Int,
+        inputFrames: Int,
+        inputRate: Int,
+        options: SileroVadOptions,
+    ): List<SpeechRegion> {
+        val vad = vadHandle
+        check(vad != 0L) { "WhisperEngine has no VAD model loaded" }
+        val bridge = bridges.get()
+        val result = abortable(bridge, vad, VAD_ABORT) { bridge.vadDetectSpeech(vad, pcm, count, options.toRaw()) }
+        throwOnFailure(bridge, result.status, "kggml_whisper_vad_detect_speech")
+        return result.toSpeechRegions(inputFrames.toLong() * MS_PER_SECOND / inputRate)
     }
 
     private suspend fun runDetection(pcm: FloatArray, count: Int): LanguageDetection {
         val current = loadedHandle()
         val bridge = bridges.get()
-        val threads = state.load().config.cpuThreads.let { if (it == BackendConfig.AUTO_THREADS) 0 else it }
+        val threads = threadsOf(state.load().config)
         val capacity = languages.load().count
         val result = abortable(bridge, current) { bridge.detectLanguage(current, pcm, count, threads, capacity) }
         throwOnFailure(bridge, result.status, "kggml_whisper_detect_language")
@@ -715,16 +837,25 @@ public class WhisperEngine internal constructor(
     }
 
     /**
-     * Runs the blocking native [call] on context [current] with the native abort wired to the calling coroutine's
-     * job: cancelling it (or [abortActiveTranscription] / [close]) makes whisper.cpp stop at its next abort poll.
+     * Runs the blocking native [call] on [current] with the native abort wired to the calling coroutine's job:
+     * cancelling it (or [abortActiveTranscription] / [close]) makes whisper.cpp stop at its next abort poll. [current]
+     * is a context handle ([CONTEXT_ABORT], the default) or a VAD handle ([VAD_ABORT], #302).
      */
-    private suspend inline fun <T> abortable(bridge: NativeWhisperBridge, current: Long, call: () -> T): T {
+    private suspend inline fun <T> abortable(
+        bridge: NativeWhisperBridge,
+        current: Long,
+        noinline abort: (NativeWhisperBridge, Long) -> Unit = CONTEXT_ABORT,
+        call: () -> T,
+    ): T {
         val job = currentCoroutineContext().job
-        bridge.clearAbort(current)
+        // A VAD call clears its own request when it starts; it is set again below if close() already fired.
+        if (abort === CONTEXT_ABORT) bridge.clearAbort(current)
+        // Safe to swap while disarmed: disarm() waited for every fire() that could still use the previous action.
+        abortAction.store(abort)
         abortGate.arm(current)
         // close() sets the flag before it fires the gate: a close() that fired while the gate was not armed yet (or
         // whose request clearAbort just erased) is seen here, so the call is cancelled rather than run (#387).
-        if (isClosed) bridge.requestAbort(current)
+        if (isClosed) abort(bridge, current)
         // onCancelling = true: the handler must run while this thread is still blocked in native code (a plain
         // completion handler would only run after the job completes, i.e. after whisper finished).
         @OptIn(InternalCoroutinesApi::class)
@@ -739,17 +870,6 @@ public class WhisperEngine internal constructor(
         }
     }
 
-    /** Maps a non-OK transcription [status] to the right exception. Must run right after the native call. */
-    private suspend fun throwOnFailure(bridge: NativeWhisperBridge, status: Int, operation: String) {
-        if (status == WhisperStatus.OK) return
-        val error = bridge.nativeError(status, operation, activeBackend)
-        if (status == WhisperStatus.CANCELLED) {
-            currentCoroutineContext().ensureActive() // caller cancelled -> CancellationException
-            if (isClosed) throw InferenceCancelledException("WhisperEngine was closed during transcription", error)
-        }
-        throw error
-    }
-
     // ------------------------------------------------------------------------------------------------------
     // Streaming support (used by WhisperStream; every native call runs on the executor)
     // ------------------------------------------------------------------------------------------------------
@@ -759,7 +879,7 @@ public class WhisperEngine internal constructor(
      *
      * @throws IllegalStateException if the engine is closed.
      */
-    internal suspend fun openStream(onEngineClosed: () -> Unit): StreamSlot {
+    internal suspend fun openStream(silero: Boolean = false, onEngineClosed: () -> Unit): StreamSlot {
         // Set on the engine thread once the slot is registered: when the caller is cancelled while the block runs,
         // execute() completes the block and then throws, dropping the slot it returned; it is closed here (#387).
         val opened = AtomicReference<StreamSlot?>(null)
@@ -769,12 +889,16 @@ public class WhisperEngine internal constructor(
                 val bridge = bridges.get()
                 val max = bridge.maxPromptTokens(current)
                 bridge.check(max.status, "kggml_whisper_max_prompt_tokens")
-                val slot = StreamSlot(max.value.coerceAtLeast(0), onEngineClosed)
-                register(slot)
+                val vadPath = if (silero) checkNotNull(options.vadModelPath) { "VadDetector.Silero needs a VAD model" } else null
+                val slot = StreamSlot(max.value.coerceAtLeast(0), vadPath, onEngineClosed)
+                streamSlots.update { it + slot }
                 try {
                     val _ = slot.ensureState(bridge, current) // created now so a failure surfaces at stream start
+                    if (vadPath != null) {
+                        val _ = slot.ensureVad(bridge) // likewise: the stream's own Silero state (#302)
+                    }
                 } catch (failure: Throwable) {
-                    unregister(slot)
+                    streamSlots.update { it - slot }
                     slot.release(bridge)
                     throw failure
                 }
@@ -832,54 +956,48 @@ public class WhisperEngine internal constructor(
     }
 
     /**
+     * Runs [block] on the engine thread with the stream's Silero VAD (#302): the function it receives returns the speech
+     * probabilities of `frames[0 until samples]` (one per window, continuing the stream's LSTM state). Cancelling the
+     * caller, [abortActiveTranscription] or [close] abort a running detection.
+     */
+    internal suspend fun <T> classifyStream(
+        slot: StreamSlot,
+        block: (probabilities: (frames: FloatArray, samples: Int) -> FloatArray) -> T,
+    ): T = executor.execute {
+        val _ = loadedHandle() // the stream's VAD lives and dies with the model (freeModel releases it)
+        val bridge = bridges.get()
+        val vad = slot.ensureVad(bridge)
+        var failed = WhisperStatus.OK
+        try {
+            abortable(bridge, vad, VAD_ABORT) {
+                block { frames, samples ->
+                    val probs = bridge.vadProbabilities(vad, frames, 0, samples)
+                    if (probs.status != WhisperStatus.OK) {
+                        failed = probs.status
+                        throw VadCallFailed()
+                    }
+                    probs.values
+                }
+            }
+        } catch (_: VadCallFailed) {
+            // The native diagnostic is still the calling thread's: only Kotlin ran since the failing call.
+            throwOnFailure(bridge, failed, "kggml_whisper_vad_probabilities")
+            error("unreachable: status $failed is not OK")
+        }
+    }
+
+    /**
      * Unregisters [slot] and frees its native state on the engine thread. If the engine is already closed, its
      * pending release step frees every still-registered state instead (so this never races a running decode).
      */
     internal suspend fun closeStream(slot: StreamSlot) {
         try {
             executor.execute {
-                unregister(slot)
+                streamSlots.update { it - slot }
                 slot.release(bridges.get())
             }
         } catch (_: IllegalStateException) {
             // Executor closed: freeModel() (scheduled by close()) releases the state.
-        }
-    }
-
-    private fun readStreamSegment(
-        bridge: NativeWhisperBridge,
-        stateHandle: Long,
-        index: Int,
-        timestamps: TimestampOptions?,
-    ): StreamedSegment {
-        val raw = bridge.stateSegment(stateHandle, index)
-        bridge.check(raw.status, "kggml_whisper_state_get_segment")
-        val tokens = bridge.stateSegmentTokens(stateHandle, index)
-        bridge.check(tokens.status, "kggml_whisper_state_get_segment_tokens")
-        val start = raw.startMs.coerceAtLeast(0)
-        val end = raw.endMs.coerceAtLeast(start)
-        val words = if (timestamps?.words == true) {
-            // Streams carry words only (#303): no WhisperToken list on CommittedSegment.
-            val data = bridge.stateSegmentTokenData(stateHandle, index)
-            bridge.check(data.status, "kggml_whisper_state_get_segment_token_data")
-            WordAssembler.assemble(data.textTokens(), start, end)
-        } else {
-            emptyList()
-        }
-        return StreamedSegment(raw.text.decodeToString(), start, end, tokens.tokens, words)
-    }
-
-    private fun register(slot: StreamSlot) {
-        while (true) {
-            val current = streamSlots.load()
-            if (streamSlots.compareAndSet(current, current + slot)) return
-        }
-    }
-
-    private fun unregister(slot: StreamSlot) {
-        while (true) {
-            val current = streamSlots.load()
-            if (streamSlots.compareAndSet(current, current - slot)) return
         }
     }
 
@@ -964,54 +1082,6 @@ public class WhisperEngine internal constructor(
                 throw InvalidInputException("sampleRate must be in $MIN_SAMPLE_RATE..$MAX_SAMPLE_RATE, was $sampleRate")
             }
         }
-
-        private fun validateShape(size: Int, sampleRate: Int, channels: Int): Int {
-            validateFormat(sampleRate, channels)
-            if (size % channels != 0) {
-                throw InvalidInputException("sample count $size is not a multiple of channels ($channels)")
-            }
-            return size / channels
-        }
-
-        /** `kggml_whisper_transcribe_params` of a decode of [samples] 16 kHz samples on a model of [modelFrames]. */
-        private fun TranscriptionOptions.toRaw(config: BackendConfig, samples: Int, modelFrames: Int) = RawTranscribeParams(
-            language = language,
-            initialPrompt = initialPrompt,
-            threads = if (config.cpuThreads == BackendConfig.AUTO_THREADS) 0 else config.cpuThreads,
-            translate = translate,
-            noContext = noContext,
-            singleSegment = singleSegment,
-            noTimestamps = noTimestamps,
-            maxTokens = maxTokens,
-            temperature = temperature,
-            temperatureIncrement = temperatureIncrement,
-            decoding = when (decoding) {
-                is WhisperDecoding.Greedy -> RawDecoding.GREEDY
-                is WhisperDecoding.BeamSearch -> RawDecoding.BEAM_SEARCH
-            },
-            bestOf = when (val d = decoding) {
-                is WhisperDecoding.Greedy -> d.bestOf
-                is WhisperDecoding.BeamSearch -> d.bestOf
-            },
-            beamSize = (decoding as? WhisperDecoding.BeamSearch)?.beamSize ?: WhisperDecoding.DEFAULT_BEAM_SIZE,
-            noSpeechThreshold = noSpeechThreshold,
-            entropyThreshold = entropyThreshold,
-            logProbThreshold = logProbThreshold,
-            suppressBlank = suppressBlank,
-            suppressNonSpeechTokens = suppressNonSpeechTokens,
-            tokenTimestamps = timestamps != null,
-            timestampTokenThreshold = timestamps?.timestampTokenThreshold ?: DEFAULT_TIMESTAMP_THRESHOLD,
-            timestampTokenSumThreshold = timestamps?.timestampTokenSumThreshold ?: DEFAULT_TIMESTAMP_THRESHOLD,
-            maxSegmentChars = timestamps?.maxSegmentChars ?: 0,
-            splitOnWord = timestamps?.splitOnWord ?: true,
-            audioContext = encoderWindow.audioContextFor(samples, modelFrames),
-        )
-
-        /** Encoder frames of every released Whisper model (30 s), until a model reports its own. */
-        private const val FULL_WINDOW_FRAMES = 1_500
-
-        /** `kggml_whisper_transcribe_default_params()`'s `thold_pt` / `thold_ptsum`. */
-        private const val DEFAULT_TIMESTAMP_THRESHOLD = 0.01f
     }
 }
 
@@ -1042,8 +1112,32 @@ public data class WhisperNativeInfo(
  *
  * @property maxPromptTokens the model's prompt-token budget (`kggml_whisper_max_prompt_tokens`).
  */
-internal class StreamSlot(val maxPromptTokens: Int, private val engineClosed: () -> Unit) {
+internal class StreamSlot(
+    val maxPromptTokens: Int,
+    private val vadModelPath: String?,
+    private val engineClosed: () -> Unit,
+) {
+    /** A slot without a Silero VAD. */
+    constructor(maxPromptTokens: Int, engineClosed: () -> Unit) : this(maxPromptTokens, null, engineClosed)
+
     private val stateHandle = AtomicLong(0L)
+    private val vadHandle = AtomicLong(0L)
+
+    /** `true` while the stream's own Silero VAD (#302) is allocated. */
+    val hasVad: Boolean get() = vadHandle.load() != 0L
+
+    /**
+     * The stream's Silero VAD (#302), loaded from the engine's VAD model with one thread if there is none (stream start,
+     * or after reinitialize). Its LSTM state follows the stream's audio and is never reset between turns.
+     */
+    fun ensureVad(bridge: NativeWhisperBridge): Long {
+        vadHandle.load().let { if (it != 0L) return it }
+        val path = checkNotNull(vadModelPath) { "this stream has no Silero VAD" }
+        val created = bridge.vadInit(path, 1)
+        bridge.check(created.status, "kggml_whisper_vad_init_from_file")
+        vadHandle.store(created.handle)
+        return created.handle
+    }
 
     /** `true` while a native state is allocated. */
     val hasState: Boolean get() = stateHandle.load() != 0L
@@ -1057,10 +1151,12 @@ internal class StreamSlot(val maxPromptTokens: Int, private val engineClosed: ()
         return created.handle
     }
 
-    /** Frees the native state, if any. Idempotent. */
+    /** Frees the native state and the stream's VAD, if any. Idempotent. */
     fun release(bridge: NativeWhisperBridge) {
         val h = stateHandle.exchange(0L)
         if (h != 0L) bridge.stateFree(h)
+        val vad = vadHandle.exchange(0L)
+        if (vad != 0L) bridge.vadFree(vad)
     }
 
     fun onEngineClosed() = engineClosed()

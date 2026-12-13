@@ -26,15 +26,26 @@ import com.donfuldauer.kggml.whisper.streaming.WindowFloor
  *   [com.donfuldauer.kggml.core.InvalidInputException] when the model loads. Experimental: word timing and its data
  *   model may change (#303). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
  *   constructor or to `copy` uses experimental API too.
+ * @property vadModelPath path of a Silero voice-activity-detection model in whisper.cpp's ggml format (e.g.
+ *   `ggml-silero-v6.2.0.bin`), or `null` (default). It enables [TranscriptionOptions.vad], [WhisperEngine.detectSpeech]
+ *   and [com.donfuldauer.kggml.whisper.streaming.VadDetector.Silero]. The model is loaded on the CPU when the engine is
+ *   created (whisper.cpp always runs its VAD on the CPU, whatever the engine's backend), so a missing or invalid file
+ *   fails the [WhisperEngine] factory with [com.donfuldauer.kggml.core.ModelLoadException]. It stays loaded across
+ *   [WhisperEngine.reinitialize]. Experimental: VAD options and results may change (#302). Reading it requires
+ *   `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy` uses experimental API too.
  */
 public data class WhisperEngineOptions(
     val gpuDevice: Int = 0,
     val allowBackendFallback: Boolean = true,
     @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi
     val alignmentHeads: WhisperAlignmentHeads = WhisperAlignmentHeads.NONE,
+    @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi
+    val vadModelPath: String? = null,
 ) {
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }
+        require(vadModelPath == null || vadModelPath.isNotBlank()) { "vadModelPath must be null or non-blank" }
+        require(vadModelPath == null || '\u0000' !in vadModelPath) { "vadModelPath must not contain NUL characters" }
     }
 }
 
@@ -87,6 +98,15 @@ public data class WhisperEngineOptions(
  *   input such as streaming turns; see [WhisperEncoderWindow] for its accuracy trade-off). Experimental: the encoder
  *   window option may change (#399). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
  *   constructor or to `copy` uses experimental API too.
+ * @property vad `null` (default) or Silero voice activity detection before decoding ([SileroVadOptions]; the engine
+ *   needs [WhisperEngineOptions.vadModelPath], otherwise [WhisperEngine.transcribe] throws [IllegalArgumentException]).
+ *   Only the detected speech is decoded: long recordings with much silence get faster, and Whisper's hallucinations on
+ *   silence and noise ("Thank you.", repeated phrases) mostly go away. Every segment, word and token time is mapped back
+ *   to the input, and [TranscriptionResult.speechRegions] reports what was decoded; input without speech gives no
+ *   segments. `"auto"` language detection runs on the detected speech. Not for [StreamingOptions.transcription]
+ *   (streams segment turns with [com.donfuldauer.kggml.whisper.streaming.VadConfig.detector]). Experimental: VAD
+ *   options and results may change (#302). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
+ *   constructor or to `copy` uses experimental API too.
  */
 public data class TranscriptionOptions(
     val language: String? = null,
@@ -114,6 +134,8 @@ public data class TranscriptionOptions(
     val timestamps: TimestampOptions? = null,
     @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi
     val encoderWindow: WhisperEncoderWindow = WhisperEncoderWindow.Full,
+    @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi
+    val vad: SileroVadOptions? = null,
 ) {
     init {
         require(maxTokens >= 0) { "maxTokens must be >= 0, was $maxTokens" }
@@ -169,6 +191,66 @@ public data class TranscriptionOptions(
          * Model-default language, no translation, greedy decoding (best of 5 on fallback) with temperature fallback.
          */
         public val DEFAULT: TranscriptionOptions = TranscriptionOptions()
+    }
+}
+
+/**
+ * Silero voice activity detection parameters (#302): whisper.cpp's `whisper_vad_params`, with its defaults and the units
+ * made explicit. Used by [TranscriptionOptions.vad] and [WhisperEngine.detectSpeech].
+ *
+ * Experimental: VAD options and results may change. The constructor and the properties are marked
+ * `@ExperimentalKggmlApi` (not the class, which the stable [TranscriptionOptions] constructor names).
+ *
+ * @property threshold speech probability threshold, in the open interval `(0, 1)`. Speech ends when the probability
+ *   drops below `max(threshold - 0.15, 0.01)`.
+ * @property minSpeechMs speech shorter than this is discarded, `>= 0`.
+ * @property minSilenceMs silence shorter than this does not end a speech region, `>= 0`.
+ * @property maxSpeechSeconds regions longer than this are split at a silence, in whole seconds (whisper.cpp truncates
+ *   to whole seconds); `0` = unlimited.
+ * @property speechPadMs padding added before and after each region, `>= 0`.
+ * @property overlapMs audio after each region (except the last) that a transcription keeps when it splices the speech
+ *   together, so word ends are not cut off, `>= 0`.
+ */
+public data class SileroVadOptions @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi val threshold: Float = 0.5f,
+    @property:ExperimentalKggmlApi val minSpeechMs: Int = 250,
+    @property:ExperimentalKggmlApi val minSilenceMs: Int = 100,
+    @property:ExperimentalKggmlApi val maxSpeechSeconds: Int = 0,
+    @property:ExperimentalKggmlApi val speechPadMs: Int = 30,
+    @property:ExperimentalKggmlApi val overlapMs: Int = 100,
+) {
+    init {
+        require(threshold > 0f && threshold < 1f) { "threshold must be in (0, 1), was $threshold" }
+        require(minSpeechMs in 0..MAX_MS) { "minSpeechMs must be in 0..$MAX_MS, was $minSpeechMs" }
+        require(minSilenceMs in 0..MAX_MS) { "minSilenceMs must be in 0..$MAX_MS, was $minSilenceMs" }
+        require(maxSpeechSeconds >= 0) { "maxSpeechSeconds must be >= 0, was $maxSpeechSeconds" }
+        require(speechPadMs in 0..MAX_MS) { "speechPadMs must be in 0..$MAX_MS, was $speechPadMs" }
+        require(overlapMs in 0..MAX_MS) { "overlapMs must be in 0..$MAX_MS, was $overlapMs" }
+    }
+
+    private companion object {
+        /** whisper.cpp converts these to 16 kHz sample counts in an `int`. */
+        const val MAX_MS = Int.MAX_VALUE / WhisperEngine.SAMPLE_RATE
+    }
+}
+
+/**
+ * A region of detected speech (#302), in milliseconds from the start of the input: [WhisperEngine.detectSpeech] and
+ * [TranscriptionResult.speechRegions].
+ *
+ * Experimental: VAD options and results may change. The constructor and the properties are marked
+ * `@ExperimentalKggmlApi` (not the class, which the stable [TranscriptionResult] constructor names).
+ *
+ * @property startMs start, `>= 0`.
+ * @property endMs end, `>= startMs`.
+ */
+public data class SpeechRegion @ExperimentalKggmlApi constructor(
+    @property:ExperimentalKggmlApi val startMs: Long,
+    @property:ExperimentalKggmlApi val endMs: Long,
+) {
+    init {
+        require(startMs >= 0) { "startMs must be >= 0, was $startMs" }
+        require(endMs >= startMs) { "endMs must be >= startMs, was $endMs < $startMs" }
     }
 }
 
@@ -311,7 +393,8 @@ public enum class WhisperAlignmentHeads {
 /**
  * Options of [WhisperEngine.transcribeStream].
  *
- * The stream is segmented into speech turns by an energy [VadConfig] gate (pure silence never reaches the model;
+ * The stream is segmented into speech turns by a [VadConfig] gate (energy by default, or Silero with
+ * [VadConfig.detector]; pure silence never reaches the model;
  * turns end after [VadConfig.trailingSilenceMs] of silence or are split at [VadConfig.maxTurnMs] <= 30 s, Whisper's
  * encoder window). Each finished turn is decoded once into locked
  * [com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment]s; while a turn is still in progress, its audio so
@@ -324,7 +407,8 @@ public enum class WhisperAlignmentHeads {
  *   exists; from then on the carried-over tokens replace it (upstream whisper.cpp semantics). With
  *   [TranscriptionOptions.language] `"auto"` (or `null` on a multilingual model) every finished turn detects its own
  *   language; partial hypotheses reuse the language of the last finished turn (and detect their own until there is
- *   one).
+ *   one). [TranscriptionOptions.vad] must be `null` here ([WhisperEngine.transcribeStream] throws
+ *   [IllegalArgumentException] otherwise): a stream detects speech with [VadConfig.detector].
  * @property vad voice-activity gate and turn segmentation.
  * @property partialStepMs audio (in ms of new turn audio) between two partial decodes of the turn in progress;
  *   `0` disables partial hypotheses. Partial decodes are conflated: if the engine is still busy when the next step
@@ -413,6 +497,10 @@ public data class WhisperSegment(
  *   constructor or `copy` uses experimental API.
  * @property languageProbability the detection probability of [language] when it was auto-detected, otherwise `null`
  *   (requested, or implied by an English-only model). Experimental (#301), like [language].
+ * @property speechRegions with [TranscriptionOptions.vad], the speech regions that were decoded (ms of the input; empty
+ *   when the input held no speech, and then [segments] is empty too); `null` without VAD. Experimental: VAD options and
+ *   results may change (#302). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
+ *   constructor or `copy` uses experimental API.
  */
 public data class TranscriptionResult(
     val segments: List<WhisperSegment>,
@@ -420,6 +508,7 @@ public data class TranscriptionResult(
     val backend: ComputeBackend,
     @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val language: String? = null,
     @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val languageProbability: Float? = null,
+    @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi val speechRegions: List<SpeechRegion>? = null,
 ) {
     /** All segment texts concatenated and trimmed. */
     public val text: String

@@ -65,6 +65,7 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
             params.initialPrompt?.encodeToByteArray(),
             transcribeInts(params),
             transcribeFloats(params),
+            params.vadHandle,
         )
 
     /** The `ints` argument of [KggmlWhisperJni.nativeTranscribe], in [KggmlWhisperJni.TRANSCRIBE_INT_COUNT] order. */
@@ -84,6 +85,11 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         params.maxSegmentChars,
         params.splitOnWord.toInt(),
         params.audioContext,
+        params.vad.minSpeechMs,
+        params.vad.minSilenceMs,
+        params.vad.maxSpeechSeconds,
+        params.vad.speechPadMs,
+        params.vad.overlapMs,
     )
 
     /** The `floats` argument of [KggmlWhisperJni.nativeTranscribe], in [KggmlWhisperJni.TRANSCRIBE_FLOAT_COUNT] order. */
@@ -95,6 +101,7 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
         params.logProbThreshold,
         params.timestampTokenThreshold,
         params.timestampTokenSumThreshold,
+        params.vad.threshold,
     )
 
     override fun segmentCount(handle: Long): RawIntResult = intResult { KggmlWhisperJni.nativeSegmentCount(handle, it) }
@@ -165,8 +172,66 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
     ): Int = KggmlWhisperJni.nativeTranscribeWithState(
         handle, state, samples, count, params.language?.encodeToByteArray(), params.initialPrompt?.encodeToByteArray(),
         transcribeInts(params),
-        transcribeFloats(params), promptTokens, promptCount, listener,
+        transcribeFloats(params), params.vadHandle, promptTokens, promptCount, listener,
     )
+
+    override fun vadInit(modelPath: String, threads: Int): RawHandleResult {
+        val out = LongArray(1)
+        val status = KggmlWhisperJni.nativeVadInit(modelPath.encodeToByteArray(), threads, out)
+        return RawHandleResult(status, if (status == WhisperStatus.OK) out[0] else 0L)
+    }
+
+    override fun vadFree(vad: Long) = KggmlWhisperJni.nativeVadFree(vad)
+
+    override fun vadWindowSamples(vad: Long): RawIntResult = intResult { KggmlWhisperJni.nativeVadWindowSamples(vad, it) }
+
+    override fun vadReset(vad: Long): Int = KggmlWhisperJni.nativeVadReset(vad)
+
+    override fun vadRequestAbort(vad: Long) = KggmlWhisperJni.nativeVadRequestAbort(vad)
+
+    override fun vadProbabilities(vad: Long, samples: FloatArray, offset: Int, count: Int): RawFloatsResult {
+        val window = vadWindowSamples(vad)
+        val probs = FloatArray(
+            if (window.status ==
+                WhisperStatus.OK
+            ) {
+                ((count.toLong() + window.value - 1) / window.value).toInt().coerceAtLeast(0)
+            } else {
+                0
+            },
+        )
+        val n = IntArray(1)
+        val status = if (window.status == WhisperStatus.OK) {
+            KggmlWhisperJni.nativeVadProbabilities(vad, samples, offset, count, probs, n)
+        } else {
+            window.status
+        }
+        return when {
+            status != WhisperStatus.OK -> RawFloatsResult(status)
+            n[0] == probs.size -> RawFloatsResult(status, probs)
+            else -> RawFloatsResult(status, probs.copyOf(n[0].coerceIn(0, probs.size)))
+        }
+    }
+
+    override fun vadDetectSpeech(vad: Long, samples: FloatArray, count: Int, params: RawVadParams): RawRegionsResult {
+        val out = arrayOfNulls<Any>(1)
+        val ints = intArrayOf(params.minSpeechMs, params.minSilenceMs, params.maxSpeechSeconds, params.speechPadMs, params.overlapMs)
+        val status = KggmlWhisperJni.nativeVadDetectSpeech(vad, samples, count, ints, params.threshold, out)
+        return regions(status, out)
+    }
+
+    override fun speechRegions(handle: Long): RawRegionsResult {
+        val out = arrayOfNulls<Any>(1)
+        return regions(KggmlWhisperJni.nativeSpeechRegions(handle, 0L, out), out)
+    }
+
+    override fun stateSpeechRegions(state: Long): RawRegionsResult {
+        val out = arrayOfNulls<Any>(1)
+        return regions(KggmlWhisperJni.nativeSpeechRegions(0L, state, out), out)
+    }
+
+    private fun regions(status: Int, out: Array<Any?>): RawRegionsResult =
+        if (status != WhisperStatus.OK) RawRegionsResult(status) else RawRegionsResult(status, out[0] as? LongArray ?: LongArray(0))
 
     override fun stateSegmentCount(state: Long): RawIntResult = intResult { KggmlWhisperJni.nativeStateSegmentCount(state, it) }
 

@@ -1,5 +1,6 @@
 package com.donfuldauer.kggml.whisper.streaming
 
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import kotlin.math.sqrt
 
@@ -31,15 +32,76 @@ internal enum class TurnEndReason {
 }
 
 /**
- * Deterministic energy-gate parameters of the voice-activity turn detector that segments
+ * How a [VadConfig] classifies audio frames as speech in [com.donfuldauer.kggml.whisper.WhisperEngine.transcribeStream]
+ * (#302): [Energy] (default) or [Silero].
+ *
+ * Experimental: VAD options and results may change. [Energy] and [Silero] are marked `@ExperimentalKggmlApi` (not this
+ * interface, which the stable [VadConfig] constructor names).
+ */
+public sealed interface VadDetector {
+    /**
+     * RMS energy against [VadConfig.speechThreshold], per [VadConfig.frameMs] frame (the default). Cheap and
+     * deterministic, but in background noise (fans, traffic, music) a fixed threshold either never closes a turn or
+     * clips quiet speech.
+     */
+    @ExperimentalKggmlApi
+    public data object Energy : VadDetector
+
+    /**
+     * Silero VAD (needs [com.donfuldauer.kggml.whisper.WhisperEngineOptions.vadModelPath]): a neural speech probability
+     * per 32 ms frame (the model's 512-sample window), with hysteresis: a frame is speech when its probability is at
+     * least [threshold], and once speech started it stays speech while the probability is at least
+     * `max(threshold - negativeThresholdOffset, 0.01)` (whisper.cpp's and Silero's `neg_threshold`). Far more robust
+     * than [Energy] in noise. [VadConfig.frameMs] and [VadConfig.speechThreshold] are then not used; the onset, pause,
+     * pre-roll and 30 s split rules of [VadConfig] apply unchanged. Each stream runs its own Silero state on the
+     * engine's thread with one CPU thread (also on a GPU engine; legal in the iOS background).
+     *
+     * @property threshold speech probability threshold, in the open interval `(0, 1)`.
+     * @property negativeThresholdOffset how far below [threshold] the probability may drop before speech ends, in `0..1`.
+     */
+    @ExperimentalKggmlApi
+    public data class Silero(
+        val threshold: Float = 0.5f,
+        val negativeThresholdOffset: Float = 0.15f,
+    ) : VadDetector {
+        init {
+            require(threshold > 0f && threshold < 1f) { "threshold must be in (0, 1), was $threshold" }
+            require(negativeThresholdOffset in 0f..1f) {
+                "negativeThresholdOffset must be in 0..1, was $negativeThresholdOffset"
+            }
+        }
+
+        /** The probability below which speech ends (`max(threshold - negativeThresholdOffset, 0.01)`). */
+        internal val negativeThreshold: Float get() = maxOf(threshold - negativeThresholdOffset, MIN_NEGATIVE_THRESHOLD)
+
+        internal companion object {
+            /** Samples per Silero probability (the 16 kHz models' window): 32 ms. */
+            const val WINDOW_SAMPLES: Int = 512
+
+            /** [WINDOW_SAMPLES] in ms. */
+            const val FRAME_MS: Int = 32
+
+            private const val MIN_NEGATIVE_THRESHOLD = 0.01f
+        }
+    }
+}
+
+/**
+ * Deterministic parameters of the voice-activity turn detector that segments
  * [com.donfuldauer.kggml.whisper.WhisperEngine.transcribeStream] audio into turns. All durations are at 16 kHz.
  *
- * @property frameMs analysis frame length; each frame is classified voiced / unvoiced by its RMS.
- * @property speechThreshold RMS (linear, full scale = 1.0) at or above which a frame is voiced.
+ * @property frameMs analysis frame length of the [VadDetector.Energy] detector; each frame is classified voiced /
+ *   unvoiced by its RMS. [VadDetector.Silero] uses its model's 32 ms frames instead.
+ * @property speechThreshold RMS (linear, full scale = 1.0) at or above which a frame is voiced ([VadDetector.Energy]).
  * @property minSpeechMs consecutive voiced audio needed to start a turn (shorter blips are ignored).
  * @property trailingSilenceMs consecutive unvoiced audio after speech that commits the turn.
  * @property preRollMs audio preceding the speech onset that is prepended to a turn (soft word starts).
  * @property maxTurnMs longest turn before it is force-committed; at most Whisper's 30,000 ms window.
+ * @property detector how frames are classified: [VadDetector.Energy] (default, RMS against [speechThreshold]) or
+ *   [VadDetector.Silero] (a neural VAD, far more robust in noise; needs
+ *   [com.donfuldauer.kggml.whisper.WhisperEngineOptions.vadModelPath]). Experimental: VAD options and results may
+ *   change (#302). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy`
+ *   uses experimental API too.
  */
 public data class VadConfig(
     val frameMs: Int = 30,
@@ -48,6 +110,8 @@ public data class VadConfig(
     val trailingSilenceMs: Int = 600,
     val preRollMs: Int = 300,
     val maxTurnMs: Int = 30_000,
+    @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi
+    val detector: VadDetector = VadDetector.Energy,
 ) {
     init {
         require(frameMs in 10..100) { "frameMs must be in 10..100, was $frameMs" }
@@ -62,6 +126,12 @@ public data class VadConfig(
         }
         require(preRollMs + maxOf(minSpeechMs, frameMs) + frameMs <= maxTurnMs) {
             "preRollMs + minSpeechMs + frameMs must fit in maxTurnMs"
+        }
+        if (detector is VadDetector.Silero) {
+            val sileroFrameMs = VadDetector.Silero.FRAME_MS
+            require(preRollMs + maxOf(minSpeechMs, sileroFrameMs) + sileroFrameMs <= maxTurnMs) {
+                "preRollMs + minSpeechMs + 32 ms (the Silero frame) must fit in maxTurnMs"
+            }
         }
     }
 
@@ -108,10 +178,60 @@ internal class SpeechTurn(
 }
 
 /**
- * Deterministic energy-based Voice Activity Detection turn segmenter for 16 kHz mono PCM.
+ * Classifies consecutive frames of [frameSamples] 16 kHz samples as voiced or not, for a [VadTurnDetector] (#302). A
+ * classifier may keep state across calls (it sees one continuous audio stream).
+ */
+internal interface FrameClassifier {
+    /** Samples per frame. */
+    val frameSamples: Int
+
+    /** Classifies the [count] frames stored back to back in `frames[0 until count * frameSamples]` into [voiced]. */
+    fun classify(frames: FloatArray, count: Int, voiced: BooleanArray)
+}
+
+/** [VadDetector.Energy]: a frame is voiced when its RMS is at least [threshold]. Stateless. */
+internal class EnergyFrameClassifier(override val frameSamples: Int, private val threshold: Float) : FrameClassifier {
+    override fun classify(frames: FloatArray, count: Int, voiced: BooleanArray) {
+        for (i in 0 until count) voiced[i] = rms(frames, i * frameSamples) >= threshold
+    }
+
+    private fun rms(x: FloatArray, offset: Int): Float {
+        var sum = 0.0
+        for (k in offset until offset + frameSamples) sum += x[k].toDouble() * x[k]
+        return sqrt(sum / frameSamples).toFloat()
+    }
+}
+
+/**
+ * [VadDetector.Silero]: one speech probability per frame from [probabilities] (`frames`, sample count -> one
+ * probability per frame, continuing the model's LSTM state), with hysteresis between [threshold] and
+ * [negativeThreshold] carried across calls.
+ */
+internal class SileroFrameClassifier(
+    override val frameSamples: Int,
+    private val threshold: Float,
+    private val negativeThreshold: Float,
+    private val probabilities: (frames: FloatArray, samples: Int) -> FloatArray,
+) : FrameClassifier {
+    private var speaking = false
+
+    override fun classify(frames: FloatArray, count: Int, voiced: BooleanArray) {
+        if (count == 0) return
+        val probs = probabilities(frames, count * frameSamples)
+        check(probs.size == count) { "expected $count speech probabilities, got ${probs.size}" }
+        for (i in 0 until count) {
+            speaking = probs[i] >= if (speaking) negativeThreshold else threshold
+            voiced[i] = speaking
+        }
+    }
+}
+
+/**
+ * Deterministic Voice Activity Detection turn segmenter for 16 kHz mono PCM.
  *
- * Audio is cut into fixed [VadConfig.frameMs] frames; each frame is voiced when its RMS is at least
- * [VadConfig.speechThreshold]. Per frame:
+ * Audio is cut into fixed frames of the [classifier]'s [FrameClassifier.frameSamples] ([VadConfig.frameMs] for the
+ * default energy classifier, 32 ms for Silero), which it classifies as voiced or not, in batches of every complete
+ * frame available. Per frame:
  * - [VadState.SILENCE]: the frame is kept as pre-roll only. [VadConfig.minSpeechMs] of consecutive voiced frames
  *   starts a turn (pre-roll + onset frames) → [VadState.SPEECH]. Pure silence never reaches [onTurn].
  * - [VadState.SPEECH]: the frame is appended; an unvoiced frame → [VadState.TRAILING_PAUSE].
@@ -125,18 +245,29 @@ internal class SpeechTurn(
  * [onTurn]. Not thread-safe: drive it from the single consumer of the [PcmRingBuffer].
  * Internal buffers are allocated once; the only per-turn allocation is the emitted [SpeechTurn.samples].
  *
- * @property config frame size, thresholds and turn-length limits.
+ * @property config thresholds and turn-length limits.
  */
 internal class VadTurnDetector(
     public val config: VadConfig = VadConfig(),
+    private val classifier: FrameClassifier = EnergyFrameClassifier(config.frameSamples, config.speechThreshold),
     private val onTurn: (SpeechTurn) -> Unit,
 ) {
-    private val frameSamples = config.frameSamples
-    private val frame = FloatArray(frameSamples)
-    private var frameFill = 0
+    /** A detector with the default energy classifier of [config]. */
+    constructor(config: VadConfig, onTurn: (SpeechTurn) -> Unit) :
+        this(config, EnergyFrameClassifier(config.frameSamples, config.speechThreshold), onTurn)
+
+    private val frameSamples = classifier.frameSamples
+    private val onsetFrames = maxOf(1, ceilDiv(WindowFloor.samplesForMs(config.minSpeechMs), frameSamples))
+    private val pauseFrames = maxOf(1, ceilDiv(WindowFloor.samplesForMs(config.trailingSilenceMs), frameSamples))
+
+    // Up to ~1 s of frames, classified together (one native call per batch for Silero).
+    private val batchFrames = maxOf(1, WhisperEngine.SAMPLE_RATE / frameSamples)
+    private val batch = FloatArray(batchFrames * frameSamples)
+    private val voiced = BooleanArray(batchFrames)
+    private var batchFill = 0
 
     // Pre-roll + onset history while in SILENCE (circular).
-    private val historyCapacity = WindowFloor.samplesForMs(config.preRollMs) + config.onsetFrames * frameSamples
+    private val historyCapacity = WindowFloor.samplesForMs(config.preRollMs) + onsetFrames * frameSamples
     private val history = FloatArray(historyCapacity)
     private var historyEnd = 0L // total samples ever appended to history since it was last cleared
 
@@ -192,27 +323,28 @@ internal class VadTurnDetector(
         var pos = offset
         val end = offset + length
         while (pos < end) {
-            val n = minOf(frameSamples - frameFill, end - pos)
-            src.copyInto(frame, frameFill, pos, pos + n)
-            frameFill += n
+            val n = minOf(batch.size - batchFill, end - pos)
+            src.copyInto(batch, batchFill, pos, pos + n)
+            batchFill += n
             pos += n
-            if (frameFill == frameSamples) processFrame()
+            if (batchFill == batch.size) processBatch()
         }
+        processBatch()
     }
 
     /**
      * Drains every currently readable sample of [buffer] (as its consumer) through the detector, reading
-     * straight into the frame buffer without intermediate copies. Returns the number of samples consumed.
+     * straight into the frame batch without intermediate copies. Returns the number of samples consumed.
      */
     @IgnorableReturnValue
     public fun drain(buffer: PcmRingBuffer): Long {
         var total = 0L
         while (true) {
-            val n = buffer.read(frame, frameFill, frameSamples - frameFill)
-            if (n == 0) return total
+            val n = buffer.read(batch, batchFill, batch.size - batchFill)
             total += n
-            frameFill += n
-            if (frameFill == frameSamples) processFrame()
+            batchFill += n
+            if (n == 0 || batchFill == batch.size) processBatch()
+            if (n == 0) return total
         }
     }
 
@@ -226,14 +358,15 @@ internal class VadTurnDetector(
      */
     @IgnorableReturnValue
     public fun flush(): Boolean {
+        processBatch() // never leaves a complete frame behind
         val inTurn = state == VadState.SPEECH || state == VadState.TRAILING_PAUSE
-        if (inTurn && frameFill > 0) {
+        if (inTurn && batchFill > 0) {
             // A turn always has room for one more full frame (otherwise it was already split).
-            frame.copyInto(turn, turnFill, 0, frameFill)
-            turnFill += frameFill
+            batch.copyInto(turn, turnFill, 0, batchFill)
+            turnFill += batchFill
         }
-        streamPosition += frameFill
-        frameFill = 0
+        streamPosition += batchFill
+        batchFill = 0
         val emitted = inTurn && turnFill > 0
         if (emitted) commit(TurnEndReason.FLUSH)
         toSilence()
@@ -242,21 +375,30 @@ internal class VadTurnDetector(
 
     /** Discards all buffered audio and state without emitting anything, and restarts [streamPosition] at 0. */
     public fun reset() {
-        frameFill = 0
+        batchFill = 0
         toSilence()
         streamPosition = 0L
         turnsEmitted = 0L
     }
 
-    private fun processFrame() {
-        frameFill = 0
+    /** Classifies every complete frame of the batch in one call and runs the state machine over them. */
+    private fun processBatch() {
+        val frames = batchFill / frameSamples
+        if (frames == 0) return
+        classifier.classify(batch, frames, voiced)
+        for (i in 0 until frames) processFrame(i * frameSamples, voiced[i])
+        val used = frames * frameSamples
+        batch.copyInto(batch, 0, used, batchFill)
+        batchFill -= used
+    }
+
+    private fun processFrame(offset: Int, voiced: Boolean) {
         streamPosition += frameSamples
-        val voiced = rms(frame) >= config.speechThreshold
         if (state == VadState.TURN_COMMITTED) {
             if (continueAfterSplit && voiced) {
                 continueAfterSplit = false
                 startTurn(includeHistory = false)
-                appendToTurn()
+                appendToTurn(offset)
                 state = VadState.SPEECH
                 splitIfFull()
                 return
@@ -265,9 +407,9 @@ internal class VadTurnDetector(
         }
         when (state) {
             VadState.SILENCE -> {
-                appendToHistory()
+                appendToHistory(offset)
                 if (voiced) {
-                    if (++onsetCount >= config.onsetFrames) {
+                    if (++onsetCount >= onsetFrames) {
                         startTurn(includeHistory = true)
                         state = VadState.SPEECH
                         splitIfFull()
@@ -277,20 +419,20 @@ internal class VadTurnDetector(
                 }
             }
             VadState.SPEECH -> {
-                appendToTurn()
+                appendToTurn(offset)
                 if (!voiced) {
                     pauseCount = 1
                     state = VadState.TRAILING_PAUSE
-                    if (pauseCount >= config.pauseFrames) return commit(TurnEndReason.PAUSE)
+                    if (pauseCount >= pauseFrames) return commit(TurnEndReason.PAUSE)
                 }
                 splitIfFull()
             }
             VadState.TRAILING_PAUSE -> {
-                appendToTurn()
+                appendToTurn(offset)
                 if (voiced) {
                     pauseCount = 0
                     state = VadState.SPEECH
-                } else if (++pauseCount >= config.pauseFrames) {
+                } else if (++pauseCount >= pauseFrames) {
                     return commit(TurnEndReason.PAUSE)
                 }
                 splitIfFull()
@@ -323,17 +465,17 @@ internal class VadTurnDetector(
         pauseCount = 0
     }
 
-    private fun appendToTurn() {
-        frame.copyInto(turn, turnFill)
+    private fun appendToTurn(offset: Int) {
+        batch.copyInto(turn, turnFill, offset, offset + frameSamples)
         turnFill += frameSamples
     }
 
-    private fun appendToHistory() {
+    private fun appendToHistory(offset: Int) {
         // frameSamples <= historyCapacity (onsetFrames >= 1), so a frame wraps at most once.
         val start = (historyEnd % historyCapacity).toInt()
         val first = minOf(frameSamples, historyCapacity - start)
-        frame.copyInto(history, start, 0, first)
-        if (frameSamples > first) frame.copyInto(history, 0, first, frameSamples)
+        batch.copyInto(history, start, offset, offset + first)
+        if (frameSamples > first) batch.copyInto(history, 0, offset + first, offset + frameSamples)
         historyEnd += frameSamples
     }
 
@@ -357,9 +499,7 @@ internal class VadTurnDetector(
         continueAfterSplit = false
     }
 
-    private fun rms(x: FloatArray): Float {
-        var sum = 0.0
-        for (v in x) sum += v.toDouble() * v
-        return sqrt(sum / x.size).toFloat()
+    private companion object {
+        fun ceilDiv(a: Int, b: Int) = (a + b - 1) / b
     }
 }
