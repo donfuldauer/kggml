@@ -426,8 +426,9 @@ concurrently. `abortActiveGeneration()` and `close()` are safe from any thread.
 
 ## Tests
 
-- `commonTest`: engine lifecycle, generation, cancellation, sessions, embeddings and image prompts (projector
-  loading, marker handling, chunk release, abort, invalid images) against a deterministic fake of the C ABI;
+- `commonTest`: engine lifecycle, generation, cancellation, sessions, embeddings, image prompts (projector
+  loading, marker handling, chunk release, abort, invalid images) and audio prompts (`LlamaAudioTest`: validation,
+  media order, per-item capability checks, chat media) against a deterministic fake of the C ABI;
   JSON-schema → GBNF conversion; UTF-8 streaming; session container; option validation. `LlamaChatTest`: chat
   message / option validation, special-token handling, prefix reuse across turns and after `restoreSession`, image
   chats, template-handle caching and release, errors, `chatText` / `formatChat`.
@@ -436,7 +437,9 @@ concurrently. `abortActiveGeneration()` and `close()` are safe from any thread.
   `TinyMmproj` (a synthetic 64 KB LLaVA-style vision projector for it, likewise byte-identical): real libmtmd
   in-memory RGB / BMP decoding, encoding, generation, cancellation and error codes, and `chat` on a variant of
   `TinyLlamaModel` with a Jinja chat template (rendering, BOS handling, prefix reuse across turns, `Builtin("chatml")`,
-  a missing template, a vision chat with `TinyMmproj`). `jvmTest` also checks that no
+  a missing template, a vision chat with `TinyMmproj`), and audio prompts with `TinyAudioMmproj` (a synthetic 54 KB
+  Qwen2-Audio projector, byte-identical to the CTest fixture: every `LlamaAudio` kind, errors, cancellation). `jvmTest`
+  also checks that no
   temporary file is written and that projector / chunk objects return to their live-object baseline.
   `jvmTest` needs the host build (`native/scripts/build-host.sh`); `-Pkggml.requireNative=true` turns a missing
   library into a failure instead of a skip.

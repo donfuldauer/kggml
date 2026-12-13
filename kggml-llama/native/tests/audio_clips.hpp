@@ -105,22 +105,22 @@ inline std::vector<uint8_t> flac_mono_s16(const std::vector<int16_t> & samples, 
     auto put_be = [&](uint64_t v, int bytes) {
         for (int i = bytes - 1; i >= 0; --i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
     };
-    put_be(kBlock, 2);   // min block size
-    put_be(kBlock, 2);   // max block size
-    put_be(0, 3);        // min frame size: unknown
-    put_be(0, 3);        // max frame size: unknown
+    put_be(kBlock, 2); // min block size
+    put_be(kBlock, 2); // max block size
+    put_be(0, 3);      // min frame size: unknown
+    put_be(0, 3);      // max frame size: unknown
     const uint64_t total = declared_samples != 0 ? declared_samples : samples.size();
     put_be((static_cast<uint64_t>(rate) << 44) | (uint64_t{0} << 41) | (uint64_t{15} << 36) | (total & 0xFFFFFFFFFull),
-           8);           // rate (20 bits), channels - 1 (3), bits per sample - 1 (5), total samples (36)
+           8);                    // rate (20 bits), channels - 1 (3), bits per sample - 1 (5), total samples (36)
     out.insert(out.end(), 16, 0); // MD5: unset
     for (size_t start = 0, frame = 0; start < samples.size(); start += kBlock, ++frame) {
         const size_t n = std::min(kBlock, samples.size() - start);
         const size_t begin = out.size();
         out.push_back(0xFF);
-        out.push_back(0xF8);                      // sync, fixed block size
-        out.push_back(0x70);                      // block size: 16-bit (n - 1) at the end; rate: from STREAMINFO
-        out.push_back(0x08);                      // mono, 16 bits per sample
-        if (frame < 0x80) { // frame number, UTF-8 coded (up to 2047 frames here)
+        out.push_back(0xF8); // sync, fixed block size
+        out.push_back(0x70); // block size: 16-bit (n - 1) at the end; rate: from STREAMINFO
+        out.push_back(0x08); // mono, 16 bits per sample
+        if (frame < 0x80) {  // frame number, UTF-8 coded (up to 2047 frames here)
             out.push_back(static_cast<uint8_t>(frame));
         } else {
             out.push_back(static_cast<uint8_t>(0xC0 | ((frame >> 6) & 0x1F)));

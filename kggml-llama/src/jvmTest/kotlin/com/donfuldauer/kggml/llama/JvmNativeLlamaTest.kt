@@ -99,6 +99,15 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     }
 
     @Test
+    fun kotlinAudioProjectorIsByteIdenticalToTheNativeTestFixture() {
+        val bytes = TinyAudioMmproj.bytes()
+        val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        // SHA-256 of the GGUF written by tiny_audio_mmproj_path() in kggml-llama/native/tests/tiny_model.cpp (#297).
+        assertEquals(54_912, bytes.size)
+        assertEquals("c8def02b328da0a9e4a66e2d706dc97749c05009019d89d1419040db9d40425b", sha)
+    }
+
+    @Test
     fun kotlinChatFixtureIsByteIdenticalToTheNativeTestChatModel() {
         val bytes = TinyLlamaModel.bytes(TinyLlamaModel.CHAT_TEMPLATE)
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -166,6 +175,20 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
             )
             engine.generateText("ab", listOf(LlamaImage.Rgb(45, 19, pixels)), GenerationOptions.GREEDY.copy(maxTokens = 2))
             assertEquals(emptySet(), entries() - before, "images are decoded in memory, nothing is written to disk")
+        }
+    }
+
+    @Test
+    fun audioPromptsWriteNoTemporaryFiles() = runBlocking {
+        val tmp = File(System.getProperty("java.io.tmpdir"))
+        audioEngine().use { engine ->
+            fun entries() = tmp.list()!!.filterNot { it.startsWith("kggml-") }.toSet()
+            val before = entries()
+            val sweep = TinyAudioMmproj.sweep(0.5, rate = 44_100)
+            val options = GenerationOptions.GREEDY.copy(maxTokens = 2)
+            engine.generateText("ab", listOf<LlamaMedia>(LlamaAudio.Encoded(TinyAudioMmproj.wav(sweep, rate = 44_100))), options)
+            engine.generateText("ab", listOf<LlamaMedia>(LlamaAudio.Pcm16(TinyAudioMmproj.pcm16(sweep, 2), 44_100, 2)), options)
+            assertEquals(emptySet(), entries() - before, "audio is decoded and converted in memory, nothing is written to disk")
         }
     }
 

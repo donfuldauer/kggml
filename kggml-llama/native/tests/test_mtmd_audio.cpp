@@ -57,13 +57,13 @@ ContextPtr audio_context(kggml_llama_model * model, int32_t windows) {
 }
 
 kggml_llama_media pcm_f32(const std::vector<float> & samples, int32_t rate, int32_t channels = 1) {
-    return kggml_llama_media{samples.data(), samples.size() * sizeof(float), KGGML_LLAMA_MEDIA_AUDIO_PCM_F32, 0, 0,
-                             rate, channels};
+    return kggml_llama_media{
+        samples.data(), samples.size() * sizeof(float), KGGML_LLAMA_MEDIA_AUDIO_PCM_F32, 0, 0, rate, channels};
 }
 
 kggml_llama_media pcm_s16(const std::vector<int16_t> & samples, int32_t rate, int32_t channels = 1) {
-    return kggml_llama_media{samples.data(), samples.size() * sizeof(int16_t), KGGML_LLAMA_MEDIA_AUDIO_PCM_S16, 0, 0,
-                             rate, channels};
+    return kggml_llama_media{
+        samples.data(), samples.size() * sizeof(int16_t), KGGML_LLAMA_MEDIA_AUDIO_PCM_S16, 0, 0, rate, channels};
 }
 
 kggml_llama_media encoded_audio(const std::vector<uint8_t> & bytes) {
@@ -328,9 +328,9 @@ TEST(LlamaMtmdAudio, MonoFloatAtTheModelRateIsCopiedOnceStraightFromTheCaller) {
 
     // S16, another rate or more channels go through one conversion buffer.
     const auto s16 = to_s16(clip);
-    (void)converted(f.audio.get(), pcm_s16(s16, kTinyAudioSampleRate));
+    (void) converted(f.audio.get(), pcm_s16(s16, kTinyAudioSampleRate));
     const auto stereo = duplicate_channels(clip, 2);
-    (void)converted(f.audio.get(), pcm_f32(stereo, kTinyAudioSampleRate, 2));
+    (void) converted(f.audio.get(), pcm_f32(stereo, kTinyAudioSampleRate, 2));
     EXPECT_EQ(kggml_llama_mtmd_test_audio_direct(), direct + 1);
     EXPECT_EQ(kggml_llama_mtmd_test_audio_converted(), conv + 2);
 }
@@ -440,8 +440,7 @@ TEST(LlamaMtmdAudio, CancellationStopsAtAWindowBoundary) {
     ASSERT_TRUE(f.ok());
     const auto clip = sweep(61.0, kTinyAudioSampleRate); // 3 windows
     ChunksPtr chunks;
-    ASSERT_EQ(tokenize(f.audio.get(), prompt_with(1), {pcm_f32(clip, kTinyAudioSampleRate)}, chunks),
-              KGGML_STATUS_OK)
+    ASSERT_EQ(tokenize(f.audio.get(), prompt_with(1), {pcm_f32(clip, kTinyAudioSampleRate)}, chunks), KGGML_STATUS_OK)
         << kggml_llama_mtmd_last_error();
     int32_t types[16] = {}, tokens[16] = {}, n = 0;
     ASSERT_EQ(kggml_llama_mtmd_test_chunks(chunks.get(), types, tokens, 16, &n), KGGML_STATUS_OK);
@@ -480,8 +479,7 @@ TEST(LlamaMtmdAudio, AnAbortBeforeEvaluationCancelsALongClip) {
     ASSERT_TRUE(f.ok());
     const auto clip = sweep(61.0, kTinyAudioSampleRate);
     ChunksPtr chunks;
-    ASSERT_EQ(tokenize(f.audio.get(), prompt_with(1), {pcm_f32(clip, kTinyAudioSampleRate)}, chunks),
-              KGGML_STATUS_OK);
+    ASSERT_EQ(tokenize(f.audio.get(), prompt_with(1), {pcm_f32(clip, kTinyAudioSampleRate)}, chunks), KGGML_STATUS_OK);
     auto ctx = audio_context(f.model.get(), 3);
     ASSERT_TRUE(ctx);
     kggml_llama_request_abort(ctx.get());
