@@ -1,13 +1,18 @@
 package com.donfuldauer.kggml.llama
 
+import com.donfuldauer.kggml.core.BackendConfig
+import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
+import com.donfuldauer.kggml.core.OutOfMemoryException
+import com.donfuldauer.kggml.core.TokenEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 
 /** LoRA adapters (#296) with the fake bridge: options, native lifetimes, scale changes and the session rule. */
@@ -80,6 +85,73 @@ class LlamaLoraTest {
             assertTrue(bridge.live.isEmpty(), "the first adapter and the model are freed: ${bridge.live}")
             assertEquals(listOf("lora", "model"), bridge.frees.items)
             assertEquals(1, bridge.loads.items.size, "an adapter failure is not a backend failure")
+        }
+    }
+
+    @Test
+    fun aFailingAdapterOnAGpuBackendDoesNotFallBackToTheCpu() = runTest {
+        val bridge = FakeLlamaBridge()
+        bridge.loraStatus = { if (it == "/a/second.gguf") LlamaStatus.INVALID_ARGUMENT else LlamaStatus.OK }
+        val failure = assertFailsWith<InvalidInputException> {
+            openTestEngine(
+                bridge,
+                BackendConfig(ComputeBackend.GPU_VULKAN),
+                available = setOf(ComputeBackend.GPU_VULKAN, ComputeBackend.CPU_ONLY),
+                options = two,
+            )
+        }
+        assertTrue("bad lora /a/second.gguf" in failure.message.orEmpty(), failure.message)
+        assertEquals(listOf(LlamaBackendKind.VULKAN), bridge.loads.items.map { it.second.backend }, "no CPU retry")
+        assertTrue(bridge.live.isEmpty(), "${bridge.live}")
+    }
+
+    @Test
+    fun theAdapterListIsSnapshotAtCreation() = runTest {
+        val adapters = mutableListOf(LlamaLoraAdapter("/a/first.gguf"))
+        openTestEngine(FakeLlamaBridge(), options = LlamaEngineOptions(loraAdapters = adapters)).use { engine ->
+            adapters.clear()
+            engine.setLoraScales(listOf(0f))
+            assertEquals(listOf(0f), engine.loraScales)
+        }
+    }
+
+    @Test
+    fun anEmbeddingContextWhoseAdaptersFailIsFreedAndNotReused() = runTest {
+        val bridge = FakeLlamaBridge()
+        openTestEngine(bridge, options = two).use { engine ->
+            val generation = bridge.loraSets.items.single().first
+            bridge.setLorasStatus = { if (it != generation) LlamaStatus.OUT_OF_MEMORY else LlamaStatus.OK }
+            assertFailsWith<OutOfMemoryException> { engine.embed("hi") }
+            assertEquals(1, bridge.live.values.count { it == "context" }, "the failed embedding context is freed")
+            bridge.setLorasStatus = { LlamaStatus.OK }
+            assertEquals(4, engine.embed("hi").size, "a new embedding context gets the adapters")
+        }
+    }
+
+    @Test
+    fun aFailedRollbackIsReconciledBeforeTheNextCall() = runTest {
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ab"))
+        openTestEngine(bridge, options = two).use { engine ->
+            val _ = engine.embed("hi")
+            val generation = bridge.loraSets.items.first().first
+            // The generation context takes the new scales, the embedding context refuses them, and the rollback of the
+            // generation context fails too: the contexts disagree with loraScales.
+            var generationSets = 0
+            bridge.setLorasStatus = { if (it == generation && generationSets++ == 0) LlamaStatus.OK else LlamaStatus.OUT_OF_MEMORY }
+            assertFailsWith<OutOfMemoryException> { engine.setLoraScales(listOf(1f, 1f)) }
+            assertEquals(listOf(1f, 0.5f), engine.loraScales)
+            // Every call reconciles first, and fails while it cannot.
+            assertFailsWith<OutOfMemoryException> { engine.tokenize("hi") }
+            val error = engine.generate("hi", GenerationOptions.GREEDY).toList().single()
+            assertTrue(error is TokenEvent.Error && error.exception is OutOfMemoryException, "in-band: $error")
+            bridge.setLorasStatus = { LlamaStatus.OK }
+            val before = bridge.loraSets.items.size
+            engine.tokenize("hi")
+            val reconciled = bridge.loraSets.items.drop(before)
+            assertEquals(2, reconciled.size, "both contexts get the reported scales again")
+            assertTrue(reconciled.all { it.second.map { (_, scale) -> scale } == listOf(1f, 0.5f) })
+            engine.tokenize("hi")
+            assertEquals(before + 2, bridge.loraSets.items.size, "consistent again: nothing more to apply")
         }
     }
 

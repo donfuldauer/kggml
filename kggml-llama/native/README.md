@@ -179,8 +179,8 @@ it would not build a pipeline either.
   architecture, an activated LoRA (`adapter.alora.invocation_tokens`) or with header keys of the wrong type (which
   llama.cpp's reader would `GGML_ASSERT` on) is `INVALID_ARGUMENT` with the reason; a later rejection by llama.cpp
   (tensor names / shapes, truncated data, allocation) is `INVALID_ARGUMENT` with one generic message.
-  `kggml_llama_lora_get_info` reports the path-independent `identity` (FNV-1a 64 of the header, see the header
-  comment), the resident tensor bytes and `alpha`. `kggml_llama_context_set_loras(context, loras, scales, n)` replaces
+  `kggml_llama_lora_get_info` reports the path-independent `identity` (FNV-1a 64 of the file's bytes), the resident
+  tensor bytes and `alpha` (a non-finite `alpha` is rejected at load). `kggml_llama_context_set_loras(context, loras, scales, n)` replaces
   the context's adapter set (`n = 0` clears it, without llama.cpp's assert on NULL arrays) and rejects an adapter of
   another model or a non-finite scale; it never touches the KV cache. Free contexts before the adapters set on them
   and adapters before their model. `tests/fuzz/fuzz_lora.cpp` fuzzes adapter files.

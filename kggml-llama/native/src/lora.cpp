@@ -16,7 +16,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -50,14 +49,6 @@ struct Fnv1a {
             hash *= kFnvPrime;
         }
     }
-
-    /// `value` as `n_bytes` little-endian bytes.
-    void little_endian(uint64_t value, int n_bytes) {
-        for (int i = 0; i < n_bytes; ++i) {
-            const auto b = static_cast<unsigned char>((value >> (8 * i)) & 0xFFU);
-            bytes(&b, 1);
-        }
-    }
 };
 
 struct GgufDeleter {
@@ -72,18 +63,20 @@ struct FileCloser {
     }
 };
 
-/// Size of the file at `path` in bytes, or -1 if it cannot be opened / measured. Opened like gguf / llama.cpp do
-/// (ggml_fopen: UTF-8 paths on Windows too).
-int64_t file_size(const char * path) {
+/// FNV-1a 64 of every byte of the file at `path` into `out_hash`; false if it cannot be opened or read. Opened like
+/// gguf / llama.cpp do (ggml_fopen: UTF-8 paths on Windows too). Content, not path: the same file elsewhere hashes the
+/// same, and two adapters of the same layout with other weights do not.
+bool hash_file(const char * path, uint64_t & out_hash) {
     std::unique_ptr<std::FILE, FileCloser> f(ggml_fopen(path, "rb"));
-    if (!f) return -1;
-#if defined(_WIN32)
-    if (_fseeki64(f.get(), 0, SEEK_END) != 0) return -1;
-    return static_cast<int64_t>(_ftelli64(f.get()));
-#else
-    if (std::fseek(f.get(), 0, SEEK_END) != 0) return -1;
-    return static_cast<int64_t>(ftello(f.get()));
-#endif
+    if (!f) return false;
+    Fnv1a fnv;
+    constexpr size_t kChunk = size_t{64} * 1024;
+    std::vector<unsigned char> chunk(kChunk);
+    size_t n = 0;
+    while ((n = std::fread(chunk.data(), 1, chunk.size(), f.get())) > 0) fnv.bytes(chunk.data(), n);
+    if (std::ferror(f.get()) != 0) return false;
+    out_hash = fnv.hash;
+    return true;
 }
 
 /// The string value of `key`: OK and `*present` = false when absent, INVALID_ARGUMENT when it is not a string.
@@ -103,8 +96,8 @@ kggml_status string_kv(const gguf_context * gguf, const char * key, std::string 
 
 /// The header checks of kggml_llama_lora_load() (status table in kggml_llama.h); fills `info` on success.
 kggml_status precheck(const kggml_llama_model * model, const char * path, kggml_llama_lora_info & info) {
-    const int64_t size = file_size(path);
-    if (size < 0) {
+    uint64_t identity = 0;
+    if (!hash_file(path, identity)) {
         return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("cannot open adapter file '") + path + "'").c_str());
     }
     gguf_init_params params{};
@@ -150,24 +143,16 @@ kggml_status precheck(const kggml_llama_model * model, const char * path, kggml_
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "adapter key 'adapter.lora.alpha' is not a float32");
         }
         alpha = gguf_get_val_f32(gguf.get(), id);
+        if (!std::isfinite(alpha)) {
+            // llama.cpp scales the adapter by alpha / rank: a NaN or infinite alpha would poison every output.
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, "adapter.lora.alpha is not finite");
+        }
     }
 
-    Fnv1a fnv;
-    fnv.little_endian(static_cast<uint64_t>(size), 8);
-    uint32_t alpha_bits = 0;
-    static_assert(sizeof(alpha_bits) == sizeof(alpha), "float is 32 bits");
-    std::memcpy(&alpha_bits, &alpha, sizeof(alpha_bits));
-    fnv.little_endian(alpha_bits, 4);
     uint64_t total = 0;
     const int64_t n_tensors = gguf_get_n_tensors(gguf.get());
-    for (int64_t i = 0; i < n_tensors; ++i) {
-        const char * name = gguf_get_tensor_name(gguf.get(), i);
-        const size_t tensor_size = gguf_get_tensor_size(gguf.get(), i);
-        fnv.bytes(name, std::strlen(name) + 1); // with its NUL
-        fnv.little_endian(static_cast<uint64_t>(tensor_size), 8);
-        total += static_cast<uint64_t>(tensor_size);
-    }
-    info.identity = fnv.hash;
+    for (int64_t i = 0; i < n_tensors; ++i) total += static_cast<uint64_t>(gguf_get_tensor_size(gguf.get(), i));
+    info.identity = identity;
     info.size_bytes = total;
     info.alpha = alpha;
     return KGGML_STATUS_OK;

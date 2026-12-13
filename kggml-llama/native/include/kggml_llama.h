@@ -399,9 +399,8 @@ typedef struct kggml_llama_lora kggml_llama_lora;
 
 typedef struct kggml_llama_lora_info {
     /**
-     * Path-independent identity of the adapter file, from its GGUF header only: FNV-1a 64 over the file size (u64
-     * little-endian), the raw bits of adapter.lora.alpha (u32 little-endian, 0 when absent) and, for every tensor in
-     * file order, its name bytes, one NUL byte and its data size in bytes (u64 little-endian).
+     * Path-independent identity of the adapter: FNV-1a 64 of every byte of the file, so the same file at another path
+     * has the same identity and an adapter with the same layout but other weights has another.
      */
     uint64_t identity;
     uint64_t size_bytes; /* adapter tensor bytes, resident (read into memory, not mmapped) while the adapter lives */
@@ -417,7 +416,7 @@ typedef struct kggml_llama_lora_info {
  *   - adapter.type is not "lora"                                      -> KGGML_STATUS_INVALID_ARGUMENT;
  *   - general.architecture differs from the model's                   -> KGGML_STATUS_INVALID_ARGUMENT;
  *   - an activated LoRA (adapter.alora.invocation_tokens, unsupported) -> KGGML_STATUS_INVALID_ARGUMENT;
- *   - a header key of the wrong type                                  -> KGGML_STATUS_INVALID_ARGUMENT;
+ *   - a header key of the wrong type, a non-finite adapter.lora.alpha -> KGGML_STATUS_INVALID_ARGUMENT;
  *   - llama_adapter_lora_init() rejects it after these checks         -> KGGML_STATUS_INVALID_ARGUMENT: its tensors do
  *     not match the base model, the file is truncated or the buffer could not be allocated (llama.cpp logs which).
  * The adapter tensors are read into backend buffers next to the base tensors they modify (GPU memory for offloaded

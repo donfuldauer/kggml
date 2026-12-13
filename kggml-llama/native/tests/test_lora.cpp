@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -65,9 +66,11 @@ kggml_status set_one(kggml_llama_context * ctx, kggml_llama_lora * lora, float s
     return kggml_llama_context_set_loras(ctx, loras, scales, 1);
 }
 
-std::string copy_to(const std::string & from, const char * stem) {
+/// Copies `from` to a temp file named `stem`, letting `patch` change the bytes first.
+std::string copy_to(const std::string & from, const char * stem, void (*patch)(std::vector<char> &) = nullptr) {
     std::ifstream in(from, std::ios::binary);
     std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (patch != nullptr) patch(bytes);
     const std::string to = ::testing::TempDir() + stem;
     std::ofstream out(to, std::ios::binary | std::ios::trunc);
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -122,6 +125,18 @@ TEST_F(LlamaLoraTest, IdentityIsPathIndependentAndContentDependent) {
     b.reset();
     static_cast<void>(std::remove(copy.c_str()));
 
+    // The same layout (size, alpha, tensor names and shapes) with one other weight: another adapter.
+    const std::string changed = copy_to(tiny_lora_path(TinyLora::VALID), "kggml-llama-lora-changed.gguf",
+                                        [](std::vector<char> & bytes) { bytes[bytes.size() - 1] ^= 0x01; });
+    LoraPtr c = load_lora(model_.get(), changed);
+    ASSERT_TRUE(c);
+    kggml_llama_lora_info ic{};
+    ASSERT_EQ(kggml_llama_lora_get_info(c.get(), &ic), KGGML_STATUS_OK);
+    EXPECT_NE(ia.identity, ic.identity);
+    EXPECT_EQ(ia.size_bytes, ic.size_bytes);
+    c.reset();
+    static_cast<void>(std::remove(changed.c_str()));
+
     kggml_llama_lora_info none{};
     EXPECT_EQ(kggml_llama_lora_get_info(nullptr, &none), KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_lora_get_info(a.get(), nullptr), KGGML_STATUS_INVALID_ARGUMENT);
@@ -146,7 +161,7 @@ TEST_F(LlamaLoraTest, EveryPrecheckRowHasItsStatusAndMessage) {
         const char * fragment;
     };
     const std::string missing = ::testing::TempDir() + "kggml-llama-no-such-lora.gguf";
-    const std::vector<Row> rows = {
+    std::vector<Row> rows = {
         {missing, KGGML_STATUS_MODEL_LOAD_FAILED, "cannot open adapter file"},
         {garbage_model_path(), KGGML_STATUS_MODEL_LOAD_FAILED, "not a readable GGUF file"},
         {tiny_lora_path(TinyLora::NOT_ADAPTER), KGGML_STATUS_INVALID_ARGUMENT,
@@ -159,11 +174,23 @@ TEST_F(LlamaLoraTest, EveryPrecheckRowHasItsStatusAndMessage) {
         {tiny_lora_path(TinyLora::WRONG_SHAPE), KGGML_STATUS_INVALID_ARGUMENT, "llama.cpp rejected the adapter"},
         {tiny_lora_path(TinyLora::TRUNCATED), KGGML_STATUS_INVALID_ARGUMENT, "llama.cpp rejected the adapter"},
     };
+    // adapter.lora.alpha patched to NaN (its f32 value follows the key and its u32 type).
+    const std::string nan_alpha =
+        copy_to(tiny_lora_path(TinyLora::VALID), "kggml-llama-lora-nan-alpha.gguf", [](std::vector<char> & bytes) {
+            const std::string key = "adapter.lora.alpha";
+            const auto at = std::search(bytes.begin(), bytes.end(), key.begin(), key.end());
+            ASSERT_NE(at, bytes.end());
+            const auto value = static_cast<size_t>(at - bytes.begin()) + key.size() + 4;
+            const unsigned char nan[4] = {0x00, 0x00, 0xC0, 0x7F};
+            std::memcpy(bytes.data() + value, nan, sizeof(nan));
+        });
+    rows.push_back({nan_alpha, KGGML_STATUS_INVALID_ARGUMENT, "adapter.lora.alpha is not finite"});
     for (const auto & row : rows) {
         const auto [status, error] = load_failure(model_.get(), row.path.c_str());
         EXPECT_EQ(status, row.status) << row.path << ": " << error;
         EXPECT_NE(error.find(row.fragment), std::string::npos) << row.path << ": " << error;
     }
+    static_cast<void>(std::remove(nan_alpha.c_str()));
 }
 
 TEST_F(LlamaLoraTest, SetLorasValidatesItsArguments) {
@@ -221,8 +248,8 @@ TEST_F(LlamaLoraTest, AdapterChangesEmbeddings) {
     kggml_llama_context_params p = small_context_params();
     p.embeddings = 1;
     p.n_batch = 32;
+    LoraPtr lora = load_lora(model_.get(), tiny_lora_path(TinyLora::VALID)); // outlives the context it is set on
     ContextPtr ctx = make_context(model_.get(), p);
-    LoraPtr lora = load_lora(model_.get(), tiny_lora_path(TinyLora::VALID));
     ASSERT_TRUE(ctx && lora);
     const std::vector<float> base = embedding_of(ctx.get());
     ASSERT_EQ(set_one(ctx.get(), lora.get(), 1.0f), KGGML_STATUS_OK);

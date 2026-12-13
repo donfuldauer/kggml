@@ -8,15 +8,20 @@ import kotlin.concurrent.atomics.AtomicReference
  * except [scales] runs on the engine thread.
  */
 internal class LlamaLoras(
-    private val adapters: List<LlamaLoraAdapter>,
+    adapters: List<LlamaLoraAdapter>,
     /** The engine's contexts (`0` = not created) that [apply] sets the scales on. */
     private val contexts: () -> LongArray,
     /** Clears the engine's session: its KV cache was computed with the previous weights. */
     private val invalidate: (NativeLlamaBridge) -> Unit,
 ) {
+    /** A snapshot: a caller mutating the list it passed in the options changes nothing. */
+    private val adapters: List<LlamaLoraAdapter> = adapters.toList()
     private var handles: LongArray = LongArray(0)
     private var identities: LongArray = LongArray(0)
-    private val current = AtomicReference(adapters.map { it.scale })
+    private val current = AtomicReference(this.adapters.map { it.scale })
+
+    /** A failed [apply] could not restore the previous scales: the contexts may disagree with [scales] ([reconcile]). */
+    private var inconsistent = false
 
     /** [LoraDigest.of] the active adapters, saved with every session. */
     var digest: Long = 0L
@@ -54,6 +59,18 @@ internal class LlamaLoras(
         digest = LoraDigest.of(identities, scales)
     }
 
+    /**
+     * Sets the current scales on a newly created [context] and returns it; frees it and rethrows if that fails, so the
+     * engine never keeps a context without its adapters.
+     */
+    fun adopt(bridge: NativeLlamaBridge, context: Long): Long {
+        runCatching { setOn(bridge, context) }.onFailure { failure ->
+            bridge.contextFree(context)
+            throw failure
+        }
+        return context
+    }
+
     /** Sets the adapters with [scales] on [context]; nothing without adapters. */
     fun setOn(bridge: NativeLlamaBridge, context: Long, scales: List<Float> = this.scales) {
         if (handles.isEmpty()) return
@@ -62,23 +79,34 @@ internal class LlamaLoras(
 
     /**
      * Applies [scales] to the [contexts]. When the active adapters or their scales change it calls [invalidate], also
-     * after a failure, which restores the previous scales as far as it can and rethrows.
+     * after a failure, which restores the previous scales and rethrows. If that restore fails too, the contexts may
+     * disagree with [scales]: every later engine call first [reconcile]s them.
      */
     fun apply(bridge: NativeLlamaBridge, scales: List<Float>) {
         val previous = this.scales
-        if (handles.isEmpty() || LoraDigest.active(previous) == LoraDigest.active(scales)) {
+        if (!inconsistent && (handles.isEmpty() || LoraDigest.active(previous) == LoraDigest.active(scales))) {
             current.store(scales) // the same active adapters and scales: the session stays valid
             return
         }
         val live = contexts().filter { it != 0L }
         runCatching { live.forEach { setOn(bridge, it, scales) } }.onFailure { failure ->
-            runCatching { live.forEach { setOn(bridge, it, previous) } }.onFailure(failure::addSuppressed)
+            inconsistent = runCatching { live.forEach { setOn(bridge, it, previous) } }.onFailure(failure::addSuppressed).isFailure
             runCatching { invalidate(bridge) }.onFailure(failure::addSuppressed)
             throw failure
         }
+        inconsistent = false
         current.store(scales)
         digest = LoraDigest.of(identities, scales)
         invalidate(bridge)
+    }
+
+    /**
+     * Sets the current [scales] on every context again if a failed [apply] left them inconsistent (clearing the
+     * session); a no-op otherwise. Throws (and stays inconsistent) if that fails as well, so the engine refuses work
+     * until its contexts match [scales].
+     */
+    fun reconcile(bridges: LlamaBridgeHolder) {
+        if (inconsistent) apply(bridges.get(), scales)
     }
 
     /** Frees every adapter: after every context they were set on, before their model. */

@@ -571,7 +571,7 @@ public class LlamaEngine internal constructor(
             // and the flow would hang. So the last generation to leave shuts the executor down instead (see close()).
             activeGenerations += 1
             try {
-                serial { runGeneration(input, options, contextShift, this@channelFlow) }
+                serial(reconcile = false) { runGeneration(input, options, contextShift, this@channelFlow) }
             } finally {
                 if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
             }
@@ -820,8 +820,9 @@ public class LlamaEngine internal constructor(
      * Runs [block] on the engine thread, serialized with every other call. Calls still queued when the engine closes
      * fail with [IllegalStateException] instead of touching native state that is about to be released.
      */
-    private suspend fun <T> serial(block: suspend () -> T): T = executor.execute {
+    private suspend fun <T> serial(reconcile: Boolean = true, block: suspend () -> T): T = executor.execute {
         check(!isClosed) { "LlamaEngine is closed" }
+        if (reconcile) loras.reconcile(bridges) // after a failed setLoraScales rollback (generations reconcile in-band)
         block()
     }
 
@@ -950,7 +951,7 @@ public class LlamaEngine internal constructor(
         // n_batch = n_ubatch = the whole window: pooled (non-causal) embeddings need the input in one micro-batch.
         val created = bridge.contextCreate(model, llamaContextParams(backendConfig, contextConfig, length, length, kvCache = null))
         bridge.check(created.status, "kggml_llama_context_create (embeddings)", activeBackend)
-        embeddingContext = created.handle.also { loras.setOn(bridge, it) } // a fine-tuned embedder's adapters apply (#296)
+        embeddingContext = loras.adopt(bridge, created.handle) // a fine-tuned embedder's adapters apply too (#296)
         return embeddingContext
     }
 
@@ -1009,6 +1010,7 @@ public class LlamaEngine internal constructor(
         val bridge = bridges.get()
         var chunks = 0L
         try {
+            loras.reconcile(bridges)
             val prompt = input(bridge)
             val nCtx = contextLength
             var promptTokens = IntArray(0)

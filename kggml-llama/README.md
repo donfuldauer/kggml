@@ -267,7 +267,7 @@ suspend fun persona(modelPath: String, adapterPath: String): String =
 - **Cache invalidation.** Keys and values in the KV cache were computed with the weights of their time, so a
   `setLoraScales` that changes the active adapters or a scale clears the session (`sessionTokenCount` is `0`; the next
   prompt is evaluated in full). Setting the current scales again keeps it.
-- **Sessions.** `saveSession()` records the active adapters (by a digest of each file's header, so the same file at
+- **Sessions.** `saveSession()` records the active adapters (by a digest of each file's contents, so the same file at
   another path counts as the same adapter) and their scales; `restoreSession()` of a session saved with other active
   adapters or scales throws `InvalidInputException`.
 - **Embeddings.** `embed()` uses the adapters too, so a fine-tuned embedding model's adapter applies.

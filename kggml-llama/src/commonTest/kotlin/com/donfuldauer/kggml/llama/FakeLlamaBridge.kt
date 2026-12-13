@@ -142,6 +142,9 @@ internal class FakeLlamaBridge(
     /** Identity `loraInfo` reports per adapter path (by default the path without its directory, hashed). */
     var loraIdentity: (path: String) -> Long = { path -> path.substringAfterLast('/').hashCode().toLong() }
 
+    /** Status of `contextSetLoras` per context (OK by default); a failure leaves the context's adapters unchanged. */
+    var setLorasStatus: (context: Long) -> Int = { LlamaStatus.OK }
+
     private val loraPaths = HashMap<Long, String>()
     private val contextLoras = HashMap<Long, List<Long>>()
 
@@ -258,6 +261,10 @@ internal class FakeLlamaBridge(
         checkLive(context, "context")
         check(loras.size == scales.size) { "loras / scales size mismatch" }
         loras.forEach { checkLive(it, "lora") }
+        setLorasStatus(context).takeIf { it != LlamaStatus.OK }?.let { status ->
+            lastErrorText = "cannot set loras on $context"
+            return status
+        }
         contextLoras[context] = loras.toList()
         loraSets.add(context to loras.indices.map { loraPaths.getValue(loras[it]) to scales[it] })
         return LlamaStatus.OK
