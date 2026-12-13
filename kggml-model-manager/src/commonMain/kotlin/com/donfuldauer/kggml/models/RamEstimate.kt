@@ -370,3 +370,24 @@ public fun estimateWhisperPeakRam(header: WhisperModelHeader): PeakRamEstimate {
         overheadBytes = 16 * MIB,
     )
 }
+
+/**
+ * Estimates the memory a LoRA adapter (`general.type = "adapter"`) takes in a `LlamaEngine` (`LlamaEngineOptions.loraAdapters`,
+ * #296): its tensor data ([GgufModelHeader.tensorDataBytes]) as [PeakRamEstimate.weightsBytes], every other component
+ * zero. Add it to the base model's [estimateLlmPeakRam].
+ *
+ * llama.cpp reads the adapter's tensors into memory when the engine is created (they are not memory-mapped, unlike
+ * the base model's weights with `useMmap`) and keeps them resident for the engine's lifetime; for layers offloaded to
+ * a GPU they live in GPU memory instead. Changing the active adapters re-reserves the compute buffers, by a negligible
+ * amount for typical ranks.
+ *
+ * Experimental (#296): follows the experimental engine option.
+ *
+ * @throws ModelFormatException if [header] is not a LoRA adapter (`general.type` is not `"adapter"`).
+ */
+@ExperimentalKggmlApi
+public fun estimateLoraAdapterRam(header: GgufModelHeader): PeakRamEstimate {
+    val type = header.string("general.type")
+    if (type != "adapter") throw ModelFormatException("not a LoRA adapter (general.type = ${type?.let { "'$it'" } ?: "absent"})")
+    return PeakRamEstimate(weightsBytes = header.tensorDataBytes, kvCacheBytes = 0L, computeBytes = 0L, overheadBytes = 0L)
+}

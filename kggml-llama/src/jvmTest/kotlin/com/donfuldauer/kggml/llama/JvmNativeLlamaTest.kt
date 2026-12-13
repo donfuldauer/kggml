@@ -130,6 +130,18 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     }
 
     @Test
+    fun kotlinLoraFixturesAreByteIdenticalToTheNativeTestAdapters() {
+        fun sha(variant: TinyLora.Variant) =
+            MessageDigest.getInstance("SHA-256").digest(TinyLora.bytes(variant)).joinToString("") { "%02x".format(it) }
+        // SHA-256 of the GGUFs written by write_tiny_lora() in kggml-llama/native/tests/tiny_model.cpp (#296).
+        assertEquals("27e68de4314430abfb673f49a3959727d2609ed92f0a4706a03ba0d0154cd18e", sha(TinyLora.Variant.VALID))
+        assertEquals("07c7392a78d3f9a2dae07d83f2e48d837994dd2f64d08565bf5c37dcfb5bd624", sha(TinyLora.Variant.WRONG_SHAPE))
+        assertEquals("280c67926f0d47027a895487c2c71921421c7029f5da9c11fe24dab847648f63", sha(TinyLora.Variant.WRONG_ARCH))
+        assertEquals("794317b882e0275b1de57b75057c2a8472f47e40b9eee0de571453ebb99513e0", sha(TinyLora.Variant.NOT_ADAPTER))
+        assertEquals("473e6da4353cfcb7c004b000a87b95d118521a520dfc3c2a92c03057d26c3d11", sha(TinyLora.Variant.ALORA))
+    }
+
+    @Test
     fun imagePromptsWriteNoTemporaryFiles() = runBlocking {
         val tmp = File(System.getProperty("java.io.tmpdir"))
         visionEngine().use { engine ->

@@ -393,3 +393,6 @@ when it has been run; a failed check becomes a new issue.
   ([`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification))
 - [ ] [#291] img2img + inpainting with SD-Turbo on desktop CPU, Android (Vulkan) and iPhone (Metal) —
   [`kggml-diffusion/README.md` ("Manual check: image to image and inpainting")](../kggml-diffusion/README.md#manual-check-image-to-image-and-inpainting-291)
+- [ ] [#296] A real PEFT LoRA adapter on a real base model changes its replies as llama.cpp's `--lora` does, scale 0
+  restores the base model, and the adapter's memory matches `estimateLoraAdapterRam`, on desktop, iPhone and Android —
+  [`kggml-llama/README.md` ("Manual verification", step 10)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)

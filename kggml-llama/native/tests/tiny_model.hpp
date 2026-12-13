@@ -88,6 +88,26 @@ constexpr int32_t kTinyMambaDtRank = 4;
 /// port: same KVs, tensors and xorshift stream).
 const std::string & tiny_mamba_model_path();
 
+/// Variants of the tiny LoRA adapter (write_tiny_lora(), #296).
+enum class TinyLora {
+    VALID,       // a rank-4 "lora" adapter for the tiny model: blk.0.attn_q / attn_v, adapter.lora.alpha = 8
+    WRONG_SHAPE, // VALID, but attn_q's A matrix is 16 wide instead of 32 (llama.cpp's shape check rejects it)
+    WRONG_ARCH,  // general.architecture = "gpt2"
+    NOT_ADAPTER, // general.type = "model"
+    ALORA,       // VALID plus adapter.alora.invocation_tokens = [260, 261] (activated LoRA)
+    TRUNCATED,   // the first half of VALID's bytes
+};
+
+/// Writes the tiny LoRA adapter `variant` to `path` through ggml's gguf_* API (deterministic bytes; VALID and the
+/// header variants are ported byte for byte by TinyLora.bytes() in kggml-llama's commonTest). Throws on I/O errors.
+/// Layout: GGUF v3; KVs general.architecture, general.type, adapter.type, adapter.lora.alpha (f32 8), [ALORA: the u32
+/// array]; tensors (F32, ne0 first) blk.0.attn_q.weight.lora_a [32|16, 4], .lora_b [4, 32], blk.0.attn_v.weight.lora_a
+/// [32, 4], .lora_b [4, 32], drawn in that order from the xorshift stream seeded 0x1F83D9AB, scaled 0.5.
+void write_tiny_lora(const std::string & path, TinyLora variant);
+
+/// Path of the tiny LoRA adapter `variant`, generated once per variant and test process.
+const std::string & tiny_lora_path(TinyLora variant);
+
 /// The first half of the tiny model's bytes (valid GGUF header, truncated tensor data).
 const std::string & truncated_model_path();
 

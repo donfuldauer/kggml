@@ -45,6 +45,7 @@ class SessionCodecTest {
         assertContentEquals(byteArrayOf(9, 8, 7), decoded.nativeState)
         assertEquals('K'.code.toByte(), encoded[0])
         assertEquals(SessionCodec.VERSION.toByte(), encoded[4])
+        assertEquals(0L, decoded.adapterDigest, "no adapter")
         assertEquals(0xCBF43926.toInt(), SessionCodec.crc32("123456789".encodeToByteArray()), "standard CRC-32 check value")
     }
 
@@ -56,14 +57,38 @@ class SessionCodecTest {
         val truncated = good.copyOf(good.size - 1)
         val damaged = good.copyOf().also { it[it.size - 1] = 6 }
         val hugeCount = good.copyOf().also {
-            it[28] = 0x7F
-            it[31] = 0x7F
+            it[36] = 0x7F
+            it[39] = 0x7F
         }
-        // A version 2 header cut inside the cache types (still as long as a whole version 1 container).
+        // A header cut inside the cache types (still as long as a whole version 1 container), and one cut inside the
+        // adapter digest (as long as a whole version 2 container).
         val shortV2 = good.copyOf(24 + 8)
-        for (bad in listOf(byteArrayOf(), badMagic, badVersion, truncated, damaged, hugeCount, good + 0, shortV2)) {
+        val shortV3 = good.copyOf(32 + 8)
+        for (bad in listOf(byteArrayOf(), badMagic, badVersion, truncated, damaged, hugeCount, good + 0, shortV2, shortV3)) {
             assertFailsWith<InvalidInputException> { SessionCodec.decode(bad) }
         }
+    }
+
+    @Test
+    fun adapterDigestRoundTrips() {
+        val digest = LoraDigest.of(longArrayOf(0x0123456789ABCDEFL, -2L), listOf(1f, -0.5f))
+        val decoded = SessionCodec.decode(SessionCodec.encode(fp, q8q4, intArrayOf(7), byteArrayOf(1), digest))
+        assertEquals(digest, decoded.adapterDigest)
+        assertContentEquals(intArrayOf(7), decoded.tokens)
+    }
+
+    @Test
+    fun versionTwoContainersDecodeWithoutAdapters() {
+        // magic "KGLS" | u32 2 | fingerprint | type_k | type_v | n_tokens 1 | tokens | native size 1 | crc32 | native
+        val native = byteArrayOf(5)
+        val ints = intArrayOf(2, 288, 32, 1, 8, 2, 1, 42, 1, SessionCodec.crc32(native))
+        val v2 = byteArrayOf('K'.code.toByte(), 'G'.code.toByte(), 'L'.code.toByte(), 'S'.code.toByte()) +
+            ints.flatMap { v -> (0 until 4).map { (v ushr (8 * it)).toByte() } }.toByteArray() + native
+        val decoded = SessionCodec.decode(v2)
+        assertEquals(fp, decoded.fingerprint)
+        assertEquals(q8q4, decoded.cacheTypes)
+        assertEquals(0L, decoded.adapterDigest)
+        assertContentEquals(intArrayOf(42), decoded.tokens)
     }
 
     @Test
@@ -76,6 +101,7 @@ class SessionCodecTest {
         val decoded = SessionCodec.decode(v1)
         assertEquals(fp, decoded.fingerprint)
         assertEquals(SessionCodec.CacheTypes.F16, decoded.cacheTypes)
+        assertEquals(0L, decoded.adapterDigest)
         assertContentEquals(intArrayOf(1, 2), decoded.tokens)
         assertContentEquals(native, decoded.nativeState)
         assertFailsWith<InvalidInputException> { SessionCodec.decode(v1.copyOf().also { it[it.size - 1] = 6 }) }

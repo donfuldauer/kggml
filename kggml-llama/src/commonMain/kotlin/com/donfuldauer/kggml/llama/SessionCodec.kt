@@ -8,10 +8,12 @@ import com.donfuldauer.kggml.core.InvalidInputException
  *
  * Layout (little-endian):
  * ```
- * magic "KGLS" | u32 version (2) | i32 n_vocab | i32 n_embd | i32 n_layer | i32 type_k | i32 type_v | i32 n_tokens
- *   | i32 tokens[n_tokens] | u32 native_size | u32 crc32(native) | u8 native[native_size]
+ * magic "KGLS" | u32 version (3) | i32 n_vocab | i32 n_embd | i32 n_layer | i32 type_k | i32 type_v
+ *   | u64 adapter_digest | i32 n_tokens | i32 tokens[n_tokens] | u32 native_size | u32 crc32(native)
+ *   | u8 native[native_size]
  * ```
- * Version 1 (before #295) has no `type_k` / `type_v` and decodes as F16 / F16, the only KV cache types then.
+ * Version 1 (before #295) has no `type_k` / `type_v` and decodes as F16 / F16, the only KV cache types then. Versions 1
+ * and 2 (before #296) have no `adapter_digest` and decode with digest `0`: no active LoRA adapter ([LoraDigest]).
  * The model fingerprint (`n_vocab`, `n_embd`, `n_layer`) rejects sessions saved with a different model, the KV cache
  * types ([CacheTypes], ggml type ids) sessions saved by an engine with other cache types, and the
  * CRC-32 rejects damaged payloads, before llama.cpp parses any of it (upstream trusts the sizes inside the payload,
@@ -20,15 +22,20 @@ import com.donfuldauer.kggml.core.InvalidInputException
  */
 internal object SessionCodec {
     private val MAGIC = byteArrayOf('K'.code.toByte(), 'G'.code.toByte(), 'L'.code.toByte(), 'S'.code.toByte())
-    const val VERSION: Int = 2
+    const val VERSION: Int = 3
     private const val VERSION_1 = 1
+    private const val VERSION_2 = 2
 
-    /** magic, version, fingerprint, n_tokens; version 2 adds type_k, type_v. */
+    /** magic, version, fingerprint, n_tokens; version 2 adds type_k, type_v; version 3 the adapter digest. */
     private const val HEADER_SIZE_V1 = 4 + 4 * 5
-    private const val HEADER_SIZE = HEADER_SIZE_V1 + 4 * 2
+    private const val HEADER_SIZE_V2 = HEADER_SIZE_V1 + 4 * 2
+    private const val HEADER_SIZE = HEADER_SIZE_V2 + 8
 
     /** u32 native_size, u32 crc32: the fixed fields after the tokens. */
     private const val TRAILER_SIZE = 8
+
+    /** Mask of the low half of the adapter digest, read as two `i32`s. */
+    private const val LOW_32_BITS = 0xFFFFFFFFL
 
     /** `GGML_TYPE_F16`: the KV cache type of every version 1 session. */
     private const val GGML_TYPE_F16 = 1
@@ -67,16 +74,35 @@ internal object SessionCodec {
         c
     }
 
-    class Session(val fingerprint: Fingerprint, val cacheTypes: CacheTypes, val tokens: IntArray, val nativeState: ByteArray) {
-        /** @throws InvalidInputException if the session was saved with other KV cache types than [engine]'s. */
-        fun requireCacheTypes(engine: CacheTypes) {
+    class Session(
+        val fingerprint: Fingerprint,
+        val cacheTypes: CacheTypes,
+        val tokens: IntArray,
+        val nativeState: ByteArray,
+        /** [LoraDigest.of] the adapters active when the session was saved (`0`: none). */
+        val adapterDigest: Long = 0L,
+    ) {
+        /**
+         * @throws InvalidInputException if the session was saved with other KV cache types than [engine]'s, or with other
+         *   active LoRA adapters than those of [adapterDigest] ([LoraDigest]).
+         */
+        fun requireCacheTypes(engine: CacheTypes, adapterDigest: Long = 0L) {
             if (cacheTypes != engine) {
                 throw InvalidInputException("session was saved with ${cacheTypes.describe()}; this engine uses $engine")
+            }
+            if (adapterDigest != this.adapterDigest) {
+                throw InvalidInputException("session was saved with different LoRA adapters or scales")
             }
         }
     }
 
-    fun encode(fingerprint: Fingerprint, cacheTypes: CacheTypes, tokens: IntArray, nativeState: ByteArray): ByteArray {
+    fun encode(
+        fingerprint: Fingerprint,
+        cacheTypes: CacheTypes,
+        tokens: IntArray,
+        nativeState: ByteArray,
+        adapterDigest: Long = 0L,
+    ): ByteArray {
         val size = HEADER_SIZE.toLong() + 4L * tokens.size + 8L + nativeState.size
         check(size <= Int.MAX_VALUE - 8) { "session state is too large to serialize ($size bytes)" }
         val out = ByteArray(size.toInt())
@@ -96,6 +122,8 @@ internal object SessionCodec {
         i32(fingerprint.layerCount)
         i32(cacheTypes.key)
         i32(cacheTypes.value)
+        i32(adapterDigest.toInt())
+        i32((adapterDigest ushr Int.SIZE_BITS).toInt())
         i32(tokens.size)
         tokens.forEach(::i32)
         i32(nativeState.size)
@@ -110,6 +138,7 @@ internal object SessionCodec {
         val version = r.header()
         val fingerprint = Fingerprint(r.i32(), r.i32(), r.i32())
         val cacheTypes = if (version == VERSION_1) CacheTypes.F16 else CacheTypes(r.i32(), r.i32())
+        val adapterDigest = if (version == VERSION) (r.i32().toLong() and LOW_32_BITS) or (r.i32().toLong() shl Int.SIZE_BITS) else 0L
         val count = r.i32()
         if (count < 0 || count.toLong() * 4 > r.remaining - 8) fail("token count $count exceeds the data")
         val tokens = IntArray(count) { r.i32() }
@@ -118,7 +147,7 @@ internal object SessionCodec {
         if (nativeSize < 0 || nativeSize != r.remaining) fail("native state size $nativeSize does not match the data")
         val native = data.copyOfRange(data.size - nativeSize, data.size)
         if (crc32(native) != crc) fail("KV-cache payload checksum mismatch (damaged data)")
-        return Session(fingerprint, cacheTypes, tokens, native)
+        return Session(fingerprint, cacheTypes, tokens, native, adapterDigest)
     }
 
     private fun fail(reason: String): Nothing = throw InvalidInputException("Invalid LlamaEngine session data: $reason")
@@ -136,6 +165,7 @@ internal object SessionCodec {
             val version = i32()
             val headerSize = when (version) {
                 VERSION -> HEADER_SIZE
+                VERSION_2 -> HEADER_SIZE_V2
                 VERSION_1 -> HEADER_SIZE_V1
                 else -> fail("unsupported version $version")
             }

@@ -267,6 +267,7 @@ set(_kggml_own_sources
     src/addon.cpp
     src/errors.cpp
     src/chat_template.cpp
+    src/lora.cpp
     src/jinja_budget.cpp
 )
 

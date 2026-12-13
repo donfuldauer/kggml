@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.InternalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.runtime.BackendFallbackTracker
 import kotlin.concurrent.atomics.AtomicReference
 
 /**
@@ -195,4 +196,30 @@ public object LlamaAddons {
         "images and LlamaEngineOptions.projectorPath need the multimodal add-on: add $MULTIMODAL_COORDINATE and call " +
             "LlamaMultimodal.install() before creating the engine",
     )
+}
+
+/**
+ * Loads the libmtmd projector at [path] for [model] with [params] (on their backend); returns whether it accepts images, or `null` when the
+ * engine may fall back ([fallback] is not `null`) and the load reports `BACKEND_UNAVAILABLE` (the GPU refused the
+ * projector weights, #276). [adopt] receives the projector handle as soon as it exists, so the engine frees it when a
+ * later step fails.
+ */
+internal fun NativeLlamaBridge.loadProjector(
+    model: Long,
+    path: String,
+    params: RawMtmdParams,
+    fallback: BackendFallbackTracker?,
+    adopt: (Long) -> Unit,
+): Boolean? {
+    val backend = requireNotNull(LlamaBackendKind.toComputeBackend(params.backend)) { "unknown backend kind ${params.backend}" }
+    val created = mtmdInit(model, path, params)
+    if (created.status == LlamaStatus.BACKEND_UNAVAILABLE && fallback != null) {
+        fallback.failed(backend, ::mtmdLastError) // the thread-local message of the refused projector
+        return null
+    }
+    check(created.status, "kggml_llama_mtmd_init", backend)
+    adopt(created.handle)
+    val caps = mtmdCaps(created.handle)
+    check(caps.status, "kggml_llama_mtmd_get_caps", backend)
+    return caps.vision
 }

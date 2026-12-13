@@ -173,6 +173,17 @@ it would not build a pipeline either.
   whole slice into the history in one call (the prompt's penalty / DRY history). The test hook
   `kggml_llama_test_sampler_chain` lists the chain's `llama_sampler_name`s, and `tests/fuzz/fuzz_sampler.cpp` fuzzes
   every field.
+- LoRA adapters (#296): `kggml_llama_lora_load(model, path, &lora)` reads the adapter GGUF's header first (ggml's
+  `gguf_*`, no tensor data) because `llama_adapter_lora_init` only logs why it rejects a file: a missing or non-GGUF
+  file is `MODEL_LOAD_FAILED`; a file that is not an adapter (`general.type`), not a LoRA (`adapter.type`), for another
+  architecture, an activated LoRA (`adapter.alora.invocation_tokens`) or with header keys of the wrong type (which
+  llama.cpp's reader would `GGML_ASSERT` on) is `INVALID_ARGUMENT` with the reason; a later rejection by llama.cpp
+  (tensor names / shapes, truncated data, allocation) is `INVALID_ARGUMENT` with one generic message.
+  `kggml_llama_lora_get_info` reports the path-independent `identity` (FNV-1a 64 of the file's bytes), the resident
+  tensor bytes and `alpha` (a non-finite `alpha` is rejected at load). `kggml_llama_context_set_loras(context, loras, scales, n)` replaces
+  the context's adapter set (`n = 0` clears it, without llama.cpp's assert on NULL arrays) and rejects an adapter of
+  another model or a non-finite scale; it never touches the KV cache. Free contexts before the adapters set on them
+  and adapters before their model. `tests/fuzz/fuzz_lora.cpp` fuzzes adapter files.
 - `kggml_llama_get_embeddings` returns the pooled sequence embedding (or the last token's for `POOLING_NONE`),
   optionally L2-normalized.
 - `kggml_llama_mtmd_eval` takes images as raw RGB888 buffers (wrapped with `mtmd_bitmap_init`) or encoded bytes

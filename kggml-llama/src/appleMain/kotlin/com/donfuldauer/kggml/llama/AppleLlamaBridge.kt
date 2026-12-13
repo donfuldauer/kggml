@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.llama
 
 import cnames.structs.kggml_llama_chat_template
 import cnames.structs.kggml_llama_context
+import cnames.structs.kggml_llama_lora
 import cnames.structs.kggml_llama_model
 import cnames.structs.kggml_llama_sampler
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_abort_requested
@@ -19,10 +20,15 @@ import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_default_params
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_free
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_n_ctx
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_params
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_context_set_loras
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_decode
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_get_embeddings
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_last_error
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_logit_bias
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_lora_free
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_lora_get_info
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_lora_info
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_lora_load
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_clear
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_pos_max
 import com.donfuldauer.kggml.llama.cinterop.kggml_llama_memory_seq_rm
@@ -74,6 +80,7 @@ import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.set
 import kotlinx.cinterop.toCPointer
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.toLong
@@ -119,6 +126,33 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
     }
 
     override fun modelFree(model: Long) = kggml_llama_model_free(modelPtr(model))
+
+    override fun loraLoad(model: Long, path: String): RawHandleResult = memScoped {
+        val out = alloc<CPointerVar<kggml_llama_lora>>()
+        val status = kggml_llama_lora_load(modelPtr(model), path, out.ptr).toInt()
+        RawHandleResult(status, if (status == LlamaStatus.OK) out.value.toLong() else 0L)
+    }
+
+    override fun loraFree(lora: Long) = kggml_llama_lora_free(loraPtr(lora))
+
+    override fun loraInfo(lora: Long): RawLoraInfo = memScoped {
+        val info = alloc<kggml_llama_lora_info>()
+        val status = kggml_llama_lora_get_info(loraPtr(lora), info.ptr).toInt()
+        if (status != LlamaStatus.OK) return@memScoped RawLoraInfo(status)
+        RawLoraInfo(status, info.identity.toLong(), info.size_bytes.toLong(), info.alpha)
+    }
+
+    override fun contextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int = when {
+        loras.size != scales.size -> LlamaStatus.INVALID_ARGUMENT
+        loras.isEmpty() -> kggml_llama_context_set_loras(contextPtr(context), null, null, 0).toInt()
+        else -> memScoped {
+            val handles = allocArray<CPointerVar<kggml_llama_lora>>(loras.size)
+            loras.forEachIndexed { i, h -> handles[i] = loraPtr(h) }
+            scales.usePinned { pinned ->
+                kggml_llama_context_set_loras(contextPtr(context), handles, pinned.addressOf(0), loras.size).toInt()
+            }
+        }
+    }
 
     override fun modelInfo(model: Long): RawModelInfo = memScoped {
         val info = alloc<kggml_llama_model_info>()
@@ -493,6 +527,8 @@ internal object AppleLlamaBridge : NativeLlamaBridge {
     private fun templatePtr(handle: Long): CPointer<kggml_llama_chat_template>? = handle.toCPointer()
 
     private fun modelPtr(handle: Long): CPointer<kggml_llama_model>? = handle.toCPointer()
+
+    private fun loraPtr(handle: Long): CPointer<kggml_llama_lora>? = handle.toCPointer()
 
     private fun contextPtr(handle: Long): CPointer<kggml_llama_context>? = handle.toCPointer()
 
