@@ -8,8 +8,8 @@ import kotlin.concurrent.atomics.AtomicBoolean
 
 /**
  * The Mistral tokenizer add-on of `kggml-diffusion` (#450): the Mistral vocabulary (BPE merges and vocab.json) that
- * FLUX.2 and ERNIE-Image need, in its own native data library (`libkggml_diffusion_vocab_mistral`), so apps for other model families do
- * not ship it.
+ * FLUX.2 and ERNIE-Image need, in its own native data library (`libkggml_diffusion_vocab_mistral`), so apps for other
+ * model families do not ship it.
  *
  * Call [install] once, before creating a [com.donfuldauer.kggml.diffusion.DiffusionEngine] for such a model. Without it,
  * loading the model fails with an [com.donfuldauer.kggml.core.InvalidInputException] that names this module.

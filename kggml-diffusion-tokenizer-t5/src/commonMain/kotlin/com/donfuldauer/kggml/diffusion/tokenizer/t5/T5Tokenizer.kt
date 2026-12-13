@@ -8,8 +8,8 @@ import kotlin.concurrent.atomics.AtomicBoolean
 
 /**
  * The T5 tokenizer add-on of `kggml-diffusion` (#450): the T5 vocabulary (SentencePiece unigram tokenizer.json) that
- * SD3 / 3.5, FLUX.1, Chroma and Anima need, in its own native data library (`libkggml_diffusion_vocab_t5`), so apps for other model families do
- * not ship it.
+ * SD3 / 3.5, FLUX.1, Chroma and Anima need, in its own native data library (`libkggml_diffusion_vocab_t5`), so apps for
+ * other model families do not ship it.
  *
  * Call [install] once, before creating a [com.donfuldauer.kggml.diffusion.DiffusionEngine] for such a model. Without it,
  * loading the model fails with an [com.donfuldauer.kggml.core.InvalidInputException] that names this module.

@@ -7,9 +7,9 @@ import com.donfuldauer.kggml.diffusion.DiffusionAddons
 import kotlin.concurrent.atomics.AtomicBoolean
 
 /**
- * The UMT5 tokenizer add-on of `kggml-diffusion` (#450): the UMT5 vocabulary (SentencePiece unigram tokenizer.json) that
- * Wan 2.1 / 2.2 need, in its own native data library (`libkggml_diffusion_vocab_umt5`), so apps for other model families do
- * not ship it.
+ * The UMT5 tokenizer add-on of `kggml-diffusion` (#450): the UMT5 vocabulary (SentencePiece unigram tokenizer.json)
+ * that Wan 2.1 / 2.2 need, in its own native data library (`libkggml_diffusion_vocab_umt5`), so apps for other model
+ * families do not ship it.
  *
  * Call [install] once, before creating a [com.donfuldauer.kggml.diffusion.DiffusionEngine] for such a model. Without it,
  * loading the model fails with an [com.donfuldauer.kggml.core.InvalidInputException] that names this module.

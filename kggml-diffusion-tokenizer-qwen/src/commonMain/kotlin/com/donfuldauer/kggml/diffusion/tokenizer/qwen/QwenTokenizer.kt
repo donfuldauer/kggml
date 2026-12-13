@@ -7,9 +7,9 @@ import com.donfuldauer.kggml.diffusion.DiffusionAddons
 import kotlin.concurrent.atomics.AtomicBoolean
 
 /**
- * The Qwen2 tokenizer add-on of `kggml-diffusion` (#450): the Qwen2 vocabulary (byte-level BPE merges) that
- * Qwen-Image (+ Edit), Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1 and Anima need, in its own native data library (`libkggml_diffusion_vocab_qwen`), so apps for other model families do
- * not ship it.
+ * The Qwen2 tokenizer add-on of `kggml-diffusion` (#450): the Qwen2 vocabulary (byte-level BPE merges) that Qwen-Image
+ * (+ Edit), Z-Image, Ovis-Image, FLUX.2 klein, HiDream-O1 and Anima need, in its own native data library
+ * (`libkggml_diffusion_vocab_qwen`), so apps for other model families do not ship it.
  *
  * Call [install] once, before creating a [com.donfuldauer.kggml.diffusion.DiffusionEngine] for such a model. Without it,
  * loading the model fails with an [com.donfuldauer.kggml.core.InvalidInputException] that names this module.
