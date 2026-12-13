@@ -156,7 +156,11 @@ vocab_macho_audit() {
   for name in "${VOCAB_ADDONS[@]}"; do
     local dylib="${dir}/libkggml_diffusion_vocab_${name}.dylib"
     [[ -f "${dylib}" ]] || fail "${label}: ${dylib} not found"
-    if otool -L "${dylib}" | tail -n +2 | grep -Eq 'lib(ggml|kggml_)'; then
+    # otool -L lists the library's own install name (LC_ID_DYLIB) after the file name: neither is a dependency.
+    # Captured first: grep -q on a pipe can end it early, and pipefail would then turn a match into a pass.
+    local deps
+    deps="$(otool -L "${dylib}" | tail -n +2 | grep -v "libkggml_diffusion_vocab_${name}\." || true)"
+    if grep -Eq 'lib(ggml|kggml_)' <<<"${deps}"; then
       fail "${label}: libkggml_diffusion_vocab_${name} links a Kggml / ggml library (it is data only)"
     fi
     # (Linker-provided header symbols, __mh_*, are not part of the library's API.)
