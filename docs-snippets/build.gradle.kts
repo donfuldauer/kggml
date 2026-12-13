@@ -41,6 +41,7 @@ kotlin {
             implementation("com.donfuldauer:kggml-whisper") // speech-to-text
             implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
             implementation("com.donfuldauer:kggml-diffusion") // text-to-image
+            implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
             implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
             implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.5.0 on)
             implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
@@ -50,7 +51,7 @@ kotlin {
     // snippet:end gradle-dependencies
 }
 
-// The nine libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
+// The libraries (the BOM's kggmlLibraryModules), each published as com.donfuldauer:<project name>.
 val kggmlProjects = listOf(
     ":kggml-core-api",
     ":kggml-runtime",
@@ -59,6 +60,7 @@ val kggmlProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
 )

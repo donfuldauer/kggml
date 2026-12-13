@@ -123,7 +123,7 @@ jobs:
         run: >-
           ./gradlew jvmMainClasses --no-build-cache --no-configuration-cache --console=plain
           -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost
-          -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost
+          -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost -x :kggml-upscaler:buildNativeHost
 
       # The extractor of an older CodeQL fails the Kotlin compile on a newer Kotlin with only "Compilation in Kotlin
       # daemon has failed" in the log; this turns CodeQL's diagnostic into a clear error (#357).

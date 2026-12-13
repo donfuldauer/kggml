@@ -1,7 +1,7 @@
 name: Release (Maven Central)
 
 # Builds, signs, audits and uploads every Kggml coordinate under com.donfuldauer to Maven Central (issue #23):
-#   kggml-bom, kggml-core-api, kggml-runtime, kggml-runtime-vulkan, kggml-runtime-opencl, kggml-whisper, kggml-llama, kggml-diffusion, kggml-model-manager
+#   kggml-bom, kggml-core-api, kggml-runtime, kggml-runtime-vulkan, kggml-runtime-opencl, kggml-whisper, kggml-llama, kggml-diffusion, kggml-upscaler, kggml-model-manager
 # (each Kotlin Multiplatform library with its android, jvm, iosArm64 and iosSimulatorArm64 components).
 #
 #   desktop-natives  desktop-natives.yml (shared with snapshot.yml): ubuntu-latest + windows-latest build the release
@@ -115,7 +115,7 @@ jobs:
           merge-multiple: true
           path: build/release-natives
 
-      # Issue #389: whisper, llama and diffusion for the same platforms (<engine>/kggml/native/<platform>/).
+      # Issue #389: whisper, llama, diffusion and upscaler for the same platforms (<engine>/kggml/native/<platform>/).
       - name: Download the desktop engine libraries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -130,7 +130,7 @@ jobs:
           merge-multiple: true
           path: build/release-addons
 
-      # The static libraries the Apple klibs embed (issue #285): runtime, whisper, llama, diffusion.
+      # The static libraries the Apple klibs embed (issue #285): runtime, whisper, llama, diffusion, upscaler.
       - name: Build the Apple static libraries (build/native-apple)
         timeout-minutes: 60
         run: ./scripts/ios/build-apple-static.sh all --rebuild
@@ -177,7 +177,7 @@ jobs:
           version="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
           version="${version%-SNAPSHOT}"   # a dry run of main stages the release it leads to (stage-release.sh)
           # The runtime (index.txt) and, issue #389, each engine (index-<engine>.txt) for every desktop platform.
-          for module in runtime whisper llama diffusion; do
+          for module in runtime whisper llama diffusion upscaler; do
             jar="build/kggml-staging-repo/com/donfuldauer/kggml-${module}-jvm/${version}/kggml-${module}-jvm-${version}.jar"
             index="index.txt"
             [[ "${module}" == runtime ]] || index="index-${module}.txt"

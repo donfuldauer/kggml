@@ -47,6 +47,7 @@ DEFAULT_LIBRARIES = [
     "kggml-whisper",
     "kggml-llama",
     "kggml-diffusion",
+    "kggml-upscaler",
     "kggml-model-manager",
     "kggml-audio",
 ]
@@ -58,7 +59,8 @@ DEFAULT_APPLE_STATIC_LIBS = (
     "kggml-runtime:libkggml_runtime.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-whisper:libkggml_whisper.a:iosArm64+iosSimulatorArm64+macosArm64,"
     "kggml-llama:libkggml_llama.a:iosArm64+iosSimulatorArm64+macosArm64,"
-    "kggml-diffusion:libkggml_diffusion.a:iosArm64+iosSimulatorArm64+macosArm64"
+    "kggml-diffusion:libkggml_diffusion.a:iosArm64+iosSimulatorArm64+macosArm64,"
+    "kggml-upscaler:libkggml_upscaler.a:iosArm64+iosSimulatorArm64+macosArm64"
 )
 # The platform components every published library has (kggml.kmp.library's targets, issue #93).
 DEFAULT_REQUIRED_TARGETS = "android,jvm,iosarm64,iossimulatorarm64,macosarm64"

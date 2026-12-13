@@ -12,11 +12,24 @@
 #   Another static copy of ggml next to Kggml then fails the link with duplicate symbols instead of silently mixing
 #   members of two ggml versions (README.md, "One ggml per app").
 #
-# Usage: kggml-prelink-apple.sh <out.a> <arch> <archive>...
+# - --exported-symbol <pattern> (repeatable, ld64 wildcards): only the matching symbols stay global, every other
+#   definition becomes local, for an archive whose third-party sources have default-visibility API another Kggml
+#   archive also defines (:kggml-upscaler and :kggml-diffusion both compile stable-diffusion.cpp, #292).
+#
+# Usage: kggml-prelink-apple.sh [--exported-symbol <pattern>]... <out.a> <arch> <archive>...
 set -eu
 
+exports=""
+while [ "$#" -gt 0 ] && [ "$1" = "--exported-symbol" ]; do
+  if [ "$#" -lt 2 ]; then
+    echo "kggml-prelink-apple.sh: --exported-symbol needs a pattern" >&2
+    exit 2
+  fi
+  exports="${exports} -exported_symbol $2"
+  shift 2
+done
 if [ "$#" -lt 3 ]; then
-  echo "usage: kggml-prelink-apple.sh <out.a> <arch> <archive>..." >&2
+  echo "usage: kggml-prelink-apple.sh [--exported-symbol <pattern>]... <out.a> <arch> <archive>..." >&2
   exit 2
 fi
 out="$1"
@@ -47,8 +60,11 @@ if [ -z "${platform}" ]; then
   echo "kggml-prelink-apple.sh: no LC_BUILD_VERSION in $1" >&2
   exit 1
 fi
-# shellcheck disable=SC2086 # word splitting of ${platform} / ${loads} is intended (no spaces: build tree)
-xcrun ld -r -arch "${arch}" -platform_version ${platform} -o "${tmp}" ${loads}
+# shellcheck disable=SC2086 # word splitting of ${platform} / ${exports} / ${loads} is intended (no spaces; the
+# patterns are passed unquoted to ld, which matches them itself, so glob expansion is turned off first)
+set -f
+xcrun ld -r -arch "${arch}" -platform_version ${platform} -o "${tmp}" ${exports} ${loads}
+set +f
 xcrun libtool -static -no_warning_for_no_symbols -o "${out}" "${tmp}"
 rm -f "${tmp}"
 

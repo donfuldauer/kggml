@@ -34,6 +34,7 @@ val documentedProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
 )
@@ -91,6 +92,7 @@ val coveredProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
     ":integration-tests",
@@ -177,6 +179,7 @@ val detektedProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
     ":kggml-test-support",
@@ -270,6 +273,7 @@ val dependencyAnalysedProjects = listOf(
     ":kggml-whisper",
     ":kggml-llama",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
 )

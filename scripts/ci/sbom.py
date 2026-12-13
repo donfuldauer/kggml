@@ -33,6 +33,7 @@ MODULES = (
     "kggml-whisper",
     "kggml-llama",
     "kggml-diffusion",
+    "kggml-upscaler",
     "kggml-model-manager",
     "kggml-audio",
 )

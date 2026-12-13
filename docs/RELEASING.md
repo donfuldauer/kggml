@@ -8,7 +8,7 @@ the README and samples document (the docs audit checks every documented coordina
 
 | Coordinate | Contents |
 | --- | --- |
-| `com.donfuldauer:kggml-bom` | BOM (`pom` packaging) constraining the nine libraries below |
+| `com.donfuldauer:kggml-bom` | BOM (`pom` packaging) constraining the ten libraries below |
 | `com.donfuldauer:kggml-core-api` | Kotlin Multiplatform library: root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64` |
 | `com.donfuldauer:kggml-runtime` | same; the `-jvm` jar carries the runtime for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64`, `macos-aarch64`; the AAR carries `arm64-v8a` and `x86_64` |
 | `com.donfuldauer:kggml-runtime-vulkan` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; optional GPU add-on: the AAR carries `libggml-vulkan.so` (`arm64-v8a`, `x86_64`), the `-jvm` jar the `linux-x86_64` and `windows-x86_64` Vulkan modules (the Windows one built with the pinned Vulkan SDK, `scripts/ci/setup/windows.ps1 -Vulkan`); no-op on iOS and macOS |
@@ -16,13 +16,14 @@ the README and samples document (the docs audit checks every documented coordina
 | `com.donfuldauer:kggml-whisper` | root + `-android`, `-jvm`, `-iosarm64`, `-iossimulatorarm64`, `-macosarm64`; the AAR carries the whisper JNI libraries |
 | `com.donfuldauer:kggml-llama` | same; the AAR carries the llama JNI libraries |
 | `com.donfuldauer:kggml-diffusion` | same; the AAR carries the diffusion JNI libraries |
+| `com.donfuldauer:kggml-upscaler` | same; optional ESRGAN upscaler: the AAR carries the upscaler JNI libraries, the `-jvm` jar its desktop libraries, the Apple klibs `libkggml_upscaler.a` |
 | `com.donfuldauer:kggml-model-manager` | same (pure Kotlin) |
 | `com.donfuldauer:kggml-audio` | same (pure Kotlin, optional microphone capture) |
 
 Every component has a POM (MIT license, SCM, developer), Gradle module metadata (`.module`), a `-sources.jar`, a
 `-javadoc.jar` (the module's Dokka HTML API reference), `.md5`/`.sha1`/`.sha256`/`.sha512` checksums and a PGP
 signature (`.asc`) on every file. The Apple klibs (`-iosarm64`, `-iossimulatorarm64`, `-macosarm64`) of
-`kggml-runtime`, `kggml-whisper`, `kggml-llama` and `kggml-diffusion` carry their native code as one prelinked static
+`kggml-runtime`, `kggml-whisper`, `kggml-llama`, `kggml-diffusion` and `kggml-upscaler` carry their native code as one prelinked static
 library each (`libkggml_runtime.a` with the app's single ggml, `libkggml_<engine>.a` with ggml left unresolved;
 issue #285), so Maven Central alone delivers everything an iOS or macOS consumer needs. Nothing native is attached to
 the GitHub release (0.2.0 and earlier attached iOS xcframeworks and a SwiftPM manifest).
@@ -31,7 +32,7 @@ the GitHub release (0.2.0 and earlier attached iOS xcframeworks and a SwiftPM ma
 
 1. **`desktop-natives`** (`ubuntu-latest`, `windows-latest`): builds the release runtime for `linux-x86_64` and
    `windows-x86_64`, cross-compiles it for `linux-aarch64` (GNU aarch64 toolchain) and `windows-aarch64` (LLVM clang,
-   MSVC ABI), builds the release whisper, llama and diffusion libraries against it (#389), stages each as JVM
+   MSVC ABI), builds the release whisper, llama, diffusion and upscaler libraries against it (#389), stages each as JVM
    resources (the engines as the `jvm-engine-natives-<platform>` artifacts, one `<engine>/kggml/native/<platform>/`
    with its `index-<engine>.txt` per engine) and checks every library's machine type
    ([`check_native_arch.py`](../scripts/ci/check_native_arch.py)). The `linux-x86_64` job also builds the desktop

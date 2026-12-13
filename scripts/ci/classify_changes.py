@@ -103,6 +103,7 @@ NATIVE_CACHE_TREE_PATHS = (
     "kggml-whisper/native",
     "kggml-llama/native",
     "kggml-diffusion/native",
+    "kggml-upscaler/native",
 )
 
 
@@ -549,13 +550,15 @@ APPLE_PROJECT_DEPENDENTS: dict[str, tuple[str, ...]] = {
         "kggml-whisper",
         "kggml-llama",
         "kggml-diffusion",
+        "kggml-upscaler",
     ),
     "kggml-runtime-vulkan": (),
     "kggml-runtime-opencl": (),
-    "kggml-test-support": ("kggml-whisper", "kggml-llama", "kggml-diffusion"),
+    "kggml-test-support": ("kggml-whisper", "kggml-llama", "kggml-diffusion", "kggml-upscaler"),
     "kggml-whisper": (),
     "kggml-llama": (),
     "kggml-diffusion": (),
+    "kggml-upscaler": (),
     "kggml-model-manager": (),
     "kggml-audio": (),
     "kggml-benchmark": (),
@@ -570,8 +573,16 @@ NATIVE_MODULE_OF_PROJECT: dict[str, str] = {
     "kggml-whisper": "whisper",
     "kggml-llama": "llama",
     "kggml-diffusion": "diffusion",
+    "kggml-upscaler": "upscaler",
     "kggml-runtime-vulkan": "vulkan",
     "kggml-runtime-opencl": "opencl",
+}
+
+# Projects whose native build also compiles another project's native/ tree: :kggml-upscaler builds the ESRGAN subset of
+# :kggml-diffusion's stable-diffusion.cpp submodule with its patch and shim scripts (#292), so a change under
+# kggml-diffusion/native/ also needs the upscaler's native libraries and Apple tests.
+NATIVE_TREE_SHARED_WITH: dict[str, tuple[str, ...]] = {
+    "kggml-diffusion": ("kggml-upscaler",),
 }
 
 RE_PROJECT_PATH = re.compile(r"^(kggml-[a-z0-9-]+)/")
@@ -619,6 +630,9 @@ def file_module_scopes(path: str, native: bool) -> tuple[set[str] | None, set[st
         macos: set[str] | None = None
     elif RE_APPLE_RELEVANT.search(path):
         apple = apple_dependents_closure(project)
+        if path.startswith(f"{project}/native/"):
+            for sharer in NATIVE_TREE_SHARED_WITH.get(project, ()):
+                apple |= apple_dependents_closure(sharer)
         macos = apple if RE_MACOS_RELEVANT.search(path) else set()
     elif RE_APPLE_IRRELEVANT.search(path):
         apple, macos = set(), set()
@@ -628,6 +642,7 @@ def file_module_scopes(path: str, native: bool) -> tuple[set[str] | None, set[st
         native_scope: set[str] | None = set()
     elif project is not None and path.startswith(f"{project}/native/") and project in NATIVE_MODULE_OF_PROJECT:
         native_scope = {NATIVE_MODULE_OF_PROJECT[project]}
+        native_scope |= {NATIVE_MODULE_OF_PROJECT[sharer] for sharer in NATIVE_TREE_SHARED_WITH.get(project, ())}
     else:
         native_scope = None
     return apple, macos, native_scope

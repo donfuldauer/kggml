@@ -287,11 +287,15 @@ endfunction()
 # Apple static distribution (issue #285): the Apple klibs carry each native library as ONE prelinked static archive
 # (cmake/kggml-prelink-apple.sh), written to ${CMAKE_BINARY_DIR}/apple-static/lib<name>.a after <target> builds.
 # <target> is the project's STATIC library; ARCHIVES are more static archives prelinked with it (paths or generator
-# expressions, e.g. $<TARGET_FILE:ggml-base>), DEPENDS targets that must be built first.
-#   kggml_apple_static_prelink(<target> <name> [ARCHIVES <archive>...] [DEPENDS <target>...])
+# expressions, e.g. $<TARGET_FILE:ggml-base>), DEPENDS targets that must be built first. EXPORTED_SYMBOLS (ld64
+# -exported_symbol patterns, e.g. "_kggml_upscaler_*") keeps only the matching symbols global and makes every other
+# definition local, for a library that compiles third-party sources with default visibility another Kggml archive also
+# contains (:kggml-upscaler, #292).
+#   kggml_apple_static_prelink(<target> <name> [ARCHIVES <archive>...] [DEPENDS <target>...]
+#                              [EXPORTED_SYMBOLS <pattern>...])
 set(KGGML_PRELINK_APPLE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/kggml-prelink-apple.sh")
 function(kggml_apple_static_prelink target name)
-    cmake_parse_arguments(_kasp "" "" "ARCHIVES;DEPENDS" ${ARGN})
+    cmake_parse_arguments(_kasp "" "" "ARCHIVES;DEPENDS;EXPORTED_SYMBOLS" ${ARGN})
     set(_arch "${CMAKE_OSX_ARCHITECTURES}")
     if(NOT _arch)
         set(_arch "${CMAKE_SYSTEM_PROCESSOR}")
@@ -304,11 +308,17 @@ function(kggml_apple_static_prelink target name)
         add_dependencies(${target} ${_kasp_DEPENDS})
     endif()
     set(_out "${CMAKE_BINARY_DIR}/apple-static/lib${name}.a")
+    set(_exports "")
+    foreach(_pattern ${_kasp_EXPORTED_SYMBOLS})
+        list(APPEND _exports "--exported-symbol" "${_pattern}")
+    endforeach()
     add_custom_command(
         TARGET ${target}
         POST_BUILD
         BYPRODUCTS "${_out}"
-        COMMAND sh "${KGGML_PRELINK_APPLE_SCRIPT}" "${_out}" "${_arch}" "$<TARGET_FILE:${target}>" ${_kasp_ARCHIVES}
+        COMMAND
+            sh "${KGGML_PRELINK_APPLE_SCRIPT}" ${_exports} "${_out}" "${_arch}" "$<TARGET_FILE:${target}>"
+            ${_kasp_ARCHIVES}
         COMMENT "kggml: prelinking lib${name}.a (Apple static distribution)"
         VERBATIM
     )

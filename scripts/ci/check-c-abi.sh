@@ -6,7 +6,7 @@
 # host builds) are filtered out.
 #
 # Expects the host builds (./kggml-runtime/native/scripts/build-host.sh and each engine's build-host.sh) in
-# build/native, build/native-whisper, build/native-llama and build/native-diffusion.
+# build/native, build/native-whisper, build/native-llama, build/native-diffusion and build/native-upscaler.
 # Shared by CI (.github/workflows/ci.yml, Linux native step) and ./scripts/ci-local.sh (native step).
 #
 # Usage: scripts/ci/check-c-abi.sh [--update] [--build-root DIR] [--abi-root DIR] [--modules "MODULE ..."]
@@ -78,6 +78,7 @@ targets=(
   "kggml-whisper native-whisper kggml_whisper kggml_whisper_jni"
   "kggml-llama native-llama kggml_llama kggml_llama_jni"
   "kggml-diffusion native-diffusion kggml_diffusion kggml_diffusion_jni"
+  "kggml-upscaler native-upscaler kggml_upscaler kggml_upscaler_jni"
 )
 
 # Every --modules name must be a target: a typo (or a Gradle path) would otherwise check nothing and pass.
@@ -87,7 +88,7 @@ for wanted in ${modules}; do
     if [[ "${entry%% *}" == "${wanted}" ]]; then known=true; fi
   done
   if [[ "${known}" != true ]]; then
-    echo "unknown --modules entry: ${wanted} (known: kggml-runtime kggml-whisper kggml-llama kggml-diffusion)" >&2
+    echo "unknown --modules entry: ${wanted} (known: kggml-runtime kggml-whisper kggml-llama kggml-diffusion kggml-upscaler)" >&2
     exit 2
   fi
 done

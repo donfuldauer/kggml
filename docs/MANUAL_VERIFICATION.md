@@ -393,3 +393,6 @@ when it has been run; a failed check becomes a new issue.
   ([`kggml-audio/README.md` ("Manual verification")](../kggml-audio/README.md#manual-verification))
 - [ ] [#291] img2img + inpainting with SD-Turbo on desktop CPU, Android (Vulkan) and iPhone (Metal) —
   [`kggml-diffusion/README.md` ("Manual check: image to image and inpainting")](../kggml-diffusion/README.md#manual-check-image-to-image-and-inpainting-291)
+- [ ] [#292] ESRGAN x4 upscale of a 512 x 512 image with RealESRGAN_x4plus_anime_6B on desktop CPU, Android (Vulkan)
+  and iPhone (Metal), incl. cancel mid-tiles —
+  [`kggml-upscaler/README.md` ("Manual verification")](../kggml-upscaler/README.md#manual-verification)

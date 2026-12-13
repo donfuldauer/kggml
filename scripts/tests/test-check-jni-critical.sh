@@ -99,6 +99,12 @@ expect pin-across-decode-in-lambda 1 "$T/pin-across-decode"
 stage pin-across-generate 'void f(JNIEnv * env, jbyteArray a) { PinnedArray p(env, a, 0); kggml_diffusion_generate(c, nullptr, &o); }'
 expect pin-across-generate-one-line 1 "$T/pin-across-generate"
 
+# #292: the ESRGAN upscaler's tiled inference and its model load.
+stage pin-across-upscale 'jint f(JNIEnv * env, jbyteArray a) { PinnedArray p(env, a, 0); return kggml_upscaler_upscale(u, &v, nullptr, nullptr, nullptr, &o); }'
+expect pin-across-upscale 1 "$T/pin-across-upscale"
+stage pin-across-upscaler-create 'jint f(JNIEnv * env, jbyteArray a) { PinnedArray p(env, a, 0); return kggml_upscaler_create(&params, &u); }'
+expect pin-across-upscaler-create 1 "$T/pin-across-upscaler-create"
+
 stage pin-call-next-line 'jint f(JNIEnv * env, jfloatArray a, jint n) {
     PinnedArray p(env, a, JNI_ABORT);
     return kggml_whisper_transcribe

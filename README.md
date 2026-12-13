@@ -24,6 +24,7 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | Speech-to-text, one-shot and live streaming | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | `kggml-whisper` |
 | Text generation, structured output, embeddings, image understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images) | `kggml-llama` |
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` |
+| Image upscaling (ESRGAN) | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s upscaler | `kggml-upscaler` |
 
 Models run on the device's CPU or GPU (Metal, Vulkan, OpenCL) and, for Whisper on iOS, the Neural Engine through
 Core ML. Model files are not bundled: your app downloads them (the optional `kggml-model-manager` module does
@@ -46,7 +47,7 @@ The API reference (KDoc of every module, rendered with Dokka) is published with 
 - [Installation](#installation)
 - [Versioning and API stability](#versioning-and-api-stability)
 - [Usage](#usage): [Whisper](#speech-to-text-kggml-whisper), [Llama](#text-generation-kggml-llama),
-  [Diffusion](#image-generation-kggml-diffusion), [Model manager](#downloads-and-memory-kggml-model-manager),
+  [Diffusion](#image-generation-kggml-diffusion), [Upscaler](#image-upscaling-kggml-upscaler), [Model manager](#downloads-and-memory-kggml-model-manager),
   [Microphone](#microphone-capture-kggml-audio)
 - [Compute backends](#compute-backends)
 - [Native libraries](#native-libraries)
@@ -64,11 +65,12 @@ Kggml is split into small Gradle modules so an app includes only the native code
 
 ```mermaid
 flowchart TD
-    app["your app"] --> W & L & D & MM & AU
+    app["your app"] --> W & L & D & UP & MM & AU
 
     W["kggml-whisper<br/>whisper.cpp"]
     L["kggml-llama<br/>llama.cpp + libmtmd"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
+    UP["kggml-upscaler<br/>ESRGAN, optional"]
     MM["kggml-model-manager<br/>pure Kotlin, optional"]
     AU["kggml-audio<br/>microphone capture<br/>pure Kotlin, optional"]
 
@@ -77,7 +79,7 @@ flowchart TD
     CL["kggml-runtime-opencl"]
     API["kggml-core-api<br/>pure Kotlin API types"]
 
-    W & L & D --> R
+    W & L & D & UP --> R
     VK & CL -.->|"optional GPU add-ons,<br/>registered at load"| R
     R --> API
     MM & AU --> API
@@ -92,6 +94,7 @@ flowchart TD
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
 | `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision-language models. |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. |
+| `kggml-upscaler` | Optional, experimental. `ImageUpscaler`: ESRGAN / Real-ESRGAN 2x / 4x image upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation; no diffusion model needed. |
 | `kggml-model-manager` | Optional. Resumable, SHA-256-checked downloads, model header inspection, peak-RAM estimates, disk and memory caches. Pure Kotlin. |
 | `kggml-audio` | Optional, experimental. `MicrophoneCapture`: the platform microphone (`AudioRecord`, `AVAudioEngine`, `javax.sound.sampled`) as a `Flow<FloatArray>` for `WhisperEngine.transcribeStream`. Pure Kotlin. |
 | `kggml-bom` | Bill of materials that aligns the versions of all the modules above. |
@@ -137,6 +140,7 @@ What each engine can use:
 | `kggml-whisper` | yes | yes | yes | yes | Encoder only, with a `<model>-encoder.mlmodelc` next to the model |
 | `kggml-llama` | yes | yes | yes | yes | No (falls back to Metal, then CPU) |
 | `kggml-diffusion` | yes | yes | yes | yes | No (falls back to Metal, then CPU) |
+| `kggml-upscaler` | yes | yes | yes | yes | No (falls back to Metal, then CPU) |
 
 ## Installation
 
@@ -154,6 +158,7 @@ sourceSets {
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
+        implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
         implementation("com.donfuldauer:kggml-audio") // optional: microphone capture (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-runtime-vulkan") // optional: GPU via Vulkan (Android, desktop Linux)
@@ -594,6 +599,29 @@ suspend fun repaint(photo: DiffusionImage, mask: DiffusionImage): DiffusionImage
 See
 [`kggml-diffusion/README.md`](kggml-diffusion/README.md).
 
+### Image upscaling (`kggml-upscaler`)
+
+The optional `kggml-upscaler` module upscales any RGB image 2x or 4x on device with an ESRGAN / Real-ESRGAN model
+(`.pth`, `.safetensors` or a converted `.gguf`, e.g. `RealESRGAN_x4plus_anime_6B.pth`), using stable-diffusion.cpp's
+upscaler. It needs no diffusion model and does not depend on `kggml-diffusion`, so an app that only upscales photos
+does not ship the diffusion library. The model decides the factor; large images run tile by tile, with progress per
+tile and cancellation between tiles. Experimental; details:
+[`kggml-upscaler/README.md`](kggml-upscaler/README.md).
+
+<!-- snippet: upscaler-upscale -->
+```kotlin
+// kggml-upscaler is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun upscale(image: DiffusionImage): UpscalerImage =
+    // esrganPath: e.g. RealESRGAN_x4plus_anime_6B.pth; the model decides the factor (upscaler.scale).
+    ImageUpscaler(esrganPath, BackendConfig.DEFAULT).use { upscaler ->
+        // An RGB DiffusionImage (or any RGB8 bytes) converts without a copy.
+        upscaler.upscaleImage(UpscalerImage(image.width, image.height, image.pixels)) { progress ->
+            println("tile ${progress.tile}/${progress.totalTiles}")
+        }
+    }
+```
+
 ### Downloads and memory (`kggml-model-manager`)
 
 <!-- snippet: model-manager -->
@@ -770,7 +798,7 @@ through `AUTO` on Android.
 | Platform | How the native code is shipped |
 | --- | --- |
 | Android | The AARs carry their `.so` files for `arm64-v8a` and `x86_64`: `libggml*.so` and `libkggml_runtime*.so` in `kggml-runtime`, `libkggml_whisper*.so` in `kggml-whisper`, `libggml-vulkan.so` / `libggml-opencl.so` in the GPU add-ons, and so on. Nothing to configure. |
-| JVM desktop | The `kggml-runtime` jar carries the ggml runtime, and each engine jar (`kggml-whisper`, `kggml-llama`, `kggml-diffusion`) its own `kggml_<engine>` and `kggml_<engine>_jni` libraries, for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/`; they are extracted on first use, the engine's next to the runtime's, so the published artifacts alone run on these platforms. `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points the runtime at your own build instead. Each engine looks first in `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then in the `kggml.native.path` directory, then in its jar, then on `java.library.path`. To build these libraries yourself, use the engines' `build-host.sh` scripts on Linux and macOS; on Windows, use the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang). |
+| JVM desktop | The `kggml-runtime` jar carries the ggml runtime, and each engine jar (`kggml-whisper`, `kggml-llama`, `kggml-diffusion`, `kggml-upscaler`) its own `kggml_<engine>` and `kggml_<engine>_jni` libraries, for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/`; they are extracted on first use, the engine's next to the runtime's, so the published artifacts alone run on these platforms. `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points the runtime at your own build instead. Each engine looks first in `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` / `kggml.upscaler.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then in the `kggml.native.path` directory, then in its jar, then on `java.library.path`. To build these libraries yourself, use the engines' `build-host.sh` scripts on Linux and macOS; on Windows, use the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang). |
 | iOS and macOS (Kotlin/Native) | The Apple klibs (`iosArm64`, `iosSimulatorArm64`, `macosArm64`) carry the native code as static libraries (from 0.4.0 on): `libkggml_runtime.a` (ggml with Metal and Accelerate, plus the A11 / A13 / A15 CPU variants on iOS) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.4.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
 
 ### Binary size
@@ -784,6 +812,7 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 | `kggml-whisper` | 0.63 | 0.67 |
 | `kggml-llama` | 7.18 | 7.87 |
 | `kggml-diffusion` | 22.79 | 23.17 |
+| `kggml-upscaler` (optional) | 0.83 | 0.91 |
 | `kggml-runtime-vulkan` (optional) | 21.62 | 21.77 |
 | `kggml-runtime-opencl` (optional) | 5.02 | 5.18 |
 
@@ -978,6 +1007,7 @@ kggml-runtime/native/scripts/build-host.sh
 kggml-whisper/native/scripts/build-host.sh
 kggml-llama/native/scripts/build-host.sh
 kggml-diffusion/native/scripts/build-host.sh
+kggml-upscaler/native/scripts/build-host.sh
 
 # Kotlin tests on the JVM, against the native libraries built above (-Pkggml.werror=true: warnings are errors, as in CI)
 ./gradlew jvmTest -Pkggml.requireNative=true -Pkggml.werror=true

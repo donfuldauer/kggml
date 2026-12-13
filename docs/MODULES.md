@@ -20,6 +20,7 @@ Import `kggml-bom` once, then add only these (every engine brings `kggml-core-ap
 | Text generation, structured output, embeddings | `kggml-llama` |
 | Image understanding (vision-language models) | `kggml-llama` (moving to an add-on, see [Module map](#module-map)) |
 | Text-to-image | `kggml-diffusion` |
+| Image upscaling (ESRGAN), with or without diffusion | `kggml-upscaler` |
 | Model downloads, verification, RAM estimates | `kggml-model-manager` |
 | Vulkan GPU (Android, desktop Linux and Windows x86_64) | `kggml-runtime-vulkan` |
 | OpenCL GPU (Android, Qualcomm Adreno) | `kggml-runtime-opencl` |
@@ -71,7 +72,7 @@ Every engine add-on follows the same pattern, so an app adds one dependency and,
 | `kggml-diffusion-tokenizer-qwen` | Qwen2 vocabulary: Qwen-Image (+ Edit), Z-Image, ... | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
 | `kggml-diffusion-tokenizer-mistral` | Mistral vocabulary: FLUX.2 | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
 | `kggml-diffusion-tokenizer-umt5` | UMT5 vocabulary: Wan 2.1 / 2.2 | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
-| `kggml-upscaler` | ESRGAN upscaling without a diffusion model | planned, [#292](https://github.com/donfuldauer/kggml/issues/292) |
+| `kggml-upscaler` | ESRGAN upscaling without a diffusion model | shipped (0.5.0, [#292](https://github.com/donfuldauer/kggml/issues/292)) |
 | `kggml-transcribe` (+ one add-on per model family) | Moonshine, FastConformer | planned |
 | `kggml-llama-agent` | llama.cpp's chat parser: reasoning separation, tool calling | planned |
 | `kggml-runtime-cuda`, `kggml-runtime-hexagon` | GPU / NPU backend add-ons | planned |
@@ -91,6 +92,7 @@ use (30.0; the published 0.4.0 AARs measure within a few percent of these). Ever
 | `kggml-whisper` | `libkggml_whisper` 0.56, JNI 0.07 | 0.63 | 0.67 | none worth splitting |
 | `kggml-llama` | `libkggml_llama` 7.10 (llama.cpp + libmtmd), JNI 0.07 | 7.18 | 7.87 | libmtmd, about 1.8 MB of code, used only with a vision or audio projector |
 | `kggml-diffusion` | `libkggml_diffusion` 22.75 (stable-diffusion.cpp), JNI 0.04 | 22.79 | 23.17 | 19.6 MB of embedded tokenizer data: UMT5 9.1 MB (Wan), Mistral 5.9 MB (FLUX.2), T5 2.4 MB (SD3 / FLUX.1 / Chroma), Qwen2 1.7 MB (Qwen-Image, Z-Image, ...); only CLIP (0.5 MB) serves every SD 1.x / 2.x / XL model |
+| `kggml-upscaler` | `libkggml_upscaler` 0.79 (stable-diffusion.cpp's ESRGAN upscaler only, measured with NDK 27.2), JNI 0.04 | 0.83 | 0.91 | none (an add-on already, #292) |
 | `kggml-runtime-vulkan` | `libggml-vulkan` (precompiled shaders) | 21.62 | 21.77 | (an add-on already) |
 | `kggml-runtime-opencl` | `libggml-opencl` (Adreno kernels) | 5.02 | 5.18 | (an add-on already) |
 

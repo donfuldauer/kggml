@@ -1,0 +1,63 @@
+# Kggml patch of the pinned stable-diffusion.cpp's src/upscaler.cpp (#292), applied to a copy in the build tree; the
+# submodule (shared with :kggml-diffusion) is never modified. Same approach and helpers as
+# kggml-diffusion/native/cmake/kggml-sd-patch.cmake.
+#
+# - new_upscaler_ctx() frees its allocations only when UpscalerGGML::load_from_file() returns false. A THROW (Kggml's
+#   tensor-buffer allocation, kggml-diffusion/native/src/tensor_alloc.hpp, #276; std::bad_alloc; a GPU upload error,
+#   #317) would leak the malloc'd upscaler_ctx_t, the UpscalerGGML and every weight buffer already allocated (on a GPU,
+#   the memory a CPU fallback then lacks). The patched copy frees both and rethrows; kggml_upscaler_create() maps the
+#   error.
+# - UpscalerGGML::load_from_file() resets ggml's process-wide logger to ggml's stderr default, so the ggml log lines of
+#   every engine in the process would bypass Kggml's routing (logcat on Android) from then on. The patched copy keeps
+#   the logger the process has (kggml_upscaler_create() still restores it around the load, for a backend that resets
+#   it).
+#
+# Every pattern must match exactly once: if a stable-diffusion.cpp bump changes the file, configuring fails here instead
+# of silently shipping an unpatched library. The copy's quoted `#include "upscaler.h"` (and the others) fall through to
+# the submodule's src/ include directory.
+#
+# Use from CMake:   kggml_patch_sd_upscaler(<stable-diffusion.cpp src dir> <output dir>)
+# Or as a script:   cmake -DKGGML_SD_SRC_DIR=<src dir> -DKGGML_SD_OUT_DIR=<output dir> -P kggml-upscaler-patch.cmake
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../kggml-diffusion/native/cmake/kggml-sd-patch.cmake") # _kggml_sd_* helpers
+
+function(kggml_patch_sd_upscaler src_dir out_dir)
+    file(MAKE_DIRECTORY "${out_dir}")
+    file(READ "${src_dir}/upscaler.cpp" _upscaler)
+    _kggml_sd_replace_once(_upscaler
+        "    ggml_log_set(ggml_log_callback_default, nullptr);\n"
+        "    // kggml #292: keeps the process's ggml logger (upstream reset it to ggml's stderr default here).\n"
+        "#292 upscaler logger reset"
+    )
+    _kggml_sd_replace_once(_upscaler
+[=[    if (!upscaler_ctx->upscaler->load_from_file(esrgan_path, offload_params_to_cpu, n_threads)) {
+]=]
+[=[    bool kggml_load_ok = false;
+    try {
+        kggml_load_ok = upscaler_ctx->upscaler->load_from_file(esrgan_path, offload_params_to_cpu, n_threads);
+    } catch (...) {
+        // kggml #292: e.g. a tensor buffer the backend refused (tensor_alloc.hpp, #276); free what was built.
+        delete upscaler_ctx->upscaler;
+        upscaler_ctx->upscaler = nullptr;
+        free(upscaler_ctx);
+        throw;
+    }
+    if (!kggml_load_ok) {
+]=]
+        "#292 new_upscaler_ctx free on throw"
+    )
+    _kggml_sd_write_if_changed(
+        "${out_dir}/upscaler.cpp"
+        "// kggml #292: patched copy (kggml-upscaler/native/cmake/kggml-upscaler-patch.cmake)\n${_upscaler}"
+    )
+endfunction()
+
+if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+    if(NOT DEFINED KGGML_SD_SRC_DIR OR NOT DEFINED KGGML_SD_OUT_DIR)
+        message(
+            FATAL_ERROR
+            "usage: cmake -DKGGML_SD_SRC_DIR=<src dir> -DKGGML_SD_OUT_DIR=<out dir> -P ${CMAKE_CURRENT_LIST_FILE}"
+        )
+    endif()
+    kggml_patch_sd_upscaler("${KGGML_SD_SRC_DIR}" "${KGGML_SD_OUT_DIR}")
+endif()
