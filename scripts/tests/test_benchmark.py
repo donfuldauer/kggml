@@ -152,6 +152,129 @@ class ManifestTest(unittest.TestCase):
             "--workload", bench.child_args("l", "llama", "CPU_ONLY", Path("out.json"), Path("m.gguf"), None, 5)
         )
 
+    def test_speculative_scenario_runs_in_the_extended_set_with_its_draft(self) -> None:
+        manifest = bench.load_manifest()
+        target = next(m for m in manifest["models"] if m["id"] == "llama-qwen15-q40")
+        self.assertEqual(target["draft"], "llama-qwen05-q4km")
+        self.assertEqual(
+            bench.model_scenarios(target),
+            [("llama-qwen15-q40", None), ("llama-qwen15-q40-speculative", "speculative")],
+        )
+        ci_ids = [sid for sid, _, _ in bench.plan_scenarios(bench.select_models(manifest, "ci", None), None)]
+        self.assertFalse([sid for sid in ci_ids if sid.endswith("-speculative")], "never in the ci set")
+        extended = bench.select_models(manifest, "extended", None)
+        self.assertEqual(len(extended), 6, "the draft is an existing entry: nothing new to download")
+        self.assertIn(
+            ("llama-qwen15-q40-speculative", "speculative"),
+            [(sid, w) for sid, _, w in bench.plan_scenarios(extended, None)],
+        )
+        # Named alone, the speculative scenario brings its draft for fetching / copying, but never runs it.
+        wanted = ["noop", "llama-qwen15-q40-speculative"]
+        selected = bench.select_models(manifest, "ci", wanted)
+        self.assertEqual([m["id"] for m in selected], ["llama-qwen15-q40", "llama-qwen05-q4km"])
+        plan = bench.plan_scenarios(selected, wanted)
+        self.assertEqual(
+            [(sid, m["id"], w) for sid, m, w in plan],
+            [("llama-qwen15-q40-speculative", "llama-qwen15-q40", "speculative")],
+        )
+        self.assertEqual(bench.draft_id(plan[0][1], plan[0][2]), "llama-qwen05-q4km")
+        self.assertIsNone(bench.draft_id(target, None))
+        # The plain scenario needs no draft; both together select each model once.
+        self.assertEqual(
+            [m["id"] for m in bench.select_models(manifest, "ci", ["llama-qwen15-q40"])], ["llama-qwen15-q40"]
+        )
+        both = ["llama-qwen05-q4km", "llama-qwen15-q40-speculative"]
+        self.assertEqual(
+            [m["id"] for m in bench.select_models(manifest, "ci", both)], ["llama-qwen05-q4km", "llama-qwen15-q40"]
+        )
+
+    def test_child_args_pass_the_draft(self) -> None:
+        args = bench.child_args(
+            "t-speculative", "llama", "CPU_ONLY", Path("o.json"), Path("t.gguf"), None, 5, "speculative", Path("d.gguf")
+        )
+        self.assertEqual(args[args.index("--workload") + 1], "speculative")
+        self.assertEqual(args[args.index("--draft") + 1], "d.gguf")
+        self.assertNotIn("--draft", bench.child_args("l", "llama", "CPU_ONLY", Path("o.json"), Path("m.gguf"), None, 5))
+
+    def test_rejects_invalid_drafts(self) -> None:
+        manifest = bench.load_manifest()
+        index = {m["id"]: i for i, m in enumerate(manifest["models"])}
+        target = index["llama-qwen15-q40"]
+        cases: list[tuple[str, int, Any, dict[str, Any]]] = [
+            ("another entry", target, "llama-nope", {}),
+            ("another entry", target, "llama-qwen15-q40", {}),
+            ("another entry", target, 7, {}),
+            ("must be a llama entry", target, "whisper-tiny-en-q8", {}),
+            ("only for llama", index["whisper-tiny-en-q8"], "llama-qwen05-q4km", {}),
+            ("ci set or in 'ci'", index["llama-qwen05-q4km"], "llama-qwen05-q40", {}),
+            ("must not have a draft itself", target, "llama-qwen05-q40", {"llama-qwen05-q40": "llama-qwen05-q4km"}),
+        ]
+        for expected, i, draft, extra in cases:
+            with self.subTest(expected=expected, draft=draft):
+                broken = copy.deepcopy(manifest)
+                broken["models"][i]["draft"] = draft
+                for model_id, its_draft in extra.items():
+                    broken["models"][index[model_id]]["draft"] = its_draft
+                errors = bench.validate_manifest(broken)
+                self.assertTrue(any(expected in e for e in errors), errors)
+        # An extended target may use an extended draft.
+        ok = copy.deepcopy(manifest)
+        ok["models"][target]["draft"] = "llama-qwen05-q40"
+        self.assertEqual(bench.validate_manifest(ok), [])
+
+    def test_run_passes_the_draft_to_the_jvm_child(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            dist = work / "dist"
+            dist.mkdir()
+            (dist / "benchmarks-jvm.jar").write_bytes(b"")
+            paths = {"llama-qwen15-q40": work / "target.gguf", "llama-qwen05-q4km": work / "draft.gguf"}
+            calls: list[list[str]] = []
+
+            def child(_java: str, _natives: Any, args: list[str], *_rest: Any) -> tuple[int, float | None, str]:
+                calls.append(args)
+                scenario = args[args.index("--scenario") + 1]
+                report = {
+                    "scenario": {
+                        "status": "ok",
+                        "backend": {"requested": "CPU_ONLY", "active": "CPU_ONLY"},
+                        "metrics": {"greedySpeedup": {"samples": [1.5]}} if scenario != "noop" else {},
+                        "details": {"reportOnly": True} if scenario != "noop" else {},
+                    }
+                }
+                Path(args[args.index("--out") + 1]).write_text(json.dumps(report), encoding="utf-8")
+                return 0, 100.0, ""
+
+            patches: list[Any] = [
+                unittest.mock.patch.object(bench, "DIST_LIB", dist),
+                unittest.mock.patch.object(bench, "native_dirs", return_value={}),
+                unittest.mock.patch.object(bench, "time_command", return_value=[]),
+                unittest.mock.patch.object(bench, "java_binary", return_value="java"),
+                unittest.mock.patch.object(bench, "verified_inputs", return_value=paths),
+                unittest.mock.patch.object(bench, "run_jvm_child", side_effect=child),
+                unittest.mock.patch.object(bench, "local_host", return_value={"fingerprint": FP_A}),
+                unittest.mock.patch.object(bench, "submodule_commits", return_value={}),
+                unittest.mock.patch.object(bench, "run_text", return_value="0" * 40),
+            ]
+            with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
+                for patch in patches:
+                    stack.enter_context(patch)
+                stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+                rc = bench.main(
+                    ["run", "--skip-build", "--scenarios", "llama-qwen15-q40-speculative", "--out", str(work / "out")]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual([c[c.index("--scenario") + 1] for c in calls], ["noop", "llama-qwen15-q40-speculative"])
+            args = calls[1]
+            self.assertEqual(args[args.index("--model") + 1], str(paths["llama-qwen15-q40"]))
+            self.assertEqual(args[args.index("--workload") + 1], "speculative")
+            self.assertEqual(args[args.index("--draft") + 1], str(paths["llama-qwen05-q4km"]))
+            report = json.loads((work / "out" / "report.json").read_text(encoding="utf-8"))
+            entry = report["scenarios"][1]
+            self.assertEqual(entry["model"], "llama-qwen15-q40")
+            self.assertEqual(entry["details"]["draftModel"], "llama-qwen05-q4km")
+            self.assertEqual(entry["metrics"]["greedySpeedup"]["median"], 1.5)
+
     def test_ids_must_be_strings_that_match_entirely(self) -> None:
         manifest = bench.load_manifest()
         for bad in (123, None, "Upper", "trailing\n", "a_b", "-lead", ""):
@@ -429,6 +552,57 @@ class CompareTest(Workspace):
         self.assertNotIn("regressed", out)
         vulkan = self.write("vk.json", record(2, decode=40.0, trigger="local", requested="AUTO", active="GPU_VULKAN"))
         self.assertEqual(self.cli("compare", "--baseline", str(main), "--current", str(vulkan))[0], 1)
+
+    def speculative(self, day: int, speedup: float, report_only_detail: bool = True, **kwargs: Any) -> dict[str, Any]:
+        """`record` plus a speculative scenario (report-only) next to its llama one."""
+        r = record(day, **kwargs)
+        metric = {"median": speedup, "min": speedup, "max": speedup, "cv": 0.01, "samples": [speedup]}
+        rate = {**metric, "median": 30.0 * speedup, "samples": [30.0 * speedup]}
+        r["scenarios"].append(
+            {
+                "id": "llama-qwen15-q40-speculative",
+                "model": "llama-qwen15-q40",
+                "status": "ok",
+                "backend": {"requested": "CPU_ONLY", "active": "CPU_ONLY", "threads": 4, "flashAttention": True},
+                "metrics": {
+                    "greedySpeculativeDecodeTokensPerSecond": rate,
+                    "greedySpeedup": metric,
+                    "loadMs": {**metric, "median": 2000.0, "samples": [2000.0]},
+                },
+                "details": {"reportOnly": True, "greedyOutputMatches": True} if report_only_detail else {},
+            }
+        )
+        return r
+
+    def test_speculative_scenario_is_report_only(self) -> None:
+        history = self.write_history([self.speculative(d, 2.0) for d in range(1, 8)] + [self.speculative(8, 0.5)])
+        # Collapsed tokens/s and speedup in the two most recent records: reported, never a regression.
+        rows, failed, _ = bench.compare_records(self.speculative(9, 0.5), history)
+        self.assertFalse(failed)
+        speculative = [r for r in rows if r["scenario"] == "llama-qwen15-q40-speculative"]
+        self.assertEqual(
+            {r["metric"] for r in speculative}, {"greedySpeculativeDecodeTokensPerSecond", "greedySpeedup", "loadMs"}
+        )
+        self.assertEqual({r["verdict"] for r in speculative}, {"report only"})
+        self.assertEqual(next(r["current"] for r in speculative if r["metric"] == "greedySpeedup"), 0.5)
+        self.assertTrue(all(r["change"] is None and r["baseline"] is None for r in speculative))
+        # The other scenarios are still judged.
+        self.assertEqual(
+            self.verdicts([r for r in rows if r["scenario"] == "llama-qwen05-q4km"])["decodeTokensPerSecond"], "ok"
+        )
+        # A/B: a 4x slower speculative run passes; the id suffix alone marks it report-only.
+        main = self.write("main.json", self.speculative(1, 2.0, report_only_detail=False, trigger="local"))
+        branch = self.write("branch.json", self.speculative(2, 0.5, report_only_detail=False, trigger="local"))
+        rc, out = self.cli("compare", "--baseline", str(main), "--current", str(branch))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("report only", out)
+        self.assertNotIn("regressed", out)
+
+    def test_report_only_detection(self) -> None:
+        self.assertTrue(bench.is_report_only({"id": "x-speculative"}))
+        self.assertTrue(bench.is_report_only({"id": "x", "details": {"reportOnly": True}}))
+        self.assertFalse(bench.is_report_only({"id": "x", "details": {"reportOnly": "yes"}}))
+        self.assertFalse(bench.is_report_only({"id": "llama-qwen15-q40", "details": None}))
 
     def test_non_positive_rss_baseline_is_not_divided(self) -> None:
         for baseline in (0.0, -20.0):

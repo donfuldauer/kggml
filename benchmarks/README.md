@@ -8,7 +8,7 @@ report, and a nightly workflow keeps a history and flags regressions.
 | Part | Where |
 | --- | --- |
 | Harness (KMP: JVM + Android, no Apple targets) | `benchmarks/src/` (`BenchmarkRunner`, `BenchmarkScenario`, `BenchmarkMain.kt`, `AndroidBenchmarkTest`) |
-| Models | [`models.json`](models.json): Hugging Face URLs pinned to a commit, SHA-256, size, license, set |
+| Models | [`models.json`](models.json): Hugging Face URLs pinned to a commit, SHA-256, size, license, set, optional speculative `draft` |
 | Driver (the only entry point) | [`scripts/ci/benchmark.py`](../scripts/ci/benchmark.py): `fetch-models`, `run`, `android`, `compare`, `summary` |
 | Nightly CI and history | [`.github/workflows/benchmarks.yml`](../.github/workflows/benchmarks.yml), branch `benchmark-data` ([CI_WORKFLOWS.md](../docs/CI_WORKFLOWS.md#benchmarks-benchmarksyml)) |
 
@@ -35,6 +35,7 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 | `llama-qwen05-q4km` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 512-token prompt, 128 greedy tokens (below) | `loadMs`, `timeToFirstTokenMs`, `prefillTokensPerSecond`, `decodeTokensPerSecond`, `peakRssMb` |
 | `llama-qwen05-q40` | `qwen2.5-0.5b-instruct-q4_0.gguf` (extended) | as above | as above |
 | `llama-qwen15-q40` | `qwen2.5-1.5b-instruct-q4_0.gguf` (extended) | as above | as above |
+| `llama-qwen15-q40-speculative` | `qwen2.5-1.5b-instruct-q4_0.gguf` + draft `qwen2.5-0.5b-instruct-q4_k_m.gguf` (extended; **report-only**) | the llama workload without and with the draft model, greedy and at temperature 0.8 (below) | `loadMs`, `speculativeLoadMs`, `{greedy,sampled}DecodeTokensPerSecond`, `{greedy,sampled}SpeculativeDecodeTokensPerSecond`, `{greedy,sampled}Speedup`, `{greedy,sampled}AcceptanceRate`, `peakRssMb` |
 | `diffusion-sdxs-512` | `sdxs.safetensors` (ci) | `generateImage`, prompt "a lighthouse on a cliff at sunset", 512×512, `sampleSteps = 1`, `cfgScale = 1.0`, seed 42 | `loadMs`, `generateMs`, `peakRssMb` |
 
 **Whisper streaming workloads.** Each Whisper model runs three scenarios: `transcribe` (the plain id), `stream` and
@@ -42,6 +43,40 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 committed transcript's `details.wordErrorRate` against the clip's known text (word-level edit distance after lower-casing
 and dropping punctuation; above 1 when the model repeats or invents words), `details.segments` and
 `details.encoderWindow`, so a faster window that costs accuracy shows up next to its speed-up.
+
+**Speculative decoding workload (#299, report-only).** A llama entry of `models.json` with `"draft": "<llama id>"`
+adds the scenario `<id>-speculative` (the driver passes `--workload speculative --draft <draft file>`; Android:
+`-e kggml.bench.workload speculative -e kggml.bench.draft <file name>`, the draft copied like every model). The draft
+must share the target's tokenizer and be an entry of the `ci` set or of the target's own set, so a run that selects
+the scenario also fetches it; `--scenarios <id>-speculative` fetches and copies it too, without running it. The
+manifest pairs Qwen2.5-1.5B-Instruct Q4_0 with Qwen2.5-0.5B-Instruct Q4_K_M, both already downloaded for other
+scenarios, in the `extended` set only (never `ci`). The scenario runs the llama workload above (same prompt, context,
+128 tokens, seed 42) on an engine **without** the draft, closes it, then on one **with**
+`LlamaEngineOptions(draftModel = LlamaDraftModel(path))` (defaults: 3 drafted tokens per step), so only one engine is in
+memory at a time. Each engine runs the warm-up and then the repetitions twice: greedy (`temperature = 0f`, the `greedy*`
+metrics) and at `temperature = 0.8f` (`sampled*`). `*DecodeTokensPerSecond` is without the draft,
+`*SpeculativeDecodeTokensPerSecond` with it, `*Speedup` the ratio of the two per repetition, and `*AcceptanceRate`
+`LlamaEngine.speculativeStats.acceptanceRate`, reset before every measured repetition (no sample when nothing was
+drafted). `details` add the draft counters (`{greedy,sampled}{Steps,DraftedTokens,AcceptedTokens}`),
+`draftModel`, `maxDraftTokens`, `reportOnly: true`, and `greedyOutputMatches` / `sampledOutputMatches`: whether every
+output with the draft equals the one without it (speculative decoding keeps the target's output apart from
+floating-point differences between batched and single-token decodes, so a `false` is worth a look, not a failure).
+The scenario is **report-only**: `compare` and `summary` list its metrics with the verdict `report only` and never
+judge them, so it cannot fail the nightly gate or an A/B comparison. Its numbers depend on the device class far more
+than the regression metrics: [`kggml-llama`'s README](../kggml-llama/README.md) may call speculative decoding "faster"
+only for a configuration measured at a `greedySpeedup` of at least 1.3x on that device class. A 1.5B target gains
+little over a 0.5B draft; the realistic case is a bigger pair such as Qwen2.5-7B-Instruct Q4_K_M with
+Qwen2.5-0.5B-Instruct Q8_0, which is too large for CI. Run it by hand with the JVM harness directly (after the host
+builds and `./gradlew :benchmarks:benchmarkDist`), with the two GGUF files you downloaded:
+
+```bash
+java -Xms512m -Xmx2g -Dkggml.native.path=build/native/lib -Dkggml.llama.native.path=build/native-llama/lib \
+  -cp 'benchmarks/build/benchmark-dist/lib/*' com.donfuldauer.kggml.benchmarks.BenchmarkMainKt \
+  --scenario qwen7b-speculative --engine llama --workload speculative \
+  --model "$TARGET_GGUF" --draft "$DRAFT_GGUF" --backend CPU_ONLY --out build/bench-speculative.json
+```
+
+(`--backend GPU_METAL` on an Apple-silicon Mac; the report is the harness's own JSON, without the driver's peak RSS.)
 
 SDXS needs 1 step and CFG 1 (stable-diffusion.cpp `docs/distilled_sd.md`). It replaces SD-Turbo, whose license
 (Stability AI Non-Commercial Community) is not acceptable for a CI download. The `ci` set is about 1.4 GB; `extended`
@@ -182,6 +217,8 @@ Run both on an idle machine, on AC power, one after the other.
 - **Thresholds** (relative change of the median in the bad direction): throughput and latency metrics (`*PerSecond`,
   `*Ms` except `loadMs`, `realTimeFactor`) 15 %; `loadMs` 30 % (dominated by the file cache); `peakRssMb` 10 %.
 - **Noise guard:** a metric whose current coefficient of variation exceeds 0.10 is reported as `noisy` and not judged.
+- **Report-only scenarios:** the speculative workload (`*-speculative`, or `details.reportOnly`) is listed with the
+  verdict `report only` and never judged, against the history or an A/B baseline.
 - **Failure:** only when the **same metric of the same scenario** regressed in the **two most recent** records of the
   fingerprint (`REGRESSION`). A single slow record shows `regressed` and passes. `invalid` and `failed` scenarios are
   never compared.

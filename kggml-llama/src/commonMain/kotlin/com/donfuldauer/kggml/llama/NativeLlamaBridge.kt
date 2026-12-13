@@ -108,6 +108,23 @@ internal interface NativeLlamaBridge {
     /** `kggml_llama_context_set_loras()`: replaces [context]'s adapter set ([loras] with [scales], same size; empty clears it). */
     fun contextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int
 
+    // ---- speculative decoding (#299) ----
+
+    /** `kggml_llama_speculative_create()`: links [draft] to [target] ([maxDraft] tokens per step, `p_min` [minProbability]). */
+    fun speculativeCreate(target: Long, draft: Long, maxDraft: Int, minProbability: Float): RawHandleResult
+
+    /** `kggml_llama_speculative_free()`; `0` is a no-op. Before either context. */
+    fun speculativeFree(spec: Long)
+
+    /** `kggml_llama_speculative_sync()` with the target's history `tokens[0, count)`. */
+    fun speculativeSync(spec: Long, tokens: IntArray, count: Int): Int
+
+    /**
+     * `kggml_llama_speculative_step()` of [request], at most [RawStepRequest.maxOut] outputs into [out] (its size is the
+     * capacity, at least `KGGML_LLAMA_SPECULATIVE_MAX_DRAFT + 1`).
+     */
+    fun speculativeStep(spec: Long, sampler: Long, request: RawStepRequest, out: IntArray): RawStepResult
+
     // ---- sampler ----
 
     fun samplerCreate(model: Long, params: RawSamplerParams): RawHandleResult
@@ -398,6 +415,12 @@ internal class RawScoreResult(
         )
     }
 }
+
+/** The arguments of one `kggml_llama_speculative_step()`: continue from [pending] at position [nPast], at most [maxOut] outputs. */
+internal data class RawStepRequest(val pending: Int, val nPast: Int, val maxOut: Int)
+
+/** `kggml_llama_speculative_step()`: the status, the number of sampled tokens and of drafted tokens (`0`: a plain step). */
+internal data class RawStepResult(val status: Int, val count: Int = 0, val drafted: Int = 0)
 
 /** A status code plus one `int32_t` out-parameter. */
 internal data class RawIntResult(val status: Int, val value: Int)

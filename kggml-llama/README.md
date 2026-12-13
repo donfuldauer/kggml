@@ -37,6 +37,7 @@ engine.close()
 | Embeddings | `embed(text, normalize = true): FloatArray` | Separate lazily created embedding context (pooling: `LlamaContextConfig.embeddingPooling`), never disturbs the generation session. |
 | Token scoring (experimental, #347) | `score(tokens, firstScored, topK, queries): TokenScores` | Teacher-forced, one pass over the generation context: per position the log-probability of the next token, the top-k tokens and any queried tokens (perplexity, KL divergence between backends or models). The last row predicts the token after the sequence, so its `tokenLogProbabilities` entry is `NaN`: leave it out of a perplexity. The scored tokens become the session. |
 | LoRA adapters (experimental, #296) | `LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(path, scale)))`, `setLoraScales()`, `loraScales` | Fine-tuned adapters (`convert_lora_to_gguf.py`) loaded with the model and applied to generation, chat, scoring and embeddings; scales change at run time. See [LoRA adapters](#lora-adapters). |
+| Speculative decoding (experimental, #299) | `LlamaEngineOptions(draftModel = LlamaDraftModel(path))`, `speculativeStats`, `resetSpeculativeStats()` | A small draft model with the same tokenizer proposes tokens the model verifies in one batched decode with its own sampler: the same output (sampler settings, grammar, seed), faster when drafts are accepted. Text prompts only. See [Speculative decoding](#speculative-decoding). |
 | Tokenizer | `tokenize()`, `detokenize()` | |
 | Vision-language models | `LlamaEngineOptions(projectorPath)`, `generate(prompt, images, options)` | libmtmd projector (`mmproj-*.gguf`) loaded next to the model on the same backend. `LlamaImage.Encoded` (PNG / JPEG / BMP / GIF / ... bytes) or `LlamaImage.Rgb` (packed RGB888) — in memory only, never written to a temporary file. One `LlamaEngine.MEDIA_MARKER` per image in the prompt (prepended when absent). |
 
@@ -282,6 +283,56 @@ suspend fun persona(modelPath: String, adapterPath: String): String =
 - **Not supported.** Activated LoRA (aLoRA, `adapter.alora.invocation_tokens`) adapters are rejected, and control
   vectors are not exposed.
 
+## Speculative decoding
+
+Speculative decoding (#299, experimental) speeds up generation with a small **draft model** from the same family (for
+example Qwen2.5-0.5B-Instruct Q8_0 for Qwen2.5-7B-Instruct Q4_K_M): each step the draft proposes up to
+`maxDraftTokens` tokens by greedy decoding, and the model checks them all in one batched decode. This is llama.cpp's
+`DRAFT_SIMPLE` scheme (`examples/speculative-simple`), implemented in Kggml's native layer over libllama.
+
+```kotlin
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun withDraft(modelPath: String, draftPath: String) =
+    LlamaEngine(
+        modelPath,
+        BackendConfig(),
+        LlamaContextConfig(),
+        LlamaEngineOptions(draftModel = LlamaDraftModel(draftPath, maxDraftTokens = 4)),
+    ).use { engine ->
+        val reply = engine.generateText("Write a haiku about the sea.", GenerationOptions.GREEDY)
+        reply.text to engine.speculativeStats?.acceptanceRate
+    }
+```
+
+- **Choosing a draft.** It must share the model's tokenizer: llama.cpp's checks (the same tokenizer type, the same BOS /
+  EOS handling, vocabulary sizes at most 128 apart, identical token texts from id 5 on) run when the engine is created,
+  and a mismatch fails it with `InvalidInputException("draft model vocabulary is incompatible with the target: ...")`.
+  The smaller and more similar the draft, the better; a draft about 10x smaller than the model is typical.
+- **Exact output.** Every emitted token is sampled from the model with the generation's own sampler, in the same order
+  and with the same random draws as without a draft, so sampler settings, grammars, stop sequences, `maxTokens` and
+  the seed behave as without it, and the output is the same apart from the floating-point differences between a
+  batched and a single-token decode (the CPU's differ by less than `1e-4` in log-probability). Log-probabilities
+  (`SamplerOptions.topLogprobs`) are reported per token as usual.
+- **When it helps.** Only accepted drafts save time: greedy and low-temperature generation of predictable text (code,
+  structured output, translation) accept the most. High temperatures, a model that is itself small, or a draft that
+  runs on a slow CPU next to a GPU model gain little or lose time. Measure with `speculativeStats`
+  (`acceptanceRate`, `steps`, cumulative since the engine loaded or `resetSpeculativeStats()`) and the benchmark
+  harness's `speculative` scenario ([`benchmarks/README.md`](../benchmarks/README.md)).
+- **Memory.** The draft loads with the model, on the backend the model runs on (after a fallback too; `gpuLayers` sets
+  its offload), with the model's threads, flash attention, `mmap` / `mlock` settings and KV cache types, and a context
+  as long as the model's: add `estimateLlmPeakRam` of the draft (at the model's `contextLength`) to the model's.
+- **Which prompts.** Text prompts of `generate` and `chat` speculate; image prompts decode plainly (image positions
+  have no token ids to draft from). `saveSession` never stores the draft's cache, and after `restoreSession`,
+  `clearSession` or an image prompt the next text prompt brings the draft up to date first.
+- **Failures.** A failing draft decode (e.g. the GPU running out of memory for the draft) only turns speculation off
+  for the rest of that generation. Near the end of the context the engine decodes plainly, so a full context ends with
+  `StopReason.CONTEXT_FULL` or shifts (`ContextShift`) as without a draft. Cancellation stops the draft too.
+- **LoRA and grammars.** The draft never gets the model's LoRA adapters (output stays exact; fewer drafts may be
+  accepted), and it drafts without the grammar, so a grammar that rejects what the draft proposes lowers acceptance.
+- **Not supported.** Recurrent and hybrid models (Mamba, RWKV, Qwen3.5 ...) as model or draft
+  (`InvalidInputException`: their memory cannot drop rejected drafts), and drafters that need model-specific heads
+  (EAGLE-3, MTP) or n-gram lookup.
+
 ## Images (VLM)
 
 Image input needs the optional add-on `com.donfuldauer:kggml-llama-multimodal` (libmtmd, from 0.5.0 on; 2.46 MB per
@@ -404,3 +455,8 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     llama.cpp's `llama-cli -m <base> --lora <adapter>` on the same prompt, greedy). Resident memory must grow by about
     `estimateLoraAdapterRam(header).totalBytes` over the base model alone. An adapter converted for another base model
     must fail with `InvalidInputException`.
+11. Speculative decoding (#299): run the benchmark harness's `speculative` scenario
+    ([`benchmarks/README.md`](../benchmarks/README.md)) with Qwen2.5-7B-Instruct Q4_K_M and Qwen2.5-0.5B-Instruct Q8_0 on
+    desktop (CPU and GPU), an iPhone (`GPU_METAL`) and Android (CPU): the output with the draft must equal the output
+    without it (greedy), and the report records tokens/s with and without the draft, the speedup and
+    `acceptanceRate`. Say "faster" in this README only for configurations measured at >= 1.3x.

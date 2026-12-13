@@ -387,9 +387,13 @@ abstract class NativeLlamaEngineContract {
     fun recurrentModelsStartOverWhenAPromptDivergesInsideTheSession() =
         nativeTest { NativeRecurrentChecks.promptReuseStartsOverOnDivergence(::writeTempFile, ::deleteFile) }
 
-    /** #296: LoRA adapters (bodies in NativeLoraChecks.kt). */
+    /**
+     * Engine options with model files of their own: #296 LoRA adapters (bodies in NativeLoraChecks.kt) and #299
+     * speculative decoding with draft models (bodies in NativeSpeculativeChecks.kt).
+     */
     @Test
-    fun loraAdapters() = nativeTest { NativeLoraChecks.all.forEach { check -> check(::writeTempFile, ::deleteFile) } }
+    fun loraAdaptersAndDraftModels() =
+        nativeTest { (NativeLoraChecks.all + NativeSpeculativeChecks.all).forEach { check -> check(::writeTempFile, ::deleteFile) } }
 
     @Test
     fun contextShiftingGeneratesPastTheContext() = nativeTest {

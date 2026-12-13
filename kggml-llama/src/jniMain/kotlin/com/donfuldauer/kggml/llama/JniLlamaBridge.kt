@@ -53,6 +53,19 @@ internal class JniLlamaBridge(loadLibraries: () -> Unit) : NativeLlamaBridge {
     override fun contextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int =
         KggmlLlamaJni.nativeContextSetLoras(context, loras, scales)
 
+    override fun speculativeCreate(target: Long, draft: Long, maxDraft: Int, minProbability: Float): RawHandleResult =
+        handleResult { KggmlLlamaJni.nativeSpeculativeCreate(target, draft, maxDraft, minProbability, it) }
+
+    override fun speculativeFree(spec: Long) = KggmlLlamaJni.nativeSpeculativeFree(spec)
+
+    override fun speculativeSync(spec: Long, tokens: IntArray, count: Int): Int = KggmlLlamaJni.nativeSpeculativeSync(spec, tokens, count)
+
+    override fun speculativeStep(spec: Long, sampler: Long, request: RawStepRequest, out: IntArray): RawStepResult {
+        val counts = IntArray(2)
+        val status = KggmlLlamaJni.nativeSpeculativeStep(spec, sampler, request.pending, request.nPast, request.maxOut, out, counts)
+        return RawStepResult(status, counts[0], counts[1])
+    }
+
     override fun modelInfo(model: Long): RawModelInfo {
         val ints = IntArray(KggmlLlamaJni.MODEL_INFO_INT_COUNT)
         val longs = LongArray(KggmlLlamaJni.MODEL_INFO_LONG_COUNT)
