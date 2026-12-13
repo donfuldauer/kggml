@@ -36,6 +36,7 @@ class DiffusionStudioControllerTest {
         val observer: ManualMemoryPressureObserver = ManualMemoryPressureObserver(),
         val writeFailure: Throwable? = null,
         modelPath: String = "/models/sd15.gguf",
+        val upscalers: FakeResultUpscalerFactory = FakeResultUpscalerFactory(),
     ) {
         val written = LinkedHashMap<String, ByteArray>()
         val residents = ResidentModels(1L shl 40, observer)
@@ -51,9 +52,11 @@ class DiffusionStudioControllerTest {
             exportDirectory = "/exports",
             initialModelPath = modelPath,
             random = Random(7),
+            upscalerFactory = upscalers,
         )
         val state get() = controller.state.value
         val generator get() = factory.opened.last()
+        val upscaler get() = upscalers.opened.last()
     }
 
     @Test
@@ -521,5 +524,198 @@ class DiffusionStudioControllerTest {
         h.controller.generate()
         advanceUntilIdle()
         assertEquals(1, h.factory.opened.size, "a closed controller does nothing")
+    }
+
+    /** Generates a 256x256 image in one step and offers the catalog's x4 upscaler. */
+    private fun TestScope.generateWithUpscaler(h: Harness): GeneratedImage {
+        h.controller.setSteps(1)
+        h.controller.setSize(256)
+        h.controller.generate()
+        advanceUntilIdle()
+        h.controller.setUpscalerChoices(listOf(UPSCALER))
+        return assertNotNull(h.state.result)
+    }
+
+    @Test
+    fun upscaleStreamsTileProgressAndReplacesTheResult() = runTest {
+        val gate = Channel<Unit>(Channel.UNLIMITED)
+        val h = Harness(this, upscalers = FakeResultUpscalerFactory { it.tileGate = gate })
+        val generated = generateWithUpscaler(h)
+        assertEquals(UPSCALER, h.state.upscalerPath)
+        assertEquals(4, h.state.upscaleFactor, "the factor its file name states, before the model has loaded")
+        assertTrue(h.state.canUpscale)
+
+        h.controller.upscale()
+        advanceUntilIdle()
+        assertEquals(DiffusionActivity.UPSCALING, h.state.activity)
+        assertEquals(UpscaleProgress(0, 4, 0f), h.state.upscaleProgress)
+        assertTrue(h.state.canCancel)
+        assertFalse(h.state.canGenerate)
+        assertFalse(h.state.canUpscale)
+        repeat(2) { gate.send(Unit) }
+        advanceUntilIdle()
+        assertEquals("Upscaling tile 2 / 4", h.state.upscaleProgress!!.label)
+        assertEquals(0.5f, h.state.upscaleProgress!!.fraction)
+        repeat(2) { gate.send(Unit) }
+        advanceUntilIdle()
+
+        assertTrue(h.upscaler.inputs.single() === generated.image, "the result itself is upscaled (no copy)")
+        assertEquals(UPSCALER, h.upscaler.modelPath)
+        val result = assertNotNull(h.state.result)
+        assertEquals(fakeUpscaled(generated.image, 4), result.image)
+        assertEquals(1024 to 1024, result.image.width to result.image.height)
+        assertEquals(4, result.upscaledBy)
+        assertEquals(generated.seed, result.seed, "the seed and settings stay with the image")
+        assertEquals("Upscaled to 1024x1024 (x4)", h.state.status)
+        assertEquals("/exports/kggml-diffusion-42-x4.png", h.state.exportPath)
+        assertEquals(DiffusionActivity.IDLE, h.state.activity)
+        assertTrue(h.residents.state.value.entries.any { it.key.startsWith("esrgan:$UPSCALER") }, "the upscaler is resident")
+
+        // The existing export saves the upscaled image.
+        h.controller.export()
+        advanceUntilIdle()
+        val png = PngEncoderTest.decodeStoredPng(h.written.getValue("/exports/kggml-diffusion-42-x4.png"))
+        assertEquals(1024, png.width)
+        assertContentEquals(result.image.pixels, png.pixels)
+    }
+
+    @Test
+    fun theLoadedUpscalerDecidesTheFactorAndIsReused() = runTest {
+        val h = Harness(this, upscalers = FakeResultUpscalerFactory { it.scale = 2 })
+        generateWithUpscaler(h)
+        h.controller.upscale()
+        advanceUntilIdle()
+        assertEquals(2, h.state.upscalerScale)
+        assertEquals(2, h.state.upscaleFactor, "the model, not its file name, decides")
+        assertEquals(512, h.state.result!!.image.width)
+        h.controller.upscale()
+        advanceUntilIdle()
+        assertEquals(1, h.upscalers.opened.size, "the resident upscaler is reused")
+        assertEquals(4, h.state.result!!.upscaledBy, "factors multiply")
+        assertEquals("/exports/kggml-diffusion-42-x4.png", h.state.exportPath)
+    }
+
+    @Test
+    fun cancelStopsTheUpscaleAndKeepsTheResult() = runTest {
+        val gate = Channel<Unit>(Channel.UNLIMITED)
+        val h = Harness(this, upscalers = FakeResultUpscalerFactory { it.tileGate = gate })
+        val generated = generateWithUpscaler(h)
+        h.controller.upscale()
+        gate.send(Unit)
+        advanceUntilIdle()
+        h.controller.cancel()
+        advanceUntilIdle()
+        assertEquals("Cancelled at upscaling tile 1 / 4", h.state.status)
+        assertEquals(DiffusionActivity.IDLE, h.state.activity)
+        assertTrue(h.state.result!!.image === generated.image, "the result is unchanged")
+        assertNull(h.state.result!!.upscaledBy)
+        assertFalse(h.upscaler.closed, "the upscaler stays loaded")
+
+        // A new upscale then works with the same upscaler.
+        h.upscaler.tileGate = null
+        h.controller.upscale()
+        advanceUntilIdle()
+        assertEquals(4, h.state.result!!.upscaledBy)
+        assertEquals(1, h.upscalers.opened.size)
+    }
+
+    @Test
+    fun upscaleErrorsAreReportedAndKeepTheResult() = runTest {
+        val h = Harness(
+            this,
+            upscalers = FakeResultUpscalerFactory {
+                it.failAtTile = 2
+                it.failure = OutOfMemoryException("tile buffer")
+            },
+        )
+        val generated = generateWithUpscaler(h)
+        h.controller.upscale()
+        advanceUntilIdle()
+        assertEquals("Upscale failed: OutOfMemoryException: tile buffer", h.state.error)
+        assertTrue(h.state.result!!.image === generated.image)
+        assertEquals(DiffusionActivity.IDLE, h.state.activity)
+
+        val loadFailure = Harness(this, upscalers = FakeResultUpscalerFactory(failure = ModelLoadException("not an ESRGAN model")))
+        generateWithUpscaler(loadFailure)
+        loadFailure.controller.upscale()
+        advanceUntilIdle()
+        assertContains(loadFailure.state.error!!, "Upscale failed: ModelLoadException: not an ESRGAN model")
+        assertTrue(loadFailure.state.canUpscale, "it can be retried")
+    }
+
+    @Test
+    fun upscaleIsUnavailableWithoutAnUpscalerModelOrAResult() = runTest {
+        val h = Harness(this)
+        h.controller.setUpscalerChoices(listOf(UPSCALER))
+        assertFalse(h.state.canUpscale, "no result yet")
+        h.controller.upscale()
+        advanceUntilIdle()
+        assertTrue(h.upscalers.opened.isEmpty())
+
+        h.controller.setSteps(1)
+        h.controller.generate()
+        advanceUntilIdle()
+        assertTrue(h.state.canUpscale)
+        h.controller.setUpscalerChoices(emptyList())
+        assertNull(h.state.upscalerPath, "the upscaler model was deleted: the action is hidden")
+        assertFalse(h.state.canUpscale)
+        h.controller.upscale()
+        advanceUntilIdle()
+        assertTrue(h.upscalers.opened.isEmpty())
+
+        // Too large an input, or no upscaler factory at all.
+        val big = GeneratedImage(fakeImage(DiffusionStudioController.MAX_UPSCALE_INPUT + 64, 64, 1), 1, "p", 1, 1f)
+        assertFalse(DiffusionStudioState(upscalerPath = UPSCALER, result = big).canUpscale)
+        assertTrue(DiffusionStudioState(upscalerPath = UPSCALER, result = big.copy(image = fakeImage(64, 64, 1))).canUpscale)
+        val withoutUpscaler = DiffusionStudioController(
+            scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job()),
+            factory = FakeImageGeneratorFactory(),
+            residents = ResidentModels(1L shl 40, ManualMemoryPressureObserver()),
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            writeFile = { _, _ -> },
+            exportDirectory = "/exports",
+        )
+        withoutUpscaler.setUpscalerChoices(listOf(UPSCALER))
+        withoutUpscaler.useUpscaler(UPSCALER)
+        assertNull(withoutUpscaler.state.value.upscalerPath)
+    }
+
+    @Test
+    fun theChosenUpscalerIsKeptWhileItIsInstalled() = runTest {
+        val h = Harness(this)
+        h.controller.setUpscalerChoices(listOf(UPSCALER, "/models/4x-UltraSharp.pth"))
+        assertEquals(UPSCALER, h.state.upscalerPath, "the first installed one")
+        h.controller.useUpscaler("/models/4x-UltraSharp.pth")
+        h.controller.setUpscalerChoices(listOf(UPSCALER, "/models/4x-UltraSharp.pth", "/models/other.pth"))
+        assertEquals("/models/4x-UltraSharp.pth", h.state.upscalerPath)
+        assertEquals(4, h.state.upscaleFactor)
+        h.controller.setUpscalerChoices(listOf("/models/other.pth"))
+        assertEquals("/models/other.pth", h.state.upscalerPath)
+        assertNull(h.state.upscaleFactor, "a name without a factor: the button says just \"Upscale\"")
+    }
+
+    @Test
+    fun upscaleFactorFromTheFileName() {
+        assertEquals(4, DiffusionStudioController.upscaleFactorFromName("/m/RealESRGAN_x4plus_anime_6B.pth"))
+        assertEquals(4, DiffusionStudioController.upscaleFactorFromName("C:\\m\\4x-UltraSharp.pth"))
+        assertEquals(2, DiffusionStudioController.upscaleFactorFromName("RealESRGAN_x2plus.pth"))
+        assertEquals(4, DiffusionStudioController.upscaleFactorFromName("RRDB_ESRGAN_x4.pth"))
+        assertNull(DiffusionStudioController.upscaleFactorFromName("/m/esrgan.pth"))
+        assertNull(DiffusionStudioController.upscaleFactorFromName("/m/max4xyz.pth"))
+    }
+
+    @Test
+    fun closeReleasesTheUpscaler() = runTest {
+        val h = Harness(this)
+        generateWithUpscaler(h)
+        h.controller.upscale()
+        advanceUntilIdle()
+        h.controller.close()
+        assertTrue(h.upscaler.closed)
+        assertTrue(h.residents.state.value.entries.isEmpty())
+    }
+
+    private companion object {
+        const val UPSCALER = "/data/models/RealESRGAN_x4plus_anime_6B.pth"
     }
 }

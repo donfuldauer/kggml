@@ -11,7 +11,7 @@ tag ([samples/README.md](../README.md)). The Android app also depends on the `kg
 | **Model Manager** | 4 | Curated catalog, resumable downloads, SHA-256 status, GGUF / Whisper header metadata with a peak-RAM estimate, and manual / OS low-memory eviction, with `:kggml-model-manager`. |
 | **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`. |
 | **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). |
-| **Diffusion Image Studio** | 4 | Text-to-image with prompt / negative prompt, steps, CFG, seed, width / height checked against the model's size multiple, live progress, cancel and PNG export with `:kggml-diffusion`. |
+| **Diffusion Image Studio** | 4 | Text-to-image with prompt / negative prompt, steps, CFG, seed, width / height checked against the model's size multiple, live progress, cancel and PNG export with `:kggml-diffusion`, plus **Upscale ×N** of the result with `:kggml-upscaler`. |
 
 Every engine screen has a **Use device profile** switch (`BackendConfig.useDeviceProfile`, on by default) and, once
 a model is loaded, a **Runs with:** line showing what the engine actually runs with (`InferenceEngine.backendConfig`):
@@ -32,7 +32,9 @@ callback.
 ## Model Manager
 
 - **Catalog** (`ModelCatalog.kt`): Whisper tiny.en, Qwen2.5 0.5B Instruct Q4_K_M, SmolVLM 256M Instruct + its
-  `mmproj` projector, SD-Turbo Q8_0 and Stable Diffusion v1.5, all public files on Hugging Face. Each entry is a
+  `mmproj` projector, SD-Turbo Q8_0 and Stable Diffusion v1.5, all public files on Hugging Face, plus the
+  **Upscaler (ESRGAN)** Real-ESRGAN x4plus anime 6B (17.9 MB, BSD-3-Clause), a `CatalogSource.Direct` GitHub release
+  asset checked against its published SHA-256. Each Hugging Face entry is a
   `CatalogSource.Hub` file (`HuggingFaceFile`) pinned to a commit, with the SHA-256 the Hub reports for it, so every
   download is size-checked and SHA-256 verified. Before downloading, `HuggingFaceResolver` resolves the file (commit,
   size, LFS SHA-256; kept as a `<file>.kggml.json` sidecar, so a pinned model resolves again offline); a Hub digest
@@ -142,6 +144,12 @@ callback.
 - **Generate** streams `DiffusionEvent.Progress` into a progress bar (`Denoising step n / N`, seconds per step) and
   renders the final RGB image (the SDK reports step progress, not intermediate latents). **Cancel** stops the
   generation at the next step boundary; the engine stays loaded.
+- **Upscale ×N** (#292, `:kggml-upscaler`): once an upscaler model is installed (the catalog's Real-ESRGAN x4plus
+  anime 6B, or a `.pth` in the model folder; **Use for upscaling** in the Model Manager picks one), the result gets an
+  **Upscale ×4** button (the factor the model reports). The upscaler is leased from the same evictable resident cache
+  as the engines, hands the RGB pixels to `ImageUpscaler.upscale` without a copy, shows `Upscaling tile n / N`, stops
+  at the next tile on **Cancel**, and replaces the result with the upscaled image (e.g. 512x512 to 2048x2048), so
+  **Export PNG** saves that.
 - **Export PNG** encodes the image with a small pure-Kotlin PNG encoder (`PngEncoder`: stored deflate, CRC-32,
   Adler-32) and writes it to the path in the field (default: `~/Pictures` on desktop, the app's external
   `Pictures` dir on Android, Documents on iOS).
@@ -264,7 +272,9 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
     perplexity, template settings to `ChatOptions`. `EngineConfigTest`: the **Runs with:** line.
   - `DiffusionStudioControllerTest` (`DiffusionFakes.kt`): parameter clamping, progress then image, seed handling,
     cancel mid-generation, in-band / load / parameter errors, sizes checked against the model's multiple and snapped,
-    device profile, fallback reason, backend reload with `closeAndAwait`, eviction, PNG export and its failure.
+    device profile, fallback reason, backend reload with `closeAndAwait`, eviction, PNG export and its failure, and
+    "Upscale" with a fake upscaler (tile progress, the result replaced and exported, cancel, errors, the action
+    hidden without an upscaler model or a result).
   - `JsonValidationTest`, `PngEncoderTest` (decodes the PNG and checks every CRC / Adler-32),
     `FormatTest`.
   - Compose UI (`runComposeUiTest` with `UiTestSupport.kt`'s `FakeShowcase`): `ModelManagerUiTest`, `LlmChatUiTest`,

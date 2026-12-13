@@ -237,6 +237,7 @@ private fun useLabel(kind: ModelKind): String = when (kind) {
     ModelKind.LLM, ModelKind.VISION_LLM -> "Use in Chat"
     ModelKind.VISION_PROJECTOR -> "Use as projector"
     ModelKind.DIFFUSION -> "Use in Diffusion"
+    ModelKind.UPSCALER -> "Use for upscaling"
 }
 
 @Composable

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.samples.showcase.diffusion.FakeImageGeneratorFactory
+import com.donfuldauer.kggml.samples.showcase.diffusion.FakeResultUpscalerFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
 import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
@@ -28,6 +29,7 @@ class FakeShowcase(
     val imageSource: FakeImageSource = FakeImageSource(),
     val files: MutableMap<String, ByteArray> = mutableMapOf(),
     val generatorFactory: FakeImageGeneratorFactory = FakeImageGeneratorFactory(),
+    val upscalerFactory: FakeResultUpscalerFactory = FakeResultUpscalerFactory(),
     llmModelPath: String = "/models/qwen.gguf",
     diffusionModelPath: String = "/models/sd15.gguf",
     catalog: List<CatalogModel> = TEST_CATALOG,
@@ -51,6 +53,7 @@ class FakeShowcase(
     )
     val diffusion = DiffusionStudioEnvironment(
         generatorFactory = generatorFactory,
+        upscalerFactory = upscalerFactory,
         writeFile = { path, bytes -> written[path] = bytes },
         exportDirectory = "/exports",
         initialModelPath = diffusionModelPath,

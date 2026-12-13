@@ -100,3 +100,65 @@ class FakeImageGeneratorFactory(
         return FakeImageGenerator(modelPath, config).also(configure).also { opened += it }
     }
 }
+
+/**
+ * Deterministic upscaler: emits `Tile(0..tiles)` then a nearest-neighbour [scale]x copy of the input (`fakeUpscaled`).
+ * With [tileGate] set, every tile after the first waits for an element from the channel; [failAtTile] reports
+ * [failure] (thrown from the flow, as `EsrganResultUpscaler` does with an `UpscaleEvent.Error`) instead of that tile.
+ */
+class FakeResultUpscaler(
+    override val modelPath: String,
+    val requested: BackendConfig,
+    override var scale: Int = 4,
+    var tiles: Int = 4,
+    var tileGate: Channel<Unit>? = null,
+    var failAtTile: Int? = null,
+    var failure: InferenceException? = null,
+) : ResultUpscaler {
+    /** Every image passed to [upscale] (the same instance the studio passed). */
+    val inputs = mutableListOf<DiffusionImage>()
+    var closed = false
+        private set
+    override val activeBackend: ComputeBackend
+        get() = if (requested.backend == ComputeBackend.CPU_ONLY) ComputeBackend.CPU_ONLY else ComputeBackend.GPU_METAL
+    override val estimatedBytes: Long = 300
+
+    override fun upscale(image: DiffusionImage): Flow<UpscaleStep> = flow {
+        inputs += image
+        emit(UpscaleStep.Tile(0, tiles, 0f))
+        for (tile in 1..tiles) {
+            tileGate?.receive()
+            if (tile == failAtTile) throw failure!!
+            emit(UpscaleStep.Tile(tile, tiles, 0.25f))
+        }
+        emit(UpscaleStep.Done(fakeUpscaled(image, scale)))
+    }
+
+    override fun close() {
+        closed = true
+    }
+}
+
+/** [image] (RGB) enlarged [scale] times by repeating every pixel: what [FakeResultUpscaler] returns. */
+fun fakeUpscaled(image: DiffusionImage, scale: Int): DiffusionImage {
+    val width = image.width * scale
+    val pixels = ByteArray(width * image.height * scale * 3) { i ->
+        val pixel = i / 3
+        val x = (pixel % width) / scale
+        val y = (pixel / width) / scale
+        image.pixels[(y * image.width + x) * 3 + i % 3]
+    }
+    return DiffusionImage(width, image.height * scale, 3, pixels)
+}
+
+class FakeResultUpscalerFactory(
+    var failure: Throwable? = null,
+    private val configure: (FakeResultUpscaler) -> Unit = {},
+) : ResultUpscalerFactory {
+    val opened = mutableListOf<FakeResultUpscaler>()
+
+    override suspend fun open(modelPath: String, config: BackendConfig): ResultUpscaler {
+        failure?.let { throw it }
+        return FakeResultUpscaler(modelPath, config).also(configure).also { opened += it }
+    }
+}

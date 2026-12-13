@@ -6,8 +6,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioTags
@@ -35,6 +37,7 @@ class ModelRoutingUiTest : UiTestBase() {
         model("vlm", ModelKind.VISION_LLM, "vlm.gguf", projectorId = "mmproj"),
         model("mmproj", ModelKind.VISION_PROJECTOR, "mmproj.gguf"),
         model("sd", ModelKind.DIFFUSION, "sd.safetensors"),
+        model("esrgan", ModelKind.UPSCALER, "esrgan_x2.pth"),
     )
 
     private fun model(id: String, kind: ModelKind, fileName: String, projectorId: String? = null) = CatalogModel(
@@ -110,6 +113,23 @@ class ModelRoutingUiTest : UiTestBase() {
         click(use)
         onNodeWithTag(ShowcaseDestination.DIFFUSION_STUDIO.navTag).assertIsSelected()
         onNodeWithTag(DiffusionStudioTags.MODEL_PATH).assertTextContains("/data/models/sd.safetensors")
+    }
+
+    @Test
+    fun upscalerModelOpensTheDiffusionStudioWithItsUpscaleAction() = runComposeUiTest {
+        val fakes = FakeShowcase(store = installed("esrgan_x2.pth"), catalog = catalog)
+        showFakeShowcase(fakes, ShowcaseDestination.MODEL_MANAGER)
+        val use = "${modelRowTag("esrgan")}-use"
+        waitForTag(use)
+        onNodeWithTag(use).assertTextContains("Use for upscaling")
+        click(use)
+        onNodeWithTag(ShowcaseDestination.DIFFUSION_STUDIO.navTag).assertIsSelected()
+        // Not offered as a diffusion model: the model path is unchanged.
+        onNodeWithTag(DiffusionStudioTags.MODEL_PATH).assertTextContains("/models/sd15.gguf")
+        click(DiffusionStudioTags.GENERATE)
+        waitForTag(DiffusionStudioTags.UPSCALE)
+        onNodeWithTag(DiffusionStudioTags.UPSCALE).performScrollTo().assertTextEquals("Upscale ×2")
+        onNodeWithTag(DiffusionStudioTags.UPSCALE_MODEL).assertTextEquals("Upscaler: esrgan_x2.pth")
     }
 
     @Test

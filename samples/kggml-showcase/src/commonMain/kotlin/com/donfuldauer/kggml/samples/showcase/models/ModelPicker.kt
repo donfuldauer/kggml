@@ -34,6 +34,10 @@ enum class ModelSlot(
 
     // GGUF is left out of the other-file match: a stray .gguf is far more likely an LLM than a diffusion model.
     DIFFUSION(setOf(ModelKind.DIFFUSION), setOf("safetensors", "ckpt"), "image generation"),
+
+    // The Diffusion Studio's "Upscale" action: PyTorch ESRGAN checkpoints (an ESRGAN .safetensors / .gguf is offered
+    // to the diffusion / LLM screens instead, so only catalog upscalers and .pth files land here).
+    UPSCALER(setOf(ModelKind.UPSCALER), setOf("pth"), "upscaler"),
     ;
 
     /** Whether a non-catalog file named [fileName] fits this slot (by extension; projectors are named `mmproj…`). */

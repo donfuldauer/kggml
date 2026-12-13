@@ -63,6 +63,8 @@ object DiffusionStudioTags {
     const val REFINE = "sd-refine"
     const val REFINE_STRENGTH = "sd-refine-strength"
     const val REFINE_STRENGTH_LABEL = "sd-refine-strength-label"
+    const val UPSCALE = "sd-upscale"
+    const val UPSCALE_MODEL = "sd-upscale-model"
     const val CANCEL = "sd-cancel"
     const val ACTIVITY = "sd-activity"
     const val PROGRESS = "sd-progress"
@@ -259,6 +261,17 @@ fun DiffusionStudioContent(
                 modifier = Modifier.testTag(DiffusionStudioTags.PROGRESS_LABEL),
             )
         }
+        state.upscaleProgress?.let { progress ->
+            LinearProgressIndicator(progress = {
+                progress.fraction
+            }, modifier = Modifier.fillMaxWidth().testTag(DiffusionStudioTags.PROGRESS))
+            Text(
+                progress.label +
+                    if (progress.secondsPerTile > 0f) " · ${formatDecimal(progress.secondsPerTile.toDouble(), 2)} s/tile" else "",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(DiffusionStudioTags.PROGRESS_LABEL),
+            )
+        }
         state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag(DiffusionStudioTags.STATUS)) }
         state.error?.let { ErrorCard(it, DiffusionStudioTags.ERROR) }
 
@@ -276,11 +289,13 @@ fun DiffusionStudioContent(
             Text(
                 "${result.image.width}×${result.image.height} · seed ${result.seed} · ${result.steps} steps · " +
                     "CFG ${formatDecimal(result.cfgScale.toDouble(), 1)}" +
-                    result.refinedWithStrength?.let { " · refined at strength ${formatDecimal(it.toDouble(), 2)}" }.orEmpty(),
+                    result.refinedWithStrength?.let { " · refined at strength ${formatDecimal(it.toDouble(), 2)}" }.orEmpty() +
+                    result.upscaledBy?.let { " · upscaled ×$it" }.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag(DiffusionStudioTags.IMAGE_INFO),
             )
             RefineControls(state, actions)
+            UpscaleControls(state, actions)
             OutlinedTextField(
                 value = state.exportPath,
                 onValueChange = actions::setExportPath,
@@ -326,6 +341,25 @@ private fun RefineControls(state: DiffusionStudioState, actions: DiffusionStudio
         Button(onClick = actions::refine, enabled = state.canRefine, modifier = Modifier.testTag(DiffusionStudioTags.REFINE)) {
             Text("Refine this image")
         }
+    }
+}
+
+/**
+ * "Upscale ×N" of the current result with the installed ESRGAN model (`kggml-upscaler`); shown only when an upscaler
+ * model is installed. The upscaled image replaces the result, so "Export PNG" saves it.
+ */
+@Composable
+private fun UpscaleControls(state: DiffusionStudioState, actions: DiffusionStudioController) {
+    val path = state.upscalerPath ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = actions::upscale, enabled = state.canUpscale, modifier = Modifier.testTag(DiffusionStudioTags.UPSCALE)) {
+            Text("Upscale" + state.upscaleFactor?.let { " ×$it" }.orEmpty())
+        }
+        Text(
+            "Upscaler: ${path.substringAfterLast('/').substringAfterLast('\\')}",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag(DiffusionStudioTags.UPSCALE_MODEL),
+        )
     }
 }
 

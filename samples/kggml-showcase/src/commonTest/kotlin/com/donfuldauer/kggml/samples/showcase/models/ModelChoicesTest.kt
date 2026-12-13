@@ -109,13 +109,45 @@ class ModelChoicesTest {
 
     @Test
     @OptIn(ExperimentalKggmlApi::class)
-    fun everyCatalogModelIsAHubFilePinnedToACommitWithItsDigest() {
+    fun everyCatalogModelIsPinnedAndHasItsDigest() {
         DEFAULT_MODEL_CATALOG.forEach { model ->
-            val source = assertIs<CatalogSource.Hub>(model.source, model.id)
-            assertTrue(source.file.isPinned, "${model.id} is pinned to a commit: ${source.file}")
-            assertEquals(source.file.fileName, model.fileName, model.id)
-            assertTrue(Regex("^[0-9a-f]{64}$").matches(model.sha256.orEmpty()), "${model.id} has the Hub's SHA-256")
+            assertTrue(Regex("^[0-9a-f]{64}$").matches(model.sha256.orEmpty()), "${model.id} has a SHA-256")
+            when (val source = model.source) {
+                is CatalogSource.Hub -> {
+                    assertTrue(source.file.isPinned, "${model.id} is pinned to a commit: ${source.file}")
+                    assertEquals(source.file.fileName, model.fileName, model.id)
+                }
+                // Only the upscaler is not on the Hub: a versioned GitHub release asset.
+                is CatalogSource.Direct -> {
+                    assertEquals(ModelKind.UPSCALER, model.kind, model.id)
+                    assertTrue(source.url.startsWith("https://github.com/") && "/releases/download/v" in source.url, source.url)
+                    assertEquals(model.fileName, source.url.substringAfterLast('/'), model.id)
+                }
+            }
         }
+    }
+
+    @Test
+    fun theCatalogsUpscalerIsVerifiedAndOfferedOnlyForUpscaling() {
+        val upscaler = DEFAULT_MODEL_CATALOG.single { it.kind == ModelKind.UPSCALER }
+        assertEquals("realesrgan-x4plus-anime-6b", upscaler.id)
+        assertEquals("RealESRGAN_x4plus_anime_6B.pth", upscaler.fileName)
+        assertEquals(17_938_799L, upscaler.approxSizeBytes)
+        assertEquals("BSD-3-Clause", upscaler.license)
+        assertEquals("f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da", upscaler.sha256)
+        assertEquals(
+            "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth",
+            assertIs<CatalogSource.Direct>(upscaler.source).url,
+        )
+
+        val esrgan = model("esrgan", ModelKind.UPSCALER, "RealESRGAN_x4plus.pth")
+        val s = state(listOf(installed(esrgan), installed(sd), installed(llm)), others = listOf("4x-UltraSharp.pth"))
+        assertEquals(listOf("esrgan", "4x-UltraSharp.pth"), s.choicesFor(ModelSlot.UPSCALER).ids())
+        ModelSlot.entries.filter { it != ModelSlot.UPSCALER }.forEach { slot ->
+            assertTrue(s.choicesFor(slot).none { it.id == "esrgan" || it.id.endsWith(".pth") }, "not offered to $slot")
+        }
+        assertTrue(ModelSlot.UPSCALER.accepts("x.PTH"))
+        assertFalse(ModelSlot.UPSCALER.accepts("x.safetensors"), "a stray .safetensors is offered to diffusion")
     }
 
     @Test

@@ -108,6 +108,7 @@ kotlin {
             implementation(libs.kggml.diffusion)
             implementation(libs.kggml.model.manager)
             implementation(libs.kggml.audio) // microphone capture for live dictation
+            implementation(libs.kggml.upscaler) // ESRGAN upscaling of Diffusion Studio results
 
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)

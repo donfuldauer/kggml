@@ -40,7 +40,9 @@ import com.donfuldauer.kggml.core.MemoryPressureObserver
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionImageGeneratorFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioController
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioScreen
+import com.donfuldauer.kggml.samples.showcase.diffusion.EsrganResultUpscalerFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.ImageGeneratorFactory
+import com.donfuldauer.kggml.samples.showcase.diffusion.ResultUpscalerFactory
 import com.donfuldauer.kggml.samples.showcase.llm.ChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.ImageSource
 import com.donfuldauer.kggml.samples.showcase.llm.LlamaChatModelFactory
@@ -102,9 +104,11 @@ data class LlmChatEnvironment(
     val initialBackend: ComputeBackend = ComputeBackend.AUTO,
 )
 
-/** Engine factory and export target of the Diffusion Image Studio. */
+/** Engine and upscaler factories and export target of the Diffusion Image Studio. */
 data class DiffusionStudioEnvironment(
     val generatorFactory: ImageGeneratorFactory = DiffusionImageGeneratorFactory,
+    /** Opens the upscaler of the "Upscale" action (`kggml-upscaler`), offered once an upscaler model is installed. */
+    val upscalerFactory: ResultUpscalerFactory? = EsrganResultUpscalerFactory,
     val writeFile: (String, ByteArray) -> Unit = ::writeLocalFile,
     val exportDirectory: String = defaultExportDirectory(),
     val initialModelPath: String = "",
@@ -184,6 +188,7 @@ fun ShowcaseApp(
             initialModelPath = diffusionEnvironment.initialModelPath,
             random = diffusionEnvironment.random,
             initialBackend = diffusionEnvironment.initialBackend,
+            upscalerFactory = diffusionEnvironment.upscalerFactory,
         )
     }
     DisposableEffect(diffusionStudio) { onDispose { diffusionStudio.close() } }
@@ -219,6 +224,11 @@ fun ShowcaseApp(
                         diffusionStudio.useModel(path, model.diffusionPreset)
                         selectedName = ShowcaseDestination.DIFFUSION_STUDIO.name
                     }
+
+                    ModelKind.UPSCALER -> {
+                        diffusionStudio.useUpscaler(path)
+                        selectedName = ShowcaseDestination.DIFFUSION_STUDIO.name
+                    }
                 }
             },
         )
@@ -228,6 +238,9 @@ fun ShowcaseApp(
     val resident by residents.state.collectAsState()
     // Downloaded models the feature screens offer next to a custom path.
     val models by modelManager.state.collectAsState()
+    // The Diffusion Studio's "Upscale" action uses an installed upscaler model; it disappears when none is left.
+    val upscalerPaths = models.choicesFor(ModelSlot.UPSCALER).map { it.path }
+    LaunchedEffect(diffusionStudio, upscalerPaths) { diffusionStudio.setUpscalerChoices(upscalerPaths) }
 
     MaterialTheme {
         val selected = ShowcaseDestination.valueOf(selectedName)

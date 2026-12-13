@@ -27,6 +27,7 @@ enum class DiffusionActivity(val label: String) {
     IDLE("Idle"),
     LOADING_MODEL("Loading model…"),
     GENERATING("Generating…"),
+    UPSCALING("Upscaling…"),
     EXPORTING("Exporting PNG…"),
 }
 
@@ -42,9 +43,16 @@ data class GenerationProgress(val phase: DiffusionPhase, val step: Int, val tota
         }
 }
 
+/** Progress of the running upscale (`UpscaleEvent.Progress`: one event per finished tile). */
+data class UpscaleProgress(val tile: Int, val totalTiles: Int, val secondsPerTile: Float) {
+    val fraction: Float get() = if (totalTiles <= 0) 0f else tile.toFloat() / totalTiles
+    val label: String get() = "Upscaling tile $tile / $totalTiles"
+}
+
 /**
  * A finished image with the seed and settings that reproduce it; [refinedWithStrength] is the strength of the
- * image-to-image "Refine" that produced it (`null` for text-to-image).
+ * image-to-image "Refine" that produced it (`null` for text-to-image), [upscaledBy] the factor it was upscaled by
+ * after generation (`null`: not upscaled).
  */
 data class GeneratedImage(
     val image: DiffusionImage,
@@ -53,6 +61,7 @@ data class GeneratedImage(
     val steps: Int,
     val cfgScale: Float,
     val refinedWithStrength: Float? = null,
+    val upscaledBy: Int? = null,
 )
 
 data class DiffusionStudioState(
@@ -83,6 +92,11 @@ data class DiffusionStudioState(
     val dimensionMultiple: Int? = null,
     val activity: DiffusionActivity = DiffusionActivity.IDLE,
     val progress: GenerationProgress? = null,
+    /** The installed upscaler model "Upscale" uses (`null`: none installed, the action is hidden). */
+    val upscalerPath: String? = null,
+    /** The factor of the loaded [upscalerPath] model (`ImageUpscaler.scale`), `null` before it has loaded. */
+    val upscalerScale: Int? = null,
+    val upscaleProgress: UpscaleProgress? = null,
     val result: GeneratedImage? = null,
     val exportPath: String = "",
     val status: String? = null,
@@ -116,15 +130,28 @@ data class DiffusionStudioState(
     val canRefine: Boolean
         get() = canGenerate && result != null && result.image.width == width && result.image.height == height &&
             result.image.channels == DiffusionStudioController.RGB_CHANNELS
-    val canCancel: Boolean get() = activity == DiffusionActivity.GENERATING || activity == DiffusionActivity.LOADING_MODEL
+
+    /** The factor "Upscale" applies: the loaded model's, or before it loads the one its file name says (`x4`, `4x`). */
+    val upscaleFactor: Int? get() = upscalerScale ?: upscalerPath?.let { DiffusionStudioController.upscaleFactorFromName(it) }
+
+    /** "Upscale" needs an upscaler model and an RGB result of at most [DiffusionStudioController.MAX_UPSCALE_INPUT]. */
+    val canUpscale: Boolean
+        get() = !isBusy && upscalerPath != null && result != null &&
+            result.image.channels == DiffusionStudioController.RGB_CHANNELS &&
+            result.image.width <= DiffusionStudioController.MAX_UPSCALE_INPUT &&
+            result.image.height <= DiffusionStudioController.MAX_UPSCALE_INPUT
+    val canCancel: Boolean
+        get() = activity == DiffusionActivity.GENERATING || activity == DiffusionActivity.UPSCALING ||
+            activity == DiffusionActivity.LOADING_MODEL
     val canExport: Boolean get() = !isBusy && result != null && exportPath.isNotBlank()
 }
 
 /**
  * State holder of the Diffusion Image Studio. All public methods must be called on [scope]'s thread (the UI
- * thread); model loading and PNG export run on [ioDispatcher]. The engine is leased from [residents] for each
- * generation, so it can be evicted on low memory while idle.
+ * thread); model loading and PNG export run on [ioDispatcher]. The engine (and the upscaler) is leased from
+ * [residents] for each generation (upscale), so it can be evicted on low memory while idle.
  *
+ * @param upscalerFactory opens the upscaler of the "Upscale" action (`null`: the action is never offered).
  * @param writeFile writes the exported PNG (in the app: the local file system).
  * @param exportDirectory default directory of exported images.
  */
@@ -138,12 +165,14 @@ class DiffusionStudioController(
     initialModelPath: String = "",
     private val random: Random = Random.Default,
     initialBackend: ComputeBackend = ComputeBackend.AUTO,
+    private val upscalerFactory: ResultUpscalerFactory? = null,
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(DiffusionStudioState(modelPath = initialModelPath, backend = initialBackend))
     val state: StateFlow<DiffusionStudioState> = mutableState.asStateFlow()
 
     private var job: Job? = null
     private var loadedKey: String? = null
+    private var loadedUpscalerKey: String? = null
     private var closed = false
 
     /** A different model may need another size multiple: it is known again once that model has loaded. */
@@ -216,24 +245,34 @@ class DiffusionStudioController(
     private fun generate(refine: Boolean) {
         val current = mutableState.value
         val request = requestOf(current, refine) ?: return
+        mutableState.update { it.copy(seedText = request.seed.toString()) }
+        launchWork(errorPrefix = "") { run(current, request) }
+    }
+
+    /**
+     * Runs [work] (a generation or an upscale) as the studio's one job: [cancel] stops it, the status then names the
+     * step or tile it stopped at, and a failure is shown as the error (after [errorPrefix]).
+     */
+    private fun launchWork(errorPrefix: String, work: suspend () -> Unit) {
         mutableState.update {
             it.copy(
-                seedText = request.seed.toString(),
                 activity = DiffusionActivity.LOADING_MODEL,
                 progress = null,
+                upscaleProgress = null,
                 error = null,
                 status = null,
             )
         }
         job = scope.launch {
             try {
-                run(current, request)
+                work()
             } catch (e: CancellationException) {
-                val at = mutableState.value.progress?.let { " at ${it.label.lowercase()}" }.orEmpty()
+                val stoppedAt = mutableState.value.let { it.progress?.label ?: it.upscaleProgress?.label }
+                val at = stoppedAt?.let { " at ${it.lowercase()}" }.orEmpty()
                 mutableState.update { it.copy(status = "Cancelled$at") }
                 throw e
             } catch (t: Throwable) {
-                mutableState.update { it.copy(error = t.describe()) }
+                mutableState.update { it.copy(error = errorPrefix + t.describe()) }
             } finally {
                 mutableState.update { it.copy(activity = DiffusionActivity.IDLE) }
             }
@@ -275,7 +314,7 @@ class DiffusionStudioController(
         val key = "sd:$path|${config.backend}" + if (config.useDeviceProfile) "" else "|no-profile"
         // A different model or configuration: free the old engine's native memory before the new one loads.
         loadedKey?.takeIf { it != key }?.let { residents.removeAndAwait(it) }
-        val lease = residents.lease(key) { open(path, config) }
+        val lease = residents.lease(key) { open({ factory.open(path, config) }, ImageGenerator::estimatedBytes) }
         loadedKey = key
         try {
             val generator = lease.resource
@@ -301,20 +340,101 @@ class DiffusionStudioController(
         }
     }
 
-    /** Opens the engine on the I/O dispatcher; closes it again when the studio closed or the load was cancelled. */
-    private suspend fun open(path: String, config: BackendConfig): Pair<ImageGenerator, Long> {
-        var opened: ImageGenerator? = null
-        val generator = try {
-            withContext(ioDispatcher) { factory.open(path, config).also { opened = it } }
+    /**
+     * Opens an engine with [load] on the I/O dispatcher and returns it with its [estimatedBytes]; closes it again when
+     * the studio closed or the load was cancelled.
+     */
+    private suspend fun <T : AutoCloseable> open(load: suspend () -> T, estimatedBytes: (T) -> Long): Pair<T, Long> {
+        var opened: T? = null
+        val engine = try {
+            withContext(ioDispatcher) { load().also { opened = it } }
         } catch (e: CancellationException) {
             opened?.close()
             throw e
         }
         if (closed) {
-            generator.close()
+            engine.close()
             throw CancellationException("Diffusion Studio closed")
         }
-        return generator to generator.estimatedBytes
+        return engine to estimatedBytes(engine)
+    }
+
+    /**
+     * The installed upscaler models (from the Model Manager): keeps the chosen one while it is still installed, else
+     * picks the first; none hides "Upscale". Ignored without an upscaler factory.
+     */
+    fun setUpscalerChoices(paths: List<String>) {
+        if (upscalerFactory == null) return
+        mutableState.update { state ->
+            val path = state.upscalerPath?.takeIf { it in paths } ?: paths.firstOrNull()
+            if (path == state.upscalerPath) state else state.copy(upscalerPath = path, upscalerScale = null)
+        }
+    }
+
+    /** Uses the upscaler model at [path] for "Upscale" (the Model Manager's "Use for upscaling"). */
+    fun useUpscaler(path: String) {
+        if (upscalerFactory == null) return
+        mutableState.update { if (it.upscalerPath == path) it else it.copy(upscalerPath = path, upscalerScale = null) }
+    }
+
+    /**
+     * Upscales the current result with the upscaler model (`kggml-upscaler`, tile progress, cancellable with
+     * [cancel]); the upscaled image replaces the result, so [export] saves it. The pixels are handed over without a
+     * copy.
+     */
+    fun upscale() {
+        val current = mutableState.value
+        val upscalers = upscalerFactory
+        if (!current.canUpscale || closed || upscalers == null) return
+        // canUpscale implies a result and an upscaler model.
+        val source = checkNotNull(current.result)
+        val path = checkNotNull(current.upscalerPath)
+        launchWork(errorPrefix = "Upscale failed: ") { runUpscale(upscalers, path, current.backend, source) }
+    }
+
+    /** Loads (or reuses) the upscaler at [path] on [backend] and upscales [source] with it. */
+    private suspend fun runUpscale(upscalers: ResultUpscalerFactory, path: String, backend: ComputeBackend, source: GeneratedImage) {
+        val config = BackendConfig(
+            backend = backend,
+            gpuLayers = if (backend == ComputeBackend.CPU_ONLY) 0 else BackendConfig.ALL_GPU_LAYERS,
+        )
+        val key = "esrgan:$path|${config.backend}"
+        loadedUpscalerKey?.takeIf { it != key }?.let { residents.removeAndAwait(it) }
+        val lease = residents.lease(key) { open({ upscalers.open(path, config) }, ResultUpscaler::estimatedBytes) }
+        loadedUpscalerKey = key
+        try {
+            val upscaler = lease.resource
+            val scale = upscaler.scale
+            mutableState.update {
+                it.copy(
+                    activity = DiffusionActivity.UPSCALING,
+                    upscalerScale = if (it.upscalerPath == path) scale else it.upscalerScale,
+                )
+            }
+            upscaler.upscale(source.image).collect { step ->
+                when (step) {
+                    is UpscaleStep.Tile -> mutableState.update {
+                        it.copy(upscaleProgress = UpscaleProgress(step.tile, step.totalTiles, step.secondsPerTile))
+                    }
+
+                    is UpscaleStep.Done -> onUpscaled(source, step.image, scale)
+                }
+            }
+        } finally {
+            lease.close()
+            residents.refresh()
+        }
+    }
+
+    private fun onUpscaled(source: GeneratedImage, image: DiffusionImage, scale: Int) {
+        val factor = (source.upscaledBy ?: 1) * scale
+        mutableState.update {
+            it.copy(
+                result = source.copy(image = image, upscaledBy = factor),
+                exportPath = joinExportPath(exportDirectory, "kggml-diffusion-${source.seed}-x$factor.png"),
+                status = "Upscaled to ${image.width}x${image.height} (x$scale)",
+            )
+        }
     }
 
     private fun onEvent(event: DiffusionEvent, request: Request) {
@@ -347,7 +467,7 @@ class DiffusionStudioController(
         }
     }
 
-    /** Cancels the running generation (stable-diffusion.cpp stops after the current step). */
+    /** Cancels the running generation or upscale (stable-diffusion.cpp stops after the current step or tile). */
     fun cancel() {
         job?.cancel()
     }
@@ -382,6 +502,7 @@ class DiffusionStudioController(
         closed = true
         job?.cancel()
         loadedKey?.let { residents.remove(it) }
+        loadedUpscalerKey?.let { residents.remove(it) }
     }
 
     private fun nextSeed(): Long = random.nextLong(0, MAX_SEED + 1)
@@ -402,6 +523,21 @@ class DiffusionStudioController(
         fun snapToMultiple(value: Int, multiple: Int): Int {
             val rounded = ((value + multiple / 2) / multiple) * multiple
             return rounded.coerceIn(multiple, MAX_SIZE / multiple * multiple)
+        }
+
+        /** The largest result width / height "Upscale" takes (a x4 model then makes at most 4096 x 4096). */
+        const val MAX_UPSCALE_INPUT: Int = MAX_SIZE
+
+        private val FACTOR_IN_NAME = Regex("""(?i)(?:^|[^a-z0-9])(?:x([1-8])(?![0-9])|([1-8])x(?![a-z0-9]))""")
+
+        /**
+         * The upscale factor an ESRGAN file name states (`RealESRGAN_x4plus.pth`, `4x-UltraSharp.pth`), or `null`;
+         * only a hint until the model has loaded (`ImageUpscaler.scale` decides).
+         */
+        fun upscaleFactorFromName(path: String): Int? {
+            val name = path.substringAfterLast('/').substringAfterLast('\\')
+            val match = FACTOR_IN_NAME.find(name) ?: return null
+            return (match.groups[1] ?: match.groups[2])?.value?.toIntOrNull()
         }
 
         /** Channels of the RGB images the engine produces and "Refine" starts from. */
