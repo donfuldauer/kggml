@@ -46,8 +46,9 @@ UpstreamVadPtr make_upstream_vad(SileroVariant variant, int32_t threads = kThrea
     whisper_vad_context_params p = whisper_vad_default_context_params();
     p.n_threads = threads;
     p.use_gpu = false;
-    return UpstreamVadPtr(whisper_vad_init_from_file_with_params(kggml::test::tiny_silero_model_path(variant).c_str(), p),
-                          whisper_vad_free);
+    return UpstreamVadPtr(
+        whisper_vad_init_from_file_with_params(kggml::test::tiny_silero_model_path(variant).c_str(), p),
+        whisper_vad_free);
 }
 
 ContextPtr make_context() {
@@ -78,9 +79,9 @@ std::vector<float> kggml_probs(kggml_whisper_vad * vad, const std::vector<float>
     EXPECT_EQ(kggml_whisper_vad_probabilities(vad, pcm.data(), static_cast<int32_t>(pcm.size()), nullptr, 0, &count),
               KGGML_STATUS_BUFFER_TOO_SMALL);
     std::vector<float> probs(static_cast<size_t>(count));
-    EXPECT_EQ(kggml_whisper_vad_probabilities(vad, pcm.data(), static_cast<int32_t>(pcm.size()), probs.data(), count,
-                                              &count),
-              KGGML_STATUS_OK)
+    EXPECT_EQ(
+        kggml_whisper_vad_probabilities(vad, pcm.data(), static_cast<int32_t>(pcm.size()), probs.data(), count, &count),
+        KGGML_STATUS_OK)
         << kggml_whisper_last_error();
     probs.resize(static_cast<size_t>(count));
     return probs;
@@ -199,9 +200,9 @@ TEST(Vad, InitErrors) {
 TEST(Vad, WeightAllocationFailureIsOutOfMemory) {
     kggml_whisper_test_fail_weight_allocs(1);
     kggml_whisper_vad * vad = nullptr;
-    EXPECT_EQ(kggml_whisper_vad_init_from_file(kggml::test::tiny_silero_model_path(SileroVariant::RANDOM).c_str(), 0,
-                                               &vad),
-              KGGML_STATUS_OUT_OF_MEMORY)
+    EXPECT_EQ(
+        kggml_whisper_vad_init_from_file(kggml::test::tiny_silero_model_path(SileroVariant::RANDOM).c_str(), 0, &vad),
+        KGGML_STATUS_OUT_OF_MEMORY)
         << kggml_whisper_last_error();
     kggml_whisper_test_fail_weight_allocs(0);
     EXPECT_EQ(vad, nullptr);
@@ -213,7 +214,8 @@ TEST(Vad, RandomFixtureProbabilitiesVaryWithTheInput) {
     const std::vector<float> probs = kggml_probs(vad.get(), bursts(16000 * 8));
     ASSERT_EQ(probs.size(), (16000 * 8 + kWindow - 1) / kWindow);
     const auto [lo, hi] = std::minmax_element(probs.begin(), probs.end());
-    std::printf("random fixture probabilities: min %.3f max %.3f\n", static_cast<double>(*lo), static_cast<double>(*hi));
+    std::printf("random fixture probabilities: min %.3f max %.3f\n", static_cast<double>(*lo),
+                static_cast<double>(*hi));
     EXPECT_LT(*lo, 0.35f);
     EXPECT_GT(*hi, 0.65f);
 }

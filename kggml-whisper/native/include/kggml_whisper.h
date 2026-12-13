@@ -327,7 +327,7 @@ typedef struct kggml_whisper_vad_params {
     int32_t min_silence_ms; /* >= 0 [100]: shorter silence does not end a region                                     */
     int32_t max_speech_s;   /* >= 0 [0 = unlimited]: longer regions are split at a silence (whole seconds)           */
     int32_t speech_pad_ms;  /* >= 0 [30]: padding added before and after each region                                 */
-    int32_t overlap_ms;     /* >= 0 [100]: audio after each region (except the last) kept when splicing a transcription */
+    int32_t overlap_ms; /* >= 0 [100]: audio after each region (except the last) kept when splicing a transcription */
 } kggml_whisper_vad_params;
 
 /** A region of detected speech, in milliseconds from the start of the analysed audio. */

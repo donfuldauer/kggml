@@ -1095,6 +1095,12 @@ kggml_status check_vad_params(const kggml_whisper_vad_params & p) {
     return KGGML_STATUS_OK;
 }
 
+bool same_vad_params(const kggml_whisper_vad_params & a, const kggml_whisper_vad_params & b) {
+    // Validated params: the threshold is finite, so == compares it exactly.
+    return a.threshold == b.threshold && a.min_speech_ms == b.min_speech_ms && a.min_silence_ms == b.min_silence_ms &&
+           a.max_speech_s == b.max_speech_s && a.speech_pad_ms == b.speech_pad_ms && a.overlap_ms == b.overlap_ms;
+}
+
 whisper_vad_params to_upstream(const kggml_whisper_vad_params & p) {
     whisper_vad_params w = whisper_vad_default_params();
     w.threshold = p.threshold;
@@ -1697,8 +1703,9 @@ KGGML_WHISPER_API kggml_status kggml_whisper_vad_init_from_file(const char * pat
                 return fail(KGGML_STATUS_OUT_OF_MEMORY,
                             (std::string("could not allocate the weights of VAD model '") + path + "'").c_str());
             }
-            return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
-                        (std::string("'") + path + "' is not a valid Silero VAD model (whisper.cpp ggml format)").c_str());
+            return fail(
+                KGGML_STATUS_MODEL_LOAD_FAILED,
+                (std::string("'") + path + "' is not a valid Silero VAD model (whisper.cpp ggml format)").c_str());
         }
         vad->n_window = kggml_upstream_vad_n_window(vad->vctx);
         if (vad->n_window <= 0) {
@@ -1789,7 +1796,7 @@ KGGML_WHISPER_API kggml_status kggml_whisper_vad_detect_speech(kggml_whisper_vad
         if (const auto s = kggml::whisper::check_vad_params(p); s != KGGML_STATUS_OK) return s;
 
         const bool cached = vad->cache_valid && vad->cache_samples == samples && vad->cache_n_samples == n_samples &&
-                            std::memcmp(&vad->cache_params, &p, sizeof p) == 0;
+                            kggml::whisper::same_vad_params(vad->cache_params, p);
         vad->cache_valid = false;
         if (!cached) {
             const auto s = kggml::whisper::vad_probabilities(
@@ -1880,8 +1887,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe(kggml_whisper_context * 
 
         // >= 1000 ms floor: whisper.cpp silently returns no output for < 100 ms and degrades badly below 1 s.
         size_t n_feed = 0;
-        const float * feed = kggml::whisper::pad_to_min_length(input, n_input, KGGML_WHISPER_MIN_SAMPLES,
-                                                               context->pad_scratch, n_feed);
+        const float * feed =
+            kggml::whisper::pad_to_min_length(input, n_input, KGGML_WHISPER_MIN_SAMPLES, context->pad_scratch, n_feed);
 
         float lang_prob = -1.0f;
         if (language.detect) {
@@ -2116,8 +2123,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_with_state(
         }
 
         size_t n_feed = 0;
-        const float * feed = kggml::whisper::pad_to_min_length(input, n_input, KGGML_WHISPER_MIN_SAMPLES,
-                                                               state->pad_scratch, n_feed);
+        const float * feed =
+            kggml::whisper::pad_to_min_length(input, n_input, KGGML_WHISPER_MIN_SAMPLES, state->pad_scratch, n_feed);
 
         float lang_prob = -1.0f;
         if (language.detect) {

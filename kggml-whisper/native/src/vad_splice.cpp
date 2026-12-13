@@ -8,11 +8,15 @@
 
 namespace kggml::whisper::vad {
 
+// Upstream rounds by adding 0.5 and truncating (also for negative values); a different rounding would move the
+// spliced boundaries away from whisper_full()'s.
 int cs_to_samples(int64_t cs) {
+    // NOLINTNEXTLINE(bugprone-incorrect-roundings): bit-exact port of whisper.cpp's cs_to_samples()
     return static_cast<int>((static_cast<double>(cs) / 100.0) * kSampleRate + 0.5);
 }
 
 int64_t samples_to_cs(int samples) {
+    // NOLINTNEXTLINE(bugprone-incorrect-roundings): bit-exact port of whisper.cpp's samples_to_cs()
     return static_cast<int64_t>((samples / static_cast<double>(kSampleRate)) * 100.0 + 0.5);
 }
 
@@ -100,8 +104,9 @@ void splice(const float * samples, int n_samples, const std::vector<Region> & re
     // Sorted by spliced time, duplicates of a spliced time removed (upstream's std::sort + std::unique).
     std::sort(mapping.table.begin(), mapping.table.end(),
               [](const TimeMapping & a, const TimeMapping & b) { return a.processed < b.processed; });
-    const auto last = std::unique(mapping.table.begin(), mapping.table.end(),
-                                  [](const TimeMapping & a, const TimeMapping & b) { return a.processed == b.processed; });
+    const auto last =
+        std::unique(mapping.table.begin(), mapping.table.end(),
+                    [](const TimeMapping & a, const TimeMapping & b) { return a.processed == b.processed; });
     mapping.table.erase(last, mapping.table.end());
 }
 
