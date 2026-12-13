@@ -31,7 +31,6 @@ add_executable(
     test_score.cpp
     test_abort.cpp
     test_sampler.cpp
-    test_mtmd.cpp
     test_chat.cpp
     test_flash_attention.cpp
     test_shift.cpp
@@ -60,6 +59,22 @@ kggml_test_warnings(kggml_llama_tests)
 kggml_copy_runtime_dlls(kggml_llama_tests)
 
 gtest_discover_tests(kggml_llama_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-llama")
+
+# The multimodal add-on (libkggml_llama_mtmd, #450) has its own suite: kggml_llama_tests above links the engine only,
+# which proves the engine works without the add-on.
+add_executable(kggml_llama_mtmd_tests test_mtmd.cpp tiny_model.cpp)
+target_include_directories(
+    kggml_llama_mtmd_tests
+    PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/mtmd ${KGGML_SHARED_INCLUDE_DIR}
+)
+target_link_libraries(kggml_llama_mtmd_tests PRIVATE kggml::llama_mtmd kggml::llama GTest::gtest_main Threads::Threads)
+target_compile_definitions(kggml_llama_mtmd_tests PRIVATE $<$<BOOL:${KGGML_LLAMA_TEST_HOOKS}>:KGGML_LLAMA_TEST_HOOKS=1>)
+if(MSVC)
+    target_compile_options(kggml_llama_mtmd_tests PRIVATE /EHsc /utf-8)
+endif()
+kggml_test_warnings(kggml_llama_mtmd_tests)
+kggml_copy_runtime_dlls(kggml_llama_mtmd_tests)
+gtest_discover_tests(kggml_llama_mtmd_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "kggml-llama")
 
 # Fuzz targets (GBNF grammars, KV-cache snapshots, libmtmd images): replayed over their seed corpus here, or built for
 # libFuzzer with KGGML_LLAMA_FUZZ=ON (tests/fuzz/CMakeLists.txt).

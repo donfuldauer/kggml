@@ -1,16 +1,17 @@
 # `:kggml-llama` native layer
 
-`libkggml_llama` (a static `libkggml_llama.a` on iOS) is one library that contains:
+This native project builds two libraries: `libkggml_llama` (the engine, `:kggml-llama`) and `libkggml_llama_mtmd`
+(libmtmd, the optional `:kggml-llama-multimodal` add-on, #450; [below](#the-multimodal-add-on-libkggml_llama_mtmd)).
+Static `.a` archives on Apple targets. `libkggml_llama` contains:
 
 - `llama.cpp` release **b12816** (`7b74cb92d67384373e87512f4ffd2dbef756b944`, git submodule `third_party/llama.cpp`,
   recorded in `NOTICE`). Its vendored `ggml/include/*` matches ggml **v1.1.1**, the exact ggml `:kggml-runtime` pins,
   so llama.cpp is compiled against the same public ggml API it was released with. Every `src/*.cpp` and
   `src/models/*.cpp` translation unit of upstream `src/CMakeLists.txt` is compiled (= `libllama`).
-- `libmtmd` from the same commit: the library sources of `tools/mtmd/` (`mtmd*.cpp`, `models/*.cpp`, plus the vendored
-  `stb_image` / `miniaudio` headers it decodes media with). The CLI / debug tools and ffmpeg video helper are not built.
 - The Kggml C ABI in [`include/kggml_llama.h`](include/kggml_llama.h): model / context lifecycle, backend selection,
-  abort plumbing, batched decoding, KV-cache state serialization, GBNF grammar samplers, embeddings, in-memory
-  multimodal evaluation and FFI error mapping.
+  abort plumbing, batched decoding, KV-cache state serialization, GBNF grammar samplers, embeddings and FFI error
+  mapping, plus the internal add-on interface ([`src/kggml_llama_addon.h`](src/kggml_llama_addon.h)): accessors an
+  add-on library uses to reach the engine's model and context, never a shared struct layout.
 
 llama.cpp's vendored `ggml/` directory, its `common/` helpers and its own `CMakeLists.txt` are never used. ggml is
 **not** built here: the library uses the single ggml of `:kggml-runtime` through the runtime's CMake package
@@ -22,7 +23,7 @@ Apple, where both are static and ggml is resolved in the app's final link:
 | Linux / Android | `NEEDED libggml.so, libggml-base.so, libkggml_runtime.so` | `libkggml_llama.so` (unversioned on Android) |
 | macOS | `LC_LOAD_DYLIB libggml*.dylib, libkggml_runtime.dylib` | `libkggml_llama.dylib` |
 | Windows | `ggml.dll, ggml-base.dll, kggml_runtime.dll` imports | `kggml_llama.dll` (x86_64 with MSVC; arm64 with LLVM clang) |
-| iOS | nothing: ggml left unresolved, resolved against the runtime's `libkggml_runtime.a` by the Kotlin/Native final link | `libkggml_llama.a` per slice in `build/native-apple/{ios-arm64,ios-arm64-simulator}/`: llama.cpp + libmtmd + the C ABI, prelinked into one object, embedded in the `:kggml-llama` iOS klibs |
+| iOS | nothing: ggml left unresolved, resolved against the runtime's `libkggml_runtime.a` by the Kotlin/Native final link | `libkggml_llama.a` per slice in `build/native-apple/{ios-arm64,ios-arm64-simulator}/`: llama.cpp + the C ABI, prelinked into one object, embedded in the `:kggml-llama` iOS klibs (`libkggml_llama_mtmd.a` likewise in `:kggml-llama-multimodal`'s) |
 
 `scripts/ci/audit-llama-linkage.sh` checks that none of the `ggml_*` / `gguf_*` symbols exported by the runtime is
 *defined* in `libkggml_llama`, at any binding (so a hidden static copy is caught too), that no `whisper_*` symbol is
@@ -59,11 +60,28 @@ ctest --test-dir build/native-llama --build-config Release --output-on-failure
 kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64
 kggml-llama\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64
 python scripts/ci/audit_pe_linkage.py llama build/native-llama-windows-arm64/bin build/native-windows-arm64/bin
+python scripts/ci/audit_pe_linkage.py llama_mtmd build/native-llama-windows-arm64/bin build/native-windows-arm64/bin
 ```
 
+## The multimodal add-on (`libkggml_llama_mtmd`)
+
+`libkggml_llama_mtmd` holds `libmtmd` from the same llama.cpp commit (the library sources of `tools/mtmd/`:
+`mtmd*.cpp`, `models/*.cpp`, plus the vendored `stb_image` / `miniaudio` headers it decodes media with; the CLI /
+debug tools and ffmpeg video helper are not built) and its Kggml C ABI,
+[`include/kggml_llama_mtmd.h`](include/kggml_llama_mtmd.h): in-memory projector loading, tokenization and
+evaluation of text + image chunks, with its own `kggml_llama_mtmd_last_error()`. Sources: `src/mtmd/`; JNI:
+`jni/kggml_llama_mtmd_jni.cpp` (`libkggml_llama_mtmd_jni`, class
+`com.donfuldauer.kggml.llama.multimodal.KggmlLlamaMtmdJni`).
+
+It links `libkggml_llama` for llama.cpp (and ggml from the runtime) and defines none of their symbols; on Apple its
+prelinked `libkggml_llama_mtmd.a` leaves them unresolved for the Kotlin/Native final link.
+`kggml_llama_mtmd_check_engine()` refuses an engine library of another version or add-on interface. CTest:
+`kggml_llama_mtmd_tests` (`tests/test_mtmd.cpp`); `audit-llama-linkage.sh` audits both libraries, and
+`audit_pe_linkage.py llama_mtmd` the Windows DLLs.
+
 With an installed runtime, point CMake at its package: `-Dkggml-runtime_DIR=<prefix>/lib/cmake/kggml-runtime`.
-The installed `kggml-llama` package exports `kggml::llama` (headers `kggml_llama.h`, `llama.h`, `mtmd.h`,
-`mtmd-helper.h`).
+The installed `kggml-llama` package exports `kggml::llama` (headers `kggml_llama.h`, `llama.h`) and
+`kggml::llama_mtmd` (`kggml_llama_mtmd.h`, `mtmd.h`, `mtmd-helper.h`).
 
 The Kotlin `LlamaEngine` (see [`../README.md`](../README.md)) is built on this C ABI: through `libkggml_llama_jni`
 (`jni/kggml_llama_jni.cpp`, built when JNI headers are found or on Android; `-DKGGML_LLAMA_BUILD_JNI=OFF` skips it)
@@ -121,8 +139,8 @@ it would not build a pipeline either.
   `kggml_llama_context_create()` cleanly at the pinned commit: llama.cpp throws on a NULL weight or KV-cache buffer and
   falls back or fails on a compute buffer. libmtmd's projector loader does not check its weight buffer and would abort
   on `GGML_ASSERT(buffer)` (#276), so `tools/mtmd/mtmd-model.cpp` is compiled with the force-included
-  [`src/mtmd_alloc_shim.h`](src/mtmd_alloc_shim.h), which routes that one allocation through
-  `src/projector_alloc.cpp`: a refused buffer throws (libmtmd's own load-failure path), and `kggml_llama_mtmd_init()`
+  [`src/mtmd/mtmd_alloc_shim.h`](src/mtmd/mtmd_alloc_shim.h), which routes that one allocation through
+  `src/mtmd/projector_alloc.cpp`: a refused buffer throws (libmtmd's own load-failure path), and `kggml_llama_mtmd_init()`
   returns `KGGML_STATUS_BACKEND_UNAVAILABLE` for a GPU buffer type, so `LlamaEngine` loads the model and projector again
   on the next backend when `allowBackendFallback` is on, or `KGGML_STATUS_OUT_OF_MEMORY` for the CPU. Configuring fails
   if a llama.cpp bump changes the number of those calls in `mtmd-model.cpp`. The test hook

@@ -48,7 +48,7 @@ fun nativePath(prop: String): String? = providers.gradleProperty(prop).orNull
 // fail early, naming that script, when they are missing.
 val checkoutAppleStaticLibraries: List<File> = kggmlCheckoutRoot?.let { root ->
     listOf("ios-arm64", "ios-arm64-simulator").flatMap { slice ->
-        listOf("kggml_runtime", "kggml_whisper", "kggml_llama", "kggml_diffusion")
+        listOf("kggml_runtime", "kggml_whisper", "kggml_llama", "kggml_llama_mtmd", "kggml_diffusion")
             .map { root.resolve("build/native-apple/$slice/lib$it.a") }
     }
 }.orEmpty()
@@ -105,6 +105,7 @@ kotlin {
             implementation(libs.kggml.runtime)
             implementation(libs.kggml.whisper)
             implementation(libs.kggml.llama)
+            implementation(libs.kggml.llama.multimodal) // image prompts for vision models (projector)
             implementation(libs.kggml.diffusion)
             implementation(libs.kggml.model.manager)
             implementation(libs.kggml.audio) // microphone capture for live dictation

@@ -106,6 +106,18 @@ class LlamaMultimodalTest {
     }
 
     @Test
+    fun projectorWithoutTheMultimodalAddonFailsBeforeTheModelLoads() = runTest {
+        val bridge = FakeLlamaBridge(multimodalInstalled = false)
+        val error = assertFailsWith<InvalidInputException> { open(bridge) }
+        assertTrue(LlamaAddons.MULTIMODAL_COORDINATE in error.message.orEmpty(), error.message)
+        assertTrue("LlamaMultimodal.install()" in error.message.orEmpty(), error.message)
+        assertTrue(bridge.loads.items.isEmpty(), "no model is loaded")
+        assertTrue(bridge.live.isEmpty())
+        // Text-only engines need no add-on.
+        open(bridge, options = LlamaEngineOptions()).use { assertFalse(it.supportsVision) }
+    }
+
+    @Test
     fun projectorLoadFailureFailsTheFactoryAndFreesEverything() = runTest {
         val bridge = FakeLlamaBridge()
         val error = assertFailsWith<ModelLoadException> {

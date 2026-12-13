@@ -18,7 +18,7 @@ Import `kggml-bom` once, then add only these (every engine brings `kggml-core-ap
 | Speech-to-text from files or PCM | `kggml-whisper` |
 | Live dictation from the microphone | `kggml-whisper`, `kggml-audio` |
 | Text generation, structured output, embeddings | `kggml-llama` |
-| Image understanding (vision-language models) | `kggml-llama` (moving to an add-on, see [Module map](#module-map)) |
+| Image understanding (vision-language models) | `kggml-llama`, `kggml-llama-multimodal` (call `LlamaMultimodal.install()` once) |
 | Text-to-image | `kggml-diffusion` |
 | Image upscaling (ESRGAN), with or without diffusion | `kggml-upscaler` |
 | Model downloads, verification, RAM estimates | `kggml-model-manager` |
@@ -67,7 +67,7 @@ Every engine add-on follows the same pattern, so an app adds one dependency and,
 | `kggml-runtime-vulkan`, `kggml-runtime-opencl` | GPU backend add-ons | shipped |
 | `kggml-model-manager` | Downloads, SHA-256 verification, RAM estimates | shipped |
 | `kggml-audio` | Microphone capture as `Flow<FloatArray>` | shipped (0.5.0, [#287](https://github.com/donfuldauer/kggml/issues/287)) |
-| `kggml-llama-multimodal` | libmtmd: image input (today in `kggml-llama`), audio input ([#297](https://github.com/donfuldauer/kggml/issues/297)), later video input, realtime audio, text-to-speech | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
+| `kggml-llama-multimodal` | libmtmd: image input; later audio input ([#297](https://github.com/donfuldauer/kggml/issues/297)), video input, realtime audio, text-to-speech | shipped (0.5.0, [#450](https://github.com/donfuldauer/kggml/issues/450)) |
 | `kggml-diffusion-tokenizer-t5` | T5 vocabulary: SD3 / 3.5, FLUX.1, Chroma, ... | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
 | `kggml-diffusion-tokenizer-qwen` | Qwen2 vocabulary: Qwen-Image (+ Edit), Z-Image, ... | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
 | `kggml-diffusion-tokenizer-mistral` | Mistral vocabulary: FLUX.2 | planned, [#450](https://github.com/donfuldauer/kggml/issues/450) |
@@ -90,14 +90,16 @@ use (30.0; the published 0.4.0 AARs measure within a few percent of these). Ever
 | --- | --- | ---: | ---: | --- |
 | `kggml-runtime` | `libggml-base` 0.81, CPU backend (seven variants of 0.90 to 0.93 on `arm64-v8a`, one of 1.11 on `x86_64`), `libc++_shared` 1.42, `libggml`, `libkggml_runtime(_jni)` 0.21 | 8.91 | 3.55 | the seven `arm64-v8a` CPU variants (6.46 MB), see [Dropping CPU variants](../kggml-runtime/native/README.md#dropping-cpu-variants-from-an-app) |
 | `kggml-whisper` | `libkggml_whisper` 0.56, JNI 0.07 | 0.63 | 0.67 | none worth splitting |
-| `kggml-llama` | `libkggml_llama` 7.10 (llama.cpp + libmtmd), JNI 0.07 | 7.18 | 7.87 | libmtmd, about 1.8 MB of code, used only with a vision or audio projector |
+| `kggml-llama` | `libkggml_llama` 4.79 (llama.cpp), JNI 0.07 | 4.86 | 5.26 | none worth splitting (libmtmd moved to `kggml-llama-multimodal` in 0.5.0; 7.18 MB before) |
+| `kggml-llama-multimodal` | `libkggml_llama_mtmd` 2.42 (libmtmd and its C ABI), JNI 0.04 | 2.46 | 2.75 | (an add-on) |
 | `kggml-diffusion` | `libkggml_diffusion` 22.75 (stable-diffusion.cpp), JNI 0.04 | 22.79 | 23.17 | 19.6 MB of embedded tokenizer data: UMT5 9.1 MB (Wan), Mistral 5.9 MB (FLUX.2), T5 2.4 MB (SD3 / FLUX.1 / Chroma), Qwen2 1.7 MB (Qwen-Image, Z-Image, ...); only CLIP (0.5 MB) serves every SD 1.x / 2.x / XL model |
 | `kggml-upscaler` | `libkggml_upscaler` 0.79 (stable-diffusion.cpp's ESRGAN upscaler only, measured with NDK 27.2), JNI 0.04 | 0.83 | 0.91 | none (an add-on already, #292) |
 | `kggml-runtime-vulkan` | `libggml-vulkan` (precompiled shaders) | 21.62 | 21.77 | (an add-on already) |
 | `kggml-runtime-opencl` | `libggml-opencl` (Adreno kernels) | 5.02 | 5.18 | (an add-on already) |
 
-With the planned add-ons an SD 1.x / SDXL app drops from about 22.8 MB to about 3.7 MB of diffusion native code per
-ABI, and a text-only LLM app from about 7.1 MB to about 5.3 MB. The attribution of the optional parts (libmtmd, the
+With the planned tokenizer add-ons an SD 1.x / SDXL app drops from about 22.8 MB to about 3.7 MB of diffusion native
+code per ABI. A text-only LLM app already went from 7.18 MB to 4.86 MB on `arm64-v8a` with `kggml-llama-multimodal`
+(a vision app pays 7.32 MB for both: the add-on repeats a few helpers the engine library also contains). The attribution of the optional parts (libmtmd, the
 tokenizer vocabularies) comes from the DWARF line tables of the unstripped libraries.
 
 ### The size report and its budgets
@@ -133,4 +135,9 @@ pull request](https://github.com/donfuldauer/kggml/pull/449) is a complete examp
 - the showcase (it depends on every module and installs every add-on), `:kggml-benchmark`, `:benchmarks` and
   `:integration-tests` where they exercise the feature;
 - for native code: a budget line per platform in `scripts/ci/native-size-budget.txt`, and this page's module map and
-  README tables.
+  README tables;
+- for an engine add-on (plugin `kggml.kmp.engine-addon`, its entry in `KggmlAddonNames`; `kggml-llama-multimodal` is
+  the example): the engine's native project builds it, so also the engine's linkage audits (`audit-<engine>-linkage.sh`,
+  `scripts/ci/audit_pe_linkage.py`, `scripts/ci/build-linux-baseline.sh`), `scripts/ci/check-c-abi.sh`, the Apple
+  static-library lists (`scripts/ios/build-apple-static.sh`, `ci.yml`, the showcase) and the JVM staging lists of
+  `desktop-natives.yml` and `release.yml`.

@@ -5,12 +5,18 @@ plugins {
     alias(libs.plugins.kggml.kmp.engine)
 }
 
-description = "Kggml llama.cpp + libmtmd text and vision-language engine."
+description = "Kggml llama.cpp text and vision-language engine (images with the kggml-llama-multimodal add-on)."
 
 kotlin {
     android {
         // consumer-rules.pro (published by kggml.kmp.engine) keeps the JNI entry points (bound by symbol name from C++).
         namespace = "com.donfuldauer.kggml.llama"
+    }
+    sourceSets {
+        // The vision tests of NativeLlamaEngineContract install the multimodal add-on (#450); the rest runs without it.
+        commonTest.dependencies {
+            implementation(project(":kggml-llama-multimodal"))
+        }
     }
 }
 

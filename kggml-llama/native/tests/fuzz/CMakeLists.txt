@@ -33,6 +33,10 @@ foreach(_target IN LISTS _kggml_llama_fuzz_targets)
         add_executable(fuzz_llama_${_target} fuzz_${_target}.cpp ${_kggml_fuzz_harness}/replay_main.cpp)
     endif()
     target_link_libraries(fuzz_llama_${_target} PRIVATE kggml_llama_fuzz_fixture)
+    if(_target STREQUAL "image")
+        # The images go through the multimodal add-on (libkggml_llama_mtmd, #450).
+        target_link_libraries(fuzz_llama_${_target} PRIVATE kggml::llama_mtmd)
+    endif()
     kggml_test_warnings(fuzz_llama_${_target})
 endforeach()
 

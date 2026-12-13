@@ -22,7 +22,7 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | Task | Upstream library | Kggml module |
 | --- | --- | --- |
 | Speech-to-text, one-shot and live streaming | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | `kggml-whisper` |
-| Text generation, structured output, embeddings, image understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images) | `kggml-llama` |
+| Text generation, structured output, embeddings, image understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images) | `kggml-llama` (+ `kggml-llama-multimodal` for images) |
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` |
 | Image upscaling (ESRGAN) | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s upscaler | `kggml-upscaler` |
 
@@ -65,10 +65,11 @@ Kggml is split into small Gradle modules so an app includes only the native code
 
 ```mermaid
 flowchart TD
-    app["your app"] --> W & L & D & UP & MM & AU
+    app["your app"] --> W & L & LM & D & UP & MM & AU
 
     W["kggml-whisper<br/>whisper.cpp"]
-    L["kggml-llama<br/>llama.cpp + libmtmd"]
+    L["kggml-llama<br/>llama.cpp"]
+    LM["kggml-llama-multimodal<br/>libmtmd: image input<br/>optional add-on"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
     UP["kggml-upscaler<br/>ESRGAN, optional"]
     MM["kggml-model-manager<br/>pure Kotlin, optional"]
@@ -80,6 +81,7 @@ flowchart TD
     API["kggml-core-api<br/>pure Kotlin API types"]
 
     W & L & D & UP --> R
+    LM -.->|"LlamaMultimodal.install()"| L
     VK & CL -.->|"optional GPU add-ons,<br/>registered at load"| R
     R --> API
     MM & AU --> API
@@ -92,7 +94,8 @@ flowchart TD
 | `kggml-runtime-vulkan` | Optional GPU add-on: ggml's Vulkan backend for Android and desktop Linux and Windows x86_64. The runtime finds and registers it at load; no code is needed. |
 | `kggml-runtime-opencl` | Optional Android GPU add-on: ggml's OpenCL backend (kernels tuned for Qualcomm Adreno), used through the device vendor's `libOpenCL.so`. |
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
-| `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision-language models. |
+| `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision-language models (with `kggml-llama-multimodal`). |
+| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image input of vision-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. |
 | `kggml-upscaler` | Optional, experimental. `ImageUpscaler`: ESRGAN / Real-ESRGAN 2x / 4x image upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation; no diffusion model needed. |
 | `kggml-model-manager` | Optional. Resumable, SHA-256-checked downloads, model header inspection, peak-RAM estimates, disk and memory caches. Pure Kotlin. |
@@ -156,7 +159,8 @@ sourceSets {
 
         // Pick only the engines you ship; unused engines add no native code to your app.
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
-        implementation("com.donfuldauer:kggml-llama") // text generation, embeddings, vision
+        implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
+        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images for vision models (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
         implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
@@ -461,36 +465,39 @@ cache of the earlier turns (experimental: opt in with `@OptIn(ExperimentalKggmlA
 ```kotlin
 // The chat API is experimental (README, "Versioning and API stability").
 @OptIn(ExperimentalKggmlApi::class)
-suspend fun chat(photo: ByteArray) = LlamaEngine(
-    modelPath = modelPath, // an instruct GGUF: its chat template formats the conversation
-    options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf, only for the image turn
-).use { engine ->
-    // The app keeps the conversation and passes all of it on every turn.
-    val messages = mutableListOf(
-        ChatMessage.system("You are a concise assistant."),
-        ChatMessage.user("Name three uses of a paperclip."),
-    )
-    val reply = StringBuilder()
-    engine.chat(messages, GenerationOptions(maxTokens = 128)).collect { event ->
-        when (event) {
-            is TokenEvent.Token -> {
-                print(event.text)
-                reply.append(event.text)
+suspend fun chat(photo: ByteArray) {
+    LlamaMultimodal.install() // images need the kggml-llama-multimodal add-on, registered once per process
+    LlamaEngine(
+        modelPath = modelPath, // an instruct GGUF: its chat template formats the conversation
+        options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf, only for the image turn
+    ).use { engine ->
+        // The app keeps the conversation and passes all of it on every turn.
+        val messages = mutableListOf(
+            ChatMessage.system("You are a concise assistant."),
+            ChatMessage.user("Name three uses of a paperclip."),
+        )
+        val reply = StringBuilder()
+        engine.chat(messages, GenerationOptions(maxTokens = 128)).collect { event ->
+            when (event) {
+                is TokenEvent.Token -> {
+                    print(event.text)
+                    reply.append(event.text)
+                }
+                is TokenEvent.Completed -> println() // at the model's end-of-turn token, which is not emitted
+                is TokenEvent.Error -> throw event.exception
             }
-            is TokenEvent.Completed -> println() // at the model's end-of-turn token, which is not emitted
-            is TokenEvent.Error -> throw event.exception
         }
+
+        // Follow-up turn: the engine reuses the KV cache's matching token prefix, so normally only the new turn is
+        // evaluated (a template that re-renders earlier turns differently re-evaluates from the first mismatch).
+        messages += ChatMessage.assistant(reply.toString())
+        messages += ChatMessage.user("Which one is the most surprising?")
+        println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)
+
+        // A vision model takes in-memory images on a user message.
+        val question = ChatMessage.user("What is in this photo?", images = listOf(LlamaImage.Encoded(photo)))
+        println(engine.chatText(listOf(question), GenerationOptions(maxTokens = 64)).text)
     }
-
-    // Follow-up turn: the engine reuses the KV cache's matching token prefix, so normally only the new turn is
-    // evaluated (a template that re-renders earlier turns differently re-evaluates from the first mismatch).
-    messages += ChatMessage.assistant(reply.toString())
-    messages += ChatMessage.user("Which one is the most surprising?")
-    println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)
-
-    // A vision model takes in-memory images on a user message.
-    val question = ChatMessage.user("What is in this photo?", images = listOf(LlamaImage.Encoded(photo)))
-    println(engine.chatText(listOf(question), GenerationOptions(maxTokens = 64)).text)
 }
 ```
 
@@ -524,7 +531,8 @@ suspend fun longChat(engine: LlamaEngine, messages: MutableList<ChatMessage>) {
   ([details](kggml-llama/README.md#sampling));
 - grammars: `LlamaGrammar.gbnf(...)`, `LlamaGrammar.jsonSchema(...)` and `LlamaGrammar.json()`;
 - prompt-prefix reuse, and `saveSession()` / `restoreSession()` to persist the KV cache of a conversation;
-- vision-language models: pass `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and attach in-memory
+- vision-language models (with the `kggml-llama-multimodal` add-on and `LlamaMultimodal.install()`): pass
+  `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and attach in-memory
   `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images to a `ChatMessage.user(...)`, or call
   `generate(prompt, images, options)`.
 
@@ -535,8 +543,9 @@ with `@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#vers
 ```kotlin
 // Vision input is experimental API (README, "Versioning and API stability").
 @OptIn(ExperimentalKggmlApi::class)
-suspend fun describe(photo: ByteArray): String =
-    LlamaEngine(
+suspend fun describe(photo: ByteArray): String {
+    LlamaMultimodal.install() // images need the kggml-llama-multimodal add-on, registered once per process
+    return LlamaEngine(
         modelPath = modelPath, // a vision-language GGUF, e.g. Qwen2.5-VL or Gemma 3
         options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf
     ).use { engine ->
@@ -544,6 +553,7 @@ suspend fun describe(photo: ByteArray): String =
         val prompt = "${LlamaEngine.MEDIA_MARKER}\nDescribe this photo in one sentence."
         engine.generateText(prompt, listOf(LlamaImage.Encoded(photo)), GenerationOptions(maxTokens = 64)).text
     }
+}
 ```
 
 See [`kggml-llama/README.md`](kggml-llama/README.md) for details.
@@ -798,7 +808,7 @@ through `AUTO` on Android.
 | Platform | How the native code is shipped |
 | --- | --- |
 | Android | The AARs carry their `.so` files for `arm64-v8a` and `x86_64`: `libggml*.so` and `libkggml_runtime*.so` in `kggml-runtime`, `libkggml_whisper*.so` in `kggml-whisper`, `libggml-vulkan.so` / `libggml-opencl.so` in the GPU add-ons, and so on. Nothing to configure. |
-| JVM desktop | The `kggml-runtime` jar carries the ggml runtime, and each engine jar (`kggml-whisper`, `kggml-llama`, `kggml-diffusion`, `kggml-upscaler`) its own `kggml_<engine>` and `kggml_<engine>_jni` libraries, for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/`; they are extracted on first use, the engine's next to the runtime's, so the published artifacts alone run on these platforms. `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points the runtime at your own build instead. Each engine looks first in `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` / `kggml.upscaler.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then in the `kggml.native.path` directory, then in its jar, then on `java.library.path`. To build these libraries yourself, use the engines' `build-host.sh` scripts on Linux and macOS; on Windows, use the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang). |
+| JVM desktop | The `kggml-runtime` jar carries the ggml runtime, and each engine jar (`kggml-whisper`, `kggml-llama`, `kggml-diffusion`, `kggml-upscaler`) its own `kggml_<engine>` and `kggml_<engine>_jni` libraries (the `kggml-llama-multimodal` jar its `kggml_llama_mtmd` ones), for `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-aarch64` and `macos-aarch64` under `/kggml/native/<os>-<arch>/`; they are extracted on first use, the engine's next to the runtime's, so the published artifacts alone run on these platforms. `-Dkggml.native.path=<dir>` (or `KGGML_NATIVE_PATH`) points the runtime at your own build instead. Each engine looks first in `-Dkggml.whisper.native.path` / `kggml.llama.native.path` / `kggml.diffusion.native.path` / `kggml.upscaler.native.path` (or the matching `KGGML_*_NATIVE_PATH` variable), then in the `kggml.native.path` directory, then in its jar, then on `java.library.path`. To build these libraries yourself, use the engines' `build-host.sh` scripts on Linux and macOS; on Windows, use the engines' `windows-x64` CMake preset (x86_64) or `build-windows-arm64.cmd` (Windows on ARM, cross-compiled with LLVM clang). |
 | iOS and macOS (Kotlin/Native) | The Apple klibs (`iosArm64`, `iosSimulatorArm64`, `macosArm64`) carry the native code as static libraries (from 0.4.0 on): `libkggml_runtime.a` (ggml with Metal and Accelerate, plus the A11 / A13 / A15 CPU variants on iOS) in `kggml-runtime`, `libkggml_whisper.a` in `kggml-whisper`, and so on. The Kotlin/Native link of your framework or test executable pulls them in, with the system frameworks they need. Nothing to configure: no download, Swift package, "Embed & Sign" step or search path. (0.4.0 and earlier shipped dynamic xcframeworks instead: see that release's README.) |
 
 ### Binary size
@@ -810,7 +820,8 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 | --- | ---: | ---: |
 | `kggml-runtime` (every engine needs it) | 8.91 | 3.55 |
 | `kggml-whisper` | 0.63 | 0.67 |
-| `kggml-llama` | 7.18 | 7.87 |
+| `kggml-llama` | 4.86 | 5.26 |
+| `kggml-llama-multimodal` (optional, images) | 2.46 | 2.75 |
 | `kggml-diffusion` | 22.79 | 23.17 |
 | `kggml-upscaler` (optional) | 0.83 | 0.91 |
 | `kggml-runtime-vulkan` (optional) | 21.62 | 21.77 |

@@ -144,6 +144,26 @@ EXPECT_MSG="test hooks" expect test-hooks 1 whisper "$T/hooks/bin" "$T/rt-arm64"
 engine jnileak aarch64 "$WHISPER_EXPORTS" "$JNI_WHISPER,kggml_internal_helper" "${RUNTIME_IMPORTS[@]}"
 EXPECT_MSG="exports non-JNI symbols" expect jni-non-jni-export 1 whisper "$T/jnileak/bin" "$T/rt-arm64"
 
+# llama_mtmd (issue #450): kggml-llama-multimodal's DLL imports kggml_llama.dll + ggml-base.dll, exports libmtmd.
+MTMD_EXPORTS="mtmd_init_from_file,mtmd_tokenize,mtmd_helper_bitmap_init_from_buf,kggml_llama_mtmd_version"
+MTMD_EXPORTS+=",kggml_llama_mtmd_check_engine,kggml_llama_mtmd_tokenize,kggml_llama_mtmd_eval_chunks"
+MTMD_EXPORTS+=",kggml_llama_mtmd_chunks_free"
+JNI_MTMD="Java_com_donfuldauer_kggml_llama_multimodal_KggmlLlamaMtmdJni_nativeMtmdEvalChunks,JNI_OnLoad"
+# mtmd <case> <lib exports> [lib imports...]: bin dir with kggml_llama_mtmd(_jni).dll.
+mtmd() {
+  local d="$T/$1/bin" exports="$2"
+  shift 2
+  mkdir -p "$d"
+  dll "$d/kggml_llama_mtmd.dll" aarch64 "$exports" "$@"
+  dll "$d/kggml_llama_mtmd_jni.dll" aarch64 "$JNI_MTMD" kggml_llama_mtmd.dll=kggml_llama_mtmd_tokenize
+}
+mtmd mtmd-good "$MTMD_EXPORTS" ggml-base.dll=ggml_init kggml_llama.dll=llama_decode
+expect mtmd-good 0 llama_mtmd "$T/mtmd-good/bin" "$T/rt-arm64"
+mtmd mtmd-nollama "$MTMD_EXPORTS" ggml-base.dll=ggml_init
+EXPECT_MSG="does not import kggml_llama.dll" expect mtmd-no-engine-import 1 llama_mtmd "$T/mtmd-nollama/bin" "$T/rt-arm64"
+mtmd mtmd-copy "$MTMD_EXPORTS,llama_decode" ggml-base.dll=ggml_init kggml_llama.dll=llama_decode
+EXPECT_MSG="another engine's API" expect mtmd-llama-copy 1 llama_mtmd "$T/mtmd-copy/bin" "$T/rt-arm64"
+
 engine jnientry aarch64 "$WHISPER_EXPORTS" "JNI_OnLoad" "${RUNTIME_IMPORTS[@]}"
 EXPECT_MSG="does not export Java_com_donfuldauer_kggml_whisper" expect jni-entry-missing 1 whisper "$T/jnientry/bin" "$T/rt-arm64"
 

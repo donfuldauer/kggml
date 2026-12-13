@@ -66,5 +66,6 @@ cyclonedx = { id = "org.cyclonedx.bom", version.ref = "cyclonedx" }
 # Kggml convention plugins (provided by the included build `build-logic`)
 kggml-kmp-library = { id = "kggml.kmp.library" }
 kggml-kmp-engine = { id = "kggml.kmp.engine" }
+kggml-kmp-addon = { id = "kggml.kmp.engine-addon" }
 kggml-kmp-test-support = { id = "kggml.kmp.test-support" }
 kggml-publishing = { id = "kggml.publishing" }

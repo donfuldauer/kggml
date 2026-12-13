@@ -35,6 +35,7 @@ class ExperimentalApiTest {
         "kggml-runtime-opencl",
         "kggml-whisper",
         "kggml-llama",
+        "kggml-llama-multimodal",
         "kggml-diffusion",
         "kggml-upscaler",
         "kggml-model-manager",

@@ -151,7 +151,7 @@ jobs:
           source scripts/ci/python.sh && kggml_require_python 3.9
           arch=x86_64
           [[ "${{ matrix.platform }}" != windows-aarch64 ]] || arch=aarch64
-          for engine in whisper llama diffusion upscaler; do
+          for engine in whisper llama llama_mtmd diffusion upscaler; do
             kggml_python scripts/ci/audit_pe_linkage.py "${engine}" build/native-release-install/bin \
               build/native-release-install/bin --arch "${arch}"
           done
@@ -180,11 +180,15 @@ jobs:
           for engine in whisper llama diffusion upscaler; do
             tasks+=(":kggml-${engine}:stageJvmNativeResources" -x ":kggml-${engine}:buildNativeHostRelease")
           done
+          # kggml-llama-multimodal's library (issue #450), installed by llama's release build above.
+          tasks+=(:kggml-llama-multimodal:stageJvmNativeResources)
           ./scripts/ci/gradle-strict.sh "${tasks[@]}" -x :kggml-runtime:buildNativeHostRelease --console=plain \
             -Pkggml.nativePlatform=${{ matrix.platform }}
           rm -rf build/jvm-engine-natives
-          for engine in whisper llama diffusion upscaler; do
-            staged="kggml-${engine}/build/generated/kggml-native/jvm"
+          # <library>:<project>: staged as build/jvm-engine-natives/<library>/ (kggml.extraJvmEngineNativeResources).
+          for entry in whisper:whisper llama:llama diffusion:diffusion upscaler:upscaler llama_mtmd:llama-multimodal; do
+            engine="${entry%%:*}"
+            staged="kggml-${entry#*:}/build/generated/kggml-native/jvm"
             index="${staged}/kggml/native/${{ matrix.platform }}/index-${engine}.txt"
             test -f "${index}" || { echo "missing ${index}" >&2; exit 1; }
             cat "${index}"
@@ -192,7 +196,7 @@ jobs:
             cp -R "${staged}/kggml" "build/jvm-engine-natives/${engine}/"
           done
           source scripts/ci/python.sh && kggml_require_python 3.9
-          for engine in whisper llama diffusion upscaler; do
+          for engine in whisper llama llama_mtmd diffusion upscaler; do
             kggml_python scripts/ci/check_native_arch.py "build/jvm-engine-natives/${engine}" ${{ matrix.platform }}
           done
 

@@ -6,7 +6,7 @@
 # Output (the same places as the host builds, so Gradle stages them with `-x :kggml-runtime:buildNativeHostRelease`
 # and `-x :kggml-<engine>:buildNativeHostRelease`):
 #   build/native-release-install   the release runtime (:kggml-runtime:stageJvmNativeResources) and, with --engines,
-#                                  the release libraries of the three engines linked against it
+#                                  the release libraries of the three engines (and llama's multimodal add-on) linked against it
 #                                  (:kggml-<engine>:stageJvmNativeResources; issue #389)
 #   build/native-vulkan-jvm        with --vulkan: the desktop Vulkan add-on module (linux-x86_64 only, #92)
 # The container's CMake trees never share a directory with a host build, whose configure would otherwise reuse the
@@ -106,7 +106,8 @@ cet=()
 # engine (readelf only: it reads ELF files of any architecture).
 if [[ ${engines} -eq 1 ]]; then
   lib="${REPO_ROOT}/build/native-release-install/lib"
-  for engine in whisper llama diffusion upscaler; do
+  # llama_mtmd: kggml-llama-multimodal's add-on library (issue #450), linking llama's library instead of the runtime.
+  for engine in whisper llama llama_mtmd diffusion upscaler; do
     core="${lib}/libkggml_${engine}.so.0"
     jni="${lib}/libkggml_${engine}_jni.so"
     [[ -f "${core}" && -f "${jni}" ]] || {
@@ -114,7 +115,9 @@ if [[ ${engines} -eq 1 ]]; then
       exit 1
     }
     needed="$(readelf -d "${core}" | sed -n 's/.*NEEDED.*\[\(.*\)\].*/\1/p')"
-    for dep in libggml-base.so libggml.so libkggml_runtime.so; do
+    deps=(libggml-base.so libggml.so libkggml_runtime.so)
+    [[ "${engine}" != llama_mtmd ]] || deps=(libggml-base.so libkggml_llama.so)
+    for dep in "${deps[@]}"; do
       grep -q "^${dep}\." <<<"${needed}" || {
         echo "FAIL: libkggml_${engine} does not link ${dep} dynamically (NEEDED: $(echo "${needed}" | xargs))" >&2
         exit 1

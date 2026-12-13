@@ -70,7 +70,7 @@ dependencies {
 // Central at kggmlVersion; checkout: the included Kggml checkout's project, settings.gradle.kts) and never pull in
 // llama, diffusion, or GPU add-ons.
 val forbiddenKggmlModules =
-    setOf("kggml-llama", "kggml-diffusion", "kggml-upscaler", "kggml-runtime-vulkan", "kggml-runtime-opencl", "kggml-audio")
+    setOf("kggml-llama", "kggml-llama-multimodal", "kggml-diffusion", "kggml-upscaler", "kggml-runtime-vulkan", "kggml-runtime-opencl", "kggml-audio")
 val verifyMinimalDependencies = tasks.register("verifyMinimalDependencies") {
     group = "verification"
     description = "Fails if :androidApp resolves forbidden Kggml modules or Kggml from the wrong source."

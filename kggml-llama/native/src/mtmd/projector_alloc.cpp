@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace kggml::llama::projector_alloc {
+namespace kggml::llama_mtmd::projector_alloc {
 
 namespace {
 
@@ -85,4 +85,4 @@ void fail_next(int32_t n) noexcept {
     g_fail_next.store(n > 0 ? n : 0, std::memory_order_relaxed);
 }
 
-} // namespace kggml::llama::projector_alloc
+} // namespace kggml::llama_mtmd::projector_alloc
