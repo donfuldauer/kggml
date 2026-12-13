@@ -8,9 +8,11 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
+import com.donfuldauer.kggml.whisper.SileroVadOptions
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.WhisperDecoding
+import com.donfuldauer.kggml.whisper.streaming.VadDetector
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -57,6 +59,22 @@ class WhisperStudioControllerTest {
         )
         val state get() = controller.state.value
         val transcriber get() = factory.opened.last()
+
+        /** One live dictation of a single 100 ms chunk, stopped so its turn is committed. */
+        fun TestScope.dictate() {
+            controller.startLive()
+            advanceUntilIdle()
+            capture!!.sendMs(100)
+            advanceUntilIdle()
+            controller.stop()
+            advanceUntilIdle()
+        }
+    }
+
+    private fun TestScope.dictateWith(h: Harness) = with(h) { dictate() }
+
+    private companion object {
+        const val VAD_MODEL = "/models/ggml-silero-v6.2.0.bin"
     }
 
     @Test
@@ -617,6 +635,114 @@ class WhisperStudioControllerTest {
         h.controller.setUseDeviceProfile(false)
         advanceUntilIdle()
         assertEquals(2, h.factory.opened.size, "unchanged setting: nothing reloads")
+    }
+
+    // ---- Silero VAD (#302) -------------------------------------------------------------------------------------------
+
+    @Test
+    fun sileroVadToggleIsDisabledWithoutTheVadModel() = runTest {
+        val h = Harness(this)
+        assertNull(h.state.vadModelPath)
+        assertFalse(h.state.canToggleSileroVad)
+        h.controller.setSileroVad(true)
+        assertFalse(h.state.sileroVad, "no VAD model: the toggle stays off")
+
+        h.controller.setVadModelPath(" ")
+        assertNull(h.state.vadModelPath, "a blank path is no model")
+        h.controller.setVadModelPath(VAD_MODEL)
+        assertTrue(h.state.canToggleSileroVad)
+        h.controller.setSileroVad(true)
+        assertTrue(h.state.sileroVad)
+
+        // The model is deleted in the Models tab: the toggle turns off with it.
+        h.controller.setVadModelPath(null)
+        assertFalse(h.state.sileroVad)
+        assertFalse(h.state.canToggleSileroVad)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun liveDictationUsesTheEnergyDetectorUnlessSileroVadIsOn() = runTest {
+        val h = Harness(this)
+        h.controller.setVadModelPath(VAD_MODEL)
+        dictateWith(h)
+        assertEquals(VAD_MODEL, h.transcriber.vadModelPath, "the downloaded VAD model is loaded with the engine")
+        assertEquals(VadDetector.Energy, h.transcriber.streamOptions.single().vad.detector)
+
+        h.controller.setSileroVad(true)
+        dictateWith(h)
+        assertEquals(1, h.factory.opened.size, "the engine already has the VAD model: nothing reloads")
+        val silero = h.transcriber.streamOptions.last()
+        assertEquals(VadDetector.Silero(), silero.vad.detector)
+        assertNull(silero.transcription.vad, "streams detect speech with VadConfig.detector, never TranscriptionOptions.vad")
+        assertEquals(1, h.state.committed.size)
+        assertNull(h.state.error)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun fileTranscriptionWithSileroVadDecodesOnlyDetectedSpeech() = runTest {
+        val h = Harness(this, files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(16_000))))
+        h.controller.setFilePath("/audio/hello.wav")
+        h.controller.setVadModelPath(VAD_MODEL)
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertNull(h.transcriber.transcribeOptions.single().vad)
+        assertFalse("Silero VAD" in h.state.status.orEmpty(), h.state.status)
+
+        h.controller.setSileroVad(true)
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertEquals(SileroVadOptions(), h.transcriber.transcribeOptions.last().vad)
+        assertTrue("Silero VAD: 1 speech region(s)" in h.state.status.orEmpty(), h.state.status)
+        assertNull(h.state.error)
+    }
+
+    @Test
+    fun sileroVadReopensAModelLoadedWithoutTheVadModel() = runTest {
+        val h = Harness(this, files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(16_000))))
+        h.controller.setFilePath("/audio/hello.wav")
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        val first = h.transcriber
+        assertNull(first.vadModelPath)
+
+        // Downloaded afterwards: still no reload while Silero VAD is off.
+        h.controller.setVadModelPath(VAD_MODEL)
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertEquals(1, h.factory.opened.size)
+
+        h.controller.setSileroVad(true)
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertEquals(2, h.factory.opened.size)
+        assertTrue(first.awaitedClose, "the old model's native memory is released before the next load")
+        assertEquals(VAD_MODEL, h.transcriber.vadModelPath)
+        assertNull(h.state.error)
+    }
+
+    @Test
+    fun sileroVadCannotChangeWhileBusy() = runTest {
+        val h = Harness(this)
+        h.controller.setVadModelPath(VAD_MODEL)
+        h.controller.startLive()
+        advanceUntilIdle()
+        assertFalse(h.state.canToggleSileroVad)
+        h.controller.setSileroVad(true)
+        assertFalse(h.state.sileroVad)
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun sileroVadMapsToTheSdkOptions() {
+        assertEquals(StreamingOptions.DEFAULT, studioStreamingOptions(wordTimestamps = false))
+        val streaming = studioStreamingOptions(wordTimestamps = false, sileroVad = true)
+        assertEquals(VadDetector.Silero(), streaming.vad.detector)
+        assertNull(streaming.transcription.vad)
+        assertEquals(VadDetector.Energy, studioStreamingOptions(wordTimestamps = true).vad.detector)
+        assertNull(StudioDecoding().toTranscriptionOptions().vad)
+        assertEquals(SileroVadOptions(), StudioDecoding().toTranscriptionOptions(sileroVad = true).vad)
     }
 
     @Test

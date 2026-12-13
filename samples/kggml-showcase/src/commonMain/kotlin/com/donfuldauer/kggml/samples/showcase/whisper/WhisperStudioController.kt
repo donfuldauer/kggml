@@ -99,6 +99,16 @@ data class WhisperStudioState(
     val wordTimestamps: Boolean = false,
     /** Live dictation encodes a window fitted to each turn's audio instead of 30 s (#399). */
     val fitAudio: Boolean = false,
+    /**
+     * The downloaded Silero VAD model (the catalog's `ModelKind.VAD` entry), loaded with every Whisper model it is set
+     * for, or `null` when it is not downloaded (the Silero VAD toggle is then disabled).
+     */
+    val vadModelPath: String? = null,
+    /**
+     * Silero VAD (#302): file transcriptions decode only detected speech (`TranscriptionOptions.vad`) and live dictation
+     * detects turns with `VadDetector.Silero` instead of by energy. Only `true` while [vadModelPath] is set.
+     */
+    val sileroVad: Boolean = false,
     /** The configuration of the last load, and what the model runs with (device profile applied). */
     val requestedConfig: BackendConfig? = null,
     val appliedConfig: BackendConfig? = null,
@@ -128,6 +138,9 @@ data class WhisperStudioState(
     val canStartLive: Boolean get() = !isBusy && micAvailable && modelPath.isNotBlank()
     val canTranscribeFile: Boolean get() = !isBusy && modelPath.isNotBlank() && filePath.isNotBlank()
     val canDetectLanguage: Boolean get() = canTranscribeFile
+
+    /** The Silero VAD toggle is usable: idle, with the VAD model downloaded. */
+    val canToggleSileroVad: Boolean get() = !isBusy && vadModelPath != null
     val canStop: Boolean get() = activity == StudioActivity.LISTENING
     val canCancel: Boolean get() = isBusy
 }
@@ -233,6 +246,22 @@ class WhisperStudioController(
         mutableState.update { it.copy(fitAudio = enabled) }
     }
 
+    /**
+     * Sets the downloaded Silero VAD model ([path], or `null` when it is not, or no longer, downloaded); without one the
+     * Silero VAD toggle turns off. A loaded model is opened again with it when Silero VAD is next used.
+     */
+    fun setVadModelPath(path: String?) {
+        val vadPath = path?.trim()?.takeIf { it.isNotEmpty() }
+        mutableState.update { it.copy(vadModelPath = vadPath, sileroVad = it.sileroVad && vadPath != null) }
+    }
+
+    /** Uses Silero VAD for the next file transcription or live dictation (#302); needs the VAD model. */
+    fun setSileroVad(enabled: Boolean) {
+        val current = mutableState.value
+        if (current.isBusy || (enabled && current.vadModelPath == null)) return
+        mutableState.update { it.copy(sileroVad = enabled) }
+    }
+
     fun setBackgroundStress(enabled: Boolean) {
         if (!mutableState.value.backgroundStressSupported) return
         mutableState.update { it.copy(backgroundStress = enabled) }
@@ -245,6 +274,7 @@ class WhisperStudioController(
         if (!mutableState.value.canStartLive || audioCapture == null) return
         val wordTimestamps = mutableState.value.wordTimestamps
         val fitAudio = mutableState.value.fitAudio
+        val sileroVad = mutableState.value.sileroVad
         resetTranscript(TranscriptSource.LIVE)
         launchWork(StudioActivity.LOADING_MODEL) {
             val loaded = ensureTranscriber()
@@ -254,7 +284,7 @@ class WhisperStudioController(
             mutableState.update {
                 it.copy(activity = StudioActivity.LISTENING, captureFormat = format, capturedMs = 0, levels = emptyList())
             }
-            loaded.stream(meteredAudio(audioCapture, format, stop), format, wordTimestamps, fitAudio).collect(::onEvent)
+            loaded.stream(meteredAudio(audioCapture, format, stop), format, wordTimestamps, fitAudio, sileroVad).collect(::onEvent)
         }
     }
 
@@ -276,6 +306,7 @@ class WhisperStudioController(
         val path = mutableState.value.filePath
         val decoding = mutableState.value.decoding
         val wordTimestamps = mutableState.value.wordTimestamps
+        val sileroVad = mutableState.value.sileroVad
         if (!mutableState.value.canTranscribeFile) return
         resetTranscript(TranscriptSource.FILE)
         launchWork(StudioActivity.LOADING_MODEL) {
@@ -283,15 +314,16 @@ class WhisperStudioController(
             mutableState.update { it.copy(activity = StudioActivity.TRANSCRIBING_FILE) }
             val audio = withContext(ioDispatcher) { parsePcmFile(readFile(path)) }
             val start = timeSource.markNow()
-            val transcript = loaded.transcribe(audio, decoding, wordTimestamps)
+            val transcript = loaded.transcribe(audio, decoding, wordTimestamps, sileroVad)
             val elapsed = start.elapsedNow()
             val segments = transcript.segments
+            val vad = transcript.speechRegions?.let { " · Silero VAD: $it speech region(s)" }.orEmpty()
             mutableState.update { state ->
                 state.copy(
                     committed = segments.map { it.toLine() },
                     transcriptLanguage = transcript.detectedLanguageLabel(),
                     status = transcriptionTiming(audio.durationMs, elapsed) +
-                        " · ${audio.sampleRate} Hz, ${audio.channels} ch · ${decoding.label} · ${segments.size} segment(s)",
+                        " · ${audio.sampleRate} Hz, ${audio.channels} ch · ${decoding.label} · ${segments.size} segment(s)$vad",
                 )
             }
         }
@@ -395,16 +427,23 @@ class WhisperStudioController(
         }
     }
 
-    /** Loads (or reloads) the model for the current path and selected backend. Runs on [scope]. */
+    /**
+     * Loads (or reloads) the model for the current path and selected backend, with the downloaded Silero VAD model when
+     * there is one. Runs on [scope].
+     */
     private suspend fun ensureTranscriber(): Transcriber {
         val state = mutableState.value
         val path = state.modelPath.trim()
+        val vadPath = state.vadModelPath
         val config = studioBackendConfig(state.selectedBackend, state.useDeviceProfile)
         val current = transcriber
         // reinitialize keeps the engine and takes the configuration as given; the device profile is applied when an
         // engine is opened, so turning the profile on or off opens the model again.
         val profileChanged = loadedConfig?.useDeviceProfile != config.useDeviceProfile
-        val loaded = if (current != null && current.modelPath == path && !profileChanged) {
+        // The VAD model is loaded with the engine: Silero VAD on an engine opened without it (or with another file)
+        // opens the model again. An engine that has one keeps it while Silero VAD is off.
+        val vadMissing = state.sileroVad && current?.vadModelPath != vadPath
+        val loaded = if (current != null && current.modelPath == path && !profileChanged && !vadMissing) {
             if (loadedConfig != config) {
                 mutableState.update { it.copy(activity = StudioActivity.LOADING_MODEL) }
                 current.reinitialize(config)
@@ -430,7 +469,7 @@ class WhisperStudioController(
             // discarded; keep a handle so it is closed instead of leaked.
             var opened: Transcriber? = null
             try {
-                withContext(ioDispatcher) { factory.open(path, config).also { opened = it } }
+                withContext(ioDispatcher) { factory.open(path, config, vadPath).also { opened = it } }
             } catch (e: CancellationException) {
                 opened?.close()
                 throw e
