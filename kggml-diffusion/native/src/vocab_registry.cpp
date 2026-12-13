@@ -182,7 +182,7 @@ KGGML_DIFFUSION_API kggml_status kggml_diffusion_test_read_vocab(int32_t kind, i
             *out_size = text.size();
             return KGGML_STATUS_OK;
         } catch (const d::VocabularyMissing & e) {
-            return d::fail(KGGML_STATUS_INVALID_ARGUMENT, e.what());
+            return d::fail(KGGML_STATUS_MODEL_LOAD_FAILED, e.what());
         }
     });
 }

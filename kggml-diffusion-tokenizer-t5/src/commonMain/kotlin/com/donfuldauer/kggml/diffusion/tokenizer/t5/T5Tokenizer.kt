@@ -12,7 +12,7 @@ import kotlin.concurrent.atomics.AtomicBoolean
  * other model families do not ship it.
  *
  * Call [install] once, before creating a [com.donfuldauer.kggml.diffusion.DiffusionEngine] for such a model. Without it,
- * loading the model fails with an [com.donfuldauer.kggml.core.InvalidInputException] that names this module.
+ * loading the model fails with a [com.donfuldauer.kggml.core.ModelLoadException] that names this module.
  * Installing is explicit (no reflection or service loading) and the same on every platform; SD 1.x / 2.x / XL models
  * (CLIP, built into `kggml-diffusion`) need no tokenizer add-on.
  */

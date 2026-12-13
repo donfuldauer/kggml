@@ -18,6 +18,9 @@ REPO_ROOT="$(cd "${NATIVE_DIR}/../.." && pwd)"
 SUBMODULE="kggml-diffusion/native/third_party/stable-diffusion.cpp"
 # shellcheck source=kggml-runtime/native/scripts/apple-static-lib.sh
 source "${REPO_ROOT}/kggml-runtime/native/scripts/apple-static-lib.sh"
+# shellcheck source=scripts/ci/python.sh
+source "${REPO_ROOT}/scripts/ci/python.sh" # kggml_python: the vocabulary placement check (#450)
+kggml_require_python 3.9
 
 extra_args=()
 case "${1:-}" in
@@ -79,5 +82,10 @@ for preset in "${KGGML_APPLE_PRESET_LIST[@]}"; do
       exit 1
     fi
   done
+  # The engine archive holds the CLIP merges only; each add-on archive its own vocabulary.
+  slice_dir="$(dirname "${lib}")"
+  kggml_python "${REPO_ROOT}/scripts/ci/check_vocab_placement.py" "${REPO_ROOT}/${SUBMODULE}/src" "${lib}" \
+    "t5=${slice_dir}/libkggml_diffusion_vocab_t5.a" "umt5=${slice_dir}/libkggml_diffusion_vocab_umt5.a" \
+    "qwen=${slice_dir}/libkggml_diffusion_vocab_qwen.a" "mistral=${slice_dir}/libkggml_diffusion_vocab_mistral.a"
 done
 echo "==> ${KGGML_APPLE_OUT_ROOT}"

@@ -174,7 +174,7 @@ KGGML_DIFFUSION_API void kggml_diffusion_test_unregister_vocabs(void);
 
 /**
  * Reads the vocabulary of `kind` the way stable-diffusion.cpp's tokenizers do (tokenizers/vocab/vocab.h; for Mistral
- * the merges, with `secondary` = 1 its vocab.json). `*out_size` = its size in bytes. KGGML_STATUS_INVALID_ARGUMENT
+ * the merges, with `secondary` = 1 its vocab.json). `*out_size` = its size in bytes. KGGML_STATUS_MODEL_LOAD_FAILED
  * with the add-on message when it is not registered, as a model load would get. KGGML_DIFFUSION_VOCAB_COUNT reads
  * the embedded CLIP merges.
  */
