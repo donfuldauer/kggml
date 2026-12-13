@@ -303,7 +303,7 @@ CI_RULES: tuple[CiRule, ...] = (
         category="scripts-ci-linux-macos",
         pattern=re.compile(
             r"^(?:scripts/ci/verify-ggml-pin\.sh|"
-            r"scripts/ci/audit-(?:host|whisper|llama|diffusion)-linkage\.sh|"
+            r"scripts/ci/audit-(?:host|whisper|llama|diffusion|upscaler)-linkage\.sh|"
             r"scripts/ci/audit-hardening\.sh|"
             r"scripts/ci/test-cpu-static-variants\.sh|"
             r"scripts/ci/stage-release\.sh|"
@@ -483,7 +483,7 @@ RE_CI_NATIVE_EXTRA = re.compile(
     r"(?:\.(?:metal|m|mm)$|"
     r"^scripts/ci/setup/(?:linux\.sh|macos\.sh|windows\.ps1)$|"
     r"^scripts/ci/verify-(?:ggml|whisper|llama|diffusion)-pin\.sh$|"
-    r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion)-linkage\.sh$|"
+    r"^scripts/ci/audit-(?:host|android|whisper|llama|diffusion|upscaler)-linkage\.sh$|"
     r"^scripts/ci/build-android-natives\.sh$|"
     r"^scripts/ci/(?:native-size-report\.sh|native_size_report\.py|native-size-budget\.txt)$|"
     r"^scripts/ci/audit-gpu-addon\.sh$|"

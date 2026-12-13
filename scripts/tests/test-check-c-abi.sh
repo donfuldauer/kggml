@@ -51,6 +51,8 @@ reset_build() {
   lib native-llama kggml_llama_jni Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_nativeGenerate
   lib native-diffusion kggml_diffusion kggml_diffusion_generate
   lib native-diffusion kggml_diffusion_jni Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate
+  lib native-upscaler kggml_upscaler kggml_upscaler_upscale
+  lib native-upscaler kggml_upscaler_jni Java_com_donfuldauer_kggml_upscaler_KggmlUpscalerJni_nativeUpscale
 }
 
 fails=0

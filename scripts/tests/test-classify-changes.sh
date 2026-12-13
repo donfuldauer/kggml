@@ -1311,7 +1311,7 @@ else:
 # ------------------------------------------------------------------------------
 ENGINES_AND_RUNTIME = (
     ":kggml-diffusion :kggml-llama :kggml-runtime :kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support "
-    ":kggml-whisper"
+    ":kggml-upscaler :kggml-whisper"
 )
 scope_cases = [
     # (name, paths, apple_test_modules, macos_test_modules, native_modules)
@@ -1324,9 +1324,14 @@ scope_cases = [
     ("runtime native: every native module", ["kggml-runtime/native/src/x.cpp"], ENGINES_AND_RUNTIME, ENGINES_AND_RUNTIME, "all"),
     ("core-api: every Apple project but the benchmark", ["kggml-core-api/src/commonMain/kotlin/A.kt"],
      ":kggml-audio :kggml-core-api :kggml-diffusion :kggml-llama :kggml-model-manager :kggml-runtime "
-     ":kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support :kggml-whisper", "", ""),
+     ":kggml-runtime-opencl :kggml-runtime-vulkan :kggml-test-support :kggml-upscaler :kggml-whisper", "", ""),
     ("test-support: the engines", ["kggml-test-support/src/commonMain/kotlin/A.kt"],
-     ":kggml-diffusion :kggml-llama :kggml-test-support :kggml-whisper", "", ""),
+     ":kggml-diffusion :kggml-llama :kggml-test-support :kggml-upscaler :kggml-whisper", "", ""),
+    # #292: :kggml-upscaler builds from kggml-diffusion/native's submodule and scripts.
+    ("diffusion native: diffusion and the upscaler", ["kggml-diffusion/native/cmake/kggml-sd-patch.cmake"],
+     ":kggml-diffusion :kggml-upscaler", ":kggml-diffusion :kggml-upscaler", "diffusion upscaler"),
+    ("upscaler native: the upscaler only", ["kggml-upscaler/native/src/kggml_upscaler.cpp"],
+     ":kggml-upscaler", ":kggml-upscaler", "upscaler"),
     ("two engines union", ["kggml-llama/src/commonTest/kotlin/A.kt", "kggml-whisper/src/iosTest/kotlin/B.kt"],
      ":kggml-llama :kggml-whisper", "", ""),
     ("opencl native: OpenCL only on Android", ["kggml-runtime-opencl/native/src/x.cpp"], "", "", "opencl"),
