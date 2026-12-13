@@ -7,7 +7,7 @@ import com.donfuldauer.kggml.core.InternalKggmlApi
  * (every SD 1.x / 2.x / XL model); the T5, UMT5, Qwen2 and Mistral vocabularies are the
  * `com.donfuldauer:kggml-diffusion-tokenizer-<name>` add-ons, whose `install()` registers their native data here. A
  * model whose text encoder needs a vocabulary that is not installed fails to load with an
- * [com.donfuldauer.kggml.core.InvalidInputException] that names the add-on.
+ * [com.donfuldauer.kggml.core.ModelLoadException] that names the add-on.
  *
  * Registration is process-wide, idempotent and thread-safe, with no reflection or `ServiceLoader`, so it works the same
  * on every platform. Not public API: apps call the add-on's `install()`.

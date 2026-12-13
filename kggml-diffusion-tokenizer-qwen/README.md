@@ -24,7 +24,7 @@ fun openEngine(paths: DiffusionModelPaths): DiffusionEngine {
 }
 ```
 
-- **Without the add-on**, creating a `DiffusionEngine` for one of these models fails with an `InvalidInputException`
+- **Without the add-on**, creating a `DiffusionEngine` for one of these models fails with a `ModelLoadException`
   naming `com.donfuldauer:kggml-diffusion-tokenizer-qwen` and `QwenTokenizer.install()`, before any image is generated. It is not a backend failure,
   so the engine does not fall back to another backend.
 - **Versions:** the engine refuses vocabulary data of another layout (`InvalidInputException`); import both through

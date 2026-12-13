@@ -12,7 +12,7 @@
 namespace kggml::diffusion {
 
 /// Thrown by a vocab.h function whose vocabulary no add-on registered. stable-diffusion.cpp builds its tokenizers in
-/// new_sd_ctx(), so kggml_diffusion_context_create() catches it there and returns KGGML_STATUS_INVALID_ARGUMENT
+/// new_sd_ctx(), so kggml_diffusion_context_create() catches it there and returns KGGML_STATUS_MODEL_LOAD_FAILED
 /// with what(), which names the add-on to add.
 class VocabularyMissing : public std::runtime_error {
 public:
