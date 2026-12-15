@@ -646,9 +646,13 @@ internal class FakeWhisperBridge(
         vadAborts.add(vad)
     }
 
+    override fun vadClearAbort(vad: Long) {
+        vadAborts.remove(vad)
+    }
+
     override fun vadProbabilities(vad: Long, samples: FloatArray, offset: Int, count: Int): RawFloatsResult {
         checkVadAlive(vad)
-        vadAborts.remove(vad) // a request is cleared when the next call starts, like the native library
+        // A request stays latched until vadClearAbort, like the native library.
         val input = samples.copyOfRange(offset, offset + count)
         vadProbabilityCalls.add(VadProbabilityCall(vad, input))
         val aborted = gate.run({ vad in vadAborts }) { vad in vadAborts }
@@ -673,7 +677,6 @@ internal class FakeWhisperBridge(
 
     override fun vadDetectSpeech(vad: Long, samples: FloatArray, count: Int, params: RawVadParams): RawRegionsResult {
         checkVadAlive(vad)
-        vadAborts.remove(vad)
         val input = samples.copyOf(count)
         vadDetectCalls.add(VadDetectCall(vad, input, params))
         val aborted = gate.run({ vad in vadAborts }) { vad in vadAborts }

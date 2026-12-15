@@ -216,4 +216,13 @@ const std::string & tiny_silero_truncated_path() {
     return path;
 }
 
+const std::string & tiny_silero_short_last_tensor_path() {
+    static const std::string path = [] {
+        std::vector<uint8_t> bytes = tiny_silero_bytes(SileroVariant::RANDOM);
+        bytes.resize(bytes.size() - 2); // ends inside the final tensor's payload
+        return write_file("short-last-tensor", bytes);
+    }();
+    return path;
+}
+
 } // namespace kggml::test

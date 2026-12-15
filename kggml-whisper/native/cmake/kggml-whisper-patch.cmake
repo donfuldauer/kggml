@@ -92,7 +92,71 @@ function(kggml_patch_whisper src_dir out_dir)
         _vad_load
         "${_vad_load}"
     )
-    set(_whisper "${_vad_head}${_vad_load}${_vad_tail}")
+    # #302: the VAD file loader reports the bytes it asked for, not the bytes it read, so a model cut off inside its last
+    # tensor loaded "successfully" with partial weights. The patched loader returns the byte count actually read
+    # (gcount), and the two weight reads of whisper_vad_init_with_params fail the load on a short read.
+    foreach(
+        _read_needle
+        IN
+        ITEMS
+            "loader->read(loader->context, tensor->data, ggml_nbytes(tensor));"
+            "loader->read(loader->context, read_buf.data(), read_buf.size());"
+    )
+        string(FIND "${_vad_load}" "${_read_needle}" _at)
+        string(FIND "${_vad_load}" "${_read_needle}" _at_last REVERSE)
+        if(_at EQUAL -1 OR NOT _at EQUAL _at_last)
+            message(
+                FATAL_ERROR
+                "kggml whisper.cpp patch (#302): expected one '${_read_needle}' in whisper_vad_init_with_params; "
+                "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+            )
+        endif()
+    endforeach()
+    string(
+        REPLACE "loader->read(loader->context, tensor->data, ggml_nbytes(tensor));"
+        "if (loader->read(loader->context, tensor->data, ggml_nbytes(tensor)) != ggml_nbytes(tensor)) {
+                    WHISPER_LOG_ERROR(\"%s: VAD model file is truncated\\n\", __func__);
+                    return (whisper_vad_free(vctx), nullptr);
+                }"
+        _vad_load
+        "${_vad_load}"
+    )
+    string(
+        REPLACE "loader->read(loader->context, read_buf.data(), read_buf.size());"
+        "if (loader->read(loader->context, read_buf.data(), read_buf.size()) != read_buf.size()) {
+                    WHISPER_LOG_ERROR(\"%s: VAD model file is truncated\\n\", __func__);
+                    return (whisper_vad_free(vctx), nullptr);
+                }"
+        _vad_load
+        "${_vad_load}"
+    )
+    set(_vad_loader_needle
+        "        fin->read((char *)output, read_size);
+        return read_size;"
+    )
+    string(FIND "${_vad_head}" "struct whisper_vad_context * whisper_vad_init_from_file_with_params(" _vad_file_start)
+    if(_vad_file_start EQUAL -1)
+        message(FATAL_ERROR "kggml whisper.cpp patch (#302): whisper_vad_init_from_file_with_params not found")
+    endif()
+    string(SUBSTRING "${_vad_head}" 0 ${_vad_file_start} _vad_head_before)
+    string(SUBSTRING "${_vad_head}" ${_vad_file_start} -1 _vad_file)
+    string(FIND "${_vad_file}" "${_vad_loader_needle}" _at)
+    string(FIND "${_vad_file}" "${_vad_loader_needle}" _at_last REVERSE)
+    if(_at EQUAL -1 OR NOT _at EQUAL _at_last)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#302): expected one file read lambda in whisper_vad_init_from_file_with_params; "
+            "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        REPLACE "${_vad_loader_needle}"
+        "        fin->read((char *)output, read_size);
+        return static_cast<size_t>(fin->gcount()); // kggml #302: the bytes actually read"
+        _vad_file
+        "${_vad_file}"
+    )
+    set(_whisper "${_vad_head_before}${_vad_file}${_vad_load}${_vad_tail}")
 
     set(_needle
         "        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);

@@ -179,6 +179,9 @@ TEST(Vad, InitErrors) {
               KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_EQ(kggml_whisper_vad_init_from_file(kggml::test::tiny_silero_truncated_path().c_str(), 0, &vad),
               KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(kggml_whisper_vad_init_from_file(kggml::test::tiny_silero_short_last_tensor_path().c_str(), 0, &vad),
+              KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(vad, nullptr);
     EXPECT_EQ(kggml_whisper_vad_init_from_file(kggml::test::tiny_silero_bad_layers_path().c_str(), 0, &vad),
               KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_EQ(vad, nullptr);
@@ -191,6 +194,7 @@ TEST(Vad, InitErrors) {
     EXPECT_EQ(kggml_whisper_vad_reset(nullptr), KGGML_STATUS_INVALID_ARGUMENT);
     kggml_whisper_vad_free(nullptr);
     kggml_whisper_vad_request_abort(nullptr);
+    kggml_whisper_vad_clear_abort(nullptr);
 #if defined(KGGML_WHISPER_TEST_HOOKS)
     EXPECT_EQ(kggml_whisper_test_live_vad_count(), live);
 #endif
@@ -370,8 +374,15 @@ TEST(Vad, AbortStopsBetweenBlocksAndTheHandleStaysUsable) {
               KGGML_STATUS_CANCELLED);
     ASSERT_EQ(kggml_whisper_test_vad_abort_after_blocks(vad.get(), -1), KGGML_STATUS_OK);
 
-    // A request before a call is cleared when the call starts; the handle works afterwards.
+    // A request stays latched (also one made before a call starts) until it is cleared; the handle works afterwards.
+    kggml_whisper_vad_clear_abort(vad.get());
     kggml_whisper_vad_request_abort(vad.get());
+    EXPECT_EQ(kggml_whisper_vad_detect_speech(vad.get(), pcm.data(), n, nullptr, regions.data(), 1024, &count),
+              KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(kggml_whisper_vad_probabilities(vad.get(), pcm.data(), n, probs.data(),
+                                              static_cast<int32_t>(probs.size()), &count),
+              KGGML_STATUS_CANCELLED);
+    kggml_whisper_vad_clear_abort(vad.get());
     EXPECT_EQ(kggml_whisper_vad_detect_speech(vad.get(), pcm.data(), n, nullptr, regions.data(), 1024, &count),
               KGGML_STATUS_OK)
         << kggml_whisper_last_error();

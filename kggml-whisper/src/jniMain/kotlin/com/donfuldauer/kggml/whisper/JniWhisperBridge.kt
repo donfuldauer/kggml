@@ -189,6 +189,8 @@ internal class JniWhisperBridge(loadLibraries: () -> Unit) : NativeWhisperBridge
 
     override fun vadRequestAbort(vad: Long) = KggmlWhisperJni.nativeVadRequestAbort(vad)
 
+    override fun vadClearAbort(vad: Long) = KggmlWhisperJni.nativeVadClearAbort(vad)
+
     override fun vadProbabilities(vad: Long, samples: FloatArray, offset: Int, count: Int): RawFloatsResult {
         val window = vadWindowSamples(vad)
         val probs = FloatArray(

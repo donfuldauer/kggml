@@ -729,6 +729,10 @@ JNIEXPORT void JNICALL KGGML_JNI(nativeVadRequestAbort)(JNIEnv *, jclass, jlong 
     kggml_whisper_vad_request_abort(vad_from_handle(vad));
 }
 
+JNIEXPORT void JNICALL KGGML_JNI(nativeVadClearAbort)(JNIEnv *, jclass, jlong vad) {
+    kggml_whisper_vad_clear_abort(vad_from_handle(vad));
+}
+
 /**
  * kggml_whisper_vad_probabilities() on samples[offset, offset + count), copied into native memory first (#218): `probs`
  * receives the probabilities, `outCount[0]` their number (also on BUFFER_TOO_SMALL).

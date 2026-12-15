@@ -408,6 +408,12 @@ private fun SileroVadToggle(state: WhisperStudioState, onChange: (Boolean) -> Un
                     modifier = Modifier.testTag(WhisperStudioTags.SILERO_VAD_MISSING),
                 )
             }
+            state.pendingSileroVad?.let { pending ->
+                Text(
+                    "Silero VAD turns ${if (pending) "on" else "off"} when the current operation ends.",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
     }
 }

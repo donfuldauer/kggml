@@ -136,13 +136,39 @@ class WhisperStudioSileroVadTest {
     }
 
     @Test
-    fun sileroVadCannotChangeWhileBusy() = runTest {
+    @OptIn(ExperimentalKggmlApi::class)
+    fun sileroVadChosenWhileBusyIsQueuedForTheNextOperation() = runTest {
         val h = Harness(this)
         h.controller.setVadModelPath(VAD_MODEL)
         h.controller.startLive()
         advanceUntilIdle()
         assertFalse(h.state.canToggleSileroVad)
+        // "Use in Whisper" in the Models tab while dictating: queued, the running stream keeps its detector.
         h.controller.setSileroVad(true)
+        assertFalse(h.state.sileroVad)
+        assertEquals(true, h.state.pendingSileroVad)
+        h.capture.sendMs(100)
+        advanceUntilIdle()
+        h.controller.stop()
+        advanceUntilIdle()
+        assertEquals(VadDetector.Energy, h.transcriber.streamOptions.single().vad.detector)
+        assertTrue(h.state.sileroVad, "applied when the dictation ended")
+        assertNull(h.state.pendingSileroVad)
+        with(h) { dictate() }
+        assertEquals(VadDetector.Silero(), h.transcriber.streamOptions.last().vad.detector)
+    }
+
+    @Test
+    fun aQueuedSileroVadIsDroppedWhenTheVadModelIsDeleted() = runTest {
+        val h = Harness(this)
+        h.controller.setVadModelPath(VAD_MODEL)
+        h.controller.startLive()
+        advanceUntilIdle()
+        h.controller.setSileroVad(true)
+        h.controller.setVadModelPath(null)
+        assertNull(h.state.pendingSileroVad)
+        h.controller.stop()
+        advanceUntilIdle()
         assertFalse(h.state.sileroVad)
     }
 

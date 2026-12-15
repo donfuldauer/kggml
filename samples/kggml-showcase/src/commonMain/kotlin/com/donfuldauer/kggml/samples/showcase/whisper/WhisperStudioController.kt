@@ -109,6 +109,11 @@ data class WhisperStudioState(
      * detects turns with `VadDetector.Silero` instead of by energy. Only `true` while [vadModelPath] is set.
      */
     val sileroVad: Boolean = false,
+    /**
+     * A Silero VAD choice made while busy ("Use in Whisper" in the Models tab), applied to [sileroVad] when the running
+     * operation ends; the running operation keeps its detector. `null`: nothing queued.
+     */
+    val pendingSileroVad: Boolean? = null,
     /** The configuration of the last load, and what the model runs with (device profile applied). */
     val requestedConfig: BackendConfig? = null,
     val appliedConfig: BackendConfig? = null,
@@ -252,14 +257,25 @@ class WhisperStudioController(
      */
     fun setVadModelPath(path: String?) {
         val vadPath = path?.trim()?.takeIf { it.isNotEmpty() }
-        mutableState.update { it.copy(vadModelPath = vadPath, sileroVad = it.sileroVad && vadPath != null) }
+        mutableState.update {
+            it.copy(
+                vadModelPath = vadPath,
+                sileroVad = it.sileroVad && vadPath != null,
+                pendingSileroVad = it.pendingSileroVad?.takeIf { pending -> !pending || vadPath != null },
+            )
+        }
     }
 
-    /** Uses Silero VAD for the next file transcription or live dictation (#302); needs the VAD model. */
+    /**
+     * Uses Silero VAD for the next file transcription or live dictation (#302); needs the VAD model. While busy the
+     * choice is queued ([WhisperStudioState.pendingSileroVad]) and applied when the running operation ends.
+     */
     fun setSileroVad(enabled: Boolean) {
         val current = mutableState.value
-        if (current.isBusy || (enabled && current.vadModelPath == null)) return
-        mutableState.update { it.copy(sileroVad = enabled) }
+        if (enabled && current.vadModelPath == null) return
+        mutableState.update {
+            if (it.isBusy) it.copy(pendingSileroVad = enabled) else it.copy(sileroVad = enabled, pendingSileroVad = null)
+        }
     }
 
     fun setBackgroundStress(enabled: Boolean) {
@@ -375,7 +391,10 @@ class WhisperStudioController(
                 mutableState.update { it.copy(error = t.describe(), partial = null) }
             } finally {
                 stopSignal = null
-                mutableState.update { it.copy(activity = StudioActivity.IDLE) }
+                mutableState.update {
+                    val silero = it.pendingSileroVad?.let { pending -> pending && it.vadModelPath != null } ?: it.sileroVad
+                    it.copy(activity = StudioActivity.IDLE, sileroVad = silero, pendingSileroVad = null)
+                }
             }
         }
     }

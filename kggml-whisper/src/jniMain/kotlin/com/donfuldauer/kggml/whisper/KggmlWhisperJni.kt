@@ -150,6 +150,8 @@ internal object KggmlWhisperJni {
 
     @JvmStatic external fun nativeVadRequestAbort(vad: Long)
 
+    @JvmStatic external fun nativeVadClearAbort(vad: Long)
+
     /** Probabilities of `samples[offset, offset + count)` into [probs]; `outCount[0]` = their number. */
     @JvmStatic external fun nativeVadProbabilities(
         vad: Long,

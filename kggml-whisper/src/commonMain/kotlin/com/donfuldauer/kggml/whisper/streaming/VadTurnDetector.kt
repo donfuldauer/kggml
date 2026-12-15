@@ -124,14 +124,10 @@ public data class VadConfig(
         require(maxTurnMs in WindowFloor.MIN_WINDOW_MS..30_000) {
             "maxTurnMs must be in ${WindowFloor.MIN_WINDOW_MS}..30000, was $maxTurnMs"
         }
-        require(preRollMs + maxOf(minSpeechMs, frameMs) + frameMs <= maxTurnMs) {
-            "preRollMs + minSpeechMs + frameMs must fit in maxTurnMs"
-        }
-        if (detector is VadDetector.Silero) {
-            val sileroFrameMs = VadDetector.Silero.FRAME_MS
-            require(preRollMs + maxOf(minSpeechMs, sileroFrameMs) + sileroFrameMs <= maxTurnMs) {
-                "preRollMs + minSpeechMs + 32 ms (the Silero frame) must fit in maxTurnMs"
-            }
+        // The detector's own frame: frameMs for the energy detector, 32 ms for Silero (which ignores frameMs).
+        val effectiveFrameMs = if (detector is VadDetector.Silero) VadDetector.Silero.FRAME_MS else frameMs
+        require(preRollMs.toLong() + maxOf(minSpeechMs, effectiveFrameMs) + effectiveFrameMs <= maxTurnMs) {
+            "preRollMs + minSpeechMs + the detector's frame ($effectiveFrameMs ms) must fit in maxTurnMs"
         }
     }
 
@@ -257,8 +253,8 @@ internal class VadTurnDetector(
         this(config, EnergyFrameClassifier(config.frameSamples, config.speechThreshold), onTurn)
 
     private val frameSamples = classifier.frameSamples
-    private val onsetFrames = maxOf(1, ceilDiv(WindowFloor.samplesForMs(config.minSpeechMs), frameSamples))
-    private val pauseFrames = maxOf(1, ceilDiv(WindowFloor.samplesForMs(config.trailingSilenceMs), frameSamples))
+    private val onsetFrames = framesForMs(config.minSpeechMs, frameSamples)
+    private val pauseFrames = framesForMs(config.trailingSilenceMs, frameSamples)
 
     // Up to ~1 s of frames, classified together (one native call per batch for Silero).
     private val batchFrames = maxOf(1, WhisperEngine.SAMPLE_RATE / frameSamples)
@@ -500,6 +496,12 @@ internal class VadTurnDetector(
     }
 
     private companion object {
-        fun ceilDiv(a: Int, b: Int) = (a + b - 1) / b
+        /** Frames of [frameSamples] covering [ms] (at least one), computed in `Long` so a huge [ms] cannot wrap. */
+        fun framesForMs(ms: Int, frameSamples: Int): Int {
+            val samples = ms.toLong() * WhisperEngine.SAMPLE_RATE / MS_PER_SECOND
+            return ((samples + frameSamples - 1) / frameSamples).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        }
+
+        const val MS_PER_SECOND = 1_000L
     }
 }

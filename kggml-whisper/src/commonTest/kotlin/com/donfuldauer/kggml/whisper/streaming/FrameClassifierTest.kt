@@ -5,6 +5,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -161,5 +162,28 @@ class FrameClassifierTest {
         // Turns are contiguous: each continues exactly where the previous one ended.
         for ((a, b) in turns.zipWithNext()) assertEquals(a.startSample + a.audioSamples, b.startSample)
         assertEquals(16_000L * 70, turns.last().startSample + turns.last().audioSamples)
+    }
+
+    @Test
+    fun sileroCapacityIsCheckedWithItsOwnFrameNotTheIgnoredFrameMs() {
+        // 0 + 920 + 32 fits in 1000 ms with Silero's 32 ms frame, whatever frameMs says (Silero ignores it).
+        val silero = VadConfig(frameMs = 100, minSpeechMs = 920, preRollMs = 0, maxTurnMs = 1_000, detector = VadDetector.Silero())
+        assertEquals(100, silero.frameMs)
+        // The energy detector still needs 920 + 100 ms.
+        assertFailsWith<IllegalArgumentException> {
+            VadConfig(frameMs = 100, minSpeechMs = 920, preRollMs = 0, maxTurnMs = 1_000)
+        }
+    }
+
+    @Test
+    fun aHugeTrailingSilenceNeverWrapsToASingleFramePause() {
+        // 200,000,000 ms is 3.2e9 samples: past Int.MAX_VALUE. One quiet frame must not commit the turn.
+        val scripted = Scripted { if (it < 20L) 0.9f else 0.05f }
+        val turns = mutableListOf<SpeechTurn>()
+        val config = VadConfig(trailingSilenceMs = 200_000_000, detector = VadDetector.Silero())
+        val vad = VadTurnDetector(config, scripted.classifier) { turns += it }
+        vad.accept(FloatArray(512 * 60))
+        assertTrue(turns.isEmpty(), "$turns")
+        assertEquals(VadState.TRAILING_PAUSE, vad.state, "still waiting for the pause to end")
     }
 }

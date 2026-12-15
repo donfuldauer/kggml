@@ -151,8 +151,11 @@ internal interface NativeWhisperBridge {
     /** `kggml_whisper_vad_reset()`: a new, unrelated audio stream. */
     fun vadReset(vad: Long): Int
 
-    /** `kggml_whisper_vad_request_abort()`. Lock-free, any thread. */
+    /** `kggml_whisper_vad_request_abort()`: latched until [vadClearAbort]. Lock-free, any thread. */
     fun vadRequestAbort(vad: Long)
+
+    /** `kggml_whisper_vad_clear_abort()`: drops a latched request before a new detection is armed. */
+    fun vadClearAbort(vad: Long)
 
     /**
      * `kggml_whisper_vad_probabilities()` on [count] samples of [samples] starting at [offset], continuing the LSTM

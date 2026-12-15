@@ -848,8 +848,8 @@ public class WhisperEngine internal constructor(
         call: () -> T,
     ): T {
         val job = currentCoroutineContext().job
-        // A VAD call clears its own request when it starts; it is set again below if close() already fired.
-        if (abort === CONTEXT_ABORT) bridge.clearAbort(current)
+        // Drop a stale request before arming: one that fires after this point stays latched through native entry.
+        if (abort === CONTEXT_ABORT) bridge.clearAbort(current) else bridge.vadClearAbort(current)
         // Safe to swap while disarmed: disarm() waited for every fire() that could still use the previous action.
         abortAction.store(abort)
         abortGate.arm(current)

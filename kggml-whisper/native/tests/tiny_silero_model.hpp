@@ -30,6 +30,9 @@ const std::string & tiny_silero_bad_layers_path();
 /// The RANDOM model cut off in the middle of its tensors.
 const std::string & tiny_silero_truncated_path();
 
+/// The RANDOM fixture missing the last two bytes of its final tensor's payload (a download cut short at the very end).
+const std::string & tiny_silero_short_last_tensor_path();
+
 /// Lower-case hex SHA-256 of `bytes`.
 std::string sha256_hex(const std::vector<uint8_t> & bytes);
 

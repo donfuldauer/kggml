@@ -358,15 +358,18 @@ KGGML_WHISPER_API kggml_status kggml_whisper_vad_reset(kggml_whisper_vad * vad);
 /**
  * Requests cancellation of the kggml_whisper_vad_probabilities() / kggml_whisper_vad_detect_speech() call running (or
  * next started) on `vad`: it returns CANCELLED at the next 30.72 s block. Lock-free, any thread, like
- * kggml_whisper_request_abort(). The request is cleared when the next call starts.
+ * kggml_whisper_request_abort(). The request stays latched until kggml_whisper_vad_clear_abort().
  */
 KGGML_WHISPER_API void kggml_whisper_vad_request_abort(kggml_whisper_vad * vad);
+
+/** Clears a latched kggml_whisper_vad_request_abort(). Call it before starting a new detection. */
+KGGML_WHISPER_API void kggml_whisper_vad_clear_abort(kggml_whisper_vad * vad);
 
 /**
  * Streaming: one speech probability per window of `samples` (16 kHz mono, `n_samples`), continuing the LSTM state of
  * the previous call (no reset); a partial last window is zero-padded. Needs `capacity` >= ceil(n_samples / window):
  * otherwise BUFFER_TOO_SMALL before any work, with that count in *out_count (pass out_probs = NULL, capacity = 0 to
- * query). CANCELLED when aborted (the LSTM state is then undefined: reset before reuse).
+ * query). CANCELLED when aborted (the LSTM state is then undefined: clear the abort and reset before reuse).
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_vad_probabilities(kggml_whisper_vad * vad, const float * samples,
                                                                int32_t n_samples, float * out_probs, int32_t capacity,
@@ -374,9 +377,11 @@ KGGML_WHISPER_API kggml_status kggml_whisper_vad_probabilities(kggml_whisper_vad
 
 /**
  * Offline: resets the LSTM state, detects speech in `samples` (16 kHz mono) in abortable 30.72 s blocks and returns its
- * regions (ms) with upstream's segmentation (`params` may be NULL for defaults). If `capacity` is too small (or
- * out_regions is NULL with regions found), returns BUFFER_TOO_SMALL with the region count in *out_count; the result is
- * kept, so an immediate retry with the same samples pointer, count and params returns it without detecting again.
+ * regions (ms, within the input) with upstream's segmentation (`params` may be NULL for defaults). If `capacity` is too
+ * small (or out_regions is NULL with regions found), returns BUFFER_TOO_SMALL with the region count in *out_count; the
+ * result is kept for the immediate retry only: the next kggml_whisper_vad_detect_speech() with the same samples
+ * pointer, count and params returns it without detecting again, and any other call on the handle (reset,
+ * probabilities, a different request) drops it. Do not refill the buffer between the query and the retry.
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_vad_detect_speech(kggml_whisper_vad * vad, const float * samples,
                                                                int32_t n_samples,

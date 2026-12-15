@@ -59,6 +59,7 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_with_stat
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_upstream_commit
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_upstream_version
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_uses_gpu
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_clear_abort
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_default_params
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_detect_speech
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_free
@@ -309,6 +310,8 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
     override fun vadReset(vad: Long): Int = kggml_whisper_vad_reset(vadOf(vad)).toInt()
 
     override fun vadRequestAbort(vad: Long) = kggml_whisper_vad_request_abort(vadOf(vad))
+
+    override fun vadClearAbort(vad: Long) = kggml_whisper_vad_clear_abort(vadOf(vad))
 
     override fun vadProbabilities(vad: Long, samples: FloatArray, offset: Int, count: Int): RawFloatsResult = memScoped {
         if (offset < 0 || count < 0 || offset > samples.size - count) {
