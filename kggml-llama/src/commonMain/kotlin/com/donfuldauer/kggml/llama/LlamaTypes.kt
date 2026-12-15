@@ -204,6 +204,12 @@ public sealed class LlamaImage : LlamaMedia {
         /** The dimensions, without the pixels. */
         override fun toString(): String = "LlamaImage.Rgb(${width}x$height)"
     }
+
+    /** This image as the bridges pass it (the bytes by reference). */
+    internal fun toRawImage(): RawMedia = when (this) {
+        is Encoded -> RawMedia(RawMedia.KIND_IMAGE_ENCODED, 0, 0, 0, 0, bytes)
+        is Rgb -> RawMedia(RawMedia.KIND_IMAGE_RGB, width, height, 0, 0, pixels)
+    }
 }
 
 /**

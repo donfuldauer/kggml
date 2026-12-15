@@ -100,6 +100,13 @@ public sealed class LlamaAudio : LlamaMedia {
         override fun toString(): String = "LlamaAudio.Encoded(${bytes.size} bytes)"
     }
 
+    /** This clip as the bridges pass it (the samples or bytes by reference). */
+    internal fun toRawAudio(): RawMedia = when (this) {
+        is Pcm -> RawMedia(RawMedia.KIND_AUDIO_PCM_F32, 0, 0, sampleRate, channels, samples)
+        is Pcm16 -> RawMedia(RawMedia.KIND_AUDIO_PCM_S16, 0, 0, sampleRate, channels, samples)
+        is Encoded -> RawMedia(RawMedia.KIND_AUDIO_ENCODED, 0, 0, 0, 0, bytes)
+    }
+
     private companion object {
         private const val MIN_SAMPLE_RATE = 1_000
         private const val MAX_SAMPLE_RATE = 384_000
@@ -133,9 +140,6 @@ internal class RawMedia(val kind: Int, val width: Int, val height: Int, val samp
 
 /** This media item as the bridges pass it (the arrays by reference). */
 internal fun LlamaMedia.toRaw(): RawMedia = when (this) {
-    is LlamaImage.Encoded -> RawMedia(RawMedia.KIND_IMAGE_ENCODED, 0, 0, 0, 0, bytes)
-    is LlamaImage.Rgb -> RawMedia(RawMedia.KIND_IMAGE_RGB, width, height, 0, 0, pixels)
-    is LlamaAudio.Pcm -> RawMedia(RawMedia.KIND_AUDIO_PCM_F32, 0, 0, sampleRate, channels, samples)
-    is LlamaAudio.Pcm16 -> RawMedia(RawMedia.KIND_AUDIO_PCM_S16, 0, 0, sampleRate, channels, samples)
-    is LlamaAudio.Encoded -> RawMedia(RawMedia.KIND_AUDIO_ENCODED, 0, 0, 0, 0, bytes)
+    is LlamaImage -> toRawImage()
+    is LlamaAudio -> toRawAudio()
 }
