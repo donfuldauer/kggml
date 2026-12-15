@@ -817,21 +817,9 @@ public class WhisperEngine internal constructor(
         return languageDetection(result.probabilities)
     }
 
-    /**
-     * [options] with its language normalized and checked against the loaded model (before anything is queued). An
-     * English-only model also rejects [TranscriptionOptions.translate]: whisper.cpp only emits the translate task token
-     * for multilingual models, so it would silently return an English transcript instead (#400).
-     */
-    private fun withCheckedLanguage(options: TranscriptionOptions): TranscriptionOptions {
-        val loaded = languages.load()
-        if (options.translate && !loaded.multilingual) {
-            throw InvalidInputException(
-                "cannot translate: the model ($modelPath) is English-only; translation needs a multilingual model",
-            )
-        }
-        val normalized = WhisperLanguages.normalize(options.language, loaded.count)
-        return if (normalized == options.language) options else options.copy(language = normalized)
-    }
+    /** [options] checked against the loaded model before anything is queued ([checkedLanguage]). */
+    private fun withCheckedLanguage(options: TranscriptionOptions): TranscriptionOptions =
+        languages.load().let { checkedLanguage(options, it.multilingual, it.count, modelPath) }
 
     private fun checkDetectable(size: Int, sampleRate: Int, channels: Int): Int {
         check(!isClosed) { "WhisperEngine is closed" }

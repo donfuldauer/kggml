@@ -18,6 +18,26 @@ internal val VAD_ABORT: (NativeWhisperBridge, Long) -> Unit = { bridge, handle -
 
 internal const val MS_PER_SECOND = 1_000L
 
+/**
+ * [options] with its language normalized and checked against a model with [languageCount] languages. An English-only
+ * model ([multilingual] `false`) also rejects [TranscriptionOptions.translate]: whisper.cpp only emits the translate
+ * task token for multilingual models, so it would silently return an English transcript instead (#400).
+ */
+internal fun checkedLanguage(
+    options: TranscriptionOptions,
+    multilingual: Boolean,
+    languageCount: Int,
+    modelPath: String,
+): TranscriptionOptions {
+    if (options.translate && !multilingual) {
+        throw InvalidInputException(
+            "cannot translate: the model ($modelPath) is English-only; translation needs a multilingual model",
+        )
+    }
+    val normalized = WhisperLanguages.normalize(options.language, languageCount)
+    return if (normalized == options.language) options else options.copy(language = normalized)
+}
+
 internal inline fun convert(
     bridge: NativeWhisperBridge,
     frames: Int,
