@@ -10,7 +10,7 @@ tag ([samples/README.md](../README.md)). The Android app also depends on the `kg
 | Hardware Backend Inspector | 1 | Compute backends (CPU, Metal, Vulkan, OpenCL, Core ML) with their GPU device names and, for an unavailable one, why (`KggmlRuntime.unavailableReason`), thread counts and version metadata from `KggmlRuntime`. |
 | **Model Manager** | 4 | Curated catalog, resumable downloads, SHA-256 status, GGUF / Whisper header metadata with a peak-RAM estimate, and manual / OS low-memory eviction, with `:kggml-model-manager`. |
 | **Live Whisper Dictation & Audio Studio** | 3 | Live microphone dictation and PCM file transcription with `:kggml-whisper`. |
-| **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). |
+| **LLM Chat, Structured Output & Vision** | 4 | Multi-turn streaming chat with a choice of chat template (the model's, a builtin format or custom Jinja), thinking switch, template variables and the rendered prompt, thread / GPU-layer controls, KV-cache snapshots, JSON-schema extraction with live validation, embeddings, in-memory VLM image analysis, recorded audio clips for audio-language models and teacher-forced token scoring with `:kggml-llama` (llama.cpp + libmtmd). |
 | **Diffusion Image Studio** | 4 | Text-to-image with prompt / negative prompt, steps, CFG, seed, width / height checked against the model's size multiple, live progress, cancel and PNG export with `:kggml-diffusion`. |
 
 Every engine screen has a **Use device profile** switch (`BackendConfig.useDeviceProfile`, on by default) and, once
@@ -73,7 +73,7 @@ callback.
   given as a custom path, system prompt, compute backend, **CPU threads** (Auto or 1…), **GPU layers** (All,
   or a count; always 0 on CPU) and max tokens. **Load model / Reload with these settings** applies them right away;
   otherwise a changed setting reloads the engine on next use (the old one is closed). The card shows the backend in
-  use and its GPU, threads, GPU layers, context, vision support and whether the engine is resident or was evicted,
+  use and its GPU, threads, GPU layers, context, vision and audio support and whether the engine is resident or was evicted,
   followed by the **Runs with:** and **Fallback:** lines.
 - **Chat template:** the screen never formats prompts itself. Chat, structured output and vision all call
   `LlamaEngine.chat` (experimental, #289) with the conversation as `ChatMessage`s and the `ChatOptions` of the
@@ -104,6 +104,15 @@ callback.
   generated tokens. The prefill part is shown only when the whole prompt was evaluated: the first reply after the
   model was loaded (or reloaded) or the conversation was cleared. A later turn only evaluates the part of the prompt
   after the cached prefix, so its status line leaves the prefill out and shows decode and TTFT only.
+- **Audio clips (libmtmd, #297):** with an audio-language model and its projector (Qwen2-Audio, Ultravox, Voxtral, …;
+  the card reads *audio yes*, `LlamaEngine.supportsAudio`), **Attach audio** records a clip with the Whisper Studio's
+  microphone (`kggml-audio`, same permission handling: Android asks for `RECORD_AUDIO` at start, iOS on first use):
+  tap to start, tap **Stop recording** to stop; the recording stops by itself at 30 s. The pending clip is shown as
+  *Audio clip (12.3 s)* with **Remove**, and the next message carries it in `ChatMessage.media` as `LlamaAudio.Pcm`
+  with the microphone's sample rate and channel count (libmtmd downmixes and resamples it in memory; **no audio file
+  is written**). A clip without text can be sent on its own. Every later turn passes the conversation with its clips
+  again, so they are re-encoded (each started 30 s costs one full encoder pass). The button stays disabled until a
+  model whose projector takes audio is loaded.
 - **KV-cache snapshots:** **Save KV snapshot** stores `LlamaEngine.saveSession()` bytes in memory with the
   conversation; **Restore** loads them back with `restoreSession()` and the conversation it belonged to.
 - **Structured output:** a JSON schema (editable, checked live) is compiled to a GBNF grammar with
@@ -253,7 +262,10 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
     (system prompt first), the model's own template or the ChatML fallback for a model without one, cancel mid-stream,
     in-band and load errors, thread / GPU-layer / backend reloads, snapshot save / restore, clear, eviction and
     reload, JSON-schema extraction (grammar, greedy, live validation, schema violations, invalid schema), embedding
-    similarity, VLM bytes from a path / gallery / camera, missing projector.
+    similarity, VLM bytes from a path / gallery / camera, missing projector. `LlmChatAudioTest`: **Attach audio**
+    (enabled only with a microphone and a model that takes audio, record / stop, the 30 s cap, the clip reaching
+    `chat` as `LlamaAudio.Pcm` in the capture's rate and channels, a clip alone, remove, microphone errors, an empty
+    recording).
   - `LlmChatTimingTest`: prefill / decode / TTFT status (virtual clock); the prefill only when the whole prompt was
     evaluated (first reply after a load or **Clear**, not after a cached turn, a restored snapshot or an extraction);
     a failing token count still ends the streaming reply.
@@ -339,6 +351,10 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 7. **Vision** with *SmolVLM 256M* + its projector: pick a photo from the library and take
    one with the camera; **Analyze image** describes each correctly. Confirm no image file appeared in the app's cache /
    temp directories (Android `adb shell run-as … ls cache files`, iOS app container `tmp/`).
+8. **Attach audio** (#297) with an audio-language model + its projector (e.g. *Ultravox* or *Qwen2-Audio* GGUFs with
+   their `mmproj`) on desktop, Android and iPhone: the card reads *audio yes*; record a spoken question of ~5 s, stop,
+   send with *What is said in this clip?*: the reply reflects what was said. Record for longer than 30 s: the recording
+   stops by itself and the chip reads *Audio clip (30.0 s)*. No audio file appears in the cache / temp directories.
 
 ### Diffusion Image Studio on hardware
 

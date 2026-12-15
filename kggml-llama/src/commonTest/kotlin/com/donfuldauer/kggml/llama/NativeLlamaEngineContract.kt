@@ -500,15 +500,10 @@ abstract class NativeLlamaEngineContract {
 
     // ---- multimodal (libmtmd) ----------------------------------------------------------------------------
 
+    /** Vision and audio projectors load next to the model; audio prompts (#297, bodies in NativeAudioChecks.kt). */
     @Test
-    fun visionProjectorLoadsNextToTheModel() = nativeTest {
-        visionEngine().use { engine ->
-            assertTrue(engine.supportsVision)
-            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
-            assertFalse(engine.usesGpu)
-        }
-        cpuEngine().use { assertFalse(it.supportsVision) }
-    }
+    fun projectorsLoadNextToTheModelAndAudioPromptsWork() =
+        nativeTest { NativeAudioChecks.run(modelPath, ::writeTempFile, ::deleteFile, { visionEngine() }, { cpuEngine() }) }
 
     @Test
     fun unloadableProjectorsFailTyped() = nativeTest {

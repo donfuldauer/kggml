@@ -23,6 +23,7 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.plusAssign
+import kotlin.jvm.JvmName
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,7 +59,7 @@ import kotlinx.coroutines.job
  * token where the two best candidates are nearly tied, and the outputs differ from there on (#311).
  *
  * With [LlamaEngineOptions.projectorPath] a multimodal projector (libmtmd) is loaded as well, on the backend the model
- * runs on, enabling image prompts (see [LlamaEngine.generate] with images). Projectors need the multimodal add-on
+ * runs on, enabling image and audio prompts (see [LlamaEngine.generate] with media). Projectors need the multimodal add-on
  * (`com.donfuldauer:kggml-llama-multimodal`, installed with `LlamaMultimodal.install()`); without it the engine fails
  * with [com.donfuldauer.kggml.core.InvalidInputException] before the model loads. If the GPU refuses the projector weights,
  * the load fails with [com.donfuldauer.kggml.core.BackendUnavailableException], or, with
@@ -201,9 +202,16 @@ private class LlamaLoaded(
     val info: LlamaModelInfo,
     /** The effective context window and whether it can shift (#290). */
     val window: ContextWindow,
-    override val supportsVision: Boolean,
+    /** What the projector accepts (all `false` without one). */
+    caps: RawMtmdCaps,
     val chatTemplate: String?,
 ) : LoadedModelView {
+    override val supportsVision: Boolean = caps.vision
+    override val supportsAudio: Boolean = caps.audio
+
+    /** The audio encoder's sample rate when [supportsAudio], else `null`. */
+    val audioSampleRate: Int? = caps.audioSampleRate.takeIf { caps.audio && it > 0 }
+
     val backend: ComputeBackend get() = outcome.backend
     override val contextLength: Int get() = window.length
     override val supportsContextShift: Boolean get() = window.canShift
@@ -211,35 +219,35 @@ private class LlamaLoaded(
     override val modelHasTemplate: Boolean get() = chatTemplate != null
 }
 
-/** What [LlamaEngine]'s single decode path evaluates: a prompt, its images, and how to tokenize it. */
+/** What [LlamaEngine]'s single decode path evaluates: a prompt, its media (images, audio), and how to tokenize it. */
 internal class PromptInput(
     val text: String,
-    val images: List<LlamaImage>,
+    val media: List<LlamaMedia>,
     val addSpecial: Boolean,
     val parseSpecial: Boolean,
-    /** Prepend one media marker per image when [text] has none ([LlamaEngine.generate]); a rendered chat has them. */
+    /** Prepend one media marker per item when [text] has none ([LlamaEngine.generate]); a rendered chat has them. */
     val prependMarkers: Boolean,
     /** The conversation of a [LlamaEngine.chat] with [ChatOptions.contextShift], for turn-aligned shifting. */
     val chat: ChatShiftState? = null,
 ) {
-    /** [text] for libmtmd: with one [marker] per image (each on its own line) prepended if it has none and may get them. */
+    /** [text] for libmtmd: with one [marker] per media item (each on its own line, in order) prepended if it has none and may. */
     fun textWithMarkers(marker: String): String = if (!prependMarkers || text.contains(marker)) {
         text
     } else {
         buildString {
-            repeat(images.size) { append(marker).append('\n') }
+            repeat(media.size) { append(marker).append('\n') }
             append(text)
         }
     }
 
     companion object {
         /** A [LlamaEngine.generate] prompt, tokenized as [options] say. */
-        fun raw(prompt: String, images: List<LlamaImage>, options: GenerationOptions): PromptInput =
-            PromptInput(prompt, images, options.addSpecialTokens, options.parseSpecialTokens, prependMarkers = true)
+        fun raw(prompt: String, media: List<LlamaMedia>, options: GenerationOptions): PromptInput =
+            PromptInput(prompt, media, options.addSpecialTokens, options.parseSpecialTokens, prependMarkers = true)
 
         /** A rendered [LlamaEngine.chat] prompt: BOS as the vocabulary requires, control tokens parsed, markers in place. */
         fun chat(rendered: RenderedChat, state: ChatShiftState? = null): PromptInput =
-            PromptInput(rendered.text, rendered.images, addSpecial = true, parseSpecial = true, prependMarkers = false, chat = state)
+            PromptInput(rendered.text, rendered.media, addSpecial = true, parseSpecial = true, prependMarkers = false, chat = state)
     }
 }
 
@@ -258,8 +266,10 @@ internal class PromptInput(
  * [saveSession] / [restoreSession] serialize that KV cache to a `ByteArray` and back, on this or another engine
  * with the same model.
  *
- * **Images.** With a projector ([LlamaEngineOptions.projectorPath]) prompts may carry in-memory [LlamaImage]s
- * (vision-language models such as LLaVA, Gemma 3, Qwen-VL or SmolVLM): see [generate] with images.
+ * **Images and audio.** With a projector ([LlamaEngineOptions.projectorPath]) prompts may carry in-memory [LlamaImage]s
+ * (vision-language models such as LLaVA, Gemma 3, Qwen-VL or SmolVLM, [supportsVision]) and [LlamaAudio] clips
+ * (audio-language models such as Qwen2-Audio, Ultravox or Voxtral, [supportsAudio]): see [generate] with images or
+ * with media.
  *
  * **Chat.** [chat] takes a list of [ChatMessage]s instead of a prompt and renders it with the model's chat template
  * (or an override, [ChatOptions.template]); the rendered prompt then takes the same path as [generate].
@@ -383,6 +393,27 @@ public class LlamaEngine internal constructor(
         get() = loadedState().supportsVision
 
     /**
+     * `true` if a projector ([LlamaEngineOptions.projectorPath]) with an audio encoder for regular prompts is loaded:
+     * [LlamaAudio] clips are accepted. `false` without a projector, for vision-only projectors, and for projectors whose
+     * audio input is stream-only (realtime transcription models) or a voice reference of a speech-output model.
+     *
+     * Experimental: audio input follows libmtmd, whose API and marker conventions are still changing upstream.
+     */
+    @ExperimentalKggmlApi
+    public val supportsAudio: Boolean
+        get() = loadedState().supportsAudio
+
+    /**
+     * The sample rate (Hz) the projector's audio encoder expects, to which every [LlamaAudio] clip is resampled (16 000
+     * for the Whisper-style encoders), or `null` without [supportsAudio].
+     *
+     * Experimental: audio input follows libmtmd, whose API and marker conventions are still changing upstream.
+     */
+    @ExperimentalKggmlApi
+    public val audioSampleRate: Int?
+        get() = loadedState().audioSampleRate
+
+    /**
      * The model's `tokenizer.chat_template` (Jinja source, or a builtin format's name such as llama.cpp's
      * `"mistral-v7-tekken"` for GGUFs without one), or `null` if the GGUF has none. Read at load; [chat] renders with
      * it by default ([ChatTemplate.Model]).
@@ -426,7 +457,7 @@ public class LlamaEngine internal constructor(
     @ExperimentalKggmlApi
     public fun resetSpeculativeStats(): Unit = draft.reset()
 
-    /** Number of tokens (KV-cache positions, including image embeddings) currently held in the session. */
+    /** Number of tokens (KV-cache positions, including image and audio embeddings) currently held in the session. */
     public val sessionTokenCount: Int
         get() = session.size
 
@@ -497,7 +528,38 @@ public class LlamaEngine internal constructor(
         prompt: String,
         images: List<LlamaImage>,
         options: GenerationOptions = GenerationOptions.DEFAULT,
-    ): Flow<TokenEvent> = images.toList().let { attached ->
+    ): Flow<TokenEvent> = generate(prompt = prompt, media = images, options = options)
+
+    /**
+     * Streams the continuation of a multimodal [prompt] with in-memory [media]: images ([LlamaImage], needing
+     * [supportsVision]) and audio clips ([LlamaAudio], needing [supportsAudio]), in marker order. Events, session,
+     * cancellation and markers behave as for [generate] with images: [prompt] holds one [MEDIA_MARKER] per item, in the
+     * order of [media]; a prompt without any marker gets one marker per item prepended in that order, each on its own
+     * line. An empty [media] list is the same as [generate] without media.
+     *
+     * **Audio.** libmtmd converts each clip in memory to mono float PCM at [audioSampleRate] (16-bit scaling, channel
+     * average, resampling; WAV / MP3 / FLAC bytes are decoded with miniaudio, never written to disk) and encodes it in
+     * 30 s chunks: every started chunk is a full encoder pass and adds the projector's tokens per chunk to the context,
+     * so give clips longer than a few seconds a larger [LlamaContextConfig.contextLength]. Cancellation is checked
+     * between chunks: one 30 s chunk (like one image) is encoded without interruption, which bounds how long a cancel
+     * takes. The session holds the clip's positions as media, like an image's.
+     *
+     * Reported as [TokenEvent.Error] with [InvalidInputException]: no projector; an image without [supportsVision] or a
+     * clip without [supportsAudio] (the message names the media index); a marker / media count mismatch; undecodable
+     * bytes (including audio bytes in [LlamaImage.Encoded]); a clip shorter than 2 samples after conversion; a prompt
+     * that does not fit the context.
+     *
+     * Experimental: multimodal input follows libmtmd, whose API and marker conventions are still changing upstream.
+     *
+     * @throws IllegalStateException immediately if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    @JvmName("generateMedia")
+    public fun generate(
+        prompt: String,
+        media: List<LlamaMedia>,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+    ): Flow<TokenEvent> = media.toList().let { attached ->
         generation(options, null) { PromptInput.raw(prompt, attached, options).also { shifting.reset() } }
     }
 
@@ -523,10 +585,10 @@ public class LlamaEngine internal constructor(
      *   text parsed; [GenerationOptions.addSpecialTokens] and [GenerationOptions.parseSpecialTokens] are ignored.
      *   Control-token text inside a message's content is parsed as a control token too, so do not pass untrusted text
      *   that could contain such markers.
-     * - **Images.** [ChatMessage.images] need a projector with vision ([supportsVision]). A message's content holds one
-     *   [MEDIA_MARKER] per image, or none (one marker per image is then prepended, without a separator). A
-     *   conversation with images is evaluated like [generate] with images: it starts a new session, so every turn
-     *   re-encodes its images.
+     * - **Media.** [ChatMessage.media] need a projector that accepts them: images [supportsVision], audio clips
+     *   [supportsAudio]. A message's content holds one [MEDIA_MARKER] per item, or none (one marker per item is then
+     *   prepended in order, without a separator). A conversation with media is evaluated like [generate] with media: it
+     *   starts a new session, so every turn re-encodes its media.
      *
      * Reported as a terminal [TokenEvent.Error] with [InvalidInputException]: invalid messages, a model without a chat
      * template (use [ChatTemplate.Builtin] or [ChatTemplate.Jinja]), a template that does not parse or raises an error
@@ -635,6 +697,22 @@ public class LlamaEngine internal constructor(
         images: List<LlamaImage>,
         options: GenerationOptions = GenerationOptions.DEFAULT,
     ): GenerationResult = generate(prompt, images, options).collectResult(options)
+
+    /**
+     * Runs the multimodal [generate] with [media] (images and audio clips) to completion and returns the generated text.
+     *
+     * Experimental: multimodal input follows libmtmd, whose API and marker conventions are still changing upstream.
+     *
+     * @throws InferenceException for the failure a [TokenEvent.Error] would report.
+     * @throws IllegalStateException if the engine is closed.
+     */
+    @ExperimentalKggmlApi
+    @JvmName("generateTextMedia")
+    public suspend fun generateText(
+        prompt: String,
+        media: List<LlamaMedia>,
+        options: GenerationOptions = GenerationOptions.DEFAULT,
+    ): GenerationResult = generate(prompt, media, options).collectResult(options)
 
     /**
      * Tokenizes UTF-8 [text] with the model's vocabulary.
@@ -943,8 +1021,8 @@ public class LlamaEngine internal constructor(
             val nCtx = if (adopted) bridge.contextSize(context) else null
             nCtx?.let { bridge.check(it.status, "kggml_llama_context_n_ctx", requested) }
             val backend = LlamaBackendKind.toComputeBackend(raw.backend) ?: requested
-            val vision = when (val path = options.projectorPath) {
-                null -> false
+            val caps = when (val path = options.projectorPath) {
+                null -> RawMtmdCaps(LlamaStatus.OK)
                 else -> if (adopted) {
                     val params = projectorParams(backendConfig, options, backend)
                     bridge.loadProjector(newModel, path, params, fallback.takeIf { mayFallBack }) { projector = it }
@@ -952,7 +1030,7 @@ public class LlamaEngine internal constructor(
                     null
                 }
             }
-            if (nCtx != null && vision != null) {
+            if (nCtx != null && caps != null) {
                 loadDraft(bridge, backend, nCtx.value)
                 fingerprint = SessionCodec.Fingerprint(raw.vocabularySize, raw.embeddingSize, raw.layerCount)
                 loaded.store(
@@ -961,14 +1039,14 @@ public class LlamaEngine internal constructor(
                         usesGpu = raw.usesGpu,
                         info = info,
                         window = ContextWindow(nCtx.value, bridge.contextCanShift(context, requested)),
-                        supportsVision = vision,
+                        caps = caps,
                         chatTemplate = template,
                     ),
                 )
             } else {
                 freeAll()
             }
-            return nCtx != null && vision != null
+            return nCtx != null && caps != null
         } catch (failure: Throwable) {
             freeAll()
             throw failure
@@ -1055,21 +1133,10 @@ public class LlamaEngine internal constructor(
             val prompt = input(bridge)
             val nCtx = contextLength
             var promptTokens = IntArray(0)
-            if (prompt.images.isEmpty()) {
-                promptTokens = bridge.tokenizeText(model, prompt.text, prompt.addSpecial, prompt.parseSpecial)
-                if (promptTokens.isEmpty()) throw InvalidInputException("prompt produced no tokens")
-                if (promptTokens.size >= nCtx) {
-                    throw InvalidInputException("prompt is ${promptTokens.size} tokens; the context fits $nCtx (incl. output)")
-                }
+            if (prompt.media.isEmpty()) {
+                promptTokens = bridge.textPromptTokens(model, prompt, nCtx)
             } else {
-                chunks = bridge.tokenizeMultimodal(projector, loadedState().supportsVision, prompt)
-                val info = bridge.mtmdChunksInfo(chunks)
-                bridge.check(info.status, "kggml_llama_mtmd_chunks_info")
-                if (info.positions >= nCtx) {
-                    throw InvalidInputException(
-                        "prompt with ${info.images} image(s) needs ${info.positions} positions; the context fits $nCtx (incl. output)",
-                    )
-                }
+                chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, nCtx)
             }
             val created = bridge.samplerCreate(model, options.toRaw())
             bridge.check(created.status, "kggml_llama_sampler_create")
@@ -1078,7 +1145,7 @@ public class LlamaEngine internal constructor(
 
             abortable(bridge, context) {
                 if (chunks != 0L) {
-                    // The chunks hold the preprocessed images: release them as soon as they are in the KV cache.
+                    // The chunks hold the preprocessed media: release them as soon as they are in the KV cache.
                     val evaluated = chunks
                     chunks = 0L
                     evaluateMultimodal(bridge, evaluated)
@@ -1089,7 +1156,7 @@ public class LlamaEngine internal constructor(
                     if (draft.active) throwOnFailure(bridge, draft.sync(bridge, session.snapshot()), "kggml_llama_speculative_sync")
                 }
                 val shift = shifting.begin(contextShift, promptTokens.size, prompt.chat)
-                TokenLoop(loopHost, bridge, sampler, options, shift, speculate = draft.active && prompt.images.isEmpty()).run(out)
+                TokenLoop(loopHost, bridge, sampler, options, shift, speculate = draft.active && prompt.media.isEmpty()).run(out)
             }
         } catch (e: InferenceException) {
             out.send(TokenEvent.Error(e))
@@ -1100,8 +1167,8 @@ public class LlamaEngine internal constructor(
     }
 
     /**
-     * Starts a new session with [chunks] (text + images), leaving the logits of the last prompt token readable, and
-     * frees [chunks]. Image positions have no token id: the session records them as [IMAGE_POSITION], which never
+     * Starts a new session with [chunks] (text + media), leaving the logits of the last prompt token readable, and
+     * frees [chunks]. Media positions have no token id: the session records them as [MEDIA_POSITION], which never
      * matches a prompt token, so no later prompt reuses them as a prefix.
      */
     private suspend fun evaluateMultimodal(bridge: NativeLlamaBridge, chunks: Long) {
@@ -1115,7 +1182,7 @@ public class LlamaEngine internal constructor(
             // drop partially evaluated chunks
             throwAfterCleanup(bridge, result.status, "kggml_llama_mtmd_eval_chunks") { clearSessionOnThread(bridge) }
         }
-        session.set(IntArray(maxOf(result.value, 16)) { IMAGE_POSITION }, result.value)
+        session.set(IntArray(maxOf(result.value, 16)) { MEDIA_POSITION }, result.value)
     }
 
     /** Evaluates the part of [tokens] not already in the session, leaving the logits of the last token readable. */
@@ -1165,9 +1232,9 @@ public class LlamaEngine internal constructor(
     /** Constants and factory functions of [LlamaEngine]. */
     public companion object {
         /**
-         * Stands for one image in a multimodal prompt (libmtmd's default media marker).
+         * Stands for one media item (image or audio clip) in a multimodal prompt (libmtmd's default media marker).
          *
-         * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
+         * Experimental: multimodal input follows libmtmd, whose API and marker conventions are still changing upstream.
          */
         @ExperimentalKggmlApi
         public const val MEDIA_MARKER: String = "<__media__>"

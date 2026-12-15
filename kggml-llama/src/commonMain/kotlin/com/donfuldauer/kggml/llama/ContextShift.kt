@@ -12,7 +12,7 @@ import kotlin.math.floor
  *
  * The discarded tokens disappear without the model seeing the gap, so the quality of what follows depends on the model.
  * Models whose memory cannot shift ([LlamaEngine.supportsContextShift] is `false`: M-RoPE vision models such as
- * Qwen2-VL, recurrent and hybrid models such as Mamba, RWKV, Jamba, Granite-H or LFM2) and sessions holding images
+ * Qwen2-VL, recurrent and hybrid models such as Mamba, RWKV, Jamba, Granite-H or LFM2) and sessions holding media
  * still end with `CONTEXT_FULL`. With a quantized K cache every shift re-quantizes the keys, so error accumulates over
  * many shifts. With [GenerationOptions.UNLIMITED] tokens a shifting generation only ends on an end-of-generation
  * token, a stop sequence or cancellation.
@@ -20,7 +20,7 @@ import kotlin.math.floor
  * With [LlamaEngine.generate] (`generate(prompt, options, contextShift)`), the positions after [keepTokens] (plus BOS)
  * or the whole prompt ([KEEP_PROMPT]) lose their oldest [discardFraction] each time the context fills. Token indices
  * keep counting across shifts and [GenerationOptions.maxTokens] counts generated tokens. On a model that cannot shift
- * or a session holding images the generation ends with `CONTEXT_FULL` as without a shift, and a warning is logged once
+ * or a session holding media the generation ends with `CONTEXT_FULL` as without a shift, and a warning is logged once
  * per engine. A prompt that does not fit the context is still an [com.donfuldauer.kggml.core.InvalidInputException].
  *
  * Experimental: new in #290; the shifting policy may still change.
@@ -114,7 +114,7 @@ internal class ChatConversation(
 /**
  * The chat side of context shifting (#290), free of native calls so it can be tested with fakes: [measure] gives the
  * KV positions a rendered conversation needs (with the generation prompt), [tokens] its tokens (`null` when the
- * template fails or the conversation has images).
+ * template fails or the conversation has media).
  */
 internal class ChatHistoryTrimmer(
     private val measure: (List<ChatMessage>) -> Int,

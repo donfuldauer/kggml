@@ -297,8 +297,65 @@ std::string write_tiny_mamba_model() {
     return path;
 }
 
-std::string write_tiny_mmproj() {
-    const std::string path = temp_path("kggml-llama-tiny-mmproj-", ".gguf");
+/// The tiny audio projector's hparam KVs (tiny_model.hpp), in this order.
+void set_tiny_audio_kvs(gguf_context * gguf) {
+    gguf_set_val_u32(gguf, "clip.audio.embedding_length", kTinyAudioEmbd);
+    gguf_set_val_u32(gguf, "clip.audio.feed_forward_length", kTinyAudioFf);
+    gguf_set_val_u32(gguf, "clip.audio.block_count", 1);
+    gguf_set_val_u32(gguf, "clip.audio.projection_dim", kTinyEmbd);
+    gguf_set_val_u32(gguf, "clip.audio.attention.head_count", kTinyAudioHeads);
+    gguf_set_val_f32(gguf, "clip.audio.attention.layer_norm_epsilon", 1e-5f);
+    gguf_set_val_u32(gguf, "clip.audio.num_mel_bins", kTinyAudioMelBins);
+}
+
+/// The tiny audio projector's tensors (tiny_model.hpp), in this order, in `ctx` (which must hold ~60 KB).
+void add_tiny_audio_tensors(gguf_context * gguf, ggml_context * ctx) {
+    Rng rng{kTinyAudioSeed};
+    // ne0 first; trailing 1s are not written (gguf stores ggml_n_dims dimensions). `one` = filled with 1.0f, no draw.
+    auto tensor = [&](const std::string & name, int64_t ne0, int64_t ne1, int64_t ne2, bool one) {
+        ggml_tensor * t = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, ne0, ne1, ne2);
+        ggml_set_name(t, name.c_str());
+        auto * d = static_cast<float *>(t->data);
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = one ? 1.0f : rng.next(kTinyAudioScale);
+        gguf_add_tensor(gguf, t);
+    };
+    constexpr int64_t e = kTinyAudioEmbd;
+    // Whisper encoder (tools/mtmd/models/whisper-enc.cpp): conv1d kernels [K, C_in, C_out], biases [1, C_out].
+    tensor("a.conv1d.1.weight", 3, kTinyAudioMelBins, e, false);
+    tensor("a.conv1d.1.bias", 1, e, 1, false);
+    tensor("a.conv1d.2.weight", 3, e, e, false);
+    tensor("a.conv1d.2.bias", 1, e, 1, false);
+    tensor("a.position_embd.weight", e, kTinyAudioPositions, 1, false);
+    tensor("a.blk.0.ln1.weight", e, 1, 1, true);
+    tensor("a.blk.0.ln1.bias", e, 1, 1, false);
+    tensor("a.blk.0.attn_q.weight", e, e, 1, false);
+    tensor("a.blk.0.attn_q.bias", e, 1, 1, false);
+    tensor("a.blk.0.attn_k.weight", e, e, 1, false); // Whisper: no K bias
+    tensor("a.blk.0.attn_v.weight", e, e, 1, false);
+    tensor("a.blk.0.attn_v.bias", e, 1, 1, false);
+    tensor("a.blk.0.attn_out.weight", e, e, 1, false);
+    tensor("a.blk.0.attn_out.bias", e, 1, 1, false);
+    tensor("a.blk.0.ln2.weight", e, 1, 1, true);
+    tensor("a.blk.0.ln2.bias", e, 1, 1, false);
+    tensor("a.blk.0.ffn_up.weight", e, kTinyAudioFf, 1, false);
+    tensor("a.blk.0.ffn_up.bias", kTinyAudioFf, 1, 1, false);
+    tensor("a.blk.0.ffn_down.weight", kTinyAudioFf, e, 1, false);
+    tensor("a.blk.0.ffn_down.bias", e, 1, 1, false);
+    // Qwen2-Audio projector (PROJECTOR_TYPE_QWEN2A): one linear layer to the text model's width.
+    tensor("mm.a.fc.weight", e, kTinyEmbd, 1, false);
+    tensor("mm.a.fc.bias", kTinyEmbd, 1, 1, false);
+}
+
+/// The tiny audio projector (see tiny_audio_mmproj_path()).
+std::string write_tiny_audio_mmproj_file() {
+    const std::string path = temp_path("kggml-llama-tiny-audio-mmproj-", ".gguf");
+    write_tiny_audio_mmproj(path);
+    return path;
+}
+
+/// The tiny vision projector; with `omni` (tiny_omni_mmproj_path()) plus the tiny audio encoder.
+std::string write_tiny_mmproj(bool omni = false) {
+    const std::string path = temp_path(omni ? "kggml-llama-tiny-omni-mmproj-" : "kggml-llama-tiny-mmproj-", ".gguf");
     constexpr int32_t kVEmbd = 16;
     constexpr int32_t kVFf = 32;
     constexpr int32_t kVLayers = 2;
@@ -312,7 +369,8 @@ std::string write_tiny_mmproj() {
     gguf_set_val_str(gguf, "general.name", "kggml-tiny-mmproj");
     gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
     gguf_set_val_bool(gguf, "clip.has_vision_encoder", true);
-    gguf_set_val_str(gguf, "clip.projector_type", "mlp");
+    // Mixed modalities name their projector per modality: one clip.projector_type would apply to both.
+    gguf_set_val_str(gguf, omni ? "clip.vision.projector_type" : "clip.projector_type", "mlp");
     gguf_set_val_u32(gguf, "clip.vision.image_size", kTinyMmprojImageSize);
     gguf_set_val_u32(gguf, "clip.vision.patch_size", kPatch);
     gguf_set_val_u32(gguf, "clip.vision.embedding_length", kVEmbd);
@@ -360,8 +418,21 @@ std::string write_tiny_mmproj() {
     tensor("mm.0.bias", kTinyEmbd, 1, 1, 1, 0.0f);
     tensor("mm.2.weight", kTinyEmbd, kTinyEmbd, 1, 1, 0.0f);
     tensor("mm.2.bias", kTinyEmbd, 1, 1, 1, 0.0f);
+    ggml_context * audio_ctx = nullptr;
+    if (omni) {
+        gguf_set_val_bool(gguf, "clip.has_audio_encoder", true);
+        gguf_set_val_str(gguf, "clip.audio.projector_type", "qwen2a");
+        set_tiny_audio_kvs(gguf);
+        ggml_init_params aip{};
+        aip.mem_size = 256 * 1024;
+        aip.mem_buffer = nullptr;
+        aip.no_alloc = false;
+        audio_ctx = ggml_init(aip);
+        add_tiny_audio_tensors(gguf, audio_ctx);
+    }
 
     const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    if (audio_ctx != nullptr) ggml_free(audio_ctx);
     ggml_free(ctx);
     gguf_free(gguf);
     if (!ok) throw std::runtime_error("could not write " + path);
@@ -369,6 +440,28 @@ std::string write_tiny_mmproj() {
 }
 
 } // namespace
+
+void write_tiny_audio_mmproj(const std::string & path) {
+    gguf_context * gguf = gguf_init_empty();
+    gguf_set_val_str(gguf, "general.architecture", "clip");
+    gguf_set_val_str(gguf, "general.name", "kggml-tiny-audio-mmproj");
+    gguf_set_val_u32(gguf, "general.file_type", 0); // ALL_F32
+    gguf_set_val_bool(gguf, "clip.has_audio_encoder", true);
+    gguf_set_val_str(gguf, "clip.projector_type", "qwen2a");
+    set_tiny_audio_kvs(gguf);
+
+    ggml_init_params ip{};
+    ip.mem_size = 256 * 1024;
+    ip.mem_buffer = nullptr;
+    ip.no_alloc = false;
+    ggml_context * ctx = ggml_init(ip);
+    add_tiny_audio_tensors(gguf, ctx);
+
+    const bool ok = gguf_write_to_file(gguf, path.c_str(), false);
+    ggml_free(ctx);
+    gguf_free(gguf);
+    if (!ok) throw std::runtime_error("could not write " + path);
+}
 
 void write_tiny_lora(const std::string & path, TinyLora variant) {
     if (variant == TinyLora::TRUNCATED) {
@@ -434,6 +527,16 @@ const std::string & tiny_lora_path(TinyLora variant) {
 
 const std::string & tiny_mmproj_path() {
     static const std::string path = write_tiny_mmproj();
+    return path;
+}
+
+const std::string & tiny_audio_mmproj_path() {
+    static const std::string path = write_tiny_audio_mmproj_file();
+    return path;
+}
+
+const std::string & tiny_omni_mmproj_path() {
+    static const std::string path = write_tiny_mmproj(true);
     return path;
 }
 

@@ -402,3 +402,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#299] Speculative decoding speedup and acceptance on Android / iOS / desktop with a real model pair (greedy
   output equal to plain decoding, tokens/s with and without the draft, `acceptanceRate`) —
   [`kggml-llama/README.md` ("Manual verification", step 11)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#297] Audio prompt with a real audio-language model (Ultravox / Qwen2-Audio mmproj) on Android, iOS and desktop:
+  PCM, WAV and MP3 clips answered correctly, the showcase's "Attach audio", cancellation within one 30 s chunk, no
+  temporary files — [`kggml-llama/README.md` ("Manual verification", step 12)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)

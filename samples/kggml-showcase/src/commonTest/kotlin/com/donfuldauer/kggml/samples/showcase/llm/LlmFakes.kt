@@ -12,6 +12,7 @@ import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.GenerationOptions
+import com.donfuldauer.kggml.llama.LlamaAudio
 import com.donfuldauer.kggml.llama.LlamaImage
 import kotlin.math.sqrt
 import kotlinx.coroutines.CompletableDeferred
@@ -25,7 +26,15 @@ import kotlinx.coroutines.flow.flow
 class ChatCall(val messages: List<ChatMessage>, val options: GenerationOptions, val chatOptions: ChatOptions) {
     /** The encoded bytes of every image of the conversation, in order. */
     val images: List<ByteArray>
-        get() = messages.flatMap { it.images }.map { (it as LlamaImage.Encoded).bytes }
+        get() = messages.flatMap { it.media }.filterIsInstance<LlamaImage.Encoded>().map { it.bytes }
+
+    /** Every audio clip of the conversation, in order. */
+    val audio: List<LlamaAudio>
+        get() = messages.flatMap { it.media }.filterIsInstance<LlamaAudio>()
+
+    /** The audio clips of the last [ChatRole.USER] message. */
+    val lastUserAudio: List<LlamaAudio>
+        get() = messages.last { it.role == ChatRole.USER }.media.filterIsInstance<LlamaAudio>()
 
     /** The text of the last [ChatRole.USER] message. */
     val lastUserText: String
@@ -37,7 +46,9 @@ class ChatCall(val messages: List<ChatMessage>, val options: GenerationOptions, 
  * word. With [tokenGate] set, every token waits for an element from the channel, so a test can observe streaming
  * and cancel mid-generation. JSON-schema (grammar) generations stream [jsonReply]. [prefillDelayMs] and
  * [tokenDelayMs] advance the test scheduler's virtual clock before the first token and before each later one.
- * [chatTemplate] is the GGUF template it reports (`null`: none, the controller then falls back to ChatML).
+ * [chatTemplate] is the GGUF template it reports (`null`: none, the controller then falls back to ChatML). With
+ * [supportsAudio] the projector takes audio clips: a reply to a message with clips describes them; without it a clip
+ * is rejected like the engine does.
  */
 @OptIn(ExperimentalKggmlApi::class)
 class FakeChatModel(
@@ -63,6 +74,7 @@ class FakeChatModel(
     var templateFailure: InferenceException? = null,
     /** What [chatDroppedMessages] reports after the next chat: messages a shifting engine discarded. */
     override var chatDroppedMessages: Int = 0,
+    override var supportsAudio: Boolean = false,
 ) : ChatModel {
     val calls = mutableListOf<ChatCall>()
     val formatCalls = mutableListOf<ChatCall>()
@@ -105,9 +117,15 @@ class FakeChatModel(
             emit(TokenEvent.Error(InvalidInputException("no projector")))
             return@flow
         }
+        val clips = call.audio
+        if (clips.isNotEmpty() && !supportsAudio) {
+            emit(TokenEvent.Error(InvalidInputException("the projector takes no audio")))
+            return@flow
+        }
         val text = when {
             options.grammar != null -> jsonReply
             images.isNotEmpty() -> "An image of ${images.size} picture(s), ${images.first().size} bytes."
+            call.lastUserAudio.isNotEmpty() -> "Heard ${call.lastUserAudio.size} clip(s)."
             else -> reply(messages)
         }
         val pieces = text.split(" ").mapIndexed { i, word -> if (i == 0) word else " $word" }

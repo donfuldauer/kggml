@@ -28,6 +28,53 @@ constexpr int32_t kTinySpaceZ = 287;     // "▁z"
 constexpr int32_t kTinyMmprojImageSize = 28;
 constexpr int32_t kTinyMmprojImageTokens = 4;
 
+// Tiny Qwen2-Audio ("qwen2a") projector for the tiny model (#297): a 1-block Whisper encoder with an 8-wide state over 8
+// mel bins, then one linear layer to kTinyEmbd. libmtmd's Whisper preprocessor turns 16 kHz mono PCM into 30 s windows
+// of 3000 mel frames; the encoder halves them (stride-2 conv) and Qwen2-Audio's average pool halves them again, so
+// every started 30 s window becomes kTinyAudioChunkTokens embeddings.
+constexpr int32_t kTinyAudioEmbd = 8;
+constexpr int32_t kTinyAudioFf = 16;
+constexpr int32_t kTinyAudioHeads = 2;
+constexpr int32_t kTinyAudioMelBins = 8;
+constexpr int32_t kTinyAudioPositions = 1500; // >= the 1500 positions of a 3000-frame window after the stride-2 conv
+constexpr int32_t kTinyAudioSampleRate = 16000;
+constexpr int32_t kTinyAudioChunkSeconds = 30;
+constexpr int32_t kTinyAudioChunkTokens = 750;
+constexpr uint32_t kTinyAudioSeed = 0x7F4A7C15u;
+constexpr float kTinyAudioScale = 0.25f;
+constexpr int64_t kTinyAudioMmprojBytes = 54912;
+
+/// Writes the tiny audio projector to `path` through ggml's gguf_* API (deterministic bytes; ported byte for byte by
+/// TinyAudioMmproj.bytes() in kggml-llama-multimodal's commonTest, SHA-256 asserted there). Throws on I/O errors.
+/// Layout: GGUF v3, little-endian, alignment 32. KVs, in this order:
+///   general.architecture str "clip", general.name str "kggml-tiny-audio-mmproj", general.file_type u32 0,
+///   clip.has_audio_encoder bool true, clip.projector_type str "qwen2a", clip.audio.embedding_length u32 8,
+///   clip.audio.feed_forward_length u32 16, clip.audio.block_count u32 1, clip.audio.projection_dim u32 32,
+///   clip.audio.attention.head_count u32 2, clip.audio.attention.layer_norm_epsilon f32 1e-5,
+///   clip.audio.num_mel_bins u32 8.
+/// Tensors, all F32, in this order (ggml ne, ne0 first; trailing 1s are not written, so a.conv1d.*.bias has 2 dims):
+///   a.conv1d.1.weight [3, 8, 8], a.conv1d.1.bias [1, 8], a.conv1d.2.weight [3, 8, 8], a.conv1d.2.bias [1, 8],
+///   a.position_embd.weight [8, 1500], a.blk.0.ln1.weight [8], a.blk.0.ln1.bias [8], a.blk.0.attn_q.weight [8, 8],
+///   a.blk.0.attn_q.bias [8], a.blk.0.attn_k.weight [8, 8], a.blk.0.attn_v.weight [8, 8], a.blk.0.attn_v.bias [8],
+///   a.blk.0.attn_out.weight [8, 8], a.blk.0.attn_out.bias [8], a.blk.0.ln2.weight [8], a.blk.0.ln2.bias [8],
+///   a.blk.0.ffn_up.weight [8, 16], a.blk.0.ffn_up.bias [16], a.blk.0.ffn_down.weight [16, 8],
+///   a.blk.0.ffn_down.bias [8], mm.a.fc.weight [8, 32], mm.a.fc.bias [32].
+/// Values: ln1.weight and ln2.weight are 1.0f (no draw); every other value, tensor by tensor in that order and element
+/// by element in memory order, is the next draw of the tiny model's xorshift stream (Rng in tiny_model.cpp) seeded
+/// kTinyAudioSeed, scaled by kTinyAudioScale. Each tensor info is name, u32 n_dims, u64 ne[n_dims], u32 type 0 (F32),
+/// u64 offset (into the data section; every tensor's data is zero-padded to 32 bytes, the last one too), and the
+/// header (magic, version 3, u64 tensor count 22, u64 KV count 12, KVs, tensor infos) is zero-padded to 32 bytes.
+/// kTinyAudioMmprojBytes bytes, SHA-256 c8def02b328da0a9e4a66e2d706dc97749c05009019d89d1419040db9d40425b.
+void write_tiny_audio_mmproj(const std::string & path);
+
+/// Path of the tiny audio projector (write_tiny_audio_mmproj()), generated once per test process.
+const std::string & tiny_audio_mmproj_path();
+
+/// Path of a tiny vision + audio projector (Qwen2.5-Omni style, test-only, not ported): the tiny vision projector's
+/// KVs and tensors (with clip.vision.projector_type instead of clip.projector_type), then clip.has_audio_encoder,
+/// clip.audio.projector_type "qwen2a" and the tiny audio projector's audio KVs and tensors. Generated once per process.
+const std::string & tiny_omni_mmproj_path();
+
 /// Path of the tiny llama GGUF, generated once per test process under the GoogleTest temp dir.
 const std::string & tiny_model_path();
 

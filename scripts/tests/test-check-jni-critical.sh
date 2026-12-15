@@ -96,6 +96,13 @@ stage pin-across-decode 'jint f(JNIEnv * env, jintArray a) {
 }'
 expect pin-across-decode-in-lambda 1 "$T/pin-across-decode"
 
+# #297: the media entry point of the multimodal add-on (audio resampling, image decoding) is listed too.
+stage pin-across-tokenize-media 'jint f(JNIEnv * env, jfloatArray a) {
+    PinnedArray p(env, a, JNI_ABORT);
+    return kggml_llama_mtmd_tokenize_media(mtmd, "x", &media, 1, 1, 1, &chunks);
+}'
+expect pin-across-tokenize-media 1 "$T/pin-across-tokenize-media"
+
 stage pin-across-generate 'void f(JNIEnv * env, jbyteArray a) { PinnedArray p(env, a, 0); kggml_diffusion_generate(c, nullptr, &o); }'
 expect pin-across-generate-one-line 1 "$T/pin-across-generate"
 

@@ -1,5 +1,5 @@
 # kggml-llama fuzz targets (issue #204): fuzz_grammar (GBNF constraints), fuzz_state (KV-cache snapshot restore),
-# fuzz_image (in-memory images handed to libmtmd), fuzz_chat_template (chat templates run by the Jinja engine, issue
+# fuzz_image (in-memory images handed to libmtmd), fuzz_audio (in-memory audio clips handed to libmtmd, issue #297), fuzz_chat_template (chat templates run by the Jinja engine, issue
 # #289), fuzz_sampler (every kggml_llama_sampler_params field, issue #298), fuzz_lora (LoRA adapter files, issue #296). Added by tests/CMakeLists.txt with the GoogleTest suite.
 #
 # Unlike the whisper PCM targets they drive the real library (kggml::llama, llama.cpp and libmtmd) on the generated
@@ -22,6 +22,7 @@ set(_kggml_llama_fuzz_targets
     grammar
     state
     image
+    audio
     chat_template
     sampler
     lora
@@ -34,8 +35,8 @@ foreach(_target IN LISTS _kggml_llama_fuzz_targets)
         add_executable(fuzz_llama_${_target} fuzz_${_target}.cpp ${_kggml_fuzz_harness}/replay_main.cpp)
     endif()
     target_link_libraries(fuzz_llama_${_target} PRIVATE kggml_llama_fuzz_fixture)
-    if(_target STREQUAL "image")
-        # The images go through the multimodal add-on (libkggml_llama_mtmd, #450).
+    if(_target STREQUAL "image" OR _target STREQUAL "audio")
+        # Images and audio go through the multimodal add-on (libkggml_llama_mtmd, #450).
         target_link_libraries(fuzz_llama_${_target} PRIVATE kggml::llama_mtmd)
     endif()
     kggml_test_warnings(fuzz_llama_${_target})
@@ -58,6 +59,7 @@ foreach(
         fuzz_llama_grammar
         fuzz_llama_state
         fuzz_llama_image
+        fuzz_llama_audio
         fuzz_llama_chat_template
         fuzz_llama_sampler
         fuzz_llama_lora
