@@ -71,7 +71,7 @@ bool splice(const float * samples, int n_samples, const std::vector<Region> & re
         const SampleRange r = sample_range(regions, i, n_samples, overlap_samples);
         // Upstream's end: the unclamped end plus the overlap, clamped to the last sample (and, here, to the next
         // region's end like sample_range()).
-        int64_t end = int64_t{cs_to_samples(regions[i].end)};
+        auto end = int64_t{cs_to_samples(regions[i].end)};
         if (i + 1 < n_regions) end = std::min(end + overlap_samples, int64_t{std::max(r.end, r.original_end)});
         end = std::min(end, int64_t{n_samples} - 1);
         upstream_total += end - cs_to_samples(regions[i].start);
