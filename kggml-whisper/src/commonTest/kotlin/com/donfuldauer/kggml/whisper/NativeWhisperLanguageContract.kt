@@ -135,6 +135,10 @@ abstract class NativeWhisperLanguageContract {
             assertFailsWith<InvalidInputException> {
                 engine.transcribe(speech(1_000), options = TranscriptionOptions(language = "de"))
             }
+            // whisper.cpp would ignore translate on an English-only model and return English (#400).
+            assertFailsWith<InvalidInputException> {
+                engine.transcribe(speech(1_000), options = TranscriptionOptions(translate = true))
+            }
             for (language in listOf(null, "auto", "en", "English")) {
                 val result = engine.transcribe(speech(1_000), options = TranscriptionOptions(language = language))
                 assertEquals("en", result.language, "language = $language")

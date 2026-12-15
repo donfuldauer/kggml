@@ -30,6 +30,7 @@ opens, and the measured repetitions reuse one engine. The CI set runs `ComputeBa
 | `noop` | none | Start the process, load `kggml-runtime`, read `RuntimeInfo` | `peakRssMb` (the baseline subtracted from every other scenario) |
 | `whisper-tiny-en-q8` | `ggml-tiny.en-q8_0.bin` (ci) | `WhisperEngine.transcribe` of `jfk.wav` (11.0 s, 16 kHz mono), language `en`, greedy | `loadMs`, `transcribeMs`, `realTimeFactor`, `peakRssMb` |
 | `whisper-base-en-q8` | `ggml-base.en-q8_0.bin` (extended) | as above | as above |
+| `whisper-distil-large-v35-f16` | distil-large-v3.5 `ggml-model.bin`, F16 (extended; English-only training, multilingual vocabulary, #400) | as above | as above |
 | `whisper-<model>-stream` | each Whisper model above, same set | `WhisperEngine.transcribeStream` of `jfk.wav` fed in 20 ms chunks, language `en`, greedy, no partial hypotheses (`partialStepMs = 0`), `WhisperEncoderWindow.Full` | `loadMs`, `streamMs`, `realTimeFactor`, `peakRssMb` |
 | `whisper-<model>-stream-fit-audio` | as above | as above with `WhisperEncoderWindow.FitAudio()` (#399) | as above |
 | `llama-qwen05-q4km` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` (ci) | 512-token prompt, 128 greedy tokens (below) | `loadMs`, `timeToFirstTokenMs`, `prefillTokensPerSecond`, `decodeTokensPerSecond`, `peakRssMb` |
@@ -80,7 +81,7 @@ java -Xms512m -Xmx2g -Dkggml.native.path=build/native/lib -Dkggml.llama.native.p
 
 SDXS needs 1 step and CFG 1 (stable-diffusion.cpp `docs/distilled_sd.md`). It replaces SD-Turbo, whose license
 (Stability AI Non-Commercial Community) is not acceptable for a CI download. The `ci` set is about 1.4 GB; `extended`
-adds about 1.6 GB.
+adds about 3.1 GB.
 
 **llama workload.** `LlamaContextConfig(contextLength = 2048, batchSize = 512)`. Before each repetition `clearSession()`
 runs and `GenerationOptions(reusePromptCache = false)` is used, so every repetition does a full prefill. The prompt is a

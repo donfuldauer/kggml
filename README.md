@@ -254,8 +254,8 @@ engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options =
     }
 ```
 
-`TranscriptionOptions` sets the language (`"auto"` to detect), translation to English, an initial prompt and the
-sampling temperature. `StreamingOptions` tunes the voice activity detector (`VadConfig`), the partial-result interval
+`TranscriptionOptions` sets the language (`"auto"` to detect), translation to English (multilingual models only, see
+[Choosing a Whisper model](#choosing-a-whisper-model)), an initial prompt and the sampling temperature. `StreamingOptions` tunes the voice activity detector (`VadConfig`), the partial-result interval
 and the buffer size.
 
 **Decoding strategy (experimental).** By default Whisper decodes greedily: one decoder at temperature 0 and, when a
@@ -279,6 +279,43 @@ suspend fun transcribeHardAudio(engine: WhisperEngine, pcm: FloatArray): String 
     return engine.transcribe(pcm, options = options).text
 }
 ```
+
+#### Choosing a Whisper model
+
+Any whisper.cpp `ggml` model file loads: OpenAI's Whisper models and the distil-whisper models, all MIT. They differ in
+the languages they know and in whether they can translate (`TranscriptionOptions(translate = true)`, speech in any
+language to English text):
+
+| Model | Languages | Translation | File size F16 / Q5 | Peak RAM F16 / Q5 | Download |
+| --- | --- | --- | --- | --- | --- |
+| `tiny` / `base` / `small` | 99 | yes | 78 / 148 / 488 MB; 32 / 60 / 190 MB (Q5_1) | 0.3 / 0.4 / 0.9 GB; small (Q5_1) 0.5 GB | [`ggerganov/whisper.cpp`](https://huggingface.co/ggerganov/whisper.cpp) |
+| `medium` / `large-v3` | 99 / 100 | yes | 1.5 / 3.1 GB; 0.54 / 1.1 GB (Q5_0) | 2.1 / 3.9 GB; 1.0 / 1.8 GB | as above |
+| `tiny.en` … `medium.en` | English | no: throws `InvalidInputException` | as the multilingual model of the same size | as the multilingual model | as above |
+| `large-v3-turbo` | 100 | poor: trained without translation data | 1.6 GB; 0.57 GB (Q5_0) | 1.8 GB; 0.75 GB | as above |
+| `distil-large-v3` / `distil-large-v3.5` | English (reports 100, see below) | no: trained on English only | 1.5 GB; 0.54 GB (Q5_0, convert it yourself) | 1.6 GB; 0.7 GB | [`distil-whisper/distil-large-v3-ggml`](https://huggingface.co/distil-whisper/distil-large-v3-ggml), [`distil-whisper/distil-large-v3.5-ggml`](https://huggingface.co/distil-whisper/distil-large-v3.5-ggml) |
+
+The peak RAM of `large-v3-turbo` and the distil models was measured with the `:benchmarks` harness (`jfk.wav`,
+greedy, CPU, Linux x86_64), the other figures come from whisper.cpp's memory table. For English, `distil-large-v3.5` is
+reported about 1.5x faster than `large-v3-turbo`, with a slightly lower word error rate on short clips and about one
+point higher on long-form audio ([model card](https://huggingface.co/distil-whisper/distil-large-v3.5)). Kggml runs it
+with whisper.cpp's sequential long-form decoding, the algorithm the model card recommends.
+
+- **English-only models** (`.en`) reject `translate = true` and any language but English with
+  `InvalidInputException` when you call `transcribe` or `transcribeStream`, before any audio is processed (up to 0.4
+  they silently returned English). `WhisperEngine.isMultilingual` tells you which kind you loaded.
+- **Distilled models** have the multilingual vocabulary, so `isMultilingual` is `true` and `supportedLanguages`
+  lists 100 languages, but they were trained on English only: pass `language = "en"`, and do not use them to detect
+  a language or translate. The same goes for `large-v3-turbo` and translation: the file does not record how a model
+  was trained, so Kggml cannot reject these calls; use `tiny` … `large-v3` for translation.
+- **Quantizing.** distil-whisper publishes F16 files only. For phones, convert them with whisper.cpp's `quantize`
+  tool (`whisper-quantize ggml-model.bin ggml-distil-large-v3.5-q5_0.bin q5_0`, built from whisper.cpp's
+  `examples/quantize`); the result loads like any other Q5_0 model.
+
+Manual check before a release (the test fixtures have random weights, so the automated tests only check that the
+option reaches whisper.cpp and that English-only models reject it): download `ggml-base.bin` (multilingual) and a
+short clip (5–15 s) of clear speech in German or Spanish. `transcribe` with `translate = true` must return an English
+rendering of what is said, and without it a transcript in the spoken language; the same call on `ggml-base.en.bin`
+must throw `InvalidInputException`.
 
 #### Shorter encoder window for live dictation
 
@@ -959,8 +996,9 @@ captures ([`kggml-audio/README.md`, "iOS"](kggml-audio/README.md#ios)).
 ## Memory and quantization
 
 Peak RAM is roughly the size of the model file plus the KV cache and compute buffers. These are typical figures
-for planning. The Whisper figures come from whisper.cpp's memory table and the Stable Diffusion figure from
-stable-diffusion.cpp's, both at the pinned commits. The LLM figures are computed for Llama 3.2 1B / 3B, Qwen2.5 3B / 7B,
+for planning. The Whisper figures come from whisper.cpp's memory table (`large-v3-turbo` and the distil
+models: measured with the `:benchmarks` harness) and the Stable Diffusion figure from stable-diffusion.cpp's, both at
+the pinned commits. The LLM figures are computed for Llama 3.2 1B / 3B, Qwen2.5 3B / 7B,
 Mistral 7B and Llama 3.1 8B. Use `ModelInspector.inspectFile(path).estimatedPeakRam` from `kggml-model-manager` to
 estimate a specific Whisper or LLM file before loading it. Its estimate is deliberately conservative: it counts logits
 for a full batch (the compute buffer llama.cpp reserves, which for a large vocabulary is hundreds of MB at the default
@@ -973,6 +1011,8 @@ adds the recurrent layers' state. For diffusion models it counts only the weight
 | Whisper `tiny` / `base` (F16) | 75 MB / 142 MB | 0.3 GB / 0.4 GB |
 | Whisper `small` (F16, or Q5_1) | 466 MB (190 MB) | 0.9 GB (0.5 GB) |
 | Whisper `medium` / `large-v3` (Q5_0) | 515 MB / 1.1 GB | 1.0 GB / 1.8 GB |
+| Whisper `large-v3-turbo` (Q5_0) | 574 MB | 0.75 GB |
+| Whisper `distil-large-v3` / `-v3.5` (F16, or Q5_0) | 1.5 GB (538 MB) | 1.6 GB (0.7 GB) |
 | LLM, 1 B parameters, Q4_K_M, 4 K context | 0.8 GB | 1.2 GB |
 | LLM, 3 B parameters, Q4_K_M, 4 K context | 1.9–2.0 GB | 2.4–2.8 GB |
 | LLM, 7–8 B parameters, Q4_K_M, 4 K context | 4.4–4.9 GB | 5.2–5.8 GB |
