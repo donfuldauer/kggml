@@ -48,6 +48,19 @@ internal sealed interface BenchmarkScenario {
         }
     }
 
+    /**
+     * Speculative decoding (#299), report-only: the [LlamaGenerate] prompt and token budget on an engine without a
+     * draft and on one with [draftPath] as `LlamaEngineOptions.draftModel` (one engine open at a time), each greedy
+     * and at [SAMPLED_TEMPERATURE] (seed [LlamaGenerate.SEED]). Reports decode tokens/s of both, the speedup, the
+     * draft acceptance rate and whether the greedy output with the draft equals the one without it.
+     */
+    data class LlamaSpeculative(override val id: String, val modelPath: String, val draftPath: String) : BenchmarkScenario {
+        internal companion object {
+            /** The sampled half of the workload: drafts are accepted less often than greedy. */
+            const val SAMPLED_TEMPERATURE: Float = 0.8f
+        }
+    }
+
     /** `DiffusionEngine.generateImage`, [WIDTH]x[HEIGHT], one step, CFG 1 (SDXS needs both). */
     data class DiffusionGenerate(override val id: String, val modelPath: String) : BenchmarkScenario {
         internal companion object {
@@ -75,7 +88,14 @@ internal sealed interface BenchmarkScenario {
                         WhisperWorkload.STREAM_FIT_AUDIO -> WhisperStream(id, model(), audio, fitAudio = true)
                     }
                 }
-                BenchmarkEngine.LLAMA -> LlamaGenerate(id, model())
+                BenchmarkEngine.LLAMA -> when (options.llamaWorkload) {
+                    LlamaWorkload.GENERATE -> LlamaGenerate(id, model())
+                    LlamaWorkload.SPECULATIVE -> LlamaSpeculative(
+                        id,
+                        model(),
+                        resolve(requireNotNull(options.draft) { "--${BenchmarkOptions.DRAFT} is required" }),
+                    )
+                }
                 BenchmarkEngine.DIFFUSION -> DiffusionGenerate(id, model())
             }
         }

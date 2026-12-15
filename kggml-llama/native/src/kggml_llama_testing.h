@@ -79,6 +79,26 @@ KGGML_LLAMA_API kggml_status kggml_llama_test_top_logprobs(const float * logits,
                                                            kggml_llama_token * out_tokens, float * out_logprobs,
                                                            float * out_token0_logprob);
 
+/* Draft properties kggml_llama_test_speculative_perturb() changes in kggml_llama_speculative_create()'s checks (#299). */
+#define KGGML_LLAMA_TEST_SPEC_PERTURB_NONE       0
+#define KGGML_LLAMA_TEST_SPEC_PERTURB_VOCAB_TYPE 1 /* the draft's vocabulary type differs                  */
+#define KGGML_LLAMA_TEST_SPEC_PERTURB_ADD_BOS    2 /* the draft's add_bos differs                          */
+#define KGGML_LLAMA_TEST_SPEC_PERTURB_BOS        3 /* the draft's BOS id differs                           */
+#define KGGML_LLAMA_TEST_SPEC_PERTURB_ADD_EOS    4 /* the draft's add_eos differs                          */
+#define KGGML_LLAMA_TEST_SPEC_PERTURB_SIZE       5 /* the draft's vocabulary is 129 tokens larger          */
+#define KGGML_LLAMA_TEST_SPEC_PERTURB_TEXT       6 /* the text of the draft's token 5 differs              */
+#define KGGML_LLAMA_TEST_SPEC_PERTURB_RECURRENT  7 /* the draft model counts as recurrent                  */
+
+/** Makes kggml_llama_speculative_create() see the draft with one property changed (KGGML_LLAMA_TEST_SPEC_PERTURB_*). */
+KGGML_LLAMA_API void kggml_llama_test_speculative_perturb(int32_t what);
+
+/** Makes the next `n` draft decodes of `spec` fail with NATIVE_FAILURE (a draft failure: the step falls back). */
+KGGML_LLAMA_API kggml_status kggml_llama_test_speculative_fail_draft(kggml_llama_speculative * spec, int32_t n);
+
+/** Whether `spec` drafts (0 after a draft failure until the next sync) and the length of its draft history. */
+KGGML_LLAMA_API kggml_status kggml_llama_test_speculative_drafting(const kggml_llama_speculative * spec,
+                                                                   int32_t * out_drafting, int32_t * out_draft_history);
+
 #ifdef __cplusplus
 }
 #endif

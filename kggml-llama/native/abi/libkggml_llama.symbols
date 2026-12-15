@@ -49,6 +49,10 @@ kggml_llama_sampler_get_logprobs
 kggml_llama_sampler_reset
 kggml_llama_sampler_sample
 kggml_llama_score
+kggml_llama_speculative_create
+kggml_llama_speculative_free
+kggml_llama_speculative_step
+kggml_llama_speculative_sync
 kggml_llama_state_load
 kggml_llama_state_save
 kggml_llama_state_size

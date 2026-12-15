@@ -285,6 +285,35 @@ class BenchmarkOptionsTest {
     }
 
     @Test
+    fun llamaWorkloads() {
+        fun options(workload: String?, draft: String?) = BenchmarkOptions.from(
+            buildMap {
+                put("scenario", "s")
+                put("engine", "llama")
+                put("model", "target.gguf")
+                workload?.let { put("workload", it) }
+                draft?.let { put("draft", it) }
+            },
+        )
+        assertEquals(BenchmarkScenario.LlamaGenerate("s", "target.gguf"), BenchmarkScenario.from(options(null, null)))
+        assertEquals(BenchmarkScenario.LlamaGenerate("s", "target.gguf"), BenchmarkScenario.from(options("generate", null)))
+        val speculative = options("speculative", "draft.gguf")
+        assertEquals(LlamaWorkload.SPECULATIVE, speculative.llamaWorkload)
+        assertEquals(WhisperWorkload.TRANSCRIBE, speculative.workload, "the whisper workload keeps its default")
+        assertEquals("draft.gguf", speculative.draft)
+        // Android resolves every file option, the draft included, under files/kggml-bench/.
+        assertEquals(
+            BenchmarkScenario.LlamaSpeculative("s", "/d/target.gguf", "/d/draft.gguf"),
+            BenchmarkScenario.from(speculative) { "/d/$it" },
+        )
+        assertEquals(
+            mapOf("workload" to "speculative", "draft" to "d.gguf"),
+            BenchmarkOptions.parseCommandLine(arrayOf("--workload", "speculative", "--draft", "d.gguf")),
+        )
+        assertTrue(BenchmarkOptions.DRAFT in BenchmarkOptions.NAMES, "the Android test forwards kggml.bench.draft")
+    }
+
+    @Test
     fun rejectsInvalidArguments() {
         val bad = listOf(
             arrayOf("--scenario"),
@@ -307,6 +336,13 @@ class BenchmarkOptionsTest {
             mapOf("scenario" to "x", "engine" to "noop", "warmup" to "many"),
             mapOf("scenario" to "x", "engine" to "noop", "workload" to "stream"),
             mapOf("scenario" to "x", "engine" to "whisper", "model" to "m", "audio" to "a", "workload" to "live"),
+            mapOf("scenario" to "x", "engine" to "diffusion", "model" to "m", "workload" to "speculative"),
+            mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "stream"),
+            mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "speculative"),
+            mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "speculative", "draft" to " "),
+            mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "draft" to "d"),
+            mapOf("scenario" to "x", "engine" to "llama", "model" to "m", "workload" to "generate", "draft" to "d"),
+            mapOf("scenario" to "x", "engine" to "whisper", "model" to "m", "audio" to "a", "draft" to "d"),
         )
         invalid.forEach { values -> assertFailsWith<IllegalArgumentException>(values.toString()) { BenchmarkOptions.from(values) } }
     }
@@ -359,6 +395,54 @@ class BenchmarkReportTest {
             scenario,
         )
         assertEquals("cannot open tiny.bin (dir <dir>), audio jfk.wav", message)
+    }
+
+    @Test
+    fun errorsNameTheDraftModelWithoutItsDirectory() {
+        val scenario = BenchmarkScenario.LlamaSpeculative("s", "/home/someone/models/target.gguf", "/home/someone/drafts/draft.gguf")
+        val message = BenchmarkRunner.sanitize(
+            "draft model vocabulary is incompatible: /home/someone/drafts/draft.gguf vs /home/someone/models/target.gguf",
+            scenario,
+        )
+        assertEquals("draft model vocabulary is incompatible: draft.gguf vs target.gguf", message)
+    }
+}
+
+class SpeculativeMetricsTest {
+    @Test
+    fun speedupsPairRepetitionsAndSkipNonPositiveRates() {
+        assertEquals(listOf(2.0, 1.5), BenchmarkRunner.speedups(withoutDraft = listOf(10.0, 20.0), withDraft = listOf(20.0, 30.0)))
+        assertEquals(listOf(3.0), BenchmarkRunner.speedups(withoutDraft = listOf(0.0, 10.0, 5.0), withDraft = listOf(5.0, 30.0)))
+        assertEquals(emptyList(), BenchmarkRunner.speedups(withoutDraft = listOf(10.0), withDraft = listOf(-1.0)))
+        assertEquals(emptyList(), BenchmarkRunner.speedups(withoutDraft = emptyList(), withDraft = listOf(1.0)))
+    }
+
+    @Test
+    fun outputsMatchOnlyWhenEveryRepetitionIsEqual() {
+        assertTrue(BenchmarkRunner.outputsMatch(listOf("1 2 3", "1 2 3"), listOf("1 2 3", "1 2 3")))
+        assertFalse(BenchmarkRunner.outputsMatch(listOf("1 2 3", "1 2 3"), listOf("1 2 3", "1 2 4")))
+        assertFalse(BenchmarkRunner.outputsMatch(listOf("1 2 3"), listOf("1 2 3", "1 2 3")))
+        assertFalse(BenchmarkRunner.outputsMatch(emptyList(), emptyList()), "nothing measured is no evidence")
+        assertFalse(BenchmarkRunner.outputsMatch(listOf(null), listOf(null)), "a run without text is no evidence")
+    }
+
+    @Test
+    fun acceptanceRateAndTotals() {
+        assertEquals(0.75, SpeculativeCounters(steps = 4, drafted = 12, accepted = 9).acceptanceRate)
+        assertEquals(null, SpeculativeCounters(steps = 0, drafted = 0, accepted = 0).acceptanceRate, "no draft, no sample")
+        assertEquals(
+            SpeculativeCounters(steps = 5, drafted = 15, accepted = 10),
+            SpeculativeCounters.sum(listOf(SpeculativeCounters(2, 6, 4), SpeculativeCounters(3, 9, 6))),
+        )
+        assertEquals(SpeculativeCounters(0, 0, 0), SpeculativeCounters.sum(emptyList()))
+    }
+
+    @Test
+    fun reportOnlyDetailSurvivesTheSummary() {
+        // The driver recognizes report-only scenarios by this detail (and the -speculative id suffix).
+        assertEquals("reportOnly", BenchmarkRunner.REPORT_ONLY)
+        val summaries = BenchmarkRunner.summarize(mapOf("greedySpeedup" to listOf(1.4, 1.6), "greedyAcceptanceRate" to emptyList()))
+        assertEquals(setOf("greedySpeedup"), summaries.keys, "a rate without drafts leaves no metric rather than a 0")
     }
 }
 

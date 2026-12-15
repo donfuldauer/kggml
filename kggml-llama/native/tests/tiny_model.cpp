@@ -60,7 +60,7 @@ struct Rng {
 
 /// The tiny SentencePiece vocabulary with byte fallback (kTinyVocab tokens, see tiny_model.hpp) and its special
 /// token KVs, appended in this order (the tiny model's byte layout depends on it).
-void set_spm_vocab(struct gguf_context * gguf) {
+void set_spm_vocab(struct gguf_context * gguf, bool incompatible = false) {
     std::vector<std::string> tokens;
     std::vector<float> scores;
     std::vector<int32_t> types;
@@ -79,7 +79,8 @@ void set_spm_vocab(struct gguf_context * gguf) {
     }
     add("\xE2\x96\x81", -1.0f, kTypeNormal); // "▁" (U+2581)
     for (char c = 'a'; c <= 'z'; ++c) {
-        add(std::string(1, c), -2.0f, kTypeNormal);
+        // The incompatible draft (#299) spells token 260 "A": same length, another text.
+        add(std::string(1, incompatible && c == 'a' ? 'A' : c), -2.0f, kTypeNormal);
     }
     add("\xE2\x96\x81"
         "ab",
@@ -103,11 +104,14 @@ void set_spm_vocab(struct gguf_context * gguf) {
 }
 
 /// The tiny model; with `chat_template` != NULL plus a `tokenizer.chat_template` KV (see tiny_chat_model_path()), with
-/// `heads` = 1 the head-32 variant (see tiny_head32_model_path()).
-std::string write_tiny_model(const char * chat_template, int32_t heads = kHeads) {
-    const char * stem = chat_template != nullptr ? "kggml-llama-tiny-chat-"
-                        : heads != kHeads        ? "kggml-llama-tiny-head32-"
-                                                 : "kggml-llama-tiny-";
+/// `heads` = 1 the head-32 variant (see tiny_head32_model_path()), with another `variant` a draft model (#299).
+std::string write_tiny_model(const char * chat_template, int32_t heads = kHeads,
+                             TinyVariant variant = TinyVariant::BASE) {
+    const char * stem = chat_template != nullptr                     ? "kggml-llama-tiny-chat-"
+                        : heads != kHeads                            ? "kggml-llama-tiny-head32-"
+                        : variant == TinyVariant::ALT_WEIGHTS        ? "kggml-llama-tiny-alt-"
+                        : variant == TinyVariant::INCOMPATIBLE_VOCAB ? "kggml-llama-tiny-incompatible-"
+                                                                     : "kggml-llama-tiny-";
     const std::string path = temp_path(stem, ".gguf");
     const int32_t heads_kv = heads;
 
@@ -126,7 +130,7 @@ std::string write_tiny_model(const char * chat_template, int32_t heads = kHeads)
     gguf_set_val_f32(gguf, "llama.rope.freq_base", 10000.0f);
     gguf_set_val_u32(gguf, "llama.vocab_size", kTinyVocab);
 
-    set_spm_vocab(gguf);
+    set_spm_vocab(gguf, variant == TinyVariant::INCOMPATIBLE_VOCAB);
     if (chat_template != nullptr) {
         // Appended LAST, after every other KV (gguf keeps insertion order). See tiny_chat_model_path() in
         // tiny_model.hpp for the exact byte layout the Kotlin port (TinyLlamaModel.bytes(chatTemplate)) mirrors.
@@ -141,12 +145,17 @@ std::string write_tiny_model(const char * chat_template, int32_t heads = kHeads)
     ip.no_alloc = false;
     ggml_context * ctx = ggml_init(ip);
     Rng rng{0x9E3779B9u};
+    Rng alt{kTinyAltSeed}; // the ALT_WEIGHTS variant's feed-forward weights
     auto tensor = [&](const char * name, int64_t ne0, int64_t ne1, bool norm) {
         ggml_tensor * t =
             ne1 > 0 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne0);
         ggml_set_name(t, name);
         auto * d = static_cast<float *>(t->data);
-        for (int64_t i = 0; i < ggml_nelements(t); ++i) d[i] = norm ? 1.0f : rng.next(0.5f);
+        const bool perturbed = variant == TinyVariant::ALT_WEIGHTS && std::strncmp(name, "blk.0.ffn_", 10) == 0;
+        for (int64_t i = 0; i < ggml_nelements(t); ++i) {
+            d[i] = norm ? 1.0f : rng.next(0.5f);
+            if (perturbed) d[i] += alt.next(kTinyAltScale);
+        }
         gguf_add_tensor(gguf, t);
     };
     tensor("token_embd.weight", kTinyEmbd, kTinyVocab, false);
@@ -436,6 +445,14 @@ const std::string & tiny_model_path() {
 const std::string & tiny_head32_model_path() {
     static const std::string path = write_tiny_model(nullptr, 1);
     return path;
+}
+const std::string & tiny_variant_model_path(TinyVariant variant) {
+    static const std::string paths[] = {
+        tiny_model_path(),
+        write_tiny_model(nullptr, kHeads, TinyVariant::ALT_WEIGHTS),
+        write_tiny_model(nullptr, kHeads, TinyVariant::INCOMPATIBLE_VOCAB),
+    };
+    return paths[static_cast<int>(variant)];
 }
 
 const std::string & tiny_qwen2_model_path() {

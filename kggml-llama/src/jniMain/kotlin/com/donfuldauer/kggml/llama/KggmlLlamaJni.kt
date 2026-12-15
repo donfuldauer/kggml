@@ -68,6 +68,25 @@ internal object KggmlLlamaJni {
     /** [loras] and [scales] have the same size; empty arrays clear the context's adapters. */
     @JvmStatic external fun nativeContextSetLoras(context: Long, loras: LongArray, scales: FloatArray): Int
 
+    /** `outHandle[0]` = the speculative object (#299), `0` on failure. */
+    @JvmStatic external fun nativeSpeculativeCreate(target: Long, draft: Long, nDraftMax: Int, pMin: Float, outHandle: LongArray): Int
+
+    @JvmStatic external fun nativeSpeculativeFree(handle: Long)
+
+    /** `tokens[0, count)` are copied before the draft decodes them. */
+    @JvmStatic external fun nativeSpeculativeSync(spec: Long, tokens: IntArray, count: Int): Int
+
+    /** [outTokens]'s size is the capacity; [outCounts] = count, drafted. */
+    @JvmStatic external fun nativeSpeculativeStep(
+        spec: Long,
+        sampler: Long,
+        pending: Int,
+        nPast: Int,
+        nMaxOut: Int,
+        outTokens: IntArray,
+        outCounts: IntArray,
+    ): Int
+
     @JvmStatic external fun nativeModelDesc(handle: Long, out: Array<ByteArray?>): Int
 
     @JvmStatic external fun nativeTokenIsEog(model: Long, token: Int): Int

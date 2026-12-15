@@ -284,8 +284,10 @@ internal val GenerationOptions.promptHistoryLength: Int
 internal class LogprobReader {
     private val pieces = arrayOf(HashMap<Int, String>(), HashMap<Int, String>())
 
-    fun read(bridge: NativeLlamaBridge, model: Long, sampler: Long, topLogprobs: Int, renderSpecial: Boolean): TokenLogprobs {
-        val raw = bridge.samplerLogprobs(sampler, 0, topLogprobs)
+    /** The log-probabilities of sample [record] of the last sampling call, with [options]' alternatives count. */
+    fun read(bridge: NativeLlamaBridge, model: Long, sampler: Long, options: GenerationOptions, record: Int = 0): TokenLogprobs {
+        val renderSpecial = options.renderSpecialTokens
+        val raw = bridge.samplerLogprobs(sampler, record, options.sampler.topLogprobs)
         bridge.check(raw.status, "kggml_llama_sampler_get_logprobs")
         val cache = pieces[if (renderSpecial) 1 else 0]
         val top = List(raw.count) { i ->
@@ -295,11 +297,15 @@ internal class LogprobReader {
         return TokenLogprobs(raw.logprob, top)
     }
 
-    /** [read] when [options] asks for log-probabilities, otherwise `null`. */
-    fun readIfRequested(bridge: NativeLlamaBridge, model: Long, sampler: Long, options: GenerationOptions): TokenLogprobs? {
-        val n = options.sampler.topLogprobs
-        return if (n > 0) read(bridge, model, sampler, n, options.renderSpecialTokens) else null
-    }
+    /** [read] of sample [record] of the last sampling call when [options] asks for log-probabilities, otherwise `null`. */
+    fun readIfRequested(
+        bridge: NativeLlamaBridge,
+        model: Long,
+        sampler: Long,
+        options: GenerationOptions,
+        record: Int = 0,
+    ): TokenLogprobs? =
+        if (options.sampler.topLogprobs > 0) read(bridge, model, sampler, options, record) else null
 
     fun clear() = pieces.forEach { it.clear() }
 }
