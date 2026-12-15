@@ -167,12 +167,12 @@ class LlamaEdgeCaseTest {
         assertFailsWith<IllegalArgumentException> { LlamaImage.Rgb(2, 2, ByteArray(11)) }
         val rgb = LlamaImage.Rgb(2, 2, ByteArray(12))
         assertEquals("LlamaImage.Rgb(2x2)", rgb.toString())
-        assertEquals(RawImage.FORMAT_RGB, rgb.toRaw().format)
-        assertSame(rgb.pixels, rgb.toRaw().bytes, "pixels are handed over without a copy")
+        assertEquals(RawMedia.KIND_IMAGE_RGB, rgb.toRaw().kind)
+        assertSame(rgb.pixels, rgb.toRaw().data, "pixels are handed over without a copy")
         val encoded = LlamaImage.Encoded(byteArrayOf(1, 2, 3))
         assertEquals("LlamaImage.Encoded(3 bytes)", encoded.toString())
-        assertEquals(RawImage.FORMAT_ENCODED, encoded.toRaw().format)
-        assertSame(encoded.bytes, encoded.toRaw().bytes)
+        assertEquals(RawMedia.KIND_IMAGE_ENCODED, encoded.toRaw().kind)
+        assertSame(encoded.bytes, encoded.toRaw().data)
     }
 
     // ---- bridge helpers -----------------------------------------------------------------------------------

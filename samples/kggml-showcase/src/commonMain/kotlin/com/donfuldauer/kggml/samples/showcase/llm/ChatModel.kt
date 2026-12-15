@@ -62,6 +62,9 @@ interface ChatModel : ReleasableEngine {
     val activeBackend: ComputeBackend
     val usesGpu: Boolean
     val supportsVision: Boolean
+
+    /** The projector has an audio encoder (`LlamaEngine.supportsAudio`): user messages can carry audio clips. */
+    val supportsAudio: Boolean
     val contextLength: Int
     val description: String
 
@@ -75,8 +78,9 @@ interface ChatModel : ReleasableEngine {
     val chatTemplate: String?
 
     /**
-     * Streams the assistant's reply to [messages] (the whole conversation; images of a vision question ride on the
-     * user message as [com.donfuldauer.kggml.llama.LlamaImage]s), rendered with the template [chatOptions] selects.
+     * Streams the assistant's reply to [messages] (the whole conversation; images of a vision question and recorded
+     * audio clips ride on the user message as [com.donfuldauer.kggml.llama.LlamaImage]s and
+     * [com.donfuldauer.kggml.llama.LlamaAudio]s), rendered with the template [chatOptions] selects.
      */
     @OptIn(ExperimentalKggmlApi::class)
     fun chat(messages: List<ChatMessage>, options: GenerationOptions, chatOptions: ChatOptions): Flow<TokenEvent>
@@ -125,7 +129,7 @@ object LlamaChatModelFactory : ChatModelFactory {
     @OptIn(ExperimentalKggmlApi::class)
     override suspend fun open(spec: ChatModelSpec): ChatModel {
         val projectorPath = spec.projectorPath?.takeIf { it.isNotBlank() }
-        // Image prompts need the multimodal add-on (kggml-llama-multimodal), registered once before the engine loads.
+        // Image and audio prompts need the multimodal add-on (kggml-llama-multimodal), registered once before the engine loads.
         if (projectorPath != null) LlamaMultimodal.install()
         val options = LlamaEngineOptions(projectorPath = projectorPath)
         val engine = if (spec.kvCache == KvCacheType.F16) {
@@ -169,6 +173,9 @@ class LlamaChatModel(
 
     @OptIn(ExperimentalKggmlApi::class)
     override val supportsVision: Boolean get() = engine.supportsVision
+
+    @OptIn(ExperimentalKggmlApi::class)
+    override val supportsAudio: Boolean get() = engine.supportsAudio
     override val contextLength: Int get() = engine.contextLength
     override val description: String get() = engine.modelInfo.description
 

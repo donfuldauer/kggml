@@ -93,10 +93,12 @@ data class ModelManagerEnvironment(
     val catalog: List<CatalogModel> = DEFAULT_MODEL_CATALOG,
 )
 
-/** Engine factory, image picker and file access of the LLM screen. */
+/** Engine factory, image picker, microphone and file access of the LLM screen. */
 data class LlmChatEnvironment(
     val modelFactory: ChatModelFactory = LlamaChatModelFactory,
     val imageSource: ImageSource = platformImageSource(),
+    /** The microphone of the chat's "Attach audio" (the Whisper Studio's recorder, same permission handling). */
+    val audioCapture: AudioCapture? = platformAudioCapture(),
     val readFile: (String) -> ByteArray = ::readLocalFile,
     val initialModelPath: String = "",
     /** Sampler seed of chat replies (`null`: random per reply); fixed by tests for deterministic output. */
@@ -123,7 +125,7 @@ data class DiffusionStudioEnvironment(
  * @param ioDispatcher dispatcher for blocking native runtime calls and file I/O (never the UI thread).
  * @param whisperEnvironment engine factory, microphone and file access of the Whisper Studio.
  * @param modelEnvironment model storage, catalog and OS memory-pressure source of the Model Manager.
- * @param llmEnvironment engine factory and image source of the LLM screen.
+ * @param llmEnvironment engine factory, image source and microphone of the LLM screen.
  * @param diffusionEnvironment engine factory and export target of the Diffusion Image Studio.
  */
 @Composable
@@ -170,6 +172,7 @@ fun ShowcaseApp(
             residents = residents,
             ioDispatcher = ioDispatcher,
             imageSource = llmEnvironment.imageSource,
+            audioCapture = llmEnvironment.audioCapture,
             readFile = llmEnvironment.readFile,
             initialModelPath = llmEnvironment.initialModelPath,
             chatSeed = llmEnvironment.chatSeed,

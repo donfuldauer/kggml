@@ -23,8 +23,8 @@ internal interface ShiftHost {
     /** The session's token history. */
     val session: SessionTokens
 
-    /** Whether a session position holds an image embedding. */
-    fun sessionHasImages(): Boolean
+    /** Whether a session position holds a media (image or audio) embedding. */
+    fun sessionHasMedia(): Boolean
 
     /** Renders [request] with the engine's chat templates (throws [InvalidInputException] on template failures). */
     fun render(request: ChatRenderRequest): RenderedChat
@@ -32,7 +32,7 @@ internal interface ShiftHost {
     /** The tokens [LlamaEngine.chat] evaluates for a text-only [rendered] conversation. */
     fun tokens(rendered: RenderedChat): IntArray
 
-    /** The KV positions [rendered] needs (text tokens plus image embeddings). */
+    /** The KV positions [rendered] needs (text tokens plus media embeddings). */
     fun positions(rendered: RenderedChat): Int
 
     /** Decodes [one] at the end of the session and appends it on success; returns the native status. */
@@ -135,13 +135,13 @@ internal class EngineContextShift(private val host: ShiftHost) {
 
     /**
      * Makes room in a full context of [contextLength] positions as [generation] says. Returns `false`, with nothing
-     * changed, when the model cannot shift or the session holds images (both logged once per engine), or nothing is
+     * changed, when the model cannot shift or the session holds media (both logged once per engine), or nothing is
      * left to discard.
      */
     fun shift(generation: GenerationShift, contextLength: Int): Boolean {
         val unsupported = when {
             !host.supportsContextShift -> "the model's memory cannot shift (M-RoPE, recurrent or hybrid model)"
-            host.sessionHasImages() -> "the session holds images"
+            host.sessionHasMedia() -> "the session holds media (images or audio)"
             else -> null
         }
         if (unsupported != null && warned.compareAndSet(expectedValue = false, newValue = true)) {
@@ -225,12 +225,12 @@ internal class EngineContextShift(private val host: ShiftHost) {
     }
 
     /**
-     * The tokens a chat evaluates for [messages], or `null` when the template fails or they carry images (a failure
+     * The tokens a chat evaluates for [messages], or `null` when the template fails or they carry media (a failure
      * only makes a turn-aligned shift fall back).
      */
     private fun tokensOf(messages: List<ChatMessage>, chatOptions: ChatOptions, generationPrompt: Boolean): IntArray? = try {
         val rendered = host.render(ChatRenderRequest(messages, chatOptions, generationPrompt, requireUserLast = false))
-        if (rendered.images.isEmpty()) host.tokens(rendered) else null
+        if (rendered.media.isEmpty()) host.tokens(rendered) else null
     } catch (_: InferenceException) {
         null
     }

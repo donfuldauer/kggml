@@ -133,6 +133,36 @@ class WhisperLanguageTest {
     }
 
     @Test
+    fun englishOnlyModelsRejectTranslationBeforeAnyNativeCall() = runTest {
+        val bridge = FakeWhisperBridge(languageCount = 1)
+        openTestEngine(bridge).use { engine ->
+            for (language in listOf(null, "en", "auto")) {
+                val options = TranscriptionOptions(language = language, translate = true)
+                val e = assertFailsWith<InvalidInputException> { engine.transcribe(FloatArray(16_000), options = options) }
+                assertTrue(e.message!!.contains("English-only"), e.message)
+                assertTrue(e.message!!.contains("translate"), e.message)
+                assertFailsWith<InvalidInputException> { engine.transcribe(ShortArray(48_000), 48_000, options = options) }
+            }
+            assertTrue(bridge.transcribes.items.isEmpty())
+            assertTrue(bridge.conversions.items.isEmpty())
+
+            // The engine stays usable, and plain transcription of English still works.
+            val result = engine.transcribe(FloatArray(16_000), options = TranscriptionOptions(language = "en"))
+            assertEquals("en", result.language)
+            assertFalse(bridge.transcribes.items.single().params.translate)
+        }
+    }
+
+    @Test
+    fun multilingualModelsForwardTranslation() = runTest {
+        val bridge = FakeWhisperBridge(languageCount = 100)
+        openTestEngine(bridge).use { engine ->
+            val _ = engine.transcribe(FloatArray(16_000), options = TranscriptionOptions(language = "de", translate = true))
+            assertTrue(bridge.transcribes.items.single().params.translate)
+        }
+    }
+
+    @Test
     fun spellingsAreNormalizedToTheCode() = runTest {
         val bridge = FakeWhisperBridge()
         openTestEngine(bridge).use { engine ->
@@ -325,6 +355,26 @@ class WhisperLanguageTest {
             }
             val options = StreamingOptions(TranscriptionOptions(language = "de"))
             assertFailsWith<InvalidInputException> { engine.transcribeStream(audio, options = options) }
+            assertFailsWith<InvalidInputException> {
+                engine.transcribeStream(flow<ShortArray> { collected = true }, options = options)
+            }
+            assertFalse(collected)
+            assertTrue(bridge.stateTranscribes.items.isEmpty())
+        }
+    }
+
+    @Test
+    fun streamsRejectTranslationOnEnglishOnlyModelsBeforeCollectingAudio() = runTest {
+        val bridge = FakeWhisperBridge(languageCount = 1)
+        openTestEngine(bridge).use { engine ->
+            var collected = false
+            val audio = flow {
+                collected = true
+                emit(FloatArray(16_000))
+            }
+            val options = StreamingOptions(TranscriptionOptions(translate = true))
+            val e = assertFailsWith<InvalidInputException> { engine.transcribeStream(audio, options = options) }
+            assertTrue(e.message!!.contains("English-only"), e.message)
             assertFailsWith<InvalidInputException> {
                 engine.transcribeStream(flow<ShortArray> { collected = true }, options = options)
             }

@@ -22,7 +22,7 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | Task | Upstream library | Kggml module |
 | --- | --- | --- |
 | Speech-to-text, one-shot and live streaming | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | `kggml-whisper` |
-| Text generation, structured output, embeddings, image understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images) | `kggml-llama` (+ `kggml-llama-multimodal` for images) |
+| Text generation, structured output, embeddings, image and audio understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images and audio) | `kggml-llama` (+ `kggml-llama-multimodal` for images and audio) |
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` (+ a `kggml-diffusion-tokenizer-*` add-on for DiT models) |
 | Image upscaling (ESRGAN) | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s upscaler | `kggml-upscaler` |
 
@@ -69,7 +69,7 @@ flowchart TD
 
     W["kggml-whisper<br/>whisper.cpp"]
     L["kggml-llama<br/>llama.cpp"]
-    LM["kggml-llama-multimodal<br/>libmtmd: image input<br/>optional add-on"]
+    LM["kggml-llama-multimodal<br/>libmtmd: image and audio input<br/>optional add-on"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
     DT["kggml-diffusion-tokenizer-*<br/>T5 / UMT5 / Qwen2 / Mistral<br/>optional add-ons"]
     UP["kggml-upscaler<br/>ESRGAN, optional"]
@@ -96,8 +96,8 @@ flowchart TD
 | `kggml-runtime-vulkan` | Optional GPU add-on: ggml's Vulkan backend for Android and desktop Linux and Windows x86_64. The runtime finds and registers it at load; no code is needed. |
 | `kggml-runtime-opencl` | Optional Android GPU add-on: ggml's OpenCL backend (kernels tuned for Qualcomm Adreno), used through the device vendor's `libOpenCL.so`. |
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
-| `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision-language models (with `kggml-llama-multimodal`). |
-| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image input of vision-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
+| `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision- and audio-language models (with `kggml-llama-multimodal`). |
+| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
 | `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.5.0 on; earlier releases had them in `kggml-diffusion`). |
 | `kggml-upscaler` | Optional, experimental. `ImageUpscaler`: ESRGAN / Real-ESRGAN 2x / 4x image upscaling with stable-diffusion.cpp's upscaler, tile progress and cancellation; no diffusion model needed. |
@@ -163,7 +163,7 @@ sourceSets {
         // Pick only the engines you ship; unused engines add no native code to your app.
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
-        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images for vision models (from 0.5.0 on)
+        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
         implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-upscaler") // optional: ESRGAN image upscaling (from 0.5.0 on)
@@ -259,8 +259,8 @@ engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options =
     }
 ```
 
-`TranscriptionOptions` sets the language (`"auto"` to detect), translation to English, an initial prompt and the
-sampling temperature. `StreamingOptions` tunes the voice activity detector (`VadConfig`), the partial-result interval
+`TranscriptionOptions` sets the language (`"auto"` to detect), translation to English (multilingual models only, see
+[Choosing a Whisper model](#choosing-a-whisper-model)), an initial prompt and the sampling temperature. `StreamingOptions` tunes the voice activity detector (`VadConfig`), the partial-result interval
 and the buffer size.
 
 **Decoding strategy (experimental).** By default Whisper decodes greedily: one decoder at temperature 0 and, when a
@@ -284,6 +284,43 @@ suspend fun transcribeHardAudio(engine: WhisperEngine, pcm: FloatArray): String 
     return engine.transcribe(pcm, options = options).text
 }
 ```
+
+#### Choosing a Whisper model
+
+Any whisper.cpp `ggml` model file loads: OpenAI's Whisper models and the distil-whisper models, all MIT. They differ in
+the languages they know and in whether they can translate (`TranscriptionOptions(translate = true)`, speech in any
+language to English text):
+
+| Model | Languages | Translation | File size F16 / Q5 | Peak RAM F16 / Q5 | Download |
+| --- | --- | --- | --- | --- | --- |
+| `tiny` / `base` / `small` | 99 | yes | 78 / 148 / 488 MB; 32 / 60 / 190 MB (Q5_1) | 0.3 / 0.4 / 0.9 GB; small (Q5_1) 0.5 GB | [`ggerganov/whisper.cpp`](https://huggingface.co/ggerganov/whisper.cpp) |
+| `medium` / `large-v3` | 99 / 100 | yes | 1.5 / 3.1 GB; 0.54 / 1.1 GB (Q5_0) | 2.1 / 3.9 GB; 1.0 / 1.8 GB | as above |
+| `tiny.en` … `medium.en` | English | no: throws `InvalidInputException` | as the multilingual model of the same size | as the multilingual model | as above |
+| `large-v3-turbo` | 100 | poor: trained without translation data | 1.6 GB; 0.57 GB (Q5_0) | 1.8 GB; 0.75 GB | as above |
+| `distil-large-v3` / `distil-large-v3.5` | English (reports 100, see below) | no: trained on English only | 1.5 GB; 0.54 GB (Q5_0, convert it yourself) | 1.6 GB; 0.7 GB | [`distil-whisper/distil-large-v3-ggml`](https://huggingface.co/distil-whisper/distil-large-v3-ggml), [`distil-whisper/distil-large-v3.5-ggml`](https://huggingface.co/distil-whisper/distil-large-v3.5-ggml) |
+
+The peak RAM of `large-v3-turbo` and the distil models was measured with the `:benchmarks` harness (`jfk.wav`,
+greedy, CPU, Linux x86_64), the other figures come from whisper.cpp's memory table. For English, `distil-large-v3.5` is
+reported about 1.5x faster than `large-v3-turbo`, with a slightly lower word error rate on short clips and about one
+point higher on long-form audio ([model card](https://huggingface.co/distil-whisper/distil-large-v3.5)). Kggml runs it
+with whisper.cpp's sequential long-form decoding, the algorithm the model card recommends.
+
+- **English-only models** (`.en`) reject `translate = true` and any language but English with
+  `InvalidInputException` when you call `transcribe` or `transcribeStream`, before any audio is processed (up to 0.4
+  they silently returned English). `WhisperEngine.isMultilingual` tells you which kind you loaded.
+- **Distilled models** have the multilingual vocabulary, so `isMultilingual` is `true` and `supportedLanguages`
+  lists 100 languages, but they were trained on English only: pass `language = "en"`, and do not use them to detect
+  a language or translate. The same goes for `large-v3-turbo` and translation: the file does not record how a model
+  was trained, so Kggml cannot reject these calls; use `tiny` … `large-v3` for translation.
+- **Quantizing.** distil-whisper publishes F16 files only. For phones, convert them with whisper.cpp's `quantize`
+  tool (`whisper-quantize ggml-model.bin ggml-distil-large-v3.5-q5_0.bin q5_0`, built from whisper.cpp's
+  `examples/quantize`); the result loads like any other Q5_0 model.
+
+Manual check before a release (the test fixtures have random weights, so the automated tests only check that the
+option reaches whisper.cpp and that English-only models reject it): download `ggml-base.bin` (multilingual) and a
+short clip (5–15 s) of clear speech in German or Spanish. `transcribe` with `translate = true` must return an English
+rendering of what is said, and without it a transcript in the spoken language; the same call on `ggml-base.en.bin`
+must throw `InvalidInputException`.
 
 #### Shorter encoder window for live dictation
 
@@ -499,7 +536,7 @@ suspend fun chat(photo: ByteArray) {
         println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)
 
         // A vision model takes in-memory images on a user message.
-        val question = ChatMessage.user("What is in this photo?", images = listOf(LlamaImage.Encoded(photo)))
+        val question = ChatMessage.user("What is in this photo?", media = listOf(LlamaImage.Encoded(photo)))
         println(engine.chatText(listOf(question), GenerationOptions(maxTokens = 64)).text)
     }
 }
@@ -560,9 +597,12 @@ suspend fun fastReply(modelPath: String, draftPath: String, prompt: String): Str
 - vision-language models (with the `kggml-llama-multimodal` add-on and `LlamaMultimodal.install()`): pass
   `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and attach in-memory
   `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images to a `ChatMessage.user(...)`, or call
-  `generate(prompt, images, options)`.
+  `generate(prompt, images, options)`;
+- audio-language models (Qwen2-Audio, Qwen2.5-Omni, Ultravox, Voxtral, ...; same add-on): attach in-memory
+  `LlamaAudio.Pcm` / `LlamaAudio.Pcm16` samples (any rate and channel count) or `LlamaAudio.Encoded` WAV / MP3 / FLAC
+  files, alone or mixed with images (`generate(prompt, media, options)`).
 
-Experimental: vision input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
+Experimental: vision and audio input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
 with `@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#versioning-and-api-stability)):
 
 <!-- snippet: llama-vision -->
@@ -578,6 +618,27 @@ suspend fun describe(photo: ByteArray): String {
         // One LlamaEngine.MEDIA_MARKER per image marks where it goes; the image stays in memory.
         val prompt = "${LlamaEngine.MEDIA_MARKER}\nDescribe this photo in one sentence."
         engine.generateText(prompt, listOf(LlamaImage.Encoded(photo)), GenerationOptions(maxTokens = 64)).text
+    }
+}
+```
+
+Audio-language models take clips the same way ([details](kggml-llama/README.md#audio)):
+
+<!-- snippet: llama-audio -->
+```kotlin
+// Audio input is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun summarize(samples: ShortArray): String {
+    LlamaMultimodal.install() // audio needs the kggml-llama-multimodal add-on, registered once per process
+    return LlamaEngine(
+        modelPath = modelPath, // an audio-language GGUF, e.g. Qwen2.5-Omni or Ultravox
+        contextConfig = LlamaContextConfig(contextLength = 4096), // every started 30 s of audio adds its tokens
+        options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf with an audio encoder
+    ).use { engine ->
+        check(engine.supportsAudio) { "this projector has no audio input" }
+        // 44.1 kHz stereo 16-bit PCM, e.g. from a recorder: converted to mono at engine.audioSampleRate in memory.
+        val clip = LlamaAudio.Pcm16(samples, sampleRate = 44_100, channels = 2)
+        engine.generateText("Summarize this recording.", listOf(clip), GenerationOptions(maxTokens = 128)).text
     }
 }
 ```
@@ -854,7 +915,7 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 | `kggml-runtime` (every engine needs it) | 8.91 | 3.55 |
 | `kggml-whisper` | 0.63 | 0.67 |
 | `kggml-llama` | 4.86 | 5.26 |
-| `kggml-llama-multimodal` (optional, images) | 2.46 | 2.75 |
+| `kggml-llama-multimodal` (optional, images and audio) | 2.46 | 2.75 |
 | `kggml-diffusion` | 3.70 | 4.08 |
 | `kggml-diffusion-tokenizer-t5` (optional, SD3 / FLUX.1) | 2.43 | 2.43 |
 | `kggml-diffusion-tokenizer-umt5` (optional, Wan) | 9.16 | 9.16 |
@@ -938,8 +999,9 @@ captures ([`kggml-audio/README.md`, "iOS"](kggml-audio/README.md#ios)).
 ## Memory and quantization
 
 Peak RAM is roughly the size of the model file plus the KV cache and compute buffers. These are typical figures
-for planning. The Whisper figures come from whisper.cpp's memory table and the Stable Diffusion figure from
-stable-diffusion.cpp's, both at the pinned commits. The LLM figures are computed for Llama 3.2 1B / 3B, Qwen2.5 3B / 7B,
+for planning. The Whisper figures come from whisper.cpp's memory table (`large-v3-turbo` and the distil
+models: measured with the `:benchmarks` harness) and the Stable Diffusion figure from stable-diffusion.cpp's, both at
+the pinned commits. The LLM figures are computed for Llama 3.2 1B / 3B, Qwen2.5 3B / 7B,
 Mistral 7B and Llama 3.1 8B. Use `ModelInspector.inspectFile(path).estimatedPeakRam` from `kggml-model-manager` to
 estimate a specific Whisper or LLM file before loading it. Its estimate is deliberately conservative: it counts logits
 for a full batch (the compute buffer llama.cpp reserves, which for a large vocabulary is hundreds of MB at the default
@@ -952,6 +1014,8 @@ adds the recurrent layers' state. For diffusion models it counts only the weight
 | Whisper `tiny` / `base` (F16) | 75 MB / 142 MB | 0.3 GB / 0.4 GB |
 | Whisper `small` (F16, or Q5_1) | 466 MB (190 MB) | 0.9 GB (0.5 GB) |
 | Whisper `medium` / `large-v3` (Q5_0) | 515 MB / 1.1 GB | 1.0 GB / 1.8 GB |
+| Whisper `large-v3-turbo` (Q5_0) | 574 MB | 0.75 GB |
+| Whisper `distil-large-v3` / `-v3.5` (F16, or Q5_0) | 1.5 GB (538 MB) | 1.6 GB (0.7 GB) |
 | LLM, 1 B parameters, Q4_K_M, 4 K context | 0.8 GB | 1.2 GB |
 | LLM, 3 B parameters, Q4_K_M, 4 K context | 1.9–2.0 GB | 2.4–2.8 GB |
 | LLM, 7–8 B parameters, Q4_K_M, 4 K context | 4.4–4.9 GB | 5.2–5.8 GB |

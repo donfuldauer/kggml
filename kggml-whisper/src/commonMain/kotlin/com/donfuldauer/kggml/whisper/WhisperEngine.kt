@@ -276,7 +276,9 @@ public class WhisperEngine internal constructor(
      * @param samples interleaved samples; `samples.size` must be a multiple of [channels].
      * @param sampleRate input sample rate in Hz, `1000..384000`.
      * @param channels interleaved channel count, `1..8`.
-     * @throws InvalidInputException for malformed audio or options the native layer rejects (e.g. unknown language).
+     * @throws InvalidInputException for malformed audio, a language the model does not support
+     *   ([TranscriptionOptions.language]), [TranscriptionOptions.translate] on an English-only model, or options the
+     *   native layer rejects.
      * @throws IllegalStateException if the engine is closed.
      * @throws InferenceCancelledException if [close] or [abortActiveTranscription] interrupted the call.
      * @throws kotlinx.coroutines.CancellationException if the calling coroutine was cancelled.
@@ -412,8 +414,9 @@ public class WhisperEngine internal constructor(
      *
      * @param sampleRate input sample rate in Hz, `1000..384000`.
      * @param channels interleaved channel count, `1..8`; every chunk's size must be a multiple of it.
-     * @throws InvalidInputException immediately for an unsupported [sampleRate] / [channels] or a language the model
-     *   does not support ([TranscriptionOptions.language]), before any audio is collected.
+     * @throws InvalidInputException immediately for an unsupported [sampleRate] / [channels], a language the model
+     *   does not support ([TranscriptionOptions.language]) or [TranscriptionOptions.translate] on an English-only
+     *   model, before any audio is collected.
      * @throws IllegalStateException immediately if the engine is closed.
      */
     public fun transcribeStream(
@@ -692,9 +695,19 @@ public class WhisperEngine internal constructor(
         return languageDetection(result.probabilities)
     }
 
-    /** [options] with its language normalized and checked against the loaded model (before anything is queued). */
+    /**
+     * [options] with its language normalized and checked against the loaded model (before anything is queued). An
+     * English-only model also rejects [TranscriptionOptions.translate]: whisper.cpp only emits the translate task token
+     * for multilingual models, so it would silently return an English transcript instead (#400).
+     */
     private fun withCheckedLanguage(options: TranscriptionOptions): TranscriptionOptions {
-        val normalized = WhisperLanguages.normalize(options.language, languages.load().count)
+        val loaded = languages.load()
+        if (options.translate && !loaded.multilingual) {
+            throw InvalidInputException(
+                "cannot translate: the model ($modelPath) is English-only; translation needs a multilingual model",
+            )
+        }
+        val normalized = WhisperLanguages.normalize(options.language, loaded.count)
         return if (normalized == options.language) options else options.copy(language = normalized)
     }
 

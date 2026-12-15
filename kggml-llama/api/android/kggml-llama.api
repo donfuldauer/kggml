@@ -9,7 +9,7 @@ public final class com/donfuldauer/kggml/llama/ChatMessage {
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/llama/ChatMessage;Lcom/donfuldauer/kggml/llama/ChatRole;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/donfuldauer/kggml/llama/ChatMessage;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getContent ()Ljava/lang/String;
-	public final fun getImages ()Ljava/util/List;
+	public final fun getMedia ()Ljava/util/List;
 	public final fun getRole ()Lcom/donfuldauer/kggml/llama/ChatRole;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -237,6 +237,39 @@ public final class com/donfuldauer/kggml/llama/KvCacheType : java/lang/Enum {
 	public static fun values ()[Lcom/donfuldauer/kggml/llama/KvCacheType;
 }
 
+public abstract class com/donfuldauer/kggml/llama/LlamaAudio : com/donfuldauer/kggml/llama/LlamaMedia {
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaAudio$Encoded : com/donfuldauer/kggml/llama/LlamaAudio {
+	public fun <init> ([B)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBytes ()[B
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaAudio$Pcm : com/donfuldauer/kggml/llama/LlamaAudio {
+	public fun <init> ([FII)V
+	public synthetic fun <init> ([FIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChannels ()I
+	public final fun getSampleRate ()I
+	public final fun getSamples ()[F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/llama/LlamaAudio$Pcm16 : com/donfuldauer/kggml/llama/LlamaAudio {
+	public fun <init> ([SII)V
+	public synthetic fun <init> ([SIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChannels ()I
+	public final fun getSampleRate ()I
+	public final fun getSamples ()[S
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/donfuldauer/kggml/llama/LlamaContextConfig {
 	public static final field Companion Lcom/donfuldauer/kggml/llama/LlamaContextConfig$Companion;
 	public static final field DEFAULT_BATCH_SIZE I
@@ -319,13 +352,18 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun generate (Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;)Lkotlinx/coroutines/flow/Flow;
 	public static synthetic fun generate$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public static synthetic fun generate$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public final fun generateMedia (Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun generateMedia$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public final fun generateText (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lcom/donfuldauer/kggml/llama/ContextShift;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun generateText (Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun generateText (Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun generateText$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun generateText$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun generateTextMedia (Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun generateTextMedia$default (Lcom/donfuldauer/kggml/llama/LlamaEngine;Ljava/lang/String;Ljava/util/List;Lcom/donfuldauer/kggml/llama/GenerationOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
 	public fun getActiveDeviceName ()Ljava/lang/String;
+	public final fun getAudioSampleRate ()Ljava/lang/Integer;
 	public fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
 	public fun getBackendFallbackReason ()Ljava/lang/String;
 	public final fun getChatDroppedMessages ()I
@@ -339,6 +377,7 @@ public final class com/donfuldauer/kggml/llama/LlamaEngine : com/donfuldauer/kgg
 	public final fun getOptions ()Lcom/donfuldauer/kggml/llama/LlamaEngineOptions;
 	public final fun getSessionTokenCount ()I
 	public final fun getSpeculativeStats ()Lcom/donfuldauer/kggml/llama/LlamaSpeculativeStats;
+	public final fun getSupportsAudio ()Z
 	public final fun getSupportsContextShift ()Z
 	public final fun getSupportsVision ()Z
 	public final fun getUsesGpu ()Z
@@ -413,7 +452,7 @@ public final class com/donfuldauer/kggml/llama/LlamaGrammar$Companion {
 	public final fun jsonSchema (Ljava/lang/String;)Lcom/donfuldauer/kggml/llama/LlamaGrammar;
 }
 
-public abstract class com/donfuldauer/kggml/llama/LlamaImage {
+public abstract class com/donfuldauer/kggml/llama/LlamaImage : com/donfuldauer/kggml/llama/LlamaMedia {
 }
 
 public final class com/donfuldauer/kggml/llama/LlamaImage$Encoded : com/donfuldauer/kggml/llama/LlamaImage {
@@ -442,6 +481,9 @@ public final class com/donfuldauer/kggml/llama/LlamaLoraAdapter {
 	public final fun getScale ()F
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/donfuldauer/kggml/llama/LlamaMedia {
 }
 
 public final class com/donfuldauer/kggml/llama/LlamaModelInfo {

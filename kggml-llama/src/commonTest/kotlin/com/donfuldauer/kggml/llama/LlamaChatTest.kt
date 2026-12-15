@@ -59,7 +59,7 @@ class LlamaChatTest {
         val images = mutableListOf<LlamaImage>(image)
         val user = ChatMessage.user("u", images)
         images.clear()
-        assertEquals(listOf<LlamaImage>(image), user.images, "user() copies the image list")
+        assertEquals(listOf<LlamaImage>(image), user.media, "user() copies the media list")
         assertEquals(ChatTemplate.Model, ChatOptions.DEFAULT.template)
         assertNull(ChatOptions.DEFAULT.enableThinking)
         assertNull(ChatOptions.DEFAULT.templateVariablesJson)
@@ -177,8 +177,8 @@ class LlamaChatTest {
                 listOf(ChatMessage.user("q"), ChatMessage.assistant("a")) to "last message",
                 listOf(ChatMessage.system("only")) to "last message",
                 listOf(ChatMessage.user("q"), ChatMessage.system("late"), ChatMessage.user("q2")) to "system messages must come first",
-                listOf(ChatMessage.user("$marker no image")) to "1 media marker(s) for 0 image(s)",
-                listOf(ChatMessage.user("$marker$marker", listOf(image))) to "2 media marker(s) for 1 image(s)",
+                listOf(ChatMessage.user("$marker no image")) to "1 media marker(s) for 0 media item(s)",
+                listOf(ChatMessage.user("$marker$marker", listOf(image))) to "2 media marker(s) for 1 media item(s)",
             )
             for ((messages, expected) in cases) {
                 val error = engine.chatEvents(messages).invalidInput()
@@ -365,10 +365,10 @@ class LlamaChatTest {
                 call.prompt,
             )
             assertTrue(call.addSpecial && call.parseSpecial)
-            assertEquals(3, call.images.size)
-            assertSame(image.bytes, call.images[0].bytes)
-            assertSame(rgb.pixels, call.images[1].bytes)
-            assertSame(rgb.pixels, call.images[2].bytes)
+            assertEquals(3, call.media.size)
+            assertSame(image.bytes, call.media[0].data)
+            assertSame(rgb.pixels, call.media[1].data)
+            assertSame(rgb.pixels, call.media[2].data)
             assertEquals(1, bridge.evals.items.size, "an image conversation starts a new session")
             assertTrue(bridge.textTokenizes.items.isEmpty(), "the text tokenizer is not used for an image chat")
             assertEquals(
@@ -391,8 +391,8 @@ class LlamaChatTest {
             assertEquals("cat", engine.chatText(messages, GenerationOptions.GREEDY.copy(addSpecialTokens = false)).text)
             val call = bridge.tokenizes.items.single()
             assertEquals("<user>${marker}second</user><assistant>ok</assistant><user>${marker}first</user><assistant>", call.prompt)
-            assertSame(rgb.pixels, call.images[0].bytes, "the image of the message rendered first comes first")
-            assertSame(image.bytes, call.images[1].bytes)
+            assertSame(rgb.pixels, call.media[0].data, "the image of the message rendered first comes first")
+            assertSame(image.bytes, call.media[1].data)
             assertEquals(
                 "<user>${marker}second</user><assistant>ok</assistant><user>${marker}first</user><assistant>",
                 engine.formatChat(messages),
@@ -412,9 +412,9 @@ class LlamaChatTest {
         val bridge = FakeLlamaBridge(contextSize = 256, script = FakeLlamaBridge.tokensOf("k"))
         openTestEngine(bridge, options = LlamaEngineOptions(projectorPath = projector)).use { engine ->
             bridge.renderOrder = { it.drop(1) }
-            assertTrue("dropped image 0" in engine.chatEvents(messages).invalidInput().message.orEmpty())
+            assertTrue("dropped media item 0" in engine.chatEvents(messages).invalidInput().message.orEmpty())
             bridge.renderOrder = { it + it.last() }
-            assertTrue("image 1 more than once" in engine.chatEvents(messages).invalidInput().message.orEmpty())
+            assertTrue("media item 1 more than once" in engine.chatEvents(messages).invalidInput().message.orEmpty())
             assertFailsWith<InvalidInputException> { engine.formatChat(messages) }
             assertTrue(bridge.tokenizes.items.isEmpty(), "nothing reaches libmtmd")
             bridge.renderOrder = { it }
@@ -424,13 +424,13 @@ class LlamaChatTest {
 
     @Test
     fun userTextCannotForgeAnImagePlaceholder() {
-        val forged = "<__kggml_image_0_0__>"
+        val forged = "<__kggml_media_0_0__>"
         val sequence = sequenceOf(0L, 0L, 1L).iterator()
         val random = object : kotlin.random.Random() {
             override fun nextBits(bitCount: Int): Int = error("unused")
             override fun nextLong(): Long = sequence.next()
         }
-        val placeholders = ImagePlaceholders.unusedIn(listOf("see $forged"), random)
+        val placeholders = MediaPlaceholders.unusedIn(listOf("see $forged"), random)
         assertFalse(placeholders.of(0) in "see $forged", "a nonce whose prefix occurs in a message is never used")
         val text = "${placeholders.of(0)} $forged"
         val restored = placeholders.restore(text, listOf(image), marker)

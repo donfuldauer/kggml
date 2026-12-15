@@ -13,8 +13,8 @@ internal class ChatRenderRequest(
     val requireUserLast: Boolean,
 )
 
-/** A conversation rendered by its chat template, with every image of the conversation in order. */
-internal class RenderedChat(val text: String, val images: List<LlamaImage>)
+/** A conversation rendered by its chat template, with every media item of the conversation in order. */
+internal class RenderedChat(val text: String, val media: List<LlamaMedia>)
 
 /**
  * The parsed chat templates of one [LlamaEngine]'s model: the model's own ([ChatTemplate.Model]) and the most recently
@@ -31,13 +31,13 @@ internal class ChatTemplateCache {
      * Validates the messages of [request] and renders them for [model] ([modelHasTemplate]: whether its GGUF has a
      * `tokenizer.chat_template`). Media markers are counted (or prepended) per message.
      *
-     * libmtmd gives the images to the markers of the rendered text in order, but a template may render messages in
-     * another order than they were given. So each image's marker is rendered as a unique placeholder ([ImagePlaceholders])
-     * and the images are listed in the order their placeholders appear in the rendered text, which then carries the
+     * libmtmd gives the media to the markers of the rendered text in order, but a template may render messages in
+     * another order than they were given. So each item's marker is rendered as a unique placeholder ([MediaPlaceholders])
+     * and the media are listed in the order their placeholders appear in the rendered text, which then carries the
      * media marker again.
      *
      * @throws InvalidInputException for invalid messages, template failures, and a template that drops or repeats an
-     *   image's marker.
+     *   media item's marker.
      */
     fun render(bridge: NativeLlamaBridge, model: Long, modelHasTemplate: Boolean, request: ChatRenderRequest): RenderedChat {
         val messages = request.messages
@@ -45,10 +45,10 @@ internal class ChatTemplateCache {
         val marker = bridge.mtmdDefaultMarker()
         val options = request.chatOptions
         val contents = messages.mapIndexed { index, message -> contentWithMarkers(message, index, marker) }
-        val images = messages.flatMap { it.images }
-        val placeholders = if (images.isEmpty()) null else ImagePlaceholders.unusedIn(contents)
-        var imageIndex = 0
-        val rendered = placeholders?.let { p -> contents.map { content -> content.replaceMarkers(marker) { p.of(imageIndex++) } } }
+        val media = messages.flatMap { it.media }
+        val placeholders = if (media.isEmpty()) null else MediaPlaceholders.unusedIn(contents)
+        var mediaIndex = 0
+        val rendered = placeholders?.let { p -> contents.map { content -> content.replaceMarkers(marker) { p.of(mediaIndex++) } } }
         val raw = RawChatRequest(
             roles = IntArray(messages.size) { messages[it].role.abiValue() },
             contents = Array(messages.size) { (rendered ?: contents)[it].encodeToByteArray() },
@@ -64,7 +64,7 @@ internal class ChatTemplateCache {
         val result = bridge.chatTemplateApply(template, raw)
         bridge.check(result.status, "kggml_llama_chat_template_apply")
         val text = result.bytes.decodeToString()
-        return placeholders?.restore(text, images, marker) ?: RenderedChat(text, images)
+        return placeholders?.restore(text, media, marker) ?: RenderedChat(text, media)
     }
 
     /** Frees every parsed template. Idempotent. */
@@ -130,11 +130,11 @@ internal fun chatRuleViolation(messages: List<ChatMessage>, requireUserLast: Boo
 }
 
 /**
- * The content of [message] (at [index]) with one [marker] per image: as written when its markers match its images,
- * prefixed with one marker per image (no separator, as llama-server concatenates them) when it has none.
+ * The content of [message] (at [index]) with one [marker] per media item: as written when its markers match its media,
+ * prefixed with one marker per item (no separator, as llama-server concatenates them) when it has none.
  */
 private fun contentWithMarkers(message: ChatMessage, index: Int, marker: String): String {
-    val images = message.images.size
+    val items = message.media.size
     var markers = 0
     var at = message.content.indexOf(marker)
     while (at >= 0) {
@@ -142,9 +142,9 @@ private fun contentWithMarkers(message: ChatMessage, index: Int, marker: String)
         at = message.content.indexOf(marker, at + marker.length)
     }
     return when {
-        markers == images -> message.content
-        markers == 0 -> marker.repeat(images) + message.content
-        else -> throw InvalidInputException("message $index has $markers media marker(s) for $images image(s)")
+        markers == items -> message.content
+        markers == 0 -> marker.repeat(items) + message.content
+        else -> throw InvalidInputException("message $index has $markers media marker(s) for $items media item(s)")
     }
 }
 
@@ -164,23 +164,23 @@ private fun String.replaceMarkers(marker: String, replacement: () -> String): St
 }
 
 /**
- * Placeholders `<__kggml_image_<nonce>_<index>__>` that stand for image `index`'s media marker while a template renders
+ * Placeholders `<__kggml_media_<nonce>_<index>__>` that stand for media item `index`'s marker while a template renders
  * the conversation. The random [nonce] is chosen so that no message contains the placeholder prefix: user text cannot
  * forge one.
  */
-internal class ImagePlaceholders private constructor(private val nonce: String) {
+internal class MediaPlaceholders private constructor(private val nonce: String) {
     private val prefix get() = "$PREFIX${nonce}_"
 
-    /** The placeholder of image [index]. */
+    /** The placeholder of media item [index]. */
     fun of(index: Int): String = "$prefix$index$SUFFIX"
 
     /**
-     * [text] (rendered with these placeholders for [images]) with every placeholder replaced by [marker], and the images
+     * [text] (rendered with these placeholders for [media]) with every placeholder replaced by [marker], and the media
      * in the order their placeholders appear in it.
      *
-     * @throws InvalidInputException when the template dropped an image's placeholder or rendered it more than once.
+     * @throws InvalidInputException when the template dropped a media item's placeholder or rendered it more than once.
      */
-    fun restore(text: String, images: List<LlamaImage>, marker: String): RenderedChat {
+    fun restore(text: String, media: List<LlamaMedia>, marker: String): RenderedChat {
         val order = mutableListOf<Int>()
         val out = StringBuilder(text.length)
         var from = 0
@@ -189,9 +189,9 @@ internal class ImagePlaceholders private constructor(private val nonce: String) 
             val start = at + prefix.length
             var end = start
             while (end < text.length && text[end] in '0'..'9') end++
-            val index = text.substring(start, end).toIntOrNull()?.takeIf { it in images.indices && text.startsWith(SUFFIX, end) }
+            val index = text.substring(start, end).toIntOrNull()?.takeIf { it in media.indices && text.startsWith(SUFFIX, end) }
             if (index == null || index in order) {
-                val problem = if (index == null) "altered an image's media marker" else "rendered image $index more than once"
+                val problem = if (index == null) "altered a media item's marker" else "rendered media item $index more than once"
                 throw InvalidInputException("the chat template $problem")
             }
             order += index
@@ -200,20 +200,20 @@ internal class ImagePlaceholders private constructor(private val nonce: String) 
             at = text.indexOf(prefix, from)
         }
         out.append(text, from, text.length)
-        images.indices.firstOrNull { it !in order }?.let {
-            throw InvalidInputException("the chat template dropped image $it (its media marker is not in the rendered prompt)")
+        media.indices.firstOrNull { it !in order }?.let {
+            throw InvalidInputException("the chat template dropped media item $it (its media marker is not in the rendered prompt)")
         }
-        return RenderedChat(out.toString(), order.map { images[it] })
+        return RenderedChat(out.toString(), order.map { media[it] })
     }
 
     companion object {
-        private const val PREFIX = "<__kggml_image_"
+        private const val PREFIX = "<__kggml_media_"
         private const val SUFFIX = "__>"
 
         /** Placeholders whose prefix occurs in none of [contents]. */
-        fun unusedIn(contents: List<String>, random: Random = Random.Default): ImagePlaceholders {
+        fun unusedIn(contents: List<String>, random: Random = Random.Default): MediaPlaceholders {
             while (true) {
-                val candidate = ImagePlaceholders(random.nextLong().toULong().toString(NONCE_RADIX))
+                val candidate = MediaPlaceholders(random.nextLong().toULong().toString(NONCE_RADIX))
                 if (contents.none { candidate.prefix in it }) return candidate
             }
         }

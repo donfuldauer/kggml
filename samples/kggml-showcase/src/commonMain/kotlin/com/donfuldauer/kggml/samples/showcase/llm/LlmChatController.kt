@@ -13,20 +13,25 @@ import com.donfuldauer.kggml.llama.ChatRole
 import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.KvCacheType
+import com.donfuldauer.kggml.llama.LlamaAudio
 import com.donfuldauer.kggml.llama.LlamaGrammar
 import com.donfuldauer.kggml.llama.LlamaImage
 import com.donfuldauer.kggml.samples.showcase.describe
 import com.donfuldauer.kggml.samples.showcase.formatBytes
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
+import com.donfuldauer.kggml.samples.showcase.whisper.AudioCapture
+import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 import kotlin.math.sqrt
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +69,8 @@ data class LoadedChatModel(
     val fallbackReason: String? = null,
     /** The GPU the engine runs on (`InferenceEngine.activeDeviceName`). */
     val deviceName: String? = null,
+    /** The projector has an audio encoder (`LlamaEngine.supportsAudio`): the chat can attach recorded clips. */
+    val supportsAudio: Boolean = false,
 ) {
     /** The GGUF carries a chat template; without one the screen chats with llama.cpp's builtin ChatML format. */
     val hasChatTemplate: Boolean get() = modelTemplate != null
@@ -79,6 +86,25 @@ class SessionSnapshot(val id: Int, val modelKey: String, val messages: List<Chat
 class AttachedImage(val bytes: ByteArray, val source: String) {
     val label: String get() = "${imageFormatOf(bytes)} · ${formatBytes(bytes.size.toLong())} · $source"
 }
+
+/**
+ * A microphone clip recorded for the next chat message, held in memory only: interleaved float PCM at the capture's
+ * sample rate and channel count, which libmtmd downmixes and resamples to the projector's rate.
+ */
+@OptIn(ExperimentalKggmlApi::class)
+class AttachedAudio(val clip: LlamaAudio.Pcm) {
+    /** Length of the clip in milliseconds. */
+    val durationMs: Long get() = CaptureFormat(clip.sampleRate, clip.channels).durationMs(clip.samples.size)
+
+    val label: String get() = audioClipLabel(durationMs)
+}
+
+/** `Audio clip (12.3 s)`: how a recorded clip is shown, pending and in a sent message. */
+fun audioClipLabel(durationMs: Long): String = "Audio clip (${clipSeconds(durationMs)})"
+
+/** [durationMs] as seconds with one decimal: `12.3 s`. */
+fun clipSeconds(durationMs: Long): String =
+    "${formatDecimal(durationMs / LlmChatController.MS_PER_SECOND.toDouble(), 1)} s"
 
 /** View state of the LLM Chat, Structured Output & Vision screen. */
 @OptIn(ExperimentalKggmlApi::class)
@@ -121,6 +147,12 @@ data class LlmChatState(
     val embeddingDimensions: Int? = null,
     val imagePath: String = "",
     val image: AttachedImage? = null,
+    /** A microphone is available to record audio clips for the chat. */
+    val micAvailable: Boolean = false,
+    /** Length of the clip being recorded in milliseconds, `null` when not recording. */
+    val recordingMs: Long? = null,
+    /** The recorded clip the next chat message carries, `null` without one. */
+    val audio: AttachedAudio? = null,
     val visionQuestion: String = "Describe this image in one sentence.",
     val visionAnswer: String = "",
     val scoreContext: String = LlmChatController.DEFAULT_SCORE_CONTEXT,
@@ -134,7 +166,14 @@ data class LlmChatState(
     val isBusy: Boolean get() = activity != ChatActivity.IDLE
 
     val hasModel: Boolean get() = modelPath.isNotBlank()
-    val canSend: Boolean get() = !isBusy && hasModel && draft.isNotBlank() && templates.problem == null
+    val isRecordingAudio: Boolean get() = recordingMs != null
+
+    /** A clip or a text can be sent, once a running recording has stopped. */
+    val canSend: Boolean
+        get() = !isBusy && !isRecordingAudio && hasModel && (draft.isNotBlank() || audio != null) && templates.problem == null
+
+    /** "Attach audio" starts a recording: a microphone and a loaded model whose projector takes audio. */
+    val canRecordAudio: Boolean get() = !isBusy && !isRecordingAudio && micAvailable && loaded?.supportsAudio == true
     val canExtract: Boolean
         get() = !isBusy && hasModel && schema.isNotBlank() && extractionInput.isNotBlank() && templates.problem == null
     val canEmbed: Boolean get() = !isBusy && hasModel && embedTextA.isNotBlank() && embedTextB.isNotBlank()
@@ -224,6 +263,8 @@ class LlmChatController(
     private val residents: ResidentModels,
     private val ioDispatcher: CoroutineDispatcher,
     private val imageSource: ImageSource = NoImageSource,
+    /** The microphone of "Attach audio" (the recorder of the Whisper Studio), `null` without one. */
+    private val audioCapture: AudioCapture? = null,
     private val readFile: (String) -> ByteArray = { error("file access unavailable") },
     initialModelPath: String = "",
     /** Sampler seed of chat replies; `null` (the app) draws a random one per reply, tests pin it. */
@@ -231,13 +272,17 @@ class LlmChatController(
     initialBackend: ComputeBackend = ComputeBackend.AUTO,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : AutoCloseable {
-    private val mutableState = MutableStateFlow(LlmChatState(backend = initialBackend, modelPath = initialModelPath))
+    private val mutableState = MutableStateFlow(
+        LlmChatState(backend = initialBackend, modelPath = initialModelPath, micAvailable = audioCapture != null),
+    )
     val state: StateFlow<LlmChatState> = mutableState.asStateFlow()
 
     val canPickFromGallery: Boolean get() = imageSource.canPickFromGallery
     val canCapture: Boolean get() = imageSource.canCapture
 
     private var job: Job? = null
+    private var recordingJob: Job? = null
+    private var recordingStop: CompletableDeferred<Unit>? = null
     private var nextSnapshotId = 1
     private var closed = false
 
@@ -333,12 +378,16 @@ class LlmChatController(
         launchWork(ChatActivity.LOADING_MODEL) { withModel { } }
     }
 
-    /** Sends the draft as a user turn and streams the assistant reply. */
+    /** Sends the draft (with the recorded audio clip, if one is attached) as a user turn and streams the assistant reply. */
     fun send() {
         val current = mutableState.value
         if (!current.canSend) return
         val text = current.draft.trim()
-        mutableState.update { it.copy(draft = "", messages = it.messages + ChatMessage.user(text), status = null) }
+        // The clip rides on the user message; libmtmd converts it in memory (no file is written).
+        val media = listOfNotNull(current.audio?.clip)
+        mutableState.update {
+            it.copy(draft = "", audio = null, messages = it.messages + ChatMessage.user(text, media), status = null)
+        }
         launchWork(ChatActivity.GENERATING) {
             withModel { model ->
                 val state = mutableState.value
@@ -376,6 +425,49 @@ class LlmChatController(
             }
         }
     }
+
+    /** "Attach audio": starts recording a clip, or stops the running recording. */
+    fun toggleAudioRecording() = if (mutableState.value.isRecordingAudio) stopAudioRecording() else startAudioRecording()
+
+    /**
+     * Records a clip from the microphone for the next message until [stopAudioRecording], at most
+     * [MAX_AUDIO_CLIP_SECONDS] (it stops by itself there). The clip replaces an attached one.
+     */
+    fun startAudioRecording() {
+        val capture = audioCapture ?: return
+        if (closed || !mutableState.value.canRecordAudio) return
+        val stop = CompletableDeferred<Unit>()
+        recordingStop = stop
+        mutableState.update { it.copy(recordingMs = 0, error = null) }
+        recordingJob = scope.launch {
+            try {
+                val format = capture.prepare()
+                val clip = record(capture, format, stop)
+                mutableState.update {
+                    if (clip == null) {
+                        it.copy(error = "No audio was recorded")
+                    } else {
+                        it.copy(audio = clip, status = "Recorded ${clip.label}: sent with the next message")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                mutableState.update { it.copy(error = "Microphone unavailable: ${t.describe()}") }
+            } finally {
+                if (recordingStop === stop) recordingStop = null
+                mutableState.update { it.copy(recordingMs = null) }
+            }
+        }
+    }
+
+    /** Stops the running recording; the clip recorded so far is attached. */
+    fun stopAudioRecording() {
+        recordingStop?.complete(Unit)
+    }
+
+    /** Removes the attached audio clip. */
+    fun clearAudio() = mutableState.update { it.copy(audio = null) }
 
     /** Abandons the running operation (generation is aborted natively through the engine's abort callback). */
     fun cancel() {
@@ -585,6 +677,7 @@ class LlmChatController(
         if (closed) return
         closed = true
         job?.cancel()
+        recordingJob?.cancel()
         mutableState.value.loaded?.let { residents.remove(it.key) }
     }
 
@@ -599,6 +692,45 @@ class LlmChatController(
             return
         }
         mutableState.update { it.copy(image = AttachedImage(bytes, source), visionAnswer = "", error = null) }
+    }
+
+    /**
+     * Collects microphone chunks until [stop] completes, the capture ends or [MAX_AUDIO_CLIP_SECONDS] are recorded,
+     * metering the length on the way; `null` when not a single frame arrived.
+     */
+    private suspend fun record(capture: AudioCapture, format: CaptureFormat, stop: CompletableDeferred<Unit>): AttachedAudio? {
+        val limit = format.sampleRate * format.channels * MAX_AUDIO_CLIP_SECONDS
+        val chunks = ArrayList<FloatArray>()
+        var total = 0
+        coroutineScope {
+            val pump = launch {
+                capture.frames().collect { chunk ->
+                    val take = minOf(chunk.size, limit - total)
+                    if (take > 0) {
+                        chunks += if (take == chunk.size) chunk else chunk.copyOf(take)
+                        total += take
+                        mutableState.update { it.copy(recordingMs = format.durationMs(total)) }
+                    }
+                    if (total >= limit) stop.complete(Unit)
+                }
+            }
+            val stopper = launch {
+                stop.await()
+                pump.cancel()
+            }
+            pump.join()
+            stopper.cancel()
+        }
+        val size = total / format.channels * format.channels
+        if (size == 0) return null
+        val samples = FloatArray(size)
+        var offset = 0
+        for (chunk in chunks) {
+            val count = minOf(chunk.size, size - offset)
+            chunk.copyInto(samples, offset, 0, count)
+            offset += count
+        }
+        return AttachedAudio(LlamaAudio.Pcm(samples, format.sampleRate, format.channels))
     }
 
     private fun acquireImage(source: String, pick: suspend () -> ByteArray?) {
@@ -745,12 +877,19 @@ class LlmChatController(
         appliedConfig = model.appliedConfig,
         fallbackReason = model.backendFallbackReason,
         deviceName = model.activeDeviceName,
+        supportsAudio = model.supportsAudio,
     )
 
     companion object {
         const val MAX_THREADS: Int = 32
         const val MAX_GPU_LAYERS: Int = 200
         const val MAX_SCORE_TOP_K: Int = 10
+
+        /** Longest audio clip "Attach audio" records; the recording stops by itself there. */
+        const val MAX_AUDIO_CLIP_SECONDS: Int = 30
+
+        /** Milliseconds per second. */
+        const val MS_PER_SECOND: Long = 1000
 
         /** The alternatives listed per scored token until the user picks another number. */
         const val DEFAULT_SCORE_TOP_K: Int = 3

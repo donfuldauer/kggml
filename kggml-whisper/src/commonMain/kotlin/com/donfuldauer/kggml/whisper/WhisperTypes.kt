@@ -49,7 +49,14 @@ public data class WhisperEngineOptions(
  *   [com.donfuldauer.kggml.core.InvalidInputException]. (Until 0.3, an English-only model silently transcribed such
  *   calls as English.) `"auto"` on an English-only model means English. The language used is reported in
  *   [TranscriptionResult.language].
- * @property translate translate the speech to English.
+ * @property translate translate the speech to English (whisper's translate task) instead of transcribing it in the
+ *   spoken language. Needs a multilingual model: on an English-only (`.en`) model ([WhisperEngine.isMultilingual]
+ *   `false`) the call throws [com.donfuldauer.kggml.core.InvalidInputException] before any audio is processed. (Until
+ *   0.4, such calls silently returned an English transcript.) Some multilingual-vocabulary models were not trained to
+ *   translate and translate poorly or not at all: `large-v3-turbo` (trained without translation data) and the
+ *   distil-whisper models (`distil-large-v3`, `distil-large-v3.5`; trained on English only). They are not rejected,
+ *   since the model file does not record how it was trained; use the original multilingual models (`tiny` … `large-v3`)
+ *   for translation.
  * @property initialPrompt optional decoder prompt (vocabulary hints, previous text); no NUL characters.
  * @property noContext do not carry decoder text context over from the previous call on this engine.
  * @property singleSegment force a single output segment (useful for short streaming slices).

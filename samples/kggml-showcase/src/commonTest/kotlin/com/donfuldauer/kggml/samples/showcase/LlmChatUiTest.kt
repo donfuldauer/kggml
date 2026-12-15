@@ -16,6 +16,7 @@ import com.donfuldauer.kggml.llama.ChatOptions
 import com.donfuldauer.kggml.llama.ChatTemplate
 import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.KvCacheType
+import com.donfuldauer.kggml.llama.LlamaAudio
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModel
 import com.donfuldauer.kggml.samples.showcase.llm.FakeChatModelFactory
 import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
@@ -31,7 +32,7 @@ import kotlinx.coroutines.channels.Channel
 /**
  * Compose UI tests of the LLM Chat, Structured Output & Vision screen with a deterministic LLM (`LlmFakes.kt`):
  * multi-turn streaming, cancel, thread / GPU-layer reloads, KV snapshots, JSON-schema extraction with live
- * validation, embedding similarity, in-memory image analysis and the chat-template status line.
+ * validation, embedding similarity, in-memory image analysis, recorded audio clips and the chat-template status line.
  */
 @OptIn(ExperimentalTestApi::class, ExperimentalKggmlApi::class)
 class LlmChatUiTest : UiTestBase() {
@@ -57,6 +58,65 @@ class LlmChatUiTest : UiTestBase() {
         waitForTag(LlmChatTags.message(3))
         onNodeWithTag(LlmChatTags.message(3)).assertTextContains("Echo: Second turn", substring = true)
         assertEquals(1, fakes.chatFactory.opened.size)
+    }
+
+    @Test
+    fun attachAudioIsEnabledOnlyForAModelThatTakesAudio() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        onNodeWithTag(LlmChatTags.ATTACH_AUDIO).assertIsNotEnabled()
+        click(LlmChatTags.LOAD)
+        waitForText(LlmChatTags.LOADED, "audio no")
+        onNodeWithTag(LlmChatTags.ATTACH_AUDIO).assertIsNotEnabled()
+    }
+
+    @Test
+    fun recordedAudioClipIsSentWithTheNextMessage() = runComposeUiTest {
+        val fakes = FakeShowcase(chatFactory = FakeChatModelFactory { it.supportsAudio = true })
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        click(LlmChatTags.LOAD)
+        waitForText(LlmChatTags.LOADED, "audio yes")
+        onNodeWithTag(LlmChatTags.ATTACH_AUDIO).assertIsEnabled().assertTextEquals("Attach audio")
+        click(LlmChatTags.ATTACH_AUDIO)
+        waitForText(LlmChatTags.ATTACH_AUDIO, "Stop recording (0.0 s / 30.0 s)")
+        typeInto(LlmChatTags.DRAFT, "What is said?")
+        onNodeWithTag(LlmChatTags.SEND).assertIsNotEnabled()
+        fakes.llmMicrophone.sendMs(1000)
+        fakes.llmMicrophone.sendMs(500)
+        waitForText(LlmChatTags.ATTACH_AUDIO, "Stop recording (1.5 s / 30.0 s)")
+        click(LlmChatTags.ATTACH_AUDIO)
+        waitForText(LlmChatTags.AUDIO_CLIP, "Audio clip (1.5 s)")
+        onNodeWithTag(LlmChatTags.ATTACH_AUDIO).assertTextEquals("Attach audio")
+        click(LlmChatTags.SEND)
+        waitForTag(LlmChatTags.message(1))
+        onNodeWithTag(LlmChatTags.AUDIO_CLIP).assertDoesNotExist()
+        onNodeWithTag(LlmChatTags.message(0)).assertTextContains("Audio clip (1.5 s)", substring = true)
+        onNodeWithTag(LlmChatTags.message(1)).assertTextContains("Heard 1 clip(s).", substring = true)
+        val clip = fakes.chatFactory.opened.single().calls.single().audio.single() as LlamaAudio.Pcm
+        assertEquals(16_000, clip.sampleRate)
+        assertEquals(1, clip.channels)
+        assertEquals(24_000, clip.samples.size)
+    }
+
+    @Test
+    fun anAttachedAudioClipCanBeRemoved() = runComposeUiTest {
+        val fakes = FakeShowcase(chatFactory = FakeChatModelFactory { it.supportsAudio = true })
+        showFakeShowcase(fakes, ShowcaseDestination.LLM_CHAT)
+        click(LlmChatTags.LOAD)
+        waitForText(LlmChatTags.LOADED, "audio yes")
+        click(LlmChatTags.ATTACH_AUDIO)
+        waitForText(LlmChatTags.ATTACH_AUDIO, "Stop recording")
+        fakes.llmMicrophone.sendMs(200)
+        waitForText(LlmChatTags.ATTACH_AUDIO, "0.2 s / 30.0 s")
+        click(LlmChatTags.ATTACH_AUDIO)
+        waitForText(LlmChatTags.AUDIO_CLIP, "Audio clip (0.2 s)")
+        onNodeWithTag(LlmChatTags.SEND).assertIsEnabled()
+        click(LlmChatTags.AUDIO_REMOVE)
+        onNodeWithTag(LlmChatTags.AUDIO_CLIP).assertDoesNotExist()
+        onNodeWithTag(LlmChatTags.SEND).assertIsNotEnabled()
+        send("no audio")
+        waitForTag(LlmChatTags.message(1))
+        assertTrue(fakes.chatFactory.opened.single().calls.single().audio.isEmpty())
     }
 
     @Test

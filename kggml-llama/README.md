@@ -26,7 +26,7 @@ engine.close()
 | Feature | API | Notes |
 | --- | --- | --- |
 | Streaming generation | `generate(prompt, options): Flow<TokenEvent>` | Cold flow; tokens stream as they are sampled, multi-byte UTF-8 characters split across tokens are held back until complete. Stops on end of generation, `maxTokens`, `stopSequences` or a full context (`StopReason`). `generateText()` collects it into a `GenerationResult`. |
-| Chat | `chat(messages, options, chatOptions): Flow<TokenEvent>`, `chatText()`, `formatChat()` | Experimental. Renders a `ChatMessage` list (`SYSTEM` / `USER` / `ASSISTANT`, images on `USER` messages) with the chat template stored in the GGUF (`chatTemplate`), a Jinja override or a llama.cpp builtin format (`ChatOptions.template`), then streams like `generate`. Stops on the model's end-of-turn token (not emitted) and reuses the KV cache of the earlier turns. See [Chat templates](#chat-templates). |
+| Chat | `chat(messages, options, chatOptions): Flow<TokenEvent>`, `chatText()`, `formatChat()` | Experimental. Renders a `ChatMessage` list (`SYSTEM` / `USER` / `ASSISTANT`, images and audio clips on `USER` messages) with the chat template stored in the GGUF (`chatTemplate`), a Jinja override or a llama.cpp builtin format (`ChatOptions.template`), then streams like `generate`. Stops on the model's end-of-turn token (not emitted) and reuses the KV cache of the earlier turns. See [Chat templates](#chat-templates). |
 | Context shifting (experimental, #290) | `generate(prompt, options, ContextShift())`, `ChatOptions.contextShift`, `supportsContextShift`, `chatDroppedMessages` | When the context fills, discard old tokens from the KV cache and continue instead of ending with `CONTEXT_FULL` (llama-server's `--context-shift`); `chat` discards whole exchanges and trims a conversation longer than the context. See [Context shifting](#context-shifting). |
 | Cancellation | cancel the collector, `abortActiveGeneration()`, `close()` | Wired to `llama_set_abort_callback`: a running `llama_decode` stops within one graph step. Collector cancellation throws `CancellationException`; `abortActiveGeneration()` / `close()` end the flow with a terminal `TokenEvent.Error(InferenceCancelledException)`. |
 | Sampling | `GenerationOptions`, `SamplerOptions` | temperature (`<= 0` = greedy), top-k, top-p, min-p, repetition penalty, seed; experimental (#298): presence / frequency penalties, logit bias, DRY, XTC, typical-p, top-n-sigma, dynamic temperature, mirostat v1 / v2 and token log-probabilities ([Sampling](#sampling)). |
@@ -40,6 +40,7 @@ engine.close()
 | Speculative decoding (experimental, #299) | `LlamaEngineOptions(draftModel = LlamaDraftModel(path))`, `speculativeStats`, `resetSpeculativeStats()` | A small draft model with the same tokenizer proposes tokens the model verifies in one batched decode with its own sampler: the same output (sampler settings, grammar, seed), faster when drafts are accepted. Text prompts only. See [Speculative decoding](#speculative-decoding). |
 | Tokenizer | `tokenize()`, `detokenize()` | |
 | Vision-language models | `LlamaEngineOptions(projectorPath)`, `generate(prompt, images, options)` | libmtmd projector (`mmproj-*.gguf`) loaded next to the model on the same backend. `LlamaImage.Encoded` (PNG / JPEG / BMP / GIF / ... bytes) or `LlamaImage.Rgb` (packed RGB888) — in memory only, never written to a temporary file. One `LlamaEngine.MEDIA_MARKER` per image in the prompt (prepended when absent). |
+| Audio-language models (experimental, #297) | `generate(prompt, media, options)`, `supportsAudio`, `audioSampleRate`, `ChatMessage.user(content, media)` | `LlamaAudio.Pcm` / `Pcm16` (interleaved float / 16-bit PCM at any rate and channel count) or `LlamaAudio.Encoded` (WAV / MP3 / FLAC bytes), alone or mixed with images (`LlamaMedia`), converted to the projector's mono rate in memory. See [Audio](#audio). |
 
 ## Chat templates
 
@@ -361,7 +362,51 @@ prompt starts a new session (image embeddings are not token ids, so there is no 
 save and restore like text ones. Cancellation aborts the text decodes and is checked between image encodes. The
 preprocessed images are freed as soon as they are in the KV cache, and the projector is freed by `close()` before
 the model; invalid images, a marker / image count mismatch or a prompt that does not fit the context end the flow
-with `InvalidInputException`.
+with `InvalidInputException`. Audio bytes passed as a `LlamaImage.Encoded` are rejected (use `LlamaAudio.Encoded`).
+
+## Audio
+
+Audio-language models (experimental, #297) take in-memory clips through the same add-on and the same projector
+option: Qwen2-Audio, Qwen2.5-Omni, Ultravox, Voxtral, Gemma 4, LFM2-Audio, Granite Speech and the other libmtmd
+projectors with a Whisper-style audio encoder. `supportsAudio` says whether the loaded projector takes clips in
+prompts, and `audioSampleRate` the rate its encoder expects (16 000 for every Whisper-style encoder).
+
+```kotlin
+LlamaMultimodal.install() // kggml-llama-multimodal
+val alm = LlamaEngine(
+    modelPath = "/path/to/ultravox-v0_5-llama-3_2-1b-Q8_0.gguf",
+    contextConfig = LlamaContextConfig(contextLength = 4096),
+    options = LlamaEngineOptions(projectorPath = "/path/to/mmproj-ultravox-v0_5-llama-3_2-1b-f16.gguf"),
+)
+check(alm.supportsAudio)
+val clip = LlamaAudio.Pcm16(recordedSamples, sampleRate = 48_000, channels = 2) // stays in memory
+val question = ChatMessage.user("What does the speaker ask for?", listOf(clip))
+println(alm.chatText(listOf(question), GenerationOptions(maxTokens = 96)).text)
+```
+
+- **Formats.** `LlamaAudio.Pcm` (interleaved float in `[-1, 1]`) and `LlamaAudio.Pcm16` (interleaved signed 16-bit)
+  take any rate in `1_000..384_000` Hz and 1 to 8 channels; `LlamaAudio.Encoded` takes a complete WAV, MP3 or FLAC
+  file, decoded with miniaudio in memory. AAC / M4A / Opus are not supported: decode them with the platform
+  (`MediaCodec`, `AVAudioFile`) into PCM first.
+- **Conversion.** Natively, once per clip: 16-bit samples are scaled by 1 / 32768, channels are averaged to mono and
+  the clip is resampled to `audioSampleRate` (miniaudio's linear resampler with its low-pass filter, which libmtmd
+  ships). A mono float clip already at that rate is copied once into the projector's buffer and nothing else. Nothing
+  is ever written to a temporary file, and `kggml-llama` never depends on `kggml-whisper` for this.
+- **Cost.** The encoder works in 30 s chunks: every started chunk is one full encoder pass and adds the projector's
+  tokens per chunk to the context, so a 2 s clip costs as much encoder work as a 30 s one. Give clips longer than a few
+  seconds a larger `LlamaContextConfig.contextLength`; a prompt that does not fit ends with `InvalidInputException`.
+- **Cancellation** is checked between chunks: one 30 s chunk (like one image) is encoded without interruption, so
+  cancelling a long recording stops at the next chunk boundary.
+- **Prompts.** `generate(prompt, media, options)` takes images and clips in marker order (one
+  `LlamaEngine.MEDIA_MARKER` per item, prepended in order when the prompt has none); `ChatMessage.media` does the same
+  per message. libmtmd adds the model's audio begin / end tokens itself. An audio prompt starts a new session, like an
+  image prompt.
+- **Errors** (`InvalidInputException`, naming the media index): a clip on a projector without `supportsAudio`, an image
+  on one without `supportsVision`, undecodable bytes, a clip shorter than 2 samples after conversion, a marker / media
+  count mismatch. None of them reaches a libmtmd assertion.
+- **Out of scope:** realtime (streaming) audio input and models whose audio input is stream-only (e.g. Voxtral
+  Realtime) or a voice reference for speech output (TTS, Moshi): their projectors report `supportsAudio == false`.
+  Audio generation is not supported.
 
 ## Backends
 
@@ -381,8 +426,9 @@ concurrently. `abortActiveGeneration()` and `close()` are safe from any thread.
 
 ## Tests
 
-- `commonTest`: engine lifecycle, generation, cancellation, sessions, embeddings and image prompts (projector
-  loading, marker handling, chunk release, abort, invalid images) against a deterministic fake of the C ABI;
+- `commonTest`: engine lifecycle, generation, cancellation, sessions, embeddings, image prompts (projector
+  loading, marker handling, chunk release, abort, invalid images) and audio prompts (`LlamaAudioTest`: validation,
+  media order, per-item capability checks, chat media) against a deterministic fake of the C ABI;
   JSON-schema → GBNF conversion; UTF-8 streaming; session container; option validation. `LlamaChatTest`: chat
   message / option validation, special-token handling, prefix reuse across turns and after `restoreSession`, image
   chats, template-handle caching and release, errors, `chatText` / `formatChat`.
@@ -391,7 +437,9 @@ concurrently. `abortActiveGeneration()` and `close()` are safe from any thread.
   `TinyMmproj` (a synthetic 64 KB LLaVA-style vision projector for it, likewise byte-identical): real libmtmd
   in-memory RGB / BMP decoding, encoding, generation, cancellation and error codes, and `chat` on a variant of
   `TinyLlamaModel` with a Jinja chat template (rendering, BOS handling, prefix reuse across turns, `Builtin("chatml")`,
-  a missing template, a vision chat with `TinyMmproj`). `jvmTest` also checks that no
+  a missing template, a vision chat with `TinyMmproj`), and audio prompts with `TinyAudioMmproj` (a synthetic 54 KB
+  Qwen2-Audio projector, byte-identical to the CTest fixture: every `LlamaAudio` kind, errors, cancellation). `jvmTest`
+  also checks that no
   temporary file is written and that projector / chunk objects return to their live-object baseline.
   `jvmTest` needs the host build (`native/scripts/build-host.sh`); `-Pkggml.requireNative=true` turns a missing
   library into a failure instead of a skip.
@@ -460,3 +508,11 @@ during the final acceptance pass (`docs/MANUAL_VERIFICATION.md`):
     desktop (CPU and GPU), an iPhone (`GPU_METAL`) and Android (CPU): the output with the draft must equal the output
     without it (greedy), and the report records tokens/s with and without the draft, the speedup and
     `acceptanceRate`. Say "faster" in this README only for configurations measured at >= 1.3x.
+12. Audio input (#297): load a small audio-language model and its audio projector (e.g. Ultravox v0.5 Llama 3.2 1B
+    Q8_0 + its `mmproj`, or Qwen2-Audio-7B-Instruct Q4_K_M + its `mmproj`) with `BackendConfig.DEFAULT` and with
+    `BackendConfig.CPU`, `LlamaContextConfig(contextLength = 4096)`, on desktop, an iPhone and Android. `supportsAudio`
+    must be `true` and `audioSampleRate` 16000. Ask "What does the speaker say?" about (a) a ~10 s recording passed as
+    `LlamaAudio.Pcm16` at 48 kHz stereo, (b) the same recording as a WAV file (`LlamaAudio.Encoded`), (c) an MP3 of it:
+    all three answers must reflect what was said. In the showcase's LLM chat, record a question with "Attach audio" and
+    send it: the reply must answer it. Cancel a prompt with a 90 s clip: it must stop within one 30 s chunk's encode
+    time. The app's cache / temp directories must gain no files.

@@ -376,6 +376,9 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#301] `detectLanguage` with a released multilingual model (`ggml-base.bin`) names the right language on short
   real clips in English, German, Japanese and Spanish —
   [README, "Language detection"](../README.md#language-detection)
+- [ ] [#400] `translate = true` with a released multilingual model (`ggml-base.bin`) turns a real German or Spanish
+  clip into English text, and throws `InvalidInputException` on `ggml-base.en.bin` —
+  [README, "Choosing a Whisper model"](../README.md#choosing-a-whisper-model)
 - [ ] [#389] Whisper, llama and diffusion each load from the published `-jvm` jars alone (no native path) on macOS
   arm64 and Windows x86_64 —
   [whisper-only-minimal README, "Manual check: desktop natives from the published jars"](../samples/whisper-only-minimal/README.md#manual-check-desktop-natives-from-the-published-jars)
@@ -404,3 +407,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#299] Speculative decoding speedup and acceptance on Android / iOS / desktop with a real model pair (greedy
   output equal to plain decoding, tokens/s with and without the draft, `acceptanceRate`) —
   [`kggml-llama/README.md` ("Manual verification", step 11)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)
+- [ ] [#297] Audio prompt with a real audio-language model (Ultravox / Qwen2-Audio mmproj) on Android, iOS and desktop:
+  PCM, WAV and MP3 clips answered correctly, the showcase's "Attach audio", cancellation within one 30 s chunk, no
+  temporary files — [`kggml-llama/README.md` ("Manual verification", step 12)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)

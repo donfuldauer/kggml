@@ -186,8 +186,8 @@ class LlamaMultimodalTest {
 
             val call = bridge.tokenizes.items.single()
             assertEquals(prompt, call.prompt, "explicit markers are kept as written")
-            assertSame(image.bytes, call.images.single().bytes, "image bytes are handed over without a copy")
-            assertEquals(RawImage.FORMAT_ENCODED, call.images.single().format)
+            assertSame(image.bytes, call.media.single().data, "image bytes are handed over without a copy")
+            assertEquals(RawMedia.KIND_IMAGE_ENCODED, call.media.single().kind)
             assertTrue(call.addSpecial)
             assertTrue(bridge.clears.load() > clearsBefore, "the KV cache is cleared first")
 
@@ -212,10 +212,10 @@ class LlamaMultimodalTest {
             engine.events("compare", listOf(image, rgb))
             val call = bridge.tokenizes.items.single()
             assertEquals("${FakeLlamaBridge.MARKER}\n${FakeLlamaBridge.MARKER}\ncompare", call.prompt)
-            assertEquals(listOf(RawImage.FORMAT_ENCODED, RawImage.FORMAT_RGB), call.images.map { it.format })
-            assertEquals(2, call.images[1].width)
-            assertEquals(1, call.images[1].height)
-            assertSame(rgb.pixels, call.images[1].bytes)
+            assertEquals(listOf(RawMedia.KIND_IMAGE_ENCODED, RawMedia.KIND_IMAGE_RGB), call.media.map { it.kind })
+            assertEquals(2, call.media[1].width)
+            assertEquals(1, call.media[1].height)
+            assertSame(rgb.pixels, call.media[1].data)
         }
     }
 
@@ -351,8 +351,8 @@ class LlamaMultimodalTest {
         assertFailsWith<IllegalArgumentException> { LlamaImage.Rgb(2, 2, ByteArray(11)) }
         assertFailsWith<IllegalArgumentException> { LlamaImage.Rgb(-1, -1, ByteArray(3)) }
         val raw = LlamaImage.Rgb(2, 2, ByteArray(12)).toRaw()
-        assertEquals(RawImage.FORMAT_RGB, raw.format)
-        assertContentEquals(ByteArray(12), raw.bytes)
+        assertEquals(RawMedia.KIND_IMAGE_RGB, raw.kind)
+        assertContentEquals(ByteArray(12), raw.data as ByteArray)
         assertEquals("LlamaImage.Rgb(2x2)", LlamaImage.Rgb(2, 2, ByteArray(12)).toString())
         assertEquals("LlamaImage.Encoded(4 bytes)", LlamaImage.Encoded(ByteArray(4)).toString())
 

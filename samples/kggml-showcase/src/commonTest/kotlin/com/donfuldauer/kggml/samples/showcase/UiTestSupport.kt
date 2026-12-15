@@ -16,6 +16,7 @@ import com.donfuldauer.kggml.samples.showcase.llm.FakeImageSource
 import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
 import com.donfuldauer.kggml.samples.showcase.models.FakeModelStore
 import com.donfuldauer.kggml.samples.showcase.models.TEST_CATALOG
+import com.donfuldauer.kggml.samples.showcase.whisper.CaptureFormat
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeTranscriberFactory
 import kotlin.random.Random
@@ -37,6 +38,9 @@ class FakeShowcase(
     val written = LinkedHashMap<String, ByteArray>()
     val transcriberFactory = FakeTranscriberFactory()
 
+    /** The LLM chat's microphone ("Attach audio"): 16 kHz mono chunks the test sends. */
+    val llmMicrophone = FakeAudioCapture(CaptureFormat(16_000, 1))
+
     val whisper = WhisperStudioEnvironment(
         transcriberFactory = transcriberFactory,
         audioCapture = FakeAudioCapture(),
@@ -48,6 +52,7 @@ class FakeShowcase(
     val llm = LlmChatEnvironment(
         modelFactory = chatFactory,
         imageSource = imageSource,
+        audioCapture = llmMicrophone,
         readFile = { files[it] ?: throw IllegalArgumentException("No such file: $it") },
         initialModelPath = llmModelPath,
     )
