@@ -181,7 +181,8 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     @Test
     fun audioPromptsWriteNoTemporaryFiles() = runBlocking {
         val tmp = File(System.getProperty("java.io.tmpdir"))
-        audioEngine().use { engine ->
+        val projector = writeTempFile("kggml-llama-tiny-audio-mmproj-", TinyAudioMmproj.bytes())
+        NativeAudioChecks.audioEngine(modelPath, projector).use { engine ->
             fun entries() = tmp.list()!!.filterNot { it.startsWith("kggml-") }.toSet()
             val before = entries()
             val sweep = TinyAudioMmproj.sweep(0.5, rate = 44_100)
@@ -190,6 +191,7 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
             engine.generateText("ab", listOf<LlamaMedia>(LlamaAudio.Pcm16(TinyAudioMmproj.pcm16(sweep, 2), 44_100, 2)), options)
             assertEquals(emptySet(), entries() - before, "audio is decoded and converted in memory, nothing is written to disk")
         }
+        deleteFile(projector)
     }
 
     @Test

@@ -56,9 +56,6 @@ abstract class NativeLlamaEngineContract {
     protected lateinit var modelPath: String
     protected lateinit var mmprojPath: String
 
-    /** The tiny audio projector ([TinyAudioMmproj], #297). */
-    protected lateinit var audioMmprojPath: String
-
     /** The tiny model plus [TinyLlamaModel.CHAT_TEMPLATE] as its `tokenizer.chat_template`. */
     protected lateinit var chatModelPath: String
 
@@ -70,7 +67,6 @@ abstract class NativeLlamaEngineContract {
     fun writeFixtures() {
         modelPath = writeTempFile("kggml-llama-tiny-", TinyLlamaModel.bytes())
         mmprojPath = writeTempFile("kggml-llama-tiny-mmproj-", TinyMmproj.bytes())
-        audioMmprojPath = writeTempFile("kggml-llama-tiny-audio-mmproj-", TinyAudioMmproj.bytes())
         chatModelPath = writeTempFile("kggml-llama-tiny-chat-", TinyLlamaModel.bytes(TinyLlamaModel.CHAT_TEMPLATE))
         head32ModelPath = writeTempFile("kggml-llama-tiny-head32-", TinyLlamaModel.bytes(heads = 1))
         garbagePath = writeTempFile("kggml-llama-garbage-", "this is not a GGUF model".encodeToByteArray())
@@ -80,7 +76,6 @@ abstract class NativeLlamaEngineContract {
     fun deleteFixtures() {
         if (::modelPath.isInitialized) deleteFile(modelPath)
         if (::mmprojPath.isInitialized) deleteFile(mmprojPath)
-        if (::audioMmprojPath.isInitialized) deleteFile(audioMmprojPath)
         if (::chatModelPath.isInitialized) deleteFile(chatModelPath)
         if (::head32ModelPath.isInitialized) deleteFile(head32ModelPath)
         if (::garbagePath.isInitialized) deleteFile(garbagePath)
@@ -96,14 +91,6 @@ abstract class NativeLlamaEngineContract {
     /** CPU engine with the tiny vision projector, which needs the multimodal add-on (#450; text tests run without it). */
     protected suspend fun visionEngine(contextConfig: LlamaContextConfig = SMALL): LlamaEngine =
         LlamaMultimodal.install().let { LlamaEngine(modelPath, CPU2, contextConfig, LlamaEngineOptions(projectorPath = mmprojPath)) }
-
-    /**
-     * CPU engine with the tiny audio projector (#297). Every started 30 s of audio takes
-     * [TinyAudioMmproj.TOKENS_PER_WINDOW] positions, so the context holds one window plus text.
-     */
-    protected suspend fun audioEngine(): LlamaEngine = LlamaMultimodal.install().let {
-        LlamaEngine(modelPath, CPU2, AUDIO_CONTEXT, LlamaEngineOptions(projectorPath = audioMmprojPath))
-    }
 
     /** CPU engine on the tiny chat model, optionally with the tiny vision projector (and the multimodal add-on). */
     protected suspend fun chatEngine(vision: Boolean = false): LlamaEngine = if (vision) {
@@ -513,15 +500,10 @@ abstract class NativeLlamaEngineContract {
 
     // ---- multimodal (libmtmd) ----------------------------------------------------------------------------
 
+    /** Vision and audio projectors load next to the model; audio prompts (#297, bodies in NativeAudioChecks.kt). */
     @Test
-    fun visionProjectorLoadsNextToTheModel() = nativeTest {
-        visionEngine().use { engine ->
-            assertTrue(engine.supportsVision)
-            assertEquals(ComputeBackend.CPU_ONLY, engine.activeBackend)
-            assertFalse(engine.usesGpu)
-        }
-        cpuEngine().use { assertFalse(it.supportsVision) }
-    }
+    fun projectorsLoadNextToTheModelAndAudioPromptsWork() =
+        nativeTest { NativeAudioChecks.run(modelPath, ::writeTempFile, ::deleteFile, { visionEngine() }, { cpuEngine() }) }
 
     @Test
     fun unloadableProjectorsFailTyped() = nativeTest {
@@ -612,99 +594,6 @@ abstract class NativeLlamaEngineContract {
             // The image session saves and restores like a text one.
             val saved = engine.saveSession()
             val count = engine.sessionTokenCount
-            engine.clearSession()
-            engine.restoreSession(saved)
-            assertEquals(count, engine.sessionTokenCount)
-        }
-    }
-
-    // ---- audio (libmtmd, #297) -----------------------------------------------------------------------------
-
-    @Test
-    fun audioProjectorReportsItsCapabilities() = nativeTest {
-        audioEngine().use { engine ->
-            assertTrue(engine.supportsAudio)
-            assertEquals(TinyAudioMmproj.SAMPLE_RATE, engine.audioSampleRate)
-            assertFalse(engine.supportsVision)
-        }
-        visionEngine().use { engine ->
-            assertFalse(engine.supportsAudio)
-            assertNull(engine.audioSampleRate)
-        }
-        cpuEngine().use { engine ->
-            assertFalse(engine.supportsAudio)
-            assertNull(engine.audioSampleRate)
-        }
-    }
-
-    @Test
-    fun everyAudioKindGeneratesWithTheSameNumberOfPositions() = nativeTest {
-        val sweep = TinyAudioMmproj.sweep(1.0)
-        val sweep48 = TinyAudioMmproj.sweep(1.0, rate = 48_000)
-        val clips = listOf(
-            LlamaAudio.Pcm(sweep, TinyAudioMmproj.SAMPLE_RATE),
-            LlamaAudio.Pcm16(TinyAudioMmproj.pcm16(sweep), TinyAudioMmproj.SAMPLE_RATE),
-            LlamaAudio.Pcm(FloatArray(sweep48.size * 2) { sweep48[it / 2] }, 48_000, channels = 2),
-            LlamaAudio.Pcm16(TinyAudioMmproj.pcm16(sweep48, channels = 2), 48_000, channels = 2),
-            LlamaAudio.Encoded(TinyAudioMmproj.wav(sweep)),
-        )
-        val options = GenerationOptions.GREEDY.copy(maxTokens = 4, grammar = LETTERS)
-        audioEngine().use { engine ->
-            val sessions = clips.map { clip ->
-                val result = engine.generateText("ab", listOf<LlamaMedia>(clip), options)
-                assertEquals(4, result.tokens.size, "$clip")
-                engine.sessionTokenCount
-            }
-            assertEquals(1, sessions.toSet().size, "one 30 s window each: $sessions")
-            assertTrue(sessions.first() >= TinyAudioMmproj.TOKENS_PER_WINDOW + 4, "session ${sessions.first()}")
-            val first = engine.generateText("ab", listOf<LlamaMedia>(clips[0]), options)
-            assertEquals(first.text, engine.generateText("ab", listOf<LlamaMedia>(clips[0]), options).text, "deterministic")
-            // A text follow-up starts over: audio positions are never a reusable prefix.
-            assertEquals(4, engine.greedy("ab", maxTokens = 4).tokens.size)
-        }
-    }
-
-    @Test
-    fun invalidAudioPromptsFailTypedAndKeepTheEngineUsable() = nativeTest {
-        val clip = LlamaAudio.Pcm(TinyAudioMmproj.sweep(0.5), TinyAudioMmproj.SAMPLE_RATE)
-        val image = LlamaImage.Rgb(
-            TinyMmproj.IMAGE_SIZE,
-            TinyMmproj.IMAGE_SIZE,
-            TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 1),
-        )
-        suspend fun LlamaEngine.invalid(media: List<LlamaMedia>, prompt: String = "ab"): String {
-            val events = generate(prompt, media).toList()
-            return assertIs<InvalidInputException>(assertIs<TokenEvent.Error>(events.single()).exception).message.orEmpty()
-        }
-        audioEngine().use { engine ->
-            assertTrue("media 1 is an image" in engine.invalid(listOf(clip, image)))
-            assertTrue("media 0" in engine.invalid(listOf(LlamaAudio.Encoded("not audio at all".encodeToByteArray()))))
-            assertTrue("media 0" in engine.invalid(listOf(LlamaAudio.Pcm(floatArrayOf(0.1f), 48_000))), "too short")
-            engine.invalid(listOf(clip), "${LlamaEngine.MEDIA_MARKER} ${LlamaEngine.MEDIA_MARKER}")
-            val options = GenerationOptions.GREEDY.copy(maxTokens = 2, grammar = LETTERS)
-            assertEquals(2, engine.generateText("ab", listOf<LlamaMedia>(clip), options).tokens.size, "still usable")
-        }
-        visionEngine().use { engine ->
-            assertTrue("does not accept audio" in engine.invalid(listOf(clip)))
-            val wavAsImage = LlamaImage.Encoded(TinyAudioMmproj.wav(TinyAudioMmproj.sweep(0.5)))
-            assertTrue("LlamaAudio.Encoded" in engine.invalid(listOf(wavAsImage)), "audio bytes are not an image")
-        }
-    }
-
-    @Test
-    fun audioPromptGenerationIsCancellableAndItsSessionRestores() = nativeTest {
-        val clip = LlamaAudio.Pcm16(TinyAudioMmproj.pcm16(TinyAudioMmproj.sweep(2.0)), TinyAudioMmproj.SAMPLE_RATE)
-        audioEngine().use { engine ->
-            var aborted = false
-            val events = engine.generate("ab", listOf<LlamaMedia>(clip), ENDLESS)
-                .buffer(Channel.RENDEZVOUS)
-                .onEach { if (!aborted) aborted = engine.abortActiveGeneration() }
-                .toList()
-            assertTrue(aborted)
-            assertIs<InferenceCancelledException>(assertIs<TokenEvent.Error>(events.last()).exception)
-            val saved = engine.saveSession()
-            val count = engine.sessionTokenCount
-            assertTrue(count > TinyAudioMmproj.TOKENS_PER_WINDOW, "session $count")
             engine.clearSession()
             engine.restoreSession(saved)
             assertEquals(count, engine.sessionTokenCount)
@@ -840,9 +729,6 @@ abstract class NativeLlamaEngineContract {
         val LETTERS: LlamaGrammar = LlamaGrammar.gbnf("root ::= [a-z] root")
 
         val SMALL: LlamaContextConfig = LlamaContextConfig(contextLength = 256, batchSize = 16, embeddingContextLength = 64)
-
-        /** One 30 s audio window of [TinyAudioMmproj] plus text and output. */
-        val AUDIO_CONTEXT: LlamaContextConfig = LlamaContextConfig(contextLength = 1024, batchSize = 256, embeddingContextLength = 64)
 
         /** The CPU with two threads, no GPU layers. */
         val CPU2: BackendConfig = BackendConfig(ComputeBackend.CPU_ONLY, gpuLayers = 0, cpuThreads = 2)

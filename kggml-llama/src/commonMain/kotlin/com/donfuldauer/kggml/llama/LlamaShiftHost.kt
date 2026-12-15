@@ -55,20 +55,51 @@ internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, loaded: Loade
     if (projector == 0L) {
         throw InvalidInputException("this LlamaEngine has no multimodal projector; set LlamaEngineOptions.projectorPath")
     }
-    prompt.media.forEachIndexed { index, item ->
-        when (item) {
-            is LlamaImage -> if (!loaded.supportsVision) {
-                throw InvalidInputException("media $index is an image, but the loaded projector does not accept images")
-            }
-            is LlamaAudio -> if (!loaded.supportsAudio) {
-                throw InvalidInputException("media $index is an audio clip, but the loaded projector does not accept audio")
-            }
-        }
-    }
+    mediaRejection(prompt.media, loaded)?.let { throw InvalidInputException(it) }
     val text = prompt.textWithMarkers(mtmdDefaultMarker())
     val result = mtmdTokenize(projector, text, prompt.media.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)
     check(result.status, "kggml_llama_mtmd_tokenize_media")
     return result.handle
+}
+
+/** Why [loaded]'s projector cannot take one of [media] (naming its index), or `null` when it takes them all. */
+private fun mediaRejection(media: List<LlamaMedia>, loaded: LoadedModelView): String? =
+    media.withIndex().firstNotNullOfOrNull { (index, item) ->
+        when {
+            item is LlamaImage && !loaded.supportsVision -> "media $index is an image, but the loaded projector does not accept images"
+            item is LlamaAudio && !loaded.supportsAudio -> "media $index is an audio clip, but the loaded projector does not accept audio"
+            else -> null
+        }
+    }
+
+/** The tokens of a text [prompt], which must leave room for output in a context of [nCtx] positions. */
+internal fun NativeLlamaBridge.textPromptTokens(model: Long, prompt: PromptInput, nCtx: Int): IntArray {
+    val tokens = tokenizeText(model, prompt.text, prompt.addSpecial, prompt.parseSpecial)
+    if (tokens.isEmpty()) throw InvalidInputException("prompt produced no tokens")
+    if (tokens.size >= nCtx) throw InvalidInputException("prompt is ${tokens.size} tokens; the context fits $nCtx (incl. output)")
+    return tokens
+}
+
+/**
+ * The chunks of a media [prompt] ([tokenizeMultimodal]), which must leave room for output in a context of [nCtx]
+ * positions; freed here when they do not.
+ */
+internal fun NativeLlamaBridge.mediaPromptChunks(projector: Long, loaded: LoadedModelView, prompt: PromptInput, nCtx: Int): Long {
+    val chunks = tokenizeMultimodal(projector, loaded, prompt)
+    var fits = false
+    try {
+        val info = mtmdChunksInfo(chunks)
+        check(info.status, "kggml_llama_mtmd_chunks_info")
+        if (info.positions >= nCtx) {
+            throw InvalidInputException(
+                "prompt with ${info.media} media item(s) needs ${info.positions} positions; the context fits $nCtx (incl. output)",
+            )
+        }
+        fits = true
+        return chunks
+    } finally {
+        if (!fits) mtmdChunksFree(chunks)
+    }
 }
 
 /** The native handles and loaded state of a [LlamaEngine], read on its thread. */

@@ -45,11 +45,8 @@ internal object JniMultimodalBridge : LlamaMultimodalBridge {
         val stride = KggmlLlamaMtmdJni.MEDIA_META_STRIDE
         val meta = IntArray(media.size * stride)
         media.forEachIndexed { i, item ->
-            meta[i * stride] = item.kind
-            meta[i * stride + 1] = item.width
-            meta[i * stride + 2] = item.height
-            meta[i * stride + 3] = item.sampleRate
-            meta[i * stride + 4] = item.channels
+            // KggmlLlamaMtmdJni.MEDIA_META_STRIDE values per item, in this order (copyInto returns meta itself).
+            val _ = intArrayOf(item.kind, item.width, item.height, item.sampleRate, item.channels).copyInto(meta, i * stride)
         }
         val arrays = Array(media.size) { media[it].data }
         return handle {

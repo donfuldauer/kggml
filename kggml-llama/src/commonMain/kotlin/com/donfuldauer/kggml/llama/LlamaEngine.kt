@@ -202,12 +202,16 @@ private class LlamaLoaded(
     val info: LlamaModelInfo,
     /** The effective context window and whether it can shift (#290). */
     val window: ContextWindow,
-    override val supportsVision: Boolean,
-    override val supportsAudio: Boolean,
-    /** The audio encoder's sample rate when [supportsAudio], else `null`. */
-    val audioSampleRate: Int?,
+    /** What the projector accepts (all `false` without one). */
+    caps: RawMtmdCaps,
     val chatTemplate: String?,
 ) : LoadedModelView {
+    override val supportsVision: Boolean = caps.vision
+    override val supportsAudio: Boolean = caps.audio
+
+    /** The audio encoder's sample rate when [supportsAudio], else `null`. */
+    val audioSampleRate: Int? = caps.audioSampleRate.takeIf { caps.audio && it > 0 }
+
     val backend: ComputeBackend get() = outcome.backend
     override val contextLength: Int get() = window.length
     override val supportsContextShift: Boolean get() = window.canShift
@@ -1035,9 +1039,7 @@ public class LlamaEngine internal constructor(
                         usesGpu = raw.usesGpu,
                         info = info,
                         window = ContextWindow(nCtx.value, bridge.contextCanShift(context, requested)),
-                        supportsVision = caps.vision,
-                        supportsAudio = caps.audio,
-                        audioSampleRate = caps.audioSampleRate.takeIf { caps.audio && it > 0 },
+                        caps = caps,
                         chatTemplate = template,
                     ),
                 )
@@ -1132,20 +1134,9 @@ public class LlamaEngine internal constructor(
             val nCtx = contextLength
             var promptTokens = IntArray(0)
             if (prompt.media.isEmpty()) {
-                promptTokens = bridge.tokenizeText(model, prompt.text, prompt.addSpecial, prompt.parseSpecial)
-                if (promptTokens.isEmpty()) throw InvalidInputException("prompt produced no tokens")
-                if (promptTokens.size >= nCtx) {
-                    throw InvalidInputException("prompt is ${promptTokens.size} tokens; the context fits $nCtx (incl. output)")
-                }
+                promptTokens = bridge.textPromptTokens(model, prompt, nCtx)
             } else {
-                chunks = bridge.tokenizeMultimodal(projector, loadedState(), prompt)
-                val info = bridge.mtmdChunksInfo(chunks)
-                bridge.check(info.status, "kggml_llama_mtmd_chunks_info")
-                if (info.positions >= nCtx) {
-                    throw InvalidInputException(
-                        "prompt with ${info.media} media item(s) needs ${info.positions} positions; the context fits $nCtx (incl. output)",
-                    )
-                }
+                chunks = bridge.mediaPromptChunks(projector, loadedState(), prompt, nCtx)
             }
             val created = bridge.samplerCreate(model, options.toRaw())
             bridge.check(created.status, "kggml_llama_sampler_create")
