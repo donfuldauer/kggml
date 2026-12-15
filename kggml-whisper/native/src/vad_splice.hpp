@@ -58,10 +58,12 @@ int64_t samples_to_cs(int samples);
  * Splices `regions` of `samples` (n_samples, 16 kHz mono) like upstream's whisper_vad(): each region followed by
  * `overlap_samples` of the audio after it (except the last), regions separated by kGapSamples zeros. Writes the spliced
  * audio to `out` (resized; upstream's length, which counts a gap for every region but the last) and the time map to
- * `mapping`. With no regions (or n_samples == 0) `out` and `mapping` are emptied.
+ * `mapping`. With no regions (or n_samples == 0) `out` and `mapping` are emptied. An overlap never extends past the
+ * next region's end (a bound upstream lacks; it never binds with sane settings). Returns false, with `out` and
+ * `mapping` empty, when the spliced audio would exceed INT32_MAX samples.
  */
-void splice(const float * samples, int n_samples, const std::vector<Region> & regions, int overlap_samples,
-            std::vector<float> & out, Mapping & mapping);
+[[nodiscard]] bool splice(const float * samples, int n_samples, const std::vector<Region> & regions,
+                          int overlap_samples, std::vector<float> & out, Mapping & mapping);
 
 /// A segment start time (centiseconds of the spliced audio) mapped to the original audio (whisper_full_get_segment_t0).
 int64_t map_segment_t0(int64_t t, const Mapping & mapping);

@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import kotlin.time.Duration
@@ -447,6 +448,18 @@ class WhisperStudioController(
     }
 
     /**
+     * Opens the model with the Silero VAD model at [vadPath]. When Silero VAD is off (not [required]) a VAD model that
+     * fails to load (e.g. an unreadable download) must not block ordinary transcription: the model opens without it.
+     */
+    private suspend fun openWithOptionalVad(path: String, config: BackendConfig, vadPath: String?, required: Boolean): Transcriber =
+        try {
+            factory.open(path, config, vadPath)
+        } catch (e: ModelLoadException) {
+            if (required || vadPath == null) throw e
+            factory.open(path, config, null)
+        }
+
+    /**
      * Loads (or reloads) the model for the current path and selected backend, with the downloaded Silero VAD model when
      * there is one. Runs on [scope].
      */
@@ -489,7 +502,9 @@ class WhisperStudioController(
             // discarded; keep a handle so it is closed instead of leaked.
             var opened: Transcriber? = null
             try {
-                withContext(ioDispatcher) { factory.open(path, config, vadPath).also { opened = it } }
+                withContext(ioDispatcher) {
+                    openWithOptionalVad(path, config, vadPath, required = state.sileroVad).also { opened = it }
+                }
             } catch (e: CancellationException) {
                 opened?.close()
                 throw e

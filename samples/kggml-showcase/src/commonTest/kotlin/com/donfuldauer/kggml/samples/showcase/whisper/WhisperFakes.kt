@@ -202,15 +202,20 @@ class FakeTranscriber(
     }
 }
 
-/** Records every [open] and hands out [FakeTranscriber]s (or throws [failure]). */
+/**
+ * Records every [open] and hands out [FakeTranscriber]s (or throws [failure]; [vadFailure] only when a VAD model is
+ * passed, like an unreadable VAD file).
+ */
 class FakeTranscriberFactory(
     var failure: Throwable? = null,
+    var vadFailure: Throwable? = null,
     private val configure: (FakeTranscriber) -> Unit = {},
 ) : TranscriberFactory {
     val opened = mutableListOf<FakeTranscriber>()
 
     override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber {
         failure?.let { throw it }
+        if (vadModelPath != null) vadFailure?.let { throw it }
         return FakeTranscriber(modelPath, config, vadModelPath = vadModelPath).also(configure).also { opened += it }
     }
 }

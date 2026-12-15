@@ -40,7 +40,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
 
     std::vector<float> out;
     vad::Mapping mapping;
-    vad::splice(pcm.data(), n_samples, regions, overlap, out, mapping);
+    KGGML_FUZZ_CHECK(vad::splice(pcm.data(), n_samples, regions, overlap, out, mapping));
+    // Overlaps never reach past the next region's end: with detector-like regions every input sample is copied at
+    // most twice (plus the gaps).
+    if (sorted) {
+        KGGML_FUZZ_CHECK(out.size() <= 2 * static_cast<size_t>(n_samples) +
+                                           static_cast<size_t>(n_regions) * static_cast<size_t>(vad::kGapSamples));
+    }
 
     for (size_t i = 1; i < mapping.table.size(); ++i) {
         KGGML_FUZZ_CHECK(mapping.table[i - 1].processed < mapping.table[i].processed);

@@ -36,12 +36,12 @@ TEST(VadSplice, NoRegionsOrNoAudioGiveNothing) {
     std::vector<float> out = {1.0f};
     Mapping m;
     m.segments.push_back({});
-    kggml::whisper::vad::splice(pcm.data(), 16000, {}, 1600, out, m);
+    EXPECT_TRUE(kggml::whisper::vad::splice(pcm.data(), 16000, {}, 1600, out, m));
     EXPECT_TRUE(out.empty());
     EXPECT_FALSE(m.active());
-    kggml::whisper::vad::splice(pcm.data(), 0, {{0, 100}}, 1600, out, m);
+    EXPECT_TRUE(kggml::whisper::vad::splice(pcm.data(), 0, {{0, 100}}, 1600, out, m));
     EXPECT_TRUE(out.empty());
-    kggml::whisper::vad::splice(nullptr, 16000, {{0, 100}}, 1600, out, m);
+    EXPECT_TRUE(kggml::whisper::vad::splice(nullptr, 16000, {{0, 100}}, 1600, out, m));
     EXPECT_TRUE(out.empty());
     // An inactive mapping passes every time through.
     EXPECT_EQ(kggml::whisper::vad::map_segment_t0(123, m), 123);
@@ -53,7 +53,7 @@ TEST(VadSplice, OneRegionIsCopiedWithoutGapOrOverlap) {
     const std::vector<float> pcm = ramp(48000);
     std::vector<float> out;
     Mapping m;
-    kggml::whisper::vad::splice(pcm.data(), 48000, {{50, 150}}, 1600, out, m); // 0.5 s .. 1.5 s
+    EXPECT_TRUE(kggml::whisper::vad::splice(pcm.data(), 48000, {{50, 150}}, 1600, out, m)); // 0.5 s .. 1.5 s
     ASSERT_EQ(out.size(), 16000U);
     EXPECT_EQ(out.front(), pcm[8000]);
     EXPECT_EQ(out.back(), pcm[23999]);
@@ -75,7 +75,7 @@ TEST(VadSplice, TwoRegionsGetOverlapAndAZeroGap) {
     std::vector<float> out;
     Mapping m;
     // 1 s .. 2 s and 5 s .. 6 s, 100 ms overlap.
-    kggml::whisper::vad::splice(pcm.data(), 160000, {{100, 200}, {500, 600}}, 1600, out, m);
+    EXPECT_TRUE(kggml::whisper::vad::splice(pcm.data(), 160000, {{100, 200}, {500, 600}}, 1600, out, m));
     ASSERT_EQ(out.size(), static_cast<size_t>(16000 + 1600 + kGapSamples + 16000));
     EXPECT_EQ(out[0], pcm[16000]);
     EXPECT_EQ(out[17599], pcm[33599]); // the overlap continues the first region
@@ -105,7 +105,7 @@ TEST(VadSplice, AdjacentRegionsAndRegionsAtTheEdges) {
     std::vector<float> out;
     Mapping m;
     // Starts at sample 0, ends exactly where the next begins, which runs past the end of the audio.
-    kggml::whisper::vad::splice(pcm.data(), 32000, {{0, 100}, {100, 250}}, 1600, out, m);
+    EXPECT_TRUE(kggml::whisper::vad::splice(pcm.data(), 32000, {{0, 100}, {100, 250}}, 1600, out, m));
     ASSERT_EQ(m.segments.size(), 2U);
     EXPECT_EQ(out[0], pcm[0]);
     // The first region's overlap reads into the second; the last region stops at the last sample (upstream's n - 1).
@@ -114,12 +114,30 @@ TEST(VadSplice, AdjacentRegionsAndRegionsAtTheEdges) {
     EXPECT_EQ(m.segments[1].orig_end, 250);
 }
 
+TEST(VadSplice, AnOverlapNeverReachesPastTheNextRegionsEnd) {
+    // 1 s of audio, regions of 10 ms every 50 ms, a 134 s overlap: each region's overlap stops at the next region's
+    // end instead of copying the rest of the audio again (upstream would splice ~20 x 1 s here).
+    const std::vector<float> pcm = ramp(16000);
+    std::vector<Region> regions;
+    for (int64_t cs = 0; cs + 1 <= 95; cs += 5) regions.push_back({cs, cs + 1});
+    std::vector<float> out;
+    Mapping m;
+    EXPECT_TRUE(kggml::whisper::vad::splice(pcm.data(), 16000, regions, 134217 * 16, out, m));
+    ASSERT_EQ(m.segments.size(), regions.size());
+    // Every region but the last copies its start .. the next region's end (6 cs = 960 samples).
+    EXPECT_EQ(out.size(), (regions.size() - 1) * (960 + static_cast<size_t>(kGapSamples)) + 160);
+    EXPECT_EQ(out[0], pcm[0]);
+    EXPECT_EQ(out[959], pcm[959]);
+    EXPECT_EQ(out[960], 0.0f); // the gap
+    EXPECT_EQ(out[960 + static_cast<size_t>(kGapSamples)], pcm[800]);
+}
+
 TEST(VadSplice, RegionsPastTheAudioAreSkippedSafely) {
     const std::vector<float> pcm = ramp(16000);
     std::vector<float> out;
     Mapping m;
     // The second region starts after the audio: its clamped length is 0 and it is skipped like upstream does.
-    kggml::whisper::vad::splice(pcm.data(), 16000, {{10, 50}, {200, 300}}, 0, out, m);
+    EXPECT_TRUE(kggml::whisper::vad::splice(pcm.data(), 16000, {{10, 50}, {200, 300}}, 0, out, m));
     ASSERT_EQ(m.segments.size(), 1U);
     EXPECT_GE(out.size(), 6400U);
     EXPECT_EQ(out[0], pcm[1600]);
@@ -130,7 +148,7 @@ TEST(VadSplice, NegativeRegionTimesNeverReadBeforeTheAudio) {
     const std::vector<float> pcm = ramp(16000);
     std::vector<float> out;
     Mapping m;
-    kggml::whisper::vad::splice(pcm.data(), 16000, {{-50, 20}}, 0, out, m);
+    EXPECT_TRUE(kggml::whisper::vad::splice(pcm.data(), 16000, {{-50, 20}}, 0, out, m));
     ASSERT_FALSE(out.empty());
     EXPECT_EQ(out[0], pcm[0]);
 }

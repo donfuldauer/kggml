@@ -21,7 +21,7 @@
   warnings and errors still do (#302). On platforms other than Android, whisper.cpp's messages now go through ggml's
   logger (the output is the same unless an app installs its own ggml logger, which then receives them too).
 - A truncated or otherwise invalid Silero VAD model no longer leaks its partly loaded native context, and a model file
-  cut short inside its last tensor is rejected (`ModelLoadException`) instead of loading with incomplete weights (#302).
+  cut short anywhere after its header (no weights, or inside its last tensor) is rejected (`ModelLoadException`) instead of loading with incomplete weights (#302).
 
 ### Upgrading
 

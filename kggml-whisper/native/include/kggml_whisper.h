@@ -320,12 +320,17 @@ KGGML_WHISPER_API int32_t kggml_whisper_abort_requested(const kggml_whisper_cont
  */
 typedef struct kggml_whisper_vad kggml_whisper_vad;
 
-/** Speech segmentation parameters (whisper.cpp's whisper_vad_params, units made explicit). */
+/**
+ * Speech segmentation parameters (whisper.cpp's whisper_vad_params, units made explicit). max_speech_s is a
+ * segmentation setting, not a bound on the returned regions: speech running longer is split (at a silence where there
+ * is one), but pieces less than 200 ms apart are merged again afterwards. overlap_ms never extends a region past the
+ * next region's end.
+ */
 typedef struct kggml_whisper_vad_params {
     float threshold;        /* speech probability threshold, in (0, 1) [0.5]                                        */
     int32_t min_speech_ms;  /* >= 0 [250]: shorter speech is dropped                                                 */
     int32_t min_silence_ms; /* >= 0 [100]: shorter silence does not end a region                                     */
-    int32_t max_speech_s;   /* >= 0 [0 = unlimited]: longer regions are split at a silence (whole seconds)           */
+    int32_t max_speech_s;   /* >= 0 [0 = unlimited]: split longer speech (whole seconds; see above)                  */
     int32_t speech_pad_ms;  /* >= 0 [30]: padding added before and after each region                                 */
     int32_t overlap_ms; /* >= 0 [100]: audio after each region (except the last) kept when splicing a transcription */
 } kggml_whisper_vad_params;

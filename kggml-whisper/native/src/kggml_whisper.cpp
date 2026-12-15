@@ -15,6 +15,7 @@
 
 #include "whisper.h"
 #include "ggml-backend.h"
+#include "ggml.h"
 
 #include <algorithm>
 #include <array>
@@ -1233,7 +1234,10 @@ kggml_status run_vad(const VadRequest & request, const float * samples, size_t n
     // An abort during segmentation must not commit a result (e.g. "no speech" success).
     if (aborted()) return fail(KGGML_STATUS_CANCELLED, "speech detection cancelled");
     to_ms(cs, n_samples, regions);
-    vad::splice(samples, n, cs, request.params.overlap_ms * (vad::kSampleRate / 1000), spliced, mapping);
+    if (!vad::splice(samples, n, cs, request.params.overlap_ms * (vad::kSampleRate / 1000), spliced, mapping)) {
+        regions.clear();
+        return fail(KGGML_STATUS_INVALID_ARGUMENT, "the spliced speech would exceed INT32_MAX samples");
+    }
     return KGGML_STATUS_OK;
 }
 
@@ -1694,7 +1698,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_vad_init_from_file(const char * pat
         vad->holds_runtime_ref = true;
         kggml::whisper::install_log_filter();
         {
-            std::FILE * f = std::fopen(path, "rb");
+            // ggml_fopen: UTF-8 paths on Windows too, like upstream's loader (which opens a wide path there).
+            std::FILE * f = ggml_fopen(path, "rb");
             if (f == nullptr) {
                 return fail(KGGML_STATUS_MODEL_LOAD_FAILED,
                             (std::string("cannot open VAD model file '") + path + "'").c_str());

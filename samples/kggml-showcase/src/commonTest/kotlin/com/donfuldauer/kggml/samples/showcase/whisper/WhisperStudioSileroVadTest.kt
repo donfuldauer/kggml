@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.samples.showcase.whisper
 
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.whisper.SileroVadOptions
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.streaming.VadDetector
@@ -170,6 +171,25 @@ class WhisperStudioSileroVadTest {
         h.controller.stop()
         advanceUntilIdle()
         assertFalse(h.state.sileroVad)
+    }
+
+    @Test
+    fun anUnreadableVadModelDoesNotBlockTranscriptionWhileSileroVadIsOff() = runTest {
+        val h = Harness(this, files = mapOf("/audio/hello.wav" to wavBytes(ShortArray(16_000))))
+        h.controller.setFilePath("/audio/hello.wav")
+        h.controller.setVadModelPath(VAD_MODEL)
+        h.factory.vadFailure = ModelLoadException("cannot open VAD model file")
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertNull(h.state.error, "Silero VAD is off: the model opens without the broken VAD model")
+        assertNull(h.transcriber.vadModelPath)
+        assertEquals(1, h.transcriber.transcribeOptions.size)
+
+        // With Silero VAD on the failure is the user's to see.
+        h.controller.setSileroVad(true)
+        h.controller.transcribeFile()
+        advanceUntilIdle()
+        assertTrue(h.state.error.orEmpty().contains("VAD"), h.state.error)
     }
 
     @Test

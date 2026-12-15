@@ -4,6 +4,7 @@
 #include "vad_splice.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 
 namespace kggml::whisper::vad {
@@ -24,6 +25,10 @@ namespace {
 
 /// The sample range of region `i` that whisper_vad()'s copy loop takes: start / end clamped to the last sample, the
 /// end extended by the overlap for every region but the last. `original_end` is the end before the overlap.
+///
+/// Unlike upstream, the overlap never extends past the next region's end: with the default 100 ms overlap and 250 ms
+/// minimum speech this never binds, but a huge overlap (up to 134 s is accepted) over many short regions would
+/// otherwise copy the same audio again and again (gigabytes from minutes of input).
 struct SampleRange {
     int start;
     int original_end;
@@ -39,19 +44,20 @@ SampleRange sample_range(const std::vector<Region> & regions, size_t i, int n_sa
     r.original_end = std::clamp(cs_to_samples(regions[i].end), 0, last);
     r.end = r.original_end;
     if (i + 1 < regions.size()) {
-        r.end = std::min(r.end + overlap_samples, last);
+        const int next_end = std::max(r.original_end, std::clamp(cs_to_samples(regions[i + 1].end), 0, last));
+        r.end = std::min({static_cast<int>(std::min<int64_t>(int64_t{r.end} + overlap_samples, last)), next_end});
     }
     return r;
 }
 
 } // namespace
 
-void splice(const float * samples, int n_samples, const std::vector<Region> & regions, int overlap_samples,
+bool splice(const float * samples, int n_samples, const std::vector<Region> & regions, int overlap_samples,
             std::vector<float> & out, Mapping & mapping) {
     out.clear();
     mapping.clear();
     if (regions.empty() || n_samples <= 0 || samples == nullptr) {
-        return;
+        return true;
     }
     overlap_samples = std::max(overlap_samples, 0);
     const size_t n_regions = regions.size();
@@ -62,17 +68,21 @@ void splice(const float * samples, int n_samples, const std::vector<Region> & re
     int64_t upstream_total = 0;
     int64_t written = 0;
     for (size_t i = 0; i < n_regions; ++i) {
-        int end = cs_to_samples(regions[i].end);
-        if (i + 1 < n_regions) end += overlap_samples;
-        end = std::min(end, n_samples - 1);
-        upstream_total += static_cast<int64_t>(end) - cs_to_samples(regions[i].start);
         const SampleRange r = sample_range(regions, i, n_samples, overlap_samples);
+        // Upstream's end: the unclamped end plus the overlap, clamped to the last sample (and, here, to the next
+        // region's end like sample_range()).
+        int64_t end = int64_t{cs_to_samples(regions[i].end)};
+        if (i + 1 < n_regions) end = std::min(end + overlap_samples, int64_t{std::max(r.end, r.original_end)});
+        end = std::min(end, int64_t{n_samples} - 1);
+        upstream_total += end - cs_to_samples(regions[i].start);
         if (r.end - r.start > 0) {
             written += r.end - r.start;
             if (i + 1 < n_regions) written += kGapSamples;
         }
     }
     upstream_total += static_cast<int64_t>(n_regions - 1) * kGapSamples;
+    // The decoder takes an int sample count.
+    if (std::max(upstream_total, written) > INT32_MAX) return false;
     out.assign(static_cast<size_t>(std::max(std::max(upstream_total, written), int64_t{0})), 0.0f);
 
     mapping.segments.reserve(n_regions);
@@ -108,6 +118,7 @@ void splice(const float * samples, int n_samples, const std::vector<Region> & re
         std::unique(mapping.table.begin(), mapping.table.end(),
                     [](const TimeMapping & a, const TimeMapping & b) { return a.processed == b.processed; });
     mapping.table.erase(last, mapping.table.end());
+    return true;
 }
 
 namespace {

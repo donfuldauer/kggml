@@ -212,11 +212,12 @@ public data class TranscriptionOptions(
  *   drops below `max(threshold - 0.15, 0.01)`.
  * @property minSpeechMs speech shorter than this is discarded, `>= 0`.
  * @property minSilenceMs silence shorter than this does not end a speech region, `>= 0`.
- * @property maxSpeechSeconds regions longer than this are split at a silence, in whole seconds (whisper.cpp truncates
- *   to whole seconds); `0` = unlimited.
+ * @property maxSpeechSeconds a segmentation setting, in whole seconds (whisper.cpp truncates to whole seconds); `0` =
+ *   unlimited: speech running longer is split, at a silence where there is one. It does not bound the returned
+ *   regions: neighbouring pieces less than 200 ms apart are merged again, so a region can still be longer.
  * @property speechPadMs padding added before and after each region, `>= 0`.
  * @property overlapMs audio after each region (except the last) that a transcription keeps when it splices the speech
- *   together, so word ends are not cut off, `>= 0`.
+ *   together, so word ends are not cut off, `>= 0`; it never reaches past the next region's end.
  */
 public data class SileroVadOptions @ExperimentalKggmlApi constructor(
     @property:ExperimentalKggmlApi val threshold: Float = 0.5f,
@@ -401,7 +402,7 @@ public enum class WhisperAlignmentHeads {
  * Options of [WhisperEngine.transcribeStream].
  *
  * The stream is segmented into speech turns by a [VadConfig] gate (energy by default, or Silero with
- * [VadConfig.detector]; pure silence never reaches the model;
+ * [VadConfig.detector]; only audio the detector classifies as speech starts a turn and reaches the model;
  * turns end after [VadConfig.trailingSilenceMs] of silence or are split at [VadConfig.maxTurnMs] <= 30 s, Whisper's
  * encoder window). Each finished turn is decoded once into locked
  * [com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment]s; while a turn is still in progress, its audio so

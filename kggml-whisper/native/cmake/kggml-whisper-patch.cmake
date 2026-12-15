@@ -130,6 +130,27 @@ function(kggml_patch_whisper src_dir out_dir)
         _vad_load
         "${_vad_load}"
     )
+    # #302: a VAD file that ends after its header (no tensor at all) loaded as upstream's "empty model for testing";
+    # kggml requires every tensor.
+    set(_vad_empty_needle
+        "WHISPER_LOG_WARN(\"%s: WARN no tensors loaded from model file - assuming empty model for testing\\n\", __func__);"
+    )
+    string(FIND "${_vad_load}" "${_vad_empty_needle}" _at)
+    string(FIND "${_vad_load}" "${_vad_empty_needle}" _at_last REVERSE)
+    if(_at EQUAL -1 OR NOT _at EQUAL _at_last)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#302): expected one empty-model warning in whisper_vad_init_with_params; "
+            "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        REPLACE "${_vad_empty_needle}"
+        "WHISPER_LOG_ERROR(\"%s: VAD model file has no tensors (truncated)\\n\", __func__);
+            return (whisper_vad_free(vctx), nullptr);"
+        _vad_load
+        "${_vad_load}"
+    )
     set(_vad_loader_needle
         "        fin->read((char *)output, read_size);
         return read_size;"

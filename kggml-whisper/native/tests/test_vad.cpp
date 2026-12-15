@@ -182,6 +182,9 @@ TEST(Vad, InitErrors) {
     EXPECT_EQ(kggml_whisper_vad_init_from_file(kggml::test::tiny_silero_short_last_tensor_path().c_str(), 0, &vad),
               KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_EQ(vad, nullptr);
+    EXPECT_EQ(kggml_whisper_vad_init_from_file(kggml::test::tiny_silero_header_only_path().c_str(), 0, &vad),
+              KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_EQ(vad, nullptr);
     EXPECT_EQ(kggml_whisper_vad_init_from_file(kggml::test::tiny_silero_bad_layers_path().c_str(), 0, &vad),
               KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_EQ(vad, nullptr);
@@ -232,7 +235,7 @@ TEST(Vad, AlwaysAndNeverFixturesAreDeterministic) {
         const auto regions = detect(vad.get(), pcm);
         ASSERT_EQ(regions.size(), 1U);
         EXPECT_EQ(regions[0].start_ms, 0);
-        EXPECT_GE(regions[0].end_ms, 3000);
+        EXPECT_EQ(regions[0].end_ms, 3000); // clamped to the input: the padded last window does not count
     }
     {
         const VadPtr vad = make_vad(SileroVariant::NEVER);

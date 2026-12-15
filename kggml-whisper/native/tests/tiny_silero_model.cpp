@@ -87,7 +87,7 @@ private:
     uint32_t state_ = 20250302u;
 };
 
-std::vector<uint8_t> silero_bytes(SileroVariant variant, int32_t encoder_layers) {
+std::vector<uint8_t> silero_bytes(SileroVariant variant, int32_t encoder_layers, bool header_only = false) {
     Writer w;
     w.u32(kGgmlMagic);
     const std::string type = "silero-16k";
@@ -100,6 +100,7 @@ std::vector<uint8_t> silero_bytes(SileroVariant variant, int32_t encoder_layers)
         w.i32(kKernel);
     }
     for (const int32_t v : {kHidden, kHidden, kHidden, 1}) w.i32(v); // LSTM input / hidden, final conv in / out
+    if (header_only) return w.take();
 
     // Tensor order of whisper.cpp's models/convert-silero-vad-to-ggml.py.
     for (size_t i = 0; i < kEncoder.size(); ++i) {
@@ -213,6 +214,11 @@ const std::string & tiny_silero_truncated_path() {
         bytes.resize(bytes.size() / 2);
         return write_file("truncated", bytes);
     }();
+    return path;
+}
+
+const std::string & tiny_silero_header_only_path() {
+    static const std::string path = write_file("header-only", silero_bytes(SileroVariant::RANDOM, 4, true));
     return path;
 }
 
