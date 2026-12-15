@@ -347,9 +347,10 @@ TEST(LlamaMtmdAudio, EveryEncodingOfTheSameClipConvertsToTheSameSamples) {
     ASSERT_EQ(from_s16.size(), reference.size());
     for (size_t i = 0; i < reference.size(); ++i) ASSERT_NEAR(from_s16[i], reference[i], 1.0f / 32768.0f) << i;
 
+    const auto want_size = static_cast<double>(reference.size());
     const auto from_48k_stereo =
         converted(f.audio.get(), pcm_f32(duplicate_channels(sweep(seconds, 48000), 2), 48000, 2));
-    EXPECT_NEAR(static_cast<double>(from_48k_stereo.size()), reference.size(), reference.size() * 0.01);
+    EXPECT_NEAR(static_cast<double>(from_48k_stereo.size()), want_size, want_size * 0.01);
     EXPECT_LT(aligned_rms_diff(reference, from_48k_stereo), 0.05);
 
     const auto wav = wav_s16(s16, kTinyAudioSampleRate, 1);
@@ -359,7 +360,7 @@ TEST(LlamaMtmdAudio, EveryEncodingOfTheSameClipConvertsToTheSameSamples) {
 
     const auto wav_48k = wav_s16(duplicate_channels(to_s16(sweep(seconds, 48000)), 2), 48000, 2);
     const auto from_wav_48k = converted(f.audio.get(), encoded_audio(wav_48k));
-    EXPECT_NEAR(static_cast<double>(from_wav_48k.size()), reference.size(), reference.size() * 0.01);
+    EXPECT_NEAR(static_cast<double>(from_wav_48k.size()), want_size, want_size * 0.01);
     EXPECT_LT(aligned_rms_diff(reference, from_wav_48k), 0.05);
 
     const auto flac = flac_mono_s16(s16, kTinyAudioSampleRate);
