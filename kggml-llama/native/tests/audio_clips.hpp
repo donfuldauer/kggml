@@ -50,24 +50,25 @@ std::vector<T> duplicate_channels(const std::vector<T> & mono, int32_t channels)
 inline std::vector<uint8_t> wav_s16(const std::vector<int16_t> & interleaved, int32_t rate, int32_t channels) {
     const auto data_bytes = static_cast<uint32_t>(interleaved.size() * sizeof(int16_t));
     std::vector<uint8_t> out;
-    auto put = [&](uint32_t v, int bytes) {
-        for (int i = 0; i < bytes; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+    // The buffer is passed explicitly, so the appends are visible side effects (CodeQL cpp/useless-expression).
+    const auto put = [](std::vector<uint8_t> & o, uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) o.push_back(static_cast<uint8_t>(v >> (8 * i)));
     };
-    auto tag = [&](const char * t) { out.insert(out.end(), t, t + 4); };
-    tag("RIFF");
-    put(36 + data_bytes, 4);
-    tag("WAVE");
-    tag("fmt ");
-    put(16, 4);
-    put(1, 2); // PCM
-    put(static_cast<uint32_t>(channels), 2);
-    put(static_cast<uint32_t>(rate), 4);
-    put(static_cast<uint32_t>(rate * channels * 2), 4); // byte rate
-    put(static_cast<uint32_t>(channels * 2), 2);        // block align
-    put(16, 2);                                         // bits per sample
-    tag("data");
-    put(data_bytes, 4);
-    for (const int16_t s : interleaved) put(static_cast<uint16_t>(s), 2);
+    const auto tag = [](std::vector<uint8_t> & o, const char * t) { o.insert(o.end(), t, t + 4); };
+    tag(out, "RIFF");
+    put(out, 36 + data_bytes, 4);
+    tag(out, "WAVE");
+    tag(out, "fmt ");
+    put(out, 16, 4);
+    put(out, 1, 2); // PCM
+    put(out, static_cast<uint32_t>(channels), 2);
+    put(out, static_cast<uint32_t>(rate), 4);
+    put(out, static_cast<uint32_t>(rate * channels * 2), 4); // byte rate
+    put(out, static_cast<uint32_t>(channels * 2), 2);        // block align
+    put(out, 16, 2);                                         // bits per sample
+    tag(out, "data");
+    put(out, data_bytes, 4);
+    for (const int16_t s : interleaved) put(out, static_cast<uint16_t>(s), 2);
     return out;
 }
 
@@ -102,15 +103,17 @@ inline std::vector<uint8_t> flac_mono_s16(const std::vector<int16_t> & samples, 
                                           uint64_t declared_samples = 0) {
     constexpr size_t kBlock = 256;
     std::vector<uint8_t> out{'f', 'L', 'a', 'C', 0x80, 0, 0, 34}; // last metadata block, STREAMINFO, 34 bytes
-    auto put_be = [&](uint64_t v, int bytes) {
-        for (int i = bytes - 1; i >= 0; --i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+    // The buffer is passed explicitly, so the appends are visible side effects (CodeQL cpp/useless-expression).
+    const auto put_be = [](std::vector<uint8_t> & o, uint64_t v, int bytes) {
+        for (int i = bytes - 1; i >= 0; --i) o.push_back(static_cast<uint8_t>(v >> (8 * i)));
     };
-    put_be(kBlock, 2); // min block size
-    put_be(kBlock, 2); // max block size
-    put_be(0, 3);      // min frame size: unknown
-    put_be(0, 3);      // max frame size: unknown
+    put_be(out, kBlock, 2); // min block size
+    put_be(out, kBlock, 2); // max block size
+    put_be(out, 0, 3);      // min frame size: unknown
+    put_be(out, 0, 3);      // max frame size: unknown
     const uint64_t total = declared_samples != 0 ? declared_samples : samples.size();
-    put_be((static_cast<uint64_t>(rate) << 44) | (uint64_t{0} << 41) | (uint64_t{15} << 36) | (total & 0xFFFFFFFFFull),
+    put_be(out,
+           (static_cast<uint64_t>(rate) << 44) | (uint64_t{0} << 41) | (uint64_t{15} << 36) | (total & 0xFFFFFFFFFull),
            8);                    // rate (20 bits), channels - 1 (3), bits per sample - 1 (5), total samples (36)
     out.insert(out.end(), 16, 0); // MD5: unset
     for (size_t start = 0, frame = 0; start < samples.size(); start += kBlock, ++frame) {
@@ -126,12 +129,12 @@ inline std::vector<uint8_t> flac_mono_s16(const std::vector<int16_t> & samples, 
             out.push_back(static_cast<uint8_t>(0xC0 | ((frame >> 6) & 0x1F)));
             out.push_back(static_cast<uint8_t>(0x80 | (frame & 0x3F)));
         }
-        put_be(n - 1, 2);
+        put_be(out, n - 1, 2);
         out.push_back(detail::flac_crc8(out.data() + begin, out.size() - begin));
         out.push_back(0x02); // verbatim subframe, no wasted bits
-        for (size_t i = 0; i < n; ++i) put_be(static_cast<uint16_t>(samples[start + i]), 2);
+        for (size_t i = 0; i < n; ++i) put_be(out, static_cast<uint16_t>(samples[start + i]), 2);
         const uint16_t crc = detail::flac_crc16(out.data() + begin, out.size() - begin);
-        put_be(crc, 2);
+        put_be(out, crc, 2);
     }
     return out;
 }
