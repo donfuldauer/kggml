@@ -308,6 +308,26 @@ class BenchmarkLogicTest {
     }
 
     @Test
+    fun wavParserReadsChunkSizesAsUnsigned() {
+        val data = ByteArray(8) { 1 }
+        // 0xFFFFFFFF marks a streamed file of unknown length: the samples run to the end of the file.
+        assertEquals(4, parseWav(wavHeader(sampleRate = 16_000, channels = 1, dataSize = -1) + data).samples.size)
+        // A size above 2 GiB is clamped to the bytes present, never a negative array size.
+        assertEquals(4, parseWav(wavHeader(sampleRate = 16_000, channels = 1, dataSize = 0x80000002.toInt()) + data).samples.size)
+    }
+
+    @Test
+    fun wavParserRejectsMalformedChunksCleanly() {
+        val header = wavHeader(sampleRate = 16_000, channels = 1, dataSize = 8)
+        // An unknown chunk claiming more than 2 GiB before the data chunk: skipping it leaves the file.
+        val huge = header.copyOfRange(0, 12) + "LIST".encodeToByteArray() +
+            byteArrayOf(2, 0, 0, 0x80.toByte()) + header.copyOfRange(12, header.size) + ByteArray(8)
+        assertFailsWith<IllegalArgumentException> { parseWav(huge) }
+        // A truncated fmt chunk.
+        assertFailsWith<IllegalArgumentException> { parseWav(header.copyOfRange(0, 24)) }
+    }
+
+    @Test
     fun smokeCandidatesStartWithTheCpuReference() {
         val candidates = candidateConfigs(
             BenchmarkSuite.SMOKE,
