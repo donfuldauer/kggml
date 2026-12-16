@@ -58,7 +58,8 @@ public class UrlConnectionHttpTransport(
     } catch (e: IOException) {
         throw DownloadTransportException("cannot connect to ${UrlPolicy.redact(url)}: ${e.message}", e)
     } catch (e: URISyntaxException) {
-        throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}: ${e.message}")
+        // The reason only: the exception's message repeats the whole URL, credentials included.
+        throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}: ${e.reason}")
     } catch (e: IllegalArgumentException) {
         throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}: ${e.message}")
     }

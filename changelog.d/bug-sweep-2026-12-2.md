@@ -6,14 +6,17 @@
   `LlamaGrammar.gbnf` and `DiffusionModelFiles` (every path; also the `DiffusionEngine(modelPath)` factory) throw
   `IllegalArgumentException`; `WhisperEngine` throws `InvalidInputException` on every platform, as the JVM and Android
   already did (on iOS and macOS the prefix was loaded).
-- Model downloads: transport error messages no longer contain a URL's query or user info, so a presigned redirect's
-  signature (for example `X-Amz-Signature`) does not end up in logs.
+- Model downloads: transport error messages (JVM, Android, iOS and macOS) no longer contain a URL's query or user info,
+  including those of a malformed URL or of a scheme-relative redirect `Location`, so a presigned redirect's signature
+  (for example `X-Amz-Signature`) or a password does not end up in logs.
 - `HuggingFaceResolver`: a cached sidecar of a pinned reference that names another commit than the pinned one is
   ignored and resolved again, as other mismatched sidecars already were.
 - `HuggingFaceResolver` follows the Hub tree listing's next page wherever `rel="next"` appears in the `Link` header
-  (after other parameters, or in a list such as `rel="prev next"`), and no longer takes `rel="nextfoo"` for it.
+  (after other parameters, or in a list such as `rel="prev next"`), and no longer takes `rel="nextfoo"`, or a link
+  with an `anchor` (about another resource), for it.
 - `ModelCache`: a model downloaded again after its last `touch` ranks by its new modification time, so the fresh copy
-  is no longer the first to be evicted. `ModelCacheEntry.lastAccessMillis` is the later of the two.
+  is no longer the first to be evicted. `ModelCacheEntry.lastAccessMillis` is the later of the two; a modification
+  time unchanged since the touch (even one in the future) never overrides it.
 - `GgufModelHeader.parse` rejects a header that names a tensor twice with `ModelFormatException` instead of counting it
   twice in the parameter count and the RAM estimate.
 - `DiffusionEngine`: a model or component path that is a directory fails with `ModelLoadException` "… is a directory"
@@ -35,7 +38,8 @@
   `dependentRequired`, `dependencies`, `unevaluatedProperties`, `uniqueItems`, `contains`, `minContains`, `maxContains`
   and `unevaluatedItems` (`uniqueItems: false` and `minProperties: 0` are still accepted); a property that two `allOf`
   components define differently; and `additionalProperties: false` in an `allOf` component (or in the schema holding
-  the `allOf`) that does not itself declare every property of the merged object.
+  the `allOf`) that does not itself declare every property of the merged object. A `$ref` inside `allOf` must be
+  local (`#/...`), as everywhere else in the schema.
 - `VadConfig` rejects configurations in which `preRollMs`, `minSpeechMs` rounded up to whole detector frames and one
   more frame do not fit in `maxTurnMs`. They were accepted before, but every turn was force-split (`MAX_LENGTH`) at its
   onset.

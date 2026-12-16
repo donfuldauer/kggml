@@ -181,7 +181,33 @@ class JsonSchemaToGbnfEdgeCaseTest {
         assertRejected("""{"allOf":[1]}""", "'allOf' items must be object schemas")
         assertRejected("""{"allOf":[{"type":"string"}]}""", "'allOf' is only supported for object schemas")
         assertRejected("""{"allOf":[{"required":[1]}]}""", "bad 'required'")
-        assertRejected("""{"allOf":[{"${d}ref":1}]}""", "bad '${d}ref'")
+        assertRejected("""{"allOf":[{"${d}ref":1}]}""", "'${d}ref' must be a string")
+    }
+
+    @Test
+    fun allOfRefsMustBeLocal() {
+        // Resolved as a pointer, "defs/x" would find the root's "defs" member: it must be refused as `$ref` is elsewhere.
+        val schema = """{"defs":{"x":{"properties":{"a":{"type":"string"}}}},"allOf":[{"${d}ref":"defs/x"}]}"""
+        assertRejected(schema, "only local '${d}ref's (\"#/...\") are supported, was 'defs/x'")
+        assertRejected(
+            """{"defs":{"x":{}},"${d}ref":"defs/x","allOf":[{}]}""",
+            "only local '${d}ref's (\"#/...\") are supported, was 'defs/x'",
+        )
+    }
+
+    @Test
+    fun allOfAbsorbsEachSharedRefTargetOnce() {
+        // D(i) = allOf [D(i-1), D(i-1)]: expanding every reference again would take 2^30 steps (within the nesting limit).
+        val defs = (1..30).joinToString(",") { i ->
+            val prev = """{"${d}ref":"#/${d}defs/D${i - 1}"}"""
+            """"D$i":{"allOf":[$prev,$prev]}"""
+        }
+        val schema = """{"${d}defs":{"D0":{"properties":{"a":{"type":"string"}}},$defs},"allOf":[{"${d}ref":"#/${d}defs/D30"}]}"""
+        assertEquals(""""\"a\"" space ":" space string""", rules(schema)["root-a-kv"])
+        // A reference cycle inside `allOf` terminates too.
+        val a = """{"allOf":[{"${d}ref":"#/${d}defs/A"}],"properties":{"a":{"type":"string"}}}"""
+        val cycle = """{"${d}defs":{"A":$a},"allOf":[{"${d}ref":"#/${d}defs/A"}]}"""
+        assertEquals(""""\"a\"" space ":" space string""", rules(cycle)["root-a-kv"])
     }
 
     @Test

@@ -53,6 +53,8 @@ class UrlPolicyTest {
         assertEquals("http://h:8080", UrlPolicy.redact("http://u@h:8080?q"))
         assertEquals("https://h/a@b", UrlPolicy.redact("https://h/a@b"), "an @ in the path is not userinfo")
         assertEquals("models/a.gguf", UrlPolicy.redact("models/a.gguf?x"))
+        assertEquals("//h.example/bad path", UrlPolicy.redact("//u:pw@h.example/bad path?sig=s"), "scheme-relative")
+        assertEquals("//h/a@b", UrlPolicy.redact("//h/a@b"), "an @ in a scheme-relative path is not userinfo")
         assertEquals(
             "refused redirect from HTTPS to plain HTTP (https://a/m -> http://a/p)",
             UrlPolicy.redirectError("https://a/m?sig=1", "http://u:pw@a/p?X-Amz-Signature=s"),

@@ -37,7 +37,7 @@ public class ModelCache(
     private val clock: () -> Long = { currentTimeMillis() },
 ) {
     private val lock = PlatformLock()
-    private val lastAccess = HashMap<String, Long>()
+    private val lastAccess = HashMap<String, Access>()
     private val pins = HashMap<String, Int>()
 
     init {
@@ -86,9 +86,13 @@ public class ModelCache(
                 val path = joinPath(directory, name)
                 val size = fileSystem.size(path)
                 if (size < 0) return@mapNotNull null
-                // A file replaced (downloaded again) after its last touch counts as used when it was written.
+                // A file replaced (downloaded again) after its last touch counts as used when it was written; an
+                // unchanged modification time (even one in the future) never overrides the touch.
                 val modified = fileSystem.lastModifiedMillis(path)
-                val access = lastAccess[name]?.let { maxOf(it, modified) } ?: modified
+                val access = when (val a = lastAccess[name]) {
+                    null -> modified
+                    else -> if (modified == a.modifiedAtTouch) a.atMillis else maxOf(a.atMillis, modified)
+                }
                 ModelCacheEntry(name, path, size, access, (pins[name] ?: 0) > 0)
             }
         }.sortedWith(compareBy<ModelCacheEntry> { it.lastAccessMillis }.thenBy { it.fileName })
@@ -104,7 +108,7 @@ public class ModelCache(
      */
     public fun touch(fileName: String) {
         requireValidName(fileName)
-        lock.withLock { lastAccess[fileName] = clock() }
+        lock.withLock { lastAccess[fileName] = Access(clock(), fileSystem.lastModifiedMillis(joinPath(directory, fileName))) }
         trimToSize()
     }
 
@@ -118,7 +122,7 @@ public class ModelCache(
         requireValidName(fileName)
         lock.withLock {
             pins[fileName] = (pins[fileName] ?: 0) + 1
-            lastAccess[fileName] = clock()
+            lastAccess[fileName] = Access(clock(), fileSystem.lastModifiedMillis(joinPath(directory, fileName)))
         }
         var closed = false
         return AutoCloseable {
@@ -175,6 +179,9 @@ public class ModelCache(
                 (it.endsWith(METADATA_SUFFIX) && it.removeSuffix(METADATA_SUFFIX) !in present)
         }.filter { fileSystem.delete(joinPath(directory, it)) }
     }
+
+    /** A use of a file at [atMillis], when its modification time was [modifiedAtTouch]. */
+    private class Access(val atMillis: Long, val modifiedAtTouch: Long)
 
     /**
      * Deletes [fileName] and its metadata sidecar if it is not pinned, checking the pin and deleting under the lock,

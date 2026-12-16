@@ -207,14 +207,20 @@ internal object JsonSchemaToGbnf {
         }
 
         private fun visitRef(ref: Json, depth: Int): String {
-            val path = (ref as? Json.Str)?.value ?: fail("'\$ref' must be a string")
+            val path = localRefPath(ref)
             refRules[path]?.let { return it }
-            if (!path.startsWith("#/")) fail("only local '\$ref's (\"#/...\") are supported, was '$path'")
             val target = resolvePointer(path)
             val name = reserveName("ref-" + path.substringAfterLast('/'))
             refRules[path] = name // registered before visiting so recursive schemas terminate
             rules[name] = visit(target, name, depth + 1)
             return name
+        }
+
+        /** The JSON pointer of `$ref` value [ref]; only local references (`#/...`) are supported. */
+        private fun localRefPath(ref: Json): String {
+            val path = (ref as? Json.Str)?.value ?: fail("'\$ref' must be a string")
+            if (!path.startsWith("#/")) fail("only local '\$ref's (\"#/...\") are supported, was '$path'")
+            return path
         }
 
         private fun resolvePointer(path: String): Json {
@@ -241,11 +247,17 @@ internal object JsonSchemaToGbnf {
             val properties = LinkedHashMap<String, Json>()
             val required = LinkedHashSet<String>()
             val closedBy = ArrayList<Set<String>>() // own property names of each component with additionalProperties false
+            // Merging a component twice changes nothing, so each `$ref` target is absorbed once: shared targets cost no
+            // repeated (exponential) work, and a reference cycle ends here.
+            val absorbedRefs = HashSet<String>()
             fun absorb(s: Json, level: Int) {
                 if (level > MAX_DEPTH) fail("allOf nesting deeper than $MAX_DEPTH")
                 val obj = s as? Json.Obj ?: fail("'allOf' items must be object schemas")
                 closedComponentProperties(obj)?.let(closedBy::add)
-                obj["\$ref"]?.let { r -> absorb(resolvePointer((r as? Json.Str)?.value ?: fail("bad '\$ref'")), level + 1) }
+                obj["\$ref"]?.let { r ->
+                    val path = localRefPath(r)
+                    if (absorbedRefs.add(path)) absorb(resolvePointer(path), level + 1)
+                }
                 (obj["allOf"] as? Json.Arr)?.items?.forEach { absorb(it, level + 1) }
                 val type = obj["type"]
                 if (type != null && type != Json.Str("object")) fail("'allOf' is only supported for object schemas")

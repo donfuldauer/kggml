@@ -65,6 +65,21 @@ class ModelCacheTest {
     }
 
     @Test
+    fun anUnchangedFutureModificationTimeDoesNotOverrideLaterTouches() {
+        put("a.gguf", 60, 1_000) // a clock skewed into the future
+        put("b.gguf", 60, 1)
+        val c = cache(max = 150)
+        now = 100
+        c.touch("a.gguf")
+        now = 200
+        c.touch("b.gguf")
+        assertEquals(listOf("a.gguf", "b.gguf"), c.entries().map { it.fileName })
+        assertEquals(100L, c.entries().first().lastAccessMillis)
+        put("c.gguf", 60, 300)
+        assertEquals(listOf("a.gguf"), c.trimToSize(), "a was used least recently")
+    }
+
+    @Test
     fun pinsNestAndTouchEnforcesBudget() {
         put("a", 60, 1)
         put("b", 60, 2)

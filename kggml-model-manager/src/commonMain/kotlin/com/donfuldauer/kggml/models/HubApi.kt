@@ -154,9 +154,14 @@ private class LinkHeaderParser(private val text: String) {
         return links
     }
 
-    /** The relation types of the current link: those of its first `rel` parameter (later ones are ignored). */
+    /**
+     * The relation types of the current link: those of its first `rel` parameter (later ones are ignored). A link with
+     * an `anchor` parameter relates another context than the response's, which is not supported: RFC 8288 section 3.2
+     * then has the whole link ignored, so it has none.
+     */
     private fun relations(): List<String> {
         var relations: List<String>? = null
+        var anchored = false
         while (next { it.isWhitespace() } == ';') {
             pos++
             skipWhile { it.isWhitespace() }
@@ -170,8 +175,9 @@ private class LinkHeaderParser(private val text: String) {
             if (relations == null && name.equals("rel", ignoreCase = true)) {
                 relations = value.split(' ', '\t').filter { it.isNotEmpty() }
             }
+            if (name.equals("anchor", ignoreCase = true)) anchored = true
         }
-        return relations.orEmpty()
+        return if (anchored) emptyList() else relations.orEmpty()
     }
 
     /** Skips characters matching [predicate]. */

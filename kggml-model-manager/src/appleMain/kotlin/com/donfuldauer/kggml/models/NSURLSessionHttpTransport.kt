@@ -59,10 +59,10 @@ public class NSURLSessionHttpTransport(
                 when {
                     refusal != null -> cont.resumeWithException(DownloadProtocolException(refusal))
                     error != null -> cont.resumeWithException(
-                        DownloadTransportException("request to $url failed: ${error.localizedDescription}"),
+                        DownloadTransportException("request to ${UrlPolicy.redact(url)} failed: ${error.localizedDescription}"),
                     )
                     response !is NSHTTPURLResponse -> cont.resumeWithException(
-                        DownloadTransportException("no HTTP response from $url"),
+                        DownloadTransportException("no HTTP response from ${UrlPolicy.redact(url)}"),
                     )
                     else -> cont.resume(Result(response.statusCode.toInt(), response, data.toByteArray()))
                 }

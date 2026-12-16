@@ -364,6 +364,26 @@ class UrlConnectionHttpTransportTest {
     }
 
     @Test
+    fun malformedUrlErrorsDoNotRevealQueriesOrUserinfo() = runBlocking {
+        // URISyntaxException's message repeats the whole input: only its reason may be used.
+        val malformed = assertFailsWith<DownloadProtocolException> {
+            transport.get("https://user:SECRETPW@example.com/bad path?token=SECRETTOKEN#frag", emptyMap()) { 0 }
+        }
+        assertEquals("invalid URL https://example.com/bad path: Illegal character in path", malformed.message)
+        // A malformed scheme-relative Location: its userinfo is removed too.
+        server.createContext("/scheme-relative") { ex ->
+            ex.responseHeaders.add("Location", "//user:SECRETPW@127.0.0.1/bad path?sig=SECRETSIG")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        val redirect = assertFailsWith<DownloadProtocolException> {
+            transport.get(url("/scheme-relative"), emptyMap()) { it.statusCode }
+        }
+        assertTrue(redirect.message!!.startsWith("invalid redirect Location '//127.0.0.1/bad path'"), redirect.message)
+        for (e in listOf(malformed, redirect)) assertFalse(Regex("SECRET|#frag").containsMatchIn(e.message!!), e.message)
+    }
+
+    @Test
     fun malformedUrlsAreProtocolErrors() = runBlocking {
         // URISyntaxException: a space in the host.
         val spaced = assertFailsWith<DownloadProtocolException> { transport.get("http://bad host/x", emptyMap()) { 0 } }

@@ -121,6 +121,9 @@ class HuggingFaceResolverTest {
         assertNull(next("<$page>; rel=\"nextfoo\""), "nextfoo is not next")
         assertNull(next("<$page>; rel=\"prev\"; title=\"next\""), "a title is not a relation")
         assertNull(next("<$page>; anchor=\"rel=next\""), "a quoted value is not a parameter")
+        assertNull(next("<$page>; anchor=\"/other\"; rel=next"), "a link with another context is ignored")
+        val other = "${HubFixtures.ENDPOINT}/wrong"
+        assertEquals(page, next("<$other>; anchor=\"/other\"; rel=next, <$page>; title=t; rel=next"), "the unanchored link")
     }
 
     @Test
