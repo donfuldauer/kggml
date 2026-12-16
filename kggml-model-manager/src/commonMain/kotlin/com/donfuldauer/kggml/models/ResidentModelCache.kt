@@ -49,8 +49,13 @@ public class ResidentModelCache(
     /** Keys currently resident, least recently used first. */
     public val keys: List<String> get() = lock.withLock { entries.values.sortedBy { it.tick }.map { it.key } }
 
-    /** Sum of the estimated sizes of resident models. */
-    public val residentBytes: Long get() = lock.withLock { entries.values.sumOf { it.sizeBytes } }
+    /** Sum of the estimated sizes of resident models, saturating at [Long.MAX_VALUE]. */
+    public val residentBytes: Long get() = lock.withLock { residentBytesLocked() }
+
+    /** Sum of the resident estimates, saturating at [Long.MAX_VALUE] instead of overflowing. */
+    private fun residentBytesLocked(): Long = entries.values.fold(0L) { sum, e ->
+        if (sum > Long.MAX_VALUE - e.sizeBytes) Long.MAX_VALUE else sum + e.sizeBytes
+    }
 
     /**
      * Adds [resource] under [key] and returns a lease on it. A previous idle model under [key] is closed; if the
@@ -145,7 +150,7 @@ public class ResidentModelCache(
             val target = when (level) {
                 MemoryPressureLevel.NORMAL -> budgetBytes
                 MemoryPressureLevel.MODERATE ->
-                    if (budgetBytes == Long.MAX_VALUE) entries.values.sumOf { it.sizeBytes } / 2 else budgetBytes / 2
+                    if (budgetBytes == Long.MAX_VALUE) residentBytesLocked() / 2 else budgetBytes / 2
                 MemoryPressureLevel.CRITICAL -> 0L
             }
             evicted += evictEntriesLocked(target)
@@ -182,13 +187,12 @@ public class ResidentModelCache(
     private fun evictLocked(target: Long): List<AutoCloseable> = evictEntriesLocked(target).map { it.resource }
 
     private fun evictEntriesLocked(target: Long): List<Entry> {
-        var total = entries.values.sumOf { it.sizeBytes }
         val out = ArrayList<Entry>()
         for (e in entries.values.sortedBy { it.tick }) {
-            if (total <= target) break
+            // Recomputed (saturating) after each eviction: subtracting from a saturated sum would undercount.
+            if (residentBytesLocked() <= target) break
             if (e.leases > 0) continue
             entries.remove(e.key)
-            total -= e.sizeBytes
             out += e
         }
         return out

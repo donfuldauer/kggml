@@ -253,4 +253,24 @@ class ResidentModelCacheTest {
         cache.close()
         assertEquals(1, loaded.closeCount)
     }
+
+    @Test
+    fun hugeEstimatesSaturateInsteadOfOverflowingTheBudget() {
+        val cache = ResidentModelCache(budgetBytes = 100)
+        val a = FakeModel("a")
+        val b = FakeModel("b")
+        cache.put("a", Long.MAX_VALUE / 2 + 1, a).close()
+        cache.put("b", Long.MAX_VALUE / 2 + 1, b).close()
+        assertEquals(1, a.closeCount, "a must be evicted: the two estimates exceed the 100-byte budget")
+        assertEquals(listOf("b"), cache.keys)
+        assertEquals(Long.MAX_VALUE / 2 + 1, cache.residentBytes)
+    }
+
+    @Test
+    fun residentBytesSaturatesAtLongMaxValue() {
+        val cache = ResidentModelCache()
+        cache.put("a", Long.MAX_VALUE, FakeModel("a")).close()
+        cache.put("b", Long.MAX_VALUE, FakeModel("b")).close()
+        assertEquals(Long.MAX_VALUE, cache.residentBytes)
+    }
 }
