@@ -110,6 +110,20 @@ class HuggingFaceResolverTest {
     }
 
     @Test
+    fun nextLinksAreFoundByTheirRelationWhereverItIs() {
+        val origin = UrlPolicy.originOf(HubFixtures.ENDPOINT)!!
+        val next = { header: String -> nextPageUrl(header, HubFixtures.ENDPOINT, origin, smol) }
+        val page = "${HubFixtures.ENDPOINT}/x?c=2"
+        assertEquals(page, next("<$page>; title=\"t\"; rel=\"next\""), "rel after another parameter")
+        assertEquals(page, next("<$page>; rel=\"prev next\""), "a list of relations")
+        assertEquals(page, next("<$page>;REL=Next"), "relation types are case-insensitive")
+        assertEquals(page, next("<${HubFixtures.ENDPOINT}/p?c=0>; rel=\"prev\", <$page>; rel=next"), "the second link")
+        assertNull(next("<$page>; rel=\"nextfoo\""), "nextfoo is not next")
+        assertNull(next("<$page>; rel=\"prev\"; title=\"next\""), "a title is not a relation")
+        assertNull(next("<$page>; anchor=\"rel=next\""), "a quoted value is not a parameter")
+    }
+
+    @Test
     fun failsAfter100TreePages() = runTest {
         val hub = FakeHubTransport()
         hub.json(revisionUrl(), revision())

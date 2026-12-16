@@ -9,7 +9,6 @@ internal val COMMIT_SHA = Regex("^[0-9a-f]{40}$")
 internal val GIT_SHA1 = Regex("^[0-9a-fA-F]{40}$")
 internal val SHA256_LOWER = Regex("^[0-9a-f]{64}$")
 private val SHA256_ANY_CASE = Regex("^[0-9a-fA-F]{64}$")
-private val LINK_NEXT = Regex("""<([^>]*)>\s*;\s*rel="?next"?""")
 
 /** Most bytes of one Hub API response body. */
 internal const val MAX_HUB_BODY_BYTES: Int = 8 * 1024 * 1024
@@ -124,10 +123,84 @@ internal suspend fun readHubBody(response: HttpResponse, file: HuggingFaceFile):
  * another origin than [origin] is a [HuggingFaceResponseException], so the token never leaves the endpoint.
  */
 internal fun nextPageUrl(header: String?, endpoint: String, origin: UrlPolicy.Origin, file: HuggingFaceFile): String? {
-    val target = header?.let { LINK_NEXT.find(it)?.groupValues?.get(1) } ?: return null
+    val target = header?.let { linkTarget(it, "next") } ?: return null
     val absolute = if (target.startsWith("/") && !target.startsWith("//")) endpoint + target else target
     if (UrlPolicy.originOf(absolute) != origin) hubResponseError("$file: the tree listing's next page is on another origin")
     return absolute
+}
+
+/**
+ * The target of the first link in a `Link` [header] (RFC 8288) whose `rel` parameter lists [relation] (relation types
+ * compare case-insensitively), or `null`.
+ */
+internal fun linkTarget(header: String, relation: String): String? = LinkHeaderParser(header).links()
+    .firstOrNull { (_, relations) -> relations.any { it.equals(relation, ignoreCase = true) } }
+    ?.first
+
+/** A reader of the links of a `Link` header (RFC 8288 section 3): `<target>; param=value; param="quoted", <target>…`. */
+private class LinkHeaderParser(private val text: String) {
+    private var pos = 0
+
+    /** Each link's target and relation types, up to the first malformed link. */
+    fun links(): List<Pair<String, List<String>>> {
+        val links = ArrayList<Pair<String, List<String>>>()
+        while (next { it.isWhitespace() || it == ',' } == '<') {
+            val end = text.indexOf('>', pos)
+            if (end < 0) break
+            val target = text.substring(pos + 1, end)
+            pos = end + 1
+            links += target to relations()
+        }
+        return links
+    }
+
+    /** The relation types of the current link: those of its first `rel` parameter (later ones are ignored). */
+    private fun relations(): List<String> {
+        var relations: List<String>? = null
+        while (next { it.isWhitespace() } == ';') {
+            pos++
+            skipWhile { it.isWhitespace() }
+            val name = token()
+            val value = if (next { it.isWhitespace() } == '=') {
+                pos++
+                if (next { it.isWhitespace() } == '"') quoted() else token()
+            } else {
+                ""
+            }
+            if (relations == null && name.equals("rel", ignoreCase = true)) {
+                relations = value.split(' ', '\t').filter { it.isNotEmpty() }
+            }
+        }
+        return relations.orEmpty()
+    }
+
+    /** Skips characters matching [predicate]. */
+    private inline fun skipWhile(predicate: (Char) -> Boolean) {
+        while (pos < text.length && predicate(text[pos])) pos++
+    }
+
+    /** Skips characters matching [skipped]; returns the character after them, or `null` at the end. */
+    private inline fun next(skipped: (Char) -> Boolean): Char? {
+        skipWhile(skipped)
+        return text.getOrNull(pos)
+    }
+
+    /** A token: everything up to whitespace or a `;`, `,` or `=`. */
+    private fun token(): String {
+        val start = pos
+        skipWhile { !it.isWhitespace() && it != ';' && it != ',' && it != '=' }
+        return text.substring(start, pos)
+    }
+
+    /** A quoted string starting at the opening `"`, without its quotes and backslash escapes. */
+    private fun quoted(): String = buildString {
+        pos++
+        while (pos < text.length && text[pos] != '"') {
+            if (text[pos] == '\\' && pos + 1 < text.length) pos++
+            append(text[pos++])
+        }
+        pos++ // the closing quote (past the end when it is missing)
+    }
 }
 
 /** Percent-encoding of Hub URL parts (RFC 3986: every byte except the unreserved characters is encoded). */
