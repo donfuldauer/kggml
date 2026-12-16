@@ -7,6 +7,7 @@
 
 using kggml::runtime::choose_cpu_variant;
 using kggml::runtime::cpu_variant_candidate;
+using kggml::runtime::load_cpu_variant;
 
 namespace {
 
@@ -85,6 +86,42 @@ TEST(CpuVariantTest, EmptyOverrideIsNoOverride) {
     const auto choice = choose_cpu_variant(android_arm64(), "");
     EXPECT_EQ(choice.index, 3);
     EXPECT_FALSE(choice.override_ignored);
+}
+
+// A supported module can still fail to register (ggml_backend_load: a broken or incompatible file): the loader then
+// registers the next best supported one instead of leaving the process without a CPU backend.
+TEST(CpuVariantTest, ModuleThatFailsToLoadFallsBackToTheNextBest) {
+    auto c = android_arm64();
+    std::vector<size_t> tried;
+    const auto choice = load_cpu_variant(c, nullptr, [&](size_t i) {
+        tried.push_back(i);
+        return i != 3; // armv8.6_1 is supported but cannot be registered
+    });
+    EXPECT_EQ(choice.index, 2);
+    EXPECT_FALSE(choice.override_ignored);
+    EXPECT_EQ(tried, (std::vector<size_t>{3, 2}));
+    EXPECT_EQ(c[3].score, 0);
+}
+
+TEST(CpuVariantTest, EveryModuleFailingToLoadLeavesNone) {
+    auto c = android_arm64();
+    size_t attempts = 0;
+    const auto choice = load_cpu_variant(c, nullptr, [&](size_t) {
+        ++attempts;
+        return false;
+    });
+    EXPECT_EQ(choice.index, -1);
+    EXPECT_EQ(attempts, 4u); // each supported module once; unsupported ones are never loaded
+}
+
+TEST(CpuVariantTest, OverriddenModuleThatFailsToLoadFallsBackWithoutAnIgnoredOverride) {
+    auto c = android_arm64();
+    const auto choice = load_cpu_variant(c, "armv8.2_1", [](size_t i) { return i != 1; });
+    EXPECT_EQ(choice.index, 3); // the override matched (and failed to load): the normal best choice is used
+    EXPECT_FALSE(choice.override_ignored);
+    auto fresh = android_arm64();
+    const auto loaded = load_cpu_variant(fresh, "armv8.2_1", [](size_t) { return true; });
+    EXPECT_EQ(loaded.index, 1);
 }
 
 } // namespace

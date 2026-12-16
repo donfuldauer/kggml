@@ -52,6 +52,19 @@ TEST(CpuBackendTest, VariantIsReported) {
 #endif
 }
 
+// The header promises that the returned pointer stays valid for the life of the process: one taken before the CPU
+// backend is chosen (CTest runs each test in its own process) must still read what it read then, not the storage the
+// later choice reuses.
+TEST(CpuBackendTest, VariantPointerTakenBeforeTheLoadStaysValid) {
+    const char * early = kggml_runtime_cpu_backend_variant();
+    ASSERT_NE(early, nullptr);
+    const std::string before = early;
+    ASSERT_EQ(kggml_runtime_load_cpu_backend(), KGGML_STATUS_OK) << kggml_runtime_last_error();
+    EXPECT_EQ(std::string(early), before);
+    const char * loaded = kggml_runtime_cpu_backend_variant();
+    EXPECT_EQ(kggml_runtime_cpu_backend_variant(), loaded); // stable once chosen
+}
+
 #if KGGML_CPU_STATIC_VARIANTS
 // The registered "CPU" backend is the chosen variant's copy of ggml-cpu, not the linked baseline (ggml_backend_cpu_reg
 // below resolves to the baseline: a variant's copy is local to kggml_runtime), and the baseline is only kept when no
