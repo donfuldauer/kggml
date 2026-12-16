@@ -193,6 +193,25 @@ class LlamaEdgeCaseTest {
     }
 
     @Test
+    fun aTokenHeldBackForItsBytesIsDeliveredBeforeAFailedDecodesError() = runTest {
+        // "a", then the first byte of "€": its token is held back for the bytes, then its own decode fails.
+        val held = 0xE2 + FakeLlamaBridge.BYTE_BASE
+        val bridge = FakeLlamaBridge(script = listOf(0x61 + FakeLlamaBridge.BYTE_BASE, held))
+        bridge.onDecode = { b, _, _ ->
+            if (b.decodes.items.last().tokens == listOf(held)) LlamaStatus.NATIVE_FAILURE else LlamaStatus.OK
+        }
+        openTestEngine(bridge).use { engine ->
+            val events = engine.generate("p", GenerationOptions.GREEDY).toList()
+            assertIs<TokenEvent.Error>(events.last())
+            val tokens = events.filterIsInstance<TokenEvent.Token>()
+            assertEquals(listOf(0, 1), tokens.map { it.index })
+            assertEquals(held, tokens.last().tokenId)
+            assertEquals(listOf("a", "\uFFFD"), tokens.map { it.text })
+            assertEquals(events.size - 2, events.indexOf(tokens.last()), "the held token comes right before the error")
+        }
+    }
+
+    @Test
     fun imagesValidateTheirShapeAndMapToRawFormats() {
         assertFailsWith<IllegalArgumentException> { LlamaImage.Encoded(ByteArray(0)) }
         assertFailsWith<IllegalArgumentException> { LlamaImage.Rgb(0, 1, ByteArray(0)) }

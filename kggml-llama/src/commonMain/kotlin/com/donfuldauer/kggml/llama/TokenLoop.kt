@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.core.TokenEvent
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 
 /** What a [TokenLoop] reads and changes of its [LlamaEngine]; engine thread only. */
 internal interface TokenLoopHost {
@@ -74,17 +75,31 @@ internal class TokenLoop(
     /** The current token's output index in the last step, `-1` for a plain sample. */
     private var stepIndex = -1
 
-    /** Runs the loop; the last event it sends is [TokenEvent.Completed]. Throws [InferenceException]s. */
+    /**
+     * Runs the loop; the last event it sends is [TokenEvent.Completed]. Throws [InferenceException]s, after sending the
+     * [held] token (as at completion, its incomplete bytes flushed as U+FFFD), so the caller sees every token emitted
+     * before the error, as before tokens were held. Not on cancellation, nor once the engine is closed.
+     */
     suspend fun run(out: ProducerScope<TokenEvent>) {
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val limited = options.maxTokens != GenerationOptions.UNLIMITED && produced >= options.maxTokens
-            val reason = if (limited) StopReason.MAX_TOKENS else produce(out)
-            if (reason != null) {
-                held?.let { send(out, it.copy(text = it.text + decoder.flush())) }
-                return out.send(TokenEvent.Completed(produced, reason))
+        try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val limited = options.maxTokens != GenerationOptions.UNLIMITED && produced >= options.maxTokens
+                val reason = if (limited) StopReason.MAX_TOKENS else produce(out)
+                if (reason != null) {
+                    sendHeld(out)
+                    return out.send(TokenEvent.Completed(produced, reason))
+                }
             }
+        } catch (e: InferenceException) {
+            if (currentCoroutineContext().isActive && !host.engine.isClosed) sendHeld(out)
+            throw e
         }
+    }
+
+    /** Sends the [held] token, if any, with the decoder's incomplete bytes flushed into its text (U+FFFD). */
+    private suspend fun sendHeld(out: ProducerScope<TokenEvent>) {
+        held?.let { send(out, it.copy(text = it.text + decoder.flush())) }
     }
 
     /** Takes, emits and commits one token; returns the reason to stop, if any. */
