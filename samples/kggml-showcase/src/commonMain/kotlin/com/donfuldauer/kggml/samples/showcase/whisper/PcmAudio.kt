@@ -60,8 +60,9 @@ private fun parseWav(bytes: ByteArray): PcmAudio {
         val id = bytes.ascii(offset, 4)
         val size = bytes.le32(offset + 4)
         val body = offset + 8
-        // Streaming writers often leave a placeholder size on the data chunk, so only that one is clamped below.
-        val truncated = size < 0 || body + size > bytes.size
+        // Streaming writers often leave a placeholder size (0xFFFFFFFF, 0x7FFFFFFF) on the data chunk, so only that one
+        // is clamped below. Compared without `body + size`, which overflows for sizes near Int.MAX_VALUE.
+        val truncated = size < 0 || size > bytes.size - body
         if (truncated && id != "data") throw UnsupportedAudioException("Truncated '$id' chunk")
         when (id) {
             "fmt " -> {
