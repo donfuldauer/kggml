@@ -618,8 +618,9 @@ public class WhisperEngine internal constructor(
     internal suspend fun start() {
         try {
             executor.execute {
-                loadModel(state.load().config)
+                // The small VAD model first: if it fails, no Whisper model is left waiting for close()'s release.
                 loadVad()
+                loadModel(state.load().config)
             }
         } catch (failure: Throwable) {
             close()

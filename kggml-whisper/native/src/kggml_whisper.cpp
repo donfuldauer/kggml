@@ -1135,6 +1135,17 @@ kggml_status check_vad_samples(const float * samples, int32_t n_samples) {
     return KGGML_STATUS_OK;
 }
 
+/// Upstream's segmentation computes the audio length as `n_probs * n_window` in int: a detection over more samples than
+/// the largest whole number of windows below INT32_MAX would overflow it (and drop a region open at the end).
+kggml_status check_segmentable(const kggml_whisper_vad * vad, size_t n_samples) {
+    const int64_t limit = (int64_t{INT32_MAX} / vad->n_window) * vad->n_window;
+    if (static_cast<int64_t>(n_samples) > limit) {
+        return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                    ("speech detection supports at most " + std::to_string(limit) + " samples").c_str());
+    }
+    return KGGML_STATUS_OK;
+}
+
 /// Probabilities a detection over `n` samples produces: one per window, the last one zero-padded.
 int32_t vad_prob_count(const kggml_whisper_vad * vad, int32_t n) {
     return static_cast<int32_t>((static_cast<int64_t>(n) + vad->n_window - 1) / vad->n_window);
@@ -1225,6 +1236,7 @@ kggml_status run_vad(const VadRequest & request, const float * samples, size_t n
                      std::vector<float> & spliced, vad::Mapping & mapping,
                      std::vector<kggml_whisper_speech_region> & regions) {
     const auto n = static_cast<int32_t>(n_samples); // check_samples() bounds n_samples by INT_MAX
+    if (const auto s = check_segmentable(request.vad, n_samples); s != KGGML_STATUS_OK) return s;
     std::vector<float> probs;
     if (const auto s = vad_probabilities(request.vad, samples, n, true, aborted, trip, probs); s != KGGML_STATUS_OK) {
         return s;
@@ -1820,6 +1832,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_vad_detect_speech(kggml_whisper_vad
         if (out_count == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_count is NULL");
         *out_count = 0;
         if (const auto s = kggml::whisper::check_vad_samples(samples, n_samples); s != KGGML_STATUS_OK) return s;
+        if (const auto s = kggml::whisper::check_segmentable(vad, static_cast<size_t>(n_samples));
+            s != KGGML_STATUS_OK) {
+            return s;
+        }
         if (capacity < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "capacity must be >= 0");
         const kggml_whisper_vad_params p = params != nullptr ? *params : kggml::whisper::default_vad_params();
         if (const auto s = kggml::whisper::check_vad_params(p); s != KGGML_STATUS_OK) return s;

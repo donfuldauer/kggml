@@ -356,6 +356,11 @@ TEST(Vad, DetectSpeechArgumentErrorsAndBufferProtocol) {
               KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_whisper_vad_probabilities(vad.get(), pcm.data(), n, nullptr, 0, nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
+    // Upstream's segmentation counts samples in int: beyond the last whole window below INT32_MAX it would overflow.
+    // Rejected before any sample is read (so a small buffer is safe here).
+    EXPECT_EQ(kggml_whisper_vad_detect_speech(vad.get(), pcm.data(), INT32_MAX, nullptr, nullptr, 0, &count),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_whisper_last_error()).find("2147483136"), std::string::npos);
 }
 
 #if defined(KGGML_WHISPER_TEST_HOOKS)
