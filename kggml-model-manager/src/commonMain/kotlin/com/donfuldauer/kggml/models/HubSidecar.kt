@@ -29,7 +29,8 @@ internal fun sidecarJson(endpoint: String, resolved: ResolvedHuggingFaceFile, no
 
 /**
  * The resolution stored in sidecar [json] when it is format 1 and was written for [endpoint] and exactly [file]
- * (repository, path and revision), else `null`. A corrupt sidecar is `null` too.
+ * (repository, path and revision), else `null`. A corrupt sidecar is `null` too, and so is one of a pinned [file] whose
+ * commit is not that revision (a commit resolves to itself).
  */
 internal fun sidecarResolution(endpoint: String, file: HuggingFaceFile, json: String): ResolvedHuggingFaceFile? = try {
     val m = (HubJson.parse(json) as? Map<*, *>).orEmpty()
@@ -42,6 +43,7 @@ internal fun sidecarResolution(endpoint: String, file: HuggingFaceFile, json: St
     )
     if (expected.all { (key, value) -> m[key] == value }) {
         val commitSha = m.text("commitSha")
+        require(!file.isPinned || commitSha == file.revision) { "commitSha" }
         ResolvedHuggingFaceFile(
             file = file,
             commitSha = commitSha,

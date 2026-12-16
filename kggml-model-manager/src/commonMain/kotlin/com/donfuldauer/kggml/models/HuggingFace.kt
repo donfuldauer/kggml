@@ -203,7 +203,7 @@ public class HuggingFaceResolver(
      *   moved since. The other errors are answers, not outages, and never fall back.
      *
      * Results from the sidecar have [ResolvedHuggingFaceFile.fromCache] set. A corrupt sidecar, or one written for
-     * another endpoint, repository, path or revision, is ignored.
+     * another endpoint, repository, path or revision (or, for a pinned reference, naming another commit), is ignored.
      *
      * @throws IllegalArgumentException if [fileName] is not a valid cache file name.
      * @throws ModelFileSystemException if the sidecar cannot be written.
