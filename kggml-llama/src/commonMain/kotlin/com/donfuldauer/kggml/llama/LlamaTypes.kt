@@ -91,9 +91,9 @@ public enum class LlamaPooling(internal val nativeValue: Int) {
  * @property projectorPath multimodal projector GGUF (`mmproj-*.gguf`) matching the model. When set, it is loaded
  *   with libmtmd next to the model, on the same backend ([com.donfuldauer.kggml.core.ComputeBackend.CPU_ONLY]
  *   creates no GPU backend for the image encoder either), and enables the image overloads of
- *   [LlamaEngine.generate]. `null` = text only. Needs the multimodal add-on `com.donfuldauer:kggml-llama-multimodal`
- *   (call `LlamaMultimodal.install()` first); without it creating the engine fails with
- *   [com.donfuldauer.kggml.core.InvalidInputException].
+ *   [LlamaEngine.generate]. `null` = text only; must not be empty or contain NUL characters. Needs the multimodal
+ *   add-on `com.donfuldauer:kggml-llama-multimodal` (call `LlamaMultimodal.install()` first); without it creating the
+ *   engine fails with [com.donfuldauer.kggml.core.InvalidInputException].
  * @property imageMinTokens minimum embeddings per image for projectors with dynamic resolution, `0` = the
  *   projector's default.
  * @property imageMaxTokens maximum embeddings per image for projectors with dynamic resolution, `0` = the
@@ -125,6 +125,7 @@ public data class LlamaEngineOptions(
     init {
         require(gpuDevice >= 0) { "gpuDevice must be >= 0, was $gpuDevice" }
         require(projectorPath == null || projectorPath.isNotEmpty()) { "projectorPath must not be empty (use null)" }
+        require(projectorPath == null || '\u0000' !in projectorPath) { "projectorPath must not contain NUL characters" }
         require(imageMinTokens >= 0) { "imageMinTokens must be >= 0, was $imageMinTokens" }
         require(imageMaxTokens >= 0) { "imageMaxTokens must be >= 0, was $imageMaxTokens" }
         require(imageMaxTokens == 0 || imageMaxTokens >= imageMinTokens) {
@@ -148,7 +149,7 @@ public data class LlamaEngineOptions(
  * Experimental: marked on its constructor and properties, not the class, because the stable [LlamaEngineOptions]
  * constructor names it (#293).
  *
- * @property path the adapter GGUF file.
+ * @property path the adapter GGUF file; must not be empty or contain NUL characters.
  * @property scale how strongly the adapter applies: `1` as trained, `0` loaded but inactive, negative values subtract
  *   it. Must be finite.
  */
@@ -158,6 +159,7 @@ public data class LlamaLoraAdapter @ExperimentalKggmlApi constructor(
 ) {
     init {
         require(path.isNotEmpty()) { "path must not be empty" }
+        require('\u0000' !in path) { "path must not contain NUL characters" }
         require(scale.isFinite()) { "scale must be finite, was $scale" }
     }
 }
@@ -345,9 +347,15 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
 
     /** Constants and factory functions of [LlamaGrammar]. */
     public companion object {
-        /** A raw GBNF grammar starting at [root]. */
+        /**
+         * A raw GBNF grammar starting at [root].
+         *
+         * @throws IllegalArgumentException if [gbnf] is blank or contains a NUL character, or [root] is not a GBNF rule
+         *   name.
+         */
         public fun gbnf(gbnf: String, root: String = "root"): LlamaGrammar {
             require(gbnf.isNotBlank()) { "gbnf must not be blank" }
+            require('\u0000' !in gbnf) { "gbnf must not contain NUL characters" }
             require(root.isNotEmpty() && root.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' }) {
                 "root must be a GBNF rule name, was '$root'"
             }
@@ -361,13 +369,17 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
          * omitted; every `required` name must be in `properties`), `additionalProperties` on property-less objects,
          * `items` / `prefixItems` / `minItems` / `maxItems`, `minLength` / `maxLength`, `enum`, `const`,
          * `anyOf` / `oneOf`, object `allOf` (components merge `properties`, `required`, `$ref`, nested `allOf` and a
-         * boolean `additionalProperties`), and local `$ref`s into `$defs` / `definitions` (recursion allowed).
-         * Objects with `properties` never produce undeclared keys. Numeric bounds and `format` are not enforced.
+         * boolean `additionalProperties`; the schema holding `allOf` is merged as one of its components), and local
+         * `$ref`s into `$defs` / `definitions` (recursion allowed). Objects with `properties` never produce undeclared
+         * keys. Numeric bounds and `format` are not enforced.
          *
          * @throws com.donfuldauer.kggml.core.InvalidInputException if [schema] is not valid JSON or uses an
-         *   unsupported keyword that changes the accepted language (e.g. `pattern`, remote `$ref`, `required` without
-         *   a matching property schema, `anyOf` inside an `allOf` component): such keywords are rejected, never
-         *   ignored.
+         *   unsupported keyword that changes the accepted language (e.g. `pattern`, `minProperties` / `maxProperties`,
+         *   `uniqueItems: true`, `contains`, `propertyNames`, `dependentRequired`, `unevaluatedProperties`, remote
+         *   `$ref`, `required` without a matching property schema, `anyOf` / `oneOf` / `enum` / `const` inside an
+         *   `allOf` component or next to `allOf`, a property defined differently by two `allOf` components,
+         *   `additionalProperties: false` in an `allOf` component that does not declare every merged property): such
+         *   keywords are rejected, never ignored.
          */
         public fun jsonSchema(schema: String): LlamaGrammar = LlamaGrammar(JsonSchemaToGbnf.convert(schema), "root")
 

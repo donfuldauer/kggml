@@ -61,7 +61,7 @@ import kotlinx.coroutines.withContext
  *
  * @throws IllegalArgumentException if [WhisperEngineOptions.alignmentHeads] is set and `useFlashAttention` is `true`.
  * @throws com.donfuldauer.kggml.core.InvalidInputException if [WhisperEngineOptions.alignmentHeads] names a preset that
- *   does not fit the model.
+ *   does not fit the model, or if `modelPath` contains a NUL character (U+0000), before any native code is called.
  * With [WhisperEngineOptions.vadModelPath] the Silero VAD model is loaded too, on the CPU, right after the Whisper
  * model.
  *
@@ -1059,6 +1059,9 @@ public class WhisperEngine internal constructor(
             deviceProfile: (BackendConfig) -> BackendConfig = ::applyDeviceProfile,
         ): WhisperEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
+            // A C string ends at the first NUL: native code would load the prefix. The JNI bridge already rejected it
+            // as INVALID_ARGUMENT (InvalidInputException); this gives the same error on every platform.
+            if ('\u0000' in modelPath) throw InvalidInputException("modelPath must not contain NUL characters")
             val engine = WhisperEngine(
                 modelPath,
                 backendConfig,

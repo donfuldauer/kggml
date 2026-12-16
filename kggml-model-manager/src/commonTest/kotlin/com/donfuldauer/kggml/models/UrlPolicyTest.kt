@@ -48,6 +48,23 @@ class UrlPolicyTest {
     }
 
     @Test
+    fun redactedUrlsKeepNoUserinfoQueryOrFragment() {
+        assertEquals("https://h.example/a/b", UrlPolicy.redact("https://u:pw@h.example/a/b?X-Amz-Signature=s#f"))
+        assertEquals("http://h:8080", UrlPolicy.redact("http://u@h:8080?q"))
+        assertEquals("https://h/a@b", UrlPolicy.redact("https://h/a@b"), "an @ in the path is not userinfo")
+        assertEquals("models/a.gguf", UrlPolicy.redact("models/a.gguf?x"))
+        assertEquals("//h.example/bad path", UrlPolicy.redact("//u:pw@h.example/bad path?sig=s"), "scheme-relative")
+        assertEquals("//h/a@b", UrlPolicy.redact("//h/a@b"), "an @ in a scheme-relative path is not userinfo")
+        assertEquals("//h/p://o", UrlPolicy.redact("//u:pw@h/p://o?sig=s"), "a :// in a scheme-relative path")
+        assertEquals("https://h/p://o@x", UrlPolicy.redact("https://u:pw@h/p://o@x"), "a :// and an @ in the path")
+        assertEquals("a/b://c@d", UrlPolicy.redact("a/b://c@d"), "a relative path with :// has no authority")
+        assertEquals(
+            "refused redirect from HTTPS to plain HTTP (https://a/m -> http://a/p)",
+            UrlPolicy.redirectError("https://a/m?sig=1", "http://u:pw@a/p?X-Amz-Signature=s"),
+        )
+    }
+
+    @Test
     fun redirectsNeverDowngradeHttps() {
         assertNull(UrlPolicy.redirectError("https://a/m", "https://b/m"))
         assertNull(UrlPolicy.redirectError("http://a/m", "https://b/m"))

@@ -500,6 +500,10 @@ kggml_status check_model_file(const char * what, const char * path) {
     if (!is_set(path)) {
         return KGGML_STATUS_OK;
     }
+    std::error_code ec;
+    if (std::filesystem::is_directory(std::filesystem::path(path), ec)) {
+        return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string(what) + " '" + path + "' is a directory").c_str());
+    }
     std::FILE * f = std::fopen(path, "rb");
     if (f == nullptr) {
         return fail(KGGML_STATUS_MODEL_LOAD_FAILED, (std::string("cannot open ") + what + " '" + path + "'").c_str());

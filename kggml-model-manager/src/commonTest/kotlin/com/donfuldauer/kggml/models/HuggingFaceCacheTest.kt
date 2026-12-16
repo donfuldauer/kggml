@@ -148,6 +148,19 @@ class HuggingFaceCacheTest {
     }
 
     @Test
+    fun pinnedSidecarNamingAnotherCommitIsIgnored() = runTest {
+        val good = resolver(pinnedHub()).resolve(pinned, cache).let { fs.files.getValue(sidecar).decodeToString() }
+        val otherCommit = "b".repeat(40)
+        fs.files[sidecar] = good.replace("\"commitSha\":\"$COMMIT\"", "\"commitSha\":\"$otherCommit\"").encodeToByteArray()
+        val hub = pinnedHub()
+        val r = resolver(hub).resolve(pinned, cache)
+        assertFalse(r.fromCache, "a pinned revision resolves to itself, never to the sidecar's other commit")
+        assertEquals(COMMIT, r.commitSha)
+        assertFalse(otherCommit in r.downloadUrl)
+        assertEquals(2, hub.requests.size)
+    }
+
+    @Test
     fun sidecarOfAnotherEndpointIsNotUsed() = runTest {
         resolver(pinnedHub()).resolve(pinned, cache)
         assertFailsWith<DownloadTransportException> {

@@ -61,6 +61,15 @@ class WhisperEngineTest {
         assertFailsWith<IllegalArgumentException> { openTestEngine(FakeWhisperBridge(), path = "") }
     }
 
+    @Test
+    fun modelPathWithNulIsRejectedBeforeReachingNativeCode() = runTest {
+        // A C string would end at the NUL and load the prefix ("/models/ggml-tiny.bin") instead.
+        val bridge = FakeWhisperBridge()
+        val e = assertFailsWith<InvalidInputException> { openTestEngine(bridge, path = "/models/ggml-tiny.bin\u0000junk") }
+        assertTrue(e.message!!.contains("NUL"), e.message)
+        assertTrue(bridge.inits.items.isEmpty(), "the bridge was not asked to load the model")
+    }
+
     // ---- BackendConfig propagation ------------------------------------------------------------------
 
     @Test

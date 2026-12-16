@@ -102,6 +102,20 @@ class DiffusionTypesTest {
     }
 
     @Test
+    fun modelFilePathsWithNulAreRejectedInsteadOfTruncated() {
+        // Native code reads the paths as C strings: a NUL would cut one short and load the file its prefix names.
+        val nul = "/sd.ckpt\u0000x"
+        assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(modelPath = nul) }
+        assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(diffusionModelPath = nul) }
+        assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(modelPath = "/sd.ckpt", vaePath = nul) }
+        assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(modelPath = "/sd.ckpt", taesdPath = nul) }
+        assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(diffusionModelPath = "/f", clipLPath = nul) }
+        assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(diffusionModelPath = "/f", clipGPath = nul) }
+        assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(diffusionModelPath = "/f", t5xxlPath = nul) }
+        assertFailsWith<IllegalArgumentException> { DiffusionModelFiles(diffusionModelPath = "/f", llmPath = nul) }
+    }
+
+    @Test
     fun engineOptionsAreValidated() {
         assertFailsWith<IllegalArgumentException> { DiffusionEngineOptions(gpuDevice = -1) }
         assertFailsWith<IllegalArgumentException> { DiffusionEngineOptions(weightType = -2) }

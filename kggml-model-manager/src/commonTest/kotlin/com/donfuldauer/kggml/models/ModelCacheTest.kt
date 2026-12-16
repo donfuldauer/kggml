@@ -51,6 +51,35 @@ class ModelCacheTest {
     }
 
     @Test
+    fun aFileReplacedAfterItsLastTouchRanksByItsModificationTime() {
+        now = 1
+        put("m.gguf", 60, 1)
+        val c = cache(max = 100)
+        c.touch("m.gguf")
+        // m.gguf is downloaded again later (the new file is moved over the old one) and old.gguf is older than that.
+        put("m.gguf", 60, 10)
+        put("old.gguf", 60, 5)
+        assertEquals(listOf("old.gguf", "m.gguf"), c.entries().map { it.fileName })
+        assertEquals(10L, c.entries().last().lastAccessMillis)
+        assertEquals(listOf("old.gguf"), c.trimToSize(), "the older file goes first, not the fresh download")
+    }
+
+    @Test
+    fun anUnchangedFutureModificationTimeDoesNotOverrideLaterTouches() {
+        put("a.gguf", 60, 1_000) // a clock skewed into the future
+        put("b.gguf", 60, 1)
+        val c = cache(max = 150)
+        now = 100
+        c.touch("a.gguf")
+        now = 200
+        c.touch("b.gguf")
+        assertEquals(listOf("a.gguf", "b.gguf"), c.entries().map { it.fileName })
+        assertEquals(100L, c.entries().first().lastAccessMillis)
+        put("c.gguf", 60, 300)
+        assertEquals(listOf("a.gguf"), c.trimToSize(), "a was used least recently")
+    }
+
+    @Test
     fun pinsNestAndTouchEnforcesBudget() {
         put("a", 60, 1)
         put("b", 60, 2)

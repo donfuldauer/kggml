@@ -26,7 +26,7 @@ public class UrlConnectionHttpTransport(
                 connection.responseCode
             } catch (e: IOException) {
                 connection.disconnect()
-                throw DownloadTransportException("no response from $currentUrl: ${e.message}", e)
+                throw DownloadTransportException("no response from ${UrlPolicy.redact(currentUrl)}: ${e.message}", e)
             }
             val location = connection.getHeaderField("Location")
             if (status !in UrlPolicy.REDIRECT_STATUSES || location == null) {
@@ -34,7 +34,7 @@ public class UrlConnectionHttpTransport(
             }
             connection.disconnect()
             if (++redirects > UrlPolicy.MAX_REDIRECTS) {
-                throw DownloadProtocolException("too many redirects (more than ${UrlPolicy.MAX_REDIRECTS}) from $url")
+                throw DownloadProtocolException("too many redirects (more than ${UrlPolicy.MAX_REDIRECTS}) from ${UrlPolicy.redact(url)}")
             }
             val next = resolve(currentUrl, location)
             UrlPolicy.redirectError(currentUrl, next)?.let { throw DownloadProtocolException(it) }
@@ -56,11 +56,12 @@ public class UrlConnectionHttpTransport(
             connect()
         }
     } catch (e: IOException) {
-        throw DownloadTransportException("cannot connect to $url: ${e.message}", e)
+        throw DownloadTransportException("cannot connect to ${UrlPolicy.redact(url)}: ${e.message}", e)
     } catch (e: URISyntaxException) {
-        throw DownloadProtocolException("invalid URL $url: ${e.message}")
+        // The reason only: the exception's message repeats the whole URL, credentials included.
+        throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}: ${e.reason}")
     } catch (e: IllegalArgumentException) {
-        throw DownloadProtocolException("invalid URL $url: ${e.message}")
+        throw DownloadProtocolException("invalid URL ${UrlPolicy.redact(url)}: ${e.message}")
     }
 
     private fun resolve(base: String, location: String): String = try {
@@ -69,9 +70,14 @@ public class UrlConnectionHttpTransport(
         val root = if (baseUri.rawPath.isNullOrEmpty()) URI("${baseUri.scheme}://${baseUri.rawAuthority}/") else baseUri
         root.resolve(URI(location.trim())).toString()
     } catch (e: URISyntaxException) {
-        throw DownloadProtocolException("invalid redirect Location '$location' from $base: ${e.message}")
+        // The reason only: the exception's message repeats the whole Location.
+        throw DownloadProtocolException(
+            "invalid redirect Location '${UrlPolicy.redact(location)}' from ${UrlPolicy.redact(base)}: ${e.reason}",
+        )
     } catch (e: IllegalArgumentException) {
-        throw DownloadProtocolException("invalid redirect Location '$location' from $base: ${e.message}")
+        throw DownloadProtocolException(
+            "invalid redirect Location '${UrlPolicy.redact(location)}' from ${UrlPolicy.redact(base)}: ${e.message}",
+        )
     }
 
     private suspend fun <T> respond(
@@ -84,7 +90,7 @@ public class UrlConnectionHttpTransport(
             val stream: InputStream? = try {
                 if (status >= 400) connection.errorStream else connection.inputStream
             } catch (e: IOException) {
-                throw DownloadTransportException("cannot read $url: ${e.message}", e)
+                throw DownloadTransportException("cannot read ${UrlPolicy.redact(url)}: ${e.message}", e)
             }
             return stream.use { input ->
                 handle(
@@ -96,7 +102,7 @@ public class UrlConnectionHttpTransport(
                         override suspend fun read(buffer: ByteArray): Int = try {
                             input?.read(buffer) ?: -1
                         } catch (e: IOException) {
-                            throw DownloadTransportException("read from $url failed: ${e.message}", e)
+                            throw DownloadTransportException("read from ${UrlPolicy.redact(url)} failed: ${e.message}", e)
                         }
                     },
                 )

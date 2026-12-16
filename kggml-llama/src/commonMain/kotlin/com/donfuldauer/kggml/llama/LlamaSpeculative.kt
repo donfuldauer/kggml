@@ -30,7 +30,7 @@ import kotlin.concurrent.atomics.AtomicReference
  * Experimental: marked on its constructor, properties and companion members, not the class, because the stable
  * [LlamaEngineOptions] constructor names it (#293).
  *
- * @property path the draft model GGUF file.
+ * @property path the draft model GGUF file; must not be empty or contain NUL characters.
  * @property maxDraftTokens tokens drafted per step, `1..`[MAX_DRAFT_TOKENS] (llama.cpp's default: 3).
  * @property minDraftProbability stop drafting when the draft's top-token probability falls below this, `0..1`
  *   (`0` = never).
@@ -44,6 +44,7 @@ public data class LlamaDraftModel @ExperimentalKggmlApi constructor(
 ) {
     init {
         require(path.isNotEmpty()) { "path must not be empty" }
+        require('\u0000' !in path) { "path must not contain NUL characters" }
         require(maxDraftTokens in 1..MAX_DRAFT_TOKENS) { "maxDraftTokens must be in 1..$MAX_DRAFT_TOKENS, was $maxDraftTokens" }
         require(minDraftProbability in 0f..1f) { "minDraftProbability must be in 0..1, was $minDraftProbability" }
         require(gpuLayers >= BackendConfig.ALL_GPU_LAYERS) { "gpuLayers must be >= -1, was $gpuLayers" }

@@ -8,6 +8,7 @@ import com.donfuldauer.kggml.core.InferenceException
  *
  * Exactly one of [modelPath] (a full checkpoint, e.g. Stable Diffusion 1.x / 2.x / XL) and [diffusionModelPath] (a
  * standalone diffusion model such as Flux, SD 3.5 or Z-Image, which needs its component files below) is required.
+ * No path may contain a NUL character (native code reads them as C strings).
  *
  * @property modelPath full checkpoint containing the diffusion model, VAE and text encoders.
  * @property diffusionModelPath standalone diffusion model; pair it with the component files below.
@@ -20,6 +21,9 @@ import com.donfuldauer.kggml.core.InferenceException
  *
  * Experimental: the component-file set follows stable-diffusion.cpp's per-architecture loader, which still changes
  * (Flux, SD 3.5, new VAEs). The single-file `DiffusionEngine(modelPath)` factory is stable.
+ *
+ * @throws IllegalArgumentException when neither or both of [modelPath] and [diffusionModelPath] are set, or a path
+ *   contains a NUL character.
  */
 @ExperimentalKggmlApi
 public data class DiffusionModelFiles(
@@ -39,6 +43,8 @@ public data class DiffusionModelFiles(
         require(modelPath.isNullOrEmpty() || diffusionModelPath.isNullOrEmpty()) {
             "set either modelPath (full checkpoint) or diffusionModelPath (standalone diffusion model), not both"
         }
+        // Native code reads the paths as C strings: an embedded NUL would cut one short and load its prefix's file.
+        require(toRaw().none { it != null && '\u0000' in it }) { "model file paths must not contain NUL characters" }
     }
 
     /** The paths in `kggml_diffusion_context_params` order (`null` = unused). */

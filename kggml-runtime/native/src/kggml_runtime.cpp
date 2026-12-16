@@ -93,8 +93,10 @@ struct runtime_state {
     std::array<std::string, KGGML_BACKEND_KIND_COUNT> reasons;                   // why a kind is unavailable (#244)
     std::array<std::vector<std::string>, KGGML_BACKEND_KIND_COUNT> device_names; // GPU devices per kind, engine order
     std::vector<std::string> loaded_modules; // backend modules registered by kggml_runtime_load_backend
-    std::string cpu_variant; // CPU backend chosen by load_cpu_backend_locked: module file name (KGGML_CPU_BACKEND_DL)
-                             // or variant tag / baseline name (KGGML_CPU_STATIC_VARIANTS); "" = the linked backend
+    // CPU backend chosen by load_cpu_backend_locked: module file name (KGGML_CPU_BACKEND_DL) or variant tag / baseline
+    // name (KGGML_CPU_STATIC_VARIANTS); "" = the linked backend. Always a string literal, so a pointer handed out by
+    // kggml_runtime_cpu_backend_variant() stays valid (and unchanged) for the life of the process.
+    const char * cpu_variant = "";
 };
 
 runtime_state & state() noexcept {
@@ -296,7 +298,7 @@ void * open_cpu_module(const std::string & dir, const std::string & name, std::s
 }
 
 void load_cpu_backend_locked(runtime_state & s) {
-    if (!s.cpu_variant.empty()) return; // loaded once per process; the registry keeps it for good
+    if (*s.cpu_variant != '\0') return; // loaded once per process; the registry keeps it for good
     static const char * const kNames[] = {KGGML_CPU_VARIANT_LIBS};
     const std::string dir = runtime_dir();
 
@@ -321,21 +323,28 @@ void load_cpu_backend_locked(runtime_state & s) {
 
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read-only lookup; Kggml never modifies the environment (no setenv).
     const char * forced = std::getenv(kggml::runtime::kCpuVariantEnv);
-    const kggml::runtime::cpu_variant_choice choice = kggml::runtime::choose_cpu_variant(candidates, forced);
+    // A supported module that fails to register falls back to the next best supported one.
+    std::string load_errors;
+    const kggml::runtime::cpu_variant_choice choice =
+        kggml::runtime::load_cpu_variant(candidates, forced, [&](size_t i) {
+            if (ggml_backend_load(paths[i].c_str()) != nullptr) return true;
+            log_warning("could not register the ggml CPU backend " + paths[i]);
+            load_errors.append(load_errors.empty() ? "" : "; ").append(paths[i]);
+            return false;
+        });
     if (choice.override_ignored) {
         log_warning(std::string(kggml::runtime::kCpuVariantEnv) + "=" + forced +
                     " matches no ggml CPU backend supported on this CPU; ignored");
+    }
+    if (choice.index < 0 && !load_errors.empty()) {
+        throw std::runtime_error("could not register the ggml CPU backend " + load_errors);
     }
     if (choice.index < 0) {
         throw std::runtime_error("no ggml CPU backend module is supported on this CPU" +
                                  (errors.empty() ? std::string() : " (" + errors + ")"));
     }
     const auto & chosen = candidates[static_cast<size_t>(choice.index)];
-    const std::string & path = paths[static_cast<size_t>(choice.index)];
-    if (ggml_backend_load(path.c_str()) == nullptr) {
-        throw std::runtime_error("could not register the ggml CPU backend " + path);
-    }
-    s.cpu_variant = chosen.name;
+    s.cpu_variant = kNames[static_cast<size_t>(choice.index)];
     log_info("using ggml CPU backend " + chosen.name + " (score " + std::to_string(chosen.score) + ")");
 }
 #elif KGGML_CPU_STATIC_VARIANTS
@@ -363,7 +372,7 @@ struct static_cpu_variant {
 // baseline is unregistered and the variant registered in its place, so the registry keeps exactly one "CPU". Runs
 // before any engine creates a CPU backend (kggml_runtime_init / kggml_runtime_load_cpu_backend come first).
 void load_cpu_backend_locked(runtime_state & s) {
-    if (!s.cpu_variant.empty()) return; // chosen once per process
+    if (*s.cpu_variant != '\0') return; // chosen once per process
     static const static_cpu_variant kVariants[] = {
 #    define KGGML_CPU_VARIANT_ENTRY(tag) {#tag, &kggml_cpu_##tag##_backend_init, &kggml_cpu_##tag##_backend_score},
         KGGML_CPU_STATIC_VARIANT_LIST(KGGML_CPU_VARIANT_ENTRY)
@@ -399,7 +408,7 @@ void load_cpu_backend_locked(runtime_state & s) {
         }
         ggml_backend_register(variant);
     }
-    s.cpu_variant = chosen.name;
+    s.cpu_variant = choice.index > 0 ? kVariants[choice.index - 1].tag : KGGML_CPU_STATIC_BASELINE;
     log_info("using ggml CPU backend " + chosen.name + " (score " + std::to_string(chosen.score) + ")");
 }
 #else
@@ -629,7 +638,7 @@ const char * kggml_runtime_cpu_backend_variant(void) {
         runtime_state & s = state();
         std::lock_guard<std::mutex> lock(s.mutex);
         // Set once and never changed afterwards, so the pointer stays valid for the life of the process.
-        return s.cpu_variant.c_str();
+        return s.cpu_variant;
     } catch (...) {
         return "";
     }

@@ -188,6 +188,15 @@ class MicrophoneCaptureTest {
     }
 
     @Test
+    fun blockingMicrophoneErrorsFromOpenReachTheCollectorTyped() = runTest {
+        val linkageError = NotImplementedError("test: platform audio classes missing")
+        val mic = FakeBlockingMicrophone(StandardTestDispatcher(testScheduler)) { throw linkageError }
+        val e = assertFailsWith<AudioCaptureException> { MicrophoneCapture(MicrophoneConfig(), mic).frames().collect() }
+        assertEquals(AudioCaptureException.Reason.PLATFORM_ERROR, e.reason)
+        assertSame(linkageError, e.cause)
+    }
+
+    @Test
     fun blockingMicrophoneStopsReadingOnOverflow() = runTest {
         val format = CaptureFormat(8_000, 1)
         val line = FakeLine(format, ArrayDeque()) { _, _, length -> length }

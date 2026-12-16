@@ -97,6 +97,8 @@ public sealed interface VadDetector {
  * @property trailingSilenceMs consecutive unvoiced audio after speech that commits the turn.
  * @property preRollMs audio preceding the speech onset that is prepended to a turn (soft word starts).
  * @property maxTurnMs longest turn before it is force-committed; at most Whisper's 30,000 ms window.
+ *   [preRollMs] + [minSpeechMs] rounded up to whole detector frames (at least one) + one more frame must fit in it, so
+ *   a turn is never split at its onset; otherwise the constructor throws [IllegalArgumentException].
  * @property detector how frames are classified: [VadDetector.Energy] (default, RMS against [speechThreshold]) or
  *   [VadDetector.Silero] (a neural VAD, far more robust in noise; needs
  *   [com.donfuldauer.kggml.whisper.WhisperEngineOptions.vadModelPath]). Experimental: VAD options and results may
@@ -126,8 +128,11 @@ public data class VadConfig(
         }
         // The detector's own frame: frameMs for the energy detector, 32 ms for Silero (which ignores frameMs).
         val effectiveFrameMs = if (detector is VadDetector.Silero) VadDetector.Silero.FRAME_MS else frameMs
-        require(preRollMs.toLong() + maxOf(minSpeechMs, effectiveFrameMs) + effectiveFrameMs <= maxTurnMs) {
-            "preRollMs + minSpeechMs + the detector's frame ($effectiveFrameMs ms) must fit in maxTurnMs"
+        // The onset the detector buffers: minSpeechMs rounded up to whole frames (at least one).
+        val onsetMs = maxOf(1L, (minSpeechMs.toLong() + effectiveFrameMs - 1) / effectiveFrameMs) * effectiveFrameMs
+        require(preRollMs.toLong() + onsetMs + effectiveFrameMs <= maxTurnMs) {
+            "preRollMs + minSpeechMs rounded up to whole frames ($onsetMs ms) + the detector's frame " +
+                "($effectiveFrameMs ms) must fit in maxTurnMs"
         }
     }
 

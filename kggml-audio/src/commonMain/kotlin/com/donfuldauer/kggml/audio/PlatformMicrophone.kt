@@ -102,7 +102,7 @@ internal abstract class BlockingMicrophone(private val dispatcher: CoroutineDisp
             } catch (e: CancellationException) {
                 throw e
             } catch (
-                @Suppress("TooGenericExceptionCaught") e: Exception, // Any platform failure ends capture, typed.
+                @Suppress("TooGenericExceptionCaught") e: Throwable, // Any platform failure (an Error too) ends capture, typed.
             ) {
                 // A read interrupted by cancellation may fail; the collector is gone then, so nothing is reported.
                 if (isActive) sink.onError(e)

@@ -70,6 +70,7 @@ import kotlinx.coroutines.job
  *
  * The KV cache is stored as F16; see the overload with a [KvCacheConfig] for 8-bit or 4-bit caches.
  *
+ * @throws IllegalArgumentException if [modelPath] is empty or contains a NUL character.
  * @throws com.donfuldauer.kggml.core.ModelLoadException if the file is missing or not a loadable GGUF model, or
  *   the projector is missing or does not match the model.
  * @throws com.donfuldauer.kggml.core.InvalidInputException if a projector is set without the multimodal add-on
@@ -112,7 +113,7 @@ public suspend fun LlamaEngine(
  * @param contextConfig context window and batch settings.
  * @param options LLM-specific construction options.
  * @throws IllegalArgumentException if [KvCacheConfig.valueType] is quantized and [BackendConfig.useFlashAttention] is
- *   `false`.
+ *   `false`, or if [modelPath] is empty or contains a NUL character.
  * @throws InvalidInputException if the model cannot use the types (a head size that is not a multiple of the block
  *   size, or unequal types on an MLA model).
  * @throws com.donfuldauer.kggml.core.ModelLoadException as the factory without [kvCache].
@@ -1270,6 +1271,7 @@ public class LlamaEngine internal constructor(
             kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
         ): LlamaEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
+            require('\u0000' !in modelPath) { "modelPath must not contain NUL characters" }
             val engine = LlamaEngine(
                 modelPath,
                 backendConfig,

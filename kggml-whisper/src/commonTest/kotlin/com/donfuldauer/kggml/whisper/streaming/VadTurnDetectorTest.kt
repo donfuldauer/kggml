@@ -348,4 +348,20 @@ class VadTurnDetectorTest {
         assertEquals(20, cfg.pauseFrames)
         assertEquals(480_000, cfg.maxTurnSamples)
     }
+
+    @Test
+    fun configRejectsAnOnsetThatOnlyFitsBeforeRoundingToWholeFrames() {
+        // 91 ms of onset is 4 frames of 30 ms (120 ms): 29,879 + 120 + 30 > 30,000, so the first turn would have been
+        // force-split (MAX_LENGTH) right at its onset.
+        assertFailsWith<IllegalArgumentException> { VadConfig(frameMs = 30, minSpeechMs = 91, preRollMs = 29_879) }
+        // A pre-roll leaving exactly the rounded onset and one more frame is accepted, and its turn is not split at onset.
+        val config = VadConfig(frameMs = 30, minSpeechMs = 91, preRollMs = 29_850)
+        val turns = mutableListOf<SpeechTurn>()
+        val vad = VadTurnDetector(config) { turns += it }
+        vad.accept(silence(31_000)) // fills the whole pre-roll history
+        vad.accept(speech(120)) // the 4 onset frames
+        vad.flush()
+        assertTrue(turns.isNotEmpty())
+        assertTrue(turns.first().reason != TurnEndReason.MAX_LENGTH, "first turn: ${turns.first()}")
+    }
 }

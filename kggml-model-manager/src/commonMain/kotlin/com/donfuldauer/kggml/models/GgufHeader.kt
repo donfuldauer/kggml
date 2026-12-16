@@ -305,8 +305,10 @@ public class GgufModelHeader internal constructor(
             }
 
             val tensors = ArrayList<GgufTensorInfo>(minOf(tensorCount, INITIAL_TENSOR_CAPACITY).toInt())
+            val tensorNames = HashSet<String>()
             for (i in 0 until tensorCount) {
                 val name = string("tensor name #$i")
+                if (!tensorNames.add(name)) throw ModelFormatException("duplicate GGUF tensor name $name")
                 val nDims = r.readU32()
                 if (nDims < 1 || nDims > MAX_DIMS) throw ModelFormatException("tensor $name has $nDims dimensions")
                 val dims = List(nDims.toInt()) {

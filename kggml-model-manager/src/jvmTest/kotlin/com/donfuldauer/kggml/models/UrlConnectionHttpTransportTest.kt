@@ -24,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -340,6 +341,56 @@ class UrlConnectionHttpTransportTest {
         val e = assertFailsWith<DownloadTransportException> { transport.get(target, emptyMap()) { it.statusCode } }
         assertTrue(e.message!!.startsWith("cannot connect to $target"), e.message)
         assertTrue(e.cause is IOException)
+    }
+
+    @Test
+    fun errorsDoNotRevealQueriesOrUserinfo() = runBlocking {
+        // A presigned redirect target (the signature is a credential) on a port nothing listens on.
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        server.createContext("/presigned") { ex ->
+            ex.responseHeaders.add("Location", "http://127.0.0.1:$port/p?X-Amz-Signature=SECRETSIG#frag")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        val redirected = assertFailsWith<DownloadTransportException> {
+            transport.get("http://127.0.0.1:${server.address.port}/presigned", emptyMap()) { it.statusCode }
+        }
+        assertEquals("cannot connect to http://127.0.0.1:$port/p", redirected.message!!.substringBefore(": "))
+        val direct = assertFailsWith<DownloadTransportException> {
+            transport.get("http://user:SECRETPW@127.0.0.1:$port/q?token=SECRETTOKEN", emptyMap()) { it.statusCode }
+        }
+        assertTrue(direct.message!!.startsWith("cannot connect to http://127.0.0.1:$port/q:"), direct.message)
+        for (e in listOf(redirected, direct)) assertFalse(Regex("SECRET|#frag").containsMatchIn(e.message!!), e.message)
+    }
+
+    @Test
+    fun malformedUrlErrorsDoNotRevealQueriesOrUserinfo() = runBlocking {
+        // URISyntaxException's message repeats the whole input: only its reason may be used.
+        val malformed = assertFailsWith<DownloadProtocolException> {
+            transport.get("https://user:SECRETPW@example.com/bad path?token=SECRETTOKEN#frag", emptyMap()) { 0 }
+        }
+        assertEquals("invalid URL https://example.com/bad path: Illegal character in path", malformed.message)
+        // A malformed scheme-relative Location: its userinfo is removed too.
+        server.createContext("/scheme-relative") { ex ->
+            ex.responseHeaders.add("Location", "//user:SECRETPW@127.0.0.1/bad path?sig=SECRETSIG")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        val redirect = assertFailsWith<DownloadProtocolException> {
+            transport.get(url("/scheme-relative"), emptyMap()) { it.statusCode }
+        }
+        assertTrue(redirect.message!!.startsWith("invalid redirect Location '//127.0.0.1/bad path'"), redirect.message)
+        // ... also when its path contains "://".
+        server.createContext("/scheme-relative-colon") { ex ->
+            ex.responseHeaders.add("Location", "//user:SECRETPW@127.0.0.1/bad path://other?sig=SECRETSIG")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        val colon = assertFailsWith<DownloadProtocolException> {
+            transport.get(url("/scheme-relative-colon"), emptyMap()) { it.statusCode }
+        }
+        assertTrue(colon.message!!.startsWith("invalid redirect Location '//127.0.0.1/bad path://other'"), colon.message)
+        for (e in listOf(malformed, redirect, colon)) assertFalse(Regex("SECRET|#frag").containsMatchIn(e.message!!), e.message)
     }
 
     @Test
