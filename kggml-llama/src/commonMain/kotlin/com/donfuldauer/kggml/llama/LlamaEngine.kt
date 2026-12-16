@@ -816,6 +816,8 @@ public class LlamaEngine internal constructor(
      *
      * @return an opaque blob for [restoreSession] on an engine with the same model, the same [kvCacheConfig] and a
      *   context at least as large.
+     * @throws com.donfuldauer.kggml.core.OutOfMemoryException if the session state cannot be copied out or is too large
+     *   for a byte array (about 2 GiB).
      */
     @ExperimentalKggmlApi
     public suspend fun saveSession(): ByteArray = serial {

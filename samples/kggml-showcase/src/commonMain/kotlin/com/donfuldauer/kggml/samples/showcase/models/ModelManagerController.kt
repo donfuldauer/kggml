@@ -110,6 +110,12 @@ class ModelManagerController(
     val state: StateFlow<ModelManagerState> = mutableState.asStateFlow()
 
     private val downloads = HashMap<String, Job>()
+
+    /**
+     * Per catalog id, bumped when a download starts, completes and ends, so [refresh] never merges a scan older than
+     * the row.
+     */
+    private val downloadGenerations = HashMap<String, Int>()
     private var closed = false
 
     init {
@@ -120,6 +126,8 @@ class ModelManagerController(
     fun refresh() {
         if (closed) return
         mutableState.update { it.copy(loading = true) }
+        // A download that starts or ends while the directory is scanned leaves its row newer than the scan.
+        val generations = HashMap(downloadGenerations)
         scope.launch {
             try {
                 val scan = withContext(ioDispatcher) {
@@ -135,7 +143,7 @@ class ModelManagerController(
                         diskBytes = files.sumOf { it.sizeBytes },
                         otherFiles = files.filter { f -> state.rows.none { it.model.fileName == f.fileName } },
                         rows = state.rows.map { row ->
-                            if (row.isTransferring) return@map row
+                            if (isNewerThanScan(row, generations)) return@map row
                             val file = byName[row.model.fileName]
                             val partial = partials[row.model.id] ?: 0L
                             when {
@@ -188,6 +196,7 @@ class ModelManagerController(
             )
         }
         mutableState.update { it.copy(error = null, status = null) }
+        bumpDownloadGeneration(id)
         downloads[id] = scope.launch {
             try {
                 store.download(model).collect { event -> onDownloadEvent(id, event) }
@@ -206,8 +215,17 @@ class ModelManagerController(
                 }
             } finally {
                 downloads.remove(id)
+                bumpDownloadGeneration(id)
             }
         }
+    }
+
+    /** Whether [row] is transferring, or a download of it started or ended after [refresh] took [generations]. */
+    private fun isNewerThanScan(row: CatalogRow, generations: Map<String, Int>): Boolean =
+        row.isTransferring || downloadGenerations[row.model.id] != generations[row.model.id]
+
+    private fun bumpDownloadGeneration(id: String) {
+        downloadGenerations[id] = (downloadGenerations[id] ?: 0) + 1
     }
 
     /** Pauses a running download; the `.part` file stays, so [download] resumes it. */
@@ -367,6 +385,9 @@ class ModelManagerController(
             is DownloadEvent.Verifying -> updateRow(id) { it.copy(phase = DownloadPhase.VERIFYING, downloadedBytes = event.sizeBytes) }
 
             is DownloadEvent.Completed -> {
+                // Installed now: the download's job may stay suspended in collect (flowOn) before its finally bumps
+                // the generation, and a scan older than this must not be merged in that window.
+                bumpDownloadGeneration(id)
                 val model = mutableState.value.row(id).model
                 updateRow(id) {
                     it.copy(

@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.OutOfMemoryException
 
 /**
  * Binary container of a [LlamaEngine] session: the token history held in the KV cache plus llama.cpp's serialized
@@ -33,6 +34,9 @@ internal object SessionCodec {
 
     /** u32 native_size, u32 crc32: the fixed fields after the tokens. */
     private const val TRAILER_SIZE = 8
+
+    /** The largest `ByteArray` every JVM allocates (some reserve a few header words). */
+    private const val MAX_ARRAY_SIZE = Int.MAX_VALUE - 8
 
     /** Mask of the low half of the adapter digest, read as two `i32`s. */
     private const val LOW_32_BITS = 0xFFFFFFFFL
@@ -96,6 +100,7 @@ internal object SessionCodec {
         }
     }
 
+    /** @throws OutOfMemoryException if the container would not fit a `ByteArray` ([encodedSize]). */
     fun encode(
         fingerprint: Fingerprint,
         cacheTypes: CacheTypes,
@@ -103,9 +108,7 @@ internal object SessionCodec {
         nativeState: ByteArray,
         adapterDigest: Long = 0L,
     ): ByteArray {
-        val size = HEADER_SIZE.toLong() + 4L * tokens.size + 8L + nativeState.size
-        check(size <= Int.MAX_VALUE - 8) { "session state is too large to serialize ($size bytes)" }
-        val out = ByteArray(size.toInt())
+        val out = ByteArray(encodedSize(tokens.size, nativeState.size))
         var p = 0
         fun i32(v: Int) {
             out[p] = v.toByte()
@@ -130,6 +133,18 @@ internal object SessionCodec {
         i32(crc32(nativeState))
         nativeState.copyInto(out, p)
         return out
+    }
+
+    /**
+     * The size of the container [encode] writes for [tokenCount] tokens and a native state of [nativeSize] bytes.
+     *
+     * @throws OutOfMemoryException if it does not fit a `ByteArray` (as the bridges report a native state they cannot
+     *   return).
+     */
+    fun encodedSize(tokenCount: Int, nativeSize: Int): Int {
+        val size = HEADER_SIZE.toLong() + 4L * tokenCount + TRAILER_SIZE + nativeSize
+        if (size > MAX_ARRAY_SIZE) throw OutOfMemoryException("session state is too large to serialize ($size bytes)")
+        return size.toInt()
     }
 
     /** @throws InvalidInputException if [data] is not a well-formed session container. */

@@ -128,6 +128,12 @@ public sealed interface DownloadEvent {
  * - Network errors and HTTP 408/429/5xx are retried up to [maxRetries] times in a row with exponential backoff
  *   starting at [initialRetryDelay]; the counter resets after every chunk that makes progress.
  * - Servers that ignore `Range` (HTTP 200) restart the download from byte 0.
+ * - A range response announcing a different total size than an earlier response of the same download means the remote
+ *   file changed: the partial file is discarded and the download restarts from byte 0, so bytes of two versions are
+ *   never joined. The first such change restarts freely, each further one in the same download uses one of
+ *   [maxRetries] (never reset by progress); one more fails with [DownloadSizeMismatchException]. A partial file
+ *   that cannot be deleted for a restart fails with [ModelFileSystemException]. (A partial file left by an earlier
+ *   download is resumed without that check; set [DownloadRequest.expectedSha256] to verify it.)
  * - The finished file's size and SHA-256 are verified before it is atomically moved to the destination; on a
  *   mismatch the partial file is deleted so the next attempt starts clean.
  * - Downloads to the same destination in this process run one after the other (any [ModelDownloader] instance), so
@@ -182,7 +188,7 @@ public class ModelDownloader(
         var position = fileSystem.size(part).coerceAtLeast(0)
         var total: Long? = request.expectedSizeBytes
         if (total != null && position > total) {
-            fileSystem.delete(part)
+            discardPartial(part)
             position = 0
         }
         val resumedFrom = position
@@ -194,7 +200,9 @@ public class ModelDownloader(
         var done = total != null && position == total
         while (!done) {
             currentCoroutineContext().ensureActive()
-            val end = (position + chunkSizeBytes - 1).let { if (total != null) minOf(it, total - 1) else it }
+            // Saturates: position + chunkSizeBytes can exceed Long.MAX_VALUE for a huge chunk size.
+            val chunkEnd = if (position > Long.MAX_VALUE - chunkSizeBytes) Long.MAX_VALUE else position + chunkSizeBytes - 1
+            val end = if (total != null) minOf(chunkEnd, total - 1) else chunkEnd
             val headers = request.headers + ("Range" to "bytes=$position-$end")
             val outcome = try {
                 transport.get(request.url, headers) { response ->
@@ -240,7 +248,10 @@ public class ModelDownloader(
      * What one download knows across its requests: the file's [total] size, once announced, and whether every byte of
      * the partial file was fetched by this call from offset 0 ([fetchedFromStart]: nothing stale was resumed).
      */
-    private class TransferState(var total: Long? = null, var fetchedFromStart: Boolean)
+    private class TransferState(var total: Long? = null, var fetchedFromStart: Boolean) {
+        /** Restarts of this download because a response announced a different [total]. */
+        var totalChanges = 0L
+    }
 
     private suspend fun FlowCollector<DownloadEvent>.handleResponse(
         request: DownloadRequest,
@@ -261,6 +272,18 @@ public class ModelDownloader(
                 }
                 val total = range.total ?: knownTotal
                 checkAnnouncedSize(request, total)
+                if (knownTotal != null && range.total != null && range.total != knownTotal) {
+                    // The remote file changed since an earlier response of this download: the partial file holds bytes
+                    // of the old version, so start over instead of appending the new one's. The first change restarts
+                    // freely; each further one uses a retry, so a total that keeps changing cannot restart forever.
+                    if (++state.totalChanges > maxRetries.toLong() + 1) { // Long: maxRetries may be Int.MAX_VALUE
+                        fileSystem.delete(request.partialPath)
+                        throw DownloadSizeMismatchException(knownTotal, range.total)
+                    }
+                    discardPartial(request.partialPath)
+                    state.total = range.total
+                    return ChunkOutcome(0, range.total, finished = false, restarted = true)
+                }
                 // Kept across a transport retry, like the 200 branch's: a later headerless 416 must not take a
                 // truncated partial for the whole file (#387).
                 if (total != null) state.total = total
@@ -304,13 +327,23 @@ public class ModelDownloader(
                     return ChunkOutcome(position, null, finished = true, restarted = false)
                 }
                 // The partial file is longer than the remote file (or the remote changed): start over.
-                fileSystem.delete(request.partialPath)
+                discardPartial(request.partialPath)
                 if (position == 0L) throw DownloadHttpException(status, request.url)
                 return ChunkOutcome(0, total, finished = false, restarted = true)
             }
             status == 408 || status == 429 || status in 500..599 ->
                 throw DownloadTransportException("HTTP $status for ${request.url}")
             else -> throw DownloadHttpException(status, request.url)
+        }
+    }
+
+    /**
+     * Deletes the partial file at [path] before a restart from byte 0, which appends to it: a file that could not be
+     * deleted would join the old bytes to the new ones, so that fails with [ModelFileSystemException] instead.
+     */
+    private fun discardPartial(path: String) {
+        if (!fileSystem.delete(path) && fileSystem.exists(path)) {
+            throw ModelFileSystemException("could not delete the partial file $path to restart the download")
         }
     }
 

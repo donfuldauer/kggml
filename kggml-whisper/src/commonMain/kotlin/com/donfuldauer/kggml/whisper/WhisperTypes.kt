@@ -470,7 +470,8 @@ public data class StreamingOptions(
  * @property index zero-based segment index within its [TranscriptionResult].
  * @property text segment text (UTF-8 decoded; invalid byte sequences become U+FFFD).
  * @property startMs segment start, in milliseconds from the start of the transcribed buffer.
- * @property endMs segment end (`>= startMs`).
+ * @property endMs segment end (`>= startMs`). Segments of [WhisperEngine.transcribe] lie within
+ *   `0..`[TranscriptionResult.audioDurationMs].
  * @property noSpeechProbability whisper's no-speech probability for the segment.
  * @property words the segment's words with their times (within [startMs]..[endMs]) when the call asked for them
  *   ([TranscriptionOptions.timestamps]), otherwise empty. Experimental: word timing and its data model may change

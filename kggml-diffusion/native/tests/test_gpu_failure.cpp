@@ -96,6 +96,7 @@ kggml_status simulate_mid_run(kggml_diffusion_context * c, MidRun & run, int32_t
 
 TEST(DiffusionGpuFailure, NilBufferDuringGenerationFailsInsteadOfReturningTheImage) {
     ContextPtr c = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(c.get(), 1), KGGML_STATUS_OK); // a Metal context
     Image img;
     ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER, 2, img),
               KGGML_STATUS_NATIVE_FAILURE);
@@ -108,6 +109,7 @@ TEST(DiffusionGpuFailure, NilBufferDuringGenerationFailsInsteadOfReturningTheIma
 
 TEST(DiffusionGpuFailure, GenerationAfterANilBufferFailureFailsCleanly) {
     ContextPtr c = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(c.get(), 1), KGGML_STATUS_OK); // a Metal context
     Image img;
     ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER, 0, img),
               KGGML_STATUS_NATIVE_FAILURE);
@@ -130,6 +132,7 @@ TEST(DiffusionGpuFailure, GenerationAfterANilBufferFailureFailsCleanly) {
 
 TEST(DiffusionGpuFailure, NilBufferBeforeAThrownFailureStillRetiresTheContext) {
     ContextPtr c = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(c.get(), 1), KGGML_STATUS_OK); // a Metal context
     Image img;
     // A nil buffer, then (as #238's empty-conditioner throw would) a runtime_error from the same generation.
     ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER_THEN_THROW, 1, img),
@@ -142,6 +145,7 @@ TEST(DiffusionGpuFailure, NilBufferBeforeAThrownFailureStillRetiresTheContext) {
 
 TEST(DiffusionGpuFailure, CancellationAfterANilBufferStillRetiresTheContext) {
     ContextPtr c = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(c.get(), 1), KGGML_STATUS_OK); // a Metal context
     MidRun run;
     run.abort_from = 2;
     Image img;
@@ -338,6 +342,7 @@ TEST(DiffusionGpuFailure, OrdinaryFailuresLeaveTheContextUsable) {
 TEST(DiffusionGpuFailure, LogTapForwardsEveryLineToTheLoggerItReplaced) {
     RecordingGgmlLogger recorder; // installed after any earlier tap, so the next generation re-installs the tap
     ContextPtr c = make_stub();
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(c.get(), 1), KGGML_STATUS_OK); // a Metal context
     Image img;
     ASSERT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER, 1, img),
               KGGML_STATUS_NATIVE_FAILURE);
@@ -391,6 +396,21 @@ TEST(DiffusionGpuFailure, DestroyedTestLoggerHandsForwardingBackToTheTapsPreviou
     EXPECT_EQ(sentinel.lines().back(), "after the recorder\n");
     Image again;
     EXPECT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, again), KGGML_STATUS_OK);
+}
+
+// B037: the nil-buffer count is process-wide, so a context that does not watch ggml's log (any backend but Metal) is
+// never retired by a nil-buffer line, e.g. one another engine's Metal backend logged while this CPU generation ran.
+TEST(DiffusionGpuFailure, UnwatchedContextIsNotRetiredByANilBufferLine) {
+    ContextPtr c = make_stub(); // CPU stub
+    ASSERT_EQ(kggml_diffusion_test_set_watch_gpu_log(c.get(), 0), KGGML_STATUS_OK);
+    Image img;
+    EXPECT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_GPU_NIL_BUFFER, 1, img), KGGML_STATUS_OK)
+        << kggml_diffusion_last_error();
+    EXPECT_NE(img.img.data, nullptr);
+    Image next;
+    EXPECT_EQ(simulate_with_fault(c.get(), KGGML_DIFFUSION_TEST_FAULT_NONE, -1, next), KGGML_STATUS_OK)
+        << "context retired: " << kggml_diffusion_last_error();
+    EXPECT_NE(next.img.data, nullptr);
 }
 
 TEST(DiffusionGpuBudget, FitsWhenWeightsPlusComputeReserveFit) {

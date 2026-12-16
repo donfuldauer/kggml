@@ -117,7 +117,7 @@ desktop jars carry one linked CPU backend per platform, nothing to drop.
 `kggml_runtime_performance_thread_count()` (`src/cpu_topology.cpp`) is the thread count every engine uses for
 `BackendConfig.AUTO_THREADS`. On Android and Linux it reads sysfs: when the cores report differing `cpu_capacity`
 (phones), it counts the physical cores with at least 75% of the highest capacity, fastest first, at most 4 of them;
-otherwise the cores at the highest `cpuinfo_max_freq`. The 75% tier rule and the cap replaced "at least half the
+otherwise the cores with at least 90% of the highest `cpuinfo_max_freq` (per-core boost). The 75% tier rule and the cap replaced "at least half the
 fastest core" (#241): a Tensor G6 (capacities 627 x2, 800 x4, 1024 x1, no little cores) passed that test with every
 core, and 7 threads were the slowest setting measured there. CTest covers the rule with fake sysfs trees
 (`tests/test_cpu_topology.cpp`: Tensor G4, G5, G6, Snapdragon 8 Gen 1, x86 hybrid and SMT layouts). ggml's

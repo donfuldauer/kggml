@@ -1,6 +1,6 @@
 # CTest script (#292): checks cmake/kggml-upscaler-patch.cmake against the pinned stable-diffusion.cpp sources.
 # - The patched copy of src/upscaler.cpp frees new_upscaler_ctx()'s allocations when load_from_file() throws, and no
-#   longer resets ggml's process-wide logger.
+#   longer resets ggml's process-wide logger; its upscale_tensor() frees the compute buffer on every exit (B042).
 # - The patched copy of src/util.cpp formats log lines into a thread_local buffer.
 # - Patching fails (configuring would fail) when a copy lacks any patched site.
 #
@@ -26,7 +26,12 @@ if(NOT _result EQUAL 0)
     message(FATAL_ERROR "patching the pinned src/upscaler.cpp failed: ${_error}")
 endif()
 file(READ "${KGGML_SD_WORK_DIR}/ok/upscaler.cpp" _patched)
-foreach(_needle "kggml_load_ok = upscaler_ctx->upscaler->load_from_file(" "free(upscaler_ctx);\n        throw;")
+foreach(
+    _needle
+    "kggml_load_ok = upscaler_ctx->upscaler->load_from_file("
+    "free(upscaler_ctx);\n        throw;"
+    "} kggml_compute_buffer_guard{esrgan_upscaler.get()};"
+)
     string(FIND "${_patched}" "${_needle}" _position)
     if(_position EQUAL -1)
         message(FATAL_ERROR "the patched upscaler.cpp lacks `${_needle}`")
@@ -48,6 +53,7 @@ foreach(
     _case
     "upscaler.cpp|ggml_log_set(ggml_log_callback_default, nullptr);"
     "upscaler.cpp|->load_from_file(esrgan_path, offload_params_to_cpu"
+    "upscaler.cpp|UpscalerGGML::upscale_tensor(const sd::Tensor<float>& input_tensor) {"
     "util.cpp|static char log_buffer[LOG_BUFFER_SIZE + 1];"
 )
     string(FIND "${_case}" "|" _bar)

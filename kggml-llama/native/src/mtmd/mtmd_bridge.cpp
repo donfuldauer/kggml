@@ -409,7 +409,7 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_init(kggml_llama_model * mode
         } else {
             p.backend = kggml_llama_addon_model_backend(model);
         }
-        if (p.backend < KGGML_BACKEND_CPU || p.backend > KGGML_BACKEND_COREML) {
+        if (p.backend < KGGML_BACKEND_CPU || p.backend >= KGGML_BACKEND_KIND_COUNT) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, ("unknown backend kind " + std::to_string(p.backend)).c_str());
         }
         if (p.backend == KGGML_BACKEND_COREML) {
@@ -573,6 +573,10 @@ KGGML_LLAMA_MTMD_API kggml_status kggml_llama_mtmd_eval_chunks(kggml_llama_mtmd 
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "mtmd and context belong to different models");
         }
         if (n_past < 0) return fail(KGGML_STATUS_INVALID_ARGUMENT, "n_past must be >= 0");
+        // check_context() skips a negative seq_id (context-only check); libmtmd would abort on one (GGML_ASSERT).
+        if (seq_id < 0) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT, ("seq_id " + std::to_string(seq_id) + " must be >= 0").c_str());
+        }
         if (const auto s = kggml::llama_mtmd::check_context(context, seq_id); s != KGGML_STATUS_OK) return s;
         if (out_n_past == nullptr) return fail(KGGML_STATUS_INVALID_ARGUMENT, "out_n_past is NULL");
         *out_n_past = n_past;

@@ -486,4 +486,86 @@ class ModelDownloaderTest {
         assertTrue(second.await().alreadyPresent)
         assertContentEquals(content, fs.files[dest])
     }
+
+    @Test
+    fun aRemoteFileReplacedMidDownloadRestartsInsteadOfMixingVersions() = runTest {
+        // The first chunk comes from a 1000-byte file, then the server serves a 600-byte replacement: its Content-Range
+        // announces another total, so the partial file (bytes of the old version) is discarded and fetched again.
+        val replacement = ByteArray(600) { (it * 13 + 1).toByte() }
+        val swapping = object : HttpTransport {
+            override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+                if (server.requests.isNotEmpty()) server.content = replacement
+                return server.get(url, headers, handle)
+            }
+        }
+        val completed = downloaderWith(swapping, retries = 0).downloadTo(request(sha256 = null, size = null))
+        assertEquals(replacement.size.toLong(), completed.sizeBytes)
+        assertContentEquals(replacement, fs.files[dest])
+        assertEquals(0L, completed.resumedFromBytes)
+    }
+
+    @Test
+    fun aRestartWhosePartialFileCannotBeDeletedFailsInsteadOfAppendingToIt() = runTest {
+        // As above, but the stale partial file stays: restarting at 0 would append the new version's bytes to it.
+        val replacement = ByteArray(600) { (it * 13 + 1).toByte() }
+        val swapping = object : HttpTransport {
+            override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+                if (server.requests.isNotEmpty()) server.content = replacement
+                return server.get(url, headers, handle)
+            }
+        }
+        fs.undeletable += part
+        assertFailsWith<ModelFileSystemException> {
+            downloaderWith(swapping, retries = 0).downloadTo(request(sha256 = null, size = null))
+        }
+        assertContentEquals(content.copyOf(128), fs.files[part], "nothing was appended to the stale bytes")
+        assertEquals(2, server.requests.size)
+        assertFalse(fs.exists(dest))
+    }
+
+    @Test
+    fun aRemoteTotalThatKeepsChangingFailsAfterMaxRetriesRestarts() = runTest {
+        // Every response announces another total: without a bound the download would restart forever.
+        val versions = listOf(content, ByteArray(600) { (it * 13 + 1).toByte() })
+        val alternating = object : HttpTransport {
+            override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+                check(server.requests.size < 50) { "the download kept restarting" }
+                server.content = versions[server.requests.size % 2]
+                return server.get(url, headers, handle)
+            }
+        }
+        val e = assertFailsWith<DownloadSizeMismatchException> {
+            downloaderWith(alternating, retries = 2).downloadTo(request(sha256 = null, size = null))
+        }
+        assertEquals(600L, e.expectedBytes, "the total announced before")
+        assertEquals(1000L, e.actualBytes, "the total announced now")
+        // The first change restarts freely, the next two use the retries, the fourth fails.
+        assertEquals(5, server.requests.size)
+        assertFalse(fs.exists(part))
+        assertFalse(fs.exists(dest))
+    }
+
+    @Test
+    fun theFreeRestartOnAChangedTotalSurvivesTheLargestRetryBudget() = runTest {
+        // maxRetries + 1 must not wrap to Int.MIN_VALUE and turn the free first restart into a failure.
+        val replacement = ByteArray(600) { (it * 13 + 1).toByte() }
+        val swapping = object : HttpTransport {
+            override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+                if (server.requests.isNotEmpty()) server.content = replacement
+                return server.get(url, headers, handle)
+            }
+        }
+        val completed = downloaderWith(swapping, retries = Int.MAX_VALUE).downloadTo(request(sha256 = null, size = null))
+        assertContentEquals(replacement, fs.files[dest])
+        assertEquals(0L, completed.resumedFromBytes)
+    }
+
+    @Test
+    fun rangeEndSaturatesInsteadOfOverflowingForAHugeChunkSize() = runTest {
+        fs.files[part] = content.copyOf(10)
+        val completed = downloader(chunk = Long.MAX_VALUE).downloadTo(request(sha256 = null, size = null))
+        assertEquals("bytes=10-${Long.MAX_VALUE}", server.requests.first()["Range"])
+        assertContentEquals(content, fs.files[dest])
+        assertEquals(10L, completed.resumedFromBytes)
+    }
 }

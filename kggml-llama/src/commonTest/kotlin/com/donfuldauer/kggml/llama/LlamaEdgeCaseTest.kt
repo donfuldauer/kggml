@@ -9,6 +9,7 @@ import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.StopReason
+import com.donfuldauer.kggml.core.TokenEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -18,6 +19,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 
@@ -157,6 +159,56 @@ class LlamaEdgeCaseTest {
         val raw = GenerationOptions(grammar = json).toRaw()
         assertEquals(json.gbnf, raw.grammar)
         assertEquals("root", raw.grammarRoot)
+    }
+
+    @Test
+    fun bytesHeldBackAtTheEndOfAGenerationAreDeliveredAsReplacementCharacters() = runTest {
+        // "a", then the first two bytes of the three-byte "€" (E2 82 AC): the generation ends inside the character.
+        val script = listOf(0x61, 0xE2, 0x82).map { it + FakeLlamaBridge.BYTE_BASE }
+        openTestEngine(FakeLlamaBridge(script = script)).use { engine ->
+            val events = engine.generate("p", GenerationOptions.GREEDY).toList()
+            assertEquals(StopReason.END_OF_GENERATION, assertIs<TokenEvent.Completed>(events.last()).stopReason)
+            val tokens = events.filterIsInstance<TokenEvent.Token>()
+            assertEquals(listOf(0, 1, 2), tokens.map { it.index })
+            assertEquals(listOf("a", "", "\uFFFD"), tokens.map { it.text })
+            val result = engine.generateText("p", GenerationOptions.GREEDY)
+            assertEquals("a\uFFFD", result.text)
+            assertEquals(3, result.tokens.size)
+        }
+        // Ended by maxTokens (a "b" would follow), and by a stop sequence.
+        openTestEngine(FakeLlamaBridge(script = script + (0x62 + FakeLlamaBridge.BYTE_BASE))).use { engine ->
+            val result = engine.generateText("p", GenerationOptions.GREEDY.copy(maxTokens = 3))
+            assertEquals(StopReason.MAX_TOKENS, result.stopReason)
+            assertEquals("a\uFFFD", result.text)
+            val stopped = engine.generateText("p", GenerationOptions.GREEDY.copy(stopSequences = listOf("a")))
+            assertEquals(StopReason.STOP_SEQUENCE, stopped.stopReason)
+            assertEquals("a", stopped.text)
+        }
+        // A character completed by the next token is unaffected: every token's text in order, nothing replaced.
+        val euro = listOf(0x61, 0xE2, 0x82, 0xAC, 0x62).map { it + FakeLlamaBridge.BYTE_BASE }
+        openTestEngine(FakeLlamaBridge(script = euro)).use { engine ->
+            val tokens = engine.generate("p", GenerationOptions.GREEDY).toList().filterIsInstance<TokenEvent.Token>()
+            assertEquals(listOf("a", "", "", "\u20AC", "b"), tokens.map { it.text })
+        }
+    }
+
+    @Test
+    fun aTokenHeldBackForItsBytesIsDeliveredBeforeAFailedDecodesError() = runTest {
+        // "a", then the first byte of "€": its token is held back for the bytes, then its own decode fails.
+        val held = 0xE2 + FakeLlamaBridge.BYTE_BASE
+        val bridge = FakeLlamaBridge(script = listOf(0x61 + FakeLlamaBridge.BYTE_BASE, held))
+        bridge.onDecode = { b, _, _ ->
+            if (b.decodes.items.last().tokens == listOf(held)) LlamaStatus.NATIVE_FAILURE else LlamaStatus.OK
+        }
+        openTestEngine(bridge).use { engine ->
+            val events = engine.generate("p", GenerationOptions.GREEDY).toList()
+            assertIs<TokenEvent.Error>(events.last())
+            val tokens = events.filterIsInstance<TokenEvent.Token>()
+            assertEquals(listOf(0, 1), tokens.map { it.index })
+            assertEquals(held, tokens.last().tokenId)
+            assertEquals(listOf("a", "\uFFFD"), tokens.map { it.text })
+            assertEquals(events.size - 2, events.indexOf(tokens.last()), "the held token comes right before the error")
+        }
     }
 
     @Test

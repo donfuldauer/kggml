@@ -69,7 +69,8 @@ typedef struct kggml_llama_mtmd kggml_llama_mtmd;
 typedef struct kggml_llama_mtmd_params {
     /**
      * kggml_backend_kind of the vision / audio encoder. KGGML_BACKEND_CPU sets mtmd_context_params.use_gpu =
-     * false (no GPU backend is created); METAL / VULKAN let libmtmd use the first GPU device. Default: the
+     * false (no GPU backend is created); METAL / VULKAN / OPENCL let libmtmd use the first GPU device
+     * (KGGML_STATUS_BACKEND_UNAVAILABLE when that backend is not available, and always for COREML). Default: the
      * backend of the model.
      */
     int32_t backend;

@@ -256,7 +256,8 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeLastError)(JNIEnv * env, jclass) {
 // Upscaler
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `path_utf8`: the model path. `ints`: backend, gpu_device, n_threads, tile_size, offload_params_to_cpu.
+/// `path_utf8`: the model path (INVALID_ARGUMENT when it holds a NUL). `ints`: backend, gpu_device, n_threads,
+/// tile_size, offload_params_to_cpu.
 JNIEXPORT jint JNICALL KGGML_JNI(nativeCreate)(JNIEnv * env, jclass, jbyteArray path_utf8, jintArray ints,
                                                jlongArray out_handle) {
     return jni_guard([&]() -> jint {
@@ -264,6 +265,8 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeCreate)(JNIEnv * env, jclass, jbyteArray 
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
         const std::string path = utf8_bytes(env, path_utf8);
+        // An embedded NUL would cut the C string short and load the file its prefix names.
+        if (path.find('\0') != std::string::npos) return KGGML_STATUS_INVALID_ARGUMENT;
         std::array<jint, kParamCount> v{};
         env->GetIntArrayRegion(ints, 0, kParamCount, v.data());
 

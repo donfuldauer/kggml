@@ -755,7 +755,12 @@ struct SdImages {
 };
 
 /// Marks `context` unusable when ggml logged a nil GPU buffer since `nil_lines_before` (#239). Returns true if it did.
+/// Only a context that watches ggml's log (a Metal context, `watch_gpu_log`) is checked: the count is process-wide, so
+/// on any other backend a nil-buffer line came from another engine's GPU backend and says nothing about this context.
 bool poison_on_nil_buffers(kggml_diffusion_context & context, uint64_t nil_lines_before) {
+    if (!context.watch_gpu_log) {
+        return false;
+    }
     const uint64_t nil_lines = g_gpu_nil_buffer_lines.load(std::memory_order_acquire) - nil_lines_before;
     if (nil_lines == 0) {
         return false;

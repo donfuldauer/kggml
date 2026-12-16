@@ -14,6 +14,12 @@ internal object JsonSchemaToGbnf {
     private val UNSUPPORTED = listOf("pattern", "patternProperties", "not", "if", "then", "else", "dependentSchemas")
 
     /**
+     * Keywords that restrict the accepted language which [visit][Converter.visit] honours but an `allOf` merge cannot:
+     * rejected inside `allOf` components, never dropped. (Array and string keywords are irrelevant to the merged object.)
+     */
+    private val UNMERGEABLE_IN_ALL_OF = listOf("anyOf", "oneOf", "enum", "const")
+
+    /**
      * @throws InvalidInputException if [schema] is not valid JSON, is not a schema, or uses an unsupported keyword.
      */
     fun convert(schema: String): String {
@@ -204,13 +210,19 @@ internal object JsonSchemaToGbnf {
             return node
         }
 
-        /** Merges the object components of `allOf` (and the schema's own properties) into one object schema. */
+        /**
+         * Merges the object components of `allOf` (and the schema's own properties) into one object schema. Keywords of
+         * a component that restrict the accepted language but cannot be merged are rejected, never dropped;
+         * annotations (`title`, `description`, ...) are ignored as [visit] ignores them.
+         */
         private fun mergeAllOf(schema: Json.Obj, depth: Int): Json.Obj {
             val properties = LinkedHashMap<String, Json>()
             val required = LinkedHashSet<String>()
+            var closed = false
             fun absorb(s: Json, level: Int) {
                 if (level > MAX_DEPTH) fail("allOf nesting deeper than $MAX_DEPTH")
                 val obj = s as? Json.Obj ?: fail("'allOf' items must be object schemas")
+                if (closesAllOfComponent(obj)) closed = true
                 obj["\$ref"]?.let { r -> absorb(resolvePointer((r as? Json.Str)?.value ?: fail("bad '\$ref'")), level + 1) }
                 (obj["allOf"] as? Json.Arr)?.items?.forEach { absorb(it, level + 1) }
                 val type = obj["type"]
@@ -219,13 +231,27 @@ internal object JsonSchemaToGbnf {
                 (obj["required"] as? Json.Arr)?.items?.forEach { required += (it as? Json.Str)?.value ?: fail("bad 'required'") }
             }
             absorb(schema, depth)
-            return Json.Obj(
-                linkedMapOf(
-                    "type" to Json.Str("object"),
-                    "properties" to Json.Obj(properties),
-                    "required" to Json.Arr(required.map(Json::Str)),
-                ),
+            val merged = linkedMapOf<String, Json>(
+                "type" to Json.Str("object"),
+                "properties" to Json.Obj(properties),
+                "required" to Json.Arr(required.map(Json::Str)),
             )
+            if (closed) merged["additionalProperties"] = Json.Bool(false)
+            return Json.Obj(merged)
+        }
+
+        /**
+         * Rejects the keywords of `allOf` component [obj] that restrict the language but cannot be merged; returns
+         * whether it sets `additionalProperties: false`.
+         */
+        private fun closesAllOfComponent(obj: Json.Obj): Boolean {
+            for (k in UNSUPPORTED) if (obj[k] != null) fail("keyword '$k' is not supported")
+            for (k in UNMERGEABLE_IN_ALL_OF) if (obj[k] != null) fail("keyword '$k' is not supported inside 'allOf'")
+            return when (obj["additionalProperties"]) {
+                null, Json.Bool(true) -> false
+                Json.Bool(false) -> true
+                else -> fail("keyword 'additionalProperties' is not supported inside 'allOf' unless it is a boolean")
+            }
         }
 
         private fun visitObject(schema: Json.Obj, hint: String, depth: Int): String {
@@ -239,6 +265,8 @@ internal object JsonSchemaToGbnf {
                 is Json.Arr -> r.items.map { (it as? Json.Str)?.value ?: fail("'required' must contain strings") }.toSet()
                 else -> fail("'required' must be an array")
             }
+            val missing = required - properties.keys
+            if (missing.isNotEmpty()) fail("required properties without a schema: ${missing.joinToString()}")
             usePrimitive("space")
             if (properties.isEmpty()) {
                 val additional = schema["additionalProperties"]
@@ -248,8 +276,6 @@ internal object JsonSchemaToGbnf {
                 val kv = addRule("$hint-kv", """string ":" space $valueExpr""")
                 return addRule(hint, """"{" space ( $kv ( "," space $kv )* )? "}" space""")
             }
-            val missing = required - properties.keys
-            if (missing.isNotEmpty()) fail("required properties without a schema: ${missing.joinToString()}")
 
             val kvs = properties.entries.map { (key, propSchema) ->
                 val valueExpr = visit(propSchema, "$hint-$key", depth + 1)

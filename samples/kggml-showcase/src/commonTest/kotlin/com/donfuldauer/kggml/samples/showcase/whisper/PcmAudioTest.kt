@@ -62,6 +62,14 @@ class PcmAudioTest {
     }
 
     @Test
+    fun clampsADataSizeNearIntMaxLikeAPlaceholder() {
+        // 0x7FFFFFFF is another streaming placeholder; body + size must not overflow and skip the clamp.
+        val w = fmt(header(), 1, 1, 16_000, 16).ascii("data").u32(Int.MAX_VALUE).u16(1).u16(2).u16(3)
+        val audio = assertIs<PcmAudio.S16>(parsePcmFile(w.build()))
+        assertContentEquals(shortArrayOf(1, 2, 3), audio.samples)
+    }
+
+    @Test
     fun treatsHeaderlessFilesAsRawS16() {
         val pcm = ByteArray(32_000 * 2) // 2 s at 16 kHz mono
         val audio = assertIs<PcmAudio.S16>(parsePcmFile(pcm))
