@@ -78,6 +78,15 @@ INDEX=index-llama.txt stage enginenojni linux-x86_64 elf x86_64 libkggml_llama.s
 expect engine-no-jni 1 "$T/enginenojni"
 INDEX=index-diffusion.txt stage enginearch macos-aarch64 macho x86_64 libkggml_diffusion.0.dylib libkggml_diffusion_jni.dylib
 expect engine-wrong-arch 1 "$T/enginearch"
+# Add-on jars (#450): library names with underscores (index-llama_mtmd.txt, index-diffusion_vocab_t5.txt).
+INDEX=index-llama_mtmd.txt stage addon windows-aarch64 pe aarch64 kggml_llama_mtmd.dll kggml_llama_mtmd_jni.dll
+INDEX=index-diffusion_vocab_t5.txt stage addon linux-x86_64 elf x86_64 libkggml_diffusion_vocab_t5.so libkggml_diffusion_vocab_t5_jni.so
+expect addon-only 0 "$T/addon"
+expect addon-platform-dir 0 "$T/addon/kggml/native/windows-aarch64"
+INDEX=index-llama_mtmd.txt stage addonnojni linux-x86_64 elf x86_64 libkggml_llama_mtmd.so libkggml_llama_jni.so
+expect addon-no-jni 1 "$T/addonnojni"
+INDEX=index-llama_mtmd.txt stage addonarch windows-aarch64 pe x86_64 kggml_llama_mtmd.dll kggml_llama_mtmd_jni.dll
+expect addon-wrong-arch 1 "$T/addonarch"
 mkdir -p "$T/empty"
 expect nothing-staged 1 "$T/empty"
 expect unstaged-platform 1 "$T/good" linux-x86_64
