@@ -185,6 +185,42 @@ class JsonSchemaToGbnfEdgeCaseTest {
     }
 
     @Test
+    fun requiredWithoutPropertiesIsRejectedRatherThanIgnored() {
+        assertRejected("""{"type":"object","required":["name"]}""", "required properties without a schema: name")
+        assertRejected("""{"required":["a"],"additionalProperties":{"type":"integer"}}""", "required properties without a schema: a")
+        assertRejected("""{"allOf":[{"required":["a"]}]}""", "required properties without a schema: a")
+        assertEquals(""""{" space "}" space""", rules("""{"type":"object","required":[],"additionalProperties":false}""")["root-1"])
+    }
+
+    @Test
+    fun allOfComponentKeywordsThatCannotBeMergedAreRejected() {
+        val a = """{"properties":{"a":{"type":"string"}}}"""
+        assertRejected("""{"allOf":[$a,{"not":{"required":["a"]}}]}""", "keyword 'not' is not supported")
+        assertRejected("""{"allOf":[{"properties":{"a":{"type":"string"}},"pattern":"x"}]}""", "keyword 'pattern' is not supported")
+        assertRejected("""{"allOf":[{"${d}ref":"#/${d}defs/n"}],"${d}defs":{"n":{"if":{}}}}""", "keyword 'if' is not supported")
+        for (k in listOf("anyOf", "oneOf")) {
+            assertRejected("""{"allOf":[$a,{"$k":[{"required":["a"]}]}]}""", "keyword '$k' is not supported inside 'allOf'")
+        }
+        assertRejected("""{"allOf":[$a,{"enum":[{"a":"x"}]}]}""", "keyword 'enum' is not supported inside 'allOf'")
+        assertRejected("""{"allOf":[$a,{"const":{"a":"x"}}]}""", "keyword 'const' is not supported inside 'allOf'")
+        assertRejected(
+            """{"allOf":[{"additionalProperties":{"type":"integer"}}]}""",
+            "keyword 'additionalProperties' is not supported inside 'allOf' unless it is a boolean",
+        )
+    }
+
+    @Test
+    fun allOfKeepsAnnotationsAndBooleanAdditionalProperties() {
+        val annotated = """
+            {"allOf":[{"title":"A","description":"d","${d}comment":"c","examples":[{"a":1}],"default":{},
+                       "properties":{"a":{"type":"integer"}},"additionalProperties":true}]}
+        """
+        assertEquals(""""{" space ( root-a-kv )? "}" space""", rules(annotated)["root-1"])
+        // A property-less merge with `additionalProperties: false` stays closed instead of becoming a free-form map.
+        assertEquals(""""{" space "}" space""", rules("""{"allOf":[{"type":"object","additionalProperties":false}]}""")["root-1"])
+    }
+
+    @Test
     fun schemaNestingIsLimitedTo64Levels() {
         fun nestedArrays(n: Int): String = if (n == 0) "{}" else """{"type":"array","items":${nestedArrays(n - 1)}}"""
         // The root is depth 0, so 64 nested `items` put the innermost schema at the deepest allowed depth.

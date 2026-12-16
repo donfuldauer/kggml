@@ -341,13 +341,16 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
          * Constrains output to JSON documents valid against the JSON Schema [schema] (JSON text).
          *
          * Supported: `type` (incl. type arrays), `properties` / `required` (declared order, optional properties may be
-         * omitted), `additionalProperties` on property-less objects, `items` / `prefixItems` / `minItems` /
-         * `maxItems`, `minLength` / `maxLength`, `enum`, `const`, `anyOf` / `oneOf`, object `allOf`, and local
-         * `$ref`s into `$defs` / `definitions` (recursion allowed). Objects with `properties` never produce
-         * undeclared keys. Numeric bounds and `format` are not enforced.
+         * omitted; every `required` name must be in `properties`), `additionalProperties` on property-less objects,
+         * `items` / `prefixItems` / `minItems` / `maxItems`, `minLength` / `maxLength`, `enum`, `const`,
+         * `anyOf` / `oneOf`, object `allOf` (components merge `properties`, `required`, `$ref`, nested `allOf` and a
+         * boolean `additionalProperties`), and local `$ref`s into `$defs` / `definitions` (recursion allowed).
+         * Objects with `properties` never produce undeclared keys. Numeric bounds and `format` are not enforced.
          *
          * @throws com.donfuldauer.kggml.core.InvalidInputException if [schema] is not valid JSON or uses an
-         *   unsupported keyword that changes the accepted language (e.g. `pattern`, remote `$ref`).
+         *   unsupported keyword that changes the accepted language (e.g. `pattern`, remote `$ref`, `required` without
+         *   a matching property schema, `anyOf` inside an `allOf` component): such keywords are rejected, never
+         *   ignored.
          */
         public fun jsonSchema(schema: String): LlamaGrammar = LlamaGrammar(JsonSchemaToGbnf.convert(schema), "root")
 
