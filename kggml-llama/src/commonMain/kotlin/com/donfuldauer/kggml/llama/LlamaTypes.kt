@@ -167,6 +167,10 @@ public data class LlamaLoraAdapter @ExperimentalKggmlApi constructor(
  * bytes are handed to libmtmd zero-copy (pinned for the duration of tokenization, never copied by Kotlin, never
  * written to a temporary file) and must not be modified until the `generate` collection has started evaluating.
  *
+ * Equality is by content (bytes, or dimensions and pixels), read from the caller-owned arrays each time it is checked,
+ * so do not modify an image's bytes after passing it to the engine: an image changed later no longer equals the one a
+ * chat history recorded. [toString] prints sizes only.
+ *
  * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
  */
 @ExperimentalKggmlApi
