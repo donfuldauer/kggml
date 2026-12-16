@@ -38,3 +38,7 @@
 - `GenerationOptions` throws `IllegalArgumentException` for an infinite `temperature`, `topP`, `minP` or
   `repeatPenalty` when it is built (generation already rejected them later).
 - `LlamaImage.Encoded` and `LlamaImage.Rgb` compare by content (`equals` / `hashCode`), like `LlamaAudio`.
+- With `cpuThreads = BackendConfig.AUTO_THREADS` (the default), the automatic thread count can be higher than before on
+  Linux / Android CPUs whose cores report no differing `cpu_capacity` and whose maximum frequencies are within 10 % of
+  each other (per-core boost): for example two 5.0 GHz and six 4.7 GHz cores now give 8 threads instead of 2. Set
+  `cpuThreads` explicitly to keep a lower count.
