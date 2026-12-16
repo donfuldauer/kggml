@@ -39,6 +39,17 @@ class GgufHeaderTest {
     }
 
     @Test
+    fun duplicateTensorNamesAreRejected() {
+        val bytes = GgufBuilder()
+            .string("general.architecture", "llama")
+            .tensor("tok", listOf(4L, 4L), GgmlType.F32)
+            .tensor("tok", listOf(4L, 4L), GgmlType.F32)
+            .build()
+        val e = assertFailsWith<ModelFormatException> { GgufModelHeader.parse(ByteArrayModelSource(bytes)) }
+        assertTrue(e.message!!.contains("duplicate"), e.message)
+    }
+
+    @Test
     fun dataOffsetPointsAtFirstTensor() {
         val bytes = tinyLlamaGguf(withData = true)
         val h = parse(bytes)
