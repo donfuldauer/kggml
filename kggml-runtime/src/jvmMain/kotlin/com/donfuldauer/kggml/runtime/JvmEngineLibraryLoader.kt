@@ -15,7 +15,8 @@ import java.nio.file.Files
  * 1. **Explicit directory** — the [pathProperty] system property (`kggml.<engine>.native.path`), or the [pathEnv]
  *    environment variable (`KGGML_<ENGINE>_NATIVE_PATH`), naming a directory with every library of [loadOrder]
  *    (e.g. `build/native-<engine>/lib`).
- * 2. **Runtime directory** — the `kggml.native.path` directory ([RUNTIME_PATH_PROPERTY]), when it also contains
+ * 2. **Runtime directory** — the `kggml.native.path` directory ([RUNTIME_PATH_PROPERTY]), or the `KGGML_NATIVE_PATH`
+ *    environment variable when the property is unset or blank (as for the runtime itself), when it also contains
  *    [jniLibrary].
  * 3. **Bundled in the engine jar** (issue #389) — `/kggml/native/<platform>/`[indexFile] lists the engine's bundled
  *    libraries in load order, next to the runtime's own `index.txt` in the same directory layout. They are extracted
@@ -121,7 +122,10 @@ public class JvmEngineLibraryLoader internal constructor(private val engine: Str
         val explicit = hooks.systemProperty(pathProperty)?.takeIf { it.isNotBlank() }
             ?: hooks.environmentVariable(pathEnv)?.takeIf { it.isNotBlank() }
         val runtimeDir = if (explicit == null) {
-            hooks.systemProperty(RUNTIME_PATH_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)
+            // Same lookup as the runtime's own loader: the property, else its environment variable.
+            val runtimePath = hooks.systemProperty(RUNTIME_PATH_PROPERTY)?.takeIf { it.isNotBlank() }
+                ?: hooks.environmentVariable(JvmNativeLibraryLoader.PATH_ENV)?.takeIf { it.isNotBlank() }
+            runtimePath?.let(::File)
                 ?.takeIf { File(it, System.mapLibraryName(jniLibrary)).isFile }
         } else {
             null

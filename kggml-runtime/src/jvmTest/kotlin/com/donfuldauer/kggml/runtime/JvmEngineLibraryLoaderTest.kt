@@ -226,6 +226,30 @@ class JvmEngineLibraryLoaderTest {
     }
 
     @Test
+    fun runtimeDirectoryIsReadFromTheEnvironmentVariableWhenThePropertyIsUnsetOrBlank() =
+        forEachEngine { engine, core, jni ->
+            // Same lookup as the runtime's own loader: `kggml.native.path`, else `KGGML_NATIVE_PATH`.
+            val runtimeDir = dir("$engine-runtime-env").withFakeLibraries(core, jni)
+            for (property in listOf(null, "", "  ")) {
+                val fixture = Fixture(engine)
+                if (property != null) fixture.properties[JvmEngineLibraryLoader.RUNTIME_PATH_PROPERTY] = property
+                fixture.env[JvmNativeLibraryLoader.PATH_ENV] = runtimeDir.path
+                assertEquals(runtimeDir.path, fixture.loader.loadOnce())
+                assertEquals(listOf(loadEvent(runtimeDir, core), loadEvent(runtimeDir, jni)), fixture.events)
+            }
+        }
+
+    @Test
+    fun runtimeDirectoryPropertyTakesPrecedenceOverTheEnvironmentVariable() = forEachEngine { engine, core, jni ->
+        val fromProperty = dir("$engine-runtime-property").withFakeLibraries(core, jni)
+        val fixture = Fixture(engine)
+        fixture.properties[JvmEngineLibraryLoader.RUNTIME_PATH_PROPERTY] = fromProperty.path
+        fixture.env[JvmNativeLibraryLoader.PATH_ENV] = dir("$engine-runtime-env").withFakeLibraries(core, jni).path
+        assertEquals(fromProperty.path, fixture.loader.loadOnce())
+        assertEquals(listOf(loadEvent(fromProperty, core), loadEvent(fromProperty, jni)), fixture.events)
+    }
+
+    @Test
     fun runtimeDirectoryWithTheJniBridgeMustAlsoHoldTheEngineLibrary() = forEachEngine { engine, core, jni ->
         val runtimeDir = dir("$engine-runtime").withFakeLibraries(jni)
         val fixture = Fixture(engine)
