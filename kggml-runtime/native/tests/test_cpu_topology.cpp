@@ -216,6 +216,24 @@ TEST_F(FakeSysfs, HomogeneousCpuCountsAllCores) {
     EXPECT_EQ(detect(), 4);
 }
 
+TEST_F(FakeSysfs, NearEqualMaxFrequenciesAreOnePerformanceTier) {
+    // Homogeneous x86 with per-core boost (Turbo Boost Max 3.0 / preferred cores): 2 favoured cores report 5.0 GHz,
+    // the other 6 report 4.7 GHz. They are one tier, not 2 performance cores plus 6 slower ones.
+    write("present", "0-7");
+    for (int i = 0; i < 8; ++i) {
+        cpu(i, i < 2 ? 5000000 : 4700000, std::to_string(i));
+    }
+    EXPECT_EQ(detect(), 8);
+}
+
+TEST_F(FakeSysfs, FrequencyTierThresholdIsInclusiveAtNinetyPercent) {
+    write("present", "0-2");
+    cpu(0, 2700000);
+    cpu(1, 2699999);
+    cpu(2, 3000000);
+    EXPECT_EQ(detect(), 2);
+}
+
 TEST_F(FakeSysfs, SmtSiblingsAreCountedOnce) {
     // Hybrid x86: 2 P-cores with HT (cpu0/1, cpu2/3) + 4 E-cores.
     write("present", "0-7");

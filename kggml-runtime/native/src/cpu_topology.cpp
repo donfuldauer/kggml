@@ -33,6 +33,10 @@ namespace {
 constexpr long long kCapacityTierPercent = 75;
 // Upper bound of the capacity-based count (phones): ggml threads past four rarely help there.
 constexpr std::size_t kMaxCapacityCores = 4;
+// Without differing capacities, a core is a performance core when its cpuinfo_max_freq is at least this percentage of
+// the highest one: per-core boost (Intel Turbo Boost Max 3.0, AMD preferred cores) makes a few cores of one tier report
+// a slightly higher maximum (e.g. 5.0 vs 4.7 GHz), while big.LITTLE / hybrid tiers are 20 % or more apart.
+constexpr long long kFrequencyTierPercent = 90;
 
 bool read_first_line(const std::string & path, std::string & out) {
     std::ifstream in(path);
@@ -146,7 +150,8 @@ int performance_cores_from_sysfs(const std::string & cpu_root) {
     }
     const bool use_capacity = with_capacity >= 2 && min_capacity != max_capacity;
 
-    // Fallback (x86 and anything without differing capacities): cores at the highest cpuinfo_max_freq.
+    // Fallback (x86 and anything without differing capacities): cores within kFrequencyTierPercent of the highest
+    // cpuinfo_max_freq.
     long long highest = 0;
     for (const auto & ci : infos) {
         highest = std::max(highest, ci.max_freq);
@@ -164,7 +169,7 @@ int performance_cores_from_sysfs(const std::string & cpu_root) {
     std::set<std::string> cores;
     for (const auto & ci : infos) {
         const bool selected = use_capacity ? ci.capacity > 0 && ci.capacity * 100 >= max_capacity * kCapacityTierPercent
-                                           : ci.max_freq > 0 && ci.max_freq == highest;
+                                           : ci.max_freq > 0 && ci.max_freq * 100 >= highest * kFrequencyTierPercent;
         if (!selected) {
             continue;
         }
