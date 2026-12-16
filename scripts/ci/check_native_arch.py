@@ -5,7 +5,8 @@ A cross-compiled runtime (linux-aarch64 on x86_64, windows-aarch64 on x64) canno
 nothing else notices a library built for the wrong architecture. This reads the binary headers directly (no
 readelf / dumpbin / otool needed, so it runs on every host):
 
-  * every file listed in <dir>/index.txt (the runtime) or <dir>/index-<engine>.txt (an engine's jar, issue #389)
+  * every file listed in <dir>/index.txt (the runtime) or <dir>/index-<engine>.txt (an engine's or add-on's jar,
+    issue #389; add-ons such as llama_mtmd, #450)
     exists and is an ELF (linux), PE (windows) or Mach-O (macos) binary of the architecture the platform name says;
   * each index lists its JNI bridge (kggml_runtime_jni, kggml_<engine>_jni).
 
@@ -49,7 +50,8 @@ def binary_arch(path):
     return None, None
 
 
-INDEX_RE = re.compile(r"index(?:-([a-z][a-z0-9]*))?\.txt")
+# <engine> is a native library name: an engine (llama) or an add-on with an underscore (llama_mtmd, diffusion_vocab_t5).
+INDEX_RE = re.compile(r"index(?:-([a-z][a-z0-9]*(?:_[a-z0-9]+)*))?\.txt")
 
 
 def index_files(platform_dir):
