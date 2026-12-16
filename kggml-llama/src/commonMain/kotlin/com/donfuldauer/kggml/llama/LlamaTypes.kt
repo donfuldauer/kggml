@@ -361,13 +361,17 @@ public class LlamaGrammar private constructor(public val gbnf: String, public va
          * omitted; every `required` name must be in `properties`), `additionalProperties` on property-less objects,
          * `items` / `prefixItems` / `minItems` / `maxItems`, `minLength` / `maxLength`, `enum`, `const`,
          * `anyOf` / `oneOf`, object `allOf` (components merge `properties`, `required`, `$ref`, nested `allOf` and a
-         * boolean `additionalProperties`), and local `$ref`s into `$defs` / `definitions` (recursion allowed).
-         * Objects with `properties` never produce undeclared keys. Numeric bounds and `format` are not enforced.
+         * boolean `additionalProperties`; the schema holding `allOf` is merged as one of its components), and local
+         * `$ref`s into `$defs` / `definitions` (recursion allowed). Objects with `properties` never produce undeclared
+         * keys. Numeric bounds and `format` are not enforced.
          *
          * @throws com.donfuldauer.kggml.core.InvalidInputException if [schema] is not valid JSON or uses an
-         *   unsupported keyword that changes the accepted language (e.g. `pattern`, remote `$ref`, `required` without
-         *   a matching property schema, `anyOf` inside an `allOf` component): such keywords are rejected, never
-         *   ignored.
+         *   unsupported keyword that changes the accepted language (e.g. `pattern`, `minProperties` / `maxProperties`,
+         *   `uniqueItems: true`, `contains`, `propertyNames`, `dependentRequired`, `unevaluatedProperties`, remote
+         *   `$ref`, `required` without a matching property schema, `anyOf` / `oneOf` / `enum` / `const` inside an
+         *   `allOf` component or next to `allOf`, a property defined differently by two `allOf` components,
+         *   `additionalProperties: false` in an `allOf` component that does not declare every merged property): such
+         *   keywords are rejected, never ignored.
          */
         public fun jsonSchema(schema: String): LlamaGrammar = LlamaGrammar(JsonSchemaToGbnf.convert(schema), "root")
 

@@ -11,7 +11,18 @@ import com.donfuldauer.kggml.core.InvalidInputException
  */
 internal object JsonSchemaToGbnf {
     /** Keywords that restrict the accepted language in ways this converter cannot express: rejected, never ignored. */
-    private val UNSUPPORTED = listOf("pattern", "patternProperties", "not", "if", "then", "else", "dependentSchemas")
+    private val UNSUPPORTED = listOf(
+        "pattern", "patternProperties", "not", "if", "then", "else", "dependentSchemas", "dependentRequired", "dependencies",
+        "minProperties", "maxProperties", "propertyNames", "unevaluatedProperties", "uniqueItems", "contains", "minContains",
+        "maxContains", "unevaluatedItems",
+    )
+
+    /** Values of [UNSUPPORTED] keywords that accept every instance, so they are allowed (e.g. `uniqueItems: false`). */
+    private fun isNoOp(keyword: String, value: Json): Boolean = when (keyword) {
+        "uniqueItems" -> value == Json.Bool(false)
+        "minProperties" -> (value as? Json.Num)?.asLong == 0L
+        else -> false
+    }
 
     /**
      * Keywords that restrict the accepted language which [visit][Converter.visit] honours but an `allOf` merge cannot:
@@ -143,8 +154,11 @@ internal object JsonSchemaToGbnf {
                 is Json.Obj -> {}
                 else -> fail("a schema must be an object or a boolean")
             }
-            for (k in UNSUPPORTED) if (schema[k] != null) fail("keyword '$k' is not supported")
+            rejectUnsupported(schema)
 
+            // Before the keywords below return: the schema holding `allOf` is merged as one of its components, so a
+            // sibling `$ref` is merged too and a sibling `anyOf` / `oneOf` / `enum` / `const` is rejected, never dropped.
+            schema["allOf"]?.let { return visitObject(mergeAllOf(schema, depth), hint, depth) }
             schema["\$ref"]?.let { ref -> return visitRef(ref, depth) }
             schema["const"]?.let { return literal(it) }
             schema["enum"]?.let { e ->
@@ -157,7 +171,6 @@ internal object JsonSchemaToGbnf {
                 if (items.isEmpty()) fail("'anyOf' / 'oneOf' must not be empty")
                 return addRule(hint, items.mapIndexed { i, s -> visit(s, "$hint-$i", depth + 1) }.joinToString(" | "))
             }
-            schema["allOf"]?.let { return visitObject(mergeAllOf(schema, depth), hint, depth) }
 
             return when (val type = schema["type"]) {
                 null -> when {
@@ -183,6 +196,13 @@ internal object JsonSchemaToGbnf {
                     else -> fail("unknown type '${type.value}'")
                 }
                 else -> fail("'type' must be a string or an array of strings")
+            }
+        }
+
+        private fun rejectUnsupported(schema: Json.Obj) {
+            for (k in UNSUPPORTED) {
+                val v = schema[k]
+                if (v != null && !isNoOp(k, v)) fail("keyword '$k' is not supported")
             }
         }
 
@@ -213,43 +233,65 @@ internal object JsonSchemaToGbnf {
         /**
          * Merges the object components of `allOf` (and the schema's own properties) into one object schema. Keywords of
          * a component that restrict the accepted language but cannot be merged are rejected, never dropped;
-         * annotations (`title`, `description`, ...) are ignored as [visit] ignores them.
+         * annotations (`title`, `description`, ...) are ignored as [visit] ignores them. A property defined differently by
+         * two components, and `additionalProperties: false` in a component that does not declare every merged property
+         * (which would forbid the others), are rejected too.
          */
         private fun mergeAllOf(schema: Json.Obj, depth: Int): Json.Obj {
             val properties = LinkedHashMap<String, Json>()
             val required = LinkedHashSet<String>()
-            var closed = false
+            val closedBy = ArrayList<Set<String>>() // own property names of each component with additionalProperties false
             fun absorb(s: Json, level: Int) {
                 if (level > MAX_DEPTH) fail("allOf nesting deeper than $MAX_DEPTH")
                 val obj = s as? Json.Obj ?: fail("'allOf' items must be object schemas")
-                if (closesAllOfComponent(obj)) closed = true
+                closedComponentProperties(obj)?.let(closedBy::add)
                 obj["\$ref"]?.let { r -> absorb(resolvePointer((r as? Json.Str)?.value ?: fail("bad '\$ref'")), level + 1) }
                 (obj["allOf"] as? Json.Arr)?.items?.forEach { absorb(it, level + 1) }
                 val type = obj["type"]
                 if (type != null && type != Json.Str("object")) fail("'allOf' is only supported for object schemas")
-                (obj["properties"] as? Json.Obj)?.members?.let(properties::putAll)
+                (obj["properties"] as? Json.Obj)?.members?.let { mergeAllOfProperties(properties, it) }
                 (obj["required"] as? Json.Arr)?.items?.forEach { required += (it as? Json.Str)?.value ?: fail("bad 'required'") }
             }
             absorb(schema, depth)
+            for (own in closedBy) rejectForbiddenProperties(own, properties.keys)
             val merged = linkedMapOf<String, Json>(
                 "type" to Json.Str("object"),
                 "properties" to Json.Obj(properties),
                 "required" to Json.Arr(required.map(Json::Str)),
             )
-            if (closed) merged["additionalProperties"] = Json.Bool(false)
+            if (closedBy.isNotEmpty()) merged["additionalProperties"] = Json.Bool(false)
             return Json.Obj(merged)
         }
 
+        /** Adds a component's [members] to [properties]; a name already defined by another schema is rejected. */
+        private fun mergeAllOfProperties(properties: MutableMap<String, Json>, members: Map<String, Json>) {
+            for ((key, propSchema) in members) {
+                val previous = properties.put(key, propSchema)
+                if (previous != null && previous != propSchema) {
+                    fail("property '$key' is defined differently by more than one 'allOf' component")
+                }
+            }
+        }
+
+        /** Rejects merged [properties] that an `allOf` component with `additionalProperties: false` and [own] ones forbids. */
+        private fun rejectForbiddenProperties(own: Set<String>, properties: Set<String>) {
+            val forbidden = properties - own
+            if (forbidden.isNotEmpty()) {
+                val names = forbidden.joinToString()
+                fail("'additionalProperties: false' in an 'allOf' component forbids properties of other components: $names")
+            }
+        }
+
         /**
-         * Rejects the keywords of `allOf` component [obj] that restrict the language but cannot be merged; returns
-         * whether it sets `additionalProperties: false`.
+         * Rejects the keywords of `allOf` component [obj] that restrict the language but cannot be merged; returns its
+         * own property names if it sets `additionalProperties: false`, else `null`.
          */
-        private fun closesAllOfComponent(obj: Json.Obj): Boolean {
-            for (k in UNSUPPORTED) if (obj[k] != null) fail("keyword '$k' is not supported")
+        private fun closedComponentProperties(obj: Json.Obj): Set<String>? {
+            rejectUnsupported(obj)
             for (k in UNMERGEABLE_IN_ALL_OF) if (obj[k] != null) fail("keyword '$k' is not supported inside 'allOf'")
             return when (obj["additionalProperties"]) {
-                null, Json.Bool(true) -> false
-                Json.Bool(false) -> true
+                null, Json.Bool(true) -> null
+                Json.Bool(false) -> (obj["properties"] as? Json.Obj)?.members?.keys.orEmpty().toSet()
                 else -> fail("keyword 'additionalProperties' is not supported inside 'allOf' unless it is a boolean")
             }
         }

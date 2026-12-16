@@ -210,6 +210,58 @@ class JsonSchemaToGbnfEdgeCaseTest {
     }
 
     @Test
+    fun allOfNextToAnotherCombinatorOrLiteralIsRejectedRatherThanDropped() {
+        val b = """[{"properties":{"b":{"type":"string"}},"required":["b"]}]"""
+        val a = """{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}"""
+        assertRejected("""{"anyOf":[$a,{"type":"null"}],"allOf":$b}""", "keyword 'anyOf' is not supported inside 'allOf'")
+        assertRejected("""{"oneOf":[$a],"allOf":$b}""", "keyword 'oneOf' is not supported inside 'allOf'")
+        assertRejected("""{"enum":[{"a":"x"}],"allOf":$b}""", "keyword 'enum' is not supported inside 'allOf'")
+        assertRejected("""{"const":{"a":"x"},"allOf":$b}""", "keyword 'const' is not supported inside 'allOf'")
+        // A sibling `$ref` is merged with the `allOf` components instead of replacing them.
+        val g = rules("""{"${d}defs":{"a":$a},"${d}ref":"#/${d}defs/a","allOf":$b}""")
+        assertEquals(""""{" space root-a-kv "," space root-b-kv "}" space""", g["root-1"])
+    }
+
+    @Test
+    fun unenforceableObjectAndArrayKeywordsAreRejectedUnlessTheyAcceptEverything() {
+        val objectKeywords =
+            listOf("minProperties", "maxProperties", "propertyNames", "dependentRequired", "dependencies", "unevaluatedProperties")
+        for (keyword in objectKeywords) {
+            val schema = """{"type":"object","properties":{"a":{"type":"string"}},"$keyword":1}"""
+            assertRejected(schema, "keyword '$keyword' is not supported")
+            assertRejected("""{"allOf":[$schema]}""", "keyword '$keyword' is not supported")
+        }
+        for (keyword in listOf("uniqueItems", "contains", "minContains", "maxContains", "unevaluatedItems")) {
+            assertRejected("""{"type":"array","items":{"type":"integer"},"$keyword":true}""", "keyword '$keyword' is not supported")
+        }
+        // Values every instance satisfies are allowed.
+        val array = rules("""{"type":"array","items":{"type":"integer"}}""")
+        assertEquals(array, rules("""{"type":"array","items":{"type":"integer"},"uniqueItems":false}"""))
+        val obj = rules("""{"type":"object","properties":{"a":{"type":"string"}}}""")
+        assertEquals(obj, rules("""{"type":"object","properties":{"a":{"type":"string"}},"minProperties":0}"""))
+    }
+
+    @Test
+    fun allOfRejectsConflictingPropertiesAndClosedComponentsThatForbidOtherComponents() {
+        assertRejected(
+            """{"allOf":[{"properties":{"a":{"type":"string"}}},{"properties":{"a":{"type":"integer"}}}]}""",
+            "property 'a' is defined differently by more than one 'allOf' component",
+        )
+        assertRejected(
+            """{"allOf":[{"properties":{"a":{"type":"string"}},"additionalProperties":false},{"properties":{"b":{"type":"string"}}}]}""",
+            "'additionalProperties: false' in an 'allOf' component forbids properties of other components: b",
+        )
+        assertRejected(
+            """{"additionalProperties":false,"allOf":[{"properties":{"a":{"type":"string"}}}]}""",
+            "'additionalProperties: false' in an 'allOf' component forbids properties of other components: a",
+        )
+        // The same property schema twice, and a closed component declaring every merged property, still merge.
+        val closed = """{"properties":{"a":{"type":"string"},"b":{}},"additionalProperties":false}"""
+        val g = rules("""{"allOf":[$closed,{"properties":{"a":{"type":"string"}},"required":["a"]}]}""")
+        assertEquals(""""{" space root-a-kv ( "," space root-b-kv )? "}" space""", g["root-1"])
+    }
+
+    @Test
     fun allOfKeepsAnnotationsAndBooleanAdditionalProperties() {
         val annotated = """
             {"allOf":[{"title":"A","description":"d","${d}comment":"c","examples":[{"a":1}],"default":{},
