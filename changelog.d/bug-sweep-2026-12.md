@@ -2,7 +2,10 @@
 
 - **Model downloads never join two file versions**: when a server starts answering a resumed download with a different
   total size (the remote file was replaced), `ModelDownloader` discards the partial file and starts over instead of
-  appending the new file's bytes to the old one's. Huge chunk sizes no longer overflow the `Range` header.
+  appending the new file's bytes to the old one's; a server whose total keeps changing fails the download with
+  `DownloadSizeMismatchException` once the changes after the first exceed `maxRetries`, and a partial file that cannot
+  be deleted for such a restart fails it with `ModelFileSystemException`. Huge chunk sizes no longer overflow the
+  `Range` header.
 - `ResidentModelCache` adds up model size estimates without overflowing, so very large estimates still evict idle
   models instead of none.
 - JVM: engine libraries are found through the `KGGML_NATIVE_PATH` environment variable as well as the
