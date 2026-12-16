@@ -130,8 +130,10 @@ public sealed interface DownloadEvent {
  * - Servers that ignore `Range` (HTTP 200) restart the download from byte 0.
  * - A range response announcing a different total size than an earlier response of the same download means the remote
  *   file changed: the partial file is discarded and the download restarts from byte 0, so bytes of two versions are
- *   never joined. (A partial file left by an earlier download is resumed without that check; set
- *   [DownloadRequest.expectedSha256] to verify it.)
+ *   never joined. The first such change restarts freely, each further one in the same download uses one of
+ *   [maxRetries] (never reset by progress); one more fails with [DownloadSizeMismatchException]. A partial file
+ *   that cannot be deleted for a restart fails with [ModelFileSystemException]. (A partial file left by an earlier
+ *   download is resumed without that check; set [DownloadRequest.expectedSha256] to verify it.)
  * - The finished file's size and SHA-256 are verified before it is atomically moved to the destination; on a
  *   mismatch the partial file is deleted so the next attempt starts clean.
  * - Downloads to the same destination in this process run one after the other (any [ModelDownloader] instance), so
@@ -246,7 +248,10 @@ public class ModelDownloader(
      * What one download knows across its requests: the file's [total] size, once announced, and whether every byte of
      * the partial file was fetched by this call from offset 0 ([fetchedFromStart]: nothing stale was resumed).
      */
-    private class TransferState(var total: Long? = null, var fetchedFromStart: Boolean)
+    private class TransferState(var total: Long? = null, var fetchedFromStart: Boolean) {
+        /** Restarts of this download because a response announced a different [total]. */
+        var totalChanges = 0
+    }
 
     private suspend fun FlowCollector<DownloadEvent>.handleResponse(
         request: DownloadRequest,
@@ -269,7 +274,12 @@ public class ModelDownloader(
                 checkAnnouncedSize(request, total)
                 if (knownTotal != null && range.total != null && range.total != knownTotal) {
                     // The remote file changed since an earlier response of this download: the partial file holds bytes
-                    // of the old version, so start over instead of appending the new one's.
+                    // of the old version, so start over instead of appending the new one's. The first change restarts
+                    // freely; each further one uses a retry, so a total that keeps changing cannot restart forever.
+                    if (++state.totalChanges > maxRetries + 1) {
+                        fileSystem.delete(request.partialPath)
+                        throw DownloadSizeMismatchException(knownTotal, range.total)
+                    }
                     discardPartial(request.partialPath)
                     state.total = range.total
                     return ChunkOutcome(0, range.total, finished = false, restarted = true)

@@ -524,6 +524,28 @@ class ModelDownloaderTest {
     }
 
     @Test
+    fun aRemoteTotalThatKeepsChangingFailsAfterMaxRetriesRestarts() = runTest {
+        // Every response announces another total: without a bound the download would restart forever.
+        val versions = listOf(content, ByteArray(600) { (it * 13 + 1).toByte() })
+        val alternating = object : HttpTransport {
+            override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+                check(server.requests.size < 50) { "the download kept restarting" }
+                server.content = versions[server.requests.size % 2]
+                return server.get(url, headers, handle)
+            }
+        }
+        val e = assertFailsWith<DownloadSizeMismatchException> {
+            downloaderWith(alternating, retries = 2).downloadTo(request(sha256 = null, size = null))
+        }
+        assertEquals(600L, e.expectedBytes, "the total announced before")
+        assertEquals(1000L, e.actualBytes, "the total announced now")
+        // The first change restarts freely, the next two use the retries, the fourth fails.
+        assertEquals(5, server.requests.size)
+        assertFalse(fs.exists(part))
+        assertFalse(fs.exists(dest))
+    }
+
+    @Test
     fun rangeEndSaturatesInsteadOfOverflowingForAHugeChunkSize() = runTest {
         fs.files[part] = content.copyOf(10)
         val completed = downloader(chunk = Long.MAX_VALUE).downloadTo(request(sha256 = null, size = null))
