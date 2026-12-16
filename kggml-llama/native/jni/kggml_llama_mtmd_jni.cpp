@@ -95,6 +95,9 @@ struct Utf8Bytes {
         if (n > 0) env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(value.data()));
     }
 
+    /// An embedded NUL would silently cut the C string short.
+    [[nodiscard]] bool has_nul() const { return value.find('\0') != std::string::npos; }
+
     [[nodiscard]] const char * c_str() const { return present ? value.c_str() : nullptr; }
 };
 
@@ -221,6 +224,10 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeMtmdTokenize)(JNIEnv * env, jclass, jlong
         const jsize n = env->GetArrayLength(media);
         if (env->GetArrayLength(meta) != n * kMediaMetaStride) return KGGML_STATUS_INVALID_ARGUMENT;
         const Utf8Bytes prompt(env, prompt_utf8);
+        if (prompt.has_nul()) {
+            kggml_llama_mtmd_clear_last_error();
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
         std::vector<jint> m(static_cast<size_t>(n) * kMediaMetaStride);
         if (n > 0) env->GetIntArrayRegion(meta, 0, n * kMediaMetaStride, m.data());
         if (env->EnsureLocalCapacity(8) != JNI_OK) return KGGML_STATUS_OUT_OF_MEMORY;

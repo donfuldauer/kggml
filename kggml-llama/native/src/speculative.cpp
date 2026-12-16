@@ -304,6 +304,16 @@ KGGML_LLAMA_API kggml_status kggml_llama_speculative_create(kggml_llama_context 
         if (std::isnan(params->p_min) || params->p_min < 0.0f || params->p_min > 1.0f) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT, "p_min must be in 0..1");
         }
+        if (target->n_seq_max != 1 || draft->n_seq_max != 1) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        "speculative decoding needs contexts of one sequence (n_seq_max = 1)");
+        }
+        if (const auto n_batch = static_cast<int32_t>(llama_n_batch(draft->ctx)); n_batch < params->n_draft_max + 1) {
+            return fail(KGGML_STATUS_INVALID_ARGUMENT,
+                        ("the draft context's n_batch (" + std::to_string(n_batch) + ") is below n_draft_max + 1 (" +
+                         std::to_string(params->n_draft_max + 1) + ")")
+                            .c_str());
+        }
         if (target->embeddings || draft->embeddings) {
             return fail(KGGML_STATUS_INVALID_ARGUMENT,
                         "speculative decoding needs generation contexts (embeddings = 0)");

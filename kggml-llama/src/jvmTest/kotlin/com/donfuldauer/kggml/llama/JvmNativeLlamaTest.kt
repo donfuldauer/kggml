@@ -179,6 +179,19 @@ class JvmNativeLlamaTest : NativeLlamaEngineContract() {
     }
 
     @Test
+    fun imagePromptsWithAnEmbeddedNulAreRejectedInsteadOfTruncated() = runBlocking {
+        val pixels = TinyMmproj.rgbPattern(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, 1)
+        val image = LlamaImage.Rgb(TinyMmproj.IMAGE_SIZE, TinyMmproj.IMAGE_SIZE, pixels)
+        visionEngine().use { engine ->
+            // The JNI binding hands the prompt on as a C string: the text after U+0000 would be dropped silently.
+            val events = engine.generate("${LlamaEngine.MEDIA_MARKER} ab\u0000 z z", listOf(image)).toList()
+            assertIs<InvalidInputException>(assertIs<TokenEvent.Error>(events.single()).exception)
+            val options = GenerationOptions.GREEDY.copy(maxTokens = 2)
+            assertEquals(2, engine.generateText("${LlamaEngine.MEDIA_MARKER} ab", listOf(image), options).tokens.size)
+        }
+    }
+
+    @Test
     fun audioPromptsWriteNoTemporaryFiles() = runBlocking {
         val tmp = File(System.getProperty("java.io.tmpdir"))
         val projector = writeTempFile("kggml-llama-tiny-audio-mmproj-", TinyAudioMmproj.bytes())

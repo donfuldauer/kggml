@@ -181,6 +181,34 @@ TEST_F(LlamaSpeculativeTest, CreateValidatesItsArguments) {
     EXPECT_NE(error.find("embeddings"), std::string::npos) << error;
 }
 
+TEST_F(LlamaSpeculativeTest, CreateRejectsMultiSequenceContextsAndADraftBatchBelowNDraftMaxPlusOne) {
+    kggml_llama_context * draft = draft_context(TinyVariant::BASE);
+    const auto p = spec_params(4);
+    auto two_seq_params = small_context_params();
+    two_seq_params.n_seq_max = 2;
+    auto two_seq = make_context(draft_models_.back().get(), two_seq_params);
+    ASSERT_NE(two_seq, nullptr);
+    for (const auto & [target, draft_ctx] :
+         {std::pair{target_.get(), two_seq.get()}, std::pair{two_seq.get(), draft}}) {
+        const auto [status, error] = create_failure(target, draft_ctx, &p);
+        EXPECT_EQ(status, KGGML_STATUS_INVALID_ARGUMENT);
+        EXPECT_NE(error.find("n_seq_max"), std::string::npos) << error;
+    }
+
+    auto small_batch_params = small_context_params();
+    small_batch_params.n_batch = 4; // below n_draft_max + 1 = 5
+    auto small_batch = make_context(draft_models_.back().get(), small_batch_params);
+    ASSERT_NE(small_batch, nullptr);
+    const auto [status, error] = create_failure(target_.get(), small_batch.get(), &p);
+    EXPECT_EQ(status, KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(error.find("n_batch"), std::string::npos) << error;
+    const auto three = spec_params(3); // n_batch 4 = n_draft_max + 1 is enough
+    kggml_llama_speculative * spec = nullptr;
+    EXPECT_EQ(kggml_llama_speculative_create(target_.get(), small_batch.get(), &three, &spec), KGGML_STATUS_OK)
+        << kggml_llama_last_error();
+    kggml_llama_speculative_free(spec);
+}
+
 TEST_F(LlamaSpeculativeTest, IncompatibleVocabulariesAreRejectedWithTheFailedCheck) {
     const auto p = spec_params();
     {

@@ -113,6 +113,12 @@ TEST(LlamaMtmd, ProjectorParamsAreValidated) {
     EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_model_path().c_str(), &p, &mt), KGGML_STATUS_BACKEND_UNAVAILABLE);
     p.backend = 17;
     EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_model_path().c_str(), &p, &mt), KGGML_STATUS_INVALID_ARGUMENT);
+    p.backend = KGGML_BACKEND_KIND_COUNT;
+    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_model_path().c_str(), &p, &mt), KGGML_STATUS_INVALID_ARGUMENT);
+    // OpenCL is a known backend kind: unavailable on the host (an Android add-on), never "unknown".
+    p.backend = KGGML_BACKEND_OPENCL;
+    EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_model_path().c_str(), &p, &mt), KGGML_STATUS_BACKEND_UNAVAILABLE)
+        << kggml_llama_mtmd_last_error();
     p.backend = KGGML_BACKEND_CPU;
     p.n_threads = -2;
     EXPECT_EQ(kggml_llama_mtmd_init(model.get(), tiny_model_path().c_str(), &p, &mt), KGGML_STATUS_INVALID_ARGUMENT);
@@ -465,6 +471,13 @@ TEST(LlamaMtmd, EvalChecksContextCapacityAndOwnership) {
     EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), -1, 0, 1, &n_past),
               KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 3, 1, &n_past),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    // A negative sequence id is rejected up front, like kggml_llama_decode() does (libmtmd would abort on it).
+    EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, -1, 1, &n_past),
+              KGGML_STATUS_INVALID_ARGUMENT);
+    EXPECT_NE(std::string(kggml_llama_mtmd_last_error()).find("seq_id"), std::string::npos)
+        << kggml_llama_mtmd_last_error();
+    EXPECT_EQ(kggml_llama_mtmd_eval(mt.get(), ctx.get(), prompt_with(1).c_str(), &image, 1, 0, -1, 1, 1, &n_past),
               KGGML_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(kggml_llama_mtmd_eval_chunks(mt.get(), ctx.get(), chunks.get(), 0, 0, 1, nullptr),
               KGGML_STATUS_INVALID_ARGUMENT);
