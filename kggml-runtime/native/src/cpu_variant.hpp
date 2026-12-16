@@ -36,7 +36,7 @@ cpu_variant_choice choose_cpu_variant(const std::vector<cpu_variant_candidate> &
 /// A template so that builds which never call it (only KGGML_CPU_BACKEND_DL does) carry no code for it.
 template <typename Load>
 cpu_variant_choice load_cpu_variant(std::vector<cpu_variant_candidate> & candidates, const char * override_substr,
-                                    Load && load) {
+                                    const Load & load) {
     const cpu_variant_choice first = choose_cpu_variant(candidates, override_substr);
     cpu_variant_choice choice = first;
     while (choice.index >= 0 && !load(static_cast<size_t>(choice.index))) {
