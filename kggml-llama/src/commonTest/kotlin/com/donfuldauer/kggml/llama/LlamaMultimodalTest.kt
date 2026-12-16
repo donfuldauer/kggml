@@ -16,6 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -355,6 +356,16 @@ class LlamaMultimodalTest {
         assertContentEquals(ByteArray(12), raw.data as ByteArray)
         assertEquals("LlamaImage.Rgb(2x2)", LlamaImage.Rgb(2, 2, ByteArray(12)).toString())
         assertEquals("LlamaImage.Encoded(4 bytes)", LlamaImage.Encoded(ByteArray(4)).toString())
+
+        // Content equality, as for audio: a message rebuilt with equal bytes is the same message.
+        assertEquals(LlamaImage.Encoded(byteArrayOf(1, 2)), LlamaImage.Encoded(byteArrayOf(1, 2)))
+        assertEquals(LlamaImage.Encoded(byteArrayOf(1, 2)).hashCode(), LlamaImage.Encoded(byteArrayOf(1, 2)).hashCode())
+        assertNotEquals(LlamaImage.Encoded(byteArrayOf(1, 2)), LlamaImage.Encoded(byteArrayOf(2, 1)))
+        assertEquals(LlamaImage.Rgb(2, 1, ByteArray(6) { it.toByte() }), rgb)
+        assertEquals(LlamaImage.Rgb(2, 1, ByteArray(6) { it.toByte() }).hashCode(), rgb.hashCode())
+        assertNotEquals(LlamaImage.Rgb(1, 2, ByteArray(6) { it.toByte() }), rgb)
+        assertNotEquals(LlamaImage.Rgb(2, 1, ByteArray(6)), rgb)
+        assertNotEquals<LlamaImage>(LlamaImage.Encoded(ByteArray(6) { it.toByte() }), rgb)
 
         assertFailsWith<IllegalArgumentException> { LlamaEngineOptions(projectorPath = "") }
         assertFailsWith<IllegalArgumentException> { LlamaEngineOptions(imageMinTokens = -1) }

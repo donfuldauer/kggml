@@ -752,6 +752,8 @@ sealed class com.donfuldauer.kggml.llama/LlamaImage : com.donfuldauer.kggml.llam
         final val bytes // com.donfuldauer.kggml.llama/LlamaImage.Encoded.bytes|{}bytes[0]
             final fun <get-bytes>(): kotlin/ByteArray // com.donfuldauer.kggml.llama/LlamaImage.Encoded.bytes.<get-bytes>|<get-bytes>(){}[0]
 
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaImage.Encoded.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaImage.Encoded.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaImage.Encoded.toString|toString(){}[0]
     }
 
@@ -765,6 +767,8 @@ sealed class com.donfuldauer.kggml.llama/LlamaImage : com.donfuldauer.kggml.llam
         final val width // com.donfuldauer.kggml.llama/LlamaImage.Rgb.width|{}width[0]
             final fun <get-width>(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaImage.Rgb.width.<get-width>|<get-width>(){}[0]
 
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.llama/LlamaImage.Rgb.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.llama/LlamaImage.Rgb.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.donfuldauer.kggml.llama/LlamaImage.Rgb.toString|toString(){}[0]
     }
 }
