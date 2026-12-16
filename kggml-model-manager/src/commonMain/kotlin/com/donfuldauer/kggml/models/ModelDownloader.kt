@@ -250,7 +250,7 @@ public class ModelDownloader(
      */
     private class TransferState(var total: Long? = null, var fetchedFromStart: Boolean) {
         /** Restarts of this download because a response announced a different [total]. */
-        var totalChanges = 0
+        var totalChanges = 0L
     }
 
     private suspend fun FlowCollector<DownloadEvent>.handleResponse(
@@ -276,7 +276,7 @@ public class ModelDownloader(
                     // The remote file changed since an earlier response of this download: the partial file holds bytes
                     // of the old version, so start over instead of appending the new one's. The first change restarts
                     // freely; each further one uses a retry, so a total that keeps changing cannot restart forever.
-                    if (++state.totalChanges > maxRetries + 1) {
+                    if (++state.totalChanges > maxRetries.toLong() + 1) { // Long: maxRetries may be Int.MAX_VALUE
                         fileSystem.delete(request.partialPath)
                         throw DownloadSizeMismatchException(knownTotal, range.total)
                     }

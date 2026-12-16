@@ -546,6 +546,21 @@ class ModelDownloaderTest {
     }
 
     @Test
+    fun theFreeRestartOnAChangedTotalSurvivesTheLargestRetryBudget() = runTest {
+        // maxRetries + 1 must not wrap to Int.MIN_VALUE and turn the free first restart into a failure.
+        val replacement = ByteArray(600) { (it * 13 + 1).toByte() }
+        val swapping = object : HttpTransport {
+            override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+                if (server.requests.isNotEmpty()) server.content = replacement
+                return server.get(url, headers, handle)
+            }
+        }
+        val completed = downloaderWith(swapping, retries = Int.MAX_VALUE).downloadTo(request(sha256 = null, size = null))
+        assertContentEquals(replacement, fs.files[dest])
+        assertEquals(0L, completed.resumedFromBytes)
+    }
+
+    @Test
     fun rangeEndSaturatesInsteadOfOverflowingForAHugeChunkSize() = runTest {
         fs.files[part] = content.copyOf(10)
         val completed = downloader(chunk = Long.MAX_VALUE).downloadTo(request(sha256 = null, size = null))
