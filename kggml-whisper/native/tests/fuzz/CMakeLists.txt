@@ -1,4 +1,5 @@
-# kggml-whisper PCM fuzz targets (issue #151): fuzz_resampler, fuzz_pcm.
+# kggml-whisper fuzz targets: fuzz_resampler, fuzz_pcm (PCM path, issue #151), fuzz_vad_splice (Silero VAD splice and
+# time mapping, #302).
 #
 # Standalone project, independent of the :kggml-runtime build: the targets compile the PCM sources (pcm.cpp,
 # resampler.cpp, errors.cpp) directly, which only need the runtime's headers. Run through
@@ -45,6 +46,7 @@ add_library(
     ${_whisper_native}/src/pcm.cpp
     ${_whisper_native}/src/resampler.cpp
     ${_whisper_native}/src/errors.cpp
+    ${_whisper_native}/src/vad_splice.cpp
 )
 target_include_directories(
     kggml_whisper_pcm_fuzz
@@ -55,7 +57,7 @@ target_include_directories(
         ${_runtime_native}/shared/include
 )
 
-foreach(_target IN ITEMS resampler pcm)
+foreach(_target IN ITEMS resampler pcm vad_splice)
     if(KGGML_FUZZ)
         add_executable(fuzz_${_target} fuzz_${_target}.cpp)
         target_link_options(fuzz_${_target} PRIVATE -fsanitize=fuzzer)
@@ -76,7 +78,7 @@ if(NOT KGGML_FUZZ)
     set(_corpus "${CMAKE_CURRENT_BINARY_DIR}/corpus")
     add_test(NAME fuzz_corpus COMMAND kggml_whisper_fuzz_corpus "${_corpus}")
     set_tests_properties(fuzz_corpus PROPERTIES FIXTURES_SETUP kggml_whisper_fuzz_corpus)
-    foreach(_target IN ITEMS resampler pcm)
+    foreach(_target IN ITEMS resampler pcm vad_splice)
         add_test(NAME fuzz_${_target}_replay COMMAND fuzz_${_target} "${_corpus}/${_target}")
         set_tests_properties(fuzz_${_target}_replay PROPERTIES FIXTURES_REQUIRED kggml_whisper_fuzz_corpus)
     endforeach()

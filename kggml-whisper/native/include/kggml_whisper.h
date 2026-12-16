@@ -309,6 +309,92 @@ KGGML_WHISPER_API void kggml_whisper_clear_abort(kggml_whisper_context * context
 KGGML_WHISPER_API int32_t kggml_whisper_abort_requested(const kggml_whisper_context * context);
 
 /* ------------------------------------------------------------------------------------------------------ */
+/* Voice activity detection: Silero VAD (#302)                                                             */
+/* ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * One Silero VAD model (whisper.cpp's ggml format, e.g. ggml-silero-v6.2.0.bin) and its LSTM state. Always runs on the
+ * CPU (whisper.cpp forces it), so it is legal in the iOS background. Not thread-safe: serialize every call on a handle
+ * (except kggml_whisper_vad_request_abort()). Independent of any whisper context; it holds one kggml_runtime_init()
+ * reference until kggml_whisper_vad_free().
+ */
+typedef struct kggml_whisper_vad kggml_whisper_vad;
+
+/**
+ * Speech segmentation parameters (whisper.cpp's whisper_vad_params, units made explicit). max_speech_s is a
+ * segmentation setting, not a bound on the returned regions: speech running longer is split (at a silence where there
+ * is one), but pieces less than 200 ms apart are merged again afterwards. overlap_ms never extends a region past the
+ * next region's end.
+ */
+typedef struct kggml_whisper_vad_params {
+    float threshold;        /* speech probability threshold, in (0, 1) [0.5]                                        */
+    int32_t min_speech_ms;  /* >= 0 [250]: shorter speech is dropped                                                 */
+    int32_t min_silence_ms; /* >= 0 [100]: shorter silence does not end a region                                     */
+    int32_t max_speech_s;   /* >= 0 [0 = unlimited]: split longer speech (whole seconds; see above)                  */
+    int32_t speech_pad_ms;  /* >= 0 [30]: padding added before and after each region                                 */
+    int32_t overlap_ms; /* >= 0 [100]: audio after each region (except the last) kept when splicing a transcription */
+} kggml_whisper_vad_params;
+
+/** A region of detected speech, in milliseconds from the start of the analysed audio. */
+typedef struct kggml_whisper_speech_region {
+    int64_t start_ms;
+    int64_t end_ms;
+} kggml_whisper_speech_region;
+
+/** Fills `params` with whisper.cpp's defaults (0.5, 250 ms, 100 ms, unlimited, 30 ms, 100 ms). */
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_default_params(kggml_whisper_vad_params * params);
+
+/**
+ * Loads a Silero VAD model on the CPU with `n_threads` threads (0 = kggml_runtime_performance_thread_count()).
+ * MODEL_LOAD_FAILED for a missing or invalid file, OUT_OF_MEMORY when its weights cannot be allocated.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_init_from_file(const char * path, int32_t n_threads,
+                                                                kggml_whisper_vad ** out_vad);
+
+/** Frees a VAD handle. NULL is a no-op. Must not race with any other call on it. */
+KGGML_WHISPER_API void kggml_whisper_vad_free(kggml_whisper_vad * vad);
+
+/** Samples per probability (the model's window: 512 = 32 ms for the 16 kHz Silero models). */
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_window_samples(const kggml_whisper_vad * vad, int32_t * out);
+
+/** Resets the LSTM state (the start of a new, unrelated audio stream). */
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_reset(kggml_whisper_vad * vad);
+
+/**
+ * Requests cancellation of the kggml_whisper_vad_probabilities() / kggml_whisper_vad_detect_speech() call running (or
+ * next started) on `vad`: it returns CANCELLED at the next 30.72 s block. Lock-free, any thread, like
+ * kggml_whisper_request_abort(). The request stays latched until kggml_whisper_vad_clear_abort().
+ */
+KGGML_WHISPER_API void kggml_whisper_vad_request_abort(kggml_whisper_vad * vad);
+
+/** Clears a latched kggml_whisper_vad_request_abort(). Call it before starting a new detection. */
+KGGML_WHISPER_API void kggml_whisper_vad_clear_abort(kggml_whisper_vad * vad);
+
+/**
+ * Streaming: one speech probability per window of `samples` (16 kHz mono, `n_samples`), continuing the LSTM state of
+ * the previous call (no reset); a partial last window is zero-padded. Needs `capacity` >= ceil(n_samples / window):
+ * otherwise BUFFER_TOO_SMALL before any work, with that count in *out_count (pass out_probs = NULL, capacity = 0 to
+ * query). CANCELLED when aborted (the LSTM state is then undefined: clear the abort and reset before reuse).
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_probabilities(kggml_whisper_vad * vad, const float * samples,
+                                                               int32_t n_samples, float * out_probs, int32_t capacity,
+                                                               int32_t * out_count);
+
+/**
+ * Offline: resets the LSTM state, detects speech in `samples` (16 kHz mono) in abortable 30.72 s blocks and returns its
+ * regions (ms, within the input) with upstream's segmentation (`params` may be NULL for defaults). If `capacity` is too
+ * small (or out_regions is NULL with regions found), returns BUFFER_TOO_SMALL with the region count in *out_count; the
+ * result is kept for the immediate retry only: the next kggml_whisper_vad_detect_speech() with the same samples
+ * pointer, count and params returns it without detecting again, and any other call on the handle (reset,
+ * probabilities, a different request) drops it. Do not refill the buffer between the query and the retry.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_vad_detect_speech(kggml_whisper_vad * vad, const float * samples,
+                                                               int32_t n_samples,
+                                                               const kggml_whisper_vad_params * params,
+                                                               kggml_whisper_speech_region * out_regions,
+                                                               int32_t capacity, int32_t * out_count);
+
+/* ------------------------------------------------------------------------------------------------------ */
 /* Transcription                                                                                           */
 /* ------------------------------------------------------------------------------------------------------ */
 
@@ -355,6 +441,15 @@ typedef struct kggml_whisper_transcribe_params {
      * window are INVALID_ARGUMENT. Language detection always encodes the full window.
      */
     int32_t audio_ctx;
+    /*
+     * Silero VAD (#302). NULL (default) decodes the whole input. Otherwise speech is detected first (on this handle,
+     * borrowed: it must outlive the call; abortable through the context's abort flag), only the speech is decoded
+     * (regions spliced with vad_params.overlap_ms of following audio and 100 ms of silence between them; "auto"
+     * language detection runs on it), and every segment / token time is mapped back to the input. No speech: no
+     * decode, zero segments. The regions are readable with kggml_whisper_speech_region_count() / _get_speech_region().
+     */
+    kggml_whisper_vad * vad;
+    kggml_whisper_vad_params vad_params;
 } kggml_whisper_transcribe_params;
 
 /** Decoding strategy of kggml_whisper_transcribe_params.decoding (whisper_sampling_strategy). */
@@ -375,7 +470,8 @@ KGGML_WHISPER_API kggml_status kggml_whisper_n_audio_ctx(const kggml_whisper_con
 /**
  * Fills `params` with defaults (auto language, greedy with best_of 5, temperature fallback 0.2, whisper.cpp's
  * default thresholds 0.6 / 2.4 / -1, suppress_blank 1, no token timestamps (thresholds 0.01 / 0.01, split_on_word 1),
- * the full encoder window (audio_ctx 0), every other flag 0).
+ * the full encoder window (audio_ctx 0), no VAD (vad NULL, vad_params at kggml_whisper_vad_default_params()), every
+ * other flag 0).
  */
 KGGML_WHISPER_API kggml_status kggml_whisper_transcribe_default_params(kggml_whisper_transcribe_params * params);
 
@@ -399,6 +495,16 @@ typedef struct kggml_whisper_segment {
     float no_speech_prob; /* whisper no-speech probability of the segment                       */
     const char * text;    /* UTF-8, NUL-terminated; valid until the next transcribe / free       */
 } kggml_whisper_segment;
+
+/**
+ * Speech regions (ms of the input) of the last successful kggml_whisper_transcribe() with a VAD; 0 without one, after
+ * a failure and after language detection.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_speech_region_count(const kggml_whisper_context * context, int32_t * out);
+
+/** Speech region `index` (0 <= index < count) of the last kggml_whisper_transcribe() with a VAD. */
+KGGML_WHISPER_API kggml_status kggml_whisper_get_speech_region(const kggml_whisper_context * context, int32_t index,
+                                                               kggml_whisper_speech_region * out);
 
 /** Number of segments produced by the last successful kggml_whisper_transcribe(). */
 KGGML_WHISPER_API kggml_status kggml_whisper_segment_count(const kggml_whisper_context * context, int32_t * out_count);
@@ -523,6 +629,14 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_tokens(const kggm
 KGGML_WHISPER_API kggml_status kggml_whisper_state_get_segment_token_data(const kggml_whisper_state * state,
                                                                           int32_t index, kggml_whisper_token * out,
                                                                           int32_t capacity, int32_t * out_count);
+
+/** kggml_whisper_speech_region_count() for the last kggml_whisper_transcribe_with_state() on `state`. */
+KGGML_WHISPER_API kggml_status kggml_whisper_state_speech_region_count(const kggml_whisper_state * state,
+                                                                       int32_t * out);
+
+/** kggml_whisper_get_speech_region() for streaming state `state`. */
+KGGML_WHISPER_API kggml_status kggml_whisper_state_get_speech_region(const kggml_whisper_state * state, int32_t index,
+                                                                     kggml_whisper_speech_region * out);
 
 /** kggml_whisper_result_language() for the last successful kggml_whisper_transcribe_with_state() on `state`. */
 KGGML_WHISPER_API kggml_status kggml_whisper_state_result_language(const kggml_whisper_state * state, int32_t * out_id,

@@ -25,6 +25,11 @@
 # more hidden accessors read the state: kggml_upstream_state_audio_ctx() (the encoder window of the last call) and
 # kggml_upstream_state_uses_coreml() (the state runs the Core ML encoder, whose input is fixed at 30 s).
 #
+# #302: kggml runs the Silero VAD itself (block-wise, abortable; src/kggml_whisper.cpp) and appends two hidden helpers:
+# kggml_upstream_vad_segments_from_probs() (upstream's whisper_vad_segments_from_probs() over probabilities kggml
+# accumulated) and kggml_upstream_vad_n_window(). whisper_vad_init_with_params() is patched to value-initialize its
+# context and free it on every early failure return (an invalid or truncated VAD model leaked it).
+#
 # The patched src/whisper.cpp is compiled instead of the submodule's; its quoted includes ("whisper-arch.h",
 # "coreml/whisper-encoder.h", ...) resolve through the submodule's src/ include directory.
 #
@@ -48,6 +53,131 @@ endfunction()
 function(kggml_patch_whisper src_dir out_dir)
     file(MAKE_DIRECTORY "${out_dir}")
     file(READ "${src_dir}/whisper.cpp" _whisper)
+
+    # #302: whisper_vad_init_with_params() leaks its context on every early `return nullptr;` after allocating it (a
+    # truncated or invalid VAD model file), and allocates it with `new whisper_vad_context;`, which leaves the hparams
+    # arrays uninitialized. The patched copy value-initializes the context (zeroed pointers, so whisper_vad_free() is
+    # safe at any point of the load) and frees it on each of those returns.
+    set(_vad_new_needle "    whisper_vad_context * vctx = new whisper_vad_context;")
+    set(_vad_init_end_needle "    if (!whisper_vad_init_context(vctx)) {")
+    string(FIND "${_whisper}" "${_vad_new_needle}" _vad_new)
+    string(FIND "${_whisper}" "${_vad_new_needle}" _vad_new_last REVERSE)
+    string(FIND "${_whisper}" "${_vad_init_end_needle}" _vad_init_end)
+    if(_vad_new EQUAL -1 OR NOT _vad_new EQUAL _vad_new_last OR _vad_init_end LESS _vad_new)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#302): expected one 'new whisper_vad_context;' before whisper_vad_init_context() "
+            "in whisper_vad_init_with_params; whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    math(EXPR _vad_load_length "${_vad_init_end} - ${_vad_new}")
+    string(SUBSTRING "${_whisper}" 0 ${_vad_new} _vad_head)
+    string(SUBSTRING "${_whisper}" ${_vad_new} ${_vad_load_length} _vad_load)
+    string(SUBSTRING "${_whisper}" ${_vad_init_end} -1 _vad_tail)
+    string(LENGTH "${_vad_load}" _before)
+    string(REPLACE "return nullptr;" "" _without "${_vad_load}")
+    string(LENGTH "${_without}" _after)
+    math(EXPR _count "(${_before} - ${_after}) / 15")
+    if(NOT _count EQUAL 8)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#302): whisper_vad_init_with_params has ${_count} early returns after allocating "
+            "its context, expected 8; whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(REPLACE "return nullptr;" "return (whisper_vad_free(vctx), nullptr);" _vad_load "${_vad_load}")
+    string(
+        REPLACE "${_vad_new_needle}"
+        "    whisper_vad_context * vctx = new whisper_vad_context(); // kggml #302: value-initialized"
+        _vad_load
+        "${_vad_load}"
+    )
+    # #302: the VAD file loader reports the bytes it asked for, not the bytes it read, so a model cut off inside its last
+    # tensor loaded "successfully" with partial weights. The patched loader returns the byte count actually read
+    # (gcount), and the two weight reads of whisper_vad_init_with_params fail the load on a short read.
+    foreach(
+        _read_needle
+        IN
+        ITEMS
+            "loader->read(loader->context, tensor->data, ggml_nbytes(tensor));"
+            "loader->read(loader->context, read_buf.data(), read_buf.size());"
+    )
+        string(FIND "${_vad_load}" "${_read_needle}" _at)
+        string(FIND "${_vad_load}" "${_read_needle}" _at_last REVERSE)
+        if(_at EQUAL -1 OR NOT _at EQUAL _at_last)
+            message(
+                FATAL_ERROR
+                "kggml whisper.cpp patch (#302): expected one '${_read_needle}' in whisper_vad_init_with_params; "
+                "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+            )
+        endif()
+    endforeach()
+    string(
+        REPLACE "loader->read(loader->context, tensor->data, ggml_nbytes(tensor));"
+        "if (loader->read(loader->context, tensor->data, ggml_nbytes(tensor)) != ggml_nbytes(tensor)) {
+                    WHISPER_LOG_ERROR(\"%s: VAD model file is truncated\\n\", __func__);
+                    return (whisper_vad_free(vctx), nullptr);
+                }"
+        _vad_load
+        "${_vad_load}"
+    )
+    string(
+        REPLACE "loader->read(loader->context, read_buf.data(), read_buf.size());"
+        "if (loader->read(loader->context, read_buf.data(), read_buf.size()) != read_buf.size()) {
+                    WHISPER_LOG_ERROR(\"%s: VAD model file is truncated\\n\", __func__);
+                    return (whisper_vad_free(vctx), nullptr);
+                }"
+        _vad_load
+        "${_vad_load}"
+    )
+    # #302: a VAD file that ends after its header (no tensor at all) loaded as upstream's "empty model for testing";
+    # kggml requires every tensor.
+    set(_vad_empty_needle
+        "WHISPER_LOG_WARN(\"%s: WARN no tensors loaded from model file - assuming empty model for testing\\n\", __func__);"
+    )
+    string(FIND "${_vad_load}" "${_vad_empty_needle}" _at)
+    string(FIND "${_vad_load}" "${_vad_empty_needle}" _at_last REVERSE)
+    if(_at EQUAL -1 OR NOT _at EQUAL _at_last)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#302): expected one empty-model warning in whisper_vad_init_with_params; "
+            "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        REPLACE "${_vad_empty_needle}"
+        "WHISPER_LOG_ERROR(\"%s: VAD model file has no tensors (truncated)\\n\", __func__);
+            return (whisper_vad_free(vctx), nullptr);"
+        _vad_load
+        "${_vad_load}"
+    )
+    set(_vad_loader_needle
+        "        fin->read((char *)output, read_size);
+        return read_size;"
+    )
+    string(FIND "${_vad_head}" "struct whisper_vad_context * whisper_vad_init_from_file_with_params(" _vad_file_start)
+    if(_vad_file_start EQUAL -1)
+        message(FATAL_ERROR "kggml whisper.cpp patch (#302): whisper_vad_init_from_file_with_params not found")
+    endif()
+    string(SUBSTRING "${_vad_head}" 0 ${_vad_file_start} _vad_head_before)
+    string(SUBSTRING "${_vad_head}" ${_vad_file_start} -1 _vad_file)
+    string(FIND "${_vad_file}" "${_vad_loader_needle}" _at)
+    string(FIND "${_vad_file}" "${_vad_loader_needle}" _at_last REVERSE)
+    if(_at EQUAL -1 OR NOT _at EQUAL _at_last)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#302): expected one file read lambda in whisper_vad_init_from_file_with_params; "
+            "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        REPLACE "${_vad_loader_needle}"
+        "        fin->read((char *)output, read_size);
+        return static_cast<size_t>(fin->gcount()); // kggml #302: the bytes actually read"
+        _vad_file
+        "${_vad_file}"
+    )
+    set(_whisper "${_vad_head_before}${_vad_file}${_vad_load}${_vad_tail}")
 
     set(_needle
         "        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
@@ -182,9 +312,53 @@ extern \"C\" int kggml_upstream_state_uses_coreml(const struct whisper_state * s
 "
     )
 
+    # #302: kggml runs the VAD itself (block-wise, abortable) and segments the probabilities it accumulated with
+    # upstream's own whisper_vad_segments_from_probs(), which reads them from vctx->probs: the appended wrapper swaps
+    # them in for the call. It needs the definition of whisper_vad_context, which must exist exactly once.
+    set(_vad_struct_needle "struct whisper_vad_context {")
+    string(LENGTH "${_patched}" _before)
+    string(REPLACE "${_vad_struct_needle}" "" _without "${_patched}")
+    string(LENGTH "${_without}" _after)
+    string(LENGTH "${_vad_struct_needle}" _needle_length)
+    math(EXPR _count "(${_before} - ${_after}) / ${_needle_length}")
+    if(NOT _count EQUAL 1)
+        message(
+            FATAL_ERROR
+            "kggml whisper.cpp patch (#302): src/whisper.cpp defines '${_vad_struct_needle}' ${_count} times, expected 1; "
+            "whisper.cpp changed, update kggml-whisper/native/cmake/kggml-whisper-patch.cmake"
+        )
+    endif()
+    string(
+        APPEND _patched
+        "
+// kggml #302: upstream's speech segmentation over probabilities kggml accumulated itself (block-wise detection). The
+// probabilities are swapped into vctx->probs for the call and back out afterwards. Hidden like the wrappers above;
+// declared in kggml-whisper/native/src/upstream_vad.hpp.
+struct whisper_vad_segments * kggml_upstream_vad_segments_from_probs(struct whisper_vad_context * vctx,
+                                                                     struct whisper_vad_params params,
+                                                                     std::vector<float> & probs) {
+    std::swap(vctx->probs, probs);
+    struct whisper_vad_segments * out = nullptr;
+    try {
+        out = whisper_vad_segments_from_probs(vctx, params);
+    } catch (...) {
+        std::swap(vctx->probs, probs);
+        throw;
+    }
+    std::swap(vctx->probs, probs);
+    return out;
+}
+
+// kggml #302: samples per VAD probability (512 for the 16 kHz Silero models).
+int kggml_upstream_vad_n_window(const struct whisper_vad_context * vctx) {
+    return vctx->n_window;
+}
+"
+    )
+
     _kggml_whisper_write_if_changed(
         "${out_dir}/whisper.cpp"
-        "// kggml #274, #300, #301, #399: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
+        "// kggml #274, #300, #301, #302, #399: patched copy (kggml-whisper/native/cmake/kggml-whisper-patch.cmake)
 #include \"ggml-backend.h\"
 // src/weight_alloc.cpp: ggml_backend_alloc_ctx_tensors_from_buft() that records a failure (and lets tests force one).
 extern \"C\" ggml_backend_buffer_t kggml_whisper_alloc_weight_buffer(struct ggml_context * ctx,

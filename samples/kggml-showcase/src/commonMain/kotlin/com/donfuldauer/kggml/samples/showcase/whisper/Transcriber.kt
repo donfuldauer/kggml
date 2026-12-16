@@ -6,12 +6,16 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
+import com.donfuldauer.kggml.whisper.SileroVadOptions
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import com.donfuldauer.kggml.whisper.WhisperDecoding
 import com.donfuldauer.kggml.whisper.WhisperEncoderWindow
 import com.donfuldauer.kggml.whisper.WhisperEngine
+import com.donfuldauer.kggml.whisper.WhisperEngineOptions
+import com.donfuldauer.kggml.whisper.streaming.VadConfig
+import com.donfuldauer.kggml.whisper.streaming.VadDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -37,23 +41,34 @@ interface Transcriber : ReleasableEngine {
      */
     val appliedConfig: BackendConfig? get() = null
 
+    /** The Silero VAD model loaded with the Whisper model (`WhisperEngineOptions.vadModelPath`, #302), or `null`. */
+    val vadModelPath: String? get() = null
+
     /**
      * Streams [audio] (interleaved float PCM in [format]) into transcription events; with [wordTimestamps] the
-     * committed segments carry their words, and with [fitAudio] every decode encodes a window fitted to its audio
-     * (`WhisperEncoderWindow.FitAudio`, #399) instead of 30 s.
+     * committed segments carry their words, with [fitAudio] every decode encodes a window fitted to its audio
+     * (`WhisperEncoderWindow.FitAudio`, #399) instead of 30 s, and with [sileroVad] turns are detected by Silero VAD
+     * (`VadDetector.Silero`, #302; needs [vadModelPath]) instead of by energy.
      */
     fun stream(
         audio: Flow<FloatArray>,
         format: CaptureFormat,
         wordTimestamps: Boolean = false,
         fitAudio: Boolean = false,
+        sileroVad: Boolean = false,
     ): Flow<TranscriptionEvent>
 
     /**
      * Transcribes a decoded file in one pass with [decoding] (language detected by the model), segments in order; with
-     * [wordTimestamps] each segment carries its words.
+     * [wordTimestamps] each segment carries its words, and with [sileroVad] only the speech Silero VAD detects is
+     * decoded (`TranscriptionOptions.vad`, #302; needs [vadModelPath]).
      */
-    suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding = StudioDecoding(), wordTimestamps: Boolean = false): FileTranscript
+    suspend fun transcribe(
+        audio: PcmAudio,
+        decoding: StudioDecoding = StudioDecoding(),
+        wordTimestamps: Boolean = false,
+        sileroVad: Boolean = false,
+    ): FileTranscript
 
     /** Detects the spoken language of a decoded file: every language the model supports, most likely first. */
     suspend fun detectLanguage(audio: PcmAudio): List<LanguageGuess>
@@ -71,11 +86,15 @@ interface Transcriber : ReleasableEngine {
 /**
  * A file transcription: its segments and the language it was decoded with, with the detection probability when the
  * model detected it (`TranscriptionResult.language` / `languageProbability`).
+ *
+ * @property speechRegions with Silero VAD, how many speech regions were decoded (`TranscriptionResult.speechRegions`,
+ *   #302); `null` without VAD.
  */
 data class FileTranscript(
     val segments: List<TranscriptionEvent.CommittedSegment>,
     val language: String? = null,
     val languageProbability: Float? = null,
+    val speechRegions: Int? = null,
 )
 
 /** One language of a detection (`LanguageProbability`): whisper's code and English name, and its probability. */
@@ -89,19 +108,23 @@ fun formatPercent(probability: Float): String = "${formatDecimal(probability * P
 
 private const val PERCENT = 100.0
 
-/** Opens [Transcriber]s; the suspend call loads the model and may block on native code. */
+/**
+ * Opens [Transcriber]s; the suspend call loads the model (and the Silero VAD model at [vadModelPath], if given) and may
+ * block on native code.
+ */
 fun interface TranscriberFactory {
-    suspend fun open(modelPath: String, config: BackendConfig): Transcriber
+    suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber
 }
 
 /** Production [TranscriberFactory] backed by `:kggml-whisper`. */
 object WhisperTranscriberFactory : TranscriberFactory {
-    override suspend fun open(modelPath: String, config: BackendConfig): Transcriber =
-        WhisperTranscriber(WhisperEngine(modelPath, config))
+    @OptIn(ExperimentalKggmlApi::class) // WhisperEngineOptions.vadModelPath (#302)
+    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber =
+        WhisperTranscriber(WhisperEngine(modelPath, config, WhisperEngineOptions(vadModelPath = vadModelPath)), vadModelPath)
 }
 
-/** [Transcriber] over a [WhisperEngine]. */
-class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
+/** [Transcriber] over a [WhisperEngine] opened with the Silero VAD model at [vadModelPath] (or without one). */
+class WhisperTranscriber(private val engine: WhisperEngine, override val vadModelPath: String? = null) : Transcriber {
     override val modelPath: String get() = engine.modelPath
     override val activeBackend: ComputeBackend get() = engine.activeBackend
     override val usesGpu: Boolean get() = engine.usesGpu
@@ -116,16 +139,22 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
         format: CaptureFormat,
         wordTimestamps: Boolean,
         fitAudio: Boolean,
+        sileroVad: Boolean,
     ): Flow<TranscriptionEvent> = engine.transcribeStream(
         audio,
         sampleRate = format.sampleRate,
         channels = format.channels,
-        options = studioStreamingOptions(wordTimestamps, fitAudio),
+        options = studioStreamingOptions(wordTimestamps, fitAudio, sileroVad),
     )
 
-    @OptIn(ExperimentalKggmlApi::class) // TranscriptionResult.language (#301)
-    override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding, wordTimestamps: Boolean): FileTranscript {
-        val options = decoding.toTranscriptionOptions(wordTimestamps)
+    @OptIn(ExperimentalKggmlApi::class) // TranscriptionResult.language (#301) and speechRegions (#302)
+    override suspend fun transcribe(
+        audio: PcmAudio,
+        decoding: StudioDecoding,
+        wordTimestamps: Boolean,
+        sileroVad: Boolean,
+    ): FileTranscript {
+        val options = decoding.toTranscriptionOptions(wordTimestamps, sileroVad)
         val result = when (audio) {
             is PcmAudio.F32 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
             is PcmAudio.S16 -> engine.transcribe(audio.samples, audio.sampleRate, audio.channels, options)
@@ -134,6 +163,7 @@ class WhisperTranscriber(private val engine: WhisperEngine) : Transcriber {
             segments = result.segments.map { it.toEvent() }, // toEvent() keeps the segment's words,
             language = result.language,
             languageProbability = result.languageProbability,
+            speechRegions = result.speechRegions?.size,
         )
     }
 
@@ -169,14 +199,17 @@ data class StudioDecoding(val beamSearch: Boolean = false, val beamSize: Int = D
     val label: String get() = if (beamSearch) "beam search × $beamSize" else "greedy"
 
     /**
-     * The SDK options for this choice, with word timestamps (#303) when [wordTimestamps] is set; decoding strategies
-     * and word timestamps are experimental Kggml API.
+     * The SDK options for this choice, with word timestamps (#303) when [wordTimestamps] is set and Silero VAD (#302,
+     * the default [SileroVadOptions]: only detected speech is decoded) when [sileroVad] is set; decoding strategies,
+     * word timestamps and VAD are experimental Kggml API.
      */
     @OptIn(ExperimentalKggmlApi::class)
-    fun toTranscriptionOptions(wordTimestamps: Boolean = false): TranscriptionOptions = TranscriptionOptions(
-        decoding = if (beamSearch) WhisperDecoding.BeamSearch(beamSize = beamSize) else WhisperDecoding.Greedy(),
-        timestamps = if (wordTimestamps) TimestampOptions() else null,
-    )
+    fun toTranscriptionOptions(wordTimestamps: Boolean = false, sileroVad: Boolean = false): TranscriptionOptions =
+        TranscriptionOptions(
+            decoding = if (beamSearch) WhisperDecoding.BeamSearch(beamSize = beamSize) else WhisperDecoding.Greedy(),
+            timestamps = if (wordTimestamps) TimestampOptions() else null,
+            vad = if (sileroVad) SileroVadOptions() else null,
+        )
 
     companion object {
         const val DEFAULT_BEAM_SIZE: Int = 5
@@ -187,18 +220,21 @@ data class StudioDecoding(val beamSearch: Boolean = false, val beamSize: Int = D
 }
 
 /**
- * The streaming options of live dictation: the defaults (greedy decoding), with word timestamps (#303) on the committed
- * segments when [wordTimestamps] is set, and an encoder window fitted to each turn's audio (#399) when [fitAudio] is
- * set. Word timestamps and the encoder window are experimental Kggml API.
+ * The streaming options of live dictation: the defaults (greedy decoding, energy turn detection), with word timestamps
+ * (#303) on the committed segments when [wordTimestamps] is set, an encoder window fitted to each turn's audio (#399)
+ * when [fitAudio] is set, and turns detected by Silero VAD (#302, `VadDetector.Silero()`; the engine needs a VAD model)
+ * when [sileroVad] is set. `StreamingOptions.transcription.vad` stays `null`: streams detect speech with
+ * `VadConfig.detector`. Word timestamps, the encoder window and the VAD detector are experimental Kggml API.
  */
 @OptIn(ExperimentalKggmlApi::class)
-fun studioStreamingOptions(wordTimestamps: Boolean, fitAudio: Boolean = false): StreamingOptions =
-    if (wordTimestamps || fitAudio) {
+fun studioStreamingOptions(wordTimestamps: Boolean, fitAudio: Boolean = false, sileroVad: Boolean = false): StreamingOptions =
+    if (wordTimestamps || fitAudio || sileroVad) {
         StreamingOptions(
             transcription = TranscriptionOptions(
                 timestamps = if (wordTimestamps) TimestampOptions() else null,
                 encoderWindow = if (fitAudio) WhisperEncoderWindow.FitAudio() else WhisperEncoderWindow.Full,
             ),
+            vad = VadConfig(detector = if (sileroVad) VadDetector.Silero() else VadDetector.Energy),
         )
     } else {
         StreamingOptions.DEFAULT

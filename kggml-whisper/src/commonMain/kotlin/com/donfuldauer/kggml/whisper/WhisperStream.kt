@@ -7,7 +7,9 @@ import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
 import com.donfuldauer.kggml.whisper.streaming.OverflowPolicy
 import com.donfuldauer.kggml.whisper.streaming.PcmRingBuffer
+import com.donfuldauer.kggml.whisper.streaming.SileroFrameClassifier
 import com.donfuldauer.kggml.whisper.streaming.SpeechTurn
+import com.donfuldauer.kggml.whisper.streaming.VadDetector
 import com.donfuldauer.kggml.whisper.streaming.VadTurnDetector
 import com.donfuldauer.kggml.whisper.streaming.WindowFloor
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -37,7 +39,8 @@ internal sealed interface StreamSource {
  * independent pipeline with its own native state):
  *
  * ```
- * audio Flow ─(producer: native streaming resampler)─▶ PcmRingBuffer ─(consumer)─▶ VadTurnDetector
+ * audio Flow ─(producer: native streaming resampler)─▶ PcmRingBuffer ─(consumer)─▶ VadTurnDetector (energy, or the
+ *     stream's own Silero VAD on the engine thread, #302)
  *     ├─ turn in progress, every partialStep of new audio ─▶ decode (single segment, no timestamps) ─▶ Partial
  *     └─ finished turn ─▶ decode with carried prompt tokens ─▶ CommittedSegment… ─▶ prompt history
  * end of audio ─▶ VAD flush ─▶ last turn ─▶ Completed
@@ -67,7 +70,20 @@ internal class WhisperStream(
         private val producerError = AtomicReference<InferenceException?>(null)
 
         private val pendingTurns = ArrayDeque<SpeechTurn>()
-        private val vad = VadTurnDetector(options.vad) { pendingTurns.addLast(it) }
+        private val silero = options.vad.detector as? VadDetector.Silero
+
+        /** The probabilities of the stream's Silero VAD while [engine]'s classifyStream runs a drain (#302). */
+        private var sileroProbabilities: ((FloatArray, Int) -> FloatArray)? = null
+        private val vad = if (silero == null) {
+            VadTurnDetector(options.vad) { pendingTurns.addLast(it) }
+        } else {
+            val classifier = SileroFrameClassifier(
+                frameSamples = VadDetector.Silero.WINDOW_SAMPLES,
+                threshold = silero.threshold,
+                negativeThreshold = silero.negativeThreshold,
+            ) { frames, samples -> checkNotNull(sileroProbabilities) { "Silero VAD used outside a drain" }(frames, samples) }
+            VadTurnDetector(options.vad, classifier) { pendingTurns.addLast(it) }
+        }
         private val partialStepSamples = WindowFloor.samplesForMs(options.partialStepMs)
         private val partialOptions = options.transcription.copy(
             singleSegment = true,
@@ -88,7 +104,7 @@ internal class WhisperStream(
 
         suspend fun run() {
             val slot = try {
-                engine.openStream { dataSignal.trySend(Unit) }
+                engine.openStream(silero = silero != null) { dataSignal.trySend(Unit) }
             } catch (e: CancellationException) {
                 throw e // a CancellationException is an IllegalStateException: never treat it as "closed"
             } catch (e: IllegalStateException) {
@@ -122,7 +138,7 @@ internal class WhisperStream(
             while (true) {
                 if (engine.isClosed) throw closedError()
                 val done = inputDone.load() // read before draining: everything written before `done` is drained
-                vad.drain(ring)
+                drain(slot)
                 spaceSignal.trySend(Unit)
                 // Turns the VAD finished from audio that arrived before the producer failed are committed first (#387).
                 commitPending(slot, prompt)
@@ -135,6 +151,25 @@ internal class WhisperStream(
                 }
                 maybeDecodePartial(slot, prompt)
                 if (ring.available == 0 && !inputDone.load()) dataSignal.receive()
+            }
+        }
+
+        /**
+         * Runs the VAD over everything readable. The energy detector runs right here; Silero classifies on the engine
+         * thread with the stream's own VAD (one native call per batch of frames), serialized with the decodes.
+         */
+        private suspend fun drain(slot: StreamSlot) {
+            if (silero == null) {
+                vad.drain(ring)
+                return
+            }
+            engine.classifyStream(slot) { probabilities ->
+                sileroProbabilities = probabilities
+                try {
+                    val _ = vad.drain(ring) // the consumed sample count is not needed
+                } finally {
+                    sileroProbabilities = null
+                }
             }
         }
 
