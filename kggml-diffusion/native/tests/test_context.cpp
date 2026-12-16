@@ -6,7 +6,9 @@
 
 #include "gguf.h"
 
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -86,6 +88,25 @@ TEST(DiffusionContext, EmptyFileIsModelLoadFailed) {
     const std::string empty = write_file("kggml-diffusion-empty-", ".gguf", "");
     const std::string msg = expect_create_fails(cpu_params(empty), KGGML_STATUS_MODEL_LOAD_FAILED);
     EXPECT_TRUE(contains(msg, "is empty")) << msg;
+}
+
+TEST(DiffusionContext, DirectoryIsModelLoadFailedNamedAsADirectory) {
+    // fopen() succeeds on a directory on POSIX and the 1-byte read then fails: not to be reported as "is empty".
+    const std::filesystem::path dir = temp_path("kggml-diffusion-model-dir-", "");
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    const std::string path = dir.string();
+    std::string msg = expect_create_fails(cpu_params(path), KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_TRUE(contains(msg, "model file '" + path + "' is a directory")) << msg;
+
+    // Optional component files are checked too.
+    const std::string ok = write_gguf("kggml-diffusion-dir-component-", "t", 4);
+    kggml_diffusion_context_params p = cpu_params(ok);
+    p.vae_path = path.c_str();
+    msg = expect_create_fails(p, KGGML_STATUS_MODEL_LOAD_FAILED);
+    EXPECT_TRUE(contains(msg, "VAE file '" + path + "' is a directory")) << msg;
+    std::filesystem::remove(dir, ec);
 }
 
 TEST(DiffusionContext, GarbageBytesAreModelLoadFailed) {
