@@ -186,7 +186,7 @@ public class ModelDownloader(
         var position = fileSystem.size(part).coerceAtLeast(0)
         var total: Long? = request.expectedSizeBytes
         if (total != null && position > total) {
-            fileSystem.delete(part)
+            discardPartial(part)
             position = 0
         }
         val resumedFrom = position
@@ -270,7 +270,7 @@ public class ModelDownloader(
                 if (knownTotal != null && range.total != null && range.total != knownTotal) {
                     // The remote file changed since an earlier response of this download: the partial file holds bytes
                     // of the old version, so start over instead of appending the new one's.
-                    fileSystem.delete(request.partialPath)
+                    discardPartial(request.partialPath)
                     state.total = range.total
                     return ChunkOutcome(0, range.total, finished = false, restarted = true)
                 }
@@ -317,13 +317,23 @@ public class ModelDownloader(
                     return ChunkOutcome(position, null, finished = true, restarted = false)
                 }
                 // The partial file is longer than the remote file (or the remote changed): start over.
-                fileSystem.delete(request.partialPath)
+                discardPartial(request.partialPath)
                 if (position == 0L) throw DownloadHttpException(status, request.url)
                 return ChunkOutcome(0, total, finished = false, restarted = true)
             }
             status == 408 || status == 429 || status in 500..599 ->
                 throw DownloadTransportException("HTTP $status for ${request.url}")
             else -> throw DownloadHttpException(status, request.url)
+        }
+    }
+
+    /**
+     * Deletes the partial file at [path] before a restart from byte 0, which appends to it: a file that could not be
+     * deleted would join the old bytes to the new ones, so that fails with [ModelFileSystemException] instead.
+     */
+    private fun discardPartial(path: String) {
+        if (!fileSystem.delete(path) && fileSystem.exists(path)) {
+            throw ModelFileSystemException("could not delete the partial file $path to restart the download")
         }
     }
 
