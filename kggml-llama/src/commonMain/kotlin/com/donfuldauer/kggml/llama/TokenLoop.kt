@@ -51,6 +51,13 @@ internal class TokenLoop(
     private var produced = 0
     private var speculating = speculate
 
+    /**
+     * The last token, when its piece left bytes in [decoder]: sent before the next token or, when the generation ends
+     * first, with those bytes flushed into its text (U+FFFD), so no bytes are dropped and the [TokenEvent.Token] texts
+     * still concatenate to the generated text.
+     */
+    private var held: TokenEvent.Token? = null
+
     /** The last emitted token, not decoded yet (speculating only). */
     private var pending = NO_TOKEN
 
@@ -73,7 +80,10 @@ internal class TokenLoop(
             currentCoroutineContext().ensureActive()
             val limited = options.maxTokens != GenerationOptions.UNLIMITED && produced >= options.maxTokens
             val reason = if (limited) StopReason.MAX_TOKENS else produce(out)
-            if (reason != null) return out.send(TokenEvent.Completed(produced, reason))
+            if (reason != null) {
+                held?.let { send(out, it.copy(text = it.text + decoder.flush())) }
+                return out.send(TokenEvent.Completed(produced, reason))
+            }
         }
     }
 
@@ -90,14 +100,30 @@ internal class TokenLoop(
         }
     }
 
-    /** Sends [token]; returns [StopReason.STOP_SEQUENCE] when it completes a stop sequence. */
+    /**
+     * Sends [token] (after the [held] one; holds it instead while its piece leaves bytes in the decoder); returns
+     * [StopReason.STOP_SEQUENCE] when it completes a stop sequence.
+     */
     private suspend fun emit(out: ProducerScope<TokenEvent>, token: Int): StopReason? {
         val pieceText = decoder.decode(bridge.piece(host.model, token, options.renderSpecialTokens))
-        out.send(TokenEvent.Token(produced, token, pieceText, host.logprobs.readIfRequested(bridge, host.model, sampler, options, record)))
+        val event = TokenEvent.Token(
+            produced,
+            token,
+            pieceText,
+            host.logprobs.readIfRequested(bridge, host.model, sampler, options, record),
+        )
         produced++
+        held?.let { send(out, it) }
+        if (decoder.pendingBytes > 0) held = event else send(out, event)
+        return if (completesStopSequence(pieceText)) StopReason.STOP_SEQUENCE else null
+    }
+
+    /** Sends [event] (clearing [held]); throws if the engine was closed meanwhile. */
+    private suspend fun send(out: ProducerScope<TokenEvent>, event: TokenEvent.Token) {
+        held = null
+        out.send(event)
         // While `send` was suspended the engine thread was free: close() may have released every native handle.
         if (host.engine.isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
-        return if (completesStopSequence(pieceText)) StopReason.STOP_SEQUENCE else null
     }
 
     /** [reason], after dropping the current token and the later ones of its step from the session when it holds them. */

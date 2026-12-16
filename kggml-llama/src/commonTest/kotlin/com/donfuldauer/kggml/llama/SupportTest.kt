@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.InvalidInputException
+import com.donfuldauer.kggml.core.OutOfMemoryException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -106,6 +107,14 @@ class SessionCodecTest {
         assertContentEquals(native, decoded.nativeState)
         assertFailsWith<InvalidInputException> { SessionCodec.decode(v1.copyOf().also { it[it.size - 1] = 6 }) }
     }
+
+    @Test
+    fun aSessionTooLargeForAByteArrayIsAnOutOfMemoryException() {
+        assertEquals(48 + 4 * 2 + 3, SessionCodec.encodedSize(tokenCount = 2, nativeSize = 3))
+        // Sizes only: nothing near 2 GiB is allocated.
+        assertFailsWith<OutOfMemoryException> { SessionCodec.encodedSize(tokenCount = 0, nativeSize = Int.MAX_VALUE - 55) }
+        assertFailsWith<OutOfMemoryException> { SessionCodec.encodedSize(tokenCount = Int.MAX_VALUE / 4, nativeSize = 0) }
+    }
 }
 
 class OptionsTest {
@@ -123,6 +132,11 @@ class OptionsTest {
             { GenerationOptions(stopSequences = listOf("")) },
             { GenerationOptions(topP = -0.1f) },
             { GenerationOptions(minP = 1.5f) },
+            { GenerationOptions(temperature = Float.POSITIVE_INFINITY) },
+            { GenerationOptions(temperature = Float.NEGATIVE_INFINITY) },
+            { GenerationOptions(topP = Float.POSITIVE_INFINITY) },
+            { GenerationOptions(minP = Float.NEGATIVE_INFINITY) },
+            { GenerationOptions(repeatPenalty = Float.POSITIVE_INFINITY) },
         )) {
             assertFailsWith<IllegalArgumentException> { bad() }
         }

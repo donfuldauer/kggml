@@ -480,6 +480,22 @@ class LlamaContextShiftTest {
     }
 
     @Test
+    fun aHistoryRebuiltWithEqualImagesKeepsItsDroppedPrefix() = runTest {
+        // A client that rebuilds its messages (e.g. from storage) passes new, equal image objects each turn.
+        fun image() = LlamaImage.Encoded(FakeLlamaBridge.IMAGE_MAGIC + byteArrayOf(1))
+        fun withImage(image: LlamaImage) =
+            listOf(system, ChatMessage.user("a".repeat(31), listOf(image))) + exchange1.drop(1) + exchange2 + current
+        val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 100)
+        openTestEngine(bridge, options = LlamaEngineOptions(projectorPath = "/models/mmproj.gguf")).use { engine ->
+            engine.chatText(withImage(image()), greedy, chatOptions())
+            assertEquals(4, engine.chatDroppedMessages)
+            bridge.script = FakeLlamaBridge.tokensOf("ok")
+            engine.chatText(withImage(image()) + ChatMessage.assistant("ok") + ChatMessage.user("f"), greedy, chatOptions())
+            assertEquals(4, engine.chatDroppedMessages, "the same history, so the same messages stay dropped")
+        }
+    }
+
+    @Test
     fun droppedMessagesAreForgottenWhenTheHistoryNoLongerStartsWithThemOrTheSessionChanges() = runTest {
         val bridge = FakeLlamaBridge(script = FakeLlamaBridge.tokensOf("ok"), contextSize = 100)
         openTestEngine(bridge).use { engine ->

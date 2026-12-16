@@ -457,15 +457,19 @@ public abstract class com/donfuldauer/kggml/llama/LlamaImage : com/donfuldauer/k
 
 public final class com/donfuldauer/kggml/llama/LlamaImage$Encoded : com/donfuldauer/kggml/llama/LlamaImage {
 	public fun <init> ([B)V
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBytes ()[B
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/donfuldauer/kggml/llama/LlamaImage$Rgb : com/donfuldauer/kggml/llama/LlamaImage {
 	public fun <init> (II[B)V
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getHeight ()I
 	public final fun getPixels ()[B
 	public final fun getWidth ()I
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 

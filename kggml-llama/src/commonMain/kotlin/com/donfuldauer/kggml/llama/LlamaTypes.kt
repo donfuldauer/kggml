@@ -182,6 +182,12 @@ public sealed class LlamaImage : LlamaMedia {
             require(bytes.isNotEmpty()) { "encoded image bytes must not be empty" }
         }
 
+        /** Content equality: the same bytes. */
+        override fun equals(other: Any?): Boolean = other is Encoded && other.bytes.contentEquals(bytes)
+
+        /** Hash of the bytes. */
+        override fun hashCode(): Int = bytes.contentHashCode()
+
         /** The encoded size, without the bytes. */
         override fun toString(): String = "LlamaImage.Encoded(${bytes.size} bytes)"
     }
@@ -200,6 +206,13 @@ public sealed class LlamaImage : LlamaMedia {
                 "pixels must hold width * height * 3 = ${width.toLong() * height * 3} bytes, was ${pixels.size}"
             }
         }
+
+        /** Content equality: the same dimensions and pixels. */
+        override fun equals(other: Any?): Boolean =
+            other is Rgb && other.width == width && other.height == height && other.pixels.contentEquals(pixels)
+
+        /** Hash of the dimensions and pixels. */
+        override fun hashCode(): Int = (pixels.contentHashCode() * 31 + width) * 31 + height
 
         /** The dimensions, without the pixels. */
         override fun toString(): String = "LlamaImage.Rgb(${width}x$height)"
@@ -221,11 +234,11 @@ public sealed class LlamaImage : LlamaMedia {
  * log-probabilities; its KDoc ([SamplerOptions]) has the full chain order per mode.
  *
  * @property maxTokens maximum number of generated tokens, or [UNLIMITED] (until end of generation or a full context).
- * @property temperature sampling temperature; `<= 0` selects greedy (deterministic) decoding.
+ * @property temperature sampling temperature (finite); `<= 0` selects greedy (deterministic) decoding.
  * @property topK keep the `k` most likely tokens, `<= 0` disables.
- * @property topP nucleus sampling threshold, `>= 1` disables.
- * @property minP minimum probability relative to the most likely token, `<= 0` disables.
- * @property repeatPenalty repetition penalty, `1` disables; values below `0.01` act as `0.01`.
+ * @property topP nucleus sampling threshold (finite, `>= 0`), `>= 1` disables.
+ * @property minP minimum probability relative to the most likely token (finite, `<= 1`), `<= 0` disables.
+ * @property repeatPenalty repetition penalty (finite, `> 0`), `1` disables; values below `0.01` act as `0.01`.
  * @property repeatLastN how many recent tokens the repetition penalty considers.
  * @property seed RNG seed of the final distribution sampler (`0..4294967294`), `null` for a random seed.
  * @property grammar constrains every sampled token (GBNF or JSON schema), `null` for unconstrained text.
@@ -262,10 +275,10 @@ public data class GenerationOptions(
 ) {
     init {
         require(maxTokens == UNLIMITED || maxTokens >= 1) { "maxTokens must be >= 1 or UNLIMITED (-1), was $maxTokens" }
-        require(!temperature.isNaN()) { "temperature must not be NaN" }
-        require(!topP.isNaN() && topP >= 0f) { "topP must be >= 0, was $topP" }
-        require(!minP.isNaN() && minP <= 1f) { "minP must be <= 1, was $minP" }
-        require(!repeatPenalty.isNaN() && repeatPenalty > 0f) { "repeatPenalty must be > 0, was $repeatPenalty" }
+        require(temperature.isFinite()) { "temperature must be finite, was $temperature" }
+        require(topP.isFinite() && topP >= 0f) { "topP must be finite and >= 0, was $topP" }
+        require(minP.isFinite() && minP <= 1f) { "minP must be finite and <= 1, was $minP" }
+        require(repeatPenalty.isFinite() && repeatPenalty > 0f) { "repeatPenalty must be finite and > 0, was $repeatPenalty" }
         require(repeatLastN >= 0) { "repeatLastN must be >= 0, was $repeatLastN" }
         require(seed == null || seed in 0L..MAX_SEED) { "seed must be in 0..$MAX_SEED or null (random), was $seed" }
         require(stopSequences.none { it.isEmpty() }) { "stopSequences must not contain empty strings" }
@@ -389,7 +402,8 @@ public data class LlamaModelInfo(
 /**
  * The outcome of [LlamaEngine.generateText].
  *
- * @property text the generated text (complete UTF-8 characters only).
+ * @property text the generated text, the concatenated [com.donfuldauer.kggml.core.TokenEvent.Token.text]s (complete
+ *   UTF-8 characters only: an incomplete UTF-8 sequence at the end of the generation reads as U+FFFD).
  * @property tokens ids of the generated tokens, in order.
  * @property stopReason why generation stopped.
  * @property logprobs the log-probabilities of [tokens], index-aligned with it, when they were requested
