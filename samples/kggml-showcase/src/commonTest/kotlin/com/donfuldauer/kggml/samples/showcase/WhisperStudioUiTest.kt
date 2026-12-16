@@ -24,9 +24,14 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
+import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
+import com.donfuldauer.kggml.samples.showcase.models.CatalogSource
+import com.donfuldauer.kggml.samples.showcase.models.FakeModelStore
+import com.donfuldauer.kggml.samples.showcase.models.ModelKind
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeAudioCapture
 import com.donfuldauer.kggml.samples.showcase.whisper.FakeTranscriberFactory
 import com.donfuldauer.kggml.samples.showcase.whisper.STUDIO_BACKENDS
@@ -36,6 +41,8 @@ import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioContent
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioState
 import com.donfuldauer.kggml.samples.showcase.whisper.WhisperStudioTags
 import com.donfuldauer.kggml.samples.showcase.whisper.wavBytes
+import com.donfuldauer.kggml.whisper.SileroVadOptions
+import com.donfuldauer.kggml.whisper.streaming.VadDetector
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.Dispatchers
@@ -49,11 +56,17 @@ import kotlinx.coroutines.Dispatchers
 class WhisperStudioUiTest : UiTestBase() {
     private val mic = FakeAudioCapture()
 
+    private companion object {
+        const val SILERO_FILE = "ggml-silero-v6.2.0.bin"
+    }
+
     private fun ComposeUiTest.openStudio(
         factory: FakeTranscriberFactory = FakeTranscriberFactory(),
         files: Map<String, ByteArray> = emptyMap(),
         modelPath: String = "/models/ggml-tiny.en.bin",
         backgroundStressSupported: Boolean = false,
+        /** The Model Manager's store and catalog (the app's default model folder when `null`). */
+        models: ModelManagerEnvironment? = null,
     ) {
         val environment = WhisperStudioEnvironment(
             transcriberFactory = factory,
@@ -63,12 +76,22 @@ class WhisperStudioUiTest : UiTestBase() {
             backgroundStressSupported = backgroundStressSupported,
         )
         setContent {
-            ShowcaseApp(
-                inspector = { fakeSnapshot() },
-                ioDispatcher = Dispatchers.Unconfined,
-                initialDestination = ShowcaseDestination.WHISPER_STUDIO,
-                whisperEnvironment = environment,
-            )
+            if (models == null) {
+                ShowcaseApp(
+                    inspector = { fakeSnapshot() },
+                    ioDispatcher = Dispatchers.Unconfined,
+                    initialDestination = ShowcaseDestination.WHISPER_STUDIO,
+                    whisperEnvironment = environment,
+                )
+            } else {
+                ShowcaseApp(
+                    inspector = { fakeSnapshot() },
+                    ioDispatcher = Dispatchers.Unconfined,
+                    initialDestination = ShowcaseDestination.WHISPER_STUDIO,
+                    whisperEnvironment = environment,
+                    modelEnvironment = models,
+                )
+            }
         }
         onNodeWithTag(ShowcaseDestination.WHISPER_STUDIO.navTag).assertIsSelected()
         onNodeWithTag(ShowcaseDestination.WHISPER_STUDIO.screenTag).assertIsDisplayed()
@@ -273,6 +296,59 @@ class WhisperStudioUiTest : UiTestBase() {
         onNodeWithTag(WhisperStudioTags.STOP).performScrollTo().performClick()
         waitForTag("committed-0")
         assertEquals(listOf(true), factory.opened.single().streamFitAudio)
+    }
+
+    /** A Model Manager over an in-memory folder holding [installed] files, with a Silero VAD catalog entry. */
+    private fun vadModels(vararg installed: String) = ModelManagerEnvironment(
+        store = FakeModelStore().apply { installed.forEach { files[it] = 1000 } },
+        memoryObserver = ManualMemoryPressureObserver(),
+        residentBudgetBytes = 10_000,
+        catalog = listOf(
+            CatalogModel(
+                id = "silero",
+                displayName = "Test Silero VAD",
+                kind = ModelKind.VAD,
+                source = CatalogSource.Direct("https://example.invalid/$SILERO_FILE"),
+                fileName = SILERO_FILE,
+                approxSizeBytes = 1000,
+                license = "MIT",
+            ),
+        ),
+    )
+
+    @Test
+    fun sileroVadToggleIsDisabledUntilTheVadModelIsDownloaded() = runComposeUiTest {
+        openStudio(models = vadModels())
+        onNodeWithTag(WhisperStudioTags.SILERO_VAD).performScrollTo().assertIsOff().assertIsNotEnabled()
+        onNodeWithTag(WhisperStudioTags.SILERO_VAD_MISSING).assertExists()
+    }
+
+    @Test
+    @OptIn(ExperimentalKggmlApi::class)
+    fun downloadedSileroVadModelReachesFileTranscriptionAndLiveDictation() = runComposeUiTest {
+        val factory = FakeTranscriberFactory()
+        openStudio(factory = factory, files = mapOf("/audio/a.wav" to wavBytes(ShortArray(16_000))), models = vadModels(SILERO_FILE))
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodes(hasTestTag(WhisperStudioTags.SILERO_VAD_MISSING)).fetchSemanticsNodes().isEmpty()
+        }
+        onNodeWithTag(WhisperStudioTags.SILERO_VAD).performScrollTo().assertIsOff().assertIsEnabled().performClick()
+        onNodeWithTag(WhisperStudioTags.SILERO_VAD).assertIsOn()
+
+        onNodeWithTag(WhisperStudioTags.FILE_PATH).performScrollTo().performTextReplacement("/audio/a.wav")
+        onNodeWithTag(WhisperStudioTags.TRANSCRIBE_FILE).performScrollTo().performClick()
+        waitForText(WhisperStudioTags.STATUS, "Silero VAD: 1 speech region(s)")
+        val transcriber = factory.opened.single()
+        assertEquals("/data/models/$SILERO_FILE", transcriber.vadModelPath)
+        assertEquals(SileroVadOptions(), transcriber.transcribeOptions.single().vad)
+
+        onNodeWithTag(WhisperStudioTags.START).performScrollTo().performClick()
+        waitForText(WhisperStudioTags.ACTIVITY, "Listening")
+        onNodeWithTag(WhisperStudioTags.SILERO_VAD).assertIsNotEnabled()
+        mic.sendMs(100)
+        waitForText(WhisperStudioTags.PARTIAL, "word1")
+        onNodeWithTag(WhisperStudioTags.STOP).performScrollTo().performClick()
+        waitForTag("committed-0")
+        assertEquals(VadDetector.Silero(), transcriber.streamOptions.single().vad.detector)
     }
 
     @Test

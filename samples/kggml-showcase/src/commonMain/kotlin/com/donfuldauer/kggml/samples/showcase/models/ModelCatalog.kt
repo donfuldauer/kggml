@@ -13,6 +13,8 @@ enum class ModelKind(val label: String) {
 
     /** An ESRGAN / Real-ESRGAN network for `kggml-upscaler` (the Diffusion Studio's "Upscale" action). */
     UPSCALER("Upscaler (ESRGAN)"),
+    /** whisper.cpp's Silero voice activity detection model, used by the Whisper Studio's Silero VAD toggle (#302). */
+    VAD("Voice activity detection (whisper.cpp Silero VAD)"),
 }
 
 /**
@@ -102,6 +104,22 @@ val DEFAULT_MODEL_CATALOG: List<CatalogModel> = listOf(
         approxSizeBytes = 77_704_715L,
         license = "MIT",
         sha256 = "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+    ),
+    // Silero VAD v6.2.0 (snakers4/silero-vad, MIT) converted for whisper.cpp; pinned to the commit `main` pointed to on
+    // 2026-12-13. Loaded next to the Whisper model for the Whisper Studio's Silero VAD toggle (#302).
+    CatalogModel(
+        id = "silero-vad-v6.2.0",
+        displayName = "Silero VAD v6.2.0",
+        kind = ModelKind.VAD,
+        source = hub(
+            repo = "ggml-org/whisper-vad",
+            path = "ggml-silero-v6.2.0.bin",
+            commit = "9ffd54a1e1ee413ddf265af9913beaf518d1639b",
+        ),
+        fileName = "ggml-silero-v6.2.0.bin",
+        approxSizeBytes = 885_098L,
+        license = "MIT",
+        sha256 = "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987",
     ),
     CatalogModel(
         id = "qwen2.5-0.5b-instruct-q4km",

@@ -31,10 +31,11 @@ callback.
 
 ## Model Manager
 
-- **Catalog** (`ModelCatalog.kt`): Whisper tiny.en, Qwen2.5 0.5B Instruct Q4_K_M, SmolVLM 256M Instruct + its
-  `mmproj` projector, SD-Turbo Q8_0 and Stable Diffusion v1.5, all public files on Hugging Face, plus the
-  **Upscaler (ESRGAN)** Real-ESRGAN x4plus anime 6B (17.9 MB, BSD-3-Clause), a `CatalogSource.Direct` GitHub release
-  asset checked against its published SHA-256. Each Hugging Face entry is a
+- **Catalog** (`ModelCatalog.kt`): Whisper tiny.en, Silero VAD v6.2.0 (whisper.cpp's `ggml-silero-v6.2.0.bin`, 0.9 MB,
+  MIT), Qwen2.5 0.5B Instruct Q4_K_M, SmolVLM 256M Instruct + its `mmproj` projector, SD-Turbo Q8_0 and Stable
+  Diffusion v1.5, all public files on Hugging Face, plus the **Upscaler (ESRGAN)** Real-ESRGAN x4plus anime 6B
+  (17.9 MB, BSD-3-Clause), a `CatalogSource.Direct` GitHub release asset checked against its published SHA-256. Each
+  Hugging Face entry is a
   `CatalogSource.Hub` file (`HuggingFaceFile`) pinned to a commit, with the SHA-256 the Hub reports for it, so every
   download is size-checked and SHA-256 verified. Before downloading, `HuggingFaceResolver` resolves the file (commit,
   size, LFS SHA-256; kept as a `<file>.kggml.json` sidecar, so a pinned model resolves again offline); a Hub digest
@@ -53,7 +54,7 @@ callback.
   KV cache / compute / overhead breakdown. Files that are not GGUF / Whisper ggml (e.g. `.safetensors`) say so.
   **Inspect a model file** does the same for any path.
 - **Use in Chat / Whisper / Diffusion** hands the installed path to the matching screen (a vision LLM also gets its
-  installed projector).
+  installed projector; the Silero VAD model turns on the Whisper screen's **Silero VAD** toggle).
 - **Model picker on every feature screen:** the Whisper, Chat (model and vision projector) and Diffusion screens list
   the downloaded models that fit them (installed catalog models, then other files in the model folder matched by
   extension: `.bin` for Whisper, `.gguf` for Chat with `mmproj…` files offered as projectors, `.safetensors` / `.ckpt`
@@ -203,6 +204,13 @@ callback.
   `WhisperEncoderWindow.FitAudio()`, a window fitted to its audio instead of Whisper's fixed 30 s (experimental API;
   root README, "Shorter encoder window for live dictation"). Turns finish sooner on base and larger models; tiny.en
   can repeat words with it.
+- **Silero VAD** (off by default, #302; experimental API, root README, "Voice activity detection (Silero)"): disabled
+  until the catalog's **Silero VAD v6.2.0** model is downloaded in the Model Manager. Once it is, every Whisper model is
+  opened with `WhisperEngineOptions(vadModelPath = …)` (a model loaded before the download is opened again the first
+  time Silero VAD is used). File transcription then decodes only the detected speech
+  (`TranscriptionOptions(vad = SileroVadOptions())`; the status line adds `Silero VAD: N speech region(s)`), and live
+  dictation detects turns with `StreamingOptions(vad = VadConfig(detector = VadDetector.Silero()))` instead of the
+  energy threshold, which holds up far better in background noise.
 
 ## Running
 
@@ -258,7 +266,8 @@ libraries do not load (Robolectric, desktop without engine native paths) and fai
 - **commonTest** (desktop, iOS simulator, Android local and instrumented):
   - `WhisperStudioControllerTest` (`WhisperFakes.kt`): start / stop / cancel, backend switching and reload, partial
     vs. committed rendering, file transcription and its timing status (virtual clock), the detected language of the
-    transcript and Detect language, model-load / microphone / in-band stream errors, background stress.
+    transcript and Detect language, model-load / microphone / in-band stream errors, background stress, Silero VAD
+    (energy vs. Silero detector, `TranscriptionOptions.vad`, the toggle disabled without the VAD model).
   - `ModelManagerControllerTest` (`ModelFakes.kt`, an in-memory `ModelStore` with scripted `DownloadEvent`s): scan of
     installed / partial files, progress → verify → install → inspect, pause and resume from the `.part` file,
     SHA-256 mismatch, network failure, re-verification, delete / clear partials, "use", path inspection, manual and

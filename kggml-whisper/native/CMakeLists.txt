@@ -147,6 +147,7 @@ set(KGGML_WHISPER_SOURCES
     src/errors.cpp
     src/coreml_gate.cpp
     src/weight_alloc.cpp
+    src/vad_splice.cpp
     "${_kggml_whisper_patched_dir}/whisper.cpp"
     "${KGGML_WHISPER_SOURCE_DIR}/src/aneforge/whisper-aneforge.cpp"
 )
@@ -237,6 +238,7 @@ set(_kggml_own_sources
     src/errors.cpp
     src/coreml_gate.cpp
     src/weight_alloc.cpp
+    src/vad_splice.cpp
 )
 if(MSVC)
     target_compile_options(kggml_whisper PRIVATE /EHsc /utf-8)

@@ -151,6 +151,36 @@ KGGML_WHISPER_API kggml_status kggml_whisper_test_audio_ctx(const kggml_whisper_
 KGGML_WHISPER_API int32_t kggml_whisper_test_fit_audio_ctx(int32_t requested, int32_t model_ctx, size_t n_samples,
                                                            int32_t coreml);
 
+/* ---- Silero VAD (#302) ---------------------------------------------------------------------------------- */
+
+/** Number of whisper_full_with_state() calls (or their forced replacements) in this process. */
+KGGML_WHISPER_API int64_t kggml_whisper_test_full_call_count(void);
+
+/** Number of kggml_whisper_vad handles currently alive in this process. */
+KGGML_WHISPER_API int64_t kggml_whisper_test_live_vad_count(void);
+
+/**
+ * Arms a countdown on `vad`: once `n` detection blocks (30.72 s each) of a call ran, the call is cancelled as if
+ * aborted (a standalone call through the VAD's own flag, a transcription through its context's abort flag). -1 disarms.
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_vad_abort_after_blocks(kggml_whisper_vad * vad, int32_t n);
+
+/** Detection blocks the last call on `vad` ran. */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_vad_block_count(const kggml_whisper_vad * vad, int64_t * out);
+
+/** Spliced speech samples the last transcription with a VAD decoded (before padding) on `context` or `state`. */
+KGGML_WHISPER_API kggml_status kggml_whisper_test_spliced_samples(const kggml_whisper_context * context,
+                                                                  const kggml_whisper_state * state, int64_t * out);
+
+/** A log message: ggml_log_level as an int, the text. */
+typedef void (*kggml_whisper_test_log_fn)(int32_t level, const char * text, void * user_data);
+
+/**
+ * Sends every message that passes kggml's whisper log filter to `callback` instead of the logger it captured (NULL
+ * restores that logger). Installs the filter first if no context / VAD did yet.
+ */
+KGGML_WHISPER_API void kggml_whisper_test_capture_log(kggml_whisper_test_log_fn callback, void * user_data);
+
 #ifdef __cplusplus
 }
 #endif

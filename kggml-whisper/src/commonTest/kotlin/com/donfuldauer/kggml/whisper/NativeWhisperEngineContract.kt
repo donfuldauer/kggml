@@ -9,6 +9,8 @@ import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionEvent.CommittedSegment
 import com.donfuldauer.kggml.core.TranscriptionEvent.Completed
 import com.donfuldauer.kggml.core.TranscriptionWord
+import com.donfuldauer.kggml.whisper.streaming.VadConfig
+import com.donfuldauer.kggml.whisper.streaming.VadDetector
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -163,6 +165,46 @@ abstract class NativeWhisperEngineContract {
             assertEquals(1000L, engines[0].transcribe(noise(16_000)).audioDurationMs)
         } finally {
             engines.forEach { it.close() }
+        }
+    }
+
+    /** Silero VAD (#302) with the synthetic always / never speech models of [TinySileroModel]. */
+    @Test
+    fun sileroVadDetectsTranscribesAndStreams() = nativeTest {
+        val always = writeTempFile("kggml-silero-always-", TinySileroModel.bytes(TinySileroModel.Variant.ALWAYS))
+        val never = writeTempFile("kggml-silero-never-", TinySileroModel.bytes(TinySileroModel.Variant.NEVER))
+        val audio = noise(16_000 * 3)
+        val vadOptions = TranscriptionOptions(language = "en", maxTokens = 8, vad = SileroVadOptions())
+        val sileroStream = StreamingOptions(
+            transcription = TranscriptionOptions(language = "en", maxTokens = 8),
+            vad = VadConfig(detector = VadDetector.Silero()),
+            partialStepMs = 0,
+        )
+        try {
+            WhisperEngine(modelPath, BackendConfig.CPU, WhisperEngineOptions(vadModelPath = always)).use { engine ->
+                assertTrue(engine.hasVadModel)
+                assertEquals(listOf(SpeechRegion(0, 3_000)), engine.detectSpeech(audio))
+                val result = engine.transcribe(audio, options = vadOptions)
+                assertEquals(listOf(SpeechRegion(0, 3_000)), result.speechRegions)
+                for (segment in result.segments) assertTrue(segment.startMs in 0..segment.endMs && segment.endMs <= 3_000, "$segment")
+                val events = engine.transcribeStream(chunked(speech(2_000), silence(1_000)), options = sileroStream).toList()
+                assertIs<Completed>(events.last(), "$events")
+                for (c in events.filterIsInstance<CommittedSegment>()) assertTrue(c.endMs <= 3_000, "$c")
+            }
+            WhisperEngine(modelPath, BackendConfig.CPU, WhisperEngineOptions(vadModelPath = never)).use { engine ->
+                assertEquals(emptyList(), engine.detectSpeech(audio))
+                val result = engine.transcribe(audio, options = vadOptions)
+                assertEquals(emptyList(), result.speechRegions)
+                assertTrue(result.segments.isEmpty(), "${result.segments}")
+                val events = engine.transcribeStream(chunked(speech(2_000), silence(1_000)), options = sileroStream).toList()
+                assertEquals(listOf<TranscriptionEvent>(Completed(0, 3_000)), events)
+            }
+            assertFailsWith<ModelLoadException> {
+                WhisperEngine(modelPath, BackendConfig.CPU, WhisperEngineOptions(vadModelPath = "$never.missing"))
+            }
+        } finally {
+            deleteFile(always)
+            deleteFile(never)
         }
     }
 

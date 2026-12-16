@@ -35,9 +35,13 @@ add_executable(
     test_tokens.cpp
     test_language.cpp
     test_audio_ctx.cpp
+    test_vad.cpp
+    test_vad_splice.cpp
     tiny_model.cpp
+    tiny_silero_model.cpp
     # Internal (hidden-visibility) helpers under test are compiled straight into the test binary.
     ${PROJECT_SOURCE_DIR}/src/resampler.cpp
+    ${PROJECT_SOURCE_DIR}/src/vad_splice.cpp
 )
 
 target_include_directories(kggml_whisper_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${KGGML_SHARED_INCLUDE_DIR})
@@ -73,12 +77,13 @@ set_tests_properties(
     kggml_whisper_fuzz_corpus
     PROPERTIES FIXTURES_SETUP kggml_whisper_fuzz_corpus LABELS "kggml-whisper"
 )
-foreach(_target IN ITEMS resampler pcm)
+foreach(_target IN ITEMS resampler pcm vad_splice)
     add_executable(
         kggml_whisper_fuzz_${_target}_replay
         ${_kggml_fuzz_dir}/fuzz_${_target}.cpp
         ${_kggml_fuzz_dir}/replay_main.cpp
         ${PROJECT_SOURCE_DIR}/src/resampler.cpp
+        ${PROJECT_SOURCE_DIR}/src/vad_splice.cpp
     )
     target_include_directories(kggml_whisper_fuzz_${_target}_replay PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(kggml_whisper_fuzz_${_target}_replay PRIVATE kggml::whisper)
@@ -95,6 +100,6 @@ foreach(_target IN ITEMS resampler pcm)
         PROPERTIES FIXTURES_REQUIRED kggml_whisper_fuzz_corpus LABELS "kggml-whisper"
     )
 endforeach()
-foreach(_target IN ITEMS resampler pcm)
+foreach(_target IN ITEMS resampler pcm vad_splice)
     kggml_copy_runtime_dlls(kggml_whisper_fuzz_${_target}_replay)
 endforeach()

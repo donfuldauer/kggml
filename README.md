@@ -436,6 +436,56 @@ Run before a release on a desktop (JVM) or an Apple-silicon Mac; the random-weig
    200 ms of the printed start in both runs, and the DTW run must not be worse than the heuristic one. Words follow the
    text ("fellow Americans," keeps its comma), and no word has an empty text.
 
+#### Voice activity detection (Silero)
+
+Whisper decodes silence and noise too, and on them it tends to invent text ("Thank you.", repeated phrases). With a
+[Silero VAD](https://github.com/snakers4/silero-vad) model, `transcribe` detects the speech first and decodes only that
+(`TranscriptionOptions(vad = SileroVadOptions())`): long recordings with much silence get faster, and those
+hallucinations mostly go away. Segment, word and token times still refer to the whole input, and
+`TranscriptionResult.speechRegions` lists what was decoded; input without speech gives no segments. `detectSpeech`
+returns the speech regions without transcribing (for trimming, chapters or "skip silence" playback). In a stream,
+`VadConfig(detector = VadDetector.Silero())` segments the speech turns with Silero instead of the energy gate, which
+works far better in background noise (fans, traffic, music) where a fixed energy threshold either never ends a turn or
+clips quiet speech. Kggml ships no VAD weights: download `ggml-silero-v6.2.0.bin` (whisper.cpp's format, ~0.9 MB) with
+whisper.cpp's `models/download-vad-model.sh` or from [ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad)
+and pass its path as `WhisperEngineOptions.vadModelPath`; the model is MIT-licensed (Silero, by snakers4), and an app
+that ships it carries that notice. The VAD always runs on the CPU, whatever the engine's backend, so it is safe in the
+iOS background. Silero VAD is experimental API and needs `@OptIn(ExperimentalKggmlApi::class)`:
+
+<!-- snippet: whisper-silero-vad -->
+```kotlin
+// Silero voice activity detection is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun transcribeSpeechOnly(audio: FloatArray, microphone: Flow<ShortArray>) {
+    // ggml-silero-v6.2.0.bin: whisper.cpp's models/download-vad-model.sh, or huggingface.co/ggml-org/whisper-vad
+    val options = WhisperEngineOptions(vadModelPath = "/models/ggml-silero-v6.2.0.bin")
+    WhisperEngine(modelPath, options = options).use { engine ->
+        // Offline: only the detected speech is decoded; every time still refers to the whole recording.
+        val result = engine.transcribe(audio, options = TranscriptionOptions(vad = SileroVadOptions()))
+        result.speechRegions?.forEach { println("speech ${it.startMs}–${it.endMs} ms") }
+        println(result.text)
+        // Live: Silero instead of the energy gate segments the speech turns, robust in background noise.
+        val streaming = StreamingOptions(vad = VadConfig(detector = VadDetector.Silero()))
+        engine.transcribeStream(microphone, sampleRate = 48_000, options = streaming).collect { println(it) }
+    }
+}
+```
+
+#### Manual check: Silero VAD
+
+Run before a release on a desktop (JVM) or an Apple-silicon Mac (the synthetic test models only check the plumbing):
+
+1. Download `ggml-base.en.bin` and `ggml-silero-v6.2.0.bin`, and record (or take) a 1–3 minute English clip with long
+   pauses (10 s or more of silence or room noise between sentences).
+2. Transcribe it with and without `TranscriptionOptions(vad = SileroVadOptions())` (the snippet above, or the
+   showcase's Whisper Studio with its "Silero VAD" toggle). With the VAD, `speechRegions` must cover every sentence and
+   none of the long pauses, every segment's times must fall on its sentence in the recording, the transcription must
+   be faster, and invented text in the pauses ("Thank you.", repeated phrases) must be gone.
+3. Stream the clip with a fan, music or traffic noise playing in the background (the showcase's live dictation with
+   the toggle on and off): with `VadDetector.Silero()` every sentence must end its turn within about a second after
+   it ends, while the default energy gate keeps a turn open through the noise (or clips quiet words) at the same
+   volume.
+
 #### Microphone capture (`kggml-audio`)
 
 The optional `kggml-audio` module turns the device microphone into the `Flow<FloatArray>` that `transcribeStream`

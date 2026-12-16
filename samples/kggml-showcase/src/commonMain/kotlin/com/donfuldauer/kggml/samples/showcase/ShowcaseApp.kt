@@ -210,6 +210,12 @@ fun ShowcaseApp(
                         selectedName = ShowcaseDestination.WHISPER_STUDIO.name
                     }
 
+                    ModelKind.VAD -> {
+                        whisperStudio.setVadModelPath(path)
+                        whisperStudio.setSileroVad(true)
+                        selectedName = ShowcaseDestination.WHISPER_STUDIO.name
+                    }
+
                     ModelKind.LLM, ModelKind.VISION_LLM -> {
                         val projector = model.projectorId?.let { id ->
                             manager.state.value.rows.firstOrNull { it.model.id == id }?.installedPath
@@ -244,6 +250,9 @@ fun ShowcaseApp(
     // The Diffusion Studio's "Upscale" action uses an installed upscaler model; it disappears when none is left.
     val upscalerPaths = models.choicesFor(ModelSlot.UPSCALER).map { it.path }
     LaunchedEffect(diffusionStudio, upscalerPaths) { diffusionStudio.setUpscalerChoices(upscalerPaths) }
+    // The Whisper Studio's Silero VAD toggle follows the downloaded VAD model (#302).
+    val vadModelPath = models.rows.firstOrNull { it.model.kind == ModelKind.VAD && it.isInstalled }?.installedPath
+    LaunchedEffect(whisperStudio, vadModelPath) { whisperStudio.setVadModelPath(vadModelPath) }
 
     MaterialTheme {
         val selected = ShowcaseDestination.valueOf(selectedName)

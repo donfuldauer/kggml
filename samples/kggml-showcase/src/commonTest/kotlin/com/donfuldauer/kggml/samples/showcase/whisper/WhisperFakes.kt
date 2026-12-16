@@ -6,6 +6,8 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
+import com.donfuldauer.kggml.whisper.StreamingOptions
+import com.donfuldauer.kggml.whisper.TranscriptionOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -46,7 +48,10 @@ class FakeAudioCapture(val format: CaptureFormat = CaptureFormat(48_000, 1)) : A
  * completes. With word timestamps requested, the committed segment carries one word per chunk spanning that chunk,
  * with the probability [wordProbability] gives its 0-based index. [streamError] instead ends the stream with an
  * in-band error after the first chunk. A file [transcribe] returns [fileSegments], without their words unless word
- * timestamps were requested (as the engine does).
+ * timestamps were requested (as the engine does), and with Silero VAD reports [fileSpeechRegions] speech regions. Like
+ * the engine, Silero VAD without a [vadModelPath] throws `IllegalArgumentException`. The SDK options each call maps to
+ * (`studioStreamingOptions` / `StudioDecoding.toTranscriptionOptions`) are recorded in [streamOptions] and
+ * [transcribeOptions].
  */
 class FakeTranscriber(
     override val modelPath: String,
@@ -72,6 +77,9 @@ class FakeTranscriber(
     /** What the device profile filled in when the model was opened; `null` reports [config] unchanged. */
     var profileConfig: BackendConfig? = null,
     var wordProbability: (Int) -> Float = { 0.9f },
+    override val vadModelPath: String? = null,
+    /** Speech regions a file transcription with Silero VAD reports. */
+    var fileSpeechRegions: Int = 1,
 ) : Transcriber {
     val reinitialized = mutableListOf<BackendConfig>()
     val transcribedFiles = mutableListOf<PcmAudio>()
@@ -83,6 +91,12 @@ class FakeTranscriber(
 
     /** `fitAudio` of every [stream] call, in order. */
     val streamFitAudio = mutableListOf<Boolean>()
+
+    /** The SDK streaming options of every [stream] call, in order. */
+    val streamOptions = mutableListOf<StreamingOptions>()
+
+    /** The SDK transcription options of every [transcribe] call, in order. */
+    val transcribeOptions = mutableListOf<TranscriptionOptions>()
     val transcribeWordTimestamps = mutableListOf<Boolean>()
     var closed = false
         private set
@@ -110,9 +124,12 @@ class FakeTranscriber(
         format: CaptureFormat,
         wordTimestamps: Boolean,
         fitAudio: Boolean,
+        sileroVad: Boolean,
     ): Flow<TranscriptionEvent> = flow {
         streamWordTimestamps += wordTimestamps
         streamFitAudio += fitAudio
+        streamOptions += studioStreamingOptions(wordTimestamps, fitAudio, sileroVad)
+        require(!sileroVad || vadModelPath != null) { "VadDetector.Silero needs WhisperEngineOptions.vadModelPath" }
         var samples = 0L
         val words = mutableListOf<String>()
         val timedWords = mutableListOf<TranscriptionWord>()
@@ -139,13 +156,20 @@ class FakeTranscriber(
     }
 
     @OptIn(ExperimentalKggmlApi::class)
-    override suspend fun transcribe(audio: PcmAudio, decoding: StudioDecoding, wordTimestamps: Boolean): FileTranscript {
+    override suspend fun transcribe(
+        audio: PcmAudio,
+        decoding: StudioDecoding,
+        wordTimestamps: Boolean,
+        sileroVad: Boolean,
+    ): FileTranscript {
         transcribedFiles += audio
         transcribeDecodings += decoding
         transcribeWordTimestamps += wordTimestamps
+        transcribeOptions += decoding.toTranscriptionOptions(wordTimestamps, sileroVad)
+        require(!sileroVad || vadModelPath != null) { "TranscriptionOptions.vad needs WhisperEngineOptions.vadModelPath" }
         delay(transcribeDelayMs)
         val segments = if (wordTimestamps) fileSegments else fileSegments.map { it.copy(words = emptyList()) }
-        return FileTranscript(segments, fileLanguage, fileLanguageProbability)
+        return FileTranscript(segments, fileLanguage, fileLanguageProbability, if (sileroVad) fileSpeechRegions else null)
     }
 
     override suspend fun detectLanguage(audio: PcmAudio): List<LanguageGuess> {
@@ -178,16 +202,21 @@ class FakeTranscriber(
     }
 }
 
-/** Records every [open] and hands out [FakeTranscriber]s (or throws [failure]). */
+/**
+ * Records every [open] and hands out [FakeTranscriber]s (or throws [failure]; [vadFailure] only when a VAD model is
+ * passed, like an unreadable VAD file).
+ */
 class FakeTranscriberFactory(
     var failure: Throwable? = null,
+    var vadFailure: Throwable? = null,
     private val configure: (FakeTranscriber) -> Unit = {},
 ) : TranscriberFactory {
     val opened = mutableListOf<FakeTranscriber>()
 
-    override suspend fun open(modelPath: String, config: BackendConfig): Transcriber {
+    override suspend fun open(modelPath: String, config: BackendConfig, vadModelPath: String?): Transcriber {
         failure?.let { throw it }
-        return FakeTranscriber(modelPath, config).also(configure).also { opened += it }
+        if (vadModelPath != null) vadFailure?.let { throw it }
+        return FakeTranscriber(modelPath, config, vadModelPath = vadModelPath).also(configure).also { opened += it }
     }
 }
 

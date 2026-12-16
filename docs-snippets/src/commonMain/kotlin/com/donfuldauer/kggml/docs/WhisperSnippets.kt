@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.TranscriptionEvent
+import com.donfuldauer.kggml.whisper.SileroVadOptions
 import com.donfuldauer.kggml.whisper.StreamingOptions
 import com.donfuldauer.kggml.whisper.TimestampOptions
 import com.donfuldauer.kggml.whisper.TranscriptionOptions
@@ -12,6 +13,8 @@ import com.donfuldauer.kggml.whisper.WhisperDecoding
 import com.donfuldauer.kggml.whisper.WhisperEncoderWindow
 import com.donfuldauer.kggml.whisper.WhisperEngine
 import com.donfuldauer.kggml.whisper.WhisperEngineOptions
+import com.donfuldauer.kggml.whisper.streaming.VadConfig
+import com.donfuldauer.kggml.whisper.streaming.VadDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -121,6 +124,27 @@ internal suspend fun whisperDetectLanguage(modelPath: String, pcm: FloatArray) {
     }
     // snippet:end whisper-detect-language
     transcribeInItsLanguage(pcm)
+}
+
+internal suspend fun whisperSileroVad(modelPath: String, pcm: FloatArray, mic: Flow<ShortArray>) {
+    // snippet:start whisper-silero-vad
+    // Silero voice activity detection is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun transcribeSpeechOnly(audio: FloatArray, microphone: Flow<ShortArray>) {
+        // ggml-silero-v6.2.0.bin: whisper.cpp's models/download-vad-model.sh, or huggingface.co/ggml-org/whisper-vad
+        val options = WhisperEngineOptions(vadModelPath = "/models/ggml-silero-v6.2.0.bin")
+        WhisperEngine(modelPath, options = options).use { engine ->
+            // Offline: only the detected speech is decoded; every time still refers to the whole recording.
+            val result = engine.transcribe(audio, options = TranscriptionOptions(vad = SileroVadOptions()))
+            result.speechRegions?.forEach { println("speech ${it.startMs}–${it.endMs} ms") }
+            println(result.text)
+            // Live: Silero instead of the energy gate segments the speech turns, robust in background noise.
+            val streaming = StreamingOptions(vad = VadConfig(detector = VadDetector.Silero()))
+            engine.transcribeStream(microphone, sampleRate = 48_000, options = streaming).collect { println(it) }
+        }
+    }
+    // snippet:end whisper-silero-vad
+    transcribeSpeechOnly(pcm, mic)
 }
 
 internal suspend fun whisperBackground(modelPath: String, appScope: CoroutineScope) {

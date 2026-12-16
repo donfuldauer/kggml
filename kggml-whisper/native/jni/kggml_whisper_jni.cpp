@@ -34,6 +34,7 @@
 #include <exception>
 #include <new>
 #include <string>
+#include <algorithm>
 #include <array>
 #include <utility>
 #include <vector>
@@ -48,11 +49,12 @@ constexpr jint kVersionSystemInfo = 3;
 
 // Layout of the `ints` argument of nativeTranscribe(); mirrored by KggmlWhisperJni.TRANSCRIBE_* in Kotlin.
 // n_threads, translate, no_context, single_segment, no_timestamps, max_tokens, decoding, best_of, beam_size,
-// suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word, audio_ctx
-constexpr jsize kTranscribeIntCount = 15;
+// suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word, audio_ctx, then the VAD's (#302)
+// min_speech_ms, min_silence_ms, max_speech_s, speech_pad_ms, overlap_ms
+constexpr jsize kTranscribeIntCount = 20;
 // Layout of the `floats` argument: temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold,
-// thold_pt, thold_ptsum.
-constexpr jsize kTranscribeFloatCount = 7;
+// thold_pt, thold_ptsum, vad threshold.
+constexpr jsize kTranscribeFloatCount = 8;
 // Slots of the `out` argument of nativeGetSegmentTokenData(): ids (int[]), flags (int[]), times (long[], t0, t1,
 // dtw_t0, dtw_t1 per token), probs (float[], p, plog per token), texts (byte[][]).
 constexpr jsize kTokenDataSlots = 5;
@@ -124,6 +126,10 @@ kggml_whisper_state * state_from_handle(jlong handle) {
     return reinterpret_cast<kggml_whisper_state *>(static_cast<intptr_t>(handle));
 }
 
+kggml_whisper_vad * vad_from_handle(jlong handle) {
+    return reinterpret_cast<kggml_whisper_vad *>(static_cast<intptr_t>(handle));
+}
+
 kggml_whisper_resampler * resampler_from_handle(jlong handle) {
     return reinterpret_cast<kggml_whisper_resampler *>(static_cast<intptr_t>(handle));
 }
@@ -139,7 +145,8 @@ struct TranscribeArgs {
     kggml_whisper_transcribe_params params{};
     jint status = KGGML_STATUS_OK;
 
-    TranscribeArgs(JNIEnv * env, jbyteArray lang, jbyteArray initial_prompt, jintArray ints, jfloatArray floats)
+    TranscribeArgs(JNIEnv * env, jbyteArray lang, jbyteArray initial_prompt, jintArray ints, jfloatArray floats,
+                   jlong vad)
         : language(env, lang), prompt(env, initial_prompt) {
         if (language.has_nul() || prompt.has_nul()) {
             status = KGGML_STATUS_INVALID_ARGUMENT;
@@ -170,6 +177,13 @@ struct TranscribeArgs {
         params.max_len = flags[12];
         params.split_on_word = flags[13];
         params.audio_ctx = flags[14];
+        params.vad = vad_from_handle(vad);
+        params.vad_params.min_speech_ms = flags[15];
+        params.vad_params.min_silence_ms = flags[16];
+        params.vad_params.max_speech_s = flags[17];
+        params.vad_params.speech_pad_ms = flags[18];
+        params.vad_params.overlap_ms = flags[19];
+        params.vad_params.threshold = values[7];
         params.thold_pt = values[5];
         params.thold_ptsum = values[6];
         params.temperature = values[0];
@@ -328,6 +342,19 @@ jint read_token_data(JNIEnv * env, jobjectArray out, const Read & read) {
     if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
     tokens.resize(static_cast<size_t>(got));
     return write_token_data(env, tokens, out);
+}
+
+/// Writes `regions` as start, end pairs into a new long[] in `out[0]`.
+jint put_regions(JNIEnv * env, const std::vector<kggml_whisper_speech_region> & regions, jobjectArray out) {
+    std::vector<jlong> flat;
+    flat.reserve(regions.size() * 2);
+    for (const auto & r : regions) {
+        flat.push_back(r.start_ms);
+        flat.push_back(r.end_ms);
+    }
+    jlongArray array = new_long_array(env, flat);
+    if (array == nullptr) return KGGML_STATUS_OUT_OF_MEMORY;
+    return put_slot(env, out, 0, array) ? KGGML_STATUS_OK : KGGML_STATUS_NATIVE_FAILURE;
 }
 
 bool segment_out_arrays_valid(JNIEnv * env, jlongArray times, jfloatArray probs, jobjectArray text) {
@@ -509,13 +536,14 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAbortRequested)(JNIEnv *, jclass, jlong h
  * Transcribes `count` 16 kHz mono samples of `samples`, copied into native memory first so no JNI critical region
  * is held during inference (#218). `ints` holds n_threads, translate, no_context, single_segment, no_timestamps,
  * max_tokens, decoding, best_of, beam_size, suppress_blank, suppress_nst, token_timestamps, max_len, split_on_word,
- * audio_ctx;
- * `floats` temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold, thold_pt, thold_ptsum.
+ * audio_ctx, vad min_speech_ms, min_silence_ms, max_speech_s, speech_pad_ms, overlap_ms;
+ * `floats` temperature, temperature_inc, no_speech_thold, entropy_thold, logprob_thold, thold_pt, thold_ptsum, vad
+ * threshold; `vad` a kggml_whisper_vad handle or 0 (#302).
  * Returns a kggml_status.
  */
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong handle, jfloatArray samples, jint count,
                                                    jbyteArray language, jbyteArray initialPrompt, jintArray ints,
-                                                   jfloatArray floats) {
+                                                   jfloatArray floats, jlong vad) {
     return jni_guard([&]() -> jint {
         if (samples == nullptr || ints == nullptr || floats == nullptr || count < 0 ||
             env->GetArrayLength(samples) < count || env->GetArrayLength(ints) < kTranscribeIntCount ||
@@ -523,7 +551,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong h
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
         // Every JNI call that is not allowed inside a critical region happens first.
-        const TranscribeArgs args(env, language, initialPrompt, ints, floats);
+        const TranscribeArgs args(env, language, initialPrompt, ints, floats, vad);
         if (args.status != KGGML_STATUS_OK) return args.status;
 
         const std::vector<float> pcm = copy_samples(env, samples, count);
@@ -658,6 +686,140 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeResultLanguage)(JNIEnv * env, jclass, jlo
 }
 
 /* ---------------------------------------------------------------------------------------------------- */
+/* Silero VAD (#302)                                                                                     */
+/* ---------------------------------------------------------------------------------------------------- */
+
+/** kggml_whisper_vad_init_from_file(); `outHandle[0]` receives the handle. */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeVadInit)(JNIEnv * env, jclass, jbyteArray modelPath, jint threads,
+                                                jlongArray outHandle) {
+    return jni_guard([&]() -> jint {
+        if (modelPath == nullptr || outHandle == nullptr || env->GetArrayLength(outHandle) < 1) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const Utf8Bytes path(env, modelPath);
+        if (path.has_nul()) return KGGML_STATUS_INVALID_ARGUMENT;
+        kggml_whisper_vad * vad = nullptr;
+        const kggml_status status = kggml_whisper_vad_init_from_file(path.c_str(), threads, &vad);
+        const jlong out = to_handle(vad);
+        env->SetLongArrayRegion(outHandle, 0, 1, &out);
+        return static_cast<jint>(status);
+    });
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeVadFree)(JNIEnv *, jclass, jlong vad) {
+    kggml_whisper_vad_free(vad_from_handle(vad));
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeVadWindowSamples)(JNIEnv * env, jclass, jlong vad, jintArray out) {
+    return jni_guard([&]() -> jint {
+        if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t value = 0;
+        const kggml_status status = kggml_whisper_vad_window_samples(vad_from_handle(vad), &value);
+        const jint out_value = value;
+        env->SetIntArrayRegion(out, 0, 1, &out_value);
+        return static_cast<jint>(status);
+    });
+}
+
+JNIEXPORT jint JNICALL KGGML_JNI(nativeVadReset)(JNIEnv *, jclass, jlong vad) {
+    return jni_guard([&]() -> jint { return static_cast<jint>(kggml_whisper_vad_reset(vad_from_handle(vad))); });
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeVadRequestAbort)(JNIEnv *, jclass, jlong vad) {
+    kggml_whisper_vad_request_abort(vad_from_handle(vad));
+}
+
+JNIEXPORT void JNICALL KGGML_JNI(nativeVadClearAbort)(JNIEnv *, jclass, jlong vad) {
+    kggml_whisper_vad_clear_abort(vad_from_handle(vad));
+}
+
+/**
+ * kggml_whisper_vad_probabilities() on samples[offset, offset + count), copied into native memory first (#218): `probs`
+ * receives the probabilities, `outCount[0]` their number (also on BUFFER_TOO_SMALL).
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeVadProbabilities)(JNIEnv * env, jclass, jlong vad, jfloatArray samples,
+                                                         jint offset, jint count, jfloatArray probs,
+                                                         jintArray outCount) {
+    return jni_guard([&]() -> jint {
+        if (samples == nullptr || probs == nullptr || outCount == nullptr || env->GetArrayLength(outCount) < 1 ||
+            offset < 0 || count < 0 || env->GetArrayLength(samples) - offset < count) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        std::vector<float> pcm(static_cast<size_t>(count));
+        if (count > 0) env->GetFloatArrayRegion(samples, offset, count, pcm.data());
+        const jsize capacity = env->GetArrayLength(probs);
+        std::vector<float> result(static_cast<size_t>(capacity));
+        int32_t n = 0;
+        const kggml_status status = kggml_whisper_vad_probabilities(
+            vad_from_handle(vad), pcm.data(), count, result.empty() ? nullptr : result.data(), capacity, &n);
+        if (status == KGGML_STATUS_OK && n > 0) env->SetFloatArrayRegion(probs, 0, n, result.data());
+        const jint out_n = n;
+        env->SetIntArrayRegion(outCount, 0, 1, &out_n);
+        return static_cast<jint>(status);
+    });
+}
+
+/**
+ * kggml_whisper_vad_detect_speech() on samples[0, count) (copied first, #218). `ints` = min_speech_ms, min_silence_ms,
+ * max_speech_s, speech_pad_ms, overlap_ms; `threshold`. `out[0]` receives the regions as start, end pairs (long[]).
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeVadDetectSpeech)(JNIEnv * env, jclass, jlong vad, jfloatArray samples,
+                                                        jint count, jintArray ints, jfloat threshold,
+                                                        jobjectArray out) {
+    return jni_guard([&]() -> jint {
+        if (samples == nullptr || ints == nullptr || out == nullptr || count < 0 ||
+            env->GetArrayLength(samples) < count || env->GetArrayLength(ints) < 5 || env->GetArrayLength(out) < 1) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        std::array<jint, 5> values{};
+        env->GetIntArrayRegion(ints, 0, 5, values.data());
+        kggml_whisper_vad_params params{};
+        params.threshold = threshold;
+        params.min_speech_ms = values[0];
+        params.min_silence_ms = values[1];
+        params.max_speech_s = values[2];
+        params.speech_pad_ms = values[3];
+        params.overlap_ms = values[4];
+        const std::vector<float> pcm = copy_samples(env, samples, count);
+        kggml_whisper_vad * handle = vad_from_handle(vad);
+        int32_t n = 0;
+        kggml_status status = kggml_whisper_vad_detect_speech(handle, pcm.data(), count, &params, nullptr, 0, &n);
+        std::vector<kggml_whisper_speech_region> regions;
+        if (status == KGGML_STATUS_BUFFER_TOO_SMALL) {
+            // The detection result is kept for exactly this retry with the same samples, count and params.
+            regions.resize(static_cast<size_t>(n));
+            status = kggml_whisper_vad_detect_speech(handle, pcm.data(), count, &params, regions.data(), n, &n);
+            regions.resize(static_cast<size_t>(std::max(n, 0)));
+        }
+        if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
+        return put_regions(env, regions, out);
+    });
+}
+
+/**
+ * The speech regions of the last transcription with a VAD on context `handle` (`state` = 0) or on `state`: `out[0]`
+ * receives start, end pairs (long[]).
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeSpeechRegions)(JNIEnv * env, jclass, jlong handle, jlong state,
+                                                      jobjectArray out) {
+    return jni_guard([&]() -> jint {
+        if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;
+        int32_t n = 0;
+        kggml_status status = state != 0 ? kggml_whisper_state_speech_region_count(state_from_handle(state), &n)
+                                         : kggml_whisper_speech_region_count(from_handle(handle), &n);
+        if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
+        std::vector<kggml_whisper_speech_region> regions(static_cast<size_t>(std::max(n, 0)));
+        for (int32_t i = 0; i < n; ++i) {
+            auto * r = &regions[static_cast<size_t>(i)];
+            status = state != 0 ? kggml_whisper_state_get_speech_region(state_from_handle(state), i, r)
+                                : kggml_whisper_get_speech_region(from_handle(handle), i, r);
+            if (status != KGGML_STATUS_OK) return static_cast<jint>(status);
+        }
+        return put_regions(env, regions, out);
+    });
+}
+
+/* ---------------------------------------------------------------------------------------------------- */
 /* Streaming states                                                                                      */
 /* ---------------------------------------------------------------------------------------------------- */
 
@@ -714,7 +876,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeAudioContextSize)(JNIEnv * env, jclass, j
 JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass, jlong handle, jlong state,
                                                             jfloatArray samples, jint count, jbyteArray language,
                                                             jbyteArray initialPrompt, jintArray ints,
-                                                            jfloatArray floats, jintArray promptTokens,
+                                                            jfloatArray floats, jlong vad, jintArray promptTokens,
                                                             jint promptCount, jobject listener) {
     return jni_guard([&]() -> jint {
         if (samples == nullptr || ints == nullptr || floats == nullptr || count < 0 ||
@@ -723,7 +885,7 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithState)(JNIEnv * env, jclass
             (promptCount > 0 && (promptTokens == nullptr || env->GetArrayLength(promptTokens) < promptCount))) {
             return KGGML_STATUS_INVALID_ARGUMENT;
         }
-        const TranscribeArgs args(env, language, initialPrompt, ints, floats);
+        const TranscribeArgs args(env, language, initialPrompt, ints, floats, vad);
         if (args.status != KGGML_STATUS_OK) return args.status;
 
         std::vector<int32_t> prompt(static_cast<size_t>(promptCount));
@@ -1033,6 +1195,24 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTestAudioCtx)(JNIEnv *, jclass, jlong han
 JNIEXPORT jlong JNICALL KGGML_JNI(nativeTestLiveStateCount)(JNIEnv *, jclass) {
 #if defined(KGGML_WHISPER_TEST_HOOKS)
     return static_cast<jlong>(kggml_whisper_test_live_state_count());
+#else
+    return -1;
+#endif
+}
+
+/** Live kggml_whisper_vad handles in this process (#302), or -1 when test hooks are unavailable. */
+JNIEXPORT jlong JNICALL KGGML_JNI(nativeTestLiveVadCount)(JNIEnv *, jclass) {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    return static_cast<jlong>(kggml_whisper_test_live_vad_count());
+#else
+    return -1;
+#endif
+}
+
+/** whisper_full_with_state() calls in this process (#302), or -1 when test hooks are unavailable. */
+JNIEXPORT jlong JNICALL KGGML_JNI(nativeTestFullCallCount)(JNIEnv *, jclass) {
+#if defined(KGGML_WHISPER_TEST_HOOKS)
+    return static_cast<jlong>(kggml_whisper_test_full_call_count());
 #else
     return -1;
 #endif
