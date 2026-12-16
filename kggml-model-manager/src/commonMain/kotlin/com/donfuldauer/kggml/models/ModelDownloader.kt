@@ -128,6 +128,10 @@ public sealed interface DownloadEvent {
  * - Network errors and HTTP 408/429/5xx are retried up to [maxRetries] times in a row with exponential backoff
  *   starting at [initialRetryDelay]; the counter resets after every chunk that makes progress.
  * - Servers that ignore `Range` (HTTP 200) restart the download from byte 0.
+ * - A range response announcing a different total size than an earlier response of the same download means the remote
+ *   file changed: the partial file is discarded and the download restarts from byte 0, so bytes of two versions are
+ *   never joined. (A partial file left by an earlier download is resumed without that check; set
+ *   [DownloadRequest.expectedSha256] to verify it.)
  * - The finished file's size and SHA-256 are verified before it is atomically moved to the destination; on a
  *   mismatch the partial file is deleted so the next attempt starts clean.
  * - Downloads to the same destination in this process run one after the other (any [ModelDownloader] instance), so
@@ -194,7 +198,9 @@ public class ModelDownloader(
         var done = total != null && position == total
         while (!done) {
             currentCoroutineContext().ensureActive()
-            val end = (position + chunkSizeBytes - 1).let { if (total != null) minOf(it, total - 1) else it }
+            // Saturates: position + chunkSizeBytes can exceed Long.MAX_VALUE for a huge chunk size.
+            val chunkEnd = if (position > Long.MAX_VALUE - chunkSizeBytes) Long.MAX_VALUE else position + chunkSizeBytes - 1
+            val end = if (total != null) minOf(chunkEnd, total - 1) else chunkEnd
             val headers = request.headers + ("Range" to "bytes=$position-$end")
             val outcome = try {
                 transport.get(request.url, headers) { response ->
@@ -261,6 +267,13 @@ public class ModelDownloader(
                 }
                 val total = range.total ?: knownTotal
                 checkAnnouncedSize(request, total)
+                if (knownTotal != null && range.total != null && range.total != knownTotal) {
+                    // The remote file changed since an earlier response of this download: the partial file holds bytes
+                    // of the old version, so start over instead of appending the new one's.
+                    fileSystem.delete(request.partialPath)
+                    state.total = range.total
+                    return ChunkOutcome(0, range.total, finished = false, restarted = true)
+                }
                 // Kept across a transport retry, like the 200 branch's: a later headerless 416 must not take a
                 // truncated partial for the whole file (#387).
                 if (total != null) state.total = total

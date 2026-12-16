@@ -486,4 +486,30 @@ class ModelDownloaderTest {
         assertTrue(second.await().alreadyPresent)
         assertContentEquals(content, fs.files[dest])
     }
+
+    @Test
+    fun aRemoteFileReplacedMidDownloadRestartsInsteadOfMixingVersions() = runTest {
+        // The first chunk comes from a 1000-byte file, then the server serves a 600-byte replacement: its Content-Range
+        // announces another total, so the partial file (bytes of the old version) is discarded and fetched again.
+        val replacement = ByteArray(600) { (it * 13 + 1).toByte() }
+        val swapping = object : HttpTransport {
+            override suspend fun <T> get(url: String, headers: Map<String, String>, handle: suspend (HttpResponse) -> T): T {
+                if (server.requests.isNotEmpty()) server.content = replacement
+                return server.get(url, headers, handle)
+            }
+        }
+        val completed = downloaderWith(swapping, retries = 0).downloadTo(request(sha256 = null, size = null))
+        assertEquals(replacement.size.toLong(), completed.sizeBytes)
+        assertContentEquals(replacement, fs.files[dest])
+        assertEquals(0L, completed.resumedFromBytes)
+    }
+
+    @Test
+    fun rangeEndSaturatesInsteadOfOverflowingForAHugeChunkSize() = runTest {
+        fs.files[part] = content.copyOf(10)
+        val completed = downloader(chunk = Long.MAX_VALUE).downloadTo(request(sha256 = null, size = null))
+        assertEquals("bytes=10-${Long.MAX_VALUE}", server.requests.first()["Range"])
+        assertContentEquals(content, fs.files[dest])
+        assertEquals(10L, completed.resumedFromBytes)
+    }
 }
