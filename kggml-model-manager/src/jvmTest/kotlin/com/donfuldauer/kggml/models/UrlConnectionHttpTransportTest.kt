@@ -24,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -340,6 +341,26 @@ class UrlConnectionHttpTransportTest {
         val e = assertFailsWith<DownloadTransportException> { transport.get(target, emptyMap()) { it.statusCode } }
         assertTrue(e.message!!.startsWith("cannot connect to $target"), e.message)
         assertTrue(e.cause is IOException)
+    }
+
+    @Test
+    fun errorsDoNotRevealQueriesOrUserinfo() = runBlocking {
+        // A presigned redirect target (the signature is a credential) on a port nothing listens on.
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        server.createContext("/presigned") { ex ->
+            ex.responseHeaders.add("Location", "http://127.0.0.1:$port/p?X-Amz-Signature=SECRETSIG#frag")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        val redirected = assertFailsWith<DownloadTransportException> {
+            transport.get("http://127.0.0.1:${server.address.port}/presigned", emptyMap()) { it.statusCode }
+        }
+        assertEquals("cannot connect to http://127.0.0.1:$port/p", redirected.message!!.substringBefore(": "))
+        val direct = assertFailsWith<DownloadTransportException> {
+            transport.get("http://user:SECRETPW@127.0.0.1:$port/q?token=SECRETTOKEN", emptyMap()) { it.statusCode }
+        }
+        assertTrue(direct.message!!.startsWith("cannot connect to http://127.0.0.1:$port/q:"), direct.message)
+        for (e in listOf(redirected, direct)) assertFalse(Regex("SECRET|#frag").containsMatchIn(e.message!!), e.message)
     }
 
     @Test

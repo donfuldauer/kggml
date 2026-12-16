@@ -16,6 +16,7 @@ internal object UrlPolicy {
     private const val HTTPS = "https"
     private const val HTTP_PORT = 80
     private const val HTTPS_PORT = 443
+    private const val SCHEME_SEPARATOR_LENGTH = 3
 
     // scheme://[userinfo@]host[:port][/path|?query|#fragment]; host is a bracketed IPv6 literal or a reg-name.
     private val ABSOLUTE_URL =
@@ -61,11 +62,24 @@ internal object UrlPolicy {
         val target = originOf(to)
         val targetScheme = target?.scheme
         return when {
-            targetScheme != HTTP && targetScheme != HTTPS -> "refused redirect from $from to unsupported URL $to"
+            targetScheme != HTTP && targetScheme != HTTPS ->
+                "refused redirect from ${redact(from)} to unsupported URL ${redact(to)}"
             targetScheme == HTTP && originOf(from)?.scheme != HTTP ->
-                "refused redirect from HTTPS to plain HTTP ($from -> $to)"
+                "refused redirect from HTTPS to plain HTTP (${redact(from)} -> ${redact(to)})"
             else -> null
         }
+    }
+
+    /**
+     * [url] without its userinfo, query and fragment, for error messages: a password or a presigned redirect's query
+     * (for example `X-Amz-Signature`) is a credential.
+     */
+    fun redact(url: String): String {
+        val withoutQuery = url.substringBefore('#').substringBefore('?')
+        val authorityStart = withoutQuery.indexOf("://").takeIf { it >= 0 }?.plus(SCHEME_SEPARATOR_LENGTH) ?: return withoutQuery
+        val authorityEnd = withoutQuery.indexOf('/', authorityStart).takeIf { it >= 0 } ?: withoutQuery.length
+        val at = withoutQuery.lastIndexOf('@', authorityEnd - 1)
+        return if (at >= authorityStart) withoutQuery.removeRange(authorityStart, at + 1) else withoutQuery
     }
 
     /**
