@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.InferenceCancelledException
+import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.runtime.KggmlRuntime
@@ -152,6 +153,13 @@ abstract class NativeUpscalerContract {
         }
         val e = assertFailsWith<ModelLoadException> { ImageUpscaler(missing, BackendConfig.CPU) }
         assertTrue(e.message!!.contains(missing), "the native diagnostic names the file: ${e.message}")
+    }
+
+    @Test
+    fun aModelPathWithAnEmbeddedNulIsRejected() = nativeTest {
+        // The C ABI takes a C string: an embedded NUL would cut the path short and load the file named by its prefix.
+        val e = assertFailsWith<InvalidInputException> { ImageUpscaler("$x2Path\u0000garbage", BackendConfig.CPU) }
+        assertTrue(e.message!!.contains("kggml_upscaler_create"), e.message)
     }
 
     @Test

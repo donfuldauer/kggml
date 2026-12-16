@@ -5,6 +5,12 @@
 
 #include "ggml.h"
 
+#if defined(__linux__)
+#    include "ggml-alloc.h"
+
+#    include <dlfcn.h>
+#endif
+
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -14,6 +20,35 @@
 #include <vector>
 
 using namespace kggml::test;
+
+#if defined(__linux__)
+// Live ggml compute allocators (ggml_gallocr, which owns a graph's compute buffer). On ELF the test executable's
+// definitions interpose the ones libkggml_upscaler calls through its PLT; both forward to ggml through dlsym.
+namespace {
+std::atomic<int> g_live_gallocrs{0};
+std::atomic<int> g_created_gallocrs{0};
+} // namespace
+
+extern "C" ggml_gallocr_t ggml_gallocr_new(ggml_backend_buffer_type_t buft) {
+    using Fn = ggml_gallocr_t (*)(ggml_backend_buffer_type_t);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): dlsym returns the function as void *
+    static const Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "ggml_gallocr_new"));
+    ggml_gallocr_t galloc = real(buft);
+    if (galloc != nullptr) {
+        g_live_gallocrs.fetch_add(1);
+        g_created_gallocrs.fetch_add(1);
+    }
+    return galloc;
+}
+
+extern "C" void ggml_gallocr_free(ggml_gallocr_t galloc) {
+    using Fn = void (*)(ggml_gallocr_t);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): dlsym returns the function as void *
+    static const Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "ggml_gallocr_free"));
+    if (galloc != nullptr) g_live_gallocrs.fetch_sub(1);
+    real(galloc);
+}
+#endif
 
 namespace {
 
@@ -242,6 +277,33 @@ TEST(UpscalerUpscale, AbortAtATileCancelsAndTheUpscalerStaysUsable) {
     ASSERT_EQ(kggml_upscaler_upscale(u.get(), &rgb.view, nullptr, nullptr, nullptr, again.out()), KGGML_STATUS_OK)
         << kggml_upscaler_last_error();
     EXPECT_EQ(again.img.width, 96u);
+}
+
+TEST(UpscalerUpscale, AnAbortedUpscaleFreesItsComputeBuffer) {
+#if defined(__linux__)
+    UpscalerPtr u = load(2, KGGML_UPSCALER_MIN_TILE_SIZE);
+    ASSERT_NE(u, nullptr);
+    Rgb rgb(48, 48);
+    const int before = g_live_gallocrs.load();
+    {
+        Image ok;
+        ASSERT_EQ(kggml_upscaler_upscale(u.get(), &rgb.view, nullptr, nullptr, nullptr, ok.out()), KGGML_STATUS_OK)
+            << kggml_upscaler_last_error();
+    }
+    ASSERT_GT(g_created_gallocrs.load(), 0) << "the interposed ggml_gallocr_new was not called";
+    EXPECT_EQ(g_live_gallocrs.load(), before) << "a successful upscale frees its compute allocator";
+
+    Progress progress;
+    progress.upscaler = u.get();
+    progress.abort_at = 1;
+    Image img;
+    ASSERT_EQ(kggml_upscaler_upscale(u.get(), &rgb.view, record_progress, nullptr, &progress, img.out()),
+              KGGML_STATUS_CANCELLED);
+    EXPECT_EQ(g_live_gallocrs.load(), before)
+        << "the aborted upscale left its compute allocator (and its compute buffer) allocated";
+#else
+    GTEST_SKIP() << "counts ggml compute allocators by symbol interposition, which needs ELF";
+#endif
 }
 
 TEST(UpscalerUpscale, SeveralUpscalersRunConcurrently) {

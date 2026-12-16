@@ -36,7 +36,7 @@ target_include_directories(
 # kggml::runtime / kggml::ggml (GGML_MAX_NAME=128) for the gguf_* fixture writer; ggml.h for the logger checks.
 target_link_libraries(
     kggml_upscaler_tests
-    PRIVATE kggml::upscaler kggml::runtime kggml::ggml GTest::gtest_main Threads::Threads
+    PRIVATE kggml::upscaler kggml::runtime kggml::ggml GTest::gtest_main Threads::Threads ${CMAKE_DL_LIBS}
 )
 target_compile_definitions(
     kggml_upscaler_tests
