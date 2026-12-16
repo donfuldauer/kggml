@@ -346,7 +346,8 @@ internal class VadTurnDetector(
 
     /**
      * Ends the stream: a turn in progress (plus any partial trailing frame) is committed with
-     * [TurnEndReason.FLUSH], zero-padded to the 1,000 ms floor if shorter. Pending onset audio that never
+     * [TurnEndReason.FLUSH], zero-padded to the 1,000 ms floor if shorter. A partial trailing frame right after a
+     * [TurnEndReason.MAX_LENGTH] split while speech continued is the turn in progress too. Pending onset audio that never
      * reached [VadConfig.minSpeechMs] is discarded. The detector is then back in [VadState.SILENCE] and can be
      * reused; [streamPosition] keeps counting.
      *
@@ -355,6 +356,11 @@ internal class VadTurnDetector(
     @IgnorableReturnValue
     public fun flush(): Boolean {
         processBatch() // never leaves a complete frame behind
+        if (state == VadState.TURN_COMMITTED && continueAfterSplit && batchFill > 0) {
+            // Speech ran on past a MAX_LENGTH split: the partial frame is the start of the next turn (turnFill is 0).
+            turnStart = streamPosition
+            state = VadState.SPEECH
+        }
         val inTurn = state == VadState.SPEECH || state == VadState.TRAILING_PAUSE
         if (inTurn && batchFill > 0) {
             // A turn always has room for one more full frame (otherwise it was already split).

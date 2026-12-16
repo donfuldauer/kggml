@@ -342,6 +342,26 @@ class WhisperTimestampsTest {
     }
 
     @Test
+    fun segmentAndTokenTimesNeverExceedTheReportedAudioDuration() = runTest {
+        // 801 samples are 50.0625 ms: audioDurationMs is 50, but the native layer clamps to the duration rounded up
+        // (51 ms), so a segment decoded into the zero padding comes back ending at 51 ms.
+        val bridge = FakeWhisperBridge(segments = listOf(Triple(10L, 51L, " Hi"), Triple(51L, 51L, " there")))
+        bridge.segmentTokens = { index ->
+            if (index == 0) listOf(FakeToken(" Hi", 10, 51)) else listOf(FakeToken(" there", 51, 51))
+        }
+        val engine = openTestEngine(bridge)
+        val result = engine.transcribe(FloatArray(801), options = TranscriptionOptions(timestamps = TimestampOptions(tokens = true)))
+        assertEquals(50L, result.audioDurationMs)
+        assertEquals(listOf(10L to 50L, 50L to 50L), result.segments.map { it.startMs to it.endMs })
+        for (segment in result.segments) {
+            (segment.words.map { it.startMs to it.endMs } + segment.tokens.map { it.startMs to it.endMs }).forEach {
+                assertTrue(it.first >= segment.startMs && it.second <= segment.endMs, "$it in $segment")
+            }
+        }
+        engine.close()
+    }
+
+    @Test
     fun wordsInTheZeroPaddingOfAShortTurnAreDroppedAndTheRestClamped() = runTest {
         val bridge = FakeWhisperBridge().apply {
             streamSegments = {
