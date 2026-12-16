@@ -65,6 +65,8 @@ internal object AppleUpscalerBridge : NativeUpscalerBridge {
     override fun lastError(): String = kggml_upscaler_last_error()?.toKString().orEmpty()
 
     override fun create(params: RawUpscalerParams): RawHandleResult = memScoped {
+        // An embedded NUL would cut the C string short and load the file its prefix names (rejected as by the JNI bridge).
+        if ('\u0000' in params.modelPath) return@memScoped RawHandleResult(UpscalerStatus.INVALID_ARGUMENT, 0L)
         val p = alloc<kggml_upscaler_params>()
         val defaults = kggml_upscaler_default_params(p.ptr).toInt()
         if (defaults != UpscalerStatus.OK) return@memScoped RawHandleResult(defaults, 0L)
