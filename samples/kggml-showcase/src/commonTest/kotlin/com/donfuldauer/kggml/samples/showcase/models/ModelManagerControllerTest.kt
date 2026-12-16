@@ -21,6 +21,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -497,6 +498,43 @@ class ModelManagerControllerTest {
         assertEquals(1000L, store.files["llm.gguf"])
         assertEquals(DownloadPhase.INSTALLED, controller.state.value.row("llm").phase, "a stale scan must not undo it")
         assertEquals(llmPath, controller.state.value.row("llm").installedPath)
+    }
+
+    @Test
+    fun refreshScanOlderThanACompletedDownloadDoesNotResetItWhileTheDownloadIsStillEnding() = runTest {
+        // As above, but the download flow stays suspended after Completed (the real downloader's flowOn), so the
+        // stale scan is merged after the row is installed and before the download's job ends.
+        val store = FakeModelStore()
+        val hold = CompletableDeferred<Unit>()
+        store.holdAfterCompleted = hold
+        val io = ManualDispatcher()
+        val controller = ModelManagerController(
+            scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job()),
+            store = store,
+            residents = ResidentModels(10_000, ManualMemoryPressureObserver()),
+            ioDispatcher = io,
+            catalog = TEST_CATALOG,
+        )
+        fun settle() {
+            repeat(5) {
+                advanceUntilIdle()
+                io.runAll()
+            }
+            advanceUntilIdle()
+        }
+        settle()
+        controller.download("llm")
+        advanceUntilIdle()
+        controller.refresh()
+        advanceUntilIdle() // the re-scan waits on the I/O dispatcher
+        store.script("llm.gguf").send(DownloadEvent.Completed(llmPath, 1000, "a".repeat(64), 0, false))
+        io.runAll() // the scan runs before the download is installed, so it does not see llm.gguf
+        advanceUntilIdle() // Completed is handled, then the stale scan is merged while the download is still ending
+        assertEquals(DownloadPhase.INSTALLED, controller.state.value.row("llm").phase, "a stale scan must not undo it")
+        assertEquals(llmPath, controller.state.value.row("llm").installedPath)
+        hold.complete(Unit)
+        settle()
+        assertEquals(DownloadPhase.INSTALLED, controller.state.value.row("llm").phase)
     }
 
     @Test

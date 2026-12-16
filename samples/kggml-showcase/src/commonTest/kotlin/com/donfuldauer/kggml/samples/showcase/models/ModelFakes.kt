@@ -4,6 +4,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.ManualMemoryPressureObserver
 import com.donfuldauer.kggml.models.DownloadEvent
 import com.donfuldauer.kggml.models.HuggingFaceFile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -101,6 +102,12 @@ class FakeModelStore(override val directory: String = "/data/models") : ModelSto
 
     fun script(fileName: String): Channel<Any> = scripts.getOrPut(fileName) { Channel(Channel.UNLIMITED) }
 
+    /**
+     * When set, a download flow suspends on it after emitting [DownloadEvent.Completed], as the real downloader's
+     * `flowOn` can leave the collector suspended after it handled the event.
+     */
+    var holdAfterCompleted: CompletableDeferred<Unit>? = null
+
     override fun files(): List<StoredFile> =
         failures["files"]?.let { throw it } ?: files.map { (name, size) -> StoredFile(name, pathFor(name), size) }
 
@@ -125,6 +132,7 @@ class FakeModelStore(override val directory: String = "/data/models") : ModelSto
                     partials.remove(model.fileName)
                     files[model.fileName] = item.sizeBytes
                     emit(item)
+                    holdAfterCompleted?.await()
                     return@flow
                 }
                 is DownloadEvent -> emit(item)

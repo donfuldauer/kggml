@@ -111,7 +111,10 @@ class ModelManagerController(
 
     private val downloads = HashMap<String, Job>()
 
-    /** Per catalog id, bumped when a download starts or ends, so [refresh] never merges a scan older than the row. */
+    /**
+     * Per catalog id, bumped when a download starts, completes and ends, so [refresh] never merges a scan older than
+     * the row.
+     */
     private val downloadGenerations = HashMap<String, Int>()
     private var closed = false
 
@@ -382,6 +385,9 @@ class ModelManagerController(
             is DownloadEvent.Verifying -> updateRow(id) { it.copy(phase = DownloadPhase.VERIFYING, downloadedBytes = event.sizeBytes) }
 
             is DownloadEvent.Completed -> {
+                // Installed now: the download's job may stay suspended in collect (flowOn) before its finally bumps
+                // the generation, and a scan older than this must not be merged in that window.
+                bumpDownloadGeneration(id)
                 val model = mutableState.value.row(id).model
                 updateRow(id) {
                     it.copy(
