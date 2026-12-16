@@ -762,8 +762,10 @@ public class WhisperEngine internal constructor(
         val segments = (0 until countResult.value.coerceAtLeast(0)).map { index ->
             val raw = bridge.segment(current, index)
             bridge.check(raw.status, "kggml_whisper_get_segment")
-            val start = raw.startMs.coerceAtLeast(0)
-            val end = raw.endMs.coerceAtLeast(start)
+            // The native layer clamps to the audio length rounded up, audioDurationMs is rounded down: clamp again so
+            // no time is past the reported duration (a short zero-padded input can decode a segment into the padding).
+            val start = raw.startMs.coerceIn(0, audioDurationMs)
+            val end = raw.endMs.coerceIn(start, audioDurationMs)
             val timing = if (timestamps == null || (!timestamps.words && !timestamps.tokens)) {
                 SegmentTiming.NONE
             } else {

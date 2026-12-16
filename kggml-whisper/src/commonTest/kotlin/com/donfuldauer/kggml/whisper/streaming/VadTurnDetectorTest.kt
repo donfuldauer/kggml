@@ -199,6 +199,22 @@ class VadTurnDetectorTest {
     }
 
     @Test
+    fun flushAfterAMaxLengthSplitKeepsThePartialFrameOfTheContinuingSpeech() {
+        val h = Harness(small)
+        // Exactly one full turn of speech (split with speech continuing), then 100 samples: less than one frame.
+        val audio = FloatArray(16_000 + 100) { if (it % 2 == 0) 0.1f else -0.1f }
+        h.vad.accept(audio)
+        assertEquals(VadState.TURN_COMMITTED, h.vad.state)
+        assertTrue(h.vad.flush())
+        assertEquals(listOf(TurnEndReason.MAX_LENGTH, TurnEndReason.FLUSH), h.turns.map { it.reason })
+        assertEquals(listOf(16_000, 100), h.turns.map { it.audioSamples })
+        assertEquals(listOf(0L, 16_000L), h.turns.map { it.startSample })
+        assertContentEquals(audio.copyOfRange(16_000, 16_100), h.turns[1].samples.copyOf(100))
+        assertEquals(VadState.SILENCE, h.vad.state)
+        assertEquals(16_100L, h.vad.streamPosition)
+    }
+
+    @Test
     fun flushDuringTrailingPauseCommitsTheTurn() {
         val h = Harness(small)
         h.feed(speech(100))
