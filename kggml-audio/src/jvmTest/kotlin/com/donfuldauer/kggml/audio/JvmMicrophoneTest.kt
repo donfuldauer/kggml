@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.audio
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.LineUnavailableException
+import javax.sound.sampled.TargetDataLine
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -164,6 +165,27 @@ class JvmMicrophoneTest {
             AudioCaptureException.Reason.PERMISSION_DENIED,
             assertFailsWith<AudioCaptureException> { capture(denied).frames().collect() }.reason,
         )
+    }
+
+    @Test
+    fun aSystemLineThatFailsToStartIsClosedAgain() {
+        val calls = mutableListOf<String>()
+        val line = java.lang.reflect.Proxy.newProxyInstance(
+            TargetDataLine::class.java.classLoader,
+            arrayOf(TargetDataLine::class.java),
+        ) { _, method, _ ->
+            calls += method.name
+            when (method.name) {
+                "start" -> throw IllegalStateException("start failed")
+                "close" -> throw IllegalStateException("close failed")
+                else -> null
+            }
+        } as TargetDataLine
+        val format = AudioFormat(16_000f, 16, 1, true, false)
+        val e = assertFailsWith<IllegalStateException> { SystemSoundLines { line }.open(format, 1_280) }
+        assertEquals("start failed", e.message)
+        assertEquals(listOf("open", "start", "close"), calls, "the opened line is closed, releasing the microphone")
+        assertEquals(listOf("close failed"), e.suppressed.map { it.message }, "a close failure is kept on the cause")
     }
 
     @Test

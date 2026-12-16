@@ -32,15 +32,33 @@ internal interface SoundLine {
     fun close()
 }
 
-/** The default mixer's microphone line (`AudioSystem`). */
-private object SystemSoundLines : SoundLines {
+/**
+ * The default mixer's microphone line (`AudioSystem`); [targetLine] gets the line for a format (a seam for tests). A
+ * line that opens but then fails to start is closed again, so the microphone is not left held.
+ */
+internal class SystemSoundLines(
+    private val targetLine: (AudioFormat) -> TargetDataLine = AudioSystem::getTargetDataLine,
+) : SoundLines {
     override fun isSupported(format: AudioFormat): Boolean =
         AudioSystem.isLineSupported(DataLine.Info(TargetDataLine::class.java, format))
 
     override fun open(format: AudioFormat, bufferBytes: Int): SoundLine {
-        val line = AudioSystem.getTargetDataLine(format)
+        val line = targetLine(format)
         line.open(format, bufferBytes)
-        line.start()
+        try {
+            line.start()
+        } catch (
+            @Suppress("TooGenericExceptionCaught") e: Throwable, // Rethrown after releasing the opened line.
+        ) {
+            try {
+                line.close()
+            } catch (
+                @Suppress("TooGenericExceptionCaught") closeFailure: Throwable, // Kept on the original failure.
+            ) {
+                e.addSuppressed(closeFailure)
+            }
+            throw e
+        }
         return object : SoundLine {
             override fun read(bytes: ByteArray, offset: Int, length: Int): Int = line.read(bytes, offset, length)
 
@@ -65,7 +83,7 @@ private object SystemSoundLines : SoundLines {
  * Missing microphone consent cannot be detected: macOS delivers silence until the user grants it (module README).
  */
 internal class JvmMicrophone(
-    private val lines: SoundLines = SystemSoundLines,
+    private val lines: SoundLines = SystemSoundLines(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BlockingMicrophone(dispatcher) {
     override suspend fun format(config: MicrophoneConfig): CaptureFormat =

@@ -13,6 +13,7 @@ import com.donfuldauer.kggml.models.HuggingFaceAccessException
 import com.donfuldauer.kggml.models.HuggingFaceFile
 import com.donfuldauer.kggml.models.HuggingFaceNotFoundException
 import com.donfuldauer.kggml.models.HuggingFaceResponseException
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -20,9 +21,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -451,6 +454,49 @@ class ModelManagerControllerTest {
         assertEquals(Verification.UNVERIFIED, h.row("whisper").verification, "a digest checked this session is kept")
         assertEquals(DownloadPhase.FAILED, h.row("sd").phase)
         assertContains(h.row("sd").error!!, "DownloadHttpException")
+    }
+
+    /** An I/O dispatcher whose tasks run only when the test says so. */
+    private class ManualDispatcher : CoroutineDispatcher() {
+        private val queue = ArrayDeque<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) = queue.addLast(block)
+
+        fun runAll() {
+            while (queue.isNotEmpty()) queue.removeFirst().run()
+        }
+    }
+
+    @Test
+    fun refreshScanOlderThanACompletedDownloadDoesNotResetIt() = runTest {
+        val store = FakeModelStore()
+        val io = ManualDispatcher()
+        val controller = ModelManagerController(
+            scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job()),
+            store = store,
+            residents = ResidentModels(10_000, ManualMemoryPressureObserver()),
+            ioDispatcher = io,
+            catalog = TEST_CATALOG,
+        )
+        fun settle() {
+            repeat(5) {
+                advanceUntilIdle()
+                io.runAll()
+            }
+            advanceUntilIdle()
+        }
+        settle()
+        controller.download("llm")
+        advanceUntilIdle()
+        controller.refresh()
+        advanceUntilIdle() // the re-scan waits on the I/O dispatcher
+        store.script("llm.gguf").send(DownloadEvent.Completed(llmPath, 1000, "a".repeat(64), 0, false))
+        io.runAll() // the scan runs before the download is installed, so it does not see llm.gguf
+        advanceUntilIdle() // the download completes, then the stale scan is merged
+        settle()
+        assertEquals(1000L, store.files["llm.gguf"])
+        assertEquals(DownloadPhase.INSTALLED, controller.state.value.row("llm").phase, "a stale scan must not undo it")
+        assertEquals(llmPath, controller.state.value.row("llm").installedPath)
     }
 
     @Test
