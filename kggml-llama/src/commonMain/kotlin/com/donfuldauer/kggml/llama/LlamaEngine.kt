@@ -649,7 +649,7 @@ public class LlamaEngine internal constructor(
 
     /**
      * One collection of the single decode path ([runGeneration]); [input] runs first on the engine thread, so its
-     * failures are reported in-band.
+     * failures are reported in-band. The decode reads a [snapshot] of [options], taken (and validated) here.
      */
     private fun generation(
         options: GenerationOptions,
@@ -657,13 +657,14 @@ public class LlamaEngine internal constructor(
         input: suspend (NativeLlamaBridge) -> PromptInput,
     ): Flow<TokenEvent> {
         check(!isClosed) { "LlamaEngine is closed" }
+        val snapshot = options.snapshot()
         return channelFlow {
             // A generation suspends on the engine thread (in send()) while the collector is slow. close() must not shut
             // that thread down underneath it: on Kotlin/Native the terminated worker would never resume the producer
             // and the flow would hang. So the last generation to leave shuts the executor down instead (see close()).
             activeGenerations += 1
             try {
-                serial(reconcile = false) { runGeneration(input, options, contextShift, this@channelFlow) }
+                serial(reconcile = false) { runGeneration(input, snapshot, contextShift, this@channelFlow) }
             } finally {
                 if (activeGenerations.addAndFetch(-1) == 0 && isClosed) shutDownExecutor()
             }

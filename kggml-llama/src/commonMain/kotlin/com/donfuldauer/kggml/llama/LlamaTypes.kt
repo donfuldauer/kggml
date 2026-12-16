@@ -239,6 +239,12 @@ public sealed class LlamaImage : LlamaMedia {
  * and presence penalties, DRY, XTC, typical-p, top-n-sigma, dynamic temperature, mirostat) and token
  * log-probabilities; its KDoc ([SamplerOptions]) has the full chain order per mode.
  *
+ * A generation reads a copy of the collections in these options ([stopSequences],
+ * [SamplerOptions.logitBias], [DryOptions.sequenceBreakers]) taken when it is requested, checked again as the
+ * constructors check them: a mutable collection changed after construction so that it no longer passes makes
+ * [LlamaEngine.generate] (and every other generation call) throw [IllegalArgumentException], and later changes do not
+ * affect a running generation.
+ *
  * @property maxTokens maximum number of generated tokens, or [UNLIMITED] (until end of generation or a full context).
  * @property temperature sampling temperature (finite); `<= 0` selects greedy (deterministic) decoding.
  * @property topK keep the `k` most likely tokens, `<= 0` disables.
@@ -325,6 +331,16 @@ public data class GenerationOptions(
         public val GREEDY: GenerationOptions = GenerationOptions(temperature = 0f)
     }
 }
+
+/**
+ * A copy of these options whose collections ([GenerationOptions.stopSequences] and those of
+ * [GenerationOptions.sampler]) are copies, validated again: what a generation reads, so a collection the caller
+ * changed after construction can neither bypass the checks of `init` nor change a running generation.
+ *
+ * @throws IllegalArgumentException if a collection no longer passes them.
+ */
+internal fun GenerationOptions.snapshot(): GenerationOptions =
+    copy(stopSequences = stopSequences.toList(), sampler = sampler.snapshot())
 
 /**
  * A GBNF grammar constraining generation (llama.cpp `llama_sampler_init_grammar`).

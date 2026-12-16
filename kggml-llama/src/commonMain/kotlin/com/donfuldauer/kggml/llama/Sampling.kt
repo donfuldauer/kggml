@@ -239,6 +239,15 @@ public sealed class Mirostat {
     }
 }
 
+/**
+ * A copy of these options whose collections ([SamplerOptions.logitBias], [DryOptions.sequenceBreakers]) are copies,
+ * validated again: a collection the caller changed after construction cannot bypass the checks of `init`.
+ *
+ * @throws IllegalArgumentException if a collection no longer passes them.
+ */
+internal fun SamplerOptions.snapshot(): SamplerOptions =
+    copy(logitBias = logitBias.toMap(), dry = dry?.let { it.copy(sequenceBreakers = it.sequenceBreakers.toList()) })
+
 /** Fills the #298 fields of [base] (the classic options already set) from these options. */
 internal fun SamplerOptions.applyTo(base: RawSamplerParams): RawSamplerParams = base.copy(
     frequencyPenalty = frequencyPenalty,
