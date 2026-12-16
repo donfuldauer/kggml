@@ -8,7 +8,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
  * @property fileName the file name inside [ModelCache.directory].
  * @property path the full path of the file.
  * @property sizeBytes the file size in bytes.
- * @property lastAccessMillis last [ModelCache.touch] (or the file's modification time if never touched).
+ * @property lastAccessMillis the later of the last [ModelCache.touch] and the file's modification time.
  * @property pinned whether the file is pinned (in use) and therefore never evicted.
  */
 public data class ModelCacheEntry(
@@ -86,7 +86,9 @@ public class ModelCache(
                 val path = joinPath(directory, name)
                 val size = fileSystem.size(path)
                 if (size < 0) return@mapNotNull null
-                val access = lastAccess[name] ?: fileSystem.lastModifiedMillis(path)
+                // A file replaced (downloaded again) after its last touch counts as used when it was written.
+                val modified = fileSystem.lastModifiedMillis(path)
+                val access = lastAccess[name]?.let { maxOf(it, modified) } ?: modified
                 ModelCacheEntry(name, path, size, access, (pins[name] ?: 0) > 0)
             }
         }.sortedWith(compareBy<ModelCacheEntry> { it.lastAccessMillis }.thenBy { it.fileName })
