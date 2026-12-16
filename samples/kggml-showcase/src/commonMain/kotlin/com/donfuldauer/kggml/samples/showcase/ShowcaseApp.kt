@@ -54,6 +54,7 @@ import com.donfuldauer.kggml.samples.showcase.models.DiskModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ModelKind
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerController
 import com.donfuldauer.kggml.samples.showcase.models.ModelManagerScreen
+import com.donfuldauer.kggml.samples.showcase.models.ModelManagerState
 import com.donfuldauer.kggml.samples.showcase.models.ModelSlot
 import com.donfuldauer.kggml.samples.showcase.models.ModelStore
 import com.donfuldauer.kggml.samples.showcase.models.ResidentModels
@@ -247,12 +248,7 @@ fun ShowcaseApp(
     val resident by residents.state.collectAsState()
     // Downloaded models the feature screens offer next to a custom path.
     val models by modelManager.state.collectAsState()
-    // The Diffusion Studio's "Upscale" action uses an installed upscaler model; it disappears when none is left.
-    val upscalerPaths = models.choicesFor(ModelSlot.UPSCALER).map { it.path }
-    LaunchedEffect(diffusionStudio, upscalerPaths) { diffusionStudio.setUpscalerChoices(upscalerPaths) }
-    // The Whisper Studio's Silero VAD toggle follows the downloaded VAD model (#302).
-    val vadModelPath = models.rows.firstOrNull { it.model.kind == ModelKind.VAD && it.isInstalled }?.installedPath
-    LaunchedEffect(whisperStudio, vadModelPath) { whisperStudio.setVadModelPath(vadModelPath) }
+    InstalledModelEffects(models, whisperStudio, diffusionStudio)
 
     MaterialTheme {
         val selected = ShowcaseDestination.valueOf(selectedName)
@@ -287,6 +283,21 @@ fun ShowcaseApp(
             }
         }
     }
+}
+
+/** Keeps the feature screens in step with the installed models (out of [ShowcaseApp] to keep it within detekt's limits). */
+@Composable
+private fun InstalledModelEffects(
+    models: ModelManagerState,
+    whisperStudio: WhisperStudioController,
+    diffusionStudio: DiffusionStudioController,
+) {
+    // The Diffusion Studio's "Upscale" action uses an installed upscaler model; it disappears when none is left (#292).
+    val upscalerPaths = models.choicesFor(ModelSlot.UPSCALER).map { it.path }
+    LaunchedEffect(diffusionStudio, upscalerPaths) { diffusionStudio.setUpscalerChoices(upscalerPaths) }
+    // The Whisper Studio's Silero VAD toggle follows the downloaded VAD model (#302).
+    val vadModelPath = models.rows.firstOrNull { it.model.kind == ModelKind.VAD && it.isInstalled }?.installedPath
+    LaunchedEffect(whisperStudio, vadModelPath) { whisperStudio.setVadModelPath(vadModelPath) }
 }
 
 @Composable
