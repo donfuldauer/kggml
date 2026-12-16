@@ -16,8 +16,8 @@ internal object UrlPolicy {
     private const val HTTPS = "https"
     private const val HTTP_PORT = 80
     private const val HTTPS_PORT = 443
-    private const val SCHEME_SEPARATOR_LENGTH = 3
     private const val SCHEME_RELATIVE_PREFIX = "//"
+    private val SCHEME_PREFIX = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
 
     // scheme://[userinfo@]host[:port][/path|?query|#fragment]; host is a bracketed IPv6 literal or a reg-name.
     private val ABSOLUTE_URL =
@@ -77,9 +77,10 @@ internal object UrlPolicy {
      */
     fun redact(url: String): String {
         val withoutQuery = url.substringBefore('#').substringBefore('?')
-        // An absolute URL's authority follows "://"; a scheme-relative reference ("//host/path") starts with it.
-        val authorityStart = withoutQuery.indexOf("://").takeIf { it >= 0 }?.plus(SCHEME_SEPARATOR_LENGTH)
-            ?: SCHEME_RELATIVE_PREFIX.length.takeIf { withoutQuery.startsWith(SCHEME_RELATIVE_PREFIX) }
+        // A scheme-relative reference ("//host/path") starts with its authority; an absolute URL's follows its
+        // "scheme://". A "://" anywhere else (in a path) starts no authority.
+        val authorityStart = SCHEME_RELATIVE_PREFIX.length.takeIf { withoutQuery.startsWith(SCHEME_RELATIVE_PREFIX) }
+            ?: SCHEME_PREFIX.find(withoutQuery)?.range?.last?.plus(1)
             ?: return withoutQuery
         val authorityEnd = withoutQuery.indexOf('/', authorityStart).takeIf { it >= 0 } ?: withoutQuery.length
         val at = withoutQuery.lastIndexOf('@', authorityEnd - 1)

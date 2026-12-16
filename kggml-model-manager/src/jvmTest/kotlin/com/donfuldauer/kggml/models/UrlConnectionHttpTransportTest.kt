@@ -380,7 +380,17 @@ class UrlConnectionHttpTransportTest {
             transport.get(url("/scheme-relative"), emptyMap()) { it.statusCode }
         }
         assertTrue(redirect.message!!.startsWith("invalid redirect Location '//127.0.0.1/bad path'"), redirect.message)
-        for (e in listOf(malformed, redirect)) assertFalse(Regex("SECRET|#frag").containsMatchIn(e.message!!), e.message)
+        // ... also when its path contains "://".
+        server.createContext("/scheme-relative-colon") { ex ->
+            ex.responseHeaders.add("Location", "//user:SECRETPW@127.0.0.1/bad path://other?sig=SECRETSIG")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        val colon = assertFailsWith<DownloadProtocolException> {
+            transport.get(url("/scheme-relative-colon"), emptyMap()) { it.statusCode }
+        }
+        assertTrue(colon.message!!.startsWith("invalid redirect Location '//127.0.0.1/bad path://other'"), colon.message)
+        for (e in listOf(malformed, redirect, colon)) assertFalse(Regex("SECRET|#frag").containsMatchIn(e.message!!), e.message)
     }
 
     @Test
