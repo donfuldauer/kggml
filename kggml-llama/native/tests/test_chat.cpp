@@ -531,6 +531,28 @@ bool budget_error() {
     return std::string(kggml_llama_last_error()).find("execution budget") != std::string::npos;
 }
 
+/// True when the last error is the budget's wall-clock deadline (jinja_budget.cpp, timeout_message()), not one of
+/// its deterministic limits (steps, bytes, items).
+bool deadline_error() {
+    return budget_error() && std::string(kggml_llama_last_error()).find("ran longer than") != std::string::npos;
+}
+
+// ASan and TSan builds (scripts/ci/native-sanitizers.sh) run the Jinja engine many times slower than the code the
+// budget's wall-clock deadline is sized for: google-gemma-4-31B-it's 1000-message render takes ~1.5 s on a desktop
+// CPU but more than its 30 s deadline under either sanitizer (#462). The steps / bytes / items limits do not depend
+// on the machine and stay checked there; the deadline is checked by the regular builds.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr bool kSanitizedBuild = true;
+#elif defined(__has_feature)
+#    if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+constexpr bool kSanitizedBuild = true;
+#    else
+constexpr bool kSanitizedBuild = false;
+#    endif
+#else
+constexpr bool kSanitizedBuild = false;
+#endif
+
 constexpr auto kBoundedTime = std::chrono::seconds(60); // the engine's deadline is 10 s; sanitizer builds are slower
 
 } // namespace
@@ -625,10 +647,11 @@ TEST_F(ChatTemplate, ReferenceTemplatesStayWithinTheBudget) {
         size_t rendered = 0;
         for (const auto & msgs : conversations) {
             std::string out;
-            // Some reference templates reject a conversation on purpose (raise_exception); none may hit the budget.
+            // Some reference templates reject a conversation on purpose (raise_exception); none may hit the budget
+            // (sanitizer builds: except its wall-clock deadline, see kSanitizedBuild).
             if (apply(t.get(), msgs, out) == KGGML_STATUS_OK) {
                 ++rendered;
-            } else {
+            } else if (!(kSanitizedBuild && deadline_error())) {
                 EXPECT_FALSE(budget_error()) << kggml_llama_last_error();
             }
         }

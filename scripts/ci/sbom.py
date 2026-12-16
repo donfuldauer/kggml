@@ -38,6 +38,7 @@ MODULES = (
     "kggml-diffusion-tokenizer-umt5",
     "kggml-diffusion-tokenizer-qwen",
     "kggml-diffusion-tokenizer-mistral",
+    "kggml-upscaler",
     "kggml-model-manager",
     "kggml-audio",
 )

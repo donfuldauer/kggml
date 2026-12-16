@@ -77,6 +77,7 @@ val forbiddenKggmlModules = setOf(
     "kggml-diffusion-tokenizer-umt5",
     "kggml-diffusion-tokenizer-qwen",
     "kggml-diffusion-tokenizer-mistral",
+    "kggml-upscaler",
     "kggml-runtime-vulkan",
     "kggml-runtime-opencl",
     "kggml-audio",

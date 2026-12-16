@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Apple static libraries the Apple klibs carry (issue #285) into build/native-apple (macOS only): one
 # prelinked archive per module and slice (ios-arm64, ios-arm64-simulator, macos-arm64).
-#   all (default)   runtime, whisper, llama, diffusion   (samples/kggml-showcase, every SDK module's Apple tests)
+#   all (default)   runtime, whisper, llama, diffusion, upscaler   (samples/kggml-showcase, every SDK module's Apple
+#                   tests)
 #   whisper         runtime, whisper                     (samples/whisper-only-minimal)
 #   bench           runtime, whisper, llama              (kggml-benchmark)
 # Gradle's Apple cinterops embed them in the klibs (-staticLibrary), so build them before compiling, testing or
@@ -29,7 +30,7 @@ done
 
 modules=(runtime whisper)
 case "${set_name}" in
-  all) modules+=(llama diffusion) ;;
+  all) modules+=(llama diffusion upscaler) ;;
   bench) modules+=(llama) ;;
 esac
 for module in "${modules[@]}"; do

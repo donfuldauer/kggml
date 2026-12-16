@@ -30,6 +30,7 @@ val kggmlLibraryModules: List<String> = listOf(
     ":kggml-diffusion-tokenizer-qwen",
     ":kggml-diffusion-tokenizer-mistral",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
 )

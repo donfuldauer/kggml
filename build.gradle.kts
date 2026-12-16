@@ -39,6 +39,7 @@ val documentedProjects = listOf(
     ":kggml-diffusion-tokenizer-qwen",
     ":kggml-diffusion-tokenizer-mistral",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
 )
@@ -101,6 +102,7 @@ val coveredProjects = listOf(
     ":kggml-diffusion-tokenizer-qwen",
     ":kggml-diffusion-tokenizer-mistral",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
     ":integration-tests",
@@ -192,6 +194,7 @@ val detektedProjects = listOf(
     ":kggml-diffusion-tokenizer-qwen",
     ":kggml-diffusion-tokenizer-mistral",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
     ":kggml-test-support",
@@ -290,6 +293,7 @@ val dependencyAnalysedProjects = listOf(
     ":kggml-diffusion-tokenizer-qwen",
     ":kggml-diffusion-tokenizer-mistral",
     ":kggml-diffusion",
+    ":kggml-upscaler",
     ":kggml-model-manager",
     ":kggml-audio",
 )

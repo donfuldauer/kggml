@@ -15,8 +15,15 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.donfuldauer.kggml.core.OutOfMemoryException
 import com.donfuldauer.kggml.samples.showcase.diffusion.DiffusionStudioTags
 import com.donfuldauer.kggml.samples.showcase.diffusion.FakeImageGeneratorFactory
+import com.donfuldauer.kggml.samples.showcase.diffusion.FakeResultUpscalerFactory
 import com.donfuldauer.kggml.samples.showcase.diffusion.PngEncoderTest
 import com.donfuldauer.kggml.samples.showcase.diffusion.fakeImage
+import com.donfuldauer.kggml.samples.showcase.diffusion.fakeUpscaled
+import com.donfuldauer.kggml.samples.showcase.models.CatalogModel
+import com.donfuldauer.kggml.samples.showcase.models.CatalogSource
+import com.donfuldauer.kggml.samples.showcase.models.FakeModelStore
+import com.donfuldauer.kggml.samples.showcase.models.ModelKind
+import com.donfuldauer.kggml.samples.showcase.models.TEST_CATALOG
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -24,7 +31,8 @@ import kotlinx.coroutines.channels.Channel
 
 /**
  * Compose UI tests of the Diffusion Image Studio with a deterministic generator (`DiffusionFakes.kt`): parameter
- * controls, live step progress, the rendered result, mid-generation cancel, PNG export and errors.
+ * controls, live step progress, the rendered result, mid-generation cancel, "Refine", "Upscale" with an installed
+ * upscaler model (`FakeResultUpscaler`), PNG export and errors.
  */
 @OptIn(ExperimentalTestApi::class)
 class DiffusionStudioUiTest : UiTestBase() {
@@ -179,5 +187,87 @@ class DiffusionStudioUiTest : UiTestBase() {
         onNodeWithTag(DiffusionStudioTags.DEVICE_PROFILE).assertIsOn()
         click(DiffusionStudioTags.DEVICE_PROFILE)
         onNodeWithTag(DiffusionStudioTags.DEVICE_PROFILE).assertIsOff()
+    }
+
+    /** The showcase with the upscaler catalog model installed (and [upscalers] opening it). */
+    private fun withUpscaler(upscalers: FakeResultUpscalerFactory = FakeResultUpscalerFactory()): FakeShowcase {
+        val upscaler = CatalogModel(
+            id = "upscaler",
+            displayName = "Test upscaler",
+            kind = ModelKind.UPSCALER,
+            source = CatalogSource.Direct("https://example.invalid/$UPSCALER_FILE"),
+            fileName = UPSCALER_FILE,
+            approxSizeBytes = 1000,
+            license = "BSD-3-Clause",
+        )
+        val store = FakeModelStore().apply { files[UPSCALER_FILE] = 1000 }
+        return FakeShowcase(store = store, catalog = TEST_CATALOG + upscaler, upscalerFactory = upscalers)
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.generate256() {
+        setSlider(DiffusionStudioTags.STEPS, 1f)
+        click(DiffusionStudioTags.size(256))
+        click(DiffusionStudioTags.GENERATE)
+        waitForTag(DiffusionStudioTags.IMAGE)
+    }
+
+    @Test
+    fun upscaleShowsTileProgressAndExportsTheUpscaledImage() = runComposeUiTest {
+        val gate = Channel<Unit>(Channel.UNLIMITED)
+        val fakes = withUpscaler(FakeResultUpscalerFactory { it.tileGate = gate })
+        showFakeShowcase(fakes, ShowcaseDestination.DIFFUSION_STUDIO)
+        generate256()
+        waitForTag(DiffusionStudioTags.UPSCALE)
+        onNodeWithTag(DiffusionStudioTags.UPSCALE).performScrollTo().assertIsEnabled().assertTextEquals("Upscale ×4")
+        onNodeWithTag(DiffusionStudioTags.UPSCALE_MODEL).assertTextEquals("Upscaler: $UPSCALER_FILE")
+
+        click(DiffusionStudioTags.UPSCALE)
+        waitForText(DiffusionStudioTags.PROGRESS_LABEL, "Upscaling tile 0 / 4")
+        onNodeWithTag(DiffusionStudioTags.ACTIVITY).assertTextEquals("Upscaling…")
+        onNodeWithTag(DiffusionStudioTags.CANCEL).performScrollTo().assertIsEnabled()
+        onNodeWithTag(DiffusionStudioTags.GENERATE).assertIsNotEnabled()
+        gate.trySend(Unit)
+        waitForText(DiffusionStudioTags.PROGRESS_LABEL, "Upscaling tile 1 / 4 · 0.25 s/tile")
+        repeat(3) { gate.trySend(Unit) }
+        waitForText(DiffusionStudioTags.STATUS, "Upscaled to 1024x1024 (x4)")
+        onNodeWithTag(DiffusionStudioTags.IMAGE_INFO).assertTextEquals("1024×1024 · seed 42 · 1 steps · CFG 7.0 · upscaled ×4")
+        onNodeWithTag(DiffusionStudioTags.EXPORT_PATH).assertTextContains("/exports/kggml-diffusion-42-x4.png")
+
+        click(DiffusionStudioTags.EXPORT)
+        waitForText(DiffusionStudioTags.STATUS, "to /exports/kggml-diffusion-42-x4.png")
+        val decoded = PngEncoderTest.decodeStoredPng(fakes.written.getValue("/exports/kggml-diffusion-42-x4.png"))
+        assertEquals(1024, decoded.width)
+        assertEquals(1024, decoded.height)
+        assertTrue(decoded.pixels.contentEquals(fakeUpscaled(fakeImage(256, 256, 42), 4).pixels))
+        assertEquals("/data/models/$UPSCALER_FILE", fakes.upscalerFactory.opened.single().modelPath)
+    }
+
+    @Test
+    fun cancelStopsTheUpscale() = runComposeUiTest {
+        val gate = Channel<Unit>(Channel.UNLIMITED)
+        val fakes = withUpscaler(FakeResultUpscalerFactory { it.tileGate = gate })
+        showFakeShowcase(fakes, ShowcaseDestination.DIFFUSION_STUDIO)
+        generate256()
+        click(DiffusionStudioTags.UPSCALE)
+        gate.trySend(Unit)
+        waitForText(DiffusionStudioTags.PROGRESS_LABEL, "Upscaling tile 1 / 4")
+        click(DiffusionStudioTags.CANCEL)
+        waitForText(DiffusionStudioTags.STATUS, "Cancelled at upscaling tile 1 / 4")
+        onNodeWithTag(DiffusionStudioTags.IMAGE_INFO).assertTextEquals("256×256 · seed 42 · 1 steps · CFG 7.0")
+        onNodeWithTag(DiffusionStudioTags.UPSCALE).performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun upscaleIsOfferedOnlyWithAnInstalledUpscaler() = runComposeUiTest {
+        val fakes = FakeShowcase()
+        showFakeShowcase(fakes, ShowcaseDestination.DIFFUSION_STUDIO)
+        generate256()
+        onNodeWithTag(DiffusionStudioTags.EXPORT).performScrollTo()
+        onNodeWithTag(DiffusionStudioTags.UPSCALE).assertDoesNotExist()
+        assertTrue(fakes.upscalerFactory.opened.isEmpty())
+    }
+
+    private companion object {
+        const val UPSCALER_FILE = "RealESRGAN_x4plus_anime_6B.pth"
     }
 }

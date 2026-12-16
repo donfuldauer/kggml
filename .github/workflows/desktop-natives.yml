@@ -2,7 +2,7 @@ name: Desktop runtimes (reusable)
 
 # Builds the release ggml runtime for linux-x86_64, windows-x86_64 and (cross-compiled, issue #91) linux-aarch64 and
 # windows-aarch64, stages it as JVM resources (kggml/native/<platform>/) and uploads it as the jvm-natives-<platform>
-# artifacts; builds the release whisper, llama and diffusion libraries against it and uploads them, staged the same
+# artifacts; builds the release whisper, llama, diffusion and upscaler libraries against it and uploads them, staged the same
 # way, as jvm-engine-natives-<platform> (<engine>/kggml/native/<platform>/, issue #389); also builds the desktop
 # Vulkan add-on modules (issue #92, jvm-addons-<platform>). Called by release.yml (Maven Central release) and
 # snapshot.yml (nightly -SNAPSHOT), whose macOS publish job bundles these artifacts into the kggml-runtime,
@@ -122,7 +122,8 @@ jobs:
           call kggml-runtime\native\scripts\build-windows-arm64.cmd build\native-release-install || exit /b 1
           call kggml-whisper\native\scripts\build-windows-arm64.cmd build\native-release-install || exit /b 1
           call kggml-llama\native\scripts\build-windows-arm64.cmd build\native-release-install || exit /b 1
-          call kggml-diffusion\native\scripts\build-windows-arm64.cmd build\native-release-install
+          call kggml-diffusion\native\scripts\build-windows-arm64.cmd build\native-release-install || exit /b 1
+          call kggml-upscaler\native\scripts\build-windows-arm64.cmd build\native-release-install
 
       - name: Release runtime + engines build (Windows, MSVC)
         if: matrix.platform == 'windows-x86_64'
@@ -136,7 +137,8 @@ jobs:
           cmake -S kggml-whisper/native --preset windows-x64 -B build/native-whisper-release "-Dkggml-runtime_DIR=%CD%\build\native-release" -DKGGML_WHISPER_BUILD_TESTS=OFF || exit /b 1
           cmake -S kggml-llama/native --preset windows-x64 -B build/native-llama-release "-Dkggml-runtime_DIR=%CD%\build\native-release" -DKGGML_LLAMA_BUILD_TESTS=OFF || exit /b 1
           cmake -S kggml-diffusion/native --preset windows-x64 -B build/native-diffusion-release "-Dkggml-runtime_DIR=%CD%\build\native-release" -DKGGML_DIFFUSION_BUILD_TESTS=OFF || exit /b 1
-          for %%e in (whisper llama diffusion) do (
+          cmake -S kggml-upscaler/native --preset windows-x64 -B build/native-upscaler-release "-Dkggml-runtime_DIR=%CD%\build\native-release" -DKGGML_UPSCALER_BUILD_TESTS=OFF || exit /b 1
+          for %%e in (whisper llama diffusion upscaler) do (
             cmake --build build/native-%%e-release --config Release -j 4 || exit /b 1
             cmake --install build/native-%%e-release --config Release --prefix build/native-release-install || exit /b 1
           )
@@ -149,7 +151,7 @@ jobs:
           source scripts/ci/python.sh && kggml_require_python 3.9
           arch=x86_64
           [[ "${{ matrix.platform }}" != windows-aarch64 ]] || arch=aarch64
-          for engine in whisper llama llama_mtmd diffusion; do
+          for engine in whisper llama llama_mtmd diffusion upscaler; do
             kggml_python scripts/ci/audit_pe_linkage.py "${engine}" build/native-release-install/bin \
               build/native-release-install/bin --arch "${arch}"
           done
@@ -175,7 +177,7 @@ jobs:
         timeout-minutes: 30
         run: |
           tasks=()
-          for engine in whisper llama diffusion; do
+          for engine in whisper llama diffusion upscaler; do
             tasks+=(":kggml-${engine}:stageJvmNativeResources" -x ":kggml-${engine}:buildNativeHostRelease")
           done
           # kggml-llama-multimodal's library (issue #450), installed by llama's release build above.
@@ -190,7 +192,7 @@ jobs:
           # <library>:<project>: staged as build/jvm-engine-natives/<library>/ (kggml.extraJvmEngineNativeResources).
           for entry in whisper:whisper llama:llama diffusion:diffusion llama_mtmd:llama-multimodal \
             diffusion_vocab_t5:diffusion-tokenizer-t5 diffusion_vocab_umt5:diffusion-tokenizer-umt5 \
-            diffusion_vocab_qwen:diffusion-tokenizer-qwen diffusion_vocab_mistral:diffusion-tokenizer-mistral; do
+            diffusion_vocab_qwen:diffusion-tokenizer-qwen diffusion_vocab_mistral:diffusion-tokenizer-mistral upscaler:upscaler; do
             engine="${entry%%:*}"
             staged="kggml-${entry#*:}/build/generated/kggml-native/jvm"
             index="${staged}/kggml/native/${{ matrix.platform }}/index-${engine}.txt"
@@ -200,7 +202,7 @@ jobs:
             cp -R "${staged}/kggml" "build/jvm-engine-natives/${engine}/"
           done
           source scripts/ci/python.sh && kggml_require_python 3.9
-          for engine in whisper llama llama_mtmd diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral; do
+          for engine in whisper llama llama_mtmd diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral upscaler; do
             kggml_python scripts/ci/check_native_arch.py "build/jvm-engine-natives/${engine}" ${{ matrix.platform }}
           done
 

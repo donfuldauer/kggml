@@ -1,0 +1,127 @@
+public final class com/donfuldauer/kggml/upscaler/ImageUpscaler : com/donfuldauer/kggml/core/InferenceEngine {
+	public static final field Companion Lcom/donfuldauer/kggml/upscaler/ImageUpscaler$Companion;
+	public static final field MAX_OUTPUT_DIMENSION I
+	public final fun abortActiveUpscale ()Z
+	public fun close ()V
+	public fun closeAndAwait (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getActiveBackend ()Lcom/donfuldauer/kggml/core/ComputeBackend;
+	public fun getActiveDeviceName ()Ljava/lang/String;
+	public fun getBackendConfig ()Lcom/donfuldauer/kggml/core/BackendConfig;
+	public fun getBackendFallbackReason ()Ljava/lang/String;
+	public final fun getModelPath ()Ljava/lang/String;
+	public final fun getOptions ()Lcom/donfuldauer/kggml/upscaler/ImageUpscalerOptions;
+	public final fun getScale ()I
+	public final fun getThreads ()I
+	public final fun getUsesGpu ()Z
+	public fun isClosed ()Z
+	public final fun isUpscaling ()Z
+	public final fun upscale (Lcom/donfuldauer/kggml/upscaler/UpscalerImage;)Lkotlinx/coroutines/flow/Flow;
+	public final fun upscaleImage (Lcom/donfuldauer/kggml/upscaler/UpscalerImage;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun upscaleImage$default (Lcom/donfuldauer/kggml/upscaler/ImageUpscaler;Lcom/donfuldauer/kggml/upscaler/UpscalerImage;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/donfuldauer/kggml/upscaler/ImageUpscaler$Companion {
+	public final fun nativeInfo ()Lcom/donfuldauer/kggml/upscaler/UpscalerNativeInfo;
+}
+
+public final class com/donfuldauer/kggml/upscaler/ImageUpscalerKt {
+	public static final fun ImageUpscaler (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/upscaler/ImageUpscalerOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun ImageUpscaler$default (Ljava/lang/String;Lcom/donfuldauer/kggml/core/BackendConfig;Lcom/donfuldauer/kggml/upscaler/ImageUpscalerOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/donfuldauer/kggml/upscaler/ImageUpscalerOptions {
+	public static final field Companion Lcom/donfuldauer/kggml/upscaler/ImageUpscalerOptions$Companion;
+	public static final field DEFAULT_TILE_SIZE I
+	public static final field MAX_TILE_SIZE I
+	public static final field MIN_TILE_SIZE I
+	public static final field NO_TILING I
+	public fun <init> ()V
+	public fun <init> (IIZ)V
+	public synthetic fun <init> (IIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()Z
+	public final fun copy (IIZ)Lcom/donfuldauer/kggml/upscaler/ImageUpscalerOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/upscaler/ImageUpscalerOptions;IIZILjava/lang/Object;)Lcom/donfuldauer/kggml/upscaler/ImageUpscalerOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowBackendFallback ()Z
+	public final fun getGpuDevice ()I
+	public final fun getTileSize ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/upscaler/ImageUpscalerOptions$Companion {
+}
+
+public abstract interface class com/donfuldauer/kggml/upscaler/UpscaleEvent {
+}
+
+public final class com/donfuldauer/kggml/upscaler/UpscaleEvent$Completed : com/donfuldauer/kggml/upscaler/UpscaleEvent {
+	public fun <init> (Lcom/donfuldauer/kggml/upscaler/UpscalerImage;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/upscaler/UpscalerImage;
+	public final fun copy (Lcom/donfuldauer/kggml/upscaler/UpscalerImage;)Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Completed;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Completed;Lcom/donfuldauer/kggml/upscaler/UpscalerImage;ILjava/lang/Object;)Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Completed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getImage ()Lcom/donfuldauer/kggml/upscaler/UpscalerImage;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/upscaler/UpscaleEvent$Error : com/donfuldauer/kggml/upscaler/UpscaleEvent {
+	public fun <init> (Lcom/donfuldauer/kggml/core/InferenceException;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/core/InferenceException;
+	public final fun copy (Lcom/donfuldauer/kggml/core/InferenceException;)Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Error;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Error;Lcom/donfuldauer/kggml/core/InferenceException;ILjava/lang/Object;)Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Error;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getException ()Lcom/donfuldauer/kggml/core/InferenceException;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/upscaler/UpscaleEvent$Progress : com/donfuldauer/kggml/upscaler/UpscaleEvent {
+	public fun <init> (IIF)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()F
+	public final fun copy (IIF)Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Progress;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Progress;IIFILjava/lang/Object;)Lcom/donfuldauer/kggml/upscaler/UpscaleEvent$Progress;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSecondsPerTile ()F
+	public final fun getTile ()I
+	public final fun getTotalTiles ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/upscaler/UpscalerImage {
+	public static final field CHANNELS I
+	public static final field Companion Lcom/donfuldauer/kggml/upscaler/UpscalerImage$Companion;
+	public fun <init> (II[B)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHeight ()I
+	public final fun getPixels ()[B
+	public final fun getWidth ()I
+	public fun hashCode ()I
+	public final fun offsetOf (II)I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/upscaler/UpscalerImage$Companion {
+}
+
+public final class com/donfuldauer/kggml/upscaler/UpscalerNativeInfo {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/donfuldauer/kggml/upscaler/UpscalerNativeInfo;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/upscaler/UpscalerNativeInfo;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/upscaler/UpscalerNativeInfo;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getModuleVersion ()Ljava/lang/String;
+	public final fun getStableDiffusionCppCommit ()Ljava/lang/String;
+	public final fun getStableDiffusionCppVersion ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+

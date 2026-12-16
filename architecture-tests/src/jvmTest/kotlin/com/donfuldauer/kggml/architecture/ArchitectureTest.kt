@@ -27,6 +27,7 @@ class ArchitectureTest {
         "kggml-diffusion-tokenizer-umt5" to "com.donfuldauer.kggml.diffusion.tokenizer.umt5",
         "kggml-diffusion-tokenizer-qwen" to "com.donfuldauer.kggml.diffusion.tokenizer.qwen",
         "kggml-diffusion-tokenizer-mistral" to "com.donfuldauer.kggml.diffusion.tokenizer.mistral",
+        "kggml-upscaler" to "com.donfuldauer.kggml.upscaler",
         "kggml-model-manager" to "com.donfuldauer.kggml.models",
         "kggml-audio" to "com.donfuldauer.kggml.audio",
         "kggml-test-support" to "com.donfuldauer.kggml.testing",
@@ -75,7 +76,7 @@ class ArchitectureTest {
 
     @Test
     fun enginesAreAutoCloseableClassesNotSingletons() {
-        val engines = listOf("WhisperEngine", "LlamaEngine", "DiffusionEngine")
+        val engines = listOf("WhisperEngine", "LlamaEngine", "DiffusionEngine", "ImageUpscaler")
         val scope = Konsist.scopeFromProduction()
         val classes = scope.classes().filter { it.name in engines }
         assertEquals(engines.toSet(), classes.map { it.name }.toSet(), "every engine is a class")
@@ -83,7 +84,7 @@ class ArchitectureTest {
             it.hasParentWithName("InferenceEngine", indirectParents = true)
         }
         scope.objects().assertFalse(additionalMessage = "no engine singletons (AGENTS.md rule 3)") {
-            it.name.endsWith("Engine")
+            it.name.endsWith("Engine") || it.name.endsWith("Upscaler")
         }
     }
 

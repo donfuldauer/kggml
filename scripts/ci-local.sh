@@ -10,7 +10,7 @@
 #                                            full-history audit
 #   .github/workflows/ci.yml (Ubuntu)     -> Kotlin lint (ktlint via Spotless + Detekt, scripts/ci/lint.sh),
 #                                            ggml + whisper.cpp + llama.cpp + stable-diffusion.cpp pins, host build +
-#                                            CTest (runtime, whisper, llama and diffusion), host linkage audits,
+#                                            CTest (runtime, whisper, llama, diffusion and upscaler), host linkage audits,
 #                                            clang-tidy on first-party C++ + JNI critical-region check,
 #                                            :kggml-runtime + :kggml-whisper + :kggml-llama + :kggml-diffusion
 #                                            jvmTest,
@@ -166,7 +166,7 @@ classify() {
           jvm_modules=all
           break
           ;;
-        kggml-whisper/src/* | kggml-llama/src/* | kggml-diffusion/src/*)
+        kggml-whisper/src/* | kggml-llama/src/* | kggml-diffusion/src/* | kggml-upscaler/src/*)
           path="${path#kggml-}"
           path="${path%%/*}"
           [[ " ${jvm_modules} " == *" ${path} "* ]] || jvm_modules+=" ${path}"
@@ -176,7 +176,8 @@ classify() {
   fi
 }
 on() { [[ "${ci_on}" == *" $1 "* ]]; }
-# native_in <module>: the change needs this native module (whisper, llama, diffusion, vulkan, opencl; runtime = all).
+# native_in <module>: the change needs this native module (whisper, llama, diffusion, upscaler, vulkan, opencl;
+# runtime = all).
 native_in() { [[ "${native_modules}" == "all" || " ${native_modules} " == *" $1 "* ]]; }
 # jvm_in <engine>: its host build and native-backed JVM tests run (native_modules plus engines with changed sources).
 jvm_in() { [[ "${jvm_modules}" == "all" || " ${jvm_modules} " == *" $1 "* ]]; }
@@ -473,13 +474,14 @@ for step in "${all_steps[@]}"; do
       run_step osv ./scripts/ci/osv-scan.sh
       if native_in whisper; then run_step w-pin ./scripts/ci/verify-whisper-pin.sh; fi
       if native_in llama; then run_step l-pin ./scripts/ci/verify-llama-pin.sh; fi
-      if native_in diffusion; then run_step d-pin ./scripts/ci/verify-diffusion-pin.sh; fi
+      # :kggml-upscaler builds from the same stable-diffusion.cpp pin (#292).
+      if native_in diffusion || native_in upscaler; then run_step d-pin ./scripts/ci/verify-diffusion-pin.sh; fi
       ;;
     native)
       # The runtime and the changed engines (native_modules). The engines link the runtime, so it is always built,
       # but tested and audited only when it is in scope; a GPU add-on alone has no host build here.
       host_engines=()
-      for engine in whisper llama diffusion; do
+      for engine in whisper llama diffusion upscaler; do
         if jvm_in "${engine}"; then host_engines+=("${engine}"); fi
       done
       run_step jni-crit ./scripts/ci/check-jni-critical.sh
@@ -515,10 +517,11 @@ for step in "${all_steps[@]}"; do
       # :integration-tests need every host library, which a scoped native step does not build).
       if [[ "${jvm_modules}" == "all" ]]; then
         jvm_tasks=(:kggml-runtime:jvmTest :kggml-whisper:jvmTest :kggml-llama:jvmTest :kggml-llama-multimodal:jvmTest :kggml-diffusion:jvmTest :kggml-diffusion-tokenizer-t5:jvmTest :kggml-diffusion-tokenizer-umt5:jvmTest
-          :kggml-diffusion-tokenizer-qwen:jvmTest :kggml-diffusion-tokenizer-mistral:jvmTest :integration-tests:jvmTest)
+          :kggml-diffusion-tokenizer-qwen:jvmTest :kggml-diffusion-tokenizer-mistral:jvmTest :kggml-upscaler:jvmTest
+          :integration-tests:jvmTest)
       else
         jvm_tasks=()
-        for engine in whisper llama diffusion; do
+        for engine in whisper llama diffusion upscaler; do
           if jvm_in "${engine}"; then jvm_tasks+=(":kggml-${engine}:jvmTest"); fi
         done
         # llama's add-on (issue #450) is built by llama's native project.

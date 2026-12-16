@@ -30,7 +30,7 @@ run() {
 for what in "$@"; do
   case "${what}" in
     host)
-      for module in runtime whisper llama diffusion; do
+      for module in runtime whisper llama diffusion upscaler; do
         run "./kggml-${module}/native/scripts/build-host.sh" --clean --skip-ctest
       done
       ;;

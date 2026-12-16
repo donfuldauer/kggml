@@ -11,6 +11,9 @@ enum class ModelKind(val label: String) {
     VISION_PROJECTOR("Vision projector (libmtmd mmproj)"),
     DIFFUSION("Image generation (stable-diffusion.cpp)"),
 
+    /** An ESRGAN / Real-ESRGAN network for `kggml-upscaler` (the Diffusion Studio's "Upscale" action). */
+    UPSCALER("Upscaler (ESRGAN)"),
+
     /** whisper.cpp's Silero voice activity detection model, used by the Whisper Studio's Silero VAD toggle (#302). */
     VAD("Voice activity detection (whisper.cpp Silero VAD)"),
 }
@@ -82,10 +85,11 @@ data class CatalogModel(
 private fun hub(repo: String, path: String, commit: String): CatalogSource = CatalogSource.Hub(HuggingFaceFile(repo, path, commit))
 
 /**
- * The curated catalog: small public models that run on phones. Every entry is a Hugging Face Hub file pinned to the
- * commit `main` pointed to on 2026-12-05, with the Hub's LFS SHA-256 of that commit, so every download is resolved,
- * size-checked and SHA-256 verified. The "unverified" path remains only for [CatalogSource.Direct] entries without a
- * digest.
+ * The curated catalog: small public models that run on phones. Every model entry is a Hugging Face Hub file pinned to
+ * the commit `main` pointed to on 2026-12-05, with the Hub's LFS SHA-256 of that commit, so every download is
+ * resolved, size-checked and SHA-256 verified. The upscaler is not on the Hub: it is a [CatalogSource.Direct] GitHub
+ * release asset with its published SHA-256, verified after the download. The "unverified" path remains only for
+ * [CatalogSource.Direct] entries without a digest.
  */
 val DEFAULT_MODEL_CATALOG: List<CatalogModel> = listOf(
     CatalogModel(
@@ -192,5 +196,18 @@ val DEFAULT_MODEL_CATALOG: List<CatalogModel> = listOf(
         approxSizeBytes = 4_265_146_304L,
         license = "CreativeML OpenRAIL-M",
         sha256 = "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa",
+    ), // Real-ESRGAN x4plus anime (6 RRDB blocks, 17.9 MB): the Diffusion Studio's "Upscale x4" with kggml-upscaler. A
+    // GitHub release asset of xinntao/Real-ESRGAN (not on the Hub), checked against its published SHA-256.
+    CatalogModel(
+        id = "realesrgan-x4plus-anime-6b",
+        displayName = "Real-ESRGAN x4plus anime 6B (upscales x4)",
+        kind = ModelKind.UPSCALER,
+        source = CatalogSource.Direct(
+            "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth",
+        ),
+        fileName = "RealESRGAN_x4plus_anime_6B.pth",
+        approxSizeBytes = 17_938_799L,
+        license = "BSD-3-Clause",
+        sha256 = "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da",
     ),
 )

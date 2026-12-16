@@ -150,7 +150,7 @@ env:
   # Compiler warnings in Kggml's own C/C++ sources are errors in every native build (-Werror, /WX on MSVC; issue #204):
   # kggml-runtime/native/cmake/kggml-common.cmake reads it at every CMake configure. Upstream code is never affected.
   KGGML_WERROR: "1"
-  NATIVE_GRADLE_ARGS: -Pkggml.requireNative=true -Pkggml.werror=true -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost --console=plain
+  NATIVE_GRADLE_ARGS: -Pkggml.requireNative=true -Pkggml.werror=true -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost -x :kggml-upscaler:buildNativeHost --console=plain
 
 jobs:
   classify:
@@ -236,6 +236,7 @@ jobs:
             build/native-whisper/lib
             build/native-llama/lib
             build/native-diffusion/lib
+            build/native-upscaler/lib
           key: kggml-native-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
 
       - name: Compute Linux native build plan
@@ -377,6 +378,18 @@ jobs:
             ./scripts/ci/audit-diffusion-linkage.sh host
           else
             ./kggml-diffusion/native/scripts/build-host.sh --clean --skip-ctest
+          fi
+
+      - name: Native upscaler (stable-diffusion.cpp ESRGAN, linux-x64) build (+ CTest & linkage audit when ci_native)
+        if: ${{ steps.native-plan.outputs.build_host == 'true' }}
+        env:
+          CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
+        run: |
+          if [[ "${CI_NATIVE}" == "true" ]]; then
+            ./kggml-upscaler/native/scripts/build-host.sh --clean
+            ./scripts/ci/audit-upscaler-linkage.sh host
+          else
+            ./kggml-upscaler/native/scripts/build-host.sh --clean --skip-ctest
           fi
 
       # Issue #150: the exported kggml_* C functions and JNI entry points of the host builds above must match the
@@ -537,6 +550,7 @@ jobs:
             build/native-whisper/Testing/Temporary/
             build/native-llama/Testing/Temporary/
             build/native-diffusion/Testing/Temporary/
+            build/native-upscaler/Testing/Temporary/
             **/build/reports/
             **/hs_err_pid*.log
           if-no-files-found: ignore
@@ -570,10 +584,10 @@ jobs:
           key: ci-linux-sanitizers
 
       # Two steps so a failing ASan run does not hide the TSan result.
-      - name: ASan + UBSan CTest (runtime, whisper, llama, diffusion)
+      - name: ASan + UBSan CTest (runtime, whisper, llama, diffusion, upscaler)
         run: ./scripts/ci/native-sanitizers.sh asan
 
-      - name: TSan CTest (runtime, whisper, llama, diffusion)
+      - name: TSan CTest (runtime, whisper, llama, diffusion, upscaler)
         if: ${{ !cancelled() }}
         run: ./scripts/ci/native-sanitizers.sh tsan
 
@@ -646,7 +660,7 @@ jobs:
 
       # Every slice under the plain key; a pull request's simulator + macOS slices under `-pr`, and it also takes the
       # every-slice entry of the same native sources (restore-keys), e.g. the one the nightly run on main saved.
-      - name: Cache prebuilt Apple static libraries (runtime + whisper + llama + diffusion)
+      - name: Cache prebuilt Apple static libraries (runtime + whisper + llama + diffusion + upscaler)
         id: apple-static-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -664,6 +678,7 @@ jobs:
             build/native-whisper/lib
             build/native-llama/lib
             build/native-diffusion/lib
+            build/native-upscaler/lib
           key: kggml-native-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
 
       - name: Compute macOS native build plan
@@ -711,7 +726,7 @@ jobs:
               macos-static) slice=macos-arm64 ;;
               *) echo "unknown Apple preset ${preset}" >&2; exit 1 ;;
             esac
-            for module in runtime whisper llama llama_mtmd diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral; do
+            for module in runtime whisper llama llama_mtmd diffusion diffusion_vocab_t5 diffusion_vocab_umt5 diffusion_vocab_qwen diffusion_vocab_mistral upscaler; do
               [[ -f "build/native-apple/${slice}/libkggml_${module}.a" ]] || apple_missing+=("${slice}/libkggml_${module}.a")
             done
           done
@@ -826,6 +841,19 @@ jobs:
             ./kggml-diffusion/native/scripts/build-host.sh --clean --skip-ctest
           fi
 
+      - name: Native upscaler (macos-arm64) build (+ CTest & linkage audit when ci_native)
+        if: ${{ steps.native-plan.outputs.build_host == 'true' }}
+        timeout-minutes: 25
+        env:
+          CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
+        run: |
+          if [[ "${CI_NATIVE}" == "true" ]]; then
+            ./kggml-upscaler/native/scripts/build-host.sh --clean
+            ./scripts/ci/audit-upscaler-linkage.sh host
+          else
+            ./kggml-upscaler/native/scripts/build-host.sh --clean --skip-ctest
+          fi
+
       # Issue #285: one prelinked static archive per module and slice (build/native-apple), embedded in the Apple klibs.
       - name: Build libkggml_runtime.a (KGGML_APPLE_PRESETS slices, ggml + Metal + Accelerate)
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
@@ -846,6 +874,12 @@ jobs:
         if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
         timeout-minutes: 20
         run: ./kggml-diffusion/native/scripts/build-apple-static.sh
+
+      # #292: only _kggml_upscaler_* stays global, so it links next to libkggml_diffusion.a (checked by the script).
+      - name: Build libkggml_upscaler.a (KGGML_APPLE_PRESETS slices, stable-diffusion.cpp ESRGAN, ggml unresolved)
+        if: ${{ steps.native-plan.outputs.build_apple_static == 'true' }}
+        timeout-minutes: 20
+        run: ./kggml-upscaler/native/scripts/build-apple-static.sh
 
       # Issue #285: a second static ggml next to libkggml_runtime.a fails the link instead of mixing two ggml versions.
       - name: One ggml per app (duplicate static ggml fails the Apple link)
@@ -1022,6 +1056,7 @@ jobs:
             build/native-whisper/Testing/Temporary/
             build/native-llama/Testing/Temporary/
             build/native-diffusion/Testing/Temporary/
+            build/native-upscaler/Testing/Temporary/
             **/build/reports/
             **/hs_err_pid*.log
           if-no-files-found: ignore
@@ -1050,6 +1085,7 @@ jobs:
             build/native-whisper/bin
             build/native-llama/bin
             build/native-diffusion/bin
+            build/native-upscaler/bin
           key: kggml-native-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.classify.outputs.native_cache_key }}
 
       - name: Compute Windows native build plan
@@ -1173,13 +1209,26 @@ jobs:
             ctest --test-dir build/native-diffusion --build-config Release --output-on-failure -j 4 || exit /b 1
           )
 
+      - name: Native upscaler (windows-x64, MSVC) build (+ CTest when ci_native)
+        if: ${{ steps.native-plan.outputs.build_host == 'true' }}
+        shell: cmd # zizmor: ignore[misfeature] cmd so the MSVC tools win over Git Bash's coreutils `link`
+        env:
+          CI_NATIVE: ${{ needs.classify.outputs.ci_native }}
+        run: |
+          if exist build\native-upscaler rmdir /s /q build\native-upscaler
+          cmake -S kggml-upscaler/native --preset windows-x64 -B build/native-upscaler || exit /b 1
+          cmake --build build/native-upscaler --config Release -j 4 || exit /b 1
+          if "%CI_NATIVE%"=="true" (
+            ctest --test-dir build/native-upscaler --build-config Release --output-on-failure -j 4 || exit /b 1
+          )
+
       # Issue #204: KGGML_HARDENING's MSVC flags reached every shipped DLL (ASLR, DEP, /guard:cf, /CETCOMPAT).
       - name: Windows x64 binary hardening audit (runtime + engines)
         if: ${{ steps.native-plan.outputs.build_host == 'true' }}
         run: |
           source scripts/ci/python.sh && kggml_require_python 3.9
           kggml_python scripts/ci/audit_pe_linkage.py hardening build/native/bin build/native-whisper/bin \
-            build/native-llama/bin build/native-diffusion/bin --arch x86_64
+            build/native-llama/bin build/native-diffusion/bin build/native-upscaler/bin --arch x86_64
 
       - name: JVM tests (incl. dual-engine coexistence) against the Windows native runtime
         run: |
@@ -1234,7 +1283,7 @@ jobs:
           source scripts/ci/python.sh && kggml_require_python 3.9
           kggml_python scripts/ci/check_native_arch.py kggml-runtime/build/generated/kggml-native/jvm windows-aarch64
 
-      # Issue #155: the three engines cross-compile for windows-arm64 too, against that runtime (build/native-windows-arm64).
+      # Issue #155: the engines (and the upscaler, #292) cross-compile for windows-arm64 too, against that runtime (build/native-windows-arm64).
       # Not bundled in jars (users build engine libraries themselves), so this is build coverage plus a PE linkage audit.
       - name: Native engines (windows-arm64 cross, LLVM clang) build
         if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
@@ -1244,12 +1293,13 @@ jobs:
           call kggml-whisper\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64 || exit /b 1
           call kggml-llama\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64 || exit /b 1
           call kggml-diffusion\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64 || exit /b 1
+          call kggml-upscaler\native\scripts\build-windows-arm64.cmd build\native-install\windows-arm64 || exit /b 1
 
       - name: Engine windows-arm64 linkage audit (ARM64 PE, imports the runtime's ggml, no ggml copy)
         if: ${{ steps.native-plan.outputs.build_arm64 == 'true' }}
         run: |
           source scripts/ci/python.sh && kggml_require_python 3.9
-          for engine in whisper llama diffusion; do
+          for engine in whisper llama diffusion upscaler; do
             kggml_python scripts/ci/audit_pe_linkage.py "${engine}" "build/native-${engine}-windows-arm64/bin" \
               build/native-windows-arm64/bin --arch aarch64
           done
@@ -1275,6 +1325,7 @@ jobs:
             build/native-whisper/Testing/Temporary/
             build/native-llama/Testing/Temporary/
             build/native-diffusion/Testing/Temporary/
+            build/native-upscaler/Testing/Temporary/
             **/build/reports/
             **/hs_err_pid*.log
           if-no-files-found: ignore

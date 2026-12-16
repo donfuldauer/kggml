@@ -1,0 +1,13 @@
+/*
+ * ELF export list of libkggml_upscaler (Linux, Android, #292). Only the kggml_upscaler_* C ABI is global. Everything
+ * else stays local, in particular stable-diffusion.cpp's own default-visibility API (SD_API: new_upscaler_ctx, upscale,
+ * sd_set_log_callback, ...), which libkggml_diffusion exports from the same upstream sources: a global copy here could
+ * be interposed by (or interpose) the other library's. Audited by scripts/ci/audit-upscaler-linkage.sh.
+ * Only patterns here: exact names of symbols that do not exist are an error under LLD >= 16.
+ */
+{
+  global:
+    kggml_upscaler_*;
+  local:
+    *;
+};

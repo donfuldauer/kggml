@@ -36,6 +36,7 @@ build_dir() {
     kggml-whisper) echo "build/native-whisper" ;;
     kggml-llama) echo "build/native-llama" ;;
     kggml-diffusion) echo "build/native-diffusion" ;;
+    kggml-upscaler) echo "build/native-upscaler" ;;
     *) return 1 ;;
   esac
 }

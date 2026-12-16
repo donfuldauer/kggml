@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the :kggml-runtime native layer and the three engines (whisper, llama, diffusion) with sanitizers and runs
+# Builds the :kggml-runtime native layer and the engines (whisper, llama, diffusion, upscaler) with sanitizers and runs
 # their CTest suites (issue #138):
 #   asan  AddressSanitizer + UndefinedBehaviorSanitizer (+ LeakSanitizer on Linux) -> build/native{,-<engine>}-asan
 #   tsan  ThreadSanitizer                                                          -> build/native{,-<engine>}-tsan
@@ -170,7 +170,7 @@ for kind in "${kinds[@]}"; do
     failed+=("${kind}:runtime")
     continue # the engines link this runtime
   fi
-  for engine in whisper llama diffusion; do
+  for engine in whisper llama diffusion upscaler; do
     echo "==> [${kind}] :kggml-${engine}"
     ./kggml-${engine}/native/scripts/build-host.sh --sanitize="${kind}" ${clean[@]+"${clean[@]}"} \
       || failed+=("${kind}:${engine}")

@@ -1,0 +1,164 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, macosArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.donfuldauer:kggml-upscaler>
+sealed interface com.donfuldauer.kggml.upscaler/UpscaleEvent { // com.donfuldauer.kggml.upscaler/UpscaleEvent|null[0]
+    final class Completed : com.donfuldauer.kggml.upscaler/UpscaleEvent { // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed|null[0]
+        constructor <init>(com.donfuldauer.kggml.upscaler/UpscalerImage) // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed.<init>|<init>(com.donfuldauer.kggml.upscaler.UpscalerImage){}[0]
+
+        final val image // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed.image|{}image[0]
+            final fun <get-image>(): com.donfuldauer.kggml.upscaler/UpscalerImage // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed.image.<get-image>|<get-image>(){}[0]
+
+        final fun component1(): com.donfuldauer.kggml.upscaler/UpscalerImage // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed.component1|component1(){}[0]
+        final fun copy(com.donfuldauer.kggml.upscaler/UpscalerImage = ...): com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed.copy|copy(com.donfuldauer.kggml.upscaler.UpscalerImage){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscaleEvent.Completed.toString|toString(){}[0]
+    }
+
+    final class Error : com.donfuldauer.kggml.upscaler/UpscaleEvent { // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error|null[0]
+        constructor <init>(com.donfuldauer.kggml.core/InferenceException) // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error.<init>|<init>(com.donfuldauer.kggml.core.InferenceException){}[0]
+
+        final val exception // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error.exception|{}exception[0]
+            final fun <get-exception>(): com.donfuldauer.kggml.core/InferenceException // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error.exception.<get-exception>|<get-exception>(){}[0]
+
+        final fun component1(): com.donfuldauer.kggml.core/InferenceException // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error.component1|component1(){}[0]
+        final fun copy(com.donfuldauer.kggml.core/InferenceException = ...): com.donfuldauer.kggml.upscaler/UpscaleEvent.Error // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error.copy|copy(com.donfuldauer.kggml.core.InferenceException){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscaleEvent.Error.toString|toString(){}[0]
+    }
+
+    final class Progress : com.donfuldauer.kggml.upscaler/UpscaleEvent { // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress|null[0]
+        constructor <init>(kotlin/Int, kotlin/Int, kotlin/Float) // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Float){}[0]
+
+        final val secondsPerTile // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.secondsPerTile|{}secondsPerTile[0]
+            final fun <get-secondsPerTile>(): kotlin/Float // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.secondsPerTile.<get-secondsPerTile>|<get-secondsPerTile>(){}[0]
+        final val tile // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.tile|{}tile[0]
+            final fun <get-tile>(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.tile.<get-tile>|<get-tile>(){}[0]
+        final val totalTiles // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.totalTiles|{}totalTiles[0]
+            final fun <get-totalTiles>(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.totalTiles.<get-totalTiles>|<get-totalTiles>(){}[0]
+
+        final fun component1(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.component1|component1(){}[0]
+        final fun component2(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.component2|component2(){}[0]
+        final fun component3(): kotlin/Float // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.component3|component3(){}[0]
+        final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ...): com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.copy|copy(kotlin.Int;kotlin.Int;kotlin.Float){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress.toString|toString(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.upscaler/ImageUpscaler : com.donfuldauer.kggml.core/InferenceEngine { // com.donfuldauer.kggml.upscaler/ImageUpscaler|null[0]
+    final val activeBackend // com.donfuldauer.kggml.upscaler/ImageUpscaler.activeBackend|{}activeBackend[0]
+        final fun <get-activeBackend>(): com.donfuldauer.kggml.core/ComputeBackend // com.donfuldauer.kggml.upscaler/ImageUpscaler.activeBackend.<get-activeBackend>|<get-activeBackend>(){}[0]
+    final val activeDeviceName // com.donfuldauer.kggml.upscaler/ImageUpscaler.activeDeviceName|{}activeDeviceName[0]
+        final fun <get-activeDeviceName>(): kotlin/String? // com.donfuldauer.kggml.upscaler/ImageUpscaler.activeDeviceName.<get-activeDeviceName>|<get-activeDeviceName>(){}[0]
+    final val backendConfig // com.donfuldauer.kggml.upscaler/ImageUpscaler.backendConfig|{}backendConfig[0]
+        final fun <get-backendConfig>(): com.donfuldauer.kggml.core/BackendConfig // com.donfuldauer.kggml.upscaler/ImageUpscaler.backendConfig.<get-backendConfig>|<get-backendConfig>(){}[0]
+    final val backendFallbackReason // com.donfuldauer.kggml.upscaler/ImageUpscaler.backendFallbackReason|{}backendFallbackReason[0]
+        final fun <get-backendFallbackReason>(): kotlin/String? // com.donfuldauer.kggml.upscaler/ImageUpscaler.backendFallbackReason.<get-backendFallbackReason>|<get-backendFallbackReason>(){}[0]
+    final val isClosed // com.donfuldauer.kggml.upscaler/ImageUpscaler.isClosed|{}isClosed[0]
+        final fun <get-isClosed>(): kotlin/Boolean // com.donfuldauer.kggml.upscaler/ImageUpscaler.isClosed.<get-isClosed>|<get-isClosed>(){}[0]
+    final val isUpscaling // com.donfuldauer.kggml.upscaler/ImageUpscaler.isUpscaling|{}isUpscaling[0]
+        final fun <get-isUpscaling>(): kotlin/Boolean // com.donfuldauer.kggml.upscaler/ImageUpscaler.isUpscaling.<get-isUpscaling>|<get-isUpscaling>(){}[0]
+    final val modelPath // com.donfuldauer.kggml.upscaler/ImageUpscaler.modelPath|{}modelPath[0]
+        final fun <get-modelPath>(): kotlin/String // com.donfuldauer.kggml.upscaler/ImageUpscaler.modelPath.<get-modelPath>|<get-modelPath>(){}[0]
+    final val options // com.donfuldauer.kggml.upscaler/ImageUpscaler.options|{}options[0]
+        final fun <get-options>(): com.donfuldauer.kggml.upscaler/ImageUpscalerOptions // com.donfuldauer.kggml.upscaler/ImageUpscaler.options.<get-options>|<get-options>(){}[0]
+    final val scale // com.donfuldauer.kggml.upscaler/ImageUpscaler.scale|{}scale[0]
+        final fun <get-scale>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscaler.scale.<get-scale>|<get-scale>(){}[0]
+    final val threads // com.donfuldauer.kggml.upscaler/ImageUpscaler.threads|{}threads[0]
+        final fun <get-threads>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscaler.threads.<get-threads>|<get-threads>(){}[0]
+    final val usesGpu // com.donfuldauer.kggml.upscaler/ImageUpscaler.usesGpu|{}usesGpu[0]
+        final fun <get-usesGpu>(): kotlin/Boolean // com.donfuldauer.kggml.upscaler/ImageUpscaler.usesGpu.<get-usesGpu>|<get-usesGpu>(){}[0]
+
+    final fun abortActiveUpscale(): kotlin/Boolean // com.donfuldauer.kggml.upscaler/ImageUpscaler.abortActiveUpscale|abortActiveUpscale(){}[0]
+    final fun close() // com.donfuldauer.kggml.upscaler/ImageUpscaler.close|close(){}[0]
+    final fun upscale(com.donfuldauer.kggml.upscaler/UpscalerImage): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.upscaler/UpscaleEvent> // com.donfuldauer.kggml.upscaler/ImageUpscaler.upscale|upscale(com.donfuldauer.kggml.upscaler.UpscalerImage){}[0]
+    final suspend fun closeAndAwait() // com.donfuldauer.kggml.upscaler/ImageUpscaler.closeAndAwait|closeAndAwait(){}[0]
+    final suspend fun upscaleImage(com.donfuldauer.kggml.upscaler/UpscalerImage, kotlin/Function1<com.donfuldauer.kggml.upscaler/UpscaleEvent.Progress, kotlin/Unit>? = ...): com.donfuldauer.kggml.upscaler/UpscalerImage // com.donfuldauer.kggml.upscaler/ImageUpscaler.upscaleImage|upscaleImage(com.donfuldauer.kggml.upscaler.UpscalerImage;kotlin.Function1<com.donfuldauer.kggml.upscaler.UpscaleEvent.Progress,kotlin.Unit>?){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.upscaler/ImageUpscaler.Companion|null[0]
+        final const val MAX_OUTPUT_DIMENSION // com.donfuldauer.kggml.upscaler/ImageUpscaler.Companion.MAX_OUTPUT_DIMENSION|{}MAX_OUTPUT_DIMENSION[0]
+            final fun <get-MAX_OUTPUT_DIMENSION>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscaler.Companion.MAX_OUTPUT_DIMENSION.<get-MAX_OUTPUT_DIMENSION>|<get-MAX_OUTPUT_DIMENSION>(){}[0]
+
+        final fun nativeInfo(): com.donfuldauer.kggml.upscaler/UpscalerNativeInfo // com.donfuldauer.kggml.upscaler/ImageUpscaler.Companion.nativeInfo|nativeInfo(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.upscaler/ImageUpscalerOptions { // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+
+    final val allowBackendFallback // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.allowBackendFallback|{}allowBackendFallback[0]
+        final fun <get-allowBackendFallback>(): kotlin/Boolean // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.allowBackendFallback.<get-allowBackendFallback>|<get-allowBackendFallback>(){}[0]
+    final val gpuDevice // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.gpuDevice|{}gpuDevice[0]
+        final fun <get-gpuDevice>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.gpuDevice.<get-gpuDevice>|<get-gpuDevice>(){}[0]
+    final val tileSize // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.tileSize|{}tileSize[0]
+        final fun <get-tileSize>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.tileSize.<get-tileSize>|<get-tileSize>(){}[0]
+
+    final fun component1(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.component3|component3(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.upscaler/ImageUpscalerOptions // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.copy|copy(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion|null[0]
+        final const val DEFAULT_TILE_SIZE // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion.DEFAULT_TILE_SIZE|{}DEFAULT_TILE_SIZE[0]
+            final fun <get-DEFAULT_TILE_SIZE>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion.DEFAULT_TILE_SIZE.<get-DEFAULT_TILE_SIZE>|<get-DEFAULT_TILE_SIZE>(){}[0]
+        final const val MAX_TILE_SIZE // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion.MAX_TILE_SIZE|{}MAX_TILE_SIZE[0]
+            final fun <get-MAX_TILE_SIZE>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion.MAX_TILE_SIZE.<get-MAX_TILE_SIZE>|<get-MAX_TILE_SIZE>(){}[0]
+        final const val MIN_TILE_SIZE // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion.MIN_TILE_SIZE|{}MIN_TILE_SIZE[0]
+            final fun <get-MIN_TILE_SIZE>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion.MIN_TILE_SIZE.<get-MIN_TILE_SIZE>|<get-MIN_TILE_SIZE>(){}[0]
+        final const val NO_TILING // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion.NO_TILING|{}NO_TILING[0]
+            final fun <get-NO_TILING>(): kotlin/Int // com.donfuldauer.kggml.upscaler/ImageUpscalerOptions.Companion.NO_TILING.<get-NO_TILING>|<get-NO_TILING>(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.upscaler/UpscalerImage { // com.donfuldauer.kggml.upscaler/UpscalerImage|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/ByteArray) // com.donfuldauer.kggml.upscaler/UpscalerImage.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.ByteArray){}[0]
+
+    final val height // com.donfuldauer.kggml.upscaler/UpscalerImage.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscalerImage.height.<get-height>|<get-height>(){}[0]
+    final val pixels // com.donfuldauer.kggml.upscaler/UpscalerImage.pixels|{}pixels[0]
+        final fun <get-pixels>(): kotlin/ByteArray // com.donfuldauer.kggml.upscaler/UpscalerImage.pixels.<get-pixels>|<get-pixels>(){}[0]
+    final val width // com.donfuldauer.kggml.upscaler/UpscalerImage.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscalerImage.width.<get-width>|<get-width>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.upscaler/UpscalerImage.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscalerImage.hashCode|hashCode(){}[0]
+    final fun offsetOf(kotlin/Int, kotlin/Int): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscalerImage.offsetOf|offsetOf(kotlin.Int;kotlin.Int){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscalerImage.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.upscaler/UpscalerImage.Companion|null[0]
+        final const val CHANNELS // com.donfuldauer.kggml.upscaler/UpscalerImage.Companion.CHANNELS|{}CHANNELS[0]
+            final fun <get-CHANNELS>(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscalerImage.Companion.CHANNELS.<get-CHANNELS>|<get-CHANNELS>(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.upscaler/UpscalerNativeInfo { // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String) // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.<init>|<init>(kotlin.String;kotlin.String;kotlin.String){}[0]
+
+    final val moduleVersion // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.moduleVersion|{}moduleVersion[0]
+        final fun <get-moduleVersion>(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.moduleVersion.<get-moduleVersion>|<get-moduleVersion>(){}[0]
+    final val stableDiffusionCppCommit // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.stableDiffusionCppCommit|{}stableDiffusionCppCommit[0]
+        final fun <get-stableDiffusionCppCommit>(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.stableDiffusionCppCommit.<get-stableDiffusionCppCommit>|<get-stableDiffusionCppCommit>(){}[0]
+    final val stableDiffusionCppVersion // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.stableDiffusionCppVersion|{}stableDiffusionCppVersion[0]
+        final fun <get-stableDiffusionCppVersion>(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.stableDiffusionCppVersion.<get-stableDiffusionCppVersion>|<get-stableDiffusionCppVersion>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.component1|component1(){}[0]
+    final fun component2(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.component2|component2(){}[0]
+    final fun component3(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ...): com.donfuldauer.kggml.upscaler/UpscalerNativeInfo // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.copy|copy(kotlin.String;kotlin.String;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.upscaler/UpscalerNativeInfo.toString|toString(){}[0]
+}
+
+final suspend fun com.donfuldauer.kggml.upscaler/ImageUpscaler(kotlin/String, com.donfuldauer.kggml.core/BackendConfig = ..., com.donfuldauer.kggml.upscaler/ImageUpscalerOptions = ...): com.donfuldauer.kggml.upscaler/ImageUpscaler // com.donfuldauer.kggml.upscaler/ImageUpscaler|ImageUpscaler(kotlin.String;com.donfuldauer.kggml.core.BackendConfig;com.donfuldauer.kggml.upscaler.ImageUpscalerOptions){}[0]

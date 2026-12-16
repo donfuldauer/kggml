@@ -32,7 +32,7 @@ branch_floor="${env_branch:-${KGGML_MIN_BRANCH_COVERAGE:-0}}"
 # Gradle rejects a repeated --console, and CI's $NATIVE_GRADLE_ARGS already carries one.
 gradle_args=(koverXmlReport koverHtmlReport
   -x :kggml-runtime:buildNativeHost -x :kggml-whisper:buildNativeHost
-  -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost)
+  -x :kggml-llama:buildNativeHost -x :kggml-diffusion:buildNativeHost -x :kggml-upscaler:buildNativeHost)
 [[ " $* " == *" --console"* ]] || gradle_args+=(--console=plain)
 # Through gradle-strict.sh: a Gradle deprecation outside the allowlist fails the run (issue #152).
 "${REPO_ROOT}/scripts/ci/gradle-strict.sh" "${gradle_args[@]}" "$@"

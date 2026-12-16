@@ -41,6 +41,7 @@ class ExperimentalApiTest {
         "kggml-diffusion-tokenizer-qwen",
         "kggml-diffusion-tokenizer-mistral",
         "kggml-diffusion",
+        "kggml-upscaler",
         "kggml-model-manager",
         "kggml-audio",
     )
@@ -76,7 +77,7 @@ class ExperimentalApiTest {
     fun overridesKeepTheRequirement() {
         val result = ExperimentalApiRules.overridesKeepTheRequirement(library)
         assertNoViolations(result)
-        val engines = setOf("WhisperEngine", "LlamaEngine", "DiffusionEngine")
+        val engines = setOf("WhisperEngine", "LlamaEngine", "DiffusionEngine", "ImageUpscaler")
         assertTrue(
             engines.map { "$it.backendFallbackReason" }.all { it in result.checked },
             "the engines' backendFallbackReason overrides were checked: ${result.checked}",
@@ -229,9 +230,9 @@ object ExperimentalApiRules {
      * experimental class (annotated, or nested in one) is experimental itself or sits in an experimental class.
      */
     fun signaturesStayMarked(scope: KoScope): RuleResult {
-        val names = experimentalClassNames(scope)
+        val names = experimentalClassReferences(scope)
         if (names.isEmpty()) return RuleResult(emptyList(), emptyList())
-        val reference = Regex("""\b(?:${names.joinToString("|") { Regex.escape(it) }})\b""")
+        val reference = Regex(names.joinToString("|"))
         val functions = scope.functions(includeNested = true, includeLocal = false).map { function ->
             function to listOfNotNull(function.receiverType, function.returnType).map { it.text } +
                 function.parameters.map { it.type.text }
@@ -292,12 +293,26 @@ object ExperimentalApiRules {
         return RuleResult(violations, checked)
     }
 
-    /** Simple names of the classes, interfaces, objects and type aliases that are experimental or nested in one. */
-    fun experimentalClassNames(scope: KoScope): Set<String> {
+    /**
+     * Patterns for references to the classes, interfaces, objects and type aliases that are experimental or nested in
+     * one: a top-level name anywhere as a
+     * word; a nested one either alone (imported, e.g. `Encoded`) or qualified by its own enclosing classes
+     * (`Image.Encoded`), never qualified by another class (`UpscaleEvent.Progress` is not `DiffusionEvent.Progress`).
+     */
+    fun experimentalClassReferences(scope: KoScope): List<String> {
         val types = scope.classesAndInterfacesAndObjects(includeNested = true, includeLocal = false)
             .filter { isExperimental(it) }
-            .map { it.name }
-        return (types + scope.typeAliases.filter { it.hasMarker(EXPERIMENTAL) }.map { it.name }).toSet()
+            .map { type ->
+                val outer = enclosingTypes(type).reversed().map { it.name }
+                val name = Regex.escape(type.name)
+                if (outer.isEmpty()) {
+                    """\b$name\b"""
+                } else {
+                    """(?<![\w.])$name\b|\b${Regex.escape(outer.joinToString("."))}\.$name\b"""
+                }
+            }
+        val aliases = scope.typeAliases.filter { it.hasMarker(EXPERIMENTAL) }.map { """\b${Regex.escape(it.name)}\b""" }
+        return (types + aliases).distinct()
     }
 
     private fun members(type: KoClassAndInterfaceAndObjectDeclaration): List<KoAnnotationProvider> =

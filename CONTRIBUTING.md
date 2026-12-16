@@ -43,6 +43,7 @@ every platform.
 | `kggml-runtime/` | The one shared ggml build (CPU, plus Metal on Apple platforms) and its JNI / cinterop bindings |
 | `kggml-runtime-vulkan/`, `kggml-runtime-opencl/` | Optional GPU add-ons: ggml's Vulkan (Android, desktop Linux) and OpenCL (Android) backends as modules the runtime loads |
 | `kggml-whisper/`, `kggml-llama/`, `kggml-diffusion/` | One engine each: the upstream library as a git submodule, a C wrapper in `native/`, Kotlin bindings in `src/` |
+| `kggml-upscaler/` | Optional ESRGAN image upscaler built from the diffusion engine's stable-diffusion.cpp submodule, without a diffusion model |
 | `kggml-model-manager/` | Optional pure-Kotlin downloads, model inspection and caching |
 | `kggml-audio/` | Optional pure-Kotlin microphone capture (`Flow<FloatArray>` for Whisper streaming) |
 | `kggml-bom/` | The BOM that aligns all published versions |

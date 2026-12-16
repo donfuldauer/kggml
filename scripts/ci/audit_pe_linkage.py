@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audits a Windows (PE) engine build: dynamic linkage against the :kggml-runtime ggml, no ggml copy (issue #155).
 
-The ELF / Mach-O audits (audit-{whisper,llama,diffusion}-linkage.sh) use readelf / nm / otool. A cross-compiled
+The ELF / Mach-O audits (audit-{whisper,llama,diffusion,upscaler}-linkage.sh) use readelf / nm / otool. A cross-compiled
 Windows build (windows-arm64 on an x64 runner) cannot be loaded there, so this reads the PE import and export tables
 directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
 
@@ -15,7 +15,7 @@ directly (no dumpbin / llvm-readobj needed, so it also runs on Linux and macOS):
 llama_mtmd audits kggml-llama-multimodal's add-on library (issue #450) the same way, except that kggml_llama_mtmd.dll
 imports kggml_llama.dll and ggml-base.dll (not kggml_runtime.dll) and exports libmtmd but no llama_* name.
 
-Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|diffusion> <engine-bin-dir> <runtime-bin-dir>
+Usage: audit_pe_linkage.py <whisper|llama|llama_mtmd|diffusion|upscaler> <engine-bin-dir> <runtime-bin-dir>
                            [--arch x86_64|aarch64]
        audit_pe_linkage.py gpu-addon <module.dll> <api-loader.dll> [--arch x86_64|aarch64]
        audit_pe_linkage.py hardening <dll-or-dir> [...] [--arch x86_64|aarch64]
@@ -87,6 +87,17 @@ REQUIRED_EXPORTS = {
         "kggml_diffusion_last_error",
         "kggml_diffusion_upstream_commit",
     ],
+    # #292: the ESRGAN upscaler exports its C ABI only (stable-diffusion.cpp's SD_API is empty without SD_BUILD_DLL).
+    "upscaler": [
+        "kggml_upscaler_create",
+        "kggml_upscaler_free",
+        "kggml_upscaler_upscale",
+        "kggml_upscaler_image_free",
+        "kggml_upscaler_request_abort",
+        "kggml_upscaler_clear_abort",
+        "kggml_upscaler_last_error",
+        "kggml_upscaler_upstream_commit",
+    ],
 }
 
 # Upstream API prefixes of the *other* engines: finding one exported means an engine embeds another's library.
@@ -96,6 +107,7 @@ FOREIGN_PREFIXES = {
     # The add-on uses llama.cpp from kggml_llama.dll: exporting llama_* would mean a second llama.cpp copy.
     "llama_mtmd": ("whisper_", "llama_", "kggml_llama_model", "new_sd_ctx", "generate_image", "sd_"),
     "diffusion": ("whisper_", "llama_", "mtmd_"),
+    "upscaler": ("whisper_", "llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_", "new_upscaler_ctx", "upscale"),
 }
 
 JNI_ENTRY = {
@@ -103,6 +115,7 @@ JNI_ENTRY = {
     "llama": "Java_com_donfuldauer_kggml_llama_KggmlLlamaJni_nativeDecode",
     "llama_mtmd": "Java_com_donfuldauer_kggml_llama_multimodal_KggmlLlamaMtmdJni_nativeMtmdEvalChunks",
     "diffusion": "Java_com_donfuldauer_kggml_diffusion_KggmlDiffusionJni_nativeGenerate",
+    "upscaler": "Java_com_donfuldauer_kggml_upscaler_KggmlUpscalerJni_nativeUpscale",
 }
 
 RUNTIME_DLLS = ("ggml.dll", "ggml-base.dll", "kggml_runtime.dll")
