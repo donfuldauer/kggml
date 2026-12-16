@@ -11,6 +11,10 @@
 #   every engine in the process would bypass Kggml's routing (logcat on Android) from then on. The patched copy keeps
 #   the logger the process has (kggml_upscaler_create() still restores it around the load, for a backend that resets
 #   it).
+# - UpscalerGGML::upscale_tensor() frees the ESRGAN runner's compute buffer (ggml_gallocr; VRAM on a GPU) only on a
+#   normal return. kggml_upscaler_upscale() aborts by throwing from the progress callback through the tile loop (as does
+#   a refused compute buffer), which skipped it, so the buffer stayed allocated until the next upscale or free. The
+#   patched copy frees it from a scope guard on every exit (a second free_compute_buffer() is a no-op).
 # - log_printf() (src/util.cpp) formats every stable-diffusion.cpp log line into one function-static buffer, so two
 #   upscalers working on different threads (ESRGAN logs per tile) race on it: torn or swapped log lines, and a data race
 #   (undefined behaviour) ThreadSanitizer reports. The patched copy makes the buffer thread_local; each line is still
@@ -49,6 +53,25 @@ function(kggml_patch_sd_upscaler src_dir out_dir)
     if (!kggml_load_ok) {
 ]=]
         "#292 new_upscaler_ctx free on throw"
+    )
+    _kggml_sd_replace_once(_upscaler
+[=[sd::Tensor<float> UpscalerGGML::upscale_tensor(const sd::Tensor<float>& input_tensor) {
+    sd::Tensor<float> upscaled;
+]=]
+[=[sd::Tensor<float> UpscalerGGML::upscale_tensor(const sd::Tensor<float>& input_tensor) {
+    // kggml B042: frees the compute buffer (and restores offloaded params) also when an exception unwinds through the
+    // tile loop (kggml_upscaler_upscale()'s abort signal, a refused buffer); upstream frees it only on a normal return.
+    struct KggmlComputeBufferGuard {
+        ESRGAN* esrgan;
+        ~KggmlComputeBufferGuard() {
+            if (esrgan != nullptr) {
+                esrgan->free_compute_buffer();
+            }
+        }
+    } kggml_compute_buffer_guard{esrgan_upscaler.get()};
+    sd::Tensor<float> upscaled;
+]=]
+        "B042 upscale_tensor frees the compute buffer on throw"
     )
     _kggml_sd_write_if_changed(
         "${out_dir}/upscaler.cpp"
