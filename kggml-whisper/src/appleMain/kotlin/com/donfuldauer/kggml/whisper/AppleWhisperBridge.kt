@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.whisper
 import cnames.structs.kggml_whisper_context
 import cnames.structs.kggml_whisper_resampler
 import cnames.structs.kggml_whisper_state
+import cnames.structs.kggml_whisper_vad
 import com.donfuldauer.kggml.whisper.cinterop.KGGML_PCM_F32
 import com.donfuldauer.kggml.whisper.cinterop.KGGML_PCM_S16
 import com.donfuldauer.kggml.whisper.cinterop.KGGML_RESAMPLE_SINC
@@ -16,6 +17,7 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_free
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_backend
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment_token_data
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_speech_region
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_has_coreml
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_init_from_file
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_is_multilingual
@@ -37,13 +39,17 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_resampler_process
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_result_language
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_segment
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_segment_count
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_speech_region
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_speech_region_count
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_create
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_free
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment_token_data
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment_tokens
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_speech_region
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_result_language
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_segment_count
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_speech_region_count
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_system_info
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_token
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe
@@ -53,6 +59,16 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_with_stat
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_upstream_commit
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_upstream_version
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_uses_gpu
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_clear_abort
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_default_params
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_detect_speech
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_free
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_init_from_file
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_params
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_probabilities
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_request_abort
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_reset
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_vad_window_samples
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_version
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
@@ -277,6 +293,106 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         }
     }
 
+    override fun vadInit(modelPath: String, threads: Int): RawHandleResult = memScoped {
+        val out = alloc<CPointerVar<kggml_whisper_vad>>()
+        val status = kggml_whisper_vad_init_from_file(modelPath, threads, out.ptr).toInt()
+        RawHandleResult(status, if (status == WhisperStatus.OK) out.value.toLong() else 0L)
+    }
+
+    override fun vadFree(vad: Long) = kggml_whisper_vad_free(vadOf(vad))
+
+    override fun vadWindowSamples(vad: Long): RawIntResult = memScoped {
+        val out = alloc<IntVar>()
+        val status = kggml_whisper_vad_window_samples(vadOf(vad), out.ptr).toInt()
+        RawIntResult(status, out.value)
+    }
+
+    override fun vadReset(vad: Long): Int = kggml_whisper_vad_reset(vadOf(vad)).toInt()
+
+    override fun vadRequestAbort(vad: Long) = kggml_whisper_vad_request_abort(vadOf(vad))
+
+    override fun vadClearAbort(vad: Long) = kggml_whisper_vad_clear_abort(vadOf(vad))
+
+    override fun vadProbabilities(vad: Long, samples: FloatArray, offset: Int, count: Int): RawFloatsResult = memScoped {
+        if (offset < 0 || count < 0 || offset > samples.size - count) {
+            return@memScoped RawFloatsResult(WhisperStatus.INVALID_ARGUMENT)
+        }
+        val window = vadWindowSamples(vad)
+        if (window.status != WhisperStatus.OK) return@memScoped RawFloatsResult(window.status)
+        val capacity = ((count.toLong() + window.value - 1) / window.value).toInt().coerceAtLeast(0)
+        val probs = allocArray<FloatVar>(capacity.coerceAtLeast(1))
+        val got = alloc<IntVar>()
+        val status = if (count == 0) {
+            kggml_whisper_vad_probabilities(vadOf(vad), null, 0, probs, capacity, got.ptr).toInt()
+        } else {
+            samples.usePinned {
+                kggml_whisper_vad_probabilities(vadOf(vad), it.addressOf(offset), count, probs, capacity, got.ptr).toInt()
+            }
+        }
+        if (status != WhisperStatus.OK) return@memScoped RawFloatsResult(status)
+        RawFloatsResult(status, FloatArray(got.value.coerceIn(0, capacity)) { probs[it] })
+    }
+
+    override fun vadDetectSpeech(vad: Long, samples: FloatArray, count: Int, params: RawVadParams): RawRegionsResult =
+        memScoped {
+            val p = alloc<kggml_whisper_vad_params>()
+            val defaults = kggml_whisper_vad_default_params(p.ptr).toInt()
+            if (defaults != WhisperStatus.OK) return@memScoped RawRegionsResult(defaults)
+            fillVadParams(p, params)
+            val needed = alloc<IntVar>()
+            withPinned(samples) { pcm ->
+                val query = kggml_whisper_vad_detect_speech(vadOf(vad), pcm, count, p.ptr, null, 0, needed.ptr).toInt()
+                if (query != WhisperStatus.BUFFER_TOO_SMALL) {
+                    return@withPinned RawRegionsResult(query) // OK: no regions; anything else: the failure
+                }
+                // The detection result is kept for exactly this retry with the same samples, count and params.
+                val capacity = needed.value.coerceAtLeast(0)
+                val regions = allocArray<kggml_whisper_speech_region>(capacity.coerceAtLeast(1))
+                val got = alloc<IntVar>()
+                val status = kggml_whisper_vad_detect_speech(vadOf(vad), pcm, count, p.ptr, regions, capacity, got.ptr).toInt()
+                if (status != WhisperStatus.OK) return@withPinned RawRegionsResult(status)
+                val n = got.value.coerceIn(0, capacity)
+                RawRegionsResult(status, LongArray(n * 2) { if (it % 2 == 0) regions[it / 2].start_ms else regions[it / 2].end_ms })
+            }
+        }
+
+    override fun speechRegions(handle: Long): RawRegionsResult = regions(
+        count = { out -> kggml_whisper_speech_region_count(context(handle), out).toInt() },
+        get = { index, out -> kggml_whisper_get_speech_region(context(handle), index, out).toInt() },
+    )
+
+    override fun stateSpeechRegions(state: Long): RawRegionsResult = regions(
+        count = { out -> kggml_whisper_state_speech_region_count(stateOf(state), out).toInt() },
+        get = { index, out -> kggml_whisper_state_get_speech_region(stateOf(state), index, out).toInt() },
+    )
+
+    private inline fun regions(
+        count: (CPointer<IntVar>) -> Int,
+        get: (Int, CPointer<kggml_whisper_speech_region>) -> Int,
+    ): RawRegionsResult = memScoped {
+        val n = alloc<IntVar>()
+        val status = count(n.ptr)
+        if (status != WhisperStatus.OK) return@memScoped RawRegionsResult(status)
+        val region = alloc<kggml_whisper_speech_region>()
+        val out = LongArray(n.value.coerceAtLeast(0) * 2)
+        for (i in 0 until n.value) {
+            val s = get(i, region.ptr)
+            if (s != WhisperStatus.OK) return@memScoped RawRegionsResult(s)
+            out[i * 2] = region.start_ms
+            out[i * 2 + 1] = region.end_ms
+        }
+        RawRegionsResult(status, out)
+    }
+
+    private fun fillVadParams(p: kggml_whisper_vad_params, params: RawVadParams) {
+        p.threshold = params.threshold
+        p.min_speech_ms = params.minSpeechMs
+        p.min_silence_ms = params.minSilenceMs
+        p.max_speech_s = params.maxSpeechSeconds
+        p.speech_pad_ms = params.speechPadMs
+        p.overlap_ms = params.overlapMs
+    }
+
     override fun stateSegmentCount(state: Long): RawIntResult = memScoped {
         val out = alloc<IntVar>()
         val status = kggml_whisper_state_segment_count(stateOf(state), out.ptr).toInt()
@@ -459,6 +575,8 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         p.max_len = params.maxSegmentChars
         p.split_on_word = params.splitOnWord.toInt()
         p.audio_ctx = params.audioContext
+        p.vad = vadOf(params.vadHandle)
+        fillVadParams(p.vad_params, params.vad)
         return WhisperStatus.OK
     }
 
@@ -520,6 +638,8 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
     private fun stateOf(handle: Long): CPointer<kggml_whisper_state>? = handle.toCPointer()
 
     private fun resamplerOf(handle: Long): CPointer<kggml_whisper_resampler>? = handle.toCPointer()
+
+    private fun vadOf(handle: Long): CPointer<kggml_whisper_vad>? = handle.toCPointer()
 
     private fun Boolean.toInt(): Int = if (this) 1 else 0
 

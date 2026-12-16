@@ -1,6 +1,6 @@
 // make_corpus.cpp - writes the seed corpus of the kggml-whisper fuzz targets (issue #151).
 //
-// Usage: kggml_whisper_fuzz_corpus <dir>  ->  <dir>/resampler/seed-*, <dir>/pcm/seed-*
+// Usage: kggml_whisper_fuzz_corpus <dir>  ->  <dir>/resampler/seed-*, <dir>/pcm/seed-*, <dir>/vad_splice/seed-*
 //
 // The repository commits no binary fixtures (NOTICE, scripts/ci/verify-licenses.sh): the seeds are small synthetic
 // sine / noise PCM buffers with headers in the layout fuzz_resampler.cpp / fuzz_pcm.cpp read, generated here at test
@@ -13,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <string>
 #include <vector>
@@ -78,6 +79,7 @@ int main(int argc, char ** argv) {
     const std::filesystem::path root(argv[1]);
     std::filesystem::create_directories(root / "resampler");
     std::filesystem::create_directories(root / "pcm");
+    std::filesystem::create_directories(root / "vad_splice");
     int written = 0;
     auto put = [&](const char * dir, const std::string & name, const Bytes & b) {
         if (!write(root / dir / name, b.data)) {
@@ -136,6 +138,24 @@ int main(int argc, char ** argv) {
         special.f32(v);
     }
     put("pcm", "seed-special-floats", special);
+
+    // fuzz_vad_splice (#302): sorted flag, n_samples, overlap, n_regions, regions (sorted: gap + length, else start +
+    // end, each u32), timestamps (count, then each u32).
+    auto splice = [&](const char * name, uint8_t unsorted, uint32_t samples, uint32_t overlap,
+                      std::initializer_list<uint32_t> regions, std::initializer_list<uint32_t> times) {
+        Bytes b;
+        b.u8(unsorted).u32(samples).u32(overlap).u32(static_cast<uint32_t>(regions.size() / 2));
+        for (const uint32_t v : regions) b.u32(v);
+        b.u32(static_cast<uint32_t>(times.size()));
+        for (const uint32_t v : times) b.u32(v);
+        put("vad_splice", std::string("seed-") + name, b);
+    };
+    splice("one-region", 0, 48000, 1600, {50, 99}, {0, 5, 40, 60, 200});
+    splice("two-regions-gap", 0, 160000, 1600, {100, 99, 300, 99}, {0, 50, 105, 118, 170, 400});
+    splice("adjacent-edge", 0, 32000, 1600, {0, 99, 0, 149}, {10, 90, 100, 110, 240});
+    splice("past-the-end", 0, 16000, 0, {10, 39, 150, 99}, {0, 20, 100});
+    splice("unsorted", 1, 64000, 800, {300, 100, 50, 4000, 3999, 2}, {7, 70, 700});
+    splice("no-audio", 0, 0, 0, {0, 10}, {1});
 
     std::printf("wrote %d seed(s) to %s\n", written, root.string().c_str());
     return 0;

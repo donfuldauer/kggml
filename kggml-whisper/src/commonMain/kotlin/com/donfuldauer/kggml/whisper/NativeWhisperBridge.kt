@@ -137,6 +137,41 @@ internal interface NativeWhisperBridge {
     /** `kggml_whisper_state_get_segment_token_data()`: like [segmentTokenData], on a streaming state. */
     fun stateSegmentTokenData(state: Long, index: Int): RawTokenDataResult
 
+    // ---- Silero VAD (#302) ----
+
+    /** `kggml_whisper_vad_init_from_file()` on the CPU with [threads] threads (0 = performance thread count). */
+    fun vadInit(modelPath: String, threads: Int): RawHandleResult
+
+    /** `kggml_whisper_vad_free()`. */
+    fun vadFree(vad: Long)
+
+    /** `kggml_whisper_vad_window_samples()`: samples per probability (512 for the 16 kHz Silero models). */
+    fun vadWindowSamples(vad: Long): RawIntResult
+
+    /** `kggml_whisper_vad_reset()`: a new, unrelated audio stream. */
+    fun vadReset(vad: Long): Int
+
+    /** `kggml_whisper_vad_request_abort()`: latched until [vadClearAbort]. Lock-free, any thread. */
+    fun vadRequestAbort(vad: Long)
+
+    /** `kggml_whisper_vad_clear_abort()`: drops a latched request before a new detection is armed. */
+    fun vadClearAbort(vad: Long)
+
+    /**
+     * `kggml_whisper_vad_probabilities()` on [count] samples of [samples] starting at [offset], continuing the LSTM
+     * state: one probability per window, a partial last window zero-padded.
+     */
+    fun vadProbabilities(vad: Long, samples: FloatArray, offset: Int, count: Int): RawFloatsResult
+
+    /** `kggml_whisper_vad_detect_speech()` on the first [count] samples of [samples] (LSTM state reset first). */
+    fun vadDetectSpeech(vad: Long, samples: FloatArray, count: Int, params: RawVadParams): RawRegionsResult
+
+    /** Speech regions of the last transcription with a VAD on context [handle] (`kggml_whisper_get_speech_region()`). */
+    fun speechRegions(handle: Long): RawRegionsResult
+
+    /** Like [speechRegions], for the last decode on streaming state [state]. */
+    fun stateSpeechRegions(state: Long): RawRegionsResult
+
     // ---- streaming resampler (kggml_whisper_resampler_*), always to 16 kHz mono float, sinc quality ----
 
     /** `kggml_whisper_resampler_create(inputRate, 16000, channels, format, SINC)`; [format] is a [PcmFormat]. */
@@ -240,6 +275,25 @@ internal class RawTokenDataResult(
     }
 }
 
+/** A status code plus float values (empty unless [status] is OK). */
+internal class RawFloatsResult(val status: Int, val values: FloatArray = FloatArray(0))
+
+/** A status code plus speech regions as `start_ms, end_ms` pairs (empty unless [status] is OK). */
+internal class RawRegionsResult(val status: Int, val startEndMs: LongArray = LongArray(0)) {
+    /** Number of regions. */
+    val size: Int get() = startEndMs.size / 2
+}
+
+/** `kggml_whisper_vad_params` (#302); the defaults are whisper.cpp's. */
+internal data class RawVadParams(
+    val threshold: Float = 0.5f,
+    val minSpeechMs: Int = 250,
+    val minSilenceMs: Int = 100,
+    val maxSpeechSeconds: Int = 0,
+    val speechPadMs: Int = 30,
+    val overlapMs: Int = 100,
+)
+
 /** `kggml_pcm_format`. */
 internal object PcmFormat {
     const val F32: Int = 0
@@ -281,6 +335,10 @@ internal data class RawTranscribeParams(
     val splitOnWord: Boolean = true,
     /** `audio_ctx` (#399): encoder frames of 20 ms, `0` = the model's full window. */
     val audioContext: Int = 0,
+    /** `vad` (#302): a [NativeWhisperBridge.vadInit] handle, `0` = no VAD. */
+    val vadHandle: Long = 0L,
+    /** `vad_params`, read only with a [vadHandle]. */
+    val vad: RawVadParams = RawVadParams(),
 )
 
 /** `kggml_whisper_decoding`. */

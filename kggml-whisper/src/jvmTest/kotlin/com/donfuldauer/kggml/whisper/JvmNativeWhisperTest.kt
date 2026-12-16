@@ -76,6 +76,15 @@ class JvmNativeWhisperTest {
     }
 
     @Test
+    fun kotlinSileroFixturesAreByteIdenticalToTheNativeTestModels() {
+        // SHA-256 pinned in kggml-whisper/native/tests/tiny_silero_model.hpp (#302).
+        for (variant in TinySileroModel.Variant.entries) {
+            val sha = MessageDigest.getInstance("SHA-256").digest(TinySileroModel.bytes(variant)).joinToString("") { "%02x".format(it) }
+            assertEquals(TinySileroModel.SHA256.getValue(variant), sha, "$variant")
+        }
+    }
+
+    @Test
     fun nativeInfoMatchesThePinnedUpstream() {
         val info = WhisperEngine.nativeInfo()
         assertEquals("1.9.6", info.whisperCppVersion)

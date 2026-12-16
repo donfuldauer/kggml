@@ -205,6 +205,12 @@ fun ShowcaseApp(
                         selectedName = ShowcaseDestination.WHISPER_STUDIO.name
                     }
 
+                    ModelKind.VAD -> {
+                        whisperStudio.setVadModelPath(path)
+                        whisperStudio.setSileroVad(true)
+                        selectedName = ShowcaseDestination.WHISPER_STUDIO.name
+                    }
+
                     ModelKind.LLM, ModelKind.VISION_LLM -> {
                         val projector = model.projectorId?.let { id ->
                             manager.state.value.rows.firstOrNull { it.model.id == id }?.installedPath
@@ -231,6 +237,9 @@ fun ShowcaseApp(
     val resident by residents.state.collectAsState()
     // Downloaded models the feature screens offer next to a custom path.
     val models by modelManager.state.collectAsState()
+    // The Whisper Studio's Silero VAD toggle follows the downloaded VAD model (#302).
+    val vadModelPath = models.rows.firstOrNull { it.model.kind == ModelKind.VAD && it.isInstalled }?.installedPath
+    LaunchedEffect(whisperStudio, vadModelPath) { whisperStudio.setVadModelPath(vadModelPath) }
 
     MaterialTheme {
         val selected = ShowcaseDestination.valueOf(selectedName)

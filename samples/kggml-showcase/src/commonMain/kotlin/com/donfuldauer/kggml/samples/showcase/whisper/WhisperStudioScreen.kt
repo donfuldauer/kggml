@@ -72,6 +72,8 @@ object WhisperStudioTags {
     const val BEAM_SIZE = "whisper-beam-size"
     const val WORD_TIMESTAMPS = "whisper-word-timestamps"
     const val FIT_AUDIO = "whisper-fit-audio"
+    const val SILERO_VAD = "whisper-silero-vad"
+    const val SILERO_VAD_MISSING = "whisper-silero-vad-missing"
 
     /** The word list of the committed line tagged [lineTag] (`TranscriptLine.testTag`). */
     fun words(lineTag: String): String = "$lineTag-words"
@@ -100,6 +102,7 @@ fun WhisperStudioScreen(controller: WhisperStudioController, modelChoices: List<
         onBeamSizeChange = controller::setBeamSize,
         onWordTimestampsChange = controller::setWordTimestamps,
         onFitAudioChange = controller::setFitAudio,
+        onSileroVadChange = controller::setSileroVad,
         onStart = controller::startLive,
         onStop = controller::stop,
         onCancel = controller::cancel,
@@ -123,6 +126,7 @@ fun WhisperStudioContent(
     onBeamSizeChange: (Int) -> Unit = {},
     onWordTimestampsChange: (Boolean) -> Unit = {},
     onFitAudioChange: (Boolean) -> Unit = {},
+    onSileroVadChange: (Boolean) -> Unit = {},
     onStart: () -> Unit = {},
     onStop: () -> Unit = {},
     onCancel: () -> Unit = {},
@@ -170,6 +174,7 @@ fun WhisperStudioContent(
         DecodingControls(state, onBeamSearchChange, onBeamSizeChange)
         WordTimestampsToggle(state.wordTimestamps, enabled = !state.isBusy, onChange = onWordTimestampsChange)
         FitAudioToggle(state.fitAudio, enabled = !state.isBusy, onChange = onFitAudioChange)
+        SileroVadToggle(state, onChange = onSileroVadChange)
 
         if (state.backgroundStressSupported) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -374,6 +379,42 @@ private fun FitAudioToggle(checked: Boolean, enabled: Boolean, onChange: (Boolea
             "Fit encoder window (live dictation encodes each turn's audio instead of 30 s: faster, may cost accuracy)",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
+
+/**
+ * Silero VAD (#302) for file transcription (only detected speech is decoded) and live dictation (neural turn detection);
+ * disabled until the Silero VAD model is downloaded in the Models tab.
+ */
+@Composable
+private fun SileroVadToggle(state: WhisperStudioState, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Checkbox(
+            checked = state.sileroVad,
+            onCheckedChange = onChange,
+            enabled = state.canToggleSileroVad,
+            // The label is a sibling Text: name the checkbox itself for screen readers.
+            modifier = Modifier.semantics { contentDescription = "Silero VAD" }.testTag(WhisperStudioTags.SILERO_VAD),
+        )
+        Column {
+            Text(
+                "Silero VAD (files: decode only detected speech; dictation: neural turn detection, robust in noise)",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (state.vadModelPath == null) {
+                Text(
+                    "Download the Silero VAD model in the Models tab to use it.",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.testTag(WhisperStudioTags.SILERO_VAD_MISSING),
+                )
+            }
+            state.pendingSileroVad?.let { pending ->
+                Text(
+                    "Silero VAD turns ${if (pending) "on" else "off"} when the current operation ends.",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
     }
 }
 
