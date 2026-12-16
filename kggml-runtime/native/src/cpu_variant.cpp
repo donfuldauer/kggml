@@ -32,16 +32,4 @@ cpu_variant_choice choose_cpu_variant(const std::vector<cpu_variant_candidate> &
     return choice;
 }
 
-cpu_variant_choice load_cpu_variant(std::vector<cpu_variant_candidate> & candidates, const char * override_substr,
-                                    const std::function<bool(size_t)> & load) {
-    const cpu_variant_choice first = choose_cpu_variant(candidates, override_substr);
-    cpu_variant_choice choice = first;
-    while (choice.index >= 0 && !load(static_cast<size_t>(choice.index))) {
-        candidates[static_cast<size_t>(choice.index)].score = 0; // could not be registered: no longer a candidate
-        choice = choose_cpu_variant(candidates, override_substr);
-    }
-    choice.override_ignored = first.override_ignored;
-    return choice;
-}
-
 } // namespace kggml::runtime
