@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.llama
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.BackendUnavailableException
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.NativeFailureException
@@ -138,6 +139,34 @@ class LlamaEdgeCaseTest {
         assertEquals("LlamaGrammar(root=start, gbnf=13 chars)", g.toString())
         assertFailsWith<IllegalArgumentException> { LlamaGrammar.gbnf("r ::= \"x\"", root = "") }
         assertFailsWith<IllegalArgumentException> { LlamaGrammar.gbnf("r ::= \"x\"", root = "a.b") }
+    }
+
+    @Test
+    fun grammarTextOrRootWithANulCharacterIsRejected() {
+        // The native bridges pass the grammar as a C string, which would silently end at the NUL.
+        assertFailsWith<IllegalArgumentException> { LlamaGrammar.gbnf("root ::= \"a\"\u0000 garbage ::=") }
+        assertFailsWith<IllegalArgumentException> { LlamaGrammar.gbnf("root ::= \"a\"", root = "root\u0000") }
+    }
+
+    @OptIn(ExperimentalKggmlApi::class)
+    @Test
+    fun pathsWithANulCharacterAreRejectedBeforeTheNativeBridgeIsUsed() = runTest {
+        // The native bridges pass paths as C strings, which would silently load the file named by the prefix.
+        assertFailsWith<IllegalArgumentException> { LlamaEngineOptions(projectorPath = "/models/mmproj.gguf\u0000x") }
+        assertFailsWith<IllegalArgumentException> { LlamaLoraAdapter("/models/lora.gguf\u0000x") }
+        assertFailsWith<IllegalArgumentException> { LlamaDraftModel("/models/draft.gguf\u0000x") }
+        val untouched = LlamaBridgeHolder { throw AssertionError("the native bridge must not be used") }
+        assertFailsWith<IllegalArgumentException> {
+            LlamaEngine.open(
+                modelPath = "/models/tiny.gguf\u0000.bak",
+                backendConfig = BackendConfig.CPU,
+                contextConfig = LlamaContextConfig.DEFAULT,
+                options = LlamaEngineOptions(),
+                bridges = untouched,
+                availableBackends = { setOf(ComputeBackend.CPU_ONLY) },
+                dispatcherFactory = SerialDispatcherFactory.Default,
+            )
+        }
     }
 
     @Test
