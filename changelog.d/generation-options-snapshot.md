@@ -6,3 +6,11 @@
   validation: an empty stop sequence used to stop every generation after its first token, and a negative token id or
   `NaN` bias reached llama.cpp. Such options now make `generate`, `generateText` and `chat` throw
   `IllegalArgumentException`, and changing the collections after the call no longer affects the running generation.
+
+### Upgrading
+
+- `LlamaEngine`: the `Flow` returned by `generate` (and `chat`) uses the `stopSequences`, `SamplerOptions.logitBias`
+  and `DryOptions.sequenceBreakers` of its `GenerationOptions` as they were when `generate` was called, also when the
+  flow is collected later or more than once. After changing such a collection, call `generate` again for the change to
+  apply. A collection changed after construction so that the options' constructor would reject it now makes that call
+  throw `IllegalArgumentException` instead of being used.
