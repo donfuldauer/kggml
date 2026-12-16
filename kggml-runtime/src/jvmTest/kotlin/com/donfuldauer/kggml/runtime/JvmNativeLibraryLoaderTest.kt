@@ -110,4 +110,22 @@ class JvmNativeLibraryLoaderTest {
                 .containsAll(listOf("ggml-base", "ggml", "kggml_runtime", "kggml_runtime_jni")),
         )
     }
+
+    @Test
+    fun retryingAFailedBundledLoadNeverLoadsALibraryTwice() {
+        val platform = "retry-test-${System.nanoTime()}"
+        val names = listOf("libggml-base.so", "libbroken.so")
+        val loaded = mutableListOf<String>()
+        val load: (String) -> Unit = { path ->
+            if (File(path).name == "libbroken.so") throw UnsatisfiedLinkError("$path: invalid ELF header")
+            loaded += path
+        }
+        repeat(2) {
+            assertFailsWith<UnsatisfiedLinkError> {
+                JvmNativeLibraryLoader.loadFromResources(platform, names, { "bytes".byteInputStream() }, load)
+            }
+        }
+        // A retry (load() is retried after a failure) must not map a second copy of the ggml it already loaded.
+        assertEquals(1, loaded.size, "libggml-base loaded more than once: $loaded")
+    }
 }

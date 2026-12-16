@@ -217,11 +217,35 @@ internal object JvmNativeLibraryLoader {
         }
     }
 
-    private fun loadFromResources(platform: String, fileNames: List<String>) {
+    /** Directory each platform's bundled libraries were loaded from: a retry after a failure reuses it. */
+    private val resourceDirs = HashMap<String, File>()
+
+    /** Absolute paths of the bundled libraries already loaded: a retry never loads (maps) a second copy of one. */
+    private val loadedResources = HashSet<String>()
+
+    /**
+     * Extracts the bundled libraries [fileNames] of [platform] ([openResource]) into a private temporary directory and
+     * loads them in order with [loadLibrary]; on success that directory becomes [extractionDir]. A retry after a
+     * failure that had already loaded some of them reuses that directory and skips those libraries, so the process
+     * never holds a second ggml (#285); one that had loaded none extracts afresh.
+     */
+    @Synchronized
+    fun loadFromResources(
+        platform: String,
+        fileNames: List<String>,
+        openResource: (String) -> InputStream? = javaClass::getResourceAsStream,
+        loadLibrary: (String) -> Unit = System::load,
+    ) {
         if (fileNames.isEmpty()) throw UnsatisfiedLinkError("Empty Kggml native index for platform '$platform'")
-        val dir = Files.createTempDirectory("kggml-native-").toFile().apply { deleteOnExit() }
-        val extracted = extractResources(dir, platform, fileNames, "Kggml", javaClass::getResourceAsStream)
-        for (file in extracted) System.load(file.absolutePath)
+        val dir = resourceDirs[platform]
+            ?: Files.createTempDirectory("kggml-native-").toFile().apply { deleteOnExit() }
+        val pending = fileNames.filter { File(dir, it).absolutePath !in loadedResources }
+        val extracted = extractResources(dir, platform, pending, "Kggml", openResource)
+        for (file in extracted) {
+            loadLibrary(file.absolutePath)
+            loadedResources += file.absolutePath
+            resourceDirs[platform] = dir
+        }
         extractionDir = dir
     }
 
