@@ -408,3 +408,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#302] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #460's head `b30445df` never got a hosted runner and
   was cancelled after 37 min with no steps; the same job passed on the earlier head `f9379633`, and only one Apple bridge
   line changed since: `kggml_whisper_vad_clear_abort`) — [PR #460](https://github.com/donfuldauer/kggml/pull/460)
+- [ ] [#297] Audio prompt with a real audio-language model (Ultravox / Qwen2-Audio mmproj) on Android, iOS and desktop:
+  PCM, WAV and MP3 clips answered correctly, the showcase's "Attach audio", cancellation within one 30 s chunk, no
+  temporary files — [`kggml-llama/README.md` ("Manual verification", step 12)](../kggml-llama/README.md#manual-verification-real-models-physical-devices)

@@ -5,14 +5,14 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 /**
  * Author of a [ChatMessage].
  *
- * Experimental: the chat API (#289) is new and may still change, e.g. for audio attachments (#297).
+ * Experimental: the chat API (#289) is new and may still change.
  */
 @ExperimentalKggmlApi
 public enum class ChatRole {
     /** Instructions for the model; only allowed at the start of a conversation. */
     SYSTEM,
 
-    /** A turn of the person talking to the model; the only role that can carry images. */
+    /** A turn of the person talking to the model; the only role that can carry media (images, audio). */
     USER,
 
     /** A reply of the model, e.g. an earlier [LlamaEngine.chat] result. */
@@ -25,22 +25,23 @@ public enum class ChatRole {
  * [content] is passed to the chat template as is. Control-token text in it (e.g. `<|im_end|>`) is parsed as a control
  * token, so do not pass untrusted text that could contain such markers (see [LlamaEngine.chat]).
  *
- * Experimental: the chat API (#289) is new and may still change, e.g. for audio attachments (#297).
+ * Experimental: the chat API (#289) is new and may still change.
  *
  * @property role who wrote the message.
  * @property content the message text.
- * @property images in-memory images for a vision model (USER messages only); see [LlamaEngine.MEDIA_MARKER] for
- *   placing them inside [content]. Without a marker in [content], one marker per image is prepended.
- * @throws IllegalArgumentException if a non-USER message carries images.
+ * @property media in-memory images ([LlamaImage], for a vision model) and audio clips ([LlamaAudio], for an
+ *   audio-language model), USER messages only; see [LlamaEngine.MEDIA_MARKER] for placing them inside [content].
+ *   Without a marker in [content], one marker per item is prepended, in this order.
+ * @throws IllegalArgumentException if a non-USER message carries media.
  */
 @ExperimentalKggmlApi
 public data class ChatMessage(
     val role: ChatRole,
     val content: String,
-    val images: List<LlamaImage> = emptyList(),
+    val media: List<LlamaMedia> = emptyList(),
 ) {
     init {
-        require(images.isEmpty() || role == ChatRole.USER) { "only USER messages can carry images, was $role" }
+        require(media.isEmpty() || role == ChatRole.USER) { "only USER messages can carry media, was $role" }
     }
 
     /** Factory functions of [ChatMessage]. */
@@ -48,9 +49,9 @@ public data class ChatMessage(
         /** A [ChatRole.SYSTEM] message. */
         public fun system(content: String): ChatMessage = ChatMessage(ChatRole.SYSTEM, content)
 
-        /** A [ChatRole.USER] message, optionally with [images] (copied into the message). */
-        public fun user(content: String, images: List<LlamaImage> = emptyList()): ChatMessage =
-            ChatMessage(ChatRole.USER, content, images.toList())
+        /** A [ChatRole.USER] message, optionally with [media] (images, audio; the list is copied into the message). */
+        public fun user(content: String, media: List<LlamaMedia> = emptyList()): ChatMessage =
+            ChatMessage(ChatRole.USER, content, media.toList())
 
         /** A [ChatRole.ASSISTANT] message. */
         public fun assistant(content: String): ChatMessage = ChatMessage(ChatRole.ASSISTANT, content)
@@ -121,7 +122,7 @@ public sealed interface ChatTemplate {
  *   [com.donfuldauer.kggml.core.InvalidInputException]). [ContextShift.keepTokens] is ignored;
  *   [ContextShift.discardFraction] is the minimum share discarded per shift. When no older exchange can go (a single
  *   turn, or a template that merges the system prompt into the first user turn), the start of the reply being
- *   generated is discarded instead, and the next call re-evaluates from that cut. A conversation with images is
+ *   generated is discarded instead, and the next call re-evaluates from that cut. A conversation with media is
  *   trimmed but not shifted while generating.
  *   [LlamaEngine.chatDroppedMessages] counts the discarded messages: keep passing the full history, and when it starts
  *   with them the engine skips them, so only the new turn is evaluated. That count is reset by

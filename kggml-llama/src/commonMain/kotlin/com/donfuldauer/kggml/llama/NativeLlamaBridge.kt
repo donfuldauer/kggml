@@ -15,9 +15,9 @@ import kotlin.concurrent.atomics.AtomicReference
  * handles); translation into Kotlin types and typed exceptions happens once, in [LlamaEngine].
  *
  * Token arrays are handed to [decode] **zero-copy**: the JNI bridge pins them with `GetPrimitiveArrayCritical`,
- * the iOS bridge with `usePinned`, and llama.cpp reads them in place. Text crosses as UTF-8 bytes. Image bytes of
- * [mtmdTokenize] are pinned the same way, only for that call (libmtmd wraps / decodes them in memory into the
- * preprocessed chunks); nothing is ever written to a temporary file.
+ * the iOS bridge with `usePinned`, and llama.cpp reads them in place. Text crosses as UTF-8 bytes. Media arrays
+ * (image bytes, audio samples) of [mtmdTokenize] are pinned (iOS) or copied natively (JNI), only for that call (libmtmd
+ * wraps / decodes / converts them in memory into the preprocessed chunks); nothing is ever written to a temporary file.
  *
  * Contract: [lastError] must be called on the same thread, immediately after the failing call (the native
  * diagnostic message is thread-local). Every method taking a handle except [requestAbort] and [abortRequested]
@@ -148,7 +148,7 @@ internal interface NativeLlamaBridge {
     /** The installed multimodal add-on, `null` when `LlamaMultimodal.install()` was not called. */
     fun multimodal(): LlamaMultimodalBridge? = LlamaAddons.multimodal
 
-    /** Whether the multimodal add-on is installed: projectors and image prompts work. */
+    /** Whether the multimodal add-on is installed: projectors and media prompts work. */
     fun mtmdAvailable(): Boolean = multimodal() != null
 
     /** The add-on's last error (`kggml_llama_mtmd_last_error`), read like [lastError]. */
@@ -178,14 +178,14 @@ internal interface NativeLlamaBridge {
         requireMultimodal().caps(mtmd).let { RawMtmdCaps(it.status, it.vision, it.audio, it.audioSampleRate) }
 
     /**
-     * The media marker that stands for one image in a multimodal prompt (`"<__media__>"`): libmtmd's, or the same
-     * [LlamaEngine.MEDIA_MARKER] without the add-on (chat rendering counts markers even without images).
+     * The media marker that stands for one media item in a multimodal prompt (`"<__media__>"`): libmtmd's, or the same
+     * [LlamaEngine.MEDIA_MARKER] without the add-on (chat rendering counts markers even without media).
      */
     fun mtmdDefaultMarker(): String = multimodal()?.defaultMarker() ?: DEFAULT_MEDIA_MARKER
 
-    /** Splits [prompt] at its media markers and preprocesses [images] in memory into a chunks handle. */
-    fun mtmdTokenize(mtmd: Long, prompt: String, images: List<RawImage>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult {
-        val converted = images.map { LlamaMultimodalImage(it.format, it.width, it.height, it.bytes) }
+    /** Splits [prompt] at its media markers and preprocesses [media] (images, audio) in memory into a chunks handle. */
+    fun mtmdTokenize(mtmd: Long, prompt: String, media: List<RawMedia>, addSpecial: Boolean, parseSpecial: Boolean): RawHandleResult {
+        val converted = media.map { LlamaMultimodalMedia(it.kind, it.width, it.height, it.sampleRate, it.channels, it.data) }
         val tokenized = requireMultimodal().tokenize(mtmd, prompt, converted, addSpecial, parseSpecial)
         return RawHandleResult(tokenized.status, tokenized.handle)
     }
@@ -195,7 +195,7 @@ internal interface NativeLlamaBridge {
     }
 
     fun mtmdChunksInfo(chunks: Long): RawChunksInfo =
-        requireMultimodal().chunksInfo(chunks).let { RawChunksInfo(it.status, it.tokens, it.positions, it.images) }
+        requireMultimodal().chunksInfo(chunks).let { RawChunksInfo(it.status, it.tokens, it.positions, it.media) }
 
     /** Encodes and evaluates [chunks] from position [nPast]; [RawIntResult.value] is the next position. */
     fun mtmdEvalChunks(mtmd: Long, context: Long, chunks: Long, nPast: Int, seqId: Int, logitsLast: Boolean): RawIntResult =
@@ -269,15 +269,7 @@ internal data class RawMtmdParams(
 internal data class RawMtmdCaps(val status: Int, val vision: Boolean = false, val audio: Boolean = false, val audioSampleRate: Int = -1)
 
 /** `kggml_llama_mtmd_chunks_info()`. */
-internal data class RawChunksInfo(val status: Int, val tokens: Int = 0, val positions: Int = 0, val images: Int = 0)
-
-/** `kggml_llama_image`: [bytes] is read in place (never copied by the bridges). */
-internal class RawImage(val format: Int, val width: Int, val height: Int, val bytes: ByteArray) {
-    companion object {
-        const val FORMAT_RGB: Int = 0
-        const val FORMAT_ENCODED: Int = 1
-    }
-}
+internal data class RawChunksInfo(val status: Int, val tokens: Int = 0, val positions: Int = 0, val media: Int = 0)
 
 /** `kggml_llama_model_params` (without the progress callback). */
 internal data class RawModelParams(

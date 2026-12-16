@@ -11,4 +11,5 @@ kggml_llama_mtmd_get_caps
 kggml_llama_mtmd_init
 kggml_llama_mtmd_last_error
 kggml_llama_mtmd_tokenize
+kggml_llama_mtmd_tokenize_media
 kggml_llama_mtmd_version

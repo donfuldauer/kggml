@@ -69,14 +69,15 @@ python scripts/ci/audit_pe_linkage.py llama_mtmd build/native-llama-windows-arm6
 `mtmd*.cpp`, `models/*.cpp`, plus the vendored `stb_image` / `miniaudio` headers it decodes media with; the CLI /
 debug tools and ffmpeg video helper are not built) and its Kggml C ABI,
 [`include/kggml_llama_mtmd.h`](include/kggml_llama_mtmd.h): in-memory projector loading, tokenization and
-evaluation of text + image chunks, with its own `kggml_llama_mtmd_last_error()`. Sources: `src/mtmd/`; JNI:
+evaluation of text + image + audio chunks ([audio input](#audio-input-297)), with its own
+`kggml_llama_mtmd_last_error()`. Sources: `src/mtmd/`; JNI:
 `jni/kggml_llama_mtmd_jni.cpp` (`libkggml_llama_mtmd_jni`, class
 `com.donfuldauer.kggml.llama.multimodal.KggmlLlamaMtmdJni`).
 
 It links `libkggml_llama` for llama.cpp (and ggml from the runtime) and defines none of their symbols; on Apple its
 prelinked `libkggml_llama_mtmd.a` leaves them unresolved for the Kotlin/Native final link.
 `kggml_llama_mtmd_check_engine()` refuses an engine library of another version or add-on interface. CTest:
-`kggml_llama_mtmd_tests` (`tests/test_mtmd.cpp`); `audit-llama-linkage.sh` audits both libraries, and
+`kggml_llama_mtmd_tests` (`tests/test_mtmd.cpp`, `tests/test_mtmd_audio.cpp`); `audit-llama-linkage.sh` audits both libraries, and
 `audit_pe_linkage.py llama_mtmd` the Windows DLLs.
 
 With an installed runtime, point CMake at its package: `-Dkggml-runtime_DIR=<prefix>/lib/cmake/kggml-runtime`.
@@ -88,9 +89,12 @@ The Kotlin `LlamaEngine` (see [`../README.md`](../README.md)) is built on this C
 on Android / JVM Desktop, and through Kotlin/Native cinterop (`src/nativeInterop/cinterop/kggmlLlama.def`) on iOS.
 The JNI bridge links `libkggml_llama` dynamically, copies token arrays into native memory before decoding,
 passes text as UTF-8 `byte[]`, runs every entry point behind a `try/catch` firewall and exports only `Java_*`
-symbols (version script on ELF; audited by `scripts/ci/audit-llama-linkage.sh`). Image `byte[]`s of `nativeMtmdTokenize` are
-copied the same way, only for `kggml_llama_mtmd_tokenize()`. No JNI critical region is ever held during a decode,
-image preprocessing or encode: on Android it would block garbage collection for the whole process (#218).
+symbols (version script on ELF; audited by `scripts/ci/audit-llama-linkage.sh`). The media of `nativeMtmdTokenize`
+(an `Object[]` of `byte[]` images / encoded audio, `float[]` and `short[]` PCM, with five ints of metadata per item:
+kind, width, height, sample rate, channels) are copied the same way (`Get{Byte,Float,Short}ArrayRegion`, an element
+whose array type does not match its kind is `INVALID_ARGUMENT`), only for `kggml_llama_mtmd_tokenize_media()`. No JNI
+critical region is ever held during a decode, image preprocessing, audio resampling or encode: on Android it would
+block garbage collection for the whole process (#218).
 
 ## Backend selection
 
@@ -132,7 +136,7 @@ it would not build a pipeline either.
   `kggml_llama_request_abort()` is the exception: it sets an atomic flag from any thread. The flag is polled by the
   callback registered with `llama_set_abort_callback()` (inside every ggml graph compute, so a running decode stops
   mid-graph), by `kggml_llama_decode()` between batches and by `kggml_llama_mtmd_eval[_chunks]()` between chunks (an image
-  encode itself is not interruptible). The interrupted call returns `KGGML_STATUS_CANCELLED`; the flag stays latched
+  encode or the encode of one 30 s audio window is not interruptible). The interrupted call returns `KGGML_STATUS_CANCELLED`; the flag stays latched
   until `kggml_llama_clear_abort()`.
 - A full KV cache returns `KGGML_STATUS_BUFFER_TOO_SMALL` (make room with `kggml_llama_memory_seq_rm()`).
 - A weight, KV-cache or compute buffer the backend refuses fails `kggml_llama_model_load()` /
@@ -204,7 +208,61 @@ it would not build a pipeline either.
   `kggml_llama_mtmd_tokenize()` (wrap / decode + preprocess; the caller's bytes are not referenced afterwards) followed
   by `kggml_llama_mtmd_eval_chunks()` (encode + evaluate, `KGGML_STATUS_BUFFER_TOO_SMALL` before evaluating anything
   when the prompt does not fit the context); the bindings use the two halves so image buffers stay pinned only
-  briefly. `kggml_llama_mtmd_chunks_info()` reports token / position / image counts.
+  briefly. `kggml_llama_mtmd_chunks_info()` reports token / position / media counts.
+  `kggml_llama_mtmd_tokenize()` is a wrapper of `kggml_llama_mtmd_tokenize_media()` (next section) that passes each
+  image as a media item; it rejects audio bytes passed as an encoded image.
+
+### Audio input (#297)
+
+`kggml_llama_mtmd_tokenize_media(mtmd, prompt, media, n_media, add_special, parse_special, &chunks)` takes images and
+audio clips in marker order as `kggml_llama_media` items (`data`, `size` in bytes, `kind`, `width` / `height` for RGB,
+`sample_rate` / `channels` for PCM):
+
+| `kind` | Input | Conversion |
+| --- | --- | --- |
+| `KGGML_LLAMA_MEDIA_IMAGE_RGB` (0) | packed RGB888 | wrapped |
+| `KGGML_LLAMA_MEDIA_IMAGE_ENCODED` (1) | PNG / JPEG / BMP / GIF / ... | decoded in memory (stb_image); WAV / MP3 / FLAC bytes are rejected |
+| `KGGML_LLAMA_MEDIA_AUDIO_PCM_F32` (2) | interleaved `float` in [-1, 1] | mono at the projector's rate: copied once as is, else channels averaged and resampled |
+| `KGGML_LLAMA_MEDIA_AUDIO_PCM_S16` (3) | interleaved `int16_t` | `/ 32768`, channels averaged, resampled |
+| `KGGML_LLAMA_MEDIA_AUDIO_ENCODED` (4) | a whole WAV / MP3 / FLAC file | decoded in memory by miniaudio to mono at the projector's rate |
+
+- **Conversion.** An audio bitmap is mono F32 PCM at `mtmd_get_audio_sample_rate()` (16 kHz for every Whisper-style
+  encoder). A mono F32 clip already at that rate goes straight to `mtmd_bitmap_init_from_audio()`, which copies it:
+  one copy, the minimum. Any other PCM is converted into one buffer (S16 → F32, channel average) and, when the rates
+  differ, resampled in one pass by libmtmd's `mtmd_helper_resampler_*` (miniaudio's linear resampler, low-pass filter
+  at maximum order; its few samples of delay are negligible). No temporary file is written and `:kggml-whisper` is not
+  involved (an engine never depends on another).
+- **Validation, before libmtmd sees anything.** libmtmd aborts the process (`GGML_ASSERT`) on an audio bitmap for a
+  projector without an audio preprocessor and on a 1-sample clip, so every check runs first and returns
+  `INVALID_ARGUMENT` with a last error naming `media <i>`: unknown kind, NULL / empty data, an image without a vision
+  encoder or a clip without usable audio input, PCM rates outside `KGGML_LLAMA_MIN_AUDIO_RATE..KGGML_LLAMA_MAX_AUDIO_RATE`
+  (1 000..384 000 Hz), channel counts outside 1..`KGGML_LLAMA_MAX_AUDIO_CHANNELS` (8), a size that is not a multiple of
+  sample size × channels, fewer than 2 samples after conversion, bytes that are not WAV / MP3 / FLAC as
+  `AUDIO_ENCODED`. An encoded clip whose header declares more than `KGGML_LLAMA_MAX_AUDIO_SECONDS` (3 600 s) or more
+  than `KGGML_LLAMA_MAX_AUDIO_SAMPLES_PER_BYTE` (256) output samples per input byte is rejected before it is decoded
+  (a FLAC `STREAMINFO` block can declare hours in a few bytes; miniaudio clamps a WAV's length to its data). AAC / M4A /
+  Opus are not supported (miniaudio has no decoder for them): decode them with the platform and pass PCM.
+- **`audio_ok`.** `kggml_llama_mtmd_init()` computes once, from `mtmd_helper_get_capabilities(model, ctx)`, whether
+  audio is usable in regular prompts: `audio && chat && !audio_gen`. That excludes realtime-only projectors (Voxtral
+  Realtime: a token delay makes `chat` false, and libmtmd gives them no preprocessor, audio only through
+  `mtmd_audio_stream`) and speech-generation / speaker-reference projectors (Moshi, TTS). `kggml_llama_mtmd_get_caps()`
+  reports `audio = audio_ok` and the encoder's raw sample rate (`-1` without an audio encoder); the bindings report no
+  rate when `audio` is 0. The realtime `mtmd_audio_stream_*` API and audio generation are out of scope.
+- **Cost.** libmtmd adds the model's audio begin / end text (e.g. `<|audio_bos|>`) and splits a clip into windows of
+  the encoder (30 s / 3000 mel frames for Whisper-style encoders); every started window is one full encoder pass and
+  one audio chunk of the projector's per-window tokens (750 for Qwen2-Audio), so even a 1 s clip costs a whole
+  window. A prompt that does not fit the context fails `kggml_llama_mtmd_eval_chunks()` with `BUFFER_TOO_SMALL` before
+  anything is evaluated.
+- **Cancellation.** One window is encoded without interruption (libmtmd's encoder has no abort hook);
+  `kggml_llama_mtmd_eval_chunks()` checks the abort flag between chunks, so a long recording stops at the next 30 s
+  boundary with `CANCELLED`, `out_n_past` at that boundary.
+- **Tests.** `tests/test_mtmd_audio.cpp` runs every kind and error on the tiny Qwen2-Audio projector
+  (`tiny_audio_mmproj_path()`: a 1-block Whisper encoder over 8 mel bins, ~54 KB, 750 tokens per window) and a tiny
+  vision + audio projector (`tiny_omni_mmproj_path()`) for mixed prompts; clips are synthesized sine sweeps, WAV and
+  FLAC files are built in memory (`tests/audio_clips.hpp`). Test hooks (`src/mtmd/kggml_llama_mtmd_testing.h`) force
+  `audio_ok` off, count `mtmd_tokenize()` calls and direct / converted clips, return the converted samples, list chunk
+  types and abort after a given chunk. `tests/fuzz/fuzz_audio.cpp` fuzzes PCM rates, channel counts, sizes and encoded
+  bytes (WAV and FLAC seeds; no MP3 seed, there is no encoder to write one).
 
 ## Tests
 
@@ -217,5 +275,7 @@ release builds), abort-callback triggering (before decode, mid-graph through a p
 from another thread), batched decoding, KV-cache state round trips, embeddings, GBNF-constrained sampling, libmtmd
 projector load errors, in-memory image evaluation with a synthetic LLaVA-style projector (`tiny_mmproj_path()`: RGB
 and BMP inputs give identical logits, invalid images / marker mismatches / a too-small context return typed errors,
-abort, no temporary files) and deterministic resource release (live-object counters and the runtime reference count
+abort, no temporary files), audio input with a synthetic Qwen2-Audio projector (`tiny_audio_mmproj_path()`: every
+media kind and error, conversion and resampling, mixed image / audio order, cancellation between 30 s windows) and
+deterministic resource release (live-object counters and the runtime reference count
 return to their baseline).

@@ -163,14 +163,14 @@ public data class LlamaLoraAdapter @ExperimentalKggmlApi constructor(
 }
 
 /**
- * An image attached to a multimodal prompt ([LlamaEngine.generate] with images). Images live in memory only: the
+ * An image attached to a multimodal prompt ([LlamaEngine.generate] with images or media). Images live in memory only: the
  * bytes are handed to libmtmd zero-copy (pinned for the duration of tokenization, never copied by Kotlin, never
  * written to a temporary file) and must not be modified until the `generate` collection has started evaluating.
  *
  * Experimental: vision input follows libmtmd, whose API and marker conventions are still changing upstream.
  */
 @ExperimentalKggmlApi
-public sealed class LlamaImage {
+public sealed class LlamaImage : LlamaMedia {
     /**
      * An encoded image file — PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR, PIC or PNM, as decoded by
      * libmtmd's bundled `stb_image` — decoded in memory.
@@ -205,9 +205,10 @@ public sealed class LlamaImage {
         override fun toString(): String = "LlamaImage.Rgb(${width}x$height)"
     }
 
-    internal fun toRaw(): RawImage = when (this) {
-        is Encoded -> RawImage(RawImage.FORMAT_ENCODED, 0, 0, bytes)
-        is Rgb -> RawImage(RawImage.FORMAT_RGB, width, height, pixels)
+    /** This image as the bridges pass it (the bytes by reference). */
+    internal fun toRawImage(): RawMedia = when (this) {
+        is Encoded -> RawMedia(RawMedia.KIND_IMAGE_ENCODED, 0, 0, 0, 0, bytes)
+        is Rgb -> RawMedia(RawMedia.KIND_IMAGE_RGB, width, height, 0, 0, pixels)
     }
 }
 

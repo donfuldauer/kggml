@@ -22,7 +22,7 @@ desktop** (Linux, Windows, macOS). It wraps three C/C++ inference libraries from
 | Task | Upstream library | Kggml module |
 | --- | --- | --- |
 | Speech-to-text, one-shot and live streaming | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | `kggml-whisper` |
-| Text generation, structured output, embeddings, image understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images) | `kggml-llama` (+ `kggml-llama-multimodal` for images) |
+| Text generation, structured output, embeddings, image and audio understanding | [llama.cpp](https://github.com/ggml-org/llama.cpp) (with `libmtmd` for images and audio) | `kggml-llama` (+ `kggml-llama-multimodal` for images and audio) |
 | Text-to-image generation | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `kggml-diffusion` (+ a `kggml-diffusion-tokenizer-*` add-on for DiT models) |
 
 Models run on the device's CPU or GPU (Metal, Vulkan, OpenCL) and, for Whisper on iOS, the Neural Engine through
@@ -68,7 +68,7 @@ flowchart TD
 
     W["kggml-whisper<br/>whisper.cpp"]
     L["kggml-llama<br/>llama.cpp"]
-    LM["kggml-llama-multimodal<br/>libmtmd: image input<br/>optional add-on"]
+    LM["kggml-llama-multimodal<br/>libmtmd: image and audio input<br/>optional add-on"]
     D["kggml-diffusion<br/>stable-diffusion.cpp"]
     DT["kggml-diffusion-tokenizer-*<br/>T5 / UMT5 / Qwen2 / Mistral<br/>optional add-ons"]
     MM["kggml-model-manager<br/>pure Kotlin, optional"]
@@ -94,8 +94,8 @@ flowchart TD
 | `kggml-runtime-vulkan` | Optional GPU add-on: ggml's Vulkan backend for Android and desktop Linux and Windows x86_64. The runtime finds and registers it at load; no code is needed. |
 | `kggml-runtime-opencl` | Optional Android GPU add-on: ggml's OpenCL backend (kernels tuned for Qualcomm Adreno), used through the device vendor's `libOpenCL.so`. |
 | `kggml-whisper` | `WhisperEngine`: whisper.cpp transcription, live streaming with voice activity detection, Core ML encoder support. |
-| `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision-language models (with `kggml-llama-multimodal`). |
-| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image input of vision-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
+| `kggml-llama` | `LlamaEngine`: llama.cpp generation, sampling controls, grammars and JSON Schema output, KV-cache sessions, embeddings, vision- and audio-language models (with `kggml-llama-multimodal`). |
+| `kggml-llama-multimodal` | Optional, experimental add-on: libmtmd, the image and audio input of vision- and audio-language models. Add it and call `LlamaMultimodal.install()` once (from 0.5.0 on; earlier releases had it in `kggml-llama`). |
 | `kggml-diffusion` | `DiffusionEngine`: stable-diffusion.cpp image generation with progress and cancellation. Built-in: the CLIP vocabulary of SD 1.x / 2.x / XL. |
 | `kggml-diffusion-tokenizer-t5`, `-umt5`, `-qwen`, `-mistral` | Optional, experimental add-ons: the tokenizer vocabularies of the DiT model families (T5: SD3 / 3.5, FLUX.1, Chroma; UMT5: Wan; Qwen2: Qwen-Image, Z-Image, FLUX.2 klein; Mistral: FLUX.2). Add the ones your models need and call their `install()` once (from 0.5.0 on; earlier releases had them in `kggml-diffusion`). |
 | `kggml-model-manager` | Optional. Resumable, SHA-256-checked downloads, model header inspection, peak-RAM estimates, disk and memory caches. Pure Kotlin. |
@@ -159,7 +159,7 @@ sourceSets {
         // Pick only the engines you ship; unused engines add no native code to your app.
         implementation("com.donfuldauer:kggml-whisper") // speech-to-text
         implementation("com.donfuldauer:kggml-llama") // text generation, embeddings
-        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images for vision models (from 0.5.0 on)
+        implementation("com.donfuldauer:kggml-llama-multimodal") // optional: images and audio for multimodal models (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-diffusion") // text-to-image
         implementation("com.donfuldauer:kggml-diffusion-tokenizer-t5") // optional: SD3 / FLUX.1 vocabulary (from 0.5.0 on)
         implementation("com.donfuldauer:kggml-model-manager") // optional: downloads, RAM estimates
@@ -581,7 +581,7 @@ suspend fun chat(photo: ByteArray) {
         println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)
 
         // A vision model takes in-memory images on a user message.
-        val question = ChatMessage.user("What is in this photo?", images = listOf(LlamaImage.Encoded(photo)))
+        val question = ChatMessage.user("What is in this photo?", media = listOf(LlamaImage.Encoded(photo)))
         println(engine.chatText(listOf(question), GenerationOptions(maxTokens = 64)).text)
     }
 }
@@ -642,9 +642,12 @@ suspend fun fastReply(modelPath: String, draftPath: String, prompt: String): Str
 - vision-language models (with the `kggml-llama-multimodal` add-on and `LlamaMultimodal.install()`): pass
   `LlamaEngineOptions(projectorPath = "mmproj-....gguf")` and attach in-memory
   `LlamaImage.Encoded` (PNG, JPEG, ...) or `LlamaImage.Rgb` images to a `ChatMessage.user(...)`, or call
-  `generate(prompt, images, options)`.
+  `generate(prompt, images, options)`;
+- audio-language models (Qwen2-Audio, Qwen2.5-Omni, Ultravox, Voxtral, ...; same add-on): attach in-memory
+  `LlamaAudio.Pcm` / `LlamaAudio.Pcm16` samples (any rate and channel count) or `LlamaAudio.Encoded` WAV / MP3 / FLAC
+  files, alone or mixed with images (`generate(prompt, media, options)`).
 
-Experimental: vision input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
+Experimental: vision and audio input and `saveSession()` / `restoreSession()` follow upstream formats that still change; opt in
 with `@OptIn(ExperimentalKggmlApi::class)` ([Versioning and API stability](#versioning-and-api-stability)):
 
 <!-- snippet: llama-vision -->
@@ -660,6 +663,27 @@ suspend fun describe(photo: ByteArray): String {
         // One LlamaEngine.MEDIA_MARKER per image marks where it goes; the image stays in memory.
         val prompt = "${LlamaEngine.MEDIA_MARKER}\nDescribe this photo in one sentence."
         engine.generateText(prompt, listOf(LlamaImage.Encoded(photo)), GenerationOptions(maxTokens = 64)).text
+    }
+}
+```
+
+Audio-language models take clips the same way ([details](kggml-llama/README.md#audio)):
+
+<!-- snippet: llama-audio -->
+```kotlin
+// Audio input is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun summarize(samples: ShortArray): String {
+    LlamaMultimodal.install() // audio needs the kggml-llama-multimodal add-on, registered once per process
+    return LlamaEngine(
+        modelPath = modelPath, // an audio-language GGUF, e.g. Qwen2.5-Omni or Ultravox
+        contextConfig = LlamaContextConfig(contextLength = 4096), // every started 30 s of audio adds its tokens
+        options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf with an audio encoder
+    ).use { engine ->
+        check(engine.supportsAudio) { "this projector has no audio input" }
+        // 44.1 kHz stereo 16-bit PCM, e.g. from a recorder: converted to mono at engine.audioSampleRate in memory.
+        val clip = LlamaAudio.Pcm16(samples, sampleRate = 44_100, channels = 2)
+        engine.generateText("Summarize this recording.", listOf(clip), GenerationOptions(maxTokens = 128)).text
     }
 }
 ```
@@ -913,7 +937,7 @@ numbers and what is planned to shrink them: [docs/MODULES.md](docs/MODULES.md#bi
 | `kggml-runtime` (every engine needs it) | 8.91 | 3.55 |
 | `kggml-whisper` | 0.63 | 0.67 |
 | `kggml-llama` | 4.86 | 5.26 |
-| `kggml-llama-multimodal` (optional, images) | 2.46 | 2.75 |
+| `kggml-llama-multimodal` (optional, images and audio) | 2.46 | 2.75 |
 | `kggml-diffusion` | 3.70 | 4.08 |
 | `kggml-diffusion-tokenizer-t5` (optional, SD3 / FLUX.1) | 2.43 | 2.43 |
 | `kggml-diffusion-tokenizer-umt5` (optional, Wan) | 9.16 | 9.16 |

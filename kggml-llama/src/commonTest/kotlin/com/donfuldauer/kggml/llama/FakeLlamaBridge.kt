@@ -37,7 +37,7 @@ internal suspend fun openTestEngine(
     kvCache,
 )
 
-internal data class TokenizeCall(val prompt: String, val images: List<RawImage>, val addSpecial: Boolean, val parseSpecial: Boolean)
+internal data class TokenizeCall(val prompt: String, val media: List<RawMedia>, val addSpecial: Boolean, val parseSpecial: Boolean)
 
 internal data class EvalCall(val context: Long, val chunks: Long, val nPast: Int, val logitsLast: Boolean)
 
@@ -82,8 +82,10 @@ internal data class DecodeCall(val context: Long, val tokens: List<Int>, val pos
  *   which checks the engine's session bookkeeping.
  * - Samplers emit [script] in order, then [EOS]. With `topLogprobs = n`, sample `i` reports logprob
  *   `-(i + 1) / 10` and the alternatives `a`, `b`, ... (byte tokens) with logprobs `-1/10`, `-2/10`, ... ([logprobsOf]).
- * - Projectors (`mtmd`) turn every media marker into [IMAGE_TOKENS] positions; encoded images must start with
- *   [IMAGE_MAGIC] to "decode". Chunks are tracked like every other handle.
+ * - Projectors (`mtmd`) turn every image marker into [IMAGE_TOKENS] positions and every audio clip into [AUDIO_TOKENS]
+ *   per started 30 s of audio at [AUDIO_RATE]; encoded images must start with [IMAGE_MAGIC] and encoded audio with
+ *   [AUDIO_MAGIC] to "decode", and a clip shorter than 2 samples at [AUDIO_RATE] fails. Chunks are tracked like every
+ *   other handle.
  * - Chat templates: a model has [chatTemplate] (`null` = none). Every template renders
  *   `<role>content</role>` per message plus `<assistant>` for the generation prompt, prefixed with the template's
  *   name in brackets unless it is the model's own (e.g. `[chatml]`). A source containing `{% bad` fails to parse,
@@ -109,6 +111,8 @@ internal class FakeLlamaBridge(
     val projectorStatus: (backendKind: Int) -> Int = { LlamaStatus.OK },
     /** Whether a loaded projector reports vision input. */
     var projectorVision: Boolean = true,
+    /** Whether a loaded projector reports (regular) audio input, at [AUDIO_RATE]. */
+    var projectorAudio: Boolean = false,
     /** Whether the multimodal add-on counts as installed (#450): without it projectors fail before the model loads. */
     var multimodalInstalled: Boolean = true,
     /** Invoked inside every multimodal eval after the chunks landed in the KV cache (may fail it). */
@@ -618,7 +622,8 @@ internal class FakeLlamaBridge(
 
     override fun mtmdCaps(mtmd: Long): RawMtmdCaps {
         checkLive(mtmd, "mtmd")
-        return RawMtmdCaps(LlamaStatus.OK, vision = projectorVision, audio = false, audioSampleRate = -1)
+        val rate = if (projectorAudio) AUDIO_RATE else -1
+        return RawMtmdCaps(LlamaStatus.OK, vision = projectorVision, audio = projectorAudio, audioSampleRate = rate)
     }
 
     override fun mtmdDefaultMarker(): String = MARKER
@@ -626,34 +631,47 @@ internal class FakeLlamaBridge(
     override fun mtmdTokenize(
         mtmd: Long,
         prompt: String,
-        images: List<RawImage>,
+        media: List<RawMedia>,
         addSpecial: Boolean,
         parseSpecial: Boolean,
     ): RawHandleResult {
         checkLive(mtmd, "mtmd")
-        tokenizes.add(TokenizeCall(prompt, images, addSpecial, parseSpecial))
+        tokenizes.add(TokenizeCall(prompt, media, addSpecial, parseSpecial))
         val parts = prompt.split(MARKER)
-        if (parts.size - 1 != images.size) {
-            lastErrorText = "the number of media markers in the prompt does not match n_images = ${images.size}"
+        if (parts.size - 1 != media.size) {
+            lastErrorText = "the number of media markers in the prompt does not match n_media = ${media.size}"
             return RawHandleResult(LlamaStatus.INVALID_ARGUMENT, 0L)
         }
-        images.forEachIndexed { i, image ->
-            val decodable = when (image.format) {
-                RawImage.FORMAT_RGB -> image.bytes.size == image.width * image.height * 3
-                RawImage.FORMAT_ENCODED ->
-                    image.bytes.size >= IMAGE_MAGIC.size &&
-                        IMAGE_MAGIC.indices.all { image.bytes[it] == IMAGE_MAGIC[it] }
-                else -> false
-            }
-            if (!decodable) {
-                lastErrorText = "image $i: could not decode the encoded image / audio bytes"
+        var mediaTokens = 0
+        media.forEachIndexed { i, item ->
+            val tokens = fakeMediaTokens(item)
+            if (tokens == null) {
+                lastErrorText = "media $i: could not decode or convert the media item"
                 return RawHandleResult(LlamaStatus.INVALID_ARGUMENT, 0L)
             }
+            mediaTokens += tokens
         }
         val text = parts.sumOf { it.encodeToByteArray().size }
         val h = alloc("chunks")
-        chunkPositions[h] = (text + (if (addSpecial) 1 else 0) + IMAGE_TOKENS * images.size) to images.size
+        chunkPositions[h] = (text + (if (addSpecial) 1 else 0) + mediaTokens) to media.size
         return RawHandleResult(LlamaStatus.OK, h)
+    }
+
+    /** The positions [item] occupies, or `null` when it would not decode / convert. */
+    private fun fakeMediaTokens(item: RawMedia): Int? {
+        fun ByteArray.startsWith(magic: ByteArray) = size >= magic.size && magic.indices.all { this[it] == magic[it] }
+        fun audioTokens(frames: Long, rate: Int): Int? {
+            val converted = frames * AUDIO_RATE / rate
+            return if (converted < 2) null else (((converted + AUDIO_CHUNK - 1) / AUDIO_CHUNK) * AUDIO_TOKENS).toInt()
+        }
+        return when (item.kind) {
+            RawMedia.KIND_IMAGE_RGB -> IMAGE_TOKENS.takeIf { (item.data as ByteArray).size == item.width * item.height * 3 }
+            RawMedia.KIND_IMAGE_ENCODED -> IMAGE_TOKENS.takeIf { (item.data as ByteArray).startsWith(IMAGE_MAGIC) }
+            RawMedia.KIND_AUDIO_PCM_F32 -> audioTokens((item.data as FloatArray).size.toLong() / item.channels, item.sampleRate)
+            RawMedia.KIND_AUDIO_PCM_S16 -> audioTokens((item.data as ShortArray).size.toLong() / item.channels, item.sampleRate)
+            RawMedia.KIND_AUDIO_ENCODED -> AUDIO_TOKENS.takeIf { (item.data as ByteArray).startsWith(AUDIO_MAGIC) }
+            else -> null
+        }
     }
 
     override fun mtmdChunksFree(chunks: Long) {
@@ -761,6 +779,10 @@ internal class FakeLlamaBridge(
         const val MARKER = "<__media__>"
         const val IMAGE_TOKENS = 3
         val IMAGE_MAGIC = byteArrayOf(0x49, 0x4D, 0x47) // "IMG"
+        const val AUDIO_TOKENS = 5
+        const val AUDIO_RATE = 16_000
+        const val AUDIO_CHUNK = 30L * AUDIO_RATE
+        val AUDIO_MAGIC = byteArrayOf(0x52, 0x49, 0x46, 0x46) // "RIFF"
         const val BOS = 1
         const val EOS = 2
         const val BYTE_BASE = 10

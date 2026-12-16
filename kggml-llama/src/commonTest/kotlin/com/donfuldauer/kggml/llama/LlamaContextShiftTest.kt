@@ -529,7 +529,7 @@ class LlamaContextShiftTest {
             val events = engine.chat(messages, greedy.copy(maxTokens = 100), chatOptions()).events()
             assertEquals(StopReason.CONTEXT_FULL, events.completed().stopReason)
             assertTrue(bridge.shifts.items.isEmpty())
-            assertEquals(1, diagnostics.logged.count { "the session holds images" in it }, "${diagnostics.logged}")
+            assertEquals(1, diagnostics.logged.count { "the session holds media" in it }, "${diagnostics.logged}")
         }
     }
 

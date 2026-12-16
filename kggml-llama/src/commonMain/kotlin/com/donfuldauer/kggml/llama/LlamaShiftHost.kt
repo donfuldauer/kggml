@@ -9,8 +9,8 @@ import kotlinx.coroutines.ensureActive
 
 // Native helpers of LlamaEngine that need none of its private state.
 
-/** Session entry of a KV-cache position that holds an image embedding (never a valid token id). */
-internal const val IMAGE_POSITION: Int = -1
+/** Session entry of a KV-cache position that holds a media (image or audio) embedding (never a valid token id). */
+internal const val MEDIA_POSITION: Int = -1
 
 /** The KV-cache sequence of a [LlamaEngine]'s session. */
 internal const val SESSION_SEQ: Int = 0
@@ -46,16 +46,60 @@ internal suspend fun LlamaEngine.throwNativeError(status: Int, error: InferenceE
     throw error
 }
 
-/** Tokenizes a multimodal prompt (images preprocessed in memory) with [projector] and returns the chunks handle. */
-internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, supportsVision: Boolean, prompt: PromptInput): Long {
+/**
+ * Tokenizes a multimodal prompt (media preprocessed in memory) with [projector] and returns the chunks handle. Each
+ * media item is checked against what [loaded]'s projector accepts first, so the native side never sees an image
+ * without vision or a clip without audio input.
+ */
+internal fun NativeLlamaBridge.tokenizeMultimodal(projector: Long, loaded: LoadedModelView, prompt: PromptInput): Long {
     if (projector == 0L) {
         throw InvalidInputException("this LlamaEngine has no multimodal projector; set LlamaEngineOptions.projectorPath")
     }
-    if (!supportsVision) throw InvalidInputException("the loaded projector does not accept images")
+    mediaRejection(prompt.media, loaded)?.let { throw InvalidInputException(it) }
     val text = prompt.textWithMarkers(mtmdDefaultMarker())
-    val result = mtmdTokenize(projector, text, prompt.images.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)
-    check(result.status, "kggml_llama_mtmd_tokenize")
+    val result = mtmdTokenize(projector, text, prompt.media.map { it.toRaw() }, prompt.addSpecial, prompt.parseSpecial)
+    check(result.status, "kggml_llama_mtmd_tokenize_media")
     return result.handle
+}
+
+/** Why [loaded]'s projector cannot take one of [media] (naming its index), or `null` when it takes them all. */
+private fun mediaRejection(media: List<LlamaMedia>, loaded: LoadedModelView): String? =
+    media.withIndex().firstNotNullOfOrNull { (index, item) ->
+        when {
+            item is LlamaImage && !loaded.supportsVision -> "media $index is an image, but the loaded projector does not accept images"
+            item is LlamaAudio && !loaded.supportsAudio -> "media $index is an audio clip, but the loaded projector does not accept audio"
+            else -> null
+        }
+    }
+
+/** The tokens of a text [prompt], which must leave room for output in a context of [nCtx] positions. */
+internal fun NativeLlamaBridge.textPromptTokens(model: Long, prompt: PromptInput, nCtx: Int): IntArray {
+    val tokens = tokenizeText(model, prompt.text, prompt.addSpecial, prompt.parseSpecial)
+    if (tokens.isEmpty()) throw InvalidInputException("prompt produced no tokens")
+    if (tokens.size >= nCtx) throw InvalidInputException("prompt is ${tokens.size} tokens; the context fits $nCtx (incl. output)")
+    return tokens
+}
+
+/**
+ * The chunks of a media [prompt] ([tokenizeMultimodal]), which must leave room for output in a context of [nCtx]
+ * positions; freed here when they do not.
+ */
+internal fun NativeLlamaBridge.mediaPromptChunks(projector: Long, loaded: LoadedModelView, prompt: PromptInput, nCtx: Int): Long {
+    val chunks = tokenizeMultimodal(projector, loaded, prompt)
+    var fits = false
+    try {
+        val info = mtmdChunksInfo(chunks)
+        check(info.status, "kggml_llama_mtmd_chunks_info")
+        if (info.positions >= nCtx) {
+            throw InvalidInputException(
+                "prompt with ${info.media} media item(s) needs ${info.positions} positions; the context fits $nCtx (incl. output)",
+            )
+        }
+        fits = true
+        return chunks
+    } finally {
+        if (!fits) mtmdChunksFree(chunks)
+    }
 }
 
 /** The native handles and loaded state of a [LlamaEngine], read on its thread. */
@@ -77,6 +121,9 @@ internal interface LoadedModelView {
 
     /** Whether a projector with vision input is loaded. */
     val supportsVision: Boolean
+
+    /** Whether a projector with (regular, non-streaming) audio input is loaded. */
+    val supportsAudio: Boolean
 }
 
 /** A context's effective length and whether it can shift (#290). */
@@ -94,7 +141,7 @@ internal class LlamaShiftHost(
     override val supportsContextShift: Boolean get() = handles().loaded.supportsContextShift
     override val bosToken: Int get() = handles().loaded.bosToken
 
-    override fun sessionHasImages(): Boolean = session.containsValue(IMAGE_POSITION)
+    override fun sessionHasMedia(): Boolean = session.containsValue(MEDIA_POSITION)
 
     override fun render(request: ChatRenderRequest): RenderedChat {
         val h = handles()
@@ -105,10 +152,10 @@ internal class LlamaShiftHost(
         bridges.get().tokenizeText(handles().model, rendered.text, addSpecial = true, parseSpecial = true)
 
     override fun positions(rendered: RenderedChat): Int {
-        if (rendered.images.isEmpty()) return tokens(rendered).size
+        if (rendered.media.isEmpty()) return tokens(rendered).size
         val bridge = bridges.get()
         val h = handles()
-        val chunks = bridge.tokenizeMultimodal(h.projector, h.loaded.supportsVision, PromptInput.chat(rendered))
+        val chunks = bridge.tokenizeMultimodal(h.projector, h.loaded, PromptInput.chat(rendered))
         try {
             val info = bridge.mtmdChunksInfo(chunks)
             bridge.check(info.status, "kggml_llama_mtmd_chunks_info")

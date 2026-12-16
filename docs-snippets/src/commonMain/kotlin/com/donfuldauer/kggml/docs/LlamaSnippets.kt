@@ -10,6 +10,7 @@ import com.donfuldauer.kggml.llama.ContextShift
 import com.donfuldauer.kggml.llama.GenerationOptions
 import com.donfuldauer.kggml.llama.KvCacheConfig
 import com.donfuldauer.kggml.llama.KvCacheType
+import com.donfuldauer.kggml.llama.LlamaAudio
 import com.donfuldauer.kggml.llama.LlamaContextConfig
 import com.donfuldauer.kggml.llama.LlamaDraftModel
 import com.donfuldauer.kggml.llama.LlamaEngine
@@ -72,6 +73,27 @@ internal suspend fun llamaVision(modelPath: String, projectorPath: String, jpeg:
     println(describe(jpeg))
 }
 
+internal suspend fun llamaAudio(modelPath: String, projectorPath: String, pcm: ShortArray) {
+    // snippet:start llama-audio
+    // Audio input is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun summarize(samples: ShortArray): String {
+        LlamaMultimodal.install() // audio needs the kggml-llama-multimodal add-on, registered once per process
+        return LlamaEngine(
+            modelPath = modelPath, // an audio-language GGUF, e.g. Qwen2.5-Omni or Ultravox
+            contextConfig = LlamaContextConfig(contextLength = 4096), // every started 30 s of audio adds its tokens
+            options = LlamaEngineOptions(projectorPath = projectorPath), // its mmproj-*.gguf with an audio encoder
+        ).use { engine ->
+            check(engine.supportsAudio) { "this projector has no audio input" }
+            // 44.1 kHz stereo 16-bit PCM, e.g. from a recorder: converted to mono at engine.audioSampleRate in memory.
+            val clip = LlamaAudio.Pcm16(samples, sampleRate = 44_100, channels = 2)
+            engine.generateText("Summarize this recording.", listOf(clip), GenerationOptions(maxTokens = 128)).text
+        }
+    }
+    // snippet:end llama-audio
+    println(summarize(pcm))
+}
+
 internal suspend fun llamaChat(modelPath: String, projectorPath: String, jpeg: ByteArray) {
     // snippet:start llama-chat
     // The chat API is experimental (README, "Versioning and API stability").
@@ -106,7 +128,7 @@ internal suspend fun llamaChat(modelPath: String, projectorPath: String, jpeg: B
             println(engine.chatText(messages, GenerationOptions(maxTokens = 128)).text)
 
             // A vision model takes in-memory images on a user message.
-            val question = ChatMessage.user("What is in this photo?", images = listOf(LlamaImage.Encoded(photo)))
+            val question = ChatMessage.user("What is in this photo?", media = listOf(LlamaImage.Encoded(photo)))
             println(engine.chatText(listOf(question), GenerationOptions(maxTokens = 64)).text)
         }
     }
