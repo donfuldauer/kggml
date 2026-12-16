@@ -405,3 +405,6 @@ when it has been run; a failed check becomes a new issue.
 - [ ] [#302] Silero VAD with the released `ggml-silero-v6.2.0.bin` model removes silence and hallucinations on a real
   recording with long pauses, and Silero turn detection closes turns in background noise where the energy gate does
   not — [`README.md` ("Manual check: Silero VAD")](../README.md#manual-check-silero-vad)
+- [ ] [#302] CI re-run on macOS (the `macOS` job of `ci.yml` on PR #460's head `b30445df` never got a hosted runner and
+  was cancelled after 37 min with no steps; the same job passed on the earlier head `f9379633`, and only one Apple bridge
+  line changed since: `kggml_whisper_vad_clear_abort`) — [PR #460](https://github.com/donfuldauer/kggml/pull/460)
