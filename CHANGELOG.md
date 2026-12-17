@@ -5,6 +5,293 @@ fragments in [`changelog.d/`](changelog.d/README.md); the release pull request f
 and its GitHub release notes are rendered from that section ([`docs/RELEASING.md`](docs/RELEASING.md#release-notes)).
 Issue and pull request numbers (#123) refer to this repository.
 
+## 0.5.0 — 2026-12-17
+
+### New APIs
+
+- **Microphone capture module `kggml-audio`** (#287, experimental): `MicrophoneCapture(MicrophoneConfig())` turns the
+  device microphone into the `Flow<FloatArray>` that `WhisperEngine.transcribeStream` takes, on Android
+  (`AudioRecord`), iOS and macOS (`AVAudioEngine`) and JVM desktops (`javax.sound.sampled`). Collecting `frames()`
+  opens the microphone and cancelling releases it; `format()` reports the rate the device delivers. Audio is buffered
+  on its own thread: with the default `CaptureOverflow.FAIL` a full buffer ends the flow with `OVERFLOW` instead of
+  dropping audio silently, and `DROP_OLDEST` drops the oldest chunk instead (for level meters). iOS audio session
+  handling, interruptions and route changes are built in (`AppleAudioSession`), and failures are an
+  `AudioCaptureException` with a `reason`. Add `implementation("com.donfuldauer:kggml-audio")`; no engine depends on
+  it. Setup per platform: `kggml-audio/README.md`.
+- **Image-to-image and inpainting** (#291, experimental): `DiffusionEngine.generate(params, DiffusionImageToImageParams(initImage, mask, strength))` and the matching `generateImage` overload start from an existing RGB picture instead of noise; an optional 1-channel mask repaints only its white (`>= 128`) region. Load the engine with `DiffusionEngineOptions(imageToImage = true)`, which also loads the VAE encoder (about 34M parameters for SD 1.x); `DiffusionModelInfo.supportsImageToImage` reports it. The init image must be exactly the requested size, and its pixels are passed to native code without a Kotlin-side copy.
+- **`DiffusionPhase.VAE_ENCODE_TILES`** (#291, experimental): with `vaeTiling = true`, the tiles of an image-to-image request's VAE encode are reported before the denoising steps. Every phase now comes from native code (`kggml_diffusion_progress_phase()` in the C ABI) instead of being guessed from the step sequence.
+- **`kggml-upscaler`: ESRGAN image upscaling** (#292, experimental): a new optional module, `com.donfuldauer:kggml-upscaler`, upscales any RGB image 2x or 4x on device with an ESRGAN / Real-ESRGAN model (`.pth`, `.safetensors` or a converted `.gguf`, e.g. `RealESRGAN_x4plus_anime_6B.pth`) using stable-diffusion.cpp's upscaler. `ImageUpscaler(modelPath, backendConfig, options)` loads the model; `upscale(image)` streams `UpscaleEvent.Progress` per tile and ends with `Completed` or a typed `Error`, and `upscaleImage(image)` returns the result. The model decides the factor (`ImageUpscaler.scale`); `ImageUpscalerOptions.tileSize` bounds the compute buffer, and cancellation takes effect between tiles. It needs no diffusion model and does not depend on `kggml-diffusion`: its native library is about 0.8 MB per Android ABI. `UpscalerImage` is packed RGB8; an RGB `DiffusionImage` converts without a copy.
+- **LoRA adapters for `LlamaEngine`** (#296, experimental): list fine-tuned adapters (GGUFs converted with llama.cpp's
+  `convert_lora_to_gguf.py`) in `LlamaEngineOptions(loraAdapters = listOf(LlamaLoraAdapter(path, scale)))`. They load
+  with the model and apply to generation, chat, scoring and `embed()`; `LlamaEngine.setLoraScales(...)` changes their
+  scales at run time (`0` disables one without unloading it) and `loraScales` reads them. A change of the active
+  adapters clears the session, since its KV cache was computed with the old weights, and saved sessions only restore
+  on an engine with the same active adapters and scales. An adapter that does not fit the model (not an adapter,
+  another architecture, wrong tensor shapes, a truncated file) fails the engine's creation with a typed
+  `InvalidInputException` or `ModelLoadException`; activated LoRA (aLoRA) adapters are rejected. `kggml-model-manager`
+  adds `estimateLoraAdapterRam(header)`. See `kggml-llama/README.md`, "LoRA adapters".
+- **Audio input for audio-language models** (#297, experimental): with the `kggml-llama-multimodal` add-on and a
+  projector that has an audio encoder (Qwen2-Audio, Qwen2.5-Omni, Ultravox, Voxtral, Gemma 4, Granite Speech, ...),
+  `LlamaEngine.generate(prompt, media, options)` / `generateText(prompt, media, options)` and `ChatMessage.user(content,
+  media)` take `LlamaAudio` clips, alone or mixed with images (`LlamaMedia`, in marker order). `LlamaAudio.Pcm` /
+  `Pcm16` take interleaved float / 16-bit PCM at any rate and channel count, `LlamaAudio.Encoded` WAV / MP3 / FLAC
+  bytes; each clip is converted to the projector's mono rate in memory (no temporary files). `supportsAudio` and
+  `audioSampleRate` report what the loaded projector accepts. Every started 30 s of audio costs one encoder pass and
+  its tokens; cancellation is checked between 30 s chunks.
+- C ABI of the add-on: `kggml_llama_media` and `kggml_llama_mtmd_tokenize_media()` take images and audio clips
+  (float / 16-bit PCM or encoded) in one call (#297).
+- **Speculative decoding for `LlamaEngine`** (#299, experimental): `LlamaEngineOptions(draftModel = LlamaDraftModel(path))`
+  loads a small draft model that shares the model's tokenizer (e.g. Qwen2.5-0.5B-Instruct for Qwen2.5-7B-Instruct).
+  For text prompts of `generate` and `chat` it proposes up to `maxDraftTokens` tokens per step, which the model checks
+  in one batched decode with the generation's own sampler: the output is the same as without a draft (sampler
+  settings, grammar, stop rules and seed), only faster when drafts are accepted. `LlamaEngine.speculativeStats` reports
+  the steps, drafted and accepted tokens and the acceptance rate (`resetSpeculativeStats()` zeroes them). A draft whose
+  vocabulary does not match the model, or a recurrent / hybrid model or draft, fails the engine's creation with
+  `InvalidInputException`; a missing draft file with `ModelLoadException`. Image prompts decode without the draft. See
+  `kggml-llama/README.md`, "Speculative decoding".
+- **Silero voice activity detection** (#302, experimental): with `WhisperEngineOptions(vadModelPath = ...)` (a Silero
+  VAD model in whisper.cpp's format, e.g. `ggml-silero-v6.2.0.bin`), `TranscriptionOptions(vad = SileroVadOptions())`
+  decodes only the detected speech: long recordings with much silence transcribe faster and Whisper's hallucinations on
+  silence and noise ("Thank you.", repeated phrases) mostly go away. Segment, word and token times still refer to the
+  whole input, and `TranscriptionResult.speechRegions` lists what was decoded. `WhisperEngine.detectSpeech` returns the
+  speech regions without transcribing, and `WhisperEngine.hasVadModel` tells whether an engine has a VAD model. The VAD
+  always runs on the CPU, so it is safe in the iOS background.
+- **Silero turn detection for streams** (#302, experimental): `VadConfig(detector = VadDetector.Silero())` segments
+  `transcribeStream` turns with a neural VAD instead of the energy gate (`VadDetector.Energy`, still the default and
+  unchanged), which keeps working in background noise where an energy threshold never ends a turn or clips quiet
+  speech. Each stream runs its own Silero state on the engine's thread.
+- The native C ABI gains `kggml_whisper_vad_*` (load, window size, reset, abort, streaming probabilities, offline
+  speech regions), the `vad` / `vad_params` fields of `kggml_whisper_transcribe_params` and
+  `kggml_whisper_[state_]speech_region_count` / `_get_speech_region` (#302).
+- **Shorter Whisper encoder window for live dictation** (#399): `TranscriptionOptions.encoderWindow = WhisperEncoderWindow.FitAudio()` encodes a window fitted to each call's audio (its length plus a 2 s margin) instead of a fixed 30 s, for every speech turn and partial hypothesis of `transcribeStream` and every short `transcribe`. Longer input, Core ML encoders and language detection keep the full window. Experimental; `WhisperEncoderWindow.Full` stays the default.
+- **Tokenizer add-ons for the DiT diffusion models** (#450): `kggml-diffusion` now embeds only the CLIP vocabulary of
+  SD 1.x / 2.x / XL. The other text-encoder vocabularies are four optional, experimental modules, each installed once
+  with its `install()`:
+  - `com.donfuldauer:kggml-diffusion-tokenizer-t5` (`T5Tokenizer`): SD3 / 3.5, FLUX.1, Chroma, Anima;
+  - `com.donfuldauer:kggml-diffusion-tokenizer-umt5` (`Umt5Tokenizer`): Wan 2.1 / 2.2;
+  - `com.donfuldauer:kggml-diffusion-tokenizer-qwen` (`QwenTokenizer`): Qwen-Image (+ Edit), Z-Image, Ovis-Image,
+    FLUX.2 klein, HiDream-O1, Anima;
+  - `com.donfuldauer:kggml-diffusion-tokenizer-mistral` (`MistralTokenizer`): FLUX.2, ERNIE-Image.
+- **`kggml-llama-multimodal`, an optional add-on for image input** (#450): libmtmd, the projector runtime vision
+  models need, moved out of `kggml-llama` into this module. Add `com.donfuldauer:kggml-llama-multimodal` and call
+  `LlamaMultimodal.install()` once before creating a `LlamaEngine` with `LlamaEngineOptions.projectorPath`
+  (experimental, like the rest of vision input). `LlamaMultimodal.isInstalled` tells whether it is registered.
+
+### Fixes
+
+- **No more silently truncated paths**: a model path, LoRA adapter, draft model or projector path, or GBNF grammar that
+  contains a NUL character (U+0000) is rejected instead of being cut short at the NUL, which loaded the file the prefix
+  names or ignored the rest of the grammar. `LlamaEngine`, `LlamaLoraAdapter`, `LlamaDraftModel`, `LlamaEngineOptions`,
+  `LlamaGrammar.gbnf` and `DiffusionModelFiles` (every path; also the `DiffusionEngine(modelPath)` factory) throw
+  `IllegalArgumentException`; `WhisperEngine` throws `InvalidInputException` on every platform, as the JVM and Android
+  already did (on iOS and macOS the prefix was loaded).
+- Model downloads: transport error messages (JVM, Android, iOS and macOS) no longer contain a URL's query or user info,
+  including those of a malformed URL or of a scheme-relative redirect `Location`, so a presigned redirect's signature
+  (for example `X-Amz-Signature`) or a password does not end up in logs.
+- `HuggingFaceResolver`: a cached sidecar of a pinned reference that names another commit than the pinned one is
+  ignored and resolved again, as other mismatched sidecars already were.
+- `HuggingFaceResolver` follows the Hub tree listing's next page wherever `rel="next"` appears in the `Link` header
+  (after other parameters, or in a list such as `rel="prev next"`), and no longer takes `rel="nextfoo"`, or a link
+  with an `anchor` (about another resource), for it.
+- `ModelCache`: a model downloaded again after its last `touch` ranks by its new modification time, so the fresh copy
+  is no longer the first to be evicted. `ModelCacheEntry.lastAccessMillis` is the later of the two; a modification
+  time unchanged since the touch (even one in the future) never overrides it.
+- `GgufModelHeader.parse` rejects a header that names a tensor twice with `ModelFormatException` instead of counting it
+  twice in the parameter count and the RAM estimate.
+- `DiffusionEngine`: a model or component path that is a directory fails with `ModelLoadException` "… is a directory"
+  instead of "… is empty".
+- Android: when the best ggml CPU backend variant for the device cannot be registered, the runtime falls back to the
+  next best supported one instead of failing to initialise.
+- iOS / macOS / Android: the CPU backend variant name returned by the runtime stays valid for the life of the process,
+  as documented, even when it was read before the variant was chosen.
+- JVM: retrying after a failed load of the bundled native runtime never loads a second copy of ggml into the process.
+- `MicrophoneCapture` (JVM, Android): a platform `Error` while opening or reading the microphone (for example
+  `NoClassDefFoundError` or `UnsatisfiedLinkError`) ends `frames()` with `AudioCaptureException` as documented, instead
+  of the raw `Error`.
+- **Model downloads never join two file versions**: when a server starts answering a resumed download with a different
+  total size (the remote file was replaced), `ModelDownloader` discards the partial file and starts over instead of
+  appending the new file's bytes to the old one's; a server whose total keeps changing fails the download with
+  `DownloadSizeMismatchException` once the changes after the first exceed `maxRetries`, and a partial file that cannot
+  be deleted for such a restart fails it with `ModelFileSystemException`. Huge chunk sizes no longer overflow the
+  `Range` header.
+- `ResidentModelCache` adds up model size estimates without overflowing, so very large estimates still evict idle
+  models instead of none.
+- JVM: engine libraries are found through the `KGGML_NATIVE_PATH` environment variable as well as the
+  `kggml.native.path` system property, as the runtime's own libraries already were.
+- Linux / Android: the automatic thread count counts every performance core on CPUs whose cores report slightly
+  different maximum frequencies (per-core boost), instead of only the fastest one or two.
+- `LlamaEngine`: a generation that ends inside a multi-byte UTF-8 character delivers those bytes as U+FFFD in the last
+  `TokenEvent.Token` and in `GenerationResult.text` instead of dropping them.
+- `LlamaEngine.saveSession` reports a session too large to serialize as `OutOfMemoryException` instead of an untyped
+  `IllegalStateException`.
+- A chat history rebuilt with equal `LlamaImage` objects keeps the dropped prefix of context shifting, as histories
+  with audio already did.
+- Multimodal (`kggml-llama-multimodal`): a projector can run on `ComputeBackend.GPU_OPENCL`; a negative sequence id is
+  rejected with an error instead of aborting the process; and an image prompt containing U+0000 is rejected instead of
+  being silently cut short.
+- Speculative decoding: creating a draft link now rejects contexts it does not support (more than one sequence, or a
+  draft batch smaller than the number of drafted tokens plus one), as the native API documented.
+- `DiffusionEngine`: a nil GPU buffer logged by another engine's GPU backend no longer retires a diffusion engine that
+  does not run on Metal.
+- `ImageUpscaler`: a cancelled upscale frees its compute buffer (GPU memory) right away instead of keeping it until the
+  next upscale, and a model path containing U+0000 is rejected instead of loading the file its prefix names.
+- `WhisperEngine.transcribe`: segment times never exceed `TranscriptionResult.audioDurationMs` (they could be 1 ms past
+  it for short zero-padded input).
+- Whisper streaming with VAD: flushing right after a turn was split at its maximum length keeps the last partial frame
+  of the continuing speech instead of dropping it.
+- `MicrophoneCapture` (JVM): a microphone line that fails to start is closed instead of staying held.
+- `LlamaEngine`: a generation now reads a copy of the collections in its `GenerationOptions` (`stopSequences`,
+  `SamplerOptions.logitBias`, `DryOptions.sequenceBreakers`), taken when it is requested and checked again as the
+  constructors check them. A mutable list or map changed after the options were built can no longer slip past
+  validation: an empty stop sequence used to stop every generation after its first token, and a negative token id or
+  `NaN` bias reached llama.cpp. Such options now make `generate`, `generateText` and `chat` throw
+  `IllegalArgumentException`, and changing the collections after the call no longer affects the running generation.
+- Audio bytes (WAV / MP3 / FLAC) passed as a `LlamaImage.Encoded` are rejected with `InvalidInputException` naming
+  `LlamaAudio.Encoded`, instead of reaching libmtmd as an undocumented audio chunk (#297). Audio sent to a projector
+  whose audio input is stream-only or a speech-output voice reference can no longer reach a libmtmd assertion that
+  aborted the process: such projectors report `supportsAudio == false` and the clip is rejected first.
+- whisper.cpp's `INFO` / `DEBUG` lines of its VAD (several per detection) no longer reach the log, on every platform;
+  warnings and errors still do (#302). On platforms other than Android, whisper.cpp's messages now go through ggml's
+  logger (the output is the same unless an app installs its own ggml logger, which then receives them too, provided
+  it is installed before the first Whisper model or VAD model is loaded: the filter forwards to the logger it finds
+  then).
+- A truncated or otherwise invalid Silero VAD model no longer leaks its partly loaded native context, and a model file
+  cut short anywhere after its header (no weights, or inside its last tensor) is rejected (`ModelLoadException`)
+  instead of loading with incomplete weights (#302).
+- **`translate = true` on an English-only Whisper model is rejected** (#400): whisper.cpp only translates with multilingual models, so on a `.en` model the option was silently ignored and the call returned an English transcript. `transcribe` and `transcribeStream` now throw `InvalidInputException` when they are called, before any audio is processed, like a non-English `language` on such a model (#301).
+- **Choosing a Whisper model** (#400): the README compares OpenAI's multilingual, `.en` and `large-v3-turbo` models with the distil-whisper models (`distil-large-v3`, `distil-large-v3.5`, MIT), which load unchanged: languages, translation, file sizes, peak RAM and where to download them. The `TranscriptionOptions.translate` KDoc says which models translate.
+
+### Performance
+
+- **Faster streaming turns with `FitAudio`** (#399): on the benchmark clip, streaming with base.en q8_0 took 607 ms instead of 2,708 ms (4.5×) on a 4-thread x86_64 CPU, with the same transcript. tiny.en loses accuracy with it (`docs/KNOWN_LIMITATIONS.md`).
+
+### Platforms & distribution
+
+- `kggml-upscaler` ships like the engines (#292): `libkggml_upscaler(_jni).so` in the AAR (`arm64-v8a`, `x86_64`), the desktop libraries for every JVM platform in the `-jvm` jar, and a prelinked `libkggml_upscaler.a` in the Apple klibs. It exports only its own C ABI, so it shares a process (and an iOS / macOS final link) with `kggml-diffusion`, which is built from the same stable-diffusion.cpp sources. It is in `kggml-bom`.
+- **SD 1.x / 2.x / XL apps ship 19 MB less native code per Android ABI** (#450): `kggml-diffusion` is now 3.70 MB on
+  `arm64-v8a` (4.08 MB on `x86_64`), down from 22.79 MB (23.17 MB). The vocabularies cost 2.43 MB (T5), 9.16 MB
+  (UMT5), 1.68 MB (Qwen2) and 5.87 MB (Mistral) in the apps that add them. The JVM desktop jars and the Apple klibs
+  of the add-ons carry their data libraries (`kggml_diffusion_vocab_<name>`) the same way as the engine's.
+- **Text-only LLM apps ship 2.3 MB less native code per Android ABI** (#450): `kggml-llama` is now 4.86 MB on
+  `arm64-v8a` (5.26 MB on `x86_64`), down from 7.18 MB (7.87 MB); image input costs 2.46 MB (2.75 MB) more with
+  `kggml-llama-multimodal`. The JVM desktop jar and the Apple klibs of the add-on carry its library
+  (`kggml_llama_mtmd`) the same way as the engines'.
+- **Smaller Android apps without the CPU variants you do not need** (#450): the runtime loads the best ggml CPU variant
+  that is present, so an app may leave some of the seven `arm64-v8a` variants (about 0.9 MB each) out of its APK with
+  `packaging { jniLibs { excludes += ... } }`, keeping `libggml-cpu-android_armv8.0_1.so`. How, and what it costs in
+  speed: the runtime's README, "Dropping CPU variants from an app". `docs/MODULES.md` lists which
+  modules an app needs and what each one costs in native size.
+
+### Upgrading
+
+- `LlamaGrammar.jsonSchema` rejects more schemas it could not enforce, with `InvalidInputException`, instead of
+  silently accepting documents they forbid: `allOf` next to `anyOf`, `oneOf`, `enum` or `const` (an `allOf` next to
+  `$ref` is now merged instead of dropped); the keywords `minProperties`, `maxProperties`, `propertyNames`,
+  `dependentRequired`, `dependencies`, `unevaluatedProperties`, `uniqueItems`, `contains`, `minContains`, `maxContains`
+  and `unevaluatedItems` (`uniqueItems: false` and `minProperties: 0` are still accepted); a property that two `allOf`
+  components define differently; and `additionalProperties: false` in an `allOf` component (or in the schema holding
+  the `allOf`) that does not itself declare every property of the merged object. A `$ref` inside `allOf` must be
+  local (`#/...`), as everywhere else in the schema.
+- `VadConfig` rejects configurations in which `preRollMs`, `minSpeechMs` rounded up to whole detector frames and one
+  more frame do not fit in `maxTurnMs`. They were accepted before, but every turn was force-split (`MAX_LENGTH`) at its
+  onset.
+- `LlamaGrammar.jsonSchema` rejects schemas it could not enforce instead of silently ignoring keywords: an object with
+  `required` but no `properties`, and `allOf` components that use `not`, `pattern`, `if`, `anyOf`, `oneOf`, `enum`,
+  `const` or a schema-valued `additionalProperties`. Such schemas now throw `InvalidInputException`.
+- `GenerationOptions` throws `IllegalArgumentException` for an infinite `temperature`, `topP`, `minP` or
+  `repeatPenalty` when it is built (generation already rejected them later).
+- `LlamaImage.Encoded` and `LlamaImage.Rgb` compare by content (`equals` / `hashCode`), like `LlamaAudio`.
+- With `cpuThreads = BackendConfig.AUTO_THREADS` (the default), the automatic thread count can be higher than before on
+  Linux / Android CPUs whose cores report no differing `cpu_capacity` and whose maximum frequencies are within 10 % of
+  each other (per-core boost): for example two 5.0 GHz and six 4.7 GHz cores now give 8 threads instead of 2. Set
+  `cpuThreads` explicitly to keep a lower count.
+- `LlamaEngine`: the `Flow` returned by `generate` (and `chat`) uses the `stopSequences`, `SamplerOptions.logitBias`
+  and `DryOptions.sequenceBreakers` of its `GenerationOptions` as they were when `generate` was called, also when the
+  flow is collected later or more than once. After changing such a collection, call `generate` again for the change to
+  apply. A collection changed after construction so that the options' constructor would reject it now makes that call
+  throw `IllegalArgumentException` instead of being used.
+- `DiffusionPhase` has a new entry, `VAE_ENCODE_TILES` (#291): an exhaustive `when` over `DiffusionPhase` needs a branch for it.
+- C ABI (#291): `kggml_diffusion_generate_params` gains `init_image`, `mask_image` and `strength`, and `kggml_diffusion_context_info` gains `vae_encoder`, appended at the end. C callers must initialise the params with `kggml_diffusion_generate_default_params()` (as the header always required) and rebuild against the new header. `vae_decode_only = 0` in `kggml_diffusion_context_params` now loads the VAE encoder.
+- `LlamaEngine.saveSession()` now writes session format version 3, which records the active LoRA adapters (#296).
+  Sessions saved by earlier versions still restore (as sessions without adapters); sessions saved by this version
+  cannot be restored by earlier versions.
+- `ChatMessage.images` is now `ChatMessage.media: List<LlamaMedia>` and `ChatMessage.user(content, images)` is
+  `ChatMessage.user(content, media)` (#297, experimental API): a `List<LlamaImage>` still fits, but code that reads
+  `message.images` or passes `images = ...` by name must use `media`. `LlamaImage` now implements `LlamaMedia`.
+- The multimodal add-on's internal SPI (`@InternalKggmlApi`) changed: `LlamaMultimodalImage` is replaced by
+  `LlamaMultimodalMedia`, `LlamaMultimodalBridge.tokenize` takes `media`, and `LlamaMultimodalChunksInfo.images` is
+  `media` (#297). It is not public API; apps are not affected.
+- The third output of the add-on's `kggml_llama_mtmd_chunks_info()` now counts media chunks (images and audio), and
+  `kggml_llama_mtmd_get_caps()` reports `audio = 1` only for projectors whose audio input works in regular prompts
+  (#297).
+- The `LlamaEngineOptions` constructor and `copy` that take `loraAdapters` (added for 0.5.0, #296) take `draftModel`
+  as a further last parameter (#299). Kotlin calls with named or default arguments are unaffected; Java and other
+  positional callers of that overload pass `null` for `draftModel`.
+- `TranscriptionOptions`' constructor and `copy` gained the `vad` parameter (#302). Code compiled against a
+  `0.5.0-SNAPSHOT` with `encoderWindow` (the constructor signature between 0.4.0 and this change) must be recompiled
+  if it calls the constructor or `copy`, also without passing `encoderWindow` (e.g. `options.copy()`, which binds to
+  that snapshot's default-arguments signature); code compiled against 0.4.0 keeps working unchanged.
+- C callers of the native library (#302): `kggml_whisper_transcribe_params` grew by the `vad` / `vad_params` fields
+  (appended, so existing offsets are unchanged). Recompile C code against the new `kggml_whisper.h` before linking the
+  new library: `kggml_whisper_transcribe_default_params` fills the whole, larger struct. The Kotlin API is unaffected.
+- `TranscriptionOptions`' constructor and `copy(...)` gained a defaulted last parameter, `encoderWindow` (#399): source compatible, and the 0.4.0 constructor and `copy` stay binary compatible.
+- C ABI: `kggml_whisper_transcribe_params` gained `audio_ctx` (#399), which changes the struct's size: native code that calls the C API directly must fill it with `kggml_whisper_transcribe_default_params()` and rebuild. New: `kggml_whisper_n_audio_ctx()`.
+- `TranscriptionOptions(translate = true)` on an English-only (`.en`) Whisper model now throws `InvalidInputException` from `WhisperEngine.transcribe` / `transcribeStream` (#400), where it used to be ignored. Check `WhisperEngine.isMultilingual` before asking for a translation, or drop the option for English-only models.
+- **SD3 / 3.5, FLUX, Chroma, Wan, Qwen-Image, Z-Image and the other DiT models need their tokenizer add-on** (#450):
+  add the module for your model family (table above, or `kggml-diffusion/README.md`) through `kggml-bom` and call its
+  `install()` once before creating the `DiffusionEngine`. Without it, loading such a model now throws a
+  `ModelLoadException` naming the module to add (it is not a backend failure, so the engine does not fall back).
+  SD 1.x / 2.x / XL models need nothing.
+- **C ABI:** `kggml_diffusion_register_vocab()` and `kggml_diffusion_vocab_registered()` are new
+  (`kggml_diffusion_vocab.h`); `kggml_diffusion_context_create()` returns `KGGML_STATUS_MODEL_LOAD_FAILED` for a model
+  whose vocabulary is not registered.
+- **Image prompts need `kggml-llama-multimodal`** (#450): an app that uses `LlamaEngineOptions.projectorPath`, images
+  in `ChatMessage.user(...)` or `generate(prompt, images, options)` adds `com.donfuldauer:kggml-llama-multimodal`
+  (through `kggml-bom`) and calls `LlamaMultimodal.install()` once at startup. Without it, creating an engine with a
+  projector now throws `InvalidInputException` naming the dependency; text generation, chat and embeddings are
+  unchanged.
+- **C ABI:** the `kggml_llama_mtmd_*` functions and the `KGGML_LLAMA_IMAGE_*` constants moved from
+  `libkggml_llama` / `kggml_llama.h` to the new `libkggml_llama_mtmd` / `kggml_llama_mtmd.h`, which also has its own
+  `kggml_llama_mtmd_last_error()`. libmtmd's `mtmd_*` symbols are exported by `libkggml_llama_mtmd` instead of
+  `libkggml_llama`. Native code calling them links the new library.
+
+### Internal
+
+- The showcase's Diffusion Studio gets a "Refine this image" action that runs image-to-image on the current result with a strength slider (#291).
+- The showcase installs `RealESRGAN_x4plus_anime_6B` from its model catalog ("Upscaler (ESRGAN)") and its Diffusion Studio gets an "Upscale ×N" action on the current result, with tile progress and cancellation (#292).
+- **Native size budgets** (#450): CI strips and measures every shipped native library after the Android build and
+  fails when one grows more than 5 % past its budget (`scripts/ci/native-size-report.sh`,
+  `scripts/ci/native-size-budget.txt`), so the opt-in modularity stays measurable.
+
+### Known limitations
+
+- **PowerVR Vulkan exclusion:** Imagination PowerVR GPUs (e.g., Pixel 10/11 Tensor) are excluded from Vulkan by default and fall back to CPU (`KGGML_VULKAN_ALLOW_POWERVR=1` overrides); `backendFallbackReason` says so.
+- **Desktop Vulkan:** `kggml-runtime-vulkan` ships desktop modules for `linux-x86_64` and `windows-x86_64` only (no `linux-aarch64` / `windows-aarch64`; Apple platforms use Metal).
+- **One ggml per app:** an app cannot ship another copy of ggml, whisper.cpp, llama.cpp or stable-diffusion.cpp next to Kggml. A second static copy fails the Apple link and a second dynamic copy is warned about at runtime, but a static library that only calls ggml links against Kggml's copy undetected, and copies built with hidden symbols are not seen (#285; README, "One ggml per app").
+- **No Swift-only distribution:** the Apple native code ships only inside the Kotlin klibs; there is no Swift package or xcframework for apps without a Kotlin shared module (#285).
+- **Android GPU `AUTO` policies** (#245) are based on Galaxy S22+ measurements; per-quantization device benchmarks are still pending.
+- **llama on Android OpenCL is not yet verified on a Kggml build:** on a Galaxy S22+ (Adreno 730), Qwen2.5-0.5B's greedy text on `GPU_OPENCL` differs from the CPU's at a near-tie (its third token, 0.04 logits apart), as any two backends may; its distribution matches the CPU's as closely as another CPU kernel's (KL divergence 0.0036, top-1 agreement 96.7 %). That was measured on upstream builds at Kggml's pins, without Kggml's OpenCL patches and against a different CPU variant; the teacher-forced benchmark on a Kggml build is pending (#339). `AUTO` uses the CPU for llama on Android, so only explicit requests are affected.
+- **OpenCL errors outside a tensor transfer still abort:** ggml's OpenCL backend reports a failed OpenCL call while uploading or reading tensors as an error Kggml can handle (a diffusion load falls back to the CPU, #317), but a failed call during graph compute, or another `GGML_ASSERT` in the backend, still ends the process; on Android its message is logged at FATAL priority (tag `ggml`) first. A failed transfer may also leave that one tensor's temporary OpenCL buffer allocated until the process exits.
+- **Whisper RAM estimates ignore extra decoders:** `ModelInspector` / `estimatedPeakRam` sizes a Whisper model's decoder KV cache for one decoder. Temperature fallback (best of 5 by default) and `WhisperDecoding.BeamSearch` grow it to `decoders + 2` units of that cache, e.g. from about 84 MB to 587 MB on `large` with 5 decoders (README, "Memory and quantization"; #300).
+- **Chat with images re-encodes them every turn:** a `LlamaEngine.chat` conversation that carries images starts a new session on each call, like `generate` with images, so every turn re-encodes its images and re-evaluates the whole prompt (#289).
+- **Context shifting is not available everywhere:** M-RoPE vision models (Qwen2-VL and later) and recurrent or hybrid models (Mamba, RWKV, Jamba, Granite-H, LFM2) cannot shift (`LlamaEngine.supportsContextShift` is `false`), and a session holding images or audio does not shift either: with a `ContextShift` their generations still end with `StopReason.CONTEXT_FULL` (#290).
+- **Audio prompts cost whole 30 s chunks and are not streamed:** `LlamaAudio` clips are encoded in 30 s chunks, so even a short clip costs one full encoder pass and the projector's tokens per chunk, and cancellation waits for the chunk being encoded. Realtime (streaming) audio input, stream-only projectors such as Voxtral Realtime, speech output (TTS) and AAC / M4A / Opus files (decode them to PCM with the platform first) are not supported (#297).
+- **Prompt reuse on recurrent and hybrid models only extends the session:** the memory of a recurrent or hybrid model (Mamba, RWKV, Jamba, Granite-H, LFM2, Qwen3.5) keeps no state per position, so `GenerationOptions.reusePromptCache` reuses its session only when the new prompt extends all of it; a prompt that diverges earlier (another suffix after a shared prefix, or the same prompt again) clears the session and evaluates the whole prompt. To reuse a shared prefix, save it once (`score` the prefix, `saveSession`) and `restoreSession` it before each prompt (#388).
+- **Encoded images have a size cap:** an encoded image (`LlamaImage`) whose header declares more than 16384 pixels per side or 8192 × 8192 pixels in all is rejected with `InvalidInputException` before decoding, so a few bytes cannot allocate gigabytes; downscale larger images first (#387).
+- **Chat scope:** `LlamaEngine.chat` always opens a new assistant turn: continuing a partial assistant message ("prefill") and tool calls are not supported (#289).
+- **Sampler history of image prompts:** the repetition penalties and DRY (`SamplerOptions`) see only the generated tokens of a prompt with images, not its text, since a multimodal prompt is evaluated in chunks without token ids (#298).
+- **Mirostat v1 with few admissible tokens:** when a grammar or `-infinity` logit biases leave fewer candidates than llama.cpp's Mirostat v1 estimate reads (its 100 most likely tokens), the estimate degenerates (upstream computes `log(0/0)` and converts the resulting NaN cutoff to an integer, which C++ leaves undefined), so that step's truncation is unspecified, in practice usually the single most likely token; use `Mirostat.V2`, which has no such window, with grammars or bans (#298).
+- **LoRA adapter scope:** `LlamaEngine` loads its LoRA adapters with the model and only changes their scales afterwards (create another engine for other adapter files); activated LoRA (aLoRA) adapters and control vectors are not supported, and an adapter llama.cpp rejects after Kggml's header checks (wrong tensor shapes, a truncated file, a buffer that could not be allocated) fails with one message that cannot tell these apart (the native log says which) (#296).
+- **Speculative decoding scope:** `LlamaDraftModel` supports a separate draft model with greedy drafting only: recurrent and hybrid models (as model or draft), drafters with model-specific heads (EAGLE-3, MTP, DFlash), n-gram drafting and rejection-sampling verification are not supported; image prompts decode without the draft, and the draft drafts without the generation's grammar and LoRA adapters, which lowers acceptance but never changes the output (#299).
+- **Diffusion on GPUs that cannot build some Vulkan pipelines** (e.g. Adreno 730, #231): only SD 2.x models (SD 2.1, SD-Turbo) compute on the GPU while loading, so only they fall back to the CPU at load; for other model families (SD 1.x, SDXL, SD3, Flux) `AUTO` / `GPU_VULKAN` load on Vulkan and the first generation throws `NativeFailureException`; reload with `CPU_ONLY` (#318).
+- **Diffusion image-to-image inputs:** `DiffusionImageToImageParams` takes one RGB init image of exactly the requested size and an optional mask; reference images of edit models (Flux Kontext, Qwen-Image-Edit, FLUX.2), ControlNet control images, PhotoMaker, hires fix and encoded (PNG / JPEG) input are not supported, and a non-tiled VAE encode, like a non-tiled decode, cannot be cancelled midway (#291).
+- **Whisper language detection reads one window:** `WhisperEngine.detectLanguage` (and the detection of an `"auto"` transcription) only uses the first 30 s of the audio, and a stream with `"auto"` reports no language per turn: `TranscriptionEvent.CommittedSegment` carries none, so call `detectLanguage` on the turn's audio if you need it (#301).
+- **Whisper cannot tell what a model was trained for:** language and translation checks go by the model's vocabulary. The distil-whisper models (`distil-large-v3`, `distil-large-v3.5`) report 100 languages (`isMultilingual` `true`) although they were trained on English only, and `large-v3-turbo` accepts `translate = true` although it was trained without translation data; such calls run and give poor results instead of failing. Only English-only (`.en`) models reject other languages and translation (README, "Choosing a Whisper model"; #400).
+- **A fitted Whisper encoder window can cost accuracy:** `WhisperEncoderWindow.FitAudio` encodes less than the 30 s window Whisper was trained on; tiny.en repeats or invents words with it (word error rate 8 instead of 0.09 on the benchmark clip), and upstream reports the same for large-v3 and its turbo variant, while base.en showed no loss. `Full` stays the default; measure your model before turning it on (README, "Shorter encoder window for live dictation"; #399).
+- **Silero VAD scope:** the VAD runs on the CPU only (whisper.cpp disables its GPU path), a detection can only be cancelled between its 30.72 s blocks of audio, `TranscriptionOptions.vad` is not available inside `transcribeStream` (streams use `VadConfig.detector`), and Kggml ships no VAD model: apps download `ggml-silero-v6.2.0.bin` themselves (#302).
+- **Microphone consent on macOS cannot be detected:** without the user's microphone consent, macOS (Kotlin/Native and the JVM) hands `kggml-audio` silence instead of an error, so `MicrophoneCapture` cannot report `PERMISSION_DENIED` there. iOS reports it; Android reports it when `AudioRecord` throws, but some devices hand out an uninitialized recorder instead, reported as `UNAVAILABLE` (its message names the missing permission as one cause) (#287).
+- **Upscaler on Metal: no nil-buffer detection:** `kggml-upscaler` refuses a Metal device whose working set cannot hold the model plus a 256 MiB compute reserve, but unlike `DiffusionEngine` (#239) it does not watch ggml's log for graphs computed on unallocated Metal buffers, so a Metal device that runs out of memory mid-upscale could return a garbage image instead of failing; use `CPU_ONLY` if a result looks wrong (#292).
+
 ## 0.4.0 — 2026-12-12
 
 ### New APIs
