@@ -170,9 +170,9 @@ def ask_model(static_context: str, task: str) -> dict:
     """
     import anthropic  # noqa: PLC0415  # installed only in the drift-audit job (pip), not needed by --help or tests
 
-    client = anthropic.Anthropic(auth_token=mint_token())
     model = os.environ["ANTHROPIC_MODEL"]
     for max_tokens in MAX_TOKENS_ATTEMPTS:
+        client = anthropic.Anthropic(auth_token=mint_token())  # a fresh token for every request, retries included
         log(f"asking {model} (max_tokens={max_tokens})")
         try:
             with client.messages.stream(

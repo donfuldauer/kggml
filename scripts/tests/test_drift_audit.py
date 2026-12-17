@@ -83,7 +83,7 @@ class AskModelTest(TestCase):
         with (
             mock.patch.dict(sys.modules, {"anthropic": fake}),
             mock.patch.dict(da.os.environ, {"ANTHROPIC_MODEL": "m"}),
-            mock.patch.object(da, "mint_token", return_value="t"),
+            mock.patch.object(da, "mint_token", side_effect=lambda: f"t{len(limits)}") as self.mint,
             mock.patch.object(da, "log"),
         ):
             try:
@@ -105,6 +105,7 @@ class AskModelTest(TestCase):
         self.assertEqual(answer, {"a": "whole"})
         self.assertEqual(limits, list(da.MAX_TOKENS_ATTEMPTS))
         self.assertLess(limits[0], limits[1])
+        self.assertEqual(self.mint.call_count, 2)  # the retry mints its own token
 
     def test_truncated_twice_blocks_with_the_reason(self) -> None:
         result, limits = self.ask([message('{"a": "cut', "max_tokens"), message('{"a": "cut', "max_tokens")])
