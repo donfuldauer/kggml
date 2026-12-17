@@ -156,32 +156,61 @@ def mint_token() -> str:
     return token
 
 
+# Output token limits for one answer: a first attempt, then one retry at the model's streaming maximum when the
+# answer was cut off (stop_reason "max_tokens"). Whole-file edits in file_edits can make an answer long.
+MAX_TOKENS_ATTEMPTS = (64000, 128000)
+
+
 def ask_model(static_context: str, task: str) -> dict:
-    """Sends the cached repository context plus a task and returns the model's JSON answer."""
+    """Sends the cached repository context plus a task and returns the model's JSON answer.
+
+    An answer cut off by max_tokens is retried once with a higher limit; if it is still cut off the run stops
+    `blocked` (never parses truncated JSON).
+    """
     import anthropic  # noqa: PLC0415  # installed only in the drift-audit job (pip), not needed by --help or tests
 
     client = anthropic.Anthropic(auth_token=mint_token())
     model = os.environ["ANTHROPIC_MODEL"]
-    log(f"asking {model}")
-    with client.messages.stream(
-        model=model,
-        max_tokens=32000,
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": static_context, "cache_control": {"type": "ephemeral"}},
-                    {"type": "text", "text": task},
-                ],
-            }
-        ],
-    ) as stream:
-        msg = stream.get_final_message()
-    log(f"usage: {msg.usage}")
+    for max_tokens in MAX_TOKENS_ATTEMPTS:
+        log(f"asking {model} (max_tokens={max_tokens})")
+        with client.messages.stream(
+            model=model,
+            max_tokens=max_tokens,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": static_context, "cache_control": {"type": "ephemeral"}},
+                        {"type": "text", "text": task},
+                    ],
+                }
+            ],
+        ) as stream:
+            msg = stream.get_final_message()
+        log(f"usage: {msg.usage}")
+        if msg.stop_reason != "max_tokens":
+            return parse_answer(msg)
+        log(f"answer truncated at max_tokens={max_tokens}")
+    raise Blocked(
+        f"the model's answer was truncated at max_tokens={MAX_TOKENS_ATTEMPTS[-1]} (output limit reached); "
+        "the proposed edits are too large for one answer"
+    )
+
+
+def parse_answer(msg: Any) -> dict:
+    """Returns the JSON object in a complete model answer; a refusal or invalid JSON stops the run `blocked`."""
+    if msg.stop_reason == "refusal":
+        raise Blocked("the model declined the request (stop_reason refusal)")
     raw = "".join(block.text for block in msg.content if block.type == "text").strip()
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-    return json.loads(raw)
+    try:
+        answer = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise Blocked(f"the model's answer is not valid JSON ({exc})") from exc
+    if not isinstance(answer, dict):
+        raise Blocked("the model's answer is not a JSON object")
+    return answer
 
 
 EDIT_SCHEMA = """  "file_edits": [{"path": "relative/path", "content": "full updated file content"}],
