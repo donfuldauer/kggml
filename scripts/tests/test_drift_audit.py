@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Unit tests for the CodeRabbit approval and merge flow of scripts/ci/drift_audit.py (run by
-scripts/tests/test-wait-pr-checks.sh). Every GitHub call is faked: no network.
+"""Unit tests for the model answer handling and the CodeRabbit approval and merge flow of scripts/ci/drift_audit.py
+(run by scripts/tests/test-wait-pr-checks.sh). Every GitHub and Messages API call is faked: no network.
 
 Usage: python3 scripts/tests/test_drift_audit.py
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import types
 from pathlib import Path
 from typing import Any
 from unittest import TestCase, main, mock
@@ -42,6 +43,98 @@ def recorder(calls: list[list[str]]) -> Any:
         return completed()
 
     return fake_run
+
+
+def message(text: str, stop_reason: str = "end_turn") -> Any:
+    return types.SimpleNamespace(
+        stop_reason=stop_reason, usage="u", content=[types.SimpleNamespace(type="text", text=text)]
+    )
+
+
+class FakeBadRequest(Exception):
+    """Stands in for anthropic.BadRequestError (HTTP 400)."""
+
+
+class AskModelTest(TestCase):
+    """ask_model retries an answer cut off by max_tokens once with a higher limit, and never parses truncated JSON."""
+
+    def ask(self, answers: list[Any]) -> tuple[Any, list[int]]:
+        limits: list[int] = []
+        pending = list(answers)
+
+        class Stream:
+            def __init__(self, **kwargs: Any) -> None:
+                limits.append(kwargs["max_tokens"])
+
+            def __enter__(self) -> Any:
+                return self
+
+            def __exit__(self, *_: object) -> None:
+                return None
+
+            def get_final_message(self) -> Any:
+                answer = pending.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+        client = types.SimpleNamespace(messages=types.SimpleNamespace(stream=Stream))
+        fake = types.SimpleNamespace(Anthropic=lambda **_: client, BadRequestError=FakeBadRequest)
+        with (
+            mock.patch.dict(sys.modules, {"anthropic": fake}),
+            mock.patch.dict(da.os.environ, {"ANTHROPIC_MODEL": "m"}),
+            mock.patch.object(da, "mint_token", side_effect=lambda: f"t{len(limits)}") as self.mint,
+            mock.patch.object(da, "log"),
+        ):
+            try:
+                return da.ask_model("context", "task"), limits
+            except da.Blocked as exc:
+                return exc, limits
+
+    def test_complete_answer_is_parsed_from_the_first_attempt(self) -> None:
+        answer, limits = self.ask([message('{"actionable": false}')])
+        self.assertEqual(answer, {"actionable": False})
+        self.assertEqual(limits, [da.MAX_TOKENS_ATTEMPTS[0]])
+
+    def test_fenced_answer_is_unwrapped(self) -> None:
+        answer, _ = self.ask([message('```json\n{"a": 1}\n```')])
+        self.assertEqual(answer, {"a": 1})
+
+    def test_truncated_answer_is_retried_with_the_higher_limit(self) -> None:
+        answer, limits = self.ask([message('{"a": "cut', "max_tokens"), message('{"a": "whole"}')])
+        self.assertEqual(answer, {"a": "whole"})
+        self.assertEqual(limits, list(da.MAX_TOKENS_ATTEMPTS))
+        self.assertLess(limits[0], limits[1])
+        self.assertEqual(self.mint.call_count, 2)  # the retry mints its own token
+
+    def test_truncated_twice_blocks_with_the_reason(self) -> None:
+        result, limits = self.ask([message('{"a": "cut', "max_tokens"), message('{"a": "cut', "max_tokens")])
+        self.assertIsInstance(result, da.Blocked)
+        self.assertIn("truncated", str(result))
+        self.assertEqual(limits, list(da.MAX_TOKENS_ATTEMPTS))
+
+    def test_rejected_retry_blocks_with_the_reason(self) -> None:
+        # A model whose output limit is below the retry's max_tokens answers the retry with HTTP 400.
+        rejected = FakeBadRequest("max_tokens: 128000 > 64000")
+        result, limits = self.ask([message('{"a": "cut', "max_tokens"), rejected])
+        self.assertIsInstance(result, da.Blocked)
+        self.assertIn(f"max_tokens={da.MAX_TOKENS_ATTEMPTS[-1]}", str(result))
+        self.assertEqual(limits, list(da.MAX_TOKENS_ATTEMPTS))
+
+    def test_invalid_json_blocks_instead_of_crashing(self) -> None:
+        result, _ = self.ask([message('{"a": "unterminated')])
+        self.assertIsInstance(result, da.Blocked)
+        self.assertIn("not valid JSON", str(result))
+
+    def test_non_object_answer_blocks(self) -> None:
+        result, _ = self.ask([message("[1, 2]")])
+        self.assertIsInstance(result, da.Blocked)
+
+    def test_refusal_blocks(self) -> None:
+        result, limits = self.ask([message("", "refusal")])
+        self.assertIsInstance(result, da.Blocked)
+        self.assertIn("refusal", str(result))
+        self.assertEqual(len(limits), 1)
 
 
 class CodeRabbitApprovedTest(TestCase):
