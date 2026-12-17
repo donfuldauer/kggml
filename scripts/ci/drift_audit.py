@@ -164,8 +164,9 @@ MAX_TOKENS_ATTEMPTS = (64000, 128000)
 def ask_model(static_context: str, task: str) -> dict:
     """Sends the cached repository context plus a task and returns the model's JSON answer.
 
-    An answer cut off by max_tokens is retried once with a higher limit; if it is still cut off the run stops
-    `blocked` (never parses truncated JSON).
+    An answer cut off by max_tokens is retried once with a higher limit; if it is still cut off, or the API rejects
+    the request (e.g. max_tokens above the model's output limit), the run stops `blocked` (never parses truncated
+    JSON).
     """
     import anthropic  # noqa: PLC0415  # installed only in the drift-audit job (pip), not needed by --help or tests
 
@@ -173,20 +174,24 @@ def ask_model(static_context: str, task: str) -> dict:
     model = os.environ["ANTHROPIC_MODEL"]
     for max_tokens in MAX_TOKENS_ATTEMPTS:
         log(f"asking {model} (max_tokens={max_tokens})")
-        with client.messages.stream(
-            model=model,
-            max_tokens=max_tokens,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": static_context, "cache_control": {"type": "ephemeral"}},
-                        {"type": "text", "text": task},
-                    ],
-                }
-            ],
-        ) as stream:
-            msg = stream.get_final_message()
+        try:
+            with client.messages.stream(
+                model=model,
+                max_tokens=max_tokens,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": static_context, "cache_control": {"type": "ephemeral"}},
+                            {"type": "text", "text": task},
+                        ],
+                    }
+                ],
+            ) as stream:
+                msg = stream.get_final_message()
+        except anthropic.BadRequestError as exc:
+            # e.g. a model chosen through the workflow's `model` input whose output limit is below max_tokens
+            raise Blocked(f"{model} rejected the request with max_tokens={max_tokens}: {exc}") from exc
         log(f"usage: {msg.usage}")
         if msg.stop_reason != "max_tokens":
             return parse_answer(msg)

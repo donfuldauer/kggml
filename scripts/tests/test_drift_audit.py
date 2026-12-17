@@ -51,6 +51,10 @@ def message(text: str, stop_reason: str = "end_turn") -> Any:
     )
 
 
+class FakeBadRequest(Exception):
+    """Stands in for anthropic.BadRequestError (HTTP 400)."""
+
+
 class AskModelTest(TestCase):
     """ask_model retries an answer cut off by max_tokens once with a higher limit, and never parses truncated JSON."""
 
@@ -69,10 +73,13 @@ class AskModelTest(TestCase):
                 return None
 
             def get_final_message(self) -> Any:
-                return pending.pop(0)
+                answer = pending.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
 
         client = types.SimpleNamespace(messages=types.SimpleNamespace(stream=Stream))
-        fake = types.SimpleNamespace(Anthropic=lambda **_: client)
+        fake = types.SimpleNamespace(Anthropic=lambda **_: client, BadRequestError=FakeBadRequest)
         with (
             mock.patch.dict(sys.modules, {"anthropic": fake}),
             mock.patch.dict(da.os.environ, {"ANTHROPIC_MODEL": "m"}),
@@ -103,6 +110,14 @@ class AskModelTest(TestCase):
         result, limits = self.ask([message('{"a": "cut', "max_tokens"), message('{"a": "cut', "max_tokens")])
         self.assertIsInstance(result, da.Blocked)
         self.assertIn("truncated", str(result))
+        self.assertEqual(limits, list(da.MAX_TOKENS_ATTEMPTS))
+
+    def test_rejected_retry_blocks_with_the_reason(self) -> None:
+        # A model whose output limit is below the retry's max_tokens answers the retry with HTTP 400.
+        rejected = FakeBadRequest("max_tokens: 128000 > 64000")
+        result, limits = self.ask([message('{"a": "cut', "max_tokens"), rejected])
+        self.assertIsInstance(result, da.Blocked)
+        self.assertIn(f"max_tokens={da.MAX_TOKENS_ATTEMPTS[-1]}", str(result))
         self.assertEqual(limits, list(da.MAX_TOKENS_ATTEMPTS))
 
     def test_invalid_json_blocks_instead_of_crashing(self) -> None:
