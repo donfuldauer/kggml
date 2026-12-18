@@ -22,3 +22,6 @@
 [submodule "kggml-runtime-vulkan/native/third_party/SPIRV-Headers"]
 	path = kggml-runtime-vulkan/native/third_party/SPIRV-Headers
 	url = https://github.com/KhronosGroup/SPIRV-Headers
+[submodule "kggml-runtime/native/third_party/kleidiai"]
+	path = kggml-runtime/native/third_party/kleidiai
+	url = https://github.com/ARM-software/kleidiai

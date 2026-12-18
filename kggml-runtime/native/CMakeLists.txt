@@ -77,6 +77,34 @@ option(KGGML_ENABLE_VULKAN "kggml: build ggml-vulkan (needs Vulkan headers/loade
 option(KGGML_ENABLE_BLAS "kggml: build ggml-blas (Accelerate BLAS on Apple)" ${APPLE})
 option(KGGML_ENABLE_COREML "kggml: advertise the CoreML capability flag (Apple only)" OFF)
 option(KGGML_ARM_I8MM "kggml: add +i8mm to the arm64 -march (SIGILL on cores without it)" OFF)
+# KleidiAI (#412): Arm's micro-kernels for quantized (Q4_0, Q8_0, Q4_K) and F16/F32 matrix multiplication with dot
+# product, i8mm, SVE and SME, compiled into ggml's CPU backend (GGML_CPU_KLEIDIAI) on the arm64 Android, Apple and
+# Linux targets. Each kernel is compiled for its own ISA and chosen at run time from the CPU's features, so one copy
+# serves every CPU variant. The sources are the pinned submodule third_party/kleidiai (the release ggml's
+# ggml-cpu/CMakeLists.txt names, checked by scripts/ci/verify-ggml-pin.sh), never downloaded. Not on Windows arm64:
+# its LLVM clang (MSVC ABI) defines _MSC_VER, for which KleidiAI's assembly uses armasm syntax only MSVC's armasm64
+# assembles (docs/KNOWN_LIMITATIONS.md).
+set(_kggml_kleidiai_default OFF)
+if(
+    (APPLE OR CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
+    AND (
+        CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a"
+        OR CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"
+        OR (
+            NOT CMAKE_OSX_ARCHITECTURES
+            AND NOT ANDROID
+            AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$"
+        )
+    )
+)
+    set(_kggml_kleidiai_default ON)
+endif()
+option(
+    KGGML_CPU_KLEIDIAI
+    "kggml: compile Arm KleidiAI kernels into the arm64 ggml CPU backend (pinned third_party/kleidiai)"
+    ${_kggml_kleidiai_default}
+)
+set(KGGML_KLEIDIAI_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/kleidiai")
 set(KGGML_ARM_ARCH
     ""
     CACHE STRING
@@ -197,6 +225,19 @@ set(GGML_METAL ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE)
 # fallback for what the precompiled libraries do not cover (cmake/kggml-ggml-metal.cmake, #243).
 set(GGML_METAL_EMBED_LIBRARY ${KGGML_ENABLE_METAL} CACHE BOOL "" FORCE)
 set(GGML_VULKAN ${KGGML_ENABLE_VULKAN} CACHE BOOL "" FORCE)
+# KleidiAI from the pinned submodule: FetchContent (ggml-cpu/CMakeLists.txt) takes FETCHCONTENT_SOURCE_DIR_KLEIDIAI
+# as the source tree instead of downloading the release archive, so no build fetches anything from the network.
+set(GGML_CPU_KLEIDIAI ${KGGML_CPU_KLEIDIAI} CACHE BOOL "" FORCE)
+if(KGGML_CPU_KLEIDIAI)
+    if(NOT EXISTS "${KGGML_KLEIDIAI_SOURCE_DIR}/CMakeLists.txt")
+        message(
+            FATAL_ERROR
+            "KleidiAI sources not found at ${KGGML_KLEIDIAI_SOURCE_DIR} (KGGML_CPU_KLEIDIAI=ON).\n"
+            "Run: git submodule update --init kggml-runtime/native/third_party/kleidiai"
+        )
+    endif()
+    set(FETCHCONTENT_SOURCE_DIR_KLEIDIAI "${KGGML_KLEIDIAI_SOURCE_DIR}" CACHE PATH "" FORCE)
+endif()
 
 # All variants: only for architectures ggml has a variant list for on this OS (Android arm64; x86 everywhere).
 set(_kggml_cpu_all_variants OFF)
@@ -258,6 +299,12 @@ else()
 endif()
 add_subdirectory("${KGGML_GGML_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/ggml" ${_kggml_ggml_exclude})
 
+# KleidiAI (#412) is linked statically into the CPU backend(s): its C entry points stay internal to them (hidden), like
+# the rest of ggml-cpu's internals, instead of joining each CPU module's (or the Apple archive's) exported symbols.
+if(TARGET kleidiai)
+    set_target_properties(kleidiai PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
+endif()
+
 # Every ggml library target that actually got configured (backend list is maintained by ggml itself).
 set(KGGML_GGML_TARGETS ggml-base ggml)
 foreach(_backend IN LISTS GGML_AVAILABLE_BACKENDS)
@@ -305,6 +352,20 @@ set_target_properties(${KGGML_GGML_TARGETS} PROPERTIES SYSTEM ON)
 # configured as a MODULE (or SHARED) library. Their file names are compiled into kggml_runtime
 # (kggml_cpu_variants.h), which dlopen()s them by name, so they must sit next to it: lib/ in the build tree (ggml
 # writes backend modules to the RUNTIME directory, bin/), and every jniLibs / install directory.
+# Takes ggml's KleidiAI glue (GGML_USE_CPU_KLEIDIAI, ggml-cpu/kleidiai/*.cpp) and the kleidiai library back out of one
+# ggml CPU backend target that ggml configured with GGML_CPU_KLEIDIAI (#412).
+function(kggml_cpu_backend_without_kleidiai target)
+    get_target_property(_sources ${target} SOURCES)
+    list(FILTER _sources EXCLUDE REGEX "(^|/)kleidiai/")
+    set_property(TARGET ${target} PROPERTY SOURCES ${_sources})
+    get_target_property(_defines ${target} COMPILE_DEFINITIONS)
+    list(REMOVE_ITEM _defines GGML_USE_CPU_KLEIDIAI)
+    set_property(TARGET ${target} PROPERTY COMPILE_DEFINITIONS ${_defines})
+    get_target_property(_links ${target} LINK_LIBRARIES)
+    list(REMOVE_ITEM _links kleidiai)
+    set_property(TARGET ${target} PROPERTY LINK_LIBRARIES ${_links})
+endfunction()
+
 set(KGGML_CPU_MODULE_TARGETS "")
 if(KGGML_CPU_BACKEND_DL)
     get_property(_kggml_ggml_src_targets DIRECTORY "${KGGML_GGML_SOURCE_DIR}/src" PROPERTY BUILDSYSTEM_TARGETS)
@@ -335,6 +396,11 @@ if(KGGML_CPU_BACKEND_DL)
             )
         endif()
         list(APPEND _kggml_cpu_names "\"$<TARGET_FILE_NAME:${_t}>\"")
+        # KleidiAI (#412) needs the dot product instructions, which the ARMv8.0 module is loaded only for cores
+        # without: there its kernels (about 170 KiB stripped) would never run, so that module is built without them.
+        if(GGML_CPU_KLEIDIAI AND _t MATCHES "_armv8\\.0_")
+            kggml_cpu_backend_without_kleidiai(${_t})
+        endif()
     endforeach()
     list(JOIN _kggml_cpu_names ", " _kggml_cpu_names)
     message(STATUS "kggml: CPU backend modules: ${KGGML_CPU_MODULE_TARGETS}")
@@ -409,6 +475,7 @@ add_library(
     kggml_runtime
     ${_kggml_runtime_library_type}
     src/kggml_runtime.cpp
+    src/cpu_kleidiai.cpp
     src/cpu_topology.cpp
     src/cpu_variant.cpp
     src/device_policy.cpp
@@ -422,6 +489,8 @@ target_include_directories(
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR}/generated ${KGGML_SHARED_INCLUDE_DIR}
 ) # kggml/ffi_guard.hpp (internal, never installed)
+# ggml-feats.h (ggml's run-time arm64 feature probe, static inline) for src/cpu_kleidiai.cpp (#412).
+target_include_directories(kggml_runtime SYSTEM PRIVATE ${KGGML_GGML_SOURCE_DIR}/src)
 if(KGGML_CPU_MODULE_TARGETS)
     add_dependencies(kggml_runtime ${KGGML_CPU_MODULE_TARGETS}) # built (and staged next to it) with the runtime
 endif()
@@ -481,14 +550,19 @@ if(KGGML_RUNTIME_MONOLITHIC AND APPLE)
         target_include_directories(kggml_runtime PRIVATE $<TARGET_PROPERTY:${_t},INTERFACE_INCLUDE_DIRECTORIES>)
     endforeach()
     set(_kggml_prelink_archives "")
-    foreach(_t IN LISTS KGGML_GGML_TARGETS)
+    set(_kggml_prelink_targets ${KGGML_GGML_TARGETS})
+    if(TARGET kleidiai)
+        # ggml-cpu (and every CPU static variant) calls the KleidiAI kernels: one copy, prelinked with them (#412).
+        list(APPEND _kggml_prelink_targets kleidiai)
+    endif()
+    foreach(_t IN LISTS _kggml_prelink_targets)
         list(APPEND _kggml_prelink_archives "$<TARGET_FILE:${_t}>")
     endforeach()
     kggml_apple_static_prelink(
         kggml_runtime
         kggml_runtime
         ARCHIVES ${_kggml_prelink_archives} ${KGGML_CPU_STATIC_VARIANT_ARCHIVES}
-        DEPENDS ${KGGML_GGML_TARGETS}
+        DEPENDS ${_kggml_prelink_targets}
     )
     target_include_directories(kggml_runtime SYSTEM PUBLIC $<BUILD_INTERFACE:${KGGML_GGML_SOURCE_DIR}/include>)
     # Downstream consumers see the same logical targets in both layouts.
@@ -660,6 +734,6 @@ message(
     "vulkan=${GGML_VULKAN} "
     "blas=${GGML_BLAS} coreml=${KGGML_ENABLE_COREML} jni=${KGGML_RUNTIME_BUILD_JNI} native=${GGML_NATIVE} "
     "arm_arch='${GGML_CPU_ARM_ARCH}' cpu_dl=${KGGML_CPU_BACKEND_DL} cpu_all_variants=${GGML_CPU_ALL_VARIANTS} "
-    "cpu_static_variants=${KGGML_CPU_STATIC_VARIANTS} "
+    "cpu_static_variants=${KGGML_CPU_STATIC_VARIANTS} kleidiai=${GGML_CPU_KLEIDIAI} "
     "tests=${KGGML_RUNTIME_BUILD_TESTS}"
 )

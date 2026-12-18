@@ -40,9 +40,12 @@ final class com.donfuldauer.kggml.runtime/RuntimeHandle : kotlin/AutoCloseable {
 
 final class com.donfuldauer.kggml.runtime/RuntimeInfo { // com.donfuldauer.kggml.runtime/RuntimeInfo|null[0]
     constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String, kotlin/Boolean, kotlin/String? = ...) // com.donfuldauer.kggml.runtime/RuntimeInfo.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Boolean;kotlin.String?){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String, kotlin/Boolean, kotlin/String? = ..., kotlin/Boolean = ...) // com.donfuldauer.kggml.runtime/RuntimeInfo.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Boolean;kotlin.String?;kotlin.Boolean){}[0]
 
     final val cpuBackendVariant // com.donfuldauer.kggml.runtime/RuntimeInfo.cpuBackendVariant|{}cpuBackendVariant[0]
         final fun <get-cpuBackendVariant>(): kotlin/String? // com.donfuldauer.kggml.runtime/RuntimeInfo.cpuBackendVariant.<get-cpuBackendVariant>|<get-cpuBackendVariant>(){}[0]
+    final val cpuKleidiAi // com.donfuldauer.kggml.runtime/RuntimeInfo.cpuKleidiAi|{}cpuKleidiAi[0]
+        final fun <get-cpuKleidiAi>(): kotlin/Boolean // com.donfuldauer.kggml.runtime/RuntimeInfo.cpuKleidiAi.<get-cpuKleidiAi>|<get-cpuKleidiAi>(){}[0]
     final val ggmlBuildCommit // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlBuildCommit|{}ggmlBuildCommit[0]
         final fun <get-ggmlBuildCommit>(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlBuildCommit.<get-ggmlBuildCommit>|<get-ggmlBuildCommit>(){}[0]
     final val ggmlCommit // com.donfuldauer.kggml.runtime/RuntimeInfo.ggmlCommit|{}ggmlCommit[0]
@@ -60,7 +63,9 @@ final class com.donfuldauer.kggml.runtime/RuntimeInfo { // com.donfuldauer.kggml
     final fun component4(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.component4|component4(){}[0]
     final fun component5(): kotlin/Boolean // com.donfuldauer.kggml.runtime/RuntimeInfo.component5|component5(){}[0]
     final fun component6(): kotlin/String? // com.donfuldauer.kggml.runtime/RuntimeInfo.component6|component6(){}[0]
+    final fun component7(): kotlin/Boolean // com.donfuldauer.kggml.runtime/RuntimeInfo.component7|component7(){}[0]
     final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Boolean = ..., kotlin/String? = ...): com.donfuldauer.kggml.runtime/RuntimeInfo // com.donfuldauer.kggml.runtime/RuntimeInfo.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Boolean;kotlin.String?){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Boolean = ..., kotlin/String? = ..., kotlin/Boolean = ...): com.donfuldauer.kggml.runtime/RuntimeInfo // com.donfuldauer.kggml.runtime/RuntimeInfo.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Boolean;kotlin.String?;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.runtime/RuntimeInfo.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.runtime/RuntimeInfo.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.runtime/RuntimeInfo.toString|toString(){}[0]

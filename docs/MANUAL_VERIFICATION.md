@@ -420,3 +420,7 @@ when it has been run; a failed check becomes a new issue.
   was cancelled after 15 min with no steps; the bug sweep touches Kotlin common code, the llama / mtmd, diffusion and
   upscaler native bridges incl. `AppleUpscalerBridge`, and the model-manager / audio Apple sources) —
   [PR #468](https://github.com/donfuldauer/kggml/pull/468)
+- [ ] [#412] KleidiAI kernels on vs off on an Android SM8450-class device and a macOS arm64 host: llama Q4_0 and Q4_K_M
+  (prompt and decode tokens/s) and Whisper (`transcribeMs`) on `CPU_ONLY`, no regression above 3 % (else turn
+  `KGGML_CPU_KLEIDIAI` off for that target), numbers recorded in issue #412 —
+  [`kggml-runtime/native/README.md` ("KleidiAI kernels (arm64)")](../kggml-runtime/native/README.md#kleidiai-kernels-arm64)

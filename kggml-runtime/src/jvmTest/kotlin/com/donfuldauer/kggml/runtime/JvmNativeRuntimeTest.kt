@@ -212,6 +212,19 @@ class JvmNativeRuntimeTest {
         assertNull(info.cpuBackendVariant, "desktop builds link the CPU backend") // modules are Android-only (#159)
     }
 
+    @Test
+    fun kleidiAiIsActiveOnAppleSiliconOnly() {
+        val arch = System.getProperty("os.arch").lowercase()
+        val os = System.getProperty("os.name").lowercase()
+        val kleidiAi = KggmlRuntime.info().cpuKleidiAi
+        when {
+            // KleidiAI is Arm-only (#412).
+            arch == "amd64" || arch == "x86_64" -> assertFalse(kleidiAi, "KleidiAI reported on $arch")
+            // The macOS arm64 build compiles it in and every Apple silicon core has the dot product instructions.
+            arch == "aarch64" && "mac" in os -> assertTrue(kleidiAi, "KleidiAI not active on Apple silicon")
+        }
+    }
+
     // ---- exception translation across JNI (requires a test-hooks build, i.e. build/native) ------------------
 
     private fun injectOrSkip(fault: Int) {

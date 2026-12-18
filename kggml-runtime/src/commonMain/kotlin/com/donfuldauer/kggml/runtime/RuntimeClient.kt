@@ -156,6 +156,7 @@ internal class RuntimeClient(private val bridgeFactory: () -> NativeRuntimeBridg
             ggmlBuildCommit = bridge.ggmlBuildCommit(),
             hasCoreMl = bridge.hasCoreMl(),
             cpuBackendVariant = bridge.cpuBackendVariant().ifEmpty { null },
+            cpuKleidiAi = bridge.cpuKleidiAiActive(),
         )
     }
 

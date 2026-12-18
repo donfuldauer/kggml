@@ -1,6 +1,7 @@
 package com.donfuldauer.kggml.runtime
 
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 
 /**
  * One hardware backend known to the native runtime, as reported by `kggml_runtime_get_backends()`.
@@ -35,6 +36,12 @@ public data class BackendInfo(
  *   `"armv8.0"` on A9/A10 iPads; `null` where one CPU backend is linked into ggml (JVM desktop, macOS) or before the
  *   runtime is loaded. The environment variable `KGGML_CPU_VARIANT=<name substring>` prefers another supported variant
  *   (benchmarks).
+ * @property cpuKleidiAi `true` when Arm's KleidiAI kernels run in the CPU backend: it was built with them (the arm64
+ *   Android, iOS, macOS and Linux builds) and this CPU has the dot product (or SME) instructions they need, so
+ *   ggml runs the matrix multiplications KleidiAI covers (Q4_0, Q8_0 and Q4_K weights; F16 with SME) with them.
+ *   `false` on x86_64, on ARMv8.0 cores, in a build without KleidiAI and before the runtime is loaded. Experimental
+ *   (#412): reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or to `copy`
+ *   uses experimental API too.
  */
 public data class RuntimeInfo(
     public val runtimeVersion: String,
@@ -43,6 +50,8 @@ public data class RuntimeInfo(
     public val ggmlBuildCommit: String,
     public val hasCoreMl: Boolean,
     public val cpuBackendVariant: String? = null,
+    @IntroducedAt("0.6.0") @property:ExperimentalKggmlApi
+    public val cpuKleidiAi: Boolean = false,
 )
 
 /**

@@ -36,6 +36,7 @@ add_executable(
     test_abi.cpp
     test_ffi_guard.cpp
     # Internal (hidden-visibility) code under test is compiled straight into the test binary.
+    ${PROJECT_SOURCE_DIR}/src/cpu_kleidiai.cpp
     ${PROJECT_SOURCE_DIR}/src/cpu_topology.cpp
     ${PROJECT_SOURCE_DIR}/src/cpu_variant.cpp
     ${PROJECT_SOURCE_DIR}/src/device_policy.cpp
@@ -45,8 +46,11 @@ add_executable(
     test_duplicate_ggml.cpp
     test_cpu_variant.cpp
     test_cpu_backend.cpp
+    test_cpu_kleidiai.cpp
     test_device_policy.cpp
 )
+# ggml-feats.h for src/cpu_kleidiai.cpp (#412).
+target_include_directories(kggml_runtime_tests SYSTEM PRIVATE ${KGGML_GGML_SOURCE_DIR}/src)
 
 # Metal library loading (#243) is observed through ggml's own log and API, linked directly in the split layout only.
 if(GGML_METAL AND NOT KGGML_RUNTIME_MONOLITHIC)
@@ -77,6 +81,7 @@ target_compile_definitions(
         KGGML_TEST_EXPECT_METAL_PRECOMPILED=$<BOOL:${KGGML_METAL_PRECOMPILE}>
         KGGML_TEST_EXPECT_VULKAN=$<BOOL:${GGML_VULKAN}>
         KGGML_TEST_EXPECT_COREML=$<BOOL:${KGGML_ENABLE_COREML}>
+        KGGML_TEST_EXPECT_KLEIDIAI=$<BOOL:${GGML_CPU_KLEIDIAI}>
         $<$<BOOL:${KGGML_RUNTIME_TEST_HOOKS}>:KGGML_RUNTIME_TEST_HOOKS=1>
 )
 

@@ -214,6 +214,10 @@ JNIEXPORT jstring JNICALL KGGML_JNI(nativeCpuBackendVariant)(JNIEnv * env, jclas
     return jni_guard_string([&] { return to_jstring(env, kggml_runtime_cpu_backend_variant()); });
 }
 
+JNIEXPORT jint JNICALL KGGML_JNI(nativeCpuKleidiAiActive)(JNIEnv *, jclass) {
+    return jni_guard([] { return static_cast<jint>(kggml_runtime_cpu_kleidiai_active()); });
+}
+
 JNIEXPORT jint JNICALL KGGML_JNI(nativeBackendReason)(JNIEnv * env, jclass, jint kind, jobjectArray out) {
     return jni_guard([&]() -> jint {
         if (out == nullptr || env->GetArrayLength(out) < 1) return KGGML_STATUS_INVALID_ARGUMENT;

@@ -212,6 +212,49 @@ Manual checks (deferred, `docs/MANUAL_VERIFICATION.md`):
   `KGGML_CPU_VARIANT=armv8.0` (Xcode scheme, Run, Environment Variables) and once without. Record the
   `transcribeMs` and `decodeTokensPerSecond` medians of both runs in issue #161; the variant must not be slower.
 
+## KleidiAI kernels (arm64)
+
+Arm's [KleidiAI](https://github.com/ARM-software/kleidiai) micro-kernels run ggml's quantized matrix multiplications
+(Q4_0, Q8_0 and Q4_K weights; F16 on cores with SME) with the dot product, int8 matmul, SVE and SME instructions
+(#412). `KGGML_CPU_KLEIDIAI` (default ON for arm64 Android, iOS, macOS and Linux builds) sets ggml's
+`GGML_CPU_KLEIDIAI`:
+
+- The sources are the pinned submodule `third_party/kleidiai`, at the release the pinned ggml's
+  `src/ggml-cpu/CMakeLists.txt` names (`KLEIDIAI_COMMIT_TAG`; `scripts/ci/verify-ggml-pin.sh` fails when they
+  differ). It is handed to ggml's `FetchContent` as `FETCHCONTENT_SOURCE_DIR_KLEIDIAI`, so no build downloads it; a
+  checkout without the submodule fails to configure (`git submodule update --init`), or builds without KleidiAI with
+  `-DKGGML_CPU_KLEIDIAI=OFF`.
+- Every kernel is compiled for its own instruction set and chosen at run time from the CPU's features, so the kernels
+  are compiled once (static library `kleidiai`, hidden visibility) and linked into each CPU backend. On Android each
+  dot product module (`armv8.2_1` and up) carries them, about 131 KiB stripped per module
+  (`scripts/ci/native-size-budget.txt`); the `armv8.0_1` module is built without them, since it is only loaded on
+  cores without the dot product instructions every KleidiAI kernel needs. On iOS the baseline and the `apple_a11` /
+  `apple_a13` / `apple_a15` variants share one copy, prelinked into `libkggml_runtime.a`.
+- Windows arm64 builds without it: its LLVM clang defines `_MSC_VER`, for which KleidiAI's assembly is written in
+  `armasm64` syntax that only MSVC assembles (`docs/KNOWN_LIMITATIONS.md`).
+- `kggml_runtime_cpu_kleidiai_active()` / `KggmlRuntime.info().cpuKleidiAi` report whether the kernels run: the
+  registered CPU backend reports ggml's `KLEIDIAI` feature and the CPU has the dot product (or SME) instructions.
+  The engines' system info strings (`whisper_print_system_info`, `llama_print_system_info`) list `KLEIDIAI = 1`.
+  ggml's own variables tune it for experiments: `GGML_KLEIDIAI_SME=0` turns the SME kernels off.
+
+Manual check (deferred, `docs/MANUAL_VERIFICATION.md`): compare the benchmark suite with and without KleidiAI on an
+Android device (SM8450 class) and on a macOS arm64 host, for llama Q4_0 and Q4_K_M and Whisper, on `CPU_ONLY`. On a
+macOS arm64 host, build the runtime twice and run the suite on each build:
+
+```bash
+./kggml-runtime/native/scripts/build-host.sh --no-tests   # KleidiAI on (default)
+python3 -I scripts/ci/benchmark.py run --set ci --backends cpu --out build/bench-kleidiai
+cmake -S kggml-runtime/native --preset macos-arm64 -DKGGML_CPU_KLEIDIAI=OFF && cmake --build build/native
+python3 -I scripts/ci/benchmark.py run --set ci --backends cpu --out build/bench-no-kleidiai
+python3 -I scripts/ci/benchmark.py compare --baseline build/bench-no-kleidiai/report.json \
+  --current build/bench-kleidiai/report.json
+```
+
+On Android, run the device benchmark (`:kggml-benchmark`: `scripts/bench/run-android-apks.sh` on a connected device,
+or the Sauce Labs real-device run, [`kggml-benchmark/README.md`](../../kggml-benchmark/README.md)) with natives built
+with `-DKGGML_CPU_KLEIDIAI=OFF` and with the default, and compare the `KGGML_BENCH` lines of the CPU candidates. Record `decodeTokensPerSecond`, prompt tokens per second and Whisper's
+`transcribeMs` (RTF) medians in issue #412; KleidiAI stays on only where nothing regresses by more than 3 %.
+
 ## Metal shader libraries
 
 On Apple platforms ggml's Metal backend needs its kernels as an `MTLLibrary`. ggml's embed mode

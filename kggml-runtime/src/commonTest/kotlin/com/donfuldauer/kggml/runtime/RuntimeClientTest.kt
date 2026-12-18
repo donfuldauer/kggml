@@ -331,6 +331,13 @@ class RuntimeClientTest {
         assertEquals("libggml-cpu-android_armv8.6_1.so", client.info().cpuBackendVariant)
     }
 
+    @Test
+    fun infoReportsWhetherKleidiAiKernelsAreActive() {
+        assertFalse(client.info().cpuKleidiAi, "inactive unless the runtime says so")
+        fake.kleidiAi = true
+        assertTrue(client.info().cpuKleidiAi)
+    }
+
     // ---- kind mapping -------------------------------------------------------------------------------------
 
     @Test

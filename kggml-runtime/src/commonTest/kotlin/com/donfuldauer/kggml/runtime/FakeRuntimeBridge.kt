@@ -16,6 +16,7 @@ internal class FakeRuntimeBridge(
     var performanceThreads: Int = 4,
     var hardwareThreads: Int = 8,
     var cpuVariant: String = "",
+    var kleidiAi: Boolean = false,
     /** `kggml_runtime_copy_backend_reason()` per native kind (missing = `""`). */
     var reasons: Map<Int, String> = mapOf(BackendKind.METAL to "Metal is not compiled into this kggml runtime"),
     /** `kggml_runtime_copy_device_name()` per native kind. */
@@ -139,6 +140,8 @@ internal class FakeRuntimeBridge(
     override fun hasCoreMl(): Boolean = backends.any { it.kind == BackendKind.COREML && it.compiled }
 
     override fun cpuBackendVariant(): String = cpuVariant
+
+    override fun cpuKleidiAiActive(): Boolean = kleidiAi
 
     override fun runtimeVersion(): String = "1.0.0"
 
