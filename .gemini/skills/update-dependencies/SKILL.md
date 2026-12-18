@@ -83,6 +83,7 @@ Check **every** dependency surface in the repository:
 
 5. **Native C/C++ Git Submodules (`.gitmodules`, `NOTICE`, `kggml-*/native/CMakeLists.txt`):**
    - Check upstream releases/HEADs for `ggml`, `whisper.cpp`, `llama.cpp`, `stable-diffusion.cpp`, `Vulkan-Headers`, `SPIRV-Headers`, `OpenCL-Headers`, and `OpenCL-ICD-Loader`.
+   - `kleidiai` (`kggml-runtime/native/third_party/kleidiai`) is never bumped on its own: it follows the pinned ggml, at the release its `src/ggml-cpu/CMakeLists.txt` names (`KLEIDIAI_COMMIT_TAG`; `scripts/ci/verify-ggml-pin.sh` fails otherwise), so a ggml bump that moves it moves the submodule and its `NOTICE` row too.
    - Only bump submodules when an ABI-compatible newer version exists; when updating any submodule, also update its pin in `CMakeLists.txt`, `NOTICE`, module `native/README.md`, and verify `scripts/ci/verify-*-pin.sh` and `scripts/ci/verify-licenses.sh`.
 
 If every dependency is already at its target version, report that no updates are needed and stop without creating an empty PR.
