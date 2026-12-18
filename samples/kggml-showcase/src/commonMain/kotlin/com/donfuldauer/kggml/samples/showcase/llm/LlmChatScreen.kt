@@ -20,7 +20,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -491,23 +490,6 @@ private fun MessageBubble(message: ChatMessage, tag: String) {
             }
             message.reasoning?.takeIf { it.isNotBlank() }?.let { ReasoningBlock(it, tag, initiallyExpanded = false) }
             if (message.content.isNotBlank()) Text(message.content.trim())
-        }
-    }
-}
-
-/**
- * A reasoning model's thinking (#407): a "Thinking" toggle and, when expanded, the text in a smaller italic style, so a
- * long chain of thought does not bury the answer.
- */
-@Composable
-private fun ReasoningBlock(reasoning: String, owner: String, initiallyExpanded: Boolean) {
-    var expanded by rememberSaveable(owner) { mutableStateOf(initiallyExpanded) }
-    Column(Modifier.fillMaxWidth().testTag(LlmChatTags.reasoning(owner))) {
-        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag(LlmChatTags.reasoningToggle(owner))) {
-            Text(if (expanded) "Thinking ▾" else "Thinking ▸", style = MaterialTheme.typography.labelSmall)
-        }
-        if (expanded) {
-            Text(reasoning.trim(), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
         }
     }
 }
