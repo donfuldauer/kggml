@@ -11,7 +11,8 @@
 //    short, bounded work: the resampler / downmixer and copying their output into a Java array. No other JNI
 //    function is called on the same thread while an array is pinned (a review rule).
 //    scripts/ci/check-jni-critical.sh rejects a PinnedArray in scope at a direct inference call.
-//  * Streaming transcriptions call back into Kotlin (WhisperSegmentListener.onNewSegments) on the calling
+//  * Streaming transcriptions and transcribeEvents call back into Kotlin (WhisperSegmentListener.onNewSegments,
+//    WhisperTranscriptionListener.onNewSegments / onProgress, #409) on the calling
 //    thread; pending Java exceptions raised by the listener are cleared and turned into an error status that
 //    stops decoding.
 //  * Contexts, streaming states and resamplers cross as opaque jlong handles; Kotlin serializes every call on one context except
@@ -215,6 +216,34 @@ int32_t forward_new_segments(kggml_whisper_state *, int32_t first_index, int32_t
         return KGGML_STATUS_NATIVE_FAILURE;
     }
     return status;
+}
+
+/// user_data of the kggml_whisper_transcribe_with_callbacks() callbacks that forward to a Kotlin
+/// WhisperTranscriptionListener (#409).
+struct JavaTranscriptionListener {
+    JNIEnv * env;
+    jobject listener;
+    jmethodID on_segments; // int onNewSegments(int firstIndex, int count)
+    jmethodID on_progress; // int onProgress(int percent)
+};
+
+/// The listener's status, or NATIVE_FAILURE (exception cleared) when it threw: never a pending exception in native code.
+int32_t listener_status(JNIEnv * env, jint status) {
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+        return KGGML_STATUS_NATIVE_FAILURE;
+    }
+    return status;
+}
+
+int32_t forward_context_segments(kggml_whisper_context *, int32_t first_index, int32_t n_new, void * user_data) {
+    auto * l = static_cast<JavaTranscriptionListener *>(user_data);
+    return listener_status(l->env, l->env->CallIntMethod(l->listener, l->on_segments, first_index, n_new));
+}
+
+int32_t forward_progress(int32_t progress, void * user_data) {
+    auto * l = static_cast<JavaTranscriptionListener *>(user_data);
+    return listener_status(l->env, l->env->CallIntMethod(l->listener, l->on_progress, progress));
 }
 
 /// Writes a native int vector into `out[0]` as a new int[]. Returns a kggml_status.
@@ -556,6 +585,40 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribe)(JNIEnv * env, jclass, jlong h
 
         const std::vector<float> pcm = copy_samples(env, samples, count);
         return static_cast<jint>(kggml_whisper_transcribe(from_handle(handle), pcm.data(), pcm.size(), &args.params));
+    });
+}
+
+/**
+ * nativeTranscribe through kggml_whisper_transcribe_with_callbacks() (#409): `listener` (a WhisperTranscriptionListener)
+ * is called back on this thread through onNewSegments(II)I and onProgress(I)I. Returns a kggml_status.
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTranscribeWithCallbacks)(JNIEnv * env, jclass, jlong handle, jfloatArray samples,
+                                                                jint count, jbyteArray language,
+                                                                jbyteArray initialPrompt, jintArray ints,
+                                                                jfloatArray floats, jlong vad, jobject listener) {
+    return jni_guard([&]() -> jint {
+        if (samples == nullptr || ints == nullptr || floats == nullptr || listener == nullptr || count < 0 ||
+            env->GetArrayLength(samples) < count || env->GetArrayLength(ints) < kTranscribeIntCount ||
+            env->GetArrayLength(floats) < kTranscribeFloatCount) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        const TranscribeArgs args(env, language, initialPrompt, ints, floats, vad);
+        if (args.status != KGGML_STATUS_OK) return args.status;
+
+        jclass cls = env->GetObjectClass(listener);
+        if (cls == nullptr) return KGGML_STATUS_NATIVE_FAILURE;
+        const jmethodID on_segments = env->GetMethodID(cls, "onNewSegments", "(II)I");
+        const jmethodID on_progress = on_segments != nullptr ? env->GetMethodID(cls, "onProgress", "(I)I") : nullptr;
+        env->DeleteLocalRef(cls);
+        if (on_segments == nullptr || on_progress == nullptr) {
+            env->ExceptionClear(); // NoSuchMethodError
+            return KGGML_STATUS_NATIVE_FAILURE;
+        }
+        JavaTranscriptionListener forward{env, listener, on_segments, on_progress};
+        const std::vector<float> pcm = copy_samples(env, samples, count);
+        return static_cast<jint>(kggml_whisper_transcribe_with_callbacks(from_handle(handle), pcm.data(), pcm.size(),
+                                                                         &args.params, forward_context_segments,
+                                                                         forward_progress, &forward));
     });
 }
 

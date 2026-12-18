@@ -104,9 +104,34 @@ internal suspend fun whisperStreaming(engine: WhisperEngine, microphone: Flow<Sh
                 is TranscriptionEvent.CommittedSegment -> appendLine(event.text) // final
                 is TranscriptionEvent.Completed -> println("${event.segmentCount} segments")
                 is TranscriptionEvent.Error -> throw event.exception
+                else -> Unit // TranscriptionEvent.Progress: offline transcriptions only
             }
         }
     // snippet:end whisper-stream
+}
+
+internal suspend fun whisperTranscribeEvents(engine: WhisperEngine, pcm: FloatArray) {
+    // snippet:start whisper-transcribe-events
+    // Progress reporting is experimental API (README, "Versioning and API stability").
+    @OptIn(ExperimentalKggmlApi::class)
+    suspend fun transcribeLongFile(engine: WhisperEngine, podcast: FloatArray) {
+        engine.transcribeEvents(podcast).collect { event ->
+            when (event) {
+                is TranscriptionEvent.Progress -> showProgress(event.percent) // 0..100, once per 30 s window
+                is TranscriptionEvent.CommittedSegment -> appendLine(event.text) // final, as soon as it is decoded
+                is TranscriptionEvent.Completed -> println("${event.segmentCount} segments")
+                is TranscriptionEvent.Error -> throw event.exception
+                is TranscriptionEvent.PartialHypothesis -> Unit // live streams only
+            }
+        }
+        // Or keep the whole result (language, speech regions) and get the same events on the way:
+        val result = engine.transcribe(podcast) { event ->
+            if (event is TranscriptionEvent.Progress) showProgress(event.percent)
+        }
+        println("[${result.language}] ${result.text}")
+    }
+    // snippet:end whisper-transcribe-events
+    transcribeLongFile(engine, pcm)
 }
 
 internal suspend fun whisperDetectLanguage(modelPath: String, pcm: FloatArray) {
@@ -169,3 +194,5 @@ internal suspend fun whisperBackground(modelPath: String, appScope: CoroutineSco
 private fun showDraft(text: String) = println("… $text")
 
 private fun appendLine(text: String) = println(text)
+
+private fun showProgress(percent: Int) = println("$percent %")

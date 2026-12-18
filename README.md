@@ -255,6 +255,7 @@ engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options =
             is TranscriptionEvent.CommittedSegment -> appendLine(event.text) // final
             is TranscriptionEvent.Completed -> println("${event.segmentCount} segments")
             is TranscriptionEvent.Error -> throw event.exception
+            else -> Unit // TranscriptionEvent.Progress: offline transcriptions only
         }
     }
 ```
@@ -262,6 +263,34 @@ engine.transcribeStream(microphone, sampleRate = 48_000, channels = 1, options =
 `TranscriptionOptions` sets the language (`"auto"` to detect), translation to English (multilingual models only, see
 [Choosing a Whisper model](#choosing-a-whisper-model)), an initial prompt and the sampling temperature. `StreamingOptions` tunes the voice activity detector (`VadConfig`), the partial-result interval
 and the buffer size.
+
+**Progress for long audio (experimental).** `transcribe` returns once the whole input is decoded, which can take
+minutes for a podcast or a meeting on a phone. `transcribeEvents` decodes the same way and emits `Progress` (the share
+decoded so far) and each `CommittedSegment` as soon as whisper.cpp finalizes it; its segments equal `transcribe`'s.
+Cancelling the collection stops the native decode within one graph computation and keeps the segments already emitted.
+`transcribe` with an `onEvent` callback reports the same events and still returns the full `TranscriptionResult`.
+
+<!-- snippet: whisper-transcribe-events -->
+```kotlin
+// Progress reporting is experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun transcribeLongFile(engine: WhisperEngine, podcast: FloatArray) {
+    engine.transcribeEvents(podcast).collect { event ->
+        when (event) {
+            is TranscriptionEvent.Progress -> showProgress(event.percent) // 0..100, once per 30 s window
+            is TranscriptionEvent.CommittedSegment -> appendLine(event.text) // final, as soon as it is decoded
+            is TranscriptionEvent.Completed -> println("${event.segmentCount} segments")
+            is TranscriptionEvent.Error -> throw event.exception
+            is TranscriptionEvent.PartialHypothesis -> Unit // live streams only
+        }
+    }
+    // Or keep the whole result (language, speech regions) and get the same events on the way:
+    val result = engine.transcribe(podcast) { event ->
+        if (event is TranscriptionEvent.Progress) showProgress(event.percent)
+    }
+    println("[${result.language}] ${result.text}")
+}
+```
 
 **Decoding strategy (experimental).** By default Whisper decodes greedily: one decoder at temperature 0 and, when a
 window fails the repetition (`entropyThreshold`) or confidence (`logProbThreshold`) test, sampled retries at higher

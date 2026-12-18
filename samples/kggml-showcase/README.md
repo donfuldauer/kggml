@@ -189,7 +189,9 @@ callback.
   removed so the selected backend keeps running in the background: `CPU` keeps transcribing, while `Metal` runs into
   iOS revoking GPU access (the stream ends with an in-band error, or iOS aborts the process).
 - **File transcription:** a WAV file (16-bit PCM or 32-bit float, any rate / channel count) or raw 16 kHz mono
-  16-bit PCM is read into memory and transcribed in one pass. The status line reads
+  16-bit PCM is read into memory and transcribed in one pass with `WhisperEngine.transcribe(…, onEvent)` (#409,
+  experimental API): a progress bar fills as each 30 s decoder window starts, and every segment is appended as soon
+  as whisper.cpp finalizes it; **Cancel** stops the decode and keeps the segments shown so far. The status line reads
   `Transcribed 11.0 s in 0.62 s (RTF 0.06) · 16000 Hz, 1 ch · N segment(s)`: the audio duration, the wall time of
   `transcribe` and the real-time factor (transcribe time / audio duration).
   With a multilingual model the transcript header reads `Detected language: de 87.5 %`: the language the model
@@ -414,6 +416,17 @@ These need a person and real hardware, so they are listed in [`docs/MANUAL_VERIF
 4. Expected: with the toggle on, each sentence's committed line appears noticeably sooner after the pause (the
    partial hypothesis lag is lower), and the committed text matches the run with the toggle off, with no repeated or
    invented words at the end of a sentence.
+
+### File transcription progress on a long recording
+
+1. Run the showcase on a mid-range Android phone and an iPhone with `ggml-base.en.bin` (CPU backend) and copy a
+   speech recording of 5 to 10 minutes (WAV, any rate) to the device.
+2. Open **Whisper**, enter the file's path and press **Transcribe file**.
+3. Expected: the progress bar below the activity line advances in steps (one per 30 s of audio) while segments appear
+   one after another under **File transcript**, long before the status line reports the finished transcription; the
+   final transcript has the same lines as the live ones.
+4. Run it again and press **Cancel** after a few segments: the decode stops within about a second (the activity
+   returns to **Idle**, the status reads **Cancelled**) and the segments shown so far stay.
 
 ### iOS background stress: `CPU_ONLY` vs. Metal
 

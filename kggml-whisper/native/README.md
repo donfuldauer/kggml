@@ -171,6 +171,29 @@ stream owns its own:
   `staticCFunction`, and the listener travels as a `StableRef` that is disposed on every path.
   `consumer-rules.pro` keeps the callback method and the JNI natives from being renamed by R8.
 
+## Progress and incremental segments (#409)
+
+`kggml_whisper_transcribe_with_callbacks(ctx, pcm, n, params, on_segments, on_progress, user_data)` is
+`kggml_whisper_transcribe()` on the context's own state (same padding, VAD, language detection, abort flag and
+results) with two optional callbacks, both run synchronously on the calling thread inside `whisper_full_with_state`:
+
+- `on_segments` (`int32_t (*)(ctx, first_index, n_new, user_data)`): whisper.cpp's `new_segment_callback`. The new
+  segments are readable from inside the callback through `kggml_whisper_get_segment()` /
+  `kggml_whisper_get_segment_token_data()` (times already mapped back to the input with a VAD).
+- `on_progress` (`int32_t (*)(percent, user_data)`): whisper.cpp's `progress_callback`, called at the start of each
+  30 s decoder window, clamped to `0..100` and forwarded only when it increases. Its last value may stay below 100
+  (whisper.cpp stops 100 ms before the end); the Kotlin layer reports 100 once the call returned `OK`.
+
+A non-`OK` return value stops decoding at the next abort poll and becomes the call's status, like a streaming
+state's callback; segments of a stopped, cancelled or failed run are discarded once the call returns.
+`kggml_whisper_transcribe()` is the same function without callbacks. `WhisperEngine.transcribeEvents` and
+`transcribe(…, onEvent)` read each announced segment inside the callback and queue it, with the progress, in an
+unbounded channel to the collector (one entry per segment and at most one per percent), so the decoder never waits on
+the app; segments whisper.cpp did not announce (it can skip a window's callback with DTW alignment heads) are read
+after the call. The JNI bridge calls `WhisperTranscriptionListener.onNewSegments(int, int)` / `onProgress(int)` (kept
+by `consumer-rules.pro`) on a native copy of the PCM; on iOS both callbacks are `staticCFunction`s with the listener as
+a `StableRef`.
+
 ## Kotlin bindings (`WhisperEngine`)
 
 - **Android / JVM Desktop:** `jni/kggml_whisper_jni.cpp` builds `libkggml_whisper_jni` (`KGGML_WHISPER_BUILD_JNI`,

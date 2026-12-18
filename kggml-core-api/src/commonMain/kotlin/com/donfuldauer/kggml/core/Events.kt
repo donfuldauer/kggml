@@ -42,6 +42,31 @@ public sealed interface TranscriptionEvent {
     }
 
     /**
+     * Progress of a long offline transcription (#409, e.g. Whisper's `WhisperEngine.transcribeEvents`), for a progress
+     * bar. Within one transcription [percent] strictly increases and the last report before [Completed] is `100`; a
+     * transcription may skip values (Whisper reports once per 30 s decoder window).
+     *
+     * Experimental: progress reporting may change. Live streams (`transcribeStream`) do not emit it, so code written
+     * before it existed keeps working there; an exhaustive `when` over [TranscriptionEvent] needs a branch for it.
+     *
+     * @property percent share of the input decoded so far, `0..100`.
+     * @property processedMs the audio decoded so far, in milliseconds from the start of the input: the input's duration
+     *   times [percent] / 100 (with voice activity detection, the share of the detected speech applied to the whole
+     *   input, so an estimate).
+     */
+    @ExperimentalKggmlApi
+    public data class Progress(val percent: Int, val processedMs: Long) : TranscriptionEvent {
+        init {
+            require(percent in 0..MAX_PERCENT) { "percent must be in 0..$MAX_PERCENT, was $percent" }
+            require(processedMs >= 0) { "processedMs must be >= 0, was $processedMs" }
+        }
+
+        private companion object {
+            const val MAX_PERCENT = 100
+        }
+    }
+
+    /**
      * The stream finished successfully. This is the last event emitted.
      *
      * @property segmentCount number of [CommittedSegment]s emitted.

@@ -340,6 +340,60 @@ internal class FakeWhisperBridge(
         }
     }
 
+    /** Progress values [transcribeWithCallbacks] reports, interleaved with its segments (#409): p0, s0, p1, s1, ... */
+    var callbackProgress: List<Int> = listOf(0, 50)
+
+    /** After announcing this many segments, [transcribeWithCallbacks] spins until its context is aborted (`-1`: never). */
+    var blockAfterAnnounced: Int = -1
+
+    /** `false`: [transcribeWithCallbacks] announces no segment, like whisper.cpp skipping a window's callback (DTW). */
+    var announceSegments: Boolean = true
+
+    /** Calls of [transcribeWithCallbacks] (also recorded in [transcribes]). */
+    val callbackTranscribes = ConcurrentLog<TranscribeCall>()
+
+    override fun transcribeWithCallbacks(
+        handle: Long,
+        samples: FloatArray,
+        count: Int,
+        params: RawTranscribeParams,
+        listener: WhisperTranscriptionListener,
+    ): Int {
+        callbackTranscribes.add(TranscribeCall(handle, samples, count, params))
+        val status = transcribe(handle, samples, count, params)
+        if (status != WhisperStatus.OK || handle in noSpeech) return status
+        val n = segments.size
+        for (step in 0 until maxOf(n, callbackProgress.size)) {
+            if (abortRequested(handle)) break
+            callbackProgress.getOrNull(step)?.let { percent ->
+                val stop = listener.onProgress(percent)
+                if (stop != WhisperStatus.OK) return stopped(handle, stop)
+            }
+            if (step < n && announceSegments) {
+                val stop = listener.onNewSegments(step, 1)
+                if (stop != WhisperStatus.OK) return stopped(handle, stop)
+            }
+            if (step + 1 == blockAfterAnnounced) {
+                val deadline = TimeSource.Monotonic.markNow() + 10.seconds
+                while (!abortRequested(handle)) check(deadline.hasNotPassedNow()) { "fake decode was never aborted" }
+            }
+        }
+        if (abortRequested(handle)) {
+            lastErrorMessage = "transcription cancelled"
+            return WhisperStatus.CANCELLED
+        }
+        return WhisperStatus.OK
+    }
+
+    private fun stopped(handle: Long, status: Int): Int {
+        if (abortRequested(handle)) {
+            lastErrorMessage = "transcription cancelled"
+            return WhisperStatus.CANCELLED
+        }
+        lastErrorMessage = "a transcription callback stopped the transcription with status $status"
+        return status
+    }
+
     override fun isMultilingual(handle: Long): RawIntResult {
         checkAlive(handle)
         return RawIntResult(WhisperStatus.OK, if (languageCount > 1) 1 else 0)
@@ -401,8 +455,15 @@ internal class FakeWhisperBridge(
         return RawIntResult(WhisperStatus.OK, if (handle in noSpeech) 0 else segments.size)
     }
 
+    /** Status of every context [segment] read (#409 tests a read failing inside the segment callback). */
+    var segmentStatus: Int = WhisperStatus.OK
+
     override fun segment(handle: Long, index: Int): RawSegmentResult {
         checkAlive(handle)
+        if (segmentStatus != WhisperStatus.OK) {
+            lastErrorMessage = "fake segment read failure"
+            return RawSegmentResult(segmentStatus)
+        }
         val (t0, t1, text) = segments.getOrNull(index) ?: return RawSegmentResult(WhisperStatus.INVALID_ARGUMENT)
         return RawSegmentResult(WhisperStatus.OK, t0, t1, 0.25f, text.encodeToByteArray())
     }

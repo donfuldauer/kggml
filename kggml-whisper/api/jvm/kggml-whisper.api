@@ -346,6 +346,10 @@ public final class com/donfuldauer/kggml/whisper/WhisperEngine : com/donfuldauer
 	public final fun transcribe ([SIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun transcribe$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[FIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun transcribe$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[SIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun transcribeEvents ([FIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;)Lkotlinx/coroutines/flow/Flow;
+	public final fun transcribeEvents ([SIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun transcribeEvents$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[FIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun transcribeEvents$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;[SIILcom/donfuldauer/kggml/whisper/TranscriptionOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public final fun transcribeStream (Lkotlinx/coroutines/flow/Flow;IILcom/donfuldauer/kggml/whisper/StreamingOptions;)Lkotlinx/coroutines/flow/Flow;
 	public static synthetic fun transcribeStream$default (Lcom/donfuldauer/kggml/whisper/WhisperEngine;Lkotlinx/coroutines/flow/Flow;IILcom/donfuldauer/kggml/whisper/StreamingOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public final fun transcribeStreamPcm16 (Lkotlinx/coroutines/flow/Flow;IILcom/donfuldauer/kggml/whisper/StreamingOptions;)Lkotlinx/coroutines/flow/Flow;
