@@ -19,7 +19,7 @@ import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_session_prom
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_templates_free
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_templates_init
 import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_agent_version
-import com.donfuldauer.kggml.llama.agent.cinterop.kggml_llama_chat_message
+import com.donfuldauer.kggml.llama.cinterop.kggml_llama_chat_message
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar

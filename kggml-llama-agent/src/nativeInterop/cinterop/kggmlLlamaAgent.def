@@ -6,7 +6,8 @@
 # (kggml-llama/native/scripts/build-apple-static.sh) in this cinterop's klib (-staticLibrary). Only its C ABI is global
 # there; its llama.cpp and ggml references resolve in the consumer's final link against :kggml-llama's
 # libkggml_llama.a and :kggml-runtime's libkggml_runtime.a. kggml_llama_model is an opaque struct here, shared with
-# :kggml-llama's bindings (cnames.structs).
+# :kggml-llama's bindings (cnames.structs); kggml_llama.h's declarations (kggml_llama_chat_message) come from
+# :kggml-llama's cinterop klib, a dependency, so they are in its package (com.donfuldauer.kggml.llama.cinterop).
 package = com.donfuldauer.kggml.llama.agent.cinterop
 headers = kggml_llama_agent.h
 # kggml_runtime.h is included for kggml_status, kggml_llama.h for kggml_llama_chat_message and the opaque model type.
