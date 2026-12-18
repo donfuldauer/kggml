@@ -119,7 +119,16 @@ FOREIGN_PREFIXES = {
     # The add-on uses llama.cpp from kggml_llama.dll: exporting llama_* would mean a second llama.cpp copy.
     "llama_mtmd": ("whisper_", "llama_", "kggml_llama_model", "new_sd_ctx", "generate_image", "sd_"),
     # Only its C ABI: no llama.cpp, libmtmd, or chat-layer (common_*) export.
-    "llama_agent": ("whisper_", "llama_", "mtmd_", "kggml_llama_model", "common_", "new_sd_ctx", "generate_image", "sd_"),
+    "llama_agent": (
+        "whisper_",
+        "llama_",
+        "mtmd_",
+        "kggml_llama_model",
+        "common_",
+        "new_sd_ctx",
+        "generate_image",
+        "sd_",
+    ),
     "diffusion": ("whisper_", "llama_", "mtmd_"),
     "upscaler": ("whisper_", "llama_", "mtmd_", "new_sd_ctx", "generate_image", "sd_", "new_upscaler_ctx", "upscale"),
 }
