@@ -171,6 +171,90 @@ public final class com/donfuldauer/kggml/core/OutOfMemoryException : com/donfuld
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public final class com/donfuldauer/kggml/core/SpeechOptions {
+	public static final field Companion Lcom/donfuldauer/kggml/core/SpeechOptions$Companion;
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/donfuldauer/kggml/core/SpeechOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/SpeechOptions;Ljava/lang/String;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/SpeechOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLanguage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/SpeechOptions$Companion {
+	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/core/SpeechOptions;
+}
+
+public final class com/donfuldauer/kggml/core/SpeechResult {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;J)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()J
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;J)Lcom/donfuldauer/kggml/core/SpeechResult;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/SpeechResult;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;JILjava/lang/Object;)Lcom/donfuldauer/kggml/core/SpeechResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAudioDurationMs ()J
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getSegments ()Ljava/util/List;
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/SpeechStreamOptions {
+	public static final field Companion Lcom/donfuldauer/kggml/core/SpeechStreamOptions$Companion;
+	public static final field DEFAULT_PARTIAL_INTERVAL_MS I
+	public static final field MAX_PARTIAL_INTERVAL_MS I
+	public static final field MIN_PARTIAL_INTERVAL_MS I
+	public fun <init> ()V
+	public fun <init> (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/VadConfig;I)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/VadConfig;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/donfuldauer/kggml/core/SpeechOptions;
+	public final fun component2 ()Lcom/donfuldauer/kggml/core/VadConfig;
+	public final fun component3 ()I
+	public final fun copy (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/VadConfig;I)Lcom/donfuldauer/kggml/core/SpeechStreamOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/SpeechStreamOptions;Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/VadConfig;IILjava/lang/Object;)Lcom/donfuldauer/kggml/core/SpeechStreamOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPartialIntervalMs ()I
+	public final fun getTranscription ()Lcom/donfuldauer/kggml/core/SpeechOptions;
+	public final fun getVad ()Lcom/donfuldauer/kggml/core/VadConfig;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/SpeechStreamOptions$Companion {
+	public final fun getDEFAULT ()Lcom/donfuldauer/kggml/core/SpeechStreamOptions;
+}
+
+public abstract interface class com/donfuldauer/kggml/core/SpeechToTextEngine : com/donfuldauer/kggml/core/InferenceEngine {
+	public static final field Companion Lcom/donfuldauer/kggml/core/SpeechToTextEngine$Companion;
+	public static final field SAMPLE_RATE I
+	public abstract fun abortActiveTranscription ()Z
+	public abstract fun getSupportedLanguages ()Ljava/util/List;
+	public abstract fun isMultilingual ()Z
+	public abstract fun isTranscribing ()Z
+	public abstract fun transcribe ([FIILcom/donfuldauer/kggml/core/SpeechOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun transcribe$default (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;[FIILcom/donfuldauer/kggml/core/SpeechOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun transcribeStream (Lkotlinx/coroutines/flow/Flow;IILcom/donfuldauer/kggml/core/SpeechStreamOptions;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun transcribeStream$default (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;Lkotlinx/coroutines/flow/Flow;IILcom/donfuldauer/kggml/core/SpeechStreamOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+}
+
+public final class com/donfuldauer/kggml/core/SpeechToTextEngine$Companion {
+	public static final field SAMPLE_RATE I
+}
+
+public final class com/donfuldauer/kggml/core/SpeechToTextEngine$DefaultImpls {
+	public static fun getActiveDeviceName (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;)Ljava/lang/String;
+	public static fun getBackendFallbackReason (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;)Ljava/lang/String;
+	public static synthetic fun transcribe$default (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;[FIILcom/donfuldauer/kggml/core/SpeechOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun transcribeStream$default (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;Lkotlinx/coroutines/flow/Flow;IILcom/donfuldauer/kggml/core/SpeechStreamOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+}
+
 public final class com/donfuldauer/kggml/core/StopReason : java/lang/Enum {
 	public static final field CONTEXT_FULL Lcom/donfuldauer/kggml/core/StopReason;
 	public static final field END_OF_GENERATION Lcom/donfuldauer/kggml/core/StopReason;
@@ -322,6 +406,21 @@ public final class com/donfuldauer/kggml/core/TranscriptionEvent$PartialHypothes
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/donfuldauer/kggml/core/TranscriptionSegment {
+	public fun <init> (Ljava/lang/String;JJ)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()J
+	public final fun component3 ()J
+	public final fun copy (Ljava/lang/String;JJ)Lcom/donfuldauer/kggml/core/TranscriptionSegment;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TranscriptionSegment;Ljava/lang/String;JJILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TranscriptionSegment;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEndMs ()J
+	public final fun getStartMs ()J
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/donfuldauer/kggml/core/TranscriptionWord {
 	public fun <init> (Ljava/lang/String;JJF)V
 	public final fun component1 ()Ljava/lang/String;
@@ -337,5 +436,38 @@ public final class com/donfuldauer/kggml/core/TranscriptionWord {
 	public final fun getText ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/VadConfig {
+	public static final field Companion Lcom/donfuldauer/kggml/core/VadConfig$Companion;
+	public static final field MAX_FRAME_MS I
+	public static final field MAX_ONSET_MS I
+	public static final field MAX_TRAILING_SILENCE_MS I
+	public static final field MAX_TURN_MS I
+	public static final field MIN_FRAME_MS I
+	public static final field MIN_TURN_MS I
+	public fun <init> ()V
+	public fun <init> (IFIIII)V
+	public synthetic fun <init> (IFIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()F
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()I
+	public final fun component6 ()I
+	public final fun copy (IFIIII)Lcom/donfuldauer/kggml/core/VadConfig;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/VadConfig;IFIIIIILjava/lang/Object;)Lcom/donfuldauer/kggml/core/VadConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFrameMs ()I
+	public final fun getMaxTurnMs ()I
+	public final fun getMinSpeechMs ()I
+	public final fun getPreRollMs ()I
+	public final fun getSpeechThreshold ()F
+	public final fun getTrailingSilenceMs ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/VadConfig$Companion {
 }
 

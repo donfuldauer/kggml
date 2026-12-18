@@ -10,6 +10,10 @@ import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
+import com.donfuldauer.kggml.core.SpeechOptions
+import com.donfuldauer.kggml.core.SpeechResult
+import com.donfuldauer.kggml.core.SpeechStreamOptions
+import com.donfuldauer.kggml.core.SpeechToTextEngine
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
@@ -587,6 +591,20 @@ public class WhisperEngine internal constructor(
      */
     @IgnorableReturnValue
     public fun abortActiveTranscription(): Boolean = abortGate.fire { abortAction.load()(bridges.get(), it) }
+
+    /**
+     * This engine as an engine-neutral [SpeechToTextEngine] (#402), so code written for it runs on Whisper and on the
+     * natively streaming engines alike. The view delegates to this engine: [SpeechOptions] map to
+     * [TranscriptionOptions] (`language` only; every other option keeps its default), [SpeechStreamOptions] to
+     * [StreamingOptions] (`partialIntervalMs` to [StreamingOptions.partialStepMs]; a `vad` to an energy
+     * [com.donfuldauer.kggml.whisper.streaming.VadConfig] with its turns split at 30 s at most, `null` to the default
+     * gate), and results to [SpeechResult]. Closing the view closes this engine. Use this engine's own members for
+     * Whisper-only features (beam search, word timestamps, prompts, [detectLanguage], 16-bit PCM).
+     *
+     * Experimental: the engine-neutral speech-to-text API is new and may change.
+     */
+    @ExperimentalKggmlApi
+    public fun asSpeechToTextEngine(): SpeechToTextEngine = WhisperSpeechToTextEngine(this)
 
     /**
      * Closes the engine: aborts a running transcription, rejects queued and future calls with

@@ -115,6 +115,24 @@ abstract interface com.donfuldauer.kggml.core/MemoryPressureObserver { // com.do
     abstract fun addListener(com.donfuldauer.kggml.core/MemoryPressureListener): kotlin/AutoCloseable // com.donfuldauer.kggml.core/MemoryPressureObserver.addListener|addListener(com.donfuldauer.kggml.core.MemoryPressureListener){}[0]
 }
 
+abstract interface com.donfuldauer.kggml.core/SpeechToTextEngine : com.donfuldauer.kggml.core/InferenceEngine { // com.donfuldauer.kggml.core/SpeechToTextEngine|null[0]
+    abstract val isMultilingual // com.donfuldauer.kggml.core/SpeechToTextEngine.isMultilingual|{}isMultilingual[0]
+        abstract fun <get-isMultilingual>(): kotlin/Boolean // com.donfuldauer.kggml.core/SpeechToTextEngine.isMultilingual.<get-isMultilingual>|<get-isMultilingual>(){}[0]
+    abstract val isTranscribing // com.donfuldauer.kggml.core/SpeechToTextEngine.isTranscribing|{}isTranscribing[0]
+        abstract fun <get-isTranscribing>(): kotlin/Boolean // com.donfuldauer.kggml.core/SpeechToTextEngine.isTranscribing.<get-isTranscribing>|<get-isTranscribing>(){}[0]
+    abstract val supportedLanguages // com.donfuldauer.kggml.core/SpeechToTextEngine.supportedLanguages|{}supportedLanguages[0]
+        abstract fun <get-supportedLanguages>(): kotlin.collections/List<kotlin/String> // com.donfuldauer.kggml.core/SpeechToTextEngine.supportedLanguages.<get-supportedLanguages>|<get-supportedLanguages>(){}[0]
+
+    abstract fun abortActiveTranscription(): kotlin/Boolean // com.donfuldauer.kggml.core/SpeechToTextEngine.abortActiveTranscription|abortActiveTranscription(){}[0]
+    abstract fun transcribeStream(kotlinx.coroutines.flow/Flow<kotlin/FloatArray>, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.core/SpeechStreamOptions = ...): kotlinx.coroutines.flow/Flow<com.donfuldauer.kggml.core/TranscriptionEvent> // com.donfuldauer.kggml.core/SpeechToTextEngine.transcribeStream|transcribeStream(kotlinx.coroutines.flow.Flow<kotlin.FloatArray>;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.core.SpeechStreamOptions){}[0]
+    abstract suspend fun transcribe(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ..., com.donfuldauer.kggml.core/SpeechOptions = ...): com.donfuldauer.kggml.core/SpeechResult // com.donfuldauer.kggml.core/SpeechToTextEngine.transcribe|transcribe(kotlin.FloatArray;kotlin.Int;kotlin.Int;com.donfuldauer.kggml.core.SpeechOptions){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/SpeechToTextEngine.Companion|null[0]
+        final const val SAMPLE_RATE // com.donfuldauer.kggml.core/SpeechToTextEngine.Companion.SAMPLE_RATE|{}SAMPLE_RATE[0]
+            final fun <get-SAMPLE_RATE>(): kotlin/Int // com.donfuldauer.kggml.core/SpeechToTextEngine.Companion.SAMPLE_RATE.<get-SAMPLE_RATE>|<get-SAMPLE_RATE>(){}[0]
+    }
+}
+
 sealed interface com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent|null[0]
     final class Completed : com.donfuldauer.kggml.core/TokenEvent { // com.donfuldauer.kggml.core/TokenEvent.Completed|null[0]
         constructor <init>(kotlin/Int, com.donfuldauer.kggml.core/StopReason) // com.donfuldauer.kggml.core/TokenEvent.Completed.<init>|<init>(kotlin.Int;com.donfuldauer.kggml.core.StopReason){}[0]
@@ -324,6 +342,77 @@ final class com.donfuldauer.kggml.core/OutOfMemoryException : com.donfuldauer.kg
     constructor <init>(kotlin/String, kotlin/Throwable? = ...) // com.donfuldauer.kggml.core/OutOfMemoryException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
 }
 
+final class com.donfuldauer.kggml.core/SpeechOptions { // com.donfuldauer.kggml.core/SpeechOptions|null[0]
+    constructor <init>(kotlin/String? = ...) // com.donfuldauer.kggml.core/SpeechOptions.<init>|<init>(kotlin.String?){}[0]
+
+    final val language // com.donfuldauer.kggml.core/SpeechOptions.language|{}language[0]
+        final fun <get-language>(): kotlin/String? // com.donfuldauer.kggml.core/SpeechOptions.language.<get-language>|<get-language>(){}[0]
+
+    final fun component1(): kotlin/String? // com.donfuldauer.kggml.core/SpeechOptions.component1|component1(){}[0]
+    final fun copy(kotlin/String? = ...): com.donfuldauer.kggml.core/SpeechOptions // com.donfuldauer.kggml.core/SpeechOptions.copy|copy(kotlin.String?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/SpeechOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/SpeechOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/SpeechOptions.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/SpeechOptions.Companion|null[0]
+        final val DEFAULT // com.donfuldauer.kggml.core/SpeechOptions.Companion.DEFAULT|{}DEFAULT[0]
+            final fun <get-DEFAULT>(): com.donfuldauer.kggml.core/SpeechOptions // com.donfuldauer.kggml.core/SpeechOptions.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+    }
+}
+
+final class com.donfuldauer.kggml.core/SpeechResult { // com.donfuldauer.kggml.core/SpeechResult|null[0]
+    constructor <init>(kotlin/String, kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionSegment>, kotlin/String?, kotlin/Long) // com.donfuldauer.kggml.core/SpeechResult.<init>|<init>(kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.core.TranscriptionSegment>;kotlin.String?;kotlin.Long){}[0]
+
+    final val audioDurationMs // com.donfuldauer.kggml.core/SpeechResult.audioDurationMs|{}audioDurationMs[0]
+        final fun <get-audioDurationMs>(): kotlin/Long // com.donfuldauer.kggml.core/SpeechResult.audioDurationMs.<get-audioDurationMs>|<get-audioDurationMs>(){}[0]
+    final val language // com.donfuldauer.kggml.core/SpeechResult.language|{}language[0]
+        final fun <get-language>(): kotlin/String? // com.donfuldauer.kggml.core/SpeechResult.language.<get-language>|<get-language>(){}[0]
+    final val segments // com.donfuldauer.kggml.core/SpeechResult.segments|{}segments[0]
+        final fun <get-segments>(): kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionSegment> // com.donfuldauer.kggml.core/SpeechResult.segments.<get-segments>|<get-segments>(){}[0]
+    final val text // com.donfuldauer.kggml.core/SpeechResult.text|{}text[0]
+        final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/SpeechResult.text.<get-text>|<get-text>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.core/SpeechResult.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionSegment> // com.donfuldauer.kggml.core/SpeechResult.component2|component2(){}[0]
+    final fun component3(): kotlin/String? // com.donfuldauer.kggml.core/SpeechResult.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // com.donfuldauer.kggml.core/SpeechResult.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin.collections/List<com.donfuldauer.kggml.core/TranscriptionSegment> = ..., kotlin/String? = ..., kotlin/Long = ...): com.donfuldauer.kggml.core/SpeechResult // com.donfuldauer.kggml.core/SpeechResult.copy|copy(kotlin.String;kotlin.collections.List<com.donfuldauer.kggml.core.TranscriptionSegment>;kotlin.String?;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/SpeechResult.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/SpeechResult.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/SpeechResult.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.core/SpeechStreamOptions { // com.donfuldauer.kggml.core/SpeechStreamOptions|null[0]
+    constructor <init>(com.donfuldauer.kggml.core/SpeechOptions = ..., com.donfuldauer.kggml.core/VadConfig? = ..., kotlin/Int = ...) // com.donfuldauer.kggml.core/SpeechStreamOptions.<init>|<init>(com.donfuldauer.kggml.core.SpeechOptions;com.donfuldauer.kggml.core.VadConfig?;kotlin.Int){}[0]
+
+    final val partialIntervalMs // com.donfuldauer.kggml.core/SpeechStreamOptions.partialIntervalMs|{}partialIntervalMs[0]
+        final fun <get-partialIntervalMs>(): kotlin/Int // com.donfuldauer.kggml.core/SpeechStreamOptions.partialIntervalMs.<get-partialIntervalMs>|<get-partialIntervalMs>(){}[0]
+    final val transcription // com.donfuldauer.kggml.core/SpeechStreamOptions.transcription|{}transcription[0]
+        final fun <get-transcription>(): com.donfuldauer.kggml.core/SpeechOptions // com.donfuldauer.kggml.core/SpeechStreamOptions.transcription.<get-transcription>|<get-transcription>(){}[0]
+    final val vad // com.donfuldauer.kggml.core/SpeechStreamOptions.vad|{}vad[0]
+        final fun <get-vad>(): com.donfuldauer.kggml.core/VadConfig? // com.donfuldauer.kggml.core/SpeechStreamOptions.vad.<get-vad>|<get-vad>(){}[0]
+
+    final fun component1(): com.donfuldauer.kggml.core/SpeechOptions // com.donfuldauer.kggml.core/SpeechStreamOptions.component1|component1(){}[0]
+    final fun component2(): com.donfuldauer.kggml.core/VadConfig? // com.donfuldauer.kggml.core/SpeechStreamOptions.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.core/SpeechStreamOptions.component3|component3(){}[0]
+    final fun copy(com.donfuldauer.kggml.core/SpeechOptions = ..., com.donfuldauer.kggml.core/VadConfig? = ..., kotlin/Int = ...): com.donfuldauer.kggml.core/SpeechStreamOptions // com.donfuldauer.kggml.core/SpeechStreamOptions.copy|copy(com.donfuldauer.kggml.core.SpeechOptions;com.donfuldauer.kggml.core.VadConfig?;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/SpeechStreamOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/SpeechStreamOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/SpeechStreamOptions.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion|null[0]
+        final const val DEFAULT_PARTIAL_INTERVAL_MS // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion.DEFAULT_PARTIAL_INTERVAL_MS|{}DEFAULT_PARTIAL_INTERVAL_MS[0]
+            final fun <get-DEFAULT_PARTIAL_INTERVAL_MS>(): kotlin/Int // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion.DEFAULT_PARTIAL_INTERVAL_MS.<get-DEFAULT_PARTIAL_INTERVAL_MS>|<get-DEFAULT_PARTIAL_INTERVAL_MS>(){}[0]
+        final const val MAX_PARTIAL_INTERVAL_MS // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion.MAX_PARTIAL_INTERVAL_MS|{}MAX_PARTIAL_INTERVAL_MS[0]
+            final fun <get-MAX_PARTIAL_INTERVAL_MS>(): kotlin/Int // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion.MAX_PARTIAL_INTERVAL_MS.<get-MAX_PARTIAL_INTERVAL_MS>|<get-MAX_PARTIAL_INTERVAL_MS>(){}[0]
+        final const val MIN_PARTIAL_INTERVAL_MS // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion.MIN_PARTIAL_INTERVAL_MS|{}MIN_PARTIAL_INTERVAL_MS[0]
+            final fun <get-MIN_PARTIAL_INTERVAL_MS>(): kotlin/Int // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion.MIN_PARTIAL_INTERVAL_MS.<get-MIN_PARTIAL_INTERVAL_MS>|<get-MIN_PARTIAL_INTERVAL_MS>(){}[0]
+
+        final val DEFAULT // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion.DEFAULT|{}DEFAULT[0]
+            final fun <get-DEFAULT>(): com.donfuldauer.kggml.core/SpeechStreamOptions // com.donfuldauer.kggml.core/SpeechStreamOptions.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+    }
+}
+
 final class com.donfuldauer.kggml.core/TokenAlternative { // com.donfuldauer.kggml.core/TokenAlternative|null[0]
     constructor <init>(kotlin/Int, kotlin/String, kotlin/Float) // com.donfuldauer.kggml.core/TokenAlternative.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Float){}[0]
 
@@ -359,6 +448,25 @@ final class com.donfuldauer.kggml.core/TokenLogprobs { // com.donfuldauer.kggml.
     final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TokenLogprobs.toString|toString(){}[0]
 }
 
+final class com.donfuldauer.kggml.core/TranscriptionSegment { // com.donfuldauer.kggml.core/TranscriptionSegment|null[0]
+    constructor <init>(kotlin/String, kotlin/Long, kotlin/Long) // com.donfuldauer.kggml.core/TranscriptionSegment.<init>|<init>(kotlin.String;kotlin.Long;kotlin.Long){}[0]
+
+    final val endMs // com.donfuldauer.kggml.core/TranscriptionSegment.endMs|{}endMs[0]
+        final fun <get-endMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionSegment.endMs.<get-endMs>|<get-endMs>(){}[0]
+    final val startMs // com.donfuldauer.kggml.core/TranscriptionSegment.startMs|{}startMs[0]
+        final fun <get-startMs>(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionSegment.startMs.<get-startMs>|<get-startMs>(){}[0]
+    final val text // com.donfuldauer.kggml.core/TranscriptionSegment.text|{}text[0]
+        final fun <get-text>(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionSegment.text.<get-text>|<get-text>(){}[0]
+
+    final fun component1(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionSegment.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionSegment.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.donfuldauer.kggml.core/TranscriptionSegment.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ...): com.donfuldauer.kggml.core/TranscriptionSegment // com.donfuldauer.kggml.core/TranscriptionSegment.copy|copy(kotlin.String;kotlin.Long;kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionSegment.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionSegment.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionSegment.toString|toString(){}[0]
+}
+
 final class com.donfuldauer.kggml.core/TranscriptionWord { // com.donfuldauer.kggml.core/TranscriptionWord|null[0]
     constructor <init>(kotlin/String, kotlin/Long, kotlin/Long, kotlin/Float) // com.donfuldauer.kggml.core/TranscriptionWord.<init>|<init>(kotlin.String;kotlin.Long;kotlin.Long;kotlin.Float){}[0]
 
@@ -379,6 +487,49 @@ final class com.donfuldauer.kggml.core/TranscriptionWord { // com.donfuldauer.kg
     final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/TranscriptionWord.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/TranscriptionWord.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.donfuldauer.kggml.core/TranscriptionWord.toString|toString(){}[0]
+}
+
+final class com.donfuldauer.kggml.core/VadConfig { // com.donfuldauer.kggml.core/VadConfig|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // com.donfuldauer.kggml.core/VadConfig.<init>|<init>(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val frameMs // com.donfuldauer.kggml.core/VadConfig.frameMs|{}frameMs[0]
+        final fun <get-frameMs>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.frameMs.<get-frameMs>|<get-frameMs>(){}[0]
+    final val maxTurnMs // com.donfuldauer.kggml.core/VadConfig.maxTurnMs|{}maxTurnMs[0]
+        final fun <get-maxTurnMs>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.maxTurnMs.<get-maxTurnMs>|<get-maxTurnMs>(){}[0]
+    final val minSpeechMs // com.donfuldauer.kggml.core/VadConfig.minSpeechMs|{}minSpeechMs[0]
+        final fun <get-minSpeechMs>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.minSpeechMs.<get-minSpeechMs>|<get-minSpeechMs>(){}[0]
+    final val preRollMs // com.donfuldauer.kggml.core/VadConfig.preRollMs|{}preRollMs[0]
+        final fun <get-preRollMs>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.preRollMs.<get-preRollMs>|<get-preRollMs>(){}[0]
+    final val speechThreshold // com.donfuldauer.kggml.core/VadConfig.speechThreshold|{}speechThreshold[0]
+        final fun <get-speechThreshold>(): kotlin/Float // com.donfuldauer.kggml.core/VadConfig.speechThreshold.<get-speechThreshold>|<get-speechThreshold>(){}[0]
+    final val trailingSilenceMs // com.donfuldauer.kggml.core/VadConfig.trailingSilenceMs|{}trailingSilenceMs[0]
+        final fun <get-trailingSilenceMs>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.trailingSilenceMs.<get-trailingSilenceMs>|<get-trailingSilenceMs>(){}[0]
+
+    final fun component1(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.component1|component1(){}[0]
+    final fun component2(): kotlin/Float // com.donfuldauer.kggml.core/VadConfig.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.component4|component4(){}[0]
+    final fun component5(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.component5|component5(){}[0]
+    final fun component6(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.component6|component6(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Float = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): com.donfuldauer.kggml.core/VadConfig // com.donfuldauer.kggml.core/VadConfig.copy|copy(kotlin.Int;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.donfuldauer.kggml.core/VadConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.donfuldauer.kggml.core/VadConfig.toString|toString(){}[0]
+
+    final object Companion { // com.donfuldauer.kggml.core/VadConfig.Companion|null[0]
+        final const val MAX_FRAME_MS // com.donfuldauer.kggml.core/VadConfig.Companion.MAX_FRAME_MS|{}MAX_FRAME_MS[0]
+            final fun <get-MAX_FRAME_MS>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.Companion.MAX_FRAME_MS.<get-MAX_FRAME_MS>|<get-MAX_FRAME_MS>(){}[0]
+        final const val MAX_ONSET_MS // com.donfuldauer.kggml.core/VadConfig.Companion.MAX_ONSET_MS|{}MAX_ONSET_MS[0]
+            final fun <get-MAX_ONSET_MS>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.Companion.MAX_ONSET_MS.<get-MAX_ONSET_MS>|<get-MAX_ONSET_MS>(){}[0]
+        final const val MAX_TRAILING_SILENCE_MS // com.donfuldauer.kggml.core/VadConfig.Companion.MAX_TRAILING_SILENCE_MS|{}MAX_TRAILING_SILENCE_MS[0]
+            final fun <get-MAX_TRAILING_SILENCE_MS>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.Companion.MAX_TRAILING_SILENCE_MS.<get-MAX_TRAILING_SILENCE_MS>|<get-MAX_TRAILING_SILENCE_MS>(){}[0]
+        final const val MAX_TURN_MS // com.donfuldauer.kggml.core/VadConfig.Companion.MAX_TURN_MS|{}MAX_TURN_MS[0]
+            final fun <get-MAX_TURN_MS>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.Companion.MAX_TURN_MS.<get-MAX_TURN_MS>|<get-MAX_TURN_MS>(){}[0]
+        final const val MIN_FRAME_MS // com.donfuldauer.kggml.core/VadConfig.Companion.MIN_FRAME_MS|{}MIN_FRAME_MS[0]
+            final fun <get-MIN_FRAME_MS>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.Companion.MIN_FRAME_MS.<get-MIN_FRAME_MS>|<get-MIN_FRAME_MS>(){}[0]
+        final const val MIN_TURN_MS // com.donfuldauer.kggml.core/VadConfig.Companion.MIN_TURN_MS|{}MIN_TURN_MS[0]
+            final fun <get-MIN_TURN_MS>(): kotlin/Int // com.donfuldauer.kggml.core/VadConfig.Companion.MIN_TURN_MS.<get-MIN_TURN_MS>|<get-MIN_TURN_MS>(){}[0]
+    }
 }
 
 open class com.donfuldauer.kggml.core/ManualMemoryPressureObserver : com.donfuldauer.kggml.core/MemoryPressureObserver { // com.donfuldauer.kggml.core/ManualMemoryPressureObserver|null[0]
