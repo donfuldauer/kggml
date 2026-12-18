@@ -685,6 +685,28 @@ JNIEXPORT jint JNICALL KGGML_JNI(nativeResultLanguage)(JNIEnv * env, jclass, jlo
     });
 }
 
+/**
+ * kggml_whisper_state_get_timings() (state != 0) or kggml_whisper_get_timings() (#413): `outMs` receives mel, encode,
+ * decode and sample milliseconds, `outCounts` the encoder passes and the sampled tokens.
+ */
+JNIEXPORT jint JNICALL KGGML_JNI(nativeTimings)(JNIEnv * env, jclass, jlong handle, jlong state, jdoubleArray outMs,
+                                                jintArray outCounts) {
+    return jni_guard([&]() -> jint {
+        if (outMs == nullptr || outCounts == nullptr || env->GetArrayLength(outMs) < 4 ||
+            env->GetArrayLength(outCounts) < 2) {
+            return KGGML_STATUS_INVALID_ARGUMENT;
+        }
+        kggml_whisper_timings timings{};
+        const kggml_status status = state != 0 ? kggml_whisper_state_get_timings(state_from_handle(state), &timings)
+                                               : kggml_whisper_get_timings(from_handle(handle), &timings);
+        const std::array<jdouble, 4> ms{timings.mel_ms, timings.encode_ms, timings.decode_ms, timings.sample_ms};
+        const std::array<jint, 2> counts{timings.n_encode, timings.n_decode};
+        env->SetDoubleArrayRegion(outMs, 0, 4, ms.data());
+        env->SetIntArrayRegion(outCounts, 0, 2, counts.data());
+        return static_cast<jint>(status);
+    });
+}
+
 /* ---------------------------------------------------------------------------------------------------- */
 /* Silero VAD (#302)                                                                                     */
 /* ---------------------------------------------------------------------------------------------------- */

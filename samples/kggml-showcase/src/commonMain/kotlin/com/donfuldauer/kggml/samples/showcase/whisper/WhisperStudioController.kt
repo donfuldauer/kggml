@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.ModelLoadException
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
@@ -339,7 +340,8 @@ class WhisperStudioController(
                 state.copy(
                     committed = segments.map { it.toLine() },
                     transcriptLanguage = transcript.detectedLanguageLabel(),
-                    status = transcriptionTiming(audio.durationMs, elapsed) +
+                    // The engine's own timings (#413) when it reports them, else the wall clock around the call.
+                    status = (transcript.timings?.let(::transcriptionTiming) ?: transcriptionTiming(audio.durationMs, elapsed)) +
                         " · ${audio.sampleRate} Hz, ${audio.channels} ch · ${decoding.label} · ${segments.size} segment(s)$vad",
                 )
             }
@@ -437,7 +439,7 @@ class WhisperStudioController(
                 it.copy(
                     partial = null,
                     status = "Completed: ${event.segmentCount} segment(s), " +
-                        "${formatDuration(event.audioDurationMs)} of audio",
+                        "${formatDuration(event.audioDurationMs)} of audio" + streamTiming(event),
                 )
             }
 
@@ -621,6 +623,30 @@ private object WordTime {
 
 /** `12.3 s` for a duration in milliseconds. */
 fun formatDuration(ms: Long): String = "${ms / 1000}.${(ms % 1000) / 100} s"
+
+/**
+ * The status line of a file transcription from the engine's timings (#413):
+ * `Transcribed 2.0 s in 0.50 s (RTF 0.25 · encode 0.10 s · decode 0.20 s)`.
+ */
+@OptIn(ExperimentalKggmlApi::class)
+fun transcriptionTiming(timings: InferenceTimings): String {
+    val parts = listOfNotNull(
+        timings.realTimeFactor?.let { "RTF ${formatDecimal(it, 2)}" },
+        timings.encodeMs?.let { "encode ${formatSeconds(it)}" },
+        timings.decodeMs?.let { "decode ${formatSeconds(it)}" },
+    )
+    val details = if (parts.isEmpty()) "" else parts.joinToString(" · ", prefix = " (", postfix = ")")
+    return "Transcribed ${formatDuration(timings.audioDurationMs ?: 0)} in ${formatSeconds(timings.totalMs)}$details"
+}
+
+/** The real-time factor of a finished stream (#413), ` · RTF 0.31`, or empty when the engine reported none. */
+@OptIn(ExperimentalKggmlApi::class)
+fun streamTiming(event: TranscriptionEvent.Completed): String =
+    event.timings?.realTimeFactor?.let { " · RTF ${formatDecimal(it, 2)}" }.orEmpty()
+
+private fun formatSeconds(ms: Double): String = "${formatDecimal(ms / MS_PER_SECOND, 2)} s"
+
+private const val MS_PER_SECOND = 1_000.0
 
 /**
  * `Transcribed 11.0 s in 0.62 s (RTF 0.06)`: the audio duration, the wall time of `transcribe` and the real-time

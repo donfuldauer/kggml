@@ -44,6 +44,7 @@ internal class TokenLoop(
     private val options: GenerationOptions,
     private val shift: GenerationShift?,
     speculate: Boolean,
+    private val clock: GenerationClock,
 ) {
     private val decoder = Utf8StreamDecoder()
     private val text = StringBuilder()
@@ -88,7 +89,7 @@ internal class TokenLoop(
                 val reason = if (limited) StopReason.MAX_TOKENS else produce(out)
                 if (reason != null) {
                     sendHeld(out)
-                    return out.send(TokenEvent.Completed(produced, reason))
+                    return out.send(TokenEvent.Completed(produced, reason, clock.timings(produced)))
                 }
             }
         } catch (e: InferenceException) {
@@ -127,6 +128,7 @@ internal class TokenLoop(
             pieceText,
             host.logprobs.readIfRequested(bridge, host.model, sampler, options, record),
         )
+        clock.tokenEmitted()
         produced++
         held?.let { send(out, it) }
         if (decoder.pendingBytes > 0) held = event else send(out, event)
@@ -136,7 +138,7 @@ internal class TokenLoop(
     /** Sends [event] (clearing [held]); throws if the engine was closed meanwhile. */
     private suspend fun send(out: ProducerScope<TokenEvent>, event: TokenEvent.Token) {
         held = null
-        out.send(event)
+        clock.waiting { out.send(event) }
         // While `send` was suspended the engine thread was free: close() may have released every native handle.
         if (host.engine.isClosed) throw InferenceCancelledException("LlamaEngine was closed during generation")
     }

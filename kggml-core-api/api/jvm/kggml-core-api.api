@@ -98,6 +98,38 @@ public final class com/donfuldauer/kggml/core/InferenceException$Companion {
 	public static synthetic fun fromNativeError$default (Lcom/donfuldauer/kggml/core/InferenceException$Companion;ILjava/lang/String;Lcom/donfuldauer/kggml/core/ComputeBackend;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/InferenceException;
 }
 
+public final class com/donfuldauer/kggml/core/InferenceTimings {
+	public fun <init> ()V
+	public fun <init> (IDIDLjava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;DLjava/lang/Long;)V
+	public synthetic fun <init> (IDIDLjava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;DLjava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()D
+	public final fun component3 ()I
+	public final fun component4 ()D
+	public final fun component5 ()Ljava/lang/Double;
+	public final fun component6 ()Ljava/lang/Double;
+	public final fun component7 ()Ljava/lang/Double;
+	public final fun component8 ()D
+	public final fun component9 ()Ljava/lang/Long;
+	public final fun copy (IDIDLjava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;DLjava/lang/Long;)Lcom/donfuldauer/kggml/core/InferenceTimings;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/InferenceTimings;IDIDLjava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;DLjava/lang/Long;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/InferenceTimings;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAudioDurationMs ()Ljava/lang/Long;
+	public final fun getDecodeMs ()Ljava/lang/Double;
+	public final fun getEncodeMs ()Ljava/lang/Double;
+	public final fun getGeneratedTokens ()I
+	public final fun getGenerationMs ()D
+	public final fun getGenerationTokensPerSecond ()Ljava/lang/Double;
+	public final fun getPromptMs ()D
+	public final fun getPromptTokens ()I
+	public final fun getPromptTokensPerSecond ()Ljava/lang/Double;
+	public final fun getRealTimeFactor ()Ljava/lang/Double;
+	public final fun getTimeToFirstTokenMs ()Ljava/lang/Double;
+	public final fun getTotalMs ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface annotation class com/donfuldauer/kggml/core/InternalKggmlApi : java/lang/annotation/Annotation {
 }
 
@@ -196,12 +228,18 @@ public abstract interface class com/donfuldauer/kggml/core/TokenEvent {
 
 public final class com/donfuldauer/kggml/core/TokenEvent$Completed : com/donfuldauer/kggml/core/TokenEvent {
 	public fun <init> (ILcom/donfuldauer/kggml/core/StopReason;)V
+	public fun <init> (ILcom/donfuldauer/kggml/core/StopReason;Lcom/donfuldauer/kggml/core/InferenceTimings;)V
+	public synthetic fun <init> (ILcom/donfuldauer/kggml/core/StopReason;Lcom/donfuldauer/kggml/core/InferenceTimings;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun component3 ()Lcom/donfuldauer/kggml/core/InferenceTimings;
 	public final fun copy (ILcom/donfuldauer/kggml/core/StopReason;)Lcom/donfuldauer/kggml/core/TokenEvent$Completed;
+	public final fun copy (ILcom/donfuldauer/kggml/core/StopReason;Lcom/donfuldauer/kggml/core/InferenceTimings;)Lcom/donfuldauer/kggml/core/TokenEvent$Completed;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TokenEvent$Completed;ILcom/donfuldauer/kggml/core/StopReason;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TokenEvent$Completed;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TokenEvent$Completed;ILcom/donfuldauer/kggml/core/StopReason;Lcom/donfuldauer/kggml/core/InferenceTimings;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TokenEvent$Completed;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getStopReason ()Lcom/donfuldauer/kggml/core/StopReason;
+	public final fun getTimings ()Lcom/donfuldauer/kggml/core/InferenceTimings;
 	public final fun getTokenCount ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -280,13 +318,19 @@ public final class com/donfuldauer/kggml/core/TranscriptionEvent$CommittedSegmen
 
 public final class com/donfuldauer/kggml/core/TranscriptionEvent$Completed : com/donfuldauer/kggml/core/TranscriptionEvent {
 	public fun <init> (IJ)V
+	public fun <init> (IJLcom/donfuldauer/kggml/core/InferenceTimings;)V
+	public synthetic fun <init> (IJLcom/donfuldauer/kggml/core/InferenceTimings;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()J
+	public final fun component3 ()Lcom/donfuldauer/kggml/core/InferenceTimings;
 	public final fun copy (IJ)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;
+	public final fun copy (IJLcom/donfuldauer/kggml/core/InferenceTimings;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;
 	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;IJILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;IJLcom/donfuldauer/kggml/core/InferenceTimings;ILjava/lang/Object;)Lcom/donfuldauer/kggml/core/TranscriptionEvent$Completed;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAudioDurationMs ()J
 	public final fun getSegmentCount ()I
+	public final fun getTimings ()Lcom/donfuldauer/kggml/core/InferenceTimings;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

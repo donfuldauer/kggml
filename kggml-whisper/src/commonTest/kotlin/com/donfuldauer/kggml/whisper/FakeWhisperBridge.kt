@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
+import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.runtime.BackendDiagnostics
 import com.donfuldauer.kggml.testing.ConcurrentLog
 import com.donfuldauer.kggml.testing.ConcurrentSet
@@ -27,6 +28,7 @@ internal suspend fun openTestEngine(
     diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
     // No device profile by default, so the tests behave the same on profiled devices.
     deviceProfile: (BackendConfig) -> BackendConfig = { it },
+    timeSource: TimeSource = TimeSource.Monotonic,
 ): WhisperEngine = WhisperEngine.open(
     path,
     config,
@@ -37,7 +39,15 @@ internal suspend fun openTestEngine(
     autoPolicy,
     diagnostics,
     deviceProfile,
+    timeSource,
 )
+
+/** This event without its timings (#413), to compare with an expected [TranscriptionEvent.Completed]. */
+internal fun TranscriptionEvent.untimed(): TranscriptionEvent =
+    if (this is TranscriptionEvent.Completed) copy(timings = null) else this
+
+/** These events without their timings (#413). */
+internal fun List<TranscriptionEvent>.untimed(): List<TranscriptionEvent> = map { it.untimed() }
 
 /** One recorded `kggml_whisper_init_from_file()` call. */
 internal data class InitCall(
@@ -153,6 +163,12 @@ internal class FakeWhisperBridge(
             }
         }
     }
+
+    /** What `kggml_whisper_get_timings` / `kggml_whisper_state_get_timings` report (#413). */
+    var timings: RawTimings = RawTimings(WhisperStatus.OK, 1.0, 20.0, 30.0, 2.0, encodes = 1, decodedTokens = 5)
+
+    /** Runs at the start of every `transcribe` / `transcribeWithState` (e.g. to advance a test clock, #413). */
+    var onTranscribe: () -> Unit = {}
 
     /** Status of every detection (after the gate); OK by default. */
     var detectStatus: Int = WhisperStatus.OK
@@ -318,6 +334,7 @@ internal class FakeWhisperBridge(
 
     override fun transcribe(handle: Long, samples: FloatArray, count: Int, params: RawTranscribeParams): Int {
         checkAlive(handle)
+        onTranscribe()
         transcribes.add(TranscribeCall(handle, samples, count, params))
         if (abortRequested(handle)) {
             lastErrorMessage = "transcription cancelled before it started"
@@ -388,6 +405,16 @@ internal class FakeWhisperBridge(
         checkAlive(handle)
         val (id, probability) = lastLanguages.load()[handle] ?: (-1 to -1f)
         return RawLanguageResult(WhisperStatus.OK, id, probability)
+    }
+
+    override fun timings(handle: Long): RawTimings {
+        checkAlive(handle)
+        return timings
+    }
+
+    override fun stateTimings(state: Long): RawTimings {
+        checkStateAlive(state)
+        return timings
     }
 
     override fun stateResultLanguage(state: Long): RawLanguageResult {
@@ -474,6 +501,7 @@ internal class FakeWhisperBridge(
         checkAlive(handle)
         checkStateAlive(state)
         check(liveStates.items.first { it.first == state }.second == handle) { "state $state used with foreign context" }
+        onTranscribe()
         check(promptCount in 0..promptTokens.size) { "promptCount $promptCount out of range" }
         val call = StateTranscribeCall(
             ordinal = stateCallOrdinal.fetchAndAdd(1),

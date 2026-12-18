@@ -192,6 +192,20 @@ stream owns its own:
   or `java.library.path`. Bundled libraries are extracted next to the runtime's when the runtime itself was extracted
   from its jar, and into a temporary directory of their own when the runtime came from an explicit path.
 
+## Timing statistics
+
+`kggml_whisper_get_timings()` / `kggml_whisper_state_get_timings()` (#413) report where the last transcription on a
+context or streaming state spent its time: `kggml_whisper_timings` holds the milliseconds in the log-mel spectrogram,
+the encoder (language detection included), the decoder (prompt, single-token and batched passes) and sampling, the
+encoder passes and the tokens run through the decoder. whisper.cpp's own `whisper_get_timings()` reads only the
+context's default state, which Kggml never uses, so the patch step (`cmake/kggml-whisper-patch.cmake`) appends two
+hidden accessors that read and reset a state's counters; every transcription resets them when it starts.
+
+`WhisperEngine` turns them into `TranscriptionResult.timings` (experimental `InferenceTimings`: `encodeMs`, `decodeMs`,
+`totalMs` measured on the engine thread, `audioDurationMs` and the derived `realTimeFactor`); a stream's
+`TranscriptionEvent.Completed.timings` sums every decode of the stream, partial hypotheses included.
+`WhisperEngine.loadMs` is how long the last model load took.
+
 ## PCM conversion
 
 whisper.cpp accepts only 16 kHz mono Float32. `kggml_whisper_pcm_to_whisper()` (one-shot) and

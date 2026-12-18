@@ -6,6 +6,7 @@ import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.NativeFailureException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
@@ -21,6 +22,9 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.jvm.JvmName
+import kotlin.time.DurationUnit
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -168,6 +172,8 @@ public class WhisperEngine internal constructor(
     private val diagnostics: BackendDiagnostics,
     /** Fills a config's automatic settings from this device's profile (see [reinitialize]). */
     private val deviceProfile: (BackendConfig) -> BackendConfig,
+    /** The clock of [loadMs] and of every call's [InferenceTimings] (#413). */
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : InferenceEngine {
 
     /** Configuration and outcome of the most recent successful model load. */
@@ -192,6 +198,9 @@ public class WhisperEngine internal constructor(
     private val closed = AtomicBoolean(false)
     private val abortGate = AbortGate()
     private val languages = AtomicReference(ModelLanguages(count = 1, multilingual = false))
+
+    /** [loadMs]: written on the engine thread by every successful model load. */
+    private val loadTime = AtomicReference(0.0)
 
     /** Native context handle. Only read or written on [executor]'s thread; `0` when no model is loaded. */
     private var handle: Long = 0L
@@ -242,6 +251,16 @@ public class WhisperEngine internal constructor(
     /** The GPU whisper.cpp runs on, or `null` on the CPU (see [InferenceEngine.activeDeviceName]). */
     override val activeDeviceName: String?
         get() = state.load().deviceName
+
+    /**
+     * How long the last successful model load took, in milliseconds (the factory's, or the last [reinitialize]'s, with
+     * any backend fallback), measured on the engine thread. Readable from any thread.
+     *
+     * Experimental (#413): timing statistics may change.
+     */
+    @ExperimentalKggmlApi
+    public val loadMs: Double
+        get() = loadTime.load()
 
     /**
      * `whisper_context_params.use_gpu` of the loaded model: always `false` for [ComputeBackend.CPU_ONLY], and while no
@@ -317,13 +336,14 @@ public class WhisperEngine internal constructor(
         val frames = validateShape(samples.size, sampleRate, channels)
         val checked = withCheckedLanguage(options)
         return executor.execute {
+            val started = timeSource.markNow()
             if (sampleRate == SAMPLE_RATE && channels == 1) {
-                runTranscription(samples, samples.size, frames, sampleRate, checked)
+                runTranscription(samples, samples.size, frames, sampleRate, checked, started)
             } else {
                 val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
                     bridge.convertF32(samples, frames, channels, sampleRate, out)
                 }
-                runTranscription(pcm, count, frames, sampleRate, checked)
+                runTranscription(pcm, count, frames, sampleRate, checked, started)
             }
         }
     }
@@ -342,10 +362,11 @@ public class WhisperEngine internal constructor(
         val frames = validateShape(samples.size, sampleRate, channels)
         val checked = withCheckedLanguage(options)
         return executor.execute {
+            val started = timeSource.markNow()
             val (pcm, count) = convert(bridges.get(), frames, sampleRate) { bridge, out ->
                 bridge.convertS16(samples, frames, channels, sampleRate, out)
             }
-            runTranscription(pcm, count, frames, sampleRate, checked)
+            runTranscription(pcm, count, frames, sampleRate, checked, started)
         }
     }
 
@@ -487,7 +508,9 @@ public class WhisperEngine internal constructor(
      *   the input). Indices increase monotonically from 0 and timestamps are milliseconds from the start of the
      *   stream. The text tokens of committed segments are carried forward as `prompt_tokens` of later decodes
      *   ([StreamingOptions.carryPromptTokens]) across pauses and 30 s windows.
-     * - [TranscriptionEvent.Completed] — after [audioFlow] completed and the last turn was committed; the last event.
+     * - [TranscriptionEvent.Completed] — after [audioFlow] completed and the last turn was committed; the last event. Its
+     *   experimental `timings` (#413) sum the encoder, decoder and engine time of every decode of the stream, partials
+     *   included.
      * - [TranscriptionEvent.Error] — a typed [com.donfuldauer.kggml.core.InferenceException] (native failure,
      *   malformed chunk, [abortActiveTranscription], or [close] of the engine, reported as
      *   [InferenceCancelledException]). It is terminal: no event follows it and the flow then **completes
@@ -647,6 +670,7 @@ public class WhisperEngine internal constructor(
 
     private fun loadModel(requested: BackendConfig) {
         check(handle == 0L) { "a model is already loaded" }
+        val started = timeSource.markNow()
         // DTW needs flash attention off (#303): a device profile's `true` gives way, the caller's was rejected before.
         val dtw = options.alignmentHeads != WhisperAlignmentHeads.NONE
         val config = if (dtw && requested.useFlashAttention == true) requested.copy(useFlashAttention = false) else requested
@@ -666,6 +690,7 @@ public class WhisperEngine internal constructor(
             )
             if (result.status == WhisperStatus.OK) {
                 adopt(bridge, result.handle, config, backend, fallback)
+                loadTime.store(started.elapsedNow().toDouble(DurationUnit.MILLISECONDS))
                 return
             }
             val next = backend.fallback
@@ -739,6 +764,7 @@ public class WhisperEngine internal constructor(
         inputFrames: Int,
         inputRate: Int,
         options: TranscriptionOptions,
+        started: TimeMark,
     ): TranscriptionResult {
         val current = loadedHandle()
         val bridge = bridges.get()
@@ -785,6 +811,8 @@ public class WhisperEngine internal constructor(
         }
         val language = bridge.resultLanguage(current)
         bridge.check(language.status, "kggml_whisper_result_language")
+        val timings = bridge.timings(current)
+        bridge.check(timings.status, "kggml_whisper_get_timings")
         return TranscriptionResult(
             segments = segments,
             audioDurationMs = audioDurationMs,
@@ -792,6 +820,7 @@ public class WhisperEngine internal constructor(
             language = WhisperLanguages.CODES.getOrNull(language.id),
             languageProbability = language.probability.takeIf { language.id >= 0 && it >= 0f },
             speechRegions = speechRegions,
+            timings = speechTimings(timings, started.elapsedNow().toDouble(DurationUnit.MILLISECONDS), audioDurationMs),
         )
     }
 
@@ -928,6 +957,7 @@ public class WhisperEngine internal constructor(
         prompt: IntArray,
         promptCount: Int,
     ): StreamedDecode = executor.execute {
+        val started = timeSource.markNow()
         val current = loadedHandle()
         val bridge = bridges.get()
         val stateHandle = slot.ensureState(bridge, current)
@@ -956,7 +986,13 @@ public class WhisperEngine internal constructor(
         for (i in segments.size until total.value) segments += readStreamSegment(bridge, stateHandle, i, options.timestamps)
         val language = bridge.stateResultLanguage(stateHandle)
         bridge.check(language.status, "kggml_whisper_state_result_language")
-        StreamedDecode(segments, WhisperLanguages.CODES.getOrNull(language.id))
+        val timings = bridge.stateTimings(stateHandle)
+        bridge.check(timings.status, "kggml_whisper_state_get_timings")
+        StreamedDecode(
+            segments,
+            WhisperLanguages.CODES.getOrNull(language.id),
+            StreamTimings(timings.encodeMs, timings.decodeMs, started.elapsedNow().toDouble(DurationUnit.MILLISECONDS)),
+        )
     }
 
     /**
@@ -1057,6 +1093,7 @@ public class WhisperEngine internal constructor(
             autoPolicy: WhisperAutoPolicy = WhisperAutoPolicy.BEST_AVAILABLE,
             diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
             deviceProfile: (BackendConfig) -> BackendConfig = ::applyDeviceProfile,
+            timeSource: TimeSource = TimeSource.Monotonic,
         ): WhisperEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
             // A C string ends at the first NUL: native code would load the prefix. The JNI bridge already rejected it
@@ -1072,6 +1109,7 @@ public class WhisperEngine internal constructor(
                 autoPolicy,
                 diagnostics,
                 deviceProfile,
+                timeSource,
             )
             engine.start()
             return engine
@@ -1170,7 +1208,21 @@ internal class StreamSlot(
 }
 
 /** The segments of one streaming decode and the code of the language it decoded with (`null` if unknown). */
-internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?)
+internal class StreamedDecode(val segments: List<StreamedSegment>, val language: String?, val timings: StreamTimings)
+
+/** Where one or more stream decodes spent their time (#413): encoder and decoder ms, and the calls' engine time. */
+internal data class StreamTimings(val encodeMs: Double = 0.0, val decodeMs: Double = 0.0, val totalMs: Double = 0.0) {
+    operator fun plus(other: StreamTimings): StreamTimings =
+        StreamTimings(encodeMs + other.encodeMs, decodeMs + other.decodeMs, totalMs + other.totalMs)
+
+    /** These timings for [audioDurationMs] of audio. */
+    fun toInferenceTimings(audioDurationMs: Long): InferenceTimings =
+        InferenceTimings(encodeMs = encodeMs, decodeMs = decodeMs, totalMs = totalMs, audioDurationMs = audioDurationMs)
+}
+
+/** The [InferenceTimings] of a transcription that took [totalMs] on the engine thread, with its native [timings]. */
+internal fun speechTimings(timings: RawTimings, totalMs: Double, audioDurationMs: Long): InferenceTimings =
+    StreamTimings(timings.encodeMs, timings.decodeMs, totalMs).toInferenceTimings(audioDurationMs)
 
 /**
  * A [LanguageDetection] from one probability per language id (renormalized natively over the model's languages):

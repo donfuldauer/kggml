@@ -7,6 +7,7 @@ import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.InferenceCancelledException
 import com.donfuldauer.kggml.core.InferenceEngine
 import com.donfuldauer.kggml.core.InferenceException
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.InvalidInputException
 import com.donfuldauer.kggml.core.SerialDispatcherFactory
 import com.donfuldauer.kggml.core.SerialExecutor
@@ -24,6 +25,8 @@ import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.plusAssign
 import kotlin.jvm.JvmName
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -296,6 +299,8 @@ public class LlamaEngine internal constructor(
     /** The KV cache storage types of the generation context (F16 from the factory without `kvCache`). Experimental (#295). */
     @property:ExperimentalKggmlApi
     public val kvCacheConfig: KvCacheConfig = KvCacheConfig.DEFAULT,
+    /** The clock of [loadMs] and of every generation's [com.donfuldauer.kggml.core.InferenceTimings] (#413). */
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : InferenceEngine {
 
     private val executor = SerialExecutor("kggml-llama-${nextInstanceId.addAndFetch(1)}", dispatcherFactory)
@@ -305,6 +310,9 @@ public class LlamaEngine internal constructor(
 
     /** [generate] collections between entering and leaving the engine thread (see [close]). */
     private val activeGenerations = AtomicInt(0)
+
+    /** [loadMs]: written once on the engine thread before the factory returns. */
+    private val loadTime = AtomicReference(0.0)
 
     // Native handles and session state: only touched on the executor thread.
     private var model: Long = 0L
@@ -453,6 +461,16 @@ public class LlamaEngine internal constructor(
     @ExperimentalKggmlApi
     public val speculativeStats: LlamaSpeculativeStats?
         get() = draft.stats
+
+    /**
+     * How long loading the model took, in milliseconds: the model, its context (with the GPU warm-up and any backend
+     * fallback), the projector and the draft model, measured on the engine thread. Readable from any thread.
+     *
+     * Experimental (#413): timing statistics may change.
+     */
+    @ExperimentalKggmlApi
+    public val loadMs: Double
+        get() = loadTime.load()
 
     /** Resets [speculativeStats] to zero; a no-op without a draft model. Any thread. Experimental (#299). */
     @ExperimentalKggmlApi
@@ -943,7 +961,11 @@ public class LlamaEngine internal constructor(
 
     internal suspend fun start() {
         try {
-            executor.execute { load() }
+            executor.execute {
+                val started = timeSource.markNow()
+                load()
+                loadTime.store(started.elapsedNow().toDouble(DurationUnit.MILLISECONDS))
+            }
         } catch (failure: Throwable) {
             close()
             throw failure
@@ -1131,6 +1153,7 @@ public class LlamaEngine internal constructor(
         out: ProducerScope<TokenEvent>,
     ) {
         val bridge = bridges.get()
+        val clock = GenerationClock(timeSource)
         var chunks = 0L
         try {
             loras.reconcile(bridges)
@@ -1152,15 +1175,17 @@ public class LlamaEngine internal constructor(
                     // The chunks hold the preprocessed media: release them as soon as they are in the KV cache.
                     val evaluated = chunks
                     chunks = 0L
-                    evaluateMultimodal(bridge, evaluated)
+                    clock.promptEvaluated(evaluateMultimodal(bridge, evaluated))
                 } else {
-                    evaluatePrompt(bridge, promptTokens, options)
+                    val evaluated = evaluatePrompt(bridge, promptTokens, options)
                     acceptPromptHistory(bridge, sampler, promptTokens, options)
                     // Text prompts speculate (#299): the draft catches up with the session first.
                     if (draft.active) throwOnFailure(bridge, draft.sync(bridge, session.snapshot()), "kggml_llama_speculative_sync")
+                    clock.promptEvaluated(evaluated)
                 }
                 val shift = shifting.begin(contextShift, promptTokens.size, prompt.chat)
-                TokenLoop(loopHost, bridge, sampler, options, shift, speculate = draft.active && prompt.media.isEmpty()).run(out)
+                val speculate = draft.active && prompt.media.isEmpty()
+                TokenLoop(loopHost, bridge, sampler, options, shift, speculate, clock).run(out)
             }
         } catch (e: InferenceException) {
             out.send(TokenEvent.Error(e))
@@ -1173,9 +1198,9 @@ public class LlamaEngine internal constructor(
     /**
      * Starts a new session with [chunks] (text + media), leaving the logits of the last prompt token readable, and
      * frees [chunks]. Media positions have no token id: the session records them as [MEDIA_POSITION], which never
-     * matches a prompt token, so no later prompt reuses them as a prefix.
+     * matches a prompt token, so no later prompt reuses them as a prefix. Returns the number of positions evaluated.
      */
-    private suspend fun evaluateMultimodal(bridge: NativeLlamaBridge, chunks: Long) {
+    private suspend fun evaluateMultimodal(bridge: NativeLlamaBridge, chunks: Long): Int {
         val result = try {
             clearSessionOnThread(bridge)
             bridge.mtmdEvalChunks(projector, context, chunks, 0, SESSION_SEQ, true)
@@ -1187,10 +1212,14 @@ public class LlamaEngine internal constructor(
             throwAfterCleanup(bridge, result.status, "kggml_llama_mtmd_eval_chunks") { clearSessionOnThread(bridge) }
         }
         session.set(IntArray(maxOf(result.value, 16)) { MEDIA_POSITION }, result.value)
+        return result.value
     }
 
-    /** Evaluates the part of [tokens] not already in the session, leaving the logits of the last token readable. */
-    private suspend fun evaluatePrompt(bridge: NativeLlamaBridge, tokens: IntArray, options: GenerationOptions) {
+    /**
+     * Evaluates the part of [tokens] not already in the session, leaving the logits of the last token readable; returns
+     * the number of tokens evaluated.
+     */
+    private suspend fun evaluatePrompt(bridge: NativeLlamaBridge, tokens: IntArray, options: GenerationOptions): Int {
         var keep = if (options.reusePromptCache) session.commonPrefix(tokens) else 0
         // At least the last prompt token is re-evaluated: its logits are not part of the KV cache.
         if (keep == tokens.size) keep--
@@ -1206,6 +1235,7 @@ public class LlamaEngine internal constructor(
             throwAfterCleanup(bridge, status, "kggml_llama_decode") { truncateSession(bridge, keep) }
         }
         session.append(tokens, keep, tokens.size - keep)
+        return tokens.size - keep
     }
 
     /**
@@ -1270,6 +1300,7 @@ public class LlamaEngine internal constructor(
             autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
             diagnostics: BackendDiagnostics = BackendDiagnostics.Runtime,
             kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
+            timeSource: TimeSource = TimeSource.Monotonic,
         ): LlamaEngine {
             require(modelPath.isNotEmpty()) { "modelPath must not be empty" }
             require('\u0000' !in modelPath) { "modelPath must not contain NUL characters" }
@@ -1284,6 +1315,7 @@ public class LlamaEngine internal constructor(
                 autoPolicy,
                 diagnostics,
                 kvCache,
+                timeSource,
             )
             engine.start()
             return engine
@@ -1367,6 +1399,7 @@ private suspend fun Flow<TokenEvent>.collectResult(options: GenerationOptions): 
     val tokens = ArrayList<Int>()
     val logprobs = if (options.sampler.topLogprobs > 0) ArrayList<TokenLogprobs>() else null
     var reason: StopReason? = null
+    var timings: InferenceTimings? = null
     collect { event ->
         when (event) {
             is TokenEvent.Token -> {
@@ -1374,7 +1407,10 @@ private suspend fun Flow<TokenEvent>.collectResult(options: GenerationOptions): 
                 tokens += event.tokenId
                 if (logprobs != null) logprobs += event.logprobs ?: error("token ${event.index} has no log-probabilities")
             }
-            is TokenEvent.Completed -> reason = event.stopReason
+            is TokenEvent.Completed -> {
+                reason = event.stopReason
+                timings = event.timings
+            }
             is TokenEvent.Error -> throw event.exception
         }
     }
@@ -1383,5 +1419,6 @@ private suspend fun Flow<TokenEvent>.collectResult(options: GenerationOptions): 
         tokens.toIntArray(),
         reason ?: error("generation ended without completion"),
         logprobs,
+        timings,
     )
 }

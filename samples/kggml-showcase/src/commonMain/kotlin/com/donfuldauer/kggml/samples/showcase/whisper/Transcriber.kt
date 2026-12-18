@@ -3,6 +3,7 @@ package com.donfuldauer.kggml.samples.showcase.whisper
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.samples.showcase.formatDecimal
 import com.donfuldauer.kggml.samples.showcase.models.ReleasableEngine
@@ -89,12 +90,15 @@ interface Transcriber : ReleasableEngine {
  *
  * @property speechRegions with Silero VAD, how many speech regions were decoded (`TranscriptionResult.speechRegions`,
  *   #302); `null` without VAD.
+ * @property timings the engine's timings of the transcription (`TranscriptionResult.timings`, #413), `null` when it
+ *   reported none.
  */
 data class FileTranscript(
     val segments: List<TranscriptionEvent.CommittedSegment>,
     val language: String? = null,
     val languageProbability: Float? = null,
     val speechRegions: Int? = null,
+    val timings: InferenceTimings? = null,
 )
 
 /** One language of a detection (`LanguageProbability`): whisper's code and English name, and its probability. */
@@ -147,7 +151,7 @@ class WhisperTranscriber(private val engine: WhisperEngine, override val vadMode
         options = studioStreamingOptions(wordTimestamps, fitAudio, sileroVad),
     )
 
-    @OptIn(ExperimentalKggmlApi::class) // TranscriptionResult.language (#301) and speechRegions (#302)
+    @OptIn(ExperimentalKggmlApi::class) // TranscriptionResult.language (#301), speechRegions (#302) and timings (#413)
     override suspend fun transcribe(
         audio: PcmAudio,
         decoding: StudioDecoding,
@@ -164,6 +168,7 @@ class WhisperTranscriber(private val engine: WhisperEngine, override val vadMode
             language = result.language,
             languageProbability = result.languageProbability,
             speechRegions = result.speechRegions?.size,
+            timings = result.timings,
         )
     }
 

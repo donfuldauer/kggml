@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.llama
 
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.StopReason
 import com.donfuldauer.kggml.core.TokenLogprobs
 import com.donfuldauer.kggml.llama.grammar.JsonSchemaToGbnf
@@ -441,14 +442,20 @@ public data class LlamaModelInfo(
  * @property logprobs the log-probabilities of [tokens], index-aligned with it, when they were requested
  *   ([SamplerOptions.topLogprobs] `> 0`), otherwise `null`. Experimental (#298): reading it requires
  *   `@OptIn(ExperimentalKggmlApi::class)`; passing it to the constructor or `copy` uses experimental API.
+ * @property timings how long the generation took: prompt and generation speed, time to first token (#413); `null` only
+ *   for results built by hand. Experimental, like [logprobs].
  */
 public data class GenerationResult(
     val text: String,
     val tokens: IntArray,
     val stopReason: StopReason,
     @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val logprobs: List<TokenLogprobs>? = null,
+    @IntroducedAt("0.6.0") @property:ExperimentalKggmlApi val timings: InferenceTimings? = null,
 ) {
-    /** Results are equal when their [text], [tokens] (by content), [stopReason] and [logprobs] are equal. */
+    /**
+     * Results are equal when their [text], [tokens] (by content), [stopReason] and [logprobs] are equal. [timings] are
+     * not compared: two runs of the same deterministic generation give equal results.
+     */
     override fun equals(other: Any?): Boolean =
         other is GenerationResult && other.text == text && other.tokens.contentEquals(tokens) &&
             other.stopReason == stopReason && other.logprobs == logprobs

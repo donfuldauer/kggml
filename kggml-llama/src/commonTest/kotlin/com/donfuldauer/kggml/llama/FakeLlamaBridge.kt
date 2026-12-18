@@ -12,6 +12,7 @@ import com.donfuldauer.kggml.testing.update
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.plusAssign
+import kotlin.time.TimeSource
 
 /** Opens a [LlamaEngine] on [bridge]: the common entry point of the engine tests. */
 internal suspend fun openTestEngine(
@@ -24,6 +25,7 @@ internal suspend fun openTestEngine(
     autoPolicy: LlamaAutoPolicy = LlamaAutoPolicy.BEST_AVAILABLE,
     diagnostics: BackendDiagnostics = FakeBackendDiagnostics(),
     kvCache: KvCacheConfig = KvCacheConfig.DEFAULT,
+    timeSource: TimeSource = TimeSource.Monotonic,
 ): LlamaEngine = LlamaEngine.open(
     "/models/tiny.gguf",
     config,
@@ -35,6 +37,7 @@ internal suspend fun openTestEngine(
     autoPolicy,
     diagnostics,
     kvCache,
+    timeSource,
 )
 
 internal data class TokenizeCall(val prompt: String, val media: List<RawMedia>, val addSpecial: Boolean, val parseSpecial: Boolean)

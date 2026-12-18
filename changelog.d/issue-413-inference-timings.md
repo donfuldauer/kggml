@@ -1,0 +1,8 @@
+### New APIs
+
+- **Inference timing statistics** (#413): `TokenEvent.Completed.timings` and `GenerationResult.timings` report the prompt and generation speed (tokens per second) and the time to first token of every llama generation and chat, `TranscriptionResult.timings` and a stream's `TranscriptionEvent.Completed.timings` the Whisper encoder and decoder time and the real-time factor, and `LlamaEngine.loadMs` / `WhisperEngine.loadMs` the model load time. Times are measured on the engine's thread, so waiting for the engine or for a slow collector is left out (`InferenceTimings`, experimental). The native whisper library exports `kggml_whisper_get_timings()` / `kggml_whisper_state_get_timings()`.
+- The showcase's chat and Whisper Studio status lines show the engine-reported tok/s, time to first token and real-time factor (#413).
+
+### Upgrading
+
+- `TokenEvent.Completed`, `TranscriptionEvent.Completed` and `TranscriptionResult` returned by the engines now carry `timings` (#413), which take part in their data-class equality: a test that compares them with one built by hand compares `copy(timings = null)` or the individual properties instead. `GenerationResult` equality ignores `timings`.

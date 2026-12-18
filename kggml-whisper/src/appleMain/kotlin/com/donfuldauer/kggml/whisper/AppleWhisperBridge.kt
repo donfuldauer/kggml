@@ -18,6 +18,7 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_backend
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_segment_token_data
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_speech_region
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_get_timings
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_has_coreml
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_init_from_file
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_is_multilingual
@@ -47,10 +48,12 @@ import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment_token_data
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_segment_tokens
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_speech_region
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_get_timings
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_result_language
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_segment_count
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_state_speech_region_count
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_system_info
+import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_timings
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_token
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe
 import com.donfuldauer.kggml.whisper.cinterop.kggml_whisper_transcribe_default_params
@@ -243,6 +246,23 @@ internal object AppleWhisperBridge : NativeWhisperBridge {
         val status = kggml_whisper_state_result_language(stateOf(state), id.ptr, probability.ptr).toInt()
         RawLanguageResult(status, id.value, probability.value)
     }
+
+    override fun timings(handle: Long): RawTimings = memScoped {
+        val out = alloc<kggml_whisper_timings>()
+        out.toRaw(kggml_whisper_get_timings(context(handle), out.ptr).toInt())
+    }
+
+    override fun stateTimings(state: Long): RawTimings = memScoped {
+        val out = alloc<kggml_whisper_timings>()
+        out.toRaw(kggml_whisper_state_get_timings(stateOf(state), out.ptr).toInt())
+    }
+
+    private fun kggml_whisper_timings.toRaw(status: Int): RawTimings =
+        if (status != WhisperStatus.OK) {
+            RawTimings(status)
+        } else {
+            RawTimings(status, mel_ms, encode_ms, decode_ms, sample_ms, n_encode, n_decode)
+        }
 
     override fun stateCreate(handle: Long): RawHandleResult = memScoped {
         val out = alloc<CPointerVar<kggml_whisper_state>>()

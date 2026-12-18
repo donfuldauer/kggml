@@ -2,6 +2,7 @@ package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.ComputeBackend
 import com.donfuldauer.kggml.core.ExperimentalKggmlApi
+import com.donfuldauer.kggml.core.InferenceTimings
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionWord
 import com.donfuldauer.kggml.whisper.streaming.VadConfig
@@ -510,6 +511,8 @@ public data class WhisperSegment(
  *   when the input held no speech, and then [segments] is empty too); `null` without VAD. Experimental: VAD options and
  *   results may change (#302). Reading it requires `@OptIn(ExperimentalKggmlApi::class)`; passing it to the
  *   constructor or `copy` uses experimental API.
+ * @property timings how long the transcription took: encoder and decoder time, the call's engine time and the
+ *   real-time factor (#413); `null` only for results built by hand. Experimental, like [speechRegions].
  */
 public data class TranscriptionResult(
     val segments: List<WhisperSegment>,
@@ -518,6 +521,7 @@ public data class TranscriptionResult(
     @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val language: String? = null,
     @IntroducedAt("0.4.0") @property:ExperimentalKggmlApi val languageProbability: Float? = null,
     @IntroducedAt("0.5.0") @property:ExperimentalKggmlApi val speechRegions: List<SpeechRegion>? = null,
+    @IntroducedAt("0.6.0") @property:ExperimentalKggmlApi val timings: InferenceTimings? = null,
 ) {
     /** All segment texts concatenated and trimmed. */
     public val text: String
@@ -525,5 +529,5 @@ public data class TranscriptionResult(
 
     /** The result as transcription events: every segment as committed, followed by [TranscriptionEvent.Completed]. */
     public fun toEvents(): List<TranscriptionEvent> =
-        segments.map { it.toEvent() } + TranscriptionEvent.Completed(segments.size, audioDurationMs)
+        segments.map { it.toEvent() } + TranscriptionEvent.Completed(segments.size, audioDurationMs, timings)
 }

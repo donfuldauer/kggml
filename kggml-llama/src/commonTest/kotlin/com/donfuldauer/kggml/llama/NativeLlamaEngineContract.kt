@@ -635,6 +635,31 @@ abstract class NativeLlamaEngineContract {
     }
 
     @Test
+    fun generationsReportTheirTimings() = nativeTest {
+        cpuEngine().use { engine ->
+            assertTrue(engine.loadMs > 0.0, "load: ${engine.loadMs}")
+            val result = engine.greedy("ab z ab", 6, reuse = false)
+            val timings = assertNotNull(result.timings)
+            assertEquals(result.tokens.size, timings.generatedTokens)
+            assertTrue(timings.promptTokens > 0, "$timings")
+            assertTrue(timings.promptMs > 0.0 && timings.generationMs > 0.0, "$timings")
+            assertEquals(timings.promptMs + timings.generationMs, timings.totalMs, 1e-6)
+            val firstToken = assertNotNull(timings.timeToFirstTokenMs)
+            assertTrue(firstToken > timings.promptMs && firstToken <= timings.totalMs, "$timings")
+            assertNotNull(timings.generationTokensPerSecond)
+            val events = engine.generate("ab", GenerationOptions.GREEDY.copy(maxTokens = 3)).toList()
+            val completed = assertIs<TokenEvent.Completed>(events.last())
+            assertEquals(events.count { it is TokenEvent.Token }, assertNotNull(completed.timings).generatedTokens)
+        }
+        chatEngine().use { engine ->
+            val reply = engine.chatText(listOf(ChatMessage.user("ab")), TWO_LETTERS)
+            val timings = assertNotNull(reply.timings)
+            assertEquals(reply.tokens.size, timings.generatedTokens)
+            assertTrue(timings.promptTokens > 0 && timings.totalMs > 0.0, "$timings")
+        }
+    }
+
+    @Test
     fun followUpTurnsReuseTheSessionAndMatchAFreshEvaluation() = nativeTest {
         val first = listOf(ChatMessage.user("ab"))
         lateinit var second: List<ChatMessage>

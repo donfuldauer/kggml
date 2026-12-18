@@ -693,6 +693,25 @@ suspend fun summarize(samples: ShortArray): String {
 }
 ```
 
+Every generation and transcription reports how long it took (experimental, #413): `GenerationResult.timings` and
+`TokenEvent.Completed.timings` hold the prompt and generation speed and the time to first token, a Whisper
+`TranscriptionResult` (and a stream's `TranscriptionEvent.Completed`) the encoder and decoder time and the real-time
+factor, and every engine its model load time (`loadMs`). They are measured on the engine's thread, so time spent
+waiting for the engine or for a slow collector is left out:
+
+<!-- snippet: inference-timings -->
+```kotlin
+// Timing statistics are experimental API (README, "Versioning and API stability").
+@OptIn(ExperimentalKggmlApi::class)
+suspend fun logSpeed(llama: LlamaEngine, whisper: WhisperEngine, pcm: FloatArray) {
+    val generation = llama.generateText("Write a haiku about the sea.").timings ?: return
+    println("prompt ${generation.promptTokensPerSecond} tok/s, generation ${generation.generationTokensPerSecond} tok/s")
+    println("first token after ${generation.timeToFirstTokenMs} ms; model loaded in ${llama.loadMs} ms")
+    val transcription = whisper.transcribe(pcm).timings ?: return
+    println("real-time factor ${transcription.realTimeFactor}, encoder ${transcription.encodeMs} ms")
+}
+```
+
 See [`kggml-llama/README.md`](kggml-llama/README.md) for details.
 
 ### Image generation (`kggml-diffusion`)

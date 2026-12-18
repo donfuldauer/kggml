@@ -547,6 +547,26 @@ KGGML_WHISPER_API kggml_status kggml_whisper_get_segment_token_data(const kggml_
 KGGML_WHISPER_API kggml_status kggml_whisper_result_language(const kggml_whisper_context * context, int32_t * out_id,
                                                              float * out_probability);
 
+/**
+ * Where the last kggml_whisper_transcribe() spent its time (#413), from whisper.cpp's per-state counters, which each
+ * transcription resets when it starts. Times in milliseconds.
+ */
+typedef struct kggml_whisper_timings {
+    double mel_ms;    /**< log-mel spectrogram */
+    double encode_ms; /**< encoder passes, including language detection */
+    double decode_ms; /**< decoder passes: prompt, single-token and batched */
+    double sample_ms; /**< token sampling */
+    int32_t n_encode; /**< encoder passes */
+    int32_t n_decode; /**< tokens run through the decoder (prompt included, every decoder and fallback) */
+} kggml_whisper_timings;
+
+/**
+ * Timings of the last kggml_whisper_transcribe() on `context` (zero before the first one, and for a transcription
+ * that decoded nothing, e.g. no speech under a VAD).
+ */
+KGGML_WHISPER_API kggml_status kggml_whisper_get_timings(const kggml_whisper_context * context,
+                                                         kggml_whisper_timings * out);
+
 /* ------------------------------------------------------------------------------------------------------ */
 /* Streaming states (whisper_init_state / whisper_free_state)                                              */
 /* ------------------------------------------------------------------------------------------------------ */
@@ -641,6 +661,10 @@ KGGML_WHISPER_API kggml_status kggml_whisper_state_get_speech_region(const kggml
 /** kggml_whisper_result_language() for the last successful kggml_whisper_transcribe_with_state() on `state`. */
 KGGML_WHISPER_API kggml_status kggml_whisper_state_result_language(const kggml_whisper_state * state, int32_t * out_id,
                                                                    float * out_probability);
+
+/** kggml_whisper_get_timings() for the last kggml_whisper_transcribe_with_state() on `state`. */
+KGGML_WHISPER_API kggml_status kggml_whisper_state_get_timings(const kggml_whisper_state * state,
+                                                               kggml_whisper_timings * out);
 
 #ifdef __cplusplus
 }

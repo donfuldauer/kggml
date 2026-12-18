@@ -98,6 +98,9 @@ internal class WhisperStream(
         private var partialTurnSamples = 0
         private var committed = 0
 
+        /** The sums over every decode of the stream, partials included (#413). */
+        private var timings = StreamTimings()
+
         /** With automatic language: the language of the last committed turn, reused by partial decodes. */
         private val autoLanguage = options.transcription.language.let { it == null || it == WhisperLanguages.AUTO }
         private var lastLanguage: String? = null
@@ -146,7 +149,8 @@ internal class WhisperStream(
                 if (done && ring.available == 0) {
                     vad.flush()
                     commitPending(slot, prompt)
-                    out.send(TranscriptionEvent.Completed(committed, inputFrames.load() * 1_000L / sampleRate))
+                    val durationMs = inputFrames.load() * 1_000L / sampleRate
+                    out.send(TranscriptionEvent.Completed(committed, durationMs, timings.toInferenceTimings(durationMs)))
                     return
                 }
                 maybeDecodePartial(slot, prompt)
@@ -184,6 +188,7 @@ internal class WhisperStream(
                     prompt.tokens,
                     prompt.size,
                 )
+                timings += decode.timings
                 if (autoLanguage) lastLanguage = decode.language
                 val segments = decode.segments
                 val turnStartMs = samplesToMs(turn.startSample)
@@ -216,7 +221,9 @@ internal class WhisperStream(
             // Partials skip the detection once a turn has told the stream which language is spoken.
             val language = lastLanguage
             val options = if (language != null) partialOptions.copy(language = language) else partialOptions
-            val segments = engine.decodeStream(slot, partialBuffer, n, options, prompt.tokens, prompt.size).segments
+            val decode = engine.decodeStream(slot, partialBuffer, n, options, prompt.tokens, prompt.size)
+            timings += decode.timings
+            val segments = decode.segments
             val text = segments.joinToString(separator = "") { it.text }
             if (text.isBlank()) return
             val startMs = samplesToMs(start)
