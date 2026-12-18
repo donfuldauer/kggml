@@ -28,6 +28,7 @@
 #include <vector>
 
 // common/common.cpp:464-477.
+// NOLINTNEXTLINE(cert-dcl50-cpp): the variadic signature common/common.h declares and the chat layer calls.
 std::string string_format(const char * fmt, ...) {
     va_list ap;
     va_list ap2;
@@ -183,7 +184,7 @@ void common_sampling_add_grammar_triggers(common_params_sampling & sampling, con
 
 // common/log.h: LOG_TMPL logs when its verbosity <= common_log_get_verbosity_thold(). Every level is >= 0
 // (LOG_LEVEL_OUTPUT), so a threshold of -1 turns all logging off and common_log_add() is never reached.
-int common_log_get_verbosity_thold(void) {
+int common_log_get_verbosity_thold() {
     return -1;
 }
 
@@ -191,4 +192,5 @@ struct common_log * common_log_main() {
     return nullptr;
 }
 
+// NOLINTNEXTLINE(cert-dcl50-cpp): the variadic signature common/log.h declares for its LOG_* macros.
 void common_log_add(struct common_log * /* log */, enum ggml_log_level /* level */, const char * /* fmt */, ...) {}
