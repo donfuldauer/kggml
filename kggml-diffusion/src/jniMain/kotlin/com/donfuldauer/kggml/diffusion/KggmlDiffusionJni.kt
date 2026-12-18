@@ -18,18 +18,18 @@ internal object KggmlDiffusionJni {
 
     /**
      * backend, gpu_device, n_threads, use_mmap, flash_attn, offload_params_to_cpu, keep_clip_on_cpu, keep_vae_on_cpu,
-     * vae_decode_only, weight_type.
+     * vae_decode_only, weight_type, tae_preview_only.
      */
-    const val CONTEXT_PARAM_COUNT: Int = 10
+    const val CONTEXT_PARAM_COUNT: Int = 11
 
     /** backend, uses_gpu, n_threads, supports_image_generation, default_sample_method, spatial_multiple, vae_encoder. */
     const val CONTEXT_INFO_COUNT: Int = 7
 
     /**
      * width, height, sample_steps, sample_method, scheduler, clip_skip, vae_tiling, init width / height / channels,
-     * mask width / height / channels.
+     * mask width / height / channels, preview_mode, preview_interval, preview_noisy.
      */
-    const val GENERATE_INT_COUNT: Int = 13
+    const val GENERATE_INT_COUNT: Int = 16
 
     /** cfg_scale, distilled_guidance, strength. */
     const val GENERATE_FLOAT_COUNT: Int = 3
@@ -64,7 +64,7 @@ internal object KggmlDiffusionJni {
     /**
      * txt2img, or image-to-image with [initPixels] (+ inpainting with [maskPixels]); their dimensions travel in [ints].
      * The native side copies them before the call (nothing is pinned during inference). [listener] (may be null) is
-     * called back on this thread for every progress point. On OK [outDims] holds width, height, channels and
+     * called back on this thread for every progress point and every requested live preview (#410). On OK [outDims] holds width, height, channels and
      * `outPixels[0]` the RGB8 pixels; the native image buffer is always freed before returning.
      */
     @JvmStatic external fun nativeGenerate(
@@ -95,7 +95,9 @@ internal object KggmlDiffusionJni {
 
     /**
      * Test hook: the real generation machinery with [encodeTiles] VAE encode tiles, [steps] simulated steps and
-     * [decodeTiles] VAE decode tiles (0 = no such phase), and a deterministic RGB8 gradient.
+     * [decodeTiles] VAE decode tiles (0 = no such phase), and a deterministic RGB8 gradient. [preview] = preview_mode,
+     * preview_interval, preview_noisy (#410; `null` = none): the simulated steps then emit latent-resolution frames with
+     * pixel (x, y) = {step, x, y} through the real preview dispatch, scaled up to [width] x [height].
      */
     @JvmStatic external fun nativeTestSimulateGenerate(
         handle: Long,
@@ -104,6 +106,7 @@ internal object KggmlDiffusionJni {
         decodeTiles: Int,
         width: Int,
         height: Int,
+        preview: IntArray?,
         listener: DiffusionProgressListener?,
         outDims: IntArray,
         outPixels: Array<ByteArray?>,

@@ -38,6 +38,7 @@ engine.generate(params).collect { event ->
         is DiffusionEvent.Progress -> println("${event.phase} ${event.step}/${event.totalSteps}")
         is DiffusionEvent.Completed -> show(event.image) // RGB8: width * height * 3 bytes
         is DiffusionEvent.Error -> throw event.exception
+        else -> Unit // DiffusionEvent.Preview: only with DiffusionGenerationParams.preview (see "Live previews")
     }
 }
 
@@ -55,6 +56,7 @@ engine.close()
 | `generateImage(params, onProgress)` | Collects `generate` and returns the `DiffusionImage`, throwing the typed `InferenceException` of an `Error`. |
 | `generate(params, DiffusionImageToImageParams)` / `generateImage(params, imageToImage, onProgress)` | Image-to-image and inpainting (experimental, [below](#image-to-image-and-inpainting)): starts from an init image instead of noise. Needs `DiffusionEngineOptions(imageToImage = true)`. With `vaeTiling = true`, `VAE_ENCODE_TILES` progress comes before the denoising steps. |
 | `DiffusionGenerationParams` | `prompt` (non-blank), `negativePrompt`, `width` / `height` (positive multiples of 8, `<= 16384`; `generate()` also requires multiples of the loaded model's `modelInfo.dimensionMultiple`: 64 for SD 1.x / 2.x / XL), `sampleSteps` (`1..10000`), `cfgScale` (finite, `>= 0`; `1` disables CFG), `distilledGuidance` (Flux-style models), `seed` (`< 0` = random), `sampler` / `scheduler` (`MODEL_DEFAULT` = stable-diffusion.cpp's per-model choice), `clipSkip`, `vaeTiling`. Validated on construction (`IllegalArgumentException`) before any native call. |
+| `DiffusionPreview` / `DiffusionEvent.Preview` | Live previews while denoising (experimental, [below](#live-previews)): `DiffusionGenerationParams(preview = DiffusionPreview(...))` adds `Preview(step, totalSteps, image)` events before the step's `Progress`. |
 | `DiffusionImage` | `width`, `height`, `channels` (3) and packed, row-major RGB8 `pixels` without row padding. The bytes are copied out of the native buffer, which is freed (`kggml_diffusion_image_free`) before `generate` returns — on success, failure and cancellation alike. Also the input of image-to-image: an RGB init image and a 1-channel mask. |
 | `DiffusionPhase` | `DENOISING` (sampler steps), `VAE_TILES` (tiles of a tiled VAE decode, after the steps), `VAE_ENCODE_TILES` (experimental: tiles of the tiled VAE encode of an image-to-image request, before the steps). The phase comes from native code (`kggml_diffusion_progress_phase()`). |
 | `abortActiveGeneration()`, `close()`, `closeAndAwait()`, `isGenerating`, `activeBackend`, `usesGpu`, `modelInfo`, `DiffusionEngine.nativeInfo()` | Control and introspection. `modelInfo.dimensionMultiple` is the size multiple the loaded model needs (64 for SD 1.x / 2.x / XL, 8 or 16 for Flux / SD3 / other DiT models); `generate()` rejects other sizes before any native work. `close()` is idempotent and safe from any thread; it schedules the native release and returns, `closeAndAwait()` also suspends until the model's memory is freed. |
@@ -108,6 +110,48 @@ suspend fun refine(modelPath: String, photo: DiffusionImage, mask: DiffusionImag
 - **Out of scope.** Reference images of edit models (Flux Kontext, Qwen-Image-Edit, FLUX.2), ControlNet control
   images, PhotoMaker, hires fix and encoded (PNG / JPEG) input. Decode pictures with the platform's image APIs into a
   `DiffusionImage` first.
+
+## Live previews
+
+A generation can show the picture forming, so a user can cancel a bad seed after a few steps instead of waiting for
+the whole run (#410, `@ExperimentalKggmlApi`):
+
+```kotlin
+val params = DiffusionGenerationParams(
+    prompt = "a lighthouse on a cliff at sunset",
+    sampleSteps = 20,
+    preview = DiffusionPreview(mode = DiffusionPreviewMode.PROJECTION, everySteps = 2),
+)
+engine.generate(params).collect { event ->
+    when (event) {
+        is DiffusionEvent.Preview -> showPreview(event.image) // width x height RGB, step event.step of event.totalSteps
+        is DiffusionEvent.Progress -> updateBar(event.step, event.totalSteps)
+        is DiffusionEvent.Completed -> show(event.image)
+        is DiffusionEvent.Error -> throw event.exception
+    }
+}
+```
+
+| `DiffusionPreviewMode` | Cost per preview | Needs |
+| --- | --- | --- |
+| `PROJECTION` (default) | Nearly free: a fixed linear latent-to-RGB projection at latent resolution (1/8 of the size), scaled up; blurry and colour-approximate | Nothing; models without a known projection (stable-diffusion.cpp has one for SD 1.x / 2.x / XL, SD3, Flux, Wan and others) send no previews |
+| `TAESD` | A decode with the tiny autoencoder: close to the final picture at a fraction of a VAE decode | `DiffusionModelFiles.taesdPath`; without it `generate()` throws `InvalidInputException` |
+| `VAE` | A full VAE decode per preview, about as slow as the final decode | Nothing |
+
+- `everySteps` (`1..10000`, default `1`): a preview every *n* denoising steps. `denoised = false` previews the noisy
+  latent the sampler works on instead of its denoised estimate.
+- Every preview is `width` × `height` RGB like the final image. It arrives just before the `Progress` of its step.
+  Previews never slow the sampler down on the Kotlin side: when the collector is slower than the previews, older ones
+  are dropped and only the newest is delivered (progress events are never dropped).
+- With a `taesdPath`, stable-diffusion.cpp decodes the **final** image with TAESD too. To keep the full VAE for the
+  final image and use TAESD only for previews, load with `DiffusionEngineOptions(previewTaesdOnly = true)`.
+- Cancellation is unchanged: `abortActiveGeneration()` and a cancelled collector stop the generation at the next step.
+  A TAESD or VAE preview decode in flight finishes first. A listener that throws inside the native preview callback
+  aborts the generation at the next progress point.
+- stable-diffusion.cpp's preview hook is process-wide; the native layer dispatches it per generating thread, so
+  concurrent engines each receive only their own previews (`native/README.md`).
+
+The showcase's Image Studio shows the projection preview of every step ("Live preview while denoising").
 
 ## Backends
 
@@ -247,6 +291,23 @@ Android phone with `BackendConfig(ComputeBackend.GPU_VULKAN)` and an iPhone with
 5. With `vaeTiling = true`: `VAE_ENCODE_TILES` progress arrives before `DENOISING`, then `VAE_TILES`.
 6. Load without `imageToImage`: the image-to-image overload throws `IllegalStateException` at once.
 7. In the showcase's Diffusion Studio, "Refine this image" at strength 0.5 produces a variation of the shown image.
+
+### Manual check: live previews (#410)
+
+With SD-Turbo (`sd_turbo-f16-q8_0.gguf`) and an SD 1.5 checkpoint, on the desktop, an Android phone and an iPhone:
+
+1. `generate(DiffusionGenerationParams(prompt = "a lighthouse on a cliff at sunset", sampleSteps = 20, seed = 42,
+   preview = DiffusionPreview()))`: a `Preview` arrives before each `DENOISING` `Progress` from step 1 on, each
+   512×512; written out as PPMs (`P6 512 512 255\n` + `pixels`), the frames show the composition sharpening towards the
+   final image (blurry, approximate colours) and the last one resembles it.
+2. With the same seed and no `preview`, the final image is identical to the one with previews.
+3. Load with `DiffusionModelFiles(modelPath = ..., taesdPath = "taesd.safetensors")` and
+   `DiffusionEngineOptions(previewTaesdOnly = true)`, generate with `DiffusionPreview(DiffusionPreviewMode.TAESD,
+   everySteps = 5)`: four previews close to the final picture, and the final image is the full-VAE one (identical to
+   step 2's). `VAE` mode gives the same number of previews, each about as slow as the final decode.
+4. Cancel after the third preview: no further preview or progress arrives after the step in flight.
+5. In the showcase's Diffusion Studio, "Live preview while denoising" shows the forming picture above the progress bar
+   and the result replaces it when the generation finishes.
 
 ### Manual check: OpenCL on an Adreno phone
 

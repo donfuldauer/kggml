@@ -49,6 +49,9 @@ struct kggml_diffusion_context {
     /// kggml_diffusion_test_set_vae_encoder().
     bool vae_decode_only = true;
 
+    /// Created with a taesd_path: KGGML_DIFFUSION_PREVIEW_TAE previews are accepted (#410).
+    bool has_taesd = false;
+
     /// Spatial multiple of a test stub (no model, #304): the multiple-of-8 lower bound every model shares.
     int32_t stub_spatial_multiple = 8;
 

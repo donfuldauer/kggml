@@ -58,6 +58,7 @@ object DiffusionStudioTags {
     const val CFG_LABEL = "sd-cfg-label"
     const val SEED = "sd-seed"
     const val RANDOM_SEED = "sd-random-seed"
+    const val LIVE_PREVIEW = "sd-live-preview"
     const val RANDOMIZE = "sd-randomize"
     const val GENERATE = "sd-generate"
     const val REFINE = "sd-refine"
@@ -70,6 +71,7 @@ object DiffusionStudioTags {
     const val PROGRESS = "sd-progress"
     const val PROGRESS_LABEL = "sd-progress-label"
     const val IMAGE = "sd-image"
+    const val PREVIEW_IMAGE = "sd-preview-image"
     const val IMAGE_INFO = "sd-image-info"
     const val EXPORT_PATH = "sd-export-path"
     const val EXPORT = "sd-export"
@@ -240,6 +242,15 @@ fun DiffusionStudioContent(
             )
             Text("New random seed for every image")
         }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(
+                checked = state.livePreview,
+                onCheckedChange = actions::setLivePreview,
+                enabled = editable,
+                modifier = Modifier.testTag(DiffusionStudioTags.LIVE_PREVIEW),
+            )
+            Text("Live preview while denoising")
+        }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = actions::generate, enabled = state.canGenerate, modifier = Modifier.testTag(DiffusionStudioTags.GENERATE)) {
@@ -259,6 +270,17 @@ fun DiffusionStudioContent(
                     if (progress.secondsPerStep > 0f) " · ${formatDecimal(progress.secondsPerStep.toDouble(), 2)} s/step" else "",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag(DiffusionStudioTags.PROGRESS_LABEL),
+            )
+        }
+        state.preview?.let { preview ->
+            val bitmap = remember(preview) {
+                pixelsToImageBitmap(preview.image.width, preview.image.height, preview.image.channels, preview.image.pixels)
+            }
+            Image(
+                bitmap = bitmap,
+                contentDescription = "Live preview, step ${preview.step} of ${preview.totalSteps}",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.sizeIn(maxWidth = 256.dp, maxHeight = 256.dp).testTag(DiffusionStudioTags.PREVIEW_IMAGE),
             )
         }
         state.upscaleProgress?.let { progress ->

@@ -58,7 +58,8 @@ internal interface NativeDiffusionBridge {
     /**
      * `kggml_diffusion_generate()` (txt2img, or image-to-image with [RawGenerateParams.initImage]). The init / mask
      * pixels are the caller's arrays: the bridge passes them to native code without a Kotlin-side copy. [listener]
-     * receives every progress point on the calling thread while the call runs. Abort is driven by the context's
+     * receives every progress point on the calling thread while the call runs, and every live preview the request
+     * asks for ([RawGenerateParams.previewMode], #410; none without a listener). Abort is driven by the context's
      * latched abort flag ([requestAbort]); no abort callback is used.
      */
     fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult
@@ -66,13 +67,20 @@ internal interface NativeDiffusionBridge {
 
 /**
  * Receives `kggml_diffusion_progress_callback` notifications on the thread running [NativeDiffusionBridge.generate],
- * with the `kggml_diffusion_progress_phase()` of each point ([DiffusionNativePhase]).
- * Implementations must not throw; a throwable is treated as an abort request by the bridges.
+ * with the `kggml_diffusion_progress_phase()` of each point ([DiffusionNativePhase]), and the requested live previews
+ * (`kggml_diffusion_preview_callback`, #410). Implementations must not throw; a throwable is treated as an abort
+ * request by the bridges.
  *
- * The JNI bridge invokes [onProgress] by name (signature `(IIIF)V`); keep it stable.
+ * The JNI bridge invokes [onProgress] (signature `(IIIF)V`) and [onPreview] (`(IIII[B)V`) by name; keep them stable.
  */
 internal fun interface DiffusionProgressListener {
     fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float)
+
+    /**
+     * A live preview of denoising [step] of [totalSteps]: [pixels] is a `width * height * 3` RGB8 copy the listener
+     * owns. Default: ignored.
+     */
+    fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) {}
 }
 
 /** `KGGML_DIFFUSION_PHASE_*` values of `kggml_diffusion_progress_phase()`. */
@@ -96,6 +104,8 @@ internal data class RawContextParams(
     val keepVaeOnCpu: Boolean,
     val vaeDecodeOnly: Boolean,
     val weightType: Int,
+    /** `tae_preview_only` (#410): the TAESD only decodes previews, the final image keeps the VAE. */
+    val taePreviewOnly: Boolean = false,
 ) {
     init {
         require(paths.size == PATH_COUNT) { "expected $PATH_COUNT paths, got ${paths.size}" }
@@ -140,7 +150,18 @@ internal data class RawGenerateParams(
     val mask: RawImageInput? = null,
     /** `strength`, only read with [initImage]. */
     val strength: Float = DiffusionImageToImageParams.DEFAULT_STRENGTH,
-)
+    /** `preview_mode` (#410, `KGGML_DIFFUSION_PREVIEW_*`), [PREVIEW_NONE] = no previews. */
+    val previewMode: Int = PREVIEW_NONE,
+    /** `preview_interval`: a preview every this many denoising steps. */
+    val previewInterval: Int = 1,
+    /** `preview_noisy`: preview the noisy input of a step instead of its denoised estimate. */
+    val previewNoisy: Boolean = false,
+) {
+    companion object {
+        /** `KGGML_DIFFUSION_PREVIEW_NONE`. */
+        const val PREVIEW_NONE: Int = 0
+    }
+}
 
 /**
  * A `kggml_diffusion_image_view`: [pixels] is the caller's [DiffusionImage.pixels] **instance**, never a copy (rule 4).

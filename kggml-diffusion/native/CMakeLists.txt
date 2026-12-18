@@ -170,6 +170,7 @@ set_property(
         CMAKE_CONFIGURE_DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/kggml-sd-patch.cmake"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_phase.hpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/sd_preview.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/conditioner.hpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/stable-diffusion.cpp"
             "${KGGML_DIFFUSION_SOURCE_DIR}/src/diffusion_model.hpp"

@@ -420,3 +420,7 @@ when it has been run; a failed check becomes a new issue.
   was cancelled after 15 min with no steps; the bug sweep touches Kotlin common code, the llama / mtmd, diffusion and
   upscaler native bridges incl. `AppleUpscalerBridge`, and the model-manager / audio Apple sources) —
   [PR #468](https://github.com/donfuldauer/kggml/pull/468)
+- [ ] [#410] Live previews with a real model (SD-Turbo, SD 1.5) on desktop, Android and iPhone: projection previews
+  show the picture forming, TAESD previews with `previewTaesdOnly` keep the full-VAE final image, cancellation after a
+  preview, and the showcase's live preview —
+  [`kggml-diffusion/README.md` ("Manual check: live previews")](../kggml-diffusion/README.md#manual-check-live-previews-410)

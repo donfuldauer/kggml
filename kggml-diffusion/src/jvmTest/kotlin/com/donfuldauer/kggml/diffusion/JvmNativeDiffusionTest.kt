@@ -97,15 +97,21 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
 
         override fun generate(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
             val blocking = listener?.let { inner ->
-                DiffusionProgressListener { phase, step, total, sps ->
-                    inner.onProgress(phase, step, total, sps)
-                    if (step == blockAtStep) {
-                        blocked.set(true)
-                        val deadline = System.nanoTime() + 10_000_000_000L
-                        while (!real.abortRequested(context) && System.nanoTime() < deadline) Thread.onSpinWait()
+                object : DiffusionProgressListener {
+                    override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float) {
+                        inner.onProgress(phase, step, totalSteps, secondsPerStep)
+                        if (step == blockAtStep) {
+                            blocked.set(true)
+                            val deadline = System.nanoTime() + 10_000_000_000L
+                            while (!real.abortRequested(context) && System.nanoTime() < deadline) Thread.onSpinWait()
+                        }
                     }
+
+                    override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) =
+                        inner.onPreview(step, totalSteps, width, height, pixels)
                 }
             }
+            val preview = intArrayOf(params.previewMode, params.previewInterval, if (params.previewNoisy) 1 else 0)
             return JniDiffusionBridge.imageResult { dims, pixels ->
                 KggmlDiffusionJni.nativeTestSimulateGenerate(
                     context,
@@ -114,6 +120,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                     0,
                     params.width,
                     params.height,
+                    preview,
                     blocking,
                     dims,
                     pixels,
@@ -311,7 +318,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
                 if (step == 2) throw IllegalStateException("listener bug")
             }
             val result = JniDiffusionBridge.imageResult { dims, pixels ->
-                KggmlDiffusionJni.nativeTestSimulateGenerate(out[0], 0, 6, 0, 16, 16, listener, dims, pixels)
+                KggmlDiffusionJni.nativeTestSimulateGenerate(out[0], 0, 6, 0, 16, 16, null, listener, dims, pixels)
             }
             assertEquals(DiffusionStatus.CANCELLED, result.status)
             assertEquals(3, calls.get(), "no progress point is delivered after the throwing one")
@@ -342,7 +349,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             KggmlDiffusionJni.nativeGenerate(
                 0L, "x".encodeToByteArray(), null,
                 IntArray(
-                    13,
+                    KggmlDiffusionJni.GENERATE_INT_COUNT,
                 ),
                 FloatArray(3), -1L, null, null, null, IntArray(3), arrayOfNulls(1),
             ),
@@ -368,7 +375,7 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
             val seen = java.util.concurrent.ConcurrentLinkedQueue<Pair<Int, Int>>()
             val listener = DiffusionProgressListener { phase, step, _, _ -> seen += phase to step }
             val result = JniDiffusionBridge.imageResult { dims, pixels ->
-                KggmlDiffusionJni.nativeTestSimulateGenerate(ctx, 2, 3, 1, 8, 8, listener, dims, pixels)
+                KggmlDiffusionJni.nativeTestSimulateGenerate(ctx, 2, 3, 1, 8, 8, null, listener, dims, pixels)
             }
             assertEquals(DiffusionStatus.OK, result.status)
             val (e, d, v) = Triple(DiffusionNativePhase.VAE_ENCODE, DiffusionNativePhase.DENOISING, DiffusionNativePhase.VAE_DECODE)
@@ -444,6 +451,125 @@ class JvmNativeDiffusionTest : NativeDiffusionEngineContract() {
         val e = assertFailsWith<UnsatisfiedLinkError> { jvmDiffusionLoader.resolveDirectoryLibraries(tempDir) }
         assertTrue(e.message!!.contains(System.mapLibraryName("kggml_diffusion")), e.message)
         assertEquals(listOf("kggml_diffusion", "kggml_diffusion_jni"), jvmDiffusionLoader.loadOrder)
+    }
+
+    /** pixel (x, y) of a simulated projection preview of [step]: {step, x / 8, y / 8} (latent frame scaled up by 8). */
+    private fun previewPixels(step: Int, width: Int, height: Int) = ByteArray(width * height * 3).also { out ->
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val i = (y * width + x) * 3
+                out[i] = step.toByte()
+                out[i + 1] = (x / 8).toByte()
+                out[i + 2] = (y / 8).toByte()
+            }
+        }
+    }
+
+    /** One preview the raw listener received: step, total, width, height, pixels. */
+    private class RawPreview(val step: Int, val total: Int, val width: Int, val height: Int, val pixels: ByteArray)
+
+    private fun recordingListener(into: MutableList<RawPreview>, progress: MutableList<Int>? = null) =
+        object : DiffusionProgressListener {
+            override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float) {
+                progress?.add(step)
+            }
+
+            override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) {
+                into += RawPreview(step, totalSteps, width, height, pixels)
+            }
+        }
+
+    @Test
+    fun projectionPreviewsCrossJniAtTheRequestedIntervalWithTheRequestSize() = nativeTest {
+        requireHooks()
+        withStub { ctx ->
+            val previews = mutableListOf<RawPreview>()
+            val progress = mutableListOf<Int>()
+            val raw = params.copy(preview = DiffusionPreview(DiffusionPreviewMode.PROJECTION, everySteps = 2)).toRaw()
+            val result = bridge.generate(ctx, raw, recordingListener(previews, progress))
+            assertEquals(DiffusionStatus.OK, result.status)
+            assertEquals(listOf(2, 4, 6), previews.map { it.step })
+            previews.forEach { p ->
+                assertEquals(6, p.total)
+                assertEquals(40 to 24, p.width to p.height, "scaled up from the 5x3 latent frame to the request size")
+                assertContentEquals(previewPixels(p.step, 40, 24), p.pixels)
+            }
+            assertEquals((0..6).toList(), progress, "previews do not disturb the progress points")
+            // The noisy-input previews are a separate choice, at the same interval.
+            previews.clear()
+            assertEquals(
+                DiffusionStatus.OK,
+                bridge.generate(ctx, raw.copy(previewNoisy = true, previewInterval = 3), recordingListener(previews)).status,
+            )
+            assertEquals(listOf(3, 6), previews.map { it.step })
+            // No listener, no previews and no failure.
+            assertEquals(DiffusionStatus.OK, bridge.generate(ctx, raw, null).status)
+        }
+    }
+
+    @Test
+    fun previewsReachTheFlowOnlyWhenRequested() = nativeTest {
+        requireHooks()
+        stubEngine().use { engine ->
+            assertTrue(engine.generate(params).toList().none { it is DiffusionEvent.Preview }, "no previews by default")
+            val events = engine.generate(params.copy(preview = DiffusionPreview(everySteps = 2))).toList()
+            val previews = events.filterIsInstance<DiffusionEvent.Preview>()
+            // A collector that lags may miss older previews (newest wins), never the last one.
+            assertTrue(previews.isNotEmpty() && previews.last().step == 6, "previews: ${previews.map { it.step }}")
+            assertTrue(previews.map { it.step }.all { it in setOf(2, 4, 6) }, "previews: ${previews.map { it.step }}")
+            assertEquals(previews.map { it.step }.sorted().distinct(), previews.map { it.step })
+            previews.forEach { assertContentEquals(previewPixels(it.step, 40, 24), it.image.pixels) }
+            assertIs<DiffusionEvent.Completed>(events.last())
+            assertEquals((0..6).toList(), events.filterIsInstance<DiffusionEvent.Progress>().map { it.step })
+        }
+    }
+
+    @Test
+    fun cancellationStillWorksWithPreviews() = nativeTest {
+        requireHooks()
+        stubEngine().use { engine ->
+            bridge.blockAtStep = 3
+            val events = async { engine.generate(params.copy(preview = DiffusionPreview())).toList() }
+            withTimeout(10_000) { while (!(engine.isGenerating && bridge.isBlockedAtStep)) delay(1) }
+            assertTrue(engine.abortActiveGeneration())
+            val all = events.await()
+            assertIs<InferenceCancelledException>(assertIs<DiffusionEvent.Error>(all.last()).exception)
+            assertTrue(all.filterIsInstance<DiffusionEvent.Preview>().all { it.step <= 3 })
+            bridge.blockAtStep = -1
+        }
+    }
+
+    @Test
+    fun aThrowingPreviewListenerLatchesAnAbortAndBadPreviewArgumentsAreTyped() = nativeTest {
+        requireHooks()
+        val real = createPlatformDiffusionBridge()
+        withStub { ctx ->
+            val progress = java.util.concurrent.atomic.AtomicInteger()
+            val listener = object : DiffusionProgressListener {
+                override fun onProgress(phase: Int, step: Int, totalSteps: Int, secondsPerStep: Float) {
+                    progress.incrementAndGet()
+                }
+
+                override fun onPreview(step: Int, totalSteps: Int, width: Int, height: Int, pixels: ByteArray) =
+                    throw IllegalStateException("preview listener bug")
+            }
+            val result = JniDiffusionBridge.imageResult { dims, pixels ->
+                KggmlDiffusionJni.nativeTestSimulateGenerate(ctx, 0, 6, 0, 16, 16, intArrayOf(1, 2, 0), listener, dims, pixels)
+            }
+            assertEquals(DiffusionStatus.CANCELLED, result.status)
+            assertEquals(2, progress.get(), "steps 0 and 1 only: the preview of step 2 threw")
+            KggmlDiffusionJni.nativeClearAbort(ctx)
+
+            val p = params.copy(preview = DiffusionPreview()).toRaw()
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, real.generate(ctx, p.copy(previewInterval = 0), null).status)
+            assertTrue("preview_interval" in real.lastError(), real.lastError())
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, real.generate(ctx, p.copy(previewMode = 9), null).status)
+            assertTrue("preview_mode" in real.lastError(), real.lastError())
+            val tae = real.generate(ctx, p.copy(previewMode = DiffusionPreviewMode.TAESD.nativeValue), null)
+            assertEquals(DiffusionStatus.INVALID_ARGUMENT, tae.status)
+            assertTrue("taesd_path" in real.lastError(), real.lastError())
+            assertIs<InvalidInputException>(real.nativeError(tae.status, "kggml_diffusion_generate"))
+        }
     }
 
     private companion object {

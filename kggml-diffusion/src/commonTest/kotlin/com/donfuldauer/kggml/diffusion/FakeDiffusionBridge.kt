@@ -42,7 +42,9 @@ internal data class GenerateCall(val context: Long, val params: RawGenerateParam
  * - [contextCreate] returns [createStatus] for the requested backend kind (default OK) and tracks the handle.
  * - [generate] behaves like the native wrapper: a latched abort cancels before any work; then it reports `0..steps`
  *   to the listener, calls [onStep] after each point (tests may block there, e.g. until an abort is requested) and
- *   stops with CANCELLED at the first point after an abort was latched. On success it "allocates" a native image,
+ *   stops with CANCELLED at the first point after an abort was latched. With a live-preview request
+ *   ([RawGenerateParams.previewMode], #410) each denoising step that is a multiple of the interval first hands
+ *   [previewPixels] to the listener's `onPreview`, like the native dispatch. On success it "allocates" a native image,
  *   copies a deterministic gradient out of it and "frees" it, so tests can assert that no image buffer leaks.
  * - Every handle is tracked so tests can assert that each context is freed exactly once.
  */
@@ -181,6 +183,11 @@ internal class FakeDiffusionBridge(
     private fun render(context: Long, params: RawGenerateParams, listener: DiffusionProgressListener?): RawImageResult {
         fun phase(total: Int, nativePhase: Int = DiffusionNativePhase.DENOISING): Boolean {
             for (step in 0..total) {
+                val previewDue = nativePhase == DiffusionNativePhase.DENOISING && step > 0 &&
+                    params.previewMode != RawGenerateParams.PREVIEW_NONE && step % params.previewInterval == 0
+                if (previewDue) {
+                    listener?.onPreview(step, total, params.width, params.height, previewPixels(params.width, params.height, step))
+                }
                 listener?.onProgress(nativePhase, step, total, 0.25f)
                 onStep(this, context, step)
                 if (abortRequested(context)) {
@@ -214,6 +221,9 @@ internal class FakeDiffusionBridge(
     }
 
     companion object {
+        /** Every pixel of the fake preview of [step] is {step, step, step}. */
+        fun previewPixels(width: Int, height: Int, step: Int): ByteArray = ByteArray(width * height * 3) { step.toByte() }
+
         /** Pixel (x, y) channel k = (x + 3y + 7k + seed) & 255. */
         fun gradient(width: Int, height: Int, channels: Int, seed: Long): ByteArray {
             val out = ByteArray(maxOf(0, width * height * channels))
