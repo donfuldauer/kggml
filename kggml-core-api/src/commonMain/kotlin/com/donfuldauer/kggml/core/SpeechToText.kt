@@ -134,7 +134,7 @@ public data class SpeechOptions(val language: String? = null) {
 @ExperimentalKggmlApi
 public data class SpeechStreamOptions(
     val transcription: SpeechOptions = SpeechOptions.DEFAULT,
-    val vad: VadConfig? = null,
+    val vad: SpeechVadConfig? = null,
     val partialIntervalMs: Int = DEFAULT_PARTIAL_INTERVAL_MS,
 ) {
     init {
@@ -176,7 +176,7 @@ public data class SpeechStreamOptions(
  *   (at least one) + one more frame must fit in it.
  */
 @ExperimentalKggmlApi
-public data class VadConfig(
+public data class SpeechVadConfig(
     val frameMs: Int = 30,
     val speechThreshold: Float = 0.015f,
     val minSpeechMs: Int = 90,
@@ -203,7 +203,7 @@ public data class VadConfig(
         }
     }
 
-    /** Limits of [VadConfig]. */
+    /** Limits of [SpeechVadConfig]. */
     public companion object {
         /** Smallest [frameMs]. */
         public const val MIN_FRAME_MS: Int = 10

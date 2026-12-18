@@ -2,13 +2,14 @@ package com.donfuldauer.kggml.whisper
 
 import com.donfuldauer.kggml.core.BackendConfig
 import com.donfuldauer.kggml.core.ComputeBackend
+import com.donfuldauer.kggml.core.ExperimentalKggmlApi
 import com.donfuldauer.kggml.core.SpeechOptions
 import com.donfuldauer.kggml.core.SpeechResult
 import com.donfuldauer.kggml.core.SpeechStreamOptions
 import com.donfuldauer.kggml.core.SpeechToTextEngine
+import com.donfuldauer.kggml.core.SpeechVadConfig
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionSegment
-import com.donfuldauer.kggml.core.VadConfig as SpeechVadConfig
 import com.donfuldauer.kggml.whisper.streaming.VadConfig as WhisperVadConfig
 import kotlinx.coroutines.flow.Flow
 
@@ -19,13 +20,22 @@ import kotlinx.coroutines.flow.Flow
 internal class WhisperSpeechToTextEngine(private val engine: WhisperEngine) : SpeechToTextEngine {
     override val backendConfig: BackendConfig get() = engine.backendConfig
     override val activeBackend: ComputeBackend get() = engine.activeBackend
+
+    @ExperimentalKggmlApi
     override val backendFallbackReason: String? get() = engine.backendFallbackReason
     override val activeDeviceName: String? get() = engine.activeDeviceName
     override val isClosed: Boolean get() = engine.isClosed
+
+    @ExperimentalKggmlApi
     override val supportedLanguages: List<String> get() = engine.supportedLanguages
+
+    @ExperimentalKggmlApi
     override val isMultilingual: Boolean get() = engine.isMultilingual
+
+    @ExperimentalKggmlApi
     override val isTranscribing: Boolean get() = engine.isTranscribing
 
+    @ExperimentalKggmlApi
     override suspend fun transcribe(
         samples: FloatArray,
         sampleRate: Int,
@@ -33,6 +43,7 @@ internal class WhisperSpeechToTextEngine(private val engine: WhisperEngine) : Sp
         options: SpeechOptions,
     ): SpeechResult = engine.transcribe(samples, sampleRate, channels, options.toWhisper()).toSpeechResult()
 
+    @ExperimentalKggmlApi
     override fun transcribeStream(
         audioFlow: Flow<FloatArray>,
         sampleRate: Int,
@@ -40,6 +51,7 @@ internal class WhisperSpeechToTextEngine(private val engine: WhisperEngine) : Sp
         options: SpeechStreamOptions,
     ): Flow<TranscriptionEvent> = engine.transcribeStream(audioFlow, sampleRate, channels, options.toWhisper())
 
+    @ExperimentalKggmlApi
     @IgnorableReturnValue
     override fun abortActiveTranscription(): Boolean = engine.abortActiveTranscription()
 

@@ -212,17 +212,17 @@ public final class com/donfuldauer/kggml/core/SpeechStreamOptions {
 	public static final field MAX_PARTIAL_INTERVAL_MS I
 	public static final field MIN_PARTIAL_INTERVAL_MS I
 	public fun <init> ()V
-	public fun <init> (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/VadConfig;I)V
-	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/VadConfig;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/SpeechVadConfig;I)V
+	public synthetic fun <init> (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/SpeechVadConfig;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/donfuldauer/kggml/core/SpeechOptions;
-	public final fun component2 ()Lcom/donfuldauer/kggml/core/VadConfig;
+	public final fun component2 ()Lcom/donfuldauer/kggml/core/SpeechVadConfig;
 	public final fun component3 ()I
-	public final fun copy (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/VadConfig;I)Lcom/donfuldauer/kggml/core/SpeechStreamOptions;
-	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/SpeechStreamOptions;Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/VadConfig;IILjava/lang/Object;)Lcom/donfuldauer/kggml/core/SpeechStreamOptions;
+	public final fun copy (Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/SpeechVadConfig;I)Lcom/donfuldauer/kggml/core/SpeechStreamOptions;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/SpeechStreamOptions;Lcom/donfuldauer/kggml/core/SpeechOptions;Lcom/donfuldauer/kggml/core/SpeechVadConfig;IILjava/lang/Object;)Lcom/donfuldauer/kggml/core/SpeechStreamOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getPartialIntervalMs ()I
 	public final fun getTranscription ()Lcom/donfuldauer/kggml/core/SpeechOptions;
-	public final fun getVad ()Lcom/donfuldauer/kggml/core/VadConfig;
+	public final fun getVad ()Lcom/donfuldauer/kggml/core/SpeechVadConfig;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -253,6 +253,39 @@ public final class com/donfuldauer/kggml/core/SpeechToTextEngine$DefaultImpls {
 	public static fun getBackendFallbackReason (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;)Ljava/lang/String;
 	public static synthetic fun transcribe$default (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;[FIILcom/donfuldauer/kggml/core/SpeechOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun transcribeStream$default (Lcom/donfuldauer/kggml/core/SpeechToTextEngine;Lkotlinx/coroutines/flow/Flow;IILcom/donfuldauer/kggml/core/SpeechStreamOptions;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+}
+
+public final class com/donfuldauer/kggml/core/SpeechVadConfig {
+	public static final field Companion Lcom/donfuldauer/kggml/core/SpeechVadConfig$Companion;
+	public static final field MAX_FRAME_MS I
+	public static final field MAX_ONSET_MS I
+	public static final field MAX_TRAILING_SILENCE_MS I
+	public static final field MAX_TURN_MS I
+	public static final field MIN_FRAME_MS I
+	public static final field MIN_TURN_MS I
+	public fun <init> ()V
+	public fun <init> (IFIIII)V
+	public synthetic fun <init> (IFIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()F
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()I
+	public final fun component6 ()I
+	public final fun copy (IFIIII)Lcom/donfuldauer/kggml/core/SpeechVadConfig;
+	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/SpeechVadConfig;IFIIIIILjava/lang/Object;)Lcom/donfuldauer/kggml/core/SpeechVadConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFrameMs ()I
+	public final fun getMaxTurnMs ()I
+	public final fun getMinSpeechMs ()I
+	public final fun getPreRollMs ()I
+	public final fun getSpeechThreshold ()F
+	public final fun getTrailingSilenceMs ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/donfuldauer/kggml/core/SpeechVadConfig$Companion {
 }
 
 public final class com/donfuldauer/kggml/core/StopReason : java/lang/Enum {
@@ -436,38 +469,5 @@ public final class com/donfuldauer/kggml/core/TranscriptionWord {
 	public final fun getText ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/donfuldauer/kggml/core/VadConfig {
-	public static final field Companion Lcom/donfuldauer/kggml/core/VadConfig$Companion;
-	public static final field MAX_FRAME_MS I
-	public static final field MAX_ONSET_MS I
-	public static final field MAX_TRAILING_SILENCE_MS I
-	public static final field MAX_TURN_MS I
-	public static final field MIN_FRAME_MS I
-	public static final field MIN_TURN_MS I
-	public fun <init> ()V
-	public fun <init> (IFIIII)V
-	public synthetic fun <init> (IFIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()I
-	public final fun component2 ()F
-	public final fun component3 ()I
-	public final fun component4 ()I
-	public final fun component5 ()I
-	public final fun component6 ()I
-	public final fun copy (IFIIII)Lcom/donfuldauer/kggml/core/VadConfig;
-	public static synthetic fun copy$default (Lcom/donfuldauer/kggml/core/VadConfig;IFIIIIILjava/lang/Object;)Lcom/donfuldauer/kggml/core/VadConfig;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getFrameMs ()I
-	public final fun getMaxTurnMs ()I
-	public final fun getMinSpeechMs ()I
-	public final fun getPreRollMs ()I
-	public final fun getSpeechThreshold ()F
-	public final fun getTrailingSilenceMs ()I
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/donfuldauer/kggml/core/VadConfig$Companion {
 }
 

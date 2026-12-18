@@ -6,9 +6,9 @@ import com.donfuldauer.kggml.core.SpeechOptions
 import com.donfuldauer.kggml.core.SpeechResult
 import com.donfuldauer.kggml.core.SpeechStreamOptions
 import com.donfuldauer.kggml.core.SpeechToTextEngine
+import com.donfuldauer.kggml.core.SpeechVadConfig
 import com.donfuldauer.kggml.core.TranscriptionEvent
 import com.donfuldauer.kggml.core.TranscriptionSegment
-import com.donfuldauer.kggml.core.VadConfig as SpeechVadConfig
 import com.donfuldauer.kggml.whisper.WhisperSpeechToTextEngine.Companion.toSpeechResult
 import com.donfuldauer.kggml.whisper.WhisperSpeechToTextEngine.Companion.toWhisper
 import com.donfuldauer.kggml.whisper.streaming.VadConfig as WhisperVadConfig

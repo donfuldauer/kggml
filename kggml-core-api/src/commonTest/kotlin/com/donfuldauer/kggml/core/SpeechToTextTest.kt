@@ -36,7 +36,7 @@ class SpeechToTextTest {
 
     @Test
     fun vadConfigDefaultsAreValid() {
-        val vad = VadConfig()
+        val vad = SpeechVadConfig()
         assertEquals(30, vad.frameMs)
         assertEquals(30_000, vad.maxTurnMs)
         assertEquals(vad, SpeechStreamOptions(vad = vad).vad)
@@ -44,20 +44,20 @@ class SpeechToTextTest {
 
     @Test
     fun vadConfigRejectsOutOfRangeValues() {
-        val invalid = listOf<() -> VadConfig>(
-            { VadConfig(frameMs = VadConfig.MIN_FRAME_MS - 1) },
-            { VadConfig(frameMs = VadConfig.MAX_FRAME_MS + 1) },
-            { VadConfig(speechThreshold = 0f) },
-            { VadConfig(speechThreshold = Float.NaN) },
-            { VadConfig(speechThreshold = Float.POSITIVE_INFINITY) },
-            { VadConfig(minSpeechMs = -1) },
-            { VadConfig(minSpeechMs = VadConfig.MAX_ONSET_MS + 1) },
-            { VadConfig(trailingSilenceMs = -1) },
-            { VadConfig(trailingSilenceMs = VadConfig.MAX_TRAILING_SILENCE_MS + 1) },
-            { VadConfig(preRollMs = -1) },
-            { VadConfig(preRollMs = VadConfig.MAX_ONSET_MS + 1) },
-            { VadConfig(maxTurnMs = VadConfig.MIN_TURN_MS - 1) },
-            { VadConfig(maxTurnMs = VadConfig.MAX_TURN_MS + 1) },
+        val invalid = listOf<() -> SpeechVadConfig>(
+            { SpeechVadConfig(frameMs = SpeechVadConfig.MIN_FRAME_MS - 1) },
+            { SpeechVadConfig(frameMs = SpeechVadConfig.MAX_FRAME_MS + 1) },
+            { SpeechVadConfig(speechThreshold = 0f) },
+            { SpeechVadConfig(speechThreshold = Float.NaN) },
+            { SpeechVadConfig(speechThreshold = Float.POSITIVE_INFINITY) },
+            { SpeechVadConfig(minSpeechMs = -1) },
+            { SpeechVadConfig(minSpeechMs = SpeechVadConfig.MAX_ONSET_MS + 1) },
+            { SpeechVadConfig(trailingSilenceMs = -1) },
+            { SpeechVadConfig(trailingSilenceMs = SpeechVadConfig.MAX_TRAILING_SILENCE_MS + 1) },
+            { SpeechVadConfig(preRollMs = -1) },
+            { SpeechVadConfig(preRollMs = SpeechVadConfig.MAX_ONSET_MS + 1) },
+            { SpeechVadConfig(maxTurnMs = SpeechVadConfig.MIN_TURN_MS - 1) },
+            { SpeechVadConfig(maxTurnMs = SpeechVadConfig.MAX_TURN_MS + 1) },
         )
         invalid.forEachIndexed { i, make -> assertFailsWith<IllegalArgumentException>("case $i") { make() } }
     }
@@ -65,13 +65,13 @@ class SpeechToTextTest {
     @Test
     fun vadConfigOnsetMustFitInATurn() {
         // 300 ms pre-roll + 90 ms onset (3 frames of 30 ms) + one 30 ms frame = 420 ms: fits 1 s turns.
-        assertEquals(1_000, VadConfig(maxTurnMs = 1_000).maxTurnMs)
+        assertEquals(1_000, SpeechVadConfig(maxTurnMs = 1_000).maxTurnMs)
         // 900 ms pre-roll + 90 + 30 = 1,020 ms: does not.
-        val e = assertFailsWith<IllegalArgumentException> { VadConfig(preRollMs = 900, maxTurnMs = 1_000) }
+        val e = assertFailsWith<IllegalArgumentException> { SpeechVadConfig(preRollMs = 900, maxTurnMs = 1_000) }
         assertTrue(e.message!!.contains("maxTurnMs"), e.message)
         // A zero onset still buffers one frame: 970 + 30 + 30 > 1,000.
-        assertFailsWith<IllegalArgumentException> { VadConfig(minSpeechMs = 0, preRollMs = 970, maxTurnMs = 1_000) }
-        assertEquals(940, VadConfig(minSpeechMs = 0, preRollMs = 940, maxTurnMs = 1_000).preRollMs)
+        assertFailsWith<IllegalArgumentException> { SpeechVadConfig(minSpeechMs = 0, preRollMs = 970, maxTurnMs = 1_000) }
+        assertEquals(940, SpeechVadConfig(minSpeechMs = 0, preRollMs = 940, maxTurnMs = 1_000).preRollMs)
     }
 
     @Test
