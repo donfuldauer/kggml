@@ -21,11 +21,15 @@ internal data class AgentSessionCall(
  * - Rendering: as [FakeLlamaBridge]'s templates, but prefixed with `agent:` (so tests see which renderer ran).
  * - Parsing: the reply's bytes (token `b + BYTE_BASE` is byte `b`) are reasoning when they start with `<think>`, up to
  *   `</think>`, and content after it; text that may still become a marker is held back until it cannot. A continued
- *   message (generation CONTINUE) starts the content. [feedStatus] injects feed failures.
+ *   message (generation CONTINUE) starts the content. [feedStatus] injects feed failures; [promptMissing],
+ *   [messageMissing] and [contentMissing] (content part only) make [sessionPrompt] / [sessionMessage] fail (null).
  */
 internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBridge {
     val sessions = ConcurrentLog<AgentSessionCall>()
     var feedStatus: Int = LlamaStatus.OK
+    var promptMissing: Boolean = false
+    var messageMissing: Boolean = false
+    var contentMissing: Boolean = false
     private var lastErrorText = ""
     private val state = HashMap<Long, Session>()
 
@@ -86,8 +90,9 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
         state.remove(session)
     }
 
-    override fun sessionPrompt(session: Long): ByteArray {
+    override fun sessionPrompt(session: Long): ByteArray? {
         host.checkLive(session, "agent-session")
+        if (promptMissing) return null
         return state.getValue(session).prompt.encodeToByteArray()
     }
 
@@ -115,8 +120,9 @@ internal class FakeAgentBridge(private val host: FakeLlamaBridge) : LlamaAgentBr
         return LlamaAgentFeed(LlamaStatus.OK, deltas[0]?.encodeToByteArray(), deltas[1]?.encodeToByteArray())
     }
 
-    override fun sessionMessage(session: Long, part: Int): ByteArray {
+    override fun sessionMessage(session: Long, part: Int): ByteArray? {
         host.checkLive(session, "agent-session")
+        if (messageMissing || (contentMissing && part == LlamaAgentBridge.PART_CONTENT)) return null
         val (reasoning, content) = parse(state.getValue(session))
         val prefill = state.getValue(session).prefill
         return (if (part == LlamaAgentBridge.PART_REASONING) reasoning else prefill + content).encodeToByteArray()

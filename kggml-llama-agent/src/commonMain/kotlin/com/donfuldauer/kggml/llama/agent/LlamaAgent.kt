@@ -32,14 +32,7 @@ public object LlamaAgent {
      */
     public fun install() {
         if (LlamaAddons.agent != null) return
-        // Typed failures (a version mismatch, the engine's own load failure) pass through; anything else, typically an
-        // UnsatisfiedLinkError, becomes a NativeFailureException.
-        val bridge = runCatching(::createPlatformAgentBridge).getOrElse { failure ->
-            throw failure as? InferenceException ?: NativeFailureException(
-                message = "Failed to load the Kggml agent native library: ${failure.message ?: failure::class.simpleName}",
-                cause = failure,
-            )
-        }
+        val bridge = runCatching(::createPlatformAgentBridge).getOrElse { throw agentLoadFailure(it) }
         val _ = LlamaAddons.registerAgent(bridge) // false: another thread installed it first, which is fine
     }
 
@@ -52,6 +45,15 @@ public object LlamaAgent {
  * engine (`kggml_llama_agent_check_engine`), throwing [InvalidInputException] when they do not.
  */
 internal expect fun createPlatformAgentBridge(): LlamaAgentBridge
+
+/**
+ * The exception [LlamaAgent.install] throws for [failure]: typed failures (a version mismatch, the engine's own load
+ * failure) pass through; anything else, typically an `UnsatisfiedLinkError`, becomes a [NativeFailureException].
+ */
+internal fun agentLoadFailure(failure: Throwable): InferenceException = failure as? InferenceException ?: NativeFailureException(
+    message = "Failed to load the Kggml agent native library: ${failure.message ?: failure::class.simpleName}",
+    cause = failure,
+)
 
 /** `kggml_status` OK. */
 internal const val AGENT_STATUS_OK: Int = 0

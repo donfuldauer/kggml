@@ -245,6 +245,117 @@ class LlamaChatEventsTest {
     }
 
     @Test
+    fun missingPromptOrMessageIsANativeFailure() = runTest {
+        val (bridge, agent) = withAgent("<think>x</think>y")
+        openTestEngine(bridge).use { engine ->
+            agent.promptMissing = true
+            val noPrompt = engine.events(listOf(ChatMessage.user("q")), parse)
+            val prompt = assertIs<NativeFailureException>(assertIs<ChatEvent.Error>(noPrompt.single()).exception)
+            assertTrue("kggml_llama_agent_session_prompt" in prompt.message.orEmpty(), prompt.message)
+
+            agent.promptMissing = false
+            agent.messageMissing = true
+            val noMessage = engine.events(listOf(ChatMessage.user("q")), parse)
+            val message = assertIs<NativeFailureException>(assertIs<ChatEvent.Error>(noMessage.last()).exception)
+            assertTrue("kggml_llama_agent_session_message" in message.message.orEmpty(), message.message)
+
+            agent.messageMissing = false
+            agent.contentMissing = true
+            assertFailsWith<NativeFailureException> { engine.chatReply(listOf(ChatMessage.user("q"))) }
+        }
+        awaitCondition { bridge.live.isEmpty() }
+    }
+
+    @Test
+    fun agentTemplatesAreCachedPerOverrideAndFreedOnClose() = runTest {
+        val (bridge, agent) = withAgent("<think>x</think>y")
+        openTestEngine(bridge).use { engine ->
+            val first = ChatOptions(ChatTemplate.Jinja("{{ a }}"))
+            val second = ChatOptions(ChatTemplate.Jinja("{{ b }}"))
+            repeat(2) { assertEquals("y", engine.events(listOf(ChatMessage.user("q")), first).reply().message.content) }
+            assertEquals(1, agent.sessions.items.map { it.templates }.distinct().size, "the override's templates are reused")
+            // A template that fails to parse keeps the previous override; a new one replaces (and frees) it.
+            assertIs<ChatEvent.Error>(engine.events(listOf(ChatMessage.user("q")), ChatOptions(ChatTemplate.Jinja("{% bad"))).single())
+            assertEquals("y", engine.events(listOf(ChatMessage.user("q")), first).reply().message.content)
+            assertEquals("y", engine.events(listOf(ChatMessage.user("q")), second).reply().message.content)
+            assertEquals("y", engine.events(listOf(ChatMessage.user("q")), parse).reply().message.content)
+            assertEquals(2, bridge.live.values.count { it == "agent-templates" }, "one for the model, one override")
+        }
+        awaitCondition { bridge.live.isEmpty() }
+    }
+
+    @Test
+    fun parsingAModelWithoutATemplateIsInvalidInput() = runTest {
+        val (bridge, agent) = withAgent("y")
+        bridge.chatTemplate = null
+        openTestEngine(bridge).use { engine ->
+            val events = engine.events(listOf(ChatMessage.user("q")), parse)
+            assertIs<InvalidInputException>(assertIs<ChatEvent.Error>(events.single()).exception)
+            assertTrue(agent.sessions.items.isEmpty())
+        }
+    }
+
+    @Test
+    fun aDecodeFailureDuringGenerationIsATerminalError() = runTest {
+        val (bridge, _) = withAgent("<think>x</think>y")
+        openTestEngine(bridge).use { engine ->
+            var decodes = 0
+            bridge.onDecode = { _, _, _ -> if (++decodes > 2) LlamaStatus.NATIVE_FAILURE else LlamaStatus.OK }
+            val events = engine.events(listOf(ChatMessage.user("q")), parse)
+            assertIs<ChatEvent.Error>(events.last())
+        }
+        awaitCondition { bridge.live.isEmpty() }
+    }
+
+    @Test
+    fun rawSkipsTheEmptyTextOfAnIncompleteCharacter() = runTest {
+        val (bridge, _) = withAgent("é!")
+        openTestEngine(bridge).use { engine ->
+            val events = engine.events(listOf(ChatMessage.user("q")), raw)
+            val deltas = events.filterIsInstance<ChatEvent.ContentDelta>()
+            assertTrue(deltas.none { it.text.isEmpty() }, "$deltas")
+            assertEquals("é!", events.reply().message.content)
+        }
+    }
+
+    @Test
+    fun chatReplyKeepsTheParsedReasoningAndPassesThinkingThrough() = runTest {
+        val (bridge, agent) = withAgent("<think>x</think>y")
+        openTestEngine(bridge).use { engine ->
+            for (thinking in listOf(true, false)) {
+                val reply = engine.chatReply(
+                    listOf(ChatMessage.user("q")),
+                    GenerationOptions.GREEDY,
+                    ChatOptions(enableThinking = thinking),
+                )
+                assertEquals("x", reply.message.reasoning)
+                assertEquals("y", reply.message.content)
+            }
+            assertEquals(listOf(1, 0), agent.sessions.items.map { it.enableThinking })
+        }
+    }
+
+    @Test
+    fun anEmptyConversationIsInvalidInput() = runTest {
+        val (bridge, _) = withAgent("y")
+        openTestEngine(bridge).use { engine ->
+            val events = engine.events(emptyList(), parse)
+            assertIs<InvalidInputException>(assertIs<ChatEvent.Error>(events.single()).exception)
+        }
+    }
+
+    @Test
+    fun stopSequencesEndAParsedReply() = runTest {
+        val (bridge, _) = withAgent("<think>x</think>yz!")
+        openTestEngine(bridge).use { engine ->
+            val stop = GenerationOptions.GREEDY.copy(stopSequences = listOf("!", "zz"))
+            val reply = engine.chatReply(listOf(ChatMessage.user("q")), stop)
+            assertEquals(StopReason.STOP_SEQUENCE, reply.stopReason)
+            assertEquals("x", reply.message.reasoning)
+        }
+    }
+
+    @Test
     fun anAbandonedCollectionFreesItsParserSession() = runTest {
         val (bridge, _) = withAgent("<think>abcdef</think>ghij")
         openTestEngine(bridge).use { engine ->
